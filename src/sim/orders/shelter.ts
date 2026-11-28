@@ -1,0 +1,327 @@
+/**
+ * Shelter in place order (safety).
+ *
+ * The auto safe zone is the set of enclosed indoor tiles plus one-tile-wide shortest
+ * corridors that connect separate buildings. Any manual edit switches the zone to
+ * permanent 'manual' mode, after which auto recomputation never touches it again.
+ */
+
+import type { GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
+
+/** Neighbour visit order fixed by the contract: up, left, right, down. */
+const NEIGHBOUR_OFFSETS: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [-1, 0],
+  [1, 0],
+  [0, 1],
+];
+
+function tileKey(tile: TilePos): string {
+  return `${tile.x},${tile.y}`;
+}
+
+/** Copy, deduplicate and sort row-major (by y, then x). */
+function normalizeTiles(tiles: Iterable<TilePos>): TilePos[] {
+  const seen = new Set<string>();
+  const result: TilePos[] = [];
+
+  for (const tile of tiles) {
+    const key = tileKey(tile);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    result.push({ x: tile.x, y: tile.y });
+  }
+
+  result.sort((a, b) => (a.y === b.y ? a.x - b.x : a.y - b.y));
+  return result;
+}
+
+export function computeAutoSafeZone(grid: OrdersGrid): readonly TilePos[] {
+  const { width, height, tiles } = grid;
+
+  if (width <= 0 || height <= 0) {
+    return [];
+  }
+
+  const total = width * height;
+  const indexOf = (x: number, y: number): number => y * width + x;
+  const kindAt = (index: number): GridTileKind | undefined => tiles[index];
+  const inBounds = (x: number, y: number): boolean =>
+    x >= 0 && x < width && y >= 0 && y < height;
+  const coordsOf = (index: number): TilePos => {
+    const x = index % width;
+    return { x, y: (index - x) / width };
+  };
+
+  // 1. Outside = flood fill from border 'open' tiles through 'open' only.
+  const outside = new Array<boolean>(total).fill(false);
+  const outsideQueue: number[] = [];
+
+  const seedOutside = (x: number, y: number): void => {
+    const index = indexOf(x, y);
+    if (kindAt(index) !== 'open' || outside[index]) {
+      return;
+    }
+    outside[index] = true;
+    outsideQueue.push(index);
+  };
+
+  for (let x = 0; x < width; x++) {
+    seedOutside(x, 0);
+    seedOutside(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    seedOutside(0, y);
+    seedOutside(width - 1, y);
+  }
+
+  let outsideHead = 0;
+  while (outsideHead < outsideQueue.length) {
+    const current = outsideQueue[outsideHead];
+    outsideHead++;
+    if (current === undefined) {
+      continue;
+    }
+
+    const { x, y } = coordsOf(current);
+    for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!inBounds(nx, ny)) {
+        continue;
+      }
+      const neighbour = indexOf(nx, ny);
+      if (outside[neighbour] || kindAt(neighbour) !== 'open') {
+        continue;
+      }
+      outside[neighbour] = true;
+      outsideQueue.push(neighbour);
+    }
+  }
+
+  // 2. Indoor = 'open' tiles not reachable from outside.
+  const indoor = new Array<boolean>(total).fill(false);
+  for (let index = 0; index < total; index++) {
+    indoor[index] = kindAt(index) === 'open' && !outside[index];
+  }
+
+  // 3. Building tiles = indoor + doors 4-adjacent to an indoor tile.
+  const buildingTile = indoor.slice();
+  for (let index = 0; index < total; index++) {
+    if (kindAt(index) !== 'door') {
+      continue;
+    }
+
+    const { x, y } = coordsOf(index);
+    for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (inBounds(nx, ny) && indoor[indexOf(nx, ny)]) {
+        buildingTile[index] = true;
+        break;
+      }
+    }
+  }
+
+  // 4. Buildings = 4-connected components of building tiles, ordered by smallest
+  //    row-major index (the ascending scan below produces that order naturally).
+  const componentOf = new Array<number>(total).fill(-1);
+  const components: number[][] = [];
+
+  for (let start = 0; start < total; start++) {
+    if (!buildingTile[start] || componentOf[start] !== -1) {
+      continue;
+    }
+
+    const componentIndex = components.length;
+    const members: number[] = [];
+    const stack: number[] = [start];
+    componentOf[start] = componentIndex;
+
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined) {
+        continue;
+      }
+      members.push(current);
+
+      const { x, y } = coordsOf(current);
+      for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!inBounds(nx, ny)) {
+          continue;
+        }
+        const neighbour = indexOf(nx, ny);
+        if (!buildingTile[neighbour] || componentOf[neighbour] !== -1) {
+          continue;
+        }
+        componentOf[neighbour] = componentIndex;
+        stack.push(neighbour);
+      }
+    }
+
+    components.push(members);
+  }
+
+  // 5. Every building tile is safe; start from the first building as connected.
+  const safe = buildingTile.slice();
+
+  const firstComponent = components[0];
+  if (firstComponent === undefined) {
+    return normalizeTiles(safeZoneTiles(safe, total, coordsOf));
+  }
+
+  const connectedTile = new Array<boolean>(total).fill(false);
+  for (const member of firstComponent) {
+    connectedTile[member] = true;
+  }
+
+  let connectedCount = 1;
+
+  // 6. Greedily join the nearest not-yet-connected building with a BFS corridor.
+  while (connectedCount < components.length) {
+    const visited = new Array<boolean>(total).fill(false);
+    const parent = new Array<number>(total).fill(-1);
+    const queue: number[] = [];
+
+    for (let index = 0; index < total; index++) {
+      if (connectedTile[index]) {
+        visited[index] = true;
+        queue.push(index);
+      }
+    }
+
+    let reachedComponent = -1;
+    let reachedFrom = -1;
+
+    let head = 0;
+    while (head < queue.length && reachedComponent === -1) {
+      const current = queue[head];
+      head++;
+      if (current === undefined) {
+        continue;
+      }
+
+      const { x, y } = coordsOf(current);
+      for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!inBounds(nx, ny)) {
+          continue;
+        }
+        const neighbour = indexOf(nx, ny);
+
+        if (buildingTile[neighbour] && !connectedTile[neighbour]) {
+          reachedComponent = componentOf[neighbour] ?? -1;
+          reachedFrom = current;
+          break;
+        }
+
+        if (visited[neighbour] || kindAt(neighbour) === 'wall' || buildingTile[neighbour]) {
+          continue;
+        }
+
+        visited[neighbour] = true;
+        parent[neighbour] = current;
+        queue.push(neighbour);
+      }
+    }
+
+    if (reachedComponent === -1) {
+      break;
+    }
+
+    // Corridor = path from the seed (exclusive) to the expanded tile (inclusive).
+    let cursor = reachedFrom;
+    while (cursor !== -1) {
+      const previous = parent[cursor];
+      if (previous === undefined || previous === -1) {
+        break;
+      }
+      connectedTile[cursor] = true;
+      safe[cursor] = true;
+      cursor = previous;
+    }
+
+    const component = components[reachedComponent];
+    if (component !== undefined) {
+      for (const member of component) {
+        connectedTile[member] = true;
+        safe[member] = true;
+      }
+    }
+    connectedCount++;
+  }
+
+  return normalizeTiles(safeZoneTiles(safe, total, coordsOf));
+}
+
+/** Row-major positions of every flagged tile. */
+function safeZoneTiles(
+  flags: readonly boolean[],
+  total: number,
+  coordsOf: (index: number) => TilePos,
+): TilePos[] {
+  const result: TilePos[] = [];
+  for (let index = 0; index < total; index++) {
+    if (flags[index]) {
+      result.push(coordsOf(index));
+    }
+  }
+  return result;
+}
+
+export function refreshShelterZone(state: ShelterState, grid: OrdersGrid): ShelterState {
+  if (state.mode === 'manual') {
+    return state;
+  }
+
+  return { ...state, safeZone: computeAutoSafeZone(grid) };
+}
+
+export function activateShelter(state: ShelterState, grid: OrdersGrid): ShelterState {
+  if (state.active) {
+    return state;
+  }
+
+  if (state.mode === 'manual') {
+    return { ...state, active: true };
+  }
+
+  return { ...state, active: true, safeZone: computeAutoSafeZone(grid) };
+}
+
+export function deactivateShelter(state: ShelterState): ShelterState {
+  if (!state.active) {
+    return state;
+  }
+
+  return { ...state, active: false };
+}
+
+export function addSafeZoneTiles(
+  state: ShelterState,
+  tiles: readonly TilePos[],
+): ShelterState {
+  return {
+    ...state,
+    mode: 'manual',
+    safeZone: normalizeTiles([...state.safeZone, ...tiles]),
+  };
+}
+
+export function removeSafeZoneTiles(
+  state: ShelterState,
+  tiles: readonly TilePos[],
+): ShelterState {
+  const removed = new Set(tiles.map(tileKey));
+
+  return {
+    ...state,
+    mode: 'manual',
+    safeZone: normalizeTiles(state.safeZone.filter((tile) => !removed.has(tileKey(tile)))),
+  };
+}

@@ -187,13 +187,21 @@ describe('body parts', () => {
     expect(torsoDead.deathCauses).toEqual(['torsoDestroyed']);
   });
 
-  it('destroyed eye/arm are permanent losses of sight/manipulation but not incapacitating', () => {
-    const s = stateWith({ lost: { eye: maxHp('eye'), arm: maxHp('arm') }, bleedingTended: true });
-    const st = evaluateHealth(s, NO_TRAITS, IDLE, cfg);
-    expect(st.alive).toBe(true);
-    expect(st.incapacitated).toBe(false);
-    expect(st.permanentLosses).toEqual(['eye', 'arm']);
-    expect(st.capacities).toEqual({ sight: 0, manipulation: 0, moving: 1 });
+  it('destroyed eye/arm are permanent losses of sight/manipulation but not incapacitating by themselves', () => {
+    // Checked one at a time: together their pain can stack to 'extreme' (see pain tests).
+    const eye = evaluateHealth(stateWith({ lost: { eye: maxHp('eye') } }), NO_TRAITS, IDLE, cfg);
+    expect(eye.alive).toBe(true);
+    expect(eye.incapacitated).toBe(false);
+    expect(eye.permanentLosses).toEqual(['eye']);
+    expect(eye.capacities).toEqual({ sight: 0, manipulation: 1, moving: 1 });
+
+    const arm = evaluateHealth(stateWith({ lost: { arm: maxHp('arm') } }), NO_TRAITS, IDLE, cfg);
+    expect(arm.incapacitated).toBe(false);
+    expect(arm.permanentLosses).toEqual(['arm']);
+    expect(arm.capacities).toEqual({ sight: 1, manipulation: 0, moving: 1 });
+
+    const both = stateWith({ lost: { eye: maxHp('eye'), arm: maxHp('arm') } });
+    expect(evaluateHealth(both, NO_TRAITS, IDLE, cfg).permanentLosses).toEqual(['eye', 'arm']);
   });
 
   it('destroyed leg is a permanent loss of moving and incapacitates', () => {
@@ -291,6 +299,9 @@ describe('pain', () => {
     expect(st.painLevel).toBe('extreme');
     expect(st.incapacitated).toBe(true);
     expect(st.incapacitationCauses).toEqual(['painShock']);
+
+    // pain comes from lost HP, not from bleeding: tending does NOT remove pain shock
+    expect(evaluateHealth(tendWounds(both), NO_TRAITS, IDLE, cfg).incapacitationCauses).toEqual(['painShock']);
   });
 });
 

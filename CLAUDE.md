@@ -5,14 +5,15 @@
 - **언어 규칙:** 모든 진행 보고·최종 요약·코드 리뷰·PR 제목/설명은 반드시 **한국어**로 작성한다. 코드·식별자·에러 원문 인용만 예외로 원문을 유지한다.
 - **머지 규칙:** 작업이 끝나면 **Draft PR**을 올린다. **로컬(컨테이너)에서 `npm test && npm run typecheck` 통과**(GitHub Actions를 쓸 수 있으면 **CI 통과도 포함**)와 **사용자 승인**이 모두 확인되면 Claude가 직접 Ready for review로 전환한 뒤 `main`에 머지한다. 둘 중 하나라도 충족되지 않으면 머지하지 않고 상태를 보고한다.
   - Actions를 쓸 수 없는 경우(예: 비공개 저장소 월간 무료 시간 소진으로 러너 미배정)에는 CI 실패를 무시하고 로컬 검증 결과로 판단하되, 보고에 그 사실을 명시한다.
+- **해석 명시 규칙:** 스펙에 없는 세부 해석을 내린 항목(계약·테스트에서 Claude가 정한 것)은 PR 본문에 목록으로 명시한다.
 
 ## 역할 분담
 
 - **Claude (Opus) = 오케스트레이터.** 아키텍처, 타입 계약(`types.ts`), 설정 데이터(`src/data/`), 테스트(`*.test.ts`) 작성과 검수를 맡는다.
 - **Claude는 `src/` 구현 코드(테스트·타입·데이터 제외)를 직접 작성하지 않는다.**
 - **구현은 DeepSeek 워커에게 위임한다.**
-  1. `/tmp/worker_task.md`에 다음을 구체적으로 적는다. (아래 "지시서 필수 항목" 참고)
-  2. `./scripts/worker.sh /tmp/worker_task.md`를 실행한다.
+  1. `TASK="$(./scripts/worker.sh --new-task)"`로 고유 지시서 경로를 받아, 그 파일에 다음을 구체적으로 적는다. (아래 "지시서 필수 항목" 참고. 고정 경로를 쓰면 병렬 세션끼리 충돌한다)
+  2. `./scripts/worker.sh "$TASK"`를 실행한다. 로그는 지시서 옆 `<task>.log`, `<task>.verify.log`, `<task>.protected.diff`에 남는다 (`<task>` = 지시서 경로에서 `.md`를 뺀 것).
   3. `worker.sh`가 보호 파일 가드와 `npm test && npm run typecheck`를 자동으로 수행한다. **종료코드 0만 성공**으로 본다.
   4. 종료코드 0이어도 **검수(아래 "검수 규칙")를 통과해야 완료**다.
   5. 실패하면 실패 출력의 핵심만 지시서에 반영해 다시 위임한다.
@@ -69,7 +70,8 @@ scripts/worker.sh    DeepSeek 워커 실행기 (보호)
 ```bash
 npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict)
-./scripts/worker.sh /tmp/worker_task.md
+TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
+./scripts/worker.sh "$TASK"
 ```
 
 ### `worker.sh` 종료코드
@@ -78,8 +80,8 @@ npm run typecheck   # tsc --noEmit (strict)
 |---|---|---|
 | 0 | 워커 OK + 가드 OK + 검증 통과 | 검수 규칙 수행 |
 | 2 | 사용법 오류 (지시서 없음/빈 파일) | 지시서 확인 |
-| 3 | 보호 파일 가드 위반 (자동 복원됨) | `/tmp/worker_protected.diff` 확인 → 지시서에 금지 명시 강화 후 재위임 |
-| 4 | 검증 실패 | `/tmp/worker_verify.log` 핵심만 지시서에 반영 후 재위임 |
+| 3 | 보호 파일 가드 위반 (자동 복원됨) | `<task>.protected.diff` 확인 → 지시서에 금지 명시 강화 후 재위임 |
+| 4 | 검증 실패 | `<task>.verify.log` 핵심만 지시서에 반영 후 재위임 |
 | 124 | 타임아웃 | 태스크 분할 또는 `WORKER_TIMEOUT` 상향 |
 | 127 | `opencode` 없음 | 환경 점검 |
 

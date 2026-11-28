@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # DeepSeek worker launcher (OpenCode).
-# Usage: ./scripts/worker.sh <task-file.md>
+# Usage:
+#   TASK="$(./scripts/worker.sh --new-task)"   # unique empty task file: $TMPDIR/worker.XXXXXXXX/task.md
+#   (write the instructions into "$TASK")
+#   ./scripts/worker.sh "$TASK"
+#
+# Output files are derived from the task path, so parallel sessions/workers never share them:
+#   <task>.log  <task>.verify.log  <task>.protected.diff     (<task> = task path minus ".md")
+# A task file inside the repository would pollute the worker's diff, so its outputs go to a
+# fresh temp directory instead (the paths are printed).
 #
 # Pipeline:
 #   1. Snapshot the working tree and back up protected files.
@@ -26,20 +34,23 @@
 # Environment overrides (optional):
 #   WORKER_MODEL           default: opencode-go/deepseek-v4.1-flash
 #   WORKER_TIMEOUT         seconds, default: 240
-#   WORKER_LOG             default: /tmp/worker_last.log
+#   WORKER_LOG             default: <task>.log
 #   WORKER_VERIFY_CMD      default: "npm test && npm run typecheck"  (empty string = skip)
-#   WORKER_VERIFY_LOG      default: /tmp/worker_verify.log
+#   WORKER_VERIFY_LOG      default: <task>.verify.log
 #   WORKER_PROTECTED       space-separated git pathspecs (replaces the default list)
-#   WORKER_PROTECTED_DIFF  default: /tmp/worker_protected.diff
+#   WORKER_PROTECTED_DIFF  default: <task>.protected.diff
 set -uo pipefail
 
 TASK_FILE="${1:-}"
 MODEL="${WORKER_MODEL:-opencode-go/deepseek-v4.1-flash}"
 TIMEOUT_SEC="${WORKER_TIMEOUT:-240}"
-LOG_FILE="${WORKER_LOG:-/tmp/worker_last.log}"
 VERIFY_CMD="${WORKER_VERIFY_CMD-npm test && npm run typecheck}"
-VERIFY_LOG="${WORKER_VERIFY_LOG:-/tmp/worker_verify.log}"
-PROTECTED_DIFF="${WORKER_PROTECTED_DIFF:-/tmp/worker_protected.diff}"
+
+# Fresh, unique directory under $TMPDIR (portable: GNU and BSD mktemp).
+new_temp_dir() {
+  local base="${TMPDIR:-/tmp}"
+  mktemp -d "${base%/}/worker.XXXXXXXX"
+}
 
 if [[ -n "${WORKER_PROTECTED:-}" ]]; then
   read -r -a PROTECTED <<<"$WORKER_PROTECTED"
@@ -59,8 +70,14 @@ else
 fi
 
 if [[ -z "$TASK_FILE" ]]; then
-  echo "usage: $0 <task-file.md>" >&2
+  echo "usage: $0 <task-file.md> | --new-task" >&2
   exit 2
+fi
+if [[ "$TASK_FILE" == "--new-task" ]]; then
+  task_dir="$(new_temp_dir)" || exit 1
+  : >"$task_dir/task.md"
+  printf '%s\n' "$task_dir/task.md"
+  exit 0
 fi
 if [[ ! -s "$TASK_FILE" ]]; then
   echo "worker: task file not found or empty: $TASK_FILE" >&2
@@ -70,7 +87,7 @@ if ! command -v opencode >/dev/null 2>&1; then
   echo "worker: opencode CLI not found in PATH" >&2
   exit 127
 fi
-TASK_FILE="$(cd "$(dirname "$TASK_FILE")" && pwd)/$(basename "$TASK_FILE")"
+TASK_FILE="$(cd "$(dirname "$TASK_FILE")" && pwd -P)/$(basename "$TASK_FILE")"
 
 # Always run from the repository root so relative paths in the task resolve.
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
@@ -78,6 +95,15 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   exit 2
 }
 cd "$REPO_ROOT" || exit 1
+
+# Per-task output files (see header).
+OUT_BASE="${TASK_FILE%.md}"
+case "$OUT_BASE" in
+  "$REPO_ROOT"/*) OUT_BASE="$(new_temp_dir)/task" || exit 1 ;;
+esac
+LOG_FILE="${WORKER_LOG:-$OUT_BASE.log}"
+VERIFY_LOG="${WORKER_VERIFY_LOG:-$OUT_BASE.verify.log}"
+PROTECTED_DIFF="${WORKER_PROTECTED_DIFF:-$OUT_BASE.protected.diff}"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT

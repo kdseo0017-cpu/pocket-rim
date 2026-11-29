@@ -64,6 +64,7 @@ else
     'tsconfig.json'
     'vitest.config.ts'
     'CLAUDE.md'
+    ':(glob)docs/**'
     ':(glob)scripts/**'
     ':(glob).github/**'
   )

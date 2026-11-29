@@ -48,6 +48,7 @@
 
 ## 아키텍처 원칙
 
+- **기술 표준 기준서:** 모든 계층 경계·도메인별 업계 표준 패턴(`ARCH-01`~`ARCH-14`)·금지 안티패턴·독립 검수 게이트(`REV-01`~`REV-06`)는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 따른다.
 - **Headless 우선:** 모든 시뮬레이션 로직(`src/sim/**`)은 UI·렌더링·DOM·타이머·전역 상태와 분리된 **순수 함수 모듈**로 유지한다.
   - 입력 상태를 변경(mutate)하지 않고 새 상태를 반환한다.
   - `Math.random`, `Date.now` 등 비결정 요소를 직접 호출하지 않는다 (필요하면 인자로 주입).
@@ -59,6 +60,8 @@
 ## 디렉터리
 
 ```
+docs/ARCHITECTURE.md 기술 아키텍처·업계 표준 패턴·독립 검수 기준 (보호)
+docs/spec/           도메인별 구현 명세 SSOT (보호, Step 2 구축)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
 src/sim/<domain>/    types.ts (Claude, 보호), *.test.ts (Claude, 보호), 구현 (워커)
 scripts/worker.sh    DeepSeek 워커 실행기 (보호)
@@ -95,8 +98,8 @@ TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
 워커는 저장소 맥락을 거의 모른다. 필요한 타입 정의와 스펙 요약을 지시서 안에 직접 적는다.
 
 1. 생성·수정할 **정확한 파일 경로**
-2. 지켜야 할 **인터페이스/시그니처** (`types.ts`의 어떤 타입을 쓰는지)
-3. **수정 금지 파일**: "테스트 파일, `types.ts`, `src/data/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
+2. 지켜야 할 **인터페이스/시그니처** (`types.ts`의 어떤 타입을 쓰는지) 및 관련 `docs/ARCHITECTURE.md` 규약(`ARCH-xx`)
+3. **수정 금지 파일**: "테스트 파일, `types.ts`, `src/data/`, `docs/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
 4. **검증 명령**: `npm test && npm run typecheck`
 5. **아래 문장을 그대로 포함한다:**
    > If a test looks inconsistent with the spec in this task or in `types.ts`, do NOT add rules, special cases, or conditions to make it pass. Stop and report which test and why in your final message.

@@ -1,0 +1,362 @@
+{
+  "meta": {
+    "version": "0.6.0",
+    "source": "pocket rim idea MVP v0.6 — Block 2-4, 3-5, 4-1, 4-2",
+    "role": "전투·건강 밸런스 단일 진실 원천(SSOT). tools/sim/pocketrim_combat_sim.py 와 src/data/*Config.ts 가 이 파일을 읽는다.",
+    "units": {
+      "time": "실시간 초(1배속 전투 기준)",
+      "distance": "타일",
+      "ratio": "0~1 비율 (0.40 = 40%)"
+    },
+    "changePolicy": "수치를 바꾸면 반드시 `python3 tools/sim/pocketrim_combat_sim.py` 회귀 테스트와 `npm test && npm run typecheck`를 함께 통과시킬 것."
+  },
+
+  "damageFormula": {
+    "note": "최종 피해 = 기본 피해 × 명중 × (1 - 유효 엄폐) × K / (K + 방어 × (1 - 파쇄) × (1 - 관통)) × 거인 배율",
+    "armorConstant": 100,
+    "penetrationCap": 0.6,
+    "closeRangeTiles": 2.5,
+    "closeRangeNote": "1~2타일 초근접 판정. 이 거리 이하에서는 모든 엄폐 0, 정밀 저격은 초근접 명중값 사용.",
+    "assaultCloseAccuracyTiles": 5,
+    "assaultCloseAccuracyNote": "돌격 역할은 이 거리 이하에서 accuracy.close 사용(1타일 정상 사격)."
+  },
+
+  "bodyParts": {
+    "eye":   { "nameKo": "눈",   "maxHp": 15,  "painPerLostHp": 2.0, "bleedWeight": 0,   "hitShare": { "exposed": 0.05, "cover": 0.01 }, "destroyedEffect": "permanentLoss" },
+    "head":  { "nameKo": "머리", "maxHp": 40,  "painPerLostHp": 1.5, "bleedWeight": 0.5, "hitShare": { "exposed": 0.10, "cover": 0.04 }, "destroyedEffect": "death", "twoHitGuarantee": true },
+    "torso": { "nameKo": "몸통", "maxHp": 120, "painPerLostHp": 1.0, "bleedWeight": 3,   "hitShare": { "exposed": 0.45, "cover": 0.55 }, "destroyedEffect": "death" },
+    "arm":   { "nameKo": "팔",   "maxHp": 60,  "painPerLostHp": 0.8, "bleedWeight": 1,   "hitShare": { "exposed": 0.20, "cover": 0.30 }, "destroyedEffect": "permanentLoss" },
+    "leg":   { "nameKo": "다리", "maxHp": 60,  "painPerLostHp": 0.8, "bleedWeight": 2,   "hitShare": { "exposed": 0.20, "cover": 0.10 }, "destroyedEffect": "permanentLoss", "incapacitatesWhenDestroyed": true }
+  },
+  "headTwoHitNote": "머리가 최대 HP일 때 단일 타격으로 0이 되지 않으며 초과 피해는 몸통으로 전이 (Block 2-4 확정, health 도메인 계약 반영은 후속 작업).",
+
+  "pain": {
+    "thresholds": { "minor": 25, "moderate": 50, "extreme": 90 },
+    "penalties": {
+      "minor":    { "accuracy": 0,     "moveSpeed": 0 },
+      "moderate": { "accuracy": -0.10, "moveSpeed": -0.10 },
+      "extreme":  "incapacitated"
+    }
+  },
+
+  "blood": {
+    "maxBloodLoss": 1500,
+    "incapacitationRatio": 0.7,
+    "naturalRecoveryPerHour": 50,
+    "bedRestRecoveryMultiplier": 2,
+    "bleedRateCalibration": {
+      "note": "시간당 출혈 상수는 Block 1 시간 흐름 확정 후 아래 두 조건으로 역산 (시간 스케일 독립 정의).",
+      "moderateWoundToIncapacitationTtkMultiple": 5,
+      "downedToDeathCombatLengthMultiple": 3
+    }
+  },
+
+  "simulation": {
+    "colonistEhp": 95,
+    "colonistEhpNote": "엄폐 중 쓰러짐까지의 원시 피해. = pain.extreme / Σ(hitShare.cover × painPerLostHp) ≈ 94.7 → 95. 시뮬레이터가 시작 시 이 일치를 검증한다.",
+    "tickSec": 0.1,
+    "maxFightSec": 180,
+    "colonistSkillBaseline": 5
+  },
+
+  "machineDamage": {
+    "note": "정화 기계: 출혈·통증·온도 없음. 단일 내구도 + 기능 손상 2단계.",
+    "stages": [
+      { "durabilityAtOrBelow": 0.5,  "moveSpeed": -0.2 },
+      { "durabilityAtOrBelow": 0.25, "accuracy": -0.2 }
+    ]
+  },
+
+  "cover": {
+    "sandbag":    { "nameKo": "방호 토낭",    "coverRatio": 0.45, "coverRatioRange": [0.45, 0.5], "durability": "low",
+                    "onDestroyed": { "smokeArea": "3x3", "smokeDurationSec": 3, "accuracyIntoSmoke": -0.5, "accuracyFromSmoke": -0.15 } },
+    "barricade":  { "nameKo": "강화 방호벽",  "coverRatio": 0.6,  "durability": "high" },
+    "platform":   { "nameKo": "사격 단상",    "coverRatio": 0.25, "accuracyMultiplier": 1.15, "durability": "medium", "stacksWithFrontCover": false },
+    "ruin":       { "nameKo": "구문명 잔해",  "coverRatio": 0.45, "smokeOnDestroyed": false },
+    "tree":       { "nameKo": "야생 나무",    "coverRatio": 0.3,  "smokeOnDestroyed": false },
+    "deployableShield": { "nameKo": "전개형 방패", "coverRatio": 0.4, "usedBy": ["raider_heavy"] },
+    "enemyFieldDefault": 0.4,
+    "directional": true,
+    "closeRangeNullify": true
+  },
+
+  "formation": {
+    "rows": {
+      "1": { "structure": "barricade", "roles": ["assault", "suppress"], "enemyTargetWeight": 3 },
+      "2": { "structure": "platform",  "roles": ["precision"],           "enemyTargetWeight": 1 },
+      "3": { "structure": "barricade", "roles": ["shred"],               "enemyTargetWeight": 0.3 }
+    },
+    "overShoulderMaxRow": 2,
+    "indirectFireIgnoresRowBlocking": true,
+    "noFrontRowFallback": "1열(방호벽)이 비면 모든 역할이 1열 방호벽에 선다."
+  },
+
+  "roles": {
+    "assault":   { "nameKo": "돌격",      "defenseTrack": "physical" },
+    "precision": { "nameKo": "정밀 저격", "defenseTrack": "physical" },
+    "shred":     { "nameKo": "광역 파쇄", "defenseTrack": "energy" },
+    "suppress":  { "nameKo": "군집 제압", "defenseTrack": "energy" }
+  },
+
+  "weapons": {
+    "pistol_t1": {
+      "nameKo": "호신용 권총", "role": "assault", "tier": 1, "damageType": "physical",
+      "damage": 10, "shots": 1, "cycleSec": 1.4, "rangeTiles": 12, "penetration": 0,
+      "accuracy": { "mid": 0.7, "close": 0.85 }, "ammoUnitsPerShot": 1,
+      "note": "v0.6 문서 미기재 → 2단계 극초반 페이싱 검증용 시작값(해석)."
+    },
+    "carbine_t2": {
+      "nameKo": "표준 카빈", "role": "assault", "tier": 2, "damageType": "physical",
+      "damage": 9, "shots": 3, "cycleSec": 2.25, "rangeTiles": 18, "penetration": 0,
+      "accuracy": { "mid": 0.7, "close": 0.9 }, "ammoUnitsPerShot": 1
+    },
+    "alloy_assault_t4": {
+      "nameKo": "초합금 돌격화기", "role": "assault", "tier": 4, "damageType": "physical",
+      "damage": 13, "shots": 3, "cycleSec": 2.0, "rangeTiles": 20, "penetration": 0.1,
+      "accuracy": { "mid": 0.72, "close": 0.92 }, "ammoUnitsPerShot": 1
+    },
+    "hunting_rifle_t2": {
+      "nameKo": "수렵용 소총", "role": "precision", "tier": 2, "damageType": "physical",
+      "damage": 32, "shots": 1, "cycleSec": 4.0, "rangeTiles": 30, "penetration": 0.35,
+      "accuracy": { "mid": 0.75, "close": 0.375 }, "ammoUnitsPerShot": 2,
+      "coverIgnore": 0.5, "giantMultiplier": 2.0
+    },
+    "alloy_railgun_t4": {
+      "nameKo": "초합금 레일건", "role": "precision", "tier": 4, "damageType": "physical",
+      "damage": 55, "shots": 1, "cycleSec": 4.5, "rangeTiles": 34, "penetration": 0.45,
+      "accuracy": { "mid": 0.78, "close": 0.39 }, "ammoUnitsPerShot": 2,
+      "coverIgnore": 0.5, "giantMultiplier": 2.0
+    },
+    "grenade_launcher_t3": {
+      "nameKo": "파쇄 유탄발사기", "role": "shred", "tier": 3, "damageType": "thermal",
+      "damage": 26, "shots": 1, "cycleSec": 5.0, "rangeTiles": 22, "penetration": 0,
+      "accuracy": { "mid": 0.75, "close": 0.5 }, "ammoUnitsPerShot": 4,
+      "indirect": true, "splash": { "area": "3x3", "adjacentMultiplier": 0.7 }, "appliesStatus": "shred"
+    },
+    "shock_suppressor_t3": {
+      "nameKo": "충격 제압포", "role": "suppress", "tier": 3, "damageType": "electromagnetic",
+      "damage": 7, "shots": 1, "cycleSec": 2.5, "rangeTiles": 16, "penetration": 0,
+      "accuracy": { "mid": 0.9, "close": 0.9 }, "ammoUnitsPerShot": 2,
+      "cone": { "hitsWholeCluster": true, "angleDegProvisional": 60 }, "appliesStatus": "suppress",
+      "note": "원뿔 각도 60°는 v0.6 미기재 잠정값(해석). 시뮬레이터는 '군집 1개 전원 타격'으로 근사."
+    }
+  },
+
+  "upgradeKits": {
+    "grenade_launcher_t4": {
+      "nameKo": "파쇄 유탄발사기 개량 키트", "base": "grenade_launcher_t3", "tier": 4, "craftedAt": "advancedWorkbench",
+      "override": { "damage": 38, "rangeTiles": 24, "penetration": 0.1, "accuracy": { "mid": 0.78, "close": 0.5 } }
+    },
+    "shock_suppressor_t4": {
+      "nameKo": "충격 제압포 개량 키트", "base": "shock_suppressor_t3", "tier": 4, "craftedAt": "advancedWorkbench",
+      "override": { "damage": 10, "rangeTiles": 18, "penetration": 0.1 }
+    }
+  },
+
+  "armor": {
+    "workwear_t1":     { "nameKo": "작업복",        "slot": "body",   "tier": 1, "physical": 0,  "energy": 0,  "covers": ["torso", "arm", "leg"], "workSpeed": 0,     "moveSpeed": 0 },
+    "light_armor_t2":  { "nameKo": "경량 방어구",   "slot": "body",   "tier": 2, "physical": 25, "energy": 10, "covers": ["torso", "arm", "leg"], "workSpeed": -0.1,  "moveSpeed": -0.05 },
+    "light_helmet_t2": { "nameKo": "경량 헬멧",     "slot": "helmet", "tier": 2, "physical": 25, "energy": 10, "covers": ["head", "eye"],         "workSpeed": 0,     "moveSpeed": 0 },
+    "heavy_armor_t3":  { "nameKo": "중량 방어구",   "slot": "body",   "tier": 3, "physical": 55, "energy": 25, "covers": ["torso", "arm", "leg"], "workSpeed": -0.2,  "moveSpeed": -0.1 },
+    "heavy_helmet_t3": { "nameKo": "중량 헬멧",     "slot": "helmet", "tier": 3, "physical": 55, "energy": 25, "covers": ["head", "eye"],         "workSpeed": 0,     "moveSpeed": 0 },
+    "alloy_armor_t4":  { "nameKo": "초합금 방어구", "slot": "body",   "tier": 4, "physical": 70, "energy": 60, "covers": ["torso", "arm", "leg"], "workSpeed": -0.1,  "moveSpeed": -0.05 },
+    "alloy_helmet_t4": { "nameKo": "초합금 헬멧",   "slot": "helmet", "tier": 4, "physical": 70, "energy": 60, "covers": ["head", "eye"],         "workSpeed": 0,     "moveSpeed": 0 }
+  },
+  "armorDebuffNote": "문서의 티어별 작업/이속 디버프는 복장(body)에 귀속하고 투구는 0으로 해석(해석).",
+
+  "ammo": {
+    "standard":       { "nameKo": "표준탄",   "materials": ["steel"],             "craftedAt": "basicWorkbench",    "penetrationBonus": 0,   "damageMultiplier": 1.0,  "autoUseMinDefense": null },
+    "armor_piercing": { "nameKo": "철갑탄",   "materials": ["steel", "chemfuel"], "craftedAt": "basicWorkbench",    "penetrationBonus": 0.2, "damageMultiplier": 1.0,  "autoUseMinDefense": 20 },
+    "alloy":          { "nameKo": "초합금탄", "materials": ["superalloy", "chemfuel"], "craftedAt": "advancedWorkbench", "penetrationBonus": 0.3, "damageMultiplier": 1.15, "autoUseMinDefense": 20 }
+  },
+  "ammoPolicy": {
+    "options": ["auto", "machinesOnly", "noPremium"],
+    "default": "auto",
+    "autoUseDefenseCheck": "trackOfWeapon",
+    "autoUseDefenseCheckNote": "고급탄은 '무기가 때리는 트랙(물방 또는 열차폐)'의 대상 방어가 autoUseMinDefense 이상일 때만 소모(해석).",
+    "huntingForcesAmmo": "standard",
+    "fallbackOnDepleted": "lowerGrade"
+  },
+
+  "statusEffects": {
+    "shred": {
+      "nameKo": "파쇄", "defenseReduction": 0.4, "tracks": ["physical", "energy"], "durationSec": 10, "stacking": "none"
+    },
+    "suppress": {
+      "nameKo": "제압", "accuracyMultiplier": 0.6, "fireRateMultiplier": 0.75, "moveSpeedMultiplier": 0.5,
+      "lingerSec": 2.5, "stacking": "none",
+      "diminishingReturns": { "continuousSec": 8, "immuneSec": 4 }
+    }
+  },
+
+  "enemies": {
+    "raider_rifle": {
+      "nameKo": "약탈 소총수", "faction": "human", "phase": "standoff", "ehp": 95,
+      "dps": 12, "damageType": "physical", "accuracy": 0.55, "fireRangeTiles": 20,
+      "standoffDistTiles": 14, "fieldCover": 0.4, "tags": ["cover"],
+      "defenseByTier": {
+        "T1": { "physical": 0,  "energy": 0 },
+        "T2": { "physical": 10, "energy": 0 },
+        "T3": { "physical": 30, "energy": 10 },
+        "T4": { "physical": 45, "energy": 20 }
+      },
+      "tierOverrides": {
+        "T1": { "nameKo": "부랑 약탈자", "dps": 8, "accuracy": 0.5, "fireRangeTiles": 12, "standoffDistTiles": 10, "fieldCover": 0.3,
+                "morale": { "fleeAtEhpRatio": 0.4 },
+                "note": "1막 극초반(무예고·비폐쇄 야전) 전용 변형. v0.6 문서 미기재 → 2단계 검증 시작값(해석). 퇴각 규칙은 2단계 검증에서 추가된 신규 제안." }
+      }
+    },
+    "raider_marksman": {
+      "nameKo": "원거리 사수", "faction": "human", "phase": "standoff", "ehp": 95,
+      "dps": 14, "damageType": "physical", "accuracy": 0.6, "fireRangeTiles": 26,
+      "standoffDistTiles": 22, "fieldCover": 0.45, "tags": ["marksman"],
+      "advance": { "afterSec": 30, "tilesPerSec": 0.2, "minDistTiles": 16 },
+      "defenseByTier": {
+        "T2": { "physical": 10, "energy": 0 },
+        "T3": { "physical": 30, "energy": 10 },
+        "T4": { "physical": 45, "energy": 20 }
+      }
+    },
+    "raider_rusher": {
+      "nameKo": "돌격병", "faction": "human", "phase": "rush", "ehp": 95,
+      "dps": 20, "damageType": "physical", "accuracy": 0.7, "fireRangeTiles": 5,
+      "startDistTiles": 18, "rushDelaySec": 12, "speedTilesPerSec": 3.0, "fieldCover": 0, "tags": ["rush"],
+      "defenseByTier": {
+        "T1": { "physical": 0,  "energy": 0 },
+        "T2": { "physical": 5,  "energy": 0 },
+        "T3": { "physical": 20, "energy": 5 },
+        "T4": { "physical": 30, "energy": 10 }
+      },
+      "tierOverrides": {
+        "T1": { "nameKo": "부랑 돌격병", "dps": 12, "accuracy": 0.6, "rushDelaySec": 10,
+                "morale": { "fleeAtEhpRatio": 0.4 },
+                "note": "1막 극초반 전용 변형(해석). 퇴각 규칙은 2단계 검증에서 추가된 신규 제안." },
+        "T2": { "dps": 16 }
+      }
+    },
+    "raider_heavy": {
+      "nameKo": "중장 약탈자", "faction": "human", "phase": "siege", "ehp": 240,
+      "dps": 18, "damageType": "physical", "accuracy": 0.55, "fireRangeTiles": 20,
+      "standoffDistTiles": 16, "fieldCover": 0.4, "tags": ["giant"], "arrivalSec": 20,
+      "advance": { "afterSec": 0, "tilesPerSec": 0.25, "minDistTiles": 4 },
+      "defenseByTier": { "T3": { "physical": 90, "energy": 25 }, "T4": { "physical": 90, "energy": 25 } }
+    },
+    "purifier_drone": {
+      "nameKo": "정화 드론", "faction": "machine", "phase": "rush", "ehp": 35,
+      "dps": 10, "damageType": "thermal", "accuracy": 0.7, "fireRangeTiles": 5,
+      "startDistTiles": 18, "rushDelaySec": 8, "speedTilesPerSec": 4.0, "fieldCover": 0, "tags": ["rush"],
+      "swarmSize": [4, 6],
+      "defenseByTier": { "T4": { "physical": 30, "energy": 0 } }
+    },
+    "purifier_infantry": {
+      "nameKo": "보병기", "faction": "machine", "phase": "standoff", "ehp": 130,
+      "dps": 14, "damageType": "physical", "accuracy": 0.65, "fireRangeTiles": 20,
+      "standoffDistTiles": 15, "fieldCover": 0.35, "tags": ["cover"],
+      "defenseByTier": { "T4": { "physical": 120, "energy": 10 } }
+    },
+    "purifier_shielder": {
+      "nameKo": "차폐기", "faction": "machine", "phase": "standoff", "ehp": 80,
+      "dps": 8, "damageType": "thermal", "accuracy": 0.65, "fireRangeTiles": 20,
+      "standoffDistTiles": 15, "fieldCover": 0.35, "tags": ["shielder"],
+      "aura": { "track": "energy", "bonus": 60, "scope": "sameCluster" },
+      "defenseByTier": { "T4": { "physical": 20, "energy": 60 } }
+    },
+    "purifier_siege": {
+      "nameKo": "공성기", "faction": "machine", "phase": "siege", "ehp": 480,
+      "dps": 26, "damageType": "physical", "accuracy": 0.6, "fireRangeTiles": 22,
+      "standoffDistTiles": 16, "fieldCover": 0.3, "tags": ["giant"], "arrivalSec": 20,
+      "advance": { "afterSec": 0, "tilesPerSec": 0.25, "minDistTiles": 4 },
+      "turretPriorityTarget": true,
+      "defenseByTier": { "T4": { "physical": 140, "energy": 60 } }
+    }
+  },
+
+  "enemyAI": {
+    "stagingFanTiles": { "min": 10, "max": 16 },
+    "standoffScore": {
+      "coverWeight": 100, "losBonus": 30, "distancePenaltyPerTile": 5,
+      "crowdPenalty": 50, "crowdThreshold": 4, "crowdArea": "3x3", "pickFromTop": 3
+    },
+    "rush": { "delaySecRange": [12, 15], "abortPathToStraightRatio": 2.0 },
+    "giant": { "advanceTilesPerSec": 0.25, "minDistTiles": 4, "attacksCoverOrWalls": false },
+    "pressure": { "noLosTargetSec": 6, "advanceTiles": 2 },
+    "holdAngle": { "durationSec": 3, "reactionSec": 0.25 },
+    "morale": { "humanRetreatAtStrengthLoss": 0.6, "machinesRetreat": false, "dronesShutdownOnSiegeDestroyed": true },
+    "targeting": {
+      "assault":   ["rushWithin12Tiles", "fastestKill"],
+      "precision": ["giant", "shielder", "marksman", "fastestKillNonRusher"],
+      "shred":     ["largestCluster"],
+      "suppress":  ["rushCluster", "highestOutputCluster"]
+    }
+  },
+
+  "waves": {
+    "minPhasesPerRaid": 2,
+    "phases": {
+      "standoff": { "startSec": 0,        "shareRange": [0.55, 0.65], "marksmanFromAct1": 1 },
+      "rush":     { "startSecRange": [12, 15], "shareRange": [0.2, 0.3] },
+      "siege":    { "startSecRange": [20, 30], "shareRange": [0.1, 0.15], "fromStage": "act1Late" }
+    },
+    "adaptation": { "usage": "variantDrawWeightsOnly", "maxSameVariantStreak": 2 }
+  },
+
+  "gate": {
+    "designationTier": 0,
+    "requiredWhenClosed": true,
+    "closedBaseCheck": "flood fill from map edge (walls and doors block) cannot reach shelter hatch",
+    "openingWidthTiles": [1, 3],
+    "sealOtherOuterDoorsOnMuster": true,
+    "validation": {
+      "halfDiscRadiusTiles": 9,
+      "halfDiscRadiusRangeTiles": [8, 10],
+      "minOpenRatio": 0.4,
+      "excludeFromDenominator": ["naturalRock"],
+      "note": "v0.6 확정 규칙. 2단계 엣지 케이스 검증에서 보강 필요 항목이 확인됨 → docs/balance/combat_v06_rationale.md §7 참고."
+    },
+    "validationProposed": {
+      "status": "제안(미확정) — 2단계 검증 결과. 채택 시 validation을 대체한다.",
+      "halfDiscRadiusTiles": 9,
+      "minOpenRatio": 0.4,
+      "excludeFromDenominator": ["naturalRock", "outOfBounds"],
+      "minPassageWidthTiles": 3,
+      "openCountMethod": "morphologicalOpening",
+      "openCountMethodNote": "통행 가능 칸 중 '자신+8이웃이 모두 통행 가능'한 칸(침식)만 외부와 4방향 연결시킨 뒤 1칸 팽창. 폭 1~2 통로·기둥 밭은 0이 된다.",
+      "connectivity": "4-neighbor",
+      "connectivityNote": "경로탐색도 대각선 모서리 통과를 금지해 동일 규칙을 쓴다 (구현 규약).",
+      "minStagingDepthTiles": 10,
+      "minOpenTilesAbsolute": 45,
+      "minOpenTilesAbsoluteNote": "최대 웨이브 약 15기 × 밀집 규칙(3×3당 3기 이하) ≈ 45칸.",
+      "gateFrontReachMaxSteps": 3,
+      "maxDetourRatio": 2.0,
+      "detourSlackTiles": 6,
+      "singleOpening": true,
+      "revalidateOn": ["wallOrDoorBlueprintPlaced", "gateDesignated", "battleMuster"],
+      "onInvalidBlueprint": "rejectPlacementWithRedPreview",
+      "mapGenGuarantee": { "minNaturalPassageWidthTiles": 3 }
+    }
+  },
+
+  "fieldObjects": {
+    "barbedWire": { "nameKo": "철조망", "moveSpeedMultiplier": 0.5, "damage": 0, "isCover": false }
+  },
+
+  "turrets": {
+    "role": "assault", "utility": false,
+    "capBase": 2, "capPerColonists": 3, "capMax": 4,
+    "capNote": "상한 = capBase + floor(정착민 수 / capPerColonists), 최대 capMax"
+  },
+
+  "uxRules": {
+    "autoPauseEvents": ["colonistDowned", "giantArrived", "rushEnteredGate", "ammoDepleted"],
+    "mopUp": { "enemyStrengthBelowAllyRatio": 0.3, "speedMultiplier": 3 }
+  },
+
+  "tempoTargets": {
+    "baselineDuelTtkSec": [25, 30],
+    "baselineDuelNote": "동티어(T2)·사격 5·양측 엄폐 50%·카빈 1:1",
+    "defenderAdvantageMin": 2.0,
+    "waveFightSec": [25, 40],
+    "earlyFieldDuelTtkSec": [20, 30],
+    "earlyFieldNote": "1막 극초반: T1 권총 vs 부랑 약탈자, 양측 자연 엄폐(나무 30%)"
+  }
+}

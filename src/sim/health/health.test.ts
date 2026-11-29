@@ -181,10 +181,16 @@ describe('body parts', () => {
     expect(headDead.incapacitated).toBe(false);
     expect(headDead.incapacitationCauses).toEqual([]);
 
-    const torsoState = applyDamage(createHealthState(cfg), 'torso', 100, NO_TRAITS, cfg);
+    const torsoState = applyDamage(createHealthState(cfg), 'torso', maxHp('torso'), NO_TRAITS, cfg);
     const torsoDead = evaluateHealth(torsoState, NO_TRAITS, IDLE, cfg);
     expect(torsoDead.alive).toBe(false);
     expect(torsoDead.deathCauses).toEqual(['torsoDestroyed']);
+
+    // regression: the torso case must not depend on a literal damage amount (maxHp is a tunable value)
+    const torsoAlive = applyDamage(createHealthState(cfg), 'torso', maxHp('torso') - 1, NO_TRAITS, cfg);
+    expect(evaluateHealth(torsoAlive, NO_TRAITS, IDLE, cfg).alive).toBe(true);
+    const torsoOverkill = applyDamage(createHealthState(cfg), 'torso', maxHp('torso') * 2, NO_TRAITS, cfg);
+    expect(evaluateHealth(torsoOverkill, NO_TRAITS, IDLE, cfg).deathCauses).toEqual(['torsoDestroyed']);
   });
 
   it('destroyed eye/arm are permanent losses of sight/manipulation but not incapacitating by themselves', () => {

@@ -59,6 +59,8 @@ else
     ':(glob)src/**/types.ts'
     ':(glob)src/**/*.test.ts'
     ':(glob)src/data/**'
+    ':(glob)data/**'
+    ':(glob)tools/**'
     'package.json'
     'package-lock.json'
     'tsconfig.json'

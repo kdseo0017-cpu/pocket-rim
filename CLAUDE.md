@@ -53,15 +53,19 @@
   - `Math.random`, `Date.now` 등 비결정 요소를 직접 호출하지 않는다 (필요하면 인자로 주입).
 - **최소 계약:** 거대한 통합 엔티티(예: Pawn 전체 타입)를 미리 만들지 않는다. 각 도메인은 계산에 필요한 최소 상태만 받는다.
 - **밸런스 수치 분리:** 숫자 상수(HP, 가중치, 임계값, 배율, 시간)는 하드코딩하지 않고 `src/data/*Config.ts`에 둔다. 로직은 config 객체를 인자로 받는다.
+  - **전투·건강 수치의 SSOT는 `data/combat_constants.json`이다.** `src/data/*Config.ts`는 이 JSON을 import해 타입을 입힌다(숫자를 TS에 다시 적지 않는다). 수치를 바꾸면 `npm run balance`(Python 밸런스 회귀)도 통과시킨다.
 - **도메인 분리:** 건강(`sim/health`)에 무드·정신붕괴 로직을 섞지 않는다.
 - **테스트는 config에서 값을 유도한다:** 확정 스펙 값은 config 스펙 테스트 1곳에서만 고정하고, 나머지 테스트는 `cfg.parts.x.maxHp` 등으로 계산해 튜닝 값 변경에 깨지지 않게 한다.
 
 ## 디렉터리
 
 ```
+data/                전투·건강 수치 SSOT JSON (Claude 작성, 보호)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
 src/sim/<domain>/    types.ts (Claude, 보호), *.test.ts (Claude, 보호), 구현 (워커)
 scripts/worker.sh    DeepSeek 워커 실행기 (보호)
+tools/sim/           밸런스 시뮬레이터·정문 검증 프로토타입 (Claude 작성, 보호)
+docs/balance/        밸런스 근거 아카이브
 .github/workflows/   CI (보호)
 ```
 
@@ -70,6 +74,7 @@ scripts/worker.sh    DeepSeek 워커 실행기 (보호)
 ```bash
 npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict)
+npm run balance     # 전투 밸런스 회귀(혼합 최적성·극초반 페이싱) + 정문 검증 엣지 케이스
 TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
 ./scripts/worker.sh "$TASK"
 ```

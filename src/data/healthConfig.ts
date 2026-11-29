@@ -1,71 +1,76 @@
 import type { HealthConfig } from '../sim/health/types';
+import combat from '../../data/combat_constants.json';
 
 /**
  * Health balance data (Block 2-4).
  *
- * Confirmed spec values (do not change without a design decision):
+ * Numbers come from the single source of truth `data/combat_constants.json` (bodyParts, pain, blood).
+ * The Python balance simulator (`tools/sim/pocketrim_combat_sim.py`) reads the same file.
+ * Change numbers there, not here, then run `npm run balance && npm test && npm run typecheck`.
+ *
+ * Structural values that are NOT tunable numbers stay in this file:
  * - destroyed effects: head/torso => death, eye/arm/leg => permanent loss, leg => incapacitated
- * - bleed weights: eye 0, head 0.5, arm 1, leg 2, torso 3
- * - max blood loss 1500, incapacitated at 70% (1050)
+ * - capacities: eye => sight, arm => manipulation, leg => moving
  * - temperature illness lethal at 100%
  * - tough: -25% damage taken; berserker pain-shock grace 1.5h after combat
- *
- * Tunable values (MVP placeholders): maxHp, painPerLostHp, pain thresholds, blood recovery rates.
+ * (`src/data/combatConstants.test.ts` checks that the structural values agree with the JSON.)
  */
+const P = combat.bodyParts;
+
 export const HEALTH_CONFIG: HealthConfig = {
   parts: {
     eye: {
-      maxHp: 10,
-      bleedWeight: 0,
-      painPerLostHp: 1.5,
+      maxHp: P.eye.maxHp,
+      bleedWeight: P.eye.bleedWeight,
+      painPerLostHp: P.eye.painPerLostHp,
       destroyedEffect: 'permanentLoss',
       capacity: 'sight',
       incapacitatesWhenDestroyed: false,
     },
     head: {
-      maxHp: 25,
-      bleedWeight: 0.5,
-      painPerLostHp: 1.2,
+      maxHp: P.head.maxHp,
+      bleedWeight: P.head.bleedWeight,
+      painPerLostHp: P.head.painPerLostHp,
       destroyedEffect: 'death',
       capacity: null,
       incapacitatesWhenDestroyed: false,
     },
     torso: {
-      maxHp: 40,
-      bleedWeight: 3,
-      painPerLostHp: 1,
+      maxHp: P.torso.maxHp,
+      bleedWeight: P.torso.bleedWeight,
+      painPerLostHp: P.torso.painPerLostHp,
       destroyedEffect: 'death',
       capacity: null,
       incapacitatesWhenDestroyed: false,
     },
     arm: {
-      maxHp: 30,
-      bleedWeight: 1,
-      painPerLostHp: 1,
+      maxHp: P.arm.maxHp,
+      bleedWeight: P.arm.bleedWeight,
+      painPerLostHp: P.arm.painPerLostHp,
       destroyedEffect: 'permanentLoss',
       capacity: 'manipulation',
       incapacitatesWhenDestroyed: false,
     },
     leg: {
-      maxHp: 30,
-      bleedWeight: 2,
-      painPerLostHp: 1,
+      maxHp: P.leg.maxHp,
+      bleedWeight: P.leg.bleedWeight,
+      painPerLostHp: P.leg.painPerLostHp,
       destroyedEffect: 'permanentLoss',
       capacity: 'moving',
       incapacitatesWhenDestroyed: true,
     },
   },
   blood: {
-    maxBloodLoss: 1500,
-    incapacitationRatio: 0.7,
-    naturalRecoveryPerHour: 50,
-    bedRestRecoveryMultiplier: 2,
+    maxBloodLoss: combat.blood.maxBloodLoss,
+    incapacitationRatio: combat.blood.incapacitationRatio,
+    naturalRecoveryPerHour: combat.blood.naturalRecoveryPerHour,
+    bedRestRecoveryMultiplier: combat.blood.bedRestRecoveryMultiplier,
   },
   pain: {
     thresholds: {
-      minor: 5,
-      moderate: 20,
-      extreme: 40,
+      minor: combat.pain.thresholds.minor,
+      moderate: combat.pain.thresholds.moderate,
+      extreme: combat.pain.thresholds.extreme,
     },
   },
   temperature: {

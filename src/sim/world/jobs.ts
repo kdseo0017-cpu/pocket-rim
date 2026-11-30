@@ -263,19 +263,22 @@ function blueprintCandidates(
 
     const missing = getMissingCost(blueprint, config.build);
     let resource: ResourceId | null = null;
-    for (const candidate of RESOURCE_IDS) {
-      if ((missing[candidate] ?? 0) > 0) {
+    let amount = 0;
+    if (hatchOk) {
+      for (const candidate of RESOURCE_IDS) {
+        const candidateMissing = missing[candidate] ?? 0;
+        if (candidateMissing <= 0) continue;
+        const available = (world.storage[candidate] ?? 0) - (claims[candidate] ?? 0);
+        if (available < 1) continue;
         resource = candidate;
+        amount = Math.min(candidateMissing, config.work.carryCapacity, available);
         break;
       }
     }
+    const fullyDelivered = RESOURCE_IDS.every((candidate) => (missing[candidate] ?? 0) <= 0);
 
     const layerIndex = STRUCTURE_LAYERS.indexOf(config.build.structures[blueprint.kind].layer);
     if (resource !== null) {
-      if (!hatchOk) continue;
-      const available = (world.storage[resource] ?? 0) - (claims[resource] ?? 0);
-      if (available < 1) continue;
-      const amount = Math.min(missing[resource] ?? 0, config.work.carryCapacity, available);
       out.push({
         kind: 'deliver',
         workType,
@@ -290,7 +293,7 @@ function blueprintCandidates(
         itemSeq: 0,
         distance: distanceTo(blueprint.tile),
       });
-    } else {
+    } else if (fullyDelivered) {
       const level = skills?.[config.work.construction.skill] ?? 0;
       if (level < config.build.structures[blueprint.kind].skillHurdle) continue;
       out.push({

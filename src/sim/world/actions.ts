@@ -170,6 +170,10 @@ function arriveDeliver(
   config: SimConfig,
 ): WorldState {
   if (job.stage === 'toStorage') {
+    const start = tileOf(world, colonistId);
+    const goals = passableNeighbours(world.map, job.target, config);
+    const path = findPathToAny(world.nav, start, goals);
+    if (path.length === 0 && !goals.includes(start)) return cancelJob(world, colonistId);
     const stored = world.storage[job.resource] ?? 0;
     const take = Math.min(job.amount, stored);
     if (!(take > 0)) return cancelJob(world, colonistId);
@@ -179,12 +183,7 @@ function arriveDeliver(
       carryById: { ...world.carryById, [colonistId]: { resource: job.resource, amount: take } },
     };
     result = setJob(result, colonistId, { ...job, amount: take, stage: 'toSite' });
-    const goals = passableNeighbours(result.map, job.target, config);
-    return setMovementPath(
-      result,
-      colonistId,
-      findPathToAny(result.nav, tileOf(result, colonistId), goals),
-    );
+    return setMovementPath(result, colonistId, path);
   }
 
   const carry = world.carryById[colonistId] ?? null;
@@ -206,6 +205,9 @@ function arriveHaul(
   if (job.stage === 'toItem') {
     const item = world.items[job.itemId];
     if (item === undefined) return cancelJob(world, colonistId);
+    const start = tileOf(world, colonistId);
+    const path = findPathToAny(world.nav, start, [world.map.hatchIndex]);
+    if (path.length === 0 && start !== world.map.hatchIndex) return cancelJob(world, colonistId);
     const take = Math.min(item.amount, config.work.carryCapacity);
     const remaining = item.amount - take;
     let items: Record<ItemId, GroundItem> = { ...world.items };
@@ -221,11 +223,7 @@ function arriveHaul(
     };
     result = releaseReservation(result, 'item:' + job.itemId);
     result = setJob(result, colonistId, { ...job, reservedKey: null, stage: 'toStorage' });
-    return setMovementPath(
-      result,
-      colonistId,
-      findPathToAny(result.nav, tileOf(result, colonistId), [result.map.hatchIndex]),
-    );
+    return setMovementPath(result, colonistId, path);
   }
 
   const carry = world.carryById[colonistId] ?? null;

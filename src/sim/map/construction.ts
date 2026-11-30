@@ -110,7 +110,10 @@ export function undoLastPlacement(map: MapState): CancelBlueprintsResult {
     }
   }
 
-  if (cancelled.length === 0 && map.lastPlacement.length === 0) return { map, cancelled };
+  if (cancelled.length === 0) {
+    if (map.lastPlacement.length === 0) return { map, cancelled };
+    return { map: { ...map, lastPlacement: [] }, cancelled };
+  }
   return { map: { ...map, blueprints, lastPlacement: [] }, cancelled };
 }
 

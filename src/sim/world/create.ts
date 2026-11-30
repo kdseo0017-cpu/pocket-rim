@@ -27,13 +27,20 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
   const generated = generateMap(streams.mapGen, config.map);
   let mapRng = generated.rng;
 
+  const map: MapState = {
+    ...generated.map,
+    ...computeRooms(generated.map, config.map, config.build),
+    gridDirty: false,
+  };
+  const nav = buildNav(map, config);
+
   let world: WorldState = {
     tick: 0,
     paused: false,
     speed: config.world.speedOptions[0] ?? 0,
     rng: { ...streams, mapGen: mapRng },
-    map: generated.map,
-    nav: buildNav(generated.map, config),
+    map,
+    nav,
     colonistIds: [],
     nextColonistSeq: 1,
     positionById: {},
@@ -60,7 +67,7 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     const spawned = spawnColonist(
       world,
       {
-        position: centerOfTile(generated.map.width, generated.map.hatchIndex),
+        position: centerOfTile(map.width, map.hatchIndex),
         skills: levels,
         health: createHealthState(config.health),
       },
@@ -69,18 +76,7 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     world = spawned.world;
   }
 
-  const map: MapState = {
-    ...world.map,
-    ...computeRooms(world.map, config.map, config.build),
-    gridDirty: false,
-  };
-
-  return {
-    ...world,
-    rng: { ...world.rng, mapGen: mapRng },
-    map,
-    nav: buildNav(map, config),
-  };
+  return { ...world, rng: { ...world.rng, mapGen: mapRng } };
 }
 
 /** WLD-21. Adds the new colonist to every table with default priorities and no job / carry. */

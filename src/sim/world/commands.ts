@@ -53,7 +53,7 @@ function applyMoveColonist(world: WorldState, command: Extract<SimCommand, { typ
     reject(world, command.type, 'colonistUnavailable', events);
     return world;
   }
-  if (x < 0 || y < 0 || x >= world.map.width || y >= world.map.height) {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= world.map.width || y >= world.map.height) {
     reject(world, command.type, 'outOfBounds', events);
     return world;
   }
@@ -63,7 +63,8 @@ function applyMoveColonist(world: WorldState, command: Extract<SimCommand, { typ
     return world;
   }
   const colonistTile = tileOf(world, colonistId);
-  if (world.nav.regionByTile[goal] !== world.nav.regionByTile[colonistTile]) {
+  const region = world.nav.regionByTile[colonistTile] ?? -1;
+  if (region < 0 || world.nav.regionByTile[goal] !== region) {
     reject(world, command.type, 'unreachable', events);
     return world;
   }

@@ -1,58 +1,73 @@
 import type { HealthConfig } from '../sim/health/types';
 
 /**
- * Health balance data (Block 2-4).
+ * Health balance data (Block 2-4). SSOT: `docs/spec/health.md` §6.
  *
- * Confirmed spec values (do not change without a design decision):
+ * [F] Confirmed spec values (do not change without a design decision):
  * - destroyed effects: head/torso => death, eye/arm/leg => permanent loss, leg => incapacitated
+ * - capacities: eye => sight, head => consciousness, arm => manipulation, leg => moving
  * - bleed weights: eye 0, head 0.5, arm 1, leg 2, torso 3
  * - max blood loss 1500, incapacitated at 70% (1050)
  * - temperature illness lethal at 100%
- * - tough: -25% damage taken; berserker pain-shock grace 1.5h after combat
+ * - tough: -25% damage taken
+ * - vagrant raider retreat at 60% of the incapacitation thresholds (OQ-009)
  *
- * Tunable values (MVP placeholders): maxHp, painPerLostHp, pain thresholds, blood recovery rates.
+ * [T] Tunable initial values (GDD v0.9, decided 2026-11-30):
+ * - part maxHp 15/40/120/60/60 (OQ-001), pain weights 2.0/1.5/1.0/0.8/0.8 (OQ-002)
+ * - pain thresholds 25/50/90 (OQ-003), moderate pain penalty -10% accuracy / -10% move speed (OQ-013)
+ * - hit distribution exposed/covered (OQ-006): eye 5/1, head 10/4, torso 45/55, arm 20/30, leg 20/10 (%)
+ * - berserker grace 1.5h, range 1~2h (OQ-014)
+ * - heavy raider health scale x2.5 (OQ-009)
+ * - blood recovery 50/h, bed x2 (OQ-015, range undecided)
+ *
+ * Machine damage stages (HLT-26, OQ-007) are added before week 4.
  */
 export const HEALTH_CONFIG: HealthConfig = {
   parts: {
     eye: {
-      maxHp: 10,
+      maxHp: 15,
       bleedWeight: 0,
-      painPerLostHp: 1.5,
+      painPerLostHp: 2.0,
       destroyedEffect: 'permanentLoss',
       capacity: 'sight',
       incapacitatesWhenDestroyed: false,
+      hitWeight: { exposed: 0.05, covered: 0.01 },
     },
     head: {
-      maxHp: 25,
+      maxHp: 40,
       bleedWeight: 0.5,
-      painPerLostHp: 1.2,
+      painPerLostHp: 1.5,
       destroyedEffect: 'death',
-      capacity: null,
+      capacity: 'consciousness',
       incapacitatesWhenDestroyed: false,
+      hitWeight: { exposed: 0.1, covered: 0.04 },
     },
     torso: {
-      maxHp: 40,
+      maxHp: 120,
       bleedWeight: 3,
-      painPerLostHp: 1,
+      painPerLostHp: 1.0,
       destroyedEffect: 'death',
       capacity: null,
       incapacitatesWhenDestroyed: false,
+      hitWeight: { exposed: 0.45, covered: 0.55 },
     },
     arm: {
-      maxHp: 30,
+      maxHp: 60,
       bleedWeight: 1,
-      painPerLostHp: 1,
+      painPerLostHp: 0.8,
       destroyedEffect: 'permanentLoss',
       capacity: 'manipulation',
       incapacitatesWhenDestroyed: false,
+      hitWeight: { exposed: 0.2, covered: 0.3 },
     },
     leg: {
-      maxHp: 30,
+      maxHp: 60,
       bleedWeight: 2,
-      painPerLostHp: 1,
+      painPerLostHp: 0.8,
       destroyedEffect: 'permanentLoss',
       capacity: 'moving',
       incapacitatesWhenDestroyed: true,
+      hitWeight: { exposed: 0.2, covered: 0.1 },
     },
   },
   blood: {
@@ -63,9 +78,13 @@ export const HEALTH_CONFIG: HealthConfig = {
   },
   pain: {
     thresholds: {
-      minor: 5,
-      moderate: 20,
-      extreme: 40,
+      minor: 25,
+      moderate: 50,
+      extreme: 90,
+    },
+    moderatePenalty: {
+      accuracy: 0.1,
+      moveSpeed: 0.1,
     },
   },
   temperature: {
@@ -78,5 +97,11 @@ export const HEALTH_CONFIG: HealthConfig = {
     berserker: {
       painShockGraceHours: 1.5,
     },
+  },
+  enemyScaling: {
+    heavyRaider: 2.5,
+  },
+  enemyRetreat: {
+    vagrancyThresholdRatio: 0.6,
   },
 };

@@ -15,21 +15,29 @@ import {
   deactivateShelter,
   dismissBattleFormation,
   getActiveOrders,
+  getEffectiveFoodPolicy,
   getPowerSavingReservations,
   musterBattleFormation,
   refreshShelterZone,
   registerManualOnReservation,
   removeSafeZoneTiles,
   repositionDeployedColonist,
+  setColonistDrafted,
+  setRationOverride,
 } from './index';
+import { ORDER_IDS } from './types';
 import type {
   BattleFormationState,
+  DeployedColonist,
+  FoodPolicy,
   GridTileKind,
   MusterCandidate,
+  MusterGear,
   OrdersApi,
   OrdersGrid,
   OrdersState,
   PowerDevice,
+  RationOverrideState,
   ScheduleState,
   ShelterState,
   TilePos,
@@ -191,6 +199,9 @@ const DEVICES: readonly PowerDevice[] = [
   { id: 'lamp2', kind: 'lamp' },
 ];
 const off = (deviceId: string) => ({ deviceId, target: 'off' as const });
+const on = (deviceId: string) => ({ deviceId, target: 'on' as const });
+/** Device ids the order cuts off for DEVICES (everything but cooler/heater), in input order. */
+const CUT = ['lamp1', 'bench', 'lamp2'];
 
 // --- battle formation -------------------------------------------------------
 
@@ -199,8 +210,17 @@ function presetOf(slots: Record<string, TilePos>): BattleFormationState {
   for (const [id, tile] of Object.entries(slots)) s = assignFormationSlot(s, id, tile);
   return s;
 }
-const fit = (id: string): MusterCandidate => ({ id, isPatient: false });
-const patient = (id: string): MusterCandidate => ({ id, isPatient: true });
+const fit = (id: string): MusterCandidate => ({ id, isPatient: false, hasCombatOutfit: true });
+const patient = (id: string): MusterCandidate => ({ id, isPatient: true, hasCombatOutfit: true });
+/** Fit colonist with no combat outfit preset. */
+const plain = (id: string): MusterCandidate => ({ id, isPatient: false, hasCombatOutfit: false });
+const LOCKER: MusterGear = { hasCombatLocker: true };
+const NO_LOCKER: MusterGear = { hasCombatLocker: false };
+const dep = (colonistId: string, tile: TilePos, needsGearSwap = true): DeployedColonist => ({
+  colonistId,
+  tile,
+  needsGearSwap,
+});
 
 // ---------------------------------------------------------------------------
 
@@ -214,7 +234,9 @@ describe('contract & config', () => {
       powerSaving: 'power',
       battleFormation: 'combat',
       shelter: 'safety',
+      rationOverride: 'food',
     });
+    expect(ORDER_IDS).toEqual(['emergencyWork', 'powerSaving', 'battleFormation', 'shelter', 'rationOverride']);
     expect([...cfg.powerSaving.exemptDeviceKinds].sort()).toEqual(['cooler', 'heater']);
     expect(typeof EMERGENCY).toBe('string');
     expect(EMERGENCY.length).toBeGreaterThan(0);
@@ -226,9 +248,10 @@ describe('aggregate state', () => {
     const s: OrdersState = createOrdersState();
     expect(s).toEqual({
       emergencyWork: { active: false, previousPresetId: null },
-      powerSaving: { active: false, manualOnExemptions: [] },
-      battleFormation: { preset: [], active: false, deployment: [] },
+      powerSaving: { active: false, manualOnExemptions: [], cutOffDeviceIds: [] },
+      battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
       shelter: { active: false, mode: 'auto', safeZone: [] },
+      rationOverride: { mode: 'none' },
     });
     expect(getActiveOrders(s)).toEqual([]);
   });
@@ -239,9 +262,20 @@ describe('aggregate state', () => {
       ...base,
       shelter: activateShelter(base.shelter, ROOM),
       emergencyWork: activateEmergencyWork(base.emergencyWork, { activePresetId: 'day' }, cfg).state,
-      battleFormation: musterBattleFormation(base.battleFormation, []),
+      battleFormation: musterBattleFormation(base.battleFormation, [], LOCKER),
     };
     expect(getActiveOrders(s)).toEqual(['emergencyWork', 'battleFormation', 'shelter']);
+
+    const fed: OrdersState = { ...s, rationOverride: setRationOverride(base.rationOverride, 'survival') };
+    expect(getActiveOrders(fed)).toEqual(['emergencyWork', 'battleFormation', 'shelter', 'rationOverride']);
+    const released: OrdersState = { ...fed, rationOverride: setRationOverride(fed.rationOverride, 'none') };
+    expect(getActiveOrders(released)).toEqual(['emergencyWork', 'battleFormation', 'shelter']);
+  });
+
+  it('individual drafts alone do not make the battle formation order active', () => {
+    const base = createOrdersState();
+    const s: OrdersState = { ...base, battleFormation: setColonistDrafted(base.battleFormation, 'a', true) };
+    expect(getActiveOrders(s)).toEqual([]);
   });
 });
 
@@ -297,14 +331,14 @@ describe('2. power saving (power)', () => {
 
   it('activation reserves switch-OFF for every electric device except cooler/heater, in input order', () => {
     const r = activatePowerSaving(idle, DEVICES, cfg);
-    expect(r.state).toEqual({ active: true, manualOnExemptions: [] });
+    expect(r.state).toEqual({ active: true, manualOnExemptions: [], cutOffDeviceIds: CUT });
     expect(r.reservations).toEqual([off('lamp1'), off('bench'), off('lamp2')]);
   });
 
   it('a manual ON reservation while active exempts that device from the cutoff', () => {
     const on = activatePowerSaving(idle, DEVICES, cfg).state;
     const s = registerManualOnReservation(on, 'bench');
-    expect(s).toEqual({ active: true, manualOnExemptions: ['bench'] });
+    expect(s).toEqual({ active: true, manualOnExemptions: ['bench'], cutOffDeviceIds: ['lamp1', 'lamp2'] });
     expect(getPowerSavingReservations(s, DEVICES, cfg)).toEqual([off('lamp1'), off('lamp2')]);
   });
 
@@ -330,24 +364,61 @@ describe('2. power saving (power)', () => {
   it('deactivation clears exemptions; an inactive order demands no cutoff', () => {
     let s = activatePowerSaving(idle, DEVICES, cfg).state;
     s = registerManualOnReservation(s, 'bench');
-    const offState = deactivatePowerSaving(s);
-    expect(offState).toEqual({ active: false, manualOnExemptions: [] });
+    const offState = deactivatePowerSaving(s).state;
+    expect(offState).toEqual({ active: false, manualOnExemptions: [], cutOffDeviceIds: [] });
     expect(getPowerSavingReservations(offState, DEVICES, cfg)).toEqual([]);
-    expect(deactivatePowerSaving(offState)).toEqual(offState);
+    expect(deactivatePowerSaving(offState)).toEqual({ state: offState, reservations: [] });
 
     const reactivated = activatePowerSaving(offState, DEVICES, cfg);
     expect(reactivated.reservations).toEqual([off('lamp1'), off('bench'), off('lamp2')]);
+    expect(reactivated.state.cutOffDeviceIds).toEqual(CUT);
+  });
+
+  it('deactivation reserves switch-ON for every device the order cut off, in cutoff order (ORD-25)', () => {
+    const r = deactivatePowerSaving(activatePowerSaving(idle, DEVICES, cfg).state);
+    expect(r.state).toEqual({ active: false, manualOnExemptions: [], cutOffDeviceIds: [] });
+    expect(r.reservations).toEqual([on('lamp1'), on('bench'), on('lamp2')]);
+  });
+
+  it('manually exempted devices are already on: no duplicate restore reservation', () => {
+    let s = activatePowerSaving(idle, DEVICES, cfg).state;
+    s = registerManualOnReservation(s, 'lamp2');
+    s = registerManualOnReservation(s, 'lamp1');
+    expect(s.cutOffDeviceIds).toEqual(['bench']);
+    expect(deactivatePowerSaving(s).reservations).toEqual([on('bench')]);
+  });
+
+  it('temperature devices are never cut off, so never restored, even with a manual ON reservation', () => {
+    const s = registerManualOnReservation(activatePowerSaving(idle, DEVICES, cfg).state, 'cool1');
+    expect(s.manualOnExemptions).toEqual(['cool1']);
+    expect(s.cutOffDeviceIds).toEqual(CUT);
+    expect(deactivatePowerSaving(s).reservations).toEqual([on('lamp1'), on('bench'), on('lamp2')]);
+  });
+
+  it('the cutoff list is fixed at activation; devices passed later are not restored by this order', () => {
+    const s = activatePowerSaving(idle, DEVICES, cfg).state;
+    const more: readonly PowerDevice[] = [...DEVICES, { id: 'lamp3', kind: 'lamp' }];
+    // the current demand covers the new device ...
+    expect(getPowerSavingReservations(s, more, cfg)).toEqual([off('lamp1'), off('bench'), off('lamp2'), off('lamp3')]);
+    // ... and a repeated activation changes nothing
+    expect(activatePowerSaving(s, more, cfg)).toEqual({ state: s, reservations: [] });
+    expect(deactivatePowerSaving(s).reservations).toEqual([on('lamp1'), on('bench'), on('lamp2')]);
   });
 
   it('does not mutate inputs', () => {
     const s = deepFreeze({ ...idle, manualOnExemptions: [...idle.manualOnExemptions] });
     const devices = deepFreeze(DEVICES.map((d) => ({ ...d })));
     const on = activatePowerSaving(s, devices, cfg);
-    const frozenOn = deepFreeze({ ...on.state, manualOnExemptions: [...on.state.manualOnExemptions] });
+    const frozenOn = deepFreeze({
+      ...on.state,
+      manualOnExemptions: [...on.state.manualOnExemptions],
+      cutOffDeviceIds: [...on.state.cutOffDeviceIds],
+    });
     expect(() => registerManualOnReservation(frozenOn, 'bench')).not.toThrow();
     expect(() => deactivatePowerSaving(frozenOn)).not.toThrow();
     expect(s).toEqual(idle);
     expect(frozenOn.manualOnExemptions).toEqual([]);
+    expect(frozenOn.cutOffDeviceIds).toEqual(CUT);
   });
 });
 
@@ -366,53 +437,63 @@ describe('3. battle formation muster (combat)', () => {
     expect(clearFormationSlot(s, 'nobody')).toEqual(s);
     expect(s.active).toBe(false);
     expect(s.deployment).toEqual([]);
+    expect(s.drafted).toEqual([]);
   });
 
   it('muster drafts everyone with a slot to their kill-zone tile, skipping patients and unassigned recruits', () => {
     const s = presetOf(PRESET);
     // d, a: fit + slot => deployed; b: patient; n: new recruit with no slot; c: has a slot but is not present.
-    const m = musterBattleFormation(s, [fit('d'), fit('a'), patient('b'), fit('n')]);
+    const m = musterBattleFormation(s, [fit('d'), fit('a'), patient('b'), fit('n')], LOCKER);
     expect(m.active).toBe(true);
-    expect(m.deployment).toEqual([
-      { colonistId: 'd', tile: p(4, 1) },
-      { colonistId: 'a', tile: p(1, 1) },
-    ]);
+    expect(m.deployment).toEqual([dep('d', p(4, 1)), dep('a', p(1, 1))]);
+    expect(m.drafted).toEqual(['d', 'a']);
     expect(m.preset).toEqual(s.preset);
   });
 
-  it('after muster a deployed colonist can be moved by hand; the preset stays fixed', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('d')]);
+  it('muster always routes through the combat locker gear swap when a locker and an outfit exist (ORD-36)', () => {
+    const s = presetOf(PRESET);
+    const m = musterBattleFormation(s, [fit('a'), plain('b')], LOCKER);
+    // a: locker + outfit => swap first; b: no combat outfit preset => swap skipped automatically
+    expect(m.deployment).toEqual([dep('a', p(1, 1), true), dep('b', p(2, 1), false)]);
+
+    // no combat locker in the base => nobody swaps
+    const bare = musterBattleFormation(s, [fit('a'), plain('b')], NO_LOCKER);
+    expect(bare.deployment).toEqual([dep('a', p(1, 1), false), dep('b', p(2, 1), false)]);
+    expect(bare.drafted).toEqual(['a', 'b']);
+  });
+
+  it('after muster a deployed colonist can be moved by hand, which cancels its gear swap; the preset stays fixed', () => {
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('d')], LOCKER);
     const moved = repositionDeployedColonist(m, 'a', p(9, 9));
-    expect(moved.deployment).toEqual([
-      { colonistId: 'a', tile: p(9, 9) },
-      { colonistId: 'd', tile: p(4, 1) },
-    ]);
+    expect(moved.deployment).toEqual([dep('a', p(9, 9), false), dep('d', p(4, 1), true)]);
     expect(moved.preset).toEqual(m.preset);
+    expect(moved.drafted).toEqual(m.drafted);
 
     // re-mustering while active keeps the manual position
-    expect(musterBattleFormation(moved, [fit('a'), fit('d')])).toEqual(moved);
+    expect(musterBattleFormation(moved, [fit('a'), fit('d')], LOCKER)).toEqual(moved);
   });
 
   it('cannot reposition colonists that are not deployed, or before muster', () => {
     const s = presetOf(PRESET);
     expect(repositionDeployedColonist(s, 'a', p(9, 9))).toEqual(s);
-    const m = musterBattleFormation(s, [fit('a'), patient('b')]);
+    const m = musterBattleFormation(s, [fit('a'), patient('b')], LOCKER);
     expect(repositionDeployedColonist(m, 'b', p(9, 9))).toEqual(m);
     expect(repositionDeployedColonist(m, 'n', p(9, 9))).toEqual(m);
   });
 
-  it('dismiss clears the deployment but keeps the preset; the next muster starts from the preset again', () => {
-    const m = repositionDeployedColonist(musterBattleFormation(presetOf(PRESET), [fit('a')]), 'a', p(9, 9));
+  it('dismiss clears the deployment and every draft flag but keeps the preset; the next muster starts from the preset again', () => {
+    const m = repositionDeployedColonist(musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER), 'a', p(9, 9));
     const d = dismissBattleFormation(m);
-    expect(d).toEqual({ preset: m.preset, active: false, deployment: [] });
+    expect(d).toEqual({ preset: m.preset, active: false, deployment: [], drafted: [] });
     expect(dismissBattleFormation(d)).toEqual(d);
-    expect(musterBattleFormation(d, [fit('a')]).deployment).toEqual([{ colonistId: 'a', tile: p(1, 1) }]);
+    expect(musterBattleFormation(d, [fit('a')], LOCKER).deployment).toEqual([dep('a', p(1, 1))]);
   });
 
   it('editing the preset while mustered does not move deployed colonists', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a')]);
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER);
     const edited = assignFormationSlot(m, 'a', p(7, 7));
     expect(edited.deployment).toEqual(m.deployment);
+    expect(edited.drafted).toEqual(m.drafted);
     expect(edited.active).toBe(true);
     expect(edited.preset[0]).toEqual({ colonistId: 'a', tile: p(7, 7) });
   });
@@ -420,12 +501,63 @@ describe('3. battle formation muster (combat)', () => {
   it('does not mutate inputs', () => {
     const s = deepFreeze(presetOf(PRESET));
     const roster = deepFreeze([fit('a'), patient('b')]);
-    const m = deepFreeze(musterBattleFormation(s, roster));
+    const gear = deepFreeze({ ...LOCKER });
+    const m = deepFreeze(musterBattleFormation(s, roster, gear));
     expect(() => repositionDeployedColonist(m, 'a', p(0, 0))).not.toThrow();
     expect(() => assignFormationSlot(m, 'z', p(0, 0))).not.toThrow();
     expect(() => clearFormationSlot(m, 'a')).not.toThrow();
     expect(() => dismissBattleFormation(m)).not.toThrow();
-    expect(m.deployment).toEqual([{ colonistId: 'a', tile: p(1, 1) }]);
+    expect(() => setColonistDrafted(m, 'a', false)).not.toThrow();
+    expect(() => setColonistDrafted(m, 'z', true)).not.toThrow();
+    expect(m.deployment).toEqual([dep('a', p(1, 1))]);
+    expect(m.drafted).toEqual(['a']);
+  });
+});
+
+describe('3. battle formation — single draft flag & individual toggle (ORD-38)', () => {
+  const PRESET = { a: p(1, 1), b: p(2, 1) };
+  const idle = createOrdersState().battleFormation;
+
+  it('the individual toggle drafts / undrafts one colonist without mustering', () => {
+    const one = setColonistDrafted(idle, 'x', true);
+    expect(one).toEqual({ ...idle, drafted: ['x'] });
+    expect(one.active).toBe(false);
+    expect(setColonistDrafted(one, 'x', true)).toEqual(one); // already drafted => unchanged
+    expect(setColonistDrafted(one, 'y', false)).toEqual(one); // not drafted => unchanged
+    expect(setColonistDrafted(one, 'x', false)).toEqual(idle);
+  });
+
+  it('muster turns the flag ON for every deployed colonist and keeps earlier individual drafts', () => {
+    let s = presetOf(PRESET);
+    s = setColonistDrafted(s, 'x', true); // individually drafted, no preset slot
+    s = setColonistDrafted(s, 'b', true); // individually drafted, has a slot
+    const m = musterBattleFormation(s, [fit('a'), fit('b'), fit('x')], LOCKER);
+    expect(m.deployment).toEqual([dep('a', p(1, 1)), dep('b', p(2, 1))]);
+    expect(m.drafted).toEqual(['x', 'b', 'a']);
+  });
+
+  it('undrafting a mustered colonist also removes it from the deployment; the order stays active', () => {
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('b')], LOCKER);
+    const s = setColonistDrafted(m, 'a', false);
+    expect(s.active).toBe(true);
+    expect(s.drafted).toEqual(['b']);
+    expect(s.deployment).toEqual([dep('b', p(2, 1))]);
+    expect(s.preset).toEqual(m.preset);
+  });
+
+  it('drafting during a muster adds the flag only (no tile is assigned)', () => {
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER);
+    const s = setColonistDrafted(m, 'b', true);
+    expect(s.drafted).toEqual(['a', 'b']);
+    expect(s.deployment).toEqual(m.deployment);
+    expect(s.active).toBe(true);
+  });
+
+  it('dismissing the muster turns every flag OFF, including individual drafts', () => {
+    let s = setColonistDrafted(presetOf(PRESET), 'x', true);
+    s = musterBattleFormation(s, [fit('a')], LOCKER);
+    expect(s.drafted).toEqual(['x', 'a']);
+    expect(dismissBattleFormation(s).drafted).toEqual([]);
   });
 });
 
@@ -532,5 +664,47 @@ describe('4. shelter in place (safety) — auto vs manual lock', () => {
     expect(() => activateShelter(frozen, ROOM)).not.toThrow();
     expect(() => refreshShelterZone(frozen, ROOM_WITH_DOOR)).not.toThrow();
     expect(frozen).toEqual(auto);
+  });
+});
+
+
+describe('5. ration override (food)', () => {
+  const idle: RationOverrideState = createOrdersState().rationOverride;
+  const POLICIES: readonly FoodPolicy[] = ['feast', 'standard', 'survival'];
+
+  it('feast and survival are one mutually exclusive order; none releases it (ORD-50~52)', () => {
+    const feast = setRationOverride(idle, 'feast');
+    expect(feast).toEqual({ mode: 'feast' });
+    const survival = setRationOverride(feast, 'survival'); // pressing the other button switches directly
+    expect(survival).toEqual({ mode: 'survival' });
+    expect(setRationOverride(survival, 'feast')).toEqual({ mode: 'feast' });
+    expect(setRationOverride(survival, 'survival')).toEqual(survival);
+    expect(setRationOverride(survival, 'none')).toEqual({ mode: 'none' });
+    expect(setRationOverride(idle, 'none')).toEqual(idle);
+  });
+
+  it('read-time override: feast / survival win over every personal policy; none returns the personal one', () => {
+    const feast = setRationOverride(idle, 'feast');
+    const survival = setRationOverride(idle, 'survival');
+    for (const personal of POLICIES) {
+      expect(getEffectiveFoodPolicy(personal, idle)).toBe(personal);
+      expect(getEffectiveFoodPolicy(personal, feast)).toBe('feast');
+      expect(getEffectiveFoodPolicy(personal, survival)).toBe('survival');
+    }
+  });
+
+  it('releasing returns everyone to their untouched personal policy at once', () => {
+    const personal: Record<string, FoodPolicy> = { a: 'standard', b: 'survival', c: 'feast' };
+    const released = setRationOverride(setRationOverride(idle, 'feast'), 'none');
+    for (const [id, policy] of Object.entries(personal)) {
+      expect(getEffectiveFoodPolicy(policy, released)).toBe(personal[id]);
+    }
+  });
+
+  it('does not mutate inputs', () => {
+    const frozen = deepFreeze({ ...idle });
+    expect(() => setRationOverride(frozen, 'survival')).not.toThrow();
+    expect(() => getEffectiveFoodPolicy('standard', frozen)).not.toThrow();
+    expect(frozen).toEqual(idle);
   });
 });

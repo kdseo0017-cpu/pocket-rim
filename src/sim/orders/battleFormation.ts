@@ -4,13 +4,15 @@
  * A single fixed peacetime preset maps colonists to kill-zone tiles. Muster drafts
  * every present, non-patient colonist that has a preset slot, skipping unassigned
  * recruits. Deployed tiles can be repositioned by hand while the order is active.
+ * One draft flag per colonist is shared with the individual draft toggle (ORD-38).
  */
 
 import type {
   BattleFormationState,
   ColonistId,
-  FormationSlot,
+  DeployedColonist,
   MusterCandidate,
+  MusterGear,
   TilePos,
 } from './types';
 
@@ -57,6 +59,7 @@ export function clearFormationSlot(
 export function musterBattleFormation(
   state: BattleFormationState,
   colonists: readonly MusterCandidate[],
+  gear: MusterGear,
 ): BattleFormationState {
   if (state.active) {
     return state;
@@ -67,7 +70,7 @@ export function musterBattleFormation(
     presetTileByColonist.set(slot.colonistId, slot.tile);
   }
 
-  const deployment: FormationSlot[] = [];
+  const deployment: DeployedColonist[] = [];
   for (const candidate of colonists) {
     if (candidate.isPatient) {
       continue;
@@ -76,10 +79,21 @@ export function musterBattleFormation(
     if (tile === undefined) {
       continue;
     }
-    deployment.push({ colonistId: candidate.id, tile: copyTile(tile) });
+    deployment.push({
+      colonistId: candidate.id,
+      tile: copyTile(tile),
+      needsGearSwap: gear.hasCombatLocker && candidate.hasCombatOutfit,
+    });
   }
 
-  return { ...state, active: true, deployment };
+  const drafted = [...state.drafted];
+  for (const entry of deployment) {
+    if (!drafted.includes(entry.colonistId)) {
+      drafted.push(entry.colonistId);
+    }
+  }
+
+  return { ...state, active: true, deployment, drafted };
 }
 
 export function repositionDeployedColonist(
@@ -91,13 +105,13 @@ export function repositionDeployedColonist(
     return state;
   }
 
-  const index = state.deployment.findIndex((slot) => slot.colonistId === colonistId);
+  const index = state.deployment.findIndex((entry) => entry.colonistId === colonistId);
   if (index === -1) {
     return state;
   }
 
-  const deployment = state.deployment.map((slot, slotIndex) =>
-    slotIndex === index ? { ...slot, tile: copyTile(tile) } : slot,
+  const deployment = state.deployment.map((entry, entryIndex) =>
+    entryIndex === index ? { ...entry, tile: copyTile(tile), needsGearSwap: false } : entry,
   );
 
   return { ...state, deployment };
@@ -108,5 +122,26 @@ export function dismissBattleFormation(state: BattleFormationState): BattleForma
     return state;
   }
 
-  return { preset: state.preset, active: false, deployment: [] };
+  return { preset: state.preset, active: false, deployment: [], drafted: [] };
+}
+
+export function setColonistDrafted(
+  state: BattleFormationState,
+  colonistId: ColonistId,
+  drafted: boolean,
+): BattleFormationState {
+  const isDrafted = state.drafted.includes(colonistId);
+  if (drafted === isDrafted) {
+    return state;
+  }
+
+  if (drafted) {
+    return { ...state, drafted: [...state.drafted, colonistId] };
+  }
+
+  return {
+    ...state,
+    drafted: state.drafted.filter((id) => id !== colonistId),
+    deployment: state.deployment.filter((entry) => entry.colonistId !== colonistId),
+  };
 }

@@ -3,12 +3,12 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `HLT` |
-| 상태 | **확정 (즉시 OQ 13건 결정 완료 · 코드 동기화 PR 대기)** — 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `312`, `313`, `404`) |
+| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30)** — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `312`, `313`, `404`) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-4 (건강), 2-2 (특성: 강인함·광전사), 4-2-5 (단일 피해 공식), 1 (패배 조건) |
-| 코드 | `src/sim/health/` (`types.ts` 계약, `health.ts` 구현, `health.test.ts` 20개), 설정 `src/data/healthConfig.ts` |
+| 코드 | `src/sim/health/` (`types.ts` 계약, `health.ts` 구현, `health.test.ts` 44개), 설정 `src/data/healthConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-001`](OPEN_QUESTIONS.md#oq-001)~[`OQ-009`](OPEN_QUESTIONS.md#oq-009), [`OQ-013`](OPEN_QUESTIONS.md#oq-013)~[`OQ-015`](OPEN_QUESTIONS.md#oq-015), [`OQ-019`](OPEN_QUESTIONS.md#oq-019) / 잔여: [`OQ-101`](OPEN_QUESTIONS.md#oq-101), [`OQ-302`](OPEN_QUESTIONS.md#oq-302), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-313`](OPEN_QUESTIONS.md#oq-313), [`OQ-404`](OPEN_QUESTIONS.md#oq-404) |
 
-> **동기화 안내 (2026-11-30):** 즉시 결정 항목이 모두 확정되었다. 현재 코드(`src/sim/health`, `healthConfig.ts`)는 PR #1 기준이므로, 아래 **"확정 (코드 동기화 대기)"** 표시 항목을 후속 PR에서 반영한다.
+> **동기화 완료 (2026-11-30):** 즉시 결정 항목(`OQ-001`~`OQ-006`, `OQ-009`, `OQ-013`, `OQ-014`)이 코드(`src/sim/health`, `healthConfig.ts`)와 테스트에 반영되었다. `HLT-26`(기계 손상, `OQ-007`)만 4주차 전 구현으로 남는다.
 
 ---
 
@@ -52,6 +52,8 @@
 | `HealthTrait` | 건강 관련 특성만: `tough` 강인함, `berserker` 광전사 | — | 입력 |
 | `HealthContext.activity` | `combat` 전투 / `hunting` 사냥 / `other` 기타 (`combat`의 정의는 `OQ-312`) | — | 입력 |
 | `HealthContext.hoursSinceCombatEnded` | 마지막 전투 종료 후 경과 시간, `null` = 최근 전투 없음 | 게임시간 | 입력 |
+| `HealthContext.faction` | `colonist` 아군 정착민 / `enemy` 적 인간 (`HLT-21`: 적은 행동불능 조건 = 즉사) | — | 입력 |
+| `HealthStatus.painPenalty` | 중등도 통증 페널티 `{ accuracy, moveSpeed }` (빼는 비율, 0.1 = −10%) | 비율 | **파생** |
 | `HealthEnvironment.inBed` | 침대 휴식 중 여부 (혈액 회복 가속 — `OQ-015` 확정) | 불리언 | 입력 |
 | `HealthStatus` | 생존·사망 원인·행동불능 원인·통증·출혈 속도·기능·영구 결손 | §4 참조 | **파생** (저장 금지) |
 
@@ -62,11 +64,11 @@
 #### 부위와 피해
 
 - **`HLT-01` 독립 5부위 HP 모델** — 인간 생명체(아군·적 공용)는 눈·머리·몸통·팔·다리 5부위의 잔여 HP만으로 손상·기능·통증·출혈을 판정한다. 상처 유형과 부위 계층은 없다. 팔·다리는 좌우 구분 없이 각 1부위다. 기준 HP는 `[T]` 초기값 `15 / 40 / 120 / 60 / 60`.
-  - 출처: `GDD §2-4`, `OQ-001`(2026-11-30 확정) · 상태: **확정 (config 동기화 대기)**
+  - 출처: `GDD §2-4`, `OQ-001`(2026-11-30 확정) · 상태: 구현 (`parts.<p>.maxHp`)
 - **`HLT-02` 초기 상태** — 모든 부위 최대 HP, 혈액 손실 0, 저체온증·열사병 0, `bleedingTended = false`.
   - 출처: `해석(PR #1)` · 상태: 구현 `createHealthState`
 - **`HLT-03` 피해 적용** — 지정 부위 HP에서 피해를 뺀다. 피해 `≤ 0`이면 상태 불변. HP는 0 아래로 내려가지 않는다(초과 피해 소멸 — 단, 머리 2타 보장 `HLT-22` 예외). 유효 피해 `> 0`이면 `bleedingTended = false`(지혈이 풀린다).
-  - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-004`(2026-11-30 확정) · 상태: 기본 구현 `applyDamage` (`HLT-22` 동기화 대기)
+  - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-004`(2026-11-30 확정) · 상태: 구현 `applyDamage` (머리 2타 보장 `HLT-22` 포함)
 - **`HLT-04` 강인함** — `tough` 특성은 받는 모든 피해를 **25% 감소**시킨다: `유효 피해 = 피해 × (1 − 0.25)`. 머리 2타 보장(`HLT-22`)은 강인함 감소 **후** 판정한다.
   - 출처: `GDD §2-2`, `OQ-004`(2026-11-30 확정) · 상태: 구현
 
@@ -77,19 +79,19 @@
 - **`HLT-06` 영구 결손** — 눈·팔·다리 HP가 0에 도달하면 해당 부위는 영구 결손(눈 = 실명). **다리 HP 0은 이동 불능 → 행동불능**이다. 눈·팔 결손은 그 자체로 행동불능을 일으키지 않는다.
   - 출처: `GDD §2-4` · 상태: 구현 (`destroyedEffect: 'permanentLoss'`, `leg.incapacitatesWhenDestroyed`). 결손 복구(보철)는 미구현 → `OQ-404`
 - **`HLT-07` 기능(capacity)** — 눈 → 시야(`sight`), 머리 → 의식(`consciousness`), 팔 → 조작(`manipulation`), 다리 → 이동(`moving`). 기능값 = 해당 부위 `HP / 최대 HP`를 `[0, 1]`로 클램프 (같은 기능을 여러 부위가 주면 최솟값). 기능은 특성(광전사 등)의 영향을 받지 않는다.
-  - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-005`(2026-11-30 확정) · 상태: 3종 구현 (`consciousness` 동기화 대기)
+  - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-005`(2026-11-30 확정) · 상태: 구현 4종 (`sight`·`consciousness`·`manipulation`·`moving`) `getCapacities`
   - 기능 저하가 명중·작업 속도 등에 주는 **효과 크기**는 소비 도메인(`CMB`·`AI`) 소관 → `OQ-301`, `OQ-105`
 
 #### 통증
 
 - **`HLT-08` 통증 점수** — `통증 = Σ(부위 손실 HP × 부위 통증 가중)`. 모든 부위 통증이 합산(중첩)된다. 통증은 손실 HP에서만 나오며 출혈·지혈 여부와 무관하다. 가중치는 `[T]` 초기값 `2.0 / 1.5 / 1.0 / 0.8 / 0.8`.
-  - 출처: `GDD §2-4`, `OQ-002`(2026-11-30 확정) · 상태: **확정 (config 동기화 대기)**
+  - 출처: `GDD §2-4`, `OQ-002`(2026-11-30 확정) · 상태: 구현 `getPainPoints`
 - **`HLT-09` 통증 단계** — 통증 점수를 임계값(`25 / 50 / 90`, `[T]` 초기값)과 비교해 `none` / `minor`(경미) / `moderate`(중등도) / `extreme`(극심)으로 나눈다. 각 임계값은 **이상(≥)이면 해당 단계**.
-  - 출처: `GDD §2-4`, `OQ-003`(2026-11-30 확정) · 상태: **확정 (config 동기화 대기)**
+  - 출처: `GDD §2-4`, `OQ-003`(2026-11-30 확정) · 상태: 구현 `getPainLevel`
 - **`HLT-10` 통증 쇼크** — 통증 단계가 극심이면 행동불능(원인 `painShock`). 광전사 억제는 `HLT-19`.
   - 출처: `GDD §2-4` · 상태: 구현
 - **`HLT-25` 중등도 통증 페널티** — 중등도 통증(≥ 50)에서 명중·이동 속도 −10% (경미는 페널티 없음). 수치는 `healthConfig`에 두고 적용은 수정자 파이프라인(`ARCH-11`)에서 수행. 광전사의 통증 무시 구간에서는 이 페널티도 무시한다(`HLT-19`).
-  - 출처: `GDD §2-4`, `OQ-013`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-4`, `OQ-013`(2026-11-30 확정) · 상태: 구현 (`HealthStatus.painPenalty` 보고 — 통증 ≥ 중등도 임계(극심 포함)이면 `pain.moderatePenalty`, 실제 차감은 소비 도메인 수정자 파이프라인)
 
 #### 출혈과 혈액
 
@@ -117,20 +119,20 @@
 - **`HLT-18` 행동불능 판정** — 살아 있고 다음 중 하나 이상이면 행동불능: 다리 파괴 · 혈액 손실 70% 이상 · 통증 쇼크(억제되지 않은 극심 통증). 원인 보고 순서: `legDestroyed → bloodLoss → painShock`. **사망하면 행동불능은 항상 `false`, 원인 목록은 비어 있다.**
   - 출처: `GDD §2-4`, `해석(PR #1)` · 상태: 구현
 - **`HLT-19` 광전사 통증 완전 무시** — `berserker` 특성은 **전투 중**과 **전투 종료 후 유예 시간(`[T 1.5 (1~2)]` 게임시간) 미만(<)** 동안 **통증 쇼크(극심)뿐 아니라 중등도 통증 −10% 페널티까지 통증을 완전히 무시**한다. **사냥 중에는 유예 시간 안이어도 적용하지 않는다.** 통증 단계(`painLevel`)는 그대로 보고하고, 부위 손상에 의한 기능 저하(`capacities`)와 다른 행동불능 원인(다리 파괴·출혈)은 그대로 유지한다.
-  - 출처: `GDD §2-2`, `§2-4`, `OQ-013`·`OQ-014`(2026-11-30 확정) · 상태: **확정 (중등도 페널티 무시·`[T]` 재분류 코드 동기화 대기)**
+  - 출처: `GDD §2-2`, `§2-4`, `OQ-013`·`OQ-014`(2026-11-30 확정) · 상태: 구현 (`painShockSuppressed` = 통증 완전 무시: 통증 쇼크 + 중등도 페널티 모두 무시)
 - **`HLT-20` 시간 진행 범위** — 사망 상태이거나 `h ≤ 0`이면 상태 불변. 시간 진행은 혈액 손실만 바꾸며 부위 HP와 질환 진행도는 바꾸지 않는다.
   - 출처: `해석(PR #1)` · 상태: 구현 `advanceHealth`
 
-#### 확정 확장 규칙 (코드 동기화 대기) 및 잔여 미결
+#### 확장 규칙 (v0.9 동기화 완료) 및 잔여 미결
 
 - **`HLT-21` 아군 행동불능 / 적 인간 5부위 즉사 · 배율 · 부랑 퇴각** — 적 인간도 아군과 동일한 5부위 모델을 사용한다. 단, 행동불능은 아군 정착민 전용이며 **적 인간은 행동불능 조건 또는 사망 조건 도달 시 즉시 사망**한다. 일반 적 인간 3종(약탈 소총수·원거리 사수·돌격병)은 아군과 동일한 5부위 HP를 쓰고, **중장 약탈자는 부위 HP와 통증 임계에 체력 배율 `[T 2.5]`**를 적용한다. **부랑 변형 퇴각**은 쓰러짐 임계치(통증 극심 또는 혈액 70%)의 **60% 도달 시(잔여 여유 40% 이하)** 발동한다.
-  - 출처: `GDD §2-4`, `§4-2-2`, `OQ-009`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-4`, `§4-2-2`, `OQ-009`(2026-11-30 확정) · 상태: 구현 (`HealthContext.faction` = `colonist`/`enemy`, `scaleHealthConfig`, `shouldVagrantRetreat`)
 - **`HLT-22` 머리 2타 보장** — 머리가 최대 HP인 상태에서 1회 유효 피해(강인함 감소 후)가 머리를 0 이하로 만들면 **머리는 1 HP에서 멈추고, 초과분 `유효 피해 − (머리 최대 HP − 1)`을 몸통에 적용**한다. 화기 종류 무관, 5부위 모델을 쓰는 모든 개체에 적용한다.
-  - 출처: `GDD §2-4`, `OQ-004`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-4`, `OQ-004`(2026-11-30 확정) · 상태: 구현 `applyDamage`
 - **`HLT-23` 의식(consciousness)** — `CapacityId`에 `consciousness`를 추가하고 머리 `HP / 최대 HP`로 계산한다(`HLT-07`). 출혈·통증에 의한 추가 감소는 두지 않는다.
-  - 출처: `GDD §2-4`, `OQ-005`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-4`, `OQ-005`(2026-11-30 확정) · 상태: 구현 `getCapacities`
 - **`HLT-24` 피격 분배 (노출 / 엄폐)** — 피격 시 부위 배정 비율: 눈 5%/1%, 머리 10%/4%, 몸통 45%/55%, 팔 20%/30%, 다리 20%/10%. 비율 데이터는 `healthConfig`에 보관하고, 실제 추첨은 `CMB`가 `combat` 스트림으로 수행한다. 유효 엄폐율 > 0이면 엄폐 열(초근접 1~2타일은 노출 열), 이미 파괴된 부위가 뽑혀도 재추첨하지 않는다.
-  - 출처: `GDD §2-4`, `§4-1`, `OQ-006`(2026-11-30 확정) · 상태: **확정 (`healthConfig` 데이터 동기화 대기, 추첨 롤 vs 기대값은 `OQ-302`)**
+  - 출처: `GDD §2-4`, `§4-1`, `OQ-006`(2026-11-30 확정) · 상태: 데이터 구현 (`parts.<p>.hitWeight.exposed/covered`, 0~1 분수, 열 합 1). 추첨 롤 vs 기대값은 `OQ-302`
 - **`HLT-26` 비인간 기계 2단계 누적 손상** — 정화 기계는 5부위·출혈·통증·온도 질환·무드 없이 별도 최소 계약(단일 내구도)으로 처리한다. 내구도 ≤ 50% 이동 속도 −20%, ≤ 25% 이동 속도 −20% + 명중 −20%(단계 누적), 내구도 ≤ 0 파괴. 수치는 `healthConfig.machine`.
   - 출처: `GDD §2-4`, `OQ-007`(2026-11-30 확정) · 상태: **확정 (4주차 전 구현)**
 - **`HLT-27` 부위 HP 회복·치료** — GDD는 의학 스킬·치료 3단계(맨손→약초→의약품)·특식 회복 +25%를 언급하지만 부위 HP 회복 규칙 자체가 없다.
@@ -157,6 +159,9 @@
 | 광전사: `activity = combat` + `hoursSinceCombatEnded` 값 있음 | 경과 시간 무시, 억제 | `HLT-19`, 계약 |
 | 같은 틱의 피격과 지혈 작업 완료 | 4단계 순서상 피해(사격) → 지혈(작업 진척) → 그 틱 종료 시 **지혈됨** | `ARCH-06` 4단계 순서 |
 | 같은 틱의 피격과 출혈 누적 | 그 틱 출혈이 피격 전 HP 기준인지 후 기준인지 GDD·`ARCH-06` 모두 명시 없음 | `⚠ 미결 → OQ-312` |
+| 적(`enemy`): 사망 원인 + 행동불능 조건 | 모두 사망 원인. 순서: `HLT-17` 원인 → 아직 없는 행동불능 조건(`legDestroyed → bloodLoss → painShock`). `incapacitated = false` | `HLT-21` |
+| 광전사 통증 무시 + 중등도 이상 통증 | `painPenalty = 0`, 통증 단계는 그대로 보고 | `HLT-19`, `HLT-25` |
+| 머리 최대 HP + 치명 피해 + 강인함 | 강인함 감소 후 판정 → 머리 1 HP, 초과분 몸통 전이(0 클램프) | `HLT-04`, `HLT-22` |
 
 ## 5. 수식
 
@@ -180,6 +185,12 @@
                  (제공 부위가 없으면 1)
 
 광전사 억제    = berserker ∧ activity ≠ hunting ∧ (activity = combat ∨ (경과 ≠ null ∧ 경과 < painShockGraceHours))
+머리 2타 보장  = part = head ∧ 머리 HP ≥ 머리 maxHp ∧ 유효 피해 ≥ 머리 HP
+                   → 머리 HP' = 1, 몸통 HP' = max(0, 몸통 HP − (유효 피해 − (머리 maxHp − 1)))
+통증 페널티    = 광전사 억제 ? 0 : 통증 ≥ moderate ? moderatePenalty : 0          (accuracy·moveSpeed 비율)
+적 사망 원인   = HLT-17 원인 ++ (행동불능 조건 − 이미 있는 원인)                         (faction = enemy)
+중장 배율      = parts.<p>.maxHp × k, pain.thresholds.* × k  (k = enemyScaling.heavyRaider)
+부랑 퇴각      = 통증 ≥ extreme × r ∨ 혈액 손실 ≥ maxBloodLoss × incapacitationRatio × r  (r = 0.6)
 ```
 
 ### 설계 검증식 (GDD 본문 수치의 출처)
@@ -194,17 +205,17 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 값 세트 | Σ(엄폐 분배 × 통증 가중) | 쓰러짐까지 원시 피해 | 몸통 파괴까지 원시 피해 | GDD 서술과 일치? |
 |---|---|---|---|---|
 | GDD v0.9 (HP 15/40/120/60/60, 가중 2.0/1.5/1.0/0.8/0.8, 극심 90) | 0.95 | 90 / 0.95 ≈ **94.7** | 120 / 0.55 ≈ **218.2** | ✅ (95, 218) |
-| 현행 코드 (HP 10/25/40/30/30, 가중 1.5/1.2/1/1/1, 극심 40) | 1.013 | 40 / 1.013 ≈ **39.5** | 40 / 0.55 ≈ **72.7** | ❌ |
+| 구 코드 PR #1 (HP 10/25/40/30/30, 가중 1.5/1.2/1/1/1, 극심 40 — 폐기) | 1.013 | 40 / 1.013 ≈ **39.5** | 40 / 0.55 ≈ **72.7** | ❌ |
 
-→ GDD의 교전 템포 서술(eHP 95, 218)은 GDD 값에서만 성립한다. `OQ-001`~`OQ-003` 판단 자료.
+→ GDD의 교전 템포 서술(eHP 95, 218)은 GDD 값에서만 성립하므로 `OQ-001`~`OQ-003`에서 GDD 값을 채택해 코드에 반영했다.
 
 ## 6. 수치표 (F · T · R)
 
-| 항목 | 표기 | 확정 기준 (2026-11-30) | 현행 코드 (`healthConfig.ts`) | 단위 | config 경로 |
+| 항목 | 표기 | 확정 기준 (2026-11-30) | 코드 (`healthConfig.ts`) | 단위 | config 경로 |
 |---|---|---|---|---|---|
-| 부위 최대 HP (눈/머리/몸통/팔/다리) | `[T]` 초기값 (`OQ-001` 확정) | **15 / 40 / 120 / 60 / 60** | 10 / 25 / 40 / 30 / 30 *(동기화 대기)* | HP | `parts.<p>.maxHp` |
-| 통증 가중 (눈/머리/몸통/팔/다리) | `[T]` 초기값 (`OQ-002` 확정) | **2.0 / 1.5 / 1.0 / 0.8 / 0.8** | 1.5 / 1.2 / 1 / 1 / 1 *(동기화 대기)* | 통증/손실 HP | `parts.<p>.painPerLostHp` |
-| 통증 임계 (경미/중등도/극심) | `[T]` 초기값 (`OQ-003` 확정) | **25 / 50 / 90** | 5 / 20 / 40 *(동기화 대기)* | 통증 점수 | `pain.thresholds.*` |
+| 부위 최대 HP (눈/머리/몸통/팔/다리) | `[T]` 초기값 (`OQ-001` 확정) | **15 / 40 / 120 / 60 / 60** | 15 / 40 / 120 / 60 / 60 | HP | `parts.<p>.maxHp` |
+| 통증 가중 (눈/머리/몸통/팔/다리) | `[T]` 초기값 (`OQ-002` 확정) | **2.0 / 1.5 / 1.0 / 0.8 / 0.8** | 2.0 / 1.5 / 1.0 / 0.8 / 0.8 | 통증/손실 HP | `parts.<p>.painPerLostHp` |
+| 통증 임계 (경미/중등도/극심) | `[T]` 초기값 (`OQ-003` 확정) | **25 / 50 / 90** | 25 / 50 / 90 | 통증 점수 | `pain.thresholds.*` |
 | 출혈 가중 (눈/머리/몸통/팔/다리) | `[F]` (`OQ-008` 확정) | 0 / 0.5 / 3.0 / 1.0 / 2.0 | 0 / 0.5 / 3 / 1 / 2 | 혈액/(손실 HP·게임시간) | `parts.<p>.bleedWeight` |
 | 최대 혈액 손실 (사망) | `[F]` | 1,500 | 1500 | 혈액 | `blood.maxBloodLoss` |
 | 행동불능 혈액 비율 | `[F]` | 70% (1,050) | 0.7 | 비율 | `blood.incapacitationRatio` |
@@ -212,11 +223,11 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 침대 회복 배율 | `[T 2 (범위 미정)]` (`OQ-015` 확정) | 2 | 2 | 배율 | `blood.bedRestRecoveryMultiplier` |
 | 온도 질환 치사 진행도 | `[F]` | 100% | 1 | 비율 | `temperature.lethalSeverity` |
 | 강인함 피해 감소 | `[F]` | −25% | 0.25 | 비율 | `traits.tough.damageReduction` |
-| 광전사 통증 무시 유예 | `[T 1.5 (1~2)]` (`OQ-014` 확정) | 1.5 (1~2) | 1.5 *(확정 주석·테스트 제거 대기)* | 게임시간 | `traits.berserker.painShockGraceHours` |
-| 피격 분배 노출 / 엄폐 | `[T]` 초기값 (`OQ-006` 확정) | 눈 5/1 · 머리 10/4 · 몸통 45/55 · 팔 20/30 · 다리 20/10 (%) | *(추가 대기)* | 비율 | `parts.<p>.hitWeight.*` |
-| 중등도 통증 페널티 | `[T]` 초기값 (`OQ-013` 확정) | 명중 −10%, 이동 속도 −10% | *(추가 대기)* | 비율 | `pain.moderatePenalty.*` |
-| 중장 약탈자 5부위 배율 | `[T 2.5]` (`OQ-009` 확정) | HP·통증 임계 ×2.5 | *(추가 대기)* | 배율 | `enemyScaling.heavyRaider` |
-| 부랑 변형 퇴각 임계 비율 | `[F]` (`OQ-009` 확정) | 쓰러짐 임계치의 60% 도달 (잔여 여유 40% 이하) | *(추가 대기)* | 비율 | `enemyRetreat.vagrancyThresholdRatio` |
+| 광전사 통증 무시 유예 | `[T 1.5 (1~2)]` (`OQ-014` 확정) | 1.5 (1~2) | 1.5 ([T] 테스트에서 1~2 범위 검증) | 게임시간 | `traits.berserker.painShockGraceHours` |
+| 피격 분배 노출 / 엄폐 | `[T]` 초기값 (`OQ-006` 확정) | 눈 5/1 · 머리 10/4 · 몸통 45/55 · 팔 20/30 · 다리 20/10 (%) | 0.05/0.01 · 0.1/0.04 · 0.45/0.55 · 0.2/0.3 · 0.2/0.1 | 비율 | `parts.<p>.hitWeight.exposed` / `.covered` |
+| 중등도 통증 페널티 | `[T]` 초기값 (`OQ-013` 확정) | 명중 −10%, 이동 속도 −10% | 0.1 / 0.1 | 비율 | `pain.moderatePenalty.accuracy` / `.moveSpeed` |
+| 중장 약탈자 5부위 배율 | `[T 2.5]` (`OQ-009` 확정) | HP·통증 임계 ×2.5 | 2.5 | 배율 | `enemyScaling.heavyRaider` |
+| 부랑 변형 퇴각 임계 비율 | `[F]` (`OQ-009` 확정) | 쓰러짐 임계치의 60% 도달 (잔여 여유 40% 이하) | 0.6 | 비율 | `enemyRetreat.vagrancyThresholdRatio` |
 | 기계 손상 단계 (누적) | `[F]` (`OQ-007` 확정) | 내구도 ≤50% 이동 −20% / ≤25% 이동 −20% + 명중 −20% | *(4주차 전 추가)* | 비율 | `machine.damageStages` |
 
 구조 값(수치 아님, `[F]`): 부위 파괴 효과(머리·몸통 사망 / 눈·팔·다리 영구 결손 / 다리 행동불능), 기능 연결(눈→시야, 머리→의식, 팔→조작, 다리→이동). config 스펙 테스트에서 고정됨.
@@ -230,9 +241,9 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 상황 | 기대 동작 | 출처 | 테스트 |
 |---|---|---|---|
 | 피해 0 또는 음수 | 상태 불변 | `HLT-03` | ✅ `clamps HP at 0 and treats zero/negative damage as a no-op` |
-| 초과 피해 (머리 최대 HP 예외) | 일반 부위는 0 클램프. 머리 최대 HP 상태에서는 1 HP 멈춤 + 초과분 몸통 전이 | `HLT-03`, `HLT-22` | ✅ 기본 / ❌ 머리 2타 (동기화 대기) |
+| 초과 피해 (머리 최대 HP 예외) | 일반 부위는 0 클램프. 머리 최대 HP 상태에서는 1 HP 멈춤 + 초과분 몸통 전이 | `HLT-03`, `HLT-22` | ✅ 기본 / ✅ `head two-hit guarantee (HLT-22)` 5종 |
 | 이미 HP 0인 부위에 추가 피해 | HP는 0 유지, **지혈이 풀림**(`bleedingTended = false`) | `HLT-03` 코드 동작 (해석) | ❌ 미커버 |
-| 강인함 + 초과 피해 | 감소 후에도 0 클램프 (머리 2타도 감소 후 판정) | `HLT-04`, `HLT-22` | ✅ 기본 / ❌ 머리 2타 연동 (동기화 대기) |
+| 강인함 + 초과 피해 | 감소 후에도 0 클램프 (머리 2타도 감소 후 판정) | `HLT-04`, `HLT-22` | ✅ 기본 / ✅ `is judged after 'tough' reduction` |
 | 소수 HP | 허용 | 계약 | ✅ 통증 테스트(분할 손실)에서 간접 |
 | 미지혈 + 상처 없음 | 출혈 속도 0 → 회복 진행 | `HLT-15` (해석) | ✅ `recovers naturally once tended (or nothing bleeds)...` |
 | 혈액 손실 1,049.99 / 1,050 / 1,499.99 / 1,500 | 정상 / 행동불능 / 생존 / 사망 | `HLT-13` | ✅ `70% blood loss (1050) incapacitates...` |
@@ -240,10 +251,13 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 질환 진행도 0.999 / 1 | 생존 / 사망 | `HLT-16` | ✅ `hypothermia or heatstroke at 100% is death...` |
 | 사망자 시간 진행, `h ≤ 0` | 불변 | `HLT-20` | ✅ `time does not advance for the dead...` |
 | 광전사, 전투 종료 후 정확히 유예 시간 | 억제 해제 (`<` 미포함) | `HLT-19` | ✅ `keeps suppressing pain shock until the grace period...` |
-| 광전사, 통증 0인데 전투 중 | `painShockSuppressed = true` 보고 (통증 단계와 무관) | 계약 | ❌ 미커버 (계약 주석에만 명시) |
-| 눈 + 팔 동시 파괴 | 확정 GDD 값 기준: 통증 `15×2.0 + 60×0.8 = 78` < 극심 90 → 중등도 | `HLT-08`~`HLT-10` | ❌ (동기화 PR에서 회귀 테스트 추가) |
+| 광전사, 통증 0인데 전투 중 | `painShockSuppressed = true` 보고 (통증 단계와 무관) | 계약 | ✅ `reports pain as ignored in combat even with no pain at all` |
+| 눈 + 팔 동시 파괴 | 확정 GDD 값 기준: 통증 `15×2.0 + 60×0.8 = 78` < 극심 90 → 중등도 | `HLT-08`~`HLT-10` | ✅ `GDD v0.9 regression: eye + arm destroyed together = 78 pain (moderate, no shock)` |
 | 매 틱 `h = 1/375` 누적 | 1/375는 2진 부동소수로 정확히 표현되지 않아 임계값(1,050·1,500) 도달 틱이 이론값과 1틱 어긋날 수 있다 | `ARCH-04` 구현 주의 | ❌ 미커버 (통합 계층 테스트 대상) |
 | 입력 상태 | 절대 변경하지 않음 | `ARCH-03` | ✅ `reduces the target part HP and never mutates the input state` |
+| 적 혈액 손실 1,049.99 / 1,050 / 1,500 | 생존 / 사망(`bloodLoss`) / 사망(`bloodLoss` 1회) | `HLT-21` | ✅ `blood loss kills an enemy at the incapacitation threshold (inclusive) and is listed once` |
+| 부랑 퇴각 통증 53.99 / 54, 혈액 629.99 / 630 | 유지 / 퇴각 | `HLT-21` | ✅ `retreats once pain reaches 60% ...`, `retreats once blood loss reaches 60% ...` |
+| 중장 약탈자 다리 60 피해 | 일반 적은 다리 파괴 즉사, 중장은 생존 (maxHp 150) | `HLT-21` | ✅ `a heavy raider shrugs off wounds that would kill a normal raider` |
 
 ## 9. 수용 테스트 목록
 
@@ -251,15 +265,24 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 
 | 규칙 ID | 테스트 (`describe` › `it`) | 상태 |
 |---|---|---|
-| `HLT-04`, `05`, `06`, `11`, `13`, `16` ([F] 값) | `contract & config` › `module implements HealthApi and default config matches the confirmed spec` | ✅ (광전사 1.5 `[T]` 분리 대기) |
+| `HLT-04`~`07`, `11`, `13`, `16`, `21`, `23` ([F] 값) | `contract & config` › `module implements HealthApi and default config matches the confirmed [F] spec` | ✅ |
+| `HLT-01`, `08`, `09`, `15`, `19`, `21`, `24`, `25` ([T] 초기값) | `contract & config` › `[T] initial values follow GDD v0.9 (tuning a value only updates this test)` | ✅ |
+| `HLT-24` | `contract & config` › `hit distribution: each column (exposed / covered) sums to 100%` | ✅ |
+| `HLT-08`~`10`, `HLT-25` | `contract & config` › `GDD v0.9 regression: eye + arm destroyed together = 78 pain (moderate, no shock)` | ✅ |
 | `HLT-02` | `createHealthState` › `starts at full health with nothing wrong` | ✅ |
 | `HLT-03` | `applyDamage` › `reduces the target part HP and never mutates the input state` | ✅ |
 | `HLT-03` | `applyDamage` › `clamps HP at 0 and treats zero/negative damage as a no-op` | ✅ |
 | `HLT-04` | `applyDamage` › `'tough' takes 25% less damage` | ✅ |
 | `HLT-11`, `HLT-14` | `applyDamage` › `tending stops bleeding, and new damage reopens it` | ✅ |
+| `HLT-22` | `head two-hit guarantee (HLT-22)` › `a lethal hit on a full-HP head stops at 1 HP and the overflow goes to the torso` | ✅ |
+| `HLT-05`, `HLT-22` | `head two-hit guarantee (HLT-22)` › `the second hit kills: the guarantee only applies while the head is at full HP` | ✅ |
+| `HLT-05`, `HLT-22` | `head two-hit guarantee (HLT-22)` › `overflow is clamped at 0 on the torso: a huge hit kills through the torso, head stays at 1` | ✅ |
+| `HLT-04`, `HLT-22` | `head two-hit guarantee (HLT-22)` › `is judged after 'tough' reduction` | ✅ |
+| `HLT-03`, `HLT-22` | `head two-hit guarantee (HLT-22)` › `a guarded hit reopens bleeding and does not mutate the input` | ✅ |
 | `HLT-05` | `body parts` › `head or torso at 0 HP is instant death; at 1 HP still alive` | ✅ |
 | `HLT-06`, `HLT-07` | `body parts` › `destroyed eye/arm are permanent losses of sight/manipulation but not incapacitating by themselves` | ✅ |
 | `HLT-06`, `HLT-07`, `HLT-18` | `body parts` › `destroyed leg is a permanent loss of moving and incapacitates` | ✅ |
+| `HLT-07`, `HLT-23` | `body parts` › `consciousness = head HP / max HP (HLT-23), unaffected by bleeding or pain` | ✅ |
 | `HLT-11` | `bleeding` › `rate = sum(lost HP x weight[eye 0, head 0.5, arm 1, leg 2, torso 3])` | ✅ |
 | `HLT-12` | `bleeding` › `untended bleeding accumulates over time and is clamped at max blood loss` | ✅ |
 | `HLT-13`, `HLT-17`, `HLT-18` | `bleeding` › `70% blood loss (1050) incapacitates and 100% (1500) kills — inclusive boundaries` | ✅ |
@@ -267,11 +290,26 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | `HLT-20` | `bleeding` › `time does not advance for the dead or for non-positive hours` | ✅ |
 | `HLT-09` | `pain` › `maps pain points to levels with inclusive thresholds` | ✅ |
 | `HLT-08`, `HLT-10` | `pain` › `stacks across parts; extreme pain causes pain-shock incapacitation` | ✅ |
+| `HLT-25` | `pain` › `moderate pain (>= moderate threshold) costs accuracy and move speed; minor pain costs nothing (HLT-25)` | ✅ |
 | `HLT-16`, `HLT-17` | `temperature illness` › `hypothermia or heatstroke at 100% is death; just below is alive` | ✅ |
 | `HLT-18`, `HLT-19` | `'berserker'` › `ignores pain shock in combat but keeps capacity loss and other incapacitation; others do not` | ✅ |
+| `HLT-19`, `HLT-25` | `'berserker'` › `ignores the moderate pain penalty too while pain is ignored (HLT-19, OQ-013)` | ✅ |
 | `HLT-19` | `'berserker'` › `does not apply while hunting, even inside the post-combat grace period` | ✅ |
-| `HLT-19` | `'berserker'` › `keeps suppressing pain shock until the grace period after combat has fully elapsed` | ✅ |
-| `HLT-21`~`HLT-26` | — | ❌ 미커버 (확정됨 · 코드 동기화 PR에서 테스트 작성) |
+| `HLT-19` | `'berserker'` › `keeps ignoring pain until the grace period after combat has fully elapsed` | ✅ |
+| `HLT-19` | `'berserker'` › `reports pain as ignored in combat even with no pain at all` | ✅ |
+| `HLT-21` | `human enemies (HLT-21)` › `an incapacitation condition kills an enemy immediately; the same state only incapacitates a colonist` | ✅ |
+| `HLT-21` | `human enemies (HLT-21)` › `blood loss kills an enemy at the incapacitation threshold (inclusive) and is listed once` | ✅ |
+| `HLT-19`, `HLT-21` | `human enemies (HLT-21)` › `extreme pain kills an enemy unless a berserker ignores it` | ✅ |
+| `HLT-17`, `HLT-21` | `human enemies (HLT-21)` › `death causes: HLT-17 causes first, then the incapacitation conditions not already listed` | ✅ |
+| `HLT-21`, `HLT-25` | `human enemies (HLT-21)` › `wounds below every incapacitation condition leave an enemy alive (same pain penalty as colonists)` | ✅ |
+| `HLT-21` | `heavy raider scaling (HLT-21)` › `multiplies every part max HP and every pain threshold; everything else is unchanged` | ✅ |
+| `HLT-21` | `heavy raider scaling (HLT-21)` › `does not mutate the input config; multiplier 1 is an equal copy` | ✅ |
+| `HLT-21` | `heavy raider scaling (HLT-21)` › `a heavy raider shrugs off wounds that would kill a normal raider` | ✅ |
+| `HLT-21` | `vagrant raider retreat (HLT-21)` › `retreats once pain reaches 60% of the extreme threshold (inclusive)` | ✅ |
+| `HLT-21` | `vagrant raider retreat (HLT-21)` › `retreats once blood loss reaches 60% of the incapacitation threshold (inclusive)` | ✅ |
+| `HLT-21` | `vagrant raider retreat (HLT-21)` › `either condition alone is enough; uses the thresholds of the given (scaled) config` | ✅ |
+| `HLT-21` | `vagrant raider retreat (HLT-21)` › `does not mutate the input state` | ✅ |
+| `HLT-26` | — | ❌ 미구현 (확정됨 · 4주차 전 구현) |
 | `HLT-27` | — | ⚠ 미결 (`OQ-313`, 결정 전 테스트 보류) |
 
 ## 10. 잔여 미결 사항 (타 도메인 연동)

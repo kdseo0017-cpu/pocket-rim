@@ -436,6 +436,25 @@ describe('WLD-30~33/52 movement', () => {
     expect(reasons(downed, { type: 'moveColonist', colonistId: 'c1', ...at(1, 0) })).toMatchObject({
       reason: 'colonistUnavailable',
     });
+    // a non-integer coordinate is not a grid tile
+    for (const goal of [{ x: HATCH.x + 0.5, y: HATCH.y }, { x: HATCH.x, y: Number.NaN }]) {
+      expect(reasons(W0, { type: 'moveColonist', colonistId: 'c1', ...goal })).toMatchObject({ reason: 'outOfBounds' });
+    }
+    // stale nav (gridDirty, before the stage-2 rebuild): start and goal both still in no region (-1) -> not connected
+    const walled = withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false);
+    const building = [...walled.map.structures.building];
+    building[idxOf(at(2, 0))] = null;
+    building[idxOf(at(3, 0))] = null;
+    const stale: WorldState = {
+      ...walled,
+      map: { ...walled.map, structures: { ...walled.map.structures, building }, gridDirty: true },
+      positionById: { ...walled.positionById, c1: centerOf(at(2, 0)) },
+    };
+    expect(stale.nav.regionByTile[idxOf(at(2, 0))]).toBe(-1);
+    expect(stale.nav.regionByTile[idxOf(at(3, 0))]).toBe(-1);
+    expect(reasons(stale, { type: 'moveColonist', colonistId: 'c1', ...at(3, 0) })).toMatchObject({
+      reason: 'unreachable',
+    });
   });
 
   it('WLD-32 re-paths around a wall completed on its route', () => {
@@ -633,6 +652,96 @@ describe('WLD-45~50 work loop', () => {
     expect(next.nav.passable[idxOf(t)]).toBe(false);
     expect(next.nav.regionByTile[idxOf(t)]).toBe(-1);
     expect(next.nav).toEqual(buildNav(next.map, cfg));
+  });
+});
+
+describe('WLD-32/48/49/51 second leg unreachable after the first leg (regression)', () => {
+  // Square ring of tiles at Chebyshev distance r around `center` (center relative to the hatch).
+  const ring = (center: TilePos, r: number): TilePos[] => {
+    const tiles: TilePos[] = [];
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r) tiles.push({ x: center.x + dx, y: center.y + dy });
+      }
+    }
+    return tiles;
+  };
+  const idleOthers = withPriorities(W0, Object.fromEntries(WORK_TYPE_IDS.map((wt) => [wt, 0])), ['c2', 'c3']);
+  const awayAt = (p: TilePos): WorldState =>
+    runUntil(idleOthers, (cur) => cur.jobById.c1 === null, 200, [{ type: 'moveColonist', colonistId: 'c1', ...p }]).world;
+  const deliveredStone = (w: WorldState, p: TilePos): number =>
+    w.map.blueprints[blueprintKey('building', idxOf(p))]?.delivered.stone ?? 0;
+
+  it('deliver: blueprint sealed off during the trip to the hatch -> no remote delivery, storage kept, job cancelled', () => {
+    const bp = at(4, 0);
+    const key = bpKey('wall', bp);
+    const assigned = step(awayAt(at(-4, 0)), [{ type: 'placeBlueprints', structure: 'wall', tiles: [bp] }]).world;
+    expect(assigned.jobById.c1).toMatchObject({ kind: 'deliver', stage: 'toStorage', reservedKey: key });
+    expect(must(assigned.movementById.c1).path.length).toBeGreaterThan(0);
+
+    // A wall ring completes around the blueprint while c1 is still walking to the hatch (nav rebuilt next tick).
+    const sealed = withBuilt(assigned, 'wall', ring(bp, 2), true);
+    const r = runUntil(sealed, (cur) => cur.jobById.c1 === null, 200);
+    expect(tileOfColonist(r.world, 'c1')).toBe(W0.map.hatchIndex);
+    expect(deliveredStone(r.world, bp)).toBe(0);
+    expect(r.world.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone);
+    expect(r.world.carryById.c1).toBeNull();
+    expect(r.world.movementById.c1).toEqual({ path: [] });
+    expect(r.world.reservations).toEqual({});
+    expect(r.world.items).toEqual({});
+
+    // The unreachable blueprint is never re-assigned or delivered remotely later.
+    const later = run(r.world, 50).world;
+    expect(deliveredStone(later, bp)).toBe(0);
+    expect(later.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone);
+    expect(later.jobById.c1).toBeNull();
+    expect(later.reservations).toEqual({});
+  });
+
+  it('deliver: a blueprint next to the hatch is still delivered from the hatch without moving', () => {
+    const bp = at(1, 0);
+    const r = runUntil(idleOthers, (cur) => deliveredStone(cur, bp) === WALL_STONE, 5, [
+      { type: 'placeBlueprints', structure: 'wall', tiles: [bp] },
+    ]);
+    expect(r.world.positionById.c1).toEqual(centerOf(HATCH));
+    expect(r.world.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone - WALL_STONE);
+  });
+
+  it('haul: hatch sealed off during the trip to the item -> no remote storing, item kept, job cancelled', () => {
+    const itemTile = idxOf(at(-5, 4));
+    const withSteel = withItem(awayAt(at(-5, 0)), 'steel', 3, itemTile);
+    const itemId = must(Object.keys(withSteel.items)[0]);
+    const assigned = step(withSteel).world;
+    expect(assigned.jobById.c1).toMatchObject({ kind: 'haul', stage: 'toItem', itemId, reservedKey: 'item:' + itemId });
+    expect(must(assigned.movementById.c1).path.length).toBeGreaterThan(0);
+
+    // A wall ring completes around the hatch while c1 is still walking to the item (nav rebuilt next tick).
+    const sealed = withBuilt(assigned, 'wall', ring(HATCH, 2), true);
+    const r = runUntil(sealed, (cur) => cur.jobById.c1 === null, 200);
+    expect(tileOfColonist(r.world, 'c1')).toBe(itemTile);
+    expect(eventsOf(r.events, 'itemsStored')).toEqual([]);
+    expect(r.world.storage.steel).toBe(W0.storage.steel);
+    expect(r.world.items).toEqual(withSteel.items);
+    expect(r.world.carryById.c1).toBeNull();
+    expect(r.world.movementById.c1).toEqual({ path: [] });
+    expect(r.world.reservations).toEqual({});
+
+    // Hauling is never re-assigned while the hatch is unreachable.
+    const later = run(r.world, 50);
+    expect(eventsOf(later.events, 'itemsStored')).toEqual([]);
+    expect(later.world.storage.steel).toBe(W0.storage.steel);
+    expect(later.world.items).toEqual(withSteel.items);
+    expect(later.world.jobById.c1).toBeNull();
+    expect(later.world.reservations).toEqual({});
+  });
+
+  it('haul: an item on the hatch tile is still stored without moving', () => {
+    const w = withItem(idleOthers, 'steel', 3, W0.map.hatchIndex);
+    const r = runUntil(w, (_cur, ev) => eventsOf(ev, 'itemsStored').length > 0, 5);
+    expect(eventsOf(r.events, 'itemsStored')[0]?.payload).toEqual({ resource: 'steel', amount: 3, colonistId: 'c1' });
+    expect(r.world.positionById.c1).toEqual(centerOf(HATCH));
+    expect(r.world.storage.steel).toBe((W0.storage.steel ?? 0) + 3);
+    expect(r.world.items).toEqual({});
   });
 });
 

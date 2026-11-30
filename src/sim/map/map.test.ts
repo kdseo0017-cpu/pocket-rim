@@ -580,6 +580,17 @@ describe('MAP-22/23 cancel & undo', () => {
     expect(again.map.blueprints).toEqual(r.map.blueprints);
   });
 
+  it('MAP-23/29 undo with nothing left to cancel keeps the blueprints reference and only clears lastPlacement', () => {
+    let m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }], mcfg, bcfg).map;
+    m = placeBlueprints(m, 'wall', [{ x: 4, y: 4 }], mcfg, bcfg).map;
+    m = cancelBlueprints(m, [{ x: 4, y: 4 }]).map;
+    expect(m.lastPlacement).toEqual(['building:44']);
+    const r = undoLastPlacement(m);
+    expect(r.cancelled).toEqual([]);
+    expect(r.map.blueprints).toBe(m.blueprints);
+    expect(r.map.lastPlacement).toEqual([]);
+  });
+
   it('MAP-23 undo skips blueprints that were already completed', () => {
     let m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }, { x: 4, y: 4 }], mcfg, bcfg).map;
     m = completeBlueprint(m, 'building:43', bcfg);

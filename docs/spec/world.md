@@ -3,9 +3,9 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `WLD` |
-| 상태 | **초안 (1주차, 2026-11-30)** — `[T]` 초기값은 Claude 제안, 디렉터 확정 대기 |
+| 상태 | **초안 (1주차, 2026-11-30)** — `[T]` 초기값은 Claude 제안, 디렉터 확정 대기 · 코드 구현 완료(Draft PR 대기) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 6-1 (Command/Event), 6-3 (10 TPS·배속), 6-4 (단일 월드 상태·예약 잠금표·4방향 A*·버전 저장·디버그 패널), 6-5 (1주차), 2-1 (7대 스킬), 2-5 (작업 11종 순서·1~4 우선순위), 1 (쉘터 해치 내장 창고) |
-| 코드 | `src/sim/rng/` (`types.ts`, `rng.test.ts`), `src/sim/world/` (`types.ts`, `world.test.ts`, `scenario.test.ts`), 설정 `src/data/worldConfig.ts`, `src/data/workConfig.ts` (+ `map.md`의 설정 3종, `healthConfig.ts`) |
+| 코드 | `src/sim/rng/` (`types.ts`, `rng.test.ts` (17개)), `src/sim/world/` (`types.ts`, `world.test.ts` (43개), `scenario.test.ts` (4개, `it` 호출부 3개)), 설정 `src/data/worldConfig.ts`, `src/data/workConfig.ts` (+ `map.md`의 설정 3종, `healthConfig.ts`) |
 | 관련 미결 질문 | 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(시작 스킬 스트림), [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(`firefighting` 자리 예약) |
 
 ---
@@ -63,53 +63,53 @@
 ### 4-1. 시드 PRNG (`src/sim/rng/`)
 
 - **`WLD-01` Mulberry32 상태 PRNG** — 상태는 `{ s: uint32 }` 평면 객체. `createRng(seed) = { s: seed >>> 0 }`. 한 번 뽑기: `a = (s + 0x6D2B79F5) >>> 0`, `t = imul(a ^ (a >>> 15), a | 1)`, `t ^= t + imul(t ^ (t >>> 7), t | 61)`, 값 `= ((t ^ (t >>> 14)) >>> 0) / 2^32` ∈ `[0, 1)`, 새 상태 `{ s: a }`. 함수는 `{ value, rng }`를 반환하고 입력 상태를 바꾸지 않는다.
-  - 출처: `ARCH-05`, `해석(이 PR)`(알고리즘 선택) · 상태: 미구현
+  - 출처: `ARCH-05`, `해석(이 PR)`(알고리즘 선택) · 상태: 구현 (`createRng`, `nextFloat`)
 - **`WLD-02` 파생 추첨** — `nextInt(rng, min, max)` = `min + ⌊f × (max − min + 1)⌋`(양끝 포함, 정수 `min ≤ max`, 아니면 `RangeError`), `nextChance(rng, p)` = `f < p`. 모두 정확히 1회 뽑기를 소비한다.
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`nextInt`, `nextChance`)
 - **`WLD-03` 도메인 스트림 5종** — `RNG_STREAM_IDS = [mapGen, combat, storyteller, wildlife, social]`. 스트림 `k`(위 배열 인덱스)의 시드 = `(worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0`. 한 스트림 소비는 다른 스트림 상태를 바꾸지 않는다.
-  - 출처: `ARCH-05`, `OQ-104`(시작 스킬 `mapGen`), `해석(이 PR)`(시드 파생식) · 상태: 미구현
+  - 출처: `ARCH-05`, `OQ-104`(시작 스킬 `mapGen`), `해석(이 PR)`(시드 파생식) · 상태: 구현 (`createRngStreams`)
 - **`WLD-04` 비결정 요소 금지** — `src/sim/**`에서 `Math.random`, `Date.now`, `performance.now` 호출 금지(테스트로 소스 검사).
-  - 출처: `ARCH-05` · 상태: 미구현
+  - 출처: `ARCH-05` · 상태: 구현 (별도 함수 없음 — `src/sim/**`에 `Math.random`·`Date.now`·`performance.now` 호출 없음)
 
 ### 4-2. 틱 · 명령 · 이벤트
 
 - **`WLD-10` 고정 틱** — `stepWorld(world, commands, config)` 1회 = 정확히 1틱(1× 실시간 0.1초, 게임 9.6초). 정상 진행 시 `tick + 1`. `speed`는 호스트(렌더 루프)가 초당 호출 수를 정하는 데만 쓰며 계산 결과에 영향이 없다. 일시정지 판정은 1단계(명령) **적용 후** 값으로 한다: `paused`면 2~5단계를 건너뛰고 6단계(이벤트)만 실행하며 `tick`은 그대로다(멈추는 명령이 든 스텝은 진행하지 않고, 푸는 명령이 든 스텝은 진행한다).
-  - 출처: `GDD §6-3`, `ARCH-04` · 상태: 미구현
+  - 출처: `GDD §6-3`, `ARCH-04` · 상태: 구현 (`stepWorld`)
 - **`WLD-11` 6단계 파이프라인** — ① 명령을 배열 순서대로 적용 → ② `gridDirty`면 방 판정·이동 그래프 재생성(`WLD-70`) → ③ 작업 할당(`WLD-43`) → ④ 정착민별(`colonistIds` 순) 이동 → 도착 처리 또는 작업 진척, 그 다음 전원 출혈 진행(`WLD-60`) → ⑤ 건강 평가와 쓰러짐·사망 처리(`WLD-61`) → ⑥ 이벤트 반환.
-  - 출처: `ARCH-06`, `해석(이 PR)`(같은 단계 안 순서) · 상태: 미구현
+  - 출처: `ARCH-06`, `해석(이 PR)`(같은 단계 안 순서) · 상태: 구현 (`stepWorld` 6단계)
 - **`WLD-12` 명령(`SimCommand`)** — `moveColonist` · `placeBlueprints` · `cancelBlueprints` · `undoLastPlacement` · `designateHarvest` · `cancelDesignations` · `setSpeed` · `togglePause` · `debugAddResource` · `debugSkipTicks` · `debugDamageColonist`. 모두 평면 JSON. 처리할 수 없는 명령은 상태를 바꾸지 않고 `commandRejected`(사유 키) 이벤트를 낸다. 타일 단위 거부(`MAP-21`·`MAP-24`)는 각각 `blueprintRejected`·`designationRejected`로 보고한다.
-  - 출처: `GDD §6-1`, `§6-4`(디버그 패널), `ARCH-12` · 상태: 미구현
+  - 출처: `GDD §6-1`, `§6-4`(디버그 패널), `ARCH-12` · 상태: 구현 (`applyCommands`)
 - **`WLD-13` 이벤트(`SimEvent`)** — `{ tick, kind, causeKey, payload }`. `tick`은 그 이벤트를 낸 스텝이 시뮬레이션한 틱 번호(증가 전 값). `causeKey ∈ { power, temp, food, injury, mood, combat, labor, system }`: 건설·수확·운반 = `labor`, 쓰러짐·사망 = `injury`, 명령 거부 = `system`. 이벤트 순서 = 발생 순서.
-  - 출처: `ARCH-12`, `해석(이 PR)`(`labor`·`system` 원인 키 추가) · 상태: 미구현
+  - 출처: `ARCH-12`, `해석(이 PR)`(`labor`·`system` 원인 키 추가) · 상태: 구현 (`stepWorld` 6단계)
 - **`WLD-14` 디버그 시간 스킵** — `debugSkipTicks { ticks: n }`(정수 ≥ 1, 아니면 거부)는 이번 스텝의 정규 틱(일시정지면 생략) 뒤에 **명령 없는 틱 n회**를 일시정지 여부와 무관하게 추가로 시뮬레이션한다. 모든 이벤트를 이어 붙여 반환한다.
-  - 출처: `GDD §6-4`(날짜 스킵), `해석(이 PR)` · 상태: 미구현
+  - 출처: `GDD §6-4`(날짜 스킵), `해석(이 PR)` · 상태: 구현 (`stepWorld`)
 - **`WLD-15` 배속·일시정지 명령** — `setSpeed { speed }`는 `worldConfig.speedOptions` `[F 1, 3, 6, 10]` 중 하나만 허용, `togglePause`는 `paused`를 뒤집는다.
-  - 출처: `GDD §6-3`, `§4-3` · 상태: 미구현
+  - 출처: `GDD §6-3`, `§4-3` · 상태: 구현 (`applyCommands`)
 
 ### 4-3. 월드 생성 · 엔티티
 
 - **`WLD-20` 월드 생성** — `createWorld(seed, config)`: 스트림 생성(`WLD-03`) → `generateMap(rng.mapGen)`(`MAP-04`) → 같은 `mapGen` 스트림으로 정착민 `worldConfig.colonistCount` `[F 3]`명 생성: `c1, c2, c3` 순, 각자 `SKILL_IDS` 순서로 레벨 `[R workConfig.startingSkillLevel 3~6 · 정수 균등 · mapGen · 생성 시 1회]`. 위치 = 해치 타일 중심, 건강 = 최대, 우선순위 = 모든 작업 열 `workConfig.defaultPriority` `[T 3]`, 창고 = `worldConfig.startingStorage` `[T]`. 생성 직후 방·이동 그래프를 계산해 둔다(`gridDirty = false`).
-  - 출처: 사용자 지시(정착민 3명), `OQ-104`(시작 스킬 `mapGen`), `GDD §1`(초기 내장 창고), `해석(이 PR)`(스킬 범위·초기 창고량) · 상태: 미구현
+  - 출처: 사용자 지시(정착민 3명), `OQ-104`(시작 스킬 `mapGen`), `GDD §1`(초기 내장 창고), `해석(이 PR)`(스킬 범위·초기 창고량) · 상태: 구현 (`createWorld`)
 - **`WLD-21` 정규화 테이블 · 단일 헬퍼** — `spawnColonist`는 모든 정착민 테이블(`positionById`, `healthById`, `lifeById`, `skillsById`, `workPrioritiesById`, `movementById`, `jobById`, `carryById`)에 한 번에 추가하고 `colonistIds` 끝에 붙인다(id = `"c" + 일련번호`). `removeColonist`는 예약 해제(`WLD-51`) 후 모든 테이블과 `colonistIds`에서 지운다 — 어느 테이블에도 유령 키가 남지 않는다.
-  - 출처: `ARCH-02` · 상태: 미구현
+  - 출처: `ARCH-02` · 상태: 구현 (`spawnColonist`, `removeColonist`)
 - **`WLD-22` 좌표** — 정착민 위치는 연속 실수 `(x, y)`, 현재 타일 = `(⌊x⌋, ⌊y⌋)`. 생성 위치는 타일 중심.
-  - 출처: `ARCH-16`, `MAP-01` · 상태: 미구현
+  - 출처: `ARCH-16`, `MAP-01` · 상태: 구현 (`createWorld`, `centerOfTile`, `tileIndexAt`)
 
 ### 4-4. 이동
 
 - **`WLD-30` 이동 속도** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과.
-  - 출처: `OQ-109`(2026-11-30), `HLT-25`, `MAP-31` · 상태: 미구현
+  - 출처: `OQ-109`(2026-11-30), `HLT-25`, `MAP-31` · 상태: 구현 (`getMoveSpeed`)
 - **`WLD-31` 경로 추종** — 틱 시작 시 `v`를 한 번 계산해 이번 틱 이동 예산으로 쓴다. 다음 웨이포인트 중심까지 직선 거리 `d ≤ 남은 예산`이면 중심으로 이동하고 웨이포인트를 꺼낸 뒤 남은 예산으로 계속, 아니면 그 방향으로 예산만큼 이동하고 끝낸다.
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-32` 막힌 경로** — 다음 웨이포인트로 향하기 전에 그 타일이 통과 불가(`MAP-30`, 현재 맵 기준)면 현재 타일에서 작업 목표 집합까지 다시 탐색한다(`findPathToAny`, `nav` 기준). 경로가 없고 이미 목표에 있지도 않으면 작업을 취소한다(`WLD-51`).
-  - 출처: `ARCH-09`, `해석(이 PR)` · 상태: 미구현
+  - 출처: `ARCH-09`, `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-33` 완공 밀어내기** — 통과 불가 구조물(`passable: false`)이 타일 `t`에 완공되면, `t`에 있는 정착민은 작업 취소(`WLD-51`) 후 `t`의 4방향 고정 순서 첫 통과 가능 이웃 타일 중심으로, `t`의 바닥 아이템은 같은 타일로 옮긴다(그 아이템을 예약한 작업도 취소). 이웃이 없으면 그대로 둔다.
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions` 4단계, 밀어내기 내부 `displace`)
 
 ### 4-5. 예약 잠금표와 작업 루프
 
 - **`WLD-40` 예약 키** — `designation:<i>`, `blueprint:<layer>:<i>`, `item:<itemId>`. 한 키에는 정착민 1명만. 작업이 예약을 가지면 `job.reservedKey`에 그 키를 적고 `reservations[key] === 그 정착민`이어야 한다.
-  - 출처: `ARCH-08` · 상태: 미구현
+  - 출처: `ARCH-08` · 상태: 구현 (`assignJobs`, `cancelJob`)
 - **`WLD-41` 작업 후보** — 이미 예약된 키는 제외. 모든 후보는 목표 타일 중 하나가 정착민 현재 타일과 같은 연결 영역(`PTH-06`)이어야 한다.
   | 후보 | 작업 열 · 스킬 (`workConfig`) | 조건 | 목표 타일 |
   |---|---|---|---|
@@ -117,58 +117,58 @@
   | 자원 투입 `deliver` | `construction` | 청사진에 모자란 자원 중 `창고 − 진행 중 투입 예약량 ≥ 1`인 것이 있음 | ① 해치 ② 대상의 4방향 이웃 |
   | 건설 `build` | `construction` | 모든 비용 투입 완료 + 건설 스킬 `≥ skillHurdle` | 대상의 4방향 이웃 |
   | 운반 `haul` | `hauling` | 바닥 아이템 | ① 아이템 타일 ② 해치 |
-  - 출처: `GDD §2-1`(채굴 = 건설, 벌목 = 원예), `GDD §2-5`, `ARCH-08`, `해석(이 PR)` · 상태: 미구현
+  - 출처: `GDD §2-1`(채굴 = 건설, 벌목 = 원예), `GDD §2-5`, `ARCH-08`, `해석(이 PR)` · 상태: 구현 (`assignJobs`)
 - **`WLD-42` 결정론적 선택 순서** — 우선순위(1이 먼저, 0은 제외) → `workConfig.workTypeOrder` 순서(GDD 11종: 소방 → 환자 → 치료 → 조리 → 사냥 → 건설 → 원예 → 제작 → 운반 → 청소 → 연구) → 정착민 타일과 대상 타일의 맨해튼 거리 → 대상 타일 인덱스 → 후보 종류(`harvest → deliver → build → haul`) → 레이어(`building → floor → roof`) → 아이템 일련번호. `Object.keys` 순서에 의존하지 않는다.
-  - 출처: `ARCH-08`, `GDD §2-5`, `OQ-111`(소방 자리 유지) · 상태: 미구현
+  - 출처: `ARCH-08`, `GDD §2-5`, `OQ-111`(소방 자리 유지) · 상태: 구현 (`assignJobs`)
 - **`WLD-43` 할당** — 3단계에서 `colonistIds` 순으로, 생존·비행동불능이고 작업이 없는 정착민에게 최우선 후보 1개를 주고 즉시 예약한다(다음 정착민은 그 예약을 본다). 경로는 `findPathToAny`로 계산한다.
-  - 출처: `ARCH-08` · 상태: 미구현
+  - 출처: `ARCH-08` · 상태: 구현 (`assignJobs`, `stepWorld` 3단계)
 - **`WLD-44` 운반량** — 운반: `min(아이템 개수, carryCapacity [T 75])`, 남은 개수는 같은 아이템에 남는다. 투입: `RESOURCE_IDS` 순으로 모자란 첫 자원 `r`에 대해 `min(모자란 양, carryCapacity, 창고[r] − 진행 중 투입 예약량[r])`. 진행 중 투입 예약량 = 해치로 가는 중인 투입 작업들의 `amount` 합.
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-45` 한 틱에 이동 또는 작업** — 4단계에서 정착민마다 ① 경로가 남아 있으면 이동(`WLD-31`)하고, 이동으로 경로가 비면 같은 틱에 도착 처리 ② 틱 시작부터 경로가 비어 있고 이동형 단계(`travel`·`toStorage`·`toSite`·`toItem`·`move`)면 곧바로 도착 처리(할당 시 이미 목적지에 있던 경우) ③ 틱 시작부터 경로가 비어 있고 `work` 단계면 작업 진척 1회(`workDone += 작업 속도`), `workDone ≥ 필요 작업량`(`MAP-25`)이면 완료. 도착 처리: `travel → work` 전환(진척은 다음 틱부터), 운반·투입은 집기/넣기와 다음 구간 경로 계산(`WLD-48`, `WLD-49`), `move`는 작업 종료. 도착 처리한 틱에는 더 움직이지 않는다.
-  - 출처: `ARCH-06`(4단계), `해석(이 PR)` · 상태: 미구현
+  - 출처: `ARCH-06`(4단계), `해석(이 PR)` · 상태: 구현 (`runColonistActions`, `stepWorld` 4단계)
 - **`WLD-46` 작업 속도** — `max(minWorkSpeed [T 0.1], skillSpeedByLevel[레벨] × (1 + Σ% 보정) × capacities.manipulation × capacities.consciousness)`. `skillSpeedByLevel` `[T]` 11칸 = `0.20 + 0.16 × 레벨`(0레벨 0.20 → 5레벨 1.00 → 10레벨 1.80). 1주차 `Σ% 보정 = 0`.
-  - 출처: `OQ-105`(2026-11-30), `ARCH-11` · 상태: 미구현
+  - 출처: `OQ-105`(2026-11-30), `ARCH-11` · 상태: 구현 (`getWorkSpeed`)
 - **`WLD-47` 수확 완료** — `completeHarvest`(`MAP-26`) 산출을 `RESOURCE_IDS` 순으로 대상 타일에 자원별 바닥 아이템 1묶음씩(개수 > 0만) 떨어뜨린다. 예약 해제, 작업 종료, `harvestCompleted` 이벤트.
-  - 출처: `GDD §1`, `해석(이 PR)` · 상태: 미구현
+  - 출처: `GDD §1`, `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-48` 운반** — 아이템 타일 도착 → 집기(아이템 예약 해제, `reservedKey = null`) → 해치로 경로 → 도착 시 창고에 넣기, 작업 종료, `itemsStored` 이벤트.
-  - 출처: 사용자 지시(바닥 드롭 → 쉘터 내장 창고) · 상태: 미구현
+  - 출처: 사용자 지시(바닥 드롭 → 쉘터 내장 창고) · 상태: 구현 (`runColonistActions`)
 - **`WLD-49` 자원 투입** — 해치 도착 → 창고에서 `min(예약량, 창고 잔량)` 꺼내 들기(0이면 작업 취소) → 대상 이웃으로 경로 → 도착 시 `blueprint.delivered`에 더하기, 예약 해제, 작업 종료.
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-50` 건설 완료** — `completeBlueprint`(`MAP-27`), 밀어내기(`WLD-33`), 예약 해제, 작업 종료, `structureCompleted` 이벤트.
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`, `completeBlueprint`)
 - **`WLD-51` 예약 해제 불변식** — 다음 경우 그 정착민의 **모든 예약을 즉시 해제**하고 `job = null`, 경로 비우기, 들고 있던 자원은 현재 타일에 바닥 아이템으로 떨어뜨린다: 쓰러짐·사망(5단계), 이동 명령, 대상 소멸(청사진·지정 취소·Undo, 아이템 밀어내기), 경로 막힘(`WLD-32`), 밀어내기(`WLD-33`), 제거(`removeColonist`). **매 틱 끝 불변식:** 예약표의 모든 정착민은 생존·비행동불능이고 그 작업의 `reservedKey`가 그 키다.
-  - 출처: `ARCH-08` · 상태: 미구현
+  - 출처: `ARCH-08` · 상태: 구현 (`cancelJob`)
 - **`WLD-52` 이동 명령** — `moveColonist { colonistId, x, y }`: 대상 타일이 격자 안·통과 가능·같은 연결 영역이어야 한다(아니면 `commandRejected`). 기존 작업 취소(`WLD-51`) 후 `move` 작업으로 경로를 따라가고, 도착하면 작업 종료(다음 틱부터 자동 작업 복귀).
-  - 출처: 사용자 지시, `ARCH-08` · 상태: 미구현
+  - 출처: 사용자 지시, `ARCH-08` · 상태: 구현 (`applyCommands`)
 
 ### 4-6. 건강 연동
 
 - **`WLD-60` 출혈 진행** — 4단계 끝에 생존 정착민마다 `advanceHealth(hours = 1 / ticksPerGameHour)`. 출혈 속도 0이고 혈액 손실 0이면 건너뛰어 같은 객체를 유지한다(`ARCH-03`).
-  - 출처: `HLT-09~12`, `ARCH-04` · 상태: 미구현
+  - 출처: `HLT-09~12`, `ARCH-04` · 상태: 구현 (`stepWorld` 4단계)
 - **`WLD-61` 쓰러짐·사망 처리** — 5단계에서 `evaluateHealth(context = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null })`. 이전 `lifeById`와 비교해 `incapacitated`로 바뀌면 `colonistIncapacitated`, `dead`로 바뀌면 `colonistDied`(원인 목록 포함), 그리고 `WLD-51` 해제. 3·4단계는 그 시점 평가가 생존·비행동불능인 정착민만 처리한다.
-  - 출처: `HLT-15~18`, `ARCH-08` · 상태: 미구현
+  - 출처: `HLT-15~18`, `ARCH-08` · 상태: 구현 (`stepWorld` 5단계)
 - **`WLD-62` 디버그 피해** — `debugDamageColonist { colonistId, part, amount }` → `applyDamage(…, traits = [])`.
-  - 출처: `GDD §6-4`(디버그 패널) · 상태: 미구현
+  - 출처: `GDD §6-4`(디버그 패널) · 상태: 구현 (`applyCommands`)
 
 ### 4-7. 맵 연동 · 창고
 
 - **`WLD-70` Dirty 재계산** — 2단계에서 `map.gridDirty`면 `computeRooms`(`MAP-40`)와 `nav`(`passable` = `MAP-30`, `moveCost` = `1 / tileSpeed`, `regionByTile` = `PTH-06`)를 다시 만들고 `gridDirty = false`.
-  - 출처: `ARCH-09`, `MAP-41` · 상태: 미구현
+  - 출처: `ARCH-09`, `MAP-41` · 상태: 구현 (`stepWorld` 2단계, `buildNav`)
 - **`WLD-71` 청사진 취소 환급** — 취소된 청사진의 `delivered`는 `RESOURCE_IDS` 순으로 청사진 타일에 바닥 아이템으로 떨어뜨린다. 그 청사진을 예약한 작업은 취소(`WLD-51`).
-  - 출처: `해석(이 PR)` · 상태: 미구현
+  - 출처: `해석(이 PR)` · 상태: 구현 (`applyCommands`)
 - **`WLD-90` 쉘터 내장 창고** — 자원 `wood`·`stone`·`steel`·`parts`. 시작량 `[T]`(`worldConfig.startingStorage`). `debugAddResource { resource, amount }`는 `max(0, 현재 + amount)`.
-  - 출처: `GDD §1`(초기 내장 창고), `GDD §3-1`, `해석(이 PR)`(1주차 자원 4종·시작량) · 상태: 미구현
+  - 출처: `GDD §1`(초기 내장 창고), `GDD §3-1`, `해석(이 PR)`(1주차 자원 4종·시작량) · 상태: 구현 (`createWorld`, `applyCommands`)
 
 ### 4-8. 세이브 (`ARCH-13`)
 
 - **`WLD-80` 평면 상태** — `WorldState` 전체는 `JSON.parse(JSON.stringify(state))`로 손실 없이 복원된다: `undefined`·`Map`·`Set`·`class`·함수·`NaN`·`Infinity` 금지(빈 값은 `null`).
-  - 출처: `ARCH-13` · 상태: 미구현
+  - 출처: `ARCH-13` · 상태: 구현 (`WorldState` 전체 — 평면 구조 유지)
 - **`WLD-81` 세이브 파일 v1** — `serializeWorld(world) = { schemaVersion: 1, world }`. `CURRENT_SCHEMA_VERSION = 1`.
-  - 출처: `ARCH-13`, `GDD §6-4`(버전 번호 포함 스냅샷) · 상태: 미구현
+  - 출처: `ARCH-13`, `GDD §6-4`(버전 번호 포함 스냅샷) · 상태: 구현 (`serializeWorld`)
 - **`WLD-82` 마이그레이션 골격** — `migrateSave(raw)`: 객체가 아니거나 `schemaVersion`이 1 이상의 정수가 아니면 `Error('invalidSave')`, 현재보다 크면 `Error('unsupportedSchemaVersion')`, 작으면 버전별 변환을 차례로 적용(현재 등록된 변환 없음). `deserializeSave(raw)` = `migrateSave` 후 `world` 반환.
-  - 출처: `ARCH-13` · 상태: 미구현
+  - 출처: `ARCH-13` · 상태: 구현 (`migrateSave`, `deserializeSave`)
 - **`WLD-83` 왕복 결정론** — 임의 틱의 월드를 직렬화 → JSON 왕복 → 역직렬화한 뒤 같은 명령으로 진행하면 원본 진행과 상태·이벤트가 100% 같다.
-  - 출처: `ARCH-13`, 사용자 지시 · 상태: 미구현
+  - 출처: `ARCH-13`, 사용자 지시 · 상태: 구현 (`serializeWorld`, `deserializeSave`)
 
 ### 4-9. 동시 조건 충돌·우선순위
 
@@ -229,11 +229,97 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 
 ## 9. 수용 테스트 목록
 
-> 표는 테스트 확정 후 채운다(Draft PR 시점에 갱신).
+> 검수관(`REV-02`)이 이 표로 규칙 ID ↔ 테스트를 대조한다.
 
-| 규칙 ID | 테스트 | 상태 |
+| 규칙 ID | 테스트 (`파일` › `describe` › `it`) | 상태 |
 |---|---|---|
-| (작성 예정) | | |
+| `WLD-01` | `rng.test.ts` › `WLD-01 Mulberry32 state PRNG` › `WLD-01 createRng normalizes the seed to uint32` | ✅ 커버 |
+| `WLD-01` | `rng.test.ts` › `WLD-01 Mulberry32 state PRNG` › `WLD-01 known-answer values for seed 12345 (pins the algorithm)` | ✅ 커버 |
+| `WLD-01` | `rng.test.ts` › `WLD-01 Mulberry32 state PRNG` › `WLD-01 known-answer value for seed 0` | ✅ 커버 |
+| `WLD-01` | `rng.test.ts` › `WLD-01 Mulberry32 state PRNG` › `WLD-01 is pure: same input state gives the same draw, input not mutated` | ✅ 커버 |
+| `WLD-01` | `rng.test.ts` › `WLD-01 Mulberry32 state PRNG` › `WLD-01 values stay in [0, 1)` | ✅ 커버 |
+| `WLD-01` | `rng.test.ts` › `WLD-01 Mulberry32 state PRNG` › `WLD-01 state survives a JSON round trip` | ✅ 커버 |
+| `WLD-02` | `rng.test.ts` › `WLD-02 derived draws` › `WLD-02 nextInt = min + floor(f * (max - min + 1)) and consumes exactly one draw` | ✅ 커버 |
+| `WLD-02` | `rng.test.ts` › `WLD-02 derived draws` › `WLD-02 nextInt covers both inclusive ends` | ✅ 커버 |
+| `WLD-02` | `rng.test.ts` › `WLD-02 derived draws` › `WLD-02 nextInt with min === max returns min` | ✅ 커버 |
+| `WLD-02` | `rng.test.ts` › `WLD-02 derived draws` › `WLD-02 nextInt throws RangeError on invalid ranges` | ✅ 커버 |
+| `WLD-02` | `rng.test.ts` › `WLD-02 derived draws` › `WLD-02 nextChance = f < p and consumes exactly one draw` | ✅ 커버 |
+| `WLD-03` | `rng.test.ts` › `WLD-03 domain streams` › `WLD-03 has exactly the five streams in order` | ✅ 커버 |
+| `WLD-03` | `rng.test.ts` › `WLD-03 domain streams` › `WLD-03 stream seeds = (seed ^ imul(k + 1, 0x9E3779B9)) >>> 0 (known answers for seed 42)` | ✅ 커버 |
+| `WLD-03` | `rng.test.ts` › `WLD-03 domain streams` › `WLD-03 streams are distinct and deterministic` | ✅ 커버 |
+| `WLD-03` | `rng.test.ts` › `WLD-03 domain streams` › `WLD-03 drawing from one stream does not change another` | ✅ 커버 |
+| `WLD-04` | `rng.test.ts` › `WLD-04 no nondeterministic calls in src/sim` › `WLD-04 no Math.random / Date.now / performance.now calls in simulation sources` | ✅ 커버 |
+| `WLD-10` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `WLD-10/13 one step = one tick; events carry the simulated tick and a cause key` | ✅ 커버 |
+| `WLD-10` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `WLD-10 pause: commands still apply, simulation and tick do not advance` | ✅ 커버 |
+| `WLD-11` | — | ❌ 미커버 (사유: 6단계 순서의 전용 테스트 없음 — 전 틱 테스트가 순서를 전제) |
+| `WLD-12` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` | ✅ 커버 |
+| `WLD-13` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `WLD-10/13 one step = one tick; events carry the simulated tick and a cause key` | ✅ 커버 |
+| `WLD-14` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `WLD-14 debugSkipTicks simulates n extra ticks (also while paused)` | ✅ 커버 |
+| `WLD-15` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `WLD-15 setSpeed accepts only speedOptions and never changes simulation results` | ✅ 커버 |
+| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` | ✅ 커버 |
+| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 map, then colonist skills (colonist order x SKILL_IDS order) come from the mapGen stream` | ✅ 커버 |
+| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 deterministic per seed, plain JSON` | ✅ 커버 |
+| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 spawnColonist adds one id to every table` | ✅ 커버 |
+| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 removeColonist leaves no ghost data and releases its reservation` | ✅ 커버 |
+| `WLD-22` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-22 colonist tile = floor of the continuous position` | ✅ 커버 |
+| `WLD-30` | `world.test.ts` › `WLD-30/46 derived speeds (ARCH-11)` › `WLD-30 move speed = base x (1 - pain) x moving x tile speed` | ✅ 커버 |
+| `WLD-30` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-30/31 walks 6 tiles at 0.25 tiles/tick and arrives on tick 24` | ✅ 커버 |
+| `WLD-31` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-30/31 walks 6 tiles at 0.25 tiles/tick and arrives on tick 24` | ✅ 커버 |
+| `WLD-32` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-32 re-paths around a wall completed on its route` | ✅ 커버 |
+| `WLD-33` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-33 completing a wall pushes colonists and items off its tile` | ✅ 커버 |
+| `WLD-40` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-43/45 one target -> only c1 reserves it; already at storage -> withdraws the same tick` (키 `blueprint:building:<i>` 검증) | ⚠ 간접 커버 |
+| `WLD-41` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-41/44 delivery uses the first missing resource that storage can supply (regression)` | ✅ 커버 |
+| `WLD-41` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-41 a roof (no cost) goes straight to building` | ✅ 커버 |
+| `WLD-41` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-41 skill hurdle: colonists below it never build` | ✅ 커버 |
+| `WLD-42` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-42/43 three targets: colonistIds order, nearest first, one each` | ✅ 커버 |
+| `WLD-42` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-42 work type order: construction beats growing even when the tree is nearer` | ✅ 커버 |
+| `WLD-42` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-42 priorities: 1 before 3, and 0 disables the work type` | ✅ 커버 |
+| `WLD-43` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-43/45 one target -> only c1 reserves it; already at storage -> withdraws the same tick` | ✅ 커버 |
+| `WLD-43` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-42/43 three targets: colonistIds order, nearest first, one each` | ✅ 커버 |
+| `WLD-44` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-44 delivery amount is limited by available storage` | ✅ 커버 |
+| `WLD-44` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-41/44 delivery uses the first missing resource that storage can supply (regression)` | ✅ 커버 |
+| `WLD-44` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-44 hauling takes at most carryCapacity and leaves the rest` | ✅ 커버 |
+| `WLD-45` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-43/45 one target -> only c1 reserves it; already at storage -> withdraws the same tick` | ✅ 커버 |
+| `WLD-45` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
+| `WLD-46` | `world.test.ts` › `WLD-30/46 derived speeds (ARCH-11)` › `WLD-46 work speed = max(min, table[level] x manipulation x consciousness)` | ✅ 커버 |
+| `WLD-47` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
+| `WLD-48` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
+| `WLD-49` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
+| `WLD-50` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/52 a move order cancels the job and drops what it carries` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51 cancelDesignations cancels the harvest job` | ✅ 커버 |
+| `WLD-52` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/52 a move order cancels the job and drops what it carries` | ✅ 커버 |
+| `WLD-52` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-52 moveColonist rejections` | ✅ 커버 |
+| `WLD-60` | `world.test.ts` › `WLD-60 bleeding` › `WLD-60 untended torso wound bleeds weight x lost HP per game hour (375 ticks)` | ✅ 커버 |
+| `WLD-61` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` | ✅ 커버 |
+| `WLD-61` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations` | ✅ 커버 |
+| `WLD-62` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` (다리 피해 → 행동불능), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` | ⚠ 간접 커버 |
+| `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
+| `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
+| `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-71 cancelling a blueprint drops its delivered resources on its tile` | ✅ 커버 |
+| `WLD-80` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
+| `WLD-81` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-81 serializeWorld wraps the world with schemaVersion 1` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-82 migrateSave rejects invalid and future saves` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
+| `WLD-83` | `scenario.test.ts` › `week-1 integration scenario` › `WLD-83 save -> JSON -> load mid-scenario reproduces the following ticks exactly` | ✅ 커버 |
+| `WLD-90` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` (시작 창고), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` (0 클램프) | ⚠ 간접 커버 |
+
+**설정·아키텍처 테스트**
+
+| 근거 | 테스트 | 상태 |
+|---|---|---|
+| `[F]` | `world.test.ts` › `config spec values` › `[F] world & work values` | ✅ 커버 |
+| `[T]` | `world.test.ts` › `config spec values` › `[T] initial values (Claude proposal, 2026-11-30)` | ✅ 커버 |
+| `OQ-105` | `world.test.ts` › `config spec values` › `OQ-105 work speed table = 0.20 + 0.16 x level (11 entries)` | ✅ 커버 |
+| `ARCH-03` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `ARCH-03 an idle tick keeps unchanged tables by reference` | ✅ 커버 |
+| `계약` | `world.test.ts` › `world module surface` › `implements the WorldApi contract` | ✅ 커버 |
+| `계약` | `rng.test.ts` › `rng module surface` › `implements the RngApi contract` | ✅ 커버 |
+| `ARCH-04/05` | `scenario.test.ts` › `week-1 integration scenario` › `ARCH-04/05 same seed + same commands -> identical worlds and events` | ✅ 커버 |
+| `GDD §6-5` | `scenario.test.ts` › `week-1 integration scenario` › `seed 20261130: 3 colonists gather, haul and build one indoor room on their own` | ✅ 커버 |
+| `GDD §6-5` | `scenario.test.ts` › `week-1 integration scenario` › `seed 7: 3 colonists gather, haul and build one indoor room on their own` | ✅ 커버 |
 
 ## 10. 미결 사항
 

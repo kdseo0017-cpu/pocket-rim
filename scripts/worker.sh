@@ -147,7 +147,7 @@ backup_protected "$MANIFEST_BEFORE"
 # 2. Run worker
 # ---------------------------------------------------------------------------
 start_ts=$(date +%s)
-timeout "$TIMEOUT_SEC" opencode run --model "$MODEL" "$(cat "$TASK_FILE")" >"$LOG_FILE" 2>&1
+timeout "$TIMEOUT_SEC" opencode run --model "$MODEL" "$(cat "$TASK_FILE")" </dev/null >"$LOG_FILE" 2>&1
 code=$?
 elapsed=$(( $(date +%s) - start_ts ))
 

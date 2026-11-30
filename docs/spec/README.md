@@ -4,7 +4,7 @@
 > Claude Code(계약·테스트), DeepSeek 워커(구현), Antigravity(독립 검수)가 **같은 기준으로 판정**할 수 있게
 > 규칙 ID·공식·수치 표기·경계 조건·수용 테스트로 옮겨 적은 **도메인별 구현 명세의 단일 진실 원천(SSOT)** 이다.
 >
-> - 기술 구조·패턴·검수 게이트는 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md)(`ARCH-01`~`ARCH-14`, `REV-01`~`REV-06`)를 따른다. 이 문서는 그 위에서 **"무엇을 계산하는가"** 만 다룬다.
+> - 기술 구조·패턴·검수 게이트는 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md)(`ARCH-01`~`ARCH-18`, `REV-01`~`REV-07`)를 따른다. 이 문서는 그 위에서 **"무엇을 계산하는가"** 만 다룬다.
 > - **값을 지어내지 않는다.** GDD에 없거나 모호하거나 GDD와 코드가 다른 값은 명세에 확정하지 않고 [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)에 올린다.
 
 ---
@@ -13,11 +13,11 @@
 
 | 파일 | 내용 | 상태 |
 |---|---|---|
-| [`README.md`](README.md) | 명세 규약 (이 문서) | 초안 |
-| [`template.md`](template.md) | 새 도메인 명세 작성용 템플릿 | 초안 |
-| [`health.md`](health.md) | 건강 `HLT` (GDD Block 2-4) — 구현 완료 도메인 | 초안 (GDD v0.9 대조) |
-| [`orders.md`](orders.md) | 사령관 프로토콜 `ORD` (GDD Block 2-6) — 구현 완료 도메인 | 초안 (GDD v0.9 대조) |
-| [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) | 코드↔GDD 충돌, GDD 공백·모순 질문 목록 (권장안 포함, 미확정) | 사용자 결정 대기 |
+| [`README.md`](README.md) | 명세 규약 (이 문서) | 확정 (PR #5 머지) |
+| [`template.md`](template.md) | 새 도메인 명세 작성용 템플릿 | 확정 (PR #5 머지) |
+| [`health.md`](health.md) | 건강 `HLT` (GDD Block 2-4) | 확정 (즉시 OQ 결정 완료 · 코드 동기화 PR 대기) |
+| [`orders.md`](orders.md) | 사령관 프로토콜 `ORD` (GDD Block 2-6) | 확정 (즉시 OQ 결정 완료 · 코드 동기화 PR 대기) |
+| [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) | 코드↔GDD 충돌(✅ 19건 결정 완료), 마일스톤 공백 질문 목록 | 1~4주차 항목 대기 |
 
 **문서 상태 단계:** `초안`(Claude 작성, 미확정 항목 포함) → `확정`(관련 `OPEN_QUESTIONS`가 모두 결정되고 사용자가 승인). 상태는 각 명세 머리말에 적는다.
 

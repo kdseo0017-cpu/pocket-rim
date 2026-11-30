@@ -3,20 +3,25 @@
 ## 최우선 규칙
 
 - **언어 규칙:** 모든 진행 보고·최종 요약·코드 리뷰·PR 제목/설명은 반드시 **한국어**로 작성한다. 코드·식별자·에러 원문 인용만 예외로 원문을 유지한다.
-- **머지 규칙:** 작업이 끝나면 **Draft PR**을 올린다. **로컬(컨테이너)에서 `npm test && npm run typecheck` 통과**(GitHub Actions를 쓸 수 있으면 **CI 통과도 포함**)와 **사용자 승인**이 모두 확인되면 Claude가 직접 Ready for review로 전환한 뒤 `main`에 머지한다. 둘 중 하나라도 충족되지 않으면 머지하지 않고 상태를 보고한다.
+- **머지 규칙:** 작업이 끝나면 **Draft PR**을 올린다. ① **로컬(컨테이너) `npm test && npm run typecheck` 통과**(GitHub Actions를 쓸 수 있으면 **CI 통과 포함**), ② **사용자 승인**이 확인되면 Claude가 직접 Ready for review로 전환한 뒤 `main`에 머지한다. 단, `docs/ARCHITECTURE.md` §6의 **독립검수 트랙 PR**(마일스톤 통합 PR · 코어 엔진/세이브 PR · 워커 직접개입 PR)은 ③ **PR 댓글의 `[Antigravity 독립 검수 PASS]` 기록(`REV-07`)**까지 확인한 뒤 머지한다(사용자가 명시적으로 생략을 지시한 경우는 예외로 기록).
   - Actions를 쓸 수 없는 경우(예: 비공개 저장소 월간 무료 시간 소진으로 러너 미배정)에는 CI 실패를 무시하고 로컬 검증 결과로 판단하되, 보고에 그 사실을 명시한다.
 - **해석 명시 규칙:** 스펙에 없는 세부 해석을 내린 항목(계약·테스트에서 Claude가 정한 것)은 PR 본문에 목록으로 명시한다.
 
-## 역할 분담
+## 역할 분담 & 2단 워커 라우팅
 
-- **Claude (Opus) = 오케스트레이터.** 아키텍처, 타입 계약(`types.ts`), 설정 데이터(`src/data/`), 테스트(`*.test.ts`) 작성과 검수를 맡는다.
-- **Claude는 `src/` 구현 코드(테스트·타입·데이터 제외)를 직접 작성하지 않는다.**
-- **구현은 DeepSeek 워커에게 위임한다.**
-  1. `TASK="$(./scripts/worker.sh --new-task)"`로 고유 지시서 경로를 받아, 그 파일에 다음을 구체적으로 적는다. (아래 "지시서 필수 항목" 참고. 고정 경로를 쓰면 병렬 세션끼리 충돌한다)
-  2. `./scripts/worker.sh "$TASK"`를 실행한다. 로그는 지시서 옆 `<task>.log`, `<task>.verify.log`, `<task>.protected.diff`에 남는다 (`<task>` = 지시서 경로에서 `.md`를 뺀 것).
-  3. `worker.sh`가 보호 파일 가드와 `npm test && npm run typecheck`를 자동으로 수행한다. **종료코드 0만 성공**으로 본다.
-  4. 종료코드 0이어도 **검수(아래 "검수 규칙")를 통과해야 완료**다.
-  5. 실패하면 실패 출력의 핵심만 지시서에 반영해 다시 위임한다.
+- **Claude (Opus) = 오케스트레이터.** 아키텍처, 타입 계약(`types.ts`), 설정 데이터(`src/data/`), 핵심 테스트(`*.test.ts`), 최종 검수·복잡한 디버깅만 맡아 Claude Pro 할당량을 최대한 절약한다.
+- **Claude는 `src/` 구현 코드(테스트·타입·데이터 제외)를 직접 작성하지 않는다.** 워커 100만 토큰으로 Claude 10만 토큰을 아낄 수 있으면(재작업 손해가 없는 선에서) **적극적으로 워커에 위임·병렬 실행**한다.
+- **워커 2단 진입 규칙 (`WORKER_MODEL` — `kimi-k3.1-pro`는 자동 파이프라인 제외):**
+  - **기본 진입 — DeepSeek (`opencode-go/deepseek-v4.1-flash`, 기본값):** 게임 코어 로직(`src/sim/**`), 신규 기능, 다중 파일 구현, 일반 버그 수정.
+  - **선택 진입 — Muse Spark (`opencode-go/muse-spark-1.3-contributor`):** ① UI·레이아웃·CSS 배치 ② 파일 탐색·코드 요약·문서/스펙 정리 ③ 상위 모델이 파일·로직을 줄 단위로 확정한 단순 이행 작업.
+- **에스컬레이션 (최대 2단계 후 상위 직행):**
+  - DeepSeek이 테스트 우회/사고 루프로 2회 연속 실패 → 수정 범위를 좁혀 Muse에게 1회 교차 시도(단, 원인 불명 복잡한 런타임 디버깅은 Muse 생략 후 Claude 직접 해결).
+  - Muse가 대충 구현하거나 버그를 못 잡음 → DeepSeek에게 1회 교차 시도 후 미해결 시 Claude 직접 개입.
+- **실행 및 병렬 위임 절차:**
+  1. `TASK="$(./scripts/worker.sh --new-task)"`로 고유 지시서 경로를 발급해 작성한다.
+  2. `./scripts/worker.sh "$TASK"`를 실행한다 (`WORKER_MODEL=...`로 모델 전환). 로그는 지시서 옆 `<task>.log`, `<task>.verify.log`, `<task>.protected.diff`에 남는다.
+  3. **서로 다른 폴더를 다루는 독립 태스크는 병렬 실행(`&` + `wait`)한다.** 단, 병렬 실행 시 서로의 미완성 테스트에 걸리지 않게 각 워커에 `WORKER_VERIFY_CMD="npx vitest run <해당 도메인 test>"`를 주고, `wait` 직후 Claude가 전체 `npm test && npm run typecheck`를 1회 실행한다.
+  4. **종료코드 0 + 검수 규칙 통과**해야 완료다. 실패 시 실패 핵심만 지시서에 반영해 재위임한다.
 
 ## 실패의 정의와 직접 개입 규칙
 
@@ -48,7 +53,7 @@
 
 ## 아키텍처 원칙
 
-- **기술 표준 기준서:** 모든 계층 경계·도메인별 업계 표준 패턴(`ARCH-01`~`ARCH-14`)·금지 안티패턴·독립 검수 게이트(`REV-01`~`REV-06`)는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 따른다.
+- **기술 표준 기준서:** 모든 계층 경계·도메인별 업계 표준 패턴(`ARCH-01`~`ARCH-18`)·금지 안티패턴·2트랙 검수 게이트(`REV-01`~`REV-07`)는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 따른다.
 - **Headless 우선:** 모든 시뮬레이션 로직(`src/sim/**`)은 UI·렌더링·DOM·타이머·전역 상태와 분리된 **순수 함수 모듈**로 유지한다.
   - 입력 상태를 변경(mutate)하지 않고 새 상태를 반환한다.
   - `Math.random`, `Date.now` 등 비결정 요소를 직접 호출하지 않는다 (필요하면 인자로 주입).
@@ -61,7 +66,7 @@
 
 ```
 docs/ARCHITECTURE.md 기술 아키텍처·업계 표준 패턴·독립 검수 기준 (보호)
-docs/spec/           도메인별 구현 명세 SSOT (보호, Step 2 구축)
+docs/spec/           도메인별 구현 명세 SSOT (보호)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
 src/sim/<domain>/    types.ts (Claude, 보호), *.test.ts (Claude, 보호), 구현 (워커)
 scripts/worker.sh    DeepSeek 워커 실행기 (보호)

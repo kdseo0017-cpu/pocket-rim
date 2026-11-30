@@ -94,7 +94,7 @@
   - 출처: `GDD §3-6`(0티어 벽·문·기본 바닥재·지붕 지정), `OQ-106`(2026-11-30, 1주차 4종), `ARCH-18` · 상태: 미구현
 - **`MAP-21` 청사진 배치** — `placeBlueprints(map, kind, tiles)`는 입력 순서대로 타일마다 판정한다. 거부 사유 판정 순서: `outOfBounds`(격자 밖) → `naturalObject`(오브젝트가 있음: 해치·간헐천·나무 포함) → `layerOccupied`(같은 레이어에 완공 구조물) → `blueprintExists`(같은 레이어에 청사진, 같은 명령 안의 중복 포함). 통과하면 `blueprints["<layer>:<i>"] = { kind, tile: i, delivered: {}, workDone: 0 }`. 1개 이상 놓이면 `lastPlacement` = 이번에 놓인 key(입력 순서)로 **교체**, 0개면 유지. 청사진은 통과·방 판정에 영향이 없다(`gridDirty` 불변).
   - 출처: `GDD §6-5`("2단계 배치·Undo"), `해석(이 PR)`(거부 순서·Undo 단위) · 상태: 미구현
-- **`MAP-22` 청사진 취소** — `cancelBlueprints(map, tiles)`는 해당 타일의 모든 레이어 청사진을 지우고, 지운 청사진 목록(투입 자원 포함)을 레이어 순서 `building → floor → roof`, 입력 타일 순서로 반환한다. 투입 자원 환급(바닥 드롭)은 `WLD-71`.
+- **`MAP-22` 청사진 취소** — `cancelBlueprints(map, tiles)`는 해당 타일의 모든 레이어 청사진을 지우고, 지운 청사진 목록(투입 자원 포함)을 입력 타일 순서대로, 한 타일 안에서는 레이어 순서 `building → floor → roof`로 반환한다. 격자 밖 타일·같은 타일 반복은 무시한다. 투입 자원 환급(바닥 드롭)은 `WLD-71`.
   - 출처: `해석(이 PR)` · 상태: 미구현
 - **`MAP-23` Undo 1단계** — `undoLastPlacement(map)`는 `lastPlacement` 중 아직 청사진으로 남은 것만 취소하고(완공·취소된 것은 무시), `lastPlacement = []`로 비운다. 반환 형식은 `MAP-22`와 같다(순서는 `lastPlacement` 순).
   - 출처: `GDD §6-5`("Undo"), `해석(이 PR)` · 상태: 미구현

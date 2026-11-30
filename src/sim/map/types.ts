@@ -341,13 +341,13 @@ export interface MapApi {
    */
   getMissingCost(blueprint: Blueprint, buildConfig: BuildConfig): ResourceAmounts;
 
-  /** Adds `amount` of `resource` to blueprint `key`'s delivered (unknown key => map unchanged). */
+  /** Adds `amount` of `resource` to blueprint `key`'s delivered (unknown key => the same map object). */
   addDelivery(map: MapState, key: BlueprintKey, resource: ResourceId, amount: number): MapState;
 
-  /** workDone += amount on blueprint `key` (unknown key => map unchanged). */
+  /** workDone += amount on blueprint `key` (unknown key => the same map object). */
   addBlueprintWork(map: MapState, key: BlueprintKey, amount: number): MapState;
 
-  /** workDone += amount on the designation at `index` (none => map unchanged). */
+  /** workDone += amount on the designation at `index` (none => the same map object). */
   addDesignationWork(map: MapState, index: TileIndex, amount: number): MapState;
 
   /** MAP-25 work required by the designation at `index` (none => 0). */
@@ -356,10 +356,10 @@ export interface MapApi {
   /** MAP-25 work required by a blueprint = structures[kind].workTicks. */
   getBlueprintWork(blueprint: Blueprint, buildConfig: BuildConfig): number;
 
-  /** MAP-26. No designation at `index` => { map unchanged, yields {} }. */
+  /** MAP-26. No designation at `index` => { map: the same map object, yields: {} }. */
   completeHarvest(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): HarvestResult;
 
-  /** MAP-27. Unknown key => map unchanged. */
+  /** MAP-27. Unknown key => the same map object. Does not change lastPlacement. */
   completeBlueprint(map: MapState, key: BlueprintKey, buildConfig: BuildConfig): MapState;
 
   /** MAP-40. Does not read or change gridDirty. */

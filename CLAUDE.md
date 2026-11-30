@@ -99,9 +99,10 @@ TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
 
 1. 생성·수정할 **정확한 파일 경로**
 2. 지켜야 할 **인터페이스/시그니처** (`types.ts`의 어떤 타입을 쓰는지) 및 관련 `docs/ARCHITECTURE.md` 규약(`ARCH-xx`)
-3. **수정 금지 파일**: "테스트 파일, `types.ts`, `src/data/`, `docs/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
-4. **검증 명령**: `npm test && npm run typecheck`
-5. **아래 문장을 그대로 포함한다:**
+3. **관련 명세:** 관련 `docs/spec/<domain>.md`의 **규칙 ID와 본문 발췌**를 첨부한다 (워커는 `docs/`를 읽지 않는다고 가정하고 지시서에 직접 붙인다). `⚠ 미결`(`OPEN_QUESTIONS`) 규칙은 구현 대상에 넣지 않는다.
+4. **수정 금지 파일**: "테스트 파일, `types.ts`, `src/data/`, `docs/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
+5. **검증 명령**: `npm test && npm run typecheck`
+6. **아래 문장을 그대로 포함한다:**
    > If a test looks inconsistent with the spec in this task or in `types.ts`, do NOT add rules, special cases, or conditions to make it pass. Stop and report which test and why in your final message.
    > 테스트가 스펙과 모순돼 보이면 테스트를 통과시키기 위한 규칙·예외·조건을 추가하지 말고, 멈추고 어떤 테스트가 왜 모순인지 최종 메시지로 보고할 것.
 

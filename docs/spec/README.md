@@ -4,7 +4,7 @@
 > Claude Code(계약·테스트), DeepSeek 워커(구현), Antigravity(독립 검수)가 **같은 기준으로 판정**할 수 있게
 > 규칙 ID·공식·수치 표기·경계 조건·수용 테스트로 옮겨 적은 **도메인별 구현 명세의 단일 진실 원천(SSOT)** 이다.
 >
-> - 기술 구조·패턴·검수 게이트는 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md)(`ARCH-01`~`ARCH-15`, `REV-01`~`REV-07`)를 따른다. 이 문서는 그 위에서 **"무엇을 계산하는가"** 만 다룬다.
+> - 기술 구조·패턴·검수 게이트는 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md)(`ARCH-01`~`ARCH-18`, `REV-01`~`REV-07`)를 따른다. 이 문서는 그 위에서 **"무엇을 계산하는가"** 만 다룬다.
 > - **값을 지어내지 않는다.** GDD에 없거나 모호하거나 GDD와 코드가 다른 값은 명세에 확정하지 않고 [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)에 올린다.
 
 ---

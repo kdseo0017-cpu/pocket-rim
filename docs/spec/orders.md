@@ -3,9 +3,9 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `ORD` |
-| 상태 | **확정 (즉시 OQ 6건 결정 완료 · 코드 동기화 PR 대기)** — 남은 미결은 타 도메인 연동(`OQ-113`, `312`, `314`) |
+| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30)** — 남은 미결은 타 도메인 연동(`OQ-113`, `312`, `314`) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-6 (사령관 프로토콜), 2-5 (일과표·작업 순서), 3-4 조각 ⑤ (배급 정책), 3-5 (전투 사물함 환복), 4-2-1 (정문), 4-2-6 (진형 스탬프), 5-2 · 5-8 (패널·개별 징집 토글) |
-| 코드 | `src/sim/orders/` (`types.ts` 계약, `state.ts`·`emergencyWork.ts`·`powerSaving.ts`·`battleFormation.ts`·`shelter.ts` 구현, `orders.test.ts` 38개), 설정 `src/data/ordersConfig.ts` |
+| 코드 | `src/sim/orders/` (`types.ts` 계약, `state.ts`·`emergencyWork.ts`·`powerSaving.ts`·`battleFormation.ts`·`shelter.ts`·`rationOverride.ts` 구현, `orders.test.ts` 53개), 설정 `src/data/ordersConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) / 잔여: [`OQ-113`](OPEN_QUESTIONS.md#oq-113), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) |
 
 ---
@@ -44,13 +44,15 @@
 
 | 타입 / 필드 | 의미 | 단위·범위 | 저장/파생 |
 |---|---|---|---|
-| `OrderId` / `ORDER_IDS` | `emergencyWork` 비상 근무 · `powerSaving` 절전령 · `battleFormation` 전투 대형 소집 · `shelter` 기지 내 대피 · `rationOverride` 배급령 오버라이드 *(동기화 대기)* | — | — |
+| `OrderId` / `ORDER_IDS` | `emergencyWork` 비상 근무 · `powerSaving` 절전령 · `battleFormation` 전투 대형 소집 · `shelter` 기지 내 대피 · `rationOverride` 배급령 오버라이드 | — | — |
 | `EmergencyWorkState` | `active`, `previousPresetId`(활성 직전 프리셋, 비활성 시 `null`) | — | 저장 |
-| `PowerSavingState` | `active`, `manualOnExemptions`(활성 중 수동 ON 예약된 설비 ID), `cutOffDeviceIds`(절전령이 OFF 예약한 설비 목록 — 해제 시 ON 복구용, *동기화 대기*) | — | 저장 |
+| `PowerSavingState` | `active`, `manualOnExemptions`(활성 중 수동 ON 예약된 설비 ID), `cutOffDeviceIds`(활성화 시 절전령이 OFF 예약한 설비 목록, 수동 ON 예외로 빠진 설비는 즉시 제외 — 해제 시 ON 복구용) | — | 저장 |
 | `SwitchReservation` | `{ deviceId, target: 'off' \| 'on' }` 물리 스위치 조작 요청 | — | 파생 (요구 목록) |
-| `BattleFormationState` | `preset`(평시 고정 프리셋, 정착민당 슬롯 ≤ 1), `active`, `deployment`(징집된 정착민과 현재 타일·환복 플래그, 비활성 시 빈 배열) | 타일 좌표 | 저장 |
+| `BattleFormationState` | `preset`(평시 고정 프리셋, 정착민당 슬롯 ≤ 1), `active`(소집 비상령), `deployment`(`DeployedColonist`: 정착민·현재 타일·`needsGearSwap` 환복 플래그, 비활성 시 빈 배열), `drafted`(정착민별 단일 징집 플래그 목록, 고유) | 타일 좌표 | 저장 |
 | `ShelterState` | `active`, `mode`(`auto`/`manual`), `safeZone`(중복 없음, row-major 정렬, 비활성이어도 유지) | 타일 좌표 | 저장 |
-| `RationOverrideState` | `mode`: `'none' \| 'feast' \| 'survival'` *(동기화 대기)* | — | 저장 |
+| `RationOverrideState` | `mode`: `'none' \| 'feast' \| 'survival'` (활성 = `mode !== 'none'`) | — | 저장 |
+| `FoodPolicy` | 개인 식량 정책 `'feast'` 특식 · `'standard'` 정량 · `'survival'` 절식 (`FOOD` 소유, 읽기 전용 입력) | — | 입력 |
+| `MusterCandidate` / `MusterGear` | 후보 `id`·`isPatient`·`hasCombatOutfit`(전투복장 프리셋 보유) / 기지 `hasCombatLocker`(전투 사물함 보유) | — | 입력 |
 | `OrdersGrid` | `width`, `height`, `tiles`(row-major, `open` 통행·`wall` 불통·`door` 통행하지만 실내를 닫음) | 타일 | 입력 |
 | `TilePos` | `x` 오른쪽 증가, `y` 아래쪽 증가 | 타일 | — |
 
@@ -61,9 +63,9 @@
 #### 공통
 
 - **`ORD-01` 사령관 프로토콜 구성** — 단일 패널에 비상령 5축(비상 근무·절전령·전투 대형 소집·기지 내 대피·배급령 오버라이드[특식/생존 2버튼]) = 큰 버튼 6개를 통합한다.
-  - 출처: `GDD §2-6`, `§5-8`, `OQ-010`(2026-11-30 확정) · 상태: 4종 구현 (`rationOverride` 동기화 대기)
+  - 출처: `GDD §2-6`, `§5-8`, `OQ-010`(2026-11-30 확정) · 상태: 구현 (5축 `ORDER_IDS`, 배급령은 `setRationOverride` 특식/생존 2버튼)
 - **`ORD-02` 카테고리** — 비상 근무 = 노동(`labor`), 절전령 = 전력(`power`), 전투 대형 소집 = 전투(`combat`), 기지 내 대피 = 생존(`safety`), 배급령 오버라이드 = 식량(`food`).
-  - 출처: `GDD §2-6`, `OQ-010`(2026-11-30 확정) · 상태: 4종 구현 (`food` 추가 대기)
+  - 출처: `GDD §2-6`, `OQ-010`(2026-11-30 확정) · 상태: 구현 (`categories` 5종)
 - **`ORD-03` 활성 목록 보고 순서** — 활성 비상령을 `ORDER_IDS` 고정 순서로 보고한다 (상단 바 비상령 칩, GDD §5-8).
   - 출처: `해석(PR #2)` · 상태: 구현 `getActiveOrders`
 - **`ORD-04` 비상령 독립성** — 5개 축끼리 상호 배타 규칙은 없다(단, `rationOverride` 내부의 특식↔생존은 상호 배타).
@@ -83,17 +85,17 @@
 #### 절전령 (전력)
 
 - **`ORD-20` 차단 예약** — 활성화하면 예외가 아닌 **모든 전기 설비**에 스위치 OFF 예약을 걸고, 차단 대상 목록을 기억한다 (입력 설비 순서대로).
-  - 출처: `GDD §2-6`, `OQ-017`(2026-11-30 확정) · 상태: 예약 생성 구현 (차단 목록 기억 동기화 대기)
+  - 출처: `GDD §2-6`, `OQ-017`(2026-11-30 확정) · 상태: 구현 `activatePowerSaving` (`cutOffDeviceIds`)
 - **`ORD-21` 예외 설비** — 온도 설비(냉방기 `cooler`, 난방기 `heater`)는 차단하지 않는다. 무전력 포탑류(⚡0)는 "전기 설비만 전달" 계약상 목록에 포함되지 않으며, 정화망 교란기는 M5 구현 시 예외 목록에 추가한다.
   - 출처: `GDD §2-6`, Block 1 소비표, `OQ-011`(2026-11-30 확정) · 상태: 구현
 - **`ORD-22` 물리 차단/복구 (원격 조작 없음)** — 예약만으로 설비가 꺼지거나 켜지지 않는다. 정착민이 최우선 숨은 작업(작업 순서상 "치료" 다음·"조리" 앞)으로 이동해 스위치를 직접 조작한다.
   - 출처: `GDD §2-6`, `§2-5`, `OQ-017`(2026-11-30 확정) · 상태: 예약 생성만 구현. 실행은 `AI` 소관
 - **`ORD-23` 수동 ON 예약 예외** — 절전령 **활성 중** 사용자가 수동 ON 예약한 설비는 해제될 때까지 차단 대상에서 빠진다. 같은 설비의 중복 등록은 무시한다. **비활성 중** 수동 ON 예약은 예외가 되지 않는다.
-  - 출처: `GDD §2-6`, `해석(PR #2)` · 상태: 구현 `registerManualOnReservation`
+  - 출처: `GDD §2-6`, `해석(PR #2)` · 상태: 구현 `registerManualOnReservation` (예외 등록 시 `cutOffDeviceIds`에서도 제외)
 - **`ORD-24` 중복 활성** — 이미 활성이면 상태 불변, 새 예약 없음.
   - 출처: `해석(PR #2)` · 상태: 구현
 - **`ORD-25` 해제 및 자동 ON 복구 예약** — 비활성으로 돌리고 수동 ON 예외 목록을 비우며, **절전령이 OFF 예약을 걸었던 설비(수동 ON 예외로 빠진 설비 제외)에 한해 스위치 ON 복구 예약**을 생성해 반환한다. 정착민이 물리 스위치를 다시 켠다(`ORD-22`).
-  - 출처: `OQ-017`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기 — 현 PR #2 코드는 복구 예약 없음)**
+  - 출처: `OQ-017`(2026-11-30 확정) · 상태: 구현 `deactivatePowerSaving` → `{ state, reservations }` (`target: 'on'`, `cutOffDeviceIds` 순서)
 - **`ORD-26` 현재 요구 조회** — 비활성이면 빈 목록. 활성이면 `ORD-20`·`ORD-21`·`ORD-23`을 적용한 OFF 예약 목록 (설비 목록이 바뀌면 다시 호출).
   - 출처: `해석(PR #2)` · 상태: 구현
 
@@ -108,14 +110,14 @@
 - **`ORD-33` 소집 중 재소집** — 이미 활성이면 불변 (수동 조정 위치 유지).
   - 출처: `해석(PR #2)` · 상태: 구현
 - **`ORD-34` 해제** — 배치를 비우고 전원 징집 플래그를 OFF로 돌리며 프리셋은 유지한다. 다음 소집은 프리셋 위치에서 다시 시작한다.
-  - 출처: `해석(PR #2)`, `OQ-012`(2026-11-30 확정) · 상태: 구현 `dismissBattleFormation` (개별 징집 통합 동기화 대기)
+  - 출처: `해석(PR #2)`, `OQ-012`(2026-11-30 확정) · 상태: 구현 `dismissBattleFormation` (`drafted` 전원 OFF, 개별 징집 포함)
 - **`ORD-35` 소집 중 프리셋 편집** — 이미 배치된 정착민의 위치는 움직이지 않는다.
   - 출처: `해석(PR #2)` · 상태: 구현
 - **`ORD-36` 전투복장 자동 환복 (단일 소집 규칙)** — `[전투 대형 소집]`은 예고 여부·기지 형태와 무관하게 **항상 전투 사물함(1×1) 경유 자동 환복 → 지정 위치 배치**를 기본으로 한다. 사물함이나 전투복장 프리셋이 없을 때만 환복을 자동 생략한다. 환복 도중 급할 때는 사용자가 개별 이동 명령으로 환복을 캔슬한다. 환복 실행 자체는 장비·작업 도메인 소관이며 `orders`는 환복 필요 플래그만 전달한다.
-  - 출처: `GDD §2-6`, `§3-5`, `OQ-012`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-6`, `§3-5`, `OQ-012`(2026-11-30 확정) · 상태: 구현 (`needsGearSwap = hasCombatLocker && hasCombatOutfit`, `repositionDeployedColonist`가 환복 캔슬)
 - ~~`ORD-37` 급습·야전 즉시 소집~~ (폐기: 2026-11-30 `OQ-012` 결정 — 별도 즉시 소집 버튼을 두지 않고 `ORD-36` 항상 환복 + 개별 이동 캔슬로 통합, `ARCH-15` 모바일 UI 단순화)
 - **`ORD-38` 개별 징집/해제 토글** — 정착민 선택 시트에 `[개별 징집 / 해제]` 토글 1개를 둔다. 징집 상태는 정착민별 **단일 플래그**로 통합한다(`전투 대형 소집` = 배정 비환자 전원 ON, `개별 토글` = 1명 ON/OFF, `소집 해제` = 전원 OFF).
-  - 출처: `GDD §2-6`, `§5-2`, `OQ-012`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-6`, `§5-2`, `OQ-012`(2026-11-30 확정) · 상태: 구현 `setColonistDrafted` (명시 설정형 ON/OFF, 해제 시 배치에서도 제거, 소집 비활성이어도 동작)
 - **`ORD-39` 정문 연동 (상위 계층 위임)** — `sim/orders`는 정문·맵을 모른 채 유지한다(`ARCH-02`). 폐쇄 기지 정문 미지정 시 소집 차단·안내 및 소집 시 외곽 문 봉쇄는 상위 월드/전투 계층이 소집 Command 처리 전에 수행한다. 진형 스탬프는 `assignFormationSlot`으로 프리셋을 채워 주는 생성기로 구현한다.
   - 출처: `GDD §4-2-1`, `§4-2-6`, `OQ-018`(2026-11-30 확정) · 상태: **확정 (3주차 정문 도메인 구현 시 연동)**
 
@@ -140,12 +142,12 @@
 - **`ORD-48` 활동 반경 제한의 실행** — 대피령 활성 중 정착민의 활동 반경을 안전 구역 내부로 제한한다. 이미 구역 밖에 있는 정착민·구역 밖 작업의 처리는 `AI` 소관.
   - 출처: `GDD §2-6` · 상태: orders 범위 밖(`AI`), 세부 → `OQ-314`
 
-#### 배급령 오버라이드 (식량) — 확정 (코드 동기화 대기)
+#### 배급령 오버라이드 (식량)
 
 - **`ORD-50` 특식 배급령** — `rationOverride.mode = 'feast'`로 전환한다. 전원(환자 포함) 식량 정책 조회 시 특식을 최상위 오버라이드로 적용한다.
 - **`ORD-51` 생존 배급령** — `rationOverride.mode = 'survival'`로 전환한다. 전원 식량 정책 조회 시 절식을 최상위 오버라이드로 적용한다. 특식과 생존은 **상호 배타**이며, 한쪽이 활성일 때 다른 쪽을 누르면 즉시 전환된다.
 - **`ORD-52` 해제 시 복귀** — `rationOverride.mode = 'none'`으로 해제한다. `FOOD` 도메인의 개인 식량 정책은 애초에 덮어쓰지 않았으므로 즉시 개인 설정으로 복귀한다.
-  - 출처: `GDD §2-6`, `§3-4` 조각 ⑤, `§5-8`, `OQ-010`(2026-11-30 확정) · 상태: **확정 (코드 동기화 대기)**
+  - 출처: `GDD §2-6`, `§3-4` 조각 ⑤, `§5-8`, `OQ-010`(2026-11-30 확정) · 상태: 구현 `setRationOverride`, `getEffectiveFoodPolicy`
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -169,6 +171,10 @@
 | 소집 후보가 환자 + 프리셋 슬롯 있음 | 환자 제외가 이긴다 | `ORD-31` |
 | 소집 중 수동 조정 + 재소집 Command | 재소집 무시, 수동 위치 유지 | `ORD-33` |
 | 절전령 OFF 예약 + `PWR` 전력 부족 자동 차단 | 서로 독립. orders는 전력망을 모른다 — 상호작용은 `PWR` 명세에서 정한다 | `ARCH-02` |
+| 개별 징집 해제 + 소집 배치됨 | 징집 플래그와 배치에서 함께 제거, 소집 비상령은 활성 유지 | `ORD-38` |
+| 소집 + 이미 개별 징집된 정착민 | 기존 징집 유지, 배치 인원을 뒤에 덧붙임 | `ORD-31`, `ORD-38` |
+| 환복 이동 중 + 개별 이동 명령 | 타일 변경 + `needsGearSwap = false` (환복 캔슬) | `ORD-32`, `ORD-36` |
+| 절전령 활성 중 새 설비 추가 | 현재 OFF 요구 목록에는 포함, 해제 시 ON 복구 대상은 아님 (`cutOffDeviceIds`는 활성화 시점 고정) | `ORD-20`, `ORD-26` |
 
 ## 5. 수식
 
@@ -184,7 +190,7 @@ row-major 인덱스 = y × width + x
 
 | 항목 | 표기 | 값 | 단위 | config 경로 | GDD 원문 / 비고 |
 |---|---|---|---|---|---|
-| 비상령 카테고리 | `[F]` | `labor` / `power` / `combat` / `safety` / `food` | — | `categories` | §2-6, `OQ-010` 확정 (`food` 동기화 대기) |
+| 비상령 카테고리 | `[F]` | `labor` / `power` / `combat` / `safety` / `food` | — | `categories` | §2-6, `OQ-010` 확정 |
 | 절전령 예외 설비 종류 | `[F]` (`OQ-011` 확정) | `cooler`, `heater` (M5 시 정화망 교란기 추가, 포탑은 무전력이라 미포함) | — | `powerSaving.exemptDeviceKinds` | §2-6 v0.9 |
 | 비상 근무 프리셋 ID | 이름 자리표시자 (수치 아님) | `'emergencyWork'` | — | `emergencyWork.presetId` | 일과표 도메인의 실제 프리셋 ID와 맞춰야 함 (`OQ-113`) |
 | 전투 대형 프리셋 개수 | `[F]` (구조, 계약에 내장) | 1 | 개 | — | §2-6 "프리셋 1개 고정" |
@@ -204,7 +210,7 @@ row-major 인덱스 = y × width + x
 | 비상 근무: 활성 중 일과표 변경 후 해제 | 활성 직전 프리셋으로 복원 | `ORD-12` | ✅ |
 | 절전령: 같은 설비 수동 ON 중복 등록 | 불변 | `ORD-23` | ✅ |
 | 절전령: 비활성 중 수동 ON 등록 후 활성화 | 예외 없음 — 그 설비도 차단 예약 | `ORD-23` | ✅ |
-| 절전령: 해제 시 수동 ON 예외였던 설비 | 이미 예외로 켜져 있으므로 복구 ON 예약에 중복 포함하지 않음 | `ORD-25` (`OQ-017`) | ❌ 미커버 (동기화 PR에서 추가) |
+| 절전령: 해제 시 수동 ON 예외였던 설비 | 이미 예외로 켜져 있으므로 복구 ON 예약에 중복 포함하지 않음 | `ORD-25` (`OQ-017`) | ✅ `manually exempted devices are already on: no duplicate restore reservation` |
 | 절전령: 무전력 설비(포탑 ⚡0)가 설비 목록에 섞여 들어옴 | 계약상 호출자는 전기 설비만 넘긴다 (`OQ-011` 확정) | 계약 | ❌ 미커버 |
 | 절전령: 수동 ON 등록 전에 이미 발행된 OFF 예약 | orders는 "현재 요구 목록"만 반환. 이미 발행된 예약 취소는 `AI`가 목록을 비교해 처리 | `ORD-26`, `ARCH-08` | ❌ (`AI` 통합 테스트 대상) |
 | 소집: 후보 목록이 비어 있음 | `active = true`, 배치 없음 | 계약 | ✅ (`getActiveOrders` 테스트에서 간접) |
@@ -216,6 +222,9 @@ row-major 인덱스 = y × width + x
 | 대피: 수동 추가 타일이 벽·격자 밖 | 그대로 포함 (검증 없음) | `ORD-46` | ❌ 미커버 |
 | 대피: 없는 타일 삭제 | 구역 불변, 모드는 `manual` | `ORD-46` | ✅ |
 | 모든 함수 | 입력 상태·격자·목록을 변경하지 않음 | `ARCH-03` | ✅ (각 그룹 `does not mutate inputs`) |
+| 절전령: 활성 중 설비 목록에 새 설비 추가 후 해제 | 새 설비는 ON 복구 예약 없음 | `ORD-20`, `ORD-25` | ✅ `the cutoff list is fixed at activation; devices passed later are not restored by this order` |
+| 소집: 사물함 없음 / 전투복장 없음 | `needsGearSwap = false` | `ORD-36` | ✅ `muster always routes through the combat locker gear swap when a locker and an outfit exist (ORD-36)` |
+| 개별 징집만 있고 소집 안 함 | 비상령 칩(`getActiveOrders`)에 `battleFormation` 없음 | `ORD-03`, `ORD-38` | ✅ `individual drafts alone do not make the battle formation order active` |
 
 ## 9. 수용 테스트 목록
 
@@ -223,9 +232,10 @@ row-major 인덱스 = y × width + x
 
 | 규칙 ID | 테스트 (`describe` › `it`) | 상태 |
 |---|---|---|
-| `ORD-02`, `ORD-21` | `contract & config` › `module implements OrdersApi and default config matches the confirmed spec` | ✅ (`food` 추가 동기화 대기) |
+| `ORD-01`, `ORD-02`, `ORD-21` | `contract & config` › `module implements OrdersApi and default config matches the confirmed spec` | ✅ |
 | `ORD-05` | `aggregate state` › `createOrdersState starts with every order inactive` | ✅ |
 | `ORD-03`, `ORD-04` | `aggregate state` › `getActiveOrders lists active orders in fixed ORDER_IDS order` | ✅ |
+| `ORD-03`, `ORD-38` | `aggregate state` › `individual drafts alone do not make the battle formation order active` | ✅ |
 | `ORD-10` | `1. emergency work (labor)` › `activation remembers the current preset and switches to the emergency preset` | ✅ |
 | `ORD-12` | `1. emergency work (labor)` › `deactivation restores the previous preset` | ✅ |
 | `ORD-11` | `1. emergency work (labor)` › `activating twice does not overwrite the remembered preset with the emergency preset` | ✅ |
@@ -236,15 +246,25 @@ row-major 인덱스 = y × width + x
 | `ORD-23` | `2. power saving (power)` › `a manual ON reservation while active exempts that device from the cutoff` | ✅ |
 | `ORD-23`, `ORD-24` | `2. power saving (power)` › `the exemption stays while the order remains active` | ✅ |
 | `ORD-23` | `2. power saving (power)` › `manual ON reservations made while the order is inactive create no exemption` | ✅ |
-| `ORD-25`, `ORD-26` | `2. power saving (power)` › `deactivation clears exemptions; an inactive order demands no cutoff` | ✅ (`ORD-25` ON 복구 예약 동기화 대기) |
+| `ORD-25`, `ORD-26` | `2. power saving (power)` › `deactivation clears exemptions; an inactive order demands no cutoff` | ✅ |
+| `ORD-25` | `2. power saving (power)` › `deactivation reserves switch-ON for every device the order cut off, in cutoff order (ORD-25)` | ✅ |
+| `ORD-23`, `ORD-25` | `2. power saving (power)` › `manually exempted devices are already on: no duplicate restore reservation` | ✅ |
+| `ORD-21`, `ORD-25` | `2. power saving (power)` › `temperature devices are never cut off, so never restored, even with a manual ON reservation` | ✅ |
+| `ORD-20`, `ORD-24`, `ORD-26` | `2. power saving (power)` › `the cutoff list is fixed at activation; devices passed later are not restored by this order` | ✅ |
 | `ARCH-03` | `2. power saving (power)` › `does not mutate inputs` | ✅ |
 | `ORD-30` | `3. battle formation muster (combat)` › `peacetime preset: one slot per colonist, re-assigning replaces the tile in place` | ✅ |
-| `ORD-31` | `3. battle formation muster (combat)` › `muster drafts everyone with a slot to their kill-zone tile, skipping patients and unassigned recruits` | ✅ |
-| `ORD-32`, `ORD-33` | `3. battle formation muster (combat)` › `after muster a deployed colonist can be moved by hand; the preset stays fixed` | ✅ |
+| `ORD-31`, `ORD-38` | `3. battle formation muster (combat)` › `muster drafts everyone with a slot to their kill-zone tile, skipping patients and unassigned recruits` | ✅ |
+| `ORD-36` | `3. battle formation muster (combat)` › `muster always routes through the combat locker gear swap when a locker and an outfit exist (ORD-36)` | ✅ |
+| `ORD-32`, `ORD-33`, `ORD-36` | `3. battle formation muster (combat)` › `after muster a deployed colonist can be moved by hand, which cancels its gear swap; the preset stays fixed` | ✅ |
 | `ORD-32` | `3. battle formation muster (combat)` › `cannot reposition colonists that are not deployed, or before muster` | ✅ |
-| `ORD-34` | `3. battle formation muster (combat)` › `dismiss clears the deployment but keeps the preset; the next muster starts from the preset again` | ✅ |
+| `ORD-34`, `ORD-38` | `3. battle formation muster (combat)` › `dismiss clears the deployment and every draft flag but keeps the preset; the next muster starts from the preset again` | ✅ |
 | `ORD-35` | `3. battle formation muster (combat)` › `editing the preset while mustered does not move deployed colonists` | ✅ |
 | `ARCH-03` | `3. battle formation muster (combat)` › `does not mutate inputs` | ✅ |
+| `ORD-38` | `3. battle formation — single draft flag & individual toggle (ORD-38)` › `the individual toggle drafts / undrafts one colonist without mustering` | ✅ |
+| `ORD-31`, `ORD-38` | `3. battle formation — single draft flag & individual toggle (ORD-38)` › `muster turns the flag ON for every deployed colonist and keeps earlier individual drafts` | ✅ |
+| `ORD-38` | `3. battle formation — single draft flag & individual toggle (ORD-38)` › `undrafting a mustered colonist also removes it from the deployment; the order stays active` | ✅ |
+| `ORD-38` | `3. battle formation — single draft flag & individual toggle (ORD-38)` › `drafting during a muster adds the flag only (no tile is assigned)` | ✅ |
+| `ORD-34`, `ORD-38` | `3. battle formation — single draft flag & individual toggle (ORD-38)` › `dismissing the muster turns every flag OFF, including individual drafts` | ✅ |
 | `ORD-40`, `ORD-41` | `4. shelter in place (safety) — auto safe zone` › `a fully walled room: every enclosed indoor tile` | ✅ |
 | `ORD-42` | `4. shelter in place (safety) — auto safe zone` › `doors count as enclosure and the door tile belongs to the building; outdoor tiles never do` | ✅ |
 | `ORD-41` | `4. shelter in place (safety) — auto safe zone` › `a wall with a gap encloses nothing` | ✅ |
@@ -261,7 +281,10 @@ row-major 인덱스 = y × width + x
 | `ORD-46`, `ORD-47` | `4. shelter in place (safety) — auto vs manual lock` › `manual mode is permanent: later structure changes never overwrite the zone` | ✅ |
 | `ORD-47` | `4. shelter in place (safety) — auto vs manual lock` › `deactivation keeps an auto zone and mode` | ✅ |
 | `ARCH-03` | `4. shelter in place (safety) — auto vs manual lock` › `does not mutate inputs` | ✅ |
-| `ORD-01`, `ORD-25`(ON 복구), `ORD-36`, `ORD-38`, `ORD-50`~`ORD-52` | — | ❌ 미커버 (확정됨 · 코드 동기화 PR에서 테스트 작성) |
+| `ORD-04`, `ORD-50`, `ORD-51`, `ORD-52` | `5. ration override (food)` › `feast and survival are one mutually exclusive order; none releases it (ORD-50~52)` | ✅ |
+| `ORD-50`, `ORD-51`, `ORD-52` | `5. ration override (food)` › `read-time override: feast / survival win over every personal policy; none returns the personal one` | ✅ |
+| `ORD-52` | `5. ration override (food)` › `releasing returns everyone to their untouched personal policy at once` | ✅ |
+| `ARCH-03` | `5. ration override (food)` › `does not mutate inputs` | ✅ |
 | `ORD-22`, `ORD-39`, `ORD-48` | — (실행·연동은 `AI`·상위 계층 통합 테스트 대상) | ❌ 미커버 |
 
 ## 10. 잔여 미결 사항 (타 도메인 연동)

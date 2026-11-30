@@ -655,22 +655,35 @@ describe('WLD-51 reservation release invariant', () => {
     expect(eventsOf(r.events, 'colonistDied')[0]?.payload).toEqual({ colonistId: 'c1', causes: ['torsoDestroyed'] });
   });
 
+  // Pausing in the same step isolates stage 1: unpaused, stage 3 re-assigns freed targets in the same tick.
+  const PAUSE: SimCommand = { type: 'togglePause' };
+
   it('WLD-51/52 a move order cancels the job and drops what it carries', () => {
-    const r = step(carrying, [{ type: 'moveColonist', colonistId: 'c1', ...at(-3, 0) }]);
+    const move: SimCommand = { type: 'moveColonist', colonistId: 'c1', ...at(-3, 0) };
+    const r = step(carrying, [PAUSE, move]);
     expect(r.world.jobById.c1?.kind).toBe('move');
     expect(r.world.reservations).toEqual({});
     expect(r.world.carryById.c1).toBeNull();
     expect(stoneItems(r.world)).toEqual([[WALL_STONE, W0.map.hatchIndex]]);
+    // regression (WLD-43): unpaused, the freed blueprint is re-assigned to c2 in the same tick
+    const live = step(carrying, [move]).world;
+    expect(live.jobById.c1?.kind).toBe('move');
+    expect(live.reservations[key]).toBe('c2');
+    expect(Object.values(live.reservations)).not.toContain('c1');
   });
 
   it('WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them', () => {
     for (const cmd of [{ type: 'cancelBlueprints', tiles: [at(2, 0)] }, { type: 'undoLastPlacement' }] as SimCommand[]) {
-      const r = step(carrying, [cmd]);
+      const r = step(carrying, [PAUSE, cmd]);
       expect(r.world.jobById.c1).toBeNull();
       expect(r.world.reservations).toEqual({});
       expect(r.world.map.blueprints).toEqual({});
       expect(eventsOf(r.events, 'blueprintCancelled')[0]?.payload).toEqual({ structure: 'wall', ...at(2, 0) });
       expect(stoneItems(r.world)).toEqual([[WALL_STONE, W0.map.hatchIndex]]);
+      // regression (WLD-43/45): unpaused, c1 picks the dropped stone back up for hauling in the same tick
+      const live = step(carrying, [cmd]).world;
+      expect(live.jobById.c1?.kind).toBe('haul');
+      expect(live.reservations).not.toHaveProperty(key);
     }
   });
 
@@ -681,7 +694,7 @@ describe('WLD-51 reservation release invariant', () => {
       500,
       [place],
     ).world;
-    const r = step(delivered, [{ type: 'cancelBlueprints', tiles: [at(2, 0)] }]);
+    const r = step(delivered, [PAUSE, { type: 'cancelBlueprints', tiles: [at(2, 0)] }]);
     expect(stoneItems(r.world)).toEqual([[WALL_STONE, idxOf(at(2, 0))]]);
     expect(r.world.reservations).toEqual({});
   });

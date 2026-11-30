@@ -236,6 +236,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-22` | `map.test.ts` › `MAP-22/23 cancel & undo` › `MAP-22 cancels every layer on the tiles, tile order then layer order, delivered kept` | ✅ 커버 |
 | `MAP-23` | `map.test.ts` › `MAP-22/23 cancel & undo` › `MAP-23 undo cancels only the last placement, then clears it` | ✅ 커버 |
 | `MAP-23` | `map.test.ts` › `MAP-22/23 cancel & undo` › `MAP-23 undo skips blueprints that were already completed` | ✅ 커버 |
+| `MAP-23` | `map.test.ts` › `MAP-22/23 cancel & undo` › `MAP-23/29 undo with nothing left to cancel keeps the blueprints reference and only clears lastPlacement` | ✅ 커버 |
 | `MAP-24` | `map.test.ts` › `MAP-24 designations` › `MAP-24 valid targets per kind (data-driven harvest.designation, demolish on structures)` | ✅ 커버 |
 | `MAP-24` | `map.test.ts` › `MAP-24 designations` › `MAP-24 rejection reasons: outOfBounds, invalidTarget, alreadyDesignated` | ✅ 커버 |
 | `MAP-24` | `map.test.ts` › `MAP-24 designations` › `MAP-24 cancelDesignations removes only existing designations` | ✅ 커버 |
@@ -250,6 +251,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 no designation -> same map, no yield` | ✅ 커버 |
 | `MAP-27` | `map.test.ts` › `MAP-27/29 blueprint completion & structural sharing` › `MAP-27 completion writes the structure, removes the blueprint, sets gridDirty; other arrays shared` | ✅ 커버 |
 | `MAP-29` | `map.test.ts` › `MAP-21 blueprint placement` › `MAP-29 placement copies no grid array and keeps gridDirty` | ✅ 커버 |
+| `MAP-29` | `map.test.ts` › `MAP-22/23 cancel & undo` › `MAP-23/29 undo with nothing left to cancel keeps the blueprints reference and only clears lastPlacement` | ✅ 커버 |
 | `MAP-30` | `map.test.ts` › `MAP-30/31 passability & tile speed` › `MAP-30 objects and building-layer structures decide passability` | ✅ 커버 |
 | `MAP-31` | `map.test.ts` › `MAP-30/31 passability & tile speed` › `MAP-31 floor replaces terrain speed, building multiplies, roof ignored` | ✅ 커버 |
 | `MAP-40` | `map.test.ts` › `MAP-40 room detection` › `MAP-40 a closed wall + door ring makes one room of its interior` | ✅ 커버 |

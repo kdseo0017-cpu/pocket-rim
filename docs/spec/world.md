@@ -226,6 +226,10 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 | 지붕(비용 없음) 청사진 | 투입 단계 없이 곧바로 건설 후보 | `WLD-41`, `MAP-20` |
 | 아이템 개수 > 운반 용량 | 용량만큼 옮기고 나머지는 남김 | `WLD-44` |
 | 쓰러진 정착민이 자원을 들고 있음 | 그 타일에 떨어뜨림(다른 정착민이 운반) | `WLD-51` |
+| 투입 1구간(해치행) 중 청사진이 벽으로 봉쇄됨 | 해치 도착 시 2구간 경로가 없고 이미 대상 이웃에 있지도 않으면 창고에서 꺼내지 않고 작업 취소 — 벽 너머 원격 투입 없음 | `WLD-32`, `WLD-49`, `WLD-51` |
+| 운반 1구간(아이템행) 중 해치가 벽으로 봉쇄됨 | 아이템 도착 시 해치까지 경로가 없고 이미 해치 위도 아니면 집지 않고 작업 취소 — 바닥 아이템 유지, 원격 입고 없음 | `WLD-32`, `WLD-48`, `WLD-51` |
+| 이동 명령 좌표가 정수가 아님(NaN 포함) | 격자 타일이 아니므로 `outOfBounds` 거부 | `WLD-52` |
+| 이동 명령 시점 `nav`가 낡아 정착민 타일이 연결 영역 없음(-1) | 같은 연결 영역이 아니므로 `unreachable` 거부 | `WLD-52` |
 
 ## 9. 수용 테스트 목록
 
@@ -266,6 +270,8 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 | `WLD-30` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-30/31 walks 6 tiles at 0.25 tiles/tick and arrives on tick 24` | ✅ 커버 |
 | `WLD-31` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-30/31 walks 6 tiles at 0.25 tiles/tick and arrives on tick 24` | ✅ 커버 |
 | `WLD-32` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-32 re-paths around a wall completed on its route` | ✅ 커버 |
+| `WLD-32` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `deliver: blueprint sealed off during the trip to the hatch -> no remote delivery, storage kept, job cancelled` | ✅ 커버 |
+| `WLD-32` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `haul: hatch sealed off during the trip to the item -> no remote storing, item kept, job cancelled` | ✅ 커버 |
 | `WLD-33` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-33 completing a wall pushes colonists and items off its tile` | ✅ 커버 |
 | `WLD-40` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-43/45 one target -> only c1 reserves it; already at storage -> withdraws the same tick` (키 `blueprint:building:<i>` 검증) | ⚠ 간접 커버 |
 | `WLD-41` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-41/44 delivery uses the first missing resource that storage can supply (regression)` | ✅ 커버 |
@@ -284,13 +290,19 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 | `WLD-46` | `world.test.ts` › `WLD-30/46 derived speeds (ARCH-11)` › `WLD-46 work speed = max(min, table[level] x manipulation x consciousness)` | ✅ 커버 |
 | `WLD-47` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
 | `WLD-48` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
+| `WLD-48` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `haul: hatch sealed off during the trip to the item -> no remote storing, item kept, job cancelled` | ✅ 커버 |
+| `WLD-48` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `haul: an item on the hatch tile is still stored without moving` | ✅ 커버 |
 | `WLD-49` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
+| `WLD-49` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `deliver: blueprint sealed off during the trip to the hatch -> no remote delivery, storage kept, job cancelled` | ✅ 커버 |
+| `WLD-49` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `deliver: a blueprint next to the hatch is still delivered from the hatch without moving` | ✅ 커버 |
 | `WLD-50` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/52 a move order cancels the job and drops what it carries` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51 cancelDesignations cancels the harvest job` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `deliver: blueprint sealed off during the trip to the hatch -> no remote delivery, storage kept, job cancelled` | ✅ 커버 |
+| `WLD-51` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `haul: hatch sealed off during the trip to the item -> no remote storing, item kept, job cancelled` | ✅ 커버 |
 | `WLD-52` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/52 a move order cancels the job and drops what it carries` | ✅ 커버 |
 | `WLD-52` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-52 moveColonist rejections` | ✅ 커버 |
 | `WLD-60` | `world.test.ts` › `WLD-60 bleeding` › `WLD-60 untended torso wound bleeds weight x lost HP per game hour (375 ticks)` | ✅ 커버 |

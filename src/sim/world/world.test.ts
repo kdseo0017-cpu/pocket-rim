@@ -544,6 +544,20 @@ describe('WLD-40~44 reservations and job selection', () => {
     expect(r.world.jobById.c2).toBeNull();
   });
 
+  it('WLD-41/44 delivery uses the first missing resource that storage can supply (regression)', () => {
+    const mixed = {
+      ...cfg,
+      build: {
+        ...cfg.build,
+        structures: { ...cfg.build.structures, wall: { ...cfg.build.structures.wall, cost: { wood: 2, stone: 5 } } },
+      },
+    };
+    const noWood = stepWorld(W0, [{ type: 'debugAddResource', resource: 'wood', amount: -1000 }], mixed).world;
+    const r = stepWorld(noWood, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] }], mixed);
+    expect(r.world.jobById.c1).toMatchObject({ kind: 'deliver', resource: 'stone', amount: 5 });
+    expect(r.world.carryById.c1).toEqual({ resource: 'stone', amount: 5 });
+  });
+
   it('WLD-44 hauling takes at most carryCapacity and leaves the rest', () => {
     const tile = idxOf(at(2, 0));
     const w = withItem(W0, 'stone', WORK_CONFIG.carryCapacity + 25, tile);

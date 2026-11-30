@@ -8,13 +8,22 @@
 import type { OrderId, OrdersState } from './types';
 import { ORDER_IDS } from './types';
 
+/** Whether one order is currently active (ORD-03). */
+function isOrderActive(state: OrdersState, id: OrderId): boolean {
+  if (id === 'rationOverride') {
+    return state.rationOverride.mode !== 'none';
+  }
+  return state[id].active;
+}
+
 /** Every order starts inactive with an empty preset / zone. */
 export function createOrdersState(): OrdersState {
   return {
     emergencyWork: { active: false, previousPresetId: null },
-    powerSaving: { active: false, manualOnExemptions: [] },
-    battleFormation: { preset: [], active: false, deployment: [] },
+    powerSaving: { active: false, manualOnExemptions: [], cutOffDeviceIds: [] },
+    battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
     shelter: { active: false, mode: 'auto', safeZone: [] },
+    rationOverride: { mode: 'none' },
   };
 }
 
@@ -22,7 +31,7 @@ export function createOrdersState(): OrdersState {
 export function getActiveOrders(state: OrdersState): readonly OrderId[] {
   const active: OrderId[] = [];
   for (const id of ORDER_IDS) {
-    if (state[id].active) {
+    if (isOrderActive(state, id)) {
       active.push(id);
     }
   }

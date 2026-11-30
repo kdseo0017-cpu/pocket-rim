@@ -21,7 +21,9 @@ import type {
 } from './types';
 import { BODY_PART_IDS } from './types';
 
-const FULL_CAPACITIES: Capacities = { sight: 1, manipulation: 1, moving: 1 };
+const FULL_CAPACITIES: Capacities = { sight: 1, consciousness: 1, manipulation: 1, moving: 1 };
+
+const NO_PAIN_PENALTY = { accuracy: 0, moveSpeed: 0 } as const;
 
 /** Lost HP for one part (maxHp - currentHp). */
 function lostHp(state: HealthState, part: BodyPartId, config: HealthConfig): number {
@@ -50,6 +52,31 @@ function computeDeathCauses(state: HealthState, config: HealthConfig): DeathCaus
   }
   if (state.heatstroke >= config.temperature.lethalSeverity) {
     causes.push('heatstroke');
+  }
+
+  return causes;
+}
+
+/** Incapacitation conditions in the fixed reporting order documented on `IncapacitationCause`. */
+function computeIncapacitationCauses(
+  state: HealthState,
+  painLevel: PainLevel,
+  painShockSuppressed: boolean,
+  config: HealthConfig,
+): IncapacitationCause[] {
+  const causes: IncapacitationCause[] = [];
+
+  const hasDestroyedIncapacitatingPart = BODY_PART_IDS.some(
+    (part) => config.parts[part].incapacitatesWhenDestroyed && state.partHp[part] <= 0,
+  );
+  if (hasDestroyedIncapacitatingPart) {
+    causes.push('legDestroyed');
+  }
+  if (state.bloodLoss >= config.blood.maxBloodLoss * config.blood.incapacitationRatio) {
+    causes.push('bloodLoss');
+  }
+  if (painLevel === 'extreme' && !painShockSuppressed) {
+    causes.push('painShock');
   }
 
   return causes;
@@ -87,6 +114,23 @@ export function applyDamage(
 
   if (reduced <= 0) {
     return state;
+  }
+
+  const headMaxHp = config.parts.head.maxHp;
+  if (
+    part === 'head' &&
+    state.partHp.head >= headMaxHp &&
+    reduced >= state.partHp.head
+  ) {
+    return {
+      ...state,
+      partHp: {
+        ...state.partHp,
+        head: 1,
+        torso: Math.max(0, state.partHp.torso - (reduced - (headMaxHp - 1))),
+      },
+      bleedingTended: false,
+    };
   }
 
   const currentHp = state.partHp[part];
@@ -195,8 +239,7 @@ export function evaluateHealth(
   context: HealthContext,
   config: HealthConfig,
 ): HealthStatus {
-  const deathCauses = computeDeathCauses(state, config);
-  const alive = deathCauses.length === 0;
+  const baseDeath = computeDeathCauses(state, config);
 
   const painPoints = getPainPoints(state, config);
   const painLevel = getPainLevel(state, config);
@@ -208,22 +251,41 @@ export function evaluateHealth(
       (context.hoursSinceCombatEnded !== null &&
         context.hoursSinceCombatEnded < config.traits.berserker.painShockGraceHours));
 
-  const incapacitationCauses: IncapacitationCause[] = [];
-  if (alive) {
-    const hasDestroyedIncapacitatingPart = BODY_PART_IDS.some(
-      (part) =>
-        config.parts[part].incapacitatesWhenDestroyed && state.partHp[part] <= 0,
-    );
-    if (hasDestroyedIncapacitatingPart) {
-      incapacitationCauses.push('legDestroyed');
+  const incapConditions = computeIncapacitationCauses(
+    state,
+    painLevel,
+    painShockSuppressed,
+    config,
+  );
+
+  let deathCauses: DeathCause[];
+  let incapacitationCauses: IncapacitationCause[];
+
+  if (context.faction === 'enemy') {
+    deathCauses = [...baseDeath];
+    for (const cause of incapConditions) {
+      if (!deathCauses.includes(cause)) {
+        deathCauses.push(cause);
+      }
     }
-    if (state.bloodLoss >= config.blood.maxBloodLoss * config.blood.incapacitationRatio) {
-      incapacitationCauses.push('bloodLoss');
-    }
-    if (painLevel === 'extreme' && !painShockSuppressed) {
-      incapacitationCauses.push('painShock');
-    }
+    incapacitationCauses = [];
+  } else {
+    deathCauses = baseDeath;
+    incapacitationCauses = deathCauses.length === 0 ? incapConditions : [];
   }
+
+  const alive = deathCauses.length === 0;
+  const incapacitated =
+    context.faction === 'colonist' && alive && incapacitationCauses.length > 0;
+
+  const painPenalty = painShockSuppressed
+    ? NO_PAIN_PENALTY
+    : painPoints >= config.pain.thresholds.moderate
+      ? {
+          accuracy: config.pain.moderatePenalty.accuracy,
+          moveSpeed: config.pain.moderatePenalty.moveSpeed,
+        }
+      : NO_PAIN_PENALTY;
 
   const permanentLosses: BodyPartId[] = [];
   for (const part of BODY_PART_IDS) {
@@ -236,13 +298,55 @@ export function evaluateHealth(
   return {
     alive,
     deathCauses,
-    incapacitated: alive && incapacitationCauses.length > 0,
+    incapacitated,
     incapacitationCauses,
     painPoints,
     painLevel,
     painShockSuppressed,
+    painPenalty,
     bleedRatePerHour: getBleedRatePerHour(state, config),
     capacities: getCapacities(state, config),
     permanentLosses,
   };
+}
+
+/**
+ * Health config for a scaled enemy (HLT-21): every part maxHp and every pain threshold is
+ * multiplied by `multiplier`; everything else is copied unchanged. Pure.
+ */
+export function scaleHealthConfig(config: HealthConfig, multiplier: number): HealthConfig {
+  const parts = {} as Record<BodyPartId, (typeof config.parts)[BodyPartId]>;
+  for (const part of BODY_PART_IDS) {
+    parts[part] = {
+      ...config.parts[part],
+      maxHp: config.parts[part].maxHp * multiplier,
+    };
+  }
+
+  return {
+    ...config,
+    parts,
+    pain: {
+      ...config.pain,
+      thresholds: {
+        minor: config.pain.thresholds.minor * multiplier,
+        moderate: config.pain.thresholds.moderate * multiplier,
+        extreme: config.pain.thresholds.extreme * multiplier,
+      },
+    },
+  };
+}
+
+/**
+ * Vagrant raider retreat check (HLT-21). Pure numeric check against the given config's
+ * thresholds; traits, activity and alive/dead are not considered.
+ */
+export function shouldVagrantRetreat(state: HealthState, config: HealthConfig): boolean {
+  const ratio = config.enemyRetreat.vagrancyThresholdRatio;
+
+  return (
+    getPainPoints(state, config) >= config.pain.thresholds.extreme * ratio ||
+    state.bloodLoss >=
+      config.blood.maxBloodLoss * config.blood.incapacitationRatio * ratio
+  );
 }

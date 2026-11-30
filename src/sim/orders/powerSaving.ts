@@ -11,9 +11,15 @@ import type {
   OrdersConfig,
   PowerDevice,
   PowerSavingActivation,
+  PowerSavingDeactivation,
   PowerSavingState,
   SwitchReservation,
 } from './types';
+
+/** Activation request as seen by `getPowerSavingReservations` (no exemptions yet). */
+function emptyActiveState(): PowerSavingState {
+  return { active: true, manualOnExemptions: [], cutOffDeviceIds: [] };
+}
 
 export function activatePowerSaving(
   state: PowerSavingState,
@@ -24,20 +30,27 @@ export function activatePowerSaving(
     return { state, reservations: [] };
   }
 
-  const newState: PowerSavingState = { active: true, manualOnExemptions: [] };
+  const reservations = getPowerSavingReservations(emptyActiveState(), devices, config);
 
   return {
-    state: newState,
-    reservations: getPowerSavingReservations(newState, devices, config),
+    state: {
+      active: true,
+      manualOnExemptions: [],
+      cutOffDeviceIds: reservations.map((reservation) => reservation.deviceId),
+    },
+    reservations,
   };
 }
 
-export function deactivatePowerSaving(state: PowerSavingState): PowerSavingState {
+export function deactivatePowerSaving(state: PowerSavingState): PowerSavingDeactivation {
   if (!state.active) {
-    return state;
+    return { state, reservations: [] };
   }
 
-  return { active: false, manualOnExemptions: [] };
+  return {
+    state: { active: false, manualOnExemptions: [], cutOffDeviceIds: [] },
+    reservations: state.cutOffDeviceIds.map((deviceId) => ({ deviceId, target: 'on' as const })),
+  };
 }
 
 export function registerManualOnReservation(
@@ -51,6 +64,7 @@ export function registerManualOnReservation(
   return {
     ...state,
     manualOnExemptions: [...state.manualOnExemptions, deviceId],
+    cutOffDeviceIds: state.cutOffDeviceIds.filter((id) => id !== deviceId),
   };
 }
 

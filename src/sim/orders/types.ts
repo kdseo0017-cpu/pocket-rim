@@ -1,16 +1,22 @@
 /**
- * Commander emergency orders contract (Block 2-6, headless).
+ * Commander protocol contract (Block 2-6, headless). SSOT: `docs/spec/orders.md` (ORD-xx).
  *
- * Four orders:
+ * Five orders:
  *   1. emergencyWork   (labor)  — switch the work schedule to the emergency preset, restore on release.
  *   2. powerSaving     (power)  — physical switch-OFF reservations for every electric device
  *                                 except temperature devices; manual ON reservations made while the
- *                                 order is active exempt that device.
+ *                                 order is active exempt that device; on release, switch-ON
+ *                                 reservations restore the devices the order cut off.
  *   3. battleFormation (combat) — one fixed formation preset; muster drafts and deploys colonists to
- *                                 their peacetime kill-zone tiles, skipping patients and colonists
- *                                 without a slot; deployed tiles can be changed by hand afterwards.
+ *                                 their peacetime kill-zone tiles (always via the combat locker gear
+ *                                 swap when possible), skipping patients and colonists without a slot;
+ *                                 deployed tiles can be changed by hand afterwards. One draft flag per
+ *                                 colonist, shared with the individual draft toggle.
  *   4. shelter         (safety) — safe zone = enclosed indoor tiles + shortest 1-tile corridors between
  *                                 separate buildings (auto); any manual edit locks it to manual for good.
+ *   5. rationOverride  (food)   — 'feast' or 'survival' overrides every colonist's personal food policy
+ *                                 when read; the two are mutually exclusive. Personal policies are never
+ *                                 overwritten.
  *
  * This module is deliberately NOT coupled to other domains (health, pawn, power grid, schedule, map).
  * It only defines the minimal snapshots it needs; callers translate their own state into them.
@@ -24,12 +30,18 @@
 // Identifiers
 // ---------------------------------------------------------------------------
 
-export type OrderId = 'emergencyWork' | 'powerSaving' | 'battleFormation' | 'shelter';
+export type OrderId = 'emergencyWork' | 'powerSaving' | 'battleFormation' | 'shelter' | 'rationOverride';
 
 /** Fixed reporting order for anything that lists orders. */
-export const ORDER_IDS: readonly OrderId[] = ['emergencyWork', 'powerSaving', 'battleFormation', 'shelter'];
+export const ORDER_IDS: readonly OrderId[] = [
+  'emergencyWork',
+  'powerSaving',
+  'battleFormation',
+  'shelter',
+  'rationOverride',
+];
 
-export type OrderCategory = 'labor' | 'power' | 'combat' | 'safety';
+export type OrderCategory = 'labor' | 'power' | 'combat' | 'safety' | 'food';
 
 // ---------------------------------------------------------------------------
 // Minimal grid (independent of any map module)
@@ -108,11 +120,23 @@ export interface PowerSavingState {
    * They are exempt from cutoff until the order is deactivated. Always empty while inactive.
    */
   readonly manualOnExemptions: readonly DeviceId[];
+  /**
+   * Devices this order reserved switch-OFF at activation, in reservation order, minus devices later
+   * exempted by a manual ON reservation (ORD-20, ORD-25). Restored with switch-ON on deactivation.
+   * Always empty while inactive.
+   */
+  readonly cutOffDeviceIds: readonly DeviceId[];
 }
 
 export interface PowerSavingActivation {
   readonly state: PowerSavingState;
   /** Newly created switch-OFF reservations. Empty when the order was already active. */
+  readonly reservations: readonly SwitchReservation[];
+}
+
+export interface PowerSavingDeactivation {
+  readonly state: PowerSavingState;
+  /** Switch-ON restore reservations (ORD-25). Empty when the order was already inactive. */
   readonly reservations: readonly SwitchReservation[];
 }
 
@@ -133,6 +157,27 @@ export interface MusterCandidate {
   readonly id: ColonistId;
   /** Seriously injured or incapacitated (a patient). Patients are never mustered. */
   readonly isPatient: boolean;
+  /** The colonist has a combat outfit preset to change into (ORD-36). */
+  readonly hasCombatOutfit: boolean;
+}
+
+/** Base-wide gear input for a muster, supplied by the caller (equipment is not imported). */
+export interface MusterGear {
+  /** At least one combat locker (1x1) exists (ORD-36). */
+  readonly hasCombatLocker: boolean;
+}
+
+/** A mustered colonist: current tile + whether it should change outfit at a combat locker first. */
+export interface DeployedColonist {
+  readonly colonistId: ColonistId;
+  readonly tile: TilePos;
+  /**
+   * ORD-36: true = go through a combat locker and change into the combat outfit before taking the tile.
+   * Set at muster to (gear.hasCombatLocker && candidate.hasCombatOutfit); cleared by a manual
+   * reposition (the user cancels the swap with an individual move order). The swap itself is executed
+   * by the equipment/job domains.
+   */
+  readonly needsGearSwap: boolean;
 }
 
 export interface BattleFormationState {
@@ -141,9 +186,16 @@ export interface BattleFormationState {
    * A colonist with no slot here (e.g. a newly joined, unassigned colonist) is never mustered.
    */
   readonly preset: readonly FormationSlot[];
+  /** The muster order itself (the emergency order chip). Individual drafts do not set it. */
   readonly active: boolean;
-  /** Drafted colonists and their current tiles. Always empty while inactive. */
-  readonly deployment: readonly FormationSlot[];
+  /** Mustered colonists and their current tiles. Always empty while inactive. Every entry is drafted. */
+  readonly deployment: readonly DeployedColonist[];
+  /**
+   * ORD-38: the single per-colonist draft flag, as a unique list in drafting order.
+   * Muster turns it ON for every deployed colonist, the individual toggle turns one colonist ON/OFF,
+   * dismissing the muster turns everyone OFF. Can be non-empty while the muster is inactive.
+   */
+  readonly drafted: readonly ColonistId[];
 }
 
 // ---------------------------------------------------------------------------
@@ -164,6 +216,21 @@ export interface ShelterState {
 }
 
 // ---------------------------------------------------------------------------
+// 5. Ration override (food)
+// ---------------------------------------------------------------------------
+
+/** 'none' = order inactive. 'feast' and 'survival' are mutually exclusive (one value). */
+export type RationOverrideMode = 'none' | 'feast' | 'survival';
+
+export interface RationOverrideState {
+  /** The order is active iff mode !== 'none'. */
+  readonly mode: RationOverrideMode;
+}
+
+/** A colonist's personal food policy, owned by the FOOD domain: feast / standard / survival (fasting). */
+export type FoodPolicy = 'feast' | 'standard' | 'survival';
+
+// ---------------------------------------------------------------------------
 // Aggregate state
 // ---------------------------------------------------------------------------
 
@@ -172,6 +239,7 @@ export interface OrdersState {
   readonly powerSaving: PowerSavingState;
   readonly battleFormation: BattleFormationState;
   readonly shelter: ShelterState;
+  readonly rationOverride: RationOverrideState;
 }
 
 // ---------------------------------------------------------------------------
@@ -200,13 +268,17 @@ export interface OrdersApi {
   /**
    * Everything inactive:
    * emergencyWork { active:false, previousPresetId:null }
-   * powerSaving { active:false, manualOnExemptions:[] }
-   * battleFormation { preset:[], active:false, deployment:[] }
+   * powerSaving { active:false, manualOnExemptions:[], cutOffDeviceIds:[] }
+   * battleFormation { preset:[], active:false, deployment:[], drafted:[] }
    * shelter { active:false, mode:'auto', safeZone:[] }
+   * rationOverride { mode:'none' }
    */
   createOrdersState(): OrdersState;
 
-  /** Active orders in ORDER_IDS order. */
+  /**
+   * Active orders in ORDER_IDS order. `active` flag for the first four; rationOverride is active
+   * iff its mode !== 'none'.
+   */
   getActiveOrders(state: OrdersState): readonly OrderId[];
 
   // --- 1. emergency work ---------------------------------------------------
@@ -233,8 +305,9 @@ export interface OrdersApi {
 
   /**
    * Already active => { state unchanged, reservations: [] }.
-   * Otherwise => state = { active:true, manualOnExemptions:[] } and
-   *              reservations = getPowerSavingReservations(newState, devices, config).
+   * Otherwise => reservations = getPowerSavingReservations({ active:true, manualOnExemptions:[],
+   *              cutOffDeviceIds:[] }, devices, config) and
+   *              state = { active:true, manualOnExemptions:[], cutOffDeviceIds: <deviceIds of reservations, same order> }.
    */
   activatePowerSaving(
     state: PowerSavingState,
@@ -242,12 +315,17 @@ export interface OrdersApi {
     config: OrdersConfig,
   ): PowerSavingActivation;
 
-  /** Inactive => unchanged. Otherwise => { active:false, manualOnExemptions:[] }. */
-  deactivatePowerSaving(state: PowerSavingState): PowerSavingState;
+  /**
+   * Inactive => { state unchanged, reservations: [] }.
+   * Otherwise => state = { active:false, manualOnExemptions:[], cutOffDeviceIds:[] } and
+   *              reservations = one { deviceId, target:'on' } per id in cutOffDeviceIds, same order (ORD-25).
+   */
+  deactivatePowerSaving(state: PowerSavingState): PowerSavingDeactivation;
 
   /**
    * The user placed a manual switch-ON reservation on `deviceId`.
-   * Active and not yet exempt => deviceId appended to manualOnExemptions.
+   * Active and not yet exempt => deviceId appended to manualOnExemptions and removed from
+   *   cutOffDeviceIds (if present; order of the rest kept).
    * Inactive or already exempt => unchanged.
    */
   registerManualOnReservation(state: PowerSavingState, deviceId: DeviceId): PowerSavingState;
@@ -269,7 +347,7 @@ export interface OrdersApi {
   /**
    * Peacetime preset edit: sets the colonist's kill-zone tile.
    * Existing slot => its tile is replaced in place (list position kept). No slot => appended.
-   * Never changes `active` or `deployment`.
+   * Never changes `active`, `deployment` or `drafted`.
    */
   assignFormationSlot(
     state: BattleFormationState,
@@ -277,25 +355,32 @@ export interface OrdersApi {
     tile: TilePos,
   ): BattleFormationState;
 
-  /** Removes the colonist's preset slot (unchanged if none). Never changes `active` or `deployment`. */
+  /**
+   * Removes the colonist's preset slot (unchanged if none).
+   * Never changes `active`, `deployment` or `drafted`.
+   */
   clearFormationSlot(state: BattleFormationState, colonistId: ColonistId): BattleFormationState;
 
   /**
    * Already active => unchanged (manual repositions are kept).
    * Otherwise => active=true, deployment = for each candidate in `colonists` order that is not a
-   *              patient and has a preset slot: { colonistId, tile: <preset tile> }.
+   *              patient and has a preset slot:
+   *              { colonistId, tile: <preset tile>, needsGearSwap: gear.hasCombatLocker && candidate.hasCombatOutfit }.
+   *              drafted = previous drafted, then each deployed colonistId not already drafted (deployment order).
    *              Preset slots of colonists missing from `colonists` are ignored. Preset unchanged.
    */
   musterBattleFormation(
     state: BattleFormationState,
     colonists: readonly MusterCandidate[],
+    gear: MusterGear,
   ): BattleFormationState;
 
   /**
-   * Manual repositioning after muster.
-   * Active and the colonist is deployed => that deployment entry's tile is replaced in place.
+   * Manual repositioning after muster (an individual move order).
+   * Active and the colonist is deployed => that deployment entry's tile is replaced in place and its
+   *   needsGearSwap becomes false (the move cancels the gear swap, ORD-36).
    * Otherwise (inactive, or colonist not deployed) => unchanged.
-   * The preset is never changed by this.
+   * The preset and `drafted` are never changed by this.
    */
   repositionDeployedColonist(
     state: BattleFormationState,
@@ -303,8 +388,21 @@ export interface OrdersApi {
     tile: TilePos,
   ): BattleFormationState;
 
-  /** Inactive => unchanged. Otherwise => active=false, deployment=[]; preset kept. */
+  /** Inactive => unchanged. Otherwise => active=false, deployment=[], drafted=[] (everyone OFF); preset kept. */
   dismissBattleFormation(state: BattleFormationState): BattleFormationState;
+
+  /**
+   * Individual draft toggle on the colonist sheet (ORD-38), works whether or not the muster is active.
+   * drafted=true:  already drafted => unchanged; otherwise colonistId appended to `drafted`.
+   * drafted=false: not drafted => unchanged; otherwise removed from `drafted` and from `deployment`
+   *                (if deployed; order of the rest kept).
+   * Never changes `active` or `preset`; never adds a deployment entry.
+   */
+  setColonistDrafted(
+    state: BattleFormationState,
+    colonistId: ColonistId,
+    drafted: boolean,
+  ): BattleFormationState;
 
   // --- 4. shelter ----------------------------------------------------------
 
@@ -360,4 +458,20 @@ export interface OrdersApi {
    * active. safeZone = safeZone \ tiles (sorted row-major).
    */
   removeSafeZoneTiles(state: ShelterState, tiles: readonly TilePos[]): ShelterState;
+
+  // --- 5. ration override --------------------------------------------------
+
+  /**
+   * Presses a ration button or releases the order: returns { mode }.
+   * 'feast' / 'survival' switch directly between each other (mutually exclusive, ORD-51);
+   * 'none' releases (ORD-52). Setting the current mode again => unchanged.
+   */
+  setRationOverride(state: RationOverrideState, mode: RationOverrideMode): RationOverrideState;
+
+  /**
+   * Read-time override layer (ORD-50~52): the food policy a colonist (patients included) follows.
+   * mode 'feast' => 'feast', mode 'survival' => 'survival', mode 'none' => `personal`.
+   * The personal policy itself is never changed.
+   */
+  getEffectiveFoodPolicy(personal: FoodPolicy, state: RationOverrideState): FoodPolicy;
 }

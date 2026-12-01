@@ -18,7 +18,9 @@ import {
   generateMap,
   getBlueprintWork,
   getDesignationWork,
+  getMapZone,
   getMissingCost,
+  getRuinClusterTiles,
   getTileSpeed,
   isTilePassable,
   placeBlueprints,
@@ -26,11 +28,12 @@ import {
   toTilePos,
   undoLastPlacement,
 } from './index';
-import { DESIGNATION_KINDS, MAP_OBJECT_IDS, STRUCTURE_KINDS } from './types';
+import { DESIGNATION_KINDS, MAP_OBJECT_IDS, MAP_ZONE_IDS, STRUCTURE_KINDS } from './types';
 import type {
   MapApi,
   MapObjectId,
   MapState,
+  MapZoneId,
   StructureKind,
   StructureLayer,
   TerrainId,
@@ -97,6 +100,7 @@ function makeMap(rows: readonly string[], extra: Partial<MapState> = {}): MapSta
     blueprints: {},
     designations: {},
     ruinParts: {},
+    ruinClusterByTile: {},
     hatchIndex,
     geyserIndices,
     lastPlacement: [],
@@ -193,6 +197,103 @@ function boxOf(comp: readonly number[], width: number): { w: number; h: number; 
   return { w, h, filled: w * h === comp.length };
 }
 
+/** Bounding box (min corner + size) of a component. */
+function bboxOf(comp: readonly number[], width: number): { x0: number; y0: number; x1: number; y1: number } {
+  const xs = comp.map((t) => t % width);
+  const ys = comp.map((t) => (t - (t % width)) / width);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** 4-connected components of tiles matching `pred`. */
+function components4(map: MapState, pred: (i: number) => boolean): number[][] {
+  const seen = new Array<boolean>(map.width * map.height).fill(false);
+  const result: number[][] = [];
+  for (let i = 0; i < map.width * map.height; i++) {
+    if (seen[i] || !pred(i)) continue;
+    const comp: number[] = [];
+    const stack = [i];
+    seen[i] = true;
+    while (stack.length > 0) {
+      const t = stack.pop() as number;
+      comp.push(t);
+      const tx = t % map.width;
+      const ty = (t - tx) / map.width;
+      const nbrs = [
+        ty > 0 ? t - map.width : -1,
+        tx > 0 ? t - 1 : -1,
+        tx < map.width - 1 ? t + 1 : -1,
+        ty < map.height - 1 ? t + map.width : -1,
+      ];
+      for (const j of nbrs) {
+        if (j >= 0 && !seen[j] && pred(j)) {
+          seen[j] = true;
+          stack.push(j);
+        }
+      }
+    }
+    result.push(comp);
+  }
+  return result;
+}
+
+/** Squared Euclidean distance between two tiles (MAP-14 metric). */
+const dist2 = (a: number, b: number, width: number): number => {
+  const ax = a % width;
+  const bx = b % width;
+  const dx = ax - bx;
+  const dy = (a - ax) / width - (b - bx) / width;
+  return dx * dx + dy * dy;
+};
+
+/** Test oracle for MAP-14 (independent of getMapZone). */
+const zoneOf = (m: MapState, i: number): MapZoneId => {
+  const d2 = dist2(i, m.hatchIndex, m.width);
+  if (d2 <= mcfg.zones.innerRadius ** 2) return 'inner';
+  if (d2 <= mcfg.zones.middleRadius ** 2) return 'middle';
+  return 'outer';
+};
+
+/** Number of tiles (dx, dy) with dx^2 + dy^2 <= r^2 (a digital disc). */
+const discTiles = (r: number): number => {
+  let count = 0;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r) count++;
+  return count;
+};
+
+const inClearing = (m: MapState, i: number): boolean => chebyshev(i, m.hatchIndex, m.width) <= mcfg.hatch.clearRadius;
+
+/** Ruin tiles grouped by cluster id (ascending tiles), from ruinClusterByTile. */
+function clustersOf(m: MapState): Map<number, number[]> {
+  const byId = new Map<number, number[]>();
+  for (const [key, id] of Object.entries(m.ruinClusterByTile)) {
+    const list = byId.get(id) ?? [];
+    list.push(Number(key));
+    byId.set(id, list);
+  }
+  for (const list of byId.values()) list.sort((a, b) => a - b);
+  return byId;
+}
+
+/** Tiles within Chebyshev distance `r` of any tile matching `pred` (including those tiles). */
+function nearMask(m: MapState, pred: (i: number) => boolean, r: number): boolean[] {
+  const mask = new Array<boolean>(m.width * m.height).fill(false);
+  for (let i = 0; i < m.width * m.height; i++) {
+    if (!pred(i)) continue;
+    const x = i % m.width;
+    const y = (i - x) / m.width;
+    for (let yy = Math.max(0, y - r); yy <= Math.min(m.height - 1, y + r); yy++) {
+      for (let xx = Math.max(0, x - r); xx <= Math.min(m.width - 1, x + r); xx++) mask[yy * m.width + xx] = true;
+    }
+  }
+  return mask;
+}
+
+/** MAP-12 vegetation candidates: soil outside the start clearing whose object is none / tree / berry bush. */
+const vegetationCandidate = (m: MapState, i: number): boolean => {
+  const o = m.objects[i];
+  return m.terrain[i] === 'soil' && !inClearing(m, i) && (o === null || o === 'tree' || o === 'berryBush');
+};
+
 const SEEDS = [1, 2, 3, 7, 42, 99, 123, 2024, 31337, 65535];
 const generated = SEEDS.map((seed) => ({ seed, map: generateMap(createRng(seed), mcfg).map }));
 const centerIndex = (m: MapState): number => toIndex(m.width, Math.floor(m.width / 2), Math.floor(m.height / 2));
@@ -204,28 +305,66 @@ describe('map module surface', () => {
     const api: MapApi = mapModule;
     expect(typeof api.generateMap).toBe('function');
     expect(typeof api.computeRooms).toBe('function');
+    expect(typeof api.getMapZone).toBe('function');
+    expect(typeof api.getRuinClusterTiles).toBe('function');
   });
 });
 
 describe('config spec values', () => {
   it('[F] confirmed values (GDD Block 1)', () => {
     expect(mcfg.minPassageWidth).toBe(3);
-    expect(mcfg.rockHills.size).toEqual({ min: 4, max: 7 });
     expect(mcfg.geysers.count).toBe(3);
     expect(mcfg.rooms.indoorRoofRatio).toBe(0.75);
   });
 
-  it('[T] initial values (Claude proposal, 2026-11-30)', () => {
-    expect([mcfg.width, mcfg.height]).toEqual([56, 56]);
+  it('director decisions (PR-B, 2026-12-01): 128x128, ~20% rock floor, 3~5 pieces per ruin cluster, one band per geyser', () => {
+    expect([mcfg.width, mcfg.height]).toEqual([128, 128]);
     expect(mcfg.rockFloor.targetRatio).toBe(0.2);
+    expect(mcfg.ruins.piecesPerCluster).toEqual({ min: 3, max: 5 });
+    expect(mcfg.geysers.bands.length).toBe(mcfg.geysers.count);
+  });
+
+  it('[T] initial values (Claude proposal, 2026-11-30 / 2026-12-01)', () => {
     expect(mcfg.rockFloor.tolerance).toBe(0.02);
     expect(mcfg.hatch).toEqual({ centerRadius: 4, clearRadius: 6 });
+    expect(mcfg.zones).toEqual({ innerRadius: 25, middleRadius: 35 });
     expect(mcfg.geysers.minSpacing).toBe(16);
+    expect(mcfg.geysers.bands).toEqual([
+      { min: 16, max: 24 },
+      { min: 28, max: 34 },
+      { min: 44, max: 56 },
+    ]);
     expect(bcfg.structures.wall.cost).toEqual({ stone: 5 });
     expect(bcfg.structures.door.cost).toEqual({ wood: 10 });
     expect(bcfg.structures.floor.cost).toEqual({ stone: 2 });
     expect(bcfg.structures.roof.cost).toEqual({});
     expect(MOVEMENT_CONFIG.structureSpeed).toEqual({ floor: 1.1, door: 0.7 });
+  });
+
+  it('MAP-06/08/10/12/14 structural preconditions of the config', () => {
+    const { innerRadius, middleRadius } = mcfg.zones;
+    expect(innerRadius).toBeLessThan(middleRadius);
+    // The whole start clearing lies in the inner zone.
+    expect(2 * mcfg.hatch.clearRadius ** 2).toBeLessThan(innerRadius ** 2);
+    for (const zone of MAP_ZONE_IDS) {
+      const hill = mcfg.rockHills[zone];
+      expect(hill.radius.min).toBeGreaterThanOrEqual(2); // cut corners need r >= 2 (MAP-06)
+      expect(hill.radius.min).toBeLessThanOrEqual(hill.radius.max);
+      expect(hill.lobes.min).toBeGreaterThanOrEqual(0);
+      expect(hill.count.min).toBeLessThanOrEqual(hill.count.max);
+      const veg = mcfg.vegetation[zone];
+      expect(veg.treeChance + veg.berryChance).toBeLessThanOrEqual(1);
+      expect(mcfg.ruins.forestTreeChance + veg.berryChance).toBeLessThanOrEqual(1);
+    }
+    // Geyser bands: increasing, disjoint, outside the start clearing.
+    expect(2 * mcfg.hatch.clearRadius ** 2).toBeLessThan((mcfg.geysers.bands[0]?.min ?? 0) ** 2);
+    mcfg.geysers.bands.forEach((band, k) => {
+      expect(band.min).toBeLessThanOrEqual(band.max);
+      const next = mcfg.geysers.bands[k + 1];
+      if (next) expect(band.max).toBeLessThan(next.min);
+    });
+    // Every tile next to a ruin piece lies inside its cluster's forest (MAP-12 forest test relies on it).
+    expect(2 * (mcfg.ruins.clusterRadius + mcfg.ruins.pieceSize.max) ** 2).toBeLessThanOrEqual(mcfg.ruins.forestRadius ** 2);
   });
 
   it('OQ-109 base speed = 2.5 tiles per real second at 1x = 0.25 tiles per tick', () => {
@@ -256,9 +395,9 @@ describe('config spec values', () => {
 
 describe('MAP-01 grid & coordinates', () => {
   it('MAP-01 row-major index round trip and blueprint key format', () => {
-    expect(toIndex(56, 3, 2)).toBe(115);
-    expect(toTilePos(56, 115)).toEqual({ x: 3, y: 2 });
-    expect(blueprintKey('building', 115)).toBe('building:115');
+    expect(toIndex(128, 3, 2)).toBe(259);
+    expect(toTilePos(128, 259)).toEqual({ x: 3, y: 2 });
+    expect(blueprintKey('building', 259)).toBe('building:259');
     expect(blueprintKey('roof', 0)).toBe('roof:0');
   });
 });
@@ -296,40 +435,61 @@ describe('MAP-04 deterministic generation', () => {
     const { map } = generated[0] as { map: MapState };
     expect(JSON.parse(JSON.stringify(map))).toEqual(map);
   });
+
+  it('MAP-04 does not mutate the input rng state', () => {
+    const rng = Object.freeze(createRng(11));
+    generateMap(rng, mcfg);
+    expect(rng).toEqual(createRng(11));
+  });
 });
 
-describe('MAP-05~13 generation invariants (10 seeds)', () => {
+describe('MAP-05~15 generation invariants (10 seeds, 128x128)', () => {
   it('MAP-05 exactly one shelter hatch near the centre and an object-free start clearing', () => {
     for (const { map } of generated) {
       const hatches = map.objects.flatMap((o, i) => (o === 'shelterHatch' ? [i] : []));
       expect(hatches).toEqual([map.hatchIndex]);
       expect(chebyshev(map.hatchIndex, centerIndex(map), map.width)).toBeLessThanOrEqual(mcfg.hatch.centerRadius);
       map.objects.forEach((o, i) => {
-        if (i !== map.hatchIndex && chebyshev(i, map.hatchIndex, map.width) <= mcfg.hatch.clearRadius) {
-          expect(o).toBeNull();
-        }
+        if (i !== map.hatchIndex && inClearing(map, i)) expect(o).toBeNull();
       });
     }
   });
 
-  it('MAP-06 rock hills are solid 4~7 rectangles on rock floor, count within range', () => {
+  it('MAP-06/14 rock hills: organic cut-corner blobs on rock floor, zone-bound, per-zone counts and sizes', () => {
     for (const { map } of generated) {
       const hills = components(map, (i) => map.objects[i] === 'rockHill');
-      expect(hills.length).toBeGreaterThanOrEqual(mcfg.rockHills.count.min);
-      expect(hills.length).toBeLessThanOrEqual(mcfg.rockHills.count.max);
+      const perZone: Record<MapZoneId, number> = { inner: 0, middle: 0, outer: 0 };
       for (const hill of hills) {
-        const box = boxOf(hill, map.width);
-        expect(box.filled).toBe(true);
-        for (const side of [box.w, box.h]) {
-          expect(side).toBeGreaterThanOrEqual(mcfg.rockHills.size.min);
-          expect(side).toBeLessThanOrEqual(mcfg.rockHills.size.max);
-        }
         for (const t of hill) expect(map.terrain[t]).toBe('rockFloor');
+        // Zone of a hill = zone of its tile closest to the hatch.
+        const zone = zoneOf(map, hill.reduce((best, t) => (dist2(t, map.hatchIndex, map.width) < dist2(best, map.hatchIndex, map.width) ? t : best)));
+        perZone[zone]++;
+        // Inner outcrops never leave the inner zone (middle / outer hills never enter inner / middle by the zone rule).
+        if (zone === 'inner') for (const t of hill) expect(zoneOf(map, t)).toBe('inner');
+        const spec = mcfg.rockHills[zone];
+        expect(hill.length).toBeGreaterThanOrEqual(discTiles(spec.radius.min));
+        const box = bboxOf(hill, map.width);
+        expect(box.x1 - box.x0 + 1).toBeLessThanOrEqual(4 * spec.radius.max - 1);
+        expect(box.y1 - box.y0 + 1).toBeLessThanOrEqual(4 * spec.radius.max - 1);
+        // Cut corners: no bounding-box corner tile belongs to the hill (never a solid rectangle).
+        const set = new Set(hill);
+        for (const [x, y] of [
+          [box.x0, box.y0],
+          [box.x1, box.y0],
+          [box.x0, box.y1],
+          [box.x1, box.y1],
+        ] as const) {
+          expect(set.has(y * map.width + x)).toBe(false);
+        }
+      }
+      for (const zone of MAP_ZONE_IDS) {
+        expect(perZone[zone]).toBeGreaterThanOrEqual(mcfg.rockHills[zone].count.min);
+        expect(perZone[zone]).toBeLessThanOrEqual(mcfg.rockHills[zone].count.max);
       }
     }
   });
 
-  it('MAP-07 steel veins are solid rectangles on rock floor, count within range', () => {
+  it('MAP-07 steel veins are solid rectangles on rock floor outside the inner zone, count within range', () => {
     for (const { map } of generated) {
       const veins = components(map, (i) => map.objects[i] === 'steelVein');
       expect(veins.length).toBeGreaterThanOrEqual(mcfg.steelVeins.count.min);
@@ -341,22 +501,75 @@ describe('MAP-05~13 generation invariants (10 seeds)', () => {
           expect(side).toBeGreaterThanOrEqual(mcfg.steelVeins.size.min);
           expect(side).toBeLessThanOrEqual(mcfg.steelVeins.size.max);
         }
-        for (const t of vein) expect(map.terrain[t]).toBe('rockFloor');
+        for (const t of vein) {
+          expect(map.terrain[t]).toBe('rockFloor');
+          expect(zoneOf(map, t)).not.toBe('inner');
+        }
       }
     }
   });
 
-  it('MAP-08 ruins are rectangles with pre-rolled parts only on ruin tiles', () => {
+  it('MAP-08 ruins form clusters of 3~5 loose rectangular pieces; ruinClusterByTile covers exactly the ruin tiles', () => {
+    const r = mcfg.ruins;
+    const totalMin = MAP_ZONE_IDS.reduce((s, z) => s + r.clusters[z].min, 0);
+    const totalMax = MAP_ZONE_IDS.reduce((s, z) => s + r.clusters[z].max, 0);
+    for (const { map } of generated) {
+      const ruinTiles = map.objects.flatMap((o, i) => (o === 'ruin' ? [i] : []));
+      expect(Object.keys(map.ruinClusterByTile).map(Number).sort((a, b) => a - b)).toEqual(ruinTiles);
+      const clusters = clustersOf(map);
+      const ids = [...clusters.keys()].sort((a, b) => a - b);
+      expect(ids).toEqual(ids.map((_, k) => k));
+      expect(ids.length).toBeGreaterThanOrEqual(totalMin);
+      expect(ids.length).toBeLessThanOrEqual(totalMax);
+      for (const [id, tiles] of clusters) {
+        const pieces = components(map, (i) => map.ruinClusterByTile[String(i)] === id);
+        expect(pieces.length).toBeGreaterThanOrEqual(r.piecesPerCluster.min);
+        expect(pieces.length).toBeLessThanOrEqual(r.piecesPerCluster.max);
+        for (const piece of pieces) {
+          const box = boxOf(piece, map.width);
+          expect(box.filled).toBe(true);
+          for (const side of [box.w, box.h]) {
+            expect(side).toBeGreaterThanOrEqual(r.pieceSize.min);
+            expect(side).toBeLessThanOrEqual(r.pieceSize.max);
+          }
+        }
+        const box = bboxOf(tiles, map.width);
+        expect(box.x1 - box.x0 + 1).toBeLessThanOrEqual(2 * r.clusterRadius + r.pieceSize.max);
+        expect(box.y1 - box.y0 + 1).toBeLessThanOrEqual(2 * r.clusterRadius + r.pieceSize.max);
+      }
+      // A connected ruin piece never mixes two clusters.
+      for (const piece of components(map, (i) => map.objects[i] === 'ruin')) {
+        expect(new Set(piece.map((t) => map.ruinClusterByTile[String(t)])).size).toBe(1);
+      }
+    }
+  });
+
+  it('MAP-08 clusters keep their spacing and ruins are denser in the inner zone', () => {
+    const r = mcfg.ruins;
+    const minGap = r.clusterSpacing - 2 * (r.clusterRadius + r.pieceSize.max - 1);
+    const ruinCount: Record<MapZoneId, number> = { inner: 0, middle: 0, outer: 0 };
+    const area: Record<MapZoneId, number> = { inner: 0, middle: 0, outer: 0 };
+    for (const { map } of generated) {
+      const clusters = [...clustersOf(map).values()];
+      for (let a = 0; a < clusters.length; a++) {
+        for (let b = a + 1; b < clusters.length; b++) {
+          let min = Number.POSITIVE_INFINITY;
+          for (const ta of clusters[a] ?? []) for (const tb of clusters[b] ?? []) min = Math.min(min, chebyshev(ta, tb, map.width));
+          expect(min).toBeGreaterThanOrEqual(minGap);
+        }
+      }
+      map.objects.forEach((o, i) => {
+        const zone = zoneOf(map, i);
+        area[zone]++;
+        if (o === 'ruin') ruinCount[zone]++;
+      });
+    }
+    expect(ruinCount.inner / area.inner).toBeGreaterThan(ruinCount.outer / area.outer);
+  });
+
+  it('MAP-08 pre-rolled parts only on ruin tiles', () => {
     let anyParts = false;
     for (const { map } of generated) {
-      const ruins = components(map, (i) => map.objects[i] === 'ruin');
-      expect(ruins.length).toBeGreaterThanOrEqual(mcfg.ruins.count.min);
-      expect(ruins.length).toBeLessThanOrEqual(mcfg.ruins.count.max);
-      for (const ruin of ruins) {
-        const box = boxOf(ruin, map.width);
-        expect(box.filled).toBe(true);
-        expect(Math.max(box.w, box.h)).toBeLessThanOrEqual(mcfg.ruins.size.max);
-      }
       for (const [key, parts] of Object.entries(map.ruinParts)) {
         anyParts = true;
         expect(map.objects[Number(key)]).toBe('ruin');
@@ -367,45 +580,48 @@ describe('MAP-05~13 generation invariants (10 seeds)', () => {
     expect(anyParts).toBe(true);
   });
 
-  it('MAP-09 passages between impassable natural features are at least 3 tiles wide', () => {
+  it('MAP-09 passages between impassable natural features are at least 3 tiles wide; 3-tile edge margin', () => {
     const gap = mcfg.minPassageWidth;
     for (const { map } of generated) {
       const blocked = (i: number): boolean => {
         const o = map.objects[i];
         return o !== null && o !== undefined && !mcfg.objects[o].passable;
       };
+      const label = new Array<number>(map.width * map.height).fill(-1);
       const comps = components(map, blocked);
+      comps.forEach((comp, k) => comp.forEach((t) => (label[t] = k)));
       expect(comps.length).toBeGreaterThan(0);
+      const violations: string[] = [];
       for (const comp of comps) {
         for (const t of comp) {
           const x = t % map.width;
           const y = (t - x) / map.width;
-          expect(x).toBeGreaterThanOrEqual(gap);
-          expect(y).toBeGreaterThanOrEqual(gap);
-          expect(x).toBeLessThanOrEqual(map.width - 1 - gap);
-          expect(y).toBeLessThanOrEqual(map.height - 1 - gap);
-        }
-      }
-      for (let a = 0; a < comps.length; a++) {
-        for (let b = a + 1; b < comps.length; b++) {
-          let min = Number.POSITIVE_INFINITY;
-          for (const ta of comps[a] ?? []) {
-            for (const tb of comps[b] ?? []) min = Math.min(min, chebyshev(ta, tb, map.width));
+          if (x < gap || y < gap || x > map.width - 1 - gap || y > map.height - 1 - gap) violations.push(`edge ${x},${y}`);
+          for (let yy = Math.max(0, y - gap); yy <= Math.min(map.height - 1, y + gap); yy++) {
+            for (let xx = Math.max(0, x - gap); xx <= Math.min(map.width - 1, x + gap); xx++) {
+              const u = yy * map.width + xx;
+              if (label[u] !== -1 && label[u] !== label[t]) violations.push(`gap ${x},${y} - ${xx},${yy}`);
+            }
           }
-          expect(min).toBeGreaterThanOrEqual(gap + 1);
         }
       }
+      expect(violations).toEqual([]);
     }
   });
 
-  it('MAP-10 exactly 3 geysers, spaced apart and outside the start clearing', () => {
+  it('MAP-10 exactly 3 geysers in near / mid / far bands, spaced apart, outside the start clearing, on soil', () => {
     for (const { map } of generated) {
       expect(map.geyserIndices.length).toBe(mcfg.geysers.count);
       expect(map.objects.filter((o) => o === 'geyser').length).toBe(mcfg.geysers.count);
-      for (const g of map.geyserIndices) {
+      map.geyserIndices.forEach((g, k) => {
+        const band = mcfg.geysers.bands[k] ?? { min: 0, max: -1 };
+        const d2 = dist2(g, map.hatchIndex, map.width);
+        expect(d2).toBeGreaterThanOrEqual(band.min ** 2);
+        expect(d2).toBeLessThanOrEqual(band.max ** 2);
         expect(map.objects[g]).toBe('geyser');
-        expect(chebyshev(g, map.hatchIndex, map.width)).toBeGreaterThan(mcfg.hatch.clearRadius);
-      }
+        expect(map.terrain[g]).toBe('soil');
+        expect(inClearing(map, g)).toBe(false);
+      });
       for (let a = 0; a < map.geyserIndices.length; a++) {
         for (let b = a + 1; b < map.geyserIndices.length; b++) {
           expect(
@@ -416,25 +632,69 @@ describe('MAP-05~13 generation invariants (10 seeds)', () => {
     }
   });
 
-  it('MAP-11 rock floor is about 20% of the map', () => {
+  it('MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, geysers, hatch stay soil', () => {
     for (const { map } of generated) {
       const ratio = map.terrain.filter((t) => t === 'rockFloor').length / map.terrain.length;
       expect(Math.abs(ratio - mcfg.rockFloor.targetRatio)).toBeLessThanOrEqual(mcfg.rockFloor.tolerance);
+      for (const patch of components4(map, (i) => map.terrain[i] === 'rockFloor')) {
+        expect(patch.some((t) => map.objects[t] === 'rockHill' || map.objects[t] === 'steelVein')).toBe(true);
+      }
+      map.terrain.forEach((terrain, i) => {
+        const o = map.objects[i];
+        if (inClearing(map, i) || o === 'ruin' || o === 'geyser' || o === 'shelterHatch') expect(terrain).toBe('soil');
+      });
     }
   });
 
-  it('MAP-12 trees and berry bushes grow only on soil outside the start clearing', () => {
+  it('MAP-12 vegetation only on soil outside the clearing; berry density per zone follows config', () => {
+    const candidates: Record<MapZoneId, number> = { inner: 0, middle: 0, outer: 0 };
+    const berries: Record<MapZoneId, number> = { inner: 0, middle: 0, outer: 0 };
     for (const { map } of generated) {
       let trees = 0;
       map.objects.forEach((o, i) => {
         if (o === 'tree' || o === 'berryBush') {
           expect(map.terrain[i]).toBe('soil');
-          expect(chebyshev(i, map.hatchIndex, map.width)).toBeGreaterThan(mcfg.hatch.clearRadius);
+          expect(inClearing(map, i)).toBe(false);
         }
         if (o === 'tree') trees++;
+        if (vegetationCandidate(map, i)) {
+          candidates[zoneOf(map, i)]++;
+          if (o === 'berryBush') berries[zoneOf(map, i)]++;
+        }
       });
       expect(trees).toBeGreaterThan(0);
     }
+    for (const zone of MAP_ZONE_IDS) {
+      expect(Math.abs(berries[zone] / candidates[zone] - mcfg.vegetation[zone].berryChance)).toBeLessThanOrEqual(0.01);
+    }
+  });
+
+  it('MAP-12 ruin forests: trees next to ruins follow forestTreeChance; outer zone far from ruins follows its treeChance', () => {
+    const r = mcfg.ruins;
+    const farFromForest = r.clusterRadius + r.pieceSize.max - 1 + r.forestRadius;
+    let nearCandidates = 0;
+    let nearTrees = 0;
+    let farCandidates = 0;
+    let farTrees = 0;
+    for (const { map } of generated) {
+      const isRuin = (i: number): boolean => map.objects[i] === 'ruin';
+      const near = nearMask(map, isRuin, 1);
+      const forestReach = nearMask(map, isRuin, farFromForest);
+      map.objects.forEach((o, i) => {
+        if (!vegetationCandidate(map, i)) return;
+        if (near[i]) {
+          nearCandidates++;
+          if (o === 'tree') nearTrees++;
+        } else if (!forestReach[i] && zoneOf(map, i) === 'outer') {
+          farCandidates++;
+          if (o === 'tree') farTrees++;
+        }
+      });
+    }
+    expect(nearCandidates).toBeGreaterThan(0);
+    expect(Math.abs(nearTrees / nearCandidates - r.forestTreeChance)).toBeLessThanOrEqual(0.05);
+    expect(farCandidates).toBeGreaterThan(0);
+    expect(Math.abs(farTrees / farCandidates - mcfg.vegetation.outer.treeChance)).toBeLessThanOrEqual(0.02);
   });
 
   it('MAP-13 all passable tiles form one 4-connected region', () => {
@@ -444,10 +704,8 @@ describe('MAP-05~13 generation invariants (10 seeds)', () => {
       const seen = new Array<boolean>(n).fill(false);
       const queue = [map.hatchIndex];
       seen[map.hatchIndex] = true;
-      let reached = 0;
-      while (queue.length > 0) {
-        const t = queue.shift() as number;
-        reached++;
+      for (let head = 0; head < queue.length; head++) {
+        const t = queue[head] as number;
         const x = t % map.width;
         const y = (t - x) / map.width;
         const nbrs = [
@@ -465,8 +723,49 @@ describe('MAP-05~13 generation invariants (10 seeds)', () => {
       }
       let total = 0;
       for (let i = 0; i < n; i++) if (passable(i)) total++;
-      expect(reached).toBe(total);
+      expect(queue.length).toBe(total);
     }
+  });
+
+  it('MAP-14 getMapZone matches the squared-distance rule on generated maps', () => {
+    for (const { map } of generated.slice(0, 3)) {
+      for (let i = 0; i < map.width * map.height; i += 7) expect(getMapZone(map, i, mcfg)).toBe(zoneOf(map, i));
+    }
+  });
+
+  it('MAP-14 zone boundaries are inclusive on the inner side (d = radius belongs to the inner zone)', () => {
+    const { innerRadius: r1, middleRadius: r2 } = mcfg.zones;
+    const rows = blankRows(r2 + 2, 2).map((row, y) => (y === 0 ? 'H' + row.slice(1) : row));
+    const m = makeMap(rows);
+    expect(getMapZone(m, toIndex(m.width, 0, 0), mcfg)).toBe('inner');
+    expect(getMapZone(m, toIndex(m.width, r1, 0), mcfg)).toBe('inner');
+    expect(getMapZone(m, toIndex(m.width, r1, 1), mcfg)).toBe('middle');
+    expect(getMapZone(m, toIndex(m.width, r2, 0), mcfg)).toBe('middle');
+    expect(getMapZone(m, toIndex(m.width, r2, 1), mcfg)).toBe('outer');
+  });
+
+  it('MAP-15 getRuinClusterTiles returns the whole cluster (ascending) from any of its tiles, [] elsewhere', () => {
+    for (const { map } of generated) {
+      for (const tiles of clustersOf(map).values()) {
+        for (const t of tiles) expect(getRuinClusterTiles(map, t)).toEqual(tiles);
+      }
+      expect(getRuinClusterTiles(map, map.hatchIndex)).toEqual([]);
+      expect(getRuinClusterTiles(map, -1)).toEqual([]);
+      expect(getRuinClusterTiles(map, map.width * map.height)).toEqual([]);
+    }
+  });
+
+  it('MAP-15/26 a deconstructed ruin leaves its cluster; the rest keeps the id', () => {
+    const map = (generated[0] as { map: MapState }).map;
+    const tiles = clustersOf(map).get(0) ?? [];
+    expect(tiles.length).toBeGreaterThan(1);
+    const first = tiles[0] as number;
+    const designated = designate(map, 'deconstruct', [toTilePos(map.width, first)], mcfg).map;
+    const done = completeHarvest(designated, first, mcfg, bcfg).map;
+    expect(done.ruinClusterByTile[String(first)]).toBeUndefined();
+    expect(getRuinClusterTiles(done, first)).toEqual([]);
+    expect(getRuinClusterTiles(done, tiles[1] as number)).toEqual(tiles.slice(1));
+    expect(map.ruinClusterByTile[String(first)]).toBe(0);
   });
 });
 
@@ -483,7 +782,7 @@ const BASE_ROWS = ['..........', // 0
   '.B.......H', // 5
   '..........', // 6
   'G.........']; // 7
-const base = makeMap(BASE_ROWS, { ruinParts: { [String(3 * 10 + 2)]: 2 } });
+const base = makeMap(BASE_ROWS, { ruinParts: { [String(3 * 10 + 2)]: 2 }, ruinClusterByTile: { [String(3 * 10 + 2)]: 0 } });
 const idx = (x: number, y: number): number => y * 10 + x;
 
 describe('MAP-21 blueprint placement', () => {
@@ -706,16 +1005,22 @@ describe('MAP-26 harvest completion', () => {
     expect(r.map.structures.building).toBe(m.structures.building);
   });
 
-  it('MAP-26 ruins pay the pre-rolled parts once (entry removed)', () => {
+  it('MAP-26 ruins pay the pre-rolled parts once (parts and cluster entries removed)', () => {
     const m = designate(base, 'deconstruct', [{ x: 2, y: 3 }], mcfg).map;
     const r = completeHarvest(m, 32, mcfg, bcfg);
     expect(r.yields).toEqual({ ...mcfg.objects.ruin.harvest?.yield, parts: 2 });
     expect(r.map.ruinParts).toEqual({});
+    expect(r.map.ruinClusterByTile).toEqual({});
+    expect(m.ruinClusterByTile).toEqual({ '32': 0 });
   });
 
   it('MAP-26 chopping a tree yields wood', () => {
     const m = designate(base, 'chop', [{ x: 1, y: 1 }], mcfg).map;
-    expect(completeHarvest(m, 11, mcfg, bcfg).yields).toEqual(mcfg.objects.tree.harvest?.yield);
+    const r = completeHarvest(m, 11, mcfg, bcfg);
+    expect(r.yields).toEqual(mcfg.objects.tree.harvest?.yield);
+    // MAP-29: ruin records untouched by a non-ruin harvest keep their reference.
+    expect(r.map.ruinParts).toBe(m.ruinParts);
+    expect(r.map.ruinClusterByTile).toBe(m.ruinClusterByTile);
   });
 
   it('MAP-26 demolish removes every structure and refunds floor(sum cost x refundRatio)', () => {

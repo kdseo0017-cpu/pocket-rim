@@ -365,8 +365,15 @@ export function completeHarvest(
     ruinParts = ruinPartsCopy;
   }
 
+  let ruinClusterByTile = map.ruinClusterByTile;
+  if (map.ruinClusterByTile[key] !== undefined) {
+    const ruinClusterCopy: Record<string, number> = { ...map.ruinClusterByTile };
+    delete ruinClusterCopy[key];
+    ruinClusterByTile = ruinClusterCopy;
+  }
+
   return {
-    map: { ...map, objects, ruinParts, designations, gridDirty: true },
+    map: { ...map, objects, ruinParts, ruinClusterByTile, designations, gridDirty: true },
     yields,
   };
 }

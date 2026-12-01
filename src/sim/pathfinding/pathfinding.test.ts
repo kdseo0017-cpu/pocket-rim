@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { BUILD_CONFIG } from '../../data/buildConfig';
+import { MAP_CONFIG } from '../../data/mapConfig';
+import { MOVEMENT_CONFIG } from '../../data/movementConfig';
+import { generateMap, getTileSpeed, isTilePassable } from '../map';
+import { createRng } from '../rng';
 import * as pathfinding from './index';
 import { computeRegions, findPath, findPathToAny } from './index';
 import type { PathfindingApi, PathGrid } from './types';
@@ -29,6 +34,56 @@ function gridFrom(rows: readonly string[]): PathGrid {
 
 function openGrid(width: number, height: number): PathGrid {
   return gridFrom(Array.from({ length: height }, () => '.'.repeat(width)));
+}
+
+/** MAP-01 map size from config (128x128). */
+const W = MAP_CONFIG.width;
+const H = MAP_CONFIG.height;
+
+/** PathGrid of a freshly generated map (MAP-30 passability, MAP-31 speed -> cost 1 / speed). */
+function generatedGrid(seed: number): { grid: PathGrid; hatch: number; geysers: readonly number[] } {
+  const { map } = generateMap(createRng(seed), MAP_CONFIG);
+  const n = map.width * map.height;
+  const passable: boolean[] = [];
+  const moveCost: number[] = [];
+  for (let i = 0; i < n; i++) {
+    passable.push(isTilePassable(map, i, MAP_CONFIG, BUILD_CONFIG));
+    moveCost.push(1 / getTileSpeed(map, i, MOVEMENT_CONFIG));
+  }
+  const grid = Object.freeze({
+    width: map.width,
+    height: map.height,
+    passable: Object.freeze(passable),
+    moveCost: Object.freeze(moveCost),
+  });
+  return { grid, hatch: map.hatchIndex, geysers: map.geyserIndices };
+}
+
+/** Reference BFS step count on a grid (test oracle when every passable tile costs 1). */
+function bfsSteps(grid: PathGrid, start: number, goal: number): number {
+  const n = grid.width * grid.height;
+  const dist = new Array<number>(n).fill(-1);
+  const queue = [start];
+  dist[start] = 0;
+  for (let head = 0; head < queue.length; head++) {
+    const t = queue[head] as number;
+    if (t === goal) return dist[t] as number;
+    const x = t % grid.width;
+    const y = (t - x) / grid.width;
+    const nbrs = [
+      y > 0 ? t - grid.width : -1,
+      x > 0 ? t - 1 : -1,
+      x < grid.width - 1 ? t + 1 : -1,
+      y < grid.height - 1 ? t + grid.width : -1,
+    ];
+    for (const j of nbrs) {
+      if (j >= 0 && dist[j] === -1 && grid.passable[j] === true) {
+        dist[j] = (dist[t] as number) + 1;
+        queue.push(j);
+      }
+    }
+  }
+  return -1;
 }
 
 function pathCost(grid: PathGrid, path: readonly number[]): number {
@@ -172,11 +227,28 @@ describe('PTH-02/03 least-cost paths', () => {
     }
   });
 
-  it('PTH-03 handles a full 56x56 map corner to corner', () => {
-    const grid = openGrid(56, 56);
-    const path = findPath(grid, 0, 56 * 56 - 1);
-    expect(path.length).toBe(110);
+  it('PTH-03 handles a full MAP-01 (128x128) map corner to corner', () => {
+    const grid = openGrid(W, H);
+    const path = findPath(grid, 0, W * H - 1);
+    expect(path.length).toBe(W - 1 + H - 1);
     expectValidPath(grid, 0, path);
+  });
+
+  it('PTH-03 regression on generated 128x128 maps: hatch -> every geyser is a valid shortest path (BFS oracle)', () => {
+    for (const seed of [1, 42, 2024]) {
+      const { grid, hatch, geysers } = generatedGrid(seed);
+      // Freshly generated terrain (soil / rock floor) has unit cost everywhere, so BFS steps = optimal cost.
+      expect(grid.moveCost.every((c, i) => !grid.passable[i] || c === 1)).toBe(true);
+      for (const g of geysers) {
+        const path = findPath(grid, hatch, g);
+        expect(path.length).toBeGreaterThan(0);
+        expect(path[path.length - 1]).toBe(g);
+        expectValidPath(grid, hatch, path);
+        expect(path.length).toBe(bfsSteps(grid, hatch, g));
+      }
+      const far = findPathToAny(grid, hatch, geysers);
+      expect(far.length).toBe(Math.min(...geysers.map((g) => bfsSteps(grid, hatch, g))));
+    }
   });
 });
 
@@ -245,8 +317,8 @@ describe('PTH-06 connected regions', () => {
   });
 
   it('PTH-06 an open grid is a single region', () => {
-    const regions = computeRegions(openGrid(56, 56));
-    expect(regions.length).toBe(56 * 56);
+    const regions = computeRegions(openGrid(W, H));
+    expect(regions.length).toBe(W * H);
     expect(new Set(regions)).toEqual(new Set([0]));
   });
 });

@@ -46,7 +46,7 @@
 | `WorldState.paused` / `speed` | 일시정지 / 호스트용 배속(1·3·6·10) | — | 저장 |
 | `WorldState.rng` | 스트림 5종 상태 | — | 저장 |
 | `WorldState.map` | `MapState` ([`map.md`](map.md)) | — | 저장 |
-| `WorldState.nav` | 이동 그래프 캐시(통과·진입 비용·연결 영역) | — | 저장(Dirty 캐시) |
+| `WorldState.nav` | 이동 그래프 캐시(통과·진입 비용·연결 영역) | — | 파생(세이브 v2에서 제외, 로드 시 재계산 — `WLD-81/82`) |
 | `WorldState.colonistIds` | 생성 순서(모든 순회 기준) | `c1, c2, …` | 저장 |
 | `positionById[id]` | 연속 좌표 `(x, y)` | 타일 | 저장 |
 | `healthById` / `lifeById` | `HealthState` / 마지막 평가 상태 `active`·`incapacitated`·`dead` | — | 저장 |
@@ -75,8 +75,8 @@
 
 - **`WLD-10` 고정 틱** — `stepWorld(world, commands, config)` 1회 = 정확히 1틱(1× 실시간 0.1초, 게임 9.6초). 정상 진행 시 `tick + 1`. `speed`는 호스트(렌더 루프)가 초당 호출 수를 정하는 데만 쓰며 계산 결과에 영향이 없다. 일시정지 판정은 1단계(명령) **적용 후** 값으로 한다: `paused`면 2~5단계를 건너뛰고 6단계(이벤트)만 실행하며 `tick`은 그대로다(멈추는 명령이 든 스텝은 진행하지 않고, 푸는 명령이 든 스텝은 진행한다).
   - 출처: `GDD §6-3`, `ARCH-04` · 상태: 구현 (`stepWorld`)
-- **`WLD-11` 6단계 파이프라인** — ① 명령을 배열 순서대로 적용 → ② `gridDirty`면 방 판정·이동 그래프 재생성(`WLD-70`) → ③ 작업 할당(`WLD-43`) → ④ 정착민별(`colonistIds` 순) 이동 → 도착 처리 또는 작업 진척, 그 다음 전원 출혈 진행(`WLD-60`) → ⑤ 건강 평가와 쓰러짐·사망 처리(`WLD-61`) → ⑥ 이벤트 반환.
-  - 출처: `ARCH-06`, `해석(이 PR)`(같은 단계 안 순서) · 상태: 구현 (`stepWorld` 6단계)
+- **`WLD-11` 6단계 파이프라인** — ① 명령을 배열 순서대로 적용 → ② `gridDirty`면 방 판정·이동 그래프 재생성(`WLD-70`) → ③ 작업 할당(`WLD-43`) → ④ 정착민별(`colonistIds` 순) 이동 → 도착 처리 또는 작업 진척, 그 다음 전원 출혈 진행(`WLD-60`) → ⑤ 건강 평가와 쓰러짐·사망 처리(`WLD-61`) → ⑥ `gridDirty`면 파생 캐시 재생성(`WLD-70`, 이번 틱 ④의 완공·수확 반영) 후 이벤트 반환.
+  - 출처: `ARCH-06`, `해석(1주차 PR)`(같은 단계 안 순서), `해석(PR-B, 2026-12-01)`(⑥ 재생성 — 틱 경계 캐시 최신 보장, `WLD-83`) · 상태: 구현 (`stepWorld` 6단계)
 - **`WLD-12` 명령(`SimCommand`)** — `moveColonist` · `placeBlueprints` · `cancelBlueprints` · `undoLastPlacement` · `designateHarvest` · `cancelDesignations` · `setSpeed` · `togglePause` · `debugAddResource` · `debugSkipTicks` · `debugDamageColonist`. 모두 평면 JSON. 처리할 수 없는 명령은 상태를 바꾸지 않고 `commandRejected`(사유 키) 이벤트를 낸다. 타일 단위 거부(`MAP-21`·`MAP-24`)는 각각 `blueprintRejected`·`designationRejected`로 보고한다.
   - 출처: `GDD §6-1`, `§6-4`(디버그 패널), `ARCH-12` · 상태: 구현 (`applyCommands`)
 - **`WLD-13` 이벤트(`SimEvent`)** — `{ tick, kind, causeKey, payload }`. `tick`은 그 이벤트를 낸 스텝이 시뮬레이션한 틱 번호(증가 전 값). `causeKey ∈ { power, temp, food, injury, mood, combat, labor, system }`: 건설·수확·운반 = `labor`, 쓰러짐·사망 = `injury`, 명령 거부 = `system`. 이벤트 순서 = 발생 순서.
@@ -152,8 +152,8 @@
 
 ### 4-7. 맵 연동 · 창고
 
-- **`WLD-70` Dirty 재계산** — 2단계에서 `map.gridDirty`면 `computeRooms`(`MAP-40`)와 `nav`(`passable` = `MAP-30`, `moveCost` = `1 / tileSpeed`, `regionByTile` = `PTH-06`)를 다시 만들고 `gridDirty = false`.
-  - 출처: `ARCH-09`, `MAP-41` · 상태: 구현 (`stepWorld` 2단계, `buildNav`)
+- **`WLD-70` Dirty 재계산** — 시뮬레이션되는 틱마다 2단계와 6단계에서 `map.gridDirty`면 `computeRooms`(`MAP-40`)와 `nav`(`passable` = `MAP-30`, `moveCost` = `1 / tileSpeed`, `regionByTile` = `PTH-06`)를 다시 만들고 `gridDirty = false`. 6단계 재생성 덕분에 1틱 이상 진행한 `stepWorld`의 반환 월드는 **항상 `gridDirty = false`**(틱 경계의 파생 캐시는 언제나 현재 맵과 일치)이고, 2단계는 명령이나 외부 구성으로 더러워진 채 들어온 월드만 처리한다. 재계산 횟수는 맵 변경 1회당 1회로 이전과 같다(시점만 다음 틱 2단계 → 같은 틱 6단계).
+  - 출처: `ARCH-09`, `MAP-41`, `해석(PR-B)`(6단계 재생성 — 세이브에서 캐시를 빼도 `WLD-83` 100% 유지) · 상태: 구현 (`stepWorld` 2·6단계, `buildNav`)
 - **`WLD-71` 청사진 취소 환급** — 취소된 청사진의 `delivered`는 `RESOURCE_IDS` 순으로 청사진 타일에 바닥 아이템으로 떨어뜨린다. 그 청사진을 예약한 작업은 취소(`WLD-51`).
   - 출처: `해석(이 PR)` · 상태: 구현 (`applyCommands`)
 - **`WLD-90` 쉘터 내장 창고** — 자원 `wood`·`stone`·`steel`·`parts`. 시작량 `[T]`(`worldConfig.startingStorage`). `debugAddResource { resource, amount }`는 `max(0, 현재 + amount)`.
@@ -163,11 +163,11 @@
 
 - **`WLD-80` 평면 상태** — `WorldState` 전체는 `JSON.parse(JSON.stringify(state))`로 손실 없이 복원된다: `undefined`·`Map`·`Set`·`class`·함수·`NaN`·`Infinity` 금지(빈 값은 `null`).
   - 출처: `ARCH-13` · 상태: 구현 (`WorldState` 전체 — 평면 구조 유지)
-- **`WLD-81` 세이브 파일 v1** — `serializeWorld(world) = { schemaVersion: 1, world }`. `CURRENT_SCHEMA_VERSION = 1`.
-  - 출처: `ARCH-13`, `GDD §6-4`(버전 번호 포함 스냅샷) · 상태: 구현 (`serializeWorld`)
-- **`WLD-82` 마이그레이션 골격** — `migrateSave(raw)`: 객체가 아니거나 `schemaVersion`이 1 이상의 정수가 아니면 `Error('invalidSave')`, 현재보다 크면 `Error('unsupportedSchemaVersion')`, 작으면 버전별 변환을 차례로 적용(현재 등록된 변환 없음). `deserializeSave(raw)` = `migrateSave` 후 `world` 반환.
-  - 출처: `ARCH-13` · 상태: 구현 (`migrateSave`, `deserializeSave`)
-- **`WLD-83` 왕복 결정론** — 임의 틱의 월드를 직렬화 → JSON 왕복 → 역직렬화한 뒤 같은 명령으로 진행하면 원본 진행과 상태·이벤트가 100% 같다.
+- **`WLD-81` 세이브 파일 v2 (파생 캐시 제외)** — `serializeWorld(world) = { schemaVersion: 2, world: SavedWorld }`. `SavedWorld` = `WorldState`에서 **파생 캐시 3종**(`nav`, `map.roomIdByTile`, `map.rooms`)을 뺀 것이며, 나머지 필드(`map.gridDirty` 포함)는 값 그대로다. `CURRENT_SCHEMA_VERSION = 2`. 128×128 맵(`MAP-01`)에서 v1(월드 전체) 세이브가 약 664KB로 디렉터 예산 **500KB**를 넘어 파생 캐시를 뺀다(`nav`만 빼면 약 516KB로 여전히 초과 → 방 캐시도 함께 제외). 실측값은 PR-B 본문 표.
+  - 출처: `ARCH-13`, `GDD §6-4`(버전 번호 포함 스냅샷), 디렉터 지시(PR-B: 500KB 초과 시 `nav` 제외), `해석(PR-B)`(방 캐시 동반 제외) · 상태: 구현 (`serializeWorld`)
+- **`WLD-82` 마이그레이션 · 캐시 복원** — `migrateSave(raw)`: 객체가 아니거나 `schemaVersion`이 1 이상의 정수가 아니면 `Error('invalidSave')`, 현재보다 크면 `Error('unsupportedSchemaVersion')`, 작으면 버전별 변환을 차례로 적용한다. 등록된 변환: **v1 → v2** = `world.nav`·`world.map.roomIdByTile`·`world.map.rooms` 삭제. `deserializeSave(raw, config)` = `migrateSave` 후 저장된 맵에서 파생 캐시를 다시 만든 월드: `map = { ...저장 map, ...computeRooms(저장 map) }`(`gridDirty`는 저장값 유지), `nav = buildNav(map, config)`.
+  - 출처: `ARCH-13`, `해석(PR-B)`(config 주입 — `nav`·방 판정이 설정에 의존) · 상태: 구현 (`migrateSave`, `deserializeSave`)
+- **`WLD-83` 왕복 결정론** — 임의 틱의 월드를 직렬화 → JSON 왕복 → 역직렬화한 뒤 같은 명령으로 진행하면 원본 진행과 상태·이벤트가 100% 같다. `WLD-70` 6단계 재생성으로 `stepWorld`가 만든 월드는 틱 경계에서 캐시가 항상 최신이므로, 캐시를 다시 만든 복원 월드는 원본과 **깊은 동등**(`toEqual`)이다 — 맵 변경 직후 틱에 저장해도 같다.
   - 출처: `ARCH-13`, 사용자 지시 · 상태: 구현 (`serializeWorld`, `deserializeSave`)
 
 ### 4-9. 동시 조건 충돌·우선순위
@@ -229,7 +229,9 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 | 투입 1구간(해치행) 중 청사진이 벽으로 봉쇄됨 | 해치 도착 시 2구간 경로가 없고 이미 대상 이웃에 있지도 않으면 창고에서 꺼내지 않고 작업 취소 — 벽 너머 원격 투입 없음 | `WLD-32`, `WLD-49`, `WLD-51` |
 | 운반 1구간(아이템행) 중 해치가 벽으로 봉쇄됨 | 아이템 도착 시 해치까지 경로가 없고 이미 해치 위도 아니면 집지 않고 작업 취소 — 바닥 아이템 유지, 원격 입고 없음 | `WLD-32`, `WLD-48`, `WLD-51` |
 | 이동 명령 좌표가 정수가 아님(NaN 포함) | 격자 타일이 아니므로 `outOfBounds` 거부 | `WLD-52` |
-| 이동 명령 시점 `nav`가 낡아 정착민 타일이 연결 영역 없음(-1) | 같은 연결 영역이 아니므로 `unreachable` 거부 | `WLD-52` |
+| 이동 명령 시점 `nav`가 낡아 정착민 타일이 연결 영역 없음(-1) | 같은 연결 영역이 아니므로 `unreachable` 거부. 단 `stepWorld`가 만든 월드는 틱 경계에서 `nav`가 항상 최신(`WLD-70` 6단계)이라 이 경우는 외부에서 더러운 월드를 넣었을 때만 생긴다 | `WLD-52`, `WLD-70` |
+| 맵 변경(완공·수확) 직후 틱에 저장 | 같은 틱 6단계에서 캐시가 재생성된 뒤 저장되므로 복원 월드 = 원본, 다음 틱 명령도 같은 `nav`로 판정 | `WLD-70`, `WLD-83` |
+| v1 세이브(캐시 포함) 불러오기 | v1 → v2 변환으로 캐시 삭제 후 현재 맵에서 재계산 | `WLD-82` |
 
 ## 9. 수용 테스트 목록
 
@@ -309,14 +311,18 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 | `WLD-61` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` | ✅ 커버 |
 | `WLD-61` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations` | ✅ 커버 |
 | `WLD-62` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` (다리 피해 → 행동불능), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` | ⚠ 간접 커버 |
-| `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
+| `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> caches rebuilt at the end of the same tick` | ✅ 커버 |
+| `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-70 a world that enters a tick dirty is rebuilt in stage 2` | ✅ 커버 |
 | `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
 | `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-71 cancelling a blueprint drops its delivered resources on its tile` | ✅ 커버 |
-| `WLD-80` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
-| `WLD-81` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-81 serializeWorld wraps the world with schemaVersion 1` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-82 migrateSave rejects invalid and future saves` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v1` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
+| `WLD-80` | `world.test.ts` › `WLD-80~83 save schema v2` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
+| `WLD-81` | `world.test.ts` › `WLD-80~83 save schema v2` › `WLD-81 serializeWorld v2 drops exactly the derived caches` | ✅ 커버 |
+| `WLD-81` | `world.test.ts` › `WLD-80~83 save schema v2` › `WLD-81 save JSON stays within the 500KB budget` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v2` › `WLD-82 migrateSave rejects invalid and future saves` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v2` › `WLD-82 a v1 save (caches included) migrates to v2 and loads identically` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~83 save schema v2` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
 | `WLD-83` | `scenario.test.ts` › `week-1 integration scenario` › `WLD-83 save -> JSON -> load mid-scenario reproduces the following ticks exactly` | ✅ 커버 |
+| `WLD-83` | `scenario.test.ts` › `week-1 integration scenario` › `WLD-83 saving on the tick a structure completes still reproduces the next ticks (incl. a move command)` | ✅ 커버 |
 | `WLD-90` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` (시작 창고), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` (0 클램프) | ⚠ 간접 커버 |
 
 **설정·아키텍처 테스트**

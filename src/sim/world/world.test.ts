@@ -633,7 +633,7 @@ describe('WLD-45~50 work loop', () => {
     expect(r.world.items).toEqual({});
   });
 
-  it('WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick', () => {
+  it('WLD-49/50/70 deliver -> build -> structure completed -> caches rebuilt at the end of the same tick', () => {
     const t = at(2, 0);
     const r = runUntil(
       W0,
@@ -646,12 +646,41 @@ describe('WLD-45~50 work loop', () => {
     expect(r.world.map.blueprints).toEqual({});
     expect(r.world.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone - WALL_STONE);
     expect(r.world.reservations).toEqual({});
-    expect(r.world.map.gridDirty).toBe(true);
-    const next = step(r.world).world;
+    // WLD-70 stage 6: the completing tick already returns a clean world with fresh caches.
+    expect(r.world.map.gridDirty).toBe(false);
+    expect(r.world.nav.passable[idxOf(t)]).toBe(false);
+    expect(r.world.nav.regionByTile[idxOf(t)]).toBe(-1);
+    expect(r.world.nav).toEqual(buildNav(r.world.map, cfg));
+    const rooms = computeRooms(r.world.map, cfg.map, cfg.build);
+    expect(r.world.map.roomIdByTile).toEqual(rooms.roomIdByTile);
+    expect(r.world.map.rooms).toEqual(rooms.rooms);
+  });
+
+  it('WLD-70 a world that enters a tick dirty is rebuilt in stage 2', () => {
+    const t = at(2, 0);
+    const dirty = withBuilt(W0, 'wall', [t], true);
+    expect(dirty.nav.passable[idxOf(t)]).toBe(true);
+    const next = step(dirty).world;
     expect(next.map.gridDirty).toBe(false);
     expect(next.nav.passable[idxOf(t)]).toBe(false);
-    expect(next.nav.regionByTile[idxOf(t)]).toBe(-1);
     expect(next.nav).toEqual(buildNav(next.map, cfg));
+  });
+
+  it('WLD-70 stepWorld never returns a dirty world once a tick was simulated (harvest + build loop)', () => {
+    const tree = nearestTree(W0.map);
+    let w = W0;
+    let sawCompletion = false;
+    for (let i = 0; i < 1500; i++) {
+      const r = step(w, i === 0 ? [
+        { type: 'designateHarvest', designation: 'chop', tiles: [tree] },
+        { type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] },
+      ] : []);
+      w = r.world;
+      if (r.events.some((e) => e.kind === 'harvestCompleted' || e.kind === 'structureCompleted')) sawCompletion = true;
+      expect(w.map.gridDirty).toBe(false);
+    }
+    expect(sawCompletion).toBe(true);
+    expect(w.nav).toEqual(buildNav(w.map, cfg));
   });
 });
 
@@ -843,12 +872,34 @@ describe('WLD-60 bleeding', () => {
   });
 });
 
-describe('WLD-80~83 save schema v1', () => {
-  it('WLD-81 serializeWorld wraps the world with schemaVersion 1', () => {
+describe('WLD-80~83 save schema v2', () => {
+  /** Director budget for one save (PR-B, 2026-12-01): serialized JSON <= 500KB. */
+  const SAVE_BUDGET_BYTES = 500_000;
+  const busy = (): WorldState => run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
+
+  it('WLD-81 serializeWorld v2 drops exactly the derived caches', () => {
     const save = serializeWorld(W0);
-    expect(CURRENT_SCHEMA_VERSION).toBe(1);
-    expect(save.schemaVersion).toBe(1);
-    expect(save.world).toEqual(W0);
+    expect(CURRENT_SCHEMA_VERSION).toBe(2);
+    expect(save.schemaVersion).toBe(2);
+    const expected = JSON.parse(JSON.stringify(W0)) as Record<string, unknown> & { map: Record<string, unknown> };
+    delete expected.nav;
+    delete expected.map.roomIdByTile;
+    delete expected.map.rooms;
+    expect(save.world).toEqual(expected);
+    expect('nav' in save.world).toBe(false);
+    expect('roomIdByTile' in save.world.map).toBe(false);
+    expect('rooms' in save.world.map).toBe(false);
+    // Pure: the input still has its caches.
+    expect(W0.nav).toEqual(buildNav(W0.map, cfg));
+  });
+
+  it('WLD-81 save JSON stays within the 500KB budget', () => {
+    for (const w of [W0, busy()]) {
+      const json = JSON.stringify(serializeWorld(w));
+      expect(/^[\x20-\x7e]*$/.test(json)).toBe(true); // ASCII only -> string length = UTF-8 bytes
+      const bytes = json.length;
+      expect(bytes).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    }
   });
 
   it('WLD-82 migrateSave rejects invalid and future saves', () => {
@@ -858,10 +909,27 @@ describe('WLD-80~83 save schema v1', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
+  it('WLD-82 a v1 save (caches included) migrates to v2 and loads identically', () => {
+    const w = busy();
+    const v1: unknown = JSON.parse(JSON.stringify({ schemaVersion: 1, world: w }));
+    expect(migrateSave(v1)).toEqual(JSON.parse(JSON.stringify(serializeWorld(w))));
+    expect(deserializeSave(v1, cfg)).toEqual(w);
+  });
+
   it('WLD-80/82 JSON round trip restores an identical world', () => {
-    const busy = run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
-    const raw: unknown = JSON.parse(JSON.stringify(serializeWorld(busy)));
-    expect(migrateSave(raw)).toEqual(serializeWorld(busy));
-    expect(deserializeSave(raw)).toEqual(busy);
+    const w = busy();
+    const raw: unknown = JSON.parse(JSON.stringify(serializeWorld(w)));
+    expect(migrateSave(raw)).toEqual(serializeWorld(w));
+    expect(deserializeSave(raw, cfg)).toEqual(w);
+  });
+
+  it('WLD-82 caches are rebuilt from the saved map with the given config (gridDirty kept)', () => {
+    const dirty = withBuilt(W0, 'wall', [at(2, 0)], true);
+    const restored = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(dirty))), cfg);
+    expect(restored.map.gridDirty).toBe(true);
+    expect(restored.nav).toEqual(buildNav(dirty.map, cfg));
+    const rooms = computeRooms(dirty.map, cfg.map, cfg.build);
+    expect(restored.map.roomIdByTile).toEqual(rooms.roomIdByTile);
+    expect(restored.map.rooms).toEqual(rooms.rooms);
   });
 });

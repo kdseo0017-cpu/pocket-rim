@@ -1,5 +1,6 @@
+import { SIM_CONFIG } from '../data/worldConfig';
 import { deserializeSave, serializeWorld } from '../sim/world/save';
-import type { WorldState } from '../sim/world/types';
+import type { SimConfig, WorldState } from '../sim/world/types';
 import { SaveError } from './types';
 
 /** Maps a `deserializeSave` failure to its player-facing key (ARCH-13/17). */
@@ -16,7 +17,7 @@ export function exportSaveJson(world: WorldState): string {
 }
 
 /** Parses and validates exported save text. Throws `SaveError`. */
-export function importSaveJson(text: string): WorldState {
+export function importSaveJson(text: string, config: SimConfig = SIM_CONFIG): WorldState {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -24,7 +25,7 @@ export function importSaveJson(text: string): WorldState {
     throw new SaveError('invalidSave');
   }
   try {
-    return deserializeSave(parsed);
+    return deserializeSave(parsed, config);
   } catch (error) {
     throw toSaveError(error);
   }

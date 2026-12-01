@@ -1,3 +1,4 @@
+import { SIM_CONFIG } from '../data/worldConfig';
 import type { StoragePort } from '../platform/ports';
 import { deserializeSave, serializeWorld } from '../sim/world/save';
 import { CURRENT_SCHEMA_VERSION } from '../sim/world/types';
@@ -137,7 +138,7 @@ export function createSaveSlots(options: SaveSlotsOptions): SaveSlots {
     if (!isRecord(parsed) || !('save' in parsed)) throw new SaveError('invalidSave');
 
     try {
-      return deserializeSave(parsed.save);
+      return deserializeSave(parsed.save, options.simConfig ?? SIM_CONFIG);
     } catch (error) {
       throw toSaveError(error);
     }

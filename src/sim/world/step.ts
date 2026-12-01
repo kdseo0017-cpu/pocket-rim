@@ -75,20 +75,23 @@ function refreshLifeStates(world: WorldState, config: SimConfig, tick: number, e
   return result;
 }
 
+/** WLD-70: recompute the derived room + nav caches after a map change. */
+function rebuildDerivedCaches(world: WorldState, config: SimConfig): WorldState {
+  const map = {
+    ...world.map,
+    ...computeRooms(world.map, config.map, config.build),
+    gridDirty: false,
+  };
+  return { ...world, map, nav: buildNav(map, config) };
+}
+
 function simulateTick(world: WorldState, config: SimConfig): StepResult {
   const tick = world.tick;
   const events: SimEvent[] = [];
   let result = world;
 
   // Stage 2 (WLD-70): rebuild derived caches after a map change.
-  if (result.map.gridDirty) {
-    const map = {
-      ...result.map,
-      ...computeRooms(result.map, config.map, config.build),
-      gridDirty: false,
-    };
-    result = { ...result, map, nav: buildNav(map, config) };
-  }
+  if (result.map.gridDirty) result = rebuildDerivedCaches(result, config);
 
   // Stage 3 (WLD-41~43).
   result = assignJobs(result, config);
@@ -106,6 +109,9 @@ function simulateTick(world: WorldState, config: SimConfig): StepResult {
 
   // Stage 5 (WLD-61).
   result = refreshLifeStates(result, config, tick, events);
+
+  // Stage 6 (WLD-70): reflect this tick's map completions before returning.
+  if (result.map.gridDirty) result = rebuildDerivedCaches(result, config);
 
   return { world: { ...result, tick: tick + 1 }, events };
 }

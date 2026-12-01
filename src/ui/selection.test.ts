@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import { HOST_CONFIG } from '../data/hostConfig';
+import { VIEW_CONFIG } from '../data/viewConfig';
+import { SIM_CONFIG, WORLD_CONFIG } from '../data/worldConfig';
+import { designate, placeBlueprints, toIndex } from '../sim/map';
+import type { TilePos } from '../sim/map/types';
+import { createWorld } from '../sim/world';
+import type { WorldState } from '../sim/world/types';
+import { clockSignal, formatClock, indoorRoomCount, nextSpeed, pickColonist, resourceSignal, roomsSignal } from './hudModel';
+import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from './selection';
+import { TOOL_SPECS, toolsForMode } from './tools';
+import { TOOL_IDS } from './types';
+
+const cfg = SIM_CONFIG;
+const W0 = createWorld(77, cfg);
+const WIDTH = W0.map.width;
+const HATCH = { x: W0.map.hatchIndex % WIDTH, y: Math.floor(W0.map.hatchIndex / WIDTH) };
+const at = (dx: number, dy: number): TilePos => ({ x: HATCH.x + dx, y: HATCH.y + dy });
+const tileOfObject = (id: string): TilePos => {
+  const i = W0.map.objects.findIndex((o) => o === id);
+  if (i < 0) throw new Error(`no ${id} on the fixture map`);
+  return { x: i % WIDTH, y: Math.floor(i / WIDTH) };
+};
+
+describe('tool registry', () => {
+  it('9 tools; build tray = wall/door/floor/roof/cancel; designate tray = mine/chop/deconstruct/demolish/cancel', () => {
+    expect(Object.keys(TOOL_SPECS).sort()).toEqual([...TOOL_IDS].sort());
+    expect(toolsForMode('build')).toEqual(['wall', 'door', 'floor', 'roof', 'cancel']);
+    expect(toolsForMode('designate')).toEqual(['mine', 'chop', 'deconstruct', 'demolish', 'cancel']);
+    expect(toolsForMode('select')).toEqual([]);
+  });
+});
+
+describe('two-step selection geometry', () => {
+  it('rectTiles filled: every tile of the rectangle, row-major, any corner order', () => {
+    const expected = [
+      { x: 2, y: 5 },
+      { x: 3, y: 5 },
+      { x: 4, y: 5 },
+      { x: 2, y: 6 },
+      { x: 3, y: 6 },
+      { x: 4, y: 6 },
+    ];
+    expect(rectTiles({ x: 2, y: 5 }, { x: 4, y: 6 }, 'filled')).toEqual(expected);
+    expect(rectTiles({ x: 4, y: 6 }, { x: 2, y: 5 }, 'filled')).toEqual(expected);
+    expect(rectTiles({ x: 3, y: 3 }, { x: 3, y: 3 }, 'filled')).toEqual([{ x: 3, y: 3 }]);
+  });
+
+  it('rectTiles outline: only the 1-tile perimeter (a line when 1 tile thick)', () => {
+    const ring = rectTiles({ x: 0, y: 0 }, { x: 3, y: 2 }, 'outline');
+    expect(ring).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 3, y: 0 },
+      { x: 0, y: 1 },
+      { x: 3, y: 1 },
+      { x: 0, y: 2 },
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+    ]);
+    expect(rectTiles({ x: 5, y: 1 }, { x: 5, y: 4 }, 'outline')).toHaveLength(4);
+    expect(rectTiles({ x: 0, y: 0 }, { x: 1, y: 1 }, 'outline')).toHaveLength(4);
+  });
+
+  it('mergeTiles keeps order and drops duplicates; toggleTile adds or removes one tile', () => {
+    const a = [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ];
+    expect(mergeTiles(a, [{ x: 2, y: 1 }, { x: 3, y: 1 }])).toEqual([...a, { x: 3, y: 1 }]);
+    expect(toggleTile(a, { x: 1, y: 1 })).toEqual([{ x: 2, y: 1 }]);
+    expect(toggleTile(a, { x: 9, y: 9 })).toEqual([...a, { x: 9, y: 9 }]);
+    expect(a).toHaveLength(2); // input untouched
+  });
+
+  it('clipToMap drops tiles outside the grid', () => {
+    expect(
+      clipToMap(
+        [
+          { x: -1, y: 0 },
+          { x: 0, y: 0 },
+          { x: WIDTH, y: 0 },
+          { x: 3, y: W0.map.height - 1 },
+        ],
+        WIDTH,
+        W0.map.height,
+      ),
+    ).toEqual([
+      { x: 0, y: 0 },
+      { x: 3, y: W0.map.height - 1 },
+    ]);
+  });
+});
+
+describe('two-step preview (green / red) mirrors the simulation rules', () => {
+  it('blueprint tools: valid exactly where placeBlueprints would place', () => {
+    const rock = tileOfObject('rockHill');
+    const tiles = [at(1, 1), at(2, 1), rock];
+    const frozen = JSON.stringify(W0.map.blueprints);
+    const preview = previewTiles(W0, 'wall', tiles, cfg);
+    const placed = new Set(placeBlueprints(W0.map, 'wall', tiles, cfg.map, cfg.build).placed);
+    expect(preview).toEqual(
+      tiles.map((t) => ({ x: t.x, y: t.y, valid: placed.has(`building:${toIndex(WIDTH, t.x, t.y)}`) })),
+    );
+    expect(preview.map((p) => p.valid)).toEqual([true, true, false]);
+    expect(JSON.stringify(W0.map.blueprints)).toBe(frozen);
+  });
+
+  it('designation tools: valid exactly where designate would add', () => {
+    const rock = tileOfObject('rockHill');
+    const tiles = [rock, at(1, 1)];
+    expect(previewTiles(W0, 'mine', tiles, cfg).map((p) => p.valid)).toEqual([true, false]);
+    expect(previewTiles(W0, 'chop', [tileOfObject('tree')], cfg).map((p) => p.valid)).toEqual([true]);
+  });
+
+  it('cancel tool: valid where a blueprint (any layer) or a designation exists', () => {
+    const rock = tileOfObject('rockHill');
+    let map = placeBlueprints(W0.map, 'floor', [at(1, 1)], cfg.map, cfg.build).map;
+    map = designate(map, 'mine', [rock], cfg.map).map;
+    const world: WorldState = { ...W0, map };
+    expect(previewTiles(world, 'cancel', [at(1, 1), rock, at(2, 2)], cfg).map((p) => p.valid)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('toolCommands builds the SimCommands for the confirmed tiles', () => {
+    const tiles = [at(1, 1)];
+    expect(toolCommands('wall', tiles)).toEqual([{ type: 'placeBlueprints', structure: 'wall', tiles }]);
+    expect(toolCommands('roof', tiles)).toEqual([{ type: 'placeBlueprints', structure: 'roof', tiles }]);
+    expect(toolCommands('demolish', tiles)).toEqual([{ type: 'designateHarvest', designation: 'demolish', tiles }]);
+    expect(toolCommands('cancel', tiles)).toEqual([
+      { type: 'cancelBlueprints', tiles },
+      { type: 'cancelDesignations', tiles },
+    ]);
+    expect(toolCommands('mine', [])).toEqual([]);
+  });
+});
+
+describe('HUD model (icon + number + 3-colour signal)', () => {
+  const s = VIEW_CONFIG.signals;
+
+  it('resource signal: green >= yellowBelow, yellow >= redBelow, otherwise red', () => {
+    expect(resourceSignal(s.resource.yellowBelow, VIEW_CONFIG)).toBe('green');
+    expect(resourceSignal(s.resource.yellowBelow - 1, VIEW_CONFIG)).toBe('yellow');
+    expect(resourceSignal(s.resource.redBelow, VIEW_CONFIG)).toBe('yellow');
+    expect(resourceSignal(s.resource.redBelow - 1, VIEW_CONFIG)).toBe('red');
+  });
+
+  it('rooms signal: green with >= yellowBelow indoor rooms, else yellow; clock: running green, paused yellow', () => {
+    expect(roomsSignal(s.indoorRooms.yellowBelow, VIEW_CONFIG)).toBe('green');
+    expect(roomsSignal(s.indoorRooms.yellowBelow - 1, VIEW_CONFIG)).toBe('yellow');
+    expect(clockSignal(false)).toBe('green');
+    expect(clockSignal(true)).toBe('yellow');
+  });
+
+  it('indoorRoomCount counts indoor rooms only', () => {
+    const world: WorldState = {
+      ...W0,
+      map: {
+        ...W0.map,
+        rooms: [
+          { id: 0, tileCount: 4, roofedCount: 4, indoor: true },
+          { id: 1, tileCount: 4, roofedCount: 0, indoor: false },
+          { id: 2, tileCount: 9, roofedCount: 9, indoor: true },
+        ],
+      },
+    };
+    expect(indoorRoomCount(world)).toBe(2);
+  });
+
+  it('formatClock: zero-padded HH:MM (digits only)', () => {
+    expect(formatClock({ day: 3, hour: 7, minute: 5 })).toBe('07:05');
+    expect(formatClock({ day: 1, hour: HOST_CONFIG.hoursPerGameDay - 1, minute: 59 })).toBe(`${HOST_CONFIG.hoursPerGameDay - 1}:59`);
+  });
+
+  it('nextSpeed cycles through the speed options', () => {
+    const opts = WORLD_CONFIG.speedOptions;
+    expect(nextSpeed(opts[0] as number, opts)).toBe(opts[1]);
+    expect(nextSpeed(opts[opts.length - 1] as number, opts)).toBe(opts[0]);
+    expect(nextSpeed(999, opts)).toBe(opts[0]);
+  });
+
+  it('pickColonist: nearest colonist within the pick radius, in spawn order on ties; else null', () => {
+    const r = VIEW_CONFIG.pickRadiusTiles;
+    const ids = ['c1', 'c2', 'c3'];
+    const positions = { c1: { x: 5.5, y: 5.5 }, c2: { x: 5.5, y: 5.5 }, c3: { x: 8.5, y: 5.5 } };
+    expect(pickColonist(ids, positions, { x: 5.6, y: 5.5 }, VIEW_CONFIG)).toBe('c1');
+    expect(pickColonist(ids, positions, { x: 8.5 - r + 0.01, y: 5.5 }, VIEW_CONFIG)).toBe('c3');
+    expect(pickColonist(ids, positions, { x: 7, y: 5.5 }, VIEW_CONFIG)).toBeNull();
+  });
+});

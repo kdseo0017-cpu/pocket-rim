@@ -1,0 +1,77 @@
+/**
+ * Canvas colour constants for the prototype visuals (ARCH-16). Hex / rgba strings only; no geometry
+ * or balance values live here.
+ */
+
+import type { ResourceId } from '../../sim/map/types';
+
+export const PALETTE = {
+  soil: '#6d6d43',
+  soilAlt: '#66663d',
+  rockFloor: '#7c7e82',
+  rockFloorAlt: '#737579',
+
+  floorTile: '#b8b1a1',
+  floorGrout: '#8d8678',
+  indoorTint: 'rgba(214, 168, 96, 0.16)',
+
+  shadow: 'rgba(0, 0, 0, 0.22)',
+
+  rockHill: '#8a8d8f',
+  rockHillLight: '#b3b6b8',
+  steelVein: '#6f7f95',
+  steelVeinLight: '#c3d0e0',
+  ruin: '#7a6e60',
+  ruinDark: '#5f5549',
+  treeTrunk: '#5b4430',
+  treeCanopy: '#4f7a3a',
+  berryBush: '#4c7a37',
+  berry: '#c43b3b',
+  geyser: '#57c6d6',
+  geyserSteam: 'rgba(220, 245, 250, 0.55)',
+  shelterSteel: '#8d949b',
+  hazardYellow: '#d9b02b',
+  hazardBlack: '#22221f',
+
+  wall: '#4d4a46',
+  wallBevel: '#6f6b64',
+  wallDark: '#3a3733',
+  door: '#9a6b3f',
+  doorDark: '#7a5230',
+  doorKnob: '#e0c060',
+
+  crateLine: '#3a352c',
+
+  roofHatch: 'rgba(30, 28, 24, 0.15)',
+
+  blueprintFill: 'rgba(70, 130, 220, 0.28)',
+  blueprintStroke: '#4b86dc',
+
+  designationMine: '#e08a2c',
+  designationChop: '#4faa5a',
+  designationDeconstruct: '#9a6fd0',
+  designationDemolish: '#d24a4a',
+
+  previewValidFill: 'rgba(70, 190, 100, 0.28)',
+  previewValidStroke: '#3cb060',
+  previewInvalidFill: 'rgba(210, 70, 70, 0.28)',
+  previewInvalidStroke: '#d24646',
+
+  selection: '#ffd54a',
+  path: '#ffffff',
+
+  colonistOutline: '#ffffff',
+  workingArc: '#f0912f',
+  incapacitated: '#8b8b8b',
+  dead: '#4a4a4a',
+  lifeMark: '#d63b3b',
+
+  colonist: ['#e0b070', '#7fb3d5', '#c98f8f', '#9fc87f', '#b39ddb', '#e6c86e'],
+} as const;
+
+export const RESOURCE_COLOURS: Readonly<Record<ResourceId, string>> = {
+  wood: PALETTE.door,
+  stone: PALETTE.rockFloor,
+  steel: PALETTE.steelVein,
+  parts: PALETTE.designationMine,
+};

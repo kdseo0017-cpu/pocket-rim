@@ -1,0 +1,118 @@
+/**
+ * Static architecture checks (ARCH-01, ARCH-12, ARCH-16, ARCH-17, ARCH-18). Complements tsconfig.sim.json
+ * (which makes DOM / timer / IndexedDB references in src/sim and src/data a type error).
+ * Scans source text with comments removed; *.test.ts files are not scanned.
+ */
+import { describe, expect, it } from 'vitest';
+
+const RAW = import.meta.glob(['./**/*.ts', './**/*.tsx', '!./**/*.test.ts'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
+/** Path relative to src/, e.g. "sim/world/step.ts". */
+const FILES: ReadonlyArray<readonly [string, string]> = Object.entries(RAW).map(([path, text]) => [
+  path.replace(/^\.\//, ''),
+  stripComments(text),
+]);
+
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+}
+
+function filesUnder(...dirs: readonly string[]): ReadonlyArray<readonly [string, string]> {
+  return FILES.filter(([path]) => dirs.some((dir) => path.startsWith(`${dir}/`)));
+}
+
+function importsOf(source: string): readonly string[] {
+  return [...source.matchAll(/(?:from|import)\s*['"]([^'"]+)['"]/g)].map((m) => m[1] as string);
+}
+
+/** Top-level src directory an import resolves to ("sim", "ui", ...), or the package name for bare imports. */
+function importTarget(fromPath: string, spec: string): string {
+  if (!spec.startsWith('.')) return `pkg:${spec}`;
+  const parts = fromPath.split('/').slice(0, -1);
+  for (const seg of spec.split('/')) {
+    if (seg === '..') parts.pop();
+    else if (seg !== '.') parts.push(seg);
+  }
+  return parts[0] ?? '';
+}
+
+function violations(
+  files: ReadonlyArray<readonly [string, string]>,
+  pattern: RegExp,
+  allow: (path: string) => boolean = () => false,
+): string[] {
+  const out: string[] = [];
+  for (const [path, text] of files) {
+    if (allow(path)) continue;
+    const match = text.match(pattern);
+    if (match) out.push(`${path}: ${match[0]}`);
+  }
+  return out;
+}
+
+describe('static architecture checks', () => {
+  it('scans the source tree', () => {
+    const dirs = new Set(FILES.map(([p]) => p.split('/')[0]));
+    for (const dir of ['sim', 'data', 'render', 'ui', 'host', 'platform', 'save']) expect(dirs.has(dir), dir).toBe(true);
+  });
+
+  it('ARCH-01: src/sim and src/data use no browser / timer / clock / randomness APIs', () => {
+    const forbidden =
+      /\b(window|document|globalThis|requestAnimationFrame|cancelAnimationFrame|setTimeout|setInterval|localStorage|sessionStorage|indexedDB|navigator|HTMLCanvasElement|CanvasRenderingContext2D|performance)\b|Math\.random|Date\.now/;
+    expect(violations(filesUnder('sim', 'data'), forbidden)).toEqual([]);
+  });
+
+  it('ARCH-01: src/sim and src/data import no app layer (render / ui / host / platform / save / app / react)', () => {
+    const bad: string[] = [];
+    for (const [path, text] of filesUnder('sim', 'data')) {
+      for (const spec of importsOf(text)) {
+        const target = importTarget(path, spec);
+        if (!['sim', 'data', 'pkg:vitest'].includes(target)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('ARCH-01: src/data imports only data files and src/sim/**/types', () => {
+    const bad: string[] = [];
+    for (const [path, text] of filesUnder('data')) {
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec) && !/^\.\.\/sim\/[\w/-]+\/types$/.test(spec)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('ARCH-12: only the host calls stepWorld (render / ui / app / platform / save never advance the world)', () => {
+    expect(violations(filesUnder('render', 'ui', 'app', 'platform', 'save'), /\bstepWorld\b/)).toEqual([]);
+  });
+
+  it('ARCH-16: no tile-size multiplication outside the Projection / Camera', () => {
+    const multiply = /\b(zoom|tileSize|pxPerTile)\b\s*\*|\*\s*[\w.]*\b(zoom|tileSize|pxPerTile)\b/;
+    const allow = (p: string): boolean => p === 'render/projection.ts' || p === 'render/camera.ts';
+    expect(violations(filesUnder('render', 'ui', 'app'), multiply, allow)).toEqual([]);
+  });
+
+  it('ARCH-17: Hangul text only in src/ui/i18n', () => {
+    expect(violations(FILES, /[ㄱ-ㆎ가-힣]/, (p) => p.startsWith('ui/i18n/'))).toEqual([]);
+  });
+
+  it('ARCH-17: SVG markup only in the icon catalog / Icon component', () => {
+    const allow = (p: string): boolean => p === 'ui/icons.ts' || p === 'ui/Icon.tsx';
+    expect(violations(FILES, /<(svg|path)\b/, allow)).toEqual([]);
+  });
+
+  it('ARCH-18: IndexedDB / Web Audio / vibration / localStorage only behind src/platform ports', () => {
+    const platformApi = /\b(indexedDB|IDBFactory|IDBDatabase|IDBObjectStore|AudioContext|vibrate|localStorage)\b/;
+    expect(violations(FILES, platformApi, (p) => p.startsWith('platform/'))).toEqual([]);
+  });
+
+  it('ARCH-04: requestAnimationFrame only in the host runtime and the app entry wiring', () => {
+    const allow = (p: string): boolean => p.startsWith('host/') || p.startsWith('app/') || p === 'main.tsx';
+    expect(violations(FILES, /\b(requestAnimationFrame|cancelAnimationFrame)\b/, allow)).toEqual([]);
+  });
+});

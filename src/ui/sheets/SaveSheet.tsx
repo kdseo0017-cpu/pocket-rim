@@ -30,6 +30,7 @@ export function SaveSheet(props: {
   const onFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0];
     if (file !== undefined) props.onImportFile(file);
+    event.target.value = '';
   };
 
   const onImportTextChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {

@@ -55,7 +55,7 @@ function drawRoof(env: DrawEnv, x: number, y: number): void {
   ctx.strokeStyle = PALETTE.roofHatch;
   ctx.lineWidth = s * 0.06;
   ctx.beginPath();
-  for (let k = 0; k < 3; k++) {
+  for (let k = 1; k < 6; k++) {
     const offset = (k / 3) * s;
     ctx.moveTo(p.sx + offset, p.sy);
     ctx.lineTo(p.sx + offset - s, p.sy + s);

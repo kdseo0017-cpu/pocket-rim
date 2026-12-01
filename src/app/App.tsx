@@ -144,16 +144,19 @@ export function App(): React.JSX.Element {
   const handleTool = (t: ToolId): void => {
     setTool(t);
     setSelection([]);
+    setDragRect(null);
   };
 
   const handleConfirm = (): void => {
     if (tool === null) return;
     for (const command of toolCommands(tool, validTiles)) runtime.dispatch(command);
     setSelection([]);
+    setDragRect(null);
   };
 
   const handleClear = (): void => {
     setSelection([]);
+    setDragRect(null);
   };
 
   const handleUndo = (): void => {
@@ -191,7 +194,7 @@ export function App(): React.JSX.Element {
         frame.alpha,
         VIEW_CONFIG.snapDistanceTiles,
       );
-      const picked = pickColonist(world.colonistIds, positions, point, VIEW_CONFIG);
+      const picked = pickColonist(frame.currWorld.colonistIds, positions, point, VIEW_CONFIG);
       if (picked !== null) {
         setSelectedColonist(picked);
       } else if (selectedColonist !== null && tile !== null) {
@@ -216,16 +219,17 @@ export function App(): React.JSX.Element {
     setDragRect((prev) => (prev === null ? { a: tile, b: tile } : { a: prev.a, b: tile }));
   };
 
-  const handleSelectEnd = (tile: TilePos): void => {
-    if (tool === null) return;
-    const start = dragRect?.a ?? tile;
+  /** Commits the drag rectangle. Released outside the map (tile null) -> the last in-map end point is kept. */
+  const handleSelectEnd = (tile: TilePos | null): void => {
+    const rect = dragRect;
+    setDragRect(null);
+    if (tool === null || rect === null) return;
     const added = clipToMap(
-      rectTiles(start, tile, TOOL_SPECS[tool].shape),
+      rectTiles(rect.a, tile ?? rect.b, TOOL_SPECS[tool].shape),
       world.map.width,
       world.map.height,
     );
     setSelection((prev) => mergeTiles(prev, added));
-    setDragRect(null);
   };
 
   const handleSelectCancel = (): void => {
@@ -236,18 +240,24 @@ export function App(): React.JSX.Element {
     setSheet(null);
   };
 
-  const handleNewMap = (seed: number): void => {
-    const next = createWorld(seed, SIM_CONFIG);
-    runtime.replaceWorld(next);
+  /** Clears every pending interaction after the world is replaced (new map / load / import). */
+  const resetInteraction = (): void => {
     setSelection([]);
     setDragRect(null);
     setSelectedColonist(null);
+  };
+
+  const handleNewMap = (seed: number): void => {
+    const next = createWorld(seed, SIM_CONFIG);
+    runtime.replaceWorld(next);
+    resetInteraction();
     cameraRef.current = createCamera(
       { width: next.map.width, height: next.map.height },
       viewportRef.current,
       hatchCentre(next),
       VIEW_CONFIG,
     );
+    setZoomPreset('default');
   };
 
   const handleCommand = (command: SimCommand): void => {
@@ -285,6 +295,7 @@ export function App(): React.JSX.Element {
   const handleLoad = (ref: SlotRef): void => {
     void runSaveAction(async () => {
       runtime.replaceWorld(await slots.load(ref));
+      resetInteraction();
       return { ok: true, text: KO.save.loaded };
     });
   };
@@ -312,6 +323,7 @@ export function App(): React.JSX.Element {
   const handleImportText = (text: string): void => {
     void runSaveAction(async () => {
       runtime.replaceWorld(importSaveJson(text));
+      resetInteraction();
       return { ok: true, text: KO.save.loaded };
     });
   };
@@ -319,6 +331,7 @@ export function App(): React.JSX.Element {
   const handleImportFile = (file: File): void => {
     void runSaveAction(async () => {
       runtime.replaceWorld(importSaveJson(await file.text()));
+      resetInteraction();
       return { ok: true, text: KO.save.loaded };
     });
   };

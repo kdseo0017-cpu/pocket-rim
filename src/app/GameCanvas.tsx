@@ -40,7 +40,8 @@ export interface GameCanvasProps {
   readonly onTap: (point: Vec2, tile: TilePos | null) => void;
   readonly onSelectStart: (tile: TilePos) => void;
   readonly onSelectMove: (tile: TilePos) => void;
-  readonly onSelectEnd: (tile: TilePos) => void;
+  /** Drag released. null = released outside the map (App keeps the last in-map end point). */
+  readonly onSelectEnd: (tile: TilePos | null) => void;
   readonly onSelectCancel: () => void;
   readonly onCameraPreset: (preset: ZoomPresetId | null) => void;
 }
@@ -173,14 +174,17 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
           break;
         }
         case 'selectStart':
-        case 'selectMove':
-        case 'selectEnd': {
+        case 'selectMove': {
           const projection = createTopDownProjection(camera, viewport);
           const tile = screenToTilePos(projection, event.sx, event.sy, mapSize);
           if (tile === null) break;
           if (event.kind === 'selectStart') props.onSelectStart(tile);
-          else if (event.kind === 'selectMove') props.onSelectMove(tile);
-          else props.onSelectEnd(tile);
+          else props.onSelectMove(tile);
+          break;
+        }
+        case 'selectEnd': {
+          const projection = createTopDownProjection(camera, viewport);
+          props.onSelectEnd(screenToTilePos(projection, event.sx, event.sy, mapSize));
           break;
         }
         case 'selectCancel': {

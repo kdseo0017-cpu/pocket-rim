@@ -14,6 +14,10 @@
  *      plus non-digit text in the status bar (only digits and ':' allowed)
  *   4) text overflow: elements in the field HUD / opened sheets whose content overflows their box, or HUD boxes
  *      leaving the viewport — must be 0
+ * Interaction regression checks per viewport (PR #9 review):
+ *   - long-press tooltips of the status bar, left rail, right rail and tool tray show unclipped in the viewport
+ *   - active mode / tool buttons keep a non-transparent highlight background
+ *   - a tile-selection drag released outside the map leaves no stuck preview (after "clear" no confirm button)
  * Prints one JSON report; exit code 1 when any check fails.
  */
 import { chromium } from 'playwright';
@@ -107,8 +111,103 @@ async function dragOnCanvas(page, from, to) {
   await page.mouse.up();
 }
 
+/** Long-presses `locator` and reports whether its tooltip shows unclipped inside the viewport. */
+async function longPressTooltip(page, locator, ms) {
+  const box = await locator.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(ms + 200);
+  const result = await page.evaluate(() => {
+    const tip = document.querySelector('.tooltip');
+    if (tip === null) return { shown: false, inView: false, clipped: false };
+    const r = tip.getBoundingClientRect();
+    const inView = r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
+    // Clipped when an ancestor with non-visible overflow does not contain the tooltip box.
+    let clipped = false;
+    for (let el = tip.parentElement; el !== null && el !== document.body; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      const a = el.getBoundingClientRect();
+      if (r.left < a.left - 0.5 || r.right > a.right + 0.5 || r.top < a.top - 0.5 || r.bottom > a.bottom + 0.5) clipped = true;
+    }
+    return { shown: true, inView, clipped };
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  return { ...result, pass: result.shown && result.inView && !result.clipped };
+}
+
+/** Computed background alpha of an element (0 = transparent). */
+async function backgroundAlpha(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (el === null) return -1;
+    const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/);
+    if (m === null) return 0;
+    const parts = m[1].split(',').map((v) => Number(v.trim()));
+    return parts.length === 4 ? parts[3] : 1;
+  }, selector);
+}
+
+/**
+ * Regression checks (Antigravity PR #9 review):
+ *  - long-press tooltips of the status bar, both rails and the tool tray are shown unclipped (ARCH-15)
+ *  - active mode / tool buttons keep their highlight background
+ *  - a selection drag released outside the map leaves no stuck drag preview: after "clear" no tiles remain
+ */
+async function interactionChecks(browser, vp) {
+  const context = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-hud="field"]');
+  await page.waitForTimeout(400);
+  const longPressMs = 450;
+  const out = { viewport: `${vp.width}x${vp.height}` };
+  out.tooltipStatus = await longPressTooltip(page, page.locator('.status-bar .status-item').first(), longPressMs);
+  out.tooltipLeftRail = await longPressTooltip(page, page.locator('.left-rail [data-hud-button]').first(), longPressMs);
+  out.tooltipRightRail = await longPressTooltip(page, page.locator('.right-rail [data-hud-button]').first(), longPressMs);
+  // Build mode: 2nd left-rail button.
+  await page.locator('.left-rail [data-hud-button]').nth(1).click();
+  await page.waitForTimeout(250);
+  out.tooltipToolTray = await longPressTooltip(page, page.locator('.tool-tray [data-hud-button]').first(), longPressMs);
+  const modeAlpha = await backgroundAlpha(page, '.left-rail .hud-button.active');
+  const toolAlpha = await backgroundAlpha(page, '.tool-tray .hud-button.active');
+  out.activeHighlight = { modeAlpha, toolAlpha, pass: modeAlpha > 0 && toolAlpha > 0 };
+  // Zoom out to the minimum so the map is narrower than the screen, then drag from the map centre to the
+  // empty margin left of the map (between the left rail and the map) and release there.
+  const canvas = await page.locator('canvas').first().boundingBox();
+  const cx = canvas.x + canvas.width / 2;
+  const cy = canvas.y + canvas.height / 2;
+  await page.mouse.move(cx, cy);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(200);
+  const outsideX = canvas.x + 110;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(cx + ((outsideX - cx) * i) / 12, cy);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const confirmAfterRelease = await page.locator('.tool-tray .tone-confirm').count();
+  const clear = page.locator('.tool-tray .tone-danger');
+  if ((await clear.count()) > 0) await clear.first().click();
+  await page.waitForTimeout(300);
+  const confirmAfterClear = await page.locator('.tool-tray .tone-confirm').count();
+  out.dragReleasedOutsideMap = { confirmAfterRelease, confirmAfterClear, pass: confirmAfterClear === 0 };
+  out.pass = [
+    out.tooltipStatus,
+    out.tooltipLeftRail,
+    out.tooltipRightRail,
+    out.tooltipToolTray,
+    out.activeHighlight,
+    out.dragReleasedOutsideMap,
+  ].every((c) => c.pass);
+  await context.close();
+  return out;
+}
+
 const browser = await chromium.launch();
 const report = [];
+const interactions = [];
 let failed = false;
 for (const vp of VIEWPORTS) {
   for (const scale of SHOTS ? [1, 2] : [1]) {
@@ -171,7 +270,12 @@ for (const vp of VIEWPORTS) {
     }
     await context.close();
   }
+  const checks = await interactionChecks(browser, vp);
+  if (!checks.pass) failed = true;
+  interactions.push(checks);
 }
 await browser.close();
-console.log(JSON.stringify({ minTarget: MIN_TARGET, maxRatioPct: MAX_RATIO * 100, results: report }, null, 2));
+console.log(
+  JSON.stringify({ minTarget: MIN_TARGET, maxRatioPct: MAX_RATIO * 100, results: report, interactions }, null, 2),
+);
 process.exit(failed ? 1 : 0);

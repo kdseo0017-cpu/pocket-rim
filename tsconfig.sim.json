@@ -1,0 +1,9 @@
+{
+  "//": "ARCH-01 boundary: src/sim and src/data are type-checked with ES2022 only (no DOM, no Node, no timers). Any reference to window/document/Canvas/IndexedDB/setTimeout/requestAnimationFrame fails here.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/sim/**/*.ts", "src/data/**/*.ts"]
+}

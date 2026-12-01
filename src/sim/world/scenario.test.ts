@@ -173,7 +173,8 @@ describe('week-1 integration scenario', () => {
       );
       expect([...workers].sort()).toEqual(['c1', 'c2', 'c3']);
 
-      // Rooms are recomputed on the next tick (gridDirty, WLD-70).
+      // Rooms are recomputed at the end of the completing tick (WLD-70 stage 6) and stay valid.
+      expect(result.world.map.gridDirty).toBe(false);
       const settled = stepWorld(result.world, [], cfg).world;
       expect(settled.map.gridDirty).toBe(false);
       const roomId = settled.map.roomIdByTile[at(must(plan.interior[0]))];
@@ -188,13 +189,35 @@ describe('week-1 integration scenario', () => {
     const plan = planRoom(world0);
     const mid = runScenario(world0, plan.commands, () => false, 1500).world;
     expect(Object.keys(mid.reservations).length).toBeGreaterThan(0);
-    const restored = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(mid))));
+    const restored = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(mid))), cfg);
     expect(restored).toEqual(mid);
     const a = runScenario(mid, [], () => false, 1500);
     const b = runScenario(restored, [], () => false, 1500);
     expect(b.world).toEqual(a.world);
     expect(b.events).toEqual(a.events);
     expect(a.world.tick).toBe(3000);
+  });
+
+  it('WLD-83 saving on the tick a structure completes still reproduces the next ticks (incl. a move command)', () => {
+    const world0 = createWorld(20261130, cfg);
+    const plan = planRoom(world0);
+    // Step until the tick that completes the first structure; save exactly the world it returned.
+    let completedOn: WorldState | null = null;
+    let w = world0;
+    for (let i = 0; i < MAX_TICKS && completedOn === null; i++) {
+      const r = stepWorld(w, i === 0 ? plan.commands : [], cfg);
+      w = r.world;
+      if (r.events.some((e) => e.kind === 'structureCompleted')) completedOn = w;
+    }
+    const mid = must(completedOn);
+    const restored = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(mid))), cfg);
+    expect(restored).toEqual(mid);
+    const hatch = toTilePos(mid.map.width, mid.map.hatchIndex);
+    const move: SimCommand[] = [{ type: 'moveColonist', colonistId: 'c1', x: hatch.x, y: hatch.y }];
+    const a = runScenario(mid, move, () => false, 600);
+    const b = runScenario(restored, move, () => false, 600);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
   });
 
   it('ARCH-04/05 same seed + same commands -> identical worlds and events', () => {

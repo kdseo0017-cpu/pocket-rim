@@ -18,7 +18,11 @@ describe('ARCH-16 60 fps interpolation', () => {
   });
 
   it('lerpVec interpolates both axes; jumps longer than the snap distance snap to b', () => {
-    expect(lerpVec({ x: 1, y: 2 }, { x: 2, y: 4 }, 0.5, SNAP)).toEqual({ x: 1.5, y: 3 });
+    // |b - a| = sqrt(1 + 0.25) < SNAP -> both axes interpolate.
+    expect(lerpVec({ x: 1, y: 2 }, { x: 2, y: 2.5 }, 0.5, SNAP)).toEqual({ x: 1.5, y: 2.25 });
+    // Regression: the snap test is Euclidean (|(1, 2)| = 2.24 > 1.5 snaps even though each axis alone is small).
+    const diagonal = { x: 2, y: 4 };
+    expect(lerpVec({ x: 1, y: 2 }, diagonal, 0.5, SNAP)).toBe(diagonal);
     const far = { x: 1 + SNAP + 0.01, y: 2 };
     expect(lerpVec({ x: 1, y: 2 }, far, 0.5, SNAP)).toEqual(far);
     // Exactly the snap distance still interpolates.

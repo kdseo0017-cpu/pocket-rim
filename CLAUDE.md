@@ -53,7 +53,7 @@
 
 ## 아키텍처 원칙
 
-- **기술 표준 기준서:** 모든 계층 경계·도메인별 업계 표준 패턴(`ARCH-01`~`ARCH-18`)·금지 안티패턴·2트랙 검수 게이트(`REV-01`~`REV-07`)는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 따른다.
+- **기술 표준 기준서:** 모든 계층 경계·도메인별 업계 표준 패턴(`ARCH-01`~`ARCH-18`)·금지 안티패턴·2트랙 검수 게이트(`REV-01`~`REV-08`)는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 따른다.
 - **Headless 우선:** 모든 시뮬레이션 로직(`src/sim/**`)은 UI·렌더링·DOM·타이머·전역 상태와 분리된 **순수 함수 모듈**로 유지한다.
   - 입력 상태를 변경(mutate)하지 않고 새 상태를 반환한다.
   - `Math.random`, `Date.now` 등 비결정 요소를 직접 호출하지 않는다 (필요하면 인자로 주입).
@@ -62,10 +62,17 @@
 - **도메인 분리:** 건강(`sim/health`)에 무드·정신붕괴 로직을 섞지 않는다.
 - **테스트는 config에서 값을 유도한다:** 확정 스펙 값은 config 스펙 테스트 1곳에서만 고정하고, 나머지 테스트는 `cfg.parts.x.maxHp` 등으로 계산해 튜닝 값 변경에 깨지지 않게 한다.
 
+## UX v1 참조 규칙
+
+- UI 작업(`src/ui`, `src/app`, `src/render`의 입력·오버레이, `scripts/viewport-audit.mjs`) 시작 전 [`docs/UX_V1.md`](docs/UX_V1.md) §B에서 현재 단계와 다음 항목을 확인한다.
+- UI를 바꾼 PR은 작업을 끝내며 같은 PR 안에서 `docs/UX_V1.md` §B 상태를 갱신한다 (`REV-08`).
+- 워커 지시서에 관련 UX 규칙 ID(`UX-xx`)와 본문 발췌를 직접 첨부한다.
+
 ## 디렉터리
 
 ```
 docs/ARCHITECTURE.md 기술 아키텍처·업계 표준 패턴·독립 검수 기준 (보호)
+docs/UX_V1.md        UX v1 확정 IA(§A)·주차별 반영 계획 상태표(§B)
 docs/spec/           도메인별 구현 명세 SSOT (보호)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
 src/sim/<domain>/    types.ts (Claude, 보호), *.test.ts (Claude, 보호), 구현 (워커)

@@ -1,7 +1,7 @@
 /**
  * Map domain contract (headless). SSOT: `docs/spec/map.md` (MAP-xx).
  *
- * Tile grid (56x56 by default), terrain, natural objects, built structures, blueprints, designations,
+ * Tile grid (128x128 by default, MAP-01), terrain, natural objects, built structures, blueprints, designations,
  * passability / movement multipliers and room detection. The map knows nothing about colonists,
  * ground items, reservations or storage (those belong to `sim/world`).
  *
@@ -62,6 +62,14 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = ['wall', 'door', 'floor
 export type StructureLayer = 'building' | 'floor' | 'roof';
 export const STRUCTURE_LAYERS: readonly StructureLayer[] = ['building', 'floor', 'roof'];
 
+/**
+ * MAP-14 concentric zones around the shelter hatch, by Euclidean tile distance d (squared, integer):
+ * inner d <= zones.innerRadius, middle innerRadius < d <= zones.middleRadius, outer d > middleRadius.
+ * The order is the fixed generation order (MAP-06, MAP-08).
+ */
+export type MapZoneId = 'inner' | 'middle' | 'outer';
+export const MAP_ZONE_IDS: readonly MapZoneId[] = ['inner', 'middle', 'outer'];
+
 /** MAP-24. `mine` / `chop` / `deconstruct` target objects; `demolish` targets built structures. */
 export type DesignationKind = 'mine' | 'chop' | 'deconstruct' | 'demolish';
 export const DESIGNATION_KINDS: readonly DesignationKind[] = ['mine', 'chop', 'deconstruct', 'demolish'];
@@ -72,7 +80,7 @@ export type ObjectDesignationKind = Exclude<DesignationKind, 'demolish'>;
 /** `"<layer>:<tileIndex>"`, e.g. `"building:1234"` (MAP-21). */
 export type BlueprintKey = string;
 
-/** `"<tileIndex>"`, e.g. `"1234"` (MAP-24). Also the key format of `MapState.ruinParts`. */
+/** `"<tileIndex>"`, e.g. `"1234"` (MAP-24). Also the key format of `MapState.ruinParts` / `ruinClusterByTile`. */
 export type DesignationKey = string;
 
 /** MAP-21 rejection reasons, checked in this order. */
@@ -127,8 +135,14 @@ export interface MapState {
   readonly designations: Readonly<Record<DesignationKey, Designation>>;
   /** Pre-rolled parts per ruin tile (only entries > 0), consumed on deconstruction (MAP-08). */
   readonly ruinParts: Readonly<Record<DesignationKey, number>>;
+  /**
+   * Ruin cluster id per ruin tile (MAP-08, MAP-15). Keys = exactly the tiles whose object is `ruin`;
+   * ids are 0, 1, 2, ... in cluster placement order. An entry is removed when that ruin is
+   * deconstructed (MAP-26), so a cluster keeps its id while it shrinks.
+   */
+  readonly ruinClusterByTile: Readonly<Record<DesignationKey, number>>;
   readonly hatchIndex: TileIndex;
-  /** Exactly geysers.count entries, in placement order. */
+  /** Exactly geysers.count entries, in band order near -> mid -> far (MAP-10). */
   readonly geyserIndices: readonly TileIndex[];
   /** Blueprint keys placed by the last placement that placed >= 1 blueprint (MAP-21, MAP-23). */
   readonly lastPlacement: readonly BlueprintKey[];
@@ -162,43 +176,81 @@ export interface MapObjectSpec {
   readonly harvest: HarvestSpec | null;
 }
 
+/** MAP-06 organic rock hills of one zone. */
+export interface RockHillZoneSpec {
+  readonly count: IntRange;
+  /** Main disc radius r0 (integer tiles). min >= 2 so every disc has cut corners. */
+  readonly radius: IntRange;
+  /** Extra lobe discs per hill (centre inside the main disc, radius in [radius.min, r0]). */
+  readonly lobes: IntRange;
+}
+
+/** MAP-12 vegetation chances of one zone (outside ruin forests, see `ruins.forestTreeChance`). */
+export interface VegetationZoneSpec {
+  readonly treeChance: number;
+  readonly berryChance: number;
+}
+
 export interface MapConfig {
   readonly width: number;
   readonly height: number;
   /** [F 3] MAP-09. */
   readonly minPassageWidth: number;
-  /** Random placement attempts per feature / geyser before giving up (MAP-06, MAP-10). */
+  /** Random placement attempts per feature / cluster / geyser before giving up (MAP-06 ~ MAP-10). */
   readonly maxPlacementAttempts: number;
   readonly hatch: {
     /** Chebyshev radius around the map centre tile (floor(W/2), floor(H/2)) (MAP-05). */
     readonly centerRadius: number;
-    /** Chebyshev radius around the hatch with no other object (MAP-05). */
+    /** Chebyshev radius around the hatch with no other object and only soil (MAP-05, MAP-11). */
     readonly clearRadius: number;
   };
-  /** Solid rectangles, width and height each drawn from `size` (MAP-06). */
-  readonly rockHills: { readonly count: IntRange; readonly size: IntRange };
+  /** MAP-14 zone boundaries (Euclidean tiles from the hatch). innerRadius < middleRadius. */
+  readonly zones: {
+    readonly innerRadius: number;
+    readonly middleRadius: number;
+  };
+  /** MAP-06 organic rock hills per zone. */
+  readonly rockHills: Readonly<Record<MapZoneId, RockHillZoneSpec>>;
+  /** MAP-07 solid rectangles, width and height each drawn from `size`, every tile outside the inner zone. */
   readonly steelVeins: { readonly count: IntRange; readonly size: IntRange };
+  /** MAP-08 ruin clusters. */
   readonly ruins: {
-    readonly count: IntRange;
-    readonly size: IntRange;
+    /** Cluster count per zone (cluster centre inside the zone). */
+    readonly clusters: Readonly<Record<MapZoneId, IntRange>>;
+    /** Pieces per cluster; a cluster that ends with fewer than min pieces is rolled back. */
+    readonly piecesPerCluster: IntRange;
+    /** Piece rectangle width and height (each drawn). */
+    readonly pieceSize: IntRange;
+    /** A piece's top-left tile is within this Chebyshev distance of the cluster centre (each axis drawn). */
+    readonly clusterRadius: number;
+    /** Minimum Chebyshev distance between two cluster centres. */
+    readonly clusterSpacing: number;
+    /** Placement attempts per piece. */
+    readonly pieceAttempts: number;
+    /** Tiles within this Euclidean distance of a cluster centre use `forestTreeChance` (MAP-12). */
+    readonly forestRadius: number;
+    readonly forestTreeChance: number;
     readonly partsChance: number;
     readonly partsAmount: IntRange;
   };
   readonly geysers: {
-    /** [F 3] MAP-10. */
+    /** [F 3] MAP-10. Equals bands.length. */
     readonly count: number;
     /** Minimum Manhattan distance between two geysers. */
     readonly minSpacing: number;
+    /**
+     * MAP-10 distance bands (Euclidean tiles from the hatch, inclusive), in order near -> mid -> far.
+     * Geyser k is placed in bands[k].
+     */
+    readonly bands: readonly IntRange[];
   };
+  /** MAP-11 rock floor = hill / vein footprints + natural spread around them. */
   readonly rockFloor: {
     readonly targetRatio: number;
     readonly tolerance: number;
-    readonly patchSize: IntRange;
   };
-  readonly vegetation: {
-    readonly treeChance: number;
-    readonly berryChance: number;
-  };
+  /** MAP-12 per zone. */
+  readonly vegetation: Readonly<Record<MapZoneId, VegetationZoneSpec>>;
   readonly objects: Readonly<Record<MapObjectId, MapObjectSpec>>;
   readonly rooms: {
     /** [F 0.75] MAP-40. */
@@ -297,11 +349,21 @@ export interface MapApi {
   blueprintKey(layer: StructureLayer, index: TileIndex): BlueprintKey;
 
   /**
-   * MAP-04 ~ MAP-13. Deterministic: same rng + config => deeply equal result.
+   * MAP-04 ~ MAP-14. Deterministic: same rng + config => deeply equal result.
    * The result has gridDirty === true, no blueprints / designations, lastPlacement [], and
    * roomIdByTile filled with -1 / rooms [] (the world computes rooms afterwards).
    */
   generateMap(rng: RngState, config: MapConfig): MapGenResult;
+
+  /** MAP-14. Zone of tile `index` by its squared Euclidean distance to `map.hatchIndex`. */
+  getMapZone(map: MapState, index: TileIndex, config: MapConfig): MapZoneId;
+
+  /**
+   * MAP-15. Every ruin tile of the cluster that tile `index` belongs to, ascending (includes `index`).
+   * `index` without a `ruinClusterByTile` entry (not a ruin, out of range) => []. Used by UX-10
+   * "[군락 전체 해체]" together with designate(map, 'deconstruct', tiles).
+   */
+  getRuinClusterTiles(map: MapState, index: TileIndex): readonly TileIndex[];
 
   /** MAP-30. Out-of-range index => false. */
   isTilePassable(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): boolean;
@@ -356,7 +418,10 @@ export interface MapApi {
   /** MAP-25 work required by a blueprint = structures[kind].workTicks. */
   getBlueprintWork(blueprint: Blueprint, buildConfig: BuildConfig): number;
 
-  /** MAP-26. No designation at `index` => { map: the same map object, yields: {} }. */
+  /**
+   * MAP-26. No designation at `index` => { map: the same map object, yields: {} }.
+   * A ruin also loses its `ruinParts` and `ruinClusterByTile` entries (records copied only when they change).
+   */
   completeHarvest(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): HarvestResult;
 
   /** MAP-27. Unknown key => the same map object. Does not change lastPlacement. */

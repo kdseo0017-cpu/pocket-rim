@@ -5,45 +5,72 @@ import type { MapConfig } from '../sim/map/types';
  *
  * [F] Confirmed spec values (do not change without a design decision):
  * - minimum passage width between natural impassable features: 3 tiles (MAP-09, GDD §1)
- * - rock hill size 4~7 tiles per side (MAP-06, GDD §1 "4×4~7×7")
  * - exactly 3 geothermal geysers (MAP-10, GDD §1)
  * - indoor = roofed ratio >= 0.75 (MAP-40, GDD §1)
  *
- * [T] Tunable initial values (Claude proposal 2026-11-30, director confirmation pending):
- * - map 56×56 (GDD: "start at 56×56, adjust during MVP tests")
- * - rock floor ~20% (GDD "약 20%") ± 2%p, patch 20~60 tiles
- * - feature counts / sizes, hatch radii, geyser spacing, vegetation density
+ * Director decisions (PR-B, 2026-12-01):
+ * - map 128×128 (MAP-01), concentric inner / middle / outer zones around the hatch (MAP-14)
+ * - organic cut-corner rock hills + natural rock-floor spread, rock floor ~20% (MAP-06, MAP-11);
+ *   the former [F] "4×4~7×7 rectangle" rule is retired
+ * - ruins in loose clusters of 3~5 pieces inside forests (MAP-08), geysers at near / mid / far bands (MAP-10)
+ *
+ * [T] Tunable initial values (Claude proposal 2026-12-01, director confirmation pending):
+ * - zone radii 25 / 35, per-zone hill counts / radii / lobes, vein count, cluster counts / radius /
+ *   spacing / forest, geyser bands, per-zone vegetation, hatch radii, attempts
  * - harvest work / yields. Ruin steel per work must exceed vein steel per work (GDD §1).
  */
 export const MAP_CONFIG: MapConfig = {
-  width: 56,
-  height: 56,
+  width: 128,
+  height: 128,
   minPassageWidth: 3,
   maxPlacementAttempts: 200,
   hatch: {
     centerRadius: 4,
     clearRadius: 6,
   },
-  rockHills: { count: { min: 8, max: 12 }, size: { min: 4, max: 7 } },
-  steelVeins: { count: { min: 3, max: 5 }, size: { min: 2, max: 3 } },
+  zones: {
+    innerRadius: 25,
+    middleRadius: 35,
+  },
+  rockHills: {
+    inner: { count: { min: 2, max: 3 }, radius: { min: 2, max: 3 }, lobes: { min: 0, max: 1 } },
+    middle: { count: { min: 4, max: 6 }, radius: { min: 4, max: 6 }, lobes: { min: 1, max: 3 } },
+    outer: { count: { min: 6, max: 9 }, radius: { min: 3, max: 6 }, lobes: { min: 1, max: 3 } },
+  },
+  steelVeins: { count: { min: 5, max: 8 }, size: { min: 2, max: 3 } },
   ruins: {
-    count: { min: 6, max: 10 },
-    size: { min: 1, max: 2 },
+    clusters: {
+      inner: { min: 3, max: 4 },
+      middle: { min: 2, max: 3 },
+      outer: { min: 3, max: 4 },
+    },
+    piecesPerCluster: { min: 3, max: 5 },
+    pieceSize: { min: 1, max: 2 },
+    clusterRadius: 5,
+    clusterSpacing: 20,
+    pieceAttempts: 30,
+    forestRadius: 10,
+    forestTreeChance: 0.35,
     partsChance: 0.3,
     partsAmount: { min: 1, max: 2 },
   },
   geysers: {
     count: 3,
     minSpacing: 16,
+    bands: [
+      { min: 16, max: 24 },
+      { min: 28, max: 34 },
+      { min: 44, max: 56 },
+    ],
   },
   rockFloor: {
     targetRatio: 0.2,
     tolerance: 0.02,
-    patchSize: { min: 20, max: 60 },
   },
   vegetation: {
-    treeChance: 0.1,
-    berryChance: 0.01,
+    inner: { treeChance: 0.12, berryChance: 0.03 },
+    middle: { treeChance: 0.08, berryChance: 0.01 },
+    outer: { treeChance: 0.06, berryChance: 0.01 },
   },
   objects: {
     rockHill: { passable: false, harvest: { designation: 'mine', workTicks: 250, yield: { stone: 20 } } },

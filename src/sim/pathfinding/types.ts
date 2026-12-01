@@ -1,0 +1,45 @@
+/**
+ * 4-direction pathfinding contract (headless). SSOT: `docs/spec/map.md` §11 (PTH-01~07), ARCH-09.
+ *
+ * The grid is a minimal derived snapshot: it knows nothing about terrain, structures or colonists.
+ * All functions are pure and deterministic and never mutate the grid.
+ */
+
+/** Row-major tile index: `y * width + x`. */
+export type TileIndex = number;
+
+export interface PathGrid {
+  readonly width: number;
+  readonly height: number;
+  /** passable[i] === false => tile i is never entered (the start tile may be impassable). */
+  readonly passable: readonly boolean[];
+  /** Cost to ENTER tile i (> 0). Ignored for impassable tiles. */
+  readonly moveCost: readonly number[];
+}
+
+export interface PathfindingApi {
+  /**
+   * Least-cost 4-direction path (PTH-01~04).
+   * Neighbour order: up (y-1), left (x-1), right (x+1), down (y+1).
+   * Cost = sum of moveCost of every entered tile (start not charged).
+   * Heuristic h = manhattan(tile, goal) * (min moveCost over passable tiles).
+   * Open list order: f asc, then h asc, then tile index asc. A discovered tile's parent changes only
+   * when its g strictly decreases.
+   * Returns the tile indices AFTER start up to and including goal.
+   * Returns [] when start === goal, when goal is out of range or impassable, or when unreachable.
+   */
+  findPath(grid: PathGrid, start: TileIndex, goal: TileIndex): readonly TileIndex[];
+
+  /**
+   * Like findPath, to the cheapest of several goals (PTH-05); h uses the nearest goal (manhattan).
+   * Out-of-range and impassable goals are ignored. Returns [] when start is one of the goals,
+   * when no valid goal exists, or when none is reachable.
+   */
+  findPathToAny(grid: PathGrid, start: TileIndex, goals: readonly TileIndex[]): readonly TileIndex[];
+
+  /**
+   * 4-connected components of passable tiles (PTH-06): labels 0, 1, 2, ... assigned in row-major order
+   * of each component's first tile; impassable tiles get -1. Length = width * height.
+   */
+  computeRegions(grid: PathGrid): readonly number[];
+}

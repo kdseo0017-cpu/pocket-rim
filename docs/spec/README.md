@@ -15,9 +15,11 @@
 |---|---|---|
 | [`README.md`](README.md) | 명세 규약 (이 문서) | 확정 (PR #5 머지) |
 | [`template.md`](template.md) | 새 도메인 명세 작성용 템플릿 | 확정 (PR #5 머지) |
-| [`health.md`](health.md) | 건강 `HLT` (GDD Block 2-4) | 확정 (즉시 OQ 결정 완료 · 코드 동기화 PR 대기) |
-| [`orders.md`](orders.md) | 사령관 프로토콜 `ORD` (GDD Block 2-6) | 확정 (즉시 OQ 결정 완료 · 코드 동기화 PR 대기) |
-| [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) | 코드↔GDD 충돌(✅ 19건 결정 완료), 마일스톤 공백 질문 목록 | 1~4주차 항목 대기 |
+| [`health.md`](health.md) | 건강 `HLT` (GDD Block 2-4) | 확정 (v0.9 코드 동기화 완료, PR #7) |
+| [`orders.md`](orders.md) | 사령관 프로토콜 `ORD` (GDD Block 2-6) | 확정 (v0.9 코드 동기화 완료, PR #7) |
+| [`map.md`](map.md) | 맵 생성·지형·오브젝트·건설 `MAP` + 4방향 경로탐색 `PTH` (GDD Block 1, 3-2, 6-4) | 초안 (1주차, 2026-11-30) |
+| [`world.md`](world.md) | 월드 틱·시드 PRNG·이동·작업 예약·세이브 `WLD` (GDD Block 6-3, 6-4, 2-5) | 초안 (1주차, 2026-11-30) |
+| [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) | 코드↔GDD 충돌(✅ 19건 결정 완료), 1~2주차(✅ 13건 결정 완료), 3주차·4주차 이후 질문 목록 | 3주차 이후 항목 대기 |
 
 **문서 상태 단계:** `초안`(Claude 작성, 미확정 항목 포함) → `확정`(관련 `OPEN_QUESTIONS`가 모두 결정되고 사용자가 승인). 상태는 각 명세 머리말에 적는다.
 
@@ -46,6 +48,9 @@
 |---|---|---|---|
 | `HLT` | 건강 (부위 HP·통증·출혈·온도 질환·행동불능/사망) | Block 2-4 | `src/sim/health` |
 | `ORD` | 사령관 프로토콜 (비상령·배급령 오버라이드) | Block 2-6, 5-8 | `src/sim/orders` |
+| `MAP` | 맵 생성·지형·오브젝트·건설 구조물·청사진·지정·방 판정 | Block 1, 3-2 | `src/sim/map` (1주차) |
+| `PTH` | 4방향 경로탐색(A*)·연결 영역 | Block 6-4 | `src/sim/pathfinding` (1주차, 명세는 [`map.md`](map.md) §11) |
+| `WLD` | 월드 틱 파이프라인·시드 PRNG 스트림·정착민 이동·작업 예약·운반·세이브 스키마 | Block 6-3, 6-4, 2-5 | `src/sim/world`, `src/sim/rng` (1주차) |
 | `PWR` | 전력 (⚡·발전기·축전기·전력망·차단 순서) | Block 1 | 미착수 |
 | `TMP` | 온도·단열·기후 (방 온도, 이상기후 온도) | Block 1, 4-3-2 | 미착수 |
 | `FOOD` | 식량 (작물·조리·부패·배급 정책) | Block 3-4 | 미착수 |

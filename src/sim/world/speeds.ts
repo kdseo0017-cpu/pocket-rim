@@ -1,0 +1,29 @@
+import type { Capacities, PainPenalty } from '../health/types';
+import type { MovementConfig } from '../map/types';
+import type { WorkConfig } from './types';
+
+/**
+ * WLD-46 (ARCH-11): skill level -> work speed.
+ * `table[level] * manipulation * consciousness`, clamped below by `minWorkSpeed`.
+ * The skill level is clamped to the table's index range.
+ */
+export function getWorkSpeed(skillLevel: number, capacities: Capacities, config: WorkConfig): number {
+  const table = config.skillSpeedByLevel;
+  const last = table.length - 1;
+  const level = Math.min(Math.max(skillLevel, 0), last);
+  const base = table[level] ?? 0;
+  return Math.max(config.minWorkSpeed, base * capacities.manipulation * capacities.consciousness);
+}
+
+/**
+ * WLD-30: base speed x (1 - pain penalty) x moving capacity x tile speed.
+ * No percentage modifiers are applied here (consumers apply them, ARCH-11).
+ */
+export function getMoveSpeed(
+  painPenalty: PainPenalty,
+  capacities: Capacities,
+  tileSpeed: number,
+  config: MovementConfig,
+): number {
+  return config.baseTilesPerTick * (1 - painPenalty.moveSpeed) * capacities.moving * tileSpeed;
+}

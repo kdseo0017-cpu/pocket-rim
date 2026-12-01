@@ -113,14 +113,22 @@ describe('ARCH-04/12/16 host: prev/curr worlds, alpha and the command queue', ()
 
   it('the first step of the frame receives every queued command; later steps get none', () => {
     const calls: Recorded[] = [];
-    const r = advanceHost(createHostState(W0), 300, [ADD], SIM_CONFIG, host, fakeStep(calls));
+    // 3x speed: 100 ms = 3 ticks due (stays under the maxFrameDeltaMs spike clamp).
+    const fast: WorldState = { ...W0, speed: 3 };
+    const r = advanceHost(createHostState(fast), 100, [ADD], SIM_CONFIG, host, fakeStep(calls));
     expect(r.steps).toBe(3);
     expect(calls.map((c) => c.commands)).toEqual([[ADD], [], []]);
     expect(r.consumedCommands).toBe(1);
-    expect(r.host.currWorld.tick).toBe(W0.tick + 3);
-    expect(r.host.prevWorld.tick).toBe(W0.tick + 2);
+    expect(r.host.currWorld.tick).toBe(fast.tick + 3);
+    expect(r.host.prevWorld.tick).toBe(fast.tick + 2);
     expect(r.events).toHaveLength(3);
     expect(r.host.alpha).toBeCloseTo(0, 9);
+  });
+
+  it('a frame longer than maxFrameDeltaMs is clamped (regression: no catch-up burst)', () => {
+    const calls: Recorded[] = [];
+    const r = advanceHost(createHostState(W0), 10_000, [], SIM_CONFIG, host, fakeStep(calls));
+    expect(r.steps).toBe(Math.floor((host.maxFrameDeltaMs * TPS) / 1000));
   });
 
   it('no step due: commands stay queued, worlds unchanged, alpha advances', () => {

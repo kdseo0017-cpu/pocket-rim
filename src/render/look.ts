@@ -31,7 +31,7 @@ export function colonistLooks(world: WorldState, selectedId: ColonistId | null):
     id,
     index,
     activity: colonistActivity(world.jobById[id] ?? null),
-    carrying: world.carryById[id]?.resource ?? null,
+    carrying: world.carryById[id]?.itemKind ?? null,
     life: world.lifeById[id] ?? 'active',
     selected: id === selectedId,
   }));

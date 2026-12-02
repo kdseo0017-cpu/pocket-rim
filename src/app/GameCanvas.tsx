@@ -10,6 +10,7 @@ import {
   clampCamera,
   createCamera,
   createGestureState,
+  createTerrainCache,
   createTopDownProjection,
   interpolateColonistPositions,
   isPointOnScreen,
@@ -26,6 +27,7 @@ import {
   zoomAt,
 } from '../render';
 import type {
+  CacheSurface,
   CameraInertia,
   CameraState,
   DragMode,
@@ -35,6 +37,7 @@ import type {
   OverlayState,
   PointerButton,
   ScreenPoint,
+  TerrainCache,
   Viewport,
 } from '../render/types';
 import type { TilePos } from '../sim/map/types';
@@ -88,6 +91,16 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target.closest('[data-sheet]') !== null;
 }
 
+/** Offscreen canvas surface for the static terrain cache (the DOM stays in the app layer, ARCH-16). */
+function createCanvasSurface(widthPx: number, heightPx: number): CacheSurface {
+  const canvas = document.createElement('canvas');
+  canvas.width = widthPx;
+  canvas.height = heightPx;
+  const ctx = canvas.getContext('2d');
+  if (ctx === null) throw new Error('terrainCacheContextUnavailable');
+  return { ctx, image: canvas, widthPx, heightPx };
+}
+
 export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
   const { runtime, cameraRef, viewportRef, overlayRef, followRef, apiRef } = props;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -96,6 +109,10 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
   const inertiaRef = useRef<CameraInertia | null>(null);
   const spaceHeldRef = useRef(false);
   const lastHatchVisibleRef = useRef<boolean | null>(null);
+  const terrainCacheRef = useRef<TerrainCache | null>(null);
+  if (terrainCacheRef.current === null) {
+    terrainCacheRef.current = createTerrainCache(createCanvasSurface, VIEW_CONFIG.terrainCache.pxPerTile);
+  }
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -251,6 +268,7 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
         propsRef.current.onHatchVisibility(visible);
       }
 
+      const lod = lodForZoom(next.zoom, VIEW_CONFIG);
       renderFrame(
         ctx,
         {
@@ -263,8 +281,10 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
           overlay: overlayRef.current,
           timeMs,
         },
-        VISUALS_BY_LOD[lodForZoom(next.zoom, VIEW_CONFIG)],
+        VISUALS_BY_LOD[lod],
         VIEW_CONFIG,
+        undefined,
+        lod === 'simple' ? terrainCacheRef.current : null,
       );
     });
   }, [runtime, cameraRef, viewportRef, overlayRef, followRef]);

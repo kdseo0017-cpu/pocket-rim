@@ -48,7 +48,7 @@
   - 도메인별 정규화 테이블(`healthById`, `needsById`, `positionById` 등)을 조합하는 상위 계층(`src/sim/world/`)은 엔티티 생성·제거를 **단일 헬퍼(`spawnEntity` / `removeEntity`)**로 통일해 삭제 시 유령 데이터가 남지 않게 한다.
 - **`ARCH-03` 불변성(Immutability) · 구조적 공유 · 수치 분리:**
   - 시뮬레이션 함수는 입력 객체를 직접 수정(mutate)하지 않고 새 상태(또는 명시적 변경 결과)를 반환한다.
-  - **구조적 공유(Structural Sharing):** 바뀐 도메인/엔티티만 새 객체로 만들고, `W×H` 맵 레이어 배열(현재 128×128 = 16,384칸, `MAP-01`)은 지형·구조물이 바뀐 틱(Dirty)에만 바뀐 레이어만 새로 복사해 모바일 8ms 예산을 지킨다.
+  - **구조적 공유(Structural Sharing):** 바뀐 도메인/엔티티만 새 객체로 만들고, `W×H` 맵 레이어 배열(현재 160×120 = 19,200칸, `MAP-01`)은 지형·구조물이 바뀐 틱(Dirty)에만 바뀐 레이어만 새로 복사해 모바일 8ms 예산을 지킨다.
   - `0`, `1`, 클램프 경계 등 수학적 상수를 제외한 모든 게임 밸런스 수치는 `src/data/*Config.ts`에 두고 인자로 주입받는다.
 
 ---
@@ -148,8 +148,9 @@
   - 개발하다 보면 다음 주에 새 필드가 추가된다. 세이브 파일에 `saveVersion: 1` 같은 버전 번호가 없으면, 어제 저장한 세이브를 오늘 열었을 때 게임이 바로 터진다.
   - 또한 TypeScript `class` 인스턴스나 `Map`/`Set`을 그대로 저장하면 `JSON.stringify`에서 데이터가 날아간다.
 - **구현 규약:**
-  - 시뮬레이션의 영구 상태(State)는 `JSON.parse(JSON.stringify(state))`를 거쳐도 100% 동일하게 복원되는 **순수 평면 데이터(Plain Object / Array / Primitive)**만 사용한다. (`class` 인스턴스, 함수, `Map`, `Set`, 순환 참조 금지)
-  - 저장 루트 객체는 반드시 `schemaVersion: number`를 포함하며, 스키마가 바뀔 때 `migrateSave(raw)` 함수로 구 버전을 현재 버전으로 변환한다.
+  - 시뮬레이션의 **저장 상태**(세이브 파일에 들어가는 영구 상태)는 `JSON.parse(JSON.stringify(state))`를 거쳐도 100% 동일하게 복원되는 **순수 평면 데이터(Plain Object / Array / Primitive)**만 사용한다. (`class` 인스턴스, 함수, `Map`, `Set`, 순환 참조 금지)
+  - **저장하지 않는 파생 캐시**(이동 그래프 `nav`, 방 판정 `roomIdByTile`/`rooms` 등)는 이 평면 JSON 규칙의 대상이 아니다. 세이브에서 빼고 로드 시 저장 상태로부터 결정론적으로 재생성하는 조건으로, 성능상 필요하면 향후 `Uint8Array`/`Int32Array` 등 **TypedArray를 허용**한다(2026-12-02 디렉터 결정, `WLD-80`).
+  - 저장 루트 객체는 반드시 `schemaVersion: number`를 포함하며, 스키마가 바뀔 때 `migrateSave(raw)` 함수로 구 버전을 현재 버전으로 한 단계씩(`N → N+1`) 변환한다. 구 세이브에 없는 필드는 표준 기본값 채우기 도우미로 채우고, 새 난수 스트림은 저장된 월드 `seed`에서 결정론적으로 파생한다(`WLD-84`).
 
 ### `ARCH-14` 밸런스 검증: 헤드리스 자동 시뮬레이터 (Batch Simulator CLI)
 - **쉽게 이해하기:**

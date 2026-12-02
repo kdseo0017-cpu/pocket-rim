@@ -34,6 +34,8 @@ const COMMAND_REJECT_REASONS = [
   'unreachable',
   'invalidSpeed',
   'invalidTicks',
+  'invalidZoneSettings',
+  'unknownZone',
 ] as const;
 const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated'] as const;
@@ -41,7 +43,9 @@ const EVENT_KINDS = [
   'commandRejected',
   'blueprintPlaced',
   'blueprintRejected',
+  'buildingRejected',
   'blueprintCancelled',
+  'zoneTileRejected',
   'designationRejected',
   'harvestCompleted',
   'structureCompleted',

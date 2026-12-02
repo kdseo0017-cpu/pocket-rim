@@ -180,7 +180,7 @@ export function findPathToAny(
     if (goal < 0 || goal >= size) {
       continue;
     }
-    if (grid.passable[goal] !== true) {
+    if (!grid.passable[goal]) {
       continue;
     }
     if (isGoal[goal] !== 1) {
@@ -195,7 +195,7 @@ export function findPathToAny(
   // PTH-03 heuristic scale: the cheapest cost of entering any passable tile.
   let minCost = Number.POSITIVE_INFINITY;
   for (let tile = 0; tile < size; tile++) {
-    if (grid.passable[tile] === true) {
+    if (grid.passable[tile]) {
       const cost = grid.moveCost[tile];
       if (cost !== undefined && cost < minCost) {
         minCost = cost;
@@ -242,7 +242,7 @@ export function findPathToAny(
         continue;
       }
       const neighbour = ny * width + nx;
-      if (grid.passable[neighbour] !== true || closed[neighbour] === 1) {
+      if (!grid.passable[neighbour] || closed[neighbour] === 1) {
         continue;
       }
       const stepCost = grid.moveCost[neighbour];
@@ -276,16 +276,16 @@ export function findPath(
  * 4-connected regions of passable tiles (PTH-06).
  * Labels are assigned in row-major order of each component's first tile; impassable tiles are -1.
  */
-export function computeRegions(grid: PathGrid): readonly number[] {
+export function computeRegions(grid: PathGrid): Int32Array {
   const width = grid.width;
   const height = grid.height;
   const size = width * height;
-  const labels = new Array<number>(size).fill(-1);
+  const labels = new Int32Array(size).fill(-1);
   const queue: TileIndex[] = [];
   let nextLabel = 0;
 
   for (let seed = 0; seed < size; seed++) {
-    if (grid.passable[seed] !== true || labels[seed] !== -1) {
+    if (!grid.passable[seed] || labels[seed] !== -1) {
       continue;
     }
     labels[seed] = nextLabel;
@@ -304,7 +304,7 @@ export function computeRegions(grid: PathGrid): readonly number[] {
           continue;
         }
         const neighbour = ny * width + nx;
-        if (grid.passable[neighbour] !== true || labels[neighbour] !== -1) {
+        if (!grid.passable[neighbour] || labels[neighbour] !== -1) {
           continue;
         }
         labels[neighbour] = nextLabel;

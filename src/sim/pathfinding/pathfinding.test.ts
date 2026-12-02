@@ -238,7 +238,7 @@ describe('PTH-02/03 least-cost paths', () => {
     for (const seed of [1, 42, 2024]) {
       const { grid, hatch, geysers } = generatedGrid(seed);
       // Freshly generated terrain (soil / rock floor) has unit cost everywhere, so BFS steps = optimal cost.
-      expect(grid.moveCost.every((c, i) => !grid.passable[i] || c === 1)).toBe(true);
+      expect(Array.from(grid.moveCost).every((c, i) => !grid.passable[i] || c === 1)).toBe(true);
       for (const g of geysers) {
         const path = findPath(grid, hatch, g);
         expect(path.length).toBeGreaterThan(0);

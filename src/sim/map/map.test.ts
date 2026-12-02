@@ -1078,7 +1078,7 @@ describe('MAP-22/23 cancel & undo', () => {
     let m = placeBlueprints(base, 'roof', [{ x: 4, y: 4 }, { x: 5, y: 4 }], mcfg, bcfg).map;
     m = placeBlueprints(m, 'wall', [{ x: 4, y: 4 }], mcfg, bcfg).map;
     m = addDelivery(m, 'building:44', 'stone', 3);
-    const r = cancelBlueprints(m, [{ x: 5, y: 4 }, { x: 4, y: 4 }, { x: 99, y: 0 }]);
+    const r = cancelBlueprints(m, [{ x: 5, y: 4 }, { x: 4, y: 4 }, { x: 99, y: 0 }], bcfg);
     expect(r.cancelled).toEqual([
       { kind: 'roof', tile: 45, rotation: 0, delivered: {}, workDone: 0 },
       { kind: 'wall', tile: 44, rotation: 0, delivered: { stone: 3 }, workDone: 0 },
@@ -1102,7 +1102,7 @@ describe('MAP-22/23 cancel & undo', () => {
   it('MAP-23/29 undo with nothing left to cancel keeps the blueprints reference and only clears lastPlacement', () => {
     let m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }], mcfg, bcfg).map;
     m = placeBlueprints(m, 'wall', [{ x: 4, y: 4 }], mcfg, bcfg).map;
-    m = cancelBlueprints(m, [{ x: 4, y: 4 }]).map;
+    m = cancelBlueprints(m, [{ x: 4, y: 4 }], bcfg).map;
     expect(m.lastPlacement).toEqual(['building:44']);
     const r = undoLastPlacement(m);
     expect(r.cancelled).toEqual([]);
@@ -1586,7 +1586,7 @@ describe('MAP-22/23/27/52 building blueprint cancel, undo and completion', () =>
     let m = placeBuildingBlueprint(W2, 'bed', { x: 2, y: 2 }, 0, mcfg, bcfg).map; // (2,2)-(2,3)
     m = placeBlueprints(m, 'floor', [{ x: 2, y: 3 }], mcfg, bcfg).map;
     m = placeBlueprints(m, 'roof', [{ x: 2, y: 2 }], mcfg, bcfg).map;
-    const r = cancelBlueprints(m, [{ x: 2, y: 3 }, { x: 2, y: 2 }]);
+    const r = cancelBlueprints(m, [{ x: 2, y: 3 }, { x: 2, y: 2 }], bcfg);
     expect(r.cancelled.map((b) => [b.kind, b.tile])).toEqual([
       ['bed', ix(2, 2)],
       ['floor', ix(2, 3)],

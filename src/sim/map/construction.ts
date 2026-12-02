@@ -1,7 +1,9 @@
-import { RESOURCE_IDS, STRUCTURE_LAYERS } from './types';
+import { BUILD_CONFIG } from '../../data/buildConfig';
+import { RESOURCE_IDS, STRUCTURE_LAYER_DIRTY, STRUCTURE_LAYERS } from './types';
 import type {
   Blueprint,
   BlueprintKey,
+  BuildingInstance,
   BuildConfig,
   CancelBlueprintsResult,
   CancelDesignationsResult,
@@ -22,7 +24,16 @@ import type {
   TilePos,
   TileRejection,
 } from './types';
-import { blueprintKey } from './tiles';
+import { blueprintKey, toTilePos } from './tiles';
+import {
+  getBuildingAt,
+  getBuildingDirtyFlags,
+  getBuildingFootprint,
+  getBlueprintFootprint,
+  isBuildingKind,
+  isTileCoveredByBuildingBlueprint,
+  mergeDirtyFlags,
+} from './buildings';
 
 function tileIndex(map: MapState, tile: TilePos): number | null {
   if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return null;
@@ -57,12 +68,20 @@ export function placeBlueprints(
       rejected.push({ tile, reason: 'layerOccupied' });
       continue;
     }
+    if (layer === 'building' && (map.buildingIdByTile[index] ?? -1) >= 0) {
+      rejected.push({ tile, reason: 'layerOccupied' });
+      continue;
+    }
     const key = blueprintKey(layer, index);
     if (blueprints[key] !== undefined) {
       rejected.push({ tile, reason: 'blueprintExists' });
       continue;
     }
-    blueprints[key] = { kind, tile: index, delivered: {}, workDone: 0 };
+    if (layer === 'building' && isTileCoveredByBuildingBlueprint(map, index, buildConfig)) {
+      rejected.push({ tile, reason: 'blueprintExists' });
+      continue;
+    }
+    blueprints[key] = { kind, tile: index, rotation: 0, delivered: {}, workDone: 0 };
     placed.push(key);
   }
 
@@ -70,10 +89,30 @@ export function placeBlueprints(
   return { map: { ...map, blueprints, lastPlacement: placed }, placed, rejected };
 }
 
-/** MAP-22 cancel every layer's blueprint on the listed tiles. */
+/** MAP-22. A building-kind blueprint (not a wall / door blueprint) whose footprint covers the tile. */
+function findBuildingBlueprintCovering(
+  map: MapState,
+  blueprints: Readonly<Record<BlueprintKey, Blueprint>>,
+  tile: number,
+  buildConfig: BuildConfig,
+): Blueprint | undefined {
+  for (const blueprint of Object.values(blueprints)) {
+    if (!isBuildingKind(blueprint.kind)) continue;
+    if (getBlueprintFootprint(map, blueprint, buildConfig).includes(tile)) return blueprint;
+  }
+  return undefined;
+}
+
+/**
+ * MAP-22 cancel every layer's blueprint on the listed tiles. A building blueprint is cancelled from any of its
+ * footprint tiles (in the `building` layer slot of the first tile that covers it).
+ *
+ * The public contract has no `buildConfig` argument, so the registry is used to resolve building footprints.
+ */
 export function cancelBlueprints(
   map: MapState,
   tiles: readonly TilePos[],
+  buildConfig: BuildConfig = BUILD_CONFIG,
 ): CancelBlueprintsResult {
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   const cancelled: Blueprint[] = [];
@@ -89,6 +128,14 @@ export function cancelBlueprints(
       if (blueprint !== undefined) {
         cancelled.push(blueprint);
         delete blueprints[key];
+        continue;
+      }
+      if (layer === 'building') {
+        const covering = findBuildingBlueprintCovering(map, blueprints, index, buildConfig);
+        if (covering !== undefined) {
+          cancelled.push(covering);
+          delete blueprints[blueprintKey('building', covering.tile)];
+        }
       }
     }
   }
@@ -117,12 +164,14 @@ export function undoLastPlacement(map: MapState): CancelBlueprintsResult {
   return { map: { ...map, blueprints, lastPlacement: [] }, cancelled };
 }
 
-/** Missing construction cost (cost - delivered, only entries > 0). */
+/** MAP-25. Missing construction cost (cost - delivered, only entries > 0). */
 export function getMissingCost(
   blueprint: Blueprint,
   buildConfig: BuildConfig,
 ): ResourceAmounts {
-  const cost = buildConfig.structures[blueprint.kind].cost;
+  const cost = isBuildingKind(blueprint.kind)
+    ? buildConfig.buildings[blueprint.kind].cost
+    : buildConfig.structures[blueprint.kind].cost;
   const missing: Partial<Record<ResourceId, number>> = {};
   for (const resource of RESOURCE_IDS) {
     const amount = (cost[resource] ?? 0) - (blueprint.delivered[resource] ?? 0);
@@ -166,10 +215,19 @@ export function addBlueprintWork(map: MapState, key: BlueprintKey, amount: numbe
 
 /** MAP-25 work required by a blueprint. */
 export function getBlueprintWork(blueprint: Blueprint, buildConfig: BuildConfig): number {
-  return buildConfig.structures[blueprint.kind].workTicks;
+  return isBuildingKind(blueprint.kind)
+    ? buildConfig.buildings[blueprint.kind].workTicks
+    : buildConfig.structures[blueprint.kind].workTicks;
 }
 
-/** MAP-27 complete a blueprint into a built structure. */
+/** WLD-41 minimum construction skill level of a blueprint. */
+export function getBlueprintSkillHurdle(blueprint: Blueprint, buildConfig: BuildConfig): number {
+  return isBuildingKind(blueprint.kind)
+    ? buildConfig.buildings[blueprint.kind].skillHurdle
+    : buildConfig.structures[blueprint.kind].skillHurdle;
+}
+
+/** MAP-27 complete a blueprint into a built structure / building. */
 export function completeBlueprint(
   map: MapState,
   key: BlueprintKey,
@@ -178,32 +236,53 @@ export function completeBlueprint(
   const blueprint = map.blueprints[key];
   if (blueprint === undefined) return map;
 
+  const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
+  delete blueprints[key];
+
+  if (isBuildingKind(blueprint.kind)) {
+    const spec = buildConfig.buildings[blueprint.kind];
+    const id = map.nextBuildingSeq;
+    const instance: BuildingInstance = {
+      id,
+      kind: blueprint.kind,
+      anchorTile: blueprint.tile,
+      rotation: blueprint.rotation,
+      enabled: true,
+      state: {},
+    };
+    const buildingIdByTile = new Int32Array(map.buildingIdByTile);
+    const footprint =
+      getBuildingFootprint(map, blueprint.kind, toTilePos(map.width, blueprint.tile), blueprint.rotation, buildConfig) ??
+      [];
+    for (const tile of footprint) buildingIdByTile[tile] = id;
+
+    return {
+      ...map,
+      buildingsById: { ...map.buildingsById, [id]: instance },
+      nextBuildingSeq: id + 1,
+      buildingIdByTile,
+      blueprints,
+      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, getBuildingDirtyFlags(spec)),
+    };
+  }
+
   const layer = buildConfig.structures[blueprint.kind].layer;
   const layerArray = [...map.structures[layer]];
   layerArray[blueprint.tile] = blueprint.kind;
-  const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
-  delete blueprints[key];
 
   return {
     ...map,
     structures: { ...map.structures, [layer]: layerArray },
     blueprints,
-    gridDirty: true,
+    dirtyFlags: mergeDirtyFlags(map.dirtyFlags, STRUCTURE_LAYER_DIRTY[layer]),
   };
 }
 
-function isValidDesignationTarget(
-  map: MapState,
-  index: number,
-  kind: DesignationKind,
-  mapConfig: MapConfig,
-): boolean {
-  if (kind === 'demolish') {
-    return STRUCTURE_LAYERS.some((layer) => (map.structures[layer][index] ?? null) !== null);
-  }
-  const object = map.objects[index] ?? null;
-  if (object === null) return false;
-  return mapConfig.objects[object].harvest?.designation === kind;
+/** MAP-24 target of a demolition: the building anchor when a completed building covers the tile. */
+function demolishTarget(map: MapState, index: number): number | null {
+  const building = getBuildingAt(map, index);
+  if (building !== null) return building.anchorTile;
+  return STRUCTURE_LAYERS.some((layer) => (map.structures[layer][index] ?? null) !== null) ? index : null;
 }
 
 /** MAP-24 designate natural objects / structures. */
@@ -223,17 +302,26 @@ export function designate(
       rejected.push({ tile, reason: 'outOfBounds' });
       continue;
     }
-    if (!isValidDesignationTarget(map, index, kind, mapConfig)) {
+
+    let target: number | null;
+    if (kind === 'demolish') {
+      target = demolishTarget(map, index);
+    } else {
+      const object = map.objects[index] ?? null;
+      target =
+        object !== null && mapConfig.objects[object].harvest?.designation === kind ? index : null;
+    }
+    if (target === null) {
       rejected.push({ tile, reason: 'invalidTarget' });
       continue;
     }
-    const key = String(index);
+    const key = String(target);
     if (designations[key] !== undefined) {
       rejected.push({ tile, reason: 'alreadyDesignated' });
       continue;
     }
-    designations[key] = { kind, tile: index, workDone: 0 };
-    added.push(index);
+    designations[key] = { kind, tile: target, workDone: 0 };
+    added.push(target);
   }
 
   if (added.length === 0) return { map, added, rejected };
@@ -286,6 +374,10 @@ export function getDesignationWork(
   if (designation === undefined) return 0;
 
   if (designation.kind === 'demolish') {
+    const building = getBuildingAt(map, index);
+    if (building !== null) {
+      return buildConfig.buildings[building.kind].workTicks * buildConfig.demolish.workRatio;
+    }
     let total = 0;
     for (const layer of STRUCTURE_LAYERS) {
       const structure = map.structures[layer][index] ?? null;
@@ -315,8 +407,38 @@ export function completeHarvest(
   delete designations[key];
 
   if (designation.kind === 'demolish') {
+    const building = getBuildingAt(map, index);
+    if (building !== null) {
+      const spec = buildConfig.buildings[building.kind];
+      const yields: Partial<Record<ResourceId, number>> = {};
+      for (const resource of RESOURCE_IDS) {
+        const amount = Math.floor((spec.cost[resource] ?? 0) * buildConfig.demolish.refundRatio);
+        if (amount > 0) yields[resource] = amount;
+      }
+
+      const buildingsById = { ...map.buildingsById };
+      delete buildingsById[building.id];
+      const buildingIdByTile = new Int32Array(map.buildingIdByTile);
+      const footprint =
+        getBuildingFootprint(map, building.kind, toTilePos(map.width, building.anchorTile), building.rotation, buildConfig) ??
+        [];
+      for (const tile of footprint) buildingIdByTile[tile] = -1;
+
+      return {
+        map: {
+          ...map,
+          buildingsById,
+          buildingIdByTile,
+          designations,
+          dirtyFlags: mergeDirtyFlags(map.dirtyFlags, getBuildingDirtyFlags(spec)),
+        },
+        yields,
+      };
+    }
+
     const sums: Partial<Record<ResourceId, number>> = {};
     let structures = map.structures;
+    let dirtyFlags = map.dirtyFlags;
 
     for (const layer of STRUCTURE_LAYERS) {
       const structure = structures[layer][index] ?? null;
@@ -328,6 +450,7 @@ export function completeHarvest(
       const layerArray = [...structures[layer]];
       layerArray[index] = null;
       structures = { ...structures, [layer]: layerArray };
+      dirtyFlags = mergeDirtyFlags(dirtyFlags, STRUCTURE_LAYER_DIRTY[layer]);
     }
 
     const yields: Partial<Record<ResourceId, number>> = {};
@@ -336,7 +459,7 @@ export function completeHarvest(
       if (amount > 0) yields[resource] = amount;
     }
 
-    return { map: { ...map, structures, designations, gridDirty: true }, yields };
+    return { map: { ...map, structures, designations, dirtyFlags }, yields };
   }
 
   const yields: Partial<Record<ResourceId, number>> = {};
@@ -373,7 +496,14 @@ export function completeHarvest(
   }
 
   return {
-    map: { ...map, objects, ruinParts, ruinClusterByTile, designations, gridDirty: true },
+    map: {
+      ...map,
+      objects,
+      ruinParts,
+      ruinClusterByTile,
+      designations,
+      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
+    },
     yields,
   };
 }

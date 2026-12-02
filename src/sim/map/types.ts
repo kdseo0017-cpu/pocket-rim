@@ -693,7 +693,7 @@ export interface MapApi {
    * cancelled from any of its footprint tiles (reported in the `building` layer slot of the first listed tile that
    * covers it, once).
    */
-  cancelBlueprints(map: MapState, tiles: readonly TilePos[]): CancelBlueprintsResult;
+  cancelBlueprints(map: MapState, tiles: readonly TilePos[], buildConfig: BuildConfig): CancelBlueprintsResult;
 
   /** MAP-23. */
   undoLastPlacement(map: MapState): CancelBlueprintsResult;

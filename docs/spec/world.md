@@ -43,7 +43,7 @@
 |---|---|---|---|
 | `RngState.s` | Mulberry32 내부 상태 | uint32 | 저장 |
 | `WorldState.tick` | 지금까지 진행한 틱 수 | 틱 | 저장 |
-| `WorldState.paused` / `speed` | 일시정지 / 호스트용 배속(1·3·6·10) | — | 저장 |
+| `WorldState.paused` / `speed` | 일시정지 / 호스트용 배속(1·3·6·12) | — | 저장 |
 | `WorldState.rng` | 스트림 5종 상태 | — | 저장 |
 | `WorldState.map` | `MapState` ([`map.md`](map.md)) | — | 저장 |
 | `WorldState.nav` | 이동 그래프 캐시(통과·진입 비용·연결 영역) | — | 저장(Dirty 캐시) |
@@ -83,8 +83,8 @@
   - 출처: `ARCH-12`, `해석(이 PR)`(`labor`·`system` 원인 키 추가) · 상태: 구현 (`stepWorld` 6단계)
 - **`WLD-14` 디버그 시간 스킵** — `debugSkipTicks { ticks: n }`(정수 ≥ 1, 아니면 거부)는 이번 스텝의 정규 틱(일시정지면 생략) 뒤에 **명령 없는 틱 n회**를 일시정지 여부와 무관하게 추가로 시뮬레이션한다. 모든 이벤트를 이어 붙여 반환한다.
   - 출처: `GDD §6-4`(날짜 스킵), `해석(이 PR)` · 상태: 구현 (`stepWorld`)
-- **`WLD-15` 배속·일시정지 명령** — `setSpeed { speed }`는 `worldConfig.speedOptions` `[F 1, 3, 6, 10]` 중 하나만 허용, `togglePause`는 `paused`를 뒤집는다.
-  - 출처: `GDD §6-3`, `§4-3` · 상태: 구현 (`applyCommands`)
+- **`WLD-15` 배속·일시정지 명령** — `setSpeed { speed }`는 `worldConfig.speedOptions` `[F 1, 3, 6, 12]` 중 하나만 허용(2026-12-01 디렉터 v2 개정: 10× → 12× 수동 4단계), `togglePause`는 `paused`를 뒤집는다.
+  - 출처: `GDD §6-3`, `§4-3`, UX v2 개정(2026-12-01, [`UX_V1.md`](../UX_V1.md) `UX-06`) · 상태: 구현 (`applyCommands`; `worldConfig.speedOptions` `[1,3,6,12]` 코드 동기화는 `P0-02` PR에서 반영)
 
 ### 4-3. 월드 생성 · 엔티티
 
@@ -197,7 +197,7 @@ streamSeed(k) = (worldSeed ^ imul(k + 1, 0x9E3779B9)) >>> 0
 |---|---|---|---|---|---|
 | 1게임시간 | `[F]` | 375 | 틱 | `worldConfig.ticksPerGameHour` | `ARCH-04` |
 | 1× 실시간초 | `[F]` | 10 | 틱 | `worldConfig.ticksPerRealSecond1x` | `ARCH-04` |
-| 배속 | `[F]` | 1, 3, 6, 10 | 배 | `worldConfig.speedOptions` | `GDD §6-3` |
+| 배속 | `[F]` | 1, 3, 6, 12 | 배 | `worldConfig.speedOptions` | `GDD §6-3`, 2026-12-01 개정(`10× → 12×`) |
 | 시작 정착민 | `[F]` | 3 | 명 | `worldConfig.colonistCount` | 사용자 지시 |
 | 시작 창고 (목재/석재/강철/부품) | `[T 20 / 20 / 20 / 4]` | | 개 | `worldConfig.startingStorage` | 해석 |
 | 기본 이동 속도 | `[T 2.5]` | 0.25 | 타일/틱 | `movementConfig.baseTilesPerTick` | `OQ-109` |

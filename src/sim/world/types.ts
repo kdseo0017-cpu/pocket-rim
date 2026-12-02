@@ -419,16 +419,22 @@ export interface WorldApi {
   serializeWorld(world: WorldState): SaveFile;
 
   /**
-   * WLD-82. Validates the envelope and migrates older versions to the current one:
-   * v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`.
-   * Throws Error('invalidSave') / Error('unsupportedSchemaVersion').
+   * WLD-82. Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
+   * time (each step's result has schemaVersion N+1):
+   * v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
+   * `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
+   * `map.objects` grouped into 8-connected components, ids 0, 1, 2, ... in ascending order of each
+   * component's smallest tile index (an existing plain-object `ruinClusterByTile` is kept as is).
+   * Throws Error('unsupportedSchemaVersion') for a future version and Error('invalidSave') for a bad
+   * envelope, a `world` / `world.map` that is not a plain object after migration, or (backfill only)
+   * `map.width` / `map.height` not integers >= 1 or `map.objects` not an array of length width * height.
    */
   migrateSave(raw: unknown): SaveFile;
 
   /**
    * WLD-82/83: `migrateSave(raw).world` with the derived caches rebuilt from the saved map:
    * `{ ...map, ...computeRooms(map, config.map, config.build) }` (gridDirty kept as saved) and
-   * `nav = buildNav(map, config)`.
+   * `nav = buildNav(map, config)`. Throws the same errors as `migrateSave`.
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }

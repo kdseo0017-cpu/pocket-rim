@@ -45,7 +45,7 @@
 | `MapState.blueprints[key]` | 청사진(투입 자원·작업 진척). key = `"<layer>:<i>"` | 자원 개수, 작업량 | 저장 |
 | `MapState.designations[key]` | 지정(종류·작업 진척). key = `"<i>"` | 작업량 | 저장 |
 | `MapState.ruinParts[key]` | 폐허 타일의 사전 추첨된 부품 수(> 0인 타일만) | 개 | 저장 |
-| `MapState.ruinClusterByTile[key]` | 폐허 타일의 군락 id(`MAP-08`, `MAP-15`). 키 = 폐허 타일 전체 | `0, 1, …` | 저장 |
+| `MapState.ruinClusterByTile[key]` | 폐허 타일의 군락 id(`MAP-08`, `MAP-15`). 키 = 폐허 타일 전체 | `0, 1, …` | 저장 (이 필드가 없는 1주차 v1 세이브는 로드 시 백필 — `WLD-82`) |
 | `MapState.hatchIndex` / `geyserIndices` | 쉘터 해치 1개 / 간헐천 3개 위치(근·중·원 밴드 순) | 타일 인덱스 | 저장 |
 | `MapState.lastPlacement` | 마지막 배치 명령으로 놓인 청사진 key (Undo 1단계) | — | 저장 |
 | `MapState.gridDirty` | 지형·오브젝트·구조물 변경 후 방·이동 그래프 재계산 필요 | 불리언 | 저장 |

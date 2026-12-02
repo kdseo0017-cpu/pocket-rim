@@ -1,0 +1,182 @@
+/**
+ * Simplified visual registry for the strategic zoom (ARCH-16 LOD). Flat colour blocks and dots,
+ * cheap to draw, never any text. All positions go through `env.projection`; only sizes use
+ * `lengthToScreen` (the colonist dot keeps a minimum on-screen radius from ViewConfig.lod).
+ */
+
+import { VIEW_CONFIG } from '../../data/viewConfig';
+import type { DesignationKind, MapObjectId, ResourceId, StructureKind, TerrainId } from '../../sim/map/types';
+import type { Vec2 } from '../../sim/world/types';
+import type { ColonistLook, DrawEnv, TileDrawer, VisualRegistry } from '../types';
+import { PALETTE, RESOURCE_COLOURS } from './palette';
+
+const TAU = Math.PI * 2;
+
+/** A flat, tile-sized block of one colour. */
+function block(colour: string): TileDrawer {
+  return (env: DrawEnv, x: number, y: number): void => {
+    const p = env.projection.tileToScreen(x, y);
+    const s = env.projection.lengthToScreen(1);
+    env.ctx.fillStyle = colour;
+    env.ctx.fillRect(p.sx, p.sy, s, s);
+  };
+}
+
+/** A small centred square marker of one colour. */
+function marker(colour: string): TileDrawer {
+  return (env: DrawEnv, x: number, y: number): void => {
+    const p = env.projection.tileToScreen(x, y);
+    const s = env.projection.lengthToScreen(1);
+    const size = s / 2;
+    env.ctx.fillStyle = colour;
+    env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
+  };
+}
+
+const noopTile: TileDrawer = (_env: DrawEnv, _x: number, _y: number): void => {};
+const noopColonist = (_env: DrawEnv, _pos: Vec2): void => {};
+
+const terrain: Readonly<Record<TerrainId, TileDrawer>> = {
+  soil: block(PALETTE.soil),
+  rockFloor: block(PALETTE.rockFloor),
+};
+
+const objects: Readonly<Record<MapObjectId, TileDrawer>> = {
+  rockHill: block(PALETTE.rockHill),
+  steelVein: block(PALETTE.steelVein),
+  ruin: block(PALETTE.ruin),
+  tree: block(PALETTE.treeCanopy),
+  berryBush: block(PALETTE.berryBush),
+  geyser: block(PALETTE.geyser),
+  shelterHatch: block(PALETTE.hazardYellow),
+};
+
+const buildings: Readonly<Record<'wall' | 'door', TileDrawer>> = {
+  wall: block(PALETTE.wall),
+  door: block(PALETTE.door),
+};
+
+const floor: TileDrawer = (env, x, y) => {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = PALETTE.floorTile;
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+};
+
+const indoorRoom: TileDrawer = (env, x, y) => {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = PALETTE.indoorTint;
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+};
+
+const roof: TileDrawer = noopTile;
+
+function groundItem(env: DrawEnv, x: number, y: number, resource: ResourceId, _amount: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const size = s / 2;
+  env.ctx.fillStyle = RESOURCE_COLOURS[resource];
+  env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
+}
+
+function unitRadius(env: DrawEnv): number {
+  return Math.max(env.projection.lengthToScreen(0.5), VIEW_CONFIG.lod.unitMinRadiusPx);
+}
+
+function bodyColour(look: ColonistLook): string {
+  if (look.life === 'dead') return PALETTE.dead;
+  if (look.life === 'incapacitated') return PALETTE.incapacitated;
+  const colours = PALETTE.colonist;
+  return colours[look.index % colours.length] ?? PALETTE.incapacitated;
+}
+
+function colonist(env: DrawEnv, pos: Vec2, look: ColonistLook): void {
+  const p = env.projection.tileToScreen(pos.x, pos.y);
+  const radius = unitRadius(env);
+  const ctx = env.ctx;
+
+  ctx.fillStyle = bodyColour(look);
+  ctx.beginPath();
+  ctx.arc(p.sx, p.sy, radius, 0, TAU);
+  ctx.fill();
+
+  if (look.selected) {
+    ctx.strokeStyle = PALETTE.selection;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(p.sx, p.sy, radius * 2, 0, TAU);
+    ctx.stroke();
+  }
+}
+
+function blueprint(env: DrawEnv, x: number, y: number, _kind: StructureKind, _progress: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.strokeStyle = PALETTE.blueprintStroke;
+  env.ctx.lineWidth = 1;
+  env.ctx.strokeRect(p.sx, p.sy, s, s);
+}
+
+const designation: Readonly<Record<DesignationKind, TileDrawer>> = {
+  mine: marker(PALETTE.designationMine),
+  chop: marker(PALETTE.designationChop),
+  deconstruct: marker(PALETTE.designationDeconstruct),
+  demolish: marker(PALETTE.designationDemolish),
+};
+
+function preview(env: DrawEnv, x: number, y: number, valid: boolean): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = valid ? PALETTE.previewValidFill : PALETTE.previewInvalidFill;
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+}
+
+function selection(env: DrawEnv, pos: Vec2): void {
+  const p = env.projection.tileToScreen(pos.x, pos.y);
+  const radius = unitRadius(env);
+  env.ctx.strokeStyle = PALETTE.selection;
+  env.ctx.lineWidth = 1;
+  env.ctx.beginPath();
+  env.ctx.arc(p.sx, p.sy, radius * 2, 0, TAU);
+  env.ctx.stroke();
+}
+
+function path(env: DrawEnv, points: readonly Vec2[]): void {
+  const first = points[0];
+  if (first === undefined || points.length < 2) return;
+  const ctx = env.ctx;
+  const start = env.projection.tileToScreen(first.x, first.y);
+  ctx.strokeStyle = PALETTE.path;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(start.sx, start.sy);
+  for (let i = 1; i < points.length; i++) {
+    const point = points[i];
+    if (point === undefined) continue;
+    const screen = env.projection.tileToScreen(point.x, point.y);
+    ctx.lineTo(screen.sx, screen.sy);
+  }
+  ctx.stroke();
+}
+
+export const VISUALS_SIMPLE: VisualRegistry = {
+  terrain,
+  floor,
+  indoorRoom,
+  shadow: {
+    object: noopTile,
+    building: noopTile,
+    colonist: noopColonist,
+  },
+  objects,
+  buildings,
+  groundItem,
+  colonist,
+  roof,
+  blueprint,
+  designation,
+  preview,
+  selection,
+  path,
+};

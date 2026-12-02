@@ -11,10 +11,13 @@ export type TileIndex = number;
 export interface PathGrid {
   readonly width: number;
   readonly height: number;
-  /** passable[i] === false => tile i is never entered (the start tile may be impassable). */
-  readonly passable: readonly boolean[];
-  /** Cost to ENTER tile i (> 0). Ignored for impassable tiles. */
-  readonly moveCost: readonly number[];
+  /**
+   * Truthy (true / 1) = passable; falsy (false / 0) => tile i is never entered (the start tile may be impassable).
+   * A plain boolean array or a Uint8Array (the world's nav cache, WLD-73).
+   */
+  readonly passable: ArrayLike<boolean | number>;
+  /** Cost to ENTER tile i (> 0). Ignored for impassable tiles. A number array or a Float32Array (WLD-73). */
+  readonly moveCost: ArrayLike<number>;
 }
 
 export interface PathfindingApi {
@@ -39,7 +42,7 @@ export interface PathfindingApi {
 
   /**
    * 4-connected components of passable tiles (PTH-06): labels 0, 1, 2, ... assigned in row-major order
-   * of each component's first tile; impassable tiles get -1. Length = width * height.
+   * of each component's first tile; impassable tiles get -1. Length = width * height. A new Int32Array (WLD-73).
    */
-  computeRegions(grid: PathGrid): readonly number[];
+  computeRegions(grid: PathGrid): Int32Array;
 }

@@ -308,18 +308,37 @@ describe('PTH-05 multiple goals', () => {
 describe('PTH-06 connected regions', () => {
   it('PTH-06 labels components in row-major order of their first tile, impassable = -1', () => {
     const grid = gridFrom(['..#.', '###.', '.#..']);
-    expect(computeRegions(grid)).toEqual([0, 0, -1, 1, -1, -1, -1, 1, 2, -1, 1, 1]);
+    expect(computeRegions(grid)).toEqual(Int32Array.from([0, 0, -1, 1, -1, -1, -1, 1, 2, -1, 1, 1]));
   });
 
   it('PTH-06 uses 4-connectivity (diagonals do not connect)', () => {
     const grid = gridFrom(['.#', '#.']);
-    expect(computeRegions(grid)).toEqual([0, -1, -1, 1]);
+    expect(computeRegions(grid)).toEqual(Int32Array.from([0, -1, -1, 1]));
   });
 
   it('PTH-06 an open grid is a single region', () => {
     const regions = computeRegions(openGrid(W, H));
     expect(regions.length).toBe(W * H);
     expect(new Set(regions)).toEqual(new Set([0]));
+  });
+});
+
+describe('PTH-01~06 typed-array grids (WLD-73 nav cache)', () => {
+  it('a Uint8Array / Float32Array grid gives the same paths and regions as the boolean / number arrays', () => {
+    for (const seed of [3, 7, 42]) {
+      const grid = randomGrid(seed, 12, 12);
+      const typed: PathGrid = {
+        width: grid.width,
+        height: grid.height,
+        passable: Uint8Array.from(Array.from(grid.passable, (p) => (p ? 1 : 0))),
+        moveCost: Float32Array.from(Array.from(grid.moveCost)),
+      };
+      // Every test cost is exactly representable in float32, so the results must be identical.
+      expect(Array.from(typed.moveCost)).toEqual(Array.from(grid.moveCost));
+      expect(findPath(typed, 0, 143)).toEqual(findPath(grid, 0, 143));
+      expect(findPathToAny(typed, 5, [100, 143, 77])).toEqual(findPathToAny(grid, 5, [100, 143, 77]));
+      expect(computeRegions(typed)).toEqual(computeRegions(grid));
+    }
   });
 });
 

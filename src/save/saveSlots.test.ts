@@ -91,7 +91,7 @@ describe('ARCH-13/18 save slots: 3 rolling auto + 2 manual', () => {
     const played = stepWorld(W0, [{ type: 'debugAddResource', resource: 'steel', amount: 3 }], SIM_CONFIG).world;
     await slots.saveManual(0, played);
     const loaded = await slots.load({ kind: 'manual', index: 0 });
-    expect(loaded).toEqual(JSON.parse(JSON.stringify(played)));
+    expect(loaded).toEqual(played);
   });
 
   it('uses the documented storage keys and JSON value shape', async () => {
@@ -152,7 +152,7 @@ describe('ARCH-13 JSON export / import', () => {
   it('export = JSON of serializeWorld; import restores the same world', () => {
     const text = exportSaveJson(W0);
     expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify(serializeWorld(W0))));
-    expect(importSaveJson(text)).toEqual(JSON.parse(JSON.stringify(W0)));
+    expect(importSaveJson(text)).toEqual(W0);
   });
 
   it('import errors map to i18n keys', () => {

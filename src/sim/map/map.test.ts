@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILD_CONFIG } from '../../data/buildConfig';
+import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../items/types';
 import { MAP_CONFIG } from '../../data/mapConfig';
 import { MOVEMENT_CONFIG } from '../../data/movementConfig';
 import { createRng } from '../rng';
@@ -8,28 +9,53 @@ import {
   addBlueprintWork,
   addDelivery,
   addDesignationWork,
+  addZoneTiles,
   blueprintKey,
   cancelBlueprints,
   cancelDesignations,
   completeBlueprint,
   completeHarvest,
+  computeBuildingIdByTile,
   computeRooms,
+  createZone,
+  deleteZone,
   designate,
   generateMap,
+  getAccessTiles,
+  getBlueprintFootprint,
+  getBlueprintSkillHurdle,
   getBlueprintWork,
+  getBuildingAt,
+  getBuildingFootprint,
   getDesignationWork,
+  getEmbedSides,
   getMapZone,
   getMissingCost,
   getRuinClusterTiles,
+  getTargetFootprint,
   getTileSpeed,
+  isBuildingKind,
   isTilePassable,
+  isValidZoneSettings,
+  mergeDirtyFlags,
   placeBlueprints,
+  placeBuildingBlueprint,
+  removeZoneTiles,
   toIndex,
   toTilePos,
   undoLastPlacement,
 } from './index';
-import { DESIGNATION_KINDS, MAP_OBJECT_IDS, MAP_ZONE_IDS, STRUCTURE_KINDS } from './types';
+import {
+  BUILDING_KIND_IDS,
+  DESIGNATION_KINDS,
+  MAP_OBJECT_IDS,
+  MAP_ZONE_IDS,
+  STRUCTURE_KINDS,
+  STRUCTURE_LAYER_DIRTY,
+} from './types';
 import type {
+  BuildingKindId,
+  DirtyFlags,
   MapApi,
   MapConfig,
   MapObjectId,
@@ -39,6 +65,7 @@ import type {
   StructureLayer,
   TerrainId,
   TilePos,
+  ZoneSettings,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -48,8 +75,12 @@ import type {
 const mcfg = MAP_CONFIG;
 const bcfg = BUILD_CONFIG;
 
+const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
+const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true };
+
+/** Deep-freezes plain objects / arrays; TypedArray caches cannot be frozen and are skipped. */
 function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+  if (value !== null && typeof value === 'object' && !ArrayBuffer.isView(value) && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const v of Object.values(value as Record<string, unknown>)) deepFreeze(v);
   }
@@ -97,7 +128,13 @@ function makeMap(rows: readonly string[], extra: Partial<MapState> = {}): MapSta
       building: new Array<StructureKind | null>(n).fill(null),
       floor: new Array<StructureKind | null>(n).fill(null),
       roof: new Array<StructureKind | null>(n).fill(null),
+      wire: new Array<StructureKind | null>(n).fill(null),
     },
+    buildingsById: {},
+    nextBuildingSeq: 1,
+    buildingIdByTile: new Int32Array(n).fill(-1),
+    zonesById: {},
+    nextZoneSeq: 1,
     blueprints: {},
     designations: {},
     ruinParts: {},
@@ -105,8 +142,8 @@ function makeMap(rows: readonly string[], extra: Partial<MapState> = {}): MapSta
     hatchIndex,
     geyserIndices,
     lastPlacement: [],
-    gridDirty: false,
-    roomIdByTile: new Array<number>(n).fill(-1),
+    dirtyFlags: CLEAN,
+    roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
     ...extra,
   };
@@ -118,11 +155,19 @@ function withStructures(map: MapState, placements: readonly [StructureKind, numb
   const building = [...map.structures.building];
   const floor = [...map.structures.floor];
   const roof = [...map.structures.roof];
-  const layers: Record<StructureLayer, (StructureKind | null)[]> = { building, floor, roof };
+  const wire = [...map.structures.wire];
+  const layers: Record<StructureLayer, (StructureKind | null)[]> = { building, floor, roof, wire };
   for (const [kind, x, y] of placements) {
     layers[bcfg.structures[kind].layer][y * map.width + x] = kind;
   }
-  return deepFreeze({ ...map, structures: { building, floor, roof } });
+  return deepFreeze({ ...map, structures: { building, floor, roof, wire } });
+}
+
+/** Places and completes one building through the public API (test setup), then clears the change flags. */
+function withBuilding(map: MapState, kind: BuildingKindId, x: number, y: number, rotation = 0): MapState {
+  const placed = placeBuildingBlueprint(map, kind, { x, y }, rotation, mcfg, bcfg);
+  if (placed.placed === null) throw new Error(`setup: ${kind} rejected (${String(placed.rejected)})`);
+  return deepFreeze({ ...completeBlueprint(placed.map, placed.placed, bcfg), dirtyFlags: CLEAN, lastPlacement: [] });
 }
 
 /** Perimeter tiles of the rectangle [x0, x0 + w) x [y0, y0 + h). */
@@ -308,6 +353,8 @@ describe('map module surface', () => {
     expect(typeof api.computeRooms).toBe('function');
     expect(typeof api.getMapZone).toBe('function');
     expect(typeof api.getRuinClusterTiles).toBe('function');
+    expect(typeof api.placeBuildingBlueprint).toBe('function');
+    expect(typeof api.createZone).toBe('function');
   });
 });
 
@@ -417,6 +464,97 @@ describe('config spec values', () => {
     expect(bcfg.structures.door).toMatchObject({ layer: 'building', passable: true, roomBoundary: true });
     expect(bcfg.structures.floor).toMatchObject({ layer: 'floor', roomBoundary: false });
     expect(bcfg.structures.roof).toMatchObject({ layer: 'roof', roomBoundary: false });
+    expect(bcfg.structures.wire).toMatchObject({ layer: 'wire', passable: true, roomBoundary: false });
+    expect(Object.keys(bcfg.buildings).sort()).toEqual([...BUILDING_KIND_IDS].sort());
+  });
+
+  it('MAP-50 building registry: integer footprints, wall-embedded devices are rotatable 1x1 impassable room boundaries', () => {
+    for (const id of BUILDING_KIND_IDS) {
+      const b = bcfg.buildings[id];
+      expect(Number.isInteger(b.size.w) && b.size.w >= 1, id).toBe(true);
+      expect(Number.isInteger(b.size.h) && b.size.h >= 1, id).toBe(true);
+      expect(b.workTicks, id).toBeGreaterThan(0);
+      expect(b.maxPerBase === null || (Number.isInteger(b.maxPerBase) && b.maxPerBase >= 1), id).toBe(true);
+      if (b.wallEmbedded) {
+        expect(b.size, id).toEqual({ w: 1, h: 1 });
+        expect(b, id).toMatchObject({ rotatable: true, passable: false, roomBoundary: true });
+      }
+      // A non-square footprint must be rotatable (it has two orientations).
+      if (b.size.w !== b.size.h) expect(b.rotatable, id).toBe(true);
+    }
+  });
+
+  it('director W2-0 building list (2026-12-02): sizes, one power panel per base, wall-embedded cooler / vent', () => {
+    const b = bcfg.buildings;
+    const sizes = Object.fromEntries(BUILDING_KIND_IDS.map((id) => [id, [b[id].size.w, b[id].size.h]]));
+    expect(sizes).toEqual({
+      powerPanel: [1, 1],
+      woodGenerator: [2, 2],
+      solarPanel: [2, 2],
+      battery: [1, 2],
+      cooler: [1, 1],
+      heater: [1, 1],
+      vent: [1, 1],
+      electricStove: [2, 1],
+      researchBench: [2, 1],
+      lamp: [1, 1],
+      bed: [1, 2],
+      table: [2, 2],
+    });
+    expect(b.powerPanel.maxPerBase).toBe(1);
+    for (const id of ['cooler', 'vent'] as const) {
+      expect(b[id]).toMatchObject({ wallEmbedded: true, roomBoundary: true, rotatable: true, conductsPower: true });
+    }
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].wallEmbedded)).toEqual(['cooler', 'vent']);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel']);
+  });
+
+  it('GDD Block 1 power table / OQ-120 / OQ-125: power deltas, conduction, research unlocks', () => {
+    const b = bcfg.buildings;
+    const delta = Object.fromEntries(BUILDING_KIND_IDS.map((id) => [id, b[id].powerDelta]));
+    expect(delta).toEqual({
+      powerPanel: 0,
+      woodGenerator: 10,
+      solarPanel: 16,
+      battery: 0,
+      cooler: -3,
+      heater: -3,
+      vent: 0,
+      electricStove: -3,
+      researchBench: 0,
+      lamp: -1,
+      bed: 0,
+      table: 0,
+    });
+    // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
+    expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire']);
+    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'table']);
+    // Tier 0 (no research) per GDD: power panel, research bench, lamp, bed, table. Battery unlocks with solar (OQ-125).
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual([
+      'powerPanel',
+      'researchBench',
+      'lamp',
+      'bed',
+      'table',
+    ]);
+    expect(b.battery.requiredResearch).toBe(b.solarPanel.requiredResearch);
+    expect(b.cooler.requiredResearch).toBe(b.heater.requiredResearch);
+    expect(b.vent.requiredResearch).toBe(b.heater.requiredResearch);
+  });
+
+  it('[T] W2-0 initial values (Claude proposal 2026-12-02): wire cost / work, building passability and rotation', () => {
+    expect(bcfg.structures.wire).toMatchObject({ cost: { steel: 1 }, workTicks: 20, skillHurdle: 0 });
+    const b = bcfg.buildings;
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].passable)).toEqual(['bed']);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].rotatable)).toEqual([
+      'battery',
+      'cooler',
+      'vent',
+      'electricStove',
+      'researchBench',
+      'bed',
+    ]);
+    expect(BUILDING_KIND_IDS.every((id) => b[id].skillHurdle === 0)).toBe(true);
   });
 });
 
@@ -448,19 +586,30 @@ describe('MAP-04 deterministic generation', () => {
       expect(map.structures.building.every((s) => s === null)).toBe(true);
       expect(map.structures.floor.every((s) => s === null)).toBe(true);
       expect(map.structures.roof.every((s) => s === null)).toBe(true);
+      expect(map.structures.wire.length).toBe(n);
+      expect(map.structures.wire.every((s) => s === null)).toBe(true);
       expect(map.blueprints).toEqual({});
       expect(map.designations).toEqual({});
       expect(map.lastPlacement).toEqual([]);
-      expect(map.gridDirty).toBe(true);
+      expect(map.dirtyFlags).toEqual(ALL_DIRTY);
+      expect(map.buildingsById).toEqual({});
+      expect(map.nextBuildingSeq).toBe(1);
+      expect(map.zonesById).toEqual({});
+      expect(map.nextZoneSeq).toBe(1);
+      expect(map.buildingIdByTile).toBeInstanceOf(Int32Array);
+      expect(map.buildingIdByTile.length).toBe(n);
+      expect(map.buildingIdByTile.every((b) => b === -1)).toBe(true);
+      expect(map.roomIdByTile).toBeInstanceOf(Int32Array);
       expect(map.roomIdByTile.length).toBe(n);
       expect(map.roomIdByTile.every((r) => r === -1)).toBe(true);
       expect(map.rooms).toEqual([]);
     }
   });
 
-  it('MAP-04 the map is plain JSON', () => {
+  it('MAP-04/42 the saved map fields are plain JSON (derived TypedArray caches excluded)', () => {
     const { map } = generated[0] as { map: MapState };
-    expect(JSON.parse(JSON.stringify(map))).toEqual(map);
+    const { roomIdByTile: _rooms, buildingIdByTile: _buildings, ...saved } = map;
+    expect(JSON.parse(JSON.stringify(saved))).toEqual(saved);
   });
 
   it('MAP-04 does not mutate the input rng state', () => {
@@ -860,7 +1009,7 @@ describe('MAP-21 blueprint placement', () => {
     const r = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }, { x: 4, y: 4 }], mcfg, bcfg);
     expect(r.placed).toEqual(['building:43', 'building:44']);
     expect(r.rejected).toEqual([]);
-    expect(r.map.blueprints['building:43']).toEqual({ kind: 'wall', tile: 43, delivered: {}, workDone: 0 });
+    expect(r.map.blueprints['building:43']).toEqual({ kind: 'wall', tile: 43, rotation: 0, delivered: {}, workDone: 0 });
     expect(r.map.lastPlacement).toEqual(['building:43', 'building:44']);
   });
 
@@ -912,14 +1061,15 @@ describe('MAP-21 blueprint placement', () => {
     expect(r.map.lastPlacement).toEqual(['building:43']);
   });
 
-  it('MAP-29 placement copies no grid array and keeps gridDirty', () => {
+  it('MAP-29 placement copies no grid array and keeps dirtyFlags', () => {
     const r = placeBlueprints(base, 'floor', [{ x: 3, y: 4 }], mcfg, bcfg);
     expect(r.map.terrain).toBe(base.terrain);
     expect(r.map.objects).toBe(base.objects);
     expect(r.map.structures.building).toBe(base.structures.building);
     expect(r.map.structures.floor).toBe(base.structures.floor);
     expect(r.map.roomIdByTile).toBe(base.roomIdByTile);
-    expect(r.map.gridDirty).toBe(false);
+    expect(r.map.buildingIdByTile).toBe(base.buildingIdByTile);
+    expect(r.map.dirtyFlags).toBe(base.dirtyFlags);
   });
 });
 
@@ -930,9 +1080,9 @@ describe('MAP-22/23 cancel & undo', () => {
     m = addDelivery(m, 'building:44', 'stone', 3);
     const r = cancelBlueprints(m, [{ x: 5, y: 4 }, { x: 4, y: 4 }, { x: 99, y: 0 }]);
     expect(r.cancelled).toEqual([
-      { kind: 'roof', tile: 45, delivered: {}, workDone: 0 },
-      { kind: 'wall', tile: 44, delivered: { stone: 3 }, workDone: 0 },
-      { kind: 'roof', tile: 44, delivered: {}, workDone: 0 },
+      { kind: 'roof', tile: 45, rotation: 0, delivered: {}, workDone: 0 },
+      { kind: 'wall', tile: 44, rotation: 0, delivered: { stone: 3 }, workDone: 0 },
+      { kind: 'roof', tile: 44, rotation: 0, delivered: {}, workDone: 0 },
     ]);
     expect(r.map.blueprints).toEqual({});
   });
@@ -1063,14 +1213,14 @@ describe('MAP-25 required work & progress', () => {
 });
 
 describe('MAP-26 harvest completion', () => {
-  it('MAP-26 mining a rock hill removes it, keeps rock floor, yields stone, sets gridDirty', () => {
+  it('MAP-26/28 mining a rock hill removes it, keeps rock floor, yields stone, raises every change flag', () => {
     const m = designate(base, 'mine', [{ x: 6, y: 1 }], mcfg).map;
     const r = completeHarvest(m, 16, mcfg, bcfg);
     expect(r.yields).toEqual(mcfg.objects.rockHill.harvest?.yield);
     expect(r.map.objects[16]).toBeNull();
     expect(r.map.terrain[16]).toBe('rockFloor');
     expect(r.map.designations).toEqual({});
-    expect(r.map.gridDirty).toBe(true);
+    expect(r.map.dirtyFlags).toEqual(ALL_DIRTY);
     expect(r.map.terrain).toBe(m.terrain);
     expect(r.map.structures.building).toBe(m.structures.building);
   });
@@ -1107,7 +1257,7 @@ describe('MAP-26 harvest completion', () => {
     expect(r.map.structures.building[44]).toBeNull();
     expect(r.map.structures.floor[44]).toBeNull();
     expect(r.map.structures.roof[44]).toBeNull();
-    expect(r.map.gridDirty).toBe(true);
+    expect(r.map.dirtyFlags).toEqual(ALL_DIRTY);
   });
 
   it('MAP-26 no designation -> same map, no yield', () => {
@@ -1118,12 +1268,14 @@ describe('MAP-26 harvest completion', () => {
 });
 
 describe('MAP-27/29 blueprint completion & structural sharing', () => {
-  it('MAP-27 completion writes the structure, removes the blueprint, sets gridDirty; other arrays shared', () => {
+  it('MAP-27/28 completion writes the structure, removes the blueprint, raises the layer flags; other arrays shared', () => {
     const m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }], mcfg, bcfg).map;
     const done = completeBlueprint(m, 'building:43', bcfg);
     expect(done.structures.building[43]).toBe('wall');
     expect(done.blueprints).toEqual({});
-    expect(done.gridDirty).toBe(true);
+    expect(done.dirtyFlags).toEqual(STRUCTURE_LAYER_DIRTY.building);
+    expect(done.buildingIdByTile).toBe(m.buildingIdByTile);
+    expect(done.structures.wire).toBe(m.structures.wire);
     expect(done.structures.building).not.toBe(m.structures.building);
     expect(done.structures.floor).toBe(m.structures.floor);
     expect(done.structures.roof).toBe(m.structures.roof);
@@ -1222,6 +1374,493 @@ describe('MAP-40 room detection', () => {
 
   it('MAP-40 does not mutate the input map', () => {
     expect(() => computeRooms(room, mcfg, bcfg)).not.toThrow();
-    expect(room.gridDirty).toBe(false);
+    expect(room.dirtyFlags).toEqual(CLEAN);
+    expect(computeRooms(room, mcfg, bcfg).roomIdByTile).not.toBe(room.roomIdByTile);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-0: buildings (MAP-50~54), wire (MAP-55), change flags (MAP-28), caches (MAP-42), zones (MAP-60/61)
+// ---------------------------------------------------------------------------
+
+/** 12x10: tree (1,1); rock floor around a rock hill at (9,7). */
+const W2_ROWS = [
+  '............', // 0
+  '.T..........', // 1
+  '............', // 2
+  '............', // 3
+  '............', // 4
+  '............', // 5
+  '........rrrr', // 6
+  '........rRrr', // 7
+  '............', // 8
+  '............', // 9
+];
+const W2 = makeMap(W2_ROWS);
+const ix = (x: number, y: number): number => y * 12 + x;
+
+/** BuildConfig variant with one building spec overridden (rule tests independent of tuning). */
+function withSpec(kind: BuildingKindId, patch: Partial<(typeof bcfg.buildings)[BuildingKindId]>): typeof bcfg {
+  return { ...bcfg, buildings: { ...bcfg.buildings, [kind]: { ...bcfg.buildings[kind], ...patch } } };
+}
+
+const STOCK: ZoneSettings = { kind: 'stockpile', priority: 'normal', allowedCategories: ['material'], deniedItems: [] };
+
+describe('MAP-28 change flags', () => {
+  it('MAP-28 mergeDirtyFlags is a field-wise OR and returns the first object when nothing is added', () => {
+    const a: DirtyFlags = { nav: false, room: true, power: false };
+    expect(mergeDirtyFlags(a, { nav: true, room: false, power: false })).toEqual({ nav: true, room: true, power: false });
+    expect(mergeDirtyFlags(a, CLEAN)).toBe(a);
+    expect(mergeDirtyFlags(a, { nav: false, room: true, power: false })).toBe(a);
+  });
+
+  it('MAP-28 completing a structure raises only its layer flags: floor nav + power, roof room, wire power', () => {
+    const expected: Record<string, DirtyFlags> = {
+      floor: { nav: true, room: false, power: true },
+      roof: { nav: false, room: true, power: false },
+      wire: { nav: false, room: false, power: true },
+      wall: ALL_DIRTY,
+      door: ALL_DIRTY,
+    };
+    for (const kind of STRUCTURE_KINDS) {
+      const m = placeBlueprints(W2, kind, [{ x: 3, y: 3 }], mcfg, bcfg).map;
+      const layer = bcfg.structures[kind].layer;
+      const done = completeBlueprint(m, blueprintKey(layer, ix(3, 3)), bcfg);
+      expect(done.dirtyFlags, kind).toEqual(expected[kind]);
+      expect(done.dirtyFlags, kind).toEqual(STRUCTURE_LAYER_DIRTY[layer]);
+    }
+  });
+
+  it('MAP-28 flags accumulate (never cleared by map functions)', () => {
+    const roomDirty = deepFreeze({ ...W2, dirtyFlags: { nav: false, room: true, power: false } });
+    const m = placeBlueprints(roomDirty, 'wire', [{ x: 3, y: 3 }], mcfg, bcfg).map;
+    expect(completeBlueprint(m, blueprintKey('wire', ix(3, 3)), bcfg).dirtyFlags).toEqual({
+      nav: false,
+      room: true,
+      power: true,
+    });
+  });
+
+  it('MAP-28 completing a building raises nav = !passable, room = !passable || roomBoundary, power = !passable || conductsPower', () => {
+    const complete = (cfg: typeof bcfg, kind: BuildingKindId): DirtyFlags => {
+      const placed = placeBuildingBlueprint(W2, kind, { x: 3, y: 3 }, 0, mcfg, cfg);
+      return completeBlueprint(placed.map, placed.placed ?? '', cfg).dirtyFlags;
+    };
+    expect(complete(bcfg, 'table')).toEqual(ALL_DIRTY); // impassable
+    expect(complete(bcfg, 'bed')).toEqual(CLEAN); // passable furniture: no cache changes
+    expect(complete(withSpec('lamp', { passable: true }), 'lamp')).toEqual({ nav: false, room: false, power: true });
+    expect(complete(withSpec('bed', { roomBoundary: true }), 'bed')).toEqual({ nav: false, room: true, power: false });
+  });
+
+  it('MAP-28 demolish raises the OR of the removed layers; a lone roof only room, a lone wire only power', () => {
+    const roofOnly = withStructures(W2, [['roof', 3, 3]]);
+    const wireOnly = withStructures(W2, [['wire', 4, 3]]);
+    const r1 = completeHarvest(designate(roofOnly, 'demolish', [{ x: 3, y: 3 }], mcfg).map, ix(3, 3), mcfg, bcfg);
+    const r2 = completeHarvest(designate(wireOnly, 'demolish', [{ x: 4, y: 3 }], mcfg).map, ix(4, 3), mcfg, bcfg);
+    expect(r1.map.dirtyFlags).toEqual(STRUCTURE_LAYER_DIRTY.roof);
+    expect(r2.map.dirtyFlags).toEqual(STRUCTURE_LAYER_DIRTY.wire);
+    expect(r2.map.structures.wire[ix(4, 3)]).toBeNull();
+    expect(r2.yields).toEqual({}); // floor(1 x 0.5) = 0
+  });
+});
+
+describe('MAP-50/51 building footprint & rotation', () => {
+  it('MAP-50 isBuildingKind follows the registry ids', () => {
+    for (const id of BUILDING_KIND_IDS) expect(isBuildingKind(id)).toBe(true);
+    for (const kind of STRUCTURE_KINDS) expect(isBuildingKind(kind)).toBe(false);
+  });
+
+  it('MAP-51 footprint = rotated size from the top-left anchor, row-major ascending; odd rotations swap w / h', () => {
+    expect(getBuildingFootprint(W2, 'bed', { x: 2, y: 3 }, 0, bcfg)).toEqual([ix(2, 3), ix(2, 4)]);
+    expect(getBuildingFootprint(W2, 'bed', { x: 2, y: 3 }, 2, bcfg)).toEqual([ix(2, 3), ix(2, 4)]);
+    expect(getBuildingFootprint(W2, 'bed', { x: 2, y: 3 }, 1, bcfg)).toEqual([ix(2, 3), ix(3, 3)]);
+    expect(getBuildingFootprint(W2, 'bed', { x: 2, y: 3 }, 3, bcfg)).toEqual([ix(2, 3), ix(3, 3)]);
+    expect(getBuildingFootprint(W2, 'table', { x: 4, y: 4 }, 0, bcfg)).toEqual([ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)]);
+    expect(getBuildingFootprint(W2, 'table', { x: 11, y: 4 }, 0, bcfg)).toBeNull();
+    expect(getBuildingFootprint(W2, 'bed', { x: 0, y: 9 }, 0, bcfg)).toBeNull();
+    expect(getBuildingFootprint(W2, 'lamp', { x: -1, y: 0 }, 0, bcfg)).toBeNull();
+  });
+
+  it('MAP-51 embed sides: front = facing neighbour (0 up, 1 right, 2 down, 3 left), back = opposite, -1 off the grid', () => {
+    expect(getEmbedSides(W2, ix(3, 3), 0)).toEqual({ front: ix(3, 2), back: ix(3, 4) });
+    expect(getEmbedSides(W2, ix(3, 3), 1)).toEqual({ front: ix(4, 3), back: ix(2, 3) });
+    expect(getEmbedSides(W2, ix(3, 3), 2)).toEqual({ front: ix(3, 4), back: ix(3, 2) });
+    expect(getEmbedSides(W2, ix(3, 3), 3)).toEqual({ front: ix(2, 3), back: ix(4, 3) });
+    expect(getEmbedSides(W2, ix(3, 0), 0)).toEqual({ front: -1, back: ix(3, 1) });
+    expect(getEmbedSides(W2, ix(11, 5), 1)).toEqual({ front: -1, back: ix(10, 5) });
+  });
+});
+
+describe('MAP-53 building blueprint placement', () => {
+  // wall (5,2), completed table (5,4)-(6,5), wall blueprint (8,2), battery blueprint (8,4)-(8,5), panel blueprint (0,9)
+  const M = (() => {
+    let m = withBuilding(withStructures(W2, [['wall', 5, 2]]), 'table', 5, 4);
+    m = placeBlueprints(m, 'wall', [{ x: 8, y: 2 }], mcfg, bcfg).map;
+    m = placeBuildingBlueprint(m, 'battery', { x: 8, y: 4 }, 0, mcfg, bcfg).map;
+    m = placeBuildingBlueprint(m, 'powerPanel', { x: 0, y: 9 }, 0, mcfg, bcfg).map;
+    return deepFreeze(m);
+  })();
+
+  it('MAP-53 an accepted building: key building:<anchor>, rotation kept, lastPlacement, no grid copy, flags kept', () => {
+    const r = placeBuildingBlueprint(W2, 'bed', { x: 2, y: 2 }, 1, mcfg, bcfg);
+    expect(r.placed).toBe('building:26');
+    expect(r.rejected).toBeNull();
+    expect(r.map.blueprints['building:26']).toEqual({ kind: 'bed', tile: 26, rotation: 1, delivered: {}, workDone: 0 });
+    expect(r.map.lastPlacement).toEqual(['building:26']);
+    expect(r.map.dirtyFlags).toBe(W2.dirtyFlags);
+    expect(r.map.structures).toBe(W2.structures);
+    expect(r.map.buildingIdByTile).toBe(W2.buildingIdByTile);
+    expect(r.map.buildingsById).toBe(W2.buildingsById);
+  });
+
+  it('MAP-53 rejection reasons (first failing check): invalidRotation, outOfBounds, naturalObject, layerOccupied, blueprintExists, maxPerBase, embedSideBlocked', () => {
+    const cases: Array<[BuildingKindId, number, number, number, string]> = [
+      ['table', 2, 2, 1, 'invalidRotation'], // not rotatable
+      ['bed', 2, 2, 4, 'invalidRotation'],
+      ['bed', 2, 2, 0.5, 'invalidRotation'],
+      ['bed', 2, 2, -1, 'invalidRotation'],
+      ['table', 11, 9, 1, 'invalidRotation'], // also out of bounds: rotation is checked first
+      ['table', 11, 0, 0, 'outOfBounds'],
+      ['bed', 3, 9, 0, 'outOfBounds'],
+      ['table', 0, 0, 0, 'naturalObject'], // covers the tree at (1,1)
+      ['bed', 5, 1, 0, 'layerOccupied'], // covers the wall at (5,2)
+      ['bed', 6, 3, 0, 'layerOccupied'], // covers the completed table at (6,4)
+      ['bed', 8, 1, 0, 'blueprintExists'], // covers the wall blueprint at (8,2)
+      ['lamp', 8, 5, 0, 'blueprintExists'], // a non-anchor tile of the battery blueprint
+      ['powerPanel', 2, 8, 0, 'maxPerBase'], // one panel blueprint already exists
+      ['cooler', 3, 0, 0, 'embedSideBlocked'], // front (3,-1) off the grid
+      ['cooler', 5, 3, 0, 'embedSideBlocked'], // front (5,2) is a wall
+      ['vent', 9, 6, 0, 'embedSideBlocked'], // back (9,7) is a rock hill
+    ];
+    for (const [kind, x, y, rotation, reason] of cases) {
+      const r = placeBuildingBlueprint(M, kind, { x, y }, rotation, mcfg, bcfg);
+      expect(r.rejected, `${kind} (${x},${y}) r${rotation}`).toBe(reason);
+      expect(r.placed).toBeNull();
+      expect(r.map).toBe(M);
+    }
+    // Accepted counterparts.
+    expect(placeBuildingBlueprint(M, 'cooler', { x: 5, y: 3 }, 1, mcfg, bcfg).placed).toBe(`building:${ix(5, 3)}`);
+    expect(placeBuildingBlueprint(M, 'vent', { x: 9, y: 6 }, 1, mcfg, bcfg).placed).toBe(`building:${ix(9, 6)}`);
+    expect(placeBuildingBlueprint(M, 'bed', { x: 2, y: 2 }, 3, mcfg, bcfg).placed).toBe(`building:${ix(2, 2)}`);
+  });
+
+  it('MAP-53 maxPerBase counts completed buildings too', () => {
+    const built = withBuilding(W2, 'powerPanel', 0, 9);
+    expect(placeBuildingBlueprint(built, 'powerPanel', { x: 3, y: 3 }, 0, mcfg, bcfg).rejected).toBe('maxPerBase');
+    const unlimited = withSpec('powerPanel', { maxPerBase: null });
+    expect(placeBuildingBlueprint(built, 'powerPanel', { x: 3, y: 3 }, 0, mcfg, unlimited).rejected).toBeNull();
+  });
+
+  it('MAP-21/53 building-layer exclusivity: walls / doors cannot go on buildings or building blueprints; floor, roof, wire can', () => {
+    const r = placeBlueprints(M, 'door', [{ x: 5, y: 4 }, { x: 8, y: 5 }, { x: 8, y: 4 }], mcfg, bcfg);
+    expect(r.rejected).toEqual([
+      { tile: { x: 5, y: 4 }, reason: 'layerOccupied' },
+      { tile: { x: 8, y: 5 }, reason: 'blueprintExists' },
+      { tile: { x: 8, y: 4 }, reason: 'blueprintExists' },
+    ]);
+    for (const kind of ['floor', 'roof', 'wire'] as const) {
+      expect(placeBlueprints(M, kind, [{ x: 5, y: 4 }, { x: 8, y: 5 }], mcfg, bcfg).placed, kind).toEqual([
+        blueprintKey(bcfg.structures[kind].layer, ix(5, 4)),
+        blueprintKey(bcfg.structures[kind].layer, ix(8, 5)),
+      ]);
+    }
+  });
+
+  it('MAP-55 wires use their own layer: allowed under walls and buildings, not on natural objects, one per tile', () => {
+    const r = placeBlueprints(M, 'wire', [{ x: 5, y: 2 }, { x: 1, y: 1 }, { x: 5, y: 2 }, { x: 0, y: 3 }], mcfg, bcfg);
+    expect(r.placed).toEqual(['wire:29', 'wire:36']);
+    expect(r.rejected).toEqual([
+      { tile: { x: 1, y: 1 }, reason: 'naturalObject' },
+      { tile: { x: 5, y: 2 }, reason: 'blueprintExists' },
+    ]);
+    const built = completeBlueprint(r.map, 'wire:29', bcfg);
+    expect(built.structures.wire[29]).toBe('wire');
+    expect(built.structures.building[29]).toBe('wall');
+    expect(placeBlueprints(built, 'wire', [{ x: 5, y: 2 }], mcfg, bcfg).rejected[0]?.reason).toBe('layerOccupied');
+    expect(isTilePassable(withStructures(W2, [['wire', 3, 3]]), ix(3, 3), mcfg, bcfg)).toBe(true);
+  });
+});
+
+describe('MAP-22/23/27/52 building blueprint cancel, undo and completion', () => {
+  it('MAP-22 a building blueprint is cancelled from any footprint tile, once, in the building slot of the first covering tile', () => {
+    let m = placeBuildingBlueprint(W2, 'bed', { x: 2, y: 2 }, 0, mcfg, bcfg).map; // (2,2)-(2,3)
+    m = placeBlueprints(m, 'floor', [{ x: 2, y: 3 }], mcfg, bcfg).map;
+    m = placeBlueprints(m, 'roof', [{ x: 2, y: 2 }], mcfg, bcfg).map;
+    const r = cancelBlueprints(m, [{ x: 2, y: 3 }, { x: 2, y: 2 }]);
+    expect(r.cancelled.map((b) => [b.kind, b.tile])).toEqual([
+      ['bed', ix(2, 2)],
+      ['floor', ix(2, 3)],
+      ['roof', ix(2, 2)],
+    ]);
+    expect(r.map.blueprints).toEqual({});
+  });
+
+  it('MAP-23 undo cancels the last building blueprint', () => {
+    const m = placeBuildingBlueprint(W2, 'table', { x: 3, y: 3 }, 0, mcfg, bcfg).map;
+    const r = undoLastPlacement(m);
+    expect(r.cancelled.map((b) => b.kind)).toEqual(['table']);
+    expect(r.map.blueprints).toEqual({});
+  });
+
+  it('MAP-25 building blueprints read cost / work / skill hurdle from the building registry', () => {
+    const m = placeBuildingBlueprint(W2, 'table', { x: 3, y: 3 }, 0, mcfg, bcfg).map;
+    const bp = m.blueprints[`building:${ix(3, 3)}`];
+    if (bp === undefined) throw new Error('setup');
+    expect(getMissingCost(bp, bcfg)).toEqual(bcfg.buildings.table.cost);
+    expect(getBlueprintWork(bp, bcfg)).toBe(bcfg.buildings.table.workTicks);
+    expect(getBlueprintSkillHurdle(bp, bcfg)).toBe(bcfg.buildings.table.skillHurdle);
+    const wallBp = placeBlueprints(W2, 'wall', [{ x: 0, y: 0 }], mcfg, bcfg).map.blueprints['building:0'];
+    if (wallBp === undefined) throw new Error('setup');
+    expect(getBlueprintSkillHurdle(wallBp, bcfg)).toBe(bcfg.structures.wall.skillHurdle);
+  });
+
+  it('MAP-27/52 completion adds a building instance and a new occupancy cache; ids count up', () => {
+    const p1 = placeBuildingBlueprint(W2, 'table', { x: 4, y: 4 }, 0, mcfg, bcfg);
+    const done1 = completeBlueprint(p1.map, p1.placed ?? '', bcfg);
+    expect(done1.blueprints).toEqual({});
+    expect(done1.buildingsById).toEqual({
+      1: { id: 1, kind: 'table', anchorTile: ix(4, 4), rotation: 0, enabled: true, state: {} },
+    });
+    expect(done1.nextBuildingSeq).toBe(2);
+    expect(done1.buildingIdByTile).not.toBe(p1.map.buildingIdByTile);
+    expect(W2.buildingIdByTile.every((v) => v === -1)).toBe(true); // input untouched
+    const covered = [ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)];
+    done1.buildingIdByTile.forEach((v, i) => expect(v).toBe(covered.includes(i) ? 1 : -1));
+    expect(done1.structures).toBe(W2.structures);
+    expect(done1.terrain).toBe(W2.terrain);
+
+    const p2 = placeBuildingBlueprint(done1, 'bed', { x: 7, y: 4 }, 1, mcfg, bcfg);
+    const done2 = completeBlueprint(p2.map, p2.placed ?? '', bcfg);
+    expect(done2.buildingsById[2]).toEqual({ id: 2, kind: 'bed', anchorTile: ix(7, 4), rotation: 1, enabled: true, state: {} });
+    expect(done2.buildingIdByTile[ix(8, 4)]).toBe(2);
+    expect(getBuildingAt(done2, ix(5, 5))).toEqual(done2.buildingsById[1]);
+    expect(getBuildingAt(done2, ix(8, 4))?.id).toBe(2);
+    expect(getBuildingAt(done2, ix(0, 0))).toBeNull();
+    expect(getBuildingAt(done2, -1)).toBeNull();
+    // MAP-52: the load-time rebuild equals the incrementally kept cache.
+    expect(computeBuildingIdByTile(done2, bcfg)).toEqual(done2.buildingIdByTile);
+  });
+
+  it('MAP-52 computeBuildingIdByTile rejects unknown kinds, footprints off the grid and overlaps with invalidSave', () => {
+    const bad = (buildingsById: MapState['buildingsById']): MapState => ({ ...W2, buildingsById });
+    const inst = { enabled: true, state: {} } as const;
+    expect(() =>
+      computeBuildingIdByTile(bad({ 1: { ...inst, id: 1, kind: 'nope' as BuildingKindId, anchorTile: 0, rotation: 0 } }), bcfg),
+    ).toThrow('invalidSave');
+    expect(() =>
+      computeBuildingIdByTile(bad({ 1: { ...inst, id: 1, kind: 'table', anchorTile: ix(11, 9), rotation: 0 } }), bcfg),
+    ).toThrow('invalidSave');
+    expect(() =>
+      computeBuildingIdByTile(
+        bad({
+          1: { ...inst, id: 1, kind: 'table', anchorTile: ix(2, 2), rotation: 0 },
+          2: { ...inst, id: 2, kind: 'lamp', anchorTile: ix(3, 3), rotation: 0 },
+        }),
+        bcfg,
+      ),
+    ).toThrow('invalidSave');
+  });
+});
+
+describe('MAP-30/54 buildings: passability, footprints and access tiles', () => {
+  const m = withBuilding(withBuilding(W2, 'table', 4, 4), 'bed', 8, 1, 0);
+
+  it('MAP-30 an impassable building blocks every footprint tile; a passable one (bed) and blueprints do not', () => {
+    for (const t of [ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)]) expect(isTilePassable(m, t, mcfg, bcfg)).toBe(false);
+    expect(isTilePassable(m, ix(8, 1), mcfg, bcfg)).toBe(true);
+    expect(isTilePassable(m, ix(8, 2), mcfg, bcfg)).toBe(true);
+    const bp = placeBuildingBlueprint(W2, 'table', { x: 4, y: 4 }, 0, mcfg, bcfg).map;
+    expect(isTilePassable(bp, ix(4, 4), mcfg, bcfg)).toBe(true);
+  });
+
+  it('MAP-54 access tiles of one tile = its passable 4-neighbours in the order up, left, right, down', () => {
+    expect(getAccessTiles(W2, [ix(3, 3)], mcfg, bcfg)).toEqual([ix(3, 2), ix(2, 3), ix(4, 3), ix(3, 4)]);
+    expect(getAccessTiles(W2, [ix(1, 2)], mcfg, bcfg)).toEqual([ix(1, 1), ix(0, 2), ix(2, 2), ix(1, 3)]); // trees are passable
+    expect(getAccessTiles(W2, [ix(9, 6)], mcfg, bcfg)).toEqual([ix(9, 5), ix(8, 6), ix(10, 6)]); // rock hill below
+    expect(getAccessTiles(W2, [0], mcfg, bcfg)).toEqual([1, 12]);
+  });
+
+  it('MAP-54 access tiles of a footprint: passable tiles around it, outside it, ascending, no duplicates', () => {
+    const blocked = withStructures(m, [['wall', 6, 4]]);
+    expect(getAccessTiles(blocked, getTargetFootprint(blocked, ix(5, 5)), mcfg, bcfg)).toEqual([
+      ix(4, 3),
+      ix(5, 3),
+      ix(3, 4),
+      ix(3, 5),
+      ix(6, 5),
+      ix(4, 6),
+      ix(5, 6),
+    ]);
+  });
+
+  it('MAP-54 target / blueprint footprints', () => {
+    expect(getTargetFootprint(m, ix(5, 5))).toEqual([ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)]);
+    expect(getTargetFootprint(m, ix(0, 0))).toEqual([0]);
+    const bp = placeBuildingBlueprint(W2, 'bed', { x: 2, y: 2 }, 1, mcfg, bcfg).map.blueprints[`building:${ix(2, 2)}`];
+    const wall = placeBlueprints(W2, 'wall', [{ x: 0, y: 0 }], mcfg, bcfg).map.blueprints['building:0'];
+    if (bp === undefined || wall === undefined) throw new Error('setup');
+    expect(getBlueprintFootprint(W2, bp, bcfg)).toEqual([ix(2, 2), ix(3, 2)]);
+    expect(getBlueprintFootprint(W2, wall, bcfg)).toEqual([0]);
+  });
+});
+
+describe('MAP-24/25/26 demolishing buildings', () => {
+  // bed (2,2)-(2,3) over a floor at (2,3); table (5,5)-(6,6)
+  const m = withBuilding(withBuilding(withStructures(W2, [['floor', 2, 3]]), 'bed', 2, 2, 0), 'table', 5, 5);
+
+  it('MAP-24 demolish on any footprint tile is stored on the anchor; a second tile of the same building is alreadyDesignated', () => {
+    const d = designate(m, 'demolish', [{ x: 2, y: 3 }, { x: 2, y: 2 }, { x: 6, y: 6 }], mcfg);
+    expect(d.added).toEqual([ix(2, 2), ix(5, 5)]);
+    expect(d.rejected).toEqual([{ tile: { x: 2, y: 2 }, reason: 'alreadyDesignated' }]);
+    expect(d.map.designations[String(ix(2, 2))]).toEqual({ kind: 'demolish', tile: ix(2, 2), workDone: 0 });
+    expect(d.map.designations[String(ix(2, 3))]).toBeUndefined();
+  });
+
+  it('MAP-25 demolish work of a building = workTicks x workRatio (structures under it are not counted)', () => {
+    const d = designate(m, 'demolish', [{ x: 2, y: 3 }], mcfg).map;
+    expect(getDesignationWork(d, ix(2, 2), mcfg, bcfg)).toBeCloseTo(bcfg.buildings.bed.workTicks * bcfg.demolish.workRatio, 9);
+  });
+
+  it('MAP-26/28 demolishing a building removes only it, refunds floor(cost x refundRatio) and raises its flags', () => {
+    const d = designate(m, 'demolish', [{ x: 2, y: 3 }, { x: 6, y: 5 }], mcfg).map;
+    const bed = completeHarvest(d, ix(2, 2), mcfg, bcfg);
+    expect(bed.yields).toEqual({ wood: Math.floor((bcfg.buildings.bed.cost.wood ?? 0) * bcfg.demolish.refundRatio) });
+    expect(bed.map.structures.floor[ix(2, 3)]).toBe('floor'); // the floor under the bed stays
+    expect(getBuildingAt(bed.map, ix(2, 3))).toBeNull();
+    expect(Object.values(bed.map.buildingsById).map((b) => b.kind)).toEqual(['table']);
+    expect(bed.map.dirtyFlags).toEqual(CLEAN); // passable furniture
+    expect(bed.map.nextBuildingSeq).toBe(m.nextBuildingSeq);
+    const table = completeHarvest(bed.map, ix(5, 5), mcfg, bcfg);
+    expect(table.map.dirtyFlags).toEqual(ALL_DIRTY);
+    expect(table.map.buildingIdByTile.every((v) => v === -1)).toBe(true);
+    expect(table.map.buildingsById).toEqual({});
+  });
+});
+
+describe('MAP-40 room boundaries from buildings', () => {
+  const big = makeMap(blankRows(12, 10));
+  const walls = ring(2, 2, 6, 6).filter((t) => !(t.x === 2 && t.y === 4));
+  const shell = withStructures(
+    big,
+    walls.map((t) => ['wall', t.x, t.y] as [StructureKind, number, number]),
+  );
+
+  it('MAP-40 a wall-embedded cooler / vent closes the wall ring like a wall (OQ-122)', () => {
+    for (const kind of ['cooler', 'vent'] as const) {
+      const room = withBuilding(shell, kind, 2, 4, 3);
+      expect(isTilePassable(room, 4 * 12 + 2, mcfg, bcfg), kind).toBe(false);
+      expect(computeRooms(room, mcfg, bcfg).rooms, kind).toEqual([{ id: 0, tileCount: 16, roofedCount: 0, indoor: false }]);
+    }
+  });
+
+  it('MAP-40 an impassable building that is not a room boundary (table) does not split or shrink the room', () => {
+    const room = withBuilding(withBuilding(shell, 'cooler', 2, 4, 3), 'table', 3, 3);
+    expect(computeRooms(room, mcfg, bcfg).rooms).toEqual([{ id: 0, tileCount: 16, roofedCount: 0, indoor: false }]);
+  });
+});
+
+describe('MAP-60/61 zones', () => {
+  // wall (5,2), table (5,4)-(6,5)
+  const Z = withBuilding(withStructures(W2, [['wall', 5, 2]]), 'table', 5, 4);
+
+  it('MAP-60 isValidZoneSettings', () => {
+    expect(isValidZoneSettings(STOCK)).toBe(true);
+    expect(isValidZoneSettings({ kind: 'stockpile', priority: 'high', allowedCategories: [...ITEM_CATEGORIES], deniedItems: [...ITEM_KIND_IDS] })).toBe(true);
+    expect(isValidZoneSettings({ kind: 'growing', crop: 'rice' })).toBe(true);
+    expect(isValidZoneSettings({ kind: 'growing', crop: null })).toBe(true);
+    for (const bad of [
+      null,
+      'stockpile',
+      { kind: 'farm', crop: null },
+      { ...STOCK, priority: 'urgent' },
+      { ...STOCK, allowedCategories: ['metal'] },
+      { ...STOCK, allowedCategories: 'material' },
+      { ...STOCK, deniedItems: ['gold'] },
+      { kind: 'growing', crop: 'wildBerry' },
+      { kind: 'growing' },
+    ]) {
+      expect(isValidZoneSettings(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('MAP-61 createZone: normalized settings, ascending tiles, rejections in order outOfBounds -> impassable -> notSoil -> zoneOccupied', () => {
+    const settings: ZoneSettings = {
+      kind: 'stockpile',
+      priority: 'high',
+      allowedCategories: ['rawFood', 'material', 'rawFood'],
+      deniedItems: ['wildBerry', 'wood', 'wood'],
+    };
+    const r = createZone(
+      Z,
+      settings,
+      [{ x: 1, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 5, y: 2 }, { x: -1, y: 0 }, { x: 9, y: 7 }, { x: 8, y: 6 }, { x: 6, y: 5 }],
+      mcfg,
+      bcfg,
+    );
+    expect(r.zoneId).toBe(1);
+    expect(r.added).toEqual([1, 0, ix(8, 6)]);
+    expect(r.rejected).toEqual([
+      { tile: { x: 0, y: 0 }, reason: 'zoneOccupied' },
+      { tile: { x: 5, y: 2 }, reason: 'impassable' },
+      { tile: { x: -1, y: 0 }, reason: 'outOfBounds' },
+      { tile: { x: 9, y: 7 }, reason: 'impassable' },
+      { tile: { x: 6, y: 5 }, reason: 'impassable' },
+    ]);
+    expect(r.map.zonesById).toEqual({
+      1: {
+        id: 1,
+        kind: 'stockpile',
+        priority: 'high',
+        allowedCategories: ['material', 'rawFood'],
+        deniedItems: ['wood', 'wildBerry'],
+        tiles: [0, 1, ix(8, 6)],
+      },
+    });
+    expect(r.map.nextZoneSeq).toBe(2);
+    expect(r.map.dirtyFlags).toBe(Z.dirtyFlags);
+    expect(r.map.structures).toBe(Z.structures);
+    expect(r.map.terrain).toBe(Z.terrain);
+    expect(JSON.parse(JSON.stringify(r.map.zonesById))).toEqual(r.map.zonesById);
+  });
+
+  it('MAP-61 growing zones accept soil only; a tile in another zone is zoneOccupied; nothing accepted => no zone', () => {
+    const one = createZone(Z, STOCK, [{ x: 1, y: 0 }, { x: 8, y: 6 }], mcfg, bcfg).map;
+    const r = createZone(one, { kind: 'growing', crop: 'rice' }, [{ x: 8, y: 6 }, { x: 2, y: 0 }, { x: 1, y: 0 }, { x: 5, y: 4 }], mcfg, bcfg);
+    expect(r.zoneId).toBe(2);
+    expect(r.map.zonesById[2]).toEqual({ id: 2, kind: 'growing', crop: 'rice', tiles: [2] });
+    expect(r.rejected.map((x) => x.reason)).toEqual(['notSoil', 'zoneOccupied', 'impassable']);
+    const none = createZone(one, { kind: 'growing', crop: null }, [{ x: 10, y: 6 }, { x: 99, y: 0 }], mcfg, bcfg);
+    expect(none.zoneId).toBeNull();
+    expect(none.added).toEqual([]);
+    expect(none.map).toBe(one);
+  });
+
+  it('MAP-61 addZoneTiles / removeZoneTiles / deleteZone', () => {
+    let m = createZone(Z, STOCK, [{ x: 0, y: 0 }, { x: 1, y: 0 }], mcfg, bcfg).map;
+    m = createZone(m, { kind: 'growing', crop: null }, [{ x: 2, y: 0 }], mcfg, bcfg).map;
+
+    const add = addZoneTiles(m, 1, [{ x: 3, y: 0 }, { x: 2, y: 0 }, { x: 0, y: 0 }], mcfg, bcfg);
+    expect(add.added).toEqual([3]);
+    expect(add.rejected.map((x) => x.reason)).toEqual(['zoneOccupied', 'zoneOccupied']);
+    expect(add.map.zonesById[1]?.tiles).toEqual([0, 1, 3]);
+    expect(addZoneTiles(m, 2, [{ x: 8, y: 6 }], mcfg, bcfg).rejected.map((x) => x.reason)).toEqual(['notSoil']);
+    const unknown = addZoneTiles(m, 99, [{ x: 4, y: 0 }], mcfg, bcfg);
+    expect(unknown).toEqual({ map: m, added: [], rejected: [] });
+    expect(unknown.map).toBe(m);
+
+    const rem = removeZoneTiles(add.map, 1, [{ x: 1, y: 0 }, { x: 7, y: 7 }]);
+    expect(rem.removed).toEqual([1]);
+    expect(rem.deleted).toBe(false);
+    expect(rem.map.zonesById[1]?.tiles).toEqual([0, 3]);
+    const last = removeZoneTiles(rem.map, 2, [{ x: 2, y: 0 }]);
+    expect(last.deleted).toBe(true);
+    expect(last.map.zonesById[2]).toBeUndefined();
+    expect(removeZoneTiles(rem.map, 1, [{ x: 9, y: 9 }]).map).toBe(rem.map);
+    expect(removeZoneTiles(rem.map, 99, [{ x: 0, y: 0 }])).toEqual({ map: rem.map, removed: [], deleted: false });
+
+    const del = deleteZone(rem.map, 1);
+    expect(Object.keys(del.zonesById)).toEqual(['2']);
+    expect(deleteZone(del, 1)).toBe(del);
+    expect(del.nextZoneSeq).toBe(3); // ids are never reused
   });
 });

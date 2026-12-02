@@ -10,7 +10,16 @@
  */
 
 import type { ZoomPresetId } from '../data/viewConfig';
-import type { DesignationKind, MapObjectId, ResourceId, StructureKind, TerrainId } from '../sim/map/types';
+import type { ItemKindId } from '../sim/items/types';
+import type {
+  BlueprintKind,
+  BuildingKindId,
+  DesignationKind,
+  MapObjectId,
+  MapState,
+  StructureKind,
+  TerrainId,
+} from '../sim/map/types';
 import type { ColonistId, LifeState, Vec2, WorldState } from '../sim/world/types';
 
 // ---------------------------------------------------------------------------
@@ -188,7 +197,7 @@ export interface ColonistLook {
   readonly index: number;
   readonly activity: ColonistActivity;
   /** Resource carried right now, or null. */
-  readonly carrying: ResourceId | null;
+  readonly carrying: ItemKindId | null;
   readonly life: LifeState;
   readonly selected: boolean;
 }
@@ -208,6 +217,8 @@ export interface VisualRegistry {
   readonly terrain: Readonly<Record<TerrainId, TileDrawer>>;
   /** Layer 2 — completed floor structure. */
   readonly floor: TileDrawer;
+  /** Layer 2 — completed power wire (MAP-55), drawn over floors. */
+  readonly wire: TileDrawer;
   /** Layer 2 — tint of a tile that belongs to an indoor room (MAP-40). */
   readonly indoorRoom: TileDrawer;
   /** Layer 3 — shadows. */
@@ -224,14 +235,22 @@ export interface VisualRegistry {
    * names structure ids itself; every building-layer kind of `buildConfig` must have an entry.
    */
   readonly buildings: Readonly<Partial<Record<StructureKind, TileDrawer>>>;
+  /**
+   * Layer 4 (depth sorted, at the footprint's bottom row) — a completed building (MAP-51) covering the `w` x `h`
+   * tiles from its anchor (x, y) (rotated size). One drawer for every kind (placeholder visuals until W2-1~5).
+   */
+  readonly facility: (env: DrawEnv, x: number, y: number, w: number, h: number, kind: BuildingKindId) => void;
   /** Layer 4 (depth sorted) — ground item stack. */
-  readonly groundItem: (env: DrawEnv, x: number, y: number, resource: ResourceId, amount: number) => void;
+  readonly groundItem: (env: DrawEnv, x: number, y: number, itemKind: ItemKindId, amount: number) => void;
   /** Layer 4 (depth sorted) — colonist at its interpolated position. */
   readonly colonist: (env: DrawEnv, pos: Vec2, look: ColonistLook) => void;
   /** Layer 5 — completed roof (drawn faintly over everything). */
   readonly roof: TileDrawer;
-  /** Layer 5 — blueprint; progress = workDone / required work, 0..1. */
-  readonly blueprint: (env: DrawEnv, x: number, y: number, kind: StructureKind, progress: number) => void;
+  /**
+   * Layer 5 — blueprint on one tile; progress = workDone / required work, 0..1. A building blueprint is drawn on every
+   * tile of its footprint.
+   */
+  readonly blueprint: (env: DrawEnv, x: number, y: number, kind: BlueprintKind, progress: number) => void;
   /** Layer 5 — harvest / demolish designation marker. */
   readonly designation: Readonly<Record<DesignationKind, TileDrawer>>;
   /** Layer 5 — two-step build preview (green = valid, red = invalid). */
@@ -268,6 +287,38 @@ export interface RenderFrame {
   readonly dpr: number;
   readonly overlay: OverlayState;
   readonly timeMs: number;
+}
+
+// ---------------------------------------------------------------------------
+// Static terrain cache (src/render/terrainCache.ts, ARCH-16, W2-0)
+// ---------------------------------------------------------------------------
+
+/** An offscreen drawing surface (a canvas) made by the app layer. */
+export interface CacheSurface {
+  readonly ctx: CanvasRenderingContext2D;
+  /** What `drawImage` reads (the surface canvas). */
+  readonly image: CanvasImageSource;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+/** Creates a surface of the given pixel size (DOM / OffscreenCanvas lives in the app layer). */
+export type CacheSurfaceFactory = (widthPx: number, heightPx: number) => CacheSurface;
+
+/**
+ * Pre-drawn terrain + completed floors of the whole map on one surface at `pxPerTile` cache px per tile, drawn
+ * through a cache Projection (createCacheProjection) with the registry's `terrain` / `floor` drawers.
+ */
+export interface TerrainCache {
+  readonly pxPerTile: number;
+  /**
+   * The surface for `map` drawn with `registry`. It is (re)drawn only when one of these changed since the last call:
+   * `map.terrain` reference, `map.structures.floor` reference, map width / height, `registry.terrain` /
+   * `registry.floor` reference. A size change makes a new surface through the factory.
+   */
+  surfaceFor(map: MapState, registry: VisualRegistry): CacheSurface;
+  /** Number of times a surface has been drawn so far (diagnostics / tests). */
+  buildCount(): number;
 }
 
 /** Fixed depth layers (ARCH-16), drawn in this order. */

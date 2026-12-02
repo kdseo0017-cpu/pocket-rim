@@ -1,17 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import { MOVEMENT_CONFIG } from '../../data/movementConfig';
+import { ITEM_CONFIG } from '../../data/itemConfig';
 import { WORK_CONFIG } from '../../data/workConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../../data/worldConfig';
 import { createHealthState, evaluateHealth, getCapacities } from '../health';
 import type { BodyPartId } from '../health';
-import { blueprintKey, completeHarvest, computeRooms, generateMap, getRuinClusterTiles, getTileSpeed, toIndex, toTilePos } from '../map';
-import type { MapState, ResourceId, StructureKind, TileIndex, TilePos } from '../map';
+import type { ItemKindId } from '../items/types';
+import {
+  addBlueprintWork,
+  addDelivery,
+  blueprintKey,
+  completeBlueprint,
+  completeHarvest,
+  createZone,
+  computeRooms,
+  generateMap,
+  getBuildingFootprint,
+  getRuinClusterTiles,
+  getTileSpeed,
+  isTilePassable,
+  placeBuildingBlueprint,
+  toIndex,
+  toTilePos,
+} from '../map';
+import type { DirtyFlags, MapState, StructureKind, TileIndex, TilePos } from '../map';
+import { computeRegions } from '../pathfinding';
 import { createRngStreams, nextInt } from '../rng';
 import * as worldModule from './index';
 import {
+  appendEventLog,
   buildNav,
   createWorld,
   decodeRle,
+  depositToStorage,
   deserializeSave,
   encodeRle,
   fillSaveDefaults,
@@ -19,6 +40,7 @@ import {
   getGameTime,
   getMoveSpeed,
   getWorkSpeed,
+  isHourlyDue,
   migrateSave,
   removeColonist,
   serializeWorld,
@@ -26,8 +48,8 @@ import {
   stepWorld,
   ticksPerGameDay,
 } from './index';
-import { CURRENT_SCHEMA_VERSION, SKILL_IDS, WORK_TYPE_IDS } from './types';
-import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldApi, WorldState } from './types';
+import { CURRENT_SCHEMA_VERSION, HOURLY_BUCKET_IDS, SKILL_IDS, WORK_TYPE_IDS } from './types';
+import type { ColonistId, SimCommand, SimConfig, SimEvent, SimEventDraft, WorkPriorities, WorldApi, WorldState } from './types';
 /**
  * A real week-1 save (ARCH-13 regression, PR #11 independent review): `JSON.stringify(serializeWorld(w))` written by
  * the week-1 release code (commit f4aa9f6 = PR #9 merge: schema v1, 56x56 map, caches included, no
@@ -36,6 +58,16 @@ import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldApi, WorldS
  * Keep it byte-for-byte; never regenerate it with current code.
  */
 import WEEK1_V1_SAVE from './fixtures/week1-v1-save.json';
+/**
+ * A real week-1.5 v3 save (W2-0 regression): `exportSaveJson(world)` (src/save/transfer.ts) written by the PR-D release
+ * code (commit 4f1ff34 = PR #15 merge: schema v3, 160x120 map, RLE / sparse layers, `seed`, `gridDirty`, ground items
+ * with `resource`, no wire / buildings / zones / event ids) for `createWorld(20261202)` driven headlessly like a
+ * player: a 5x5 walled room with a door and floors east of the hatch, 4 trees chopped and 3 rocks mined, +120 stone
+ * +30 wood, speed 6x; after 4,500 ticks roofs over the room, 4 more trees, 2 ruin tiles and a 3-wall line north-west,
+ * c3 arm damage; saved at tick 4920 mid-work (3 blueprints, 6 designations, 2 harvest jobs + 1 build job working).
+ * Keep it byte-for-byte; never regenerate it with current code.
+ */
+import WEEK1_5_V3_SAVE from './fixtures/week1_5-v3-save.json';
 /**
  * A real week-1.5 save (PR-D regression): `exportSaveJson(world)` (src/save/transfer.ts) written by the 1.5-week
  * release code (commit dfadfb2 = PR #14 merge: schema v2, 128x128 map, caches dropped, array layers, no `seed`) for
@@ -143,25 +175,45 @@ function withPriorities(w: WorldState, patch: Partial<WorkPriorities>, ids: read
   return { ...w, workPrioritiesById };
 }
 
-function withItem(w: WorldState, resource: ResourceId, amount: number, tile: TileIndex): WorldState {
+function withItem(
+  w: WorldState,
+  itemKind: ItemKindId,
+  amount: number,
+  tile: TileIndex,
+  freshness: number | null = null,
+): WorldState {
   const id = `i${w.nextItemSeq}`;
   return {
     ...w,
-    items: { ...w.items, [id]: { id, seq: w.nextItemSeq, resource, amount, tile } },
+    items: { ...w.items, [id]: { id, seq: w.nextItemSeq, itemKind, amount, tile, freshness } },
     nextItemSeq: w.nextItemSeq + 1,
   };
 }
+
+const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
+const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true };
 
 /** Writes completed structures directly (test setup). dirty=false also rebuilds rooms + nav. */
 function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly TilePos[], dirty: boolean): WorldState {
   const layer = cfg.build.structures[kind].layer;
   const arr = [...w.map.structures[layer]];
   for (const t of tiles) arr[idxOf(t)] = kind;
-  let map: MapState = { ...w.map, structures: { ...w.map.structures, [layer]: arr }, gridDirty: dirty };
+  let map: MapState = {
+    ...w.map,
+    structures: { ...w.map.structures, [layer]: arr },
+    dirtyFlags: dirty ? ALL_DIRTY : CLEAN,
+  };
   if (dirty) return { ...w, map };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
   return { ...w, map, nav: buildNav(map, cfg) };
 }
+
+/** Events without their WLD-18 ids (for comparing event contents). */
+const noIds = (events: readonly SimEvent[]): SimEventDraft[] =>
+  events.map((e) => {
+    const { id: _id, ...rest } = e;
+    return rest as SimEventDraft;
+  });
 
 const eventsOf = <K extends SimEvent['kind']>(events: readonly SimEvent[], kind: K): Extract<SimEvent, { kind: K }>[] =>
   events.filter((e): e is Extract<SimEvent, { kind: K }> => e.kind === kind);
@@ -195,6 +247,8 @@ describe('world module surface', () => {
     const api: WorldApi = worldModule;
     expect(typeof api.stepWorld).toBe('function');
     expect(typeof api.deserializeSave).toBe('function');
+    expect(typeof api.isHourlyDue).toBe('function');
+    expect(typeof api.depositToStorage).toBe('function');
   });
 });
 
@@ -231,6 +285,17 @@ describe('config spec values', () => {
     expect(WORK_CONFIG.minWorkSpeed).toBe(0.1);
   });
 
+  it('[T] W2-0 hourly bucket offsets and event log retention (director W2-0 table, 2026-12-02)', () => {
+    expect(WORLD_CONFIG.hourlyOffsets).toEqual({ power: 0, temp: 75, food: 150, needsMood: 225, storyteller: 300 });
+    expect(Object.keys(WORLD_CONFIG.hourlyOffsets).sort()).toEqual([...HOURLY_BUCKET_IDS].sort());
+    const offsets = HOURLY_BUCKET_IDS.map((b) => WORLD_CONFIG.hourlyOffsets[b]);
+    expect(new Set(offsets).size).toBe(offsets.length);
+    for (const o of offsets) expect(Number.isInteger(o) && o >= 0 && o < WORLD_CONFIG.ticksPerGameHour).toBe(true);
+    expect(WORLD_CONFIG.eventLog).toEqual({ maxEntries: 200, maxAgeHours: 24 });
+    expect(WORLD_CONFIG.eventLog.maxAgeHours * WORLD_CONFIG.ticksPerGameHour).toBe(9000);
+    expect(SIM_CONFIG.item).toBe(ITEM_CONFIG);
+  });
+
   it('OQ-105 work speed table = 0.20 + 0.16 x level (11 entries)', () => {
     expect(WORK_CONFIG.skillSpeedByLevel.length).toBe(11);
     WORK_CONFIG.skillSpeedByLevel.forEach((v, level) => expect(v).toBeCloseTo(0.2 + 0.16 * level, 12));
@@ -256,9 +321,12 @@ describe('WLD-20 world creation', () => {
       for (const wt of WORK_TYPE_IDS) expect(W0.workPrioritiesById[id]?.[wt]).toBe(WORK_CONFIG.defaultPriority);
     }
     expect(W0.storage).toEqual(WORLD_CONFIG.startingStorage);
+    expect(W0.storageFreshness).toEqual({});
     expect(W0.items).toEqual({});
     expect(W0.reservations).toEqual({});
-    expect(W0.map.gridDirty).toBe(false);
+    expect(W0.nextEventSeq).toBe(1);
+    expect(W0.eventLog).toEqual([]);
+    expect(W0.map.dirtyFlags).toEqual(CLEAN);
     expect(W0.map.rooms).toEqual([]);
     expect(W0.nav).toEqual(buildNav(W0.map, cfg));
   });
@@ -295,10 +363,11 @@ describe('WLD-20 world creation', () => {
     }
   });
 
-  it('WLD-20 deterministic per seed, plain JSON', () => {
+  it('WLD-20/80 deterministic per seed; the saved state is plain JSON', () => {
     expect(createWorld(SEED, cfg)).toEqual(W0);
     expect(createWorld(SEED + 1, cfg).map.objects).not.toEqual(W0.map.objects);
-    expect(JSON.parse(JSON.stringify(W0))).toEqual(W0);
+    const save = serializeWorld(W0);
+    expect(JSON.parse(JSON.stringify(save))).toEqual(save);
   });
 });
 
@@ -328,7 +397,7 @@ describe('WLD-21/22 entity helpers', () => {
     expect(r.colonistIds).toEqual(['c2', 'c3']);
     for (const table of TABLES) expect(r[table]).not.toHaveProperty('c1');
     expect(r.reservations).toEqual({});
-    expect(Object.values(r.items).map((i) => [i.resource, i.amount])).toEqual([['stone', WALL_STONE]]);
+    expect(Object.values(r.items).map((i) => [i.itemKind, i.amount, i.freshness])).toEqual([['stone', WALL_STONE, null]]);
     expect(removeColonist(w, 'c99')).toBe(w);
   });
 
@@ -361,7 +430,7 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
   it('WLD-10/13 one step = one tick; events carry the simulated tick and a cause key', () => {
     const r = step(W0, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), { x: -1, y: 0 }] }]);
     expect(r.world.tick).toBe(1);
-    expect(r.events.slice(0, 2)).toEqual([
+    expect(noIds(r.events.slice(0, 2))).toEqual([
       { tick: 0, kind: 'blueprintPlaced', causeKey: 'labor', payload: { structure: 'wall', ...at(2, 0) } },
       {
         tick: 0,
@@ -371,7 +440,7 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
       },
     ]);
     const r2 = step(r.world, [{ type: 'designateHarvest', designation: 'mine', tiles: [at(1, 1)] }]);
-    expect(r2.events[0]).toEqual({
+    expect(noIds(r2.events)[0]).toEqual({
       tick: 1,
       kind: 'designationRejected',
       causeKey: 'labor',
@@ -398,7 +467,7 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
     expect(step(W0, [{ type: 'setSpeed', speed: 6 }]).world.speed).toBe(6);
     const bad = step(W0, [{ type: 'setSpeed', speed: 2 }]);
     expect(bad.world.speed).toBe(W0.speed);
-    expect(bad.events).toEqual([
+    expect(noIds(bad.events)).toEqual([
       { tick: 0, kind: 'commandRejected', causeKey: 'system', payload: { command: 'setSpeed', reason: 'invalidSpeed' } },
     ]);
     const cmds: SimCommand[] = [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }];
@@ -436,6 +505,9 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
     expect(r.world.healthById).toBe(W0.healthById);
     expect(r.world.storage).toBe(W0.storage);
     expect(r.world.reservations).toBe(W0.reservations);
+    expect(r.world.eventLog).toBe(W0.eventLog);
+    expect(r.world.storageFreshness).toBe(W0.storageFreshness);
+    expect(r.world.nextEventSeq).toBe(W0.nextEventSeq);
   });
 });
 
@@ -484,14 +556,14 @@ describe('WLD-30~33/52 movement', () => {
     for (const goal of [{ x: HATCH.x + 0.5, y: HATCH.y }, { x: HATCH.x, y: Number.NaN }]) {
       expect(reasons(W0, { type: 'moveColonist', colonistId: 'c1', ...goal })).toMatchObject({ reason: 'outOfBounds' });
     }
-    // stale nav (gridDirty, before the stage-2 rebuild): start and goal both still in no region (-1) -> not connected
+    // stale nav (dirty flags, before the stage-2 rebuild): start and goal both still in no region (-1) -> not connected
     const walled = withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false);
     const building = [...walled.map.structures.building];
     building[idxOf(at(2, 0))] = null;
     building[idxOf(at(3, 0))] = null;
     const stale: WorldState = {
       ...walled,
-      map: { ...walled.map, structures: { ...walled.map.structures, building }, gridDirty: true },
+      map: { ...walled.map, structures: { ...walled.map.structures, building }, dirtyFlags: ALL_DIRTY },
       positionById: { ...walled.positionById, c1: centerOf(at(2, 0)) },
     };
     expect(stale.nav.regionByTile[idxOf(at(2, 0))]).toBe(-1);
@@ -532,7 +604,7 @@ describe('WLD-30~33/52 movement', () => {
     const up = { x: t.x, y: t.y - 1 };
     expect(r.world.positionById.c3).toEqual(centerOf(up));
     expect(r.world.jobById.c3).toBeNull();
-    expect(Object.values(r.world.items).map((i) => [i.resource, i.amount, i.tile])).toEqual([['steel', 3, idxOf(up)]]);
+    expect(Object.values(r.world.items).map((i) => [i.itemKind, i.amount, i.tile])).toEqual([['steel', 3, idxOf(up)]]);
   });
 });
 
@@ -548,7 +620,7 @@ describe('WLD-40~44 reservations and job selection', () => {
       amount: WALL_STONE,
       stage: 'toSite',
     });
-    expect(r.world.carryById.c1).toEqual({ resource: 'stone', amount: WALL_STONE });
+    expect(r.world.carryById.c1).toEqual({ itemKind: 'stone', amount: WALL_STONE, freshness: null });
     expect(r.world.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone - WALL_STONE);
     expect(r.world.jobById.c2).toBeNull();
     expect(r.world.jobById.c3).toBeNull();
@@ -569,7 +641,7 @@ describe('WLD-40~44 reservations and job selection', () => {
     const far = W0.map.objects.findIndex(
       (o, i) =>
         o === null &&
-        W0.nav.passable[i] === true &&
+        W0.nav.passable[i] === 1 &&
         manhattan(i, W0.map.hatchIndex) > dTree &&
         manhattan(i, W0.map.hatchIndex) <= dTree + 6,
     );
@@ -602,7 +674,7 @@ describe('WLD-40~44 reservations and job selection', () => {
       { type: 'debugAddResource', resource: 'stone', amount: 3 - WORLD_CONFIG.startingStorage.stone },
       { type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] },
     ]);
-    expect(r.world.carryById.c1).toEqual({ resource: 'stone', amount: 3 });
+    expect(r.world.carryById.c1).toEqual({ itemKind: 'stone', amount: 3, freshness: null });
     expect(r.world.storage.stone).toBe(0);
     expect(r.world.jobById.c2).toBeNull();
   });
@@ -618,14 +690,14 @@ describe('WLD-40~44 reservations and job selection', () => {
     const noWood = stepWorld(W0, [{ type: 'debugAddResource', resource: 'wood', amount: -1000 }], mixed).world;
     const r = stepWorld(noWood, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] }], mixed);
     expect(r.world.jobById.c1).toMatchObject({ kind: 'deliver', resource: 'stone', amount: 5 });
-    expect(r.world.carryById.c1).toEqual({ resource: 'stone', amount: 5 });
+    expect(r.world.carryById.c1).toEqual({ itemKind: 'stone', amount: 5, freshness: null });
   });
 
   it('WLD-44 hauling takes at most carryCapacity and leaves the rest', () => {
     const tile = idxOf(at(2, 0));
     const w = withItem(W0, 'stone', WORK_CONFIG.carryCapacity + 25, tile);
     const r = runUntil(w, (cur) => cur.carryById.c1 !== null, 100);
-    expect(r.world.carryById.c1).toEqual({ resource: 'stone', amount: WORK_CONFIG.carryCapacity });
+    expect(r.world.carryById.c1).toEqual({ itemKind: 'stone', amount: WORK_CONFIG.carryCapacity, freshness: null });
     expect(Object.values(r.world.items).map((i) => [i.amount, i.tile])).toEqual([[25, tile]]);
   });
 
@@ -670,7 +742,7 @@ describe('WLD-45~50 work loop', () => {
     }
     expect((harvest[0]?.tick ?? 0) - workStart).toBe(ticks);
     const woodYield = cfg.map.objects.tree.harvest?.yield.wood ?? 0;
-    expect(eventsOf(r.events, 'itemsStored')[0]?.payload).toMatchObject({ resource: 'wood', amount: woodYield });
+    expect(eventsOf(r.events, 'itemsStored')[0]?.payload).toMatchObject({ itemKind: 'wood', amount: woodYield });
     expect(r.world.storage.wood).toBe(WORLD_CONFIG.startingStorage.wood + woodYield);
     expect(r.world.map.objects[idxOf(tree)]).toBeNull();
     expect(r.world.map.designations).toEqual({});
@@ -691,8 +763,8 @@ describe('WLD-45~50 work loop', () => {
     expect(r.world.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone - WALL_STONE);
     expect(r.world.reservations).toEqual({});
     // WLD-70 stage 6: the completing tick already returns a clean world with fresh caches.
-    expect(r.world.map.gridDirty).toBe(false);
-    expect(r.world.nav.passable[idxOf(t)]).toBe(false);
+    expect(r.world.map.dirtyFlags).toEqual(CLEAN);
+    expect(r.world.nav.passable[idxOf(t)]).toBe(0);
     expect(r.world.nav.regionByTile[idxOf(t)]).toBe(-1);
     expect(r.world.nav).toEqual(buildNav(r.world.map, cfg));
     const rooms = computeRooms(r.world.map, cfg.map, cfg.build);
@@ -703,10 +775,10 @@ describe('WLD-45~50 work loop', () => {
   it('WLD-70 a world that enters a tick dirty is rebuilt in stage 2', () => {
     const t = at(2, 0);
     const dirty = withBuilt(W0, 'wall', [t], true);
-    expect(dirty.nav.passable[idxOf(t)]).toBe(true);
+    expect(dirty.nav.passable[idxOf(t)]).toBe(1);
     const next = step(dirty).world;
-    expect(next.map.gridDirty).toBe(false);
-    expect(next.nav.passable[idxOf(t)]).toBe(false);
+    expect(next.map.dirtyFlags).toEqual(CLEAN);
+    expect(next.nav.passable[idxOf(t)]).toBe(0);
     expect(next.nav).toEqual(buildNav(next.map, cfg));
   });
 
@@ -721,7 +793,7 @@ describe('WLD-45~50 work loop', () => {
       ] : []);
       w = r.world;
       if (r.events.some((e) => e.kind === 'harvestCompleted' || e.kind === 'structureCompleted')) sawCompletion = true;
-      expect(w.map.gridDirty).toBe(false);
+      expect(w.map.dirtyFlags).toEqual(CLEAN);
     }
     expect(sawCompletion).toBe(true);
     expect(w.nav).toEqual(buildNav(w.map, cfg));
@@ -811,7 +883,7 @@ describe('WLD-32/48/49/51 second leg unreachable after the first leg (regression
   it('haul: an item on the hatch tile is still stored without moving', () => {
     const w = withItem(idleOthers, 'steel', 3, W0.map.hatchIndex);
     const r = runUntil(w, (_cur, ev) => eventsOf(ev, 'itemsStored').length > 0, 5);
-    expect(eventsOf(r.events, 'itemsStored')[0]?.payload).toEqual({ resource: 'steel', amount: 3, colonistId: 'c1' });
+    expect(eventsOf(r.events, 'itemsStored')[0]?.payload).toEqual({ itemKind: 'steel', amount: 3, colonistId: 'c1' });
     expect(r.world.positionById.c1).toEqual(centerOf(HATCH));
     expect(r.world.storage.steel).toBe((W0.storage.steel ?? 0) + 3);
     expect(r.world.items).toEqual({});
@@ -824,7 +896,7 @@ describe('WLD-51 reservation release invariant', () => {
   const carrying = step(W0, [place]).world;
   const stoneItems = (w: WorldState): [number, number][] =>
     Object.values(w.items)
-      .filter((i) => i.resource === 'stone')
+      .filter((i) => i.itemKind === 'stone')
       .map((i) => [i.amount, i.tile]);
 
   it('WLD-51/61 incapacitation releases reservations and drops the carried stack', () => {
@@ -836,7 +908,7 @@ describe('WLD-51 reservation release invariant', () => {
     expect(r.world.carryById.c1).toBeNull();
     expect(r.world.reservations).toEqual({});
     expect(stoneItems(r.world)).toEqual([[WALL_STONE, tileOfColonist(r.world, 'c1')]]);
-    expect(eventsOf(r.events, 'colonistIncapacitated')).toEqual([
+    expect(noIds(eventsOf(r.events, 'colonistIncapacitated'))).toEqual([
       { tick: 1, kind: 'colonistIncapacitated', causeKey: 'injury', payload: { colonistId: 'c1', causes: ['legDestroyed'] } },
     ]);
     const next = step(r.world).world;
@@ -916,7 +988,7 @@ describe('WLD-60 bleeding', () => {
   });
 });
 
-describe('WLD-80~84 save schema v3', () => {
+describe('WLD-80~85 save schema v4', () => {
   /** Director budget for one save (PR-D, 2026-12-02): serialized JSON <= 150KB for a late-game base on 160x120. */
   const SAVE_BUDGET_BYTES = 150_000;
   const busy = (): WorldState =>
@@ -948,31 +1020,99 @@ describe('WLD-80~84 save schema v3', () => {
     });
     return out;
   };
-  /** The v3 saved form of a plain (array-layer) map, built from the oracles. */
+  /** The saved (v3 / v4) form of a plain (array-layer) map, built from the oracles: every structure layer present. */
   const compactMapOracle = (map: JsonRecord): JsonRecord => {
     const structures = map.structures as Record<string, unknown[]>;
     const out: JsonRecord = {
       ...map,
       terrain: rleOracle(map.terrain as unknown[]),
       objects: rleOracle(map.objects as unknown[]),
-      structures: {
-        building: sparseOracle(structures.building ?? []),
-        floor: sparseOracle(structures.floor ?? []),
-        roof: sparseOracle(structures.roof ?? []),
-      },
+      structures: Object.fromEntries(Object.entries(structures).map(([layer, cells]) => [layer, sparseOracle(cells)])),
     };
     delete out.roomIdByTile;
     delete out.rooms;
+    delete out.buildingIdByTile;
     return out;
   };
-  /** A world shaped like an older save: no `seed`, plain array layers (v2) or full world (v1). */
-  const legacyWorld = (w: WorldState, version: 1 | 2): JsonRecord => {
+  const mapValues = (record: unknown, f: (v: JsonRecord) => unknown): JsonRecord =>
+    Object.fromEntries(Object.entries(record as Record<string, JsonRecord>).map(([k, v]) => [k, f(v)]));
+  /**
+   * WLD-85 test-side oracle: the v4 form of a v3 saved world (independent of the implementation). gridDirty ->
+   * dirtyFlags, + wire layer / buildings / zones, blueprint rotation 0, item `resource` -> `itemKind` + freshness null,
+   * + storageFreshness / nextEventSeq / eventLog.
+   */
+  const v4WorldOracle = (w3: JsonRecord): JsonRecord => {
+    const map: JsonRecord = { ...(w3.map as JsonRecord) };
+    const g = map.gridDirty === true;
+    delete map.gridDirty;
+    map.dirtyFlags = { nav: g, room: g, power: g };
+    map.structures = { ...(map.structures as JsonRecord), wire: {} };
+    map.buildingsById = {};
+    map.nextBuildingSeq = 1;
+    map.zonesById = {};
+    map.nextZoneSeq = 1;
+    map.blueprints = mapValues(map.blueprints, (b) => ({ ...b, rotation: 0 }));
+    const toItem = (stack: JsonRecord): JsonRecord => {
+      const { resource, ...rest } = stack;
+      return { ...rest, itemKind: resource, freshness: null };
+    };
+    return {
+      ...w3,
+      map,
+      items: mapValues(w3.items, toItem),
+      carryById: mapValues(w3.carryById, (c) => (c === null ? null : toItem(c))),
+      storageFreshness: {},
+      nextEventSeq: 1,
+      eventLog: [],
+    };
+  };
+  /** The world as an older save restores it: no event history (v4 adds the log empty, WLD-85). */
+  const withoutEventLog = (w: WorldState): WorldState => ({ ...w, eventLog: [], nextEventSeq: 1 });
+  /**
+   * A week-1-feature world shaped like an older save (test-side downgrade of the v4 fields): v3 = compact layers +
+   * seed, v2 = array layers without seed / caches, v1 = the full week-1 world with plain-array caches.
+   */
+  const legacyWorld = (w: WorldState, version: 1 | 2 | 3): JsonRecord => {
     const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
+    delete world.storageFreshness;
+    delete world.nextEventSeq;
+    delete world.eventLog;
+    const toResource = (stack: JsonRecord): JsonRecord => {
+      const { itemKind, freshness: _f, ...rest } = stack;
+      return { ...rest, resource: itemKind };
+    };
+    world.items = mapValues(world.items, toResource);
+    world.carryById = mapValues(world.carryById, (c) => (c === null ? null : toResource(c)));
+    const map = world.map;
+    const flags = w.map.dirtyFlags;
+    delete map.dirtyFlags;
+    map.gridDirty = flags.nav || flags.room || flags.power;
+    for (const key of ['buildingsById', 'nextBuildingSeq', 'buildingIdByTile', 'zonesById', 'nextZoneSeq']) delete map[key];
+    const structures = { ...(map.structures as JsonRecord) };
+    delete structures.wire;
+    map.structures = structures;
+    map.blueprints = mapValues(map.blueprints, (b) => {
+      const { rotation: _r, ...rest } = b;
+      return rest;
+    });
+    map.roomIdByTile = Array.from(w.map.roomIdByTile);
+    world.nav = {
+      width: w.nav.width,
+      height: w.nav.height,
+      passable: Array.from(w.nav.passable, (p) => p === 1),
+      moveCost: Array.from(w.nav.moveCost),
+      regionByTile: Array.from(w.nav.regionByTile),
+    };
+    if (version === 3) {
+      delete world.nav;
+      world.map = compactMapOracle(map);
+      return world;
+    }
     delete world.seed;
     if (version === 2) {
       delete world.nav;
-      delete world.map.roomIdByTile;
-      delete world.map.rooms;
+      delete map.roomIdByTile;
+      delete map.rooms;
     }
     return world;
   };
@@ -997,7 +1137,7 @@ describe('WLD-80~84 save schema v3', () => {
         roof[i] = 'roof';
       }
     }
-    const map: MapState = { ...w.map, structures: { building, floor, roof } };
+    const map: MapState = { ...w.map, structures: { ...w.map.structures, building, floor, roof } };
     const withRooms: MapState = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
     w = { ...w, map: withRooms, nav: buildNav(withRooms, cfg) };
     while (w.colonistIds.length < 8) {
@@ -1006,25 +1146,34 @@ describe('WLD-80~84 save schema v3', () => {
     for (let k = 0; k < 60; k++) w = withItem(w, RESOURCE_ORDER[k % RESOURCE_ORDER.length] ?? 'wood', 75, idxOf(at(-30 + k, 40)));
     return w;
   };
-  const RESOURCE_ORDER: readonly ResourceId[] = ['wood', 'stone', 'steel', 'parts'];
+  const RESOURCE_ORDER: readonly ItemKindId[] = ['wood', 'stone', 'steel', 'parts'];
 
-  it('WLD-81 serializeWorld v3: caches dropped, terrain / objects run-length encoded, structures sparse, the rest unchanged', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(3);
-    const built = withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false);
-    const before = json(built);
+  it('WLD-81/85 serializeWorld v4: caches dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(4);
+    const built = withBuilt(
+      withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
+      'wire',
+      [at(3, 0), at(4, 0)],
+      false,
+    );
+    const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(3);
+    expect(save.schemaVersion).toBe(4);
     const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
     delete expected.nav;
-    expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle(expected.map) });
+    // The TypedArray caches become plain objects through JSON; the oracle needs the plain-array layers only.
+    expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle({ ...expected.map, structures: json(built.map.structures) }) });
     expect(save.world.seed).toBe(SEED);
     expect('nav' in save.world).toBe(false);
     expect('roomIdByTile' in save.world.map).toBe(false);
+    expect('buildingIdByTile' in save.world.map).toBe(false);
     expect('rooms' in save.world.map).toBe(false);
     expect(save.world.map.structures.building).toEqual({ [String(idxOf(at(2, 0)))]: 'wall', [String(idxOf(at(3, 0)))]: 'wall' });
+    expect(save.world.map.structures.wire).toEqual({ [String(idxOf(at(3, 0)))]: 'wire', [String(idxOf(at(4, 0)))]: 'wire' });
     expect(Object.keys(save.world.map.structures.roof).map(Number)).toEqual([idxOf(at(2, 1)), idxOf(at(3, 1))]);
+    expect(save.world.map.dirtyFlags).toEqual(CLEAN);
     // Pure: the input still has its caches and array layers.
-    expect(json(built)).toEqual(before);
+    expect(serializeWorld(built)).toEqual(before);
     expect(built.nav).toEqual(buildNav(built.map, cfg));
   });
 
@@ -1103,16 +1252,20 @@ describe('WLD-80~84 save schema v3', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82 v1 and v2 saves (no seed) migrate along v1 -> v2 -> v3, recover the seed and load identically', () => {
-    const w = busy();
-    for (const version of [1, 2] as const) {
+  it('WLD-82/85 v1, v2 and v3 saves migrate along v1 -> v2 -> v3 -> v4, recover the seed and load identically', () => {
+    // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history.
+    const w = run(W0, 3, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0), at(4, 0), at(5, 0), at(6, 0)] }]).world;
+    expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
+    expect(w.colonistIds.some((id) => w.carryById[id] !== null)).toBe(true);
+    expect(w.eventLog.length).toBeGreaterThan(0);
+    for (const version of [1, 2, 3] as const) {
       const raw: unknown = json({ schemaVersion: version, world: legacyWorld(w, version) });
       const frozen = json(raw);
       const save = migrateSave(raw);
       expect(raw).toEqual(frozen); // input not mutated
-      expect(save).toEqual(json(serializeWorld(w)));
+      expect(save, `v${version}`).toEqual(json(serializeWorld(withoutEventLog(w))));
       expect(save.world.seed).toBe(SEED);
-      expect(deserializeSave(raw, cfg)).toEqual(w);
+      expect(deserializeSave(raw, cfg), `v${version}`).toEqual(withoutEventLog(w));
     }
   });
 
@@ -1134,10 +1287,10 @@ describe('WLD-80~84 save schema v3', () => {
     expect(deserializeSave(raw, cfg)).toEqual(w);
   });
 
-  it('WLD-82 caches are rebuilt from the saved map with the given config (gridDirty kept)', () => {
+  it('WLD-82 caches are rebuilt from the saved map with the given config (dirtyFlags kept)', () => {
     const dirty = withBuilt(W0, 'wall', [at(2, 0)], true);
     const restored = deserializeSave(json(serializeWorld(dirty)), cfg);
-    expect(restored.map.gridDirty).toBe(true);
+    expect(restored.map.dirtyFlags).toEqual(ALL_DIRTY);
     expect(restored.map.structures).toEqual(dirty.map.structures);
     expect(restored.nav).toEqual(buildNav(dirty.map, cfg));
     const rooms = computeRooms(dirty.map, cfg.map, cfg.build);
@@ -1194,12 +1347,18 @@ describe('WLD-80~84 save schema v3', () => {
     const decodeFails: unknown[] = [
       withMap({ terrain: { values: terrain.values, runs: [...terrain.runs.slice(0, -1), (terrain.runs.at(-1) ?? 0) + 1] } }),
       withMap({ objects: null }),
-      withMap({ structures: { building: { [String(n)]: 'wall' }, floor: {}, roof: {} } }),
-      withMap({ structures: { building: { '-1': 'wall' }, floor: {}, roof: {} } }),
-      withMap({ structures: { building: { abc: 'wall' }, floor: {}, roof: {} } }),
-      withMap({ structures: { building: { '1.5': 'wall' }, floor: {}, roof: {} } }),
-      withMap({ structures: { building: {}, floor: {} } }),
+      withMap({ structures: { building: { [String(n)]: 'wall' }, floor: {}, roof: {}, wire: {} } }),
+      withMap({ structures: { building: { '-1': 'wall' }, floor: {}, roof: {}, wire: {} } }),
+      withMap({ structures: { building: { abc: 'wall' }, floor: {}, roof: {}, wire: {} } }),
+      withMap({ structures: { building: { '1.5': 'wall' }, floor: {}, roof: {}, wire: {} } }),
+      withMap({ structures: { building: {}, floor: {}, roof: {}, wire: { [String(n)]: 'wire' } } }),
+      withMap({ structures: { building: {}, floor: {}, roof: {} } }),
       withMap({ structures: null }),
+      // WLD-85: buildings / zones must be plain objects; a building must fit the grid without overlaps (MAP-52).
+      withMap({ buildingsById: null }),
+      withMap({ zonesById: [] }),
+      withMap({ buildingsById: { 1: { id: 1, kind: 'table', anchorTile: n - 1, rotation: 0, enabled: true, state: {} } } }),
+      withMap({ buildingsById: { 1: { id: 1, kind: 'sofa', anchorTile: 0, rotation: 0, enabled: true, state: {} } } }),
     ];
     for (const raw of decodeFails) {
       expect(() => deserializeSave(raw, cfg), JSON.stringify(raw).slice(0, 60)).toThrow('invalidSave');
@@ -1255,7 +1414,7 @@ describe('WLD-80~84 save schema v3', () => {
     const expectedWorld: JsonRecord = { ...raw.world, seed: 20261130 };
     delete expectedWorld.nav;
     const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
-    expect(json(save.world)).toEqual({ ...expectedWorld, map: expectedMap });
+    expect(json(save.world)).toEqual(v4WorldOracle({ ...expectedWorld, map: expectedMap }));
 
     // MAP-08 invariant: keys = exactly the ruin tiles.
     expect(V1_RUINS.length).toBeGreaterThan(0);
@@ -1289,7 +1448,7 @@ describe('WLD-80~84 save schema v3', () => {
     expect(map.width).toBe(V1_MAP.width);
     expect(map.terrain).toEqual(V1_MAP.terrain);
     expect(map.objects).toEqual(V1_MAP.objects);
-    expect(map.structures).toEqual(V1_MAP.structures);
+    expect(map.structures).toEqual({ ...V1_MAP.structures, wire: new Array(map.width * map.height).fill(null) });
     expect(w.nav).toEqual(buildNav(map, cfg));
     const rooms = computeRooms(map, cfg.map, cfg.build);
     expect(map.roomIdByTile).toEqual(rooms.roomIdByTile);
@@ -1394,9 +1553,9 @@ describe('WLD-80~84 save schema v3', () => {
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     // Saved from createWorld(1) (the app's default seed at the time).
     expect(save.world.seed).toBe(1);
-    expect(json(save.world)).toEqual({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) });
+    expect(json(save.world)).toEqual(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) }));
 
-    // v3 is far smaller than the v2 file and within the save budget.
+    // v3 / v4 is far smaller than the v2 file and within the save budget.
     const v2Bytes = JSON.stringify(raw).length;
     const v3Bytes = JSON.stringify(save).length;
     expect(v3Bytes).toBeLessThan(v2Bytes / 4);
@@ -1409,13 +1568,13 @@ describe('WLD-80~84 save schema v3', () => {
     const v2Map = raw.world.map as unknown as MapState;
     expect(w.map.terrain).toEqual(v2Map.terrain);
     expect(w.map.objects).toEqual(v2Map.objects);
-    expect(w.map.structures).toEqual(v2Map.structures);
+    expect(w.map.structures).toEqual({ ...v2Map.structures, wire: new Array(128 * 128).fill(null) });
     expect(w.nav).toEqual(buildNav(w.map, cfg));
     expect(Object.keys(w.map.designations).length).toBeGreaterThan(0);
     expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
     expect(w.colonistIds.some((id) => w.jobById[id] !== null)).toBe(true);
 
-    // v3 round trip of the loaded world is lossless.
+    // v4 round trip of the loaded world is lossless.
     const again = deserializeSave(json(serializeWorld(w)), cfg);
     expect(again).toEqual(w);
 
@@ -1427,6 +1586,124 @@ describe('WLD-80~84 save schema v3', () => {
     expect(eventsOf(a.events, 'harvestCompleted').length).toBeGreaterThan(0);
     expect(eventsOf(a.events, 'structureCompleted').length).toBeGreaterThan(0);
     expectReservationInvariant(a.world);
+  });
+
+  // --- W2-0 (WLD-85): v4 fields, the real 1.5-week v3 save, the 150KB budget with buildings / zones / events ----------
+
+  /** A W2-0 base: the late base + 20 buildings, 3 zones, a 60-tile wire line, food items and a full 200-event log. */
+  const w2Base = (): WorldState => {
+    let w = lateBase();
+    let map = w.map;
+    const kinds = ['bed', 'table', 'researchBench', 'electricStove', 'battery', 'lamp', 'heater', 'woodGenerator', 'solarPanel'] as const;
+    let placed = 0;
+    for (let k = 0; placed < 20 && k < 400; k++) {
+      const kind = kinds[k % kinds.length] ?? 'bed';
+      const anchor = at(-40 + (k % 27) * 3, 28 + Math.floor(k / 27) * 4);
+      const r = placeBuildingBlueprint(map, kind, anchor, 0, cfg.map, cfg.build);
+      if (r.placed === null) continue;
+      map = completeBlueprint(r.map, r.placed, cfg.build);
+      placed++;
+    }
+    expect(placed).toBe(20);
+    const zoneRect = (x0: number, y0: number): TilePos[] =>
+      Array.from({ length: 100 }, (_, k) => at(x0 + (k % 10), y0 + Math.floor(k / 10)));
+    map = createZone(map, { kind: 'stockpile', priority: 'high', allowedCategories: ['material', 'rawFood'], deniedItems: [] }, zoneRect(30, -10), cfg.map, cfg.build).map;
+    map = createZone(map, { kind: 'stockpile', priority: 'normal', allowedCategories: ['cookedMeal'], deniedItems: ['fineMeal'] }, zoneRect(30, 2), cfg.map, cfg.build).map;
+    map = createZone(map, { kind: 'growing', crop: 'rice' }, zoneRect(-42, -10), cfg.map, cfg.build).map;
+    expect(Object.keys(map.zonesById)).toHaveLength(3);
+    map = { ...map, dirtyFlags: CLEAN, ...computeRooms(map, cfg.map, cfg.build) };
+    w = { ...w, map, nav: buildNav(map, cfg) };
+    w = withBuilt(w, 'wire', Array.from({ length: 60 }, (_, k) => at(-30 + k, 26)), false);
+    for (let k = 0; k < 30; k++) w = withItem(w, k % 2 === 0 ? 'rice' : 'simpleMeal', k % 2 === 0 ? 75 : 10, idxOf(at(-30 + k, 41)), 1 - k / 97);
+    const log: SimEvent[] = Array.from({ length: cfg.world.eventLog.maxEntries }, (_, k) => ({
+      id: 100_000 + k,
+      tick: 1_000_000 + k * 40,
+      kind: 'structureCompleted',
+      causeKey: 'labor',
+      payload: { structure: k % 3 === 0 ? 'electricStove' : 'wall', x: 80 + (k % 20), y: 60 + (k % 9), colonistId: `c${1 + (k % 8)}` },
+    }));
+    return { ...w, eventLog: log, nextEventSeq: 100_000 + log.length, storageFreshness: { rice: 0.8123456789 }, storage: { ...w.storage, rice: 140 } };
+  };
+
+  it('WLD-81/85 160x120 W2-0 base (late base + 20 buildings, 3 zones, wires, food, a full 200-event log) stays within 150KB', () => {
+    const w = w2Base();
+    const text = JSON.stringify(serializeWorld(w));
+    expect(/^[\x20-\x7e]*$/.test(text)).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
+  });
+
+  it('WLD-85 buildings, zones, wires, freshness and the event log survive a save round trip; caches are rebuilt', () => {
+    const w = w2Base();
+    const restored = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(restored).toEqual(w);
+    expect(restored.map.buildingIdByTile).toBeInstanceOf(Int32Array);
+    expect(restored.map.buildingIdByTile).toEqual(w.map.buildingIdByTile);
+    expect(restored.nav.passable).toBeInstanceOf(Uint8Array);
+  });
+
+  const week15V3Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
+    jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_5_V3_SAVE);
+
+  it('WLD-85 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v4 exactly as the WLD-85 oracle says', () => {
+    const raw = week15V3Save();
+    // The fixture really is a PR-D v3 save.
+    expect(raw.schemaVersion).toBe(3);
+    expect([raw.world.map.width, raw.world.map.height]).toEqual([160, 120]);
+    expect(raw.world.seed).toBe(20261202);
+    expect(raw.world.map.gridDirty).toBe(false);
+    expect('dirtyFlags' in raw.world.map || 'wire' in (raw.world.map.structures as JsonRecord)).toBe(false);
+    expect(Object.keys(raw.world.map.blueprints as JsonRecord).length).toBeGreaterThan(0);
+    expect(Object.keys(raw.world.map.designations as JsonRecord).length).toBeGreaterThan(0);
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week15V3Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(json(save.world)).toEqual(v4WorldOracle(raw.world));
+    expect(Object.values(save.world.map.blueprints).every((b) => b.rotation === 0)).toBe(true);
+    expect(save.world.map.dirtyFlags).toEqual(CLEAN);
+  });
+
+  it('WLD-83/85 the loaded v3 save round-trips through v4 and keeps simulating identically (work completes)', () => {
+    const w = deserializeSave(week15V3Save(), cfg);
+    expect(w.nextEventSeq).toBe(1);
+    expect(w.eventLog).toEqual([]);
+    expect(w.map.structures.wire.every((c) => c === null)).toBe(true);
+    expect(w.colonistIds.some((id) => w.jobById[id] !== null)).toBe(true);
+    const again = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(again).toEqual(w);
+    const a = run(w, 2500);
+    const b = run(again, 2500);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
+    expect(eventsOf(a.events, 'harvestCompleted').length).toBeGreaterThan(0);
+    expect(eventsOf(a.events, 'structureCompleted').length).toBeGreaterThan(0);
+    // Event ids start at 1 on a migrated save and count up.
+    expect(a.events[0]?.id).toBe(1);
+    expectReservationInvariant(a.world);
+  });
+
+  it('WLD-85 v3 -> v4 keeps fields that are already present (fillSaveDefaults) and rejects unusable v3 worlds', () => {
+    const raw = week15V3Save();
+    const withPresent = {
+      ...raw,
+      world: { ...raw.world, nextEventSeq: 77, map: { ...raw.world.map, dirtyFlags: { nav: true, room: false, power: false } } },
+    };
+    const save = migrateSave(withPresent);
+    expect(save.world.nextEventSeq).toBe(77);
+    expect(save.world.map.dirtyFlags).toEqual({ nav: true, room: false, power: false });
+    expect('gridDirty' in save.world.map).toBe(false);
+    const v3WithMap = (patch: JsonRecord): unknown => ({ ...raw, world: { ...raw.world, map: { ...raw.world.map, ...patch } } });
+    const v3WithWorld = (patch: JsonRecord): unknown => ({ ...raw, world: { ...raw.world, ...patch } });
+    for (const bad of [
+      v3WithMap({ structures: null }),
+      v3WithMap({ blueprints: [] }),
+      v3WithWorld({ items: null }),
+      v3WithWorld({ carryById: 3 }),
+      { ...raw, world: { ...raw.world, map: null } },
+    ]) {
+      expect(() => migrateSave(bad), JSON.stringify(bad).slice(0, 60)).toThrow('invalidSave');
+    }
   });
 });
 
@@ -1457,5 +1734,358 @@ describe('WLD-16 game calendar', () => {
     for (const tick of [0, 1, 187, tph - 1, day - 1, day * 3 + 4321]) {
       expect(getGameTime(tick, WORLD_CONFIG)).toEqual(getGameTime(tick + WORLD_CONFIG.startHour * tph, midnightStart));
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-0: hourly buckets, event ids / log, buildings, zones, selective rebuild, typed caches, shelter storage
+// ---------------------------------------------------------------------------
+
+describe('WLD-17 staggered hourly buckets', () => {
+  const tph = WORLD_CONFIG.ticksPerGameHour;
+
+  it('WLD-17 every bucket is due exactly once per game hour, at tick = offset (mod ticksPerGameHour)', () => {
+    const hours = 3;
+    for (const bucket of HOURLY_BUCKET_IDS) {
+      const due: number[] = [];
+      for (let tick = 0; tick < hours * tph; tick++) if (isHourlyDue(tick, bucket, WORLD_CONFIG)) due.push(tick);
+      const offset = WORLD_CONFIG.hourlyOffsets[bucket];
+      expect(due, bucket).toEqual([offset, offset + tph, offset + 2 * tph]);
+    }
+  });
+
+  it('WLD-17 no two buckets are due on the same tick; the answer is deterministic', () => {
+    for (let tick = 0; tick < 2 * tph; tick++) {
+      const due = HOURLY_BUCKET_IDS.filter((b) => isHourlyDue(tick, b, WORLD_CONFIG));
+      expect(due.length, `tick ${tick}`).toBeLessThanOrEqual(1);
+      expect(HOURLY_BUCKET_IDS.filter((b) => isHourlyDue(tick, b, WORLD_CONFIG))).toEqual(due);
+    }
+  });
+
+  it('WLD-17 reads the offsets from config (ARCH-18)', () => {
+    const shifted = { ...WORLD_CONFIG, hourlyOffsets: { ...WORLD_CONFIG.hourlyOffsets, power: 10 } };
+    expect(isHourlyDue(10, 'power', shifted)).toBe(true);
+    expect(isHourlyDue(0, 'power', shifted)).toBe(false);
+    expect(isHourlyDue(10 + tph * 40, 'power', shifted)).toBe(true);
+  });
+});
+
+describe('WLD-18/19 event ids and the event log', () => {
+  it('WLD-18 stage 6 numbers events from nextEventSeq in emission order (command events first) and advances it', () => {
+    const r = step(W0, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), { x: -1, y: 0 }] }]);
+    expect(r.events.map((e) => e.id)).toEqual([1, 2]);
+    expect(r.world.nextEventSeq).toBe(3);
+    const r2 = step(r.world, [{ type: 'setSpeed', speed: 2 }]);
+    expect(r2.events.map((e) => e.id)).toEqual([3]);
+    expect(r2.world.nextEventSeq).toBe(4);
+    for (const e of [...r.events, ...r2.events]) expect('causeId' in e).toBe(false);
+  });
+
+  it('WLD-18 ids stay unique and strictly increasing over a long run, while paused and across skipped ticks', () => {
+    const tree = nearestTree(W0.map);
+    const paused = step(W0, [{ type: 'togglePause' }]);
+    const p2 = step(paused.world, [{ type: 'setSpeed', speed: 2 }, { type: 'debugSkipTicks', ticks: 3 }]);
+    expect(p2.world.tick).toBe(3);
+    const r = run(step(p2.world, [{ type: 'togglePause' }]).world, 1500, [
+      { type: 'designateHarvest', designation: 'chop', tiles: [tree] },
+      { type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0), at(4, 0)] },
+    ]);
+    const ids = [...p2.events, ...r.events].map((e) => e.id);
+    expect(ids.length).toBeGreaterThan(5);
+    ids.forEach((id, k) => {
+      if (k > 0) expect(id).toBeGreaterThan(ids[k - 1] ?? 0);
+    });
+    expect(r.world.nextEventSeq).toBe((ids.at(-1) ?? 0) + 1);
+  });
+
+  it('WLD-19 stepWorld appends the numbered events to eventLog; an idle tick keeps the same log', () => {
+    const r = step(W0, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] }]);
+    expect(r.world.eventLog).toEqual(r.events);
+    const idle = step(withPriorities(r.world, { construction: 0 }));
+    expect(idle.events).toEqual([]);
+    expect(idle.world.eventLog).toBe(withPriorities(r.world, { construction: 0 }).eventLog);
+  });
+
+  it('WLD-19 appendEventLog keeps events younger than maxAgeHours x ticksPerGameHour, then the last maxEntries', () => {
+    const conf = { ...WORLD_CONFIG, eventLog: { maxEntries: 4, maxAgeHours: 1 } };
+    const tph = conf.ticksPerGameHour;
+    const ev = (id: number, tick: number): SimEvent => ({
+      id,
+      tick,
+      kind: 'commandRejected',
+      causeKey: 'system',
+      payload: { command: 'setSpeed', reason: 'invalidSpeed' },
+    });
+    const log = Object.freeze([ev(1, 0), ev(2, 10), ev(3, tph)]);
+    // Age: at tick tph + 10 the event at tick 10 is exactly one hour old -> dropped; tick tph - ... kept.
+    expect(appendEventLog(log, [ev(4, tph + 10)], tph + 10, conf).map((e) => e.id)).toEqual([3, 4]);
+    expect(appendEventLog(log, [ev(4, tph + 9)], tph + 9, conf).map((e) => e.id)).toEqual([2, 3, 4]);
+    // Count: only the last maxEntries survive.
+    expect(appendEventLog(log, [ev(4, 20), ev(5, 21), ev(6, 22)], 22, conf).map((e) => e.id)).toEqual([3, 4, 5, 6]);
+    // Nothing to add and nothing to prune: the same array; the input is never mutated.
+    expect(appendEventLog(log, [], 20, conf)).toBe(log);
+    expect(appendEventLog(log, [], tph + 10, conf).map((e) => e.id)).toEqual([3]);
+    expect(log.map((e) => e.id)).toEqual([1, 2, 3]);
+  });
+
+  it('WLD-19 a long run keeps the log within maxEntries and the age window (pruning at stage 6)', () => {
+    const conf: SimConfig = { ...cfg, world: { ...cfg.world, eventLog: { maxEntries: 5, maxAgeHours: 24 } } };
+    let w = W0;
+    for (let k = 0; k < 12; k++) w = stepWorld(w, [{ type: 'setSpeed', speed: 2 }], conf).world;
+    expect(w.eventLog.map((e) => e.id)).toEqual([8, 9, 10, 11, 12]);
+    const aged: SimConfig = { ...cfg, world: { ...cfg.world, eventLog: { maxEntries: 200, maxAgeHours: 1 } } };
+    let v = stepWorld(W0, [{ type: 'setSpeed', speed: 2 }], aged).world;
+    for (let k = 0; k < cfg.world.ticksPerGameHour; k++) v = stepWorld(v, [], aged).world;
+    expect(v.eventLog).toEqual([]);
+    expect(v.nextEventSeq).toBe(2);
+  });
+});
+
+describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)', () => {
+  const table = cfg.build.buildings.table;
+  const anchor = at(2, -1); // footprint (2..3, -1..0) inside the start clearing
+
+  it('WLD-53 placeBuilding: blueprintPlaced at the anchor; a rejected building reports buildingRejected with its reason', () => {
+    const r = step(W0, [
+      { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 },
+      { type: 'placeBuilding', building: 'table', x: 0, y: 0, rotation: 1 },
+    ]);
+    expect(noIds(r.events).slice(0, 2)).toEqual([
+      { tick: 0, kind: 'blueprintPlaced', causeKey: 'labor', payload: { structure: 'table', ...anchor } },
+      {
+        tick: 0,
+        kind: 'buildingRejected',
+        causeKey: 'labor',
+        payload: { building: 'table', x: 0, y: 0, rotation: 1, reason: 'invalidRotation' },
+      },
+    ]);
+    expect(r.world.map.lastPlacement).toEqual([blueprintKey('building', idxOf(anchor))]);
+  });
+
+  it('WLD-41/49/50/53 colonists deliver and build a 2x2 building from tiles around its footprint; caches rebuilt that tick', () => {
+    const extra = { type: 'debugAddResource', resource: 'wood', amount: 100 } as const;
+    const r = runUntil(
+      W0,
+      (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0,
+      4000,
+      [extra, { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }],
+    );
+    const done = eventsOf(r.events, 'structureCompleted')[0];
+    const builder = must(done).payload.colonistId;
+    expect(must(done).payload).toMatchObject({ structure: 'table', ...anchor });
+    const footprint = must(getBuildingFootprint(r.world.map, 'table', anchor, 0, cfg.build));
+    expect(Object.values(r.world.map.buildingsById)).toEqual([
+      { id: 1, kind: 'table', anchorTile: idxOf(anchor), rotation: 0, enabled: true, state: {} },
+    ]);
+    expect(r.world.storage.wood).toBe(WORLD_CONFIG.startingStorage.wood + 100 - (table.cost.wood ?? 0));
+    // The builder worked from an access tile (MAP-54), never from the footprint.
+    const builderTile = tileOfColonist(r.world, builder);
+    expect(footprint).not.toContain(builderTile);
+    expect(footprint.some((t) => manhattan(t, builderTile) === 1)).toBe(true);
+    // WLD-70 stage 6: impassable footprint in the nav cache, clean flags.
+    expect(r.world.map.dirtyFlags).toEqual(CLEAN);
+    for (const t of footprint) expect(r.world.nav.passable[t]).toBe(0);
+    expect(r.world.nav).toEqual(buildNav(r.world.map, cfg));
+  });
+
+  it('WLD-33 an impassable building pushes colonists / items on its footprint to the nearest access tile (ties: lowest index)', () => {
+    // A fully delivered table blueprint one work tick from completion; c2 stands on its bottom-right tile and an
+    // item lies on its top-left tile; only c1 may work.
+    let w = step(W0, [{ type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }]).world;
+    w = { ...W0, map: w.map };
+    const key = blueprintKey('building', idxOf(anchor));
+    let map = addDelivery(w.map, key, 'wood', table.cost.wood ?? 0);
+    map = addBlueprintWork(map, key, table.workTicks - 0.01);
+    w = { ...w, map };
+    w = withPriorities(w, Object.fromEntries(WORK_TYPE_IDS.map((t) => [t, 0])) as Partial<WorkPriorities>, ['c2', 'c3']);
+    const br = { x: anchor.x + 1, y: anchor.y + 1 };
+    w = { ...w, positionById: { ...w.positionById, c2: centerOf(br) } };
+    w = withItem(w, 'steel', 4, idxOf(anchor));
+    const r = runUntil(w, (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0, 500);
+    // bottom-right tile: right (x+1) and down (y+1) are both 1 away -> the lower index (right) wins.
+    expect(r.world.positionById.c2).toEqual(centerOf({ x: br.x + 1, y: br.y }));
+    // top-left tile: up and left are both 1 away -> up (lower index).
+    expect(Object.values(r.world.items).map((i) => [i.itemKind, i.tile])).toEqual([['steel', idxOf({ x: anchor.x, y: anchor.y - 1 })]]);
+  });
+
+  it('WLD-71/53 cancelling a building blueprint from any footprint tile refunds its deliveries at the anchor', () => {
+    let w = step(W0, [{ type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }]).world;
+    const key = blueprintKey('building', idxOf(anchor));
+    w = { ...w, map: addDelivery(w.map, key, 'wood', 7) };
+    const r = step(w, [{ type: 'cancelBlueprints', tiles: [{ x: anchor.x + 1, y: anchor.y + 1 }] }]);
+    expect(r.world.map.blueprints[key]).toBeUndefined();
+    expect(noIds(eventsOf(r.events, 'blueprintCancelled'))).toEqual([
+      { tick: 1, kind: 'blueprintCancelled', causeKey: 'labor', payload: { structure: 'table', ...anchor } },
+    ]);
+    expect(Object.values(r.world.items).filter((i) => i.itemKind === 'wood').map((i) => [i.amount, i.tile])).toContainEqual([
+      7,
+      idxOf(anchor),
+    ]);
+    const undo = step(step(W0, [{ type: 'placeBuilding', building: 'bed', ...anchor, rotation: 1 }]).world, [{ type: 'undoLastPlacement' }]);
+    expect(undo.world.map.blueprints).toEqual({});
+  });
+
+  it('WLD-47/53 demolishing a building: designate any footprint tile, colonists remove it and the refund drops at the anchor', () => {
+    const placed = placeBuildingBlueprint(W0.map, 'table', anchor, 0, cfg.map, cfg.build);
+    let map = completeBlueprint(placed.map, must(placed.placed), cfg.build);
+    map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
+    const w: WorldState = { ...W0, map, nav: buildNav(map, cfg) };
+    const r = runUntil(
+      w,
+      (cur) => Object.keys(cur.map.buildingsById).length === 0,
+      4000,
+      [{ type: 'designateHarvest', designation: 'demolish', tiles: [{ x: anchor.x + 1, y: anchor.y }] }],
+    );
+    expect(eventsOf(r.events, 'harvestCompleted')[0]?.payload).toMatchObject({ designation: 'demolish', ...anchor });
+    const refund = Math.floor((table.cost.wood ?? 0) * cfg.build.demolish.refundRatio);
+    const woodMoved =
+      Object.values(r.world.items).filter((i) => i.itemKind === 'wood').reduce((a, i) => a + i.amount, 0) +
+      (r.world.storage.wood - W0.storage.wood);
+    expect(woodMoved).toBe(refund);
+    expect(r.world.nav.passable[idxOf(anchor)]).toBe(1);
+  });
+});
+
+describe('WLD-54 zone commands', () => {
+  const STOCK = { kind: 'stockpile', priority: 'normal', allowedCategories: ['material'], deniedItems: [] } as const;
+
+  it('WLD-54 createZone / addZoneTiles / removeZoneTiles / deleteZone; tile rejections as zoneTileRejected', () => {
+    const r = step(W0, [{ type: 'createZone', zone: STOCK, tiles: [at(2, 2), at(3, 2), { x: -1, y: 0 }] }]);
+    expect(r.world.map.zonesById[1]).toMatchObject({ id: 1, kind: 'stockpile', tiles: [idxOf(at(2, 2)), idxOf(at(3, 2))] });
+    expect(noIds(eventsOf(r.events, 'zoneTileRejected'))).toEqual([
+      { tick: 0, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: null, x: -1, y: 0, reason: 'outOfBounds' } },
+    ]);
+    const add = step(r.world, [{ type: 'addZoneTiles', zoneId: 1, tiles: [at(4, 2), at(2, 2)] }]);
+    expect(add.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(2, 2)), idxOf(at(3, 2)), idxOf(at(4, 2))]);
+    expect(noIds(eventsOf(add.events, 'zoneTileRejected'))).toEqual([
+      { tick: 1, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: 1, ...at(2, 2), reason: 'zoneOccupied' } },
+    ]);
+    const rem = step(add.world, [{ type: 'removeZoneTiles', zoneId: 1, tiles: [at(2, 2)] }]);
+    expect(rem.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(3, 2)), idxOf(at(4, 2))]);
+    const del = step(rem.world, [{ type: 'deleteZone', zoneId: 1 }]);
+    expect(del.world.map.zonesById).toEqual({});
+    // Zones never touch the change flags or the caches.
+    expect(del.world.nav).toBe(W0.nav);
+    expect(del.world.map.roomIdByTile).toBe(W0.map.roomIdByTile);
+  });
+
+  it('WLD-54 invalid settings and unknown zones are rejected as commands and change nothing', () => {
+    const bad = step(W0, [
+      { type: 'createZone', zone: { kind: 'growing', crop: 'wildBerry' } as never, tiles: [at(2, 2)] },
+      { type: 'addZoneTiles', zoneId: 9, tiles: [at(2, 2)] },
+      { type: 'removeZoneTiles', zoneId: 9, tiles: [at(2, 2)] },
+      { type: 'deleteZone', zoneId: 9 },
+    ]);
+    expect(bad.world.map.zonesById).toEqual({});
+    expect(bad.world.map).toBe(W0.map);
+    expect(eventsOf(bad.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
+      ['createZone', 'invalidZoneSettings'],
+      ['addZoneTiles', 'unknownZone'],
+      ['removeZoneTiles', 'unknownZone'],
+      ['deleteZone', 'unknownZone'],
+    ]);
+  });
+});
+
+describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
+  const withFlags = (w: WorldState, flags: DirtyFlags): WorldState => ({ ...w, map: { ...w.map, dirtyFlags: flags } });
+
+  it('WLD-72 only the caches whose flag is on are rebuilt; every flag is cleared', () => {
+    const roofed = withBuilt(W0, 'roof', [at(2, 2)], false);
+    const onlyRoom = step(withFlags(roofed, { nav: false, room: true, power: false })).world;
+    expect(onlyRoom.nav).toBe(roofed.nav);
+    expect(onlyRoom.map.roomIdByTile).not.toBe(roofed.map.roomIdByTile);
+    expect(onlyRoom.map.dirtyFlags).toEqual(CLEAN);
+
+    const onlyNav = step(withFlags(roofed, { nav: true, room: false, power: false })).world;
+    expect(onlyNav.nav).not.toBe(roofed.nav);
+    expect(onlyNav.nav).toEqual(buildNav(roofed.map, cfg));
+    expect(onlyNav.map.roomIdByTile).toBe(roofed.map.roomIdByTile);
+    expect(onlyNav.map.rooms).toBe(roofed.map.rooms);
+
+    const onlyPower = step(withFlags(roofed, { nav: false, room: false, power: true })).world;
+    expect(onlyPower.nav).toBe(roofed.nav);
+    expect(onlyPower.map.roomIdByTile).toBe(roofed.map.roomIdByTile);
+    expect(onlyPower.map.dirtyFlags).toEqual(CLEAN);
+  });
+
+  it('WLD-72 a completed roof rebuilds only rooms; a completed wire rebuilds nothing; a floor rebuilds only nav', () => {
+    const build = (kind: StructureKind): { before: WorldState; after: WorldState } => {
+      const t = at(2, 2);
+      const r = runUntil(W0, (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0, 3000, [
+        { type: 'placeBlueprints', structure: kind, tiles: [t] },
+      ]);
+      // The tick before completion vs the completing tick.
+      const before = run(W0, r.ticks - 1, [{ type: 'placeBlueprints', structure: kind, tiles: [t] }]).world;
+      return { before, after: r.world };
+    };
+    const roof = build('roof');
+    expect(roof.after.nav).toBe(roof.before.nav);
+    expect(roof.after.map.roomIdByTile).not.toBe(roof.before.map.roomIdByTile);
+    const wire = build('wire');
+    expect(wire.after.map.structures.wire[idxOf(at(2, 2))]).toBe('wire');
+    expect(wire.after.nav).toBe(wire.before.nav);
+    expect(wire.after.map.roomIdByTile).toBe(wire.before.map.roomIdByTile);
+    const floor = build('floor');
+    expect(floor.after.nav).not.toBe(floor.before.nav);
+    expect(floor.after.map.roomIdByTile).toBe(floor.before.map.roomIdByTile);
+    for (const r of [roof, wire, floor]) expect(r.after.map.dirtyFlags).toEqual(CLEAN);
+  });
+});
+
+describe('WLD-73 typed-array nav cache', () => {
+  it('WLD-73 nav = Uint8Array passable (MAP-30), Float32Array 1 / tileSpeed, Int32Array regions (PTH-06)', () => {
+    const nav = W0.nav;
+    expect(nav.passable).toBeInstanceOf(Uint8Array);
+    expect(nav.moveCost).toBeInstanceOf(Float32Array);
+    expect(nav.regionByTile).toBeInstanceOf(Int32Array);
+    const n = W0.map.width * W0.map.height;
+    expect([nav.passable.length, nav.moveCost.length, nav.regionByTile.length]).toEqual([n, n, n]);
+    for (let i = 0; i < n; i += 37) {
+      expect(nav.passable[i]).toBe(isTilePassable(W0.map, i, cfg.map, cfg.build) ? 1 : 0);
+      expect(nav.moveCost[i]).toBe(Math.fround(1 / getTileSpeed(W0.map, i, cfg.movement)));
+    }
+    expect(nav.regionByTile).toEqual(computeRegions(nav));
+    expect(W0.map.roomIdByTile).toBeInstanceOf(Int32Array);
+    expect(W0.map.buildingIdByTile).toBeInstanceOf(Int32Array);
+  });
+});
+
+describe('WLD-93/94 item kinds, freshness and the shelter storage', () => {
+  it('WLD-94 depositToStorage: materials add counts; perishables also keep a count-weighted freshness', () => {
+    const wood = depositToStorage(W0, 'wood', 5, null, cfg);
+    expect(wood.storage.wood).toBe(W0.storage.wood + 5);
+    expect(wood.storageFreshness).toBe(W0.storageFreshness);
+    const rice1 = depositToStorage(W0, 'rice', 10, 0.8, cfg);
+    expect(rice1.storage.rice).toBe(10);
+    expect(rice1.storageFreshness).toEqual({ rice: 0.8 });
+    const rice2 = depositToStorage(rice1, 'rice', 30, 0.4, cfg);
+    expect(rice2.storage.rice).toBe(40);
+    expect(rice2.storageFreshness.rice).toBeCloseTo((10 * 0.8 + 30 * 0.4) / 40, 12);
+    const preserved = depositToStorage(W0, 'preservedMeal', 3, null, cfg);
+    expect(preserved.storage.preservedMeal).toBe(3);
+    expect(preserved.storageFreshness).toEqual({});
+    expect(W0.storage).toEqual(WORLD_CONFIG.startingStorage); // input untouched
+  });
+
+  it('WLD-48/93/94 a perishable ground stack is hauled into the shelter with its freshness', () => {
+    const t = at(3, 1);
+    const w = withItem(W0, 'rice', 20, idxOf(t), 0.5);
+    const r = runUntil(w, (_cur, ev) => eventsOf(ev, 'itemsStored').length > 0, 600);
+    expect(eventsOf(r.events, 'itemsStored')[0]?.payload).toMatchObject({ itemKind: 'rice', amount: 20 });
+    expect(r.world.storage.rice).toBe(20);
+    expect(r.world.storageFreshness.rice).toBe(0.5);
+    expect(r.world.items).toEqual({});
+  });
+
+  it('WLD-93 harvest drops item stacks with initial freshness (materials: null)', () => {
+    const tree = nearestTree(W0.map);
+    const r = runUntil(
+      withPriorities(W0, { hauling: 0 }),
+      (_cur, ev) => eventsOf(ev, 'harvestCompleted').length > 0,
+      3000,
+      [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }],
+    );
+    expect(Object.values(r.world.items).map((i) => [i.itemKind, i.freshness])).toEqual([['wood', null]]);
   });
 });

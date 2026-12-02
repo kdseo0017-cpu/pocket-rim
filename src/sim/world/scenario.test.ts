@@ -69,7 +69,7 @@ function planRoom(world: WorldState): RoomPlan {
     ].some(([dx, dy]) => {
       const x = p.x + (dx ?? 0);
       const y = p.y + (dy ?? 0);
-      return x >= 0 && y >= 0 && x < width && y < world.map.height && world.nav.passable[toIndex(width, x, y)] === true;
+      return x >= 0 && y >= 0 && x < width && y < world.map.height && world.nav.passable[toIndex(width, x, y)] === 1;
     });
   };
   const rocks = world.map.objects
@@ -159,7 +159,7 @@ describe('week-1 integration scenario', () => {
       const of = (kind: SimEvent['kind']): SimEvent[] => result.events.filter((e) => e.kind === kind);
       expect(of('structureCompleted')).toHaveLength(plan.walls.length + 1 + plan.interior.length * 2);
       expect(of('harvestCompleted')).toHaveLength(plan.rocks.length + plan.trees.length);
-      const stored = of('itemsStored').map((e) => (e.payload as { resource: string }).resource);
+      const stored = of('itemsStored').map((e) => (e.payload as { itemKind: string }).itemKind);
       expect(stored).toContain('stone');
       expect(stored).toContain('wood');
       expect(result.events.filter((e) => e.kind === 'commandRejected' || e.kind === 'blueprintRejected')).toEqual([]);
@@ -174,9 +174,9 @@ describe('week-1 integration scenario', () => {
       expect([...workers].sort()).toEqual(['c1', 'c2', 'c3']);
 
       // Rooms are recomputed at the end of the completing tick (WLD-70 stage 6) and stay valid.
-      expect(result.world.map.gridDirty).toBe(false);
+      expect(result.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
       const settled = stepWorld(result.world, [], cfg).world;
-      expect(settled.map.gridDirty).toBe(false);
+      expect(settled.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
       const roomId = settled.map.roomIdByTile[at(must(plan.interior[0]))];
       expect(roomId).toBeGreaterThanOrEqual(0);
       for (const p of plan.interior) expect(settled.map.roomIdByTile[at(p)]).toBe(roomId);

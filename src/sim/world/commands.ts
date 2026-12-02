@@ -1,11 +1,19 @@
 import { applyDamage } from '../health';
+import { initialFreshness } from '../items';
 import {
+  addZoneTiles,
   blueprintKey,
   cancelBlueprints,
   cancelDesignations,
+  createZone,
+  deleteZone,
   designate,
+  isBuildingKind,
   isTilePassable,
+  isValidZoneSettings,
   placeBlueprints,
+  placeBuildingBlueprint,
+  removeZoneTiles,
   RESOURCE_IDS,
   toIndex,
   toTilePos,
@@ -17,14 +25,14 @@ import type {
   SimCommand,
   SimCommandType,
   SimConfig,
-  SimEvent,
+  SimEventDraft,
   WorldState,
 } from './types';
 import { cancelJob, dropItem, isColonistAble, tileOf, withMap } from './jobs';
 
 export interface CommandApplication {
   readonly world: WorldState;
-  readonly events: readonly SimEvent[];
+  readonly events: readonly SimEventDraft[];
   /** Accepted `debugSkipTicks` total (WLD-14). */
   readonly skipTicks: number;
 }
@@ -33,7 +41,7 @@ function reject(
   world: WorldState,
   command: SimCommandType,
   reason: CommandRejectReason,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): void {
   events.push({
     tick: world.tick,
@@ -43,7 +51,7 @@ function reject(
   });
 }
 
-function applyMoveColonist(world: WorldState, command: Extract<SimCommand, { type: 'moveColonist' }>, config: SimConfig, events: SimEvent[]): WorldState {
+function applyMoveColonist(world: WorldState, command: Extract<SimCommand, { type: 'moveColonist' }>, config: SimConfig, events: SimEventDraft[]): WorldState {
   const { colonistId, x, y } = command;
   if (!world.colonistIds.includes(colonistId)) {
     reject(world, command.type, 'unknownColonist', events);
@@ -81,7 +89,7 @@ function applyBlueprintCommand(
   world: WorldState,
   command: Extract<SimCommand, { type: 'placeBlueprints' | 'cancelBlueprints' | 'undoLastPlacement' }>,
   config: SimConfig,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   if (command.type === 'placeBlueprints') {
     const placed = placeBlueprints(world.map, command.structure, command.tiles, config.map, config.build);
@@ -114,7 +122,9 @@ function applyBlueprintCommand(
   }
 
   const cancelled =
-    command.type === 'cancelBlueprints' ? cancelBlueprints(world.map, command.tiles) : undoLastPlacement(world.map);
+    command.type === 'cancelBlueprints'
+      ? cancelBlueprints(world.map, command.tiles, config.build)
+      : undoLastPlacement(world.map);
   let result = withMap(world, cancelled.map);
   for (const blueprint of cancelled.cancelled) {
     const pos = toTilePos(result.map.width, blueprint.tile);
@@ -126,20 +136,140 @@ function applyBlueprintCommand(
     });
     for (const resource of RESOURCE_IDS) {
       const amount = blueprint.delivered[resource] ?? 0;
-      if (amount > 0) result = dropItem(result, resource, amount, blueprint.tile);
+      if (amount > 0) {
+        result = dropItem(
+          result,
+          resource,
+          amount,
+          blueprint.tile,
+          initialFreshness(resource, config.item),
+        );
+      }
     }
-    const layer = config.build.structures[blueprint.kind].layer;
+    const layer = isBuildingKind(blueprint.kind)
+      ? 'building'
+      : config.build.structures[blueprint.kind].layer;
     const holder = result.reservations['blueprint:' + blueprintKey(layer, blueprint.tile)];
     if (holder !== undefined) result = cancelJob(result, holder);
   }
   return result;
 }
 
+function applyPlaceBuilding(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'placeBuilding' }>,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  const placed = placeBuildingBlueprint(
+    world.map,
+    command.building,
+    { x: command.x, y: command.y },
+    command.rotation,
+    config.map,
+    config.build,
+  );
+  const result = withMap(world, placed.map);
+  if (placed.placed !== null) {
+    events.push({
+      tick: result.tick,
+      kind: 'blueprintPlaced',
+      causeKey: 'labor',
+      payload: { structure: command.building, x: command.x, y: command.y },
+    });
+  } else if (placed.rejected !== null) {
+    events.push({
+      tick: result.tick,
+      kind: 'buildingRejected',
+      causeKey: 'labor',
+      payload: {
+        building: command.building,
+        x: command.x,
+        y: command.y,
+        rotation: command.rotation,
+        reason: placed.rejected,
+      },
+    });
+  }
+  return result;
+}
+
+function applyZoneCommand(
+  world: WorldState,
+  command: Extract<
+    SimCommand,
+    { type: 'createZone' | 'addZoneTiles' | 'removeZoneTiles' | 'deleteZone' }
+  >,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  switch (command.type) {
+    case 'createZone': {
+      if (!isValidZoneSettings(command.zone)) {
+        reject(world, command.type, 'invalidZoneSettings', events);
+        return world;
+      }
+      const created = createZone(world.map, command.zone, command.tiles, config.map, config.build);
+      const result = withMap(world, created.map);
+      for (const rejected of created.rejected) {
+        events.push({
+          tick: result.tick,
+          kind: 'zoneTileRejected',
+          causeKey: 'labor',
+          payload: {
+            zoneId: null,
+            x: rejected.tile.x,
+            y: rejected.tile.y,
+            reason: rejected.reason,
+          },
+        });
+      }
+      return result;
+    }
+    case 'addZoneTiles': {
+      if (world.map.zonesById[command.zoneId] === undefined) {
+        reject(world, command.type, 'unknownZone', events);
+        return world;
+      }
+      const added = addZoneTiles(world.map, command.zoneId, command.tiles, config.map, config.build);
+      const result = withMap(world, added.map);
+      for (const rejected of added.rejected) {
+        events.push({
+          tick: result.tick,
+          kind: 'zoneTileRejected',
+          causeKey: 'labor',
+          payload: {
+            zoneId: command.zoneId,
+            x: rejected.tile.x,
+            y: rejected.tile.y,
+            reason: rejected.reason,
+          },
+        });
+      }
+      return result;
+    }
+    case 'removeZoneTiles': {
+      if (world.map.zonesById[command.zoneId] === undefined) {
+        reject(world, command.type, 'unknownZone', events);
+        return world;
+      }
+      return withMap(world, removeZoneTiles(world.map, command.zoneId, command.tiles).map);
+    }
+    case 'deleteZone': {
+      if (world.map.zonesById[command.zoneId] === undefined) {
+        reject(world, command.type, 'unknownZone', events);
+        return world;
+      }
+      return withMap(world, deleteZone(world.map, command.zoneId));
+    }
+  }
+}
+
 function applyDesignationCommand(
   world: WorldState,
   command: Extract<SimCommand, { type: 'designateHarvest' | 'cancelDesignations' }>,
   config: SimConfig,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   if (command.type === 'designateHarvest') {
     const designated = designate(world.map, command.designation, command.tiles, config.map);
@@ -179,7 +309,7 @@ export function applyCommands(
   config: SimConfig,
 ): CommandApplication {
   let result = world;
-  const events: SimEvent[] = [];
+  const events: SimEventDraft[] = [];
   let skipTicks = 0;
 
   for (const command of commands) {
@@ -191,6 +321,15 @@ export function applyCommands(
       case 'cancelBlueprints':
       case 'undoLastPlacement':
         result = applyBlueprintCommand(result, command, config, events);
+        break;
+      case 'placeBuilding':
+        result = applyPlaceBuilding(result, command, config, events);
+        break;
+      case 'createZone':
+      case 'addZoneTiles':
+      case 'removeZoneTiles':
+      case 'deleteZone':
+        result = applyZoneCommand(result, command, config, events);
         break;
       case 'designateHarvest':
       case 'cancelDesignations':

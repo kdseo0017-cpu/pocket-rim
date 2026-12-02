@@ -3,7 +3,7 @@
  * or balance values live here.
  */
 
-import type { ResourceId } from '../../sim/map/types';
+import type { ItemKindId } from '../../sim/items/types';
 
 export const PALETTE = {
   soil: '#6d6d43',
@@ -40,6 +40,11 @@ export const PALETTE = {
   doorDark: '#7a5230',
   doorKnob: '#e0c060',
 
+  wire: '#2b2b2b',
+
+  facility: '#8f8a80',
+  facilityBorder: '#5d5952',
+
   crateLine: '#3a352c',
 
   roofHatch: 'rgba(30, 28, 24, 0.15)',
@@ -69,9 +74,15 @@ export const PALETTE = {
   colonist: ['#e0b070', '#7fb3d5', '#c98f8f', '#9fc87f', '#b39ddb', '#e6c86e'],
 } as const;
 
-export const RESOURCE_COLOURS: Readonly<Record<ResourceId, string>> = {
+export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
   wood: PALETTE.door,
   stone: PALETTE.rockFloor,
   steel: PALETTE.steelVein,
   parts: PALETTE.designationMine,
+  rice: '#e8dca8',
+  sweetPotato: '#b5652f',
+  wildBerry: '#a8334b',
+  simpleMeal: '#c9a35a',
+  fineMeal: '#e0b84e',
+  preservedMeal: '#7f9b62',
 };

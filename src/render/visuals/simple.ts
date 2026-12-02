@@ -5,7 +5,8 @@
  */
 
 import { VIEW_CONFIG } from '../../data/viewConfig';
-import type { DesignationKind, MapObjectId, ResourceId, StructureKind, TerrainId } from '../../sim/map/types';
+import type { ItemKindId } from '../../sim/items/types';
+import type { BlueprintKind, BuildingKindId, DesignationKind, MapObjectId, TerrainId } from '../../sim/map/types';
 import type { Vec2 } from '../../sim/world/types';
 import type { ColonistLook, DrawEnv, TileDrawer, VisualRegistry } from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
@@ -72,11 +73,28 @@ const indoorRoom: TileDrawer = (env, x, y) => {
 
 const roof: TileDrawer = noopTile;
 
-function groundItem(env: DrawEnv, x: number, y: number, resource: ResourceId, _amount: number): void {
+const wire: TileDrawer = (env, x, y) => {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const thickness = s * 0.08;
+  env.ctx.fillStyle = PALETTE.wire;
+  env.ctx.fillRect(p.sx + s * 0.2, p.sy + s / 2 - thickness / 2, s * 0.6, thickness);
+  env.ctx.fillRect(p.sx + s / 2 - thickness / 2, p.sy + s * 0.2, thickness, s * 0.6);
+};
+
+const facility = (env: DrawEnv, x: number, y: number, w: number, h: number, _kind: BuildingKindId): void => {
+  const p = env.projection.tileToScreen(x, y);
+  const width = env.projection.lengthToScreen(w);
+  const height = env.projection.lengthToScreen(h);
+  env.ctx.fillStyle = PALETTE.facility;
+  env.ctx.fillRect(p.sx, p.sy, width, height);
+};
+
+function groundItem(env: DrawEnv, x: number, y: number, itemKind: ItemKindId, _amount: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const size = s / 2;
-  env.ctx.fillStyle = RESOURCE_COLOURS[resource];
+  env.ctx.fillStyle = RESOURCE_COLOURS[itemKind];
   env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
 }
 
@@ -110,7 +128,7 @@ function colonist(env: DrawEnv, pos: Vec2, look: ColonistLook): void {
   }
 }
 
-function blueprint(env: DrawEnv, x: number, y: number, _kind: StructureKind, _progress: number): void {
+function blueprint(env: DrawEnv, x: number, y: number, _kind: BlueprintKind, _progress: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   env.ctx.strokeStyle = PALETTE.blueprintStroke;
@@ -163,6 +181,7 @@ function path(env: DrawEnv, points: readonly Vec2[]): void {
 export const VISUALS_SIMPLE: VisualRegistry = {
   terrain,
   floor,
+  wire,
   indoorRoom,
   shadow: {
     object: noopTile,
@@ -171,6 +190,7 @@ export const VISUALS_SIMPLE: VisualRegistry = {
   },
   objects,
   buildings,
+  facility,
   groundItem,
   colonist,
   roof,

@@ -99,7 +99,7 @@ function fakeStep(calls: Recorded[], pauseAfterCall?: number): StepFn {
     const next: WorldState = { ...world, paused, tick: paused ? world.tick : world.tick + 1 };
     return {
       world: next,
-      events: [{ tick: world.tick, kind: 'commandRejected', causeKey: 'system', payload: { command: 'setSpeed', reason: 'invalidSpeed' } }],
+      events: [{ id: world.nextEventSeq, tick: world.tick, kind: 'commandRejected', causeKey: 'system', payload: { command: 'setSpeed', reason: 'invalidSpeed' } }],
     };
   };
 }

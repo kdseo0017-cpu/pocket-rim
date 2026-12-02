@@ -2,7 +2,7 @@
  * Completed building / roof / blueprint drawers (ARCH-16). Positions only via `env.projection`.
  */
 
-import type { StructureKind } from '../../sim/map/types';
+import type { BlueprintKind, BuildingKindId } from '../../sim/map/types';
 import type { DrawEnv, TileDrawer } from '../types';
 import { PALETTE } from './palette';
 
@@ -64,17 +64,66 @@ function drawRoof(env: DrawEnv, x: number, y: number): void {
   ctx.restore();
 }
 
-function drawBlueprint(env: DrawEnv, x: number, y: number, kind: StructureKind, progress: number): void {
+function drawWire(env: DrawEnv, x: number, y: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ctx = env.ctx;
-  const floorLike = kind === 'floor';
-  const inset = s * (floorLike ? 0.16 : 0.06);
+  const cx = p.sx + s / 2;
+  const cy = p.sy + s / 2;
+  ctx.strokeStyle = PALETTE.wire;
+  ctx.lineWidth = s * 0.08;
+  ctx.beginPath();
+  ctx.moveTo(cx - s * 0.28, cy);
+  ctx.lineTo(cx + s * 0.28, cy);
+  ctx.moveTo(cx, cy - s * 0.28);
+  ctx.lineTo(cx, cy + s * 0.28);
+  ctx.stroke();
+}
+
+function drawFacility(env: DrawEnv, x: number, y: number, w: number, h: number, _kind: BuildingKindId): void {
+  const p = env.projection.tileToScreen(x, y);
+  const width = env.projection.lengthToScreen(w);
+  const height = env.projection.lengthToScreen(h);
+  const ctx = env.ctx;
+  const basis = Math.min(width, height);
+  const inset = basis * 0.08;
+  const radius = basis * 0.16;
+  const bx = p.sx + inset;
+  const by = p.sy + inset;
+  const bw = width - inset * 2;
+  const bh = height - inset * 2;
+  ctx.fillStyle = PALETTE.facility;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, radius);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.facilityBorder;
+  ctx.lineWidth = basis * 0.06;
+  ctx.stroke();
+}
+
+interface BlueprintStyle {
+  /** Inset as a fraction of one tile. */
+  readonly inset: number;
+  /** Line width as a fraction of one tile. */
+  readonly lineWidth: number;
+}
+
+const DEFAULT_BLUEPRINT_STYLE: BlueprintStyle = { inset: 0.06, lineWidth: 0.05 };
+const BLUEPRINT_STYLES: Readonly<Partial<Record<BlueprintKind, BlueprintStyle>>> = {
+  floor: { inset: 0.16, lineWidth: 0.03 },
+};
+
+function drawBlueprint(env: DrawEnv, x: number, y: number, kind: BlueprintKind, progress: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ctx = env.ctx;
+  const style = BLUEPRINT_STYLES[kind] ?? DEFAULT_BLUEPRINT_STYLE;
+  const inset = s * style.inset;
   const size = s - inset * 2;
   ctx.fillStyle = PALETTE.blueprintFill;
   ctx.fillRect(p.sx + inset, p.sy + inset, size, size);
   ctx.strokeStyle = PALETTE.blueprintStroke;
-  ctx.lineWidth = s * (floorLike ? 0.03 : 0.05);
+  ctx.lineWidth = s * style.lineWidth;
   ctx.setLineDash([s * 0.1, s * 0.08]);
   ctx.strokeRect(p.sx + inset, p.sy + inset, size, size);
   ctx.setLineDash([]);
@@ -102,4 +151,6 @@ export const buildings: Readonly<Record<'wall' | 'door', TileDrawer>> = {
 
 export const roof: TileDrawer = drawRoof;
 export const blueprint = drawBlueprint;
+export const wire: TileDrawer = drawWire;
+export const facility = drawFacility;
 export const shadowBuilding: TileDrawer = drawBuildingShadow;

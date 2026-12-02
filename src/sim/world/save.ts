@@ -1,4 +1,4 @@
-import { computeRooms } from '../map';
+import { computeBuildingIdByTile, computeRooms } from '../map';
 import type { MapObjectId, MapState, StructureKind, StructureLayer, TerrainId } from '../map/types';
 import { STRUCTURE_LAYERS } from '../map/types';
 import { createRngStreams } from '../rng';
@@ -164,9 +164,10 @@ function encodeSparseLayer(layer: readonly (StructureKind | null)[]): SparseLaye
 
 function encodeStructureLayers(
   structures: Readonly<Record<StructureLayer, readonly (StructureKind | null)[]>>,
+  layers: readonly StructureLayer[] = STRUCTURE_LAYERS,
 ): Readonly<Record<StructureLayer, SparseLayer<StructureKind>>> {
   const out = {} as Record<StructureLayer, SparseLayer<StructureKind>>;
-  for (const layer of STRUCTURE_LAYERS) out[layer] = encodeSparseLayer(structures[layer]);
+  for (const layer of layers) out[layer] = encodeSparseLayer(structures[layer]);
   return out;
 }
 
@@ -177,7 +178,14 @@ export function serializeWorld(world: WorldState): SaveFile {
     world: {
       ...omit(world, ['nav']),
       map: {
-        ...omit(world.map, ['roomIdByTile', 'rooms', 'terrain', 'objects', 'structures']),
+        ...omit(world.map, [
+          'roomIdByTile',
+          'rooms',
+          'buildingIdByTile',
+          'terrain',
+          'objects',
+          'structures',
+        ]),
         terrain: encodeRle(world.map.terrain),
         objects: encodeRle(world.map.objects),
         structures: encodeStructureLayers(world.map.structures),
@@ -194,6 +202,9 @@ function recoverSeed(world: Record<string, unknown>): number {
   if (!isUint32(s)) throw new Error('invalidSave');
   return (s ^ Math.imul(2, 0x9E3779B9)) >>> 0;
 }
+
+/** Week-1 / v2 structure layers (v2 saves have no wire layer). */
+const WEEK1_LAYERS: readonly StructureLayer[] = ['building', 'floor', 'roof'];
 
 /** WLD-82 v2 -> v3: compact the plain array layers and backfill the missing seed. */
 function migrateV2ToV3(raw: Record<string, unknown>): Record<string, unknown> {
@@ -214,7 +225,7 @@ function migrateV2ToV3(raw: Record<string, unknown>): Record<string, unknown> {
   if (!Array.isArray(terrain) || terrain.length !== length) throw new Error('invalidSave');
   if (!Array.isArray(objects) || objects.length !== length) throw new Error('invalidSave');
   if (!isPlainObject(structures)) throw new Error('invalidSave');
-  for (const layer of STRUCTURE_LAYERS) {
+  for (const layer of WEEK1_LAYERS) {
     const cells = structures[layer];
     if (!Array.isArray(cells) || cells.length !== length) throw new Error('invalidSave');
   }
@@ -233,16 +244,82 @@ function migrateV2ToV3(raw: Record<string, unknown>): Record<string, unknown> {
         objects: encodeRle(objects as readonly (MapObjectId | null)[]),
         structures: encodeStructureLayers(
           structures as Readonly<Record<StructureLayer, readonly (StructureKind | null)[]>>,
+          WEEK1_LAYERS,
         ),
       },
     },
   };
 }
 
+function mapRecord(
+  value: Readonly<Record<string, unknown>>,
+  transform: (entry: unknown) => unknown,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) out[key] = transform(value[key]);
+  return out;
+}
+
+/** WLD-85 v3 -> v4 item stack: `resource` becomes `itemKind`, freshness defaults to null. */
+function migrateStack(stack: unknown): unknown {
+  if (!isPlainObject(stack)) return stack;
+  const out: Record<string, unknown> = { ...stack };
+  if (out.itemKind === undefined) {
+    out.itemKind = out.resource;
+    delete out.resource;
+  }
+  return fillSaveDefaults(out, { freshness: null });
+}
+
+/** WLD-85 v3 -> v4: dirtyFlags, wire, buildings, zones, rotation, item kinds, event fields. */
+function migrateV3ToV4(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const map = world.map;
+  if (!isPlainObject(map)) throw new Error('invalidSave');
+  if (
+    !isPlainObject(map.structures) ||
+    !isPlainObject(map.blueprints) ||
+    !isPlainObject(world.items) ||
+    !isPlainObject(world.carryById)
+  ) {
+    throw new Error('invalidSave');
+  }
+
+  const gridDirty = map.gridDirty === true;
+  let savedMap: Record<string, unknown> = { ...map };
+  if (savedMap.dirtyFlags === undefined) {
+    savedMap.dirtyFlags = { nav: gridDirty, room: gridDirty, power: gridDirty };
+  }
+  delete savedMap.gridDirty;
+  savedMap = fillSaveDefaults(savedMap, {
+    buildingsById: {},
+    nextBuildingSeq: 1,
+    zonesById: {},
+    nextZoneSeq: 1,
+  });
+  savedMap.structures = fillSaveDefaults(map.structures, { wire: {} });
+  savedMap.blueprints = mapRecord(map.blueprints, (blueprint) =>
+    isPlainObject(blueprint) ? fillSaveDefaults(blueprint, { rotation: 0 }) : blueprint,
+  );
+
+  const items = mapRecord(world.items, migrateStack);
+  const carryById = mapRecord(world.carryById, (carry) => (carry === null ? null : migrateStack(carry)));
+
+  const savedWorld = fillSaveDefaults(
+    { ...world, map: savedMap, items, carryById },
+    { storageFreshness: {}, nextEventSeq: 1, eventLog: [] },
+  );
+
+  return { ...raw, schemaVersion: 4, world: savedWorld };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
+  3: migrateV3ToV4,
 };
 
 /** WLD-82/84. Common post-chain normalization: validate the seed / rng and fill missing streams. */
@@ -317,14 +394,27 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     if (!isPlainObject(sparse)) throw new Error('invalidSave');
     decodedStructures[layer] = decodeSparseLayer(sparse, length);
   }
+  if (!isPlainObject(savedMap.buildingsById) || !isPlainObject(savedMap.zonesById)) {
+    throw new Error('invalidSave');
+  }
 
-  const decodedMap: Omit<MapState, 'roomIdByTile' | 'rooms'> = {
+  const decodedMap: Omit<MapState, 'roomIdByTile' | 'rooms' | 'buildingIdByTile'> = {
     ...omit(savedMap, ['terrain', 'objects', 'structures']),
     terrain: decodeRle<TerrainId>(savedMap.terrain, length),
     objects: decodeRle<MapObjectId | null>(savedMap.objects, length),
     structures: decodedStructures,
   };
-  const mapBase: MapState = { ...decodedMap, roomIdByTile: [], rooms: [] };
-  const map: MapState = { ...mapBase, ...computeRooms(mapBase, config.map, config.build) };
+  const mapBase: MapState = {
+    ...decodedMap,
+    roomIdByTile: new Int32Array(0),
+    rooms: [],
+    buildingIdByTile: new Int32Array(0),
+  };
+  const buildingIdByTile = computeBuildingIdByTile(mapBase, config.build);
+  const withBuildings: MapState = { ...mapBase, buildingIdByTile };
+  const map: MapState = {
+    ...withBuildings,
+    ...computeRooms(withBuildings, config.map, config.build),
+  };
   return { ...saved, map, nav: buildNav(map, config) };
 }

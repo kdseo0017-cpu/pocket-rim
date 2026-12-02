@@ -18,7 +18,7 @@ function neighbours(i: number, width: number, height: number): number[] {
   ];
 }
 
-/** MAP-40 room detection. Pure: never reads or changes gridDirty. */
+/** MAP-40 room detection. Pure: never reads or changes dirtyFlags. */
 export function computeRooms(
   map: MapState,
   mapConfig: MapConfig,
@@ -34,6 +34,14 @@ export function computeRooms(
     if (structure !== null && buildConfig.structures[structure].roomBoundary) {
       boundary[i] = true;
       continue;
+    }
+    const buildingId = map.buildingIdByTile[i] ?? -1;
+    if (buildingId >= 0) {
+      const building = map.buildingsById[buildingId];
+      if (building !== undefined && buildConfig.buildings[building.kind].roomBoundary) {
+        boundary[i] = true;
+        continue;
+      }
     }
     const object = map.objects[i] ?? null;
     if (object !== null && mapConfig.objects[object].passable === false) {
@@ -65,7 +73,7 @@ export function computeRooms(
   }
 
   // 2) Interior rooms in row-major first-tile order.
-  const roomIdByTile = new Array<number>(n).fill(-1);
+  const roomIdByTile = new Int32Array(n).fill(-1);
   const rooms: RoomInfo[] = [];
 
   for (let start = 0; start < n; start++) {

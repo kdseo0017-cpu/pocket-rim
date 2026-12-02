@@ -3,7 +3,8 @@
  * `env.projection.tileToScreen`; sizes from `lengthToScreen`.
  */
 
-import type { MapObjectId, ResourceId } from '../../sim/map/types';
+import type { ItemKindId } from '../../sim/items/types';
+import type { MapObjectId } from '../../sim/map/types';
 import type { DrawEnv, TileDrawer } from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
 
@@ -125,14 +126,14 @@ function drawShelterHatch(env: DrawEnv, x: number, y: number): void {
   ctx.setLineDash([]);
 }
 
-function drawGroundItem(env: DrawEnv, x: number, y: number, resource: ResourceId, _amount: number): void {
+function drawGroundItem(env: DrawEnv, x: number, y: number, itemKind: ItemKindId, _amount: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ctx = env.ctx;
   const size = s * 0.5;
   const ox = p.sx + (s - size) / 2;
   const oy = p.sy + (s - size) / 2;
-  ctx.fillStyle = RESOURCE_COLOURS[resource];
+  ctx.fillStyle = RESOURCE_COLOURS[itemKind];
   ctx.fillRect(ox, oy, size, size);
   ctx.strokeStyle = PALETTE.crateLine;
   ctx.lineWidth = s * 0.03;

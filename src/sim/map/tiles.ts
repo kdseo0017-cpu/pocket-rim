@@ -41,6 +41,12 @@ export function isTilePassable(
   const building = map.structures.building[index] ?? null;
   if (building !== null && !buildConfig.structures[building].passable) return false;
 
+  const buildingId = map.buildingIdByTile[index] ?? -1;
+  if (buildingId >= 0) {
+    const instance = map.buildingsById[buildingId];
+    if (instance !== undefined && !buildConfig.buildings[instance.kind].passable) return false;
+  }
+
   return true;
 }
 

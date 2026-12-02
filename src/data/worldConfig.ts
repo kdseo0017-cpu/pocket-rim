@@ -1,6 +1,7 @@
 import type { SimConfig, WorldConfig } from '../sim/world/types';
 import { BUILD_CONFIG } from './buildConfig';
 import { HEALTH_CONFIG } from './healthConfig';
+import { ITEM_CONFIG } from './itemConfig';
 import { MAP_CONFIG } from './mapConfig';
 import { MOVEMENT_CONFIG } from './movementConfig';
 import { WORK_CONFIG } from './workConfig';
@@ -17,9 +18,14 @@ import { WORK_CONFIG } from './workConfig';
  * [T] Tunable initial values:
  * - day 1 starts at 06:00 (WLD-16 startHour, 2026-12-02 director decision)
  * - shelter storage at start: wood 20, stone 20, steel 20, parts 4 (Claude proposal, director confirmation pending)
+ * - hourly bucket offsets inside the 375-tick hour (WLD-17, ARCH-04 staggered buckets, director W2-0 table):
+ *   power 0, temp 75, food 150, needs & mood 225, storyteller 300
+ * - event log keeps the last 200 events AND only the last 24 game hours (= 9,000 ticks) (WLD-19, director W2-0)
  */
 export const WORLD_CONFIG: WorldConfig = {
   ticksPerGameHour: 375,
+  hourlyOffsets: { power: 0, temp: 75, food: 150, needsMood: 225, storyteller: 300 },
+  eventLog: { maxEntries: 200, maxAgeHours: 24 },
   hoursPerGameDay: 24,
   startHour: 6,
   ticksPerRealSecond1x: 10,
@@ -36,4 +42,5 @@ export const SIM_CONFIG: SimConfig = {
   movement: MOVEMENT_CONFIG,
   work: WORK_CONFIG,
   health: HEALTH_CONFIG,
+  item: ITEM_CONFIG,
 };

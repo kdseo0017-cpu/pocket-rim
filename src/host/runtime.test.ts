@@ -41,7 +41,7 @@ function countingStep(calls: Array<readonly SimCommand[]>, tickIncrement = 1): S
     calls.push(commands);
     const events: SimEvent[] =
       commands.length > 0
-        ? [{ tick: world.tick, kind: 'commandRejected', causeKey: 'system', payload: { command: 'setSpeed', reason: 'invalidSpeed' } }]
+        ? [{ id: world.nextEventSeq, tick: world.tick, kind: 'commandRejected', causeKey: 'system', payload: { command: 'setSpeed', reason: 'invalidSpeed' } }]
         : [];
     return { world: { ...world, tick: world.tick + tickIncrement }, events };
   };

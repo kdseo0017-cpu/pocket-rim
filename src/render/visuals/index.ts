@@ -8,13 +8,14 @@ import type { LodLevel, VisualRegistry } from '../types';
 import { groundItem, objects, shadowObject } from './objects';
 import { designation, preview } from './overlays';
 import { VISUALS_SIMPLE } from './simple';
-import { blueprint, buildings, roof, shadowBuilding } from './structures';
+import { blueprint, buildings, facility, roof, shadowBuilding, wire } from './structures';
 import { floor, indoorRoom, terrain } from './terrain';
 import { colonist, path, selection, shadowColonist } from './units';
 
 export const VISUALS: VisualRegistry = {
   terrain,
   floor,
+  wire,
   indoorRoom,
   shadow: {
     object: shadowObject,
@@ -23,6 +24,7 @@ export const VISUALS: VisualRegistry = {
   },
   objects,
   buildings,
+  facility,
   groundItem,
   colonist,
   roof,

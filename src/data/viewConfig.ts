@@ -15,6 +15,7 @@
  *     presets 32 / 20 px per tile, max zoom 64, LOD below 10 px per tile, 2-tile edge overscroll,
  *     8 px drag threshold, 450 ms long press, 300 ms double tap, 1.5-tile interpolation snap,
  *     0.75-tile colonist pick radius, fling sampling / friction, resource signal thresholds.
+ * [T] W2-0 (Claude proposal 2026-12-02): static terrain cache at 8 cache px per tile (160x120 -> 1280x960 surface).
  */
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
@@ -53,6 +54,14 @@ export interface ViewConfig {
     readonly simpleBelowZoom: number;
     /** Minimum on-screen radius (px) of a colonist dot in the simplified visuals. */
     readonly unitMinRadiusPx: number;
+  };
+  /**
+   * ARCH-16 static terrain cache (W2-0, 160x120 strategic zoom at 60fps): terrain + floors pre-drawn once on an
+   * offscreen surface at `pxPerTile` cache px per tile and blitted with drawImage. The app uses it for the
+   * simplified (strategic) LOD, where the whole map can be on screen; the detailed LOD draws visible tiles directly.
+   */
+  readonly terrainCache: {
+    readonly pxPerTile: number;
   };
   /** Camera fling (inertia) after a pure pan drag is released. Speeds in screen px per second. */
   readonly inertia: {
@@ -97,6 +106,9 @@ export const VIEW_CONFIG: ViewConfig = {
   lod: {
     simpleBelowZoom: 10,
     unitMinRadiusPx: 3,
+  },
+  terrainCache: {
+    pxPerTile: 8,
   },
   inertia: {
     sampleWindowMs: 100,

@@ -8,13 +8,14 @@
 
 import { BUILD_CONFIG } from '../data/buildConfig';
 import type { ViewConfig } from '../data/viewConfig';
-import type { Blueprint, BuildConfig } from '../sim/map/types';
+import { getBlueprintFootprint, isBuildingKind } from '../sim/map';
+import type { BlueprintKind, BuildConfig } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions } from './interpolate';
 import { colonistLooks } from './look';
-import { visibleTileBounds } from './projection';
-import type { DrawEnv, RenderFrame, TileBounds, VisualRegistry } from './types';
+import { createCacheProjection, visibleTileBounds } from './projection';
+import type { DrawEnv, RenderFrame, TerrainCache, TileBounds, VisualRegistry } from './types';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -42,10 +43,12 @@ interface DepthEntry {
 }
 
 interface BlueprintEntry {
-  readonly blueprint: Blueprint;
+  readonly tile: number;
   readonly x: number;
   readonly y: number;
   readonly layerIndex: number;
+  readonly kind: BlueprintKind;
+  readonly progress: number;
 }
 
 export function renderFrame(
@@ -54,6 +57,7 @@ export function renderFrame(
   registry: VisualRegistry,
   view: ViewConfig,
   build: BuildConfig = BUILD_CONFIG,
+  terrainCache: TerrainCache | null = null,
 ): void {
   const { prevWorld, currWorld, projection, viewport } = frame;
   const map = currWorld.map;
@@ -67,27 +71,45 @@ export function renderFrame(
   const env: DrawEnv = { ctx, projection, timeMs: frame.timeMs };
 
   // 1. ground -----------------------------------------------------------------
+  // With a terrain cache the whole ground + floor layer comes from one blit of the pre-drawn surface.
   if (bounds !== null) {
-    for (let y = bounds.minY; y <= bounds.maxY; y++) {
-      for (let x = bounds.minX; x <= bounds.maxX; x++) {
-        const terrain = map.terrain[y * map.width + x];
-        if (terrain !== undefined) registry.terrain[terrain](env, x, y);
+    if (terrainCache !== null) {
+      const cacheProj = createCacheProjection(terrainCache.pxPerTile);
+      const surface = terrainCache.surfaceFor(map, registry);
+      const src = cacheProj.tileToScreen(bounds.minX, bounds.minY);
+      const sw = cacheProj.lengthToScreen(bounds.maxX - bounds.minX + 1);
+      const sh = cacheProj.lengthToScreen(bounds.maxY - bounds.minY + 1);
+      const dst = projection.tileToScreen(bounds.minX, bounds.minY);
+      const dw = projection.lengthToScreen(bounds.maxX - bounds.minX + 1);
+      const dh = projection.lengthToScreen(bounds.maxY - bounds.minY + 1);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(surface.image, src.sx, src.sy, sw, sh, dst.sx, dst.sy, dw, dh);
+    } else {
+      for (let y = bounds.minY; y <= bounds.maxY; y++) {
+        for (let x = bounds.minX; x <= bounds.maxX; x++) {
+          const terrain = map.terrain[y * map.width + x];
+          if (terrain !== undefined) registry.terrain[terrain](env, x, y);
+        }
       }
     }
   }
 
-  // 2. floor / indoor room ----------------------------------------------------
+  // 2. floor / wire / indoor room ---------------------------------------------
   if (bounds !== null) {
     for (let y = bounds.minY; y <= bounds.maxY; y++) {
       for (let x = bounds.minX; x <= bounds.maxX; x++) {
         const i = y * map.width + x;
-        const floor = map.structures.floor[i];
-        if (floor !== null && floor !== undefined) registry.floor(env, x, y);
+        if (terrainCache === null) {
+          const floor = map.structures.floor[i];
+          if (floor !== null && floor !== undefined) registry.floor(env, x, y);
+        }
         const roomId = map.roomIdByTile[i];
         if (roomId !== undefined && roomId >= 0) {
           const room = map.rooms[roomId];
           if (room?.indoor === true) registry.indoorRoom(env, x, y);
         }
+        const wire = map.structures.wire[i];
+        if (wire !== null && wire !== undefined) registry.wire(env, x, y);
       }
     }
   }
@@ -147,6 +169,29 @@ export function renderFrame(
     }
   }
 
+  for (const building of Object.values(map.buildingsById).sort((a, b) => a.id - b.id)) {
+    if (bounds === null) break;
+    const anchorX = tileX(map.width, building.anchorTile);
+    const anchorY = tileY(map.width, building.anchorTile);
+    const size = build.buildings[building.kind].size;
+    const odd = building.rotation % 2 === 1;
+    const w = odd ? size.h : size.w;
+    const h = odd ? size.w : size.h;
+    const intersects =
+      anchorX + w - 1 >= bounds.minX &&
+      anchorX <= bounds.maxX &&
+      anchorY + h - 1 >= bounds.minY &&
+      anchorY <= bounds.maxY;
+    if (!intersects) continue;
+    entries.push({
+      depth: anchorY + h - 1 + 0.5,
+      rank: 0,
+      x: anchorX,
+      order: order++,
+      draw: () => registry.facility(env, anchorX, anchorY, w, h, building.kind),
+    });
+  }
+
   for (const item of Object.values(currWorld.items)) {
     const x = tileX(map.width, item.tile);
     const y = tileY(map.width, item.tile);
@@ -156,7 +201,7 @@ export function renderFrame(
       rank: 1,
       x,
       order: order++,
-      draw: () => registry.groundItem(env, x, y, item.resource, item.amount),
+      draw: () => registry.groundItem(env, x, y, item.itemKind, item.amount),
     });
   }
 
@@ -185,18 +230,36 @@ export function renderFrame(
     }
   }
 
-  const blueprints: BlueprintEntry[] = Object.values(map.blueprints)
-    .map((blueprint) => ({
-      blueprint,
-      x: tileX(map.width, blueprint.tile),
-      y: tileY(map.width, blueprint.tile),
-      layerIndex: STRUCTURE_LAYERS.indexOf(build.structures[blueprint.kind].layer),
-    }))
-    .filter((entry) => isVisible(bounds, entry.x, entry.y))
-    .sort((a, b) => a.blueprint.tile - b.blueprint.tile || a.layerIndex - b.layerIndex);
-  for (const { blueprint, x, y } of blueprints) {
-    const spec = build.structures[blueprint.kind];
-    registry.blueprint(env, x, y, blueprint.kind, clamp01(blueprint.workDone / spec.workTicks));
+  const blueprints: BlueprintEntry[] = [];
+  for (const blueprint of Object.values(map.blueprints)) {
+    if (isBuildingKind(blueprint.kind)) {
+      const spec = build.buildings[blueprint.kind];
+      const progress = clamp01(blueprint.workDone / spec.workTicks);
+      for (const tile of getBlueprintFootprint(map, blueprint, build)) {
+        blueprints.push({
+          tile,
+          x: tileX(map.width, tile),
+          y: tileY(map.width, tile),
+          layerIndex: 0,
+          kind: blueprint.kind,
+          progress,
+        });
+      }
+    } else {
+      blueprints.push({
+        tile: blueprint.tile,
+        x: tileX(map.width, blueprint.tile),
+        y: tileY(map.width, blueprint.tile),
+        layerIndex: STRUCTURE_LAYERS.indexOf(build.structures[blueprint.kind].layer),
+        kind: blueprint.kind,
+        progress: clamp01(blueprint.workDone / build.structures[blueprint.kind].workTicks),
+      });
+    }
+  }
+  blueprints.sort((a, b) => a.tile - b.tile || a.layerIndex - b.layerIndex);
+  for (const entry of blueprints) {
+    if (!isVisible(bounds, entry.x, entry.y)) continue;
+    registry.blueprint(env, entry.x, entry.y, entry.kind, entry.progress);
   }
 
   const designations = Object.values(map.designations)

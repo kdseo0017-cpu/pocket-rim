@@ -3,17 +3,17 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `MAP` (맵·지형·건설), `PTH` (경로탐색, §11) |
-| 상태 | **개정 (1.5주차 PR-D, 2026-12-02)** — 160×120(4:3)·간헐천 가장자리 여백 12칸(PR-D) / 동심원 3구역·유기적 언덕·폐허 군락·간헐천 거리 계층(PR-B)은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
+| 상태 | **개정 (2주차 W2-0, 2026-12-02)** — 설비·가구 정규화 표(`buildingsById`)·전선 레이어·변경 깃발 세분화(`dirtyFlags`)·TypedArray 파생 캐시·구역(`zonesById`) 계약 추가(`MAP-28`, `MAP-42`, `MAP-50`~`55`, `MAP-60`~`61`, 디렉터 W2-0 지시) / 160×120(4:3)·간헐천 가장자리 여백 12칸(PR-D) / 동심원 3구역·유기적 언덕·폐허 군락·간헐천 거리 계층(PR-B)은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 1 (맵·지형 레이어·바위 언덕·간헐천·쉘터 해치·폐허), 3-1 (자원), 3-2 (건축·방), 3-6 (0티어 벽·문·바닥·지붕), 6-4 (층별 배열·4방향 A*, 56×56 → 128×128(PR-B) → 160×120(PR-D) 디렉터 개정), 6-5 (1주차 통과 기준) |
 | 코드 | `src/sim/map/` (계약 `types.ts`, 테스트 `map.test.ts`), `src/sim/pathfinding/` (계약 `types.ts`, 테스트 `pathfinding.test.ts`), 설정 `src/data/mapConfig.ts`, `src/data/buildConfig.ts`, `src/data/movementConfig.ts` |
-| 관련 미결 질문 | 결정 완료: [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-106`](OPEN_QUESTIONS.md#oq-106), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-016`](OPEN_QUESTIONS.md#oq-016) |
+| 관련 미결 질문 | 결정 완료: [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-106`](OPEN_QUESTIONS.md#oq-106), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-016`](OPEN_QUESTIONS.md#oq-016), [`OQ-120`](OPEN_QUESTIONS.md#oq-120)(전도), [`OQ-122`](OPEN_QUESTIONS.md#oq-122)(벽 삽입형), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(축전기 해금) / ⏳ 미결: [`OQ-126`](OPEN_QUESTIONS.md#oq-126)(창고 구역 필터·묶음 상한 — `MAP-60`은 유연 계약만) |
 
 ---
 
 ## 1. 범위
 
-- **포함:** 160×120 타일 격자와 좌표, 해치 기준 동심원 3구역, 지형 2종, 자연 오브젝트 7종 레지스트리, 시드 맵 생성(유기적 바위 언덕·암석 바닥 번짐·폐허 군락·거리 계층 간헐천 3개·쉘터 해치 1개·통로 폭 3칸 보장), 폐허 군락 조회, 건설 구조물 4종 레지스트리(벽·문·바닥·지붕), 청사진 배치·취소·Undo, 채굴·벌목·폐허 해체·철거 지정, 수확·완공 시 맵 변경, 통과/이동 배율 판정, 방(실내) 판정, 4방향 경로탐색(§11).
-- **제외 (다른 도메인 소관):** 누가 언제 일하는가·예약·운반·바닥 아이템·창고 → `WLD` ([`world.md`](world.md)). 온도용 실내의 열 계산 → `TMP`(2주차). 안전 구역(대피령) 실내 정의 → `ORD-4x`(`OQ-016`: 별도 정의 유지). 벽 재질 3종(목재/석재/강철)·내구도·정문 → 후속 주차.
+- **포함:** 160×120 타일 격자와 좌표, 해치 기준 동심원 3구역, 지형 2종, 자연 오브젝트 7종 레지스트리, 시드 맵 생성(유기적 바위 언덕·암석 바닥 번짐·폐허 군락·거리 계층 간헐천 3개·쉘터 해치 1개·통로 폭 3칸 보장), 폐허 군락 조회, 건설 구조물 5종 레지스트리(벽·문·바닥·지붕·전선), **설비·가구 12종 레지스트리와 다중 타일 설비 표(W2-0)**, 청사진 배치·취소·Undo(구조물·설비 공통), 채굴·벌목·폐허 해체·철거 지정, 수확·완공 시 맵 변경, **변경 깃발 3종(W2-0)**, 통과/이동 배율 판정, 방(실내) 판정, **구역(창고·재배, W2-0)**, 4방향 경로탐색(§11).
+- **제외 (다른 도메인 소관):** 누가 언제 일하는가·예약·운반·바닥 아이템·창고 → `WLD` ([`world.md`](world.md)). 전력망 계산·차단(`W2-1`), 온도용 실내의 열 계산(`W2-3`), 연구 해금 검증(`W2-4`), 구역 운반·재배 로직(`W2-2`) → 2주차 각 도메인. 온도용 실내의 열 계산 → `TMP`(2주차). 안전 구역(대피령) 실내 정의 → `ORD-4x`(`OQ-016`: 별도 정의 유지). 벽 재질 3종(목재/석재/강철)·내구도·정문 → 후속 주차.
 - **경계 입력:** `mapGen` 시드 PRNG 상태(`WLD-01`), 설정 3종.
 - **경계 출력:** `MapState`(평면 JSON), 수확 산출물(`ResourceAmounts`), 취소된 청사진의 투입 자원, 방 목록, 통과·속도 배율.
 
@@ -21,16 +21,16 @@
 
 | 패턴 | 이 도메인에서 적용되는 방식 |
 |---|---|
-| [`ARCH-01`](../ARCHITECTURE.md) 계층 의존성 | `src/sim/map/*`는 `./types`, `../rng`, `../pathfinding/types` 외 import 없음. `src/sim/pathfinding/*`는 `./types` 외 import 없음 |
+| [`ARCH-01`](../ARCHITECTURE.md) 계층 의존성 | `src/sim/map/*`는 `./types`, `../rng`, `../pathfinding/types`, `../items/types`(W2-0: 품목·범주 ID) 외 import 없음. `src/sim/pathfinding/*`는 `./types` 외 import 없음 |
 | [`ARCH-02`](../ARCHITECTURE.md) 최소 계약 | 맵은 정착민·아이템·예약을 모른다. 경로탐색은 `PathGrid`(통과 여부·진입 비용)만 받는다 |
 | [`ARCH-03`](../ARCHITECTURE.md) 불변성·구조적 공유 | 바뀐 레이어 배열만 새로 복사한다(`MAP-29`). 청사진·지정 변경은 격자 배열을 복사하지 않는다 |
 | [`ARCH-05`](../ARCHITECTURE.md) 시드 PRNG | 맵 생성의 모든 난수는 `mapGen` 스트림 1개만 사용(`MAP-04`) |
-| [`ARCH-09`](../ARCHITECTURE.md) 4방향 A* · Dirty | 이웃 순서 `상(y-1) → 좌(x-1) → 우(x+1) → 하(y+1)` 고정. 지형·구조물 변경만 `gridDirty`를 켠다 |
+| [`ARCH-09`](../ARCHITECTURE.md) 4방향 A* · Dirty | 이웃 순서 `상(y-1) → 좌(x-1) → 우(x+1) → 하(y+1)` 고정. 지형·오브젝트·구조물·설비 변경만 `dirtyFlags`(`nav`/`room`/`power`, `MAP-28`)를 켠다 |
 | [`ARCH-10`](../ARCHITECTURE.md) Flood Fill | 방 판정(`MAP-40`)·연결 영역(`PTH-06`)은 row-major + 4방향 고정 순서 |
-| [`ARCH-13`](../ARCHITECTURE.md) 평면 JSON | 모든 레이어는 배열(`null` 허용)·평면 Record. `Map`/`Set`/`undefined`/`Infinity` 금지 |
+| [`ARCH-13`](../ARCHITECTURE.md) 평면 JSON | 저장 레이어는 배열(`null` 허용)·평면 Record. `Map`/`Set`/`undefined`/`Infinity` 금지. 저장하지 않는 파생 캐시(`roomIdByTile`, `buildingIdByTile`)는 `Int32Array`(`MAP-42`) |
 | [`ARCH-16`](../ARCHITECTURE.md) 좌표계 | 지형·건물·방은 정수 타일 `(0..W-1, 0..H-1)`. 이동 유닛의 연속 좌표는 `WLD` |
 | [`ARCH-17`](../ARCHITECTURE.md) 키 전용 | 거부 사유·종류는 식별자 키만 반환(`'naturalObject'` 등) |
-| [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 오브젝트 7종·구조물 4종은 `mapConfig.objects`·`buildConfig.structures` 표의 속성만 읽는다. ID별 `if` 분기 금지 |
+| [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 오브젝트 7종·구조물 5종·설비 12종은 `mapConfig.objects`·`buildConfig.structures`·`buildConfig.buildings` 표의 속성만 읽는다. ID별 `if` 분기 금지 |
 
 ## 3. 최소 상태 계약
 
@@ -41,15 +41,18 @@
 | `MapState.width` / `height` | 격자 크기 | 타일 | 저장 |
 | `MapState.terrain[i]` | 지형 `soil` 일반 토양 / `rockFloor` 암석 바닥 | `i = y * width + x` | 저장 |
 | `MapState.objects[i]` | 자연 오브젝트 ID 또는 `null` | — | 저장 |
-| `MapState.structures.{building,floor,roof}[i]` | 완공된 구조물 ID 또는 `null` (레이어 3개) | — | 저장 |
-| `MapState.blueprints[key]` | 청사진(투입 자원·작업 진척). key = `"<layer>:<i>"` | 자원 개수, 작업량 | 저장 |
+| `MapState.structures.{building,floor,roof,wire}[i]` | 완공된 구조물 ID 또는 `null` (레이어 4개, `wire` = W2-0 전선 `MAP-55`) | — | 저장(희소 Record) |
+| `MapState.buildingsById[id]` / `nextBuildingSeq` | 완공 설비·가구 `{ id, kind, anchorTile, rotation, enabled, state }` / 다음 id(1부터) (`MAP-51`) | — | 저장 (v4~) |
+| `MapState.buildingIdByTile` | 타일 → 설비 id(`-1` 없음) `Int32Array` (`MAP-52`) | — | 파생(세이브 제외, 로드 시 `computeBuildingIdByTile`) |
+| `MapState.zonesById[id]` / `nextZoneSeq` | 구역 `{ id, kind, tiles, …설정 }` / 다음 id(1부터) (`MAP-60`) | 타일 인덱스 오름차순 | 저장 (v4~) |
+| `MapState.blueprints[key]` | 청사진(종류·`rotation`·투입 자원·작업 진척). key = `"<layer>:<i>"`, 설비는 `"building:<anchor>"` (`MAP-53`) | 자원 개수, 작업량 | 저장 |
 | `MapState.designations[key]` | 지정(종류·작업 진척). key = `"<i>"` | 작업량 | 저장 |
 | `MapState.ruinParts[key]` | 폐허 타일의 사전 추첨된 부품 수(> 0인 타일만) | 개 | 저장 |
 | `MapState.ruinClusterByTile[key]` | 폐허 타일의 군락 id(`MAP-08`, `MAP-15`). 키 = 폐허 타일 전체 | `0, 1, …` | 저장 (이 필드가 없는 1주차 v1 세이브는 로드 시 백필 — `WLD-82`) |
 | `MapState.hatchIndex` / `geyserIndices` | 쉘터 해치 1개 / 간헐천 3개 위치(근·중·원 밴드 순) | 타일 인덱스 | 저장 |
 | `MapState.lastPlacement` | 마지막 배치 명령으로 놓인 청사진 key (Undo 1단계) | — | 저장 |
-| `MapState.gridDirty` | 지형·오브젝트·구조물 변경 후 방·이동 그래프 재계산 필요 | 불리언 | 저장 |
-| `MapState.roomIdByTile` / `rooms` | 방 판정 캐시(`MAP-40`). 실외·경계 타일 = `-1` | — | 파생(세이브 v2에서 제외, 로드 시 재계산 — `WLD-81/82`) |
+| `MapState.dirtyFlags` | 변경 깃발 `{ nav, room, power }` (`MAP-28`, W2-0에서 `gridDirty` 대체) | 불리언 3개 | 저장 |
+| `MapState.roomIdByTile` / `rooms` | 방 판정 캐시(`MAP-40`). 실외·경계 타일 = `-1`. `roomIdByTile`은 `Int32Array`(`MAP-42`) | — | 파생(세이브 v2에서 제외, 로드 시 재계산 — `WLD-81/82`) |
 | `PathGrid` | `passable[i]`, `moveCost[i]`(진입 비용 > 0) | — | 파생(월드가 Dirty 시 재생성) |
 
 ## 4. 규칙
@@ -116,33 +119,38 @@
 ### 4-3. 건설 구조물·청사진·지정
 
 - **`MAP-20` 구조물 레지스트리 4종** — `wall` 벽 · `door` 문 · `floor` 인공 바닥 · `roof` 지붕. `buildConfig.structures.<id>` 속성: `layer`(`building`/`floor`/`roof`), `cost`(자원 개수, `[T]`), `workTicks`(작업 속도 1.0 기준 틱, `[T]`), `skillHurdle`(건설 스킬 최소 레벨, `[T]`), `passable`, `roomBoundary`. 벽·문은 `building` 레이어, 방 경계. 벽만 통과 불가. 지붕은 GDD "지붕 지정"에 따라 재료 없이 작업만 필요하다(`cost: {}`).
-  - 출처: `GDD §3-6`(0티어 벽·문·기본 바닥재·지붕 지정), `OQ-106`(2026-11-30, 1주차 4종), `ARCH-18` · 상태: 구현 (config `src/data/buildConfig.ts`)
-- **`MAP-21` 청사진 배치** — `placeBlueprints(map, kind, tiles)`는 입력 순서대로 타일마다 판정한다. 거부 사유 판정 순서: `outOfBounds`(격자 밖) → `naturalObject`(오브젝트가 있음: 해치·간헐천·나무 포함) → `layerOccupied`(같은 레이어에 완공 구조물) → `blueprintExists`(같은 레이어에 청사진, 같은 명령 안의 중복 포함). 통과하면 `blueprints["<layer>:<i>"] = { kind, tile: i, delivered: {}, workDone: 0 }`. 1개 이상 놓이면 `lastPlacement` = 이번에 놓인 key(입력 순서)로 **교체**, 0개면 유지. 청사진은 통과·방 판정에 영향이 없다(`gridDirty` 불변).
-  - 출처: `GDD §6-5`("2단계 배치·Undo"), `해석(이 PR)`(거부 순서·Undo 단위) · 상태: 구현 (`placeBlueprints`)
-- **`MAP-22` 청사진 취소** — `cancelBlueprints(map, tiles)`는 해당 타일의 모든 레이어 청사진을 지우고, 지운 청사진 목록(투입 자원 포함)을 입력 타일 순서대로, 한 타일 안에서는 레이어 순서 `building → floor → roof`로 반환한다. 격자 밖 타일·같은 타일 반복은 무시한다. 투입 자원 환급(바닥 드롭)은 `WLD-71`.
+  - **W2-0 개정:** 5번째 구조물 `wire` 전선(레이어 `wire`, `MAP-55`)을 추가하고, 모든 구조물에 `conductsPower`(전력 전도, `OQ-120`: 벽·문·바닥·전선 `true`, 지붕 `false`)를 둔다(전력망 계산은 `W2-1`).
+  - 출처: `GDD §3-6`(0티어 벽·문·기본 바닥재·지붕 지정·전선), `OQ-106`(2026-11-30, 1주차 4종), `OQ-120`(2026-12-02), `ARCH-18` · 상태: 구현 (config `src/data/buildConfig.ts`)
+- **`MAP-21` 청사진 배치** — `placeBlueprints(map, kind, tiles)`는 입력 순서대로 타일마다 판정한다. 거부 사유 판정 순서: `outOfBounds`(격자 밖) → `naturalObject`(오브젝트가 있음: 해치·간헐천·나무 포함) → `layerOccupied`(같은 레이어에 완공 구조물) → `blueprintExists`(같은 레이어에 청사진, 같은 명령 안의 중복 포함). 통과하면 `blueprints["<layer>:<i>"] = { kind, tile: i, rotation: 0, delivered: {}, workDone: 0 }`. **W2-0:** `building` 레이어(벽·문)는 설비와 점유를 공유한다 — 완공 설비가 덮은 타일은 `layerOccupied`, 설비 청사진 발자국이 덮은 타일은 `blueprintExists`. 바닥·지붕·전선은 설비·설비 청사진과 공존한다. 1개 이상 놓이면 `lastPlacement` = 이번에 놓인 key(입력 순서)로 **교체**, 0개면 유지. 청사진은 통과·방 판정에 영향이 없다(`gridDirty` 불변).
+  - 출처: `GDD §6-5`("2단계 배치·Undo"), `해석(이 PR)`(거부 순서·Undo 단위), `해석(W2-0)`(설비 = building 레이어 점유 공유) · 상태: 구현 (`placeBlueprints`)
+- **`MAP-22` 청사진 취소** — `cancelBlueprints(map, tiles)`는 해당 타일의 모든 레이어 청사진을 지우고(**W2-0:** `building` 레이어 칸에서는 그 타일을 발자국으로 덮는 설비 청사진도 — 처음 닿은 타일에서 1번만 보고), 지운 청사진 목록(투입 자원 포함)을 입력 타일 순서대로, 한 타일 안에서는 레이어 순서 `building → floor → roof`로 반환한다. 격자 밖 타일·같은 타일 반복은 무시한다. 투입 자원 환급(바닥 드롭)은 `WLD-71`.
   - 출처: `해석(이 PR)` · 상태: 구현 (`cancelBlueprints`)
 - **`MAP-23` Undo 1단계** — `undoLastPlacement(map)`는 `lastPlacement` 중 아직 청사진으로 남은 것만 취소하고(완공·취소된 것은 무시), `lastPlacement = []`로 비운다. 반환 형식은 `MAP-22`와 같다(순서는 `lastPlacement` 순).
   - 출처: `GDD §6-5`("Undo"), `해석(이 PR)` · 상태: 구현 (`undoLastPlacement`)
-- **`MAP-24` 지정** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물이 1개 이상 있을 때만 유효하다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다.
+- **`MAP-24` 지정** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물(전선 포함)이 1개 이상 있을 때만 유효하다. **W2-0:** 완공 설비가 덮은 타일의 `demolish`는 그 설비가 대상이며 지정은 설비의 **기준 타일(anchor)**에 저장한다(같은 설비의 다른 칸 → `alreadyDesignated`). 설비 아래 바닥 등은 설비를 먼저 철거한 뒤 지정한다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다.
   - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`)
-- **`MAP-25` 필요 작업량** — 오브젝트 지정 = `objects.<id>.harvest.workTicks`. 철거 = 그 타일 완공 구조물들의 `workTicks` 합 × `demolish.workRatio` `[T 0.5]`. 청사진 = `structures.<id>.workTicks`. 작업량 단위는 "작업 속도 1.0으로 1틱 = 1".
+- **`MAP-25` 필요 작업량** — 오브젝트 지정 = `objects.<id>.harvest.workTicks`. 철거 = 그 타일 완공 구조물들의 `workTicks` 합 × `demolish.workRatio` `[T 0.5]` (**W2-0:** 설비가 덮은 타일은 그 설비의 `workTicks` × `workRatio`). 청사진 = `structures.<id>.workTicks` 또는 `buildings.<id>.workTicks`(비용·스킬 허들도 같은 표, `getBlueprintSkillHurdle`). 작업량 단위는 "작업 속도 1.0으로 1틱 = 1".
   - 출처: `OQ-105`(작업 속도 1.0 = 5레벨 기준), `해석(이 PR)` · 상태: 구현 (`getDesignationWork`, `getBlueprintWork`, `getMissingCost`, `addDelivery`, `addBlueprintWork`, `addDesignationWork`)
-- **`MAP-26` 수확 완료** — `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, `gridDirty = true`.
+- **`MAP-26` 수확 완료** — **W2-0:** `gridDirty = true` 대신 `MAP-28` 깃발(오브젝트 제거 = 3종 모두, 구조물 철거 = 제거된 레이어 깃발의 OR, 설비 철거 = 설비 깃발)을 켜고, 설비가 덮은 타일의 철거는 그 설비만 제거(`buildingsById`·`buildingIdByTile` 칸, 다른 구조물 유지)하며 환급 = 설비 `cost` × `refundRatio` 자원별 내림. `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, `gridDirty = true`.
   - 출처: `GDD §1`·`§3-1`, `해석(이 PR)`(철거 환급·철거 범위) · 상태: 구현 (`completeHarvest`)
-- **`MAP-27` 청사진 완공** — `completeBlueprint(map, key)`: `structures[layer][i] = kind`, 청사진 삭제, `gridDirty = true`. 같은 타일 위 정착민·아이템 밀어내기는 `WLD-33`.
-  - 출처: `해석(이 PR)` · 상태: 구현 (`completeBlueprint`)
+- **`MAP-27` 청사진 완공** — `completeBlueprint(map, key)`: 구조물 = `structures[layer][i] = kind`, 청사진 삭제, `dirtyFlags |= STRUCTURE_LAYER_DIRTY[layer]`(`MAP-28`). **W2-0 설비** = `buildingsById[nextBuildingSeq] = { id, kind, anchorTile, rotation, enabled: true, state: {} }`, `nextBuildingSeq + 1`, 새 `buildingIdByTile`(발자국 칸 = id), 설비 깃발(`MAP-28`), `structures`는 같은 참조. 같은 타일 위 정착민·아이템 밀어내기는 `WLD-33`.
+  - 출처: `해석(이 PR)`, 디렉터 W2-0 지시(설비 정규화 표) · 상태: 구현 (`completeBlueprint`)
+- **`MAP-28` 변경 깃발 세분화 (W2-0)** — 단일 `gridDirty`를 `dirtyFlags: { nav, room, power }`로 나눈다. 맵 함수는 깃발을 **켜기만** 하고(OR, `mergeDirtyFlags`), 끄는 것은 월드 2·6단계(`WLD-70`)다. 변경별 깃발: 지형·오브젝트 제거 → `nav + room + power` / `building` 레이어(벽·문) → `nav + room + power` / 바닥 → `nav + power`(이동 배율) / 지붕 → `room` / 전선 → `power` (`STRUCTURE_LAYER_DIRTY`) / 설비 → `nav = !passable`, `room = !passable || roomBoundary`, `power = !passable || conductsPower`(통과 불가 설비 = 3종 모두, 전기 설비 = `power`, 통과 가능 가구 = 없음). 청사진·지정·구역 변경은 깃발을 켜지 않는다.
+  - 출처: 디렉터 W2-0 지시(깃발 표), `ARCH-04`(변경 시에만 재계산), `ARCH-09`, `해석(W2-0)`(설비 깃발 식 — 통과 가능 가구는 어떤 캐시도 바꾸지 않음) · 상태: 구현 (`mergeDirtyFlags`, `completeBlueprint`, `completeHarvest`)
 - **`MAP-29` 구조적 공유** — 위 함수들은 입력 `MapState`를 바꾸지 않는다. 내용이 바뀐 레이어 배열만 새로 만들고, 바뀌지 않은 배열·Record는 **같은 참조**를 유지한다(예: 청사진 배치 후 `terrain`·`objects`·`structures.*` 참조 동일, 벽 완공 후 `terrain`·`objects`·`structures.floor` 참조 동일).
   - 출처: `ARCH-03` · 상태: 구현 (`placeBlueprints`, `cancelBlueprints`, `undoLastPlacement`, `designate`, `cancelDesignations`, `completeHarvest`, `completeBlueprint`)
 
 ### 4-4. 통과·이동 배율·방 판정
 
-- **`MAP-30` 통과 판정** — 타일 `i`는 오브젝트가 없거나 `passable`이고, `building` 레이어 구조물이 없거나 그 구조물이 `passable`이면 통과 가능하다. 청사진·바닥·지붕은 영향 없다.
+- **`MAP-30` 통과 판정** — 타일 `i`는 오브젝트가 없거나 `passable`이고, `building` 레이어 구조물이 없거나 그 구조물이 `passable`이고, **(W2-0) 그 타일을 덮은 완공 설비가 없거나 그 설비가 `passable`**이면 통과 가능하다. 청사진·바닥·지붕·전선은 영향 없다.
   - 출처: `해석(이 PR)` · 상태: 구현 (`isTilePassable`)
 - **`MAP-31` 타일 이동 배율** — `tileSpeed(i) = (floor 레이어 구조물 있음 ? movement.structureSpeed[floor] ?? 1 : movement.terrainSpeed[terrain]) × (building 레이어 구조물 있음 ? movement.structureSpeed[building] ?? 1 : 1)`. 초기값: 토양·암석 바닥 `[T 1.0]`, 인공 바닥 `[T 1.1]`, 문 `[T 0.7]`. 경로 진입 비용은 `1 / tileSpeed(i)`(`PTH-02`).
   - 출처: `OQ-109`(2026-11-30, 바닥/문 통과 배율 `movementConfig` 분리), `해석(이 PR)`(바닥 대체·문 곱) · 상태: 구현 (`getTileSpeed`)
-- **`MAP-40` 방 판정** — 경계 타일 = `building` 구조물의 `roomBoundary`가 참(벽·문)이거나 통과 불가 오브젝트가 있는 타일. ① 가장자리의 비경계 타일에서 4방향 Flood Fill로 닿는 타일 = 실외(`-1`). ② 남은 비경계 타일을 row-major로 훑어 처음 만나는 타일부터 4방향 Flood Fill → 방 id `0, 1, 2, …`. ③ 경계 타일은 `-1`. `RoomInfo = { id, tileCount, roofedCount, indoor }`, `indoor = roofedCount / tileCount ≥ rooms.indoorRoofRatio` `[F 0.75]`.
+- **`MAP-40` 방 판정** — 경계 타일 = `building` 구조물의 `roomBoundary`가 참(벽·문)이거나, 통과 불가 오브젝트가 있거나, **(W2-0) `roomBoundary` 설비(냉방기·환풍기, `OQ-122`)가 덮은** 타일. 경계가 아닌 통과 불가 설비(식탁 등)는 방을 나누지 않고 방 칸 수에 포함된다. ① 가장자리의 비경계 타일에서 4방향 Flood Fill로 닿는 타일 = 실외(`-1`). ② 남은 비경계 타일을 row-major로 훑어 처음 만나는 타일부터 4방향 Flood Fill → 방 id `0, 1, 2, …`. ③ 경계 타일은 `-1`. `RoomInfo = { id, tileCount, roofedCount, indoor }`, `indoor = roofedCount / tileCount ≥ rooms.indoorRoofRatio` `[F 0.75]`.
   - 출처: `GDD §1`("지붕 덮임 75% 이상 시 실내 판정"), `ARCH-10`, `OQ-016`(안전 구역과 별도 정의) · 상태: 구현 (`computeRooms`)
-- **`MAP-41` 재계산 시점** — 방 판정은 `gridDirty`일 때만 월드 2단계에서 다시 계산한다(`WLD-70`). 매 틱 전체 재계산 금지.
+- **`MAP-41` 재계산 시점** — 방 판정은 `dirtyFlags.room`일 때만 월드 2·6단계에서 다시 계산한다(`WLD-70`, W2-0 `MAP-28`). 매 틱 전체 재계산 금지.
+- **`MAP-42` 파생 캐시 TypedArray (W2-0)** — 저장하지 않는 맵 파생 캐시 `roomIdByTile`(방 id, `-1` 실외·경계)과 `buildingIdByTile`(설비 id, `-1` 없음)은 길이 `W × H`의 `Int32Array`다. 한 번 만든 배열은 제자리 수정하지 않고(변경 시 새 배열), 세이브에서 빠지며(`WLD-81`) 로드 시 저장 상태에서 결정론적으로 다시 만든다(`WLD-80` 허용 범위).
+  - 출처: 디렉터 W2-0 지시, `ARCH-13`(2026-12-02 TypedArray 허용), `ARCH-03` · 상태: 구현 (`computeRooms`, `completeBlueprint`, `computeBuildingIdByTile`)
   - 출처: `ARCH-09` · 상태: 구현 (`stepWorld` 2단계, `computeRooms`)
 
 ### 4-5. 틱 파이프라인 위치 (`ARCH-06`)
@@ -151,8 +159,9 @@
 |---|---|---|
 | `generateMap` | — | 월드 생성 시 1회 |
 | `getMapZone` · `getRuinClusterTiles` | — | 조회(UI·후속 도메인) |
-| `placeBlueprints` · `cancelBlueprints` · `undoLastPlacement` · `designate` · `cancelDesignations` | 1 | Command 시 |
-| `computeRooms` | 2 · 6 (`WLD-70`) | `gridDirty` 시 |
+| `placeBlueprints` · `placeBuildingBlueprint` · `cancelBlueprints` · `undoLastPlacement` · `designate` · `cancelDesignations` · `createZone` · `addZoneTiles` · `removeZoneTiles` · `deleteZone` | 1 | Command 시 |
+| `computeRooms` | 2 · 6 (`WLD-70`) | `dirtyFlags.room` 시 |
+| `computeBuildingIdByTile` | — | 세이브 로드 시 1회 |
 | `completeHarvest` · `completeBlueprint` | 4 | 작업 진척 완료 시 |
 
 ### 4-6. 동시 조건 충돌·우선순위
@@ -163,6 +172,27 @@
 | 한 배치 명령 안에 같은 타일 2번 | 첫 번째 배치, 두 번째 `blueprintExists` | `MAP-21` |
 | 같은 타일에 벽·바닥·지붕 청사진 | 레이어가 달라 공존 가능 | `MAP-20` |
 | 철거 대상 타일에 구조물 여러 개 | 전부 철거, 환급은 합산 후 내림 | `MAP-26` |
+
+### 4-7. 설비·가구 · 전선 · 구역 (2주차 W2-0 공통 인프라)
+
+> W2-0은 **데이터 계약·배치·점유·완공·철거 공통 경로**만 둔다. 전력 수지·차단(`W2-1`), 열(`W2-3`), 조리·재배·운반 목적지(`W2-2`), 연구 해금 검증(`W2-4`)은 각 PR에서 이 계약 위에 붙인다.
+
+- **`MAP-50` 설비·가구 레지스트리** — `buildConfig.buildings.<id>` 12종(`powerPanel` 배전반 · `woodGenerator` 목재 화력 발전기 · `solarPanel` 태양광 패널 · `battery` 축전기 · `cooler` 냉방기 · `heater` 난방기 · `vent` 환풍기 · `electricStove` 전기 조리대 · `researchBench` 기초 연구대 · `lamp` 전등 · `bed` 침대 · `table` 식탁). 속성: `size {w, h}`(회전 0 기준) · `rotatable` · `passable` · `roomBoundary` · `wallEmbedded` · `conductsPower` · `powerDelta`(⚡, + 발전 / − 소비) · `cost` · `workTicks` · `skillHurdle` · `requiredResearch`(연구 노드 ID 또는 `null` = 0티어, 검증은 `W2-4`) · `maxPerBase`(`null` = 무제한). 로직은 속성만 읽는다(`ARCH-18`). 벽 삽입형(`wallEmbedded`)은 1×1·회전 가능·통과 불가·방 경계여야 하고, 정사각형이 아닌 설비는 회전 가능해야 한다(설정 테스트로 고정).
+  - 출처: 디렉터 W2-0 지시(12종·크기·배전반 1기·냉방기/환풍기 속성), GDD Block 1 전력 소비표(⚡)·연구 트리(0티어/해금 노드), `OQ-120`(전도), `OQ-122`(벽 삽입형), `OQ-125`(축전기 = 태양광), `해석(W2-0)`(통과·회전·비용·작업량 `[T]`) · 상태: 구현 (config `src/data/buildConfig.ts`)
+- **`MAP-51` 설비 인스턴스 · 발자국 · 회전** — 완공 설비는 `buildingsById[id] = { id, kind, anchorTile, rotation, enabled, state }`(평면 JSON, id = `nextBuildingSeq` 1부터, 재사용 없음). `rotation` `0` 북 · `1` 동 · `2` 남 · `3` 서(바라보는 방향), 홀수 회전은 `w`·`h`를 바꾼다. **발자국** = 기준 타일(anchor, 회전된 발자국의 좌상단)부터 `rw × rh` 칸, row-major 오름차순(`getBuildingFootprint`, 격자 밖이면 `null`). 벽 삽입형의 **앞칸** = anchor + 방향 벡터(`0 (0,−1)`, `1 (1,0)`, `2 (0,1)`, `3 (−1,0)`), **뒤칸** = 반대 칸(`getEmbedSides`, 격자 밖 `−1`). `enabled`는 완공 시 `true`(전원 스위치·절전령은 `W2-1`), `state`는 도메인별 런타임 슬롯(완공 시 `{}`).
+  - 출처: 디렉터 W2-0 지시(`anchorTile`·`rotation 0~3`·`enabled`·`state`), `OQ-122`(앞/뒤칸), `해석(W2-0)`(앵커 = 회전 후 좌상단, 방향 벡터) · 상태: 구현 (`getBuildingFootprint`, `getEmbedSides`, `completeBlueprint`)
+- **`MAP-52` 타일 → 설비 점유 캐시** — `buildingIdByTile`(`MAP-42`)로 `O(1)` 조회(`getBuildingAt`). 설비를 더하거나 빼는 맵 함수가 즉시 새 배열로 갱신하고(같은 틱의 통과 판정에 반영), 세이브에서 빠지며 로드 시 `computeBuildingIdByTile`로 다시 만든다 — 등록되지 않은 종류·격자 밖 발자국·설비끼리 겹침은 `invalidSave`.
+  - 출처: 디렉터 W2-0 지시(`ARCH-03`·`ARCH-13` 세이브 제외·로드 재계산) · 상태: 구현 (`getBuildingAt`, `computeBuildingIdByTile`)
+- **`MAP-53` 설비 청사진 배치·검증** — `placeBuildingBlueprint(map, kind, anchor, rotation)` 1회 1개. 판정 순서(첫 사유 1개만): `invalidRotation`(0~3 정수가 아님, 또는 회전 불가 종류의 0이 아닌 회전) → `outOfBounds`(발자국이 격자 밖) → `naturalObject`(발자국에 오브젝트) → `layerOccupied`(발자국에 벽·문 또는 완공 설비) → `blueprintExists`(발자국이 벽·문 청사진 또는 다른 설비 청사진 발자국과 겹침) → `maxPerBase`(완공 + 청사진 수 ≥ 상한) → `embedSideBlocked`(벽 삽입형만: 앞칸 또는 뒤칸이 격자 밖이거나 통과 불가 `MAP-30`). 통과하면 `blueprints["building:<anchor>"] = { kind, tile: anchor, rotation, delivered: {}, workDone: 0 }`, `lastPlacement = [그 key]`(Undo 1단계 `MAP-23` 공유). 거부되면 같은 맵 객체. 깃발 불변.
+  - 출처: 디렉터 W2-0 지시(경계·오브젝트·겹침·`maxPerBase`·`wallEmbedded` 검증), `해석(W2-0)`(판정 순서, 벽 삽입형 앞/뒤칸 통과 가능 요구) · 상태: 구현 (`placeBuildingBlueprint`)
+- **`MAP-54` 작업 위치(접근 타일)·대상 발자국** — `getAccessTiles(map, footprint)` = 발자국 칸 중 하나와 4방향으로 붙고 발자국 밖이며 통과 가능한 칸, 오름차순 중복 없음(1칸이면 기존 "통과 가능 4방향 이웃 `상→좌→우→하`"와 같다). 청사진 발자국 = 구조물 `[tile]` / 설비 `getBuildingFootprint`(`getBlueprintFootprint`), 수확·철거 대상 발자국 = 그 타일을 덮은 완공 설비의 발자국, 없으면 `[i]`(`getTargetFootprint`). 월드 작업 목표(`WLD-41`)와 밀어내기(`WLD-33`)가 쓴다.
+  - 출처: 디렉터 W2-0 지시(다중 타일 공통 경로), `해석(W2-0)`(접근 타일 정의) · 상태: 구현 (`getAccessTiles`, `getBlueprintFootprint`, `getTargetFootprint`)
+- **`MAP-55` 전선 레이어** — 야외 배전용 전선 `wire`는 독립 레이어 `structures.wire`(메모리: 다른 레이어와 같은 길이 `W × H` 배열, 세이브: 희소 Record `WLD-81`)에 놓인다. 통과 가능·방 경계 아님·벽/바닥/지붕/설비와 공존, 오브젝트 위에는 불가(`MAP-21` 공통 규칙), 철거(`demolish`)는 다른 구조물과 함께. 전도 계산은 `W2-1`.
+  - 출처: 디렉터 W2-0 지시(바닥/벽과 공존·통과 가능), GDD 0티어 "전선", `해석(W2-0)`(메모리 표현은 기존 레이어와 같은 조밀 배열 — `MAP-29` 구조적 공유 유지) · 상태: 구현 (`placeBlueprints`, `completeBlueprint`, `completeHarvest`)
+- **`MAP-60` 구역 상태·설정 계약** — `zonesById[id] = { id, kind, tiles, …설정 }`(id = `nextZoneSeq` 1부터, `tiles` 오름차순·중복 없음·비지 않음). `stockpile` 창고 = `{ priority: 'low' | 'normal' | 'high', allowedCategories: ItemCategory[], deniedItems: ItemKindId[] }`(`OQ-126` 결론이 범주·품목 어느 단위여도 수용하는 유연 필터 — 생성 시 중복 제거·레지스트리 순 정렬), `growing` 재배 = `{ crop: 'rice' | 'sweetPotato' | null }`. 설정 검증 `isValidZoneSettings`. 운반 목적지·재배 로직은 `W2-2`.
+  - 출처: 디렉터 W2-0 지시, `OQ-126`(미확정 — 계약만), `해석(W2-0)`(정규화) · 상태: 구현 (`isValidZoneSettings`)
+- **`MAP-61` 구역 생성·타일 추가/제거·삭제** — 타일 판정 순서(첫 사유 1개): `outOfBounds` → `impassable`(`MAP-30`) → `notSoil`(재배 구역만, 지형 ≠ `soil`) → `zoneOccupied`(어느 구역에든 이미 속함, 같은 호출의 중복 포함). `createZone` = 받아들인 타일이 1개 이상일 때만 새 구역(없으면 `zoneId: null`, 같은 맵). `addZoneTiles` = 그 구역 종류로 같은 판정. `removeZoneTiles` = 그 구역 타일만 제거, 비면 구역 삭제. `deleteZone`. id는 재사용하지 않는다. 구역 변경은 깃발·지형·구조물 참조를 바꾸지 않는다.
+  - 출처: 디렉터 W2-0 지시(생성/추가/제거/삭제, 토양 타일만 재배), `해석(W2-0)`(통과 불가 칸 거부·빈 구역 자동 삭제·벽이 나중에 지어져도 구역 타일은 유지(`W2-2`에서 정리)) · 상태: 구현 (`createZone`, `addZoneTiles`, `removeZoneTiles`, `deleteZone`)
 
 ## 5. 수식
 
@@ -216,7 +246,17 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | 바닥 비용 / 작업량 | `[T 석재 2 / 60]` | | | `buildConfig.structures.floor` | `OQ-106` |
 | 지붕 비용 / 작업량 | `[T 없음 / 40]` | | | `buildConfig.structures.roof` | "지붕 지정" |
 | 0티어 스킬 허들 | `[T 0]` | 0 | 레벨 | `buildConfig.structures.<id>.skillHurdle` | 0티어 기본 해금 |
-| 철거 작업 배율 / 환급 비율 | `[T 0.5]` / `[T 0.5]` | | 비율 | `buildConfig.demolish.*` | 해석 |
+| 철거 작업 배율 / 환급 비율 | `[T 0.5]` / `[T 0.5]` | | 비율 | `buildConfig.demolish.*` | 해석 (설비 철거에도 같은 배율, W2-0) |
+| 전선 비용 / 작업량 | `[T 강철 1 / 20]` | | 개 / 작업량 | `buildConfig.structures.wire` | GDD 0티어 "전선", 해석(W2-0) |
+| 전력 전도 (벽·문·바닥·전선 / 지붕) | 디렉터 확정 | `true` / `false` | — | `buildConfig.structures.<id>.conductsPower` | `OQ-120` |
+| 설비 크기 (배전반·냉방기·난방기·환풍기·전등 / 발전기·태양광·식탁 / 축전기·침대 / 조리대·연구대) | 디렉터 W2-0 `[T]` | 1×1 / 2×2 / 1×2 / 2×1 | 타일 | `buildConfig.buildings.<id>.size` | 디렉터 W2-0 목록(크기·비용·작업량은 `[T]` 초기값) |
+| 배전반 기지당 상한 | GDD | 1 | 기 | `buildConfig.buildings.powerPanel.maxPerBase` | GDD "배전반(1×1, 기지당 1기)" |
+| 설비 전력 (발전기 / 태양광 낮 최대 / 냉·난방기 / 조리대 / 전등 / 그 외) | GDD 잠정 | +10 / +16 / −3 / −3 / −1 / 0 | ⚡ | `buildConfig.buildings.<id>.powerDelta` | GDD Block 1 전력 소비표 (계산은 `W2-1`) |
+| 설비 통과 (침대만 통과 가능) | `[T]` | — | — | `buildConfig.buildings.<id>.passable` | 해석(W2-0) |
+| 회전 가능 (축전기·냉방기·환풍기·조리대·연구대·침대) | `[T]` | — | — | `buildConfig.buildings.<id>.rotatable` | 해석(W2-0, 비정사각형·벽 삽입형) |
+| 설비 비용 / 작업량 | `[T]` | 표 `src/data/buildConfig.ts` | 개 / 작업량 | `buildConfig.buildings.<id>.cost/workTicks` | 해석(W2-0, Claude 제안) |
+| 설비 스킬 허들 | `[T 0]` | 0 | 레벨 | `buildConfig.buildings.<id>.skillHurdle` | 해석(W2-0) |
+| 해금 연구 (0티어: 배전반·연구대·전등·침대·식탁) | GDD | `woodFiredPower` / `solarPower` / `climateControl` / `electricCooking` / `null` | — | `buildConfig.buildings.<id>.requiredResearch` | GDD 연구 트리, `OQ-125`(축전기 = 태양광) — 검증은 `W2-4` |
 | 지형 이동 배율 (토양/암석) | `[T 1.0 / 1.0]` | | 배율 | `movementConfig.terrainSpeed` | `OQ-109` |
 | 인공 바닥 / 문 이동 배율 | `[T 1.1]` / `[T 0.7]` | | 배율 | `movementConfig.structureSpeed` | `OQ-109` |
 
@@ -266,7 +306,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-03` | `map.test.ts` › `config spec values` › `MAP-03/20 registries cover every id with structural rules` | ✅ 커버 |
 | `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 same seed -> deeply equal map and rng; different seeds differ` | ✅ 커버 |
 | `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 initial bookkeeping and layer sizes` | ✅ 커버 |
-| `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 the map is plain JSON` | ✅ 커버 |
+| `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04/42 the saved map fields are plain JSON (derived TypedArray caches excluded)` | ✅ 커버 |
 | `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 does not mutate the input rng state` | ✅ 커버 |
 | `MAP-05` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 160x120)` › `MAP-05 exactly one shelter hatch near the centre and an object-free start clearing` | ✅ 커버 |
 | `MAP-05` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 160x120)` › `MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, geysers, hatch stay soil` (공터 토양) | ✅ 커버 |
@@ -305,13 +345,13 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-25` | `map.test.ts` › `MAP-25 required work & progress` › `MAP-25 demolish work = sum of structure work x workRatio` | ✅ 커버 |
 | `MAP-25` | `map.test.ts` › `MAP-25 required work & progress` › `MAP-25 blueprint work, missing cost, delivery and work progress` | ✅ 커버 |
 | `MAP-25` | `map.test.ts` › `MAP-25 required work & progress` › `MAP-25 designation work progress` | ✅ 커버 |
-| `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 mining a rock hill removes it, keeps rock floor, yields stone, sets gridDirty` | ✅ 커버 |
+| `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26/28 mining a rock hill removes it, keeps rock floor, yields stone, raises every change flag` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 ruins pay the pre-rolled parts once (parts and cluster entries removed)` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 chopping a tree yields wood` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 demolish removes every structure and refunds floor(sum cost x refundRatio)` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 no designation -> same map, no yield` | ✅ 커버 |
-| `MAP-27` | `map.test.ts` › `MAP-27/29 blueprint completion & structural sharing` › `MAP-27 completion writes the structure, removes the blueprint, sets gridDirty; other arrays shared` | ✅ 커버 |
-| `MAP-29` | `map.test.ts` › `MAP-21 blueprint placement` › `MAP-29 placement copies no grid array and keeps gridDirty` | ✅ 커버 |
+| `MAP-27` | `map.test.ts` › `MAP-27/29 blueprint completion & structural sharing` › `MAP-27/28 completion writes the structure, removes the blueprint, raises the layer flags; other arrays shared` | ✅ 커버 |
+| `MAP-29` | `map.test.ts` › `MAP-21 blueprint placement` › `MAP-29 placement copies no grid array and keeps dirtyFlags` | ✅ 커버 |
 | `MAP-29` | `map.test.ts` › `MAP-22/23 cancel & undo` › `MAP-23/29 undo with nothing left to cancel keeps the blueprints reference and only clears lastPlacement` | ✅ 커버 |
 | `MAP-30` | `map.test.ts` › `MAP-30/31 passability & tile speed` › `MAP-30 objects and building-layer structures decide passability` | ✅ 커버 |
 | `MAP-31` | `map.test.ts` › `MAP-30/31 passability & tile speed` › `MAP-31 floor replaces terrain speed, building multiplies, roof ignored` | ✅ 커버 |
@@ -321,6 +361,45 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-40` | `map.test.ts` › `MAP-40 room detection` › `MAP-40 room ids follow row-major order of their first tile; natural rock is a boundary` | ✅ 커버 |
 | `MAP-40` | `map.test.ts` › `MAP-40 room detection` › `MAP-40 does not mutate the input map` | ✅ 커버 |
 | `MAP-41` | — | ❌ 미커버 (사유: 전용 테스트 없음 — `WLD-70` 경유 간접 검증) |
+| `MAP-20` | `map.test.ts` › `config spec values` › `MAP-03/20 registries cover every id with structural rules` (전선·설비 레지스트리 키) | ✅ 커버 (W2-0) |
+| `MAP-21` | `map.test.ts` › `MAP-53 building blueprint placement` › `MAP-21/53 building-layer exclusivity: walls / doors cannot go on buildings or building blueprints; floor, roof, wire can` | ✅ 커버 (W2-0) |
+| `MAP-22` | `map.test.ts` › `MAP-22/23/27/52 building blueprint cancel, undo and completion` › `MAP-22 a building blueprint is cancelled from any footprint tile, once, in the building slot of the first covering tile` | ✅ 커버 (W2-0) |
+| `MAP-23` | `map.test.ts` › `MAP-22/23/27/52 building blueprint cancel, undo and completion` › `MAP-23 undo cancels the last building blueprint` | ✅ 커버 (W2-0) |
+| `MAP-24` | `map.test.ts` › `MAP-24/25/26 demolishing buildings` › `MAP-24 demolish on any footprint tile is stored on the anchor; a second tile of the same building is alreadyDesignated` | ✅ 커버 (W2-0) |
+| `MAP-25` | `map.test.ts` › `MAP-22/23/27/52 building blueprint cancel, undo and completion` › `MAP-25 building blueprints read cost / work / skill hurdle from the building registry` | ✅ 커버 (W2-0) |
+| `MAP-25` | `map.test.ts` › `MAP-24/25/26 demolishing buildings` › `MAP-25 demolish work of a building = workTicks x workRatio (structures under it are not counted)` | ✅ 커버 (W2-0) |
+| `MAP-26` | `map.test.ts` › `MAP-24/25/26 demolishing buildings` › `MAP-26/28 demolishing a building removes only it, refunds floor(cost x refundRatio) and raises its flags` | ✅ 커버 (W2-0) |
+| `MAP-27` | `map.test.ts` › `MAP-22/23/27/52 building blueprint cancel, undo and completion` › `MAP-27/52 completion adds a building instance and a new occupancy cache; ids count up` | ✅ 커버 (W2-0) |
+| `MAP-28` | `map.test.ts` › `MAP-28 change flags` › `MAP-28 mergeDirtyFlags is a field-wise OR and returns the first object when nothing is added` | ✅ 커버 (W2-0) |
+| `MAP-28` | `map.test.ts` › `MAP-28 change flags` › `MAP-28 completing a structure raises only its layer flags: floor nav + power, roof room, wire power` | ✅ 커버 (W2-0) |
+| `MAP-28` | `map.test.ts` › `MAP-28 change flags` › `MAP-28 flags accumulate (never cleared by map functions)` | ✅ 커버 (W2-0) |
+| `MAP-28` | `map.test.ts` › `MAP-28 change flags` › `MAP-28 completing a building raises nav = !passable, room = !passable || roomBoundary, power = !passable || conductsPower` | ✅ 커버 (W2-0) |
+| `MAP-28` | `map.test.ts` › `MAP-28 change flags` › `MAP-28 demolish raises the OR of the removed layers; a lone roof only room, a lone wire only power` | ✅ 커버 (W2-0) |
+| `MAP-30` | `map.test.ts` › `MAP-30/54 buildings: passability, footprints and access tiles` › `MAP-30 an impassable building blocks every footprint tile; a passable one (bed) and blueprints do not` | ✅ 커버 (W2-0) |
+| `MAP-40` | `map.test.ts` › `MAP-40 room boundaries from buildings` › `MAP-40 a wall-embedded cooler / vent closes the wall ring like a wall (OQ-122)` | ✅ 커버 (W2-0) |
+| `MAP-40` | `map.test.ts` › `MAP-40 room boundaries from buildings` › `MAP-40 an impassable building that is not a room boundary (table) does not split or shrink the room` | ✅ 커버 (W2-0) |
+| `MAP-42` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 initial bookkeeping and layer sizes` (Int32Array 캐시) | ✅ 커버 (W2-0) |
+| `MAP-42` | `map.test.ts` › `MAP-40 room detection` › `MAP-40 does not mutate the input map` (새 Int32Array) | ✅ 커버 (W2-0) |
+| `MAP-50` | `map.test.ts` › `config spec values` › `MAP-50 building registry: integer footprints, wall-embedded devices are rotatable 1x1 impassable room boundaries` | ✅ 커버 (W2-0) |
+| `MAP-50` | `map.test.ts` › `config spec values` › `director W2-0 building list (2026-12-02): sizes, one power panel per base, wall-embedded cooler / vent` | ✅ 커버 (W2-0) |
+| `MAP-50` | `map.test.ts` › `config spec values` › `GDD Block 1 power table / OQ-120 / OQ-125: power deltas, conduction, research unlocks` | ✅ 커버 (W2-0) |
+| `MAP-50` | `map.test.ts` › `MAP-50/51 building footprint & rotation` › `MAP-50 isBuildingKind follows the registry ids` | ✅ 커버 (W2-0) |
+| `MAP-51` | `map.test.ts` › `MAP-50/51 building footprint & rotation` › `MAP-51 footprint = rotated size from the top-left anchor, row-major ascending; odd rotations swap w / h` | ✅ 커버 (W2-0) |
+| `MAP-51` | `map.test.ts` › `MAP-50/51 building footprint & rotation` › `MAP-51 embed sides: front = facing neighbour (0 up, 1 right, 2 down, 3 left), back = opposite, -1 off the grid` | ✅ 커버 (W2-0) |
+| `MAP-52` | `map.test.ts` › `MAP-22/23/27/52 building blueprint cancel, undo and completion` › `MAP-27/52 completion adds a building instance and a new occupancy cache; ids count up` | ✅ 커버 (W2-0) |
+| `MAP-52` | `map.test.ts` › `MAP-22/23/27/52 building blueprint cancel, undo and completion` › `MAP-52 computeBuildingIdByTile rejects unknown kinds, footprints off the grid and overlaps with invalidSave` | ✅ 커버 (W2-0) |
+| `MAP-53` | `map.test.ts` › `MAP-53 building blueprint placement` › `MAP-53 an accepted building: key building:<anchor>, rotation kept, lastPlacement, no grid copy, flags kept` | ✅ 커버 (W2-0) |
+| `MAP-53` | `map.test.ts` › `MAP-53 building blueprint placement` › `MAP-53 rejection reasons (first failing check): invalidRotation, outOfBounds, naturalObject, layerOccupied, blueprintExists, maxPerBase, embedSideBlocked` | ✅ 커버 (W2-0) |
+| `MAP-53` | `map.test.ts` › `MAP-53 building blueprint placement` › `MAP-53 maxPerBase counts completed buildings too` | ✅ 커버 (W2-0) |
+| `MAP-54` | `map.test.ts` › `MAP-30/54 buildings: passability, footprints and access tiles` › `MAP-54 access tiles of one tile = its passable 4-neighbours in the order up, left, right, down` | ✅ 커버 (W2-0) |
+| `MAP-54` | `map.test.ts` › `MAP-30/54 buildings: passability, footprints and access tiles` › `MAP-54 access tiles of a footprint: passable tiles around it, outside it, ascending, no duplicates` | ✅ 커버 (W2-0) |
+| `MAP-54` | `map.test.ts` › `MAP-30/54 buildings: passability, footprints and access tiles` › `MAP-54 target / blueprint footprints` | ✅ 커버 (W2-0) |
+| `MAP-55` | `map.test.ts` › `MAP-53 building blueprint placement` › `MAP-55 wires use their own layer: allowed under walls and buildings, not on natural objects, one per tile` | ✅ 커버 (W2-0) |
+| `MAP-55` | `map.test.ts` › `MAP-28 change flags` › `MAP-28 completing a structure raises only its layer flags: floor nav + power, roof room, wire power` (전선 완공) | ✅ 커버 (W2-0) |
+| `MAP-60` | `map.test.ts` › `MAP-60/61 zones` › `MAP-60 isValidZoneSettings` | ✅ 커버 (W2-0) |
+| `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 createZone: normalized settings, ascending tiles, rejections in order outOfBounds -> impassable -> notSoil -> zoneOccupied` | ✅ 커버 (W2-0) |
+| `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 growing zones accept soil only; a tile in another zone is zoneOccupied; nothing accepted => no zone` | ✅ 커버 (W2-0) |
+| `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 addZoneTiles / removeZoneTiles / deleteZone` | ✅ 커버 (W2-0) |
 | `PTH-01` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-01 equal-cost detours prefer the upper route (up before down)` | ✅ 커버 |
 | `PTH-01` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-01 never moves diagonally and never enters impassable tiles` | ✅ 커버 |
 | `PTH-02` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-02 prefers cheaper tiles over the shorter expensive route` | ✅ 커버 |
@@ -343,6 +422,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `PTH-06` | `pathfinding.test.ts` › `PTH-06 connected regions` › `PTH-06 labels components in row-major order of their first tile, impassable = -1` | ✅ 커버 |
 | `PTH-06` | `pathfinding.test.ts` › `PTH-06 connected regions` › `PTH-06 uses 4-connectivity (diagonals do not connect)` | ✅ 커버 |
 | `PTH-06` | `pathfinding.test.ts` › `PTH-06 connected regions` › `PTH-06 an open grid is a single region` | ✅ 커버 |
+| `PTH-01~06` | `pathfinding.test.ts` › `PTH-01~06 typed-array grids (WLD-73 nav cache)` › `a Uint8Array / Float32Array grid gives the same paths and regions as the boolean / number arrays` | ✅ 커버 (W2-0) |
 | `PTH-07` | `pathfinding.test.ts` › `PTH-07 purity` › `PTH-07 does not mutate the (frozen) grid` | ✅ 커버 |
 
 **설정·아키텍처 테스트**
@@ -352,6 +432,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `[F]` | `map.test.ts` › `config spec values` › `[F] confirmed values (GDD Block 1)` | ✅ 커버 |
 | 디렉터 확정 | `map.test.ts` › `config spec values` › `director decisions (PR-B 2026-12-01, PR-D 2026-12-02): 160x120 (4:3), ~20% rock floor, 3~5 pieces per ruin cluster, one band per geyser, geyser edge margin 12` | ✅ 커버 |
 | `[T]` | `map.test.ts` › `config spec values` › `[T] initial values (Claude proposal, 2026-11-30 / 2026-12-01)` | ✅ 커버 |
+| `[T]` W2-0 | `map.test.ts` › `config spec values` › `[T] W2-0 initial values (Claude proposal 2026-12-02): wire cost / work, building passability and rotation` | ✅ 커버 |
 | 설정 전제 | `map.test.ts` › `config spec values` › `MAP-06/08/10/12/14 structural preconditions of the config` | ✅ 커버 |
 | `OQ-109` | `map.test.ts` › `config spec values` › `OQ-109 base speed = 2.5 tiles per real second at 1x = 0.25 tiles per tick` | ✅ 커버 |
 | `GDD §1` | `map.test.ts` › `config spec values` › `GDD §1: ruins give steel more efficiently than steel veins` | ✅ 커버 |
@@ -380,7 +461,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
   - 출처: 사용자 지시(도달 불가 시 빈 경로), `해석(이 PR)` · 상태: 구현 (`findPath`, `findPathToAny`)
 - **`PTH-05` 다중 목표** — `findPathToAny(grid, start, goals)`는 목표 집합 중 비용이 가장 작은 곳까지의 경로(동률은 `PTH-03` 순서로 먼저 꺼낸 목표). 통과 불가·격자 밖 목표는 무시한다.
   - 출처: `해석(이 PR)`(작업 위치 = 대상의 4방향 인접 타일 중 하나, `WLD-41`) · 상태: 구현 (`findPathToAny`)
-- **`PTH-06` 연결 영역** — `computeRegions(grid)`: 통과 가능 타일의 4방향 연결 성분에 row-major 첫 타일 순으로 `0, 1, 2, …` 라벨, 통과 불가 `-1`. 월드는 이 라벨로 도달 가능 여부를 O(1)로 판정한다.
+- **`PTH-06` 연결 영역** — `computeRegions(grid)`: 통과 가능 타일의 4방향 연결 성분에 row-major 첫 타일 순으로 `0, 1, 2, …` 라벨, 통과 불가 `-1`. 결과는 새 `Int32Array`(W2-0, `WLD-73`). 격자의 `passable`은 불리언 배열 또는 `Uint8Array`(참 = 통과), `moveCost`는 수 배열 또는 `Float32Array`다. 월드는 이 라벨로 도달 가능 여부를 O(1)로 판정한다.
   - 출처: `ARCH-09`(Dirty 캐시), `해석(이 PR)` · 상태: 구현 (`computeRegions`)
 - **`PTH-07` 순수 함수** — 입력 격자를 바꾸지 않으며 같은 입력 → 같은 출력.
   - 출처: `ARCH-03` · 상태: 구현 (`findPath`, `findPathToAny`, `computeRegions`)

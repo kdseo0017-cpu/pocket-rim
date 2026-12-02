@@ -1,13 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
-import { blueprintKey, completeBlueprint, designate, placeBlueprints, toIndex } from '../sim/map';
+import {
+  blueprintKey,
+  completeBlueprint,
+  completeHarvest,
+  designate,
+  placeBlueprints,
+  placeBuildingBlueprint,
+  toIndex,
+} from '../sim/map';
 import type { MapState, TilePos } from '../sim/map/types';
 import { createWorld } from '../sim/world';
 import type { Job, WorldState } from '../sim/world/types';
 import { colonistActivity, colonistLooks } from './look';
+import { createCacheProjection } from './projection';
 import { renderFrame } from './renderer';
-import type { DrawEnv, Projection, RenderFrame, RenderLayer, Viewport, VisualRegistry } from './types';
+import { createTerrainCache } from './terrainCache';
+import type {
+  CacheSurface,
+  CacheSurfaceFactory,
+  DrawEnv,
+  Projection,
+  RenderFrame,
+  RenderLayer,
+  Viewport,
+  VisualRegistry,
+} from './types';
 
 // ---------------------------------------------------------------------------
 // Test doubles: a fixed 10 px-per-tile projection, a no-op canvas, a recording registry
@@ -42,6 +61,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
   return {
     terrain: { soil: tile('ground', 'terrain'), rockFloor: tile('ground', 'terrain') },
     floor: tile('floor', 'floor'),
+    wire: tile('floor', 'wire'),
     indoorRoom: tile('floor', 'indoorRoom'),
     shadow: {
       object: tile('shadow', 'shadowObject'),
@@ -58,8 +78,9 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       shelterHatch: tile('depth', 'object'),
     },
     buildings: { wall: tile('depth', 'building'), door: tile('depth', 'building') },
-    groundItem: (_e, x, y, resource, amount) =>
-      calls.push({ layer: 'depth', what: 'item', x, y, extra: { resource, amount } }),
+    facility: (_e, x, y, w, h, kind) => calls.push({ layer: 'depth', what: 'facility', x, y, extra: { w, h, kind } }),
+    groundItem: (_e, x, y, itemKind, amount) =>
+      calls.push({ layer: 'depth', what: 'item', x, y, extra: { itemKind, amount } }),
     colonist: (_e, p, look) => calls.push({ layer: 'depth', what: 'colonist', x: p.x, y: p.y, extra: look }),
     roof: tile('overlay', 'roof'),
     blueprint: (_e, x, y, kind, progress) =>
@@ -117,7 +138,7 @@ function fixture(): WorldState {
   return {
     ...W0,
     map,
-    items: { i1: { id: 'i1', seq: 1, resource: 'wood', amount: 7, tile: itemTile } },
+    items: { i1: { id: 'i1', seq: 1, itemKind: 'wood', amount: 7, tile: itemTile, freshness: null } },
     nextItemSeq: 2,
   };
 }
@@ -200,7 +221,7 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
     }
     expect(depth.filter((c) => c.what === 'building').map((c) => [c.x, c.y])).toEqual([[at(3, 2).x, at(3, 2).y]]);
     expect(depth.filter((c) => c.what === 'item')).toEqual([
-      { layer: 'depth', what: 'item', x: at(-3, 1).x, y: at(-3, 1).y, extra: { resource: 'wood', amount: 7 } },
+      { layer: 'depth', what: 'item', x: at(-3, 1).x, y: at(-3, 1).y, extra: { itemKind: 'wood', amount: 7 } },
     ]);
     const objectCount = WORLD.map.objects.filter((o) => o !== null).length;
     expect(depth.filter((c) => c.what === 'object')).toHaveLength(objectCount);
@@ -280,6 +301,151 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
   });
 });
 
+describe('ARCH-16/18 W2-0 drawables: wires, buildings, building blueprints', () => {
+  const ix = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
+
+  it('wires are drawn in the floor layer on every completed wire tile', () => {
+    const placed = placeBlueprints(CURR.map, 'wire', [at(5, 0), at(6, 0)], cfg.map, cfg.build).map;
+    let map = completeBlueprint(placed, blueprintKey('wire', ix(at(5, 0))), cfg.build);
+    map = completeBlueprint(map, blueprintKey('wire', ix(at(6, 0))), cfg.build);
+    const world: WorldState = { ...CURR, map };
+    const calls = draw(frame({ prevWorld: world, currWorld: world }));
+    expect(calls.filter((c) => c.what === 'wire')).toEqual([
+      { layer: 'floor', what: 'wire', x: at(5, 0).x, y: at(5, 0).y },
+      { layer: 'floor', what: 'wire', x: at(6, 0).x, y: at(6, 0).y },
+    ]);
+  });
+
+  it('a completed building is drawn once through the registry with its anchor and rotated size; its blueprint on every footprint tile', () => {
+    const bed = placeBuildingBlueprint(CURR.map, 'bed', at(-5, -4), 1, cfg.map, cfg.build); // rotated: 2 wide, 1 tall
+    const table = placeBuildingBlueprint(bed.map, 'table', at(5, -5), 0, cfg.map, cfg.build);
+    if (bed.placed === null || table.placed === null) throw new Error('setup');
+    const map = completeBlueprint(table.map, bed.placed, cfg.build);
+    const world: WorldState = { ...CURR, map };
+    const calls = draw(frame({ prevWorld: world, currWorld: world }));
+    expect(calls.filter((c) => c.what === 'facility')).toEqual([
+      { layer: 'depth', what: 'facility', x: at(-5, -4).x, y: at(-5, -4).y, extra: { w: 2, h: 1, kind: 'bed' } },
+    ]);
+    const tableTiles = calls.filter((c) => c.what === 'blueprint' && (c.extra as { kind: string }).kind === 'table');
+    expect(tableTiles.map((c) => [c.x, c.y])).toEqual([
+      [at(5, -5).x, at(5, -5).y],
+      [at(6, -5).x, at(6, -5).y],
+      [at(5, -4).x, at(5, -4).y],
+      [at(6, -4).x, at(6, -4).y],
+    ]);
+    expect(tableTiles.every((c) => (c.extra as { progress: number }).progress === 0)).toBe(true);
+  });
+});
+
+describe('ARCH-16 W2-0 static terrain cache (offscreen surface + drawImage)', () => {
+  const PPT = VIEW_CONFIG.terrainCache.pxPerTile;
+
+  interface CtxCall {
+    readonly name: string;
+    readonly args: readonly unknown[];
+  }
+  function recordingCtx(log: CtxCall[]): CanvasRenderingContext2D {
+    return new Proxy({} as Record<string, unknown>, {
+      get: (_t, prop) => (prop === 'canvas' ? {} : (...args: unknown[]) => log.push({ name: String(prop), args })),
+      set: (_t, prop, value) => {
+        log.push({ name: `set:${String(prop)}`, args: [value] });
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+  }
+  function recordingFactory(made: Array<[number, number]>): CacheSurfaceFactory {
+    return (widthPx, heightPx): CacheSurface => {
+      made.push([widthPx, heightPx]);
+      return { ctx: fakeCtx, image: { surface: made.length } as unknown as CanvasImageSource, widthPx, heightPx };
+    };
+  }
+  function drawCached(f: RenderFrame, registry: VisualRegistry, cache: ReturnType<typeof createTerrainCache>): CtxCall[] {
+    const log: CtxCall[] = [];
+    renderFrame(recordingCtx(log), f, registry, VIEW_CONFIG, cfg.build, cache);
+    return log;
+  }
+
+  it('createCacheProjection maps tile (x, y) to (x, y) x pxPerTile on the cache surface', () => {
+    const p = createCacheProjection(PPT);
+    expect(p.tileToScreen(3, 4)).toEqual({ sx: 3 * PPT, sy: 4 * PPT });
+    expect(p.screenToTile(3 * PPT, 4 * PPT)).toEqual({ x: 3, y: 4 });
+    expect(p.lengthToScreen(2)).toBe(2 * PPT);
+  });
+
+  it('the first frame draws terrain + floors of the whole map once onto a W x H x pxPerTile surface, then blits the visible part', () => {
+    const made: Array<[number, number]> = [];
+    const cache = createTerrainCache(recordingFactory(made), PPT);
+    const calls: Call[] = [];
+    const registry = recordingRegistry(calls);
+    const log = drawCached(frame(), registry, cache);
+    expect(made).toEqual([[WIDTH * PPT, W0.map.height * PPT]]);
+    expect(cache.buildCount()).toBe(1);
+    expect(calls.filter((c) => c.what === 'terrain')).toHaveLength(WIDTH * W0.map.height);
+    expect(calls.filter((c) => c.what === 'floor').map((c) => [c.x, c.y])).toEqual([[at(2, 2).x, at(2, 2).y]]);
+    const blits = log.filter((c) => c.name === 'drawImage');
+    expect(blits).toEqual([
+      { name: 'drawImage', args: [{ surface: 1 }, 0, 0, WIDTH * PPT, W0.map.height * PPT, 0, 0, WIDTH * PX, W0.map.height * PX] },
+    ]);
+    expect(log.some((c) => c.name === 'set:imageSmoothingEnabled' && c.args[0] === false)).toBe(true);
+    // Indoor-room tints are still drawn per tile on top of the cached image.
+    expect(calls.filter((c) => c.what === 'indoorRoom')).toHaveLength(1);
+  });
+
+  it('later frames reuse the surface (no terrain / floor drawer calls) and blit only the visible tiles', () => {
+    const cache = createTerrainCache(recordingFactory([]), PPT);
+    const calls: Call[] = [];
+    const registry = recordingRegistry(calls);
+    drawCached(frame(), registry, cache);
+    calls.length = 0;
+    const vp: Viewport = { width: 10 * PX, height: 5 * PX };
+    const log = drawCached(frame({ viewport: vp, projection: stubProjection(20) }), registry, cache);
+    expect(cache.buildCount()).toBe(1);
+    expect(calls.some((c) => c.what === 'terrain' || c.what === 'floor')).toBe(false);
+    expect(log.filter((c) => c.name === 'drawImage')).toEqual([
+      { name: 'drawImage', args: [{ surface: 1 }, 20 * PPT, 20 * PPT, 10 * PPT, 5 * PPT, 0, 0, 10 * PX, 5 * PX] },
+    ]);
+  });
+
+  it('the surface is redrawn only when terrain / floor references, the map size or the registry drawers change', () => {
+    const made: Array<[number, number]> = [];
+    const cache = createTerrainCache(recordingFactory(made), PPT);
+    const registry = recordingRegistry([]);
+    const show = (w: WorldState): void => {
+      drawCached(frame({ prevWorld: w, currWorld: w }), registry, cache);
+    };
+    show(CURR);
+    show({ ...CURR });
+    expect(cache.buildCount()).toBe(1);
+    // Objects / walls / roofs change: the cache stays (MAP-29 keeps terrain and floor references).
+    const tree = CURR.map.objects.findIndex((o) => o === 'tree');
+    const chopped = completeHarvest(designate(CURR.map, 'chop', [{ x: tree % WIDTH, y: Math.floor(tree / WIDTH) }], cfg.map).map, tree, cfg.map, cfg.build).map;
+    show({ ...CURR, map: chopped });
+    const walled = completeBlueprint(placeBlueprints(CURR.map, 'wall', [at(6, 6)], cfg.map, cfg.build).map, blueprintKey('building', toIndex(WIDTH, at(6, 6).x, at(6, 6).y)), cfg.build);
+    show({ ...CURR, map: walled });
+    expect(cache.buildCount()).toBe(1);
+    // A new floor array: redrawn on the same surface.
+    const floored = completeBlueprint(placeBlueprints(CURR.map, 'floor', [at(6, 6)], cfg.map, cfg.build).map, blueprintKey('floor', toIndex(WIDTH, at(6, 6).x, at(6, 6).y)), cfg.build);
+    show({ ...CURR, map: floored });
+    expect(cache.buildCount()).toBe(2);
+    expect(made).toHaveLength(1);
+    // A different registry (LOD switch): redrawn.
+    drawCached(frame({ prevWorld: { ...CURR, map: floored }, currWorld: { ...CURR, map: floored } }), recordingRegistry([]), cache);
+    expect(cache.buildCount()).toBe(3);
+    // A different map size: a new surface.
+    const small: MapState = { ...floored, width: 10, height: 10, terrain: floored.terrain.slice(0, 100), structures: { ...floored.structures, floor: floored.structures.floor.slice(0, 100) } };
+    cache.surfaceFor(small, registry);
+    expect(made).toEqual([
+      [WIDTH * PPT, W0.map.height * PPT],
+      [10 * PPT, 10 * PPT],
+    ]);
+  });
+
+  it('without a cache the renderer draws terrain per visible tile (detailed LOD path, unchanged)', () => {
+    const calls = draw(frame());
+    expect(calls.filter((c) => c.what === 'terrain')).toHaveLength(WIDTH * W0.map.height);
+  });
+});
+
 describe('colonist look (work / haul state display)', () => {
   const harvest = (stage: 'travel' | 'work'): Job => ({ kind: 'harvest', reservedKey: 'designation:1', target: 1, stage });
   const buildJob = (stage: 'travel' | 'work'): Job => ({
@@ -314,7 +480,7 @@ describe('colonist look (work / haul state display)', () => {
   it('colonistLooks: one look per colonist in spawn order with carry, life and selection', () => {
     const world: WorldState = {
       ...WORLD,
-      carryById: { ...WORLD.carryById, [C2]: { resource: 'steel', amount: 3 } },
+      carryById: { ...WORLD.carryById, [C2]: { itemKind: 'steel', amount: 3, freshness: null } },
       lifeById: { ...WORLD.lifeById, [C2]: 'incapacitated' },
     };
     const looks = colonistLooks(world, C2);

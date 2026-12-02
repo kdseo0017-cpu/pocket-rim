@@ -1,7 +1,12 @@
 import { evaluateHealth } from '../health';
 import type { HealthContext, HealthState, HealthStatus } from '../health/types';
 import {
+  getAccessTiles,
+  getBlueprintFootprint,
+  getBlueprintSkillHurdle,
   getMissingCost,
+  getTargetFootprint,
+  isBuildingKind,
   isTilePassable,
   RESOURCE_IDS,
   STRUCTURE_LAYERS,
@@ -9,6 +14,7 @@ import {
   toTilePos,
 } from '../map';
 import type { BlueprintKey, MapState, ResourceId, TileIndex } from '../map/types';
+import type { ItemKindId } from '../items/types';
 import { findPathToAny } from '../pathfinding';
 import type {
   ColonistId,
@@ -116,11 +122,17 @@ export function releaseReservation(world: WorldState, key: TargetKey): WorldStat
   return { ...world, reservations };
 }
 
-/** Adds a ground item when `amount > 0` (WLD-51). */
-export function dropItem(world: WorldState, resource: ResourceId, amount: number, tile: TileIndex): WorldState {
+/** Adds a ground item when `amount > 0` (WLD-51/93). */
+export function dropItem(
+  world: WorldState,
+  itemKind: ItemKindId,
+  amount: number,
+  tile: TileIndex,
+  freshness: number | null,
+): WorldState {
   if (!(amount > 0)) return world;
   const seq = world.nextItemSeq;
-  const item: GroundItem = { id: 'i' + seq, seq, resource, amount, tile };
+  const item: GroundItem = { id: 'i' + seq, seq, itemKind, amount, tile, freshness };
   return {
     ...world,
     items: { ...world.items, [item.id]: item },
@@ -143,7 +155,7 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
     result = setMovementPath(result, colonistId, []);
   }
   if (carry !== null) {
-    result = dropItem(result, carry.resource, carry.amount, tileOf(result, colonistId));
+    result = dropItem(result, carry.itemKind, carry.amount, tileOf(result, colonistId), carry.freshness);
     result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
   }
   return result;
@@ -218,7 +230,12 @@ function harvestCandidates(
     if (priority === 0) continue;
     const reservationKey = 'designation:' + designation.tile;
     if (world.reservations[reservationKey] !== undefined) continue;
-    const goals = passableNeighbours(world.map, designation.tile, config);
+    const goals = getAccessTiles(
+      world.map,
+      getTargetFootprint(world.map, designation.tile, config.build),
+      config.map,
+      config.build,
+    );
     if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
     out.push({
       kind: 'harvest',
@@ -258,7 +275,12 @@ function blueprintCandidates(
     if (blueprint === undefined) continue;
     const reservationKey = 'blueprint:' + key;
     if (world.reservations[reservationKey] !== undefined) continue;
-    const goals = passableNeighbours(world.map, blueprint.tile, config);
+    const goals = getAccessTiles(
+      world.map,
+      getBlueprintFootprint(world.map, blueprint, config.build),
+      config.map,
+      config.build,
+    );
     if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
 
     const missing = getMissingCost(blueprint, config.build);
@@ -277,7 +299,9 @@ function blueprintCandidates(
     }
     const fullyDelivered = RESOURCE_IDS.every((candidate) => (missing[candidate] ?? 0) <= 0);
 
-    const layerIndex = STRUCTURE_LAYERS.indexOf(config.build.structures[blueprint.kind].layer);
+    const layerIndex = STRUCTURE_LAYERS.indexOf(
+      isBuildingKind(blueprint.kind) ? 'building' : config.build.structures[blueprint.kind].layer,
+    );
     if (resource !== null) {
       out.push({
         kind: 'deliver',
@@ -295,7 +319,7 @@ function blueprintCandidates(
       });
     } else if (fullyDelivered) {
       const level = skills?.[config.work.construction.skill] ?? 0;
-      if (level < config.build.structures[blueprint.kind].skillHurdle) continue;
+      if (level < getBlueprintSkillHurdle(blueprint, config.build)) continue;
       out.push({
         kind: 'build',
         workType,
@@ -389,7 +413,12 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
   switch (best.kind) {
     case 'harvest': {
       const job: Job = { kind: 'harvest', reservedKey: best.reservationKey, target: best.target, stage: 'travel' };
-      const goals = passableNeighbours(world.map, best.target, config);
+      const goals = getAccessTiles(
+        world.map,
+        getTargetFootprint(world.map, best.target, config.build),
+        config.map,
+        config.build,
+      );
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
     }
     case 'deliver': {
@@ -413,6 +442,8 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
     }
     case 'build': {
       if (best.blueprintKey === null) return world;
+      const blueprint = world.map.blueprints[best.blueprintKey];
+      if (blueprint === undefined) return world;
       const job: Job = {
         kind: 'build',
         reservedKey: best.reservationKey,
@@ -420,7 +451,12 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
         target: best.target,
         stage: 'travel',
       };
-      const goals = passableNeighbours(world.map, best.target, config);
+      const goals = getAccessTiles(
+        world.map,
+        getBlueprintFootprint(world.map, blueprint, config.build),
+        config.map,
+        config.build,
+      );
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
     }
     case 'haul': {

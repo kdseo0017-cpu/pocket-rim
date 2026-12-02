@@ -149,6 +149,8 @@ export const KO: Catalog = {
     unreachable: '닿을 수 없는 곳이에요',
     invalidSpeed: '지원하지 않는 배속이에요',
     invalidTicks: '잘못된 시간이에요',
+    invalidZoneSettings: '잘못된 구역 설정이에요',
+    unknownZone: '구역을 찾을 수 없어요',
   },
   placementRejected: {
     outOfBounds: '맵 밖이에요',
@@ -165,7 +167,9 @@ export const KO: Catalog = {
     commandRejected: '명령이 거부됐어요',
     blueprintPlaced: '청사진을 놓았어요',
     blueprintRejected: '청사진을 놓을 수 없어요',
+    buildingRejected: '설비를 놓을 수 없어요',
     blueprintCancelled: '청사진을 취소했어요',
+    zoneTileRejected: '구역을 지정할 수 없어요',
     designationRejected: '작업을 지정할 수 없어요',
     harvestCompleted: '수확을 마쳤어요',
     structureCompleted: '건축을 마쳤어요',

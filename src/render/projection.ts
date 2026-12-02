@@ -28,6 +28,24 @@ export function createTopDownProjection(camera: CameraState, viewport: Viewport)
   };
 }
 
+/**
+ * Fixed-scale projection for the offscreen terrain cache (ARCH-16): `pxPerTile` cache px per tile with the origin at
+ * (0, 0). Only the cache / its blit use it; the screen renderer keeps its camera projection.
+ */
+export function createCacheProjection(pxPerTile: number): Projection {
+  return {
+    tileToScreen(x: number, y: number): ScreenPoint {
+      return { sx: x * pxPerTile, sy: y * pxPerTile };
+    },
+    screenToTile(sx: number, sy: number): Vec2 {
+      return { x: sx / pxPerTile, y: sy / pxPerTile };
+    },
+    lengthToScreen(tiles: number): number {
+      return tiles * pxPerTile;
+    },
+  };
+}
+
 export function visibleTileBounds(
   projection: Projection,
   viewport: Viewport,

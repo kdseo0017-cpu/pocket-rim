@@ -31,6 +31,7 @@ import {
 import { DESIGNATION_KINDS, MAP_OBJECT_IDS, MAP_ZONE_IDS, STRUCTURE_KINDS } from './types';
 import type {
   MapApi,
+  MapConfig,
   MapObjectId,
   MapState,
   MapZoneId,
@@ -317,8 +318,10 @@ describe('config spec values', () => {
     expect(mcfg.rooms.indoorRoofRatio).toBe(0.75);
   });
 
-  it('director decisions (PR-B, 2026-12-01): 128x128, ~20% rock floor, 3~5 pieces per ruin cluster, one band per geyser', () => {
-    expect([mcfg.width, mcfg.height]).toEqual([128, 128]);
+  it('director decisions (PR-B 2026-12-01, PR-D 2026-12-02): 160x120 (4:3), ~20% rock floor, 3~5 pieces per ruin cluster, one band per geyser, geyser edge margin 12', () => {
+    expect([mcfg.width, mcfg.height]).toEqual([160, 120]);
+    expect(mcfg.width * 3).toBe(mcfg.height * 4);
+    expect(mcfg.geysers.edgeMargin).toBe(12);
     expect(mcfg.rockFloor.targetRatio).toBe(0.2);
     expect(mcfg.ruins.piecesPerCluster).toEqual({ min: 3, max: 5 });
     expect(mcfg.geysers.bands.length).toBe(mcfg.geysers.count);
@@ -365,6 +368,30 @@ describe('config spec values', () => {
     });
     // Every tile next to a ruin piece lies inside its cluster's forest (MAP-12 forest test relies on it).
     expect(2 * (mcfg.ruins.clusterRadius + mcfg.ruins.pieceSize.max) ** 2).toBeLessThanOrEqual(mcfg.ruins.forestRadius ** 2);
+  });
+
+  it('MAP-10 every geyser band keeps candidate tiles inside the edge margin for every possible hatch tile (3 geysers always fit)', () => {
+    const { width, height } = mcfg;
+    const m = mcfg.geysers.edgeMargin;
+    const cx = Math.floor(width / 2);
+    const cy = Math.floor(height / 2);
+    const r = mcfg.hatch.centerRadius;
+    for (let hy = cy - r; hy <= cy + r; hy++) {
+      for (let hx = cx - r; hx <= cx + r; hx++) {
+        mcfg.geysers.bands.forEach((band, k) => {
+          let candidates = 0;
+          for (let y = m; y <= height - 1 - m; y++) {
+            for (let x = m; x <= width - 1 - m; x++) {
+              if (Math.max(Math.abs(x - hx), Math.abs(y - hy)) <= mcfg.hatch.clearRadius) continue;
+              const d2 = (x - hx) ** 2 + (y - hy) ** 2;
+              if (d2 >= band.min ** 2 && d2 <= band.max ** 2) candidates++;
+            }
+          }
+          // Far more candidate tiles than any object placement could cover.
+          expect(candidates, `hatch (${hx}, ${hy}) band ${k}`).toBeGreaterThan(100);
+        });
+      }
+    }
   });
 
   it('OQ-109 base speed = 2.5 tiles per real second at 1x = 0.25 tiles per tick', () => {
@@ -443,7 +470,7 @@ describe('MAP-04 deterministic generation', () => {
   });
 });
 
-describe('MAP-05~15 generation invariants (10 seeds, 128x128)', () => {
+describe('MAP-05~15 generation invariants (10 seeds, 160x120)', () => {
   it('MAP-05 exactly one shelter hatch near the centre and an object-free start clearing', () => {
     for (const { map } of generated) {
       const hatches = map.objects.flatMap((o, i) => (o === 'shelterHatch' ? [i] : []));
@@ -621,6 +648,10 @@ describe('MAP-05~15 generation invariants (10 seeds, 128x128)', () => {
         expect(map.objects[g]).toBe('geyser');
         expect(map.terrain[g]).toBe('soil');
         expect(inClearing(map, g)).toBe(false);
+        // PR-D edge margin: at least edgeMargin tiles to every map edge.
+        const { x, y } = toTilePos(map.width, g);
+        const m = mcfg.geysers.edgeMargin;
+        expect(Math.min(x, y, map.width - 1 - x, map.height - 1 - y)).toBeGreaterThanOrEqual(m);
       });
       for (let a = 0; a < map.geyserIndices.length; a++) {
         for (let b = a + 1; b < map.geyserIndices.length; b++) {
@@ -630,6 +661,45 @@ describe('MAP-05~15 generation invariants (10 seeds, 128x128)', () => {
         }
       }
     }
+  });
+
+  it('MAP-10 fallbacks keep the edge margin: row-major first valid tile, then the same without the spacing rule', () => {
+    const m = mcfg.geysers.edgeMargin;
+    const inMargin = (map: MapState, i: number): boolean => {
+      const { x, y } = toTilePos(map.width, i);
+      return x >= m && y >= m && x <= map.width - 1 - m && y <= map.height - 1 - m;
+    };
+    /** Row-major first tile of band k (objects at geyser time = hatch + earlier geysers: no attempts place hills / ruins). */
+    const expectedFallback = (map: MapState, k: number, spacing: boolean): number => {
+      const band = mcfg.geysers.bands[k] ?? { min: 0, max: -1 };
+      const earlier = map.geyserIndices.slice(0, k);
+      for (let i = 0; i < map.width * map.height; i++) {
+        if (i === map.hatchIndex || earlier.includes(i) || inClearing(map, i) || !inMargin(map, i)) continue;
+        const d2 = dist2(i, map.hatchIndex, map.width);
+        if (d2 < band.min ** 2 || d2 > band.max ** 2) continue;
+        if (spacing && earlier.some((g) => manhattan(g, i, map.width) < mcfg.geysers.minSpacing)) continue;
+        return i;
+      }
+      return -1;
+    };
+
+    // No random attempts at all -> every geyser comes from the first (spacing-checked) fallback.
+    const noAttempts: MapConfig = { ...mcfg, maxPlacementAttempts: 0 };
+    const a = generateMap(createRng(3), noAttempts).map;
+    expect(a.geyserIndices).toHaveLength(mcfg.geysers.count);
+    a.geyserIndices.forEach((g, k) => {
+      expect(g).toBe(expectedFallback(a, k, true));
+      expect(inMargin(a, g)).toBe(true);
+    });
+
+    // Spacing impossible -> geysers after the first come from the second fallback (spacing dropped, margin kept).
+    const noSpacing: MapConfig = { ...noAttempts, geysers: { ...mcfg.geysers, minSpacing: 10_000 } };
+    const b = generateMap(createRng(3), noSpacing).map;
+    expect(b.geyserIndices).toHaveLength(mcfg.geysers.count);
+    b.geyserIndices.forEach((g, k) => {
+      expect(g).toBe(expectedFallback(b, k, k === 0));
+      expect(inMargin(b, g)).toBe(true);
+    });
   });
 
   it('MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, geysers, hatch stay soil', () => {

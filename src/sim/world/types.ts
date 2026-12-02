@@ -17,11 +17,14 @@ import type {
   DesignationRejectReason,
   IntRange,
   MapConfig,
+  MapObjectId,
   MapState,
   MovementConfig,
   PlacementRejectReason,
   ResourceId,
   StructureKind,
+  StructureLayer,
+  TerrainId,
   TileIndex,
   TilePos,
 } from '../map/types';
@@ -176,6 +179,12 @@ export interface NavCache extends PathGrid {
 }
 
 export interface WorldState {
+  /**
+   * World seed (WLD-20), uint32-normalized (`seed >>> 0` of the createWorld argument): `createRngStreams(seed)`
+   * reproduces every stream's starting state. Saved (WLD-81); a stream missing from an older save is derived
+   * from it (WLD-84).
+   */
+  readonly seed: number;
   /** Ticks simulated so far. */
   readonly tick: number;
   readonly paused: boolean;
@@ -299,13 +308,30 @@ export type SimEventKind = SimEvent['kind'];
 export interface WorldConfig {
   /** [F 375] ARCH-04. */
   readonly ticksPerGameHour: number;
+  /** [F 24] game hours per game day (WLD-16 calendar). */
+  readonly hoursPerGameDay: number;
+  /** [T 6] clock hour of tick 0 on day 1 (WLD-16: the colony starts in the morning). 0 <= startHour < hoursPerGameDay. */
+  readonly startHour: number;
   /** [F 10] ARCH-04. */
   readonly ticksPerRealSecond1x: number;
   /** [F 3] starting colonists. */
   readonly colonistCount: number;
-  /** [F 1, 3, 6, 10]. */
+  /** [F 1, 3, 6, 12]. */
   readonly speedOptions: readonly number[];
   readonly startingStorage: Readonly<Record<ResourceId, number>>;
+}
+
+/** WLD-16 minimal calendar contract (also satisfied by the host config, which copies these values). */
+export type CalendarConfig = Pick<WorldConfig, 'ticksPerGameHour' | 'hoursPerGameDay' | 'startHour'>;
+
+/** WLD-16 calendar reading of a tick. */
+export interface GameTime {
+  /** 1-based game day (day 1 starts at 00:00, the colony arrives at startHour). */
+  readonly day: number;
+  /** 0 .. hoursPerGameDay - 1. */
+  readonly hour: number;
+  /** 0 .. 59. */
+  readonly minute: number;
 }
 
 export interface WorkAssignment {
@@ -345,19 +371,40 @@ export interface SimConfig {
 }
 
 // ---------------------------------------------------------------------------
-// Save (ARCH-13, WLD-80~83)
+// Save (ARCH-13, WLD-80~84)
 // ---------------------------------------------------------------------------
 
-/** WLD-81. v1 = whole WorldState; v2 = derived caches removed (see SavedWorld). */
-export const CURRENT_SCHEMA_VERSION = 2;
+/**
+ * WLD-81. v1 = whole WorldState; v2 = derived caches removed; v3 = v2 + `seed` + compact map layers
+ * (RLE terrain / objects, sparse structures).
+ */
+export const CURRENT_SCHEMA_VERSION = 3;
 
 /**
- * WLD-81 v2: the map without its derived room cache (`roomIdByTile`, `rooms` = MAP-40 output).
- * Every other MapState field (gridDirty included) is saved as is.
+ * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
+ * Encoding is canonical: `values.length === runs.length`, every run is an integer >= 1, two adjacent values
+ * always differ (`!==`, so `null` runs merge too), and the runs sum to `width * height`.
  */
-export type SavedMap = Omit<MapState, 'roomIdByTile' | 'rooms'>;
+export interface RleLayer<T> {
+  readonly values: readonly T[];
+  readonly runs: readonly number[];
+}
 
-/** WLD-81 v2: the world without its derived caches (`nav`, the map's room cache). */
+/** WLD-81 sparse structure layer: `String(tileIndex) -> kind` for the non-null cells only. */
+export type SparseLayer<T> = Readonly<Record<string, T>>;
+
+/**
+ * WLD-81 v3 saved map: the map without its derived room cache (`roomIdByTile`, `rooms` = MAP-40 output),
+ * `terrain` / `objects` run-length encoded and each structure layer sparse. Every other MapState field
+ * (gridDirty included) is saved as is.
+ */
+export type SavedMap = Omit<MapState, 'roomIdByTile' | 'rooms' | 'terrain' | 'objects' | 'structures'> & {
+  readonly terrain: RleLayer<TerrainId>;
+  readonly objects: RleLayer<MapObjectId | null>;
+  readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
+};
+
+/** WLD-81 v3: the world without its derived caches (`nav`, the map's room cache), map compacted. */
 export type SavedWorld = Omit<WorldState, 'nav' | 'map'> & { readonly map: SavedMap };
 
 export interface SaveFile {
@@ -381,7 +428,10 @@ export interface ColonistSpawnSpec {
 }
 
 export interface WorldApi {
-  /** WLD-20. tick 0, not paused, speed = speedOptions[0], gridDirty false with rooms + nav computed. */
+  /**
+   * WLD-20. seed = `seed >>> 0`, tick 0, not paused, speed = speedOptions[0], gridDirty false with rooms + nav
+   * computed.
+   */
   createWorld(seed: number, config: SimConfig): WorldState;
 
   /**
@@ -412,29 +462,70 @@ export interface WorldApi {
   /** WLD-70 nav cache for the current map (ignores gridDirty). */
   buildNav(map: MapState, config: SimConfig): NavCache;
 
+  /** WLD-16. hoursPerGameDay * ticksPerGameHour. */
+  ticksPerGameDay(config: CalendarConfig): number;
+
   /**
-   * WLD-81. `{ schemaVersion: 2, world }` where `world` is the input minus `nav`, `map.roomIdByTile` and
-   * `map.rooms` (every other field and value unchanged). Pure: the input world is not mutated.
+   * WLD-16. With D = ticksPerGameDay and t = tick + startHour * ticksPerGameHour (ticks since day 1 00:00):
+   * day = floor(t / D) + 1, hour = floor((t mod D) / ticksPerGameHour),
+   * minute = floor(((t mod D) mod ticksPerGameHour) * 60 / ticksPerGameHour). `tick` is an integer >= 0.
+   */
+  getGameTime(tick: number, config: CalendarConfig): GameTime;
+
+  /** WLD-81 canonical run-length encoding (see RleLayer). Pure. */
+  encodeRle<T>(layer: readonly T[]): RleLayer<T>;
+
+  /**
+   * WLD-82 inverse of encodeRle for a layer of `length` cells. Throws Error('invalidSave') unless `layer` is a
+   * plain object whose `values` / `runs` are arrays of equal length, every run is an integer >= 1 and the runs
+   * sum to `length`. Adjacent equal values are accepted (decoding does not require canonical input).
+   */
+  decodeRle<T>(layer: unknown, length: number): T[];
+
+  /**
+   * WLD-84 standard default filler for old saves: a shallow copy of `value` where every key of `defaults` that is
+   * absent from `value` (or holds `undefined`) takes the default. Existing values — including `null`, `0`,
+   * `false` and objects — are kept as they are (no deep merge). Never mutates its inputs.
+   */
+  fillSaveDefaults<T extends object>(value: Readonly<Record<string, unknown>>, defaults: T): Record<string, unknown> & T;
+
+  /**
+   * WLD-81. `{ schemaVersion: 3, world }` where `world` is the input minus `nav`, `map.roomIdByTile` and
+   * `map.rooms`, with `map.terrain` / `map.objects` as `encodeRle(...)` and each `map.structures[layer]` as a
+   * sparse record (non-null cells only, keys ascending). Every other field and value is unchanged (`seed`
+   * included). Pure: the input world is not mutated.
    */
   serializeWorld(world: WorldState): SaveFile;
 
   /**
    * WLD-82. Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
    * time (each step's result has schemaVersion N+1):
-   * v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
-   * `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
-   * `map.objects` grouped into 8-connected components, ids 0, 1, 2, ... in ascending order of each
-   * component's smallest tile index (an existing plain-object `ruinClusterByTile` is kept as is).
-   * Throws Error('unsupportedSchemaVersion') for a future version and Error('invalidSave') for a bad
-   * envelope, a `world` / `world.map` that is not a plain object after migration, or (backfill only)
-   * `map.width` / `map.height` not integers >= 1 or `map.objects` not an array of length width * height.
+   * - v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
+   *   `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
+   *   `map.objects` grouped into 8-connected components, ids 0, 1, 2, ... in ascending order of each
+   *   component's smallest tile index (an existing plain-object `ruinClusterByTile` is kept as is).
+   * - v2 -> v3 encodes `map.terrain` / `map.objects` with encodeRle and each `map.structures[layer]` as a sparse
+   *   record, and backfills `world.seed` through fillSaveDefaults when it is missing: the original world seed is
+   *   recovered exactly from the never-consumed `combat` stream (WLD-03 k = 1, unused in v1 / v2):
+   *   seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0.
+   * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
+   * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
+   * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
+   * Throws Error('unsupportedSchemaVersion') for a future version and Error('invalidSave') for a bad envelope, a
+   * `world` / `world.map` that is not a plain object, a v1 backfill or v2 -> v3 encoding whose `map.width` /
+   * `map.height` are not integers >= 1 or whose layer arrays (terrain, objects, structures.building / floor / roof)
+   * are not arrays of length width * height, a seed backfill without an integer `rng.combat.s` in [0, 2^32), an
+   * invalid seed or a `world.rng` that is not a plain object after the chain.
    */
   migrateSave(raw: unknown): SaveFile;
 
   /**
-   * WLD-82/83: `migrateSave(raw).world` with the derived caches rebuilt from the saved map:
+   * WLD-82/83: `migrateSave(raw).world` decoded back to a WorldState: `terrain` / `objects` via decodeRle,
+   * structure layers expanded to `width * height` arrays (null where absent; Error('invalidSave') when
+   * `structures` or one of its three layers is not a plain object, or for a key that is not the decimal string of
+   * a tile index in [0, width * height)), then the derived caches rebuilt from that map:
    * `{ ...map, ...computeRooms(map, config.map, config.build) }` (gridDirty kept as saved) and
-   * `nav = buildNav(map, config)`. Throws the same errors as `migrateSave`.
+   * `nav = buildNav(map, config)`. Throws the same errors as `migrateSave` and `decodeRle`.
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }

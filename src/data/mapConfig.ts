@@ -8,11 +8,12 @@ import type { MapConfig } from '../sim/map/types';
  * - exactly 3 geothermal geysers (MAP-10, GDD §1)
  * - indoor = roofed ratio >= 0.75 (MAP-40, GDD §1)
  *
- * Director decisions (PR-B, 2026-12-01):
- * - map 128×128 (MAP-01), concentric inner / middle / outer zones around the hatch (MAP-14)
+ * Director decisions (PR-B, 2026-12-01; PR-D, 2026-12-02):
+ * - map 160×120, 4:3 (MAP-01, PR-D — was 128×128), concentric inner / middle / outer zones around the hatch (MAP-14, kept)
  * - organic cut-corner rock hills + natural rock-floor spread, rock floor ~20% (MAP-06, MAP-11);
  *   the former [F] "4×4~7×7 rectangle" rule is retired
  * - ruins in loose clusters of 3~5 pieces inside forests (MAP-08), geysers at near / mid / far bands (MAP-10)
+ * - geyser candidates keep a 12-tile margin from the map edge (MAP-10 geysers.edgeMargin [T 12], PR-D)
  *
  * [T] Tunable initial values (Claude proposal 2026-12-01, director confirmation pending):
  * - zone radii 25 / 35, per-zone hill counts / radii / lobes, vein count, cluster counts / radius /
@@ -20,8 +21,8 @@ import type { MapConfig } from '../sim/map/types';
  * - harvest work / yields. Ruin steel per work must exceed vein steel per work (GDD §1).
  */
 export const MAP_CONFIG: MapConfig = {
-  width: 128,
-  height: 128,
+  width: 160,
+  height: 120,
   minPassageWidth: 3,
   maxPlacementAttempts: 200,
   hatch: {
@@ -57,6 +58,7 @@ export const MAP_CONFIG: MapConfig = {
   geysers: {
     count: 3,
     minSpacing: 16,
+    edgeMargin: 12,
     bands: [
       { min: 16, max: 24 },
       { min: 28, max: 34 },

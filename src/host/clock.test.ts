@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HOST_CONFIG } from '../data/hostConfig';
 import type { HostConfig } from '../data/hostConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../data/worldConfig';
-import { createWorld, stepWorld } from '../sim/world';
+import { createWorld, getGameTime as simGetGameTime, stepWorld, ticksPerGameDay as simTicksPerGameDay } from '../sim/world';
 import type { SimCommand, StepResult, WorldState } from '../sim/world/types';
 import { autosaveDue, getGameTime, ticksPerGameDay } from './calendar';
 import { advanceClock, createClock } from './clock';
@@ -196,29 +196,47 @@ describe('ARCH-04/12/16 host: prev/curr worlds, alpha and the command queue', ()
   });
 });
 
-describe('game calendar & autosave boundary', () => {
+describe('game calendar & autosave boundary (reuses the WLD-16 simulation calendar)', () => {
   const day = ticksPerGameDay(host);
+  const tph = host.ticksPerGameHour;
+  /** First tick of calendar day 2 (day 1 starts at startHour). */
+  const firstMidnight = (host.hoursPerGameDay - host.startHour) * tph;
+
+  it('host calendar values are the world calendar values', () => {
+    expect(host.hoursPerGameDay).toBe(WORLD_CONFIG.hoursPerGameDay);
+    expect(host.startHour).toBe(WORLD_CONFIG.startHour);
+    expect(host.ticksPerGameHour).toBe(WORLD_CONFIG.ticksPerGameHour);
+  });
 
   it('one game day = hoursPerGameDay x ticksPerGameHour', () => {
-    expect(day).toBe(host.hoursPerGameDay * host.ticksPerGameHour);
+    expect(day).toBe(host.hoursPerGameDay * tph);
+    expect(day).toBe(simTicksPerGameDay(WORLD_CONFIG));
   });
 
-  it('getGameTime: 1-based day, hour, minute (floored)', () => {
-    expect(getGameTime(0, host)).toEqual({ day: 1, hour: 0, minute: 0 });
-    expect(getGameTime(host.ticksPerGameHour, host)).toEqual({ day: 1, hour: 1, minute: 0 });
-    const half = Math.floor(host.ticksPerGameHour / 2);
-    expect(getGameTime(half, host)).toEqual({ day: 1, hour: 0, minute: Math.floor((half * 60) / host.ticksPerGameHour) });
-    expect(getGameTime(day, host)).toEqual({ day: 2, hour: 0, minute: 0 });
-    expect(getGameTime(day * 3 - 1, host).day).toBe(3);
-    expect(getGameTime(day * 3 - 1, host).hour).toBe(host.hoursPerGameDay - 1);
+  it('getGameTime is the simulation calendar: day 1 starts at startHour, days roll over at 00:00', () => {
+    expect(getGameTime(0, host)).toEqual({ day: 1, hour: host.startHour, minute: 0 });
+    expect(getGameTime(firstMidnight, host)).toEqual({ day: 2, hour: 0, minute: 0 });
+    for (const tick of [0, 1, Math.floor(tph / 2), tph, firstMidnight - 1, firstMidnight, day * 3 + 1234]) {
+      expect(getGameTime(tick, host)).toEqual(simGetGameTime(tick, WORLD_CONFIG));
+    }
   });
 
-  it('autosaveDue when a frame crosses an autosave period boundary', () => {
-    const period = day * host.saves.autosaveEveryGameDays;
+  it('autosaveDue when a frame crosses a calendar-day boundary that is a multiple of the autosave period', () => {
+    const n = host.saves.autosaveEveryGameDays;
+    const period = (tick: number): number => Math.floor((simGetGameTime(tick, WORLD_CONFIG).day - 1) / n);
     expect(autosaveDue(0, 1, host)).toBe(false);
-    expect(autosaveDue(period - 1, period, host)).toBe(true);
-    expect(autosaveDue(period, period + 1, host)).toBe(false);
-    expect(autosaveDue(period - 5, period * 2 + 5, host)).toBe(true);
     expect(autosaveDue(10, 10, host)).toBe(false);
+    const ticks = [0, 1, firstMidnight - 1, firstMidnight, firstMidnight + 1, firstMidnight + day - 1, firstMidnight + day, firstMidnight + day * 5 + 7];
+    for (const prev of ticks) {
+      for (const curr of ticks) {
+        if (curr < prev) continue;
+        expect(autosaveDue(prev, curr, host), `${prev} -> ${curr}`).toBe(period(curr) > period(prev));
+      }
+    }
+    if (n === 1) {
+      expect(autosaveDue(firstMidnight - 1, firstMidnight, host)).toBe(true);
+      expect(autosaveDue(firstMidnight, firstMidnight + 1, host)).toBe(false);
+      expect(autosaveDue(firstMidnight - 5, firstMidnight + day + 5, host)).toBe(true);
+    }
   });
 });

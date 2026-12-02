@@ -35,6 +35,7 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
   const nav = buildNav(map, config);
 
   let world: WorldState = {
+    seed: seed >>> 0,
     tick: 0,
     paused: false,
     speed: config.world.speedOptions[0] ?? 0,

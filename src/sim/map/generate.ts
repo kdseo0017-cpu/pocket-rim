@@ -380,10 +380,18 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
 
   // ⑥ Geysers (MAP-10), bands near → mid → far.
   const geyserIndices: number[] = [];
+  const geyserEdgeMargin = config.geysers.edgeMargin;
   const geyserValid = (i: number, band: { readonly min: number; readonly max: number }, checkSpacing: boolean): boolean => {
     if (objects[i] !== null) return false;
     const x = i % width;
     const y = (i - x) / width;
+    if (
+      x < geyserEdgeMargin ||
+      y < geyserEdgeMargin ||
+      x > width - 1 - geyserEdgeMargin ||
+      y > height - 1 - geyserEdgeMargin
+    )
+      return false;
     if (inClearing(x, y)) return false;
     const d2 = dist2(x, y);
     if (d2 < band.min * band.min || d2 > band.max * band.max) return false;

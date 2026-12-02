@@ -8,6 +8,7 @@ import {
   createCamera,
   isPointOnScreen,
   panByScreen,
+  presetZoom,
   setZoomPreset,
   stepInertia,
   zoomAt,
@@ -32,25 +33,63 @@ function clampAxis(center: number, viewportPx: number, mapTiles: number, zoom: n
   return Math.min(Math.max(center, lo), hi);
 }
 
+/** Expected zoom of a preset (spec of presetZoom, derived from config). */
+function expectedPresetZoom(id: (typeof ZOOM_PRESET_IDS)[number], map: MapSize, vp: Viewport): number {
+  const spec = view.zoomPresets[id];
+  const raw = spec === 'fitMapWidth' ? vp.width / map.width : spec;
+  return Math.min(Math.max(raw, view.minZoom), view.maxZoom);
+}
+
+const GAME_MAP: MapSize = { width: MAP_CONFIG.width, height: MAP_CONFIG.height };
+/** The base preset is a fixed zoom (not fitMapWidth). */
+const BASE_ZOOM: number = typeof view.zoomPresets.base === 'number' ? view.zoomPresets.base : Number.NaN;
+
 describe('ARCH-16 camera: 3 zoom presets', () => {
-  it('presets are ordered tactical > base > strategic and inside [minZoom, maxZoom]', () => {
+  it('presets are ordered tactical > base > strategic and inside [minZoom, maxZoom] on both reference viewports', () => {
     expect(ZOOM_PRESET_IDS).toEqual(['tactical', 'base', 'strategic']);
-    const z = view.zoomPresets;
-    expect(z.tactical).toBeGreaterThan(z.base);
-    expect(z.base).toBeGreaterThan(z.strategic);
-    for (const id of ZOOM_PRESET_IDS) {
-      expect(z[id]).toBeGreaterThanOrEqual(view.minZoom);
-      expect(z[id]).toBeLessThanOrEqual(view.maxZoom);
+    for (const vp of VIEWPORTS) {
+      const z = (id: (typeof ZOOM_PRESET_IDS)[number]): number => presetZoom(id, GAME_MAP, vp, view);
+      expect(z('tactical')).toBeGreaterThan(z('base'));
+      expect(z('base')).toBeGreaterThan(z('strategic'));
+      for (const id of ZOOM_PRESET_IDS) {
+        expect(z(id)).toBeGreaterThanOrEqual(view.minZoom);
+        expect(z(id)).toBeLessThanOrEqual(view.maxZoom);
+      }
+    }
+  });
+
+  it('presetZoom: fixed presets are their number; fitMapWidth = viewport width / map width; both clamped', () => {
+    for (const vp of [...VIEWPORTS, { width: 1920, height: 1080 }, { width: 320, height: 200 }, { width: 100000, height: 50 }]) {
+      for (const map of [GAME_MAP, MAP, { width: 128, height: 128 }]) {
+        for (const id of ZOOM_PRESET_IDS) expect(presetZoom(id, map, vp, view)).toBeCloseTo(expectedPresetZoom(id, map, vp), 12);
+      }
+    }
+    // Pure function of its inputs.
+    expect(presetZoom('strategic', GAME_MAP, VP, view)).toBe(presetZoom('strategic', GAME_MAP, VP, view));
+  });
+
+  it('setZoomPreset(strategic) shows exactly the whole map width: centred, no black side bars', () => {
+    for (const vp of VIEWPORTS) {
+      const cam = createCamera(GAME_MAP, vp, { x: 20.5, y: 30.5 }, view);
+      const next = setZoomPreset(cam, 'strategic', GAME_MAP, vp, view);
+      expect(next.preset).toBe('strategic');
+      expect(next.zoom).toBeCloseTo(vp.width / GAME_MAP.width, 12);
+      expect(next.centerX).toBeCloseTo(GAME_MAP.width / 2, 9);
+      expect(next.centerY).toBeCloseTo(clampAxis(cam.centerY, vp.height, GAME_MAP.height, next.zoom), 9);
+      const projection = createTopDownProjection(next, vp);
+      expect(projection.tileToScreen(0, 0).sx).toBeCloseTo(0, 6);
+      expect(projection.tileToScreen(GAME_MAP.width, 0).sx).toBeCloseTo(vp.width, 6);
     }
   });
 
   it('createCamera starts on the base preset centred on the focus (clamped)', () => {
+    expect(BASE_ZOOM).toBe(expectedPresetZoom('base', MAP, VP));
     const cam = createCamera(MAP, VP, { x: 28.5, y: 28.5 }, view);
-    expect(cam).toEqual({ centerX: 28.5, centerY: 28.5, zoom: view.zoomPresets.base, preset: 'base' });
+    expect(cam).toEqual({ centerX: 28.5, centerY: 28.5, zoom: BASE_ZOOM, preset: 'base' });
 
     const corner = createCamera(MAP, VP, { x: 0, y: 0 }, view);
-    expect(corner.centerX).toBeCloseTo(clampAxis(0, VP.width, MAP.width, view.zoomPresets.base), 9);
-    expect(corner.centerY).toBeCloseTo(clampAxis(0, VP.height, MAP.height, view.zoomPresets.base), 9);
+    expect(corner.centerX).toBeCloseTo(clampAxis(0, VP.width, MAP.width, BASE_ZOOM), 9);
+    expect(corner.centerY).toBeCloseTo(clampAxis(0, VP.height, MAP.height, BASE_ZOOM), 9);
   });
 
   it('setZoomPreset applies the preset zoom, keeps the centre and clamps', () => {
@@ -58,9 +97,10 @@ describe('ARCH-16 camera: 3 zoom presets', () => {
       const cam = createCamera(MAP, vp, { x: 28, y: 28 }, view);
       for (const id of ZOOM_PRESET_IDS) {
         const next = setZoomPreset(cam, id, MAP, vp, view);
-        expect(next.zoom).toBe(view.zoomPresets[id]);
+        expect(next.zoom).toBeCloseTo(expectedPresetZoom(id, MAP, vp), 12);
         expect(next.preset).toBe(id);
-        expect(next.centerX).toBeCloseTo(clampAxis(28, vp.width, MAP.width, next.zoom), 9);
+        const centreX = view.zoomPresets[id] === 'fitMapWidth' ? MAP.width / 2 : 28;
+        expect(next.centerX).toBeCloseTo(clampAxis(centreX, vp.width, MAP.width, next.zoom), 9);
         expect(next.centerY).toBeCloseTo(clampAxis(28, vp.height, MAP.height, next.zoom), 9);
       }
     }
@@ -68,7 +108,7 @@ describe('ARCH-16 camera: 3 zoom presets', () => {
 });
 
 describe('ARCH-16 camera: pan / pinch / clamp', () => {
-  const base: CameraState = { centerX: 28, centerY: 28, zoom: view.zoomPresets.base, preset: 'base' };
+  const base: CameraState = { centerX: 28, centerY: 28, zoom: BASE_ZOOM, preset: 'base' };
 
   it('panByScreen moves the content with the finger (centre -= delta / zoom)', () => {
     const next = panByScreen(base, 64, -32, MAP, VP, view);
@@ -89,7 +129,7 @@ describe('ARCH-16 camera: pan / pinch / clamp', () => {
 
   it('an axis where the map is narrower than the view stays centred on the map', () => {
     const cam = clampCamera({ centerX: 3, centerY: 40, zoom: view.minZoom, preset: null }, MAP, VP, view);
-    // 852 px / 8 px = 106.5 tiles > 56 + 2 * margin -> centred.
+    // 852 px / 4.5 px = 189 tiles > 56 + 2 * margin -> centred.
     expect(cam.centerX).toBe(MAP.width / 2);
     expect(cam.centerY).toBeCloseTo(clampAxis(40, VP.height, MAP.height, view.minZoom), 9);
   });
@@ -119,10 +159,10 @@ describe('ARCH-16 camera: pan / pinch / clamp', () => {
   });
 });
 
-describe('[T] view config spec (128×128 presets, PR-C 2026-12-02 — the only place these values are fixed)', () => {
+describe('[T] view config spec (160×120 presets, PR-D 2026-12-02 — the only place these values are fixed)', () => {
   it('zoom presets / range / LOD / inertia / double tap values', () => {
-    expect(view.zoomPresets).toEqual({ tactical: 32, base: 20, strategic: 6 });
-    expect(view.minZoom).toBe(5);
+    expect(view.zoomPresets).toEqual({ tactical: 32, base: 20, strategic: 'fitMapWidth' });
+    expect(view.minZoom).toBe(4.5);
     expect(view.maxZoom).toBe(64);
     expect(view.lod).toEqual({ simpleBelowZoom: 10, unitMinRadiusPx: 3 });
     expect(view.inertia).toEqual({
@@ -136,30 +176,31 @@ describe('[T] view config spec (128×128 presets, PR-C 2026-12-02 — the only p
     expect(view.doubleTapMs).toBe(300);
   });
 
-  it('[F] director intent on both reference viewports of the 128×128 map', () => {
-    const map = { width: MAP_CONFIG.width, height: MAP_CONFIG.height };
-    expect(map).toEqual({ width: 128, height: 128 });
+  it('[F] director intent on both reference viewports of the 160×120 map', () => {
+    expect(GAME_MAP).toEqual({ width: 160, height: 120 });
+    const fit = { 852: 5.325, 780: 4.875 } as const;
     for (const vp of VIEWPORTS) {
+      const z = (id: (typeof ZOOM_PRESET_IDS)[number]): number => presetZoom(id, GAME_MAP, vp, view);
       // tactical: defence line + enemy marksmen, at least 22 tiles across
-      expect(vp.width / view.zoomPresets.tactical).toBeGreaterThanOrEqual(22);
-      // strategic: the whole map width fits on screen (about 6 px per tile)
-      expect(map.width * view.zoomPresets.strategic).toBeLessThanOrEqual(vp.width);
+      expect(vp.width / z('tactical')).toBeGreaterThanOrEqual(22);
+      // strategic: the map width fills the screen width exactly (no side bars): 852 -> 5.325, 780 -> 4.875 px
+      expect(z('strategic')).toBeCloseTo(fit[vp.width as 852 | 780], 12);
+      expect(GAME_MAP.width * z('strategic')).toBeCloseTo(vp.width, 9);
+      // minZoom 4.5 accepts the fit-width zoom of both reference viewports (no clamping)
+      expect(view.minZoom).toBeLessThanOrEqual(z('strategic'));
       // base: at least the gate semicircle diameter (2 × 9 tiles, GDD §4-2-1) top to bottom
-      expect(vp.height / view.zoomPresets.base).toBeGreaterThanOrEqual(18);
+      expect(vp.height / z('base')).toBeGreaterThanOrEqual(18);
+      // only the strategic preset uses the simplified LOD visuals
+      expect(z('strategic')).toBeLessThan(view.lod.simpleBelowZoom);
+      expect(z('base')).toBeGreaterThanOrEqual(view.lod.simpleBelowZoom);
+      expect(z('tactical')).toBeGreaterThanOrEqual(view.lod.simpleBelowZoom);
     }
-    // minZoom lowered to the 5~6 px range and never above the strategic preset
-    expect(view.minZoom).toBeGreaterThanOrEqual(5);
-    expect(view.minZoom).toBeLessThanOrEqual(6);
-    expect(view.minZoom).toBeLessThanOrEqual(view.zoomPresets.strategic);
-    // only the strategic preset uses the simplified LOD visuals
-    expect(view.zoomPresets.strategic).toBeLessThan(view.lod.simpleBelowZoom);
-    expect(view.zoomPresets.base).toBeGreaterThanOrEqual(view.lod.simpleBelowZoom);
   });
 });
 
 describe('camera follow / base return helpers', () => {
   const BIG: MapSize = { width: 128, height: 128 };
-  const cam: CameraState = { centerX: 64, centerY: 64, zoom: view.zoomPresets.base, preset: 'base' };
+  const cam: CameraState = { centerX: 64, centerY: 64, zoom: BASE_ZOOM, preset: 'base' };
 
   it('centerOn centres on the focus, keeps zoom and preset, clamps, never mutates', () => {
     const frozen = JSON.stringify(cam);
@@ -188,7 +229,7 @@ describe('camera follow / base return helpers', () => {
 
 describe('ARCH-16 camera inertia (stepInertia)', () => {
   const BIG: MapSize = { width: 128, height: 128 };
-  const cam: CameraState = { centerX: 64, centerY: 64, zoom: view.zoomPresets.base, preset: 'base' };
+  const cam: CameraState = { centerX: 64, centerY: 64, zoom: BASE_ZOOM, preset: 'base' };
   const I = view.inertia;
 
   it('I1 a non-positive dt changes nothing', () => {

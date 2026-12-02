@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest';
+import { MAP_CONFIG } from '../data/mapConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
-import { MAP_OBJECT_IDS } from '../sim/map/types';
+import { BUILD_CONFIG } from '../data/buildConfig';
+import { MAP_OBJECT_IDS, STRUCTURE_KINDS } from '../sim/map/types';
+import type { StructureKind } from '../sim/map/types';
 import { VISUALS, VISUALS_BY_LOD, lodForZoom } from './visuals';
-import type { ColonistLook, DrawEnv, Projection } from './types';
+import { presetZoom } from './camera';
+import type { ColonistLook, DrawEnv, MapSize, Projection, Viewport } from './types';
 import { LOD_LEVELS } from './types';
 
 const view = VIEW_CONFIG;
+/** Building-layer structure kinds, read from the build registry (ARCH-18). */
+const BUILDING_KINDS: readonly StructureKind[] = STRUCTURE_KINDS.filter((kind) => BUILD_CONFIG.structures[kind].layer === 'building');
+
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('missing registry entry');
+  return value;
+}
+const GAME_MAP: MapSize = { width: MAP_CONFIG.width, height: MAP_CONFIG.height };
+const REFERENCE_VIEWPORTS: readonly Viewport[] = [
+  { width: 852, height: 393 },
+  { width: 780, height: 360 },
+];
 
 /** Records every canvas call (method name + args) of a fake 2D context. */
 function recordingCtx(calls: Array<{ readonly fn: string; readonly args: readonly unknown[] }>): CanvasRenderingContext2D {
@@ -35,9 +51,11 @@ describe('ARCH-16 LOD: strategic overview uses the simplified visual registry', 
     expect(lodForZoom(z - 0.01, view)).toBe('simple');
     expect(lodForZoom(view.minZoom, view)).toBe('simple');
     expect(lodForZoom(view.maxZoom, view)).toBe('detailed');
-    expect(lodForZoom(view.zoomPresets.strategic, view)).toBe('simple');
-    expect(lodForZoom(view.zoomPresets.base, view)).toBe('detailed');
-    expect(lodForZoom(view.zoomPresets.tactical, view)).toBe('detailed');
+    for (const vp of REFERENCE_VIEWPORTS) {
+      expect(lodForZoom(presetZoom('strategic', GAME_MAP, vp, view), view)).toBe('simple');
+      expect(lodForZoom(presetZoom('base', GAME_MAP, vp, view), view)).toBe('detailed');
+      expect(lodForZoom(presetZoom('tactical', GAME_MAP, vp, view), view)).toBe('detailed');
+    }
   });
 
   it('one registry per LOD level; detailed is the existing VISUALS; simple is a different, complete registry', () => {
@@ -49,16 +67,24 @@ describe('ARCH-16 LOD: strategic overview uses the simplified visual registry', 
     expect(Object.keys(simple).sort()).toEqual(Object.keys(VISUALS).sort());
   });
 
+  it('ARCH-18 both registries draw exactly the building-layer kinds of buildConfig', () => {
+    expect(BUILDING_KINDS.length).toBeGreaterThan(0);
+    for (const registry of [VISUALS_BY_LOD.detailed, VISUALS_BY_LOD.simple]) {
+      expect(Object.keys(registry.buildings).sort()).toEqual([...BUILDING_KINDS].sort());
+      for (const kind of BUILDING_KINDS) expect(typeof registry.buildings[kind]).toBe('function');
+    }
+  });
+
   it('simple visuals draw every entity without text, and a colonist dot keeps the minimum on-screen radius', () => {
-    const px = view.zoomPresets.strategic;
+    // The smallest strategic zoom of the reference viewports (780 px wide).
+    const px = Math.min(...REFERENCE_VIEWPORTS.map((vp) => presetZoom('strategic', GAME_MAP, vp, view)));
     const calls: Array<{ readonly fn: string; readonly args: readonly unknown[] }> = [];
     const env: DrawEnv = { ctx: recordingCtx(calls), projection: projectionAt(px), timeMs: 0 };
     const s = VISUALS_BY_LOD.simple;
     s.terrain.soil(env, 1, 1);
     s.terrain.rockFloor(env, 2, 1);
     for (const id of MAP_OBJECT_IDS) s.objects[id](env, 3, 3);
-    s.buildings.wall(env, 4, 4);
-    s.buildings.door(env, 5, 4);
+    BUILDING_KINDS.forEach((kind, k) => must(s.buildings[kind])(env, 4 + k, 5));
     s.floor(env, 6, 4);
     s.groundItem(env, 7, 4, 'wood', 10);
     s.roof(env, 8, 4);

@@ -103,7 +103,9 @@ export const KO: Catalog = {
   },
   debug: {
     seed: '시드',
+    currentSeed: '현재 시드',
     newMap: '새 맵 생성',
+    randomMap: '무작위 새 맵',
     timeSkip: '시간 건너뛰기',
     addResource: '자원 추가',
     damage: '부상 테스트',

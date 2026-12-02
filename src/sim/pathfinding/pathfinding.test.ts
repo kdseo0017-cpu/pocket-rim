@@ -36,7 +36,7 @@ function openGrid(width: number, height: number): PathGrid {
   return gridFrom(Array.from({ length: height }, () => '.'.repeat(width)));
 }
 
-/** MAP-01 map size from config (128x128). */
+/** MAP-01 map size from config (160x120). */
 const W = MAP_CONFIG.width;
 const H = MAP_CONFIG.height;
 
@@ -227,14 +227,14 @@ describe('PTH-02/03 least-cost paths', () => {
     }
   });
 
-  it('PTH-03 handles a full MAP-01 (128x128) map corner to corner', () => {
+  it('PTH-03 handles a full MAP-01 (160x120) map corner to corner', () => {
     const grid = openGrid(W, H);
     const path = findPath(grid, 0, W * H - 1);
     expect(path.length).toBe(W - 1 + H - 1);
     expectValidPath(grid, 0, path);
   });
 
-  it('PTH-03 regression on generated 128x128 maps: hatch -> every geyser is a valid shortest path (BFS oracle)', () => {
+  it('PTH-03 regression on generated 160x120 maps: hatch -> every geyser is a valid shortest path (BFS oracle)', () => {
     for (const seed of [1, 42, 2024]) {
       const { grid, hatch, geysers } = generatedGrid(seed);
       // Freshly generated terrain (soil / rock floor) has unit cost everywhere, so BFS steps = optimal cost.

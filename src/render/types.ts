@@ -218,8 +218,12 @@ export interface VisualRegistry {
   };
   /** Layer 4 (depth sorted) — the 7 natural / map objects. */
   readonly objects: Readonly<Record<MapObjectId, TileDrawer>>;
-  /** Layer 4 (depth sorted) — completed building-layer structures. */
-  readonly buildings: Readonly<Record<'wall' | 'door', TileDrawer>>;
+  /**
+   * Layer 4 (depth sorted) — completed building-layer structures, keyed by structure kind (ARCH-18). The renderer
+   * draws (and casts a building shadow for) every `structures.building` cell whose kind has an entry here and never
+   * names structure ids itself; every building-layer kind of `buildConfig` must have an entry.
+   */
+  readonly buildings: Readonly<Partial<Record<StructureKind, TileDrawer>>>;
   /** Layer 4 (depth sorted) — ground item stack. */
   readonly groundItem: (env: DrawEnv, x: number, y: number, resource: ResourceId, amount: number) => void;
   /** Layer 4 (depth sorted) — colonist at its interpolated position. */

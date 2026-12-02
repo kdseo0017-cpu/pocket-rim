@@ -37,3 +37,12 @@ export interface PlatformPorts {
 
 /** Message of every Error a StoragePort implementation rejects with. */
 export const STORAGE_UNAVAILABLE = 'storageUnavailable';
+
+/**
+ * GDD 6-2: the part of the browser environment `requestPersistentStorage(env = globalThis)` reads (injected for tests).
+ * `requestPersistentStorage` calls `env.navigator.storage.persist()` once and resolves to its result; a missing API,
+ * a rejection or a synchronous throw resolves to false (never rejects) — the app keeps working on best-effort storage.
+ */
+export interface PersistentStorageEnv {
+  readonly navigator?: { readonly storage?: { readonly persist?: () => Promise<boolean> } };
+}

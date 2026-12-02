@@ -22,7 +22,9 @@ export interface LabelTip {
 /** Texts inside the opened debug sheet. */
 export type DebugTextKey =
   | 'seed'
+  | 'currentSeed'
   | 'newMap'
+  | 'randomMap'
   | 'timeSkip'
   | 'addResource'
   | 'damage'
@@ -37,7 +39,9 @@ export type DebugTextKey =
   | 'dayUnit';
 export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
   'seed',
+  'currentSeed',
   'newMap',
+  'randomMap',
   'timeSkip',
   'addResource',
   'damage',

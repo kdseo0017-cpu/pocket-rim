@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { createWebPorts } from './index';
+import { createWebPorts, requestPersistentStorage } from './index';
 import { IndexedDbStorageAdapter } from './indexedDbStorage';
 import { MemoryStorageAdapter } from './memoryStorage';
 import { NoopAudioAdapter, NoopHapticAdapter } from './noop';
@@ -76,6 +76,31 @@ describe('ARCH-18 platform ports', () => {
       haptic.pulse('confirm');
       haptic.pulse('reject');
     }).not.toThrow();
+  });
+
+  it('GDD 6-2 requestPersistentStorage asks navigator.storage.persist() once and never fails', async () => {
+    let calls = 0;
+    const granted = { navigator: { storage: { persist: () => (calls++, Promise.resolve(true)) } } };
+    await expect(requestPersistentStorage(granted)).resolves.toBe(true);
+    expect(calls).toBe(1);
+    const denied = { navigator: { storage: { persist: () => Promise.resolve(false) } } };
+    await expect(requestPersistentStorage(denied)).resolves.toBe(false);
+    // Missing API pieces and failures are harmless: false, no throw, no rejection.
+    await expect(requestPersistentStorage({})).resolves.toBe(false);
+    await expect(requestPersistentStorage({ navigator: {} })).resolves.toBe(false);
+    await expect(requestPersistentStorage({ navigator: { storage: {} } })).resolves.toBe(false);
+    const rejects = { navigator: { storage: { persist: () => Promise.reject(new Error('no')) } } };
+    await expect(requestPersistentStorage(rejects)).resolves.toBe(false);
+    const throws = {
+      navigator: {
+        storage: {
+          persist: (): Promise<boolean> => {
+            throw new Error('sync');
+          },
+        },
+      },
+    };
+    await expect(requestPersistentStorage(throws)).resolves.toBe(false);
   });
 
   it('createWebPorts uses IndexedDB when available, memory storage otherwise', () => {

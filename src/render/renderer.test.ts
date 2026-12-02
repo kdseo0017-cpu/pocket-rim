@@ -208,6 +208,27 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
     expect(calls.filter((c) => c.what === 'shadowBuilding')).toHaveLength(1);
   });
 
+  it('ARCH-18 building-layer cells are drawn and shadowed through the registry entry of their kind (no id checks)', () => {
+    // A door next to the wall: both building-layer kinds have registry entries.
+    const doorTile = toIndex(WIDTH, at(3, 3).x, at(3, 3).y);
+    const building = [...CURR.map.structures.building];
+    building[doorTile] = 'door';
+    const withDoor: WorldState = { ...CURR, map: { ...CURR.map, structures: { ...CURR.map.structures, building } } };
+    const calls = draw(frame({ prevWorld: withDoor, currWorld: withDoor }));
+    expect(calls.filter((c) => c.what === 'building').map((c) => [c.x, c.y])).toEqual([
+      [at(3, 2).x, at(3, 2).y],
+      [at(3, 3).x, at(3, 3).y],
+    ]);
+    expect(calls.filter((c) => c.what === 'shadowBuilding')).toHaveLength(2);
+
+    // A registry without a door entry draws (and shadows) only the wall: the renderer follows the registry.
+    const noDoor: Call[] = [];
+    const registry = recordingRegistry(noDoor);
+    renderFrame(fakeCtx, frame({ prevWorld: withDoor, currWorld: withDoor }), { ...registry, buildings: { wall: registry.buildings.wall } }, VIEW_CONFIG);
+    expect(noDoor.filter((c) => c.what === 'building').map((c) => [c.x, c.y])).toEqual([[at(3, 2).x, at(3, 2).y]]);
+    expect(noDoor.filter((c) => c.what === 'shadowBuilding')).toHaveLength(1);
+  });
+
   it('colonists are drawn at lerp(prev, curr, alpha) with their look', () => {
     const calls = draw(frame({ alpha: 0.5 }));
     const colonists = calls.filter((c) => c.what === 'colonist');

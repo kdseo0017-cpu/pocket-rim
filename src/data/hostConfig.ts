@@ -5,12 +5,12 @@ import { WORLD_CONFIG } from './worldConfig';
  * changes a simulation result (ARCH-04 — speeds only change how many `stepWorld` calls run per second).
  * Self-contained types (ARCH-01: src/data imports no render / ui code).
  *
- * [F] from WORLD_CONFIG: 10 ticks per real second at 1x, 375 ticks per game hour (ARCH-04).
+ * [F] from WORLD_CONFIG: 10 ticks per real second at 1x, 375 ticks per game hour (ARCH-04), and the WLD-16 calendar
+ *     (24 game hours per day, day 1 starts at startHour) — the host calendar reuses the simulation calendar.
  * [F] week-1 directive: 3 rolling auto slots + 2 manual slots, autosave every game day.
  * [F] GDD Block 6-3 / UX-06 (2026-12-01 v2): a frame whose simulation steps take more than 8 ms drops the
  *     speed one gear (12x -> 6x -> 3x -> 1x); there is no automatic speed-up.
  * [T] Tunable (Claude proposal, director confirmation pending):
- * - 24 game hours per game day (the GDD gives 1 h = 375 ticks but no day length)
  * - frame spike clamp 250 ms, HUD refresh 200 ms, FPS window 500 ms
  * - debug: skip +1 h / +6 h / +1 day, +50 resources, 10 damage, default seed 1
  * - speed guard: 3 consecutive over-budget frames before one downshift (a single GC / tab spike never
@@ -22,8 +22,10 @@ export interface HostConfig {
   readonly ticksPerSecond1x: number;
   /** Ticks per game hour (= WorldConfig.ticksPerGameHour). */
   readonly ticksPerGameHour: number;
-  /** Game hours per game day (calendar + autosave period). */
+  /** Game hours per game day (= WorldConfig.hoursPerGameDay, WLD-16 calendar + autosave period). */
   readonly hoursPerGameDay: number;
+  /** Clock hour of tick 0 on day 1 (= WorldConfig.startHour, WLD-16). */
+  readonly startHour: number;
   /** A real frame delta above this (ms) is clamped (tab switch / GC spike guard). */
   readonly maxFrameDeltaMs: number;
   /** Minimum interval (ms) between two periodic HUD snapshot publications. */
@@ -33,7 +35,7 @@ export interface HostConfig {
   readonly saves: {
     readonly autoSlotCount: number;
     readonly manualSlotCount: number;
-    /** Autosave whenever the game day number increases by this many days. */
+    /** Autosave whenever the WLD-16 calendar day number crosses a multiple of this many days. */
     readonly autosaveEveryGameDays: number;
   };
   /** Automatic speed downshift under load (src/host/speedGuard.ts). */
@@ -57,7 +59,8 @@ export interface HostConfig {
 export const HOST_CONFIG: HostConfig = {
   ticksPerSecond1x: WORLD_CONFIG.ticksPerRealSecond1x,
   ticksPerGameHour: WORLD_CONFIG.ticksPerGameHour,
-  hoursPerGameDay: 24,
+  hoursPerGameDay: WORLD_CONFIG.hoursPerGameDay,
+  startHour: WORLD_CONFIG.startHour,
   maxFrameDeltaMs: 250,
   hudRefreshMs: 200,
   fpsWindowMs: 500,

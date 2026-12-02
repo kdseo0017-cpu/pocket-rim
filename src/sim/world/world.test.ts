@@ -11,8 +11,12 @@ import * as worldModule from './index';
 import {
   buildNav,
   createWorld,
+  decodeRle,
   deserializeSave,
+  encodeRle,
+  fillSaveDefaults,
   getColonistTile,
+  getGameTime,
   getMoveSpeed,
   getWorkSpeed,
   migrateSave,
@@ -20,6 +24,7 @@ import {
   serializeWorld,
   spawnColonist,
   stepWorld,
+  ticksPerGameDay,
 } from './index';
 import { CURRENT_SCHEMA_VERSION, SKILL_IDS, WORK_TYPE_IDS } from './types';
 import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldApi, WorldState } from './types';
@@ -31,6 +36,16 @@ import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldApi, WorldS
  * Keep it byte-for-byte; never regenerate it with current code.
  */
 import WEEK1_V1_SAVE from './fixtures/week1-v1-save.json';
+/**
+ * A real week-1.5 save (PR-D regression): `exportSaveJson(world)` (src/save/transfer.ts) written by the 1.5-week
+ * release code (commit dfadfb2 = PR #14 merge: schema v2, 128x128 map, caches dropped, array layers, no `seed`) for
+ * `createWorld(1)` (the app's default seed then) driven headlessly like a player: a 5x5 walled room with a door,
+ * floors and later roofs east of the hatch, chop / deconstruct-cluster / mine designations, +100 stone +30 wood,
+ * c2 arm damage, speed 3x; then a second batch (a 4x4 wall ring north-west, more trees / rock / a ruin cluster and one
+ * wall demolition) saved at tick 7923 mid-work (12 blueprints, 16 designations, 4 ground items, 3 harvest jobs).
+ * Keep it byte-for-byte; never regenerate it with current code.
+ */
+import WEEK1_5_V2_SAVE from './fixtures/week1_5-v2-save.json';
 
 // ---------------------------------------------------------------------------
 // Test helpers (state construction / driving only — no implementation logic)
@@ -201,6 +216,13 @@ describe('config spec values', () => {
     expect(WORK_CONFIG.hauling).toEqual({ workType: 'hauling' });
   });
 
+  it('WLD-16 calendar (director decision PR-D, 2026-12-02): [F] 24 game hours per day, [T] day 1 starts at 06:00', () => {
+    expect(WORLD_CONFIG.hoursPerGameDay).toBe(24);
+    expect(WORLD_CONFIG.startHour).toBe(6);
+    expect(WORLD_CONFIG.startHour).toBeGreaterThanOrEqual(0);
+    expect(WORLD_CONFIG.startHour).toBeLessThan(WORLD_CONFIG.hoursPerGameDay);
+  });
+
   it('[T] initial values (Claude proposal, 2026-11-30)', () => {
     expect(WORLD_CONFIG.startingStorage).toEqual({ wood: 20, stone: 20, steel: 20, parts: 4 });
     expect(WORK_CONFIG.defaultPriority).toBe(3);
@@ -218,6 +240,7 @@ describe('config spec values', () => {
 
 describe('WLD-20 world creation', () => {
   it('WLD-20 initial state', () => {
+    expect(W0.seed).toBe(SEED);
     expect(W0.tick).toBe(0);
     expect(W0.paused).toBe(false);
     expect(W0.speed).toBe(WORLD_CONFIG.speedOptions[0]);
@@ -259,6 +282,17 @@ describe('WLD-20 world creation', () => {
     expect(W0.rng.storyteller).toEqual(streams.storyteller);
     expect(W0.rng.wildlife).toEqual(streams.wildlife);
     expect(W0.rng.social).toEqual(streams.social);
+  });
+
+  it('WLD-20 the seed is stored uint32-normalized and recreates every unconsumed stream', () => {
+    for (const seed of [0, 1, 7, -5, 2 ** 32 + 9, 0xffffffff]) {
+      const w = createWorld(seed, cfg);
+      expect(w.seed).toBe(seed >>> 0);
+      expect(Number.isInteger(w.seed) && w.seed >= 0 && w.seed < 2 ** 32).toBe(true);
+      const streams = createRngStreams(w.seed);
+      expect(streams).toEqual(createRngStreams(seed));
+      expect({ ...w.rng, mapGen: streams.mapGen }).toEqual(streams);
+    }
   });
 
   it('WLD-20 deterministic per seed, plain JSON', () => {
@@ -882,33 +916,182 @@ describe('WLD-60 bleeding', () => {
   });
 });
 
-describe('WLD-80~83 save schema v2', () => {
-  /** Director budget for one save (PR-B, 2026-12-01): serialized JSON <= 500KB. */
-  const SAVE_BUDGET_BYTES = 500_000;
-  const busy = (): WorldState => run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
+describe('WLD-80~84 save schema v3', () => {
+  /** Director budget for one save (PR-D, 2026-12-02): serialized JSON <= 150KB for a late-game base on 160x120. */
+  const SAVE_BUDGET_BYTES = 150_000;
+  const busy = (): WorldState =>
+    run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
 
-  it('WLD-81 serializeWorld v2 drops exactly the derived caches', () => {
-    const save = serializeWorld(W0);
-    expect(CURRENT_SCHEMA_VERSION).toBe(2);
-    expect(save.schemaVersion).toBe(2);
-    const expected = JSON.parse(JSON.stringify(W0)) as Record<string, unknown> & { map: Record<string, unknown> };
+  type JsonRecord = Record<string, unknown>;
+  /** Plain-JSON deep copy (what a save file read back from disk looks like). */
+  const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+  /** Plain-JSON deep copy viewed as an untyped record. */
+  const jsonRecord = <R>(value: unknown): R => JSON.parse(JSON.stringify(value)) as R;
+
+  // Independent oracles for the WLD-81 layer formats (test-side expectations, not the implementation).
+  const rleOracle = (layer: readonly unknown[]): { values: unknown[]; runs: number[] } => {
+    const values: unknown[] = [];
+    const runs: number[] = [];
+    layer.forEach((v, i) => {
+      if (i > 0 && layer[i - 1] === v) runs[runs.length - 1] = (runs[runs.length - 1] ?? 0) + 1;
+      else {
+        values.push(v);
+        runs.push(1);
+      }
+    });
+    return { values, runs };
+  };
+  const sparseOracle = (layer: readonly unknown[]): JsonRecord => {
+    const out: JsonRecord = {};
+    layer.forEach((v, i) => {
+      if (v !== null) out[String(i)] = v;
+    });
+    return out;
+  };
+  /** The v3 saved form of a plain (array-layer) map, built from the oracles. */
+  const compactMapOracle = (map: JsonRecord): JsonRecord => {
+    const structures = map.structures as Record<string, unknown[]>;
+    const out: JsonRecord = {
+      ...map,
+      terrain: rleOracle(map.terrain as unknown[]),
+      objects: rleOracle(map.objects as unknown[]),
+      structures: {
+        building: sparseOracle(structures.building ?? []),
+        floor: sparseOracle(structures.floor ?? []),
+        roof: sparseOracle(structures.roof ?? []),
+      },
+    };
+    delete out.roomIdByTile;
+    delete out.rooms;
+    return out;
+  };
+  /** A world shaped like an older save: no `seed`, plain array layers (v2) or full world (v1). */
+  const legacyWorld = (w: WorldState, version: 1 | 2): JsonRecord => {
+    const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
+    delete world.seed;
+    if (version === 2) {
+      delete world.nav;
+      delete world.map.roomIdByTile;
+      delete world.map.rooms;
+    }
+    return world;
+  };
+  /** A late-game base on the current map: walls on a 6-tile room grid (doors mid-wall), floors, roofs over a
+   *  50x50 square around the hatch (natural objects skipped), 8 colonists and 60 ground items. */
+  const lateBase = (): WorldState => {
+    let w = W0;
+    const building = [...w.map.structures.building];
+    const floor = [...w.map.structures.floor];
+    const roof = [...w.map.structures.roof];
+    const side = 50;
+    const x0 = HATCH.x - side / 2;
+    const y0 = HATCH.y - side / 2;
+    for (let y = y0; y < y0 + side; y++) {
+      for (let x = x0; x < x0 + side; x++) {
+        const i = idxOf({ x, y });
+        if (w.map.objects[i] !== null) continue;
+        const rx = (x - x0) % 6;
+        const ry = (y - y0) % 6;
+        if (rx === 0 || ry === 0) building[i] = rx === 3 || ry === 3 ? 'door' : 'wall';
+        else floor[i] = 'floor';
+        roof[i] = 'roof';
+      }
+    }
+    const map: MapState = { ...w.map, structures: { building, floor, roof } };
+    const withRooms: MapState = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
+    w = { ...w, map: withRooms, nav: buildNav(withRooms, cfg) };
+    while (w.colonistIds.length < 8) {
+      w = spawnColonist(w, { position: centerOf(HATCH), skills: must(W0.skillsById.c1), health: createHealthState(cfg.health) }, cfg).world;
+    }
+    for (let k = 0; k < 60; k++) w = withItem(w, RESOURCE_ORDER[k % RESOURCE_ORDER.length] ?? 'wood', 75, idxOf(at(-30 + k, 40)));
+    return w;
+  };
+  const RESOURCE_ORDER: readonly ResourceId[] = ['wood', 'stone', 'steel', 'parts'];
+
+  it('WLD-81 serializeWorld v3: caches dropped, terrain / objects run-length encoded, structures sparse, the rest unchanged', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(3);
+    const built = withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false);
+    const before = json(built);
+    const save = serializeWorld(built);
+    expect(save.schemaVersion).toBe(3);
+    const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
     delete expected.nav;
-    delete expected.map.roomIdByTile;
-    delete expected.map.rooms;
-    expect(save.world).toEqual(expected);
+    expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle(expected.map) });
+    expect(save.world.seed).toBe(SEED);
     expect('nav' in save.world).toBe(false);
     expect('roomIdByTile' in save.world.map).toBe(false);
     expect('rooms' in save.world.map).toBe(false);
-    // Pure: the input still has its caches.
-    expect(W0.nav).toEqual(buildNav(W0.map, cfg));
+    expect(save.world.map.structures.building).toEqual({ [String(idxOf(at(2, 0)))]: 'wall', [String(idxOf(at(3, 0)))]: 'wall' });
+    expect(Object.keys(save.world.map.structures.roof).map(Number)).toEqual([idxOf(at(2, 1)), idxOf(at(3, 1))]);
+    // Pure: the input still has its caches and array layers.
+    expect(json(built)).toEqual(before);
+    expect(built.nav).toEqual(buildNav(built.map, cfg));
   });
 
-  it('WLD-81 save JSON stays within the 500KB budget', () => {
-    for (const w of [W0, busy()]) {
-      const json = JSON.stringify(serializeWorld(w));
-      expect(/^[\x20-\x7e]*$/.test(json)).toBe(true); // ASCII only -> string length = UTF-8 bytes
-      const bytes = json.length;
-      expect(bytes).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+  it('WLD-81 encodeRle is canonical; WLD-82 decodeRle inverts it and accepts non-canonical runs', () => {
+    expect(encodeRle([])).toEqual({ values: [], runs: [] });
+    expect(encodeRle(['a', 'a', null, null, null, 'b', 'a'])).toEqual({ values: ['a', null, 'b', 'a'], runs: [2, 3, 1, 1] });
+    for (const layer of [W0.map.terrain, W0.map.objects, [null], ['x', 'x', 'x']]) {
+      const input = [...layer];
+      const rle = encodeRle(input);
+      expect(rle).toEqual(rleOracle(layer));
+      expect(input).toEqual(layer); // not mutated
+      rle.values.forEach((v, k) => {
+        if (k > 0) expect(v).not.toBe(rle.values[k - 1]);
+      });
+      expect(decodeRle(json(rle), layer.length)).toEqual(layer);
+    }
+    expect(decodeRle({ values: ['a', 'a'], runs: [1, 2] }, 3)).toEqual(['a', 'a', 'a']);
+    expect(decodeRle({ values: [], runs: [] }, 0)).toEqual([]);
+  });
+
+  it('WLD-82 decodeRle rejects malformed layers with invalidSave', () => {
+    const bad: unknown[] = [
+      null,
+      7,
+      [],
+      { values: ['a'] },
+      { runs: [1] },
+      { values: 'a', runs: [1] },
+      { values: ['a'], runs: 1 },
+      { values: ['a', 'b'], runs: [3] },
+      { values: ['a'], runs: [0] },
+      { values: ['a', 'b'], runs: [-1, 4] },
+      { values: ['a'], runs: [1.5] },
+      { values: ['a'], runs: ['3'] },
+      { values: ['a'], runs: [2] },
+      { values: ['a'], runs: [4] },
+    ];
+    for (const layer of bad) expect(() => decodeRle(layer, 3), JSON.stringify(layer)).toThrow('invalidSave');
+  });
+
+  it('WLD-84 fillSaveDefaults fills only absent / undefined keys, shallowly, without mutating', () => {
+    const value: JsonRecord = { a: null, b: 0, c: false, d: { x: 1 }, e: undefined, extra: 'kept' };
+    const defaults = { a: 1, b: 2, c: true, d: { x: 9, y: 9 }, e: 'filled', f: [1] };
+    const frozenValue = { ...value };
+    const frozenDefaults = json(defaults);
+    const out = fillSaveDefaults(value, defaults);
+    expect(out).toEqual({ a: null, b: 0, c: false, d: { x: 1 }, e: 'filled', f: [1], extra: 'kept' });
+    expect(out).not.toBe(value);
+    expect(value).toEqual(frozenValue);
+    expect(defaults).toEqual(frozenDefaults);
+    expect(fillSaveDefaults({}, {})).toEqual({});
+  });
+
+  it('WLD-81 160x120 save JSON stays within the 150KB budget (fresh map and a late-game base)', () => {
+    expect([W0.map.width, W0.map.height]).toEqual([cfg.map.width, cfg.map.height]);
+    const base = lateBase();
+    const counts = (['building', 'floor', 'roof'] as const).map((layer) => base.map.structures[layer].filter((s) => s !== null).length);
+    // The late base really is big: > 2,000 floor and roof tiles, hundreds of walls, 8 colonists.
+    expect(counts[0]).toBeGreaterThan(500);
+    expect(counts[1]).toBeGreaterThan(1500);
+    expect(counts[2]).toBeGreaterThan(2000);
+    expect(base.colonistIds).toHaveLength(8);
+    for (const w of [W0, busy(), base]) {
+      const text = JSON.stringify(serializeWorld(w));
+      expect(/^[\x20-\x7e]*$/.test(text)).toBe(true); // ASCII only -> string length = UTF-8 bytes
+      expect(text.length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+      expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
     }
   });
 
@@ -919,36 +1102,114 @@ describe('WLD-80~83 save schema v2', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82 a v1 save (caches included) migrates to v2 and loads identically', () => {
+  it('WLD-82 v1 and v2 saves (no seed) migrate along v1 -> v2 -> v3, recover the seed and load identically', () => {
     const w = busy();
-    const v1: unknown = JSON.parse(JSON.stringify({ schemaVersion: 1, world: w }));
-    expect(migrateSave(v1)).toEqual(JSON.parse(JSON.stringify(serializeWorld(w))));
-    expect(deserializeSave(v1, cfg)).toEqual(w);
+    for (const version of [1, 2] as const) {
+      const raw: unknown = json({ schemaVersion: version, world: legacyWorld(w, version) });
+      const frozen = json(raw);
+      const save = migrateSave(raw);
+      expect(raw).toEqual(frozen); // input not mutated
+      expect(save).toEqual(json(serializeWorld(w)));
+      expect(save.world.seed).toBe(SEED);
+      expect(deserializeSave(raw, cfg)).toEqual(w);
+    }
+  });
+
+  it('WLD-82 v2 -> v3 recovers seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0 for any seed; an existing seed is kept', () => {
+    for (const seed of [0, 1, 7, 0xffffffff]) {
+      const fake = { ...W0, seed, rng: createRngStreams(seed) };
+      const save = migrateSave(json({ schemaVersion: 2, world: legacyWorld(fake, 2) }));
+      expect(save.world.seed).toBe(seed);
+      expect(save.world.rng).toEqual(createRngStreams(seed));
+    }
+    const kept = { ...legacyWorld(W0, 2), seed: 12345 };
+    expect(migrateSave({ schemaVersion: 2, world: kept }).world.seed).toBe(12345);
   });
 
   it('WLD-80/82 JSON round trip restores an identical world', () => {
     const w = busy();
-    const raw: unknown = JSON.parse(JSON.stringify(serializeWorld(w)));
+    const raw: unknown = json(serializeWorld(w));
     expect(migrateSave(raw)).toEqual(serializeWorld(w));
     expect(deserializeSave(raw, cfg)).toEqual(w);
   });
 
   it('WLD-82 caches are rebuilt from the saved map with the given config (gridDirty kept)', () => {
     const dirty = withBuilt(W0, 'wall', [at(2, 0)], true);
-    const restored = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(dirty))), cfg);
+    const restored = deserializeSave(json(serializeWorld(dirty)), cfg);
     expect(restored.map.gridDirty).toBe(true);
+    expect(restored.map.structures).toEqual(dirty.map.structures);
     expect(restored.nav).toEqual(buildNav(dirty.map, cfg));
     const rooms = computeRooms(dirty.map, cfg.map, cfg.build);
     expect(restored.map.roomIdByTile).toEqual(rooms.roomIdByTile);
     expect(restored.map.rooms).toEqual(rooms.rooms);
   });
 
+  it('WLD-84 RNG streams missing from a save are derived from the seed; present streams are kept', () => {
+    const w = busy();
+    const raw = jsonRecord<JsonRecord & { world: JsonRecord & { rng: JsonRecord } }>(serializeWorld(w));
+    delete raw.world.rng.social;
+    delete raw.world.rng.wildlife;
+    const fresh = createRngStreams(SEED);
+    const save = migrateSave(raw);
+    expect(save.world.rng).toEqual({ ...w.rng, social: fresh.social, wildlife: fresh.wildlife });
+    expect(save.world.rng.mapGen).toEqual(w.rng.mapGen); // a consumed stream is never reset
+    expect(deserializeSave(raw, cfg).rng).toEqual(save.world.rng);
+  });
+
+  it('WLD-82/84 invalid seeds, rng tables and v3 layers throw invalidSave', () => {
+    const v3 = (): JsonRecord & { world: JsonRecord & { map: JsonRecord } } =>
+      jsonRecord<JsonRecord & { world: JsonRecord & { map: JsonRecord } }>(serializeWorld(W0));
+    const withWorld = (patch: JsonRecord): unknown => {
+      const raw = v3();
+      return { ...raw, world: { ...raw.world, ...patch } };
+    };
+    const withMap = (patch: JsonRecord): unknown => {
+      const raw = v3();
+      return { ...raw, world: { ...raw.world, map: { ...raw.world.map, ...patch } } };
+    };
+    const noSeed = v3();
+    delete noSeed.world.seed;
+    const migrateFails: unknown[] = [
+      noSeed, // v3 never backfills the seed
+      withWorld({ seed: -1 }),
+      withWorld({ seed: 1.5 }),
+      withWorld({ seed: 2 ** 32 }),
+      withWorld({ seed: '1' }),
+      withWorld({ rng: null }),
+      withWorld({ rng: [] }),
+    ];
+    for (const raw of migrateFails) {
+      expect(() => migrateSave(raw), JSON.stringify(raw).slice(0, 60)).toThrow('invalidSave');
+      expect(() => deserializeSave(raw, cfg)).toThrow('invalidSave');
+    }
+    // v2 seed backfill needs a usable combat stream.
+    for (const combat of [null, { s: -1 }, { s: 1.5 }, { s: 2 ** 32 }, {}]) {
+      const world = { ...legacyWorld(W0, 2), rng: { ...json(W0.rng), combat } };
+      expect(() => migrateSave({ schemaVersion: 2, world }), JSON.stringify(combat)).toThrow('invalidSave');
+    }
+    // Decoding happens on load: broken RLE or out-of-range sparse keys.
+    const n = W0.map.width * W0.map.height;
+    const terrain = encodeRle(W0.map.terrain);
+    const decodeFails: unknown[] = [
+      withMap({ terrain: { values: terrain.values, runs: [...terrain.runs.slice(0, -1), (terrain.runs.at(-1) ?? 0) + 1] } }),
+      withMap({ objects: null }),
+      withMap({ structures: { building: { [String(n)]: 'wall' }, floor: {}, roof: {} } }),
+      withMap({ structures: { building: { '-1': 'wall' }, floor: {}, roof: {} } }),
+      withMap({ structures: { building: { abc: 'wall' }, floor: {}, roof: {} } }),
+      withMap({ structures: { building: { '1.5': 'wall' }, floor: {}, roof: {} } }),
+      withMap({ structures: { building: {}, floor: {} } }),
+      withMap({ structures: null }),
+    ];
+    for (const raw of decodeFails) {
+      expect(() => deserializeSave(raw, cfg), JSON.stringify(raw).slice(0, 60)).toThrow('invalidSave');
+    }
+  });
+
   // --- Real week-1 v1 save (WLD-82 ruinClusterByTile backfill) -------------------------------------------------
 
-  type JsonRecord = Record<string, unknown>;
   /** A fresh deep copy of the week-1 save file, as untyped JSON. */
   const week1Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
-    JSON.parse(JSON.stringify(WEEK1_V1_SAVE)) as { schemaVersion: number; world: JsonRecord & { map: JsonRecord } };
+    jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_V1_SAVE);
   /** The week-1 save with fields of its map replaced. */
   const week1SaveWithMap = (patch: JsonRecord): unknown => {
     const raw = week1Save();
@@ -971,6 +1232,7 @@ describe('WLD-80~83 save schema v2', () => {
     expect(raw.schemaVersion).toBe(1);
     expect(V1_MAP.width * V1_MAP.height).toBe(V1_MAP.objects.length);
     expect('ruinClusterByTile' in raw.world.map).toBe(false);
+    expect('seed' in raw.world).toBe(false);
     expect('nav' in raw.world && 'roomIdByTile' in raw.world.map && 'rooms' in raw.world.map).toBe(true);
 
     const save = migrateSave(raw);
@@ -980,14 +1242,19 @@ describe('WLD-80~83 save schema v2', () => {
     expect('roomIdByTile' in save.world.map).toBe(false);
     expect('rooms' in save.world.map).toBe(false);
 
-    // Everything except the dropped caches and the backfilled ruinClusterByTile is the saved value.
+    // The fixture was made by createWorld(20261130): the seed is recovered exactly (WLD-82 v2 -> v3).
+    expect(save.world.seed).toBe(20261130);
+    const streams = createRngStreams(20261130);
+    const rawRng = raw.world.rng as JsonRecord;
+    expect(save.world.rng).toEqual({ ...streams, mapGen: rawRng.mapGen });
+
+    // Everything except the dropped caches, the backfilled ruinClusterByTile, the seed and the compacted layers
+    // is the saved value.
     const byTile = save.world.map.ruinClusterByTile;
-    const expectedWorld: JsonRecord = { ...raw.world };
+    const expectedWorld: JsonRecord = { ...raw.world, seed: 20261130 };
     delete expectedWorld.nav;
-    const expectedMap: JsonRecord = { ...raw.world.map, ruinClusterByTile: byTile };
-    delete expectedMap.roomIdByTile;
-    delete expectedMap.rooms;
-    expect(save.world).toEqual({ ...expectedWorld, map: expectedMap });
+    const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
+    expect(json(save.world)).toEqual({ ...expectedWorld, map: expectedMap });
 
     // MAP-08 invariant: keys = exactly the ruin tiles.
     expect(V1_RUINS.length).toBeGreaterThan(0);
@@ -1019,6 +1286,9 @@ describe('WLD-80~83 save schema v2', () => {
     const w = deserializeSave(week1Save(), cfg);
     const map = w.map;
     expect(map.width).toBe(V1_MAP.width);
+    expect(map.terrain).toEqual(V1_MAP.terrain);
+    expect(map.objects).toEqual(V1_MAP.objects);
+    expect(map.structures).toEqual(V1_MAP.structures);
     expect(w.nav).toEqual(buildNav(map, cfg));
     const rooms = computeRooms(map, cfg.map, cfg.build);
     expect(map.roomIdByTile).toEqual(rooms.roomIdByTile);
@@ -1070,7 +1340,11 @@ describe('WLD-80~83 save schema v2', () => {
     expect(ascending(Object.keys(r.world.map.ruinClusterByTile).map(Number))).toEqual(ruinsNow);
   });
 
-  it('WLD-82 corrupted saves (no map object, unusable v1 map for the backfill) throw invalidSave', () => {
+  it('WLD-82 corrupted saves (no map object, unusable v1 / v2 map) throw invalidSave', () => {
+    const v2 = (patch: JsonRecord): unknown => {
+      const world = legacyWorld(W0, 2) as JsonRecord & { map: JsonRecord };
+      return { schemaVersion: 2, world: { ...world, map: { ...world.map, ...patch } } };
+    };
     const corrupted: unknown[] = [
       { schemaVersion: CURRENT_SCHEMA_VERSION, world: {} },
       { schemaVersion: CURRENT_SCHEMA_VERSION, world: { map: null } },
@@ -1078,15 +1352,109 @@ describe('WLD-80~83 save schema v2', () => {
       { schemaVersion: CURRENT_SCHEMA_VERSION, world: { map: [] } },
       { schemaVersion: 1, world: {} },
       { schemaVersion: 1, world: { map: 'x' } },
+      { schemaVersion: 2, world: {} },
+      { schemaVersion: 2, world: { map: null } },
       week1SaveWithMap({ objects: null }),
       week1SaveWithMap({ objects: [] }),
       week1SaveWithMap({ width: 0 }),
       week1SaveWithMap({ width: V1_MAP.width + 0.5 }),
       week1SaveWithMap({ height: String(V1_MAP.height) }),
+      week1SaveWithMap({ terrain: [] }),
+      v2({ terrain: null }),
+      v2({ terrain: W0.map.terrain.slice(1) }),
+      v2({ objects: 'x' }),
+      v2({ structures: null }),
+      v2({ structures: { ...W0.map.structures, floor: W0.map.structures.floor.slice(1) } }),
+      v2({ structures: { building: W0.map.structures.building, floor: W0.map.structures.floor } }),
+      v2({ width: -1 }),
     ];
     for (const raw of corrupted) {
       expect(() => migrateSave(raw), JSON.stringify(raw).slice(0, 80)).toThrow('invalidSave');
       expect(() => deserializeSave(raw, cfg), JSON.stringify(raw).slice(0, 80)).toThrow('invalidSave');
+    }
+  });
+
+  // --- Real week-1.5 v2 save (PR-D regression: 128x128, schema v2, no seed) -------------------------------------
+
+  const week15Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
+    jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_5_V2_SAVE);
+
+  it('WLD-82 a real week-1.5 v2 save (128x128, no seed) migrates to v3: seed recovered, layers compacted, the rest kept', () => {
+    const raw = week15Save();
+    // The fixture really is a 1.5-week save.
+    expect(raw.schemaVersion).toBe(2);
+    expect([raw.world.map.width, raw.world.map.height]).toEqual([128, 128]);
+    expect('seed' in raw.world).toBe(false);
+    expect('nav' in raw.world || 'rooms' in raw.world.map).toBe(false);
+    expect(Array.isArray(raw.world.map.terrain)).toBe(true);
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week15Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    // Saved from createWorld(1) (the app's default seed at the time).
+    expect(save.world.seed).toBe(1);
+    expect(json(save.world)).toEqual({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) });
+
+    // v3 is far smaller than the v2 file and within the save budget.
+    const v2Bytes = JSON.stringify(raw).length;
+    const v3Bytes = JSON.stringify(save).length;
+    expect(v3Bytes).toBeLessThan(v2Bytes / 4);
+    expect(v3Bytes).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+  });
+
+  it('WLD-82/83 the loaded week-1.5 v2 save round-trips through v3 and keeps simulating identically', () => {
+    const raw = week15Save();
+    const w = deserializeSave(raw, cfg);
+    const v2Map = raw.world.map as unknown as MapState;
+    expect(w.map.terrain).toEqual(v2Map.terrain);
+    expect(w.map.objects).toEqual(v2Map.objects);
+    expect(w.map.structures).toEqual(v2Map.structures);
+    expect(w.nav).toEqual(buildNav(w.map, cfg));
+    expect(Object.keys(w.map.designations).length).toBeGreaterThan(0);
+    expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
+    expect(w.colonistIds.some((id) => w.jobById[id] !== null)).toBe(true);
+
+    // v3 round trip of the loaded world is lossless.
+    const again = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(again).toEqual(w);
+
+    // Both continue identically and the pending work keeps progressing.
+    const a = run(w, 3000);
+    const b = run(again, 3000);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
+    expect(eventsOf(a.events, 'harvestCompleted').length).toBeGreaterThan(0);
+    expect(eventsOf(a.events, 'structureCompleted').length).toBeGreaterThan(0);
+    expectReservationInvariant(a.world);
+  });
+});
+
+describe('WLD-16 game calendar', () => {
+  const tph = WORLD_CONFIG.ticksPerGameHour;
+  const day = ticksPerGameDay(WORLD_CONFIG);
+
+  it('WLD-16 one game day = hoursPerGameDay x ticksPerGameHour', () => {
+    expect(day).toBe(WORLD_CONFIG.hoursPerGameDay * tph);
+  });
+
+  it('WLD-16 tick 0 is day 1 at startHour:00; the day rolls over at 00:00', () => {
+    const start = WORLD_CONFIG.startHour;
+    expect(getGameTime(0, WORLD_CONFIG)).toEqual({ day: 1, hour: start, minute: 0 });
+    expect(getGameTime(tph, WORLD_CONFIG)).toEqual({ day: 1, hour: start + 1, minute: 0 });
+    const half = Math.floor(tph / 2);
+    expect(getGameTime(half, WORLD_CONFIG)).toEqual({ day: 1, hour: start, minute: Math.floor((half * 60) / tph) });
+    const midnight = (WORLD_CONFIG.hoursPerGameDay - start) * tph;
+    expect(getGameTime(midnight - 1, WORLD_CONFIG)).toEqual({ day: 1, hour: WORLD_CONFIG.hoursPerGameDay - 1, minute: 59 });
+    expect(getGameTime(midnight, WORLD_CONFIG)).toEqual({ day: 2, hour: 0, minute: 0 });
+    expect(getGameTime(midnight + day * 2 + tph * 7, WORLD_CONFIG)).toEqual({ day: 4, hour: 7, minute: 0 });
+  });
+
+  it('WLD-16 startHour 0 starts at midnight; the formula only shifts by startHour hours', () => {
+    const midnightStart = { ...WORLD_CONFIG, startHour: 0 };
+    expect(getGameTime(0, midnightStart)).toEqual({ day: 1, hour: 0, minute: 0 });
+    expect(getGameTime(day, midnightStart)).toEqual({ day: 2, hour: 0, minute: 0 });
+    for (const tick of [0, 1, 187, tph - 1, day - 1, day * 3 + 4321]) {
+      expect(getGameTime(tick, WORLD_CONFIG)).toEqual(getGameTime(tick + WORLD_CONFIG.startHour * tph, midnightStart));
     }
   });
 });

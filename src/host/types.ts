@@ -80,14 +80,8 @@ export interface TimeControls {
 // Calendar (src/host/calendar.ts)
 // ---------------------------------------------------------------------------
 
-export interface GameTime {
-  /** 1-based game day. */
-  readonly day: number;
-  /** 0 .. hoursPerGameDay - 1. */
-  readonly hour: number;
-  /** 0 .. 59. */
-  readonly minute: number;
-}
+/** WLD-16 calendar reading (defined by the simulation; the host calendar reuses it). */
+export type { GameTime } from '../sim/world/types';
 
 // ---------------------------------------------------------------------------
 // Runtime (src/host/runtime.ts) — the only place that touches requestAnimationFrame

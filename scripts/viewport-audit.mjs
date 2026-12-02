@@ -7,13 +7,17 @@
  *   node scripts/viewport-audit.mjs http://localhost:4173 [screenshotDir]
  * Needs Playwright with Chromium (not a project dependency; e.g. `npx -p playwright node scripts/viewport-audit.mjs`).
  *
+ * The app is opened with `?seed=1` so every run audits the same map (the app picks a random seed otherwise).
+ *
  * Every viewport is measured twice: plain (no insets) and "notch" — the app's safe-area CSS variables
- * (--safe-top/right/bottom/left, which default to env(safe-area-inset-*)) are overridden with the provisional
- * landscape iPhone insets of OQ-117 (left/right 59 px, bottom 21 px).
+ * (--safe-top/right/bottom/left, which default to env(safe-area-inset-*)) are overridden with the landscape
+ * iPhone insets confirmed on device for OQ-117 (2026-12-02: left/right 59 px, bottom 21 px).
  *
  * Per viewport x inset mode x HUD state (view / colonist sheet / lens bar / build + 2-step selection / command /
  * object sheet / hub save page / hub developer page):
- *   1) smallest field HUD touch target ([data-hud-button]) — must be >= 44x44 px
+ *   1) smallest field HUD touch target ([data-hud-button]) — its hit box (the button element, not the drawn icon /
+ *      frame; ARCH-15 / UX-03 / UX-16) must be >= 44x44 px; roster portraits (inside .hud-roster) may narrow to
+ *      >= 36 px wide x 44 px tall for the dense 8-colonist roster (2026-12-02 decision 12)
  *   2) field HUD screen share = union area of [data-hud="field"] boxes / viewport area — must be <= 20%
  *   3) visible text characters inside field HUD buttons, digits excluded (badges) — must be 0, except the
  *      label exception [data-hud-label="hero"] (UX-08 / ARCH-15: at most 1 element, text exactly 전투준비 or
@@ -23,7 +27,7 @@
  *      leaving the viewport — must be 0
  *   5) safe area (notch mode): every field HUD box and every interactive element of an opened sheet / hub lies
  *      inside the viewport minus the insets
- *   6) top band budget: lowest bottom edge of [data-hud-band="top"] boxes minus the top inset <= 52 px (OQ-117)
+ *   6) top band budget: lowest bottom edge of [data-hud-band="top"] boxes minus the top inset <= 52 px (OQ-117, confirmed)
  * Interaction regression checks per viewport:
  *   - long-press tooltips of every HUD group are shown unclipped inside the viewport
  *   - active mode / tool buttons keep a non-transparent highlight background
@@ -31,7 +35,8 @@
  *   - speed gear cycles 1 -> 3 -> 6 -> 12 -> 1 (tooltip "현재 N× · 누르면 M×"); speed tap while paused keeps the pause (OQ-114)
  *   - hub (≡) pauses on open, restores the previous state on close and remembers the last page
  *   - ESC: mid-drag cancel, then pending tiles cleared, then back to the view state
- *   - roster: tap opens the colonist sheet, re-tap closes it; double tap marks the portrait as followed
+ *   - roster: tap opens the colonist sheet, re-tap closes it; double tap marks the portrait as followed; closing the
+ *     sheet with its X button also stops following (same as ESC / empty ground / roster re-tap)
  *   - simple right click closes the sheet; right drag pans in build mode without painting tiles
  *   - lens bar presets switch the zoom preset (active state) and close the bar
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
@@ -42,14 +47,22 @@
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://localhost:4173';
+/** Deterministic map for every run (the app reads `?seed=<integer>`, otherwise it picks a random seed). */
+const APP_URL = (() => {
+  const url = new URL(BASE);
+  url.searchParams.set('seed', '1');
+  return url.toString();
+})();
 const SHOTS = process.argv[3] ?? null;
 const VIEWPORTS = [
   { width: 852, height: 393 },
   { width: 780, height: 360 },
 ];
 const MIN_TARGET = 44;
+/** ARCH-15 / UX-03: roster portrait hit boxes may narrow to 36~40 px wide (height stays MIN_TARGET). */
+const ROSTER_MIN_WIDTH = 36;
 const MAX_RATIO = 0.2;
-/** OQ-117 provisional values (UX-16): landscape iPhone notch / home bar insets, top band budget. */
+/** OQ-117 values confirmed on device (UX-16, 2026-12-02): landscape iPhone notch / home bar insets, top band budget. */
 const NOTCH = { top: 0, right: 59, bottom: 21, left: 59 };
 const TOP_BAND_MAX = 52;
 const HERO_LABELS = ['전투준비', '소집해제'];
@@ -61,7 +74,7 @@ const DOUBLE_TAP_MS = 300;
 // ---------------------------------------------------------------------------
 
 function measure(args) {
-  const { insets, heroLabels, topBandMax } = args;
+  const { insets, heroLabels, topBandMax, minTarget, rosterMinWidth } = args;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const visible = (el) => el.getClientRects().length > 0;
@@ -85,11 +98,16 @@ function measure(args) {
 
   const sizes = buttons.map((b) => {
     const r = b.getBoundingClientRect();
-    return { label: b.getAttribute('aria-label'), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+    return {
+      label: b.getAttribute('aria-label'),
+      roster: b.closest('.hud-roster') !== null,
+      w: Math.round(r.width * 10) / 10,
+      h: Math.round(r.height * 10) / 10,
+    };
   });
   const minW = sizes.length ? Math.min(...sizes.map((s) => s.w)) : 0;
   const minH = sizes.length ? Math.min(...sizes.map((s) => s.h)) : 0;
-  const tooSmall = sizes.filter((s) => s.w < 44 || s.h < 44);
+  const tooSmall = sizes.filter((s) => s.w < (s.roster ? rosterMinWidth : minTarget) || s.h < minTarget);
 
   // 3) text: field buttons 0 letters (digits = badges), hero label exception, status groups numbers only.
   const fieldButtons = buttons.filter((b) => b.closest('[data-hud="field"]') !== null);
@@ -210,6 +228,7 @@ const SEL = {
   confirm: '.tool-tray .tone-confirm',
   clear: '.tool-tray .tone-danger',
   targetSheet: '[data-sheet="target"]',
+  sheetClose: '[data-sheet="target"] .target-sheet-close',
   hubSheet: '[data-sheet="hub"]',
 };
 
@@ -221,7 +240,7 @@ async function newPage(browser, vp, options = {}) {
     isMobile: options.isMobile ?? false,
   });
   const page = await context.newPage();
-  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.goto(APP_URL, { waitUntil: 'networkidle' });
   if (options.insets) {
     const i = options.insets;
     await page.addStyleTag({
@@ -321,7 +340,13 @@ async function measureStates(browser, vp, insets, scale) {
   const states = [];
   const snap = async (name, field) => {
     if (scale === 1) {
-      const m = await page.evaluate(measure, { insets: insets ?? zero, heroLabels: HERO_LABELS, topBandMax: TOP_BAND_MAX });
+      const m = await page.evaluate(measure, {
+        insets: insets ?? zero,
+        heroLabels: HERO_LABELS,
+        topBandMax: TOP_BAND_MAX,
+        minTarget: MIN_TARGET,
+        rosterMinWidth: ROSTER_MIN_WIDTH,
+      });
       states.push({ state: name, insets: tag, field, ...m });
     }
     if (SHOTS && scale === 2) await page.screenshot({ path: `${SHOTS}/${vp.width}x${vp.height}-${tag}-${name}.png` });
@@ -638,6 +663,21 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(200);
   out.rightClickDeselect = { sheetAfter: await count(page, SEL.targetSheet) };
   out.rightClickDeselect.pass = out.roster.sheetAfterDouble > 0 && out.rightClickDeselect.sheetAfter === 0;
+  // The sheet's X button closes it and stops following too (D-6, same as ESC / empty ground / roster re-tap).
+  await portrait.click();
+  await page.waitForTimeout(60);
+  await portrait.click();
+  await page.waitForTimeout(250);
+  const followingBeforeX = ((await portrait.getAttribute('class')) ?? '').includes('following');
+  if ((await count(page, SEL.sheetClose)) > 0) await page.locator(SEL.sheetClose).first().click();
+  await page.waitForTimeout(200);
+  out.sheetCloseStopsFollow = {
+    followingBeforeX,
+    sheetAfter: await count(page, SEL.targetSheet),
+    followingAfter: ((await portrait.getAttribute('class')) ?? '').includes('following'),
+  };
+  out.sheetCloseStopsFollow.pass =
+    out.sheetCloseStopsFollow.followingBeforeX && out.sheetCloseStopsFollow.sheetAfter === 0 && !out.sheetCloseStopsFollow.followingAfter;
   if ((await count(page, SEL.baseReturn)) > 0) await page.locator(SEL.baseReturn).click();
   await page.waitForTimeout(200);
 
@@ -667,6 +707,7 @@ async function interactionChecks(browser, vp) {
     out.hub,
     out.roster,
     out.rightClickDeselect,
+    out.sheetCloseStopsFollow,
     out.objectSheet,
   ].every((c) => c.pass);
   await context.close();
@@ -719,7 +760,9 @@ await browser.close();
 console.log(
   JSON.stringify(
     {
+      appUrl: APP_URL,
       minTarget: MIN_TARGET,
+      rosterMinWidth: ROSTER_MIN_WIDTH,
       maxRatioPct: MAX_RATIO * 100,
       topBandMaxPx: TOP_BAND_MAX,
       notchInsets: NOTCH,

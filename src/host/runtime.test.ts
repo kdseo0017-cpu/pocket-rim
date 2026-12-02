@@ -3,7 +3,7 @@ import { HOST_CONFIG } from '../data/hostConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { createWorld } from '../sim/world';
 import type { SimCommand, SimEvent, StepResult, WorldState } from '../sim/world/types';
-import { ticksPerGameDay } from './calendar';
+import { getGameTime, ticksPerGameDay } from './calendar';
 import { createGameRuntime } from './runtime';
 import type { FrameScheduler, StepFn } from './types';
 
@@ -171,7 +171,11 @@ describe('ARCH-04/12 game runtime (rAF loop)', () => {
   });
 
   it('onAutosave fires once when a frame crosses a game-day boundary', () => {
-    const day = ticksPerGameDay(HOST_CONFIG) * HOST_CONFIG.saves.autosaveEveryGameDays;
+    // First autosave boundary: midnight ending calendar day `autosaveEveryGameDays` (day 1 starts at startHour, WLD-16).
+    const day =
+      ticksPerGameDay(HOST_CONFIG) * HOST_CONFIG.saves.autosaveEveryGameDays - HOST_CONFIG.startHour * HOST_CONFIG.ticksPerGameHour;
+    expect(getGameTime(day - 1, HOST_CONFIG).day).toBe(HOST_CONFIG.saves.autosaveEveryGameDays);
+    expect(getGameTime(day, HOST_CONFIG).day).toBe(HOST_CONFIG.saves.autosaveEveryGameDays + 1);
     const { scheduler, runtime } = setup({ ...W0, tick: day - 1 });
     const saved: number[] = [];
     runtime.onAutosave((world) => saved.push(world.tick));

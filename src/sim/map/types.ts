@@ -1,7 +1,7 @@
 /**
  * Map domain contract (headless). SSOT: `docs/spec/map.md` (MAP-xx).
  *
- * Tile grid (128x128 by default, MAP-01), terrain, natural objects, built structures, blueprints, designations,
+ * Tile grid (160x120 by default, MAP-01), terrain, natural objects, built structures, blueprints, designations,
  * passability / movement multipliers and room detection. The map knows nothing about colonists,
  * ground items, reservations or storage (those belong to `sim/world`).
  *
@@ -238,6 +238,11 @@ export interface MapConfig {
     readonly count: number;
     /** Minimum Manhattan distance between two geysers. */
     readonly minSpacing: number;
+    /**
+     * MAP-10: a geyser tile keeps at least this many tiles to every map edge
+     * (edgeMargin <= x <= W - 1 - edgeMargin, same for y), in every placement stage including both fallbacks.
+     */
+    readonly edgeMargin: number;
     /**
      * MAP-10 distance bands (Euclidean tiles from the hatch, inclusive), in order near -> mid -> far.
      * Geyser k is placed in bands[k].

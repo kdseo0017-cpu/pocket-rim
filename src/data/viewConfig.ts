@@ -3,15 +3,16 @@
  * Self-contained types (ARCH-01: src/data imports no render / ui code).
  *
  * [F] ARCH-15: touch targets >= 44 px, HUD <= 20% of the screen, menu labels <= 4 characters.
- * [F] 1.5-week director decisions (2026-12-01, 128×128 map, PR-C):
+ * [F] 1.5-week director decisions (2026-12-01, PR-C; revised 2026-12-02, PR-D for the 160×120 map):
  *     - 3 zoom presets reached only through the [렌즈] preset buttons, free pinch / wheel zoom in between
  *       (no magnetic snap): tactical = defence line + enemy marksmen, >= 22 tiles across;
- *       base = act-1 base body + gate semicircle; strategic = about 6 px per tile wide overview
- *       with simplified icon / colour-block visuals (LOD).
- *     - minZoom lowered to the 5~6 px range.
+ *       base = act-1 base body + gate semicircle; strategic = 'fitMapWidth' — the whole map width exactly fills the
+ *       screen width (852 px -> 5.325 px, 780 px -> 4.875 px per tile, no black side bars) with simplified
+ *       icon / colour-block visuals (LOD). (PR-C had a fixed 6 px.)
+ *     - minZoom 4.5 (PR-D, was 5) so the 780 px fit-width zoom is reachable.
  *     - inertia (fling) only for pure camera panning; never for build / command paint drags.
  * [T] Tunable (Claude proposal 2026-12-02, director confirmation pending):
- *     presets 32 / 20 / 6 px per tile, zoom range 5..64, LOD below 10 px per tile, 2-tile edge overscroll,
+ *     presets 32 / 20 px per tile, max zoom 64, LOD below 10 px per tile, 2-tile edge overscroll,
  *     8 px drag threshold, 450 ms long press, 300 ms double tap, 1.5-tile interpolation snap,
  *     0.75-tile colonist pick radius, fling sampling / friction, resource signal thresholds.
  */
@@ -20,9 +21,15 @@
 export type ZoomPresetId = 'tactical' | 'base' | 'strategic';
 export const ZOOM_PRESET_IDS: readonly ZoomPresetId[] = ['tactical', 'base', 'strategic'];
 
+/**
+ * Zoom of one preset: a fixed number of screen CSS px per tile, or 'fitMapWidth' = viewport width / map width
+ * (the whole map width on screen, centred horizontally — no black side bars). Always clamped to [minZoom, maxZoom].
+ */
+export type ZoomPresetSpec = number | 'fitMapWidth';
+
 export interface ViewConfig {
-  /** Screen CSS px per tile for each preset. */
-  readonly zoomPresets: Readonly<Record<ZoomPresetId, number>>;
+  /** Zoom of each preset (see ZoomPresetSpec; resolved by render/camera.ts `presetZoom`). */
+  readonly zoomPresets: Readonly<Record<ZoomPresetId, ZoomPresetSpec>>;
   /** Free zoom (pinch / wheel) range, CSS px per tile. */
   readonly minZoom: number;
   readonly maxZoom: number;
@@ -77,8 +84,8 @@ export interface ViewConfig {
 }
 
 export const VIEW_CONFIG: ViewConfig = {
-  zoomPresets: { tactical: 32, base: 20, strategic: 6 },
-  minZoom: 5,
+  zoomPresets: { tactical: 32, base: 20, strategic: 'fitMapWidth' },
+  minZoom: 4.5,
   maxZoom: 64,
   edgeMarginTiles: 2,
   wheelZoomBase: 1.2,

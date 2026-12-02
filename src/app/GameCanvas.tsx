@@ -81,13 +81,10 @@ function hatchCentre(map: MapSize, hatchIndex: number): Vec2 {
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    tag === 'BUTTON' ||
-    target.isContentEditable
-  );
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+    return true;
+  }
+  return target.closest('[data-sheet]') !== null;
 }
 
 export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
@@ -282,7 +279,9 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
       setHeld(true);
     };
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.code !== 'Space') return;
+      if (e.code !== 'Space' || isEditableTarget(e.target)) return;
+      if (!spaceHeldRef.current) return;
+      e.preventDefault();
       setHeld(false);
     };
     const onBlur = (): void => {

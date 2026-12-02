@@ -13,9 +13,10 @@ export function DeveloperPanel(props: {
   readonly fps: number;
   readonly host: HostConfig;
   readonly onNewMap: (seed: number) => void;
+  readonly onRandomMap: () => void;
   readonly onCommand: (c: SimCommand) => void;
 }): React.JSX.Element {
-  const [seed, setSeed] = useState(props.host.debug.defaultSeed);
+  const [seed, setSeed] = useState(props.world.seed);
   const [colonist, setColonist] = useState<string>(props.world.colonistIds[0] ?? '');
   const [part, setPart] = useState<BodyPartId>('eye');
 
@@ -51,6 +52,9 @@ export function DeveloperPanel(props: {
         </label>
         <button type="button" className="sheet-button" onClick={() => props.onNewMap(seed)}>
           {KO.debug.newMap}
+        </button>
+        <button type="button" className="sheet-button" onClick={() => props.onRandomMap()}>
+          {KO.debug.randomMap}
         </button>
       </section>
       <section className="sheet-section">
@@ -122,6 +126,10 @@ export function DeveloperPanel(props: {
       <section className="sheet-section">
         <table className="sheet-stats">
           <tbody>
+            <tr>
+              <th scope="row">{KO.debug.currentSeed}</th>
+              <td>{props.world.seed}</td>
+            </tr>
             <tr>
               <th scope="row">{KO.debug.fps}</th>
               <td>{Math.round(props.fps)}</td>

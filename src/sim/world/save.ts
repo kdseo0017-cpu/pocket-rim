@@ -1,7 +1,9 @@
 import { computeRooms } from '../map';
-import type { MapState } from '../map/types';
+import type { MapObjectId, MapState, StructureKind, StructureLayer, TerrainId } from '../map/types';
+import { STRUCTURE_LAYERS } from '../map/types';
+import { createRngStreams } from '../rng';
 import { buildNav } from './create';
-import type { SaveFile, SavedWorld, SimConfig, WorldState } from './types';
+import type { RleLayer, SaveFile, SavedWorld, SimConfig, SparseLayer, WorldState } from './types';
 import { CURRENT_SCHEMA_VERSION } from './types';
 
 /** Copy of `value` without `keys` (never mutates the input). */
@@ -13,6 +15,12 @@ function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[])
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const UINT32_SPACE = 2 ** 32;
+
+function isUint32(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < UINT32_SPACE;
 }
 
 /**
@@ -94,20 +102,162 @@ function migrateV1ToV2(raw: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-/** Version N -> N+1 migration table. */
-const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
-  1: migrateV1ToV2,
-};
+/** WLD-81 canonical run-length encoding. Pure. */
+export function encodeRle<T>(layer: readonly T[]): RleLayer<T> {
+  const values: T[] = [];
+  const runs: number[] = [];
+  for (const value of layer) {
+    const last = values.length - 1;
+    if (last >= 0 && values[last] === value) runs[last] = (runs[last] ?? 0) + 1;
+    else {
+      values.push(value);
+      runs.push(1);
+    }
+  }
+  return { values, runs };
+}
 
-/** WLD-81. `{ schemaVersion: 2, world }` with the derived caches removed (input not mutated). */
+/** WLD-82 inverse of encodeRle; malformed layers throw `Error('invalidSave')`. */
+export function decodeRle<T>(layer: unknown, length: number): T[] {
+  if (!isPlainObject(layer)) throw new Error('invalidSave');
+  const values = layer.values;
+  const runs = layer.runs;
+  if (!Array.isArray(values) || !Array.isArray(runs) || values.length !== runs.length) {
+    throw new Error('invalidSave');
+  }
+
+  const out: T[] = [];
+  let total = 0;
+  for (let k = 0; k < runs.length; k++) {
+    const run = runs[k];
+    if (!Number.isInteger(run) || run < 1) throw new Error('invalidSave');
+    total += run;
+    if (total > length) throw new Error('invalidSave');
+    for (let i = 0; i < run; i++) out.push(values[k] as T);
+  }
+  if (total !== length) throw new Error('invalidSave');
+  return out;
+}
+
+/** WLD-84 shallow default filler; existing values (null / 0 / false / objects) are kept. Pure. */
+export function fillSaveDefaults<T extends object>(
+  value: Readonly<Record<string, unknown>>,
+  defaults: T,
+): Record<string, unknown> & T {
+  const out: Record<string, unknown> = { ...value };
+  for (const key of Object.keys(defaults)) {
+    if (!(key in out) || out[key] === undefined) {
+      out[key] = (defaults as Record<string, unknown>)[key];
+    }
+  }
+  return out as Record<string, unknown> & T;
+}
+
+/** WLD-81 sparse structure layer: `String(tileIndex) -> kind` for non-null cells, ascending tile order. */
+function encodeSparseLayer(layer: readonly (StructureKind | null)[]): SparseLayer<StructureKind> {
+  const out: Record<string, StructureKind> = {};
+  layer.forEach((kind, index) => {
+    if (kind !== null) out[String(index)] = kind;
+  });
+  return out;
+}
+
+function encodeStructureLayers(
+  structures: Readonly<Record<StructureLayer, readonly (StructureKind | null)[]>>,
+): Readonly<Record<StructureLayer, SparseLayer<StructureKind>>> {
+  const out = {} as Record<StructureLayer, SparseLayer<StructureKind>>;
+  for (const layer of STRUCTURE_LAYERS) out[layer] = encodeSparseLayer(structures[layer]);
+  return out;
+}
+
+/** WLD-81. v3 save: derived caches dropped, terrain / objects run-length encoded, structures sparse. */
 export function serializeWorld(world: WorldState): SaveFile {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     world: {
       ...omit(world, ['nav']),
-      map: omit(world.map, ['roomIdByTile', 'rooms']),
+      map: {
+        ...omit(world.map, ['roomIdByTile', 'rooms', 'terrain', 'objects', 'structures']),
+        terrain: encodeRle(world.map.terrain),
+        objects: encodeRle(world.map.objects),
+        structures: encodeStructureLayers(world.map.structures),
+      },
     },
   };
+}
+
+/** WLD-82. Original seed from the never-consumed `combat` stream (WLD-03 k = 1). */
+function recoverSeed(world: Record<string, unknown>): number {
+  const rng = world.rng;
+  const combat = isPlainObject(rng) ? rng.combat : undefined;
+  const s = isPlainObject(combat) ? combat.s : undefined;
+  if (!isUint32(s)) throw new Error('invalidSave');
+  return (s ^ Math.imul(2, 0x9E3779B9)) >>> 0;
+}
+
+/** WLD-82 v2 -> v3: compact the plain array layers and backfill the missing seed. */
+function migrateV2ToV3(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const map = world.map;
+  if (!isPlainObject(map)) throw new Error('invalidSave');
+
+  const { width, height } = map;
+  if (typeof width !== 'number' || typeof height !== 'number' || !Number.isInteger(width) || !Number.isInteger(height)) {
+    throw new Error('invalidSave');
+  }
+  if (width < 1 || height < 1) throw new Error('invalidSave');
+  const length = width * height;
+
+  const { terrain, objects, structures } = map;
+  if (!Array.isArray(terrain) || terrain.length !== length) throw new Error('invalidSave');
+  if (!Array.isArray(objects) || objects.length !== length) throw new Error('invalidSave');
+  if (!isPlainObject(structures)) throw new Error('invalidSave');
+  for (const layer of STRUCTURE_LAYERS) {
+    const cells = structures[layer];
+    if (!Array.isArray(cells) || cells.length !== length) throw new Error('invalidSave');
+  }
+
+  const withSeed =
+    world.seed === undefined ? fillSaveDefaults(world, { seed: recoverSeed(world) }) : world;
+
+  return {
+    ...raw,
+    schemaVersion: 3,
+    world: {
+      ...withSeed,
+      map: {
+        ...omit(map, ['terrain', 'objects', 'structures']),
+        terrain: encodeRle(terrain as readonly TerrainId[]),
+        objects: encodeRle(objects as readonly (MapObjectId | null)[]),
+        structures: encodeStructureLayers(
+          structures as Readonly<Record<StructureLayer, readonly (StructureKind | null)[]>>,
+        ),
+      },
+    },
+  };
+}
+
+/** Version N -> N+1 migration table. */
+const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
+  1: migrateV1ToV2,
+  2: migrateV2ToV3,
+};
+
+/** WLD-82/84. Common post-chain normalization: validate the seed / rng and fill missing streams. */
+function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
+  const map = world.map;
+  if (!isPlainObject(map)) throw new Error('invalidSave');
+
+  const seed = world.seed;
+  if (!isUint32(seed)) throw new Error('invalidSave');
+
+  const rng = world.rng;
+  if (!isPlainObject(rng)) throw new Error('invalidSave');
+  const normalizedRng = fillSaveDefaults(rng, createRngStreams(seed));
+
+  return { ...world, rng: normalizedRng } as unknown as SavedWorld;
 }
 
 /**
@@ -131,14 +281,50 @@ export function migrateSave(raw: unknown): SaveFile {
   }
 
   const world = migrated.world;
-  if (!isPlainObject(world) || !isPlainObject(world.map)) throw new Error('invalidSave');
-  return { schemaVersion: CURRENT_SCHEMA_VERSION, world: world as SavedWorld };
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+  return { schemaVersion: CURRENT_SCHEMA_VERSION, world: normalizeSavedWorld(world) };
 }
 
-/** WLD-82/83: rebuild the derived caches from the saved map (`gridDirty` kept as saved). */
+/** WLD-82/83. Expand one sparse structure layer to a `width * height` array. */
+function decodeSparseLayer(layer: Record<string, unknown>, length: number): (StructureKind | null)[] {
+  const cells = new Array<StructureKind | null>(length).fill(null);
+  for (const key of Object.keys(layer)) {
+    const index = Number(key);
+    if (!Number.isInteger(index) || String(index) !== key || index < 0 || index >= length) {
+      throw new Error('invalidSave');
+    }
+    cells[index] = layer[key] as StructureKind;
+  }
+  return cells;
+}
+
+/** WLD-82/83: decode the saved map layers and rebuild the derived caches. */
 export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
   const saved = migrateSave(raw).world;
-  const mapBase: MapState = { ...saved.map, roomIdByTile: [], rooms: [] };
+  const savedMap = saved.map;
+  const { width, height } = savedMap;
+  if (typeof width !== 'number' || typeof height !== 'number' || !Number.isInteger(width) || !Number.isInteger(height)) {
+    throw new Error('invalidSave');
+  }
+  if (width < 1 || height < 1) throw new Error('invalidSave');
+  const length = width * height;
+
+  const structures = savedMap.structures;
+  if (!isPlainObject(structures)) throw new Error('invalidSave');
+  const decodedStructures = {} as Record<StructureLayer, (StructureKind | null)[]>;
+  for (const layer of STRUCTURE_LAYERS) {
+    const sparse = structures[layer];
+    if (!isPlainObject(sparse)) throw new Error('invalidSave');
+    decodedStructures[layer] = decodeSparseLayer(sparse, length);
+  }
+
+  const decodedMap: Omit<MapState, 'roomIdByTile' | 'rooms'> = {
+    ...omit(savedMap, ['terrain', 'objects', 'structures']),
+    terrain: decodeRle<TerrainId>(savedMap.terrain, length),
+    objects: decodeRle<MapObjectId | null>(savedMap.objects, length),
+    structures: decodedStructures,
+  };
+  const mapBase: MapState = { ...decodedMap, roomIdByTile: [], rooms: [] };
   const map: MapState = { ...mapBase, ...computeRooms(mapBase, config.map, config.build) };
   return { ...saved, map, nav: buildNav(map, config) };
 }

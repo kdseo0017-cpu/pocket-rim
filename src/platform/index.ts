@@ -8,6 +8,7 @@ export { IndexedDbStorageAdapter } from './indexedDbStorage';
 export type { IndexedDbStorageOptions } from './indexedDbStorage';
 export { MemoryStorageAdapter } from './memoryStorage';
 export { NoopAudioAdapter, NoopHapticAdapter } from './noop';
+export { requestPersistentStorage } from './persist';
 
 /** Web platform composition (ARCH-18): IndexedDB when available, memory storage otherwise. */
 export function createWebPorts(env: { readonly indexedDB?: IDBFactory } = globalThis): PlatformPorts {

@@ -100,7 +100,10 @@ export function renderFrame(
         const object = map.objects[i];
         if (object !== null && object !== undefined) registry.shadow.object(env, tx, ty);
         const building = map.structures.building[i];
-        if (building === 'wall' || building === 'door') registry.shadow.building(env, tx, ty);
+        if (building !== null && building !== undefined) {
+          const drawer = registry.buildings[building];
+          if (drawer !== undefined) registry.shadow.building(env, tx, ty);
+        }
       }
     }
   }
@@ -128,14 +131,17 @@ export function renderFrame(
           });
         }
         const building = map.structures.building[i];
-        if (building === 'wall' || building === 'door') {
-          entries.push({
-            depth: y + 0.5,
-            rank: 0,
-            x,
-            order: order++,
-            draw: () => registry.buildings[building](env, x, y),
-          });
+        if (building !== null && building !== undefined) {
+          const drawer = registry.buildings[building];
+          if (drawer !== undefined) {
+            entries.push({
+              depth: y + 0.5,
+              rank: 0,
+              x,
+              order: order++,
+              draw: () => drawer(env, x, y),
+            });
+          }
         }
       }
     }

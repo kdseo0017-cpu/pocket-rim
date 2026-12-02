@@ -5,7 +5,7 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import type { ZoomPresetId } from '../data/viewConfig';
 import { createGameRuntime } from '../host/runtime';
 import type { GameRuntime } from '../host/types';
-import { createWebPorts } from '../platform';
+import { createWebPorts, requestPersistentStorage } from '../platform';
 import { centerOn, createCamera, interpolateColonistPositions, setZoomPreset as applyZoomPreset } from '../render';
 import type { CameraState, DragMode, OverlayState, Viewport } from '../render';
 import { createWorld } from '../sim/world';
@@ -43,6 +43,7 @@ import type {
 } from '../ui/types';
 import { GameCanvas } from './GameCanvas';
 import type { CanvasApi } from './GameCanvas';
+import { initialSeed, randomSeed } from './seed';
 
 interface Session {
   readonly runtime: GameRuntime;
@@ -63,6 +64,7 @@ export function App(): React.JSX.Element {
   const sessionRef = useRef<Session | null>(null);
   if (sessionRef.current === null) {
     const ports = createWebPorts();
+    void requestPersistentStorage();
     const slots = createSaveSlots({
       storage: ports.storage,
       autoSlotCount: HOST_CONFIG.saves.autoSlotCount,
@@ -70,7 +72,7 @@ export function App(): React.JSX.Element {
       now: () => Date.now(),
     });
     const runtime = createGameRuntime({
-      world: createWorld(HOST_CONFIG.debug.defaultSeed, SIM_CONFIG),
+      world: createWorld(initialSeed(window.location.search, Math.random), SIM_CONFIG),
       simConfig: SIM_CONFIG,
       hostConfig: HOST_CONFIG,
       scheduler: {
@@ -364,6 +366,9 @@ export function App(): React.JSX.Element {
     }
   };
 
+  const escapeRef = useRef(runEscape);
+  escapeRef.current = runEscape;
+
   const handleOpenHub = (): void => {
     const w = runtime.getFrame().currWorld;
     hubBeforeRef.current = { paused: w.paused, speed: w.speed };
@@ -503,11 +508,11 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') runEscape();
+      if (event.key === 'Escape') escapeRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, []);
 
   return (
     <div className="app">
@@ -590,7 +595,10 @@ export function App(): React.JSX.Element {
           followId={followId}
           onDetent={setDetent}
           onObjectAction={handleObjectAction}
-          onClose={() => setTarget(null)}
+          onClose={() => {
+            setTarget(null);
+            setFollowId(null);
+          }}
         />
       ) : null}
       {hubOpen ? (
@@ -619,6 +627,7 @@ export function App(): React.JSX.Element {
               fps={hud.fps}
               host={HOST_CONFIG}
               onNewMap={handleNewMap}
+              onRandomMap={() => handleNewMap(randomSeed(Math.random))}
               onCommand={handleCommand}
             />
           }

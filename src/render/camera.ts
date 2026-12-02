@@ -12,6 +12,12 @@ function clampZoom(zoom: number, view: ViewConfig): number {
   return Math.min(Math.max(zoom, view.minZoom), view.maxZoom);
 }
 
+/** Zoom (CSS px per tile) of a preset: fixed number, or viewport.width / map.width for 'fitMapWidth'; clamped to [minZoom, maxZoom]. */
+export function presetZoom(preset: ZoomPresetId, map: MapSize, viewport: Viewport, view: ViewConfig): number {
+  const spec = view.zoomPresets[preset];
+  return clampZoom(spec === 'fitMapWidth' ? viewport.width / map.width : spec, view);
+}
+
 function clampAxis(center: number, viewportPx: number, mapTiles: number, zoom: number, view: ViewConfig): number {
   const half = viewportPx / (2 * zoom);
   const lo = half - view.edgeMarginTiles;
@@ -37,7 +43,7 @@ export function clampCamera(
 
 export function createCamera(map: MapSize, viewport: Viewport, focus: Vec2, view: ViewConfig): CameraState {
   return clampCamera(
-    { centerX: focus.x, centerY: focus.y, zoom: view.zoomPresets.base, preset: 'base' },
+    { centerX: focus.x, centerY: focus.y, zoom: presetZoom('base', map, viewport, view), preset: 'base' },
     map,
     viewport,
     view,
@@ -52,7 +58,12 @@ export function setZoomPreset(
   view: ViewConfig,
 ): CameraState {
   return clampCamera(
-    { centerX: camera.centerX, centerY: camera.centerY, zoom: view.zoomPresets[preset], preset },
+    {
+      centerX: view.zoomPresets[preset] === 'fitMapWidth' ? map.width / 2 : camera.centerX,
+      centerY: camera.centerY,
+      zoom: presetZoom(preset, map, viewport, view),
+      preset,
+    },
     map,
     viewport,
     view,

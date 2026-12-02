@@ -21,6 +21,7 @@ import {
   pointerUp,
   renderFrame,
   screenToTilePos,
+  setZoomPreset,
   stepInertia,
   zoomAt,
 } from '../render';
@@ -117,6 +118,8 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
       const camera = cameraRef.current;
       if (camera === null) {
         cameraRef.current = createCamera(mapSize, viewport, hatchCentre(mapSize, map.hatchIndex), VIEW_CONFIG);
+      } else if (camera.preset !== null) {
+        cameraRef.current = setZoomPreset(camera, camera.preset, mapSize, viewport, VIEW_CONFIG);
       } else {
         cameraRef.current = clampCamera(camera, mapSize, viewport, VIEW_CONFIG);
       }

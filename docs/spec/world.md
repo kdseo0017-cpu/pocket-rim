@@ -3,17 +3,18 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `WLD` |
-| 상태 | **개정 (1.5주차 PR-D, 2026-12-02)** — 세이브 v3(RLE·희소 구조물·`seed`·기본값 채우기 표준화)·게임 달력의 시뮬레이션 이동은 디렉터 확정, 1주차 `[T]` 초기값은 Claude 제안(디렉터 확정 대기) |
+| 상태 | **개정 (2주차 W2-0, 2026-12-02)** — 매시 계산 틱 분산(`WLD-17`)·이벤트 id/원인 id·기록장(`WLD-18`·`19`)·설비/구역 명령(`WLD-53`·`54`)·선택적 캐시 재계산·TypedArray 이동 그래프(`WLD-72`·`73`)·Save v4(`WLD-85`)·아이템 레지스트리·신선도·해치 입고(`WLD-91`~`94`) 추가(디렉터 W2-0 지시) / 세이브 v3·게임 달력(PR-D)은 디렉터 확정, `[T]` 초기값은 Claude 제안(디렉터 확정 대기) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 6-1 (Command/Event), 6-3 (10 TPS·배속), 6-4 (단일 월드 상태·예약 잠금표·4방향 A*·버전 저장·디버그 패널), 6-5 (1주차), 2-1 (7대 스킬), 2-5 (작업 11종 순서·1~4 우선순위), 1 (쉘터 해치 내장 창고) |
-| 코드 | `src/sim/rng/` (`types.ts`, `rng.test.ts` (17개)), `src/sim/world/` (`types.ts`, `world.test.ts` (69개), `scenario.test.ts` (4개, `it` 호출부 3개), 실세이브 픽스처 `fixtures/week1-v1-save.json`(v1)·`fixtures/week1_5-v2-save.json`(v2), 달력 `calendar.ts`), 호스트 달력 `src/host/calendar.ts`(재사용), 설정 `src/data/worldConfig.ts`, `src/data/workConfig.ts` (+ `map.md`의 설정 3종, `healthConfig.ts`) |
-| 관련 미결 질문 | 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(시작 스킬 스트림), [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(`firefighting` 자리 예약) |
+| 코드 | `src/sim/rng/` (`types.ts`, `rng.test.ts`), `src/sim/items/` (W2-0: `types.ts`, `items.test.ts`), `src/sim/world/` (`types.ts`, `world.test.ts`, `scenario.test.ts`, 실세이브 픽스처 `fixtures/week1-v1-save.json`(v1)·`fixtures/week1_5-v2-save.json`(v2)·`fixtures/week1_5-v3-save.json`(v3, W2-0), 달력 `calendar.ts`, 매시 버킷 `hourly.ts`, 이벤트 `events.ts`, 해치 입고 `storage.ts`), 호스트 달력 `src/host/calendar.ts`(재사용), 설정 `src/data/worldConfig.ts`, `src/data/workConfig.ts`, `src/data/itemConfig.ts` (+ `map.md`의 설정 3종, `healthConfig.ts`) |
+| 관련 미결 질문 | 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(시작 스킬 스트림), [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(`firefighting` 자리 예약), [`OQ-123`](OPEN_QUESTIONS.md#oq-123)(조리식 품목) / ⏳ 미결: [`OQ-126`](OPEN_QUESTIONS.md#oq-126)(창고 구역·묶음 상한·해치 자동 이송 — `maxStack`은 `[T]` 임시값) |
 
 ---
 
 ## 1. 범위
 
 - **포함:** 결정론적 시드 PRNG와 도메인 스트림 5종, 10 TPS 고정 틱 `stepWorld`와 6단계 파이프라인, 게임 달력(`WLD-16`), 직렬화 가능한 `SimCommand`·원인 키 `SimEvent`, 정착민 3명 생성·정규화 테이블·단일 생성/제거 헬퍼, 연속 좌표 이동, 예약 잠금표와 1주차 작업 루프(채굴·벌목·폐허 해체·철거·운반·자원 투입·건설), 쉘터 내장 창고, 출혈 진행과 쓰러짐·사망 시 예약 해제, Plain JSON 세이브 스키마 v3(RLE 지형·오브젝트, 희소 구조물, 월드 `seed`)와 `v1 → v2 → v3` 마이그레이션·기본값 채우기 표준.
-- **제외:** 욕구·무드·일과표·온도·전력·식량(2주차), XP 획득과 감쇠(`OQ-104`, 2주차), 전투·징집(3주차), 작업 우선순위 UI 명령(2주차)·자동 최적화(4주차 — 2026-12-02 2주차 절단선), 렌더 보간(`src/render`).
+- **W2-0 추가:** 매시 계산 버킷 골격, 이벤트 id·원인 id·기록장, 설비 배치·구역 명령, 다중 타일 설비의 투입·건설·밀어내기·철거(공통 청사진 경로), 변경 깃발별 선택적 캐시 재계산, TypedArray 이동 그래프, 아이템 품목 레지스트리·신선도·병합 유틸·해치 입고, 세이브 v4.
+- **제외:** 욕구·무드·일과표·온도·전력·식량 **계산**(2주차 `W2-1`~`W2-5`), XP 획득과 감쇠(`OQ-104`, 2주차), 전투·징집(3주차), 작업 우선순위 UI 명령(2주차)·자동 최적화(4주차 — 2026-12-02 2주차 절단선), 렌더 보간(`src/render`).
 - **경계 입력:** `SimCommand[]`, 설정 묶음 `SimConfig`.
 - **경계 출력:** 새 `WorldState` + 이번 틱 `SimEvent[]`, `SaveFile`.
 
@@ -47,16 +48,18 @@
 | `WorldState.paused` / `speed` | 일시정지 / 호스트용 배속(1·3·6·12) | — | 저장 |
 | `WorldState.rng` | 스트림 5종 상태 | — | 저장 |
 | `WorldState.map` | `MapState` ([`map.md`](map.md)) | — | 저장 |
-| `WorldState.nav` | 이동 그래프 캐시(통과·진입 비용·연결 영역) | — | 파생(세이브 v2부터 제외, 로드 시 재계산 — `WLD-81/82`). 저장하지 않으므로 향후 TypedArray 허용(`WLD-80`) |
+| `WorldState.nav` | 이동 그래프 캐시(통과 `Uint8Array`·진입 비용 `Float32Array`·연결 영역 `Int32Array`, `WLD-73`) | — | 파생(세이브 v2부터 제외, 로드 시 재계산 — `WLD-81/82`) |
 | `WorldState.colonistIds` | 생성 순서(모든 순회 기준) | `c1, c2, …` | 저장 |
 | `positionById[id]` | 연속 좌표 `(x, y)` | 타일 | 저장 |
 | `healthById` / `lifeById` | `HealthState` / 마지막 평가 상태 `active`·`incapacitated`·`dead` | — | 저장 |
 | `skillsById` / `workPrioritiesById` | 7대 스킬 레벨 0~10 / 작업 열별 우선순위 0~4 (0 = 안 함) | — | 저장 |
 | `movementById[id].path` | 남은 웨이포인트(타일 인덱스) | — | 저장 |
 | `jobById[id]` | 현재 작업(판별 유니온) 또는 `null` | — | 저장 |
-| `carryById[id]` | 들고 있는 자원 묶음 또는 `null` | 개 | 저장 |
-| `items` | 바닥 아이템 묶음(자원·개수·타일·일련번호) | 개 | 저장 |
-| `storage` | 쉘터 내장 창고 자원 | 개 | 저장 |
+| `carryById[id]` | 들고 있는 묶음 `{ itemKind, amount, freshness }` 또는 `null` (`WLD-93`) | 개 | 저장 |
+| `items` | 바닥 아이템 묶음 `{ id, seq, itemKind, amount, tile, freshness }` (`WLD-93`, W2-0에서 `resource` → `itemKind`) | 개 | 저장 |
+| `storage` | 쉘터 내장 창고: 원자재 4종 항상 + 그 외 품목은 입고 시 (`WLD-90`·`94`) | 개 | 저장 |
+| `storageFreshness` | 창고 안 부패 품목의 개수 가중평균 신선도 (`WLD-94`) | `0..1` | 저장 (v4~) |
+| `nextEventSeq` / `eventLog` | 다음 이벤트 id(1부터) / 최근 이벤트 기록장 (`WLD-18`·`19`) | — | 저장 (v4~) |
 | `reservations[key]` | 예약 잠금표 `TargetKey → ColonistId` | — | 저장 |
 
 ## 4. 규칙
@@ -76,11 +79,11 @@
 
 - **`WLD-10` 고정 틱** — `stepWorld(world, commands, config)` 1회 = 정확히 1틱(1× 실시간 0.1초, 게임 9.6초). 정상 진행 시 `tick + 1`. `speed`는 호스트(렌더 루프)가 초당 호출 수를 정하는 데만 쓰며 계산 결과에 영향이 없다. 일시정지 판정은 1단계(명령) **적용 후** 값으로 한다: `paused`면 2~5단계를 건너뛰고 6단계(이벤트)만 실행하며 `tick`은 그대로다(멈추는 명령이 든 스텝은 진행하지 않고, 푸는 명령이 든 스텝은 진행한다).
   - 출처: `GDD §6-3`, `ARCH-04` · 상태: 구현 (`stepWorld`)
-- **`WLD-11` 6단계 파이프라인** — ① 명령을 배열 순서대로 적용 → ② `gridDirty`면 방 판정·이동 그래프 재생성(`WLD-70`) → ③ 작업 할당(`WLD-43`) → ④ 정착민별(`colonistIds` 순) 이동 → 도착 처리 또는 작업 진척, 그 다음 전원 출혈 진행(`WLD-60`) → ⑤ 건강 평가와 쓰러짐·사망 처리(`WLD-61`) → ⑥ `gridDirty`면 파생 캐시 재생성(`WLD-70`, 이번 틱 ④의 완공·수확 반영) 후 이벤트 반환.
+- **`WLD-11` 6단계 파이프라인** — ① 명령을 배열 순서대로 적용 → ② 변경 깃발(`dirtyFlags`)이 켜진 캐시만 재생성(`WLD-70`·`72`) → ③ 작업 할당(`WLD-43`) → ④ 정착민별(`colonistIds` 순) 이동 → 도착 처리 또는 작업 진척, 그 다음 전원 출혈 진행(`WLD-60`) → ⑤ 건강 평가와 쓰러짐·사망 처리(`WLD-61`) → ⑥ 깃발이 켜진 파생 캐시 재생성(`WLD-70`·`72`, 이번 틱 ④의 완공·수확 반영) → **(W2-0) 이벤트 번호 매기기(`WLD-18`)·기록장 추가·가지치기(`WLD-19`)** 후 이벤트 반환.
   - 출처: `ARCH-06`, `해석(1주차 PR)`(같은 단계 안 순서), `해석(PR-B, 2026-12-01)`(⑥ 재생성 — 틱 경계 캐시 최신 보장, `WLD-83`) · 상태: 구현 (`stepWorld` 6단계)
-- **`WLD-12` 명령(`SimCommand`)** — `moveColonist` · `placeBlueprints` · `cancelBlueprints` · `undoLastPlacement` · `designateHarvest` · `cancelDesignations` · `setSpeed` · `togglePause` · `debugAddResource` · `debugSkipTicks` · `debugDamageColonist`. 모두 평면 JSON. 처리할 수 없는 명령은 상태를 바꾸지 않고 `commandRejected`(사유 키) 이벤트를 낸다. 타일 단위 거부(`MAP-21`·`MAP-24`)는 각각 `blueprintRejected`·`designationRejected`로 보고한다.
+- **`WLD-12` 명령(`SimCommand`)** — `moveColonist` · `placeBlueprints` · **`placeBuilding`(W2-0 `WLD-53`)** · **`createZone` · `addZoneTiles` · `removeZoneTiles` · `deleteZone`(W2-0 `WLD-54`)** · `cancelBlueprints` · `undoLastPlacement` · `designateHarvest` · `cancelDesignations` · `setSpeed` · `togglePause` · `debugAddResource` · `debugSkipTicks` · `debugDamageColonist`. 모두 평면 JSON. 처리할 수 없는 명령은 상태를 바꾸지 않고 `commandRejected`(사유 키) 이벤트를 낸다. 타일 단위 거부(`MAP-21`·`MAP-24`)는 각각 `blueprintRejected`·`designationRejected`로 보고한다.
   - 출처: `GDD §6-1`, `§6-4`(디버그 패널), `ARCH-12` · 상태: 구현 (`applyCommands`)
-- **`WLD-13` 이벤트(`SimEvent`)** — `{ tick, kind, causeKey, payload }`. `tick`은 그 이벤트를 낸 스텝이 시뮬레이션한 틱 번호(증가 전 값). `causeKey ∈ { power, temp, food, injury, mood, combat, labor, system }`: 건설·수확·운반 = `labor`, 쓰러짐·사망 = `injury`, 명령 거부 = `system`. 이벤트 순서 = 발생 순서.
+- **`WLD-13` 이벤트(`SimEvent`)** — `{ id, causeId?, tick, kind, causeKey, payload }` (W2-0: `id`·`causeId`는 `WLD-18`). `tick`은 그 이벤트를 낸 스텝이 시뮬레이션한 틱 번호(증가 전 값). `causeKey ∈ { power, temp, food, injury, mood, combat, labor, system }`: 건설·수확·운반 = `labor`, 쓰러짐·사망 = `injury`, 명령 거부 = `system`. 이벤트 순서 = 발생 순서.
   - 출처: `ARCH-12`, `해석(이 PR)`(`labor`·`system` 원인 키 추가) · 상태: 구현 (`stepWorld` 6단계)
 - **`WLD-14` 디버그 시간 스킵** — `debugSkipTicks { ticks: n }`(정수 ≥ 1, 아니면 거부)는 이번 스텝의 정규 틱(일시정지면 생략) 뒤에 **명령 없는 틱 n회**를 일시정지 여부와 무관하게 추가로 시뮬레이션한다. 모든 이벤트를 이어 붙여 반환한다.
   - 출처: `GDD §6-4`(날짜 스킵), `해석(이 PR)` · 상태: 구현 (`stepWorld`)
@@ -88,10 +91,16 @@
   - 출처: `GDD §6-3`, `§4-3`, UX v2 개정(2026-12-01, [`UX_V1.md`](../UX_V1.md) `UX-06`) · 상태: 구현 (`applyCommands`; `worldConfig.speedOptions` `[1,3,6,12]` 코드 동기화 완료 — `P0-02` #13)
 - **`WLD-16` 게임 달력 (시뮬레이션 소관)** — 달력은 시뮬레이션 순수 함수이며 호스트(일차·시각 표시, 자동 저장 주기)는 이를 재사용만 한다(중복 공식 금지). `D = ticksPerGameDay = hoursPerGameDay [F 24] × ticksPerGameHour [F 375]`, 1일차 00:00부터의 틱 `t = tick + startHour [T 6] × ticksPerGameHour`. `getGameTime(tick) = { day: ⌊t / D⌋ + 1, hour: ⌊(t mod D) / ticksPerGameHour⌋, minute: ⌊((t mod D) mod ticksPerGameHour) × 60 / ticksPerGameHour⌋ }`. 틱 0 = **1일차 06:00(아침 시작)**, 날짜는 00:00에 바뀐다(1일차는 18시간). 호스트 자동 저장(`autosaveEveryGameDays = N`)은 `⌊(day(이번 틱) − 1) / N⌋ > ⌊(day(이전 틱) − 1) / N⌋`일 때 1회(달력 날짜 경계 = 자정). 최소 계약 `CalendarConfig = { ticksPerGameHour, hoursPerGameDay, startHour }` — 호스트 설정은 같은 값을 `WORLD_CONFIG`에서 복사한다.
   - 출처: 디렉터 지시(PR-D 2026-12-02 /grill-me `🔴5 A`: `hoursPerGameDay`를 `worldConfig`로 이동 `[F 24]`, `startHour [T 6]`), `ARCH-04`(1h = 375틱), `해석(PR-D)`(1일차 = 00:00 기준 날짜 · 자동 저장 = 달력 자정 경계) · 상태: 구현 (`getGameTime`, `ticksPerGameDay`; 호스트 `src/host/calendar.ts` 재사용)
+- **`WLD-17` 매시 계산 틱 분산 (Staggered Hourly Buckets, W2-0)** — 매 게임 1시간(375틱) 계산을 한 틱에 몰지 않도록 도메인 버킷마다 시간 안 오프셋을 둔다: `worldConfig.hourlyOffsets` `[T power 0 · temp 75 · food 150 · needsMood 225 · storyteller 300]`(서로 다른 `[0, ticksPerGameHour)` 정수). `isHourlyDue(tick, bucket, config)` = `tick mod ticksPerGameHour = hourlyOffsets[bucket]`(`tick` = 지금 시뮬레이션하는 틱). 귀결: 버킷마다 정확히 375틱에 1번, 두 버킷이 같은 틱에 겹치지 않음, 결정론. W2-0은 골격만 두고 호출하는 도메인은 없다(`W2-1`~`W2-5`가 각자 버킷에서 실행).
+  - 출처: 디렉터 W2-0 지시(오프셋 표), `ARCH-04`(매시 계산), `해석(W2-0)`(시그니처 = 틱·버킷·설정, 판정 틱 = 시뮬레이션 틱) · 상태: 구현 (`isHourlyDue`)
+- **`WLD-18` 이벤트 `id` · `causeId` (W2-0)** — 모든 `SimEvent`에 `id`(정수)를 붙인다: 6단계에서 그 틱(일시정지 스텝은 명령 이벤트, `WLD-14` 스킵 틱은 각 틱)의 이벤트에 발생 순서대로 `world.nextEventSeq`부터 1씩 매기고 `nextEventSeq`를 그만큼 올린다(단조 증가, 재사용 없음, 같은 시드·명령이면 같은 id). 선택적 `causeId`는 원인 이벤트 `id`(연대기 사슬용) — W2-0에는 이를 붙이는 생산자가 없어 항상 없다(필드 부재, `undefined` 금지).
+  - 출처: 디렉터 W2-0 지시, `ARCH-12`(원인 키 이벤트), GDD 연대기 카드(원인 사슬), `해석(W2-0)`(번호 = 6단계 플러시, 생산자는 번호 없는 초안 `SimEventDraft`) · 상태: 구현 (`stepWorld` 6단계)
+- **`WLD-19` 기록장 `eventLog` (W2-0)** — 6단계에서 번호 매긴 이벤트를 `eventLog` 끝에 붙인 뒤 결정론적으로 가지친다: 그 틱 `T`에 대해 `T − event.tick < maxAgeHours [T 24] × ticksPerGameHour`(= 9,000틱)인 이벤트만 남기고, 그중 **마지막 `maxEntries` `[T 200]`건**만 남긴다(나이 AND 개수). 새 이벤트가 없고 지울 것도 없으면 같은 배열(`ARCH-03`). 기록장은 세이브에 들어간다(`WLD-85`).
+  - 출처: 디렉터 W2-0 지시(최대 200건 AND 최근 24게임시간, config화), `해석(W2-0)`(나이 경계 = 미만 유지, 이벤트 없는 틱에도 나이 가지치기) · 상태: 구현 (`appendEventLog`, `stepWorld` 6단계)
 
 ### 4-3. 월드 생성 · 엔티티
 
-- **`WLD-20` 월드 생성** — `createWorld(seed, config)`: `world.seed = seed >>> 0`(uint32 정규화 — 스트림 파생식의 `ToInt32`와 같은 값이라 `createRngStreams(world.seed) = createRngStreams(seed)`) 저장 → 스트림 생성(`WLD-03`) → `generateMap(rng.mapGen)`(`MAP-04`) → 같은 `mapGen` 스트림으로 정착민 `worldConfig.colonistCount` `[F 3]`명 생성: `c1, c2, c3` 순, 각자 `SKILL_IDS` 순서로 레벨 `[R workConfig.startingSkillLevel 3~6 · 정수 균등 · mapGen · 생성 시 1회]`. 위치 = 해치 타일 중심, 건강 = 최대, 우선순위 = 모든 작업 열 `workConfig.defaultPriority` `[T 3]`, 창고 = `worldConfig.startingStorage` `[T]`. 생성 직후 방·이동 그래프를 계산해 둔다(`gridDirty = false`).
+- **`WLD-20` 월드 생성** — `createWorld(seed, config)`: `world.seed = seed >>> 0`(uint32 정규화 — 스트림 파생식의 `ToInt32`와 같은 값이라 `createRngStreams(world.seed) = createRngStreams(seed)`) 저장 → 스트림 생성(`WLD-03`) → `generateMap(rng.mapGen)`(`MAP-04`) → 같은 `mapGen` 스트림으로 정착민 `worldConfig.colonistCount` `[F 3]`명 생성: `c1, c2, c3` 순, 각자 `SKILL_IDS` 순서로 레벨 `[R workConfig.startingSkillLevel 3~6 · 정수 균등 · mapGen · 생성 시 1회]`. 위치 = 해치 타일 중심, 건강 = 최대, 우선순위 = 모든 작업 열 `workConfig.defaultPriority` `[T 3]`, 창고 = `worldConfig.startingStorage` `[T]`. 생성 직후 방·이동 그래프를 계산해 둔다(`dirtyFlags` 모두 `false`). **W2-0:** `storageFreshness = {}`, `nextEventSeq = 1`, `eventLog = []`.
   - 출처: 사용자 지시(정착민 3명), `OQ-104`(시작 스킬 `mapGen`), `GDD §1`(초기 내장 창고), `해석(이 PR)`(스킬 범위·초기 창고량), 디렉터 지시(PR-D: 월드 `seed` 보관), `해석(PR-D)`(uint32 정규화) · 상태: 구현 (`createWorld`)
 - **`WLD-21` 정규화 테이블 · 단일 헬퍼** — `spawnColonist`는 모든 정착민 테이블(`positionById`, `healthById`, `lifeById`, `skillsById`, `workPrioritiesById`, `movementById`, `jobById`, `carryById`)에 한 번에 추가하고 `colonistIds` 끝에 붙인다(id = `"c" + 일련번호`). `removeColonist`는 예약 해제(`WLD-51`) 후 모든 테이블과 `colonistIds`에서 지운다 — 어느 테이블에도 유령 키가 남지 않는다.
   - 출처: `ARCH-02` · 상태: 구현 (`spawnColonist`, `removeColonist`)
@@ -106,8 +115,8 @@
   - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-32` 막힌 경로** — 다음 웨이포인트로 향하기 전에 그 타일이 통과 불가(`MAP-30`, 현재 맵 기준)면 현재 타일에서 작업 목표 집합까지 다시 탐색한다(`findPathToAny`, `nav` 기준). 경로가 없고 이미 목표에 있지도 않으면 작업을 취소한다(`WLD-51`).
   - 출처: `ARCH-09`, `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
-- **`WLD-33` 완공 밀어내기** — 통과 불가 구조물(`passable: false`)이 타일 `t`에 완공되면, `t`에 있는 정착민은 작업 취소(`WLD-51`) 후 `t`의 4방향 고정 순서 첫 통과 가능 이웃 타일 중심으로, `t`의 바닥 아이템은 같은 타일로 옮긴다(그 아이템을 예약한 작업도 취소). 이웃이 없으면 그대로 둔다.
-  - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions` 4단계, 밀어내기 내부 `displace`)
+- **`WLD-33` 완공 밀어내기** — 통과 불가 구조물·설비(`passable: false`)가 완공되면 그 **발자국**(구조물 = 1칸, 설비 = `MAP-51`) 위 정착민은 작업 취소(`WLD-51`) 후, 바닥 아이템은 그대로(그 아이템을 예약한 작업은 취소) **접근 타일**(`MAP-54`) 중 자기 타일에서 맨해튼 거리가 가장 가까운 칸(동률은 작은 타일 인덱스) 중심으로 옮긴다. 접근 타일이 없으면 그대로 둔다. 1칸 구조물에서는 W1 규칙("4방향 고정 순서 첫 통과 가능 이웃")과 같다(W2-0 개정).
+  - 출처: `해석(이 PR)`, `해석(W2-0)`(다중 타일: 가장 가까운 접근 타일) · 상태: 구현 (`runColonistActions` 4단계, 밀어내기 내부 `displace`)
 
 ### 4-5. 예약 잠금표와 작업 루프
 
@@ -116,11 +125,12 @@
 - **`WLD-41` 작업 후보** — 이미 예약된 키는 제외. 모든 후보는 목표 타일 중 하나가 정착민 현재 타일과 같은 연결 영역(`PTH-06`)이어야 한다.
   | 후보 | 작업 열 · 스킬 (`workConfig`) | 조건 | 목표 타일 |
   |---|---|---|---|
-  | 수확 `harvest` | `designationWork[kind]` (채굴·해체·철거 = 건설/건설, 벌목 = 원예/원예) | 지정 존재 | 대상의 4방향 통과 가능 이웃 |
-  | 자원 투입 `deliver` | `construction` | 청사진에 모자란 자원 중 `창고 − 진행 중 투입 예약량 ≥ 1`인 것이 있음 | ① 해치 ② 대상의 4방향 이웃 |
-  | 건설 `build` | `construction` | 모든 비용 투입 완료 + 건설 스킬 `≥ skillHurdle` | 대상의 4방향 이웃 |
+  | 수확 `harvest` | `designationWork[kind]` (채굴·해체·철거 = 건설/건설, 벌목 = 원예/원예) | 지정 존재 | 대상 발자국(`getTargetFootprint` — 설비 철거면 설비 전체)의 접근 타일(`MAP-54`) |
+  | 자원 투입 `deliver` | `construction` | 청사진에 모자란 자원 중 `창고 − 진행 중 투입 예약량 ≥ 1`인 것이 있음 | ① 해치 ② 청사진 발자국의 접근 타일 |
+  | 건설 `build` | `construction` | 모든 비용 투입 완료 + 건설 스킬 `≥ getBlueprintSkillHurdle`(구조물·설비 표) | 청사진 발자국의 접근 타일 |
   | 운반 `haul` | `hauling` | 바닥 아이템 | ① 아이템 타일 ② 해치 |
-  - 출처: `GDD §2-1`(채굴 = 건설, 벌목 = 원예), `GDD §2-5`, `ARCH-08`, `해석(이 PR)` · 상태: 구현 (`assignJobs`)
+  - W2-0: 1칸 대상의 접근 타일 = 기존 "4방향 통과 가능 이웃"(같은 집합·같은 순서). 설비 청사진의 `WLD-42` 레이어 동률 순위는 `building`.
+  - 출처: `GDD §2-1`(채굴 = 건설, 벌목 = 원예), `GDD §2-5`, `ARCH-08`, `해석(이 PR)`, `해석(W2-0)`(다중 타일 = 발자국 주변 접근 타일) · 상태: 구현 (`assignJobs`)
 - **`WLD-42` 결정론적 선택 순서** — 우선순위(1이 먼저, 0은 제외) → `workConfig.workTypeOrder` 순서(GDD 11종: 소방 → 환자 → 치료 → 조리 → 사냥 → 건설 → 원예 → 제작 → 운반 → 청소 → 연구) → 정착민 타일과 대상 타일의 맨해튼 거리 → 대상 타일 인덱스 → 후보 종류(`harvest → deliver → build → haul`) → 레이어(`building → floor → roof`) → 아이템 일련번호. `Object.keys` 순서에 의존하지 않는다.
   - 출처: `ARCH-08`, `GDD §2-5`, `OQ-111`(소방 자리 유지) · 상태: 구현 (`assignJobs`)
 - **`WLD-43` 할당** — 3단계에서 `colonistIds` 순으로, 생존·비행동불능이고 작업이 없는 정착민에게 최우선 후보 1개를 주고 즉시 예약한다(다음 정착민은 그 예약을 본다). 경로는 `findPathToAny`로 계산한다.
@@ -131,16 +141,20 @@
   - 출처: `ARCH-06`(4단계), `해석(이 PR)` · 상태: 구현 (`runColonistActions`, `stepWorld` 4단계)
 - **`WLD-46` 작업 속도** — `max(minWorkSpeed [T 0.1], skillSpeedByLevel[레벨] × (1 + Σ% 보정) × capacities.manipulation × capacities.consciousness)`. `skillSpeedByLevel` `[T]` 11칸 = `0.20 + 0.16 × 레벨`(0레벨 0.20 → 5레벨 1.00 → 10레벨 1.80). 1주차 `Σ% 보정 = 0`.
   - 출처: `OQ-105`(2026-11-30), `ARCH-11` · 상태: 구현 (`getWorkSpeed`)
-- **`WLD-47` 수확 완료** — `completeHarvest`(`MAP-26`) 산출을 `RESOURCE_IDS` 순으로 대상 타일에 자원별 바닥 아이템 1묶음씩(개수 > 0만) 떨어뜨린다. 예약 해제, 작업 종료, `harvestCompleted` 이벤트.
+- **`WLD-47` 수확 완료** — `completeHarvest`(`MAP-26`) 산출을 `RESOURCE_IDS` 순으로 대상 타일(설비 철거면 기준 타일)에 자원별 바닥 아이템 1묶음씩(개수 > 0만, 신선도 = `initialFreshness` `WLD-93`) 떨어뜨린다. 예약 해제, 작업 종료, `harvestCompleted` 이벤트.
   - 출처: `GDD §1`, `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
-- **`WLD-48` 운반** — 아이템 타일 도착 → 집기(아이템 예약 해제, `reservedKey = null`) → 해치로 경로 → 도착 시 창고에 넣기, 작업 종료, `itemsStored` 이벤트.
+- **`WLD-48` 운반** — 아이템 타일 도착 → 집기(아이템 예약 해제, `reservedKey = null`, 품목·신선도 유지) → 해치로 경로 → 도착 시 창고에 넣기(`WLD-94` `depositToStorage`), 작업 종료, `itemsStored { itemKind, amount, colonistId }` 이벤트.
   - 출처: 사용자 지시(바닥 드롭 → 쉘터 내장 창고) · 상태: 구현 (`runColonistActions`)
 - **`WLD-49` 자원 투입** — 해치 도착 → 창고에서 `min(예약량, 창고 잔량)` 꺼내 들기(0이면 작업 취소) → 대상 이웃으로 경로 → 도착 시 `blueprint.delivered`에 더하기, 예약 해제, 작업 종료.
   - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
-- **`WLD-50` 건설 완료** — `completeBlueprint`(`MAP-27`), 밀어내기(`WLD-33`), 예약 해제, 작업 종료, `structureCompleted` 이벤트.
+- **`WLD-50` 건설 완료** — `completeBlueprint`(`MAP-27`), 밀어내기(`WLD-33`, 통과 불가 구조물·설비만), 예약 해제, 작업 종료, `structureCompleted { structure: 청사진 종류, x, y: 기준 타일 }` 이벤트.
   - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`, `completeBlueprint`)
 - **`WLD-51` 예약 해제 불변식** — 다음 경우 그 정착민의 **모든 예약을 즉시 해제**하고 `job = null`, 경로 비우기, 들고 있던 자원은 현재 타일에 바닥 아이템으로 떨어뜨린다: 쓰러짐·사망(5단계), 이동 명령, 대상 소멸(청사진·지정 취소·Undo, 아이템 밀어내기), 경로 막힘(`WLD-32`), 밀어내기(`WLD-33`), 제거(`removeColonist`). **매 틱 끝 불변식:** 예약표의 모든 정착민은 생존·비행동불능이고 그 작업의 `reservedKey`가 그 키다.
   - 출처: `ARCH-08` · 상태: 구현 (`cancelJob`)
+- **`WLD-53` 설비 배치 명령 (W2-0)** — `placeBuilding { building, x, y, rotation }` → `placeBuildingBlueprint`(`MAP-53`, `(x, y)` = 기준 타일). 놓이면 `blueprintPlaced { structure: building, x, y }`, 거부되면 `buildingRejected { building, x, y, rotation, reason }`(`labor`). 이후 투입·건설·취소·Undo·철거는 구조물과 같은 공통 경로(`WLD-41`~`50`, `WLD-71`: 환급은 기준 타일, 예약 키 `blueprint:building:<anchor>`).
+  - 출처: 디렉터 W2-0 지시(다중 타일 청사진 공통 경로), `해석(W2-0)`(1명령 1설비, 별도 거부 이벤트) · 상태: 구현 (`applyCommands`)
+- **`WLD-54` 구역 명령 (W2-0)** — `createZone { zone, tiles }`: 설정이 `isValidZoneSettings`(`MAP-60`)가 아니면 `commandRejected(invalidZoneSettings)`, 아니면 `createZone`(`MAP-61`) + 거부 타일마다 `zoneTileRejected { zoneId: null, x, y, reason }`. `addZoneTiles { zoneId, tiles }`·`removeZoneTiles { zoneId, tiles }`·`deleteZone { zoneId }`: 없는 구역이면 `commandRejected(unknownZone)`, 추가 거부 타일은 `zoneTileRejected { zoneId, … }`. 구역 명령은 변경 깃발·캐시를 건드리지 않는다.
+  - 출처: 디렉터 W2-0 지시(구역 `SimCommand`), `해석(W2-0)`(거부 이벤트 형식) · 상태: 구현 (`applyCommands`)
 - **`WLD-52` 이동 명령** — `moveColonist { colonistId, x, y }`: 대상 타일이 격자 안·통과 가능·같은 연결 영역이어야 한다(아니면 `commandRejected`). 기존 작업 취소(`WLD-51`) 후 `move` 작업으로 경로를 따라가고, 도착하면 작업 종료(다음 틱부터 자동 작업 복귀).
   - 출처: 사용자 지시, `ARCH-08` · 상태: 구현 (`applyCommands`)
 
@@ -155,18 +169,33 @@
 
 ### 4-7. 맵 연동 · 창고
 
-- **`WLD-70` Dirty 재계산** — 시뮬레이션되는 틱마다 2단계와 6단계에서 `map.gridDirty`면 `computeRooms`(`MAP-40`)와 `nav`(`passable` = `MAP-30`, `moveCost` = `1 / tileSpeed`, `regionByTile` = `PTH-06`)를 다시 만들고 `gridDirty = false`. 6단계 재생성 덕분에 1틱 이상 진행한 `stepWorld`의 반환 월드는 **항상 `gridDirty = false`**(틱 경계의 파생 캐시는 언제나 현재 맵과 일치)이고, 2단계는 명령이나 외부 구성으로 더러워진 채 들어온 월드만 처리한다. 재계산 횟수는 맵 변경 1회당 1회로 이전과 같다(시점만 다음 틱 2단계 → 같은 틱 6단계).
+- **`WLD-70` Dirty 재계산** — 시뮬레이션되는 틱마다 2단계와 6단계에서 `map.dirtyFlags`(W2-0 `MAP-28`, 이전 `gridDirty`)가 하나라도 켜져 있으면 켜진 깃발의 캐시만 다시 만들고(`WLD-72`) 깃발을 모두 끈다 — `room` → `computeRooms`(`MAP-40`), `nav` → `nav`(`passable` = `MAP-30`, `moveCost` = `1 / tileSpeed`, `regionByTile` = `PTH-06`, `WLD-73`). 6단계 재생성 덕분에 1틱 이상 진행한 `stepWorld`의 반환 월드는 **항상 깃발이 모두 꺼져 있고**(틱 경계의 파생 캐시는 언제나 현재 맵과 일치)이고, 2단계는 명령이나 외부 구성으로 더러워진 채 들어온 월드만 처리한다. 재계산 횟수는 맵 변경 1회당 1회로 이전과 같다(시점만 다음 틱 2단계 → 같은 틱 6단계).
   - 출처: `ARCH-09`, `MAP-41`, `해석(PR-B)`(6단계 재생성 — 세이브에서 캐시를 빼도 `WLD-83` 100% 유지) · 상태: 구현 (`stepWorld` 2·6단계, `buildNav`)
+- **`WLD-72` 선택적 재계산 (W2-0)** — 깃발별로 해당 캐시만 갱신한다: `nav`만 → 방 캐시(`roomIdByTile`·`rooms`) 같은 참조, `room`만 → `nav` 같은 참조, `power`만 → W2-0에는 전력 캐시가 없어 깃발만 끈다(`W2-1`이 여기에 전력망 재계산을 붙인다). 귀결: 지붕 완공은 이동 그래프를, 전선 완공은 이동 그래프·방을, 바닥 완공은 방을 다시 계산하지 않는다.
+  - 출처: 디렉터 W2-0 지시("켜진 깃발의 캐시만 선택적으로 갱신"), `ARCH-04` · 상태: 구현 (`stepWorld` 2·6단계)
+- **`WLD-73` TypedArray 이동 그래프 (W2-0)** — `nav.passable: Uint8Array`(1 = 통과), `nav.moveCost: Float32Array`(`1 / tileSpeed`의 float32 값), `nav.regionByTile: Int32Array`(`PTH-06`). 세이브 제외·로드 시 재계산(`WLD-80`), 제자리 수정 없음(재생성 시 새 배열). 경로탐색(`PTH`)은 불리언 배열·TypedArray 격자를 같은 결과로 다룬다.
+  - 출처: 디렉터 W2-0 지시, `ARCH-13`(TypedArray 허용, 2026-12-02) · 상태: 구현 (`buildNav`, `computeRegions`)
 - **`WLD-71` 청사진 취소 환급** — 취소된 청사진의 `delivered`는 `RESOURCE_IDS` 순으로 청사진 타일에 바닥 아이템으로 떨어뜨린다. 그 청사진을 예약한 작업은 취소(`WLD-51`).
   - 출처: `해석(이 PR)` · 상태: 구현 (`applyCommands`)
-- **`WLD-90` 쉘터 내장 창고** — 자원 `wood`·`stone`·`steel`·`parts`. 시작량 `[T]`(`worldConfig.startingStorage`). `debugAddResource { resource, amount }`는 `max(0, 현재 + amount)`.
+- **`WLD-90` 쉘터 내장 창고** — 자원 `wood`·`stone`·`steel`·`parts`(항상 키 존재). 시작량 `[T]`(`worldConfig.startingStorage`). `debugAddResource { resource, amount }`는 `max(0, 현재 + amount)`. W2-0: 다른 품목은 입고 시 키가 생긴다(`WLD-94`, 없으면 0).
   - 출처: `GDD §1`(초기 내장 창고), `GDD §3-1`, `해석(이 PR)`(1주차 자원 4종·시작량) · 상태: 구현 (`createWorld`, `applyCommands`)
+
+### 4-10. 아이템 품목 · 신선도 · 해치 입고 (W2-0)
+
+- **`WLD-91` 아이템 품목 레지스트리** — `itemConfig.items.<ItemKindId>` 10종: 원자재 `wood`·`stone`·`steel`·`parts`(= `ResourceId`, 같은 순서) + 식재료 `rice`·`sweetPotato`·`wildBerry` + 조리식 `simpleMeal`·`fineMeal` + `preservedMeal`. 속성: `category`(`material` / `rawFood` / `cookedMeal` / `preservedFood`), `maxStack` `[T]`(원자재·식재료 75, 식사·보존식 10 — `OQ-126` 확정 시 config만 교체), `spoilageGroup`(`none` 부패 없음 / `long` 20일 / `short` 3일 — GDD 조각 ④: 조리식 단기, 벼·고구마·베리 장기, 보존식·원자재 없음). 부패 판정 `isPerishable` = `spoilageGroup ≠ none`. 부패 속도 계산은 `W2-2`.
+  - 출처: 디렉터 W2-0 지시(품목·범주·`maxStack` 임시값), GDD Block 3 조각 ④(보존 수명 3그룹·일반 자원 열화 삭제), `OQ-123`(조리식), `ARCH-18` · 상태: 구현 (config `src/data/itemConfig.ts`, `isPerishable`)
+- **`WLD-92` 묶음 병합 (순수 유틸)** — `mergeStacks(kind, target, incoming)`: 옮길 수 = `min(incoming.amount, max(0, maxStack − target.amount))`, 결과 개수 = 합, 신선도 = 부패 품목이면 개수 가중평균 `(a·fa + m·fi) / (a + m)`, 아니면 `null`. 못 옮긴 나머지는 들어온 신선도 그대로 `overflow`. 아무것도 못 옮기면 `target` 객체 그대로. 잘못된 묶음(개수가 1 이상 정수가 아님, 신선도가 품목 규칙과 어긋남)은 `RangeError('invalidStack')`. W2-0은 바닥 드롭·운반에 병합을 쓰지 않는다(묶음 상한·드롭 병합은 `OQ-126` → `W2-2`).
+  - 출처: 디렉터 W2-0 지시(가중평균 신선도·`maxStack` 초과분), GDD 조각 ④("동일 품목 스택 병합 시 가중 평균") · 상태: 구현 (`mergeStacks`)
+- **`WLD-93` 바닥 아이템·운반 묶음의 품목·신선도** — `GroundItem = { id, seq, itemKind, amount, tile, freshness }`, `CarriedStack = { itemKind, amount, freshness }`(1주차 `resource` → `itemKind`, v3 세이브는 `WLD-85`로 변환). `freshness`는 비부패 품목 `null`, 부패 품목 `0..1`. 새로 생기는 묶음의 신선도 = `initialFreshness`(부패 1, 아니면 `null`). 창고에서 꺼낸 투입용 원자재는 `null`.
+  - 출처: 디렉터 W2-0 지시(`itemKind`·`freshness`) · 상태: 구현 (`dropItem`, `runColonistActions`)
+- **`WLD-94` 해치 내장 창고 입고** — `depositToStorage(world, itemKind, amount, freshness)`: `storage[itemKind] += amount`(창고는 묶음 상한 없음); 부패 품목이면 `storageFreshness[itemKind]` = 기존 저장량과의 개수 가중평균(처음이면 입고분 그대로). 원자재 동작(투입 출고 `WLD-49`, 디버그 `WLD-90`)은 그대로다. 해치 상온 부패 ×1.0 적용은 `W2-2`가 `storageFreshness`에 붙인다.
+  - 출처: 디렉터 W2-0 지시(기존 `storage` 원자재 동작 유지 + `W2-2` 식량 보관 대비), `해석(W2-0)`(창고 = 품목별 개수 + 부패 품목 가중평균 신선도, 운반은 모든 품목을 해치로 — 구역 목적지는 `OQ-126`) · 상태: 구현 (`depositToStorage`)
 
 ### 4-8. 세이브 (`ARCH-13`)
 
-- **`WLD-80` 평면 상태 (저장 상태 기준)** — 평면 JSON 규칙은 **저장 상태**(`SaveFile` = `serializeWorld` 결과)에 적용된다: `JSON.parse(JSON.stringify(save))`로 손실 없이 복원되고 `undefined`·`Map`·`Set`·`class`·함수·`NaN`·`Infinity`를 쓰지 않는다(빈 값은 `null`). **저장하지 않는 파생 캐시**(`nav`, `map.roomIdByTile`, `map.rooms` — 로드 시 저장 상태에서 결정론적으로 재생성)는 이 규칙의 대상이 아니며 성능상 필요하면 향후 TypedArray(`Uint8Array`·`Int32Array` 등)를 허용한다(현재 구현은 일반 배열). 저장 필드는 계속 평면 JSON만 쓴다.
+- **`WLD-80` 평면 상태 (저장 상태 기준)** — (W2-0: 파생 캐시 `nav`·`roomIdByTile`·`buildingIdByTile`은 이제 실제로 TypedArray다 — `WLD-73`, `MAP-42`.) 평면 JSON 규칙은 **저장 상태**(`SaveFile` = `serializeWorld` 결과)에 적용된다: `JSON.parse(JSON.stringify(save))`로 손실 없이 복원되고 `undefined`·`Map`·`Set`·`class`·함수·`NaN`·`Infinity`를 쓰지 않는다(빈 값은 `null`). **저장하지 않는 파생 캐시**(`nav`, `map.roomIdByTile`, `map.rooms` — 로드 시 저장 상태에서 결정론적으로 재생성)는 이 규칙의 대상이 아니며 성능상 필요하면 향후 TypedArray(`Uint8Array`·`Int32Array` 등)를 허용한다(현재 구현은 일반 배열). 저장 필드는 계속 평면 JSON만 쓴다.
   - 출처: `ARCH-13`, 디렉터 지시(PR-D 2026-12-02 `🔴4 A` 1단계: 평면 JSON = 저장 상태, 파생 캐시 TypedArray 허용) · 상태: 구현 (`WorldState` 저장 필드 전체 — 평면 구조 유지)
-- **`WLD-81` 세이브 파일 v3 (파생 캐시 제외 + 맵 레이어 압축 + `seed`)** — `serializeWorld(world) = { schemaVersion: 3, world: SavedWorld }`. `SavedWorld` = `WorldState`에서 **파생 캐시 3종**(`nav`, `map.roomIdByTile`, `map.rooms`)을 빼고, `map.terrain`·`map.objects`는 **RLE**, `map.structures.{building,floor,roof}`는 **희소 Record**로 바꾼 것이다. 나머지 필드(`seed`, `map.gridDirty` 포함)는 값 그대로다. `CURRENT_SCHEMA_VERSION = 3`.
+- **`WLD-81` 세이브 파일 v3 (파생 캐시 제외 + 맵 레이어 압축 + `seed`)** — **W2-0 개정: 현재 버전은 v4(`WLD-85`) — 형식은 아래 v3 규칙 + 파생 캐시 `map.buildingIdByTile` 제외 + 구조물 4레이어(`wire` 포함) 희소 Record + v4 필드.** `serializeWorld(world) = { schemaVersion: 3, world: SavedWorld }`. `SavedWorld` = `WorldState`에서 **파생 캐시 3종**(`nav`, `map.roomIdByTile`, `map.rooms`)을 빼고, `map.terrain`·`map.objects`는 **RLE**, `map.structures.{building,floor,roof}`는 **희소 Record**로 바꾼 것이다. 나머지 필드(`seed`, `map.gridDirty` 포함)는 값 그대로다. `CURRENT_SCHEMA_VERSION = 3`.
   - **RLE(`RleLayer`)** = `{ values, runs }`: row-major 순서로 `values[k]`를 `runs[k]`번 반복. 정규형: `values.length = runs.length`, 모든 run은 정수 `≥ 1`, 인접 값은 항상 다르다(`!==` — `null` 연속도 1 run), run 합 = `width × height`. `encodeRle([]) = { values: [], runs: [] }`.
   - **희소 레이어(`SparseLayer`)** = `{ "<타일 인덱스>": 구조물 ID }`를 `null`이 아닌 칸만, 타일 인덱스 오름차순으로 기록한다.
   - **예산:** 160×120 맵(`MAP-01`) 세이브 JSON **150KB 이하** — 후반 기지 기준(해치 주변 50×50: 6칸 격자 벽·문 + 바닥 + 지붕 전면, 정착민 8명, 바닥 아이템 60묶음). 실측(PR-D 본문 표): 새 맵 약 48KB, 후반 기지 약 110KB. v2 형식이었다면 160×120 새 맵만으로 약 554KB(500KB 초과)라 레이어를 압축한다.
@@ -179,6 +208,8 @@
   - 출처: `ARCH-13`, `해석(PR-B)`(config 주입 — `nav`·방 판정이 설정에 의존), PR #11 Antigravity 독립 검수(1주차 v1 세이브 `ruinClusterByTile` 백필 · 손상 맵 `invalidSave` · 변환 결과 버전 `N+1`), `해석(PR-B 검수 반영)`(8방향 성분 · 최소 타일 인덱스 순 id), 디렉터 지시(PR-D `🔴1 A`: `v1 → v2 → v3` 체인 유지 · 실세이브 회귀), `해석(PR-D)`(`combat` 스트림으로 시드 복원 · 디코딩 시점 검증 · 비정규 RLE 허용) · 상태: 구현 (`migrateSave`, `decodeRle`, `deserializeSave`)
 - **`WLD-83` 왕복 결정론** — 임의 틱의 월드를 직렬화 → JSON 왕복 → 역직렬화한 뒤 같은 명령으로 진행하면 원본 진행과 상태·이벤트가 100% 같다. `WLD-70` 6단계 재생성으로 `stepWorld`가 만든 월드는 틱 경계에서 캐시가 항상 최신이므로, 캐시를 다시 만든 복원 월드는 원본과 **깊은 동등**(`toEqual`)이다 — 맵 변경 직후 틱에 저장해도 같다. 구 버전(v1·v2) 실세이브도 v3로 올린 뒤 다시 저장·불러오기해 같은 진행을 보장한다.
   - 출처: `ARCH-13`, 사용자 지시, 디렉터 지시(PR-D: 1주차 v1 + 1.5주차 v2 실세이브 왕복·마이그레이션·틱 진행 회귀) · 상태: 구현 (`serializeWorld`, `deserializeSave`)
+- **`WLD-85` 세이브 v4 · `v3 → v4` 마이그레이션 (W2-0)** — `CURRENT_SCHEMA_VERSION = 4`. `serializeWorld` = `{ schemaVersion: 4, world }`(`WLD-81` 형식 + 맵 파생 캐시 `buildingIdByTile` 제외 + `wire` 포함 4레이어 희소 + 새 필드 `dirtyFlags`·`buildingsById`·`nextBuildingSeq`·`zonesById`·`nextZoneSeq`·청사진 `rotation`·`itemKind`/`freshness`·`storageFreshness`·`nextEventSeq`·`eventLog`). **v3 → v4** (`WLD-84` `fillSaveDefaults`로만 채움, 입력 불변): `world`·`world.map`·`map.structures`·`map.blueprints`·`world.items`·`world.carryById`가 평범한 객체가 아니면 `invalidSave` → ① `dirtyFlags`가 없으면 `{ nav: g, room: g, power: g }`(`g = gridDirty === true`), `gridDirty` 삭제 ② `structures.wire = {}` ③ 맵 기본값 `buildingsById {}`·`nextBuildingSeq 1`·`zonesById {}`·`nextZoneSeq 1` ④ 청사진마다 `rotation 0` ⑤ 바닥 아이템·들고 있는 묶음마다 `itemKind` 없으면 `resource` 값으로 옮기고 `resource` 삭제, `freshness null` ⑥ 월드 기본값 `storageFreshness {}`·`nextEventSeq 1`·`eventLog []`. `v2 → v3`은 1주차 3레이어(`building`·`floor`·`roof`)만 다룬다. **로드:** 4레이어 디코딩, `buildingsById`·`zonesById`가 평범한 객체가 아니면 `invalidSave`, `buildingIdByTile = computeBuildingIdByTile`(`MAP-52`, 손상 시 `invalidSave`) → 방·이동 그래프 재계산. **예산:** 160×120 후반 기지 + W2-0 요소(설비 20기·구역 3개·전선 60칸·식량 묶음·이벤트 200건 기록장) 세이브 JSON **150KB 이하**(실측: PR 본문 표).
+  - 출처: 디렉터 W2-0 지시(Save v4·안전 백필·v1/v2/v3 실세이브 회귀·150KB·`WLD-83` 왕복), `해석(W2-0)`(백필 = 기본값 채우기 도우미, `gridDirty` → 3깃발 동일 값, 1.5주차 v3 실세이브 픽스처 = PR-D 릴리스 코드로 생성) · 상태: 구현 (`serializeWorld`, `migrateSave`, `deserializeSave`)
 - **`WLD-84` 구 세이브 기본값 채우기 표준 · 새 난수 스트림 파생** — 구 세이브에 없는 필드는 마이그레이션마다 임의 코드로 채우지 않고 **표준 도우미** `fillSaveDefaults(value, defaults)`로 채운다: `value`의 얕은 복사본에서 `defaults`의 키 중 `value`에 없거나 값이 `undefined`인 키만 기본값을 넣는다(`null`·`0`·`false`·객체 등 기존 값 유지, 깊은 병합 없음, 입력 불변). **새 난수 스트림 규칙:** 앞으로 `RNG_STREAM_IDS`에 스트림이 추가되면, 그 스트림이 없는 구 세이브는 로드 시 저장된 `world.seed`에서 `createRngStreams(seed)[id]`(소비 전 처음 상태)로 결정론적으로 파생한다(`WLD-82` 체인 이후 공통 정규화). 이미 있는 스트림(소비된 `mapGen` 등)은 절대 다시 만들지 않는다.
   - 출처: 디렉터 지시(PR-D `🔴1 A`: 기본값 채우기 마이그레이션 도우미 표준화 · 새 스트림 `seed` 파생), `해석(PR-D)`(얕은 채우기 · `undefined` = 없음 취급 · 처음 상태로 파생) · 상태: 구현 (`fillSaveDefaults`, `migrateSave`)
 
@@ -224,7 +255,11 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 기본 우선순위 | `[T 3]` | 3 | 1~4 | `workConfig.defaultPriority` | 해석 |
 | 시작 스킬 레벨 | `[T 3~6]` | | 레벨 | `workConfig.startingSkillLevel` | 해석(`OQ-104` 스트림) |
 | 작업 열 순서 | `[F]` | 11종 | — | `workConfig.workTypeOrder` | `GDD §2-5` |
-| 세이브 크기 예산 | 디렉터 확정 | 150 | KB (JSON) | — (테스트 상수) | `WLD-81`, 후반 기지 기준(PR-D) |
+| 세이브 크기 예산 | 디렉터 확정 | 150 | KB (JSON) | — (테스트 상수) | `WLD-81`, 후반 기지 기준(PR-D) · W2-0 기지(설비·구역·기록장 포함, `WLD-85`) |
+| 매시 버킷 오프셋 (전력 / 온도 / 식량 / 욕구·무드 / 스토리텔러) | 디렉터 W2-0 `[T]` | 0 / 75 / 150 / 225 / 300 | 틱 (375틱 안) | `worldConfig.hourlyOffsets` | `WLD-17` |
+| 기록장 최대 건수 / 보존 시간 | 디렉터 W2-0 `[T]` | 200 / 24 | 건 / 게임시간 (= 9,000틱) | `worldConfig.eventLog.maxEntries/maxAgeHours` | `WLD-19` |
+| 묶음 상한 (원자재·식재료 / 식사·보존식) | `[T]` 임시값 | 75 / 10 | 개 | `itemConfig.items.<id>.maxStack` | `WLD-91`, `OQ-126` 확정 시 교체 |
+| 보존 수명 그룹 (조리식 / 벼·고구마·베리 / 보존식·원자재) | GDD 확정 | short(3일) / long(20일) / none | — | `itemConfig.items.<id>.spoilageGroup` | `WLD-91`, GDD 조각 ④ (일수는 `W2-2` config) |
 
 ## 7. 난수 사용처 (`ARCH-05`)
 
@@ -233,7 +268,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 맵 생성 전체 | [`map.md`](map.md) §7 | | `mapGen` | 월드 생성 시 | `MAP-04` |
 | 시작 정착민 스킬 | 3~6 | 정수 균등 | `mapGen` | 월드 생성 시 정착민·스킬 순 1회씩 | `WLD-20` |
 
-- 1주차 틱 진행(이동·작업·운반)은 난수를 쓰지 않는다. `combat`·`storyteller`·`wildlife`·`social` 스트림은 생성만 하고 소비하지 않는다(그래서 v2 → v3 마이그레이션이 `combat` 상태에서 월드 시드를 정확히 복원한다 — `WLD-82`). 이 중 하나를 처음 소비하는 PR은 `WLD-82` 시드 복원식의 전제(“v1·v2 세이브 = 미소비”)가 바뀌지 않는지 확인한다(이미 저장된 v1·v2 파일만 대상이므로 영향 없음).
+- 1주차 틱 진행(이동·작업·운반)과 W2-0 인프라(이벤트 번호·기록장·설비·구역·입고)는 난수를 쓰지 않는다. `combat`·`storyteller`·`wildlife`·`social` 스트림은 생성만 하고 소비하지 않는다(그래서 v2 → v3 마이그레이션이 `combat` 상태에서 월드 시드를 정확히 복원한다 — `WLD-82`). 이 중 하나를 처음 소비하는 PR은 `WLD-82` 시드 복원식의 전제(“v1·v2 세이브 = 미소비”)가 바뀌지 않는지 확인한다(이미 저장된 v1·v2 파일만 대상이므로 영향 없음).
 - 구 세이브에 없는 새 스트림은 로드 시 `createRngStreams(world.seed)`의 처음 상태로 파생한다(`WLD-84`).
 
 ## 8. 엣지케이스
@@ -296,7 +331,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` | ✅ 커버 |
 | `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 the seed is stored uint32-normalized and recreates every unconsumed stream` | ✅ 커버 |
 | `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 map, then colonist skills (colonist order x SKILL_IDS order) come from the mapGen stream` | ✅ 커버 |
-| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 deterministic per seed, plain JSON` | ✅ 커버 |
+| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20/80 deterministic per seed; the saved state is plain JSON` | ✅ 커버 |
 | `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 spawnColonist adds one id to every table` | ✅ 커버 |
 | `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 removeColonist leaves no ghost data and releases its reservation` | ✅ 커버 |
 | `WLD-22` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-22 colonist tile = floor of the continuous position` | ✅ 커버 |
@@ -347,29 +382,67 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-70 a world that enters a tick dirty is rebuilt in stage 2` | ✅ 커버 |
 | `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
 | `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-71 cancelling a blueprint drops its delivered resources on its tile` | ✅ 커버 |
-| `WLD-80` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
-| `WLD-81` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-81 serializeWorld v3: caches dropped, terrain / objects run-length encoded, structures sparse, the rest unchanged` | ✅ 커버 |
-| `WLD-81` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-81 encodeRle is canonical; WLD-82 decodeRle inverts it and accepts non-canonical runs` | ✅ 커버 |
-| `WLD-81` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-81 160x120 save JSON stays within the 150KB budget (fresh map and a late-game base)` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 decodeRle rejects malformed layers with invalidSave` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 migrateSave rejects invalid and future saves` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 v1 and v2 saves (no seed) migrate along v1 -> v2 -> v3, recover the seed and load identically` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 v2 -> v3 recovers seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0 for any seed; an existing seed is kept` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 caches are rebuilt from the saved map with the given config (gridDirty kept)` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82/84 invalid seeds, rng tables and v3 layers throw invalidSave` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 a real week-1 v1 save (no ruinClusterByTile) migrates with one cluster id per 8-connected ruin component` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 a loaded week-1 v1 save supports getRuinClusterTiles and completeHarvest (tree, ruin)` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 a loaded week-1 v1 save keeps simulating until its pending chop and deconstruct complete` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 corrupted saves (no map object, unusable v1 / v2 map) throw invalidSave` | ✅ 커버 |
-| `WLD-82` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82 a real week-1.5 v2 save (128x128, no seed) migrates to v3: seed recovered, layers compacted, the rest kept` | ✅ 커버 |
-| `WLD-83` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82/83 the loaded week-1.5 v2 save round-trips through v3 and keeps simulating identically` | ✅ 커버 |
+| `WLD-80` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
+| `WLD-81` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-81/85 serializeWorld v4: caches dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged` | ✅ 커버 |
+| `WLD-81` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-81 encodeRle is canonical; WLD-82 decodeRle inverts it and accepts non-canonical runs` | ✅ 커버 |
+| `WLD-81` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-81 160x120 save JSON stays within the 150KB budget (fresh map and a late-game base)` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 decodeRle rejects malformed layers with invalidSave` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 migrateSave rejects invalid and future saves` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82/85 v1, v2 and v3 saves migrate along v1 -> v2 -> v3 -> v4, recover the seed and load identically` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 v2 -> v3 recovers seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0 for any seed; an existing seed is kept` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-80/82 JSON round trip restores an identical world` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 caches are rebuilt from the saved map with the given config (dirtyFlags kept)` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82/84 invalid seeds, rng tables and v3 layers throw invalidSave` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 a real week-1 v1 save (no ruinClusterByTile) migrates with one cluster id per 8-connected ruin component` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 a loaded week-1 v1 save supports getRuinClusterTiles and completeHarvest (tree, ruin)` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 a loaded week-1 v1 save keeps simulating until its pending chop and deconstruct complete` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 corrupted saves (no map object, unusable v1 / v2 map) throw invalidSave` | ✅ 커버 |
+| `WLD-82` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82 a real week-1.5 v2 save (128x128, no seed) migrates to v3: seed recovered, layers compacted, the rest kept` | ✅ 커버 |
+| `WLD-83` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82/83 the loaded week-1.5 v2 save round-trips through v3 and keeps simulating identically` | ✅ 커버 |
 | `WLD-83` | `scenario.test.ts` › `week-1 integration scenario` › `WLD-83 save -> JSON -> load mid-scenario reproduces the following ticks exactly` | ✅ 커버 |
 | `WLD-83` | `scenario.test.ts` › `week-1 integration scenario` › `WLD-83 saving on the tick a structure completes still reproduces the next ticks (incl. a move command)` | ✅ 커버 |
-| `WLD-84` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-84 fillSaveDefaults fills only absent / undefined keys, shallowly, without mutating` | ✅ 커버 |
-| `WLD-84` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-84 RNG streams missing from a save are derived from the seed; present streams are kept` | ✅ 커버 |
-| `WLD-84` | `world.test.ts` › `WLD-80~84 save schema v3` › `WLD-82/84 invalid seeds, rng tables and v3 layers throw invalidSave` | ✅ 커버 |
+| `WLD-84` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-84 fillSaveDefaults fills only absent / undefined keys, shallowly, without mutating` | ✅ 커버 |
+| `WLD-84` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-84 RNG streams missing from a save are derived from the seed; present streams are kept` | ✅ 커버 |
+| `WLD-84` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82/84 invalid seeds, rng tables and v3 layers throw invalidSave` | ✅ 커버 |
 | `WLD-90` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` (시작 창고), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` (0 클램프) | ⚠ 간접 커버 |
+| `WLD-17` | `world.test.ts` › `WLD-17 staggered hourly buckets` › `WLD-17 every bucket is due exactly once per game hour, at tick = offset (mod ticksPerGameHour)` | ✅ 커버 (W2-0) |
+| `WLD-17` | `world.test.ts` › `WLD-17 staggered hourly buckets` › `WLD-17 no two buckets are due on the same tick; the answer is deterministic` | ✅ 커버 (W2-0) |
+| `WLD-17` | `world.test.ts` › `WLD-17 staggered hourly buckets` › `WLD-17 reads the offsets from config (ARCH-18)` | ✅ 커버 (W2-0) |
+| `WLD-18` | `world.test.ts` › `WLD-18/19 event ids and the event log` › `WLD-18 stage 6 numbers events from nextEventSeq in emission order (command events first) and advances it` | ✅ 커버 (W2-0) |
+| `WLD-18` | `world.test.ts` › `WLD-18/19 event ids and the event log` › `WLD-18 ids stay unique and strictly increasing over a long run, while paused and across skipped ticks` | ✅ 커버 (W2-0) |
+| `WLD-19` | `world.test.ts` › `WLD-18/19 event ids and the event log` › `WLD-19 stepWorld appends the numbered events to eventLog; an idle tick keeps the same log` | ✅ 커버 (W2-0) |
+| `WLD-19` | `world.test.ts` › `WLD-18/19 event ids and the event log` › `WLD-19 appendEventLog keeps events younger than maxAgeHours x ticksPerGameHour, then the last maxEntries` | ✅ 커버 (W2-0) |
+| `WLD-19` | `world.test.ts` › `WLD-18/19 event ids and the event log` › `WLD-19 a long run keeps the log within maxEntries and the age window (pruning at stage 6)` | ✅ 커버 (W2-0) |
+| `WLD-33` | `world.test.ts` › `WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)` › `WLD-33 an impassable building pushes colonists / items on its footprint to the nearest access tile (ties: lowest index)` | ✅ 커버 (W2-0) |
+| `WLD-41` | `world.test.ts` › `WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)` › `WLD-41/49/50/53 colonists deliver and build a 2x2 building from tiles around its footprint; caches rebuilt that tick` | ✅ 커버 (W2-0) |
+| `WLD-47` | `world.test.ts` › `WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)` › `WLD-47/53 demolishing a building: designate any footprint tile, colonists remove it and the refund drops at the anchor` | ✅ 커버 (W2-0) |
+| `WLD-53` | `world.test.ts` › `WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)` › `WLD-53 placeBuilding: blueprintPlaced at the anchor; a rejected building reports buildingRejected with its reason` | ✅ 커버 (W2-0) |
+| `WLD-53` | `world.test.ts` › `WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)` › `WLD-71/53 cancelling a building blueprint from any footprint tile refunds its deliveries at the anchor` | ✅ 커버 (W2-0) |
+| `WLD-54` | `world.test.ts` › `WLD-54 zone commands` › `WLD-54 createZone / addZoneTiles / removeZoneTiles / deleteZone; tile rejections as zoneTileRejected` | ✅ 커버 (W2-0) |
+| `WLD-54` | `world.test.ts` › `WLD-54 zone commands` › `WLD-54 invalid settings and unknown zones are rejected as commands and change nothing` | ✅ 커버 (W2-0) |
+| `WLD-72` | `world.test.ts` › `WLD-70/72 selective cache rebuild (dirty flags)` › `WLD-72 only the caches whose flag is on are rebuilt; every flag is cleared` | ✅ 커버 (W2-0) |
+| `WLD-72` | `world.test.ts` › `WLD-70/72 selective cache rebuild (dirty flags)` › `WLD-72 a completed roof rebuilds only rooms; a completed wire rebuilds nothing; a floor rebuilds only nav` | ✅ 커버 (W2-0) |
+| `WLD-73` | `world.test.ts` › `WLD-73 typed-array nav cache` › `WLD-73 nav = Uint8Array passable (MAP-30), Float32Array 1 / tileSpeed, Int32Array regions (PTH-06)` | ✅ 커버 (W2-0) |
+| `WLD-85` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-81/85 160x120 W2-0 base (late base + 20 buildings, 3 zones, wires, food, a full 200-event log) stays within 150KB` | ✅ 커버 (W2-0) |
+| `WLD-85` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-85 buildings, zones, wires, freshness and the event log survive a save round trip; caches are rebuilt` | ✅ 커버 (W2-0) |
+| `WLD-85` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-85 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v4 exactly as the WLD-85 oracle says` | ✅ 커버 (W2-0) |
+| `WLD-85` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-83/85 the loaded v3 save round-trips through v4 and keeps simulating identically (work completes)` | ✅ 커버 (W2-0) |
+| `WLD-85` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-85 v3 -> v4 keeps fields that are already present (fillSaveDefaults) and rejects unusable v3 worlds` | ✅ 커버 (W2-0) |
+| `WLD-85` | `world.test.ts` › `WLD-80~85 save schema v4` › `WLD-82/85 v1, v2 and v3 saves migrate along v1 -> v2 -> v3 -> v4, recover the seed and load identically` | ✅ 커버 (W2-0) |
+| `WLD-93` | `world.test.ts` › `WLD-93/94 item kinds, freshness and the shelter storage` › `WLD-93 harvest drops item stacks with initial freshness (materials: null)` | ✅ 커버 (W2-0) |
+| `WLD-94` | `world.test.ts` › `WLD-93/94 item kinds, freshness and the shelter storage` › `WLD-94 depositToStorage: materials add counts; perishables also keep a count-weighted freshness` | ✅ 커버 (W2-0) |
+| `WLD-94` | `world.test.ts` › `WLD-93/94 item kinds, freshness and the shelter storage` › `WLD-48/93/94 a perishable ground stack is hauled into the shelter with its freshness` | ✅ 커버 (W2-0) |
+| `WLD-91` | `items.test.ts` › `WLD-91 item registry (config spec values)` › `WLD-91 covers every id: the 4 week-1 materials (= ResourceId, same order) + 6 week-2 foods` | ✅ 커버 (W2-0) |
+| `WLD-91` | `items.test.ts` › `WLD-91 item registry (config spec values)` › `GDD 조각 ④ / OQ-123: categories and shelf-life groups` | ✅ 커버 (W2-0) |
+| `WLD-91` | `items.test.ts` › `WLD-91/93 perishability and initial freshness` › `WLD-91 perishable iff spoilageGroup !== none; WLD-93 new stacks start at freshness 1 (perishable) or null` | ✅ 커버 (W2-0) |
+| `WLD-91` | `items.test.ts` › `WLD-91/93 perishability and initial freshness` › `reads the registry, not the id (ARCH-18)` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 same kind into a stack: amounts add, freshness = count-weighted average` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 into an empty slot (null target): the incoming stack as is` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 non-perishable kinds keep freshness null` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 only what fits under maxStack moves; the rest overflows with the incoming freshness` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 a full (or over-full) target moves nothing and returns the same target object` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 never mutates its inputs and is deterministic` | ✅ 커버 (W2-0) |
+| `WLD-92` | `items.test.ts` › `WLD-92 stack merge (count-weighted freshness, maxStack overflow)` › `WLD-92 invalid stacks throw RangeError(invalidStack)` | ✅ 커버 (W2-0) |
 
 **설정·아키텍처 테스트**
 
@@ -378,6 +451,8 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `[F]` | `world.test.ts` › `config spec values` › `[F] world & work values` | ✅ 커버 |
 | `[T]` | `world.test.ts` › `config spec values` › `[T] initial values (Claude proposal, 2026-11-30)` | ✅ 커버 |
 | 디렉터 확정 | `world.test.ts` › `config spec values` › `WLD-16 calendar (director decision PR-D, 2026-12-02): [F] 24 game hours per day, [T] day 1 starts at 06:00` | ✅ 커버 |
+| 디렉터 W2-0 `[T]` | `world.test.ts` › `config spec values` › `[T] W2-0 hourly bucket offsets and event log retention (director W2-0 table, 2026-12-02)` | ✅ 커버 |
+| `[T]` W2-0 | `items.test.ts` › `WLD-91 item registry (config spec values)` › `[T] maxStack (Claude proposal 2026-12-02, OQ-126 may replace): materials / raw foods 75, meals / preserved 10` | ✅ 커버 |
 | `OQ-105` | `world.test.ts` › `config spec values` › `OQ-105 work speed table = 0.20 + 0.16 x level (11 entries)` | ✅ 커버 |
 | `ARCH-03` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `ARCH-03 an idle tick keeps unchanged tables by reference` | ✅ 커버 |
 | `계약` | `world.test.ts` › `world module surface` › `implements the WorldApi contract` | ✅ 커버 |
@@ -391,4 +466,6 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 항목 | 요약 | 영향 규칙 |
 |---|---|---|
 | `[T]` 초기값 | 시작 창고량·운반 용량·시작 스킬 범위·기본 우선순위 — 디렉터 확정 대기 | `WLD-20`, `WLD-44`, `WLD-90` |
+| `OQ-126` | 창고 구역 필터 단위·1칸 묶음 상한·해치 자동 이송 — `W2-2` 착수 전 결정. W2-0은 `maxStack` 임시값·유연 필터 계약·병합 유틸만 | `WLD-91`, `WLD-92`, `WLD-94`, `MAP-60` |
+| `causeId` 생산자 | W2-0은 필드만 — 원인 사슬을 붙이는 첫 도메인은 `W2-1`(정전 → 설비 정지) | `WLD-18` |
 | 작업 우선순위 변경 명령 | 1주차는 기본값 고정, 2주차 `AI` 명세에서 `SetWorkPriority`. 작업 자동 최적화는 4주차로 이관(2026-12-02 2주차 절단선) | `WLD-42` |

@@ -32,14 +32,22 @@ export function Hub(props: {
             <button
               key={p}
               type="button"
-              className={p === props.page ? 'hub-page active' : 'hub-page'}
+              data-hub-page={p}
+              aria-pressed={p === effectivePage}
+              className={p === effectivePage ? 'hub-page active' : 'hub-page'}
               onClick={() => props.onPage(p)}
             >
               <Icon id={p === 'save' ? 'save' : 'debug'} size={20} />
               <span className="hub-page-label">{KO.hub.systemPages[p].label}</span>
             </button>
           ))}
-          <button type="button" className="hub-close" aria-label={KO.app.close} onClick={props.onClose}>
+          <button
+            type="button"
+            className="hub-close"
+            data-hub-close="true"
+            aria-label={KO.app.close}
+            onClick={props.onClose}
+          >
             <Icon id="close" size={24} />
           </button>
         </div>

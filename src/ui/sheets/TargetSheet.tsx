@@ -97,17 +97,28 @@ export function TargetSheet(props: {
       </div>
       <div className="target-sheet-verbs">
         {model.designated ? (
-          <button type="button" className="sheet-button" onClick={() => props.onObjectAction(model, 'cancel')}>
+          <button
+            type="button"
+            data-sheet-verb="cancel"
+            className="sheet-button"
+            onClick={() => props.onObjectAction(model, 'cancel')}
+          >
             {KO.objectSheet.cancel}
           </button>
         ) : (
-          <button type="button" className="sheet-button" onClick={() => props.onObjectAction(model, 'designate')}>
+          <button
+            type="button"
+            data-sheet-verb="designate"
+            className="sheet-button"
+            onClick={() => props.onObjectAction(model, 'designate')}
+          >
             {KO.tools[model.designation].label}
           </button>
         )}
         {model.clusterTiles.length >= 2 ? (
           <button
             type="button"
+            data-sheet-verb="designateCluster"
             className="sheet-button"
             disabled={model.clusterOpenTiles.length === 0}
             onClick={() => props.onObjectAction(model, 'designateCluster')}

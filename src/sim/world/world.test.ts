@@ -1082,10 +1082,11 @@ describe('WLD-80~84 save schema v3', () => {
     expect([W0.map.width, W0.map.height]).toEqual([cfg.map.width, cfg.map.height]);
     const base = lateBase();
     const counts = (['building', 'floor', 'roof'] as const).map((layer) => base.map.structures[layer].filter((s) => s !== null).length);
-    // The late base really is big: > 2,000 floor and roof tiles, hundreds of walls, 8 colonists.
+    // The late base really is big (natural-object tiles skipped): ~600 walls / doors, > 1,000 floors,
+    // > 1,500 roofs, 8 colonists (seed 20261130: 597 / 1,264 / 1,861).
     expect(counts[0]).toBeGreaterThan(500);
-    expect(counts[1]).toBeGreaterThan(1500);
-    expect(counts[2]).toBeGreaterThan(2000);
+    expect(counts[1]).toBeGreaterThan(1000);
+    expect(counts[2]).toBeGreaterThan(1500);
     expect(base.colonistIds).toHaveLength(8);
     for (const w of [W0, busy(), base]) {
       const text = JSON.stringify(serializeWorld(w));

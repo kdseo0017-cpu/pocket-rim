@@ -4,7 +4,7 @@ import { WORK_CONFIG } from '../../data/workConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../../data/worldConfig';
 import { createHealthState, evaluateHealth, getCapacities } from '../health';
 import type { BodyPartId } from '../health';
-import { blueprintKey, computeRooms, generateMap, getTileSpeed, toIndex, toTilePos } from '../map';
+import { blueprintKey, completeHarvest, computeRooms, generateMap, getRuinClusterTiles, getTileSpeed, toIndex, toTilePos } from '../map';
 import type { MapState, ResourceId, StructureKind, TileIndex, TilePos } from '../map';
 import { createRngStreams, nextInt } from '../rng';
 import * as worldModule from './index';
@@ -23,6 +23,14 @@ import {
 } from './index';
 import { CURRENT_SCHEMA_VERSION, SKILL_IDS, WORK_TYPE_IDS } from './types';
 import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldApi, WorldState } from './types';
+/**
+ * A real week-1 save (ARCH-13 regression, PR #11 independent review): `JSON.stringify(serializeWorld(w))` written by
+ * the week-1 release code (commit f4aa9f6 = PR #9 merge: schema v1, 56x56 map, caches included, no
+ * `map.ruinClusterByTile`) for `createWorld(20261130)` + `designateHarvest` deconstruct (one tile of a 2-tile ruin
+ * piece) and chop (nearest reachable tree) at tick 0, saved at tick 31 with both designations still pending.
+ * Keep it byte-for-byte; never regenerate it with current code.
+ */
+import WEEK1_V1_SAVE from './fixtures/week1-v1-save.json';
 
 // ---------------------------------------------------------------------------
 // Test helpers (state construction / driving only — no implementation logic)
@@ -633,7 +641,7 @@ describe('WLD-45~50 work loop', () => {
     expect(r.world.items).toEqual({});
   });
 
-  it('WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick', () => {
+  it('WLD-49/50/70 deliver -> build -> structure completed -> caches rebuilt at the end of the same tick', () => {
     const t = at(2, 0);
     const r = runUntil(
       W0,
@@ -646,12 +654,41 @@ describe('WLD-45~50 work loop', () => {
     expect(r.world.map.blueprints).toEqual({});
     expect(r.world.storage.stone).toBe(WORLD_CONFIG.startingStorage.stone - WALL_STONE);
     expect(r.world.reservations).toEqual({});
-    expect(r.world.map.gridDirty).toBe(true);
-    const next = step(r.world).world;
+    // WLD-70 stage 6: the completing tick already returns a clean world with fresh caches.
+    expect(r.world.map.gridDirty).toBe(false);
+    expect(r.world.nav.passable[idxOf(t)]).toBe(false);
+    expect(r.world.nav.regionByTile[idxOf(t)]).toBe(-1);
+    expect(r.world.nav).toEqual(buildNav(r.world.map, cfg));
+    const rooms = computeRooms(r.world.map, cfg.map, cfg.build);
+    expect(r.world.map.roomIdByTile).toEqual(rooms.roomIdByTile);
+    expect(r.world.map.rooms).toEqual(rooms.rooms);
+  });
+
+  it('WLD-70 a world that enters a tick dirty is rebuilt in stage 2', () => {
+    const t = at(2, 0);
+    const dirty = withBuilt(W0, 'wall', [t], true);
+    expect(dirty.nav.passable[idxOf(t)]).toBe(true);
+    const next = step(dirty).world;
     expect(next.map.gridDirty).toBe(false);
     expect(next.nav.passable[idxOf(t)]).toBe(false);
-    expect(next.nav.regionByTile[idxOf(t)]).toBe(-1);
     expect(next.nav).toEqual(buildNav(next.map, cfg));
+  });
+
+  it('WLD-70 stepWorld never returns a dirty world once a tick was simulated (harvest + build loop)', () => {
+    const tree = nearestTree(W0.map);
+    let w = W0;
+    let sawCompletion = false;
+    for (let i = 0; i < 1500; i++) {
+      const r = step(w, i === 0 ? [
+        { type: 'designateHarvest', designation: 'chop', tiles: [tree] },
+        { type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] },
+      ] : []);
+      w = r.world;
+      if (r.events.some((e) => e.kind === 'harvestCompleted' || e.kind === 'structureCompleted')) sawCompletion = true;
+      expect(w.map.gridDirty).toBe(false);
+    }
+    expect(sawCompletion).toBe(true);
+    expect(w.nav).toEqual(buildNav(w.map, cfg));
   });
 });
 
@@ -843,12 +880,34 @@ describe('WLD-60 bleeding', () => {
   });
 });
 
-describe('WLD-80~83 save schema v1', () => {
-  it('WLD-81 serializeWorld wraps the world with schemaVersion 1', () => {
+describe('WLD-80~83 save schema v2', () => {
+  /** Director budget for one save (PR-B, 2026-12-01): serialized JSON <= 500KB. */
+  const SAVE_BUDGET_BYTES = 500_000;
+  const busy = (): WorldState => run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
+
+  it('WLD-81 serializeWorld v2 drops exactly the derived caches', () => {
     const save = serializeWorld(W0);
-    expect(CURRENT_SCHEMA_VERSION).toBe(1);
-    expect(save.schemaVersion).toBe(1);
-    expect(save.world).toEqual(W0);
+    expect(CURRENT_SCHEMA_VERSION).toBe(2);
+    expect(save.schemaVersion).toBe(2);
+    const expected = JSON.parse(JSON.stringify(W0)) as Record<string, unknown> & { map: Record<string, unknown> };
+    delete expected.nav;
+    delete expected.map.roomIdByTile;
+    delete expected.map.rooms;
+    expect(save.world).toEqual(expected);
+    expect('nav' in save.world).toBe(false);
+    expect('roomIdByTile' in save.world.map).toBe(false);
+    expect('rooms' in save.world.map).toBe(false);
+    // Pure: the input still has its caches.
+    expect(W0.nav).toEqual(buildNav(W0.map, cfg));
+  });
+
+  it('WLD-81 save JSON stays within the 500KB budget', () => {
+    for (const w of [W0, busy()]) {
+      const json = JSON.stringify(serializeWorld(w));
+      expect(/^[\x20-\x7e]*$/.test(json)).toBe(true); // ASCII only -> string length = UTF-8 bytes
+      const bytes = json.length;
+      expect(bytes).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    }
   });
 
   it('WLD-82 migrateSave rejects invalid and future saves', () => {
@@ -858,10 +917,174 @@ describe('WLD-80~83 save schema v1', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
+  it('WLD-82 a v1 save (caches included) migrates to v2 and loads identically', () => {
+    const w = busy();
+    const v1: unknown = JSON.parse(JSON.stringify({ schemaVersion: 1, world: w }));
+    expect(migrateSave(v1)).toEqual(JSON.parse(JSON.stringify(serializeWorld(w))));
+    expect(deserializeSave(v1, cfg)).toEqual(w);
+  });
+
   it('WLD-80/82 JSON round trip restores an identical world', () => {
-    const busy = run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
-    const raw: unknown = JSON.parse(JSON.stringify(serializeWorld(busy)));
-    expect(migrateSave(raw)).toEqual(serializeWorld(busy));
-    expect(deserializeSave(raw)).toEqual(busy);
+    const w = busy();
+    const raw: unknown = JSON.parse(JSON.stringify(serializeWorld(w)));
+    expect(migrateSave(raw)).toEqual(serializeWorld(w));
+    expect(deserializeSave(raw, cfg)).toEqual(w);
+  });
+
+  it('WLD-82 caches are rebuilt from the saved map with the given config (gridDirty kept)', () => {
+    const dirty = withBuilt(W0, 'wall', [at(2, 0)], true);
+    const restored = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(dirty))), cfg);
+    expect(restored.map.gridDirty).toBe(true);
+    expect(restored.nav).toEqual(buildNav(dirty.map, cfg));
+    const rooms = computeRooms(dirty.map, cfg.map, cfg.build);
+    expect(restored.map.roomIdByTile).toEqual(rooms.roomIdByTile);
+    expect(restored.map.rooms).toEqual(rooms.rooms);
+  });
+
+  // --- Real week-1 v1 save (WLD-82 ruinClusterByTile backfill) -------------------------------------------------
+
+  type JsonRecord = Record<string, unknown>;
+  /** A fresh deep copy of the week-1 save file, as untyped JSON. */
+  const week1Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
+    JSON.parse(JSON.stringify(WEEK1_V1_SAVE)) as { schemaVersion: number; world: JsonRecord & { map: JsonRecord } };
+  /** The week-1 save with fields of its map replaced. */
+  const week1SaveWithMap = (patch: JsonRecord): unknown => {
+    const raw = week1Save();
+    return { ...raw, world: { ...raw.world, map: { ...raw.world.map, ...patch } } };
+  };
+  const V1_MAP = week1Save().world.map as unknown as Omit<MapState, 'ruinClusterByTile'>;
+  const V1_RUINS: readonly TileIndex[] = V1_MAP.objects.flatMap((o, i) => (o === 'ruin' ? [i] : []));
+  const chebyshev = (a: TileIndex, b: TileIndex): number => {
+    const pa = toTilePos(V1_MAP.width, a);
+    const pb = toTilePos(V1_MAP.width, b);
+    return Math.max(Math.abs(pa.x - pb.x), Math.abs(pa.y - pb.y));
+  };
+  const ascending = (tiles: readonly number[]): number[] => [...tiles].sort((a, b) => a - b);
+  const pendingTile = (map: MapState, kind: 'chop' | 'deconstruct'): TileIndex =>
+    must(Object.values(map.designations).find((d) => d.kind === kind)).tile;
+
+  it('WLD-82 a real week-1 v1 save (no ruinClusterByTile) migrates with one cluster id per 8-connected ruin component', () => {
+    // The fixture really is a week-1 save.
+    const raw = week1Save();
+    expect(raw.schemaVersion).toBe(1);
+    expect(V1_MAP.width * V1_MAP.height).toBe(V1_MAP.objects.length);
+    expect('ruinClusterByTile' in raw.world.map).toBe(false);
+    expect('nav' in raw.world && 'roomIdByTile' in raw.world.map && 'rooms' in raw.world.map).toBe(true);
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week1Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect('nav' in save.world).toBe(false);
+    expect('roomIdByTile' in save.world.map).toBe(false);
+    expect('rooms' in save.world.map).toBe(false);
+
+    // Everything except the dropped caches and the backfilled ruinClusterByTile is the saved value.
+    const byTile = save.world.map.ruinClusterByTile;
+    const expectedWorld: JsonRecord = { ...raw.world };
+    delete expectedWorld.nav;
+    const expectedMap: JsonRecord = { ...raw.world.map, ruinClusterByTile: byTile };
+    delete expectedMap.roomIdByTile;
+    delete expectedMap.rooms;
+    expect(save.world).toEqual({ ...expectedWorld, map: expectedMap });
+
+    // MAP-08 invariant: keys = exactly the ruin tiles.
+    expect(V1_RUINS.length).toBeGreaterThan(0);
+    expect(ascending(Object.keys(byTile).map(Number))).toEqual(V1_RUINS);
+    // 8-adjacent ruin tiles share an id.
+    for (const a of V1_RUINS) {
+      for (const b of V1_RUINS) {
+        if (chebyshev(a, b) === 1) expect(byTile[String(a)], `${a}~${b}`).toBe(byTile[String(b)]);
+      }
+    }
+    // Ids are 0, 1, 2, ... by first appearance in ascending tile order (= each component's smallest tile).
+    let nextId = 0;
+    for (const i of V1_RUINS) {
+      const id = must(byTile[String(i)]);
+      if (id === nextId) nextId++;
+      else expect(id).toBeLessThan(nextId);
+    }
+    // Known answer for this fixture (components counted independently of the implementation): 25 tiles, 10 clusters.
+    const sizes = Array.from({ length: nextId }, (_, id) => V1_RUINS.filter((i) => byTile[String(i)] === id).length);
+    expect(sizes).toEqual([4, 2, 4, 2, 1, 4, 2, 2, 2, 2]);
+
+    // A ruinClusterByTile that is not a plain object is backfilled the same way.
+    for (const broken of [null, [], 3]) {
+      expect(migrateSave(week1SaveWithMap({ ruinClusterByTile: broken })).world.map.ruinClusterByTile).toEqual(byTile);
+    }
+  });
+
+  it('WLD-82 a loaded week-1 v1 save supports getRuinClusterTiles and completeHarvest (tree, ruin)', () => {
+    const w = deserializeSave(week1Save(), cfg);
+    const map = w.map;
+    expect(map.width).toBe(V1_MAP.width);
+    expect(w.nav).toEqual(buildNav(map, cfg));
+    const rooms = computeRooms(map, cfg.map, cfg.build);
+    expect(map.roomIdByTile).toEqual(rooms.roomIdByTile);
+    expect(map.rooms).toEqual(rooms.rooms);
+
+    const ruinTile = pendingTile(map, 'deconstruct');
+    const treeTile = pendingTile(map, 'chop');
+    expect(map.objects[ruinTile]).toBe('ruin');
+    expect(map.objects[treeTile]).toBe('tree');
+
+    // MAP-15 on the backfilled clusters.
+    const cluster = getRuinClusterTiles(map, ruinTile);
+    expect(cluster).toContain(ruinTile);
+    expect(cluster.length).toBeGreaterThan(1); // the fixture designates one tile of a 2-tile piece
+    expect(cluster).toEqual(ascending(cluster));
+    for (const i of cluster) expect(getRuinClusterTiles(map, i)).toEqual(cluster);
+    expect(getRuinClusterTiles(map, map.hatchIndex)).toEqual([]);
+    expect(getRuinClusterTiles(map, treeTile)).toEqual([]);
+
+    // MAP-26: chopping a tree leaves the cluster record untouched (same reference).
+    const chopped = completeHarvest(map, treeTile, cfg.map, cfg.build);
+    expect(chopped.map.objects[treeTile]).toBeNull();
+    expect(chopped.map.ruinClusterByTile).toBe(map.ruinClusterByTile);
+
+    // MAP-26: deconstructing the ruin removes only its entry; the rest of the cluster keeps the id.
+    const clusterId = must(map.ruinClusterByTile[String(ruinTile)]);
+    const cleared = completeHarvest(chopped.map, ruinTile, cfg.map, cfg.build);
+    expect(cleared.map.objects[ruinTile]).toBeNull();
+    expect(cleared.map.ruinClusterByTile[String(ruinTile)]).toBeUndefined();
+    expect(getRuinClusterTiles(cleared.map, ruinTile)).toEqual([]);
+    const rest = cluster.filter((i) => i !== ruinTile);
+    for (const i of rest) {
+      expect(cleared.map.ruinClusterByTile[String(i)]).toBe(clusterId);
+      expect(getRuinClusterTiles(cleared.map, i)).toEqual(rest);
+    }
+  });
+
+  it('WLD-82 a loaded week-1 v1 save keeps simulating until its pending chop and deconstruct complete', () => {
+    const w = deserializeSave(week1Save(), cfg);
+    expect(Object.keys(w.map.designations)).toHaveLength(2);
+    const ruinTile = pendingTile(w.map, 'deconstruct');
+
+    const r = runUntil(w, (current) => Object.keys(current.map.designations).length === 0, 3000);
+    const done = eventsOf(r.events, 'harvestCompleted').map((e) => e.payload.designation);
+    expect([...done].sort()).toEqual(['chop', 'deconstruct']);
+    expect(r.world.map.objects[ruinTile]).toBeNull();
+    const ruinsNow = r.world.map.objects.flatMap((o, i) => (o === 'ruin' ? [i] : []));
+    expect(ruinsNow).toHaveLength(V1_RUINS.length - 1);
+    expect(ascending(Object.keys(r.world.map.ruinClusterByTile).map(Number))).toEqual(ruinsNow);
+  });
+
+  it('WLD-82 corrupted saves (no map object, unusable v1 map for the backfill) throw invalidSave', () => {
+    const corrupted: unknown[] = [
+      { schemaVersion: CURRENT_SCHEMA_VERSION, world: {} },
+      { schemaVersion: CURRENT_SCHEMA_VERSION, world: { map: null } },
+      { schemaVersion: CURRENT_SCHEMA_VERSION, world: { map: 7 } },
+      { schemaVersion: CURRENT_SCHEMA_VERSION, world: { map: [] } },
+      { schemaVersion: 1, world: {} },
+      { schemaVersion: 1, world: { map: 'x' } },
+      week1SaveWithMap({ objects: null }),
+      week1SaveWithMap({ objects: [] }),
+      week1SaveWithMap({ width: 0 }),
+      week1SaveWithMap({ width: V1_MAP.width + 0.5 }),
+      week1SaveWithMap({ height: String(V1_MAP.height) }),
+    ];
+    for (const raw of corrupted) {
+      expect(() => migrateSave(raw), JSON.stringify(raw).slice(0, 80)).toThrow('invalidSave');
+      expect(() => deserializeSave(raw, cfg), JSON.stringify(raw).slice(0, 80)).toThrow('invalidSave');
+    }
   });
 });

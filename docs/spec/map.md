@@ -3,16 +3,16 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `MAP` (맵·지형·건설), `PTH` (경로탐색, §11) |
-| 상태 | **초안 (1주차, 2026-11-30)** — `[T]` 초기값은 Claude 제안, 디렉터 확정 대기 · 코드 구현 완료(Draft PR 대기) |
-| GDD 근거 | `pocket rim idea` MVP v0.9 — Block 1 (맵·지형 레이어·바위 언덕·간헐천·쉘터 해치·폐허), 3-1 (자원), 3-2 (건축·방), 3-6 (0티어 벽·문·바닥·지붕), 6-4 (56×56 층별 배열·4방향 A*), 6-5 (1주차 통과 기준) |
-| 코드 | `src/sim/map/` (계약 `types.ts`, 테스트 `map.test.ts` (47개)), `src/sim/pathfinding/` (계약 `types.ts`, 테스트 `pathfinding.test.ts` (23개)), 설정 `src/data/mapConfig.ts`, `src/data/buildConfig.ts`, `src/data/movementConfig.ts` |
+| 상태 | **개정 (1.5주차 PR-B, 2026-12-01)** — 128×128·동심원 3구역·유기적 언덕·폐허 군락·간헐천 거리 계층은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
+| GDD 근거 | `pocket rim idea` MVP v0.9 — Block 1 (맵·지형 레이어·바위 언덕·간헐천·쉘터 해치·폐허), 3-1 (자원), 3-2 (건축·방), 3-6 (0티어 벽·문·바닥·지붕), 6-4 (층별 배열·4방향 A*, 56×56 → 128×128 디렉터 개정), 6-5 (1주차 통과 기준) |
+| 코드 | `src/sim/map/` (계약 `types.ts`, 테스트 `map.test.ts`), `src/sim/pathfinding/` (계약 `types.ts`, 테스트 `pathfinding.test.ts`), 설정 `src/data/mapConfig.ts`, `src/data/buildConfig.ts`, `src/data/movementConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-106`](OPEN_QUESTIONS.md#oq-106), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-016`](OPEN_QUESTIONS.md#oq-016) |
 
 ---
 
 ## 1. 범위
 
-- **포함:** 56×56 타일 격자와 좌표, 지형 2종, 자연 오브젝트 7종 레지스트리, 시드 맵 생성(통로 폭 3칸 보장·간헐천 3개·쉘터 해치 1개), 건설 구조물 4종 레지스트리(벽·문·바닥·지붕), 청사진 배치·취소·Undo, 채굴·벌목·폐허 해체·철거 지정, 수확·완공 시 맵 변경, 통과/이동 배율 판정, 방(실내) 판정, 4방향 경로탐색(§11).
+- **포함:** 128×128 타일 격자와 좌표, 해치 기준 동심원 3구역, 지형 2종, 자연 오브젝트 7종 레지스트리, 시드 맵 생성(유기적 바위 언덕·암석 바닥 번짐·폐허 군락·거리 계층 간헐천 3개·쉘터 해치 1개·통로 폭 3칸 보장), 폐허 군락 조회, 건설 구조물 4종 레지스트리(벽·문·바닥·지붕), 청사진 배치·취소·Undo, 채굴·벌목·폐허 해체·철거 지정, 수확·완공 시 맵 변경, 통과/이동 배율 판정, 방(실내) 판정, 4방향 경로탐색(§11).
 - **제외 (다른 도메인 소관):** 누가 언제 일하는가·예약·운반·바닥 아이템·창고 → `WLD` ([`world.md`](world.md)). 온도용 실내의 열 계산 → `TMP`(2주차). 안전 구역(대피령) 실내 정의 → `ORD-4x`(`OQ-016`: 별도 정의 유지). 벽 재질 3종(목재/석재/강철)·내구도·정문 → 후속 주차.
 - **경계 입력:** `mapGen` 시드 PRNG 상태(`WLD-01`), 설정 3종.
 - **경계 출력:** `MapState`(평면 JSON), 수확 산출물(`ResourceAmounts`), 취소된 청사진의 투입 자원, 방 목록, 통과·속도 배율.
@@ -45,18 +45,19 @@
 | `MapState.blueprints[key]` | 청사진(투입 자원·작업 진척). key = `"<layer>:<i>"` | 자원 개수, 작업량 | 저장 |
 | `MapState.designations[key]` | 지정(종류·작업 진척). key = `"<i>"` | 작업량 | 저장 |
 | `MapState.ruinParts[key]` | 폐허 타일의 사전 추첨된 부품 수(> 0인 타일만) | 개 | 저장 |
-| `MapState.hatchIndex` / `geyserIndices` | 쉘터 해치 1개 / 간헐천 3개 위치 | 타일 인덱스 | 저장 |
+| `MapState.ruinClusterByTile[key]` | 폐허 타일의 군락 id(`MAP-08`, `MAP-15`). 키 = 폐허 타일 전체 | `0, 1, …` | 저장 (이 필드가 없는 1주차 v1 세이브는 로드 시 백필 — `WLD-82`) |
+| `MapState.hatchIndex` / `geyserIndices` | 쉘터 해치 1개 / 간헐천 3개 위치(근·중·원 밴드 순) | 타일 인덱스 | 저장 |
 | `MapState.lastPlacement` | 마지막 배치 명령으로 놓인 청사진 key (Undo 1단계) | — | 저장 |
 | `MapState.gridDirty` | 지형·오브젝트·구조물 변경 후 방·이동 그래프 재계산 필요 | 불리언 | 저장 |
-| `MapState.roomIdByTile` / `rooms` | 방 판정 캐시(`MAP-40`). 실외·경계 타일 = `-1` | — | 저장(Dirty 캐시) |
+| `MapState.roomIdByTile` / `rooms` | 방 판정 캐시(`MAP-40`). 실외·경계 타일 = `-1` | — | 파생(세이브 v2에서 제외, 로드 시 재계산 — `WLD-81/82`) |
 | `PathGrid` | `passable[i]`, `moveCost[i]`(진입 비용 > 0) | — | 파생(월드가 Dirty 시 재생성) |
 
 ## 4. 규칙
 
 ### 4-1. 격자와 레지스트리
 
-- **`MAP-01` 격자·좌표** — 맵은 `width × height` `[T 56 × 56]` 타일이다. 타일 `(x, y)`의 인덱스는 row-major `i = y × width + x`이고, 타일은 연속 좌표 `[x, x+1) × [y, y+1)`을 덮으며 중심은 `(x + 0.5, y + 0.5)`다. 모든 레이어는 길이 `width × height` 배열이다.
-  - 출처: `GDD §1`("56×56 기준으로 시작해 MVP 테스트 중 조정"), `GDD §6-4`, `ARCH-16` · 상태: 구현 (`toIndex`, `toTilePos`, `blueprintKey`)
+- **`MAP-01` 격자·좌표** — 맵은 `width × height` **`[T 128 × 128]`(16,384타일, 디렉터 확정 PR-B)** 타일이다. 타일 `(x, y)`의 인덱스는 row-major `i = y × width + x`이고, 타일은 연속 좌표 `[x, x+1) × [y, y+1)`을 덮으며 중심은 `(x + 0.5, y + 0.5)`다. 모든 레이어는 길이 `width × height` 배열이다.
+  - 출처: `GDD §1`("56×56 기준으로 시작해 MVP 테스트 중 조정" → 디렉터 조정 128×128, PR-B), `GDD §6-4`, `ARCH-16` · 상태: 구현 (`toIndex`, `toTilePos`, `blueprintKey`)
 - **`MAP-02` 지형 2종** — `soil`(일반 토양: 농사·건축 가능), `rockFloor`(암석 바닥: 자연 암반 지대 + 바위 언덕·광맥 채굴 후 노출). 1주차에서 지형은 이동 배율(`MAP-31`) 외 규칙에 쓰이지 않는다.
   - 출처: `GDD §1` · 상태: 구현 (config `src/data/mapConfig.ts`)
 - **`MAP-03` 자연 오브젝트 레지스트리** — 7종 `rockHill` 바위 언덕 · `steelVein` 강철 광맥 · `ruin` 구문명 폐허 · `tree` 야생 나무 · `berryBush` 야생 베리 · `geyser` 지열 간헐천 · `shelterHatch` 쉘터 해치. 속성은 `mapConfig.objects.<id>`의 `passable`(통과 가능)과 `harvest`(지정 종류·작업량·산출, 없으면 `null`)뿐이다. 1주차 초기값: 바위·광맥·폐허는 통과 불가, 나머지는 통과 가능. 베리·간헐천·해치는 `harvest: null`(베리 채집은 2주차 `FOOD`).
@@ -64,28 +65,52 @@
 
 ### 4-2. 맵 생성 (`generateMap`)
 
-- **`MAP-04` 결정론·생성 순서** — 맵 생성은 `mapGen` 스트림 1개만 소비한다. 같은 시드와 같은 설정이면 결과(맵 + 반환 PRNG 상태)가 100% 같다. 단계 순서는 고정이다: ① 전부 `soil`·오브젝트 없음 → ② 쉘터 해치(`MAP-05`) → ③ 바위 언덕(`MAP-06`) → ④ 강철 광맥(`MAP-07`) → ⑤ 폐허(`MAP-08`) → ⑥ 간헐천(`MAP-10`) → ⑦ 암석 바닥 패치(`MAP-11`) → ⑧ 식생(`MAP-12`) → ⑨ 폐허 부품 사전 추첨(`MAP-08`). 생성 직후 `gridDirty = true`, `lastPlacement = []`, 청사진·지정 없음.
-  - 출처: `ARCH-05`, `해석(이 PR)`(단계 순서) · 상태: 구현 (`generateMap`)
-- **`MAP-05` 쉘터 해치 1개 + 시작 공터** — 해치는 정확히 1개, 맵 중심 타일 `(⌊W/2⌋, ⌊H/2⌋)`에서 체비셰프 거리 `≤ hatch.centerRadius` `[T 4]` 안의 타일에 놓인다(통과 가능). 해치에서 체비셰프 거리 `≤ hatch.clearRadius` `[T 6]`인 **시작 공터**에는 해치 외 오브젝트가 없다(첫 방 건설 부지 보장). 해치는 내장 초기 창고의 위치다(창고 내용은 `WLD-90`).
-  - 출처: `GDD §1`("지하 소형 쉘터 해치(시작 지점)", "초기 내장 창고"), `해석(이 PR)`(중심 반경·공터) · 상태: 구현 (`generateMap`)
-- **`MAP-06` 바위 언덕** — 개수 `[R rockHills.count 8~12 · 정수 균등 · mapGen · 생성 시 1회]`, 각 언덕은 가로·세로 `[R 4~7 · 정수 균등 · mapGen]`의 **꽉 찬 직사각형**이다. 언덕 타일의 지형은 `rockFloor`(채굴 후 노출, `GDD §1`). 배치는 `MAP-09` 이격 조건을 만족하는 위치를 최대 `maxPlacementAttempts` `[T 200]`회 추첨하고, 실패하면 그 언덕은 건너뛴다.
-  - 출처: `GDD §1`("4×4~7×7 수준의 바위 덩어리"), `해석(이 PR)`(개수 범위·직사각형) · 상태: 구현 (`generateMap`)
-- **`MAP-07` 강철 광맥** — 개수 `[R 3~5]`, 크기 `[R 2~3]` 정사각이 아닌 직사각형(가로·세로 각각 추첨), 지형 `rockFloor`, 통과 불가, 채굴 시 강철. 배치 규칙은 `MAP-06`과 같다(`MAP-09` 이격).
-  - 출처: `GDD §1`, `§3-1`("노출된 광맥 채굴 → 강철"), `해석(이 PR)`(독립 광맥 덩어리) · 상태: 구현 (`generateMap`)
-- **`MAP-08` 구문명 폐허** — 개수 `[R 6~10]`, 크기 `[R 1~2]` 직사각형, 통과 불가, 해체 시 강철. 지형은 바꾸지 않는다. **부품은 생성 단계 ⑨에서 사전 추첨**한다: 폐허 타일마다 row-major 순으로 `nextChance(ruins.partsChance [T 0.3])` 1회, 성공하면 `nextInt(ruins.partsAmount 1~2)` 1회 → `ruinParts["<i>"]`. 해체 시 이 값을 지급한다(세이브·로드로 재추첨 불가 — 꼼수 방지).
-  - 출처: `GDD §1`·`§3-1`("광맥 채굴보다 높은 효율로 강철 확보 및 확률적으로 부품 획득"), `해석(이 PR)`(사전 추첨) · 상태: 구현 (`generateMap`)
-- **`MAP-09` 통로 최소 폭 3칸 보장** — 통과 불가 자연 오브젝트(`passable: false`)로 이루어진 **지물**(언덕·광맥·폐허 직사각형 1개 = 지물 1개) 사이에 대해:
+- **`MAP-04` 결정론·생성 순서** — 맵 생성은 `mapGen` 스트림 1개만 소비한다. 같은 시드와 같은 설정이면 결과(맵 + 반환 PRNG 상태)가 100% 같고, 입력 PRNG 상태는 바뀌지 않는다. 단계 순서는 고정이다: ① 전부 `soil`·오브젝트 없음 → ② 쉘터 해치(`MAP-05`) → ③ 바위 언덕(`MAP-06`, 구역 순 `inner → middle → outer`) → ④ 강철 광맥(`MAP-07`) → ⑤ 폐허 군락(`MAP-08`, 구역 순 `inner → middle → outer`) → ⑥ 간헐천(`MAP-10`, 근 → 중 → 원) → ⑦ 암석 바닥 번짐(`MAP-11`) → ⑧ 식생(`MAP-12`) → ⑨ 폐허 부품 사전 추첨(`MAP-08`). 생성 직후 `gridDirty = true`, `lastPlacement = []`, 청사진·지정 없음, `roomIdByTile` 전부 `-1`·`rooms = []`.
+  - 출처: `ARCH-05`, `해석(1주차 PR)`(단계 순서), 디렉터 지시(PR-B: 구역·군락·거리 계층) · 상태: 구현 (`generateMap`)
+- **`MAP-05` 쉘터 해치 1개 + 시작 공터** — 해치는 정확히 1개, 맵 중심 타일 `(⌊W/2⌋, ⌊H/2⌋)`에서 체비셰프 거리 `≤ hatch.centerRadius` `[T 4]` 안의 타일에 놓인다(통과 가능). 해치에서 체비셰프 거리 `≤ hatch.clearRadius` `[T 6]`인 **시작 공터**에는 해치 외 오브젝트가 없고 지형은 전부 `soil`이다(첫 방 건설·초반 농사 부지 보장). 해치는 내장 초기 창고의 위치다(창고 내용은 `WLD-90`).
+  - 출처: `GDD §1`("지하 소형 쉘터 해치(시작 지점)", "초기 내장 창고"), 디렉터 지시(PR-B: 시작 공터 보장), `해석`(중심 반경·공터 크기·공터 토양) · 상태: 구현 (`generateMap`)
+- **`MAP-14` 동심원 3단계 공간 계층** — 모든 구역 판정은 **해치 타일 기준 유클리드 거리 제곱** `d² = (x − hx)² + (y − hy)²`(정수 연산)로 한다. `getMapZone(map, i, config)`:
+  | 구역 | 조건 | 역할 (디렉터 확정) |
+  |---|---|---|
+  | `inner` 안쪽 | `d² ≤ innerRadius²` `[T 25]` | 초반 15일 정착·평지. 초반 생존 자원(식생·소형 암반 노두)·폐허 밀집, 시작 공터 보장. 큰 언덕 없음 |
+  | `middle` 중간 | `innerRadius² < d² ≤ middleRadius²` `[T 35]` | 기지 확장·정문·전선권. 큼직한 천연 암반 언덕(천연 방벽·지형 읽기 퍼즐), 중거리 간헐천, 폐허 군락 |
+  | `outer` 바깥 | `d² > middleRadius²` (맵 끝까지, 축 방향 약 60~64칸) | 적 접근 여유 공간. 원거리 간헐천, 외곽 암반, 폐허 군락 |
+  - 출처: 디렉터 지시(PR-B: 안쪽 반경 ~25~35 · 바깥 ~35~64), `해석(PR-B)`(경계값 25/35, 유클리드 거리 제곱·안쪽 경계 포함) · 상태: 구현 (`getMapZone`, `generateMap`)
+- **`MAP-06` 유기적 바위 언덕 (디렉터 개정)** — 기존 `4×4~7×7` 꽉 찬 직사각형 규칙은 **폐기**한다. 언덕은 **모서리가 깎인 유기적 암반 덩어리**(원판 + 로브 합집합)다. 구역 순서 `inner → middle → outer`로, 구역마다 개수 `[R rockHills.<zone>.count · 정수 균등 · mapGen · 1회]`를 뽑고 언덕마다 최대 `maxPlacementAttempts` `[T 200]`회 시도한다:
+  1. 주 반지름 `r0 = nextInt(radius)`(`radius.min ≥ 2`), 중심 타일 `(cx, cy)`는 **그 구역 안**(`MAP-14`)에서 뽑는다.
+  2. 로브 수 `L = nextInt(lobes)`. 로브마다 `ox, oy = nextInt(−(r0−1), r0−1)` 각 1회, `rk = nextInt(radius.min, r0)`. `ox² + oy² > r0²`이면 그 로브는 버린다(추첨은 소비).
+  3. 모양 `S` = 주 원판 `(x−cx)² + (y−cy)² ≤ r0²`과 각 로브 원판 `(x−cx−ox)² + (y−cy−oy)² ≤ rk²`에 드는 타일의 합집합. 이어서 **구멍 메우기**: `S`의 바운딩 박스 안에서 `S`가 아닌 타일 중 바운딩 박스 바깥으로 (`S`를 지나지 않고) 4방향으로 나갈 수 없는 타일은 `S`에 넣는다(갇힌 빈 칸 없음 → `MAP-13`).
+  4. 수용 조건: 모든 타일이 `MAP-09` 2(가장자리 여백)·3(시작 공터 밖)을 만족하고 오브젝트가 없으며, 이미 놓인 다른 통과 불가 지물 타일과 체비셰프 거리 `≥ minPassageWidth + 1`(`MAP-09` 1). **구역 규칙:** `inner` 언덕은 모든 타일이 `inner`, `middle` 언덕은 어떤 타일도 `inner`에 들어가지 않음(바깥쪽으로는 넘어가도 됨), `outer` 언덕은 모든 타일이 `d² > middleRadius²`.
+  5. 수용되면 `S` 전체 = `rockHill`, 지형 `rockFloor`. 모든 시도가 실패하면 그 언덕은 건너뛴다.
+  - 귀결(테스트로 검증): 바운딩 박스의 네 모서리 타일은 언덕이 아니다(`r ≥ 2` 정수 원판의 성질 → 직사각형 아님), 바운딩 박스 한 변 `≤ 4·r0 − 1`, 타일 수 `≥` 반지름 `radius.min` 원판 타일 수, 언덕 1개 = 8방향 연결 성분 1개.
+  - 구역별 `[T]`: `inner` 소형 노두 2~3개·반지름 2~3·로브 0~1(초반 석재), `middle` 4~6개·4~6·1~3(큼직한 천연 방벽), `outer` 6~9개·3~6·1~3.
+  - 출처: `GDD §1`(바위 언덕·석재), 디렉터 지시(PR-B: 모서리 깎인 유기적 덩어리, 중간~외곽 큼직한 언덕), `해석(PR-B)`(원판+로브 알고리즘·구역 규칙·안쪽 소형 노두) · 상태: 구현 (`generateMap`)
+- **`MAP-07` 강철 광맥** — 개수 `[R 5~8]`, 크기 `[R 2~3]` 직사각형(가로·세로 각각 추첨), 지형 `rockFloor`, 통과 불가, 채굴 시 강철. 배치 규칙은 `MAP-06` 4와 같고(`MAP-09` 이격), 구역 규칙은 **모든 타일이 `inner` 밖**(`d² > innerRadius²`). 실패 시 그 광맥은 건너뛴다.
+  - 출처: `GDD §1`, `§3-1`("노출된 광맥 채굴 → 강철"), `해석`(독립 광맥 덩어리, PR-B: 128 맵 개수·안쪽 제외) · 상태: 구현 (`generateMap`)
+- **`MAP-08` 구문명 폐허 군락 (디렉터 개정)** — 폐허는 1~2칸 균일 산포 대신 **잔해 3~5개가 느슨하게 모인 소규모 군락**으로 숲 속에 놓인다. 구역 순서 `inner → middle → outer`로 구역마다 군락 수 `[R ruins.clusters.<zone>]`를 1회 뽑고, 군락마다 최대 `maxPlacementAttempts`회 시도한다:
+  1. 군락 중심 `(cx, cy)`: 중심 타일이 **그 구역 안**, 이미 놓인 군락 중심과 체비셰프 거리 `≥ ruins.clusterSpacing` `[T 20]`.
+  2. 잔해 수 `k = nextInt(piecesPerCluster)` `[F 3~5]`. 잔해마다 최대 `ruins.pieceAttempts` `[T 30]`회: 크기 `w, h = nextInt(pieceSize)` `[T 1~2]` 각 1회, 좌상단 `(cx + nextInt(−R, R), cy + nextInt(−R, R))`, `R = ruins.clusterRadius` `[T 5]`. 수용 조건은 `MAP-06` 4와 같다(**같은 군락의 다른 잔해와도** `MAP-09` 3칸 통로 — 잔해끼리 느슨하게 떨어진다). 구역 규칙 없음.
+  3. 놓인 잔해가 `piecesPerCluster.min` 미만이면 그 군락의 잔해를 모두 되돌리고(오브젝트 제거) 다음 시도로 간다.
+  4. 성공한 군락에 놓인 순서대로 id `0, 1, 2, …`를 붙이고, 잔해의 모든 타일에 `ruinClusterByTile["<i>"] = id`.
+  - 폐허는 통과 불가, 해체 시 강철, 지형은 바꾸지 않는다(`soil`). **부품은 생성 단계 ⑨에서 사전 추첨**한다: 폐허 타일마다 row-major 순으로 `nextChance(ruins.partsChance [T 0.3])` 1회, 성공하면 `nextInt(ruins.partsAmount 1~2)` 1회 → `ruinParts["<i>"]`. 해체 시 이 값을 지급한다(세이브·로드로 재추첨 불가 — 꼼수 방지, 유지).
+  - 귀결(테스트로 검증): 군락 바운딩 박스 한 변 `≤ 2·R + pieceSize.max`, 서로 다른 군락의 타일 간 체비셰프 거리 `≥ clusterSpacing − 2·(R + pieceSize.max − 1)`, `ruinClusterByTile`의 키 = 정확히 폐허 타일 전체.
+  - 구역별 `[T]` 군락 수: `inner` 3~4(폐허 밀집), `middle` 2~3, `outer` 3~4.
+  - 출처: `GDD §1`·`§3-1`("광맥 채굴보다 높은 효율로 강철 확보 및 확률적으로 부품 획득"), 디렉터 지시(PR-B: 3~5개 군락·숲 속·`UX-10 [군락 전체 해체]` 지원), `해석`(사전 추첨, PR-B: 군락 알고리즘·되돌리기·id 저장) · 상태: 구현 (`generateMap`)
+- **`MAP-15` 폐허 군락 조회** — `getRuinClusterTiles(map, i)`: 타일 `i`에 `ruinClusterByTile` 항목이 없으면(폐허 아님·격자 밖) `[]`, 있으면 같은 id를 가진 모든 타일 인덱스를 **오름차순**으로 반환(`i` 포함). 해체 완료된 잔해는 항목이 지워져(`MAP-26`) 군락에서 빠지고, 남은 잔해는 같은 id를 유지한다. `UX-10`의 `[군락 전체 해체]`는 이 목록을 `designate(map, 'deconstruct', tiles)`에 넘겨 구현한다(UI 배선은 PR-C).
+  - 출처: 디렉터 지시(PR-B: 군락 식별·연결 조회 계약), `UX-10` · 상태: 구현 (`getRuinClusterTiles`)
+- **`MAP-09` 통로 최소 폭 3칸 보장** — 통과 불가 자연 오브젝트(`passable: false`)로 이루어진 **지물**(언덕 1개(로브·구멍 메우기 포함) · 광맥 직사각형 1개 · 폐허 잔해 1개 = 지물 1개) 사이에 대해:
   1. 서로 다른 지물의 두 타일 간 체비셰프 거리 `≥ minPassageWidth + 1` (`minPassageWidth` `[F 3]`) — 지물 사이에 최소 3칸 빈 통로.
   2. 모든 통과 불가 자연 타일은 맵 가장자리에서 `minPassageWidth`칸 이상 떨어진다: `minPassageWidth ≤ x ≤ W − 1 − minPassageWidth` (y도 동일).
   3. 시작 공터(`MAP-05`)와 겹치지 않는다.
-  - 출처: `GDD §1`("자연 바위 사이 통로는 최소 폭 3칸을 보장"), `해석(이 PR)`(폐허·광맥까지 확장, 가장자리 여백) · 상태: 구현 (`generateMap`)
-- **`MAP-10` 지열 간헐천 정확히 3개** — `geysers.count` `[F 3]`. 오브젝트가 없는 타일, 시작 공터 밖, 다른 간헐천과 맨해튼 거리 `≥ geysers.minSpacing` `[T 16]`. 무작위 추첨이 `maxPlacementAttempts`회 실패하면 row-major 순 첫 유효 타일로 대체한다(항상 3개). 통과 가능.
-  - 출처: `GDD §1`("지열 간헐천 3개 고정 배치 — 후반 전력 시드 억까 방지"), `해석(이 PR)`(간격) · 상태: 구현 (`generateMap`)
-- **`MAP-11` 암석 바닥 약 20%** — 목표 개수 `target = round(rockFloor.targetRatio [T 0.20] × W × H)`. 언덕·광맥 아래 `rockFloor`를 센 뒤 부족하면 패치를 키운다: 오브젝트 없는 `soil` 시작 타일을 추첨하고, 4방향 고정 순서 BFS로 오브젝트 없는 `soil` 타일을 `[R rockFloor.patchSize 20~60]`개까지 `rockFloor`로 바꾼다. 전체가 `target`에 도달하면 즉시 멈춘다. 결과 비율은 `|rockFloor 비율 − targetRatio| ≤ rockFloor.tolerance` `[T 0.02]`.
-  - 출처: `GDD §1`("맵 전체의 약 20% 비중"), `해석(이 PR)`(패치 방식·허용 오차) · 상태: 구현 (`generateMap`)
-- **`MAP-12` 식생** — row-major 순으로 `soil`·오브젝트 없음·시작 공터 밖 타일마다 `nextFloat` 1회: `< vegetation.treeChance` `[T 0.10]`이면 `tree`, `< treeChance + berryChance` `[T 0.01]`이면 `berryBush`. 나무·베리는 `soil` 위에만 있다.
-  - 출처: `GDD §1`("토양 위 야생 나무·식물"), `해석(이 PR)`(밀도) · 상태: 구현 (`generateMap`)
-- **`MAP-13` 단일 연결** — 생성 직후 통과 가능한 모든 타일은 4방향으로 하나의 연결 영역이다(`MAP-09`의 귀결, 테스트로 검증).
+  - 출처: `GDD §1`("자연 바위 사이 통로는 최소 폭 3칸을 보장"), `해석`(폐허·광맥까지 확장, 가장자리 여백) · 상태: 구현 (`generateMap`)
+- **`MAP-10` 지열 간헐천 3개 — 거리 계층 고정 배치 (디렉터 개정)** — `geysers.count` `[F 3]` = `geysers.bands`의 길이. `k`번째 간헐천은 해치 기준 거리 밴드 `bands[k]`(양끝 포함 `min² ≤ d² ≤ max²`) 안에 놓는다: **0 근거리** `[T 16~24]`(1번 · 기지 확장선 근처), **1 중거리** `[T 28~34]`(2번 · 전선 보호 확장), **2 원거리** `[T 44~56]`(3번 · 후반/M5 거점). 유효 타일 = 격자 안 · 오브젝트 없음 · 시작 공터 밖 · 밴드 안 · 먼저 놓인 간헐천과 맨해튼 거리 `≥ geysers.minSpacing` `[T 16]`. 무작위 추첨이 `maxPlacementAttempts`회 실패하면 밴드 안 row-major 첫 유효 타일, 그것도 없으면 간격 조건만 빼고 row-major 첫 타일로 대체한다(**항상 3개 — 시드 억까 방지**). 통과 가능, 지형 `soil`. `geyserIndices` 순서 = 밴드 순서.
+  - 출처: `GDD §1`("지열 간헐천 3개 고정 배치 — 후반 전력 시드 억까 방지"), 디렉터 지시(PR-B: 근·중·원 거리 계층), `해석(PR-B)`(밴드 값·유클리드 거리·대체 순서) · 상태: 구현 (`generateMap`)
+- **`MAP-11` 암석 바닥 약 20% — 언덕 주변 자연 번짐 (디렉터 개정)** — 목표 개수 `target = round(rockFloor.targetRatio [디렉터 0.20] × W × H)`. 언덕·광맥 아래 `rockFloor`(시드)를 센 뒤 부족하면 **기존 암석 바닥에 4방향으로 붙은** 타일로만 번져 나간다(Eden 성장): 후보 = 지형 `soil` · 오브젝트 없음 · 시작 공터 밖 · 4방향 이웃 중 `rockFloor`가 있는 타일. 후보 중 1개를 균등 추첨(`mapGen`)해 `rockFloor`로 바꾸고 그 4방향 이웃 중 조건을 만족하는 타일을 후보에 더한다. 전체가 `target`에 도달하거나 후보가 없으면 멈춘다. 결과: `|rockFloor 비율 − targetRatio| ≤ rockFloor.tolerance` `[T 0.02]`, **모든 암석 바닥 덩어리(4방향 연결)는 언덕 또는 광맥 타일을 포함**(떠 있는 암석 패치 없음), 시작 공터·폐허·간헐천·해치 타일은 `soil`. 기존 무작위 위치 패치(`patchSize`)는 폐기.
+  - 출처: `GDD §1`("맵 전체의 약 20% 비중"), 디렉터 지시(PR-B: 주변 암석 바닥 자연 번짐, 전체 약 20% 유지), `해석(PR-B)`(Eden 성장·후보 조건) · 상태: 구현 (`generateMap`)
+- **`MAP-12` 식생 (구역별 + 폐허 숲)** — row-major 순으로 `soil`·오브젝트 없음·시작 공터 밖 타일마다 `nextFloat` 1회 `f`. 나무 확률 `t` = 그 타일이 **어떤 폐허 군락 중심과 유클리드 거리 제곱 `≤ ruins.forestRadius²`** `[T 10]`이면 `ruins.forestTreeChance` `[T 0.35]`, 아니면 `vegetation.<zone>.treeChance`. 베리 확률 `b = vegetation.<zone>.berryChance`. `f < t`이면 `tree`, `f < t + b`이면 `berryBush`. 나무·베리는 `soil` 위에만 있다.
+  - 구역별 `[T]`: `inner` 나무 0.12 · 베리 0.03(초반 생존 자원 밀집), `middle` 0.08 · 0.01, `outer` 0.06 · 0.01(적 접근 여유 공간).
+  - 출처: `GDD §1`("토양 위 야생 나무·식물"), 디렉터 지시(PR-B: 폐허는 숲 속, 안쪽 생존 자원 밀집), `해석`(밀도·숲 반경) · 상태: 구현 (`generateMap`)
+- **`MAP-13` 단일 연결** — 생성 직후 통과 가능한 모든 타일은 4방향으로 하나의 연결 영역이다(`MAP-09` + `MAP-06` 구멍 메우기의 귀결, 테스트로 검증).
   - 출처: `MAP-09` 귀결 · 상태: 구현 (`generateMap`)
 
 ### 4-3. 건설 구조물·청사진·지정
@@ -102,7 +127,7 @@
   - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`)
 - **`MAP-25` 필요 작업량** — 오브젝트 지정 = `objects.<id>.harvest.workTicks`. 철거 = 그 타일 완공 구조물들의 `workTicks` 합 × `demolish.workRatio` `[T 0.5]`. 청사진 = `structures.<id>.workTicks`. 작업량 단위는 "작업 속도 1.0으로 1틱 = 1".
   - 출처: `OQ-105`(작업 속도 1.0 = 5레벨 기준), `해석(이 PR)` · 상태: 구현 (`getDesignationWork`, `getBlueprintWork`, `getMissingCost`, `addDelivery`, `addBlueprintWork`, `addDesignationWork`)
-- **`MAP-26` 수확 완료** — `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, `gridDirty = true`.
+- **`MAP-26` 수확 완료** — `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, `gridDirty = true`.
   - 출처: `GDD §1`·`§3-1`, `해석(이 PR)`(철거 환급·철거 범위) · 상태: 구현 (`completeHarvest`)
 - **`MAP-27` 청사진 완공** — `completeBlueprint(map, key)`: `structures[layer][i] = kind`, 청사진 삭제, `gridDirty = true`. 같은 타일 위 정착민·아이템 밀어내기는 `WLD-33`.
   - 출처: `해석(이 PR)` · 상태: 구현 (`completeBlueprint`)
@@ -125,8 +150,9 @@
 | 함수 | 단계 | 주기 |
 |---|---|---|
 | `generateMap` | — | 월드 생성 시 1회 |
+| `getMapZone` · `getRuinClusterTiles` | — | 조회(UI·후속 도메인) |
 | `placeBlueprints` · `cancelBlueprints` · `undoLastPlacement` · `designate` · `cancelDesignations` | 1 | Command 시 |
-| `computeRooms` | 2 | `gridDirty` 시 |
+| `computeRooms` | 2 · 6 (`WLD-70`) | `gridDirty` 시 |
 | `completeHarvest` · `completeBlueprint` | 4 | 작업 진척 완료 시 |
 
 ### 4-6. 동시 조건 충돌·우선순위
@@ -145,6 +171,9 @@ index(x, y)       = y × width + x
 chebyshev(a, b)   = max(|ax − bx|, |ay − by|)          (타일)
 manhattan(a, b)   = |ax − bx| + |ay − by|              (타일)
 rockFloorTarget   = round(rockFloor.targetRatio × width × height)   (타일 수)
+d²(i)             = (x − hx)² + (y − hy)²            (해치 기준, MAP-14 구역·MAP-10 밴드·MAP-12 숲)
+zone(i)           = inner if d² ≤ innerRadius², middle if d² ≤ middleRadius², else outer
+hillShape         = {t : |t − c|² ≤ r0²} ∪ ⋃ {t : |t − (c + o_k)|² ≤ r_k²} + 구멍 메우기   (MAP-06)
 tileSpeed(i)      = MAP-31                             (배율, 무차원)
 moveCost(i)       = 1 / tileSpeed(i)                   (PTH 진입 비용)
 demolishWork(i)   = Σ structures[s].workTicks × demolish.workRatio
@@ -156,19 +185,27 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 
 | 항목 | 표기 | 값 | 단위 | config 경로 | GDD 원문 / 비고 |
 |---|---|---|---|---|---|
-| 맵 크기 | `[T 56×56 (MVP 테스트 중 조정)]` | 56 × 56 | 타일 | `mapConfig.width/height` | "56×56 타일 기준으로 시작해 MVP 테스트 중 조정" |
+| 맵 크기 | 디렉터 확정 `[T 128×128]` | 128 × 128 | 타일 | `mapConfig.width/height` | "56×56 기준으로 시작해 MVP 테스트 중 조정" → PR-B 128×128 |
+| 구역 경계 (안쪽 / 중간 바깥 경계) | `[T 25]` / `[T 35]` | | 타일(유클리드) | `mapConfig.zones.innerRadius/middleRadius` | 디렉터: 안쪽 ~25~35, 바깥 ~35~64 |
 | 통로 최소 폭 | `[F]` | 3 | 타일 | `mapConfig.minPassageWidth` | "최소 폭 3칸을 보장" |
-| 바위 언덕 크기 | `[F]` | 4~7 | 타일(변) | `mapConfig.rockHills.size` | "4×4~7×7 수준" |
-| 바위 언덕 개수 | `[T 8~12]` | 8~12 | 개 | `mapConfig.rockHills.count` | 해석 |
-| 광맥 개수 / 크기 | `[T 3~5]` / `[T 2~3]` | | 개 / 타일 | `mapConfig.steelVeins.*` | 해석 |
-| 폐허 개수 / 크기 | `[T 6~10]` / `[T 1~2]` | | 개 / 타일 | `mapConfig.ruins.*` | 해석 |
+| 바위 언덕 (안쪽) 개수 / 반지름 / 로브 | `[T 2~3]` / `[T 2~3]` / `[T 0~1]` | | 개 / 타일 / 개 | `mapConfig.rockHills.inner` | 해석(초반 석재 노두) |
+| 바위 언덕 (중간) 개수 / 반지름 / 로브 | `[T 4~6]` / `[T 4~6]` / `[T 1~3]` | | | `mapConfig.rockHills.middle` | 디렉터: 큼직한 천연 방벽 |
+| 바위 언덕 (바깥) 개수 / 반지름 / 로브 | `[T 6~9]` / `[T 3~6]` / `[T 1~3]` | | | `mapConfig.rockHills.outer` | 디렉터: 외곽 암반 |
+| 광맥 개수 / 크기 | `[T 5~8]` / `[T 2~3]` | | 개 / 타일 | `mapConfig.steelVeins.*` | 해석 |
+| 폐허 군락 수 (안쪽 / 중간 / 바깥) | `[T 3~4 / 2~3 / 3~4]` | | 개 | `mapConfig.ruins.clusters` | 디렉터: 안쪽 폐허 밀집 |
+| 군락당 잔해 수 | 디렉터 확정 | 3~5 | 개 | `mapConfig.ruins.piecesPerCluster` | "3~5개 잔해가 느슨하게 모인 소규모 군락" |
+| 잔해 크기 / 군락 반경 / 군락 간격 | `[T 1~2]` / `[T 5]` / `[T 20]` | | 타일 | `mapConfig.ruins.pieceSize/clusterRadius/clusterSpacing` | 해석 |
+| 잔해 배치 시도 | `[T 30]` | | 회 | `mapConfig.ruins.pieceAttempts` | 해석 |
+| 폐허 숲 반경 / 나무 확률 | `[T 10]` / `[T 0.35]` | | 타일(유클리드) / 확률 | `mapConfig.ruins.forestRadius/forestTreeChance` | 디렉터: 숲 속 군락 |
 | 폐허 부품 확률 / 수량 | `[T 0.3]` / `[T 1~2]` | | 비율 / 개 | `mapConfig.ruins.partsChance/partsAmount` | "확률적으로 부품 획득" |
 | 간헐천 개수 | `[F]` | 3 | 개 | `mapConfig.geysers.count` | "3개 고정 배치" |
+| 간헐천 거리 밴드 (근 / 중 / 원) | `[T 16~24 / 28~34 / 44~56]` | | 타일(유클리드) | `mapConfig.geysers.bands` | 디렉터: 근거리·중거리·원거리 |
 | 간헐천 최소 간격 | `[T 16]` | 16 | 타일(맨해튼) | `mapConfig.geysers.minSpacing` | 해석(억까 방지) |
 | 해치 중심 반경 / 시작 공터 | `[T 4]` / `[T 6]` | | 타일(체비셰프) | `mapConfig.hatch.*` | 해석 |
-| 암석 바닥 비율 / 허용 오차 | `[T 0.20]` / `[T 0.02]` | | 비율 | `mapConfig.rockFloor.targetRatio/tolerance` | "약 20%" |
-| 암석 패치 크기 | `[T 20~60]` | | 타일 | `mapConfig.rockFloor.patchSize` | 해석 |
-| 나무 / 베리 밀도 | `[T 0.10]` / `[T 0.01]` | | 타일당 확률 | `mapConfig.vegetation.*` | 해석 |
+| 암석 바닥 비율 / 허용 오차 | 디렉터 `0.20` / `[T 0.02]` | | 비율 | `mapConfig.rockFloor.targetRatio/tolerance` | "약 20%" |
+| 나무 / 베리 밀도 (안쪽) | `[T 0.12]` / `[T 0.03]` | | 타일당 확률 | `mapConfig.vegetation.inner` | 디렉터: 안쪽 생존 자원 밀집 |
+| 나무 / 베리 밀도 (중간) | `[T 0.08]` / `[T 0.01]` | | | `mapConfig.vegetation.middle` | 해석 |
+| 나무 / 베리 밀도 (바깥) | `[T 0.06]` / `[T 0.01]` | | | `mapConfig.vegetation.outer` | 디렉터: 적 접근 여유 공간 |
 | 배치 시도 횟수 | `[T 200]` | | 회 | `mapConfig.maxPlacementAttempts` | 해석 |
 | 바위 / 광맥 / 폐허 / 나무 작업량 | `[T 250 / 300 / 300 / 150]` | | 작업량(틱@1.0) | `mapConfig.objects.<id>.harvest.workTicks` | 해석 |
 | 산출 석재 / 강철(광맥) / 강철(폐허) / 목재 | `[T 20 / 20 / 30 / 25]` | | 개 | `mapConfig.objects.<id>.harvest.yield` | 폐허 강철 효율 > 광맥(GDD, config 테스트로 고정) |
@@ -182,26 +219,36 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | 지형 이동 배율 (토양/암석) | `[T 1.0 / 1.0]` | | 배율 | `movementConfig.terrainSpeed` | `OQ-109` |
 | 인공 바닥 / 문 이동 배율 | `[T 1.1]` / `[T 0.7]` | | 배율 | `movementConfig.structureSpeed` | `OQ-109` |
 
+- 폐기된 값: 바위 언덕 `4×4~7×7` 직사각형(`[F]` → 디렉터 PR-B 폐기), 폐허 개수 `6~10`·크기 산포, 암석 패치 크기 `20~60`, 단일 식생 밀도.
+
 ## 7. 난수 사용처 (`ARCH-05`)
 
 | 사용처 | 범위 | 분포 | 스트림 | 추첨 시점 | 근거 |
 |---|---|---|---|---|---|
 | 해치 위치 | 중심 ± `centerRadius` | 정수 균등(x, y 각 1회) | `mapGen` | 생성 ② 1회 | `MAP-05` |
-| 언덕·광맥·폐허 개수 | config 범위 | 정수 균등 | `mapGen` | 종류별 1회 | `MAP-06~08` |
-| 지물 크기·위치 | config 범위 / 여백 안 | 정수 균등 | `mapGen` | 시도마다 | `MAP-06~09` |
-| 간헐천 위치 | 격자 전체 | 정수 균등 | `mapGen` | 시도마다 | `MAP-10` |
-| 암석 패치 시작점·크기 | 격자 / 20~60 | 정수 균등 | `mapGen` | 패치마다 | `MAP-11` |
+| 구역별 언덕 개수 · 광맥 개수 · 구역별 군락 수 | config 범위 | 정수 균등 | `mapGen` | 구역(종류)별 1회 | `MAP-06~08` |
+| 언덕 반지름 · 중심 · 로브(수·오프셋·반지름) | config 범위 / 구역 안 | 정수 균등 | `mapGen` | 시도마다 | `MAP-06` |
+| 광맥 크기·위치 | config 범위 / 여백 안 | 정수 균등 | `mapGen` | 시도마다 | `MAP-07` |
+| 군락 중심 · 잔해 수 · 잔해 크기·위치 | 구역 안 / 3~5 / 1~2 / 중심 ± R | 정수 균등 | `mapGen` | 시도마다 | `MAP-08` |
+| 간헐천 위치 | 밴드 안 | 정수 균등 | `mapGen` | 시도마다 | `MAP-10` |
+| 암석 바닥 번짐 | 현재 후보 목록 | 정수 균등(후보 1개) | `mapGen` | 번짐 1칸마다 | `MAP-11` |
 | 식생 | `[0, 1)` | 실수 균등 | `mapGen` | 후보 타일마다 1회 | `MAP-12` |
 | 폐허 부품 | 확률 / 1~2 | 베르누이 / 정수 균등 | `mapGen` | 폐허 타일마다 1회 (생성 시, 해체 시 아님) | `MAP-08` |
 
-- 개별 추첨 횟수·순서는 구현이 정하되, 같은 시드 → 같은 맵(`MAP-04`)과 아래 불변식을 반드시 만족한다.
+- 개별 추첨 횟수·순서(예: 구역 안 중심 추첨 방식, 후보 목록 관리 방식)는 구현이 정하되, 같은 시드 → 같은 맵(`MAP-04`)과 `MAP-05~15`의 불변식을 반드시 만족한다.
 
 ## 8. 엣지케이스
 
 | 상황 | 기대 동작 | 출처 |
 |---|---|---|
-| 지물 배치가 `maxPlacementAttempts`회 실패 | 그 지물 생략(개수 하한 미달 허용), 간헐천만 row-major 대체로 3개 보장 | `MAP-06`, `MAP-10` |
-| 언덕·광맥만으로 암석 목표 초과 | 패치를 만들지 않음(허용 오차 안이어야 함) | `MAP-11` |
+| 지물·군락 배치가 `maxPlacementAttempts`회 실패 | 그 지물·군락 생략(개수 하한 미달 허용 — 단 현 config는 10시드 테스트로 하한 충족 고정), 간헐천만 row-major 대체로 3개 보장 | `MAP-06~08`, `MAP-10` |
+| 군락 잔해가 하한(3) 미만으로만 놓임 | 그 군락의 잔해 전부 되돌리고 다음 시도 | `MAP-08` |
+| 언덕 로브 오프셋이 주 원판 밖 | 그 로브만 버림(추첨은 소비) | `MAP-06` |
+| 언덕 합집합에 갇힌 빈 칸 | 구멍 메우기로 언덕에 포함(갇힌 통과 타일 없음) | `MAP-06`, `MAP-13` |
+| 중간 언덕이 안쪽 구역에 걸침 | 그 시도 거부(안쪽 평지 보장) — 바깥쪽으로 넘치는 것은 허용 | `MAP-06` |
+| 언덕·광맥만으로 암석 목표 초과 | 번지지 않음(허용 오차 안이어야 함) | `MAP-11` |
+| 번짐 후보 소진 | 그 자리에서 멈춤(허용 오차 테스트로 검출) | `MAP-11` |
+| 해체로 군락 일부만 남음 | 남은 잔해는 같은 id, 조회 결과에서 해체된 타일만 빠짐 | `MAP-15`, `MAP-26` |
 | 0개 배치된 배치 명령 | `lastPlacement` 유지 | `MAP-21` |
 | Undo 대상 청사진이 이미 완공 | 완공 구조물 유지, 남은 청사진만 취소 | `MAP-23` |
 | 같은 타일 재지정 | `alreadyDesignated` 거부 | `MAP-24` |
@@ -219,15 +266,26 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 same seed -> deeply equal map and rng; different seeds differ` | ✅ 커버 |
 | `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 initial bookkeeping and layer sizes` | ✅ 커버 |
 | `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 the map is plain JSON` | ✅ 커버 |
-| `MAP-05` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-05 exactly one shelter hatch near the centre and an object-free start clearing` | ✅ 커버 |
-| `MAP-06` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-06 rock hills are solid 4~7 rectangles on rock floor, count within range` | ✅ 커버 |
-| `MAP-07` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-07 steel veins are solid rectangles on rock floor, count within range` | ✅ 커버 |
-| `MAP-08` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-08 ruins are rectangles with pre-rolled parts only on ruin tiles` | ✅ 커버 |
-| `MAP-09` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-09 passages between impassable natural features are at least 3 tiles wide` | ✅ 커버 |
-| `MAP-10` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-10 exactly 3 geysers, spaced apart and outside the start clearing` | ✅ 커버 |
-| `MAP-11` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-11 rock floor is about 20% of the map` | ✅ 커버 |
-| `MAP-12` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-12 trees and berry bushes grow only on soil outside the start clearing` | ✅ 커버 |
-| `MAP-13` | `map.test.ts` › `MAP-05~13 generation invariants (10 seeds)` › `MAP-13 all passable tiles form one 4-connected region` | ✅ 커버 |
+| `MAP-04` | `map.test.ts` › `MAP-04 deterministic generation` › `MAP-04 does not mutate the input rng state` | ✅ 커버 |
+| `MAP-05` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-05 exactly one shelter hatch near the centre and an object-free start clearing` | ✅ 커버 |
+| `MAP-05` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, geysers, hatch stay soil` (공터 토양) | ✅ 커버 |
+| `MAP-06` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-06/14 rock hills: organic cut-corner blobs on rock floor, zone-bound, per-zone counts and sizes` | ✅ 커버 |
+| `MAP-07` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-07 steel veins are solid rectangles on rock floor outside the inner zone, count within range` | ✅ 커버 |
+| `MAP-08` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-08 ruins form clusters of 3~5 loose rectangular pieces; ruinClusterByTile covers exactly the ruin tiles` | ✅ 커버 |
+| `MAP-08` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-08 clusters keep their spacing and ruins are denser in the inner zone` | ✅ 커버 |
+| `MAP-08` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-08 pre-rolled parts only on ruin tiles` | ✅ 커버 |
+| `MAP-09` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-09 passages between impassable natural features are at least 3 tiles wide; 3-tile edge margin` | ✅ 커버 |
+| `MAP-10` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-10 exactly 3 geysers in near / mid / far bands, spaced apart, outside the start clearing, on soil` | ✅ 커버 |
+| `MAP-11` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, geysers, hatch stay soil` | ✅ 커버 |
+| `MAP-12` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-12 vegetation only on soil outside the clearing; berry density per zone follows config` | ✅ 커버 |
+| `MAP-12` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-12 ruin forests: trees next to ruins follow forestTreeChance; outer zone far from ruins follows its treeChance` | ✅ 커버 |
+| `MAP-13` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-13 all passable tiles form one 4-connected region` | ✅ 커버 |
+| `MAP-13` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-03 regression on generated 128x128 maps: hatch -> every geyser is a valid shortest path (BFS oracle)` | ✅ 커버 |
+| `MAP-14` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-14 getMapZone matches the squared-distance rule on generated maps` | ✅ 커버 |
+| `MAP-14` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-14 zone boundaries are inclusive on the inner side (d = radius belongs to the inner zone)` | ✅ 커버 |
+| `MAP-14` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-06/14 rock hills: organic cut-corner blobs on rock floor, zone-bound, per-zone counts and sizes` (언덕 구역 규칙) | ✅ 커버 |
+| `MAP-15` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-15 getRuinClusterTiles returns the whole cluster (ascending) from any of its tiles, [] elsewhere` | ✅ 커버 |
+| `MAP-15` | `map.test.ts` › `MAP-05~15 generation invariants (10 seeds, 128x128)` › `MAP-15/26 a deconstructed ruin leaves its cluster; the rest keeps the id` | ✅ 커버 |
 | `MAP-20` | `map.test.ts` › `config spec values` › `MAP-03/20 registries cover every id with structural rules` | ✅ 커버 |
 | `MAP-21` | `map.test.ts` › `MAP-21 blueprint placement` › `MAP-21 places blueprints in input order and records lastPlacement` | ✅ 커버 |
 | `MAP-21` | `map.test.ts` › `MAP-21 blueprint placement` › `MAP-21 rejection reasons in order: outOfBounds, naturalObject, layerOccupied, blueprintExists` | ✅ 커버 |
@@ -245,7 +303,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-25` | `map.test.ts` › `MAP-25 required work & progress` › `MAP-25 blueprint work, missing cost, delivery and work progress` | ✅ 커버 |
 | `MAP-25` | `map.test.ts` › `MAP-25 required work & progress` › `MAP-25 designation work progress` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 mining a rock hill removes it, keeps rock floor, yields stone, sets gridDirty` | ✅ 커버 |
-| `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 ruins pay the pre-rolled parts once (entry removed)` | ✅ 커버 |
+| `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 ruins pay the pre-rolled parts once (parts and cluster entries removed)` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 chopping a tree yields wood` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 demolish removes every structure and refunds floor(sum cost x refundRatio)` | ✅ 커버 |
 | `MAP-26` | `map.test.ts` › `MAP-26 harvest completion` › `MAP-26 no designation -> same map, no yield` | ✅ 커버 |
@@ -267,7 +325,8 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `PTH-03` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-03 tie-break f -> h -> index on an open grid: (0,0) -> (2,2) goes right first` | ✅ 커버 |
 | `PTH-03` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-03 same input twice gives the same path` | ✅ 커버 |
 | `PTH-03` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-03 returns an optimal path on random grids (matches Dijkstra)` | ✅ 커버 |
-| `PTH-03` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-03 handles a full 56x56 map corner to corner` | ✅ 커버 |
+| `PTH-03` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-03 handles a full MAP-01 (128x128) map corner to corner` | ✅ 커버 |
+| `PTH-03` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-03 regression on generated 128x128 maps: hatch -> every geyser is a valid shortest path (BFS oracle)` | ✅ 커버 |
 | `PTH-04` | `pathfinding.test.ts` › `PTH-04 path format and empty results` › `PTH-04 start === goal returns []` | ✅ 커버 |
 | `PTH-04` | `pathfinding.test.ts` › `PTH-04 path format and empty results` › `PTH-04 unreachable goal returns []` | ✅ 커버 |
 | `PTH-04` | `pathfinding.test.ts` › `PTH-04 path format and empty results` › `PTH-04 impassable goal returns []` | ✅ 커버 |
@@ -288,7 +347,9 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | 근거 | 테스트 | 상태 |
 |---|---|---|
 | `[F]` | `map.test.ts` › `config spec values` › `[F] confirmed values (GDD Block 1)` | ✅ 커버 |
-| `[T]` | `map.test.ts` › `config spec values` › `[T] initial values (Claude proposal, 2026-11-30)` | ✅ 커버 |
+| 디렉터 확정 | `map.test.ts` › `config spec values` › `director decisions (PR-B, 2026-12-01): 128x128, ~20% rock floor, 3~5 pieces per ruin cluster, one band per geyser` | ✅ 커버 |
+| `[T]` | `map.test.ts` › `config spec values` › `[T] initial values (Claude proposal, 2026-11-30 / 2026-12-01)` | ✅ 커버 |
+| 설정 전제 | `map.test.ts` › `config spec values` › `MAP-06/08/10/12/14 structural preconditions of the config` | ✅ 커버 |
 | `OQ-109` | `map.test.ts` › `config spec values` › `OQ-109 base speed = 2.5 tiles per real second at 1x = 0.25 tiles per tick` | ✅ 커버 |
 | `GDD §1` | `map.test.ts` › `config spec values` › `GDD §1: ruins give steel more efficiently than steel veins` | ✅ 커버 |
 | `계약` | `map.test.ts` › `map module surface` › `implements the MapApi contract` | ✅ 커버 |
@@ -298,7 +359,8 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 
 | 항목 | 요약 | 영향 규칙 |
 |---|---|---|
-| `[T]` 초기값 전체 | 이 PR에서 Claude가 제안한 초기값(개수·밀도·작업량·비용) — 디렉터 확정 또는 2주차 시뮬레이터 튜닝 | `MAP-05~12`, `MAP-20`, `MAP-25`, `MAP-26` |
+| `[T]` 초기값 전체 | Claude 제안 초기값(구역 경계 25/35, 구역별 언덕·군락 수·반지름, 숲 반경·밀도, 간헐천 밴드, 작업량·비용) — 디렉터 확정 또는 2주차 시뮬레이터 튜닝 | `MAP-05~14`, `MAP-20`, `MAP-25`, `MAP-26` |
+| 렌더·UI 반영 | 128×128 카메라 범위·`[기지 복귀]` 칩(`P0-07`)·`[군락 전체 해체]`(`P0-08`) 배선 — PR-C | `MAP-01`, `MAP-15` |
 | 벽 재질 3종 | GDD 0티어 "벽(목재/석재/강철)" — 1주차는 석재 벽 1종 | `MAP-20` |
 
 ---

@@ -7,7 +7,7 @@
  * Stored value: JSON.stringify(StoredSlot).
  */
 
-import type { SaveFile, WorldState } from '../sim/world/types';
+import type { SaveFile, SimConfig, WorldState } from '../sim/world/types';
 import type { StoragePort } from '../platform/ports';
 
 export type SlotKind = 'auto' | 'manual';
@@ -72,6 +72,11 @@ export interface SaveSlotsOptions {
   readonly now: () => number;
   /** Default "save:". */
   readonly keyPrefix?: string;
+  /**
+   * Config used to rebuild the derived caches on load (WLD-82 `deserializeSave(raw, config)`).
+   * Default: SIM_CONFIG (src/data/worldConfig.ts).
+   */
+  readonly simConfig?: SimConfig;
 }
 
 export interface SaveSlots {

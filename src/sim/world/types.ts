@@ -348,14 +348,22 @@ export interface SimConfig {
 // Save (ARCH-13, WLD-80~83)
 // ---------------------------------------------------------------------------
 
-export const CURRENT_SCHEMA_VERSION = 1;
+/** WLD-81. v1 = whole WorldState; v2 = derived caches removed (see SavedWorld). */
+export const CURRENT_SCHEMA_VERSION = 2;
 
-export interface SaveFileV1 {
-  readonly schemaVersion: 1;
-  readonly world: WorldState;
+/**
+ * WLD-81 v2: the map without its derived room cache (`roomIdByTile`, `rooms` = MAP-40 output).
+ * Every other MapState field (gridDirty included) is saved as is.
+ */
+export type SavedMap = Omit<MapState, 'roomIdByTile' | 'rooms'>;
+
+/** WLD-81 v2: the world without its derived caches (`nav`, the map's room cache). */
+export type SavedWorld = Omit<WorldState, 'nav' | 'map'> & { readonly map: SavedMap };
+
+export interface SaveFile {
+  readonly schemaVersion: typeof CURRENT_SCHEMA_VERSION;
+  readonly world: SavedWorld;
 }
-
-export type SaveFile = SaveFileV1;
 
 // ---------------------------------------------------------------------------
 // Public API contract (implemented under ./, re-exported from ./index.ts)
@@ -376,7 +384,10 @@ export interface WorldApi {
   /** WLD-20. tick 0, not paused, speed = speedOptions[0], gridDirty false with rooms + nav computed. */
   createWorld(seed: number, config: SimConfig): WorldState;
 
-  /** WLD-10/11: exactly one tick (plus WLD-14 skipped ticks). */
+  /**
+   * WLD-10/11: exactly one tick (plus WLD-14 skipped ticks). Every simulated tick ends with the WLD-70
+   * stage-6 rebuild, so the returned world has gridDirty === false whenever >= 1 tick was simulated.
+   */
   stepWorld(world: WorldState, commands: readonly SimCommand[], config: SimConfig): StepResult;
 
   /** WLD-21. New id "c" + nextColonistSeq; lifeById 'active'; default priorities; no job/carry; empty path. */
@@ -401,12 +412,29 @@ export interface WorldApi {
   /** WLD-70 nav cache for the current map (ignores gridDirty). */
   buildNav(map: MapState, config: SimConfig): NavCache;
 
-  /** WLD-81. */
+  /**
+   * WLD-81. `{ schemaVersion: 2, world }` where `world` is the input minus `nav`, `map.roomIdByTile` and
+   * `map.rooms` (every other field and value unchanged). Pure: the input world is not mutated.
+   */
   serializeWorld(world: WorldState): SaveFile;
 
-  /** WLD-82. Throws Error('invalidSave') / Error('unsupportedSchemaVersion'). */
+  /**
+   * WLD-82. Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
+   * time (each step's result has schemaVersion N+1):
+   * v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
+   * `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
+   * `map.objects` grouped into 8-connected components, ids 0, 1, 2, ... in ascending order of each
+   * component's smallest tile index (an existing plain-object `ruinClusterByTile` is kept as is).
+   * Throws Error('unsupportedSchemaVersion') for a future version and Error('invalidSave') for a bad
+   * envelope, a `world` / `world.map` that is not a plain object after migration, or (backfill only)
+   * `map.width` / `map.height` not integers >= 1 or `map.objects` not an array of length width * height.
+   */
   migrateSave(raw: unknown): SaveFile;
 
-  /** WLD-82: migrateSave(raw).world. */
-  deserializeSave(raw: unknown): WorldState;
+  /**
+   * WLD-82/83: `migrateSave(raw).world` with the derived caches rebuilt from the saved map:
+   * `{ ...map, ...computeRooms(map, config.map, config.build) }` (gridDirty kept as saved) and
+   * `nav = buildNav(map, config)`. Throws the same errors as `migrateSave`.
+   */
+  deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }

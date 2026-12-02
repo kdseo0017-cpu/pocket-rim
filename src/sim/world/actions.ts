@@ -1,27 +1,39 @@
 import { getCapacities } from '../health';
+import { initialFreshness } from '../items';
 import {
   addBlueprintWork,
   addDelivery,
   addDesignationWork,
   completeBlueprint,
   completeHarvest,
+  getAccessTiles,
+  getBlueprintFootprint,
   getBlueprintWork,
   getDesignationWork,
+  getTargetFootprint,
   getTileSpeed,
+  isBuildingKind,
   isTilePassable,
   RESOURCE_IDS,
   toTilePos,
 } from '../map';
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
-import type { ColonistId, GroundItem, ItemId, Job, SimConfig, SimEvent, WorldState } from './types';
+import type {
+  ColonistId,
+  GroundItem,
+  ItemId,
+  Job,
+  SimConfig,
+  SimEventDraft,
+  WorldState,
+} from './types';
 import {
   cancelJob,
   centerOfTile,
   colonistStatus,
   dropItem,
-  neighboursOf,
-  passableNeighbours,
+  manhattan,
   releaseReservation,
   setJob,
   setMovementPath,
@@ -30,6 +42,7 @@ import {
   withMap,
 } from './jobs';
 import { getMoveSpeed, getWorkSpeed } from './speeds';
+import { depositToStorage } from './storage';
 
 // ---------------------------------------------------------------------------
 // Stage 4 (WLD-45)
@@ -39,12 +52,33 @@ import { getMoveSpeed, getWorkSpeed } from './speeds';
 function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly TileIndex[] | null {
   switch (job.kind) {
     case 'harvest':
-    case 'build':
-      return passableNeighbours(world.map, job.target, config);
-    case 'deliver':
-      return job.stage === 'toStorage'
-        ? [world.map.hatchIndex]
-        : passableNeighbours(world.map, job.target, config);
+      return getAccessTiles(
+        world.map,
+        getTargetFootprint(world.map, job.target, config.build),
+        config.map,
+        config.build,
+      );
+    case 'build': {
+      const blueprint = world.map.blueprints[job.blueprintKey];
+      if (blueprint === undefined) return null;
+      return getAccessTiles(
+        world.map,
+        getBlueprintFootprint(world.map, blueprint, config.build),
+        config.map,
+        config.build,
+      );
+    }
+    case 'deliver': {
+      if (job.stage === 'toStorage') return [world.map.hatchIndex];
+      const blueprint = world.map.blueprints[job.blueprintKey];
+      if (blueprint === undefined) return null;
+      return getAccessTiles(
+        world.map,
+        getBlueprintFootprint(world.map, blueprint, config.build),
+        config.map,
+        config.build,
+      );
+    }
     case 'haul': {
       if (job.stage === 'toItem') {
         const item = world.items[job.itemId];
@@ -144,7 +178,7 @@ function arrive(
   colonistId: ColonistId,
   config: SimConfig,
   tick: number,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -170,8 +204,15 @@ function arriveDeliver(
   config: SimConfig,
 ): WorldState {
   if (job.stage === 'toStorage') {
+    const blueprint = world.map.blueprints[job.blueprintKey];
+    if (blueprint === undefined) return cancelJob(world, colonistId);
     const start = tileOf(world, colonistId);
-    const goals = passableNeighbours(world.map, job.target, config);
+    const goals = getAccessTiles(
+      world.map,
+      getBlueprintFootprint(world.map, blueprint, config.build),
+      config.map,
+      config.build,
+    );
     const path = findPathToAny(world.nav, start, goals);
     if (path.length === 0 && !goals.includes(start)) return cancelJob(world, colonistId);
     const stored = world.storage[job.resource] ?? 0;
@@ -180,7 +221,10 @@ function arriveDeliver(
     let result: WorldState = {
       ...world,
       storage: { ...world.storage, [job.resource]: stored - take },
-      carryById: { ...world.carryById, [colonistId]: { resource: job.resource, amount: take } },
+      carryById: {
+        ...world.carryById,
+        [colonistId]: { itemKind: job.resource, amount: take, freshness: null },
+      },
     };
     result = setJob(result, colonistId, { ...job, amount: take, stage: 'toSite' });
     return setMovementPath(result, colonistId, path);
@@ -200,7 +244,7 @@ function arriveHaul(
   job: Extract<Job, { kind: 'haul' }>,
   config: SimConfig,
   tick: number,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   if (job.stage === 'toItem') {
     const item = world.items[job.itemId];
@@ -219,7 +263,10 @@ function arriveHaul(
     let result: WorldState = {
       ...world,
       items,
-      carryById: { ...world.carryById, [colonistId]: { resource: item.resource, amount: take } },
+      carryById: {
+        ...world.carryById,
+        [colonistId]: { itemKind: item.itemKind, amount: take, freshness: item.freshness },
+      },
     };
     result = releaseReservation(result, 'item:' + job.itemId);
     result = setJob(result, colonistId, { ...job, reservedKey: null, stage: 'toStorage' });
@@ -228,17 +275,14 @@ function arriveHaul(
 
   const carry = world.carryById[colonistId] ?? null;
   if (carry === null) return setJob(world, colonistId, null);
-  let result: WorldState = {
-    ...world,
-    storage: { ...world.storage, [carry.resource]: (world.storage[carry.resource] ?? 0) + carry.amount },
-    carryById: { ...world.carryById, [colonistId]: null },
-  };
+  let result = depositToStorage(world, carry.itemKind, carry.amount, carry.freshness, config);
+  result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
   result = setJob(result, colonistId, null);
   events.push({
     tick,
     kind: 'itemsStored',
     causeKey: 'labor',
-    payload: { resource: carry.resource, amount: carry.amount, colonistId },
+    payload: { itemKind: carry.itemKind, amount: carry.amount, colonistId },
   });
   return result;
 }
@@ -249,7 +293,7 @@ function work(
   colonistId: ColonistId,
   config: SimConfig,
   tick: number,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -264,7 +308,7 @@ function harvestWork(
   job: Extract<Job, { kind: 'harvest' }>,
   config: SimConfig,
   tick: number,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   const designation = world.map.designations[String(job.target)];
   const health = world.healthById[colonistId];
@@ -285,7 +329,9 @@ function harvestWork(
   result = withMap(result, harvested.map);
   for (const resource of RESOURCE_IDS) {
     const amount = harvested.yields[resource] ?? 0;
-    if (amount > 0) result = dropItem(result, resource, amount, job.target);
+    if (amount > 0) {
+      result = dropItem(result, resource, amount, job.target, initialFreshness(resource, config.item));
+    }
   }
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);
@@ -305,7 +351,7 @@ function buildWork(
   job: Extract<Job, { kind: 'build' }>,
   config: SimConfig,
   tick: number,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   const blueprint = world.map.blueprints[job.blueprintKey];
   const health = world.healthById[colonistId];
@@ -324,6 +370,11 @@ function buildWork(
   if (progressed === undefined) return cancelJob(result, colonistId);
   if (progressed.workDone < getBlueprintWork(progressed, config.build)) return result;
 
+  const footprint = getBlueprintFootprint(result.map, blueprint, config.build);
+  const passable = isBuildingKind(blueprint.kind)
+    ? config.build.buildings[blueprint.kind].passable
+    : config.build.structures[blueprint.kind].passable;
+
   result = withMap(result, completeBlueprint(result.map, job.blueprintKey, config.build));
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);
@@ -334,22 +385,34 @@ function buildWork(
     causeKey: 'labor',
     payload: { structure: blueprint.kind, x: pos.x, y: pos.y, colonistId },
   });
-  if (config.build.structures[blueprint.kind].passable === false) {
-    result = displace(result, blueprint.tile, config);
-  }
+  if (!passable) result = displace(result, footprint, config);
   return result;
 }
 
-/** WLD-33: push colonists and ground items off a tile that just became impassable. */
-function displace(world: WorldState, tile: TileIndex, config: SimConfig): WorldState {
-  const push = neighboursOf(world.map.width, world.map.height, tile).find((index) =>
-    isTilePassable(world.map, index, config.map, config.build),
-  );
-  if (push === undefined) return world;
+/** WLD-33: push colonists and ground items off a footprint that just became impassable. */
+function displace(world: WorldState, footprint: readonly TileIndex[], config: SimConfig): WorldState {
+  const access = getAccessTiles(world.map, footprint, config.map, config.build);
+  if (access.length === 0) return world;
+
+  const footprintSet = new Set<TileIndex>(footprint);
+  const nearestAccess = (tile: TileIndex): TileIndex => {
+    let best = access[0] as TileIndex;
+    let bestDistance = manhattan(world.map.width, tile, best);
+    for (const candidate of access) {
+      const distance = manhattan(world.map.width, tile, candidate);
+      if (distance < bestDistance || (distance === bestDistance && candidate < best)) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  };
 
   let result = world;
   for (const colonistId of result.colonistIds) {
-    if (tileOf(result, colonistId) !== tile) continue;
+    const tile = tileOf(result, colonistId);
+    if (!footprintSet.has(tile)) continue;
+    const push = nearestAccess(tile);
     result = cancelJob(result, colonistId);
     result = {
       ...result,
@@ -357,16 +420,16 @@ function displace(world: WorldState, tile: TileIndex, config: SimConfig): WorldS
     };
   }
 
-  const onTile = Object.keys(result.items)
+  const onFootprint = Object.keys(result.items)
     .map((itemId) => result.items[itemId])
-    .filter((item): item is GroundItem => item !== undefined && item.tile === tile)
+    .filter((item): item is GroundItem => item !== undefined && footprintSet.has(item.tile))
     .sort((a, b) => a.seq - b.seq);
-  if (onTile.length === 0) return result;
+  if (onFootprint.length === 0) return result;
 
   const items: Record<ItemId, GroundItem> = { ...result.items };
-  for (const item of onTile) items[item.id] = { ...item, tile: push };
+  for (const item of onFootprint) items[item.id] = { ...item, tile: nearestAccess(item.tile) };
   result = { ...result, items };
-  for (const item of onTile) {
+  for (const item of onFootprint) {
     const holder = result.reservations['item:' + item.id];
     if (holder !== undefined) result = cancelJob(result, holder);
   }
@@ -379,7 +442,7 @@ export function runColonistActions(
   colonistId: ColonistId,
   config: SimConfig,
   tick: number,
-  events: SimEvent[],
+  events: SimEventDraft[],
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;

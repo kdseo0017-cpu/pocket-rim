@@ -69,7 +69,7 @@ function planRoom(world: WorldState): RoomPlan {
     ].some(([dx, dy]) => {
       const x = p.x + (dx ?? 0);
       const y = p.y + (dy ?? 0);
-      return x >= 0 && y >= 0 && x < width && y < world.map.height && world.nav.passable[toIndex(width, x, y)] === true;
+      return x >= 0 && y >= 0 && x < width && y < world.map.height && world.nav.passable[toIndex(width, x, y)] === 1;
     });
   };
   const rocks = world.map.objects

@@ -1,4 +1,3 @@
-import { BUILD_CONFIG } from '../../data/buildConfig';
 import { RESOURCE_IDS, STRUCTURE_LAYER_DIRTY, STRUCTURE_LAYERS } from './types';
 import type {
   Blueprint,
@@ -106,13 +105,11 @@ function findBuildingBlueprintCovering(
 /**
  * MAP-22 cancel every layer's blueprint on the listed tiles. A building blueprint is cancelled from any of its
  * footprint tiles (in the `building` layer slot of the first tile that covers it).
- *
- * The public contract has no `buildConfig` argument, so the registry is used to resolve building footprints.
  */
 export function cancelBlueprints(
   map: MapState,
   tiles: readonly TilePos[],
-  buildConfig: BuildConfig = BUILD_CONFIG,
+  buildConfig: BuildConfig,
 ): CancelBlueprintsResult {
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   const cancelled: Blueprint[] = [];

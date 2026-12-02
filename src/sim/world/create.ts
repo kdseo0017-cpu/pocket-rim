@@ -1,6 +1,6 @@
 import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
-import type { MapState } from '../map/types';
+import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
 import { createRngStreams, nextInt } from '../rng';
 import type {
@@ -27,10 +27,11 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
   const generated = generateMap(streams.mapGen, config.map);
   let mapRng = generated.rng;
 
+  const cleanFlags: DirtyFlags = { nav: false, room: false, power: false };
   const map: MapState = {
     ...generated.map,
     ...computeRooms(generated.map, config.map, config.build),
-    gridDirty: false,
+    dirtyFlags: cleanFlags,
   };
   const nav = buildNav(map, config);
 
@@ -55,7 +56,10 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     items: {},
     nextItemSeq: 1,
     storage: { ...config.world.startingStorage },
+    storageFreshness: {},
     reservations: {},
+    nextEventSeq: 1,
+    eventLog: [],
   };
 
   for (let index = 0; index < config.world.colonistCount; index++) {
@@ -131,13 +135,13 @@ export function getColonistTile(world: WorldState, colonistId: ColonistId): numb
   return tileOf(world, colonistId);
 }
 
-/** WLD-70: movement graph cache derived from the current map. */
+/** WLD-70/73: movement graph cache derived from the current map (TypedArrays). */
 export function buildNav(map: MapState, config: SimConfig): NavCache {
   const size = map.width * map.height;
-  const passable = new Array<boolean>(size);
-  const moveCost = new Array<number>(size);
+  const passable = new Uint8Array(size);
+  const moveCost = new Float32Array(size);
   for (let index = 0; index < size; index++) {
-    passable[index] = isTilePassable(map, index, config.map, config.build);
+    passable[index] = isTilePassable(map, index, config.map, config.build) ? 1 : 0;
     moveCost[index] = 1 / getTileSpeed(map, index, config.movement);
   }
   return {

@@ -1253,8 +1253,11 @@ describe('WLD-80~85 save schema v4', () => {
   });
 
   it('WLD-82/85 v1, v2 and v3 saves migrate along v1 -> v2 -> v3 -> v4, recover the seed and load identically', () => {
-    const w = busy();
-    expect(Object.keys(w.map.blueprints).length + Object.keys(w.items).length).toBeGreaterThan(0);
+    // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history.
+    const w = run(W0, 3, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0), at(4, 0), at(5, 0), at(6, 0)] }]).world;
+    expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
+    expect(w.colonistIds.some((id) => w.carryById[id] !== null)).toBe(true);
+    expect(w.eventLog.length).toBeGreaterThan(0);
     for (const version of [1, 2, 3] as const) {
       const raw: unknown = json({ schemaVersion: version, world: legacyWorld(w, version) });
       const frozen = json(raw);

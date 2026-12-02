@@ -138,14 +138,32 @@ function measure(args) {
     const r = g.getBoundingClientRect();
     if (!inSafe(r)) outsideSafe.push({ el: g.className, box: [r.left, r.top, r.right, r.bottom].map(Math.round) });
   }
+  // Sheets: every scroll container and every interactive element, clipped by its scrolling ancestors
+  // (content scrolled out of a scroll area is not on screen; the scroll area itself must be inside the safe area).
+  const scrolls = (el) => {
+    const cs = getComputedStyle(el);
+    return ['auto', 'scroll', 'hidden'].includes(cs.overflowY) || ['auto', 'scroll', 'hidden'].includes(cs.overflowX);
+  };
+  const clipped = (el, root) => {
+    let r = el.getBoundingClientRect();
+    let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    for (let a = el.parentElement; a !== null && a !== root.parentElement; a = a.parentElement) {
+      if (!scrolls(a)) continue;
+      const c = a.getBoundingClientRect();
+      box = { left: Math.max(box.left, c.left), top: Math.max(box.top, c.top), right: Math.min(box.right, c.right), bottom: Math.min(box.bottom, c.bottom) };
+    }
+    return box;
+  };
   for (const s of sheets) {
-    for (const el of s.querySelectorAll('button, input, select, textarea')) {
-      if (!visible(el)) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
-      // Scrolled-away content of a scrolling panel is not on screen; only check what is inside the viewport.
-      if (r.bottom <= 0 || r.top >= vh) continue;
-      if (!inSafe(r)) outsideSafe.push({ el: `${s.getAttribute('data-sheet')} ${el.tagName}`, text: el.innerText?.slice(0, 20), box: [r.left, r.top, r.right, r.bottom].map(Math.round) });
+    const name = s.getAttribute('data-sheet');
+    for (const el of s.querySelectorAll('*')) {
+      if (!(el instanceof HTMLElement) || !visible(el)) continue;
+      const interactive = el.matches('button, input, select, textarea');
+      const scroller = el !== s && scrolls(el) && el.scrollHeight > el.clientHeight + 1;
+      if (!interactive && !scroller) continue;
+      const box = scroller ? el.getBoundingClientRect() : clipped(el, s);
+      if (box.right - box.left <= 0 || box.bottom - box.top <= 0) continue; // scrolled out of view
+      if (!inSafe(box)) outsideSafe.push({ el: `${name} ${scroller ? 'scroll ' : ''}${el.tagName}.${el.className}`, text: el.innerText?.slice(0, 20), box: [box.left, box.top, box.right, box.bottom].map(Math.round) });
     }
   }
 
@@ -466,12 +484,16 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(300);
   out.baseReturn = { chipAfterReturn: await count(page, SEL.baseReturn) };
   out.baseReturn.pass = chipAfter > 0 && out.baseReturn.chipAfterReturn === 0;
-  // Space + left drag pans in build mode too.
+  // Space + left drag pans in build mode too — right after clicking [건설] (focused HUD button must not take the key).
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.locator(SEL.build).click();
+  await page.waitForTimeout(150);
   await mouseDrag(page, { x: centre.x, y: centre.y }, { x: centre.x + box.width * 0.45, y: centre.y + box.height * 0.4 }, { holdKey: 'Space', steps: 12 });
   await mouseDrag(page, { x: centre.x - 100, y: centre.y - 60 }, { x: centre.x + box.width * 0.4, y: centre.y + box.height * 0.4 }, { holdKey: 'Space', steps: 12 });
   await page.waitForTimeout(400);
-  out.spaceDragPan = { confirm: await count(page, SEL.confirm), chip: await count(page, SEL.baseReturn) };
-  out.spaceDragPan.pass = out.spaceDragPan.confirm === 0 && out.spaceDragPan.chip > 0;
+  out.spaceDragPan = { confirm: await count(page, SEL.confirm), chip: await count(page, SEL.baseReturn), buildStillActive: (await count(page, '.tool-tray')) > 0 };
+  out.spaceDragPan.pass = out.spaceDragPan.confirm === 0 && out.spaceDragPan.chip > 0 && out.spaceDragPan.buildStillActive;
   if (out.spaceDragPan.chip > 0) await page.locator(SEL.baseReturn).click();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);

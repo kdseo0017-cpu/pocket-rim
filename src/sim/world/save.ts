@@ -15,19 +15,81 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** WLD-82 v1 -> v2: drop `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`. */
+/**
+ * WLD-82. Rebuilds `ruinClusterByTile` for a v1 save: `ruin` tiles grouped into 8-connected
+ * components, ids 0, 1, 2, ... by ascending smallest tile index. Throws `Error('invalidSave')`
+ * when the map dimensions / objects array are unusable.
+ */
+function backfillRuinClusters(map: Record<string, unknown>): Record<string, number> {
+  const width = map.width;
+  const height = map.height;
+  const objects = map.objects;
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 1 ||
+    height < 1 ||
+    !Array.isArray(objects) ||
+    objects.length !== width * height
+  ) {
+    throw new Error('invalidSave');
+  }
+
+  const total = width * height;
+  const visited = new Array<boolean>(total).fill(false);
+  const ruinClusterByTile: Record<string, number> = {};
+  let nextId = 0;
+
+  for (let start = 0; start < total; start++) {
+    if (objects[start] !== 'ruin' || visited[start]) continue;
+    const id = nextId++;
+    const stack: number[] = [start];
+    visited[start] = true;
+    while (stack.length > 0) {
+      const tile: number = stack.pop() as number;
+      ruinClusterByTile[String(tile)] = id;
+      const x: number = tile % width;
+      const y: number = Math.floor(tile / width);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx: number = x + dx;
+          const ny: number = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const neighbour: number = ny * width + nx;
+          if (visited[neighbour] || objects[neighbour] !== 'ruin') continue;
+          visited[neighbour] = true;
+          stack.push(neighbour);
+        }
+      }
+    }
+  }
+
+  return ruinClusterByTile;
+}
+
+/** WLD-82 v1 -> v2: drop `world.nav`, `world.map.roomIdByTile` / `rooms` and backfill ruin clusters. */
 function migrateV1ToV2(raw: Record<string, unknown>): Record<string, unknown> {
   const world = raw.world;
-  if (!isPlainObject(world)) return { ...raw, schemaVersion: CURRENT_SCHEMA_VERSION };
+  if (!isPlainObject(world)) return { ...raw, schemaVersion: 2 };
 
   const savedWorld = omit(world, ['nav']);
   const map = world.map;
+  if (!isPlainObject(map)) {
+    return { ...raw, schemaVersion: 2, world: { ...savedWorld, map } };
+  }
+
+  const ruinClusterByTile = isPlainObject(map.ruinClusterByTile)
+    ? map.ruinClusterByTile
+    : backfillRuinClusters(map);
   return {
     ...raw,
-    schemaVersion: CURRENT_SCHEMA_VERSION,
+    schemaVersion: 2,
     world: {
       ...savedWorld,
-      map: isPlainObject(map) ? omit(map, ['roomIdByTile', 'rooms']) : map,
+      map: { ...omit(map, ['roomIdByTile', 'rooms']), ruinClusterByTile },
     },
   };
 }
@@ -69,7 +131,7 @@ export function migrateSave(raw: unknown): SaveFile {
   }
 
   const world = migrated.world;
-  if (!isPlainObject(world)) throw new Error('invalidSave');
+  if (!isPlainObject(world) || !isPlainObject(world.map)) throw new Error('invalidSave');
   return { schemaVersion: CURRENT_SCHEMA_VERSION, world: world as SavedWorld };
 }
 

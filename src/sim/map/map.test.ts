@@ -1682,7 +1682,7 @@ describe('MAP-30/54 buildings: passability, footprints and access tiles', () => 
 
   it('MAP-54 access tiles of a footprint: passable tiles around it, outside it, ascending, no duplicates', () => {
     const blocked = withStructures(m, [['wall', 6, 4]]);
-    expect(getAccessTiles(blocked, getTargetFootprint(blocked, ix(5, 5)), mcfg, bcfg)).toEqual([
+    expect(getAccessTiles(blocked, getTargetFootprint(blocked, ix(5, 5), bcfg), mcfg, bcfg)).toEqual([
       ix(4, 3),
       ix(5, 3),
       ix(3, 4),
@@ -1694,8 +1694,8 @@ describe('MAP-30/54 buildings: passability, footprints and access tiles', () => 
   });
 
   it('MAP-54 target / blueprint footprints', () => {
-    expect(getTargetFootprint(m, ix(5, 5))).toEqual([ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)]);
-    expect(getTargetFootprint(m, ix(0, 0))).toEqual([0]);
+    expect(getTargetFootprint(m, ix(5, 5), bcfg)).toEqual([ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)]);
+    expect(getTargetFootprint(m, ix(0, 0), bcfg)).toEqual([0]);
     const bp = placeBuildingBlueprint(W2, 'bed', { x: 2, y: 2 }, 1, mcfg, bcfg).map.blueprints[`building:${ix(2, 2)}`];
     const wall = placeBlueprints(W2, 'wall', [{ x: 0, y: 0 }], mcfg, bcfg).map.blueprints['building:0'];
     if (bp === undefined || wall === undefined) throw new Error('setup');

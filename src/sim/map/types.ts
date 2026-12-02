@@ -639,10 +639,10 @@ export interface MapApi {
   getBlueprintFootprint(map: MapState, blueprint: Blueprint, buildConfig: BuildConfig): readonly TileIndex[];
 
   /**
-   * MAP-54. Tiles a harvest / demolish target occupies: the footprint of the completed building covering `index`,
-   * otherwise [index].
+   * MAP-54. Tiles a harvest / demolish target occupies: the footprint of the completed building covering `index`
+   * (from its anchorTile / rotation / kind), otherwise [index].
    */
-  getTargetFootprint(map: MapState, index: TileIndex): readonly TileIndex[];
+  getTargetFootprint(map: MapState, index: TileIndex, buildConfig: BuildConfig): readonly TileIndex[];
 
   /**
    * MAP-54 work access tiles of a footprint: every passable (MAP-30) in-grid tile 4-adjacent to some footprint tile

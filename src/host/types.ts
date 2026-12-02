@@ -2,7 +2,7 @@
  * Host contract: the browser-side loop that drives the headless simulation (ARCH-04, ARCH-12, ARCH-16).
  *
  * - Fixed timestep: the simulation advances only through `stepWorld`, 10 ticks per real second at 1x.
- *   Speeds 1/3/6/10 only change how many `stepWorld` calls run per second, never the tick size.
+ *   Speeds 1/3/6/12 only change how many `stepWorld` calls run per second, never the tick size.
  * - The host keeps `prevWorld -> currWorld` and an interpolation factor `alpha` for 60 fps rendering.
  * - UI code never changes a WorldState: it enqueues `SimCommand`s (`dispatch`). The host hands the queue
  *   to the next `stepWorld` call. Replacing the whole world (new map / load) is a host-level session
@@ -56,6 +56,27 @@ export interface HostFrameResult {
 }
 
 // ---------------------------------------------------------------------------
+// Speed guard (src/host/speedGuard.ts) — GDD Block 6-3, UX-06
+// ---------------------------------------------------------------------------
+
+export interface SpeedGuardState {
+  /** Consecutive animation frames whose simulation time exceeded HostConfig.speedGuard.frameBudgetMs. */
+  readonly overBudgetStreak: number;
+}
+
+export interface SpeedGuardResult {
+  readonly state: SpeedGuardState;
+  /** Speed to switch to this frame (one gear down), or null. */
+  readonly downshiftTo: number | null;
+}
+
+/** The time controls the guard looks at (WorldState fields). */
+export interface TimeControls {
+  readonly paused: boolean;
+  readonly speed: number;
+}
+
+// ---------------------------------------------------------------------------
 // Calendar (src/host/calendar.ts)
 // ---------------------------------------------------------------------------
 
@@ -85,6 +106,11 @@ export interface RuntimeOptions {
   readonly scheduler: FrameScheduler;
   /** Defaults to the real `stepWorld`. */
   readonly step?: StepFn;
+  /**
+   * Monotonic clock in ms used only to measure the simulation time of a frame (speed guard).
+   * Defaults to `performance.now`.
+   */
+  readonly now?: () => number;
 }
 
 /** Everything the renderer needs for one frame. */
@@ -109,7 +135,10 @@ export interface GameRuntime {
   /** Stops the rAF loop (no-op if stopped). */
   stop(): void;
   isRunning(): boolean;
-  /** Queues a command for the next stepWorld call. Publishes a HUD snapshot. */
+  /**
+   * Queues a command for the next stepWorld call. Publishes a HUD snapshot.
+   * The speed guard (R1) queues its own `setSpeed` downshift the same way.
+   */
   dispatch(command: SimCommand): void;
   /** Replaces the world (new map / load): prev = curr = world, alpha 1, queue and clock cleared. Publishes. */
   replaceWorld(world: WorldState): void;

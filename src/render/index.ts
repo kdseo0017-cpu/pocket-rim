@@ -5,4 +5,4 @@ export * from './gestures';
 export * from './interpolate';
 export * from './look';
 export * from './renderer';
-export { VISUALS } from './visuals';
+export { VISUALS, VISUALS_BY_LOD, lodForZoom } from './visuals';

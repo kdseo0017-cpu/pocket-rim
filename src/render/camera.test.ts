@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { MAP_CONFIG } from '../data/mapConfig';
 import { VIEW_CONFIG, ZOOM_PRESET_IDS } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
-import { clampCamera, createCamera, nextZoomPreset, panByScreen, setZoomPreset, zoomAt } from './camera';
+import {
+  centerOn,
+  clampCamera,
+  createCamera,
+  isPointOnScreen,
+  panByScreen,
+  setZoomPreset,
+  stepInertia,
+  zoomAt,
+} from './camera';
 import { createTopDownProjection } from './projection';
-import type { CameraState, MapSize, Viewport } from './types';
+import type { CameraInertia, CameraState, MapSize, Viewport } from './types';
 
 const view: ViewConfig = VIEW_CONFIG;
 const MAP: MapSize = { width: 56, height: 56 };
@@ -23,31 +33,24 @@ function clampAxis(center: number, viewportPx: number, mapTiles: number, zoom: n
 }
 
 describe('ARCH-16 camera: 3 zoom presets', () => {
-  it('presets are ordered tactical > default > strategic and inside [minZoom, maxZoom]', () => {
-    expect(ZOOM_PRESET_IDS).toEqual(['tactical', 'default', 'strategic']);
+  it('presets are ordered tactical > base > strategic and inside [minZoom, maxZoom]', () => {
+    expect(ZOOM_PRESET_IDS).toEqual(['tactical', 'base', 'strategic']);
     const z = view.zoomPresets;
-    expect(z.tactical).toBeGreaterThan(z.default);
-    expect(z.default).toBeGreaterThan(z.strategic);
+    expect(z.tactical).toBeGreaterThan(z.base);
+    expect(z.base).toBeGreaterThan(z.strategic);
     for (const id of ZOOM_PRESET_IDS) {
       expect(z[id]).toBeGreaterThanOrEqual(view.minZoom);
       expect(z[id]).toBeLessThanOrEqual(view.maxZoom);
     }
   });
 
-  it('createCamera starts on the default preset centred on the focus (clamped)', () => {
+  it('createCamera starts on the base preset centred on the focus (clamped)', () => {
     const cam = createCamera(MAP, VP, { x: 28.5, y: 28.5 }, view);
-    expect(cam).toEqual({ centerX: 28.5, centerY: 28.5, zoom: view.zoomPresets.default, preset: 'default' });
+    expect(cam).toEqual({ centerX: 28.5, centerY: 28.5, zoom: view.zoomPresets.base, preset: 'base' });
 
     const corner = createCamera(MAP, VP, { x: 0, y: 0 }, view);
-    expect(corner.centerX).toBeCloseTo(clampAxis(0, VP.width, MAP.width, view.zoomPresets.default), 9);
-    expect(corner.centerY).toBeCloseTo(clampAxis(0, VP.height, MAP.height, view.zoomPresets.default), 9);
-  });
-
-  it('nextZoomPreset cycles tactical -> default -> strategic -> tactical; free zoom -> default', () => {
-    expect(nextZoomPreset('tactical')).toBe('default');
-    expect(nextZoomPreset('default')).toBe('strategic');
-    expect(nextZoomPreset('strategic')).toBe('tactical');
-    expect(nextZoomPreset(null)).toBe('default');
+    expect(corner.centerX).toBeCloseTo(clampAxis(0, VP.width, MAP.width, view.zoomPresets.base), 9);
+    expect(corner.centerY).toBeCloseTo(clampAxis(0, VP.height, MAP.height, view.zoomPresets.base), 9);
   });
 
   it('setZoomPreset applies the preset zoom, keeps the centre and clamps', () => {
@@ -65,14 +68,14 @@ describe('ARCH-16 camera: 3 zoom presets', () => {
 });
 
 describe('ARCH-16 camera: pan / pinch / clamp', () => {
-  const base: CameraState = { centerX: 28, centerY: 28, zoom: view.zoomPresets.default, preset: 'default' };
+  const base: CameraState = { centerX: 28, centerY: 28, zoom: view.zoomPresets.base, preset: 'base' };
 
   it('panByScreen moves the content with the finger (centre -= delta / zoom)', () => {
     const next = panByScreen(base, 64, -32, MAP, VP, view);
     expect(next.centerX).toBeCloseTo(28 - 64 / base.zoom, 9);
     expect(next.centerY).toBeCloseTo(28 + 32 / base.zoom, 9);
     expect(next.zoom).toBe(base.zoom);
-    expect(next.preset).toBe('default');
+    expect(next.preset).toBe('base');
   });
 
   it('panByScreen clamps at the map edge (+ edge margin)', () => {
@@ -113,5 +116,138 @@ describe('ARCH-16 camera: pan / pinch / clamp', () => {
   it('zoomAt clamps the zoom range', () => {
     expect(zoomAt(base, 100, { sx: 400, sy: 200 }, MAP, VP, view).zoom).toBe(view.maxZoom);
     expect(zoomAt(base, 0.001, { sx: 400, sy: 200 }, MAP, VP, view).zoom).toBe(view.minZoom);
+  });
+});
+
+describe('[T] view config spec (128×128 presets, PR-C 2026-12-02 — the only place these values are fixed)', () => {
+  it('zoom presets / range / LOD / inertia / double tap values', () => {
+    expect(view.zoomPresets).toEqual({ tactical: 32, base: 20, strategic: 6 });
+    expect(view.minZoom).toBe(5);
+    expect(view.maxZoom).toBe(64);
+    expect(view.lod).toEqual({ simpleBelowZoom: 10, unitMinRadiusPx: 3 });
+    expect(view.inertia).toEqual({
+      sampleWindowMs: 100,
+      minFlingSpeed: 150,
+      maxFlingSpeed: 4000,
+      friction: 5,
+      stopSpeed: 20,
+      maxStepMs: 50,
+    });
+    expect(view.doubleTapMs).toBe(300);
+  });
+
+  it('[F] director intent on both reference viewports of the 128×128 map', () => {
+    const map = { width: MAP_CONFIG.width, height: MAP_CONFIG.height };
+    expect(map).toEqual({ width: 128, height: 128 });
+    for (const vp of VIEWPORTS) {
+      // tactical: defence line + enemy marksmen, at least 22 tiles across
+      expect(vp.width / view.zoomPresets.tactical).toBeGreaterThanOrEqual(22);
+      // strategic: the whole map width fits on screen (about 6 px per tile)
+      expect(map.width * view.zoomPresets.strategic).toBeLessThanOrEqual(vp.width);
+      // base: at least the gate semicircle diameter (2 × 9 tiles, GDD §4-2-1) top to bottom
+      expect(vp.height / view.zoomPresets.base).toBeGreaterThanOrEqual(18);
+    }
+    // minZoom lowered to the 5~6 px range and never above the strategic preset
+    expect(view.minZoom).toBeGreaterThanOrEqual(5);
+    expect(view.minZoom).toBeLessThanOrEqual(6);
+    expect(view.minZoom).toBeLessThanOrEqual(view.zoomPresets.strategic);
+    // only the strategic preset uses the simplified LOD visuals
+    expect(view.zoomPresets.strategic).toBeLessThan(view.lod.simpleBelowZoom);
+    expect(view.zoomPresets.base).toBeGreaterThanOrEqual(view.lod.simpleBelowZoom);
+  });
+});
+
+describe('camera follow / base return helpers', () => {
+  const BIG: MapSize = { width: 128, height: 128 };
+  const cam: CameraState = { centerX: 64, centerY: 64, zoom: view.zoomPresets.base, preset: 'base' };
+
+  it('centerOn centres on the focus, keeps zoom and preset, clamps, never mutates', () => {
+    const frozen = JSON.stringify(cam);
+    const next = centerOn(cam, { x: 40.5, y: 70.5 }, BIG, VP, view);
+    expect(next).toEqual({ centerX: 40.5, centerY: 70.5, zoom: cam.zoom, preset: 'base' });
+    const corner = centerOn(cam, { x: 0, y: 0 }, BIG, VP, view);
+    expect(corner.centerX).toBeCloseTo(clampAxis(0, VP.width, BIG.width, cam.zoom), 9);
+    expect(corner.centerY).toBeCloseTo(clampAxis(0, VP.height, BIG.height, cam.zoom), 9);
+    expect(JSON.stringify(cam)).toBe(frozen);
+  });
+
+  it('isPointOnScreen: inside the viewport rectangle (edges included) through the projection', () => {
+    const projection = createTopDownProjection(cam, VP);
+    expect(isPointOnScreen(cam, VP, { x: 64, y: 64 })).toBe(true);
+    const halfW = VP.width / 2 / cam.zoom;
+    const halfH = VP.height / 2 / cam.zoom;
+    expect(isPointOnScreen(cam, VP, { x: 64 + halfW, y: 64 })).toBe(true);
+    expect(isPointOnScreen(cam, VP, { x: 64 - halfW, y: 64 - halfH })).toBe(true);
+    expect(isPointOnScreen(cam, VP, { x: 64 + halfW + 0.01, y: 64 })).toBe(false);
+    expect(isPointOnScreen(cam, VP, { x: 64, y: 64 + halfH + 0.01 })).toBe(false);
+    const far = projection.tileToScreen(0, 0);
+    expect(far.sx < 0 || far.sy < 0).toBe(true);
+    expect(isPointOnScreen(cam, VP, { x: 0, y: 0 })).toBe(false);
+  });
+});
+
+describe('ARCH-16 camera inertia (stepInertia)', () => {
+  const BIG: MapSize = { width: 128, height: 128 };
+  const cam: CameraState = { centerX: 64, centerY: 64, zoom: view.zoomPresets.base, preset: 'base' };
+  const I = view.inertia;
+
+  it('I1 a non-positive dt changes nothing', () => {
+    const v: CameraInertia = { vx: 800, vy: -300 };
+    expect(stepInertia(cam, v, 0, BIG, VP, view)).toEqual({ camera: cam, inertia: v });
+    expect(stepInertia(cam, v, -5, BIG, VP, view)).toEqual({ camera: cam, inertia: v });
+  });
+
+  it('I2/I4 pans like a finger moving v·dt, then decays the velocity by exp(-friction·dt)', () => {
+    const v: CameraInertia = { vx: 1000, vy: -400 };
+    const dt = 16;
+    const r = stepInertia(cam, v, dt, BIG, VP, view);
+    const expected = panByScreen(cam, (v.vx * dt) / 1000, (v.vy * dt) / 1000, BIG, VP, view);
+    expect(r.camera.centerX).toBeCloseTo(expected.centerX, 9);
+    expect(r.camera.centerY).toBeCloseTo(expected.centerY, 9);
+    expect(r.camera.zoom).toBe(cam.zoom);
+    expect(r.camera.preset).toBe('base');
+    const decay = Math.exp((-I.friction * dt) / 1000);
+    expect(r.inertia?.vx).toBeCloseTo(v.vx * decay, 9);
+    expect(r.inertia?.vy).toBeCloseTo(v.vy * decay, 9);
+  });
+
+  it('I1 one step integrates at most maxStepMs', () => {
+    const v: CameraInertia = { vx: 1000, vy: 0 };
+    const long = stepInertia(cam, v, I.maxStepMs * 20, BIG, VP, view);
+    const capped = stepInertia(cam, v, I.maxStepMs, BIG, VP, view);
+    expect(long).toEqual(capped);
+  });
+
+  it('I3 an axis stopped by the map clamp loses its velocity; the other axis keeps gliding', () => {
+    const edge = clampCamera({ ...cam, centerX: -1e9 }, BIG, VP, view);
+    // Finger moving right = content moves right = centre moves left, which the clamp blocks.
+    const r = stepInertia(edge, { vx: 1000, vy: 500 }, 16, BIG, VP, view);
+    expect(r.camera.centerX).toBeCloseTo(edge.centerX, 9);
+    expect(r.inertia?.vx).toBe(0);
+    expect(r.inertia?.vy).toBeGreaterThan(0);
+    expect(r.camera.centerY).toBeLessThan(edge.centerY);
+  });
+
+  it('I5 the fling ends (null) once the speed drops below stopSpeed, and always ends', () => {
+    const slow = stepInertia(cam, { vx: I.stopSpeed * 0.5, vy: 0 }, 16, BIG, VP, view);
+    expect(slow.inertia).toBeNull();
+
+    let state: { camera: CameraState; inertia: CameraInertia | null } = { camera: cam, inertia: { vx: I.maxFlingSpeed, vy: 0 } };
+    let frames = 0;
+    while (state.inertia !== null && frames < 10_000) {
+      state = stepInertia(state.camera, state.inertia, 16, BIG, VP, view);
+      frames += 1;
+    }
+    expect(state.inertia).toBeNull();
+    expect(frames).toBeLessThan(10_000);
+  });
+
+  it('I6 never mutates the camera or the velocity', () => {
+    const v: CameraInertia = { vx: 900, vy: 120 };
+    const fc = JSON.stringify(cam);
+    const fv = JSON.stringify(v);
+    stepInertia(cam, v, 16, BIG, VP, view);
+    expect(JSON.stringify(cam)).toBe(fc);
+    expect(JSON.stringify(v)).toBe(fv);
   });
 });

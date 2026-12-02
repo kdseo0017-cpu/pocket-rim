@@ -188,7 +188,7 @@ describe('config spec values', () => {
     expect(WORLD_CONFIG.ticksPerGameHour).toBe(375);
     expect(WORLD_CONFIG.ticksPerRealSecond1x).toBe(10);
     expect(WORLD_CONFIG.colonistCount).toBe(3);
-    expect(WORLD_CONFIG.speedOptions).toEqual([1, 3, 6, 10]);
+    expect(WORLD_CONFIG.speedOptions).toEqual([1, 3, 6, 12]);
     expect(WORK_CONFIG.workTypeOrder).toEqual(WORK_TYPE_IDS);
     expect(WORK_CONFIG.workTypeOrder[0]).toBe('firefighting');
     expect(WORK_CONFIG.designationWork).toEqual({
@@ -369,7 +369,9 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
     ]);
     const cmds: SimCommand[] = [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }];
     const a = run(W0, 300, cmds);
-    const b = run(W0, 300, [{ type: 'setSpeed', speed: 10 }, ...cmds]);
+    const b = run(W0, 300, [{ type: 'setSpeed', speed: 12 }, ...cmds]);
+    // WLD-15 (2026-12-01 v2): the retired 10x option is rejected.
+    expect(step(W0, [{ type: 'setSpeed', speed: 10 }]).world.speed).toBe(W0.speed);
     expect({ ...b.world, speed: a.world.speed }).toEqual(a.world);
   });
 

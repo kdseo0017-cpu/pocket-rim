@@ -7,10 +7,15 @@ import { WORLD_CONFIG } from './worldConfig';
  *
  * [F] from WORLD_CONFIG: 10 ticks per real second at 1x, 375 ticks per game hour (ARCH-04).
  * [F] week-1 directive: 3 rolling auto slots + 2 manual slots, autosave every game day.
+ * [F] GDD Block 6-3 / UX-06 (2026-12-01 v2): a frame whose simulation steps take more than 8 ms drops the
+ *     speed one gear (12x -> 6x -> 3x -> 1x); there is no automatic speed-up.
  * [T] Tunable (Claude proposal, director confirmation pending):
  * - 24 game hours per game day (the GDD gives 1 h = 375 ticks but no day length)
  * - frame spike clamp 250 ms, HUD refresh 200 ms, FPS window 500 ms
  * - debug: skip +1 h / +6 h / +1 day, +50 resources, 10 damage, default seed 1
+ * - speed guard: 3 consecutive over-budget frames before one downshift (a single GC / tab spike never
+ *   downshifts) (Claude proposal 2026-12-02)
+ * - developer tools (≡ › 시스템 › 개발자) shown in every build until a release build flag exists
  */
 export interface HostConfig {
   /** Ticks per real second at 1x (= WorldConfig.ticksPerRealSecond1x). */
@@ -31,7 +36,16 @@ export interface HostConfig {
     /** Autosave whenever the game day number increases by this many days. */
     readonly autosaveEveryGameDays: number;
   };
+  /** Automatic speed downshift under load (src/host/speedGuard.ts). */
+  readonly speedGuard: {
+    /** Simulation time (ms, stepWorld calls of one animation frame) above which the frame is over budget. */
+    readonly frameBudgetMs: number;
+    /** Consecutive over-budget frames that trigger one downshift. */
+    readonly overBudgetFrames: number;
+  };
   readonly debug: {
+    /** Shows the developer page (debug tools) in the management hub (UX-13: dev / preview builds only). */
+    readonly devTools: boolean;
     /** Time-skip buttons, in game hours. */
     readonly skipHours: readonly number[];
     readonly resourceAmount: number;
@@ -52,7 +66,12 @@ export const HOST_CONFIG: HostConfig = {
     manualSlotCount: 2,
     autosaveEveryGameDays: 1,
   },
+  speedGuard: {
+    frameBudgetMs: 8,
+    overBudgetFrames: 3,
+  },
   debug: {
+    devTools: true,
     skipHours: [1, 6, 24],
     resourceAmount: 50,
     damageAmount: 10,

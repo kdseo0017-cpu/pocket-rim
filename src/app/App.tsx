@@ -6,31 +6,43 @@ import type { ZoomPresetId } from '../data/viewConfig';
 import { createGameRuntime } from '../host/runtime';
 import type { GameRuntime } from '../host/types';
 import { createWebPorts } from '../platform';
-import {
-  createCamera,
-  interpolateColonistPositions,
-  nextZoomPreset,
-  setZoomPreset as applyZoomPreset,
-} from '../render';
+import { centerOn, createCamera, interpolateColonistPositions, setZoomPreset as applyZoomPreset } from '../render';
 import type { CameraState, DragMode, OverlayState, Viewport } from '../render';
 import { createWorld } from '../sim/world';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, SimCommand, Vec2, WorldState } from '../sim/world/types';
 import { SaveError, createSaveSlots, exportFileName, exportSaveJson, importSaveJson } from '../save';
 import type { SaveSlots, SlotRef, SlotSummary } from '../save';
-import { nextSpeed, pickColonist } from '../ui/hudModel';
+import { nextSpeed, pickColonist, previewCost } from '../ui/hudModel';
+import { escapeAction } from '../ui/escape';
+import { hubCloseCommands, hubOpenCommands } from '../ui/hub';
+import { objectSheetCommands, objectSheetModel, viewTap } from '../ui/targets';
 import { KO } from '../ui/i18n/ko';
 import { Icon } from '../ui/Icon';
-import { LeftRail } from '../ui/hud/LeftRail';
-import { RightRail } from '../ui/hud/RightRail';
-import { StatusBar } from '../ui/hud/StatusBar';
+import { ModeButtons } from '../ui/hud/ModeButtons';
+import { ResourceBar } from '../ui/hud/ResourceBar';
+import { Roster } from '../ui/hud/Roster';
+import { TimeControl } from '../ui/hud/TimeControl';
 import { ToolTray } from '../ui/hud/ToolTray';
+import { TopLeftStatus } from '../ui/hud/TopLeftStatus';
+import { TopRightControls } from '../ui/hud/TopRightControls';
+import { DeveloperPanel } from '../ui/hub/DeveloperPanel';
+import { Hub } from '../ui/hub/Hub';
+import { SavePanel } from '../ui/hub/SavePanel';
+import { TargetSheet } from '../ui/sheets/TargetSheet';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from '../ui/selection';
-import { DebugSheet } from '../ui/sheets/DebugSheet';
-import { SaveSheet } from '../ui/sheets/SaveSheet';
 import { TOOL_SPECS, toolsForMode } from '../ui/tools';
-import type { ModeId, SheetId, ToolId } from '../ui/types';
+import type {
+  ModeId,
+  ObjectSheetAction,
+  ObjectSheetModel,
+  SheetDetent,
+  SystemPageId,
+  TargetRef,
+  ToolId,
+} from '../ui/types';
 import { GameCanvas } from './GameCanvas';
+import type { CanvasApi } from './GameCanvas';
 
 interface Session {
   readonly runtime: GameRuntime;
@@ -40,6 +52,11 @@ interface Session {
 function hatchCentre(world: WorldState): Vec2 {
   const width = world.map.width;
   return { x: (world.map.hatchIndex % width) + 0.5, y: Math.floor(world.map.hatchIndex / width) + 0.5 };
+}
+
+/** Rotate hint: only a coarse-pointer portrait phone (a fine-pointer narrow desktop window must not show it). */
+function computePortrait(): boolean {
+  return window.innerHeight > window.innerWidth && window.matchMedia('(pointer: coarse)').matches;
 }
 
 export function App(): React.JSX.Element {
@@ -84,33 +101,27 @@ export function App(): React.JSX.Element {
   const [tool, setTool] = useState<ToolId | null>(null);
   const [selection, setSelection] = useState<TilePos[]>([]);
   const [dragRect, setDragRect] = useState<{ readonly a: TilePos; readonly b: TilePos } | null>(null);
-  const [selectedColonist, setSelectedColonist] = useState<ColonistId | null>(null);
-  const [zoomPreset, setZoomPreset] = useState<ZoomPresetId | null>('default');
-  const [sheet, setSheet] = useState<SheetId | null>(null);
+  const [target, setTarget] = useState<TargetRef | null>(null);
+  const [detent, setDetent] = useState<SheetDetent>('half');
+  const [followId, setFollowId] = useState<ColonistId | null>(null);
+  const [zoomPreset, setZoomPreset] = useState<ZoomPresetId | null>('base');
+  const [lensOpen, setLensOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [hubPage, setHubPage] = useState<SystemPageId>('save');
+  const [hatchVisible, setHatchVisible] = useState(true);
   const [slotList, setSlotList] = useState<readonly SlotSummary[]>([]);
   const [saveMessage, setSaveMessage] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
-  const [portrait, setPortrait] = useState(() => window.innerHeight > window.innerWidth);
+  const [portrait, setPortrait] = useState(computePortrait);
 
   const cameraRef = useRef<CameraState | null>(null);
   const viewportRef = useRef<Viewport>({ width: 0, height: 0 });
   const overlayRef = useRef<OverlayState>({ preview: [], selectedColonistId: null });
+  const followRef = useRef<ColonistId | null>(null);
+  const apiRef = useRef<CanvasApi | null>(null);
+  const hubBeforeRef = useRef<{ readonly paused: boolean; readonly speed: number } | null>(null);
 
-  useEffect(() => {
-    const onResize = (): void => {
-      setPortrait(window.innerHeight > window.innerWidth);
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  useEffect(() => {
-    if (sheet !== 'save') return;
-    void slots
-      .list()
-      .then((summaries) => setSlotList(summaries))
-      .catch(() => undefined);
-  }, [sheet, slots]);
+  followRef.current = followId;
 
   const effectiveTiles = useMemo((): TilePos[] => {
     if (tool === null) return [];
@@ -124,13 +135,14 @@ export function App(): React.JSX.Element {
   );
   const validTiles = useMemo(() => preview.filter((p) => p.valid), [preview]);
 
+  const selectedColonist = target?.kind === 'colonist' ? target.id : null;
   overlayRef.current = { preview, selectedColonistId: selectedColonist };
 
   const dragMode: DragMode = mode !== 'select' && tool !== null ? 'select' : 'pan';
   const canUndo = world.map.lastPlacement.length > 0;
 
   const handleMode = (m: ModeId): void => {
-    if (m === 'select' || mode === m) {
+    if (mode === m) {
       setMode('select');
       setTool(null);
     } else {
@@ -139,6 +151,9 @@ export function App(): React.JSX.Element {
     }
     setSelection([]);
     setDragRect(null);
+    setTarget(null);
+    setFollowId(null);
+    setLensOpen(false);
   };
 
   const handleTool = (t: ToolId): void => {
@@ -171,42 +186,103 @@ export function App(): React.JSX.Element {
     runtime.dispatch({ type: 'togglePause' });
   };
 
-  const handleZoom = (): void => {
+  const handlePreset = (id: ZoomPresetId): void => {
+    apiRef.current?.stopInertia();
+    const camera = cameraRef.current;
+    if (camera !== null) {
+      cameraRef.current = applyZoomPreset(
+        camera,
+        id,
+        { width: world.map.width, height: world.map.height },
+        viewportRef.current,
+        VIEW_CONFIG,
+      );
+    }
+    setZoomPreset(id);
+    setLensOpen(false);
+  };
+
+  const handleCameraPreset = (preset: ZoomPresetId | null): void => {
+    setZoomPreset(preset);
+  };
+
+  const handleBaseReturn = (): void => {
+    apiRef.current?.stopInertia();
     const camera = cameraRef.current;
     if (camera === null) return;
-    const next = nextZoomPreset(camera.preset);
-    cameraRef.current = applyZoomPreset(
+    cameraRef.current = centerOn(
       camera,
-      next,
+      hatchCentre(world),
       { width: world.map.width, height: world.map.height },
       viewportRef.current,
       VIEW_CONFIG,
     );
-    setZoomPreset(next);
+    setFollowId(null);
   };
 
   const handleTap = (point: Vec2, tile: TilePos | null): void => {
-    if (mode === 'select') {
-      const frame = runtime.getFrame();
-      const positions = interpolateColonistPositions(
-        frame.prevWorld,
-        frame.currWorld,
-        frame.alpha,
-        VIEW_CONFIG.snapDistanceTiles,
-      );
-      const picked = pickColonist(frame.currWorld.colonistIds, positions, point, VIEW_CONFIG);
-      if (picked !== null) {
-        setSelectedColonist(picked);
-      } else if (selectedColonist !== null && tile !== null) {
-        runtime.dispatch({ type: 'moveColonist', colonistId: selectedColonist, x: tile.x, y: tile.y });
-      } else {
-        setSelectedColonist(null);
-      }
+    setLensOpen(false);
+    if (mode !== 'select') {
+      if (tool !== null && tile !== null) setSelection((prev) => toggleTile(prev, tile));
       return;
     }
-    if (tool !== null && tile !== null) {
-      setSelection((prev) => toggleTile(prev, tile));
+
+    const frame = runtime.getFrame();
+    const positions = interpolateColonistPositions(
+      frame.prevWorld,
+      frame.currWorld,
+      frame.alpha,
+      VIEW_CONFIG.snapDistanceTiles,
+    );
+    const picked = pickColonist(frame.currWorld.colonistIds, positions, point, VIEW_CONFIG);
+    const width = frame.currWorld.map.width;
+    const index = tile !== null ? tile.y * width + tile.x : null;
+    const objectTile =
+      index !== null && objectSheetModel(frame.currWorld, index, SIM_CONFIG) !== null ? index : null;
+    const result = viewTap({ picked, tile, objectTile, target });
+    switch (result.kind) {
+      case 'selectColonist':
+        setTarget({ kind: 'colonist', id: result.id });
+        setDetent('half');
+        if (followId !== result.id) setFollowId(null);
+        break;
+      case 'openObject':
+        setTarget({ kind: 'object', tile: result.tile });
+        setDetent('half');
+        setFollowId(null);
+        break;
+      case 'move':
+        runtime.dispatch({
+          type: 'moveColonist',
+          colonistId: result.id,
+          x: result.tile.x,
+          y: result.tile.y,
+        });
+        break;
+      case 'deselect':
+        setTarget(null);
+        setFollowId(null);
+        break;
+      case 'none':
+        break;
     }
+  };
+
+  const handleRosterTap = (id: ColonistId): void => {
+    if (target?.kind === 'colonist' && target.id === id) {
+      setTarget(null);
+      setFollowId(null);
+      return;
+    }
+    setTarget({ kind: 'colonist', id });
+    setDetent('half');
+    if (followId !== id) setFollowId(null);
+  };
+
+  const handleRosterDoubleTap = (id: ColonistId): void => {
+    setTarget({ kind: 'colonist', id });
+    setDetent('half');
+    setFollowId(id);
   };
 
   const handleSelectStart = (tile: TilePos): void => {
@@ -236,15 +312,78 @@ export function App(): React.JSX.Element {
     setDragRect(null);
   };
 
-  const handleCloseSheet = (): void => {
-    setSheet(null);
+  const handleObjectAction = (model: ObjectSheetModel, action: ObjectSheetAction): void => {
+    objectSheetCommands(model, action, world.map.width).forEach((command) => runtime.dispatch(command));
+    setTarget(null);
+  };
+
+  const closeHub = (): void => {
+    if (hubBeforeRef.current !== null) {
+      const current = runtime.getFrame().currWorld;
+      hubCloseCommands(current, hubBeforeRef.current).forEach((command) => runtime.dispatch(command));
+      hubBeforeRef.current = null;
+    }
+    setHubOpen(false);
+  };
+
+  const runEscape = (): void => {
+    const action = escapeAction({
+      hubOpen,
+      lensOpen,
+      dragging: dragRect !== null,
+      pendingTiles: selection.length,
+      hasTarget: target !== null,
+      mode,
+    });
+    switch (action) {
+      case 'closeHub':
+        closeHub();
+        break;
+      case 'closeLens':
+        setLensOpen(false);
+        break;
+      case 'cancelDrag':
+        apiRef.current?.cancelGesture();
+        setDragRect(null);
+        break;
+      case 'clearTiles':
+        setSelection([]);
+        break;
+      case 'deselect':
+        setTarget(null);
+        setFollowId(null);
+        break;
+      case 'exitMode':
+        setMode('select');
+        setTool(null);
+        setSelection([]);
+        setDragRect(null);
+        break;
+      case 'none':
+        break;
+    }
+  };
+
+  const handleOpenHub = (): void => {
+    const w = runtime.getFrame().currWorld;
+    hubBeforeRef.current = { paused: w.paused, speed: w.speed };
+    hubOpenCommands(w).forEach((command) => runtime.dispatch(command));
+    setHubOpen(true);
+    setLensOpen(false);
   };
 
   /** Clears every pending interaction after the world is replaced (new map / load / import). */
   const resetInteraction = (): void => {
     setSelection([]);
     setDragRect(null);
-    setSelectedColonist(null);
+    setTarget(null);
+    setFollowId(null);
+  };
+
+  /** A world replacement while the hub is open must keep the hub paused (UX-13). */
+  const keepHubPaused = (next: WorldState): void => {
+    if (!hubOpen) return;
+    hubOpenCommands(next).forEach((command) => runtime.dispatch(command));
   };
 
   const handleNewMap = (seed: number): void => {
@@ -257,7 +396,8 @@ export function App(): React.JSX.Element {
       hatchCentre(next),
       VIEW_CONFIG,
     );
-    setZoomPreset('default');
+    setZoomPreset('base');
+    keepHubPaused(next);
   };
 
   const handleCommand = (command: SimCommand): void => {
@@ -294,8 +434,10 @@ export function App(): React.JSX.Element {
 
   const handleLoad = (ref: SlotRef): void => {
     void runSaveAction(async () => {
-      runtime.replaceWorld(await slots.load(ref));
+      const next = await slots.load(ref);
+      runtime.replaceWorld(next);
       resetInteraction();
+      keepHubPaused(next);
       return { ok: true, text: KO.save.loaded };
     });
   };
@@ -322,19 +464,50 @@ export function App(): React.JSX.Element {
 
   const handleImportText = (text: string): void => {
     void runSaveAction(async () => {
-      runtime.replaceWorld(importSaveJson(text));
+      const next = importSaveJson(text);
+      runtime.replaceWorld(next);
       resetInteraction();
+      keepHubPaused(next);
       return { ok: true, text: KO.save.loaded };
     });
   };
 
   const handleImportFile = (file: File): void => {
     void runSaveAction(async () => {
-      runtime.replaceWorld(importSaveJson(await file.text()));
+      const next = importSaveJson(await file.text());
+      runtime.replaceWorld(next);
       resetInteraction();
+      keepHubPaused(next);
       return { ok: true, text: KO.save.loaded };
     });
   };
+
+  useEffect(() => {
+    const media = window.matchMedia('(pointer: coarse)');
+    const update = (): void => setPortrait(computePortrait());
+    window.addEventListener('resize', update);
+    media.addEventListener('change', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      media.removeEventListener('change', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hubOpen || hubPage !== 'save') return;
+    void slots
+      .list()
+      .then((summaries) => setSlotList(summaries))
+      .catch(() => undefined);
+  }, [hubOpen, hubPage, slots]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') runEscape();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   return (
     <div className="app">
@@ -343,25 +516,57 @@ export function App(): React.JSX.Element {
         cameraRef={cameraRef}
         viewportRef={viewportRef}
         overlayRef={overlayRef}
+        followRef={followRef}
+        apiRef={apiRef}
         dragMode={dragMode}
         onTap={handleTap}
+        onSecondaryTap={runEscape}
         onSelectStart={handleSelectStart}
         onSelectMove={handleSelectMove}
         onSelectEnd={handleSelectEnd}
         onSelectCancel={handleSelectCancel}
-        onCameraPreset={setZoomPreset}
+        onCameraPreset={handleCameraPreset}
+        onUserPan={() => setFollowId(null)}
+        onHatchVisibility={setHatchVisible}
       />
-      <StatusBar world={world} host={HOST_CONFIG} view={VIEW_CONFIG} />
-      <LeftRail mode={mode} onMode={handleMode} onOpenSheet={setSheet} longPressMs={VIEW_CONFIG.longPressMs} />
-      <RightRail
-        speed={world.speed}
-        paused={world.paused}
+      <TopLeftStatus world={world} host={HOST_CONFIG} view={VIEW_CONFIG} />
+      {mode === 'select' ? (
+        <Roster
+          world={world}
+          selectedId={selectedColonist}
+          followId={followId}
+          onTap={handleRosterTap}
+          onDoubleTap={handleRosterDoubleTap}
+          view={VIEW_CONFIG}
+        />
+      ) : (
+        <ResourceBar
+          world={world}
+          cost={tool !== null ? previewCost(tool, validTiles.length, SIM_CONFIG) : {}}
+          view={VIEW_CONFIG}
+        />
+      )}
+      <TopRightControls
+        lensOpen={lensOpen}
         zoomPreset={zoomPreset}
-        canUndo={canUndo}
-        onSpeed={handleSpeed}
+        onLens={() => setLensOpen((open) => !open)}
+        onPreset={handlePreset}
+        onHub={handleOpenHub}
+        longPressMs={VIEW_CONFIG.longPressMs}
+      />
+      <TimeControl
+        paused={world.paused}
+        speed={world.speed}
+        speedOptions={SIM_CONFIG.world.speedOptions}
         onPause={handlePause}
-        onZoom={handleZoom}
-        onUndo={handleUndo}
+        onSpeed={handleSpeed}
+        longPressMs={VIEW_CONFIG.longPressMs}
+      />
+      <ModeButtons
+        mode={mode}
+        onMode={handleMode}
+        showBaseReturn={!hatchVisible}
+        onBaseReturn={handleBaseReturn}
         longPressMs={VIEW_CONFIG.longPressMs}
       />
       <ToolTray
@@ -372,31 +577,51 @@ export function App(): React.JSX.Element {
         validCount={validTiles.length}
         onConfirm={handleConfirm}
         onClear={handleClear}
+        canUndo={canUndo}
+        onUndo={handleUndo}
         longPressMs={VIEW_CONFIG.longPressMs}
       />
-      {sheet === 'debug' ? (
-        <DebugSheet
+      {mode === 'select' && target !== null ? (
+        <TargetSheet
           world={world}
-          fps={hud.fps}
-          host={HOST_CONFIG}
-          onNewMap={handleNewMap}
-          onCommand={handleCommand}
-          onClose={handleCloseSheet}
+          target={target}
+          detent={detent}
+          config={SIM_CONFIG}
+          followId={followId}
+          onDetent={setDetent}
+          onObjectAction={handleObjectAction}
+          onClose={() => setTarget(null)}
         />
       ) : null}
-      {sheet === 'save' ? (
-        <SaveSheet
-          slots={slotList}
-          host={HOST_CONFIG}
-          message={saveMessage}
-          busy={saveBusy}
-          onSave={handleSave}
-          onLoad={handleLoad}
-          onRemove={handleRemove}
-          onExport={handleExport}
-          onImportText={handleImportText}
-          onImportFile={handleImportFile}
-          onClose={handleCloseSheet}
+      {hubOpen ? (
+        <Hub
+          page={hubPage}
+          onPage={setHubPage}
+          onClose={closeHub}
+          devTools={HOST_CONFIG.debug.devTools}
+          savePanel={
+            <SavePanel
+              slots={slotList}
+              host={HOST_CONFIG}
+              message={saveMessage}
+              busy={saveBusy}
+              onSave={handleSave}
+              onLoad={handleLoad}
+              onRemove={handleRemove}
+              onExport={handleExport}
+              onImportText={handleImportText}
+              onImportFile={handleImportFile}
+            />
+          }
+          developerPanel={
+            <DeveloperPanel
+              world={world}
+              fps={hud.fps}
+              host={HOST_CONFIG}
+              onNewMap={handleNewMap}
+              onCommand={handleCommand}
+            />
+          }
         />
       ) : null}
       {portrait ? (

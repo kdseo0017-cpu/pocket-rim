@@ -1,0 +1,385 @@
+/* Bottom slim target sheet (UX-09, UX-10) and management hub (UX-13). */
+
+.target-sheet {
+  position: fixed;
+  bottom: calc(var(--safe-bottom, 0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 2 * (max(var(--safe-left, 0px), var(--safe-right, 0px)) + 120px)));
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(20, 24, 29, 0.94);
+  border-radius: 14px;
+  padding: 8px 10px;
+  color: #e8edf2;
+  overflow-wrap: anywhere;
+}
+
+.target-sheet.detent-half {
+  max-height: 112px;
+  overflow: hidden;
+}
+
+.target-sheet.detent-full {
+  max-height: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 80px);
+}
+
+.target-sheet-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 0;
+}
+
+.target-sheet-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+}
+
+.target-sheet-icon svg {
+  display: block;
+}
+
+.target-sheet-title {
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.target-sheet-state {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  opacity: 0.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.target-sheet-tag {
+  flex: none;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+  white-space: nowrap;
+}
+
+.target-sheet-toggle,
+.target-sheet-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #e8edf2;
+  cursor: pointer;
+}
+
+.target-sheet-verbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.target-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.target-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.target-sheet-row-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.target-sheet-row-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-sheet-yield {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-sheet-badge {
+  display: inline-block;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #f2c94c;
+  color: #14181d;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  gap: 8px;
+  background: #14181d;
+  color: #e8edf2;
+  padding-top: calc(var(--safe-top, 0px) + 8px);
+  padding-right: calc(var(--safe-right, 0px) + 8px);
+  padding-bottom: calc(var(--safe-bottom, 0px) + 8px);
+  padding-left: calc(var(--safe-left, 0px) + 8px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.hub input,
+.hub select,
+.hub textarea,
+.hub-content {
+  user-select: text;
+}
+
+.hub-tabs {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hub-tab {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+  font-size: 12px;
+  cursor: default;
+}
+
+.hub-tab-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hub-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.hub-pages {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-page {
+  min-height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #e8edf2;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.hub-page.active {
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+}
+
+.hub-page-label {
+  white-space: nowrap;
+}
+
+.hub-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #e8edf2;
+  cursor: pointer;
+}
+
+.hub-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+
+.panel-hint {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+
+/* Section rules shared by the hub panels (moved from styles.css). */
+
+.sheet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sheet-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sheet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sheet-button {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.12);
+  color: #e8edf2;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.sheet-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sheet-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.sheet-field input,
+.sheet-field select,
+.sheet-field textarea {
+  min-width: 0;
+  max-width: 100%;
+  user-select: text;
+  touch-action: auto;
+  background: rgba(232, 237, 242, 0.12);
+  color: #e8edf2;
+  border: none;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sheet-stats {
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-stats th,
+.sheet-stats td {
+  padding: 4px 8px 4px 0;
+  text-align: left;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.save-slot {
+  white-space: nowrap;
+}
+
+.save-meta {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.save-ok {
+  color: #4caf50;
+  overflow-wrap: anywhere;
+}
+
+.save-error {
+  color: #eb5757;
+  overflow-wrap: anywhere;
+}

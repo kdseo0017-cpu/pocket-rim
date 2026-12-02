@@ -5,8 +5,8 @@ import type { CameraState, MapSize, Viewport } from './types';
 
 const VIEWPORT: Viewport = { width: 852, height: 393 };
 const MAP: MapSize = { width: 56, height: 56 };
-const ZOOM = VIEW_CONFIG.zoomPresets.default;
-const CAMERA: CameraState = { centerX: 28, centerY: 28, zoom: ZOOM, preset: 'default' };
+const ZOOM = VIEW_CONFIG.zoomPresets.base;
+const CAMERA: CameraState = { centerX: 28, centerY: 28, zoom: ZOOM, preset: 'base' };
 
 describe('ARCH-16 Projection (top-down)', () => {
   const projection = createTopDownProjection(CAMERA, VIEWPORT);

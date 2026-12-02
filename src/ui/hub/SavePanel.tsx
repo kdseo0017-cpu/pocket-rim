@@ -5,14 +5,13 @@ import { getGameTime } from '../../host/calendar';
 import type { SlotRef, SlotSummary } from '../../save/types';
 import { formatClock } from '../hudModel';
 import { KO } from '../i18n/ko';
-import { Sheet } from './Sheet';
 
 function slotTimeText(tick: number, host: HostConfig): string {
   const time = getGameTime(tick, host);
   return `${time.day}${KO.debug.dayUnit} ${formatClock(time)}`;
 }
 
-export function SaveSheet(props: {
+export function SavePanel(props: {
   readonly slots: readonly SlotSummary[];
   readonly host: HostConfig;
   readonly message: { readonly ok: boolean; readonly text: string } | null;
@@ -23,7 +22,6 @@ export function SaveSheet(props: {
   readonly onExport: () => void;
   readonly onImportText: (text: string) => void;
   readonly onImportFile: (file: File) => void;
-  readonly onClose: () => void;
 }): React.JSX.Element {
   const [importText, setImportText] = useState('');
 
@@ -38,7 +36,8 @@ export function SaveSheet(props: {
   };
 
   return (
-    <Sheet title={KO.sheets.save.label} onClose={props.onClose} closeLabel={KO.app.close}>
+    <>
+      <p className="panel-hint">{KO.save.persistHint}</p>
       {props.slots.map((slot) => {
         const kindLabel = slot.kind === 'auto' ? KO.save.autoSlot : KO.save.manualSlot;
         const ref: SlotRef = { kind: slot.kind, index: slot.index };
@@ -107,6 +106,6 @@ export function SaveSheet(props: {
       {props.message !== null ? (
         <p className={props.message.ok ? 'save-ok' : 'save-error'}>{props.message.text}</p>
       ) : null}
-    </Sheet>
+    </>
   );
 }

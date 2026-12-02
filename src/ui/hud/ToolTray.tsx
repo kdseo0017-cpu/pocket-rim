@@ -11,11 +11,13 @@ export function ToolTray(props: {
   readonly validCount: number;
   readonly onConfirm: () => void;
   readonly onClear: () => void;
+  readonly canUndo: boolean;
+  readonly onUndo: () => void;
   readonly longPressMs: number;
 }): React.JSX.Element | null {
   if (props.mode === 'select') return null;
   return (
-    <div data-hud="field" className="tool-tray">
+    <div data-hud="field" className="hud-panel tool-tray">
       {toolsForMode(props.mode).map((id) => (
         <HudButton
           key={id}
@@ -27,6 +29,15 @@ export function ToolTray(props: {
           longPressMs={props.longPressMs}
         />
       ))}
+      {props.canUndo ? (
+        <HudButton
+          icon="undo"
+          tip={KO.hudButtons.undo.tip}
+          onPress={props.onUndo}
+          tooltipSide="top"
+          longPressMs={props.longPressMs}
+        />
+      ) : null}
       {props.selectionCount > 0 ? (
         <HudButton
           icon="confirm"

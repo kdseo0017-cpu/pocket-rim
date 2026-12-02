@@ -3,11 +3,10 @@
  * and only this file (besides `projection.ts`) may scale by the zoom.
  */
 
-import { ZOOM_PRESET_IDS } from '../data/viewConfig';
 import type { ViewConfig, ZoomPresetId } from '../data/viewConfig';
 import type { Vec2 } from '../sim/world/types';
 import { createTopDownProjection } from './projection';
-import type { CameraState, MapSize, ScreenPoint, Viewport } from './types';
+import type { CameraInertia, CameraState, InertiaStep, MapSize, ScreenPoint, Viewport } from './types';
 
 function clampZoom(zoom: number, view: ViewConfig): number {
   return Math.min(Math.max(zoom, view.minZoom), view.maxZoom);
@@ -38,7 +37,7 @@ export function clampCamera(
 
 export function createCamera(map: MapSize, viewport: Viewport, focus: Vec2, view: ViewConfig): CameraState {
   return clampCamera(
-    { centerX: focus.x, centerY: focus.y, zoom: view.zoomPresets.default, preset: 'default' },
+    { centerX: focus.x, centerY: focus.y, zoom: view.zoomPresets.base, preset: 'base' },
     map,
     viewport,
     view,
@@ -60,10 +59,20 @@ export function setZoomPreset(
   );
 }
 
-export function nextZoomPreset(preset: ZoomPresetId | null): ZoomPresetId {
-  if (preset === null) return 'default';
-  const index = ZOOM_PRESET_IDS.indexOf(preset);
-  return ZOOM_PRESET_IDS[(index + 1) % ZOOM_PRESET_IDS.length] ?? 'default';
+/** Camera follow / return to base: centre on `focus`, keep the current zoom and preset. */
+export function centerOn(
+  camera: CameraState,
+  focus: Vec2,
+  map: MapSize,
+  viewport: Viewport,
+  view: ViewConfig,
+): CameraState {
+  return clampCamera(
+    { centerX: focus.x, centerY: focus.y, zoom: camera.zoom, preset: camera.preset },
+    map,
+    viewport,
+    view,
+  );
 }
 
 export function panByScreen(
@@ -108,4 +117,43 @@ export function zoomAt(
     viewport,
     view,
   );
+}
+
+/** True when the continuous tile point projects inside the viewport rectangle (edges included). */
+export function isPointOnScreen(camera: CameraState, viewport: Viewport, point: Vec2): boolean {
+  const p = createTopDownProjection(camera, viewport).tileToScreen(point.x, point.y);
+  // Edges count as on-screen; the epsilon absorbs projection rounding at exactly the edge.
+  return p.sx >= -1e-9 && p.sx <= viewport.width + 1e-9 && p.sy >= -1e-9 && p.sy <= viewport.height + 1e-9;
+}
+
+/** One frame of camera inertia (fling). Never mutates its inputs. */
+export function stepInertia(
+  camera: CameraState,
+  inertia: CameraInertia,
+  dtMs: number,
+  map: MapSize,
+  viewport: Viewport,
+  view: ViewConfig,
+): InertiaStep {
+  if (dtMs <= 0) return { camera, inertia };
+
+  const dt = Math.min(dtMs, view.inertia.maxStepMs);
+  const dx = (inertia.vx * dt) / 1000;
+  const dy = (inertia.vy * dt) / 1000;
+  const next = panByScreen(camera, dx, dy, map, viewport, view);
+
+  // I3: an axis blocked by the map clamp loses its velocity.
+  const intendedX = camera.centerX - dx / camera.zoom;
+  const intendedY = camera.centerY - dy / camera.zoom;
+  const blockedX = Math.abs(next.centerX - intendedX) > 1e-9;
+  const blockedY = Math.abs(next.centerY - intendedY) > 1e-9;
+
+  // I4: exponential friction.
+  const decay = Math.exp((-view.inertia.friction * dt) / 1000);
+  const vx = (blockedX ? 0 : inertia.vx) * decay;
+  const vy = (blockedY ? 0 : inertia.vy) * decay;
+
+  // I5: stop when slow enough.
+  if (Math.hypot(vx, vy) < view.inertia.stopSpeed) return { camera: next, inertia: null };
+  return { camera: next, inertia: { vx, vy } };
 }

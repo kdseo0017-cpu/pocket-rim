@@ -4,11 +4,16 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import type { ZoomPresetId } from '../data/viewConfig';
 import type { GameRuntime } from '../host/types';
 import {
-  VISUALS,
+  VISUALS_BY_LOD,
+  cancelGesture,
+  centerOn,
   clampCamera,
   createCamera,
   createGestureState,
   createTopDownProjection,
+  interpolateColonistPositions,
+  isPointOnScreen,
+  lodForZoom,
   panByScreen,
   pointerCancel,
   pointerDown,
@@ -16,34 +21,52 @@ import {
   pointerUp,
   renderFrame,
   screenToTilePos,
+  stepInertia,
   zoomAt,
 } from '../render';
 import type {
+  CameraInertia,
   CameraState,
   DragMode,
   GestureEvent,
   GestureState,
   MapSize,
   OverlayState,
+  PointerButton,
   ScreenPoint,
   Viewport,
 } from '../render/types';
 import type { TilePos } from '../sim/map/types';
-import type { Vec2 } from '../sim/world/types';
+import type { ColonistId, Vec2 } from '../sim/world/types';
+
+export interface CanvasApi {
+  /** ESC: cancel the current gesture (emits selectCancel through onSelectCancel when a paint drag was active). */
+  cancelGesture(): void;
+  /** Stop a running fling (camera jumps: preset, base return). */
+  stopInertia(): void;
+}
 
 export interface GameCanvasProps {
   readonly runtime: GameRuntime;
   readonly cameraRef: React.MutableRefObject<CameraState | null>;
   readonly viewportRef: React.MutableRefObject<Viewport>;
   readonly overlayRef: React.MutableRefObject<OverlayState>;
+  /** Camera follow target (roster double tap); read every frame. */
+  readonly followRef: React.MutableRefObject<ColonistId | null>;
+  readonly apiRef: React.MutableRefObject<CanvasApi | null>;
   readonly dragMode: DragMode;
   readonly onTap: (point: Vec2, tile: TilePos | null) => void;
+  readonly onSecondaryTap: () => void;
   readonly onSelectStart: (tile: TilePos) => void;
   readonly onSelectMove: (tile: TilePos) => void;
   /** Drag released. null = released outside the map (App keeps the last in-map end point). */
   readonly onSelectEnd: (tile: TilePos | null) => void;
   readonly onSelectCancel: () => void;
   readonly onCameraPreset: (preset: ZoomPresetId | null) => void;
+  /** The user moved the camera by hand (pan / pinch / fling start): App stops following. */
+  readonly onUserPan: () => void;
+  /** Called only when "the hatch centre is on screen" changes (and once initially). */
+  readonly onHatchVisibility: (visible: boolean) => void;
 }
 
 function localPoint(target: HTMLCanvasElement, clientX: number, clientY: number): ScreenPoint {
@@ -55,16 +78,25 @@ function hatchCentre(map: MapSize, hatchIndex: number): Vec2 {
   return { x: (hatchIndex % map.width) + 0.5, y: Math.floor(hatchIndex / map.width) + 0.5 };
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+    return true;
+  }
+  return target.closest('[data-sheet]') !== null;
+}
+
 export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
-  const { runtime, cameraRef, viewportRef, overlayRef } = props;
+  const { runtime, cameraRef, viewportRef, overlayRef, followRef, apiRef } = props;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gestureRef = useRef<GestureState>(createGestureState());
-  const presetRef = useRef(props.onCameraPreset);
-
-  useEffect(() => {
-    presetRef.current = props.onCameraPreset;
-  });
+  const inertiaRef = useRef<CameraInertia | null>(null);
+  const spaceHeldRef = useRef(false);
+  const lastHatchVisibleRef = useRef<boolean | null>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
 
   // Resize: measure the container (CSS px), size the backing store, create/clamp the camera.
   useEffect(() => {
@@ -95,33 +127,175 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
     return () => observer.disconnect();
   }, [runtime, cameraRef, viewportRef]);
 
-  // Draw: render every host frame through the Projection (never positions by hand).
+  const applyGestureEvents = (events: readonly GestureEvent[]): void => {
+    for (const event of events) {
+      const camera = cameraRef.current;
+      if (camera === null) continue;
+      const viewport = viewportRef.current;
+      const map = runtime.getFrame().currWorld.map;
+      const mapSize: MapSize = { width: map.width, height: map.height };
+      const callbacks = propsRef.current;
+      switch (event.kind) {
+        case 'pan': {
+          cameraRef.current = panByScreen(camera, event.dx, event.dy, mapSize, viewport, VIEW_CONFIG);
+          callbacks.onUserPan();
+          break;
+        }
+        case 'pinch': {
+          cameraRef.current = zoomAt(camera, event.factor, event.anchor, mapSize, viewport, VIEW_CONFIG);
+          callbacks.onCameraPreset(null);
+          callbacks.onUserPan();
+          break;
+        }
+        case 'fling': {
+          inertiaRef.current = { vx: event.vx, vy: event.vy };
+          callbacks.onUserPan();
+          break;
+        }
+        case 'tap': {
+          const projection = createTopDownProjection(camera, viewport);
+          callbacks.onTap(
+            projection.screenToTile(event.sx, event.sy),
+            screenToTilePos(projection, event.sx, event.sy, mapSize),
+          );
+          break;
+        }
+        case 'secondaryTap': {
+          callbacks.onSecondaryTap();
+          break;
+        }
+        case 'selectStart':
+        case 'selectMove': {
+          const projection = createTopDownProjection(camera, viewport);
+          const tile = screenToTilePos(projection, event.sx, event.sy, mapSize);
+          if (tile === null) break;
+          if (event.kind === 'selectStart') callbacks.onSelectStart(tile);
+          else callbacks.onSelectMove(tile);
+          break;
+        }
+        case 'selectEnd': {
+          const projection = createTopDownProjection(camera, viewport);
+          callbacks.onSelectEnd(screenToTilePos(projection, event.sx, event.sy, mapSize));
+          break;
+        }
+        case 'selectCancel': {
+          callbacks.onSelectCancel();
+          break;
+        }
+      }
+    }
+  };
+  const applyEventsRef = useRef(applyGestureEvents);
+  applyEventsRef.current = applyGestureEvents;
+
+  // API used by App (ESC / camera jumps).
+  useEffect(() => {
+    const api: CanvasApi = {
+      cancelGesture: () => {
+        const result = cancelGesture(gestureRef.current);
+        gestureRef.current = result.state;
+        applyEventsRef.current(result.events);
+      },
+      stopInertia: () => {
+        inertiaRef.current = null;
+      },
+    };
+    apiRef.current = api;
+    return () => {
+      if (apiRef.current === api) apiRef.current = null;
+    };
+  }, [apiRef]);
+
+  // Draw: camera inertia / follow, hatch visibility, then render every host frame.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) return;
     const ctx = canvas.getContext('2d');
     if (ctx === null) return;
+    let lastFrameMs: number | null = null;
     return runtime.onFrame((frame, timeMs) => {
       const camera = cameraRef.current;
       if (camera === null) return;
       const viewport = viewportRef.current;
+      const map = frame.currWorld.map;
+      const mapSize: MapSize = { width: map.width, height: map.height };
+      const dt = lastFrameMs === null ? 0 : timeMs - lastFrameMs;
+      lastFrameMs = timeMs;
+
+      let next = camera;
+      const inertia = inertiaRef.current;
+      if (inertia !== null) {
+        const step = stepInertia(next, inertia, dt, mapSize, viewport, VIEW_CONFIG);
+        next = step.camera;
+        inertiaRef.current = step.inertia;
+      }
+
+      const followId = followRef.current;
+      if (followId !== null) {
+        const position = interpolateColonistPositions(
+          frame.prevWorld,
+          frame.currWorld,
+          frame.alpha,
+          VIEW_CONFIG.snapDistanceTiles,
+        )[followId];
+        if (position !== undefined) next = centerOn(next, position, mapSize, viewport, VIEW_CONFIG);
+      }
+      cameraRef.current = next;
+
+      const visible = isPointOnScreen(next, viewport, hatchCentre(mapSize, map.hatchIndex));
+      if (lastHatchVisibleRef.current !== visible) {
+        lastHatchVisibleRef.current = visible;
+        propsRef.current.onHatchVisibility(visible);
+      }
+
       renderFrame(
         ctx,
         {
           prevWorld: frame.prevWorld,
           currWorld: frame.currWorld,
           alpha: frame.alpha,
-          projection: createTopDownProjection(camera, viewport),
+          projection: createTopDownProjection(next, viewport),
           viewport,
           dpr: window.devicePixelRatio,
           overlay: overlayRef.current,
           timeMs,
         },
-        VISUALS,
+        VISUALS_BY_LOD[lodForZoom(next.zoom, VIEW_CONFIG)],
         VIEW_CONFIG,
       );
     });
-  }, [runtime, cameraRef, viewportRef, overlayRef]);
+  }, [runtime, cameraRef, viewportRef, overlayRef, followRef]);
+
+  // Space + left drag / middle drag desktop panning.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const setHeld = (held: boolean): void => {
+      spaceHeldRef.current = held;
+      if (canvas !== null) canvas.style.cursor = held ? 'grab' : '';
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.code !== 'Space' || isEditableTarget(e.target)) return;
+      e.preventDefault();
+      setHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.code !== 'Space' || isEditableTarget(e.target)) return;
+      if (!spaceHeldRef.current) return;
+      e.preventDefault();
+      setHeld(false);
+    };
+    const onBlur = (): void => {
+      setHeld(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   // Mouse wheel (desktop): free zoom around the cursor.
   useEffect(() => {
@@ -142,100 +316,64 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
         viewportRef.current,
         VIEW_CONFIG,
       );
-      presetRef.current(null);
+      propsRef.current.onCameraPreset(null);
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [runtime, cameraRef, viewportRef]);
 
-  const applyGestureEvents = (events: readonly GestureEvent[]): void => {
-    for (const event of events) {
-      const camera = cameraRef.current;
-      if (camera === null) continue;
-      const viewport = viewportRef.current;
-      const map = runtime.getFrame().currWorld.map;
-      const mapSize: MapSize = { width: map.width, height: map.height };
-      switch (event.kind) {
-        case 'pan': {
-          cameraRef.current = panByScreen(camera, event.dx, event.dy, mapSize, viewport, VIEW_CONFIG);
-          break;
-        }
-        case 'pinch': {
-          cameraRef.current = zoomAt(camera, event.factor, event.anchor, mapSize, viewport, VIEW_CONFIG);
-          props.onCameraPreset(null);
-          break;
-        }
-        case 'tap': {
-          const projection = createTopDownProjection(camera, viewport);
-          props.onTap(
-            projection.screenToTile(event.sx, event.sy),
-            screenToTilePos(projection, event.sx, event.sy, mapSize),
-          );
-          break;
-        }
-        case 'selectStart':
-        case 'selectMove': {
-          const projection = createTopDownProjection(camera, viewport);
-          const tile = screenToTilePos(projection, event.sx, event.sy, mapSize);
-          if (tile === null) break;
-          if (event.kind === 'selectStart') props.onSelectStart(tile);
-          else props.onSelectMove(tile);
-          break;
-        }
-        case 'selectEnd': {
-          const projection = createTopDownProjection(camera, viewport);
-          props.onSelectEnd(screenToTilePos(projection, event.sx, event.sy, mapSize));
-          break;
-        }
-        case 'selectCancel': {
-          props.onSelectCancel();
-          break;
-        }
-      }
-    }
-  };
-
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const mouse = e.pointerType === 'mouse';
+    let button: PointerButton;
+    if (!mouse) {
+      button = 'primary';
+    } else if (e.button === 0) {
+      button = 'primary';
+    } else if (e.button === 2) {
+      button = 'secondary';
+    } else if (e.button === 1) {
+      button = 'middle';
+      e.preventDefault();
+    } else {
+      return;
+    }
+    inertiaRef.current = null;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = localPoint(e.currentTarget, e.clientX, e.clientY);
+    const mode: DragMode = mouse && e.button === 0 && spaceHeldRef.current ? 'pan' : propsRef.current.dragMode;
     const result = pointerDown(
       gestureRef.current,
-      { id: e.pointerId, sx: p.sx, sy: p.sy },
-      props.dragMode,
+      { id: e.pointerId, sx: p.sx, sy: p.sy, t: e.timeStamp },
+      button,
+      mode,
       VIEW_CONFIG,
     );
     gestureRef.current = result.state;
-    applyGestureEvents(result.events);
+    applyEventsRef.current(result.events);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     const p = localPoint(e.currentTarget, e.clientX, e.clientY);
     const result = pointerMove(
       gestureRef.current,
-      { id: e.pointerId, sx: p.sx, sy: p.sy },
-      props.dragMode,
+      { id: e.pointerId, sx: p.sx, sy: p.sy, t: e.timeStamp },
       VIEW_CONFIG,
     );
     gestureRef.current = result.state;
-    applyGestureEvents(result.events);
+    applyEventsRef.current(result.events);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     const p = localPoint(e.currentTarget, e.clientX, e.clientY);
-    const result = pointerUp(
-      gestureRef.current,
-      { id: e.pointerId, sx: p.sx, sy: p.sy },
-      props.dragMode,
-      VIEW_CONFIG,
-    );
+    const result = pointerUp(gestureRef.current, { id: e.pointerId, sx: p.sx, sy: p.sy, t: e.timeStamp }, VIEW_CONFIG);
     gestureRef.current = result.state;
-    applyGestureEvents(result.events);
+    applyEventsRef.current(result.events);
   };
 
   const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     const result = pointerCancel(gestureRef.current, e.pointerId);
     gestureRef.current = result.state;
-    applyGestureEvents(result.events);
+    applyEventsRef.current(result.events);
   };
 
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>): void => {

@@ -10,7 +10,7 @@ import { WORK_CONFIG } from './workConfig';
  *
  * [F] Confirmed spec values:
  * - 1 game hour = 375 ticks, 1 real second at 1x = 10 ticks (ARCH-04, GDD §6-3)
- * - speeds 1x / 3x / 6x / 10x (GDD §6-3)
+ * - speeds 1x / 3x / 6x / 12x (GDD §6-3; 2026-12-01 director v2 revision 10x -> 12x, WLD-15 / UX-06)
  * - 3 starting colonists (week-1 directive)
  *
  * [T] Tunable initial values (Claude proposal, director confirmation pending):
@@ -20,7 +20,7 @@ export const WORLD_CONFIG: WorldConfig = {
   ticksPerGameHour: 375,
   ticksPerRealSecond1x: 10,
   colonistCount: 3,
-  speedOptions: [1, 3, 6, 10],
+  speedOptions: [1, 3, 6, 12],
   startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4 },
 };
 

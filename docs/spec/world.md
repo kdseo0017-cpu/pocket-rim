@@ -84,7 +84,7 @@
 - **`WLD-14` 디버그 시간 스킵** — `debugSkipTicks { ticks: n }`(정수 ≥ 1, 아니면 거부)는 이번 스텝의 정규 틱(일시정지면 생략) 뒤에 **명령 없는 틱 n회**를 일시정지 여부와 무관하게 추가로 시뮬레이션한다. 모든 이벤트를 이어 붙여 반환한다.
   - 출처: `GDD §6-4`(날짜 스킵), `해석(이 PR)` · 상태: 구현 (`stepWorld`)
 - **`WLD-15` 배속·일시정지 명령** — `setSpeed { speed }`는 `worldConfig.speedOptions` `[F 1, 3, 6, 12]` 중 하나만 허용(2026-12-01 디렉터 v2 개정: 10× → 12× 수동 4단계), `togglePause`는 `paused`를 뒤집는다.
-  - 출처: `GDD §6-3`, `§4-3`, UX v2 개정(2026-12-01, [`UX_V1.md`](../UX_V1.md) `UX-06`) · 상태: 구현 (`applyCommands`; `worldConfig.speedOptions` `[1,3,6,12]` 코드 동기화는 `P0-02` PR에서 반영)
+  - 출처: `GDD §6-3`, `§4-3`, UX v2 개정(2026-12-01, [`UX_V1.md`](../UX_V1.md) `UX-06`) · 상태: 구현 (`applyCommands`; `worldConfig.speedOptions` `[1,3,6,12]` 코드 동기화 완료 — `P0-02` #13)
 
 ### 4-3. 월드 생성 · 엔티티
 

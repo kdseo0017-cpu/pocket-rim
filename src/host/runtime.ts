@@ -1,6 +1,14 @@
 import { autosaveDue } from './calendar';
 import { createHostState, advanceHost } from './host';
-import type { FrameSnapshot, GameRuntime, HudSnapshot, RuntimeOptions, StepFn } from './types';
+import { createSpeedGuard, updateSpeedGuard } from './speedGuard';
+import type {
+  FrameSnapshot,
+  GameRuntime,
+  HudSnapshot,
+  RuntimeOptions,
+  SpeedGuardState,
+  StepFn,
+} from './types';
 import type { SimCommand, SimEvent, WorldState } from '../sim/world/types';
 import { stepWorld } from '../sim/world';
 
@@ -12,12 +20,14 @@ import { stepWorld } from '../sim/world';
 export function createGameRuntime(options: RuntimeOptions): GameRuntime {
   const { simConfig, hostConfig, scheduler } = options;
   const step: StepFn = options.step ?? stepWorld;
+  const now: () => number = options.now ?? (() => performance.now());
 
   let host = createHostState(options.world);
   let queue: SimCommand[] = [];
   let running = false;
   let handle = 0;
   let lastFrameTimeMs: number | null = null;
+  let guardState: SpeedGuardState = createSpeedGuard();
 
   let hud: HudSnapshot = { world: options.world, fps: 0, pendingCommands: 0 };
   let fps = 0;
@@ -42,13 +52,29 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
     lastFrameTimeMs = timeMs;
 
     const prevTick = host.currWorld.tick;
+    const before = host.currWorld;
+    const t0 = now();
     const result = advanceHost(host, delta, queue, simConfig, hostConfig, step);
+    const simMs = now() - t0;
     let consumedCommands = 0;
     if (result.consumedCommands > 0) {
       queue = queue.slice(result.consumedCommands);
       consumedCommands = result.consumedCommands;
     }
     host = result.host;
+
+    const guard = updateSpeedGuard(
+      guardState,
+      simMs,
+      { paused: before.paused, speed: before.speed },
+      simConfig.world.speedOptions,
+      hostConfig,
+    );
+    guardState = guard.state;
+    if (guard.downshiftTo !== null) {
+      queue.push({ type: 'setSpeed', speed: guard.downshiftTo });
+      publishHud();
+    }
 
     if (result.events.length > 0) {
       for (const listener of eventListeners) listener(result.events);
@@ -122,6 +148,7 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
     replaceWorld(world: WorldState): void {
       host = createHostState(world);
       queue = [];
+      guardState = createSpeedGuard();
       publishHud();
     },
     getFrame,

@@ -312,7 +312,7 @@ function migrateV3ToV4(raw: Record<string, unknown>): Record<string, unknown> {
     { storageFreshness: {}, nextEventSeq: 1, eventLog: [] },
   );
 
-  return { ...raw, schemaVersion: CURRENT_SCHEMA_VERSION, world: savedWorld };
+  return { ...raw, schemaVersion: 4, world: savedWorld };
 }
 
 /** Version N -> N+1 migration table. */

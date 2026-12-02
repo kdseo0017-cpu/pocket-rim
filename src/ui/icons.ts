@@ -66,8 +66,29 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     ],
     filled: false,
   },
-  modeSelect: {
-    paths: ['M7 3L18 12L12 13L10 19Z'],
+  speed1: {
+    paths: ['M8 7L10.5 5L10.5 17 M8 17H13', 'M15.5 14.5L20.5 19.5 M20.5 14.5L15.5 19.5'],
+    filled: false,
+  },
+  speed3: {
+    paths: [
+      'M5.5 6H11L12 7.5V9L10.5 10.5H7.5 M7.5 10.5H10.5L12 12V15.5L11 17H5.5',
+      'M15.5 14.5L20.5 19.5 M20.5 14.5L15.5 19.5',
+    ],
+    filled: false,
+  },
+  speed6: {
+    paths: [
+      'M10.5 5.5C8 5.5 5.5 8.5 5.5 12.5C5.5 16.5 8 18 10.5 17C12.5 16.2 12.5 13 10 13L6.5 13',
+      'M15.5 14.5L20.5 19.5 M20.5 14.5L15.5 19.5',
+    ],
+    filled: false,
+  },
+  speed12: {
+    paths: [
+      'M4 7L5.5 5.5L5.5 17 M3.5 17H7.5 M8.5 6H12L12.8 6.8V9L9.3 14V17H13.3',
+      'M15.5 14.5L20.5 19.5 M20.5 14.5L15.5 19.5',
+    ],
     filled: false,
   },
   modeBuild: {
@@ -78,8 +99,11 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M6 21V4 M6 4H18L15 8L18 12H6'],
     filled: false,
   },
-  speed: {
-    paths: ['M6 5L12 12L6 19 M13 5L19 12L13 19'],
+  baseReturn: {
+    paths: [
+      'M3 12L12 4L21 12 M6 10V20H18V10',
+      'M15 14.5H10.5A2 2 0 0 0 10.5 18.5H13 M11.8 17L10.3 18.5L11.8 20',
+    ],
     filled: false,
   },
   pause: {
@@ -102,16 +126,44 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M6 6L18 18 M18 6L6 18'],
     filled: false,
   },
+  lens: {
+    paths: ['M12 3L21 8.5L12 14L3 8.5Z', 'M6 12L12 15.5L18 12 M6 15.5L12 19L18 15.5'],
+    filled: false,
+  },
+  hub: {
+    paths: ['M4 6H20 M4 12H20 M4 18H20'],
+    filled: false,
+  },
   zoomTactical: {
     paths: ['M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z', 'M14.5 14.5L20 20', 'M10 7.5V12.5 M7.5 10H12.5'],
     filled: false,
   },
-  zoomDefault: {
-    paths: ['M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z', 'M14.5 14.5L20 20'],
+  zoomBase: {
+    paths: [
+      'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z',
+      'M14.5 14.5L20 20',
+      'M6.5 11L10 8L13.5 11 M7.5 10.3V13.5H12.5V10.3',
+    ],
     filled: false,
   },
   zoomStrategic: {
     paths: ['M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z', 'M14.5 14.5L20 20', 'M7.5 10H12.5'],
+    filled: false,
+  },
+  colonist: {
+    paths: ['M12 4a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z', 'M5 20C5 15.5 8 14 12 14C16 14 19 15.5 19 20'],
+    filled: false,
+  },
+  system: {
+    paths: [
+      'M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z',
+      'M12 1V4 M12 20V23 M1 12H4 M20 12H23 M4.2 4.2L6.3 6.3 M17.7 17.7L19.8 19.8 M19.8 4.2L17.7 6.3 M6.3 17.7L4.2 19.8',
+      'M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4Z',
+    ],
+    filled: false,
+  },
+  save: {
+    paths: ['M5 5H15L19 9V19H5Z M8 5V10H14V5 M8 19V14H16V19'],
     filled: false,
   },
   debug: {
@@ -122,10 +174,6 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     ],
     filled: false,
   },
-  save: {
-    paths: ['M5 5H15L19 9V19H5Z M8 5V10H14V5 M8 19V14H16V19'],
-    filled: false,
-  },
   day: {
     paths: [
       'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z',
@@ -134,16 +182,16 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     ],
     filled: false,
   },
-  clock: {
-    paths: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z', 'M12 7V12L15 14'],
-    filled: false,
-  },
-  room: {
-    paths: ['M3 12L12 4L21 12 M6 10V20H18V10'],
-    filled: false,
-  },
   close: {
     paths: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z', 'M9 9L15 15 M15 9L9 15'],
+    filled: false,
+  },
+  expand: {
+    paths: ['M5 15L12 8L19 15'],
+    filled: false,
+  },
+  collapse: {
+    paths: ['M5 9L12 16L19 9'],
     filled: false,
   },
   rotate: {

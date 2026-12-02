@@ -1,13 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { VIEW_CONFIG, ZOOM_PRESET_IDS } from '../data/viewConfig';
 import { BODY_PART_IDS } from '../sim/health/types';
-import { RESOURCE_IDS } from '../sim/map/types';
+import { MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
 import { SAVE_ERROR_KEYS } from '../save/types';
 import { ICONS } from './icons';
 import { KO } from './i18n/ko';
-import { APP_TEXT_KEYS, DEBUG_TEXT_KEYS, SAVE_TEXT_KEYS } from './i18n/types';
+import {
+  APP_TEXT_KEYS,
+  COLONIST_SHEET_TEXT_KEYS,
+  DEBUG_TEXT_KEYS,
+  OBJECT_SHEET_TEXT_KEYS,
+  SAVE_TEXT_KEYS,
+  TEMPLATE_KEYS,
+} from './i18n/types';
 import type { LabelTip } from './i18n/types';
-import { HUD_BUTTON_IDS, MODE_IDS, SHEET_IDS, TOOL_IDS } from './types';
+import {
+  HUB_TAB_IDS,
+  HUD_BUTTON_IDS,
+  MODE_IDS,
+  SPEED_ICON_IDS,
+  STATUS_ITEM_IDS,
+  SYSTEM_PAGE_IDS,
+  TOOL_IDS,
+} from './types';
 import type { IconId } from './types';
 
 /** Every key the runtime can look up (unions spelled out so a missing entry fails here, not on screen). */
@@ -37,26 +52,32 @@ const EVENT_KINDS = [
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,
   ...RESOURCE_IDS,
-  'modeSelect',
+  ...SPEED_ICON_IDS,
   'modeBuild',
   'modeDesignate',
-  'speed',
+  'baseReturn',
   'pause',
   'play',
   'undo',
   'confirm',
   'clear',
+  'lens',
+  'hub',
   'zoomTactical',
-  'zoomDefault',
+  'zoomBase',
   'zoomStrategic',
-  'debug',
+  'colonist',
+  'system',
   'save',
+  'debug',
   'day',
-  'clock',
-  'room',
   'close',
+  'expand',
+  'collapse',
   'rotate',
 ];
+const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
+const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
 
 const MAX = VIEW_CONFIG.hud.menuLabelMaxChars;
 const nonEmpty = (s: unknown): boolean => typeof s === 'string' && s.trim().length > 0;
@@ -85,8 +106,32 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectLabelTips(KO.hudButtons, HUD_BUTTON_IDS);
     expectLabelTips(KO.zoomPresets, ZOOM_PRESET_IDS);
     expectLabelTips(KO.resources, RESOURCE_IDS);
-    expectLabelTips(KO.status, ['day', 'clock', 'rooms']);
-    expectLabelTips(KO.sheets, SHEET_IDS);
+    expectLabelTips(KO.status, STATUS_ITEM_IDS);
+    expectLabelTips({ roster: KO.roster }, ['roster']);
+    expectLabelTips(KO.hub.tabs, HUB_TAB_IDS);
+    expectLabelTips(KO.hub.systemPages, SYSTEM_PAGE_IDS);
+    expectLabelTips(KO.objects, MAP_OBJECT_IDS);
+  });
+
+  it('UX-13 hub labels (ARCH-15 menu tiles / tabs): 시스템 · 저장 · 개발자', () => {
+    expect(KO.hub.tabs.system.label).toBe('시스템');
+    expect(KO.hub.systemPages.save.label).toBe('저장');
+    expect(KO.hub.systemPages.developer.label).toBe('개발자');
+  });
+
+  it('UX-07 / UX-04 icon-button names: 건설 · 명령 · 렌즈 · 관리; zoom presets 전술 · 기지 · 전략', () => {
+    expect(KO.hudButtons.modeBuild.label).toBe('건설');
+    expect(KO.hudButtons.modeDesignate.label).toBe('명령');
+    expect(KO.hudButtons.lens.label).toBe('렌즈');
+    expect(KO.zoomPresets.tactical.label).toBe('전술');
+    expect(KO.zoomPresets.base.label).toBe('기지');
+    expect(KO.zoomPresets.strategic.label).toBe('전략');
+  });
+
+  it('templates keep their placeholders', () => {
+    expect(KO.templates.speedTip).toContain('{current}');
+    expect(KO.templates.speedTip).toContain('{next}');
+    expect(KO.templates.colonistName).toContain('{n}');
   });
 
   it('string groups cover every key the simulation / save layer can return', () => {
@@ -99,6 +144,11 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectStrings(KO.designationRejected, DESIGNATION_REJECT_REASONS);
     expectStrings(KO.events, EVENT_KINDS);
     expectStrings(KO.app, APP_TEXT_KEYS);
+    expectStrings(KO.objectSheet, OBJECT_SHEET_TEXT_KEYS);
+    expectStrings(KO.colonistSheet, COLONIST_SHEET_TEXT_KEYS);
+    expectStrings(KO.lifeStates, LIFE_STATES);
+    expectStrings(KO.activities, ACTIVITIES);
+    expectStrings(KO.templates, TEMPLATE_KEYS);
   });
 
   it('tips and messages are one short line (no line breaks)', () => {

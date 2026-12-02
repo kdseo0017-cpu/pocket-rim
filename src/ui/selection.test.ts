@@ -6,10 +6,22 @@ import { designate, placeBlueprints, toIndex } from '../sim/map';
 import type { TilePos } from '../sim/map/types';
 import { createWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
-import { clockSignal, formatClock, indoorRoomCount, nextSpeed, pickColonist, resourceSignal, roomsSignal } from './hudModel';
+import {
+  clockSignal,
+  formatClock,
+  formatTemplate,
+  indoorRoomCount,
+  nextSpeed,
+  pickColonist,
+  previewCost,
+  resourceSignal,
+  speedIcon,
+} from './hudModel';
+import { KO } from './i18n/ko';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from './selection';
 import { TOOL_SPECS, toolsForMode } from './tools';
-import { TOOL_IDS } from './types';
+import { RESOURCE_IDS } from '../sim/map/types';
+import { SPEED_ICON_IDS, TOOL_IDS } from './types';
 
 const cfg = SIM_CONFIG;
 const W0 = createWorld(77, cfg);
@@ -150,9 +162,7 @@ describe('HUD model (icon + number + 3-colour signal)', () => {
     expect(resourceSignal(s.resource.redBelow - 1, VIEW_CONFIG)).toBe('red');
   });
 
-  it('rooms signal: green with >= yellowBelow indoor rooms, else yellow; clock: running green, paused yellow', () => {
-    expect(roomsSignal(s.indoorRooms.yellowBelow, VIEW_CONFIG)).toBe('green');
-    expect(roomsSignal(s.indoorRooms.yellowBelow - 1, VIEW_CONFIG)).toBe('yellow');
+  it('clock: running green, paused yellow', () => {
     expect(clockSignal(false)).toBe('green');
     expect(clockSignal(true)).toBe('yellow');
   });
@@ -177,11 +187,47 @@ describe('HUD model (icon + number + 3-colour signal)', () => {
     expect(formatClock({ day: 1, hour: HOST_CONFIG.hoursPerGameDay - 1, minute: 59 })).toBe(`${HOST_CONFIG.hoursPerGameDay - 1}:59`);
   });
 
-  it('nextSpeed cycles through the speed options', () => {
+  it('nextSpeed cycles through the speed options (UX-06: 1 -> 3 -> 6 -> 12 -> 1)', () => {
     const opts = WORLD_CONFIG.speedOptions;
     expect(nextSpeed(opts[0] as number, opts)).toBe(opts[1]);
     expect(nextSpeed(opts[opts.length - 1] as number, opts)).toBe(opts[0]);
     expect(nextSpeed(999, opts)).toBe(opts[0]);
+    const seen = [opts[0] as number];
+    for (let i = 0; i < opts.length; i++) seen.push(nextSpeed(seen[seen.length - 1] as number, opts));
+    expect(seen).toEqual([1, 3, 6, 12, 1]);
+  });
+
+  it('speedIcon: one current-speed icon per speed option in order (UX-06); unknown speed -> null', () => {
+    const opts = WORLD_CONFIG.speedOptions;
+    expect(SPEED_ICON_IDS).toHaveLength(opts.length);
+    opts.forEach((speed, i) => expect(speedIcon(speed, opts)).toBe(SPEED_ICON_IDS[i]));
+    expect(speedIcon(12, opts)).toBe('speed12');
+    expect(speedIcon(10, opts)).toBeNull();
+  });
+
+  it('formatTemplate fills every {name} placeholder; unknown placeholders stay as written', () => {
+    expect(formatTemplate('a{x}b{y}c{x}', { x: 1, y: 'z' })).toBe('a1bzc1');
+    expect(formatTemplate('{missing}!', {})).toBe('{missing}!');
+    expect(formatTemplate('plain', { x: 1 })).toBe('plain');
+    // UX-06 long-press tooltip "현재 N× · 누르면 M×"
+    const opts = WORLD_CONFIG.speedOptions;
+    expect(formatTemplate(KO.templates.speedTip, { current: 12, next: nextSpeed(12, opts) })).toBe('현재 12× · 누르면 1×');
+    expect(formatTemplate(KO.templates.speedTip, { current: 3, next: nextSpeed(3, opts) })).toBe('현재 3× · 누르면 6×');
+  });
+
+  it('previewCost (UX-03 resource bar): blueprint cost x valid tiles per resource (> 0 only); other tools cost nothing', () => {
+    const wallCost = cfg.build.structures.wall.cost;
+    const expected: Record<string, number> = {};
+    for (const id of RESOURCE_IDS) {
+      const per = wallCost[id] ?? 0;
+      if (per > 0) expected[id] = per * 3;
+    }
+    expect(Object.keys(expected).length).toBeGreaterThan(0);
+    expect(previewCost('wall', 3, cfg)).toEqual(expected);
+    expect(previewCost('wall', 0, cfg)).toEqual({});
+    expect(previewCost('roof', 5, cfg)).toEqual({}); // roof costs nothing
+    expect(previewCost('chop', 5, cfg)).toEqual({});
+    expect(previewCost('cancel', 5, cfg)).toEqual({});
   });
 
   it('pickColonist: nearest colonist within the pick radius, in spawn order on ties; else null', () => {

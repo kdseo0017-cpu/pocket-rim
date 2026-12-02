@@ -47,7 +47,7 @@ describe('ARCH-04 fixed 10 TPS clock', () => {
     expect(r.alpha).toBeCloseTo(0, 9);
   });
 
-  it('speeds 1/3/6/10 only change the number of steps per real second (10 / 30 / 60 / 100)', () => {
+  it('speeds 1/3/6/12 only change the number of steps per real second (10 / 30 / 60 / 120)', () => {
     for (const speed of WORLD_CONFIG.speedOptions) {
       let clock = createClock();
       let total = 0;

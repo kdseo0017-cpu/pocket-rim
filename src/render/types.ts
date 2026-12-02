@@ -68,17 +68,44 @@ export interface CameraState {
   readonly preset: ZoomPresetId | null;
 }
 
+/**
+ * Camera fling (src/render/camera.ts `stepInertia`, ARCH-16): the release velocity of a pure pan drag,
+ * in screen CSS px per second, same sign as the finger movement (the content keeps moving with the finger).
+ */
+export interface CameraInertia {
+  readonly vx: number;
+  readonly vy: number;
+}
+
+export interface InertiaStep {
+  readonly camera: CameraState;
+  /** null once the fling has stopped (speed below ViewConfig.inertia.stopSpeed). */
+  readonly inertia: CameraInertia | null;
+}
+
 // ---------------------------------------------------------------------------
 // Gestures (src/render/gestures.ts) — pure pointer state machine
 // ---------------------------------------------------------------------------
 
-/** What a single-finger drag does: pan the camera (default mode) or select tiles (build / designate tool). */
+/**
+ * What a single-pointer drag does: pan the camera (view mode) or paint-select tiles (build / command tool).
+ * Fixed for the whole gesture at the first pointer down.
+ */
 export type DragMode = 'pan' | 'select';
+
+/**
+ * Which button started the gesture. Touch, pen and the left mouse button are 'primary'.
+ * 'secondary' (right mouse) and 'middle' (wheel click) always pan when dragged, in every mode (desktop).
+ * Space + left drag is 'primary' with DragMode 'pan' chosen by the app.
+ */
+export type PointerButton = 'primary' | 'secondary' | 'middle';
 
 export interface PointerInput {
   readonly id: number;
   readonly sx: number;
   readonly sy: number;
+  /** Event time in ms (PointerEvent.timeStamp). Used only for the fling velocity. */
+  readonly t: number;
 }
 
 export type GesturePhase = 'idle' | 'pressed' | 'dragging' | 'selecting' | 'pinching' | 'cooldown';
@@ -89,22 +116,43 @@ export interface TrackedPointer {
   readonly sy: number;
 }
 
+/** One position of the panning pointer (dragging phase), for the release velocity. */
+export interface PanSample {
+  readonly sx: number;
+  readonly sy: number;
+  readonly t: number;
+}
+
 export interface GestureState {
   readonly phase: GesturePhase;
   /** Tracked pointers (at most 2), in press order. */
   readonly pointers: readonly TrackedPointer[];
-  /** Where the first pointer went down. */
+  /** Where / when the first pointer went down. */
   readonly startX: number;
   readonly startY: number;
+  readonly startT: number;
+  /** Drag behaviour of this gesture (G1: 'pan' whenever the button is not 'primary'). */
+  readonly dragMode: DragMode;
+  /** Button of the first pointer. */
+  readonly button: PointerButton;
   /** Previous pinch distance (px) / midpoint, valid while phase === 'pinching'. */
   readonly pinchDistance: number;
   readonly pinchMidX: number;
   readonly pinchMidY: number;
+  /**
+   * Pan positions of the dragging phase, oldest first: every sample with
+   * t >= newest.t - ViewConfig.inertia.sampleWindowMs (the newest is always kept).
+   */
+  readonly panSamples: readonly PanSample[];
 }
 
 export type GestureEvent =
   | { readonly kind: 'tap'; readonly sx: number; readonly sy: number }
+  /** Right-click without a drag (desktop): the app treats it like ESC (UX v1 1.5-week controls). */
+  | { readonly kind: 'secondaryTap'; readonly sx: number; readonly sy: number }
   | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
+  /** A pure pan drag was released while moving: start camera inertia with this velocity (px / s). */
+  | { readonly kind: 'fling'; readonly vx: number; readonly vy: number }
   | { readonly kind: 'pinch'; readonly factor: number; readonly anchor: ScreenPoint }
   | { readonly kind: 'selectStart'; readonly sx: number; readonly sy: number }
   | { readonly kind: 'selectMove'; readonly sx: number; readonly sy: number }
@@ -115,6 +163,17 @@ export interface GestureResult {
   readonly state: GestureState;
   readonly events: readonly GestureEvent[];
 }
+
+// ---------------------------------------------------------------------------
+// Level of detail (src/render/visuals/index.ts `lodForZoom`)
+// ---------------------------------------------------------------------------
+
+/**
+ * 'detailed' = the shaped Canvas 2D visuals; 'simple' = flat colour blocks / dots for the strategic
+ * overview (zoom < ViewConfig.lod.simpleBelowZoom).
+ */
+export type LodLevel = 'detailed' | 'simple';
+export const LOD_LEVELS: readonly LodLevel[] = ['detailed', 'simple'];
 
 // ---------------------------------------------------------------------------
 // Visual registry (src/render/visuals/) — ARCH-16: every "what does X look like" lives here

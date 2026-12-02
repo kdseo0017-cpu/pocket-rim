@@ -186,8 +186,8 @@ export interface ObjectSheetModel {
   readonly designated: boolean;
   /** Ruins: every tile of the ruin cluster (getRuinClusterTiles, ascending). Other objects: []. */
   readonly clusterTiles: readonly TileIndex[];
-  /** Cluster tiles without a designation yet (the [군락 전체 해체] count). */
-  readonly clusterUndesignated: number;
+  /** Cluster tiles without a designation yet, ascending (what [군락 전체 해체] designates; its badge count). */
+  readonly clusterOpenTiles: readonly TileIndex[];
   /** config.map.objects[object].harvest.yield. */
   readonly yield: ResourceAmounts;
 }

@@ -50,13 +50,13 @@ describe('P0-08 object sheet model (UX-10: tree / rock / ruin -> 1-tap designati
     expect(objectSheetModel(W0, WIDTH * W0.map.height, cfg)).toBeNull();
   });
 
-  it('ruins carry their whole cluster (ascending) and the undesignated count; other objects an empty cluster', () => {
+  it('ruins carry their whole cluster and its undesignated tiles (ascending); other objects empty lists', () => {
     const m = objectSheetModel(W0, RUIN, cfg) as ObjectSheetModel;
     expect(m.clusterTiles).toEqual(CLUSTER);
-    expect(m.clusterUndesignated).toBe(CLUSTER.length);
+    expect(m.clusterOpenTiles).toEqual(CLUSTER);
     const tree = objectSheetModel(W0, TREE, cfg) as ObjectSheetModel;
     expect(tree.clusterTiles).toEqual([]);
-    expect(tree.clusterUndesignated).toBe(0);
+    expect(tree.clusterOpenTiles).toEqual([]);
   });
 
   it('reflects existing designations (tile + cluster count)', () => {
@@ -65,7 +65,7 @@ describe('P0-08 object sheet model (UX-10: tree / rock / ruin -> 1-tap designati
     const world: WorldState = { ...W0, map };
     const m = objectSheetModel(world, RUIN, cfg) as ObjectSheetModel;
     expect(m.designated).toBe(true);
-    expect(m.clusterUndesignated).toBe(CLUSTER.length - 2);
+    expect(m.clusterOpenTiles).toEqual(CLUSTER.filter((i) => i !== RUIN && i !== other));
   });
 
   it('never mutates the world', () => {

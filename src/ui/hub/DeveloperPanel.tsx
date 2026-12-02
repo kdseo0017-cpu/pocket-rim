@@ -7,15 +7,13 @@ import { RESOURCE_IDS } from '../../sim/map/types';
 import type { SimCommand, WorldState } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { indoorRoomCount } from '../hudModel';
-import { Sheet } from './Sheet';
 
-export function DebugSheet(props: {
+export function DeveloperPanel(props: {
   readonly world: WorldState;
   readonly fps: number;
   readonly host: HostConfig;
   readonly onNewMap: (seed: number) => void;
   readonly onCommand: (c: SimCommand) => void;
-  readonly onClose: () => void;
 }): React.JSX.Element {
   const [seed, setSeed] = useState(props.host.debug.defaultSeed);
   const [colonist, setColonist] = useState<string>(props.world.colonistIds[0] ?? '');
@@ -45,7 +43,7 @@ export function DebugSheet(props: {
   };
 
   return (
-    <Sheet title={KO.sheets.debug.label} onClose={props.onClose} closeLabel={KO.app.close}>
+    <>
       <section className="sheet-section">
         <label className="sheet-field">
           <span>{KO.debug.seed}</span>
@@ -147,6 +145,6 @@ export function DebugSheet(props: {
           </tbody>
         </table>
       </section>
-    </Sheet>
+    </>
   );
 }

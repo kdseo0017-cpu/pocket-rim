@@ -111,6 +111,7 @@ function setup(world: WorldState, costMs: number) {
       return stepWorld(w, c, cfg);
     },
   });
+  runtime.start();
   let t = 0;
   const frames = (n: number): void => {
     for (let i = 0; i < n; i++) {

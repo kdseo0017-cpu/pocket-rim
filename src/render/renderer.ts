@@ -15,7 +15,7 @@ import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions } from './interpolate';
 import { colonistLooks } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
-import type { DrawEnv, RenderFrame, TerrainCache, TileBounds, VisualRegistry } from './types';
+import type { DrawEnv, RenderFrame, TempBand, TerrainCache, TileBounds, VisualRegistry } from './types';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -292,6 +292,69 @@ export function renderFrame(
       }
       registry.selection(env, pos);
     }
+  }
+
+  // 5b. lens overlays (UX-04), drawn after preview / selection / path -----------------
+  const lens = frame.overlay.lens;
+  if (lens !== null) {
+    if (lens.kind === 'power') {
+      if (bounds !== null) {
+        for (let y = bounds.minY; y <= bounds.maxY; y++) {
+          for (let x = bounds.minX; x <= bounds.maxX; x++) {
+            const net = lens.netByTile[y * map.width + x];
+            if (net !== undefined && net >= 0) {
+              const status = lens.netStatus[net];
+              if (status !== undefined) registry.lens.netTile(env, x, y, status);
+            }
+          }
+        }
+      }
+      for (const building of lens.buildings) {
+        let minX = tileX(map.width, building.anchor);
+        let minY = tileY(map.width, building.anchor);
+        let maxX = minX;
+        let maxY = minY;
+        for (const tile of building.tiles) {
+          const tx = tileX(map.width, tile);
+          const ty = tileY(map.width, tile);
+          if (tx < minX) minX = tx;
+          if (ty < minY) minY = ty;
+          if (tx > maxX) maxX = tx;
+          if (ty > maxY) maxY = ty;
+        }
+        registry.lens.building(env, minX, minY, maxX - minX + 1, maxY - minY + 1, building.state);
+      }
+    } else {
+      const bandByRoom = new Map<number, TempBand>();
+      for (const room of lens.rooms) bandByRoom.set(room.roomId, room.band);
+      if (bounds !== null) {
+        for (let y = bounds.minY; y <= bounds.maxY; y++) {
+          for (let x = bounds.minX; x <= bounds.maxX; x++) {
+            const roomId = map.roomIdByTile[y * map.width + x];
+            if (roomId !== undefined && roomId >= 0) {
+              const band = bandByRoom.get(roomId);
+              if (band !== undefined) registry.lens.roomTile(env, x, y, band);
+            }
+          }
+        }
+      }
+      for (const room of lens.rooms) {
+        registry.lens.roomLabel(
+          env,
+          tileX(map.width, room.labelTile),
+          tileY(map.width, room.labelTile),
+          room.tempC,
+          room.band,
+        );
+      }
+    }
+  }
+
+  // 5c. wall-embedded placement side markers (UX-07) -----------------------------------
+  const embedSides = frame.overlay.embedSides;
+  if (embedSides !== null) {
+    if (embedSides.front !== null) registry.lens.embedSide(env, embedSides.front.x, embedSides.front.y, 'front');
+    if (embedSides.back !== null) registry.lens.embedSide(env, embedSides.back.x, embedSides.back.y, 'back');
   }
 }
 

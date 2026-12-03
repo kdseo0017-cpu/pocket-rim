@@ -13,13 +13,17 @@ import type { ZoomPresetId } from '../data/viewConfig';
 import type { ItemKindId } from '../sim/items/types';
 import type {
   BlueprintKind,
+  BuildingId,
   BuildingKindId,
   DesignationKind,
   MapObjectId,
   MapState,
   StructureKind,
   TerrainId,
+  TileIndex,
+  TilePos,
 } from '../sim/map/types';
+import type { RoomTempStatus } from '../sim/temp/types';
 import type { ColonistId, LifeState, Vec2, WorldState } from '../sim/world/types';
 
 // ---------------------------------------------------------------------------
@@ -259,6 +263,22 @@ export interface VisualRegistry {
   readonly selection: (env: DrawEnv, pos: Vec2) => void;
   /** Layer 5 — remaining path of the selected colonist (first point = its interpolated position). */
   readonly path: (env: DrawEnv, points: readonly Vec2[]) => void;
+  /**
+   * Layer 5 — W2-1 lens overlays (UX-04) and facility placement sides (UX-07), drawn after `preview` / `selection` /
+   * `path`. The simplified (strategic) registry draws colour only: its `roomLabel` draws nothing.
+   */
+  readonly lens: {
+    /** Power lens: one visible conducting tile of a net with `status`. */
+    readonly netTile: (env: DrawEnv, x: number, y: number, status: PowerNetStatus) => void;
+    /** Power lens: a building mark over its footprint bounding box (top-left x, y; size w x h). */
+    readonly building: (env: DrawEnv, x: number, y: number, w: number, h: number, state: PowerLensState) => void;
+    /** Temperature lens: one visible tile of an indoor room, tinted by band. */
+    readonly roomTile: (env: DrawEnv, x: number, y: number, band: TempBand) => void;
+    /** Temperature lens: the room's number label at its label tile (shows Math.round(tempC); no unit text). */
+    readonly roomLabel: (env: DrawEnv, x: number, y: number, tempC: number, band: TempBand) => void;
+    /** Wall-embedded placement side marker: front = blue arrow, back = red arrow. */
+    readonly embedSide: (env: DrawEnv, x: number, y: number, side: 'front' | 'back') => void;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -271,9 +291,59 @@ export interface PreviewMark {
   readonly valid: boolean;
 }
 
+/** UX-04 power lens building colour (W2-1). */
+export type PowerLensState = 'producing' | 'consuming' | 'shed' | 'broken' | 'off' | 'idle' | 'battery';
+export const POWER_LENS_STATES: readonly PowerLensState[] = ['producing', 'consuming', 'shed', 'broken', 'off', 'idle', 'battery'];
+
+/** A power net with a shed consumer is in deficit. */
+export type PowerNetStatus = 'ok' | 'deficit';
+
+/** Temperature colour band against TempConfig.comfort: below min / inside / above max. */
+export type TempBand = 'cold' | 'comfort' | 'hot';
+
+export interface PowerLensBuilding {
+  readonly id: BuildingId;
+  readonly anchor: TileIndex;
+  /** Footprint tiles (row-major). */
+  readonly tiles: readonly TileIndex[];
+  readonly state: PowerLensState;
+}
+
+/** UX-04 power lens: conducting tiles tinted per net status + building state marks. */
+export interface PowerLensOverlay {
+  readonly kind: 'power';
+  /** WorldState.powerGrid.netByTile (-1 = not conducting). */
+  readonly netByTile: Int32Array;
+  /** Indexed by net id. */
+  readonly netStatus: readonly PowerNetStatus[];
+  readonly buildings: readonly PowerLensBuilding[];
+}
+
+export interface TempLensRoom {
+  readonly roomId: number;
+  /** Tile that carries the number label (base zoom; strategic zoom shows the colour only). */
+  readonly labelTile: TileIndex;
+  /** Unrounded room temperature (the label shows Math.round). */
+  readonly tempC: number;
+  readonly band: TempBand;
+  readonly status: RoomTempStatus;
+}
+
+/** UX-04 temperature lens: every indoor room tinted by band, number label at labelTile. */
+export interface TempLensOverlay {
+  readonly kind: 'temp';
+  readonly rooms: readonly TempLensRoom[];
+}
+
+export type LensOverlay = PowerLensOverlay | TempLensOverlay;
+
 export interface OverlayState {
   readonly preview: readonly PreviewMark[];
   readonly selectedColonistId: ColonistId | null;
+  /** Active lens (UX-04), null = none. */
+  readonly lens: LensOverlay | null;
+  /** Wall-embedded facility placement (UX-07): front side (blue arrow) / back side (red arrow); null = none. */
+  readonly embedSides: { readonly front: TilePos | null; readonly back: TilePos | null } | null;
 }
 
 export interface RenderFrame {

@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { VIEW_CONFIG, ZOOM_PRESET_IDS } from '../data/viewConfig';
+import { FACILITY_CATEGORY_IDS, LENS_IDS, VIEW_CONFIG, ZOOM_PRESET_IDS } from '../data/viewConfig';
+import { POWER_LENS_STATES } from '../render/types';
 import { BODY_PART_IDS } from '../sim/health/types';
-import { MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
+import { BUILDING_KIND_IDS, MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
+import { ILLNESS_KINDS, WEATHER_KINDS } from '../sim/temp/types';
 import { SAVE_ERROR_KEYS } from '../save/types';
 import { ICONS } from './icons';
 import { KO } from './i18n/ko';
 import {
   APP_TEXT_KEYS,
+  BUILDING_SHEET_TEXT_KEYS,
   COLONIST_SHEET_TEXT_KEYS,
   DEBUG_TEXT_KEYS,
   OBJECT_SHEET_TEXT_KEYS,
+  ROOM_SHEET_TEXT_KEYS,
   SAVE_TEXT_KEYS,
   TEMPLATE_KEYS,
 } from './i18n/types';
@@ -44,6 +48,16 @@ const COMMAND_REJECT_REASONS = [
 ] as const;
 const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated'] as const;
+const BUILDING_REJECT_REASONS = [
+  'invalidRotation',
+  'outOfBounds',
+  'naturalObject',
+  'layerOccupied',
+  'blueprintExists',
+  'maxPerBase',
+  'embedSideBlocked',
+] as const;
+const ROOM_STATUSES = ['ok', 'warn', 'danger'] as const;
 const EVENT_KINDS = [
   'commandRejected',
   'blueprintPlaced',
@@ -77,6 +91,27 @@ const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,
   ...RESOURCE_IDS,
   ...SPEED_ICON_IDS,
+  ...BUILDING_KIND_IDS,
+  'lensPower',
+  'lensTemp',
+  'facility',
+  'bolt',
+  'thermometer',
+  'trendRising',
+  'trendSteady',
+  'trendFalling',
+  'overdrive',
+  'autoRefuel',
+  'powerToggle',
+  'repair',
+  'targetUp',
+  'targetDown',
+  'hypothermia',
+  'heatstroke',
+  'room',
+  'weatherRain',
+  'weatherHeatwave',
+  'weatherColdSnap',
   'modeBuild',
   'modeDesignate',
   'baseReturn',
@@ -135,6 +170,9 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectLabelTips(KO.hub.tabs, HUB_TAB_IDS);
     expectLabelTips(KO.hub.systemPages, SYSTEM_PAGE_IDS);
     expectLabelTips(KO.objects, MAP_OBJECT_IDS);
+    expectLabelTips(KO.buildings, BUILDING_KIND_IDS);
+    expectLabelTips(KO.facilityCategories, FACILITY_CATEGORY_IDS);
+    expectLabelTips(KO.lenses, LENS_IDS);
   });
 
   it('UX-13 hub labels (ARCH-15 menu tiles / tabs): 시스템 · 저장 · 개발자', () => {
@@ -152,10 +190,26 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expect(KO.zoomPresets.strategic.label).toBe('전략');
   });
 
+  it('W2-1 UX-04 / UX-07 names: lenses 전력 · 온도; tray 설비 · 회전; catalog sections 전력 · 생활 · 생산', () => {
+    expect(KO.lenses.power.label).toBe('전력');
+    expect(KO.lenses.temp.label).toBe('온도');
+    expect(KO.hudButtons.lensPower.label).toBe('전력');
+    expect(KO.hudButtons.lensTemp.label).toBe('온도');
+    expect(KO.hudButtons.facility.label).toBe('설비');
+    expect(KO.hudButtons.rotate.label).toBe('회전');
+    expect(KO.facilityCategories.power.label).toBe('전력');
+    expect(KO.facilityCategories.livingTemp.label).toBe('생활');
+    expect(KO.facilityCategories.production.label).toBe('생산');
+  });
+
   it('templates keep their placeholders', () => {
     expect(KO.templates.speedTip).toContain('{current}');
     expect(KO.templates.speedTip).toContain('{next}');
     expect(KO.templates.colonistName).toContain('{n}');
+    for (const key of ['{used}', '{total}', '{stored}', '{capacity}', '{hours}']) expect(KO.templates.powerTip).toContain(key);
+    for (const key of ['{outdoor}', '{count}']) expect(KO.templates.tempTip).toContain(key);
+    expect(KO.templates.tileCount).toContain('{n}');
+    expect(KO.templates.celsius).toContain('{t}');
   });
 
   it('string groups cover every key the simulation / save layer can return', () => {
@@ -173,6 +227,13 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectStrings(KO.lifeStates, LIFE_STATES);
     expectStrings(KO.activities, ACTIVITIES);
     expectStrings(KO.templates, TEMPLATE_KEYS);
+    expectStrings(KO.buildingSheet, BUILDING_SHEET_TEXT_KEYS);
+    expectStrings(KO.roomSheet, ROOM_SHEET_TEXT_KEYS);
+    expectStrings(KO.roomStatus, ROOM_STATUSES);
+    expectStrings(KO.illnesses, ILLNESS_KINDS);
+    expectStrings(KO.weather, WEATHER_KINDS);
+    expectStrings(KO.powerLensStates, POWER_LENS_STATES);
+    expectStrings(KO.buildingRejected, BUILDING_REJECT_REASONS);
   });
 
   it('tips and messages are one short line (no line breaks)', () => {

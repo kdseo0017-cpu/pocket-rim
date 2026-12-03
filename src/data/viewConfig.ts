@@ -16,7 +16,12 @@
  *     8 px drag threshold, 450 ms long press, 300 ms double tap, 1.5-tile interpolation snap,
  *     0.75-tile colonist pick radius, fling sampling / friction, resource signal thresholds.
  * [T] W2-0 (Claude proposal 2026-12-02): static terrain cache at 8 cache px per tile (160x120 -> 1280x960 surface).
+ * [F] W2-1 (director instruction 2026-12-03, UX-04 / UX-07): two lenses (power / temp, one at a time) and the facility
+ *     catalog half-sheet sections 전력 · 생활/온도 · 생산/저장; placing a power facility opens the power lens and a
+ *     living / temperature facility the temp lens.
  */
+
+import type { BuildingKindId } from '../sim/map/types';
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
 export type ZoomPresetId = 'tactical' | 'base' | 'strategic';
@@ -27,6 +32,21 @@ export const ZOOM_PRESET_IDS: readonly ZoomPresetId[] = ['tactical', 'base', 'st
  * (the whole map width on screen, centred horizontally — no black side bars). Always clamped to [minZoom, maxZoom].
  */
 export type ZoomPresetSpec = number | 'fitMapWidth';
+
+/** UX-04 information lenses (one at a time): power net / room temperatures. */
+export type LensId = 'power' | 'temp';
+export const LENS_IDS: readonly LensId[] = ['power', 'temp'];
+
+/** UX-07 facility catalog half-sheet sections, in sheet order. */
+export type FacilityCategoryId = 'power' | 'livingTemp' | 'production';
+export const FACILITY_CATEGORY_IDS: readonly FacilityCategoryId[] = ['power', 'livingTemp', 'production'];
+
+export interface FacilityCategorySpec {
+  /** Buildings of the section, in tile order (every BuildingKindId appears in exactly one section). */
+  readonly kinds: readonly BuildingKindId[];
+  /** Lens opened automatically while placing a building of this section (null = keep the current lens). */
+  readonly lens: LensId | null;
+}
 
 export interface ViewConfig {
   /** Zoom of each preset (see ZoomPresetSpec; resolved by render/camera.ts `presetZoom`). */
@@ -85,6 +105,8 @@ export interface ViewConfig {
     /** Maximum characters of a menu tile / tab label. */
     readonly menuLabelMaxChars: number;
   };
+  /** UX-07 facility catalog (W2-1). */
+  readonly facilityCatalog: Readonly<Record<FacilityCategoryId, FacilityCategorySpec>>;
   /** 3-colour status signals (green / yellow / red). */
   readonly signals: {
     /** Resource amount: >= yellowBelow green, >= redBelow yellow, otherwise red. */
@@ -122,6 +144,11 @@ export const VIEW_CONFIG: ViewConfig = {
     minTouchTargetPx: 44,
     maxScreenRatio: 0.2,
     menuLabelMaxChars: 4,
+  },
+  facilityCatalog: {
+    power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
+    livingTemp: { kinds: ['heater', 'cooler', 'vent', 'lamp', 'bed', 'table'], lens: 'temp' },
+    production: { kinds: ['electricStove', 'researchBench'], lens: null },
   },
   signals: {
     resource: { yellowBelow: 10, redBelow: 1 },

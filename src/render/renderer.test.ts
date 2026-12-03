@@ -32,6 +32,11 @@ import type {
 // Test doubles: a fixed 10 px-per-tile projection, a no-op canvas, a recording registry
 // ---------------------------------------------------------------------------
 
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('unexpected empty value');
+  return value;
+}
+
 const PX = 10;
 const stubProjection = (offsetTiles = 0): Projection => ({
   tileToScreen: (x, y) => ({ sx: (x - offsetTiles) * PX, sy: (y - offsetTiles) * PX }),
@@ -94,6 +99,13 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     preview: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'preview', x, y, extra: valid }),
     selection: (_e, p) => calls.push({ layer: 'overlay', what: 'selection', x: p.x, y: p.y }),
     path: (_e, points) => calls.push({ layer: 'overlay', what: 'path', x: 0, y: 0, extra: points }),
+    lens: {
+      netTile: (_e, x, y, status) => calls.push({ layer: 'overlay', what: 'netTile', x, y, extra: status }),
+      building: (_e, x, y, w, h, state) => calls.push({ layer: 'overlay', what: 'lensBuilding', x, y, extra: { w, h, state } }),
+      roomTile: (_e, x, y, band) => calls.push({ layer: 'overlay', what: 'roomTile', x, y, extra: band }),
+      roomLabel: (_e, x, y, tempC, band) => calls.push({ layer: 'overlay', what: 'roomLabel', x, y, extra: { tempC, band } }),
+      embedSide: (_e, x, y, side) => calls.push({ layer: 'overlay', what: 'embedSide', x, y, extra: side }),
+    },
   };
 }
 
@@ -163,7 +175,7 @@ function frame(over: Partial<RenderFrame> = {}): RenderFrame {
     projection: stubProjection(),
     viewport: FULL,
     dpr: 1,
-    overlay: { preview: [], selectedColonistId: null },
+    overlay: { preview: [], selectedColonistId: null, lens: null, embedSides: null },
     timeMs: 0,
     ...over,
   };
@@ -178,7 +190,7 @@ function draw(f: RenderFrame): Call[] {
 describe('ARCH-16 renderer: fixed depth layers', () => {
   it('draws ground -> floor/room -> shadow -> depth -> overlay, never interleaved', () => {
     const calls = draw(
-      frame({ overlay: { preview: [{ x: 1, y: 1, valid: true }], selectedColonistId: C1 } }),
+      frame({ overlay: { preview: [{ x: 1, y: 1, valid: true }], selectedColonistId: C1, lens: null, embedSides: null } }),
     );
     const order: readonly RenderLayer[] = ['ground', 'floor', 'shadow', 'depth', 'overlay'];
     const ranks = calls.map((c) => order.indexOf(c.layer));
@@ -269,6 +281,8 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
             { x: 7, y: 8, valid: false },
           ],
           selectedColonistId: null,
+          lens: null,
+          embedSides: null,
         },
       }),
     );
@@ -285,7 +299,7 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
   });
 
   it('selected colonist: selection ring + path from its interpolated position through waypoint centres', () => {
-    const calls = draw(frame({ alpha: 0.5, overlay: { preview: [], selectedColonistId: C1 } }));
+    const calls = draw(frame({ alpha: 0.5, overlay: { preview: [], selectedColonistId: C1, lens: null, embedSides: null } }));
     const ring = calls.filter((c) => c.what === 'selection');
     expect(ring).toHaveLength(1);
     expect(ring[0]?.x).toBeCloseTo(P1.x + 0.125, 12);
@@ -489,5 +503,68 @@ describe('colonist look (work / haul state display)', () => {
     const second = looks[1];
     expect(second).toEqual({ id: C2, index: 1, activity: 'idle', carrying: 'steel', life: 'incapacitated', selected: true });
     expect(looks[0]?.selected).toBe(false);
+  });
+});
+
+describe('W2-1 lens overlays (UX-04) and embedded-side markers (UX-07)', () => {
+  const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
+  const lensFrame = (lens: RenderFrame['overlay']['lens'], embedSides: RenderFrame['overlay']['embedSides'] = null) =>
+    frame({ overlay: { preview: [], selectedColonistId: null, lens, embedSides } });
+
+  it('no lens, no embed sides => no lens drawer calls', () => {
+    expect(draw(frame()).filter((c) => ['netTile', 'lensBuilding', 'roomTile', 'roomLabel', 'embedSide'].includes(c.what))).toEqual([]);
+  });
+
+  it('power lens: every visible conducting tile with its net status, then one mark per building (bounding box)', () => {
+    const netByTile = new Int32Array(WIDTH * W0.map.height).fill(-1);
+    netByTile[idx(at(1, 1))] = 0;
+    netByTile[idx(at(2, 1))] = 0;
+    netByTile[idx(at(5, 5))] = 1;
+    const calls = draw(
+      lensFrame({
+        kind: 'power',
+        netByTile,
+        netStatus: ['ok', 'deficit'],
+        buildings: [{ id: 3, anchor: idx(at(5, 5)), tiles: [idx(at(5, 5)), idx(at(6, 5)), idx(at(5, 6)), idx(at(6, 6))], state: 'shed' }],
+      }),
+    );
+    const tiles = calls.filter((c) => c.what === 'netTile');
+    expect(tiles.map((c) => [c.x, c.y, c.extra])).toEqual([
+      [at(1, 1).x, at(1, 1).y, 'ok'],
+      [at(2, 1).x, at(2, 1).y, 'ok'],
+      [at(5, 5).x, at(5, 5).y, 'deficit'],
+    ]);
+    expect(tiles.every((c) => c.layer === 'overlay')).toBe(true);
+    const marks = calls.filter((c) => c.what === 'lensBuilding');
+    expect(marks.map((c) => [c.x, c.y, c.extra])).toEqual([[at(5, 5).x, at(5, 5).y, { w: 2, h: 2, state: 'shed' }]]);
+    const lastTile = calls.map((c) => c.what).lastIndexOf('netTile');
+    expect(calls.findIndex((c) => c.what === 'lensBuilding')).toBeGreaterThan(lastTile);
+    expect(calls.some((c) => c.what === 'roomTile' || c.what === 'roomLabel')).toBe(false);
+  });
+
+  it('power lens culls tiles outside the viewport', () => {
+    const netByTile = new Int32Array(WIDTH * W0.map.height).fill(0);
+    const calls = draw({ ...lensFrame({ kind: 'power', netByTile, netStatus: ['ok'], buildings: [] }), viewport: { width: 3 * PX, height: 2 * PX } });
+    expect(calls.filter((c) => c.what === 'netTile')).toHaveLength(6);
+  });
+
+  it('temperature lens: every visible tile of each listed room, then one label per room', () => {
+    const roomTile = idx(at(-2, -2));
+    const roomId = must(WORLD.map.roomIdByTile[roomTile]);
+    const calls = draw(lensFrame({ kind: 'temp', rooms: [{ roomId, labelTile: roomTile, tempC: 7.6, band: 'cold', status: 'danger' }] }));
+    expect(calls.filter((c) => c.what === 'roomTile').map((c) => [c.x, c.y, c.extra])).toEqual([[at(-2, -2).x, at(-2, -2).y, 'cold']]);
+    expect(calls.filter((c) => c.what === 'roomLabel').map((c) => [c.x, c.y, c.extra])).toEqual([
+      [at(-2, -2).x, at(-2, -2).y, { tempC: 7.6, band: 'cold' }],
+    ]);
+    expect(calls.some((c) => c.what === 'netTile')).toBe(false);
+    // Rooms that are not listed are not tinted.
+    expect(draw(lensFrame({ kind: 'temp', rooms: [] })).filter((c) => c.what === 'roomTile' || c.what === 'roomLabel')).toEqual([]);
+  });
+
+  it('embedded sides: front and back markers on their tiles; a missing side is skipped', () => {
+    const calls = draw(lensFrame(null, { front: at(1, 2), back: null }));
+    expect(calls.filter((c) => c.what === 'embedSide').map((c) => [c.x, c.y, c.extra])).toEqual([[at(1, 2).x, at(1, 2).y, 'front']]);
+    const both = draw(lensFrame(null, { front: at(1, 2), back: at(1, 4) }));
+    expect(both.filter((c) => c.what === 'embedSide').map((c) => c.extra)).toEqual(['front', 'back']);
   });
 });

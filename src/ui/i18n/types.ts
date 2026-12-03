@@ -6,10 +6,18 @@
  * `tip`: long-press tooltip or opened-sheet text (one short sentence).
  */
 
-import type { ZoomPresetId } from '../../data/viewConfig';
-import type { ColonistActivity } from '../../render/types';
+import type { FacilityCategoryId, LensId, ZoomPresetId } from '../../data/viewConfig';
+import type { ColonistActivity, PowerLensState } from '../../render/types';
+import type { IllnessKind, RoomTempStatus, WeatherKind } from '../../sim/temp/types';
 import type { BodyPartId } from '../../sim/health/types';
-import type { DesignationRejectReason, MapObjectId, PlacementRejectReason, ResourceId } from '../../sim/map/types';
+import type {
+  BuildingKindId,
+  BuildingPlacementRejectReason,
+  DesignationRejectReason,
+  MapObjectId,
+  PlacementRejectReason,
+  ResourceId,
+} from '../../sim/map/types';
 import type { CommandRejectReason, LifeState, SimEventKind } from '../../sim/world/types';
 import type { SaveErrorKey } from '../../save/types';
 import type { HubTabId, HudButtonId, ModeId, StatusItemId, SystemPageId, ToolId } from '../types';
@@ -93,8 +101,12 @@ export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
  * Text templates: `{name}` placeholders are filled by `formatTemplate` (src/ui/hudModel.ts).
  * speedTip (UX-06): "현재 N× · 누르면 M×" with {current} {next}; colonistName with {n} (1-based roster index).
  */
-export type TemplateKey = 'speedTip' | 'colonistName';
-export const TEMPLATE_KEYS: readonly TemplateKey[] = ['speedTip', 'colonistName'];
+/**
+ * speedTip {current} {next}; colonistName {n}; W2-1: powerTip {used} {total} {stored} {capacity} {hours} (⚡ long press),
+ * tempTip {outdoor} {count} (temperature long press), tileCount {n} (room size), celsius {t} (sheet values).
+ */
+export type TemplateKey = 'speedTip' | 'colonistName' | 'powerTip' | 'tempTip' | 'tileCount' | 'celsius';
+export const TEMPLATE_KEYS: readonly TemplateKey[] = ['speedTip', 'colonistName', 'powerTip', 'tempTip', 'tileCount', 'celsius'];
 
 /** Texts inside the object slim sheet (P0-08). */
 export type ObjectSheetTextKey = 'designated' | 'cancel' | 'clusterAll' | 'yield' | 'clusterPieces' | 'expand' | 'collapse';
@@ -111,6 +123,61 @@ export const OBJECT_SHEET_TEXT_KEYS: readonly ObjectSheetTextKey[] = [
 /** Texts inside the colonist slim sheet skeleton (P0-03). */
 export type ColonistSheetTextKey = 'health' | 'following';
 export const COLONIST_SHEET_TEXT_KEYS: readonly ColonistSheetTextKey[] = ['health', 'following'];
+
+/** Building sheet words (W2-1 generator / device / battery / vent sheet). */
+export type BuildingSheetTextKey =
+  | 'output'
+  | 'consumption'
+  | 'fuel'
+  | 'heat'
+  | 'stored'
+  | 'target'
+  | 'powered'
+  | 'unpowered'
+  | 'shed'
+  | 'broken'
+  | 'repairRequested'
+  | 'overdrive'
+  | 'autoRefuel'
+  | 'power'
+  | 'repair'
+  | 'on'
+  | 'off'
+  | 'open'
+  | 'closed';
+export const BUILDING_SHEET_TEXT_KEYS: readonly BuildingSheetTextKey[] = [
+  'output',
+  'consumption',
+  'fuel',
+  'heat',
+  'stored',
+  'target',
+  'powered',
+  'unpowered',
+  'shed',
+  'broken',
+  'repairRequested',
+  'overdrive',
+  'autoRefuel',
+  'power',
+  'repair',
+  'on',
+  'off',
+  'open',
+  'closed',
+];
+
+/** Room sheet words (W2-1). */
+export type RoomSheetTextKey = 'title' | 'temperature' | 'size' | 'insulation' | 'exposed' | 'insulated' | 'doors';
+export const ROOM_SHEET_TEXT_KEYS: readonly RoomSheetTextKey[] = [
+  'title',
+  'temperature',
+  'size',
+  'insulation',
+  'exposed',
+  'insulated',
+  'doors',
+];
 
 /** App-level texts (outside the field HUD). */
 export type AppTextKey = 'title' | 'rotateDevice' | 'close';
@@ -132,6 +199,21 @@ export interface Catalog {
   };
   /** Natural / map object names (slim sheet headers). */
   readonly objects: Readonly<Record<MapObjectId, LabelTip>>;
+  /** W2-1 building names (sheet header, catalog tile long press). */
+  readonly buildings: Readonly<Record<BuildingKindId, LabelTip>>;
+  /** UX-07 facility catalog sections. */
+  readonly facilityCategories: Readonly<Record<FacilityCategoryId, LabelTip>>;
+  /** UX-04 lenses. */
+  readonly lenses: Readonly<Record<LensId, LabelTip>>;
+  readonly buildingSheet: Readonly<Record<BuildingSheetTextKey, string>>;
+  readonly roomSheet: Readonly<Record<RoomSheetTextKey, string>>;
+  readonly roomStatus: Readonly<Record<RoomTempStatus, string>>;
+  readonly illnesses: Readonly<Record<IllnessKind, string>>;
+  readonly weather: Readonly<Record<WeatherKind, string>>;
+  /** Power lens legend. */
+  readonly powerLensStates: Readonly<Record<PowerLensState, string>>;
+  /** MAP-53 building placement rejections (facility preview). */
+  readonly buildingRejected: Readonly<Record<BuildingPlacementRejectReason, string>>;
   readonly objectSheet: Readonly<Record<ObjectSheetTextKey, string>>;
   readonly colonistSheet: Readonly<Record<ColonistSheetTextKey, string>>;
   readonly lifeStates: Readonly<Record<LifeState, string>>;

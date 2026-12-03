@@ -198,4 +198,157 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M9 3H15V21H9Z', 'M3 12A9 9 0 0 1 7 4 M7 4H4V7', 'M21 12A9 9 0 0 1 17 20 M17 20H20V17'],
     filled: false,
   },
+  wire: {
+    paths: ['M3 8H8V16H3Z', 'M16 8H21V16H16Z', 'M8 12H16', 'M11 9L9.5 12.5H11L10 15L12.5 11.5H11Z'],
+    filled: false,
+  },
+  powerPanel: {
+    paths: ['M4 4H20V20H4Z', 'M13 6L8 13H12L11 18L16 11H12Z'],
+    filled: false,
+  },
+  woodGenerator: {
+    paths: ['M4 5H17V20H4Z', 'M9 15C7 13 8 10 10 8C10 11 12 11 12 14C12 16 10 17 9 15Z', 'M17 9H21V16H17'],
+    filled: false,
+  },
+  solarPanel: {
+    paths: ['M2 7H20L17 15H5Z', 'M6 11H18 M9 7V15 M14 7V15', 'M12 2V4 M19 3L18 5 M5 3L6 5'],
+    filled: false,
+  },
+  battery: {
+    paths: ['M4 8H18V18H4Z', 'M18 11H21V15H18', 'M7 11V15 M10 11V15 M13 11V15'],
+    filled: false,
+  },
+  cooler: {
+    paths: ['M3 4H21V20H3Z', 'M12 7V17', 'M7 9L17 15', 'M17 9L7 15'],
+    filled: false,
+  },
+  heater: {
+    paths: [
+      'M4 18H20',
+      'M6 14C8 11 10 11 12 14C14 17 16 17 18 14',
+      'M6 9C8 6 10 6 12 9C14 12 16 12 18 9',
+    ],
+    filled: false,
+  },
+  vent: {
+    paths: ['M4 5H20V19H4Z', 'M7 9H17 M7 12H17 M7 15H17'],
+    filled: false,
+  },
+  electricStove: {
+    paths: [
+      'M3 18H21',
+      'M5 18V11C5 9 6.5 8 8 8C9.5 8 11 9 11 11V18',
+      'M13 18V11C13 9 14.5 8 16 8C17.5 8 19 9 19 11V18',
+      'M8 4C9 5 9 6 8 7 M16 4C17 5 17 6 16 7',
+    ],
+    filled: false,
+  },
+  researchBench: {
+    paths: ['M3 16H21', 'M6 16V20 M18 16V20', 'M10 4H14 M12 4V9L8 16H16L12 9', 'M9 13H15'],
+    filled: false,
+  },
+  lamp: {
+    paths: ['M12 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z', 'M9 11H15 M9 14H15 M10 17H14', 'M12 1V2 M20 6H21 M3 6H4'],
+    filled: false,
+  },
+  bed: {
+    paths: ['M3 20V8', 'M3 12H21V20', 'M6 12V9H11V12', 'M3 20H21'],
+    filled: false,
+  },
+  table: {
+    paths: ['M4 8H20V11H4Z', 'M6 11V20 M18 11V20', 'M4 8L7 4H21L20 8'],
+    filled: false,
+  },
+  lensPower: {
+    paths: ['M12 3L20 7V17L12 21L4 17V7Z', 'M13 7L9 13H12L11 17L15 11H12Z'],
+    filled: false,
+  },
+  lensTemp: {
+    paths: [
+      'M12 3L20 7V17L12 21L4 17V7Z',
+      'M12 7a2 3 0 0 0-2 3V13a2 2 0 1 0 4 0V10a2 3 0 0 0-2-3Z',
+      'M12 10V14',
+    ],
+    filled: false,
+  },
+  facility: {
+    paths: ['M4 4H11V11H4Z', 'M13 4H20V11H13Z', 'M4 13H11V20H4Z', 'M13 13H20V20H13Z'],
+    filled: false,
+  },
+  bolt: {
+    paths: ['M13 2L4 14H11L10 22L20 9H13Z'],
+    filled: false,
+  },
+  thermometer: {
+    paths: ['M12 3a2 2 0 0 0-2 2V14a4 4 0 1 0 4 0V5a2 2 0 0 0-2-2Z', 'M12 9V16'],
+    filled: false,
+  },
+  trendRising: {
+    paths: ['M3 17L9 11L13 15L21 7', 'M16 7H21V12'],
+    filled: false,
+  },
+  trendSteady: {
+    paths: ['M3 12H21', 'M15 8L19 12L15 16'],
+    filled: false,
+  },
+  trendFalling: {
+    paths: ['M3 7L9 13L13 9L21 17', 'M16 17H21V12'],
+    filled: false,
+  },
+  overdrive: {
+    paths: ['M12 2L5 13H10L9 20L16 9H11Z', 'M2 8H4 M2 12H3', 'M20 8H22 M21 12H22'],
+    filled: false,
+  },
+  autoRefuel: {
+    paths: ['M5 7H15V20H5Z', 'M15 10H19V17H15', 'M17 3V6 M14.5 4.5L17 3L19.5 4.5'],
+    filled: false,
+  },
+  powerToggle: {
+    paths: ['M12 3V11', 'M6 6A8 8 0 1 0 18 6'],
+    filled: false,
+  },
+  repair: {
+    paths: ['M14 4a5 5 0 0 0-6 7L4 15L6 20L10 18L18 10a5 5 0 0 0-4-6Z', 'M14 6L18 10'],
+    filled: false,
+  },
+  targetUp: {
+    paths: ['M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15', 'M12 16V8 M9 11L12 8L15 11'],
+    filled: false,
+  },
+  targetDown: {
+    paths: ['M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15', 'M12 8V16 M9 13L12 16L15 13'],
+    filled: false,
+  },
+  hypothermia: {
+    paths: ['M12 3V15 M8 11L12 15L16 11', 'M4 7L20 17', 'M20 7L4 17'],
+    filled: false,
+  },
+  heatstroke: {
+    paths: [
+      'M12 8a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z',
+      'M12 2V5 M12 17V20 M2 11H5 M19 11H22',
+      'M4 4L6 6 M18 16L20 18 M20 4L18 6 M6 16L4 18',
+    ],
+    filled: false,
+  },
+  room: {
+    paths: ['M3 21V3H21V21', 'M3 21H21', 'M8 21V13H16V21'],
+    filled: false,
+  },
+  weatherRain: {
+    paths: ['M6 14A4 4 0 0 1 7 6A5 5 0 0 1 17 7A4 4 0 0 1 18 14', 'M8 17L7 20 M12 17L11 20 M16 17L15 20'],
+    filled: false,
+  },
+  weatherHeatwave: {
+    paths: [
+      'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z',
+      'M4 5C7 2 10 2 12 5C14 8 17 8 20 5',
+      'M4 19C7 16 10 16 12 19C14 22 17 22 20 19',
+    ],
+    filled: false,
+  },
+  weatherColdSnap: {
+    paths: ['M12 2V22', 'M4 7L20 17', 'M20 7L4 17', 'M9 4L12 7L15 4', 'M9 20L12 17L15 20'],
+    filled: false,
+  },
 };

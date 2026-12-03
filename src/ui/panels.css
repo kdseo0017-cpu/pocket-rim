@@ -148,6 +148,50 @@
   font-variant-numeric: tabular-nums;
 }
 
+.target-sheet-values {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.target-sheet-row-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.heat-warn {
+  color: #eb5757;
+}
+
+.target-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+
+.target-sheet-verbs .sheet-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sheet-button.target-step {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.sheet-button[aria-pressed='true'] {
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+}
+
 .hub {
   position: fixed;
   inset: 0;

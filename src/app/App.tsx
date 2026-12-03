@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { HOST_CONFIG } from '../data/hostConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
-import type { ZoomPresetId } from '../data/viewConfig';
+import type { LensId, ZoomPresetId } from '../data/viewConfig';
 import { createGameRuntime } from '../host/runtime';
 import type { GameRuntime } from '../host/types';
 import { createWebPorts, requestPersistentStorage } from '../platform';
 import { centerOn, createCamera, interpolateColonistPositions, setZoomPreset as applyZoomPreset } from '../render';
 import type { CameraState, DragMode, OverlayState, Viewport } from '../render';
+import { getBuildingAt } from '../sim/map';
 import { createWorld } from '../sim/world';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, SimCommand, Vec2, WorldState } from '../sim/world/types';
@@ -16,6 +17,7 @@ import type { SaveSlots, SlotRef, SlotSummary } from '../save';
 import { nextSpeed, pickColonist, previewCost } from '../ui/hudModel';
 import { escapeAction } from '../ui/escape';
 import { hubCloseCommands, hubOpenCommands } from '../ui/hub';
+import { buildingSheetCommands, powerLensOverlay, tempLensOverlay } from '../ui/powerTemp';
 import { objectSheetCommands, objectSheetModel, viewTap } from '../ui/targets';
 import { KO } from '../ui/i18n/ko';
 import { Icon } from '../ui/Icon';
@@ -33,6 +35,8 @@ import { TargetSheet } from '../ui/sheets/TargetSheet';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from '../ui/selection';
 import { TOOL_SPECS, toolsForMode } from '../ui/tools';
 import type {
+  BuildingSheetAction,
+  BuildingSheetModel,
   ModeId,
   ObjectSheetAction,
   ObjectSheetModel,
@@ -108,6 +112,8 @@ export function App(): React.JSX.Element {
   const [followId, setFollowId] = useState<ColonistId | null>(null);
   const [zoomPreset, setZoomPreset] = useState<ZoomPresetId | null>('base');
   const [lensOpen, setLensOpen] = useState(false);
+  const [activeLens, setActiveLens] = useState<LensId | null>(null);
+  const [previewLens, setPreviewLens] = useState<LensId | null>(null);
   const [hubOpen, setHubOpen] = useState(false);
   const [hubPage, setHubPage] = useState<SystemPageId>('save');
   const [hatchVisible, setHatchVisible] = useState(true);
@@ -118,7 +124,7 @@ export function App(): React.JSX.Element {
 
   const cameraRef = useRef<CameraState | null>(null);
   const viewportRef = useRef<Viewport>({ width: 0, height: 0 });
-  const overlayRef = useRef<OverlayState>({ preview: [], selectedColonistId: null });
+  const overlayRef = useRef<OverlayState>({ preview: [], selectedColonistId: null, lens: null, embedSides: null });
   const followRef = useRef<ColonistId | null>(null);
   const apiRef = useRef<CanvasApi | null>(null);
   const hubBeforeRef = useRef<{ readonly paused: boolean; readonly speed: number } | null>(null);
@@ -138,7 +144,17 @@ export function App(): React.JSX.Element {
   const validTiles = useMemo(() => preview.filter((p) => p.valid), [preview]);
 
   const selectedColonist = target?.kind === 'colonist' ? target.id : null;
-  overlayRef.current = { preview, selectedColonistId: selectedColonist };
+  const shownLens = previewLens ?? activeLens;
+  const gameHour = Math.floor(world.tick / SIM_CONFIG.world.ticksPerGameHour);
+  const worldMap = world.map;
+  const worldClimate = world.climate;
+  const worldPowerGrid = world.powerGrid;
+  const lensOverlay = useMemo(() => {
+    if (shownLens === 'power') return powerLensOverlay(world, SIM_CONFIG);
+    if (shownLens === 'temp') return tempLensOverlay(world, SIM_CONFIG);
+    return null;
+  }, [shownLens, worldMap, worldClimate, worldPowerGrid, gameHour]);
+  overlayRef.current = { preview, selectedColonistId: selectedColonist, lens: lensOverlay, embedSides: null };
 
   const dragMode: DragMode = mode !== 'select' && tool !== null ? 'select' : 'pan';
   const canUndo = world.map.lastPlacement.length > 0;
@@ -208,6 +224,11 @@ export function App(): React.JSX.Element {
     setZoomPreset(preset);
   };
 
+  const handleLensToggle = (id: LensId): void => {
+    setActiveLens((prev) => (prev === id ? null : id));
+    setLensOpen(false);
+  };
+
   const handleBaseReturn = (): void => {
     apiRef.current?.stopInertia();
     const camera = cameraRef.current;
@@ -241,7 +262,18 @@ export function App(): React.JSX.Element {
     const index = tile !== null ? tile.y * width + tile.x : null;
     const objectTile =
       index !== null && objectSheetModel(frame.currWorld, index, SIM_CONFIG) !== null ? index : null;
-    const result = viewTap({ picked, tile, objectTile, target });
+    const buildingId = index !== null ? (getBuildingAt(frame.currWorld.map, index)?.id ?? null) : null;
+    let roomId: number | null = null;
+    if (index !== null) {
+      const candidate = frame.currWorld.map.roomIdByTile[index] ?? -1;
+      if (
+        candidate >= 0 &&
+        frame.currWorld.map.rooms.find((room) => room.id === candidate)?.indoor === true
+      ) {
+        roomId = candidate;
+      }
+    }
+    const result = viewTap({ picked, tile, objectTile, buildingId, roomId, target });
     switch (result.kind) {
       case 'selectColonist':
         setTarget({ kind: 'colonist', id: result.id });
@@ -253,13 +285,15 @@ export function App(): React.JSX.Element {
         setDetent('half');
         setFollowId(null);
         break;
-      case 'move':
-        runtime.dispatch({
-          type: 'moveColonist',
-          colonistId: result.id,
-          x: result.tile.x,
-          y: result.tile.y,
-        });
+      case 'openBuilding':
+        setTarget({ kind: 'building', id: result.id });
+        setDetent('half');
+        setFollowId(null);
+        break;
+      case 'openRoom':
+        setTarget({ kind: 'room', roomId: result.roomId });
+        setDetent('half');
+        setFollowId(null);
         break;
       case 'deselect':
         setTarget(null);
@@ -317,6 +351,10 @@ export function App(): React.JSX.Element {
   const handleObjectAction = (model: ObjectSheetModel, action: ObjectSheetAction): void => {
     objectSheetCommands(model, action, world.map.width).forEach((command) => runtime.dispatch(command));
     setTarget(null);
+  };
+
+  const handleBuildingAction = (model: BuildingSheetModel, action: BuildingSheetAction): void => {
+    buildingSheetCommands(model, action, SIM_CONFIG).forEach((command) => runtime.dispatch(command));
   };
 
   const closeHub = (): void => {
@@ -534,10 +572,19 @@ export function App(): React.JSX.Element {
         onUserPan={() => setFollowId(null)}
         onHatchVisibility={setHatchVisible}
       />
-      <TopLeftStatus world={world} host={HOST_CONFIG} view={VIEW_CONFIG} />
+      <TopLeftStatus
+        world={world}
+        host={HOST_CONFIG}
+        view={VIEW_CONFIG}
+        config={SIM_CONFIG}
+        onTempToggle={() => setActiveLens((prev) => (prev === 'temp' ? null : 'temp'))}
+        onPowerToggle={() => setActiveLens((prev) => (prev === 'power' ? null : 'power'))}
+        onPreview={setPreviewLens}
+      />
       {mode === 'select' ? (
         <Roster
           world={world}
+          config={SIM_CONFIG}
           selectedId={selectedColonist}
           followId={followId}
           onTap={handleRosterTap}
@@ -554,8 +601,10 @@ export function App(): React.JSX.Element {
       <TopRightControls
         lensOpen={lensOpen}
         zoomPreset={zoomPreset}
+        activeLens={activeLens}
         onLens={() => setLensOpen((open) => !open)}
         onPreset={handlePreset}
+        onLensToggle={handleLensToggle}
         onHub={handleOpenHub}
         longPressMs={VIEW_CONFIG.longPressMs}
       />
@@ -595,6 +644,7 @@ export function App(): React.JSX.Element {
           followId={followId}
           onDetent={setDetent}
           onObjectAction={handleObjectAction}
+          onBuildingAction={handleBuildingAction}
           onClose={() => {
             setTarget(null);
             setFollowId(null);

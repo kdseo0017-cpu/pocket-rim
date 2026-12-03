@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react';
 import type { ViewConfig } from '../../data/viewConfig';
 import { PALETTE } from '../../render/visuals/palette';
-import type { ColonistId, WorldState } from '../../sim/world/types';
+import type { SimConfig, WorldState } from '../../sim/world/types';
+import type { ColonistId } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
 import { formatTemplate } from '../hudModel';
+import { tempBadge } from '../powerTemp';
+import type { TempBadge } from '../types';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
 
@@ -14,6 +17,7 @@ function RosterPortrait(props: {
   readonly selected: boolean;
   readonly following: boolean;
   readonly life: string;
+  readonly badge: TempBadge;
   readonly view: ViewConfig;
   readonly onTap: (id: ColonistId) => void;
   readonly onDoubleTap: (id: ColonistId) => void;
@@ -48,6 +52,11 @@ function RosterPortrait(props: {
       {...handlers}
     >
       <Icon id="colonist" size={28} />
+      {props.badge !== null ? (
+        <span className={`roster-badge ${props.badge}`} aria-hidden="true">
+          <Icon id={props.badge} size={12} />
+        </span>
+      ) : null}
       {showTip ? <Tooltip text={label} anchor="bottom" /> : null}
     </button>
   );
@@ -55,6 +64,7 @@ function RosterPortrait(props: {
 
 export function Roster(props: {
   readonly world: WorldState;
+  readonly config: SimConfig;
   readonly selectedId: ColonistId | null;
   readonly followId: ColonistId | null;
   readonly onTap: (id: ColonistId) => void;
@@ -72,6 +82,10 @@ export function Roster(props: {
           selected={props.selectedId === id}
           following={props.followId === id}
           life={props.world.lifeById[id] ?? 'active'}
+          badge={(() => {
+            const health = props.world.healthById[id];
+            return health === undefined ? null : tempBadge(health, props.config.temp);
+          })()}
           view={props.view}
           onTap={props.onTap}
           onDoubleTap={props.onDoubleTap}

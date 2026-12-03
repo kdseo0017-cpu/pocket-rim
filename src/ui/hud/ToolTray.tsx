@@ -13,12 +13,15 @@ export function ToolTray(props: {
   readonly onClear: () => void;
   readonly canUndo: boolean;
   readonly onUndo: () => void;
+  readonly facilitySelected: boolean;
+  readonly onFacility: () => void;
+  readonly onRotate: () => void;
   readonly longPressMs: number;
 }): React.JSX.Element | null {
   if (props.mode === 'select') return null;
   return (
     <div data-hud="field" className="hud-panel tool-tray">
-      {toolsForMode(props.mode).map((id) => (
+      {props.facilitySelected ? null : toolsForMode(props.mode).map((id) => (
         <HudButton
           key={id}
           icon={id}
@@ -29,6 +32,27 @@ export function ToolTray(props: {
           longPressMs={props.longPressMs}
         />
       ))}
+      {props.mode === 'build' ? (
+        <HudButton
+          icon="facility"
+          tip={KO.hudButtons.facility.tip}
+          onPress={props.onFacility}
+          active={props.facilitySelected}
+          tooltipSide="top"
+          longPressMs={props.longPressMs}
+          className="tool-facility"
+        />
+      ) : null}
+      {props.facilitySelected ? (
+        <HudButton
+          icon="rotate"
+          tip={KO.hudButtons.rotate.tip}
+          onPress={props.onRotate}
+          tooltipSide="top"
+          longPressMs={props.longPressMs}
+          className="tool-rotate"
+        />
+      ) : null}
       {props.canUndo ? (
         <HudButton
           icon="undo"

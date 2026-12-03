@@ -7,6 +7,7 @@ import type { ViewConfig } from '../../data/viewConfig';
 import type { LodLevel, VisualRegistry } from '../types';
 import { groundItem, objects, shadowObject } from './objects';
 import { designation, preview } from './overlays';
+import { lens } from './lens';
 import { VISUALS_SIMPLE } from './simple';
 import { blueprint, buildings, facility, roof, shadowBuilding, wire } from './structures';
 import { floor, indoorRoom, terrain } from './terrain';
@@ -33,6 +34,7 @@ export const VISUALS: VisualRegistry = {
   preview,
   selection,
   path,
+  lens,
 };
 
 /** The simplified strategic-overview registry (flat blocks / dots, no text). */

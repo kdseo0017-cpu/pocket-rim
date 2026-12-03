@@ -65,25 +65,31 @@ export function objectSheetCommands(
 }
 
 /**
- * Default-view tap (UX-10 + 1.5-week transitional colonist controls):
- * T1 colonist tap selects / toggles, T2 selected colonist + tap moves, T3 object tap opens / toggles the
- * sheet, T4 any other tap closes the sheet, T5 otherwise nothing.
+ * Default-view tap (UX-10, OQ-124): a target tap switches the slim sheet, tapping the same target again
+ * deselects, and an empty tap closes the current sheet.
+ * T1 colonist (highest priority: select / toggle) -> T2 building -> T3 object -> T4 room -> T5 empty.
  */
 export function viewTap(input: ViewTapInput): ViewTapResult {
-  const { picked, tile, objectTile, target } = input;
+  const { picked, objectTile, buildingId, roomId, target } = input;
 
   if (picked !== null) {
     if (target !== null && target.kind === 'colonist' && target.id === picked) return { kind: 'deselect' };
     return { kind: 'selectColonist', id: picked };
   }
 
-  if (target !== null && target.kind === 'colonist' && tile !== null) {
-    return { kind: 'move', id: target.id, tile };
+  if (buildingId !== null) {
+    if (target !== null && target.kind === 'building' && target.id === buildingId) return { kind: 'deselect' };
+    return { kind: 'openBuilding', id: buildingId };
   }
 
-  if ((target === null || target.kind !== 'colonist') && objectTile !== null) {
+  if (objectTile !== null) {
     if (target !== null && target.kind === 'object' && target.tile === objectTile) return { kind: 'deselect' };
     return { kind: 'openObject', tile: objectTile };
+  }
+
+  if (roomId !== null) {
+    if (target !== null && target.kind === 'room' && target.roomId === roomId) return { kind: 'deselect' };
+    return { kind: 'openRoom', roomId };
   }
 
   if (target !== null) return { kind: 'deselect' };

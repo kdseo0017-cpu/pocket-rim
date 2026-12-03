@@ -107,33 +107,53 @@ describe('P0-08 object sheet commands', () => {
   });
 });
 
-describe('view-state tap (UX-10 + 1.5-week transitional colonist controls)', () => {
+describe('view-state tap (UX-10 + OQ-124: a target tap switches the sheet, an empty tap closes it)', () => {
   const C1: TargetRef = { kind: 'colonist', id: 'c1' };
   const OBJ: TargetRef = { kind: 'object', tile: TREE };
+  const B7: TargetRef = { kind: 'building', id: 7 };
+  const R3: TargetRef = { kind: 'room', roomId: 3 };
   const tile = pos(TREE);
+  const none = { picked: null, tile, objectTile: null, buildingId: null, roomId: null } as const;
 
-  it('T1 tapping a colonist selects it; tapping the selected colonist again deselects it (toggle)', () => {
-    expect(viewTap({ picked: 'c2', tile, objectTile: null, target: null })).toEqual({ kind: 'selectColonist', id: 'c2' });
-    expect(viewTap({ picked: 'c2', tile, objectTile: null, target: C1 })).toEqual({ kind: 'selectColonist', id: 'c2' });
-    expect(viewTap({ picked: 'c2', tile, objectTile: TREE, target: OBJ })).toEqual({ kind: 'selectColonist', id: 'c2' });
-    expect(viewTap({ picked: 'c1', tile, objectTile: null, target: C1 })).toEqual({ kind: 'deselect' });
+  it('T1 tapping a colonist selects it from any sheet; tapping the selected colonist again deselects it', () => {
+    for (const target of [null, C1, OBJ, B7, R3]) {
+      expect(viewTap({ ...none, picked: 'c2', objectTile: TREE, buildingId: 7, roomId: 3, target })).toEqual({ kind: 'selectColonist', id: 'c2' });
+    }
+    expect(viewTap({ ...none, picked: 'c1', target: C1 })).toEqual({ kind: 'deselect' });
   });
 
-  it('T2 with a colonist selected, any other in-map tap moves it (empty ground move kept until ORD-38)', () => {
-    expect(viewTap({ picked: null, tile, objectTile: TREE, target: C1 })).toEqual({ kind: 'move', id: 'c1', tile });
-    expect(viewTap({ picked: null, tile, objectTile: null, target: C1 })).toEqual({ kind: 'move', id: 'c1', tile });
+  it('OQ-124: with a colonist selected, a ground tap never moves it (the transitional move rule is gone)', () => {
+    expect(viewTap({ ...none, target: C1 })).toEqual({ kind: 'deselect' });
+    expect(viewTap({ ...none, objectTile: TREE, target: C1 })).toEqual({ kind: 'openObject', tile: TREE });
+    expect(viewTap({ ...none, buildingId: 7, target: C1 })).toEqual({ kind: 'openBuilding', id: 7 });
+    expect(viewTap({ ...none, roomId: 3, target: C1 })).toEqual({ kind: 'openRoom', roomId: 3 });
   });
 
-  it('T3 without a selected colonist, tapping an object opens its sheet; the same object again closes it', () => {
-    expect(viewTap({ picked: null, tile, objectTile: TREE, target: null })).toEqual({ kind: 'openObject', tile: TREE });
-    expect(viewTap({ picked: null, tile: pos(ROCK), objectTile: ROCK, target: OBJ })).toEqual({ kind: 'openObject', tile: ROCK });
-    expect(viewTap({ picked: null, tile, objectTile: TREE, target: OBJ })).toEqual({ kind: 'deselect' });
+  it('T2 a completed building opens its sheet (before the object and room underneath); the same building closes it', () => {
+    expect(viewTap({ ...none, buildingId: 7, roomId: 3, target: null })).toEqual({ kind: 'openBuilding', id: 7 });
+    expect(viewTap({ ...none, buildingId: 7, target: OBJ })).toEqual({ kind: 'openBuilding', id: 7 });
+    expect(viewTap({ ...none, buildingId: 8, target: B7 })).toEqual({ kind: 'openBuilding', id: 8 });
+    expect(viewTap({ ...none, buildingId: 7, roomId: 3, target: B7 })).toEqual({ kind: 'deselect' });
   });
 
-  it('T4/T5 an empty tap closes the current sheet, otherwise does nothing', () => {
-    expect(viewTap({ picked: null, tile, objectTile: null, target: OBJ })).toEqual({ kind: 'deselect' });
-    expect(viewTap({ picked: null, tile: null, objectTile: null, target: C1 })).toEqual({ kind: 'deselect' });
-    expect(viewTap({ picked: null, tile, objectTile: null, target: null })).toEqual({ kind: 'none' });
-    expect(viewTap({ picked: null, tile: null, objectTile: null, target: null })).toEqual({ kind: 'none' });
+  it('T3 an object opens its sheet from any sheet; the same object again closes it', () => {
+    expect(viewTap({ ...none, objectTile: TREE, target: null })).toEqual({ kind: 'openObject', tile: TREE });
+    expect(viewTap({ ...none, tile: pos(ROCK), objectTile: ROCK, target: OBJ })).toEqual({ kind: 'openObject', tile: ROCK });
+    expect(viewTap({ ...none, objectTile: TREE, target: B7 })).toEqual({ kind: 'openObject', tile: TREE });
+    expect(viewTap({ ...none, objectTile: TREE, target: OBJ })).toEqual({ kind: 'deselect' });
+  });
+
+  it('T4 an indoor room floor opens the room sheet; the same room again closes it', () => {
+    expect(viewTap({ ...none, roomId: 3, target: null })).toEqual({ kind: 'openRoom', roomId: 3 });
+    expect(viewTap({ ...none, roomId: 3, target: OBJ })).toEqual({ kind: 'openRoom', roomId: 3 });
+    expect(viewTap({ ...none, roomId: 4, target: R3 })).toEqual({ kind: 'openRoom', roomId: 4 });
+    expect(viewTap({ ...none, roomId: 3, target: R3 })).toEqual({ kind: 'deselect' });
+  });
+
+  it('T5 an empty ground tap closes the current sheet, otherwise does nothing', () => {
+    for (const target of [C1, OBJ, B7, R3]) expect(viewTap({ ...none, target })).toEqual({ kind: 'deselect' });
+    expect(viewTap({ ...none, tile: null, target: C1 })).toEqual({ kind: 'deselect' });
+    expect(viewTap({ ...none, target: null })).toEqual({ kind: 'none' });
+    expect(viewTap({ ...none, tile: null, target: null })).toEqual({ kind: 'none' });
   });
 });

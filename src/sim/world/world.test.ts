@@ -23,9 +23,22 @@ import {
   toIndex,
   toTilePos,
 } from '../map';
-import type { DirtyFlags, MapState, StructureKind, TileIndex, TilePos } from '../map';
+import type { BuildingInstance, BuildingKindId, DirtyFlags, MapState, StructureKind, TileIndex, TilePos } from '../map';
 import { computeRegions } from '../pathfinding';
+import { computePowerGrid, readPowerSlots, runPowerHour, writePowerSlots } from '../power';
 import { createRngStreams, nextInt } from '../rng';
+import {
+  advanceTemperatureIllness,
+  advanceWeatherHour,
+  createClimateState,
+  getWeatherKind,
+  illnessStage,
+  inheritRoomTemperatures,
+  isRaining,
+  normalizeTargetTemperature,
+  outdoorTemperature,
+  runTemperatureHour,
+} from '../temp';
 import * as worldModule from './index';
 import {
   appendEventLog,
@@ -48,7 +61,7 @@ import {
   stepWorld,
   ticksPerGameDay,
 } from './index';
-import { CURRENT_SCHEMA_VERSION, HOURLY_BUCKET_IDS, SKILL_IDS, WORK_TYPE_IDS } from './types';
+import { CURRENT_SCHEMA_VERSION, EVENT_LOG_EXCLUDED_KINDS, HOURLY_BUCKET_IDS, SKILL_IDS, WORK_TYPE_IDS } from './types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, SimEventDraft, WorkPriorities, WorldApi, WorldState } from './types';
 /**
  * A real week-1 save (ARCH-13 regression, PR #11 independent review): `JSON.stringify(serializeWorld(w))` written by
@@ -78,6 +91,15 @@ import WEEK1_5_V3_SAVE from './fixtures/week1_5-v3-save.json';
  * Keep it byte-for-byte; never regenerate it with current code.
  */
 import WEEK1_5_V2_SAVE from './fixtures/week1_5-v2-save.json';
+/**
+ * A real W2-0 v4 save (W2-1 regression): `JSON.stringify(serializeWorld(w))` written by the W2-0 release code (commit
+ * 87da4b2 = PR #16 merge: schema v4, 160x120 map, dirtyFlags, wire layer, buildings with empty `state`, zones,
+ * event ids + a 126-event log of blueprintPlaced / blueprintRejected / structureCompleted) for `createWorld(20261203)`
+ * driven headlessly like a player: power panel, wood generator, lamp and a rotated cooler completed, 4 wires, a
+ * 2-tile stockpile zone, a walled + roofed room in progress; saved at tick 2000 mid-work (11 blueprints, a delivery
+ * and two build jobs running, c1 carrying stone). Keep it byte-for-byte; never regenerate it with current code.
+ */
+import WEEK2_0_V4_SAVE from './fixtures/week2_0-v4-save.json';
 
 // ---------------------------------------------------------------------------
 // Test helpers (state construction / driving only — no implementation logic)
@@ -193,7 +215,7 @@ function withItem(
 const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
 const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true };
 
-/** Writes completed structures directly (test setup). dirty=false also rebuilds rooms + nav. */
+/** Writes completed structures directly (test setup). dirty=false also rebuilds rooms + nav + the power grid. */
 function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly TilePos[], dirty: boolean): WorldState {
   const layer = cfg.build.structures[kind].layer;
   const arr = [...w.map.structures[layer]];
@@ -205,7 +227,7 @@ function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly TilePos[]
   };
   if (dirty) return { ...w, map };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
-  return { ...w, map, nav: buildNav(map, cfg) };
+  return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
 }
 
 /** Events without their WLD-18 ids (for comparing event contents). */
@@ -988,9 +1010,12 @@ describe('WLD-60 bleeding', () => {
   });
 });
 
-describe('WLD-80~85 save schema v4', () => {
-  /** Director budget for one save (PR-D, 2026-12-02): serialized JSON <= 150KB for a late-game base on 160x120. */
-  const SAVE_BUDGET_BYTES = 150_000;
+describe('WLD-80~85 save schema v5', () => {
+  /**
+   * Director budget for one save: serialized JSON <= 200KB for a late-game base on 160x120 (PR-D 2026-12-02: 150KB;
+   * raised to 200KB by the 2026-12-03 W2-1 directive §0 for power / climate state).
+   */
+  const SAVE_BUDGET_BYTES = 200_000;
   const busy = (): WorldState =>
     run(W0, 200, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
 
@@ -1066,14 +1091,25 @@ describe('WLD-80~85 save schema v4', () => {
       eventLog: [],
     };
   };
-  /** The world as an older save restores it: no event history (v4 adds the log empty, WLD-85). */
-  const withoutEventLog = (w: WorldState): WorldState => ({ ...w, eventLog: [], nextEventSeq: 1 });
+  /**
+   * WLD-85 test-side oracle: the v5 form of a v4 saved world — + empty climate, eventLog without the
+   * EVENT_LOG_EXCLUDED_KINDS entries (order kept).
+   */
+  const v5WorldOracle = (w4: JsonRecord): JsonRecord => ({
+    ...w4,
+    climate: { weather: { rain: null, anomaly: null }, roomTemps: {} },
+    eventLog: (w4.eventLog as JsonRecord[]).filter((e) => !(EVENT_LOG_EXCLUDED_KINDS as readonly unknown[]).includes(e.kind)),
+  });
+  /** The world as an older save restores it: no event history (v4 adds the log empty, WLD-85), no climate (v5). */
+  const withoutEventLog = (w: WorldState): WorldState => ({ ...w, eventLog: [], nextEventSeq: 1, climate: createClimateState() });
   /**
    * A week-1-feature world shaped like an older save (test-side downgrade of the v4 fields): v3 = compact layers +
    * seed, v2 = array layers without seed / caches, v1 = the full week-1 world with plain-array caches.
    */
   const legacyWorld = (w: WorldState, version: 1 | 2 | 3): JsonRecord => {
     const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
+    delete world.climate;
+    delete world.powerGrid;
     delete world.storageFreshness;
     delete world.nextEventSeq;
     delete world.eventLog;
@@ -1139,7 +1175,7 @@ describe('WLD-80~85 save schema v4', () => {
     }
     const map: MapState = { ...w.map, structures: { ...w.map.structures, building, floor, roof } };
     const withRooms: MapState = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
-    w = { ...w, map: withRooms, nav: buildNav(withRooms, cfg) };
+    w = { ...w, map: withRooms, nav: buildNav(withRooms, cfg), powerGrid: computePowerGrid(withRooms, cfg.build, cfg.power) };
     while (w.colonistIds.length < 8) {
       w = spawnColonist(w, { position: centerOf(HATCH), skills: must(W0.skillsById.c1), health: createHealthState(cfg.health) }, cfg).world;
     }
@@ -1148,8 +1184,8 @@ describe('WLD-80~85 save schema v4', () => {
   };
   const RESOURCE_ORDER: readonly ItemKindId[] = ['wood', 'stone', 'steel', 'parts'];
 
-  it('WLD-81/85 serializeWorld v4: caches dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(4);
+  it('WLD-81/85 serializeWorld v5: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(5);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -1158,13 +1194,16 @@ describe('WLD-80~85 save schema v4', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(4);
+    expect(save.schemaVersion).toBe(5);
     const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
     delete expected.nav;
+    delete expected.powerGrid;
     // The TypedArray caches become plain objects through JSON; the oracle needs the plain-array layers only.
     expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle({ ...expected.map, structures: json(built.map.structures) }) });
     expect(save.world.seed).toBe(SEED);
     expect('nav' in save.world).toBe(false);
+    expect('powerGrid' in save.world).toBe(false);
+    expect(save.world.climate).toEqual(built.climate);
     expect('roomIdByTile' in save.world.map).toBe(false);
     expect('buildingIdByTile' in save.world.map).toBe(false);
     expect('rooms' in save.world.map).toBe(false);
@@ -1227,7 +1266,7 @@ describe('WLD-80~85 save schema v4', () => {
     expect(fillSaveDefaults({}, {})).toEqual({});
   });
 
-  it('WLD-81 160x120 save JSON stays within the 150KB budget (fresh map and a late-game base)', () => {
+  it('WLD-81 160x120 save JSON stays within the 200KB budget (fresh map and a late-game base)', () => {
     expect([W0.map.width, W0.map.height]).toEqual([cfg.map.width, cfg.map.height]);
     const base = lateBase();
     const counts = (['building', 'floor', 'roof'] as const).map((layer) => base.map.structures[layer].filter((s) => s !== null).length);
@@ -1252,9 +1291,14 @@ describe('WLD-80~85 save schema v4', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82/85 v1, v2 and v3 saves migrate along v1 -> v2 -> v3 -> v4, recover the seed and load identically', () => {
-    // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history.
-    const w = run(W0, 3, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0), at(4, 0), at(5, 0), at(6, 0)] }]).world;
+  it('WLD-82/85 v1, v2 and v3 saves migrate along v1 -> v2 -> v3 -> v4 -> v5, recover the seed and load identically', () => {
+    // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history (W2-1: only
+    // milestone kinds are logged, so a debug weather change provides the logged `weatherChanged`; older saves have
+    // neither the log nor the climate).
+    const w = run(W0, 3, [
+      { type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0), at(4, 0), at(5, 0), at(6, 0)] },
+      { type: 'debugSetWeather', weather: 'rain', hours: 1 },
+    ]).world;
     expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
     expect(w.colonistIds.some((id) => w.carryById[id] !== null)).toBe(true);
     expect(w.eventLog.length).toBeGreaterThan(0);
@@ -1293,6 +1337,8 @@ describe('WLD-80~85 save schema v4', () => {
     expect(restored.map.dirtyFlags).toEqual(ALL_DIRTY);
     expect(restored.map.structures).toEqual(dirty.map.structures);
     expect(restored.nav).toEqual(buildNav(dirty.map, cfg));
+    expect(restored.powerGrid).toEqual(computePowerGrid(dirty.map, cfg.build, cfg.power));
+    expect(restored.powerGrid.netByTile).toBeInstanceOf(Int32Array);
     const rooms = computeRooms(dirty.map, cfg.map, cfg.build);
     expect(restored.map.roomIdByTile).toEqual(rooms.roomIdByTile);
     expect(restored.map.rooms).toEqual(rooms.rooms);
@@ -1414,7 +1460,7 @@ describe('WLD-80~85 save schema v4', () => {
     const expectedWorld: JsonRecord = { ...raw.world, seed: 20261130 };
     delete expectedWorld.nav;
     const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
-    expect(json(save.world)).toEqual(v4WorldOracle({ ...expectedWorld, map: expectedMap }));
+    expect(json(save.world)).toEqual(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap })));
 
     // MAP-08 invariant: keys = exactly the ruin tiles.
     expect(V1_RUINS.length).toBeGreaterThan(0);
@@ -1553,9 +1599,9 @@ describe('WLD-80~85 save schema v4', () => {
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     // Saved from createWorld(1) (the app's default seed at the time).
     expect(save.world.seed).toBe(1);
-    expect(json(save.world)).toEqual(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) }));
+    expect(json(save.world)).toEqual(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) })));
 
-    // v3 / v4 is far smaller than the v2 file and within the save budget.
+    // v3 / v4 / v5 is far smaller than the v2 file and within the save budget.
     const v2Bytes = JSON.stringify(raw).length;
     const v3Bytes = JSON.stringify(save).length;
     expect(v3Bytes).toBeLessThan(v2Bytes / 4);
@@ -1574,7 +1620,7 @@ describe('WLD-80~85 save schema v4', () => {
     expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
     expect(w.colonistIds.some((id) => w.jobById[id] !== null)).toBe(true);
 
-    // v4 round trip of the loaded world is lossless.
+    // v5 round trip of the loaded world is lossless.
     const again = deserializeSave(json(serializeWorld(w)), cfg);
     expect(again).toEqual(w);
 
@@ -1588,9 +1634,13 @@ describe('WLD-80~85 save schema v4', () => {
     expectReservationInvariant(a.world);
   });
 
-  // --- W2-0 (WLD-85): v4 fields, the real 1.5-week v3 save, the 150KB budget with buildings / zones / events ----------
+  // --- W2-0 / W2-1 (WLD-85): v4 / v5 fields, real v3 / v4 saves, the 200KB budget with buildings / zones / events -----
 
-  /** A W2-0 base: the late base + 20 buildings, 3 zones, a 60-tile wire line, food items and a full 200-event log. */
+  /**
+   * A W2-1 worst-case base: the late base + 20 buildings with every power slot (and a target temperature) filled with
+   * long floats, 3 zones, a 60-tile wire line, food items, a full 200-event log of milestone kinds, rain and a
+   * temperature for every indoor room.
+   */
   const w2Base = (): WorldState => {
     let w = lateBase();
     let map = w.map;
@@ -1611,21 +1661,58 @@ describe('WLD-80~85 save schema v4', () => {
     map = createZone(map, { kind: 'stockpile', priority: 'normal', allowedCategories: ['cookedMeal'], deniedItems: ['fineMeal'] }, zoneRect(30, 2), cfg.map, cfg.build).map;
     map = createZone(map, { kind: 'growing', crop: 'rice' }, zoneRect(-42, -10), cfg.map, cfg.build).map;
     expect(Object.keys(map.zonesById)).toHaveLength(3);
-    map = { ...map, dirtyFlags: CLEAN, ...computeRooms(map, cfg.map, cfg.build) };
+    const buildingsById = Object.fromEntries(
+      Object.entries(map.buildingsById).map(([id, b], k) => [
+        id,
+        {
+          ...b,
+          state: {
+            fuel: 12.345678901234,
+            overdrive: k % 2 === 0,
+            autoRefuel: true,
+            heat: 0.123456789012,
+            stored: 87.65432101234,
+            durability: 0.712345678901,
+            broken: false,
+            repairRequested: false,
+            powered: true,
+            shed: false,
+            restartTick: 1_234_567,
+            output: 9.876543210123,
+            targetTemp: 21,
+          },
+        },
+      ]),
+    );
+    map = { ...map, buildingsById, dirtyFlags: CLEAN, ...computeRooms(map, cfg.map, cfg.build) };
     w = { ...w, map, nav: buildNav(map, cfg) };
     w = withBuilt(w, 'wire', Array.from({ length: 60 }, (_, k) => at(-30 + k, 26)), false);
+    const roomTemps = Object.fromEntries(
+      w.map.rooms.filter((r) => r.indoor).map((r) => [String(r.id), 18.5 + r.id * 0.0123456789012]),
+    );
+    expect(Object.keys(roomTemps).length).toBeGreaterThan(5); // every indoor room of the late base (7)
+    w = { ...w, climate: { weather: { rain: { untilTick: 1_234_567 }, anomaly: null }, roomTemps } };
     for (let k = 0; k < 30; k++) w = withItem(w, k % 2 === 0 ? 'rice' : 'simpleMeal', k % 2 === 0 ? 75 : 10, idxOf(at(-30 + k, 41)), 1 - k / 97);
-    const log: SimEvent[] = Array.from({ length: cfg.world.eventLog.maxEntries }, (_, k) => ({
-      id: 100_000 + k,
-      tick: 1_000_000 + k * 40,
-      kind: 'structureCompleted',
-      causeKey: 'labor',
-      payload: { structure: k % 3 === 0 ? 'electricStove' : 'wall', x: 80 + (k % 20), y: 60 + (k % 9), colonistId: `c${1 + (k % 8)}` },
-    }));
+    const log: SimEvent[] = Array.from({ length: cfg.world.eventLog.maxEntries }, (_, k): SimEvent => {
+      const base = { id: 100_000 + k, tick: 1_000_000 + k * 40 };
+      const x = 80 + (k % 20);
+      const y = 60 + (k % 9);
+      const colonistId = `c${1 + (k % 8)}`;
+      switch (k % 4) {
+        case 0:
+          return { ...base, kind: 'buildingCompleted', causeKey: 'labor', payload: { building: 'electricStove', buildingId: 1000 + k, x, y, colonistId } };
+        case 1:
+          return { ...base, kind: 'powerShed', causeKey: 'power', payload: { building: 'heater', buildingId: 1000 + k, x, y } };
+        case 2:
+          return { ...base, kind: 'temperatureIllness', causeKey: 'temp', payload: { colonistId, illness: 'hypothermia', stage: 1 + (k % 3), severity: 0.2500001234 + k / 1000 } };
+        default:
+          return { ...base, kind: 'roomFormed', causeKey: 'labor', payload: { roomId: k, tileCount: 25, x, y } };
+      }
+    });
     return { ...w, eventLog: log, nextEventSeq: 100_000 + log.length, storageFreshness: { rice: 0.8123456789 }, storage: { ...w.storage, rice: 140 } };
   };
 
-  it('WLD-81/85 160x120 W2-0 base (late base + 20 buildings, 3 zones, wires, food, a full 200-event log) stays within 150KB', () => {
+  it('WLD-81/85 160x120 W2-1 base (late base + 20 slotted buildings, 3 zones, wires, food, room temperatures, a full 200-event log) stays within 200KB', () => {
     const w = w2Base();
     const text = JSON.stringify(serializeWorld(w));
     expect(/^[\x20-\x7e]*$/.test(text)).toBe(true);
@@ -1633,10 +1720,12 @@ describe('WLD-80~85 save schema v4', () => {
     expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
   });
 
-  it('WLD-85 buildings, zones, wires, freshness and the event log survive a save round trip; caches are rebuilt', () => {
+  it('WLD-85 buildings (power slots), zones, wires, freshness, climate and the event log survive a save round trip; caches are rebuilt', () => {
     const w = w2Base();
     const restored = deserializeSave(json(serializeWorld(w)), cfg);
     expect(restored).toEqual(w);
+    expect(restored.powerGrid).toEqual(computePowerGrid(w.map, cfg.build, cfg.power));
+    expect(restored.powerGrid.nets.length).toBeGreaterThan(0);
     expect(restored.map.buildingIdByTile).toBeInstanceOf(Int32Array);
     expect(restored.map.buildingIdByTile).toEqual(w.map.buildingIdByTile);
     expect(restored.nav.passable).toBeInstanceOf(Uint8Array);
@@ -1645,7 +1734,7 @@ describe('WLD-80~85 save schema v4', () => {
   const week15V3Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_5_V3_SAVE);
 
-  it('WLD-85 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v4 exactly as the WLD-85 oracle says', () => {
+  it('WLD-85 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v5 exactly as the WLD-85 oracles say', () => {
     const raw = week15V3Save();
     // The fixture really is a PR-D v3 save.
     expect(raw.schemaVersion).toBe(3);
@@ -1659,12 +1748,12 @@ describe('WLD-80~85 save schema v4', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week15V3Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v4WorldOracle(raw.world));
+    expect(json(save.world)).toEqual(v5WorldOracle(v4WorldOracle(raw.world)));
     expect(Object.values(save.world.map.blueprints).every((b) => b.rotation === 0)).toBe(true);
     expect(save.world.map.dirtyFlags).toEqual(CLEAN);
   });
 
-  it('WLD-83/85 the loaded v3 save round-trips through v4 and keeps simulating identically (work completes)', () => {
+  it('WLD-83/85 the loaded v3 save round-trips through v5 and keeps simulating identically (work completes)', () => {
     const w = deserializeSave(week15V3Save(), cfg);
     expect(w.nextEventSeq).toBe(1);
     expect(w.eventLog).toEqual([]);
@@ -1703,6 +1792,77 @@ describe('WLD-80~85 save schema v4', () => {
       { ...raw, world: { ...raw.world, map: null } },
     ]) {
       expect(() => migrateSave(bad), JSON.stringify(bad).slice(0, 60)).toThrow('invalidSave');
+    }
+  });
+
+  // --- Real W2-0 v4 save (W2-1 regression: v4 -> v5) -------------------------------------------------------------
+
+  const week20V4Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
+    jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_0_V4_SAVE);
+
+  it('WLD-85 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v5: empty climate, log without excluded kinds, the rest kept', () => {
+    const raw = week20V4Save();
+    // The fixture really is a W2-0 v4 save.
+    expect(raw.schemaVersion).toBe(4);
+    expect([raw.world.map.width, raw.world.map.height]).toEqual([160, 120]);
+    expect(raw.world.seed).toBe(20261203);
+    expect(raw.world.tick).toBe(2000);
+    expect('climate' in raw.world).toBe(false);
+    const buildings = Object.values(raw.world.map.buildingsById as Record<string, JsonRecord>);
+    expect(buildings.map((b) => b.kind)).toEqual(['powerPanel', 'woodGenerator', 'lamp', 'cooler']);
+    expect(buildings.every((b) => JSON.stringify(b.state) === '{}')).toBe(true);
+    const rawLog = raw.world.eventLog as JsonRecord[];
+    expect(rawLog).toHaveLength(126);
+    expect(new Set(rawLog.map((e) => e.kind))).toEqual(new Set(['blueprintPlaced', 'blueprintRejected', 'structureCompleted']));
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week20V4Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(json(save.world)).toEqual(v5WorldOracle(raw.world));
+    // Every W2-0 entry is per-tile noise under the W2-1 policy: the migrated log is empty, the id counter is kept.
+    expect(save.world.eventLog).toEqual([]);
+    expect(save.world.nextEventSeq).toBe(raw.world.nextEventSeq);
+    expect(save.world.climate).toEqual(createClimateState());
+    expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+  });
+
+  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v5 and keeps simulating identically', () => {
+    const w = deserializeSave(week20V4Save(), cfg);
+    expect(w.powerGrid).toEqual(computePowerGrid(w.map, cfg.build, cfg.power));
+    expect(w.powerGrid.nets.some((n) => n.hasHatch)).toBe(true);
+    expect(w.colonistIds.some((id) => w.jobById[id] !== null)).toBe(true);
+    const again = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(again).toEqual(w);
+    const a = run(w, 2500);
+    const b = run(again, 2500);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
+    expect(eventsOf(a.events, 'structureCompleted').length).toBeGreaterThan(0);
+    // The hourly power bucket ran on the old buildings (missing slots read as defaults) and the log holds milestones only.
+    const lamp = must(Object.values(a.world.map.buildingsById).find((bld) => bld.kind === 'lamp'));
+    expect(typeof lamp.state.powered).toBe('boolean');
+    for (const e of a.world.eventLog) expect(EVENT_LOG_EXCLUDED_KINDS).not.toContain(e.kind);
+    expectReservationInvariant(a.world);
+  });
+
+  it('WLD-85 v4 -> v5 keeps a present climate (fillSaveDefaults); a non-array log or a malformed climate is invalidSave', () => {
+    const raw = week20V4Save();
+    const climate = { weather: { rain: { untilTick: 2450 }, anomaly: null }, roomTemps: { 0: 17.5 } };
+    const kept = migrateSave({ ...raw, world: { ...raw.world, climate } });
+    expect(kept.world.climate).toEqual(climate);
+    const absentLog: JsonRecord = { ...raw.world };
+    delete absentLog.eventLog;
+    expect(migrateSave({ ...raw, world: absentLog }).world.eventLog).toEqual([]);
+    const v4With = (patch: JsonRecord): unknown => ({ ...raw, world: { ...raw.world, ...patch } });
+    for (const bad of [
+      v4With({ eventLog: {} }),
+      v4With({ eventLog: 'x' }),
+      v4With({ climate: 3 }),
+      v4With({ climate: { weather: null, roomTemps: {} } }),
+      v4With({ climate: { weather: { rain: null, anomaly: null }, roomTemps: [] } }),
+      { schemaVersion: 5, world: { ...json(serializeWorld(W0)).world, climate: null } },
+    ]) {
+      expect(() => migrateSave(bad), JSON.stringify(bad).slice(0, 80)).toThrow('invalidSave');
     }
   });
 });
@@ -1798,8 +1958,13 @@ describe('WLD-18/19 event ids and the event log', () => {
     expect(r.world.nextEventSeq).toBe((ids.at(-1) ?? 0) + 1);
   });
 
-  it('WLD-19 stepWorld appends the numbered events to eventLog; an idle tick keeps the same log', () => {
-    const r = step(W0, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] }]);
+  it('WLD-19 stepWorld appends the numbered milestone events to eventLog; excluded kinds are returned but never logged; an idle tick keeps the same log', () => {
+    const placed = step(W0, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0)] }, { type: 'setSpeed', speed: 2 }]);
+    expect(placed.events.map((e) => e.kind)).toEqual(['blueprintPlaced', 'commandRejected']);
+    expect(placed.world.eventLog).toBe(W0.eventLog);
+    expect(placed.world.nextEventSeq).toBe(3);
+    const r = step(W0, [{ type: 'debugSetWeather', weather: 'rain', hours: 2 }]);
+    expect(r.events.map((e) => e.kind)).toEqual(['weatherChanged']);
     expect(r.world.eventLog).toEqual(r.events);
     const idle = step(withPriorities(r.world, { construction: 0 }));
     expect(idle.events).toEqual([]);
@@ -1810,6 +1975,13 @@ describe('WLD-18/19 event ids and the event log', () => {
     const conf = { ...WORLD_CONFIG, eventLog: { maxEntries: 4, maxAgeHours: 1 } };
     const tph = conf.ticksPerGameHour;
     const ev = (id: number, tick: number): SimEvent => ({
+      id,
+      tick,
+      kind: 'weatherChanged',
+      causeKey: 'temp',
+      payload: { weather: 'rain' },
+    });
+    const noise = (id: number, tick: number): SimEvent => ({
       id,
       tick,
       kind: 'commandRejected',
@@ -1826,15 +1998,32 @@ describe('WLD-18/19 event ids and the event log', () => {
     expect(appendEventLog(log, [], 20, conf)).toBe(log);
     expect(appendEventLog(log, [], tph + 10, conf).map((e) => e.id)).toEqual([3]);
     expect(log.map((e) => e.id)).toEqual([1, 2, 3]);
+    // EVENT_LOG_EXCLUDED_KINDS are dropped before pruning; only excluded events and nothing to prune -> the same array.
+    expect(appendEventLog(log, [noise(4, 20), ev(5, 21), noise(6, 22)], 22, conf).map((e) => e.id)).toEqual([1, 2, 3, 5]);
+    expect(appendEventLog(log, [noise(4, 20)], 20, conf)).toBe(log);
+    expect(EVENT_LOG_EXCLUDED_KINDS).toEqual([
+      'commandRejected',
+      'blueprintPlaced',
+      'blueprintRejected',
+      'buildingRejected',
+      'blueprintCancelled',
+      'zoneTileRejected',
+      'designationRejected',
+      'harvestCompleted',
+      'structureCompleted',
+      'itemsStored',
+    ]);
   });
 
   it('WLD-19 a long run keeps the log within maxEntries and the age window (pruning at stage 6)', () => {
     const conf: SimConfig = { ...cfg, world: { ...cfg.world, eventLog: { maxEntries: 5, maxAgeHours: 24 } } };
+    // Alternating forced weather: one logged weatherChanged per step.
+    const flip = (k: number): SimCommand => ({ type: 'debugSetWeather', weather: k % 2 === 0 ? 'rain' : 'clear', hours: 1 });
     let w = W0;
-    for (let k = 0; k < 12; k++) w = stepWorld(w, [{ type: 'setSpeed', speed: 2 }], conf).world;
+    for (let k = 0; k < 12; k++) w = stepWorld(w, [flip(k)], conf).world;
     expect(w.eventLog.map((e) => e.id)).toEqual([8, 9, 10, 11, 12]);
     const aged: SimConfig = { ...cfg, world: { ...cfg.world, eventLog: { maxEntries: 200, maxAgeHours: 1 } } };
-    let v = stepWorld(W0, [{ type: 'setSpeed', speed: 2 }], aged).world;
+    let v = stepWorld(W0, [flip(0)], aged).world;
     for (let k = 0; k < cfg.world.ticksPerGameHour; k++) v = stepWorld(v, [], aged).world;
     expect(v.eventLog).toEqual([]);
     expect(v.nextEventSeq).toBe(2);
@@ -1866,13 +2055,17 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
     const extra = { type: 'debugAddResource', resource: 'wood', amount: 100 } as const;
     const r = runUntil(
       W0,
-      (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0,
+      (_w, ev) => eventsOf(ev, 'buildingCompleted').length > 0,
       4000,
       [extra, { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }],
     );
-    const done = eventsOf(r.events, 'structureCompleted')[0];
+    const done = eventsOf(r.events, 'buildingCompleted')[0];
     const builder = must(done).payload.colonistId;
-    expect(must(done).payload).toMatchObject({ structure: 'table', ...anchor });
+    // W2-1: a building finishes with buildingCompleted (logged milestone), never structureCompleted.
+    expect(must(done).payload).toMatchObject({ building: 'table', buildingId: 1, ...anchor });
+    expect(must(done).causeKey).toBe('labor');
+    expect(eventsOf(r.events, 'structureCompleted')).toEqual([]);
+    expect(r.world.eventLog).toContainEqual(done);
     const footprint = must(getBuildingFootprint(r.world.map, 'table', anchor, 0, cfg.build));
     expect(Object.values(r.world.map.buildingsById)).toEqual([
       { id: 1, kind: 'table', anchorTile: idxOf(anchor), rotation: 0, enabled: true, state: {} },
@@ -1901,7 +2094,7 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
     const br = { x: anchor.x + 1, y: anchor.y + 1 };
     w = { ...w, positionById: { ...w.positionById, c2: centerOf(br) } };
     w = withItem(w, 'steel', 4, idxOf(anchor));
-    const r = runUntil(w, (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0, 500);
+    const r = runUntil(w, (_w, ev) => eventsOf(ev, 'buildingCompleted').length > 0, 500);
     // bottom-right tile: right (x+1) and down (y+1) are both 1 away -> the lower index (right) wins.
     expect(r.world.positionById.c2).toEqual(centerOf({ x: br.x + 1, y: br.y }));
     // top-left tile: up and left are both 1 away -> up (lower index).
@@ -1955,6 +2148,12 @@ describe('WLD-54 zone commands', () => {
     expect(noIds(eventsOf(r.events, 'zoneTileRejected'))).toEqual([
       { tick: 0, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: null, x: -1, y: 0, reason: 'outOfBounds' } },
     ]);
+    // W2-1: zoneCreated (logged) after the command's tile rejections, with the accepted tile count.
+    expect(r.events.map((e) => e.kind)).toEqual(['zoneTileRejected', 'zoneCreated']);
+    expect(noIds(eventsOf(r.events, 'zoneCreated'))).toEqual([
+      { tick: 0, kind: 'zoneCreated', causeKey: 'labor', payload: { zoneId: 1, zone: 'stockpile', tileCount: 2 } },
+    ]);
+    expect(r.world.eventLog.map((e) => e.kind)).toEqual(['zoneCreated']);
     const add = step(r.world, [{ type: 'addZoneTiles', zoneId: 1, tiles: [at(4, 2), at(2, 2)] }]);
     expect(add.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(2, 2)), idxOf(at(3, 2)), idxOf(at(4, 2))]);
     expect(noIds(eventsOf(add.events, 'zoneTileRejected'))).toEqual([
@@ -1994,6 +2193,7 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
     const roofed = withBuilt(W0, 'roof', [at(2, 2)], false);
     const onlyRoom = step(withFlags(roofed, { nav: false, room: true, power: false })).world;
     expect(onlyRoom.nav).toBe(roofed.nav);
+    expect(onlyRoom.powerGrid).toBe(roofed.powerGrid);
     expect(onlyRoom.map.roomIdByTile).not.toBe(roofed.map.roomIdByTile);
     expect(onlyRoom.map.dirtyFlags).toEqual(CLEAN);
 
@@ -2002,14 +2202,17 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
     expect(onlyNav.nav).toEqual(buildNav(roofed.map, cfg));
     expect(onlyNav.map.roomIdByTile).toBe(roofed.map.roomIdByTile);
     expect(onlyNav.map.rooms).toBe(roofed.map.rooms);
+    expect(onlyNav.powerGrid).toBe(roofed.powerGrid);
 
     const onlyPower = step(withFlags(roofed, { nav: false, room: false, power: true })).world;
     expect(onlyPower.nav).toBe(roofed.nav);
     expect(onlyPower.map.roomIdByTile).toBe(roofed.map.roomIdByTile);
+    expect(onlyPower.powerGrid).not.toBe(roofed.powerGrid);
+    expect(onlyPower.powerGrid).toEqual(computePowerGrid(roofed.map, cfg.build, cfg.power));
     expect(onlyPower.map.dirtyFlags).toEqual(CLEAN);
   });
 
-  it('WLD-72 a completed roof rebuilds only rooms; a completed wire rebuilds nothing; a floor rebuilds only nav', () => {
+  it('WLD-72 a completed roof rebuilds only rooms; a completed wire only the power grid; a floor nav + the power grid', () => {
     const build = (kind: StructureKind): { before: WorldState; after: WorldState } => {
       const t = at(2, 2);
       const r = runUntil(W0, (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0, 3000, [
@@ -2022,13 +2225,18 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
     const roof = build('roof');
     expect(roof.after.nav).toBe(roof.before.nav);
     expect(roof.after.map.roomIdByTile).not.toBe(roof.before.map.roomIdByTile);
+    expect(roof.after.powerGrid).toBe(roof.before.powerGrid);
     const wire = build('wire');
     expect(wire.after.map.structures.wire[idxOf(at(2, 2))]).toBe('wire');
     expect(wire.after.nav).toBe(wire.before.nav);
     expect(wire.after.map.roomIdByTile).toBe(wire.before.map.roomIdByTile);
+    expect(wire.after.powerGrid).not.toBe(wire.before.powerGrid);
+    expect(wire.after.powerGrid).toEqual(computePowerGrid(wire.after.map, cfg.build, cfg.power));
+    expect(wire.after.powerGrid.netByTile[idxOf(at(2, 2))]).toBeGreaterThanOrEqual(0);
     const floor = build('floor');
     expect(floor.after.nav).not.toBe(floor.before.nav);
     expect(floor.after.map.roomIdByTile).toBe(floor.before.map.roomIdByTile);
+    expect(floor.after.powerGrid).not.toBe(floor.before.powerGrid);
     for (const r of [roof, wire, floor]) expect(r.after.map.dirtyFlags).toEqual(CLEAN);
   });
 });
@@ -2087,5 +2295,359 @@ describe('WLD-93/94 item kinds, freshness and the shelter storage', () => {
       [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }],
     );
     expect(Object.values(r.world.items).map((i) => [i.itemKind, i.freshness])).toEqual([['wood', null]]);
+  });
+});
+
+describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17/19/30/53/55/56)', () => {
+  const tph = cfg.world.ticksPerGameHour;
+  const tempOffset = cfg.world.hourlyOffsets.temp;
+  const powerOffset = cfg.world.hourlyOffsets.power;
+  const noRain: SimConfig = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, chancePerHour: 0 } } };
+  /** WLD-12 debugSetWeather end tick: the first temp-bucket tick at or after `t`. */
+  const alignedEnd = (t: number): number => t + ((((tempOffset - t) % tph) + tph) % tph);
+
+  /** Completed buildings written directly (test setup): caches rebuilt, flags clean. */
+  const withCompleted = (
+    w: WorldState,
+    specs: readonly { readonly kind: BuildingKindId; readonly pos: TilePos; readonly rotation?: number }[],
+  ): WorldState => {
+    let map = w.map;
+    for (const spec of specs) {
+      const r = placeBuildingBlueprint(map, spec.kind, spec.pos, spec.rotation ?? 0, cfg.map, cfg.build);
+      map = completeBlueprint(r.map, must(r.placed), cfg.build);
+    }
+    map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
+    return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
+  };
+  const buildingOf = (w: WorldState, kind: BuildingKindId): BuildingInstance =>
+    must(Object.values(w.map.buildingsById).find((b) => b.kind === kind));
+  const slotsOf = (w: WorldState, id: number) => readPowerSlots(must(w.map.buildingsById[id]), cfg.power);
+  const withSlots = (w: WorldState, id: number, patch: Parameters<typeof writePowerSlots>[1]): WorldState => ({
+    ...w,
+    map: { ...w.map, buildingsById: { ...w.map.buildingsById, [id]: writePowerSlots(must(w.map.buildingsById[id]), patch) } },
+  });
+  /** A 3x3 room (interior dx 3..5, dy 3..5) walled by a ring at dx / dy 2..6. */
+  const RING: readonly TilePos[] = Array.from({ length: 5 }, (_, i) => [at(2 + i, 2), at(2 + i, 6), at(2, 2 + i), at(6, 2 + i)]).flat();
+  const INTERIOR: readonly TilePos[] = Array.from({ length: 9 }, (_, k) => at(3 + (k % 3), 3 + Math.floor(k / 3)));
+  /** The room, roofed, wired to the hatch through its walls, with a heater inside. */
+  const heatedRoom = (): WorldState => {
+    let w = withBuilt(W0, 'wall', RING, false);
+    w = withBuilt(w, 'roof', INTERIOR, false);
+    w = withBuilt(w, 'wire', [at(1, 0), at(1, 1), at(1, 2)], false);
+    return withCompleted(w, [{ kind: 'heater', pos: at(3, 3) }]);
+  };
+
+  it('WLD-20 createWorld: powerGrid derived from the map, empty weather, indoor rooms at the tick-0 outdoor temperature', () => {
+    expect(W0.powerGrid).toEqual(computePowerGrid(W0.map, cfg.build, cfg.power));
+    const hatchNet = must(W0.powerGrid.nets[must(W0.powerGrid.netByTile[W0.map.hatchIndex])]);
+    expect(hatchNet.hasHatch).toBe(true);
+    expect(W0.climate.weather).toEqual({ rain: null, anomaly: null });
+    const out0 = outdoorTemperature(0, W0.climate.weather, cfg.world, cfg.temp, cfg.weather);
+    expect(W0.climate.roomTemps).toEqual(inheritRoomTemperatures(W0.map, {}, W0.map, out0));
+  });
+
+  it('PWR-20 the power bucket runs runPowerHour at its offset: the shelter battery powers a wired lamp, a lone lamp is shed', () => {
+    let w = withCompleted(W0, [
+      { kind: 'lamp', pos: at(3, 0) },
+      { kind: 'lamp', pos: at(3, 4) },
+    ]);
+    w = withBuilt(w, 'wire', [at(1, 0), at(2, 0)], false);
+    expect(w.tick % tph).toBe(powerOffset);
+    const expected = runPowerHour(
+      { map: w.map, grid: w.powerGrid, tick: 0, hourOfDay: getGameTime(0, cfg.world).hour, raining: false, ticksPerGameHour: tph },
+      { power: cfg.power, build: cfg.build, rain: cfg.weather.rain },
+    );
+    const r = step(w);
+    expect(r.world.map.buildingsById).toEqual(expected.buildingsById);
+    expect(slotsOf(r.world, 1)).toMatchObject({ powered: true, shed: false });
+    expect(slotsOf(r.world, 2)).toMatchObject({ powered: false, shed: true, restartTick: cfg.power.loadShed.restartCooldownHours * tph });
+    expect(noIds(r.events)).toEqual([
+      { tick: 0, kind: 'powerShed', causeKey: 'power', payload: { buildingId: 2, building: 'lamp', ...at(3, 4) } },
+    ]);
+    expect(r.world.eventLog).toEqual(r.events);
+    // Between buckets nothing is recomputed.
+    expect(step(r.world).world.map.buildingsById).toBe(r.world.map.buildingsById);
+  });
+
+  it('WLD-12 W2-1 building commands: rejections in order, then toggles, repair designation and normalized targets', () => {
+    let w = withCompleted(W0, [
+      { kind: 'woodGenerator', pos: at(2, 2) },
+      { kind: 'heater', pos: at(5, 2) },
+      { kind: 'table', pos: at(2, -3) },
+      { kind: 'lamp', pos: at(5, -2) },
+    ]);
+    expect(Object.values(w.map.buildingsById).map((b) => [b.id, b.kind])).toEqual([
+      [1, 'woodGenerator'],
+      [2, 'heater'],
+      [3, 'table'],
+      [4, 'lamp'],
+    ]);
+    // Tick 1: no hourly bucket runs, so only the commands change the buildings.
+    w = { ...withSlots(w, 4, { powered: true, output: 0 }), tick: 1 };
+    const r = step(w, [
+      { type: 'setBuildingEnabled', buildingId: 99, enabled: false },
+      { type: 'setBuildingEnabled', buildingId: 3, enabled: false },
+      { type: 'setBuildingEnabled', buildingId: 4, enabled: false },
+      { type: 'setGeneratorOverdrive', buildingId: 4, overdrive: true },
+      { type: 'setGeneratorOverdrive', buildingId: 1, overdrive: true },
+      { type: 'setGeneratorAutoRefuel', buildingId: 2, autoRefuel: false },
+      { type: 'setGeneratorAutoRefuel', buildingId: 1, autoRefuel: false },
+      { type: 'designateRepair', buildingId: 1 },
+      { type: 'setTargetTemperature', buildingId: 4, target: 20 },
+      { type: 'setTargetTemperature', buildingId: 2, target: Number.NaN },
+      { type: 'setTargetTemperature', buildingId: 2, target: 99 },
+      { type: 'debugSetWeather', weather: 'snow' as never, hours: 2 },
+      { type: 'debugSetWeather', weather: 'rain', hours: 0 },
+      { type: 'debugSetWeather', weather: 'rain', hours: 1.5 },
+    ]);
+    expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
+      ['setBuildingEnabled', 'unknownBuilding'],
+      ['setBuildingEnabled', 'notApplicable'],
+      ['setGeneratorOverdrive', 'notApplicable'],
+      ['setGeneratorAutoRefuel', 'notApplicable'],
+      ['designateRepair', 'notBroken'],
+      ['setTargetTemperature', 'notApplicable'],
+      ['setTargetTemperature', 'invalidTemperature'],
+      ['debugSetWeather', 'invalidWeather'],
+      ['debugSetWeather', 'invalidTicks'],
+      ['debugSetWeather', 'invalidTicks'],
+    ]);
+    const after = r.world.map.buildingsById;
+    expect(after[3]).toBe(w.map.buildingsById[3]);
+    expect(must(after[4]).enabled).toBe(false);
+    expect(slotsOf(r.world, 4)).toMatchObject({ powered: false, shed: false, output: 0 });
+    expect(slotsOf(r.world, 1)).toMatchObject({ overdrive: true, autoRefuel: false, repairRequested: false });
+    expect(must(after[2]).state.targetTemp).toBe(normalizeTargetTemperature(99, cfg.temp));
+    expect(r.world.climate).toBe(w.climate);
+
+    // A broken building accepts designateRepair; vents are switchable without power (open / closed).
+    const broken = withSlots(r.world, 1, { broken: true });
+    const rep = step(broken, [{ type: 'designateRepair', buildingId: 1 }]);
+    expect(slotsOf(rep.world, 1)).toMatchObject({ broken: true, repairRequested: true });
+    expect(eventsOf(rep.events, 'commandRejected')).toEqual([]);
+  });
+
+  it('TMP-06 debugSetWeather: the end is aligned to a temp bucket; rain starts at once, an anomaly at its first bucket; expiry reports clear', () => {
+    const w1: WorldState = { ...W0, tick: 1 };
+    const rainEnd = alignedEnd(1 + 2 * tph);
+    const rain = stepWorld(w1, [{ type: 'debugSetWeather', weather: 'rain', hours: 2 }], noRain);
+    expect(rain.world.climate.weather).toEqual({ rain: { untilTick: rainEnd }, anomaly: null });
+    expect(noIds(rain.events)).toEqual([{ tick: 1, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: 'rain' } }]);
+    let w = rain.world;
+    const events: SimEvent[] = [];
+    while (w.tick <= rainEnd) {
+      const r = stepWorld(w, [], noRain);
+      events.push(...r.events);
+      w = r.world;
+    }
+    expect(noIds(eventsOf(events, 'weatherChanged'))).toEqual([
+      { tick: rainEnd, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: 'clear' } },
+    ]);
+    expect(w.climate.weather.rain).toBeNull();
+
+    const heatEnd = alignedEnd(1 + 3 * tph);
+    const heat = stepWorld(w1, [{ type: 'debugSetWeather', weather: 'heatwave', hours: 3 }], noRain);
+    expect(heat.world.climate.weather).toEqual({ rain: null, anomaly: { kind: 'heatwave', startTick: heatEnd - 3 * tph, endTick: heatEnd } });
+    expect(eventsOf(heat.events, 'weatherChanged')).toEqual([]);
+    const started = run(heat.world, tempOffset - heat.world.tick + 1);
+    expect(started.world.tick).toBe(tempOffset + 1);
+    expect(noIds(eventsOf(started.events, 'weatherChanged'))).toEqual([
+      { tick: tempOffset, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: 'heatwave' } },
+    ]);
+    const cleared = step(started.world, [{ type: 'debugSetWeather', weather: 'clear', hours: 1 }]);
+    expect(cleared.world.climate.weather).toEqual({ rain: null, anomaly: null });
+    expect(noIds(eventsOf(cleared.events, 'weatherChanged'))).toEqual([
+      { tick: tempOffset + 1, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: 'clear' } },
+    ]);
+  });
+
+  it('TMP-03/04 the temp bucket rolls rain on the storyteller stream only (advanceWeatherHour oracle)', () => {
+    const always: SimConfig = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, chancePerHour: 1 } } };
+    let w = W0;
+    for (let t = 0; t < tempOffset; t++) w = stepWorld(w, [], always).world;
+    expect(w.tick).toBe(tempOffset);
+    expect(w.climate.weather).toEqual({ rain: null, anomaly: null });
+    const oracle = advanceWeatherHour(w.climate.weather, tempOffset, w.rng.storyteller, tph, always.weather);
+    const r = stepWorld(w, [], always);
+    expect(r.world.climate.weather).toEqual(oracle.weather);
+    expect(r.world.rng.storyteller).toEqual(oracle.rng);
+    expect(isRaining(r.world.climate.weather, tempOffset)).toBe(true);
+    expect(getWeatherKind(r.world.climate.weather, tempOffset)).toBe('rain');
+    expect(noIds(eventsOf(r.events, 'weatherChanged'))).toEqual([
+      { tick: tempOffset, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: 'rain' } },
+    ]);
+    for (const id of ['mapGen', 'combat', 'wildlife', 'social'] as const) expect(r.world.rng[id]).toEqual(w.rng[id]);
+  });
+
+  it('TMP-22/23 the temp bucket exchanges indoor rooms with the outdoors and runs powered heaters (runTemperatureHour oracle)', () => {
+    const w = heatedRoom();
+    const roomId = must(w.map.roomIdByTile[idxOf(at(4, 4))]);
+    expect(w.map.rooms.find((room) => room.id === roomId)?.indoor).toBe(true);
+    const heater = buildingOf(w, 'heater');
+    expect(w.powerGrid.netByTile[idxOf(at(3, 3))]).toBe(w.powerGrid.netByTile[w.map.hatchIndex]);
+    const before = run(w, tempOffset).world;
+    expect(slotsOf(before, heater.id)).toMatchObject({ powered: true, shed: false });
+    const r = step(before);
+    const outdoor = outdoorTemperature(tempOffset, r.world.climate.weather, cfg.world, cfg.temp, cfg.weather);
+    const expected = runTemperatureHour(
+      { map: before.map, roomTemps: before.climate.roomTemps, outdoorTemp: outdoor, runningDeviceIds: [heater.id] },
+      { temp: cfg.temp, build: cfg.build },
+    );
+    expect(r.world.climate.roomTemps).toEqual(expected);
+    expect(must(expected[String(roomId)])).toBeGreaterThan(outdoor);
+
+    // Switched off, the heater is unpowered at once and the next temp bucket only exchanges with the outdoors.
+    const off = step(r.world, [{ type: 'setBuildingEnabled', buildingId: heater.id, enabled: false }]).world;
+    expect(slotsOf(off, heater.id)).toMatchObject({ powered: false });
+    const prev = run(off, tempOffset + tph - off.tick).world;
+    expect(prev.tick).toBe(tempOffset + tph);
+    const next = step(prev);
+    const outdoor2 = outdoorTemperature(tempOffset + tph, next.world.climate.weather, cfg.world, cfg.temp, cfg.weather);
+    expect(next.world.climate.roomTemps).toEqual(
+      runTemperatureHour(
+        { map: prev.map, roomTemps: prev.climate.roomTemps, outdoorTemp: outdoor2, runningDeviceIds: [] },
+        { temp: cfg.temp, build: cfg.build },
+      ),
+    );
+  });
+
+  it('TMP-26/27 roomFormed: the rebuild that closes an indoor room reports it once; it starts at the outdoor temperature', () => {
+    const walled = withBuilt(W0, 'wall', RING, false);
+    const r = step(withBuilt(walled, 'roof', INTERIOR, true));
+    const roomId = must(r.world.map.roomIdByTile[idxOf(at(4, 4))]);
+    const formed = eventsOf(r.events, 'roomFormed');
+    expect(noIds(formed)).toEqual([
+      { tick: 0, kind: 'roomFormed', causeKey: 'labor', payload: { roomId, tileCount: INTERIOR.length, ...at(3, 3) } },
+    ]);
+    const outdoor = outdoorTemperature(0, W0.climate.weather, cfg.world, cfg.temp, cfg.weather);
+    // TMP-26 is a per-tile mean: equal to the outdoor temperature up to floating-point rounding (no exact override).
+    expect(r.world.climate.roomTemps).toEqual(inheritRoomTemperatures(walled.map, walled.climate.roomTemps, r.world.map, outdoor));
+    expect(Object.keys(r.world.climate.roomTemps)).toEqual([String(roomId)]);
+    expect(must(r.world.climate.roomTemps[String(roomId)])).toBeCloseTo(outdoor, 9);
+    expect(r.world.eventLog).toContainEqual(must(formed[0]));
+    // Rebuilding the same rooms forms nothing and keeps the temperature (TMP-26 mean of the previous value).
+    const again = step({ ...r.world, map: { ...r.world.map, dirtyFlags: ALL_DIRTY } });
+    expect(eventsOf(again.events, 'roomFormed')).toEqual([]);
+    const outdoor1 = outdoorTemperature(1, W0.climate.weather, cfg.world, cfg.temp, cfg.weather);
+    expect(again.world.climate.roomTemps).toEqual(
+      inheritRoomTemperatures(r.world.map, r.world.climate.roomTemps, again.world.map, outdoor1),
+    );
+    expect(must(again.world.climate.roomTemps[String(roomId)])).toBeCloseTo(must(r.world.climate.roomTemps[String(roomId)]), 9);
+  });
+
+  it('TMP-30/32 + HLT-16 outdoors in a cold snap colonists gain hypothermia each temp bucket, report stages and die (causeKey temp)', () => {
+    const cold: SimConfig = {
+      ...cfg,
+      weather: { ...cfg.weather, anomalyRampHours: 1, anomalies: { ...cfg.weather.anomalies, coldSnap: { offsetC: -40 } } },
+    };
+    const start = stepWorld(W0, [{ type: 'debugSetWeather', weather: 'coldSnap', hours: 48 }], cold);
+    const weather = start.world.climate.weather;
+    let w = start.world;
+    const events: SimEvent[] = [...start.events];
+    // Oracle: nobody is indoors (no rooms on the start map), so each colonist feels the outdoor temperature.
+    let oracle = must(W0.healthById.c1);
+    for (let k = 0; k < 2; k++) {
+      const bucket = tempOffset + k * tph;
+      while (w.tick <= bucket) {
+        const r = stepWorld(w, [], cold);
+        events.push(...r.events);
+        w = r.world;
+      }
+      oracle = advanceTemperatureIllness(oracle, outdoorTemperature(bucket, weather, cfg.world, cfg.temp, cold.weather), 1, cfg.temp);
+      for (const id of w.colonistIds) expect(must(w.healthById[id]).hypothermia).toBeCloseTo(oracle.hypothermia, 12);
+    }
+    expect(oracle.hypothermia).toBeGreaterThan(0);
+    for (let guard = 0; guard < 24 * tph && w.colonistIds.some((id) => w.lifeById[id] !== 'dead'); guard++) {
+      const r = stepWorld(w, [], cold);
+      events.push(...r.events);
+      w = r.world;
+    }
+    expect(w.colonistIds.every((id) => w.lifeById[id] === 'dead')).toBe(true);
+    const died = eventsOf(events, 'colonistDied');
+    expect(died).toHaveLength(w.colonistIds.length);
+    for (const e of died) {
+      expect(e.causeKey).toBe('temp');
+      expect(e.payload.causes).toContain('hypothermia');
+    }
+    const c1 = eventsOf(events, 'temperatureIllness').filter((e) => e.payload.colonistId === 'c1');
+    expect(c1.map((e) => [e.payload.illness, e.payload.stage])).toEqual([
+      ['hypothermia', 1],
+      ['hypothermia', 2],
+      ['hypothermia', 3],
+    ]);
+    for (const e of c1) {
+      expect(e.causeKey).toBe('temp');
+      expect(illnessStage(e.payload.severity, cfg.temp)).toBe(e.payload.stage);
+    }
+    expect(w.eventLog.filter((e) => e.kind === 'colonistDied')).toHaveLength(w.colonistIds.length);
+  });
+
+  it('PWR-15/WLD-55 refuel: an idle hauler carries shelter wood to an auto-refuel generator below its threshold', () => {
+    const spec = must(cfg.power.fuelGenerators.woodGenerator);
+    const w = withCompleted(W0, [{ kind: 'woodGenerator', pos: at(3, 2) }]);
+    const gen = buildingOf(w, 'woodGenerator');
+    const amount = Math.min(Math.floor(spec.fuelCapacity), cfg.work.carryCapacity, W0.storage.wood);
+    const first = step(w);
+    expect(Object.values(first.world.jobById).filter((j) => j !== null)).toEqual([
+      expect.objectContaining({ kind: 'refuel', reservedKey: `refuel:${gen.id}`, buildingId: gen.id, amount }),
+    ]);
+    const r = runUntil(first.world, (cur) => slotsOf(cur, gen.id).fuel > 0, 2000);
+    expect(r.world.tick).toBeLessThan(tph); // before the next power bucket burns any of it
+    expect(slotsOf(r.world, gen.id).fuel).toBe(amount);
+    expect(r.world.storage.wood).toBe(W0.storage.wood - amount);
+    expect(r.world.reservations).toEqual({});
+    expect(r.world.colonistIds.every((id) => r.world.jobById[id] === null && r.world.carryById[id] === null)).toBe(true);
+    // At or above refuelBelowRatio x capacity nobody refuels again.
+    expect(amount).toBeGreaterThanOrEqual(spec.fuelCapacity * spec.refuelBelowRatio);
+    expect(step(r.world).world.reservations).toEqual({});
+
+    // autoRefuel off: nobody refuels.
+    const off = run(w, 200, [{ type: 'setGeneratorAutoRefuel', buildingId: gen.id, autoRefuel: false }]).world;
+    expect(slotsOf(off, gen.id).fuel).toBe(0);
+    expect(off.storage.wood).toBe(W0.storage.wood);
+  });
+
+  it('PWR-31/WLD-56 repair: designateRepair on a broken generator; a builder consumes the parts and restores it (buildingRepaired)', () => {
+    let w = withCompleted(W0, [{ kind: 'woodGenerator', pos: at(3, 2) }]);
+    const gen = buildingOf(w, 'woodGenerator');
+    w = withSlots(w, gen.id, { broken: true, heat: 1, durability: 0.4, autoRefuel: false });
+    // Without the parts in the shelter nobody takes the repair.
+    const noParts: WorldState = { ...w, storage: { ...w.storage, parts: 0 } };
+    const idle = run(noParts, 300, [{ type: 'designateRepair', buildingId: gen.id }]).world;
+    expect(slotsOf(idle, gen.id)).toMatchObject({ broken: true, repairRequested: true });
+    expect(idle.colonistIds.every((id) => idle.jobById[id] === null)).toBe(true);
+
+    const r = runUntil(w, (_c, ev) => eventsOf(ev, 'buildingRepaired').length > 0, 3000, [
+      { type: 'designateRepair', buildingId: gen.id },
+    ]);
+    const done = must(eventsOf(r.events, 'buildingRepaired')[0]);
+    expect(done.causeKey).toBe('power');
+    expect(done.payload).toMatchObject({ building: 'woodGenerator', buildingId: gen.id, ...at(3, 2) });
+    expect(slotsOf(r.world, gen.id)).toMatchObject({ broken: false, repairRequested: false, durability: 1, heat: 0 });
+    expect(r.world.storage.parts).toBe(W0.storage.parts - (cfg.power.repair.cost.parts ?? 0));
+    expect(r.world.eventLog).toContainEqual(done);
+    expect(r.world.reservations).toEqual({});
+    // It took at least repair.workTicks / (the fastest work speed) ticks of work.
+    expect(r.ticks).toBeGreaterThanOrEqual(cfg.power.repair.workTicks / Math.max(...cfg.work.skillSpeedByLevel));
+  });
+
+  it('WLD-30 rain: a colonist stepping onto an unroofed tile moves at outdoorMoveMultiplier x speed; under a roof at full speed', () => {
+    const goal = at(5, 0);
+    const raining = (w: WorldState): WorldState => ({
+      ...w,
+      climate: { ...w.climate, weather: { rain: { untilTick: 100_000 }, anomaly: null } },
+    });
+    const moved = (w: WorldState): number => {
+      const r = step(w, [{ type: 'moveColonist', colonistId: 'c1', ...goal }]);
+      const a = must(w.positionById.c1);
+      const b = must(r.world.positionById.c1);
+      return Math.hypot(b.x - a.x, b.y - a.y);
+    };
+    const clear = moved(W0);
+    expect(clear).toBeGreaterThan(0);
+    expect(clear).toBeLessThan(0.5);
+    expect(moved(raining(W0))).toBeCloseTo(clear * cfg.weather.rain.outdoorMoveMultiplier, 9);
+    const roofTiles = Array.from({ length: 21 }, (_, k) => at(-1 + (k % 7), -1 + Math.floor(k / 7)));
+    expect(moved(raining(withBuilt(W0, 'roof', roofTiles, false)))).toBeCloseTo(clear, 9);
   });
 });

@@ -17,7 +17,10 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'deliver':
     case 'haul':
+    case 'refuel':
       return 'hauling';
+    case 'repair':
+      return job.stage === 'travel' ? 'moving' : 'working';
     default: {
       const exhaustive: never = job;
       return exhaustive;

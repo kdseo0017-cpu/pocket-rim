@@ -8,7 +8,7 @@ import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { ItemKindId } from '../../sim/items/types';
 import type { BlueprintKind, BuildingKindId, DesignationKind, MapObjectId, TerrainId } from '../../sim/map/types';
 import type { Vec2 } from '../../sim/world/types';
-import type { ColonistLook, DrawEnv, TileDrawer, VisualRegistry } from '../types';
+import type { ColonistLook, DrawEnv, PowerLensState, PowerNetStatus, TempBand, TileDrawer, VisualRegistry } from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
 
 const TAU = Math.PI * 2;
@@ -178,6 +178,79 @@ function path(env: DrawEnv, points: readonly Vec2[]): void {
   ctx.stroke();
 }
 
+const LENS_NET_FILL: Readonly<Record<PowerNetStatus, string>> = {
+  ok: PALETTE.lensNetOk,
+  deficit: PALETTE.lensNetDeficit,
+};
+
+const LENS_BUILDING_COLOUR: Readonly<Record<PowerLensState, string>> = {
+  producing: PALETTE.lensProducing,
+  consuming: PALETTE.lensConsuming,
+  shed: PALETTE.lensShed,
+  broken: PALETTE.lensBroken,
+  off: PALETTE.lensOff,
+  idle: PALETTE.lensIdle,
+  battery: PALETTE.lensBattery,
+};
+
+const LENS_ROOM_FILL: Readonly<Record<TempBand, string>> = {
+  cold: PALETTE.lensCold,
+  comfort: PALETTE.lensComfort,
+  hot: PALETTE.lensHot,
+};
+
+function lensNetTile(env: DrawEnv, x: number, y: number, status: PowerNetStatus): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = LENS_NET_FILL[status];
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+}
+
+function lensBuilding(env: DrawEnv, x: number, y: number, w: number, h: number, state: PowerLensState): void {
+  const p = env.projection.tileToScreen(x, y);
+  const width = env.projection.lengthToScreen(w);
+  const height = env.projection.lengthToScreen(h);
+  const s = env.projection.lengthToScreen(1);
+  const colour = LENS_BUILDING_COLOUR[state];
+  env.ctx.strokeStyle = colour;
+  env.ctx.lineWidth = 1;
+  env.ctx.strokeRect(p.sx, p.sy, width, height);
+  const dot = s / 2;
+  env.ctx.fillStyle = colour;
+  env.ctx.fillRect(p.sx, p.sy, dot, dot);
+}
+
+function lensRoomTile(env: DrawEnv, x: number, y: number, band: TempBand): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = LENS_ROOM_FILL[band];
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+}
+
+function lensRoomLabel(_env: DrawEnv, _x: number, _y: number, _tempC: number, _band: TempBand): void {
+  // Strategic zoom shows the room colour only (UX-11): no text.
+}
+
+function lensEmbedSide(env: DrawEnv, x: number, y: number, side: 'front' | 'back'): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ctx = env.ctx;
+  const cx = p.sx + s / 2;
+  ctx.fillStyle = side === 'front' ? PALETTE.lensFront : PALETTE.lensBack;
+  ctx.beginPath();
+  if (side === 'front') {
+    ctx.moveTo(cx, p.sy + s * 0.2);
+    ctx.lineTo(cx + s * 0.28, p.sy + s * 0.72);
+    ctx.lineTo(cx - s * 0.28, p.sy + s * 0.72);
+  } else {
+    ctx.moveTo(cx, p.sy + s * 0.8);
+    ctx.lineTo(cx + s * 0.28, p.sy + s * 0.28);
+    ctx.lineTo(cx - s * 0.28, p.sy + s * 0.28);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
 export const VISUALS_SIMPLE: VisualRegistry = {
   terrain,
   floor,
@@ -199,4 +272,11 @@ export const VISUALS_SIMPLE: VisualRegistry = {
   preview,
   selection,
   path,
+  lens: {
+    netTile: lensNetTile,
+    building: lensBuilding,
+    roomTile: lensRoomTile,
+    roomLabel: lensRoomLabel,
+    embedSide: lensEmbedSide,
+  },
 };

@@ -53,13 +53,69 @@ textarea {
 
 .hud-top-left {
   left: calc(var(--safe-left) + 8px);
-  height: 36px;
+  height: 44px;
   display: flex;
   align-items: center;
-  padding: 0 10px;
+  gap: 6px;
+  padding: 0 6px;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.hud-top-left-row2 {
+  left: calc(var(--safe-left) + 8px);
+  top: calc(var(--safe-top) + 56px);
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.status-temp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.status-hit {
+  position: absolute;
+  inset: 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+}
+
+.temp-cold {
+  color: #57c6d6;
+}
+
+.temp-hot {
+  color: #eb5757;
+}
+
+.level-green {
+  color: #4caf50;
+}
+
+.level-yellow {
+  color: #f2c94c;
+}
+
+.level-red {
+  color: #eb5757;
 }
 
 .status-sep {
@@ -67,7 +123,7 @@ textarea {
   width: 1px;
   height: 14px;
   background: rgba(232, 237, 242, 0.4);
-  margin: 0 6px;
+  margin: 0 4px;
 }
 
 .status-item {
@@ -146,6 +202,28 @@ textarea {
   box-shadow: inset 0 0 0 2px #eb5757;
 }
 
+.roster-badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: rgba(10, 12, 15, 0.9);
+  pointer-events: none;
+}
+
+.roster-badge.hypothermia {
+  color: #57c6d6;
+}
+
+.roster-badge.heatstroke {
+  color: #eb5757;
+}
+
 .hud-resource-bar {
   left: 50%;
   transform: translateX(-50%);
@@ -196,8 +274,8 @@ textarea {
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
 }
 
 .hud-bottom-left {
@@ -205,8 +283,8 @@ textarea {
   bottom: calc(var(--safe-bottom) + 8px);
   display: flex;
   flex-direction: row;
-  gap: 4px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
 }
 
 .hud-base-return {
@@ -221,11 +299,16 @@ textarea {
   transform: translateX(-50%);
   display: flex;
   flex-direction: row;
-  gap: 4px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
   max-width: calc(100vw - 2 * (max(var(--safe-left), var(--safe-right)) + 120px));
   overflow: visible;
   touch-action: pan-x pan-y;
+}
+
+.tool-tray .hud-button {
+  width: 44px;
+  height: 44px;
 }
 
 .hud-button {

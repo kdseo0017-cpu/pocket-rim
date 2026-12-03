@@ -2,11 +2,13 @@
  * World domain contract (headless). SSOT: `docs/spec/world.md` (WLD-xx).
  *
  * The world composes the other domains: map (`sim/map`), pathfinding (`sim/pathfinding`),
- * seeded PRNG streams (`sim/rng`), items (`sim/items`) and health (`sim/health`). It owns colonists (normalized tables,
+ * seeded PRNG streams (`sim/rng`), items (`sim/items`), health (`sim/health`), power (`sim/power`, PWR-xx) and
+ * temperature / weather (`sim/temp`, TMP-xx). It owns colonists (normalized tables,
  * ARCH-02), jobs + the reservation table (ARCH-08), ground items, the shelter storage, the fixed
  * 10 TPS tick pipeline (ARCH-04/06), commands/events (ARCH-12) and the save schema (ARCH-13).
  *
- * Saved state is plain JSON (WLD-80); derived caches (`nav`, the map's room / building caches) may be TypedArrays.
+ * Saved state is plain JSON (WLD-80); derived caches (`nav`, `powerGrid`, the map's room / building caches) may be
+ * TypedArrays.
  * All functions are pure (inputs never mutated) and deterministic.
  */
 
@@ -16,6 +18,7 @@ import type {
   BlueprintKey,
   BlueprintKind,
   BuildConfig,
+  BuildingId,
   BuildingKindId,
   BuildingPlacementRejectReason,
   DesignationKind,
@@ -33,11 +36,14 @@ import type {
   TileIndex,
   TilePos,
   ZoneId,
+  ZoneKind,
   ZoneSettings,
   ZoneTileRejectReason,
 } from '../map/types';
 import type { PathGrid } from '../pathfinding/types';
+import type { PowerConfig, PowerEventDraft, PowerGrid } from '../power/types';
 import type { RngStreams } from '../rng/types';
+import type { ClimateState, TempConfig, TempEventDraft, WeatherConfig, WeatherKind } from '../temp/types';
 
 // ---------------------------------------------------------------------------
 // Identifiers
@@ -49,7 +55,10 @@ export type ColonistId = string;
 /** `"i" + sequence`, e.g. "i7". */
 export type ItemId = string;
 
-/** `designation:<i>` | `blueprint:<layer>:<i>` | `item:<itemId>` (WLD-40). */
+/**
+ * `designation:<i>` | `blueprint:<layer>:<i>` | `item:<itemId>` (WLD-40) | `refuel:<buildingId>` |
+ * `repair:<buildingId>` (WLD-55 / WLD-56, W2-1).
+ */
 export type TargetKey = string;
 
 /** GDD §2-1 seven core skills, in GDD order. */
@@ -142,6 +151,8 @@ export interface GroundItem {
  *   build (travel)            -> access tiles of the blueprint footprint (getBlueprintFootprint)
  *   deliver toStorage         -> [map.hatchIndex];  deliver toSite -> access tiles of the blueprint footprint
  *   haul toItem               -> [item.tile];       haul toStorage  -> [map.hatchIndex]
+ *   refuel toStorage          -> [map.hatchIndex];  refuel toSite   -> access tiles of the building footprint
+ *   repair (travel)           -> access tiles of the building footprint (getBuildingFootprint)
  *   move                      -> [goal]
  * `reservedKey` is the reservation the job holds (null = none).
  */
@@ -185,7 +196,34 @@ export interface MoveJob {
   readonly goal: TileIndex;
 }
 
-export type Job = HarvestJob | BuildJob | DeliverJob | HaulJob | MoveJob;
+/**
+ * WLD-55 (PWR-15) refuel: shelter fuel -> a fuel generator. Work type = `WorkConfig.hauling.workType` (no skill).
+ * While stage === 'toStorage' `amount` counts as a storage claim of the generator's `fuelItem` (like DeliverJob).
+ */
+export interface RefuelJob {
+  readonly kind: 'refuel';
+  /** `refuel:<buildingId>`. */
+  readonly reservedKey: TargetKey;
+  readonly buildingId: BuildingId;
+  /** Claimed fuel units (integer >= 1). */
+  readonly amount: number;
+  readonly stage: 'toStorage' | 'toSite';
+}
+
+/**
+ * WLD-56 (PWR-31) repair of a broken building. Work type + skill = `WorkConfig.construction`. `workDone` grows by
+ * the WLD-46 work speed every tick of stage 'work' until it reaches `PowerConfig.repair.workTicks`.
+ */
+export interface RepairJob {
+  readonly kind: 'repair';
+  /** `repair:<buildingId>`. */
+  readonly reservedKey: TargetKey;
+  readonly buildingId: BuildingId;
+  readonly stage: 'travel' | 'work';
+  readonly workDone: number;
+}
+
+export type Job = HarvestJob | BuildJob | DeliverJob | HaulJob | MoveJob | RefuelJob | RepairJob;
 
 /**
  * Movement graph cache rebuilt only when map.dirtyFlags.nav (WLD-70). Derived, never saved; TypedArrays (WLD-73):
@@ -242,8 +280,18 @@ export interface WorldState {
   readonly reservations: Readonly<Record<TargetKey, ColonistId>>;
   /** WLD-18: id of the next emitted event (starts at 1, +1 per event, never reused). */
   readonly nextEventSeq: number;
-  /** WLD-19 recent events, oldest first, pruned to the last eventLog.maxAgeHours and eventLog.maxEntries. Saved. */
+  /**
+   * WLD-19 recent milestone events, oldest first: every emitted event whose kind is not in EVENT_LOG_EXCLUDED_KINDS,
+   * pruned to the last eventLog.maxAgeHours and eventLog.maxEntries. Saved.
+   */
   readonly eventLog: readonly SimEvent[];
+  /**
+   * PWR-02 power nets, rebuilt only when map.dirtyFlags.power (WLD-70) = `computePowerGrid(map, build, power)`.
+   * Derived, never saved (rebuilt on load, ARCH-13). Never mutated in place.
+   */
+  readonly powerGrid: PowerGrid;
+  /** TMP-01 weather + indoor room temperatures. Saved. */
+  readonly climate: ClimateState;
 }
 
 // ---------------------------------------------------------------------------
@@ -279,7 +327,19 @@ export type SimCommand =
       readonly colonistId: ColonistId;
       readonly part: BodyPartId;
       readonly amount: number;
-    };
+    }
+  /** WLD-12 / PWR-24: switch a building on / off (vent: open / closed). */
+  | { readonly type: 'setBuildingEnabled'; readonly buildingId: BuildingId; readonly enabled: boolean }
+  /** PWR-14: fuel generator overdrive toggle. */
+  | { readonly type: 'setGeneratorOverdrive'; readonly buildingId: BuildingId; readonly overdrive: boolean }
+  /** PWR-15: fuel generator auto-refuel toggle. */
+  | { readonly type: 'setGeneratorAutoRefuel'; readonly buildingId: BuildingId; readonly autoRefuel: boolean }
+  /** PWR-31: ask colonists to repair a broken building. */
+  | { readonly type: 'designateRepair'; readonly buildingId: BuildingId }
+  /** TMP-31: heater / cooler target temperature (°C). */
+  | { readonly type: 'setTargetTemperature'; readonly buildingId: BuildingId; readonly target: number }
+  /** TMP-06 debug / test trigger: force a weather for `hours` game hours. */
+  | { readonly type: 'debugSetWeather'; readonly weather: WeatherKind; readonly hours: number };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -290,6 +350,14 @@ export type SimCommandType = SimCommand['type'];
  * debugDamageColonist: unknownColonist. setSpeed: invalidSpeed. debugSkipTicks: invalidTicks.
  * createZone: invalidZoneSettings (MAP-60 isValidZoneSettings). addZoneTiles / removeZoneTiles / deleteZone:
  *   unknownZone.
+ * W2-1 building commands check `unknownBuilding` (no `map.buildingsById[buildingId]`) first, then:
+ *   setBuildingEnabled: notApplicable unless getPowerRole(kind) !== 'none' or `temp.vents[kind]` exists.
+ *   setGeneratorOverdrive / setGeneratorAutoRefuel: notApplicable unless getPowerRole(kind) === 'fuelGenerator'.
+ *   designateRepair: notBroken unless readPowerSlots(building).broken.
+ *   setTargetTemperature: notApplicable unless `temp.heaters[kind]` or `temp.coolers[kind]` exists, then
+ *     invalidTemperature when normalizeTargetTemperature(target) is null.
+ * debugSetWeather: invalidWeather unless WEATHER_KINDS includes `weather`, then invalidTicks unless `hours` is an
+ *   integer >= 1.
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -300,7 +368,12 @@ export type CommandRejectReason =
   | 'invalidSpeed'
   | 'invalidTicks'
   | 'invalidZoneSettings'
-  | 'unknownZone';
+  | 'unknownZone'
+  | 'unknownBuilding'
+  | 'notApplicable'
+  | 'notBroken'
+  | 'invalidTemperature'
+  | 'invalidWeather';
 
 // ---------------------------------------------------------------------------
 // Events (ARCH-12, WLD-13) — identifier keys only, no display strings (ARCH-17)
@@ -355,10 +428,39 @@ export type SimEvent =
       'labor',
       { readonly designation: DesignationKind; readonly x: number; readonly y: number; readonly colonistId: ColonistId }
     >
+  /** A structure (wall, floor, door, roof, wire, ...) blueprint finished. Buildings emit buildingCompleted instead. */
   | EventBase<
       'structureCompleted',
       'labor',
-      { readonly structure: BlueprintKind; readonly x: number; readonly y: number; readonly colonistId: ColonistId }
+      { readonly structure: StructureKind; readonly x: number; readonly y: number; readonly colonistId: ColonistId }
+    >
+  /** WLD-13 (W2-1): a building blueprint finished; x, y = its anchor tile. Replaces structureCompleted for buildings. */
+  | EventBase<
+      'buildingCompleted',
+      'labor',
+      {
+        readonly building: BuildingKindId;
+        readonly buildingId: BuildingId;
+        readonly x: number;
+        readonly y: number;
+        readonly colonistId: ColonistId;
+      }
+    >
+  /** TMP-27: a newly closed indoor room (no tile was indoor before); x, y = its smallest tile. */
+  | EventBase<'roomFormed', 'labor', { readonly roomId: number; readonly tileCount: number; readonly x: number; readonly y: number }>
+  /** A createZone command succeeded with `tileCount` accepted tiles. */
+  | EventBase<'zoneCreated', 'labor', { readonly zoneId: ZoneId; readonly zone: ZoneKind; readonly tileCount: number }>
+  /** PWR-31: a repair job finished; x, y = the building's anchor tile. */
+  | EventBase<
+      'buildingRepaired',
+      'power',
+      {
+        readonly building: BuildingKindId;
+        readonly buildingId: BuildingId;
+        readonly x: number;
+        readonly y: number;
+        readonly colonistId: ColonistId;
+      }
     >
   | EventBase<'itemsStored', 'labor', { readonly itemKind: ItemKindId; readonly amount: number; readonly colonistId: ColonistId }>
   | EventBase<
@@ -366,9 +468,36 @@ export type SimEvent =
       'injury',
       { readonly colonistId: ColonistId; readonly causes: readonly IncapacitationCause[] }
     >
-  | EventBase<'colonistDied', 'injury', { readonly colonistId: ColonistId; readonly causes: readonly DeathCause[] }>;
+  /** causeKey 'temp' when `causes` contains 'hypothermia' or 'heatstroke' (TMP-30 / HLT-16), else 'injury'. */
+  | EventBase<'colonistDied', 'injury' | 'temp', { readonly colonistId: ColonistId; readonly causes: readonly DeathCause[] }>
+  /** PWR-xx hourly power events (PowerEventDraft), causeKey 'power'. */
+  | DraftEvent<PowerEventDraft, 'power'>
+  /** TMP-03 / TMP-32 weather and temperature illness events (TempEventDraft), causeKey 'temp'. */
+  | DraftEvent<TempEventDraft, 'temp'>;
+
+/** Lifts a domain `{ kind, payload }` draft union into world events with a fixed causeKey (distributive). */
+type DraftEvent<D, C extends CauseKey> = D extends { readonly kind: infer K extends string; readonly payload: infer P }
+  ? EventBase<K, C, P>
+  : never;
 
 export type SimEventKind = SimEvent['kind'];
+
+/**
+ * WLD-19 (2026-12-03 director W2-1 §0): per-tile / per-command noise kinds that are still returned by stepWorld
+ * every tick but never stored in `eventLog` (and are filtered out of older saves' logs by v4 -> v5).
+ */
+export const EVENT_LOG_EXCLUDED_KINDS: readonly SimEventKind[] = [
+  'commandRejected',
+  'blueprintPlaced',
+  'blueprintRejected',
+  'buildingRejected',
+  'blueprintCancelled',
+  'zoneTileRejected',
+  'designationRejected',
+  'harvestCompleted',
+  'structureCompleted',
+  'itemsStored',
+];
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -463,6 +592,12 @@ export interface SimConfig {
   readonly health: HealthConfig;
   /** WLD-91 item registry. */
   readonly item: ItemConfig;
+  /** PWR (src/data/powerConfig.ts). */
+  readonly power: PowerConfig;
+  /** TMP (src/data/tempConfig.ts). */
+  readonly temp: TempConfig;
+  /** TMP weather (src/data/weatherConfig.ts); `weather.rain` doubles as the power domain's RainPowerEffects. */
+  readonly weather: WeatherConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -472,9 +607,10 @@ export interface SimConfig {
 /**
  * WLD-81 / WLD-85. v1 = whole WorldState; v2 = derived caches removed; v3 = v2 + `seed` + compact map layers
  * (RLE terrain / objects, sparse structures); v4 = v3 + W2-0 infrastructure (dirtyFlags, wire layer, buildings,
- * zones, blueprint rotation, item kinds + freshness, storageFreshness, event ids + eventLog).
+ * zones, blueprint rotation, item kinds + freshness, storageFreshness, event ids + eventLog); v5 = v4 + W2-1
+ * climate (weather + room temperatures) and the milestone-only eventLog (power state lives in building slots).
  */
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -503,8 +639,8 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v3: the world without its derived caches (`nav`, the map's room cache), map compacted. */
-export type SavedWorld = Omit<WorldState, 'nav' | 'map'> & { readonly map: SavedMap };
+/** WLD-81 v5: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
+export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid'> & { readonly map: SavedMap };
 
 export interface SaveFile {
   readonly schemaVersion: typeof CURRENT_SCHEMA_VERSION;
@@ -529,14 +665,28 @@ export interface ColonistSpawnSpec {
 export interface WorldApi {
   /**
    * WLD-20. seed = `seed >>> 0`, tick 0, not paused, speed = speedOptions[0], dirtyFlags all false with rooms + nav
-   * computed, storageFreshness {}, nextEventSeq 1, eventLog [].
+   * computed, storageFreshness {}, nextEventSeq 1, eventLog [], powerGrid = computePowerGrid(map, build, power),
+   * climate = { weather: { rain: null, anomaly: null }, roomTemps } with every indoor room at the tick-0 outdoor
+   * temperature (TMP-26 inheritRoomTemperatures(rooms, {}, rooms, outdoor)).
    */
   createWorld(seed: number, config: SimConfig): WorldState;
 
   /**
    * WLD-10/11: exactly one tick (plus WLD-14 skipped ticks). Every simulated tick ends with the WLD-70 stage-6
    * selective rebuild, so the returned world has dirtyFlags all false whenever >= 1 tick was simulated. Stage 6 also
-   * numbers the tick's events (WLD-18) and appends them to eventLog (WLD-19); the returned `events` carry their ids.
+   * numbers the tick's events (WLD-18) and appends the non-excluded ones to eventLog (WLD-19); the returned `events`
+   * carry their ids (all of them, excluded kinds included).
+   *
+   * W2-1 stage 2, in this order (`tick` = the tick being simulated):
+   *   a. WLD-70 selective rebuild (also at stage 6): room -> computeRooms, then climate.roomTemps =
+   *      inheritRoomTemperatures(old rooms, roomTemps, new rooms, outdoorTemperature(tick)) and one `roomFormed` per
+   *      findFormedRooms (ascending id); nav -> buildNav; power -> powerGrid = computePowerGrid.
+   *   b. `power` bucket due (WLD-17): runPowerHour({ map, grid: powerGrid, tick, hourOfDay: getGameTime(tick).hour,
+   *      raining: isRaining(climate.weather, tick), ticksPerGameHour }) -> map.buildingsById + its events in order.
+   *   c. `temp` bucket due: advanceWeatherHour(weather, tick, rng.storyteller) (+ weatherChanged); outdoor =
+   *      outdoorTemperature(tick, new weather); roomTemps = runTemperatureHour with runningDeviceIds = heaters /
+   *      coolers that are enabled, powered and not broken (ascending id); then runColonistTemperatureHour for every
+   *      colonist whose life state is not 'dead' (colonistIds order, tile = getColonistTile) -> healthById + events.
    */
   stepWorld(world: WorldState, commands: readonly SimCommand[], config: SimConfig): StepResult;
 
@@ -547,9 +697,9 @@ export interface WorldApi {
   isHourlyDue(tick: number, bucket: HourlyBucketId, config: HourlyConfig): boolean;
 
   /**
-   * WLD-19: `[...log, ...events]` pruned for the stage-6 tick `tick`: keep only events with
-   * `tick - event.tick < maxAgeHours * ticksPerGameHour`, then only the last `maxEntries`. Returns `log` itself when
-   * `events` is empty and nothing is pruned. Pure.
+   * WLD-19: `[...log, ...kept]` (kept = `events` whose kind is not in EVENT_LOG_EXCLUDED_KINDS, order kept) pruned
+   * for the stage-6 tick `tick`: keep only events with `tick - event.tick < maxAgeHours * ticksPerGameHour`, then only
+   * the last `maxEntries`. Returns `log` itself when nothing is kept and nothing is pruned. Pure.
    */
   appendEventLog(log: readonly SimEvent[], events: readonly SimEvent[], tick: number, config: WorldConfig): readonly SimEvent[];
 
@@ -616,7 +766,7 @@ export interface WorldApi {
   fillSaveDefaults<T extends object>(value: Readonly<Record<string, unknown>>, defaults: T): Record<string, unknown> & T;
 
   /**
-   * WLD-81 / WLD-85. `{ schemaVersion: 4, world }` where `world` is the input minus `nav`, `map.roomIdByTile`,
+   * WLD-81 / WLD-85. `{ schemaVersion: 5, world }` where `world` is the input minus `nav`, `powerGrid`, `map.roomIdByTile`,
    * `map.rooms` and `map.buildingIdByTile`, with `map.terrain` / `map.objects` as `encodeRle(...)` and each
    * `map.structures[layer]` (wire included) as a sparse record (non-null cells only, keys ascending). Every other
    * field and value is unchanged (`seed`, dirtyFlags, buildingsById, zonesById, eventLog included). Pure.
@@ -641,6 +791,10 @@ export interface WorldApi {
    *   when absent; every ground item and every non-null carried stack without `itemKind` gets `itemKind` = its old
    *   `resource` (which is deleted) and freshness null when absent; world defaults storageFreshness {},
    *   nextEventSeq 1, eventLog []. Every fill goes through fillSaveDefaults (existing values kept).
+   * - v4 -> v5 (WLD-85, W2-1): `world.climate` defaults to `{ weather: { rain: null, anomaly: null }, roomTemps: {} }`
+   *   through fillSaveDefaults; `world.eventLog` (absent -> []) must be an array (else invalidSave) and loses every
+   *   entry whose `kind` is in EVENT_LOG_EXCLUDED_KINDS (order kept). Power state needs no step (missing building
+   *   slots read as PowerSlots defaults).
    * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
    * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
    * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
@@ -648,7 +802,8 @@ export interface WorldApi {
    * `world` / `world.map` that is not a plain object, a v1 backfill or v2 -> v3 encoding whose `map.width` /
    * `map.height` are not integers >= 1 or whose layer arrays (terrain, objects, structures.building / floor / roof)
    * are not arrays of length width * height, a seed backfill without an integer `rng.combat.s` in [0, 2^32), an
-   * invalid seed or a `world.rng` that is not a plain object after the chain.
+   * invalid seed or a `world.rng` that is not a plain object after the chain, or (after the chain) a `world.climate`,
+   * `climate.weather` or `climate.roomTemps` that is not a plain object.
    */
   migrateSave(raw: unknown): SaveFile;
 
@@ -659,7 +814,8 @@ export interface WorldApi {
    * a tile index in [0, width * height)), `buildingsById` / `zonesById` must be plain objects (else invalidSave),
    * then the derived caches rebuilt from that map: `buildingIdByTile = computeBuildingIdByTile(map, config.build)`
    * (its invalidSave propagates), `{ ...map, ...computeRooms(map, config.map, config.build) }` (dirtyFlags kept as
-   * saved) and `nav = buildNav(map, config)`. Throws the same errors as `migrateSave` and `decodeRle`.
+   * saved), `nav = buildNav(map, config)` and `powerGrid = computePowerGrid(map, config.build, config.power)`. Throws
+   * the same errors as `migrateSave` and `decodeRle`.
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }

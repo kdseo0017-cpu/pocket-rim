@@ -1,0 +1,330 @@
+/**
+ * PWR — power domain contract (W2-1). SSOT: `docs/spec/power.md`.
+ *
+ * Headless and pure (ARCH-01/03/05): no DOM, timers, randomness or global state; inputs are never mutated.
+ * Every balance number comes from `PowerConfig` (src/data/powerConfig.ts) or the building registry
+ * (`BuildConfig.buildings[kind].powerDelta`, src/data/buildConfig.ts).
+ *
+ * Per-building runtime state lives in the building's own `BuildingInstance.state` slots (MAP-51) so that removing a
+ * building removes its state too (OQ-108: a deconstructed battery loses its stored energy). `readPowerSlots` gives
+ * the typed view with defaults; writers return a new BuildingInstance whose `state` is `{ ...old, ...patch }`.
+ */
+
+import type {
+  BuildConfig,
+  BuildingId,
+  BuildingInstance,
+  BuildingKindId,
+  MapState,
+  ResourceAmounts,
+  TileIndex,
+} from '../map/types';
+
+/** PWR-02 power net id: 0, 1, 2, ... in ascending order of each net's smallest tile index (ARCH-10). */
+export type PowerNetId = number;
+
+/** PWR-02 one connected component of conducting tiles. */
+export interface PowerNet {
+  readonly id: PowerNetId;
+  readonly tileCount: number;
+  /** Smallest tile index of the net (row-major first tile). */
+  readonly firstTile: TileIndex;
+  /**
+   * Every building whose spec has `conductsPower` and whose footprint lies in this net, ascending id. A conducting
+   * building's footprint always lies in exactly one net (its tiles are 4-connected and all conduct).
+   */
+  readonly buildingIds: readonly BuildingId[];
+  /** PWR-03: the shelter hatch tile is in this net. */
+  readonly hasHatch: boolean;
+  /**
+   * PWR-22 load-shedding reference tile: the anchor tile of the net's lowest-id building whose kind is in
+   * `PowerConfig.loadShed.referenceKinds` (the power panel; `maxPerBase` 1 keeps it to one), else the hatch tile
+   * when `hasHatch`, else `firstTile`.
+   */
+  readonly referenceTile: TileIndex;
+}
+
+/** PWR-02 derived grid cache (ARCH-13: never saved, rebuilt from the map on load and when dirtyFlags.power). */
+export interface PowerGrid {
+  /** Net id per tile, -1 = the tile does not conduct (PWR-01). Length width * height. */
+  readonly netByTile: Readonly<Int32Array>;
+  /** Ordered by id. */
+  readonly nets: readonly PowerNet[];
+}
+
+/**
+ * PWR-05 typed view of the power slots of `BuildingInstance.state` (keys are exactly these field names).
+ * Missing / wrongly typed slots read as the default noted on each field.
+ */
+export interface PowerSlots {
+  /** Fuel generator: fuel units in the tank (default 0). */
+  readonly fuel: number;
+  /** Fuel generator: emergency overdrive toggle (default false). */
+  readonly overdrive: boolean;
+  /** Fuel generator: colonists refuel it automatically (default `config.autoRefuelDefault`). */
+  readonly autoRefuel: boolean;
+  /** Fuel generator: heat stress 0..1 (default 0). */
+  readonly heat: number;
+  /** Battery: stored energy in ⚡·game hours (default 0). */
+  readonly stored: number;
+  /** Durability 0..1 (default 1). Rain shorts damage it (PWR-30); repair restores it to 1 (PWR-31). */
+  readonly durability: number;
+  /** Protective shutdown that needs a repair: generator overheat (PWR-14) or battery rain short (PWR-30). Default false. */
+  readonly broken: boolean;
+  /** A repair was designated (PWR-31). Default false. */
+  readonly repairRequested: boolean;
+  /** Consumer: received power at the last hourly balance (default false). */
+  readonly powered: boolean;
+  /** Consumer: cut off by load shedding at the last hourly balance (default false). */
+  readonly shed: boolean;
+  /** Consumer: earliest tick at which a shed consumer may be powered again (PWR-23, default 0). */
+  readonly restartTick: number;
+  /** Producer: ⚡ produced at the last hourly balance (default 0). */
+  readonly output: number;
+}
+
+export type PowerSlotKey = keyof PowerSlots;
+
+/** Role of a building in the power balance, from the registries (ARCH-18 — never from the id itself). */
+export type PowerRole = 'fuelGenerator' | 'solar' | 'battery' | 'consumer' | 'none';
+
+// ---------------------------------------------------------------------------
+// Events (ARCH-12/17: identifier keys only; the world adds tick, id and causeKey 'power')
+// ---------------------------------------------------------------------------
+
+/** Anchor-tile coordinates of the building an event is about (camera jump target, UX-05). */
+interface At {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type PowerEventDraft =
+  | { readonly kind: 'shelterBatteryLow'; readonly payload: { readonly hoursLeft: number } }
+  | { readonly kind: 'shelterBatteryDepleted'; readonly payload: Readonly<Record<string, never>> }
+  | {
+      readonly kind: 'powerShed';
+      readonly payload: At & { readonly buildingId: BuildingId; readonly building: BuildingKindId };
+    }
+  | {
+      readonly kind: 'powerRestored';
+      readonly payload: At & { readonly buildingId: BuildingId; readonly building: BuildingKindId };
+    }
+  | { readonly kind: 'generatorOutOfFuel'; readonly payload: At & { readonly buildingId: BuildingId } }
+  | {
+      readonly kind: 'generatorOverheatWarning';
+      readonly payload: At & { readonly buildingId: BuildingId; readonly heat: number };
+    }
+  | { readonly kind: 'generatorOverheated'; readonly payload: At & { readonly buildingId: BuildingId } }
+  | {
+      readonly kind: 'batteryLow';
+      readonly payload: At & { readonly buildingId: BuildingId; readonly stored: number; readonly capacity: number };
+    }
+  | { readonly kind: 'batteryShorted'; readonly payload: At & { readonly buildingId: BuildingId } };
+
+export type PowerEventKind = PowerEventDraft['kind'];
+
+// ---------------------------------------------------------------------------
+// Config (values live in src/data/powerConfig.ts)
+// ---------------------------------------------------------------------------
+
+/** PWR-12/14 fuel-burning generator. Base output = the building's `powerDelta` (⚡, > 0). */
+export interface FuelGeneratorSpec {
+  /** Item burned as fuel (taken from the shelter storage by refuel jobs, PWR-15). */
+  readonly fuelItem: 'wood';
+  /** [T] tank capacity, fuel units. */
+  readonly fuelCapacity: number;
+  /** [T] fuel burned per game hour at normal output. */
+  readonly fuelPerHour: number;
+  /** [T] auto-refuel starts when fuel < fuelCapacity * refuelBelowRatio. */
+  readonly refuelBelowRatio: number;
+  readonly overdrive: {
+    /** [T 1.4] output multiplier (⚡10 -> ⚡14, +40%). */
+    readonly outputMultiplier: number;
+    /** [T 2] fuel burn multiplier. */
+    readonly fuelMultiplier: number;
+    /** [T] heat stress gained per game hour of overdrive running. */
+    readonly heatPerHour: number;
+  };
+  /** [T] heat stress lost per game hour when not running in overdrive. */
+  readonly heatRecoveryPerHour: number;
+  /** [T 0.8] warning threshold (heat >= this). Heat >= 1 = protective shutdown. */
+  readonly heatWarnRatio: number;
+}
+
+/** PWR-13 solar panel. Peak output = the building's `powerDelta` (⚡16). */
+export interface SolarSpec {
+  /** [T 6] first hour of daylight (factor 0 at this hour). */
+  readonly sunriseHour: number;
+  /** [T 18] end of daylight (factor 0 at this hour). */
+  readonly sunsetHour: number;
+}
+
+/** PWR-16 battery (OQ-108). */
+export interface BatterySpec {
+  /** [T 120] ⚡·game hours. */
+  readonly capacity: number;
+  /** [T 1] charge efficiency (stored += energy * efficiency). Discharge is lossless. */
+  readonly efficiency: number;
+  /** [T 0.2] net battery ratio at or below which `batteryLow` fires (on crossing). */
+  readonly lowWarnRatio: number;
+}
+
+export interface PowerConfig {
+  /** PWR-10 shelter battery pack (OQ-121). */
+  readonly shelterBattery: {
+    /** [F 10] ⚡ supplied to the hatch net while time is left. */
+    readonly output: number;
+    /** [F 360] game hours (15 days = 135,000 ticks), fixed, never recharged. */
+    readonly durationHours: number;
+    /** [T 72, 24] `shelterBatteryLow` fires at a bucket where hoursLeft equals one of these. */
+    readonly warnHoursLeft: readonly number[];
+  };
+  readonly fuelGenerators: Readonly<Partial<Record<BuildingKindId, FuelGeneratorSpec>>>;
+  readonly solarPanels: Readonly<Partial<Record<BuildingKindId, SolarSpec>>>;
+  readonly batteries: Readonly<Partial<Record<BuildingKindId, BatterySpec>>>;
+  readonly loadShed: {
+    /** [T 1] game hours a shed consumer stays off before it may restart (OQ-108). */
+    readonly restartCooldownHours: number;
+    /** OQ-120: kinds protected to the last among consumers at the same distance (cooler, heater). */
+    readonly protectedKinds: readonly BuildingKindId[];
+    /** [F] OQ-120: kinds whose anchor is a net's load-shedding reference tile (the power panel, ARCH-18). */
+    readonly referenceKinds: readonly BuildingKindId[];
+  };
+  /** PWR-31 repair of a broken building. */
+  readonly repair: {
+    /** [T] taken from the shelter storage when the repair completes. */
+    readonly cost: ResourceAmounts;
+    /** [T] work (work speed 1.0 for 1 tick = 1). */
+    readonly workTicks: number;
+  };
+  /** [T true] autoRefuel of a new fuel generator. */
+  readonly autoRefuelDefault: boolean;
+}
+
+/** PWR-30 rain short (weatherConfig values the power hour needs). */
+export interface RainPowerEffects {
+  /** [T 0.8] solar output multiplier while raining (OQ-110 ③). */
+  readonly solarMultiplier: number;
+  /** [T 0.3] durability lost by a rain short (OQ-110 ①). */
+  readonly batteryShortDamage: number;
+}
+
+// ---------------------------------------------------------------------------
+// Hourly balance (PWR-20)
+// ---------------------------------------------------------------------------
+
+export interface PowerHourInput {
+  /** Current map (buildingsById, structures.roof, hatchIndex, width). */
+  readonly map: MapState;
+  /** Grid of this map (PWR-02). */
+  readonly grid: PowerGrid;
+  /** The tick being simulated (a `power` bucket tick, WLD-17). */
+  readonly tick: number;
+  /** Calendar hour 0..23 at `tick` (WLD-16 `getGameTime(tick).hour`). */
+  readonly hourOfDay: number;
+  /** Rain is falling at `tick` (TMP-05). */
+  readonly raining: boolean;
+  /** [F 375] ticks per game hour. */
+  readonly ticksPerGameHour: number;
+}
+
+export interface PowerHourConfig {
+  readonly power: PowerConfig;
+  readonly build: BuildConfig;
+  readonly rain: RainPowerEffects;
+}
+
+export interface PowerHourResult {
+  /**
+   * `map.buildingsById` with the slots this hour changed. The same object when nothing changed; unchanged
+   * buildings keep their object (ARCH-03).
+   */
+  readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+  /** In emission order (PWR-20 step order). */
+  readonly events: readonly PowerEventDraft[];
+}
+
+/** PWR-40 HUD summary (UX-02 `⚡ 사용/총`), derived from the last balance — never saved. */
+export interface PowerSummary {
+  /** ⚡ produced at the last balance: shelter battery (when time is left) + every producer's `output`. */
+  readonly supply: number;
+  /** ⚡ drawn by consumers that are `powered`. */
+  readonly demand: number;
+  /** Σ stored of every working battery (enabled, not broken), ⚡·h. */
+  readonly stored: number;
+  /** Σ capacity of those batteries, ⚡·h. */
+  readonly capacity: number;
+  /** Consumers currently `shed`. */
+  readonly shedCount: number;
+  /** Buildings currently `broken`. */
+  readonly brokenCount: number;
+  /** PWR-10 shelter battery hours left. */
+  readonly shelterHoursLeft: number;
+}
+
+// ---------------------------------------------------------------------------
+// Public API (implemented under ./, re-exported from ./index.ts)
+// ---------------------------------------------------------------------------
+
+export interface PowerApi {
+  /**
+   * PWR-01: tile `index` conducts iff its `building` layer structure, `floor` layer structure or `wire` layer
+   * structure has `conductsPower` (BuildConfig.structures), or a completed building covering it
+   * (`map.buildingIdByTile`) has `conductsPower`, or it is `map.hatchIndex`. Roofs never conduct (their spec says so).
+   */
+  conductsAt(map: MapState, index: TileIndex, buildConfig: BuildConfig): boolean;
+
+  /**
+   * PWR-02: 4-direction connected components of conducting tiles. Net ids 0, 1, 2, ... in ascending order of each
+   * net's smallest tile (row-major scan, BFS neighbour order up, left, right, down — ARCH-09/10). Fills
+   * `buildingIds`, `hasHatch` and `referenceTile` (PowerNet, `config.loadShed.referenceKinds`). Pure; `netByTile` is
+   * a new Int32Array.
+   */
+  computePowerGrid(map: MapState, buildConfig: BuildConfig, config: PowerConfig): PowerGrid;
+
+  /** PWR-04: the building's role (fuelGenerator / solar / battery from PowerConfig, consumer = powerDelta < 0). */
+  getPowerRole(kind: BuildingKindId, config: PowerConfig, buildConfig: BuildConfig): PowerRole;
+
+  /** PWR-05 typed slots with defaults (see PowerSlots). Never throws. */
+  readPowerSlots(building: BuildingInstance, config: PowerConfig): PowerSlots;
+
+  /** PWR-05: a new instance whose state is `{ ...building.state, ...patch }` (building itself when nothing changes). */
+  writePowerSlots(building: BuildingInstance, patch: Partial<PowerSlots>): BuildingInstance;
+
+  /**
+   * PWR-10: max(0, durationHours - floor(tick / ticksPerGameHour)). The shelter battery supplies the hatch net iff
+   * this is > 0.
+   */
+  shelterBatteryHoursLeft(tick: number, ticksPerGameHour: number, config: PowerConfig): number;
+
+  /**
+   * PWR-13: sin(pi * (hour - sunriseHour) / (sunsetHour - sunriseHour)) for sunriseHour <= hour <= sunsetHour,
+   * else 0 (so exactly 1 at the midpoint, 0 at both ends and at night). `hour` = calendar hour 0..23.
+   */
+  solarFactor(hour: number, spec: SolarSpec): number;
+
+  /**
+   * PWR-22: the load-shedding order of `buildingIds` (consumers of one net), first = shed first:
+   * Manhattan distance from `referenceTile` to the building's anchor tile, descending; ties: kinds NOT in
+   * `protectedKinds` before protected ones (OQ-120: cooler / heater last); then larger anchor tile index first
+   * (row-major reverse: larger y, then larger x). Unknown ids are dropped. Pure (input not sorted in place).
+   */
+  getShedOrder(
+    buildingIds: readonly BuildingId[],
+    referenceTile: TileIndex,
+    map: MapState,
+    config: PowerConfig,
+  ): readonly BuildingId[];
+
+  /** PWR-20 one hourly balance of every net (see docs/spec/power.md §4). */
+  runPowerHour(input: PowerHourInput, config: PowerHourConfig): PowerHourResult;
+
+  /** PWR-40. */
+  getPowerSummary(
+    map: MapState,
+    tick: number,
+    ticksPerGameHour: number,
+    config: PowerConfig,
+    buildConfig: BuildConfig,
+  ): PowerSummary;
+}

@@ -1,10 +1,11 @@
 import { computeBuildingIdByTile, computeRooms } from '../map';
 import type { MapObjectId, MapState, StructureKind, StructureLayer, TerrainId } from '../map/types';
 import { STRUCTURE_LAYERS } from '../map/types';
+import { computePowerGrid } from '../power';
 import { createRngStreams } from '../rng';
 import { buildNav } from './create';
-import type { RleLayer, SaveFile, SavedWorld, SimConfig, SparseLayer, WorldState } from './types';
-import { CURRENT_SCHEMA_VERSION } from './types';
+import type { RleLayer, SaveFile, SavedWorld, SimConfig, SimEventKind, SparseLayer, WorldState } from './types';
+import { CURRENT_SCHEMA_VERSION, EVENT_LOG_EXCLUDED_KINDS } from './types';
 
 /** Copy of `value` without `keys` (never mutates the input). */
 function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Omit<T, K> {
@@ -176,7 +177,7 @@ export function serializeWorld(world: WorldState): SaveFile {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     world: {
-      ...omit(world, ['nav']),
+      ...omit(world, ['nav', 'powerGrid']),
       map: {
         ...omit(world.map, [
           'roomIdByTile',
@@ -315,14 +316,33 @@ function migrateV3ToV4(raw: Record<string, unknown>): Record<string, unknown> {
   return { ...raw, schemaVersion: 4, world: savedWorld };
 }
 
+/** WLD-85 v4 -> v5: default climate and keep only the milestone event log (WLD-19 / W2-1). */
+function migrateV4ToV5(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const eventLog = world.eventLog;
+  if (eventLog !== undefined && !Array.isArray(eventLog)) throw new Error('invalidSave');
+  const keptLog = (eventLog ?? []).filter(
+    (event) => !(isPlainObject(event) && EVENT_LOG_EXCLUDED_KINDS.includes(event.kind as SimEventKind)),
+  );
+
+  const savedWorld = fillSaveDefaults(world, {
+    climate: { weather: { rain: null, anomaly: null }, roomTemps: {} },
+  });
+
+  return { ...raw, schemaVersion: 5, world: { ...savedWorld, eventLog: keptLog } };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
   3: migrateV3ToV4,
+  4: migrateV4ToV5,
 };
 
-/** WLD-82/84. Common post-chain normalization: validate the seed / rng and fill missing streams. */
+/** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate and fill missing streams. */
 function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const map = world.map;
   if (!isPlainObject(map)) throw new Error('invalidSave');
@@ -333,6 +353,11 @@ function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const rng = world.rng;
   if (!isPlainObject(rng)) throw new Error('invalidSave');
   const normalizedRng = fillSaveDefaults(rng, createRngStreams(seed));
+
+  const climate = world.climate;
+  if (!isPlainObject(climate) || !isPlainObject(climate.weather) || !isPlainObject(climate.roomTemps)) {
+    throw new Error('invalidSave');
+  }
 
   return { ...world, rng: normalizedRng } as unknown as SavedWorld;
 }
@@ -416,5 +441,10 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     ...withBuildings,
     ...computeRooms(withBuildings, config.map, config.build),
   };
-  return { ...saved, map, nav: buildNav(map, config) };
+  return {
+    ...saved,
+    map,
+    nav: buildNav(map, config),
+    powerGrid: computePowerGrid(map, config.build, config.power),
+  };
 }

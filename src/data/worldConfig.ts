@@ -4,6 +4,9 @@ import { HEALTH_CONFIG } from './healthConfig';
 import { ITEM_CONFIG } from './itemConfig';
 import { MAP_CONFIG } from './mapConfig';
 import { MOVEMENT_CONFIG } from './movementConfig';
+import { POWER_CONFIG } from './powerConfig';
+import { TEMP_CONFIG } from './tempConfig';
+import { WEATHER_CONFIG } from './weatherConfig';
 import { WORK_CONFIG } from './workConfig';
 
 /**
@@ -43,4 +46,7 @@ export const SIM_CONFIG: SimConfig = {
   work: WORK_CONFIG,
   health: HEALTH_CONFIG,
   item: ITEM_CONFIG,
+  power: POWER_CONFIG,
+  temp: TEMP_CONFIG,
+  weather: WEATHER_CONFIG,
 };

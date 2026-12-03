@@ -5,10 +5,272 @@ import { colonistActivity } from '../../render/look';
 import { PALETTE } from '../../render/visuals/palette';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
+import { buildingSheetModel, roomSheetModel } from '../powerTemp';
 import { objectSheetModel } from '../targets';
-import type { ObjectSheetAction, ObjectSheetModel, SheetDetent, TargetRef } from '../types';
+import type {
+  BuildingSheetAction,
+  BuildingSheetModel,
+  ObjectSheetAction,
+  ObjectSheetModel,
+  RoomSheetModel,
+  SheetDetent,
+  TargetRef,
+} from '../types';
 import { Icon } from '../Icon';
 import '../panels.css';
+
+function BuildingSheet(props: {
+  readonly model: BuildingSheetModel;
+  readonly detent: SheetDetent;
+  readonly onDetent: (d: SheetDetent) => void;
+  readonly onAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
+  readonly onClose: () => void;
+}): React.JSX.Element {
+  const model = props.model;
+  const powerWord = model.broken
+    ? KO.buildingSheet.broken
+    : model.shed
+      ? KO.buildingSheet.shed
+      : model.powered
+        ? KO.buildingSheet.powered
+        : KO.buildingSheet.unpowered;
+  const toggleWord = model.isVent
+    ? model.enabled
+      ? KO.buildingSheet.open
+      : KO.buildingSheet.closed
+    : model.enabled
+      ? KO.buildingSheet.on
+      : KO.buildingSheet.off;
+  const toggle =
+    props.detent === 'half' ? (
+      <button
+        type="button"
+        className="target-sheet-toggle"
+        aria-label={KO.objectSheet.expand}
+        onClick={() => props.onDetent('full')}
+      >
+        <Icon id="expand" size={24} />
+      </button>
+    ) : (
+      <button
+        type="button"
+        className="target-sheet-toggle"
+        aria-label={KO.objectSheet.collapse}
+        onClick={() => props.onDetent('half')}
+      >
+        <Icon id="collapse" size={24} />
+      </button>
+    );
+  const close = (
+    <button type="button" className="target-sheet-close" aria-label={KO.app.close} onClick={props.onClose}>
+      <Icon id="close" size={24} />
+    </button>
+  );
+  return (
+    <div data-sheet="target" data-target-kind="building" className={`target-sheet detent-${props.detent}`}>
+      <div className="target-sheet-header">
+        <span className="target-sheet-icon">
+          <Icon id={model.kind} size={24} />
+        </span>
+        <span className="target-sheet-title">{KO.buildings[model.kind].label}</span>
+        <span className="target-sheet-state">
+          {powerWord}
+          {model.repairRequested ? ` · ${KO.buildingSheet.repairRequested}` : null}
+        </span>
+        {toggle}
+        {close}
+      </div>
+      <div className="target-sheet-values">
+        {model.role === 'fuelGenerator' || model.role === 'solar' ? (
+          <div className="target-sheet-row">
+            <span className="target-sheet-row-label">{KO.buildingSheet.output}</span>
+            <span className="target-sheet-row-value">
+              <Icon id="bolt" size={16} />
+              <span>{Math.round(model.output)}</span>
+            </span>
+          </div>
+        ) : null}
+        {model.role === 'consumer' ? (
+          <div className="target-sheet-row">
+            <span className="target-sheet-row-label">{KO.buildingSheet.consumption}</span>
+            <span className="target-sheet-row-value">
+              <Icon id="bolt" size={16} />
+              <span>{Math.round(model.consumption)}</span>
+            </span>
+          </div>
+        ) : null}
+        {model.generator !== null ? (
+          <div className="target-sheet-row">
+            <span className="target-sheet-row-label">{KO.buildingSheet.fuel}</span>
+            <span className="target-sheet-row-value">
+              {Math.round(model.generator.fuel)}/{model.generator.fuelCapacity}
+            </span>
+          </div>
+        ) : null}
+        {model.generator !== null ? (
+          <div className="target-sheet-row">
+            <span className="target-sheet-row-label">{KO.buildingSheet.heat}</span>
+            <span className={`target-sheet-row-value${model.generator.heatWarn ? ' heat-warn' : ''}`}>
+              {Math.round(model.generator.heat * 100)}%
+            </span>
+          </div>
+        ) : null}
+        {model.battery !== null ? (
+          <div className="target-sheet-row">
+            <span className="target-sheet-row-label">{KO.buildingSheet.stored}</span>
+            <span className="target-sheet-row-value">
+              {Math.round(model.battery.stored)}/{model.battery.capacity}
+            </span>
+          </div>
+        ) : null}
+      </div>
+      <div className="target-sheet-verbs">
+        {model.canToggle ? (
+          <button
+            type="button"
+            data-sheet-verb="toggleEnabled"
+            className="sheet-button"
+            onClick={() => props.onAction(model, 'toggleEnabled')}
+          >
+            <Icon id="powerToggle" size={16} />
+            <span>
+              {KO.buildingSheet.power} {toggleWord}
+            </span>
+          </button>
+        ) : null}
+        {model.generator !== null ? (
+          <button
+            type="button"
+            data-sheet-verb="toggleOverdrive"
+            className="sheet-button"
+            aria-pressed={model.generator.overdrive}
+            onClick={() => props.onAction(model, 'toggleOverdrive')}
+          >
+            <Icon id="overdrive" size={16} />
+            <span>{KO.buildingSheet.overdrive}</span>
+          </button>
+        ) : null}
+        {model.generator !== null ? (
+          <button
+            type="button"
+            data-sheet-verb="toggleAutoRefuel"
+            className="sheet-button"
+            aria-pressed={model.generator.autoRefuel}
+            onClick={() => props.onAction(model, 'toggleAutoRefuel')}
+          >
+            <Icon id="autoRefuel" size={16} />
+            <span>{KO.buildingSheet.autoRefuel}</span>
+          </button>
+        ) : null}
+        {model.broken && !model.repairRequested ? (
+          <button
+            type="button"
+            data-sheet-verb="repair"
+            className="sheet-button"
+            onClick={() => props.onAction(model, 'repair')}
+          >
+            <Icon id="repair" size={16} />
+            <span>{KO.buildingSheet.repair}</span>
+          </button>
+        ) : null}
+        {model.target !== null ? (
+          <div className="target-stepper">
+            <button
+              type="button"
+              data-sheet-verb="targetDown"
+              className="sheet-button target-step"
+              aria-label={`${KO.buildingSheet.target} -`}
+              disabled={!model.canTargetDown}
+              onClick={() => props.onAction(model, 'targetDown')}
+            >
+              <Icon id="targetDown" size={16} />
+            </button>
+            <span className="target-sheet-row-value">
+              {KO.buildingSheet.target} {formatTemplate(KO.templates.celsius, { t: model.target })}
+            </span>
+            <button
+              type="button"
+              data-sheet-verb="targetUp"
+              className="sheet-button target-step"
+              aria-label={`${KO.buildingSheet.target} +`}
+              disabled={!model.canTargetUp}
+              onClick={() => props.onAction(model, 'targetUp')}
+            >
+              <Icon id="targetUp" size={16} />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function RoomSheet(props: {
+  readonly model: RoomSheetModel;
+  readonly detent: SheetDetent;
+  readonly onDetent: (d: SheetDetent) => void;
+  readonly onClose: () => void;
+}): React.JSX.Element {
+  const model = props.model;
+  const bandClass = model.band === 'cold' ? ' temp-cold' : model.band === 'hot' ? ' temp-hot' : '';
+  const toggle =
+    props.detent === 'half' ? (
+      <button
+        type="button"
+        className="target-sheet-toggle"
+        aria-label={KO.objectSheet.expand}
+        onClick={() => props.onDetent('full')}
+      >
+        <Icon id="expand" size={24} />
+      </button>
+    ) : (
+      <button
+        type="button"
+        className="target-sheet-toggle"
+        aria-label={KO.objectSheet.collapse}
+        onClick={() => props.onDetent('half')}
+      >
+        <Icon id="collapse" size={24} />
+      </button>
+    );
+  const close = (
+    <button type="button" className="target-sheet-close" aria-label={KO.app.close} onClick={props.onClose}>
+      <Icon id="close" size={24} />
+    </button>
+  );
+  return (
+    <div data-sheet="target" data-target-kind="room" className={`target-sheet detent-${props.detent}`}>
+      <div className="target-sheet-header">
+        <span className="target-sheet-icon">
+          <Icon id="room" size={24} />
+        </span>
+        <span className="target-sheet-title">{KO.roomSheet.title}</span>
+        <span className="target-sheet-state">{KO.roomStatus[model.status]}</span>
+        {toggle}
+        {close}
+      </div>
+      <div className="target-sheet-values">
+        <div className="target-sheet-row">
+          <span className="target-sheet-row-label">{KO.roomSheet.temperature}</span>
+          <span className={`target-sheet-row-value${bandClass}`}>
+            {formatTemplate(KO.templates.celsius, { t: Math.round(model.tempC) })}
+          </span>
+        </div>
+        <div className="target-sheet-row">
+          <span className="target-sheet-row-label">{KO.roomSheet.size}</span>
+          <span className="target-sheet-row-value">{formatTemplate(KO.templates.tileCount, { n: model.tileCount })}</span>
+        </div>
+        <div className="target-sheet-row">
+          <span className="target-sheet-row-label">{KO.roomSheet.insulation}</span>
+          <span className="target-sheet-row-value">
+            {KO.roomSheet.exposed} {model.exposedEdges} · {KO.roomSheet.insulated} {model.insulatedEdges} ·{' '}
+            {KO.roomSheet.doors} {model.doorEdges}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function TargetSheet(props: {
   readonly world: WorldState;
@@ -18,6 +280,7 @@ export function TargetSheet(props: {
   readonly followId: ColonistId | null;
   readonly onDetent: (d: SheetDetent) => void;
   readonly onObjectAction: (model: ObjectSheetModel, action: ObjectSheetAction) => void;
+  readonly onBuildingAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
   readonly onClose: () => void;
 }): React.JSX.Element | null {
   const detent = props.detent;
@@ -56,7 +319,7 @@ export function TargetSheet(props: {
     const color = PALETTE.colonist[index % PALETTE.colonist.length] ?? PALETTE.colonist[0];
     const stateText = `${KO.lifeStates[props.world.lifeById[id] ?? 'active']} · ${KO.activities[colonistActivity(props.world.jobById[id] ?? null)]}`;
     return (
-      <div data-sheet="target" className={`target-sheet detent-${detent}`}>
+      <div data-sheet="target" data-target-kind="colonist" className={`target-sheet detent-${detent}`}>
         <div className="target-sheet-header">
           <span className="target-sheet-icon" style={{ color }}>
             <Icon id="colonist" size={24} />
@@ -82,10 +345,24 @@ export function TargetSheet(props: {
     );
   }
 
+  if (props.target.kind === 'building') {
+    const model = buildingSheetModel(props.world, props.target.id, props.config);
+    if (model === null) return null;
+    return (
+      <BuildingSheet model={model} detent={detent} onDetent={props.onDetent} onAction={props.onBuildingAction} onClose={props.onClose} />
+    );
+  }
+
+  if (props.target.kind === 'room') {
+    const model = roomSheetModel(props.world, props.target.roomId, props.config);
+    if (model === null) return null;
+    return <RoomSheet model={model} detent={detent} onDetent={props.onDetent} onClose={props.onClose} />;
+  }
+
   const model = objectSheetModel(props.world, props.target.tile, props.config);
   if (model === null) return null;
   return (
-    <div data-sheet="target" className={`target-sheet detent-${detent}`}>
+    <div data-sheet="target" data-target-kind="object" className={`target-sheet detent-${detent}`}>
       <div className="target-sheet-header">
         <span className="target-sheet-icon">
           <Icon id={model.designation} size={24} />

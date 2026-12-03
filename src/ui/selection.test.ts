@@ -37,7 +37,7 @@ const tileOfObject = (id: string): TilePos => {
 describe('tool registry', () => {
   it('9 tools; build tray = wall/door/floor/roof/cancel; designate tray = mine/chop/deconstruct/demolish/cancel', () => {
     expect(Object.keys(TOOL_SPECS).sort()).toEqual([...TOOL_IDS].sort());
-    expect(toolsForMode('build')).toEqual(['wall', 'door', 'floor', 'roof', 'cancel']);
+    expect(toolsForMode('build')).toEqual(['wall', 'door', 'floor', 'roof', 'wire', 'cancel']);
     expect(toolsForMode('designate')).toEqual(['mine', 'chop', 'deconstruct', 'demolish', 'cancel']);
     expect(toolsForMode('select')).toEqual([]);
   });

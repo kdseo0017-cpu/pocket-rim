@@ -22,6 +22,9 @@
   2. `./scripts/worker.sh "$TASK"`를 실행한다 (`WORKER_MODEL=...`로 모델 전환). 로그는 지시서 옆 `<task>.log`, `<task>.verify.log`, `<task>.protected.diff`에 남는다.
   3. **서로 다른 폴더를 다루는 독립 태스크는 병렬 실행(`&` + `wait`)한다.** 단, 병렬 실행 시 서로의 미완성 테스트에 걸리지 않게 각 워커에 `WORKER_VERIFY_CMD="npx vitest run <해당 도메인 test>"`를 주고, `wait` 직후 Claude가 전체 `npm test && npm run typecheck`를 1회 실행한다.
   4. **종료코드 0 + 검수 규칙 통과**해야 완료다. 실패 시 실패 핵심만 지시서에 반영해 재위임한다.
+- **2단계 `/clear` 권장 규칙 (5시간 할당량 절감):** 멀티 도메인·UI 통합 같은 대형 PR은 한 세션에 끝내지 않고 2단계로 나눈다.
+  - **1단계:** 명세(`docs/spec/`), 타입 계약(`types.ts`·`types/`), 설정(`src/data/`), 테스트(`*.test.ts`·`testHelpers.ts`)를 작성·커밋한 뒤 사용자에게 `/clear`를 안내한다.
+  - **2단계:** 새 세션에서 같은 브랜치를 이어받아 워커 병렬 실행·검수·브라우저 감사(`viewport-audit`)·PR 생성을 완료한다.
 
 ## 실패의 정의와 직접 개입 규칙
 
@@ -71,11 +74,14 @@
 ## 디렉터리
 
 ```
+.claudeignore        거대 세이브 픽스처(src/sim/world/fixtures/*.json)·dist/·*.map 탐색 제외
 docs/ARCHITECTURE.md 기술 아키텍처·업계 표준 패턴·독립 검수 기준 (보호)
 docs/UX_V1.md        UX v1 확정 IA(§A)·주차별 반영 계획 상태표(§B)
 docs/spec/           도메인별 구현 명세 SSOT (보호)
+docs/spec/archive/   완료 OQ 상세 기록 아카이브(OPEN_QUESTIONS_RESOLVED.md, 보호)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
-src/sim/<domain>/    types.ts (Claude, 보호), *.test.ts (Claude, 보호), 구현 (워커)
+src/sim/<domain>/    types.ts·types/ (Claude, 보호), *.test.ts·testHelpers.ts (Claude, 보호), 구현 (워커)
+src/app/hooks/       App.tsx 상태·핸들러 커스텀 훅(세션·선택·세이브 슬롯)
 scripts/worker.sh    DeepSeek 워커 실행기 (보호)
 .github/workflows/   CI (보호)
 ```
@@ -103,16 +109,16 @@ TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
 ### 주요 환경변수
 
 - `WORKER_TIMEOUT` (기본 240초): 소요 시간이 타임아웃의 **75% 이상**이면 경고가 출력된다. 경고가 나오면 다음 태스크는 **파일 단위/함수 그룹 단위로 분할**한다.
-- `WORKER_VERIFY_CMD` (기본 `npm test && npm run typecheck`), `WORKER_PROTECTED` (보호 pathspec 목록 교체), `WORKER_MODEL`.
+- `WORKER_VERIFY_CMD` (기본 `npm test && npm run typecheck`), `WORKER_PROTECTED` (보호 pathspec 목록 교체), `WORKER_MODEL`, `WORKER_START_STAGGER` (병렬 워커 기동 시차, 기본 2초).
 
 ## 워커 지시서 필수 항목
 
 워커는 저장소 맥락을 거의 모른다. 필요한 타입 정의와 스펙 요약을 지시서 안에 직접 적는다.
 
 1. 생성·수정할 **정확한 파일 경로**
-2. 지켜야 할 **인터페이스/시그니처** (`types.ts`의 어떤 타입을 쓰는지) 및 관련 `docs/ARCHITECTURE.md` 규약(`ARCH-xx`)
+2. 지켜야 할 **인터페이스/시그니처** (`types.ts`·`types/`의 어떤 타입을 쓰는지) 및 관련 `docs/ARCHITECTURE.md` 규약(`ARCH-xx`)
 3. **관련 명세:** 관련 `docs/spec/<domain>.md`의 **규칙 ID와 본문 발췌**를 첨부한다 (워커는 `docs/`를 읽지 않는다고 가정하고 지시서에 직접 붙인다). `⚠ 미결`(`OPEN_QUESTIONS`) 규칙은 구현 대상에 넣지 않는다.
-4. **수정 금지 파일**: "테스트 파일, `types.ts`, `src/data/`, `docs/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
+4. **수정 금지 파일**: "테스트 파일(`*.test.ts`, `testHelpers.ts`), `types.ts`·`types/`, `src/data/`, `docs/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
 5. **검증 명령**: `npm test && npm run typecheck`
 6. **아래 문장을 그대로 포함한다:**
    > If a test looks inconsistent with the spec in this task or in `types.ts`, do NOT add rules, special cases, or conditions to make it pass. Stop and report which test and why in your final message.

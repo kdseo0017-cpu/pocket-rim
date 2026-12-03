@@ -329,9 +329,11 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
       const r = api.eatFood(needs({ hunger: 50 }), kind, 'feast', 0, category(kind), rt);
       expect(r.wellFedGranted, kind).toBe(false);
     }
+    // hunger chosen so the cooked meal overflows by exactly minOverflow (20 + 80 = 100 would overflow by 0)
+    const hunger = 100 - cfg.nutrition.fineMeal + cfg.wellFed.minOverflow;
     for (const policy of ['standard', 'ration'] as const) {
-      const r = api.eatFood(needs({ hunger: 20 }), 'fineMeal', policy, 0, 'cookedMeal', rt);
-      expect(r.overflow).toBeGreaterThanOrEqual(cfg.wellFed.minOverflow);
+      const r = api.eatFood(needs({ hunger }), 'fineMeal', policy, 0, 'cookedMeal', rt);
+      expect(r.overflow).toBe(cfg.wellFed.minOverflow);
       expect(r.wellFedGranted, policy).toBe(false);
     }
   });

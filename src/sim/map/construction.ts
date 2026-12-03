@@ -403,6 +403,11 @@ export function completeHarvest(
   const designations: Record<DesignationKey, Designation> = { ...map.designations };
   delete designations[key];
 
+  // MAP-26 (W2-2, FOOD-20): forage only clears the designation — the bush stays, no yields, no flag changes.
+  if (designation.kind === 'forage') {
+    return { map: { ...map, designations }, yields: {} };
+  }
+
   if (designation.kind === 'demolish') {
     const building = getBuildingAt(map, index);
     if (building !== null) {

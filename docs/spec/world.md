@@ -109,7 +109,7 @@
 
 ### 4-4. 이동
 
-- **`WLD-30` 이동 속도** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과.
+- **`WLD-30` 이동 속도** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과. **W2-2:** 영양실조 단계의 이동 %(`NDS-42`, `getNeedsEffects().moveSpeedPct`)를 곱한다: `v × (1 + moveSpeedPct / 100)`(`ARCH-11` 파생 — `needs.md` §2 소비처 표).
   - 출처: `OQ-109`(2026-11-30), `HLT-25`, `MAP-31` · 상태: 구현 (`getMoveSpeed`)
 - **`WLD-30` 빗물 감속 (W2-1)** — 비가 오는 동안(`TMP-02` `isRaining`) 다음 웨이포인트 타일에 지붕이 없는 단계는 `weather.rain.outdoorMoveMultiplier` `[T 0.9]`배 속도로 이동한다. 다음 웨이포인트 타일에 지붕(`map.structures.roof[i]`)이 있으면 감속 없음.
   - 출처: `OQ-110`(2026-11-30 결정: 야외 이동 −10%), `해석(W2-1)`(다음 웨이포인트 타일 지붕 판정) · 상태: 구현 (`runColonistActions`)

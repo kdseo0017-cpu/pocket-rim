@@ -10,14 +10,14 @@ import { centerOn, createCamera, interpolateColonistPositions, setZoomPreset as 
 import type { CameraState, DragMode, OverlayState, Viewport } from '../render';
 import { getBuildingAt } from '../sim/map';
 import { createWorld } from '../sim/world';
-import type { TilePos } from '../sim/map/types';
+import type { BuildingKindId, Rotation, TilePos } from '../sim/map/types';
 import type { ColonistId, SimCommand, Vec2, WorldState } from '../sim/world/types';
 import { SaveError, createSaveSlots, exportFileName, exportSaveJson, importSaveJson } from '../save';
 import type { SaveSlots, SlotRef, SlotSummary } from '../save';
 import { nextSpeed, pickColonist, previewCost } from '../ui/hudModel';
 import { escapeAction } from '../ui/escape';
 import { hubCloseCommands, hubOpenCommands } from '../ui/hub';
-import { buildingSheetCommands, powerLensOverlay, tempLensOverlay } from '../ui/powerTemp';
+import { buildingSheetCommands, facilityLens, facilityPreview, nextRotation, powerLensOverlay, tempLensOverlay } from '../ui/powerTemp';
 import { objectSheetCommands, objectSheetModel, viewTap } from '../ui/targets';
 import { KO } from '../ui/i18n/ko';
 import { Icon } from '../ui/Icon';
@@ -32,6 +32,7 @@ import { DeveloperPanel } from '../ui/hub/DeveloperPanel';
 import { Hub } from '../ui/hub/Hub';
 import { SavePanel } from '../ui/hub/SavePanel';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
+import { FacilitySheet } from '../ui/sheets/FacilitySheet';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from '../ui/selection';
 import { TOOL_SPECS, toolsForMode } from '../ui/tools';
 import type {
@@ -105,6 +106,12 @@ export function App(): React.JSX.Element {
 
   const [mode, setMode] = useState<ModeId>('select');
   const [tool, setTool] = useState<ToolId | null>(null);
+  const [facility, setFacility] = useState<{
+    readonly kind: BuildingKindId;
+    readonly rotation: Rotation;
+    readonly anchor: TilePos | null;
+  } | null>(null);
+  const [facilitySheetOpen, setFacilitySheetOpen] = useState(false);
   const [selection, setSelection] = useState<TilePos[]>([]);
   const [dragRect, setDragRect] = useState<{ readonly a: TilePos; readonly b: TilePos } | null>(null);
   const [target, setTarget] = useState<TargetRef | null>(null);
@@ -143,6 +150,15 @@ export function App(): React.JSX.Element {
   );
   const validTiles = useMemo(() => preview.filter((p) => p.valid), [preview]);
 
+  const facilityModel = useMemo(
+    () =>
+      facility !== null && facility.anchor !== null
+        ? facilityPreview(world, facility.kind, facility.anchor, facility.rotation, SIM_CONFIG)
+        : null,
+    [world, facility],
+  );
+  const facilityValid = facilityModel?.valid ?? false;
+
   const selectedColonist = target?.kind === 'colonist' ? target.id : null;
   const shownLens = previewLens ?? activeLens;
   const gameHour = Math.floor(world.tick / SIM_CONFIG.world.ticksPerGameHour);
@@ -154,7 +170,15 @@ export function App(): React.JSX.Element {
     if (shownLens === 'temp') return tempLensOverlay(world, SIM_CONFIG);
     return null;
   }, [shownLens, worldMap, worldClimate, worldPowerGrid, gameHour]);
-  overlayRef.current = { preview, selectedColonistId: selectedColonist, lens: lensOverlay, embedSides: null };
+  overlayRef.current = {
+    preview: tool !== null ? preview : (facilityModel?.tiles ?? []),
+    selectedColonistId: selectedColonist,
+    lens: lensOverlay,
+    embedSides:
+      facilityModel !== null && (facilityModel.front !== null || facilityModel.back !== null)
+        ? { front: facilityModel.front, back: facilityModel.back }
+        : null,
+  };
 
   const dragMode: DragMode = mode !== 'select' && tool !== null ? 'select' : 'pan';
   const canUndo = world.map.lastPlacement.length > 0;
@@ -172,12 +196,49 @@ export function App(): React.JSX.Element {
     setTarget(null);
     setFollowId(null);
     setLensOpen(false);
+    setFacility(null);
+    setFacilitySheetOpen(false);
   };
 
   const handleTool = (t: ToolId): void => {
     setTool(t);
     setSelection([]);
     setDragRect(null);
+    setFacility(null);
+    setFacilitySheetOpen(false);
+  };
+
+  /** Catalog tile: close the sheet, clear the structure tool and start facility placement with auto lens. */
+  const handleFacilityPick = (kind: BuildingKindId): void => {
+    setFacilitySheetOpen(false);
+    setTool(null);
+    setSelection([]);
+    setDragRect(null);
+    setFacility({ kind, rotation: 0, anchor: null });
+    const lens = facilityLens(kind, VIEW_CONFIG);
+    if (lens !== null) setActiveLens(lens);
+  };
+
+  const handleFacilityRotate = (): void => {
+    setFacility((prev) =>
+      prev === null ? prev : { ...prev, rotation: nextRotation(prev.kind, prev.rotation, SIM_CONFIG) },
+    );
+  };
+
+  const handleFacilityConfirm = (): void => {
+    if (facility === null || facility.anchor === null || !facilityValid) return;
+    runtime.dispatch({
+      type: 'placeBuilding',
+      building: facility.kind,
+      x: facility.anchor.x,
+      y: facility.anchor.y,
+      rotation: facility.rotation,
+    });
+    setFacility({ ...facility, anchor: null });
+  };
+
+  const handleFacilityClear = (): void => {
+    setFacility((prev) => (prev === null ? prev : { ...prev, anchor: null }));
   };
 
   const handleConfirm = (): void => {
@@ -246,6 +307,10 @@ export function App(): React.JSX.Element {
   const handleTap = (point: Vec2, tile: TilePos | null): void => {
     setLensOpen(false);
     if (mode !== 'select') {
+      if (facility !== null) {
+        if (tile !== null) setFacility({ ...facility, anchor: tile });
+        return;
+      }
       if (tool !== null && tile !== null) setSelection((prev) => toggleTile(prev, tile));
       return;
     }
@@ -367,6 +432,22 @@ export function App(): React.JSX.Element {
   };
 
   const runEscape = (): void => {
+    // UX-07 facility cascade (extends escape.ts without changing its existing cases):
+    // the catalog sheet closes first, then the anchor, then the placement, then the mode.
+    if (!hubOpen && !lensOpen && dragRect === null) {
+      if (facilitySheetOpen) {
+        setFacilitySheetOpen(false);
+        return;
+      }
+      if (facility !== null) {
+        if (facility.anchor !== null) {
+          setFacility({ ...facility, anchor: null });
+        } else {
+          setFacility(null);
+        }
+        return;
+      }
+    }
     const action = escapeAction({
       hubOpen,
       lensOpen,
@@ -421,6 +502,8 @@ export function App(): React.JSX.Element {
     setDragRect(null);
     setTarget(null);
     setFollowId(null);
+    setFacility(null);
+    setFacilitySheetOpen(false);
   };
 
   /** A world replacement while the hub is open must keep the hub paused (UX-13). */
@@ -594,7 +677,13 @@ export function App(): React.JSX.Element {
       ) : (
         <ResourceBar
           world={world}
-          cost={tool !== null ? previewCost(tool, validTiles.length, SIM_CONFIG) : {}}
+          cost={
+            tool !== null
+              ? previewCost(tool, validTiles.length, SIM_CONFIG)
+              : facility !== null && facility.anchor !== null && facilityValid
+                ? SIM_CONFIG.build.buildings[facility.kind].cost
+                : {}
+          }
           view={VIEW_CONFIG}
         />
       )}
@@ -627,14 +716,25 @@ export function App(): React.JSX.Element {
         mode={mode}
         tool={tool}
         onTool={handleTool}
-        selectionCount={effectiveTiles.length}
-        validCount={validTiles.length}
-        onConfirm={handleConfirm}
-        onClear={handleClear}
+        selectionCount={facility !== null ? (facility.anchor !== null ? 1 : 0) : effectiveTiles.length}
+        validCount={facility !== null ? (facilityValid ? 1 : 0) : validTiles.length}
+        onConfirm={facility !== null ? handleFacilityConfirm : handleConfirm}
+        onClear={facility !== null ? handleFacilityClear : handleClear}
         canUndo={canUndo}
         onUndo={handleUndo}
+        facilitySelected={facility !== null}
+        onFacility={() => setFacilitySheetOpen(true)}
+        onRotate={handleFacilityRotate}
         longPressMs={VIEW_CONFIG.longPressMs}
       />
+      {mode === 'build' && facilitySheetOpen ? (
+        <FacilitySheet
+          view={VIEW_CONFIG}
+          onPick={handleFacilityPick}
+          onClose={() => setFacilitySheetOpen(false)}
+          longPressMs={VIEW_CONFIG.longPressMs}
+        />
+      ) : null}
       {mode === 'select' && target !== null ? (
         <TargetSheet
           world={world}

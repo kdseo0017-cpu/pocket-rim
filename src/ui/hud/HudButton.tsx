@@ -16,6 +16,7 @@ export function HudButton(props: {
   readonly tone?: HudButtonTone;
   readonly tooltipSide: TooltipAnchor;
   readonly longPressMs: number;
+  readonly className?: string;
 }): React.JSX.Element {
   const [showTip, setShowTip] = useState(false);
   const { consumeLongPress, ...pressHandlers } = useLongPress(
@@ -24,7 +25,8 @@ export function HudButton(props: {
     () => setShowTip(false),
   );
   const tone = props.tone ?? 'default';
-  const className = `hud-button tone-${tone}${props.active === true ? ' active' : ''}`;
+  const extra = props.className === undefined ? '' : ` ${props.className}`;
+  const className = `hud-button tone-${tone}${props.active === true ? ' active' : ''}${extra}`;
   return (
     <button
       type="button"

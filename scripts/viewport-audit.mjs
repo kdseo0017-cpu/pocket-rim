@@ -39,6 +39,9 @@
  *     sheet with its X button also stops following (same as ESC / empty ground / roster re-tap)
  *   - simple right click closes the sheet; right drag pans in build mode without painting tiles
  *   - lens bar presets switch the zoom preset (active state) and close the bar
+ *   - W2-1: lens toggles (power / temp, after the presets) light one lens at a time and close the bar; the [설비]
+ *     tray button opens the facility catalog half-sheet; picking a living / temp facility auto-lights the temp lens
+ *     and placing it shows [회전]
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
  *   - tapping a natural object (view state, nothing selected) opens the object sheet; its verb designates and closes it
  *   - rotate hint: shown for a coarse-pointer portrait phone, never for a fine-pointer portrait desktop window
@@ -230,6 +233,11 @@ const SEL = {
   targetSheet: '[data-sheet="target"]',
   sheetClose: '[data-sheet="target"] .target-sheet-close',
   hubSheet: '[data-sheet="hub"]',
+  lensPower: '.hud-lens-bar [data-hud-button] >> nth=3',
+  lensTemp: '.hud-lens-bar [data-hud-button] >> nth=4',
+  facility: '.tool-tray .tool-facility',
+  rotate: '.tool-tray .tool-rotate',
+  facilitySheet: '[data-sheet="facility"]',
 };
 
 async function newPage(browser, vp, options = {}) {
@@ -370,6 +378,18 @@ async function measureStates(browser, vp, insets, scale) {
   await snap('lens', true);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
+  // W2-1 lenses (UX-04): the power / temp toggles close the bar and keep their lens lit.
+  for (const [sel, name] of [[SEL.lensPower, 'lens-power'], [SEL.lensTemp, 'lens-temp']]) {
+    await page.locator(SEL.lens).click();
+    await page.waitForTimeout(150);
+    await page.locator(sel).click();
+    await page.waitForTimeout(250);
+    await snap(name, true);
+  }
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lensTemp).click(); // toggle off
+  await page.waitForTimeout(150);
   // Object sheet.
   const obj = await openObjectSheet(page);
   if (obj.found) await snap('object-sheet', true);
@@ -386,6 +406,21 @@ async function measureStates(browser, vp, insets, scale) {
   );
   await page.waitForTimeout(300);
   await snap('build-selection', true);
+  // W2-1 facility catalog half-sheet (UX-07) and a cooler placement with [회전] + embedded sides.
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.locator(SEL.facility).click();
+  await page.waitForSelector(SEL.facilitySheet);
+  await page.waitForTimeout(250);
+  await snap('facility-catalog', true);
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="cooler"]`).click();
+  await page.waitForTimeout(200);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.waitForTimeout(250);
+  await snap('facility-placement', true);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
   // Command mode.
   await page.locator(SEL.command).click();
   await page.waitForTimeout(250);
@@ -565,6 +600,54 @@ async function interactionChecks(browser, vp) {
   await page.keyboard.press('Escape');
   out.lensPresets = { barClosed, strategicActive, baseActive, pass: barClosed && strategicActive && baseActive };
 
+  // W2-1 lens toggles: one lens at a time, the bar closes, a second tap turns it off.
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lensPower).click();
+  await page.waitForTimeout(150);
+  const lensBarClosed = (await count(page, '.hud-lens-bar')) === 0;
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const powerOn = await pressed(page, SEL.lensPower);
+  await page.locator(SEL.lensTemp).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const tempOnly = (await pressed(page, SEL.lensTemp)) && !(await pressed(page, SEL.lensPower));
+  await page.locator(SEL.lensTemp).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const allOff = !(await pressed(page, SEL.lensTemp)) && !(await pressed(page, SEL.lensPower));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  out.lensToggles = { lensBarClosed, powerOn, tempOnly, allOff, pass: lensBarClosed && powerOn && tempOnly && allOff };
+
+  // W2-1 facility flow: [설비] opens the catalog, a living / temp facility lights the temp lens, placing shows [회전].
+  await page.locator(SEL.build).click();
+  await page.waitForTimeout(200);
+  await page.locator(SEL.facility).click();
+  await page.waitForTimeout(250);
+  const catalogOpen = (await count(page, SEL.facilitySheet)) > 0;
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="heater"]`).click();
+  await page.waitForTimeout(200);
+  const catalogClosed = (await count(page, SEL.facilitySheet)) === 0;
+  const fbox = await canvasBox(page);
+  await page.mouse.click(fbox.x + fbox.width * 0.5, fbox.y + fbox.height * 0.5);
+  await page.waitForTimeout(250);
+  const rotateShown = (await count(page, SEL.rotate)) > 0;
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const autoTempLens = await pressed(page, SEL.lensTemp);
+  if (autoTempLens) await page.locator(SEL.lensTemp).click();
+  else await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  out.facilityFlow = { catalogOpen, catalogClosed, rotateShown, autoTempLens, pass: catalogOpen && catalogClosed && rotateShown && autoTempLens };
+
   // Speed gear 1 -> 3 -> 6 -> 12 -> 1 and its tooltip text; speed tap while paused keeps the pause (OQ-114).
   const speedLabels = [await label(page, SEL.speed)];
   for (let i = 0; i < 4; i++) {
@@ -703,6 +786,8 @@ async function interactionChecks(browser, vp) {
     out.spaceDragPan,
     out.dragReleasedOutsideMap,
     out.lensPresets,
+    out.lensToggles,
+    out.facilityFlow,
     out.speedGear,
     out.hub,
     out.roster,

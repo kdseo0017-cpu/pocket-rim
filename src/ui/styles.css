@@ -299,11 +299,16 @@ textarea {
   transform: translateX(-50%);
   display: flex;
   flex-direction: row;
-  gap: 4px;
-  padding: 3px;
+  gap: 2px;
+  padding: 2px;
   max-width: calc(100vw - 2 * (max(var(--safe-left), var(--safe-right)) + 120px));
   overflow: visible;
   touch-action: pan-x pan-y;
+}
+
+.tool-tray .hud-button {
+  width: 44px;
+  height: 44px;
 }
 
 .hud-button {

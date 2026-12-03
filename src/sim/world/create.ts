@@ -2,7 +2,9 @@ import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
 import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
+import { computePowerGrid } from '../power';
 import { createRngStreams, nextInt } from '../rng';
+import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
 import type {
   ColonistId,
   ColonistSpawnSpec,
@@ -34,6 +36,17 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     dirtyFlags: cleanFlags,
   };
   const nav = buildNav(map, config);
+  const powerGrid = computePowerGrid(map, config.build, config.power);
+  const weather = { rain: null, anomaly: null } as const;
+  const climate = {
+    weather,
+    roomTemps: inheritRoomTemperatures(
+      map,
+      {},
+      map,
+      outdoorTemperature(0, weather, config.world, config.temp, config.weather),
+    ),
+  };
 
   let world: WorldState = {
     seed: seed >>> 0,
@@ -60,6 +73,8 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     reservations: {},
     nextEventSeq: 1,
     eventLog: [],
+    powerGrid,
+    climate,
   };
 
   for (let index = 0; index < config.world.colonistCount; index++) {

@@ -6,20 +6,22 @@
  */
 
 import type { SimEvent, WorldConfig } from './types';
+import { EVENT_LOG_EXCLUDED_KINDS } from './types';
 
-/** WLD-19. Append + prune for the stage-6 tick; returns the same array when nothing is added or removed. */
+/** WLD-19. Append the milestone events + prune for the stage-6 tick; returns the same array when nothing changes. */
 export function appendEventLog(
   log: readonly SimEvent[],
   events: readonly SimEvent[],
   tick: number,
   config: WorldConfig,
 ): readonly SimEvent[] {
+  const kept = events.filter((event) => !EVENT_LOG_EXCLUDED_KINDS.includes(event.kind));
   const maxAge = config.eventLog.maxAgeHours * config.ticksPerGameHour;
-  const combined = events.length > 0 ? [...log, ...events] : log;
+  const combined = kept.length > 0 ? [...log, ...kept] : log;
   const aged = combined.filter((event) => tick - event.tick < maxAge);
-  const kept =
+  const pruned =
     aged.length > config.eventLog.maxEntries ? aged.slice(aged.length - config.eventLog.maxEntries) : aged;
 
-  if (events.length === 0 && kept.length === combined.length) return log;
-  return kept;
+  if (kept.length === 0 && pruned.length === combined.length) return log;
+  return pruned;
 }

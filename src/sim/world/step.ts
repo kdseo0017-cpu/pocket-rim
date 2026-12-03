@@ -2,10 +2,23 @@ import { advanceHealth, getBleedRatePerHour } from '../health';
 import type { HealthState } from '../health/types';
 import { computeRooms } from '../map';
 import type { MapState } from '../map/types';
+import { toTilePos } from '../map';
+import { computePowerGrid, readPowerSlots, runPowerHour } from '../power';
+import {
+  advanceWeatherHour,
+  findFormedRooms,
+  inheritRoomTemperatures,
+  isRaining,
+  outdoorTemperature,
+  runColonistTemperatureHour,
+  runTemperatureHour,
+} from '../temp';
 import { runColonistActions } from './actions';
+import { getGameTime } from './calendar';
 import { applyCommands } from './commands';
-import { buildNav } from './create';
+import { buildNav, getColonistTile } from './create';
 import { appendEventLog } from './events';
+import { isHourlyDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import type {
   ColonistId,
@@ -62,11 +75,13 @@ function refreshLifeStates(
     if (life !== previous) {
       result = { ...result, lifeById: { ...result.lifeById, [colonistId]: life } };
       if (life === 'dead') {
+        const causes = status.deathCauses;
+        const temperature = causes.includes('hypothermia') || causes.includes('heatstroke');
         events.push({
           tick,
           kind: 'colonistDied',
-          causeKey: 'injury',
-          payload: { colonistId, causes: status.deathCauses },
+          causeKey: temperature ? 'temp' : 'injury',
+          payload: { colonistId, causes },
         });
       } else if (life === 'incapacitated') {
         events.push({
@@ -93,8 +108,24 @@ function hasDirtyCache(map: MapState): boolean {
   return flags.nav || flags.room || flags.power;
 }
 
+/** Smallest tile index of every room in a MAP-40 snapshot. */
+function smallestTileByRoom(roomIdByTile: Readonly<Int32Array>): Record<number, number> {
+  const smallest: Record<number, number> = {};
+  for (let tile = 0; tile < roomIdByTile.length; tile++) {
+    const id = roomIdByTile[tile] ?? -1;
+    if (id < 0) continue;
+    if (smallest[id] === undefined) smallest[id] = tile;
+  }
+  return smallest;
+}
+
 /** WLD-70/72: recompute only the derived caches whose dirty flag is on, then clear every flag. */
-function rebuildDerivedCaches(world: WorldState, config: SimConfig): WorldState {
+function rebuildDerivedCaches(
+  world: WorldState,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
   if (!hasDirtyCache(world.map)) return world;
 
   const flags = world.map.dirtyFlags;
@@ -103,12 +134,128 @@ function rebuildDerivedCaches(world: WorldState, config: SimConfig): WorldState 
     dirtyFlags: { nav: false, room: false, power: false },
   };
   let nav = world.nav;
+  let powerGrid = world.powerGrid;
+  let climate = world.climate;
 
-  if (flags.room) map = { ...map, ...computeRooms(map, config.map, config.build) };
+  if (flags.room) {
+    const prev = { roomIdByTile: world.map.roomIdByTile, rooms: world.map.rooms };
+    const next = computeRooms(map, config.map, config.build);
+    map = { ...map, ...next };
+    const outdoor = outdoorTemperature(tick, climate.weather, config.world, config.temp, config.weather);
+    climate = {
+      ...climate,
+      roomTemps: inheritRoomTemperatures(prev, climate.roomTemps, next, outdoor),
+    };
+    const smallest = smallestTileByRoom(next.roomIdByTile);
+    for (const room of findFormedRooms(prev, next)) {
+      const tile = smallest[room.id];
+      if (tile === undefined) continue;
+      const pos = toTilePos(map.width, tile);
+      events.push({
+        tick,
+        kind: 'roomFormed',
+        causeKey: 'labor',
+        payload: { roomId: room.id, tileCount: room.tileCount, x: pos.x, y: pos.y },
+      });
+    }
+  }
   if (flags.nav) nav = buildNav(map, config);
-  // flags.power has no derived cache in W2-0; W2-1 rebuilds the power grid here.
+  if (flags.power) powerGrid = computePowerGrid(map, config.build, config.power);
 
-  return { ...world, map, nav };
+  return { ...world, map, nav, powerGrid, climate };
+}
+
+/** WLD-17 power bucket: one hourly balance on the current map / grid. */
+function runPowerBucket(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
+  const result = runPowerHour(
+    {
+      map: world.map,
+      grid: world.powerGrid,
+      tick,
+      hourOfDay: getGameTime(tick, config.world).hour,
+      raining: isRaining(world.climate.weather, tick),
+      ticksPerGameHour: config.world.ticksPerGameHour,
+    },
+    { power: config.power, build: config.build, rain: config.weather.rain },
+  );
+
+  const withBuildings =
+    result.buildingsById === world.map.buildingsById
+      ? world
+      : { ...world, map: { ...world.map, buildingsById: result.buildingsById } };
+  for (const draft of result.events) {
+    events.push({ tick, ...draft, causeKey: 'power' });
+  }
+  return withBuildings;
+}
+
+/** WLD-17 temp bucket: weather, indoor room temperatures, then colonist temperature illness. */
+function runTempBucket(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
+  const ticksPerGameHour = config.world.ticksPerGameHour;
+  const weatherHour = advanceWeatherHour(
+    world.climate.weather,
+    tick,
+    world.rng.storyteller,
+    ticksPerGameHour,
+    config.weather,
+  );
+  for (const draft of weatherHour.events) {
+    events.push({ tick, ...draft, causeKey: 'temp' });
+  }
+  const rng =
+    weatherHour.rng === world.rng.storyteller ? world.rng : { ...world.rng, storyteller: weatherHour.rng };
+
+  const outdoor = outdoorTemperature(
+    tick,
+    weatherHour.weather,
+    config.world,
+    config.temp,
+    config.weather,
+  );
+  const runningDeviceIds = Object.values(world.map.buildingsById)
+    .filter((building) => {
+      if (
+        config.temp.heaters[building.kind] === undefined &&
+        config.temp.coolers[building.kind] === undefined
+      ) {
+        return false;
+      }
+      const slots = readPowerSlots(building, config.power);
+      return building.enabled && slots.powered && !slots.broken;
+    })
+    .map((building) => building.id)
+    .sort((a, b) => a - b);
+
+  const roomTemps = runTemperatureHour(
+    {
+      map: world.map,
+      roomTemps: world.climate.roomTemps,
+      outdoorTemp: outdoor,
+      runningDeviceIds,
+    },
+    { temp: config.temp, build: config.build },
+  );
+
+  const entries = [];
+  for (const colonistId of world.colonistIds) {
+    if ((world.lifeById[colonistId] ?? 'active') === 'dead') continue;
+    const health = world.healthById[colonistId];
+    if (health === undefined) continue;
+    entries.push({ colonistId, tile: getColonistTile(world, colonistId), health });
+  }
+  const illnessHour = runColonistTemperatureHour(entries, world.map, roomTemps, outdoor, config.temp);
+  for (const draft of illnessHour.events) {
+    events.push({ tick, ...draft, causeKey: 'temp' });
+  }
+
+  let healthById = world.healthById;
+  if (illnessHour.updates.length > 0) {
+    const copy = { ...world.healthById };
+    for (const update of illnessHour.updates) copy[update.colonistId] = update.health;
+    healthById = copy;
+  }
+
+  return { ...world, rng, climate: { weather: weatherHour.weather, roomTemps }, healthById };
 }
 
 function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
@@ -116,8 +263,14 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   const events: SimEventDraft[] = [];
   let result = world;
 
-  // Stage 2 (WLD-70/72): rebuild derived caches after a map change.
-  result = rebuildDerivedCaches(result, config);
+  // Stage 2a (WLD-70/72): rebuild derived caches after a map change.
+  result = rebuildDerivedCaches(result, config, tick, events);
+
+  // Stage 2b (WLD-17): hourly power balance.
+  if (isHourlyDue(tick, 'power', config.world)) result = runPowerBucket(result, config, tick, events);
+
+  // Stage 2c (WLD-17): hourly weather / room / colonist temperatures.
+  if (isHourlyDue(tick, 'temp', config.world)) result = runTempBucket(result, config, tick, events);
 
   // Stage 3 (WLD-41~43).
   result = assignJobs(result, config);
@@ -137,7 +290,7 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   result = refreshLifeStates(result, config, tick, events);
 
   // Stage 6 (WLD-70/72): reflect this tick's map completions before returning.
-  result = rebuildDerivedCaches(result, config);
+  result = rebuildDerivedCaches(result, config, tick, events);
 
   return { world: { ...result, tick: tick + 1 }, events };
 }

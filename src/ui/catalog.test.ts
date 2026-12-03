@@ -36,6 +36,11 @@ const COMMAND_REJECT_REASONS = [
   'invalidTicks',
   'invalidZoneSettings',
   'unknownZone',
+  'unknownBuilding',
+  'notApplicable',
+  'notBroken',
+  'invalidTemperature',
+  'invalidWeather',
 ] as const;
 const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated'] as const;
@@ -52,6 +57,21 @@ const EVENT_KINDS = [
   'itemsStored',
   'colonistIncapacitated',
   'colonistDied',
+  'buildingCompleted',
+  'roomFormed',
+  'zoneCreated',
+  'buildingRepaired',
+  'shelterBatteryLow',
+  'shelterBatteryDepleted',
+  'powerShed',
+  'powerRestored',
+  'generatorOutOfFuel',
+  'generatorOverheatWarning',
+  'generatorOverheated',
+  'batteryLow',
+  'batteryShorted',
+  'weatherChanged',
+  'temperatureIllness',
 ] as const;
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,

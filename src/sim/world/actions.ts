@@ -9,6 +9,7 @@ import {
   getAccessTiles,
   getBlueprintFootprint,
   getBlueprintWork,
+  getBuildingFootprint,
   getDesignationWork,
   getTargetFootprint,
   getTileSpeed,
@@ -19,6 +20,8 @@ import {
 } from '../map';
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
+import { readPowerSlots, writePowerSlots } from '../power';
+import { isRaining } from '../temp';
 import type {
   ColonistId,
   GroundItem,
@@ -86,6 +89,33 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       }
       return [world.map.hatchIndex];
     }
+    case 'refuel': {
+      const building = world.map.buildingsById[job.buildingId];
+      if (building === undefined) return null;
+      if (job.stage === 'toStorage') return [world.map.hatchIndex];
+      const footprint = getBuildingFootprint(
+        world.map,
+        building.kind,
+        toTilePos(world.map.width, building.anchorTile),
+        building.rotation,
+        config.build,
+      );
+      if (footprint === null) return null;
+      return getAccessTiles(world.map, footprint, config.map, config.build);
+    }
+    case 'repair': {
+      const building = world.map.buildingsById[job.buildingId];
+      if (building === undefined || !readPowerSlots(building, config.power).broken) return null;
+      const footprint = getBuildingFootprint(
+        world.map,
+        building.kind,
+        toTilePos(world.map.width, building.anchorTile),
+        building.rotation,
+        config.build,
+      );
+      if (footprint === null) return null;
+      return getAccessTiles(world.map, footprint, config.map, config.build);
+    }
     case 'move':
       return [job.goal];
   }
@@ -95,9 +125,11 @@ function isTravelStage(job: Job): boolean {
   switch (job.kind) {
     case 'harvest':
     case 'build':
+    case 'repair':
       return job.stage === 'travel';
     case 'deliver':
     case 'haul':
+    case 'refuel':
       return true;
     case 'move':
       return true;
@@ -105,7 +137,7 @@ function isTravelStage(job: Job): boolean {
 }
 
 /** WLD-30~33 movement for one tick. */
-function moveAlong(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
+function moveAlong(world: WorldState, colonistId: ColonistId, config: SimConfig, tick: number): WorldState {
   const initialPath = world.movementById[colonistId]?.path ?? [];
   if (initialPath.length === 0) return world;
   const health = world.healthById[colonistId];
@@ -115,7 +147,10 @@ function moveAlong(world: WorldState, colonistId: ColonistId, config: SimConfig)
 
   const status = colonistStatus(health, config);
   const capacities = getCapacities(health, config.health);
-  const tileSpeed = getTileSpeed(world.map, firstTile, config.movement);
+  let tileSpeed = getTileSpeed(world.map, firstTile, config.movement);
+  if (isRaining(world.climate.weather, tick) && (world.map.structures.roof[firstTile] ?? null) === null) {
+    tileSpeed *= config.weather.rain.outdoorMoveMultiplier;
+  }
   let budget = getMoveSpeed(status.painPenalty, capacities, tileSpeed, config.movement);
   if (!(budget > 0)) return world;
 
@@ -194,6 +229,11 @@ function arrive(
       return arriveDeliver(world, colonistId, job, config);
     case 'haul':
       return arriveHaul(world, colonistId, job, config, tick, events);
+    case 'refuel':
+      return arriveRefuel(world, colonistId, job, config);
+    case 'repair':
+      if (job.stage !== 'travel') return world;
+      return setJob(world, colonistId, { ...job, stage: 'work' });
   }
 }
 
@@ -287,6 +327,64 @@ function arriveHaul(
   return result;
 }
 
+/** WLD-55: shelter fuel -> an auto-refuelling generator (mirrors the deliver job). */
+function arriveRefuel(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'refuel' }>,
+  config: SimConfig,
+): WorldState {
+  const building = world.map.buildingsById[job.buildingId];
+  if (building === undefined) return cancelJob(world, colonistId);
+  const spec = config.power.fuelGenerators[building.kind];
+  if (spec === undefined) return cancelJob(world, colonistId);
+
+  if (job.stage === 'toStorage') {
+    const footprint = getBuildingFootprint(
+      world.map,
+      building.kind,
+      toTilePos(world.map.width, building.anchorTile),
+      building.rotation,
+      config.build,
+    );
+    if (footprint === null) return cancelJob(world, colonistId);
+    const goals = getAccessTiles(world.map, footprint, config.map, config.build);
+    const start = tileOf(world, colonistId);
+    const path = findPathToAny(world.nav, start, goals);
+    if (path.length === 0 && !goals.includes(start)) return cancelJob(world, colonistId);
+    const stored = world.storage[spec.fuelItem] ?? 0;
+    const take = Math.min(job.amount, stored);
+    if (!(take > 0)) return cancelJob(world, colonistId);
+    let result: WorldState = {
+      ...world,
+      storage: { ...world.storage, [spec.fuelItem]: stored - take },
+      carryById: {
+        ...world.carryById,
+        [colonistId]: { itemKind: spec.fuelItem, amount: take, freshness: null },
+      },
+    };
+    result = setJob(result, colonistId, { ...job, amount: take, stage: 'toSite' });
+    return setMovementPath(result, colonistId, path);
+  }
+
+  const carry = world.carryById[colonistId] ?? null;
+  const carried = carry === null ? 0 : carry.amount;
+  const slots = readPowerSlots(building, config.power);
+  const refuelled = writePowerSlots(building, {
+    fuel: Math.min(spec.fuelCapacity, slots.fuel + carried),
+  });
+  let result = world;
+  if (refuelled !== building) {
+    result = {
+      ...result,
+      map: { ...result.map, buildingsById: { ...result.map.buildingsById, [building.id]: refuelled } },
+    };
+  }
+  result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
+  result = releaseReservation(result, job.reservedKey);
+  return setJob(result, colonistId, null);
+}
+
 /** WLD-45~47/50 work progress. */
 function work(
   world: WorldState,
@@ -299,6 +397,7 @@ function work(
   if (job === null || job === undefined) return world;
   if (job.kind === 'harvest') return harvestWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'build') return buildWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'repair') return repairWork(world, colonistId, job, config, tick, events);
   return world;
 }
 
@@ -374,18 +473,89 @@ function buildWork(
   const passable = isBuildingKind(blueprint.kind)
     ? config.build.buildings[blueprint.kind].passable
     : config.build.structures[blueprint.kind].passable;
+  const buildingId = isBuildingKind(blueprint.kind) ? result.map.nextBuildingSeq : 0;
 
   result = withMap(result, completeBlueprint(result.map, job.blueprintKey, config.build));
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);
   const pos = toTilePos(result.map.width, blueprint.tile);
+  if (isBuildingKind(blueprint.kind)) {
+    events.push({
+      tick,
+      kind: 'buildingCompleted',
+      causeKey: 'labor',
+      payload: { building: blueprint.kind, buildingId, x: pos.x, y: pos.y, colonistId },
+    });
+  } else {
+    events.push({
+      tick,
+      kind: 'structureCompleted',
+      causeKey: 'labor',
+      payload: { structure: blueprint.kind, x: pos.x, y: pos.y, colonistId },
+    });
+  }
+  if (!passable) result = displace(result, footprint, config);
+  return result;
+}
+
+/** WLD-56: repair work on a broken building, paid with the shelter's repair cost on completion. */
+function repairWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'repair' }>,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  const building = world.map.buildingsById[job.buildingId];
+  const health = world.healthById[colonistId];
+  const skills = world.skillsById[colonistId];
+  if (building === undefined || health === undefined || skills === undefined) {
+    return cancelJob(world, colonistId);
+  }
+  if (!readPowerSlots(building, config.power).broken) return cancelJob(world, colonistId);
+
+  const speed = getWorkSpeed(
+    skills[config.work.construction.skill],
+    getCapacities(health, config.health),
+    config.work,
+  );
+  const workDone = job.workDone + speed;
+  if (workDone < config.power.repair.workTicks) {
+    return setJob(world, colonistId, { ...job, workDone });
+  }
+
+  const cost = config.power.repair.cost;
+  const affordable = RESOURCE_IDS.every(
+    (resource) => (world.storage[resource] ?? 0) >= (cost[resource] ?? 0),
+  );
+  if (!affordable) return cancelJob(world, colonistId);
+
+  let storage = world.storage;
+  for (const resource of RESOURCE_IDS) {
+    const amount = cost[resource] ?? 0;
+    if (amount > 0) storage = { ...storage, [resource]: (storage[resource] ?? 0) - amount };
+  }
+  const repaired = writePowerSlots(building, {
+    broken: false,
+    repairRequested: false,
+    durability: 1,
+    heat: 0,
+  });
+  let result: WorldState = {
+    ...world,
+    storage,
+    map: { ...world.map, buildingsById: { ...world.map.buildingsById, [building.id]: repaired } },
+  };
+  result = releaseReservation(result, job.reservedKey);
+  result = setJob(result, colonistId, null);
+  const pos = toTilePos(result.map.width, building.anchorTile);
   events.push({
     tick,
-    kind: 'structureCompleted',
-    causeKey: 'labor',
-    payload: { structure: blueprint.kind, x: pos.x, y: pos.y, colonistId },
+    kind: 'buildingRepaired',
+    causeKey: 'power',
+    payload: { building: building.kind, buildingId: building.id, x: pos.x, y: pos.y, colonistId },
   });
-  if (!passable) result = displace(result, footprint, config);
   return result;
 }
 
@@ -449,7 +619,7 @@ export function runColonistActions(
 
   const path = world.movementById[colonistId]?.path ?? [];
   if (path.length > 0) {
-    const moved = moveAlong(world, colonistId, config);
+    const moved = moveAlong(world, colonistId, config, tick);
     const remaining = moved.movementById[colonistId]?.path ?? [];
     const nextJob = moved.jobById[colonistId];
     if (remaining.length === 0 && nextJob !== null && nextJob !== undefined) {

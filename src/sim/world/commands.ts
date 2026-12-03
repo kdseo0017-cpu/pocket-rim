@@ -20,6 +20,9 @@ import {
   undoLastPlacement,
 } from '../map';
 import { findPath } from '../pathfinding';
+import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
+import { WEATHER_KINDS, getWeatherKind, normalizeTargetTemperature, setWeather } from '../temp';
+import type { BuildingId, BuildingInstance } from '../map/types';
 import type {
   CommandRejectReason,
   SimCommand,
@@ -224,6 +227,17 @@ function applyZoneCommand(
           },
         });
       }
+      if (created.zoneId !== null) {
+        const zone = result.map.zonesById[created.zoneId];
+        if (zone !== undefined) {
+          events.push({
+            tick: result.tick,
+            kind: 'zoneCreated',
+            causeKey: 'labor',
+            payload: { zoneId: zone.id, zone: command.zone.kind, tileCount: zone.tiles.length },
+          });
+        }
+      }
       return result;
     }
     case 'addZoneTiles': {
@@ -299,6 +313,123 @@ function applyDesignationCommand(
   return result;
 }
 
+/** Replaces one building in `map.buildingsById` (keeps the world / map object when it is unchanged). */
+function withBuilding(world: WorldState, buildingId: BuildingId, building: BuildingInstance): WorldState {
+  if (world.map.buildingsById[buildingId] === building) return world;
+  return {
+    ...world,
+    map: { ...world.map, buildingsById: { ...world.map.buildingsById, [buildingId]: building } },
+  };
+}
+
+function applyBuildingCommand(
+  world: WorldState,
+  command: Extract<
+    SimCommand,
+    | { type: 'setBuildingEnabled' }
+    | { type: 'setGeneratorOverdrive' }
+    | { type: 'setGeneratorAutoRefuel' }
+    | { type: 'designateRepair' }
+    | { type: 'setTargetTemperature' }
+  >,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  const building = world.map.buildingsById[command.buildingId];
+  if (building === undefined) {
+    reject(world, command.type, 'unknownBuilding', events);
+    return world;
+  }
+
+  switch (command.type) {
+    case 'setBuildingEnabled': {
+      const role = getPowerRole(building.kind, config.power, config.build);
+      if (role === 'none' && config.temp.vents[building.kind] === undefined) {
+        reject(world, command.type, 'notApplicable', events);
+        return world;
+      }
+      if (building.enabled === command.enabled) return world;
+      let next: BuildingInstance = { ...building, enabled: command.enabled };
+      if (!command.enabled && role !== 'none') {
+        next = writePowerSlots(next, { powered: false, shed: false, output: 0 });
+      }
+      return withBuilding(world, building.id, next);
+    }
+    case 'setGeneratorOverdrive': {
+      if (getPowerRole(building.kind, config.power, config.build) !== 'fuelGenerator') {
+        reject(world, command.type, 'notApplicable', events);
+        return world;
+      }
+      return withBuilding(world, building.id, writePowerSlots(building, { overdrive: command.overdrive }));
+    }
+    case 'setGeneratorAutoRefuel': {
+      if (getPowerRole(building.kind, config.power, config.build) !== 'fuelGenerator') {
+        reject(world, command.type, 'notApplicable', events);
+        return world;
+      }
+      return withBuilding(world, building.id, writePowerSlots(building, { autoRefuel: command.autoRefuel }));
+    }
+    case 'designateRepair': {
+      if (!readPowerSlots(building, config.power).broken) {
+        reject(world, command.type, 'notBroken', events);
+        return world;
+      }
+      return withBuilding(world, building.id, writePowerSlots(building, { repairRequested: true }));
+    }
+    case 'setTargetTemperature': {
+      if (config.temp.heaters[building.kind] === undefined && config.temp.coolers[building.kind] === undefined) {
+        reject(world, command.type, 'notApplicable', events);
+        return world;
+      }
+      const normalized = normalizeTargetTemperature(command.target, config.temp);
+      if (normalized === null) {
+        reject(world, command.type, 'invalidTemperature', events);
+        return world;
+      }
+      if (building.state.targetTemp === normalized) return world;
+      return withBuilding(world, building.id, {
+        ...building,
+        state: { ...building.state, targetTemp: normalized },
+      });
+    }
+  }
+}
+
+function applyDebugSetWeather(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'debugSetWeather' }>,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  if (!WEATHER_KINDS.includes(command.weather)) {
+    reject(world, command.type, 'invalidWeather', events);
+    return world;
+  }
+  if (!Number.isInteger(command.hours) || command.hours < 1) {
+    reject(world, command.type, 'invalidTicks', events);
+    return world;
+  }
+
+  const ticksPerGameHour = config.world.ticksPerGameHour;
+  const offset = config.world.hourlyOffsets.temp;
+  const target = world.tick + command.hours * ticksPerGameHour;
+  const end = target + ((((offset - target) % ticksPerGameHour) + ticksPerGameHour) % ticksPerGameHour);
+  const before = getWeatherKind(world.climate.weather, world.tick);
+  const weather = setWeather(
+    world.climate.weather,
+    command.weather,
+    command.hours,
+    end - command.hours * ticksPerGameHour,
+    ticksPerGameHour,
+  );
+  const after = getWeatherKind(weather, world.tick);
+
+  if (after !== before) {
+    events.push({ tick: world.tick, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: after } });
+  }
+  return { ...world, climate: { ...world.climate, weather } };
+}
+
 /**
  * Stage 1 (WLD-12): applies commands in array order.
  * Rejected commands emit `commandRejected` and change nothing.
@@ -334,6 +465,16 @@ export function applyCommands(
       case 'designateHarvest':
       case 'cancelDesignations':
         result = applyDesignationCommand(result, command, config, events);
+        break;
+      case 'setBuildingEnabled':
+      case 'setGeneratorOverdrive':
+      case 'setGeneratorAutoRefuel':
+      case 'designateRepair':
+      case 'setTargetTemperature':
+        result = applyBuildingCommand(result, command, config, events);
+        break;
+      case 'debugSetWeather':
+        result = applyDebugSetWeather(result, command, config, events);
         break;
       case 'setSpeed':
         if (config.world.speedOptions.includes(command.speed)) {

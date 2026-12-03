@@ -13,7 +13,7 @@
 ## 1. 범위
 
 - **포함:** 160×120 타일 격자와 좌표, 해치 기준 동심원 3구역, 지형 2종, 자연 오브젝트 7종 레지스트리, 시드 맵 생성(유기적 바위 언덕·암석 바닥 번짐·폐허 군락·거리 계층 간헐천 3개·쉘터 해치 1개·통로 폭 3칸 보장), 폐허 군락 조회, 건설 구조물 5종 레지스트리(벽·문·바닥·지붕·전선), **설비·가구 12종 레지스트리와 다중 타일 설비 표(W2-0)**, 청사진 배치·취소·Undo(구조물·설비 공통), 채굴·벌목·폐허 해체·철거 지정, 수확·완공 시 맵 변경, **변경 깃발 3종(W2-0)**, 통과/이동 배율 판정, 방(실내) 판정, **구역(창고·재배, W2-0)**, 4방향 경로탐색(§11).
-- **제외 (다른 도메인 소관):** 누가 언제 일하는가·예약·운반·바닥 아이템·창고 → `WLD` ([`world.md`](world.md)). 전력망 계산·차단(`W2-1`), 온도용 실내의 열 계산(`W2-3`), 연구 해금 검증(`W2-4`), 구역 운반·재배 로직(`W2-2`) → 2주차 각 도메인. 온도용 실내의 열 계산 → `TMP`(2주차). 안전 구역(대피령) 실내 정의 → `ORD-4x`(`OQ-016`: 별도 정의 유지). 벽 재질 3종(목재/석재/강철)·내구도·정문 → 후속 주차.
+- **제외 (다른 도메인 소관):** 누가 언제 일하는가·예약·운반·바닥 아이템·창고 → `WLD` ([`world.md`](world.md)). 전력망 계산·차단(`W2-1`, `PWR`), 온도용 실내의 열 계산(`W2-1`, `TMP`), 연구 해금 검증(`W2-4`), 구역 운반·재배 로직(`W2-2`) → 2주차 각 도메인. 안전 구역(대피령) 실내 정의 → `ORD-4x`(`OQ-016`: 별도 정의 유지). 벽 재질 3종(목재/석재/강철)·내구도·정문 → 후속 주차.
 - **경계 입력:** `mapGen` 시드 PRNG 상태(`WLD-01`), 설정 3종.
 - **경계 출력:** `MapState`(평면 JSON), 수확 산출물(`ResourceAmounts`), 취소된 청사진의 투입 자원, 방 목록, 통과·속도 배율.
 
@@ -68,7 +68,7 @@
 
 ### 4-2. 맵 생성 (`generateMap`)
 
-- **`MAP-04` 결정론·생성 순서** — 맵 생성은 `mapGen` 스트림 1개만 소비한다. 같은 시드와 같은 설정이면 결과(맵 + 반환 PRNG 상태)가 100% 같고, 입력 PRNG 상태는 바뀌지 않는다. 단계 순서는 고정이다: ① 전부 `soil`·오브젝트 없음 → ② 쉘터 해치(`MAP-05`) → ③ 바위 언덕(`MAP-06`, 구역 순 `inner → middle → outer`) → ④ 강철 광맥(`MAP-07`) → ⑤ 폐허 군락(`MAP-08`, 구역 순 `inner → middle → outer`) → ⑥ 간헐천(`MAP-10`, 근 → 중 → 원) → ⑦ 암석 바닥 번짐(`MAP-11`) → ⑧ 식생(`MAP-12`) → ⑨ 폐허 부품 사전 추첨(`MAP-08`). 생성 직후 `gridDirty = true`, `lastPlacement = []`, 청사진·지정 없음, `roomIdByTile` 전부 `-1`·`rooms = []`.
+- **`MAP-04` 결정론·생성 순서** — 맵 생성은 `mapGen` 스트림 1개만 소비한다. 같은 시드와 같은 설정이면 결과(맵 + 반환 PRNG 상태)가 100% 같고, 입력 PRNG 상태는 바뀌지 않는다. 단계 순서는 고정이다: ① 전부 `soil`·오브젝트 없음 → ② 쉘터 해치(`MAP-05`) → ③ 바위 언덕(`MAP-06`, 구역 순 `inner → middle → outer`) → ④ 강철 광맥(`MAP-07`) → ⑤ 폐허 군락(`MAP-08`, 구역 순 `inner → middle → outer`) → ⑥ 간헐천(`MAP-10`, 근 → 중 → 원) → ⑦ 암석 바닥 번짐(`MAP-11`) → ⑧ 식생(`MAP-12`) → ⑨ 폐허 부품 사전 추첨(`MAP-08`). 생성 직후 `dirtyFlags` 3종 모두 `true`(`MAP-28`), `lastPlacement = []`, 청사진·지정 없음, `roomIdByTile` 전부 `-1`·`rooms = []`.
   - 출처: `ARCH-05`, `해석(1주차 PR)`(단계 순서), 디렉터 지시(PR-B: 구역·군락·거리 계층) · 상태: 구현 (`generateMap`)
 - **`MAP-05` 쉘터 해치 1개 + 시작 공터** — 해치는 정확히 1개, 맵 중심 타일 `(⌊W/2⌋, ⌊H/2⌋)`에서 체비셰프 거리 `≤ hatch.centerRadius` `[T 4]` 안의 타일에 놓인다(통과 가능). 해치에서 체비셰프 거리 `≤ hatch.clearRadius` `[T 6]`인 **시작 공터**에는 해치 외 오브젝트가 없고 지형은 전부 `soil`이다(첫 방 건설·초반 농사 부지 보장). 해치는 내장 초기 창고의 위치다(창고 내용은 `WLD-90`).
   - 출처: `GDD §1`("지하 소형 쉘터 해치(시작 지점)", "초기 내장 창고"), 디렉터 지시(PR-B: 시작 공터 보장), `해석`(중심 반경·공터 크기·공터 토양) · 상태: 구현 (`generateMap`)
@@ -121,7 +121,7 @@
 - **`MAP-20` 구조물 레지스트리 4종** — `wall` 벽 · `door` 문 · `floor` 인공 바닥 · `roof` 지붕. `buildConfig.structures.<id>` 속성: `layer`(`building`/`floor`/`roof`), `cost`(자원 개수, `[T]`), `workTicks`(작업 속도 1.0 기준 틱, `[T]`), `skillHurdle`(건설 스킬 최소 레벨, `[T]`), `passable`, `roomBoundary`. 벽·문은 `building` 레이어, 방 경계. 벽만 통과 불가. 지붕은 GDD "지붕 지정"에 따라 재료 없이 작업만 필요하다(`cost: {}`).
   - **W2-0 개정:** 5번째 구조물 `wire` 전선(레이어 `wire`, `MAP-55`)을 추가하고, 모든 구조물에 `conductsPower`(전력 전도, `OQ-120`: 벽·문·바닥·전선 `true`, 지붕 `false`)를 둔다(전력망 계산은 `W2-1`).
   - 출처: `GDD §3-6`(0티어 벽·문·기본 바닥재·지붕 지정·전선), `OQ-106`(2026-11-30, 1주차 4종), `OQ-120`(2026-12-02), `ARCH-18` · 상태: 구현 (config `src/data/buildConfig.ts`)
-- **`MAP-21` 청사진 배치** — `placeBlueprints(map, kind, tiles)`는 입력 순서대로 타일마다 판정한다. 거부 사유 판정 순서: `outOfBounds`(격자 밖) → `naturalObject`(오브젝트가 있음: 해치·간헐천·나무 포함) → `layerOccupied`(같은 레이어에 완공 구조물) → `blueprintExists`(같은 레이어에 청사진, 같은 명령 안의 중복 포함). 통과하면 `blueprints["<layer>:<i>"] = { kind, tile: i, rotation: 0, delivered: {}, workDone: 0 }`. **W2-0:** `building` 레이어(벽·문)는 설비와 점유를 공유한다 — 완공 설비가 덮은 타일은 `layerOccupied`, 설비 청사진 발자국이 덮은 타일은 `blueprintExists`. 바닥·지붕·전선은 설비·설비 청사진과 공존한다. 1개 이상 놓이면 `lastPlacement` = 이번에 놓인 key(입력 순서)로 **교체**, 0개면 유지. 청사진은 통과·방 판정에 영향이 없다(`gridDirty` 불변).
+- **`MAP-21` 청사진 배치** — `placeBlueprints(map, kind, tiles)`는 입력 순서대로 타일마다 판정한다. 거부 사유 판정 순서: `outOfBounds`(격자 밖) → `naturalObject`(오브젝트가 있음: 해치·간헐천·나무 포함) → `layerOccupied`(같은 레이어에 완공 구조물) → `blueprintExists`(같은 레이어에 청사진, 같은 명령 안의 중복 포함). 통과하면 `blueprints["<layer>:<i>"] = { kind, tile: i, rotation: 0, delivered: {}, workDone: 0 }`. **W2-0:** `building` 레이어(벽·문)는 설비와 점유를 공유한다 — 완공 설비가 덮은 타일은 `layerOccupied`, 설비 청사진 발자국이 덮은 타일은 `blueprintExists`. 바닥·지붕·전선은 설비·설비 청사진과 공존한다. 1개 이상 놓이면 `lastPlacement` = 이번에 놓인 key(입력 순서)로 **교체**, 0개면 유지. 청사진은 통과·방 판정에 영향이 없다(`dirtyFlags` 불변).
   - 출처: `GDD §6-5`("2단계 배치·Undo"), `해석(이 PR)`(거부 순서·Undo 단위), `해석(W2-0)`(설비 = building 레이어 점유 공유) · 상태: 구현 (`placeBlueprints`)
 - **`MAP-22` 청사진 취소** — `cancelBlueprints(map, tiles)`는 해당 타일의 모든 레이어 청사진을 지우고(**W2-0:** `building` 레이어 칸에서는 그 타일을 발자국으로 덮는 설비 청사진도 — 처음 닿은 타일에서 1번만 보고), 지운 청사진 목록(투입 자원 포함)을 입력 타일 순서대로, 한 타일 안에서는 레이어 순서 `building → floor → roof`로 반환한다. 격자 밖 타일·같은 타일 반복은 무시한다. 투입 자원 환급(바닥 드롭)은 `WLD-71`.
   - 출처: `해석(이 PR)` · 상태: 구현 (`cancelBlueprints`)
@@ -131,7 +131,7 @@
   - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`)
 - **`MAP-25` 필요 작업량** — 오브젝트 지정 = `objects.<id>.harvest.workTicks`. 철거 = 그 타일 완공 구조물들의 `workTicks` 합 × `demolish.workRatio` `[T 0.5]` (**W2-0:** 설비가 덮은 타일은 그 설비의 `workTicks` × `workRatio`). 청사진 = `structures.<id>.workTicks` 또는 `buildings.<id>.workTicks`(비용·스킬 허들도 같은 표, `getBlueprintSkillHurdle`). 작업량 단위는 "작업 속도 1.0으로 1틱 = 1".
   - 출처: `OQ-105`(작업 속도 1.0 = 5레벨 기준), `해석(이 PR)` · 상태: 구현 (`getDesignationWork`, `getBlueprintWork`, `getMissingCost`, `addDelivery`, `addBlueprintWork`, `addDesignationWork`)
-- **`MAP-26` 수확 완료** — **W2-0:** `gridDirty = true` 대신 `MAP-28` 깃발(오브젝트 제거 = 3종 모두, 구조물 철거 = 제거된 레이어 깃발의 OR, 설비 철거 = 설비 깃발)을 켜고, 설비가 덮은 타일의 철거는 그 설비만 제거(`buildingsById`·`buildingIdByTile` 칸, 다른 구조물 유지)하며 환급 = 설비 `cost` × `refundRatio` 자원별 내림. `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, `gridDirty = true`.
+- **`MAP-26` 수확 완료** — **W2-0:** 단일 `gridDirty`(W2-0 `MAP-28`로 세분화) 대신 변경별 깃발(오브젝트 제거 = 3종 모두, 구조물 철거 = 제거된 레이어 깃발의 OR, 설비 철거 = 설비 깃발)을 켜고, 설비가 덮은 타일의 철거는 그 설비만 제거(`buildingsById`·`buildingIdByTile` 칸, 다른 구조물 유지)하며 환급 = 설비 `cost` × `refundRatio` 자원별 내림. `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, 제거된 레이어의 `MAP-28` 깃발을 켠다.
   - 출처: `GDD §1`·`§3-1`, `해석(이 PR)`(철거 환급·철거 범위) · 상태: 구현 (`completeHarvest`)
 - **`MAP-27` 청사진 완공** — `completeBlueprint(map, key)`: 구조물 = `structures[layer][i] = kind`, 청사진 삭제, `dirtyFlags |= STRUCTURE_LAYER_DIRTY[layer]`(`MAP-28`). **W2-0 설비** = `buildingsById[nextBuildingSeq] = { id, kind, anchorTile, rotation, enabled: true, state: {} }`, `nextBuildingSeq + 1`, 새 `buildingIdByTile`(발자국 칸 = id), 설비 깃발(`MAP-28`), `structures`는 같은 참조. 같은 타일 위 정착민·아이템 밀어내기는 `WLD-33`.
   - 출처: `해석(이 PR)`, 디렉터 W2-0 지시(설비 정규화 표) · 상태: 구현 (`completeBlueprint`)
@@ -175,7 +175,7 @@
 
 ### 4-7. 설비·가구 · 전선 · 구역 (2주차 W2-0 공통 인프라)
 
-> W2-0은 **데이터 계약·배치·점유·완공·철거 공통 경로**만 둔다. 전력 수지·차단(`W2-1`), 열(`W2-3`), 조리·재배·운반 목적지(`W2-2`), 연구 해금 검증(`W2-4`)은 각 PR에서 이 계약 위에 붙인다.
+> W2-0은 **데이터 계약·배치·점유·완공·철거 공통 경로**만 둔다. 전력 수지·차단(`W2-1`), 열(`W2-1`, `TMP`), 조리·재배·운반 목적지(`W2-2`), 연구 해금 검증(`W2-4`)은 각 PR에서 이 계약 위에 붙인다.
 
 - **`MAP-50` 설비·가구 레지스트리** — `buildConfig.buildings.<id>` 12종(`powerPanel` 배전반 · `woodGenerator` 목재 화력 발전기 · `solarPanel` 태양광 패널 · `battery` 축전기 · `cooler` 냉방기 · `heater` 난방기 · `vent` 환풍기 · `electricStove` 전기 조리대 · `researchBench` 기초 연구대 · `lamp` 전등 · `bed` 침대 · `table` 식탁). 속성: `size {w, h}`(회전 0 기준) · `rotatable` · `passable` · `roomBoundary` · `wallEmbedded` · `conductsPower` · `powerDelta`(⚡, + 발전 / − 소비) · `cost` · `workTicks` · `skillHurdle` · `requiredResearch`(연구 노드 ID 또는 `null` = 0티어, 검증은 `W2-4`) · `maxPerBase`(`null` = 무제한). 로직은 속성만 읽는다(`ARCH-18`). 벽 삽입형(`wallEmbedded`)은 1×1·회전 가능·통과 불가·방 경계여야 하고, 정사각형이 아닌 설비는 회전 가능해야 한다(설정 테스트로 고정).
   - 출처: 디렉터 W2-0 지시(12종·크기·배전반 1기·냉방기/환풍기 속성), GDD Block 1 전력 소비표(⚡)·연구 트리(0티어/해금 노드), `OQ-120`(전도), `OQ-122`(벽 삽입형), `OQ-125`(축전기 = 태양광), `해석(W2-0)`(통과·회전·비용·작업량 `[T]`) · 상태: 구현 (config `src/data/buildConfig.ts`)

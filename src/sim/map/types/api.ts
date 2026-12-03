@@ -292,6 +292,8 @@ export interface MapApi {
    * Demolish of a tile covered by a building removes that building (buildingsById entry + its buildingIdByTile
    * cells, other tiles' structures untouched), yields floor(cost x refundRatio) per resource and raises the building
    * flags (MAP-28); otherwise it removes every structure on the tile and raises the OR of their layers' flags.
+   * W2-2 (FOOD-20): a `forage` designation only removes the designation — the object stays, yields = {} and no dirty
+   * flag changes (the world drops FoodConfig.forage and records berryRegrowByTile).
    */
   completeHarvest(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): HarvestResult;
 
@@ -351,4 +353,17 @@ export interface MapApi {
 
   /** MAP-61. Unknown zone => the same map object. */
   deleteZone(map: MapState, zoneId: ZoneId): MapState;
+}
+
+/**
+ * MAP-62 (W2-2) zone settings update. A separate interface so the MapApi conformance check keeps compiling until
+ * phase 2 implements it; `index.ts` re-exports the implementation.
+ */
+export interface MapZoneSettingsApi {
+  /**
+   * MAP-62. Replaces the settings of zone `zoneId` with `settings` normalized like createZone (stockpile arrays
+   * deduplicated and sorted in registry order). Unknown zone, invalid settings (isValidZoneSettings false) or a
+   * different `settings.kind` => the same map object. Tiles, id and dirtyFlags unchanged. Pure.
+   */
+  setZoneSettings(map: MapState, zoneId: ZoneId, settings: ZoneSettings): MapState;
 }

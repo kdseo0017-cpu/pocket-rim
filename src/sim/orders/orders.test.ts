@@ -670,7 +670,7 @@ describe('4. shelter in place (safety) — auto vs manual lock', () => {
 
 describe('5. ration override (food)', () => {
   const idle: RationOverrideState = createOrdersState().rationOverride;
-  const POLICIES: readonly FoodPolicy[] = ['feast', 'standard', 'survival'];
+  const POLICIES: readonly FoodPolicy[] = ['feast', 'standard', 'ration'];
 
   it('feast and survival are one mutually exclusive order; none releases it (ORD-50~52)', () => {
     const feast = setRationOverride(idle, 'feast');
@@ -689,12 +689,12 @@ describe('5. ration override (food)', () => {
     for (const personal of POLICIES) {
       expect(getEffectiveFoodPolicy(personal, idle)).toBe(personal);
       expect(getEffectiveFoodPolicy(personal, feast)).toBe('feast');
-      expect(getEffectiveFoodPolicy(personal, survival)).toBe('survival');
+      expect(getEffectiveFoodPolicy(personal, survival)).toBe('ration'); // W2-2: 생존 배급령 -> 절식 (RATION_OVERRIDE_POLICY)
     }
   });
 
   it('releasing returns everyone to their untouched personal policy at once', () => {
-    const personal: Record<string, FoodPolicy> = { a: 'standard', b: 'survival', c: 'feast' };
+    const personal: Record<string, FoodPolicy> = { a: 'standard', b: 'ration', c: 'feast' };
     const released = setRationOverride(setRationOverride(idle, 'feast'), 'none');
     for (const [id, policy] of Object.entries(personal)) {
       expect(getEffectiveFoodPolicy(policy, released)).toBe(personal[id]);

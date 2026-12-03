@@ -94,6 +94,9 @@ export function createHealthState(config: HealthConfig): HealthState {
     bleedingTended: false,
     hypothermia: 0,
     heatstroke: 0,
+    // W2-2 phase-1 contract alignment (HLT-28 HealthState fields).
+    malnutrition: 0,
+    exhaustion: 0,
   };
 }
 

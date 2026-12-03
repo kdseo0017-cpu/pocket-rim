@@ -721,3 +721,79 @@ describe('vagrant raider retreat (HLT-21)', () => {
     expect(() => shouldVagrantRetreat(s, cfg)).not.toThrow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// W2-2 HLT-28 need-driven severities (malnutrition / exhaustion) + HLT-15 recovery multiplier
+// ---------------------------------------------------------------------------
+
+describe('HLT-28 starvation / exhaustion (W2-2)', () => {
+  const needs = cfg.needs;
+  const withNeeds = (malnutrition: number, exhaustion: number): HealthState => ({
+    ...createHealthState(cfg),
+    malnutrition,
+    exhaustion,
+  });
+
+  it('[F] config: starvation incapacitates at 0.85 and kills at 1; exhaustion incapacitates at 1', () => {
+    expect(needs).toEqual({ starvationIncapacitation: 0.85, starvationLethal: 1, exhaustionIncapacitation: 1 });
+  });
+
+  it('createHealthState: malnutrition 0, exhaustion 0', () => {
+    const s = createHealthState(cfg);
+    expect(s.malnutrition).toBe(0);
+    expect(s.exhaustion).toBe(0);
+  });
+
+  it('malnutrition below the incapacitation threshold: fine; at it (inclusive): incapacitated by starvation', () => {
+    const below = evaluateHealth(withNeeds(needs.starvationIncapacitation - 1e-9, 0), NO_TRAITS, IDLE, cfg);
+    expect(below.incapacitated).toBe(false);
+    const at = evaluateHealth(withNeeds(needs.starvationIncapacitation, 0), NO_TRAITS, IDLE, cfg);
+    expect(at.alive).toBe(true);
+    expect(at.incapacitated).toBe(true);
+    expect(at.incapacitationCauses).toEqual(['starvation']);
+  });
+
+  it('malnutrition at the lethal threshold: dead by starvation (HLT-17 order: after heatstroke)', () => {
+    const st = evaluateHealth(withNeeds(needs.starvationLethal, 0), NO_TRAITS, IDLE, cfg);
+    expect(st.alive).toBe(false);
+    expect(st.deathCauses).toEqual(['starvation']);
+    const both = evaluateHealth({ ...withNeeds(needs.starvationLethal, 0), heatstroke: 1 }, NO_TRAITS, IDLE, cfg);
+    expect(both.deathCauses).toEqual(['heatstroke', 'starvation']);
+  });
+
+  it('exhaustion at the threshold: incapacitated (a colonist never dies of it); order with starvation', () => {
+    const ex = evaluateHealth(withNeeds(0, needs.exhaustionIncapacitation), NO_TRAITS, IDLE, cfg);
+    expect(ex.alive).toBe(true);
+    expect(ex.incapacitationCauses).toEqual(['exhaustion']);
+    const both = evaluateHealth(withNeeds(needs.starvationIncapacitation, needs.exhaustionIncapacitation), NO_TRAITS, IDLE, cfg);
+    expect(both.incapacitationCauses).toEqual(['starvation', 'exhaustion']);
+    expect(evaluateHealth(withNeeds(0, needs.exhaustionIncapacitation - 1e-9), NO_TRAITS, IDLE, cfg).incapacitated).toBe(false);
+  });
+
+  it('HLT-21 enemy: starvation / exhaustion incapacitation kills (appended in IncapacitationCause order)', () => {
+    const st = evaluateHealth(withNeeds(needs.starvationIncapacitation, needs.exhaustionIncapacitation), NO_TRAITS, ENEMY_IDLE, cfg);
+    expect(st.alive).toBe(false);
+    expect(st.deathCauses).toEqual(['starvation', 'exhaustion']);
+  });
+
+  it('advanceHealth: a starved-dead creature is unchanged; need severities are never changed by time', () => {
+    const dead = withNeeds(needs.starvationLethal, 0.3);
+    expect(advanceHealth({ ...dead, bloodLoss: 10 }, 1, NO_BED, cfg)).toEqual({ ...dead, bloodLoss: 10 });
+    const alive = { ...withNeeds(0.5, 0.25), bloodLoss: 10 };
+    const next = advanceHealth(alive, 0.1, NO_BED, cfg);
+    expect(next.malnutrition).toBe(0.5);
+    expect(next.exhaustion).toBe(0.25);
+  });
+
+  it('HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks', () => {
+    const s: HealthState = { ...createHealthState(cfg), bloodLoss: 50 };
+    const per = cfg.blood.naturalRecoveryPerHour;
+    const h = 10 / per; // small enough not to clamp at 0
+    expect(advanceHealth(s, h, NO_BED, cfg).bloodLoss).toBeCloseTo(50 - per * h, 9);
+    expect(advanceHealth(s, h, { inBed: false, recoveryMultiplier: 1.25 }, cfg).bloodLoss).toBeCloseTo(50 - per * 1.25 * h, 9);
+    expect(advanceHealth(s, h / 4, { inBed: true, recoveryMultiplier: 1.25 }, cfg).bloodLoss).toBeCloseTo(
+      50 - per * cfg.blood.bedRestRecoveryMultiplier * 1.25 * (h / 4),
+      9,
+    );
+  });
+});

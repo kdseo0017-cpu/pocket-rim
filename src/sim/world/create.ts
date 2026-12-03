@@ -75,6 +75,15 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     eventLog: [],
     powerGrid,
     climate,
+    // W2-2 phase-1 compile stub: empty defaults (phase 2 fills needsById per colonist, WLD-20).
+    needsById: {},
+    foodPolicyById: {},
+    rationOverride: { mode: 'none' },
+    cropsByTile: {},
+    berryRegrowByTile: {},
+    billsByBuildingId: {},
+    nextBillSeq: 1,
+    stockpileHaul: { lastTick: null, lastTickByKind: {} },
   };
 
   for (let index = 0; index < config.world.colonistCount; index++) {

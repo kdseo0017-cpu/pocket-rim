@@ -2,11 +2,32 @@ import { expect } from 'vitest';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { evaluateHealth } from '../health';
 import type { ItemKindId } from '../items/types';
-import { blueprintKey, computeRooms, toIndex, toTilePos } from '../map';
-import type { DirtyFlags, MapState, StructureKind, TileIndex, TilePos } from '../map';
+import { blueprintKey, completeBlueprint, computeRooms, createZone, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
+import type {
+  BuildingId,
+  BuildingKindId,
+  DirtyFlags,
+  MapState,
+  StructureKind,
+  TileIndex,
+  TilePos,
+  ZoneId,
+  ZoneSettings,
+} from '../map';
+import type { NeedsState } from '../needs/types';
 import { computePowerGrid } from '../power';
 import { buildNav, createWorld, stepWorld } from './index';
-import type { ColonistId, SimCommand, SimEvent, SimEventDraft, WorkPriorities, WorldState } from './types';
+import type {
+  ColonistId,
+  Job,
+  SimCommand,
+  SimEvent,
+  SimEventDraft,
+  TargetKey,
+  WorkPriorities,
+  WorldState,
+} from './types';
+import { WORK_TYPE_IDS } from './types';
 
 // ---------------------------------------------------------------------------
 // Test helpers (state construction / driving only — no implementation logic)
@@ -79,7 +100,19 @@ export function runUntil(
 }
 
 
-/** WLD-51 end-of-tick invariant. */
+/**
+ * Reservation keys a job holds: `reservedKey` plus, for a haul job, its WLD-104 `slotKey` (W2-2: a haul toward a
+ * stockpile slot holds `item:<id>` until pick-up and `slot:<tile>` until drop-off).
+ */
+export function jobKeys(job: Job | null | undefined): TargetKey[] {
+  if (job === null || job === undefined) return [];
+  const keys: TargetKey[] = [];
+  if (job.reservedKey !== null) keys.push(job.reservedKey);
+  if (job.kind === 'haul' && job.slotKey !== null) keys.push(job.slotKey);
+  return keys;
+}
+
+/** WLD-51 end-of-tick invariant (W2-2: a holder may hold every key of jobKeys(job), WLD-104). */
 export function expectReservationInvariant(w: WorldState): void {
   const holders = new Map<ColonistId, number>();
   for (const [key, id] of Object.entries(w.reservations)) {
@@ -91,12 +124,11 @@ export function expectReservationInvariant(w: WorldState): void {
       cfg.health,
     );
     expect(status.alive && !status.incapacitated).toBe(true);
-    expect(w.jobById[id]?.reservedKey).toBe(key);
+    expect(jobKeys(w.jobById[id])).toContain(key);
   }
-  for (const n of holders.values()) expect(n).toBe(1);
+  for (const [id, n] of holders) expect(n).toBe(jobKeys(w.jobById[id]).length);
   for (const id of w.colonistIds) {
-    const key = w.jobById[id]?.reservedKey;
-    if (key !== null && key !== undefined) expect(w.reservations[key]).toBe(id);
+    for (const key of jobKeys(w.jobById[id])) expect(w.reservations[key]).toBe(id);
   }
 }
 
@@ -178,3 +210,77 @@ export function nearestTree(map: MapState): TilePos {
 
 
 export const WALL_STONE = cfg.build.structures.wall.cost.stone ?? 0;
+
+
+// ---------------------------------------------------------------------------
+// W2-2 setup helpers (needs / food / stockpile). State writers only — no implementation logic.
+// ---------------------------------------------------------------------------
+
+/** Completed buildings written directly (test setup): caches rebuilt, flags clean. Returns the new building ids. */
+export function withBuildings(
+  w: WorldState,
+  specs: readonly { readonly kind: BuildingKindId; readonly pos: TilePos; readonly rotation?: number }[],
+): { world: WorldState; ids: BuildingId[] } {
+  let map = w.map;
+  const ids: BuildingId[] = [];
+  for (const spec of specs) {
+    const r = placeBuildingBlueprint(map, spec.kind, spec.pos, spec.rotation ?? 0, cfg.map, cfg.build);
+    const id = map.nextBuildingSeq;
+    map = completeBlueprint(r.map, must(r.placed), cfg.build);
+    ids.push(id);
+  }
+  map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
+  return { world: { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) }, ids };
+}
+
+/** A zone created directly through MAP-61 createZone (every tile must be accepted). */
+export function withZone(w: WorldState, settings: ZoneSettings, tiles: readonly TilePos[]): { world: WorldState; zoneId: ZoneId } {
+  const r = createZone(w.map, settings, tiles, cfg.map, cfg.build);
+  expect(r.rejected).toEqual([]);
+  return { world: { ...w, map: r.map }, zoneId: must(r.zoneId) };
+}
+
+/** A stockpile zone (default: normal priority, every category, nothing denied). */
+export function withStockpile(
+  w: WorldState,
+  tiles: readonly TilePos[],
+  patch: Partial<Omit<Extract<ZoneSettings, { kind: 'stockpile' }>, 'kind'>> = {},
+): { world: WorldState; zoneId: ZoneId } {
+  return withZone(
+    w,
+    {
+      kind: 'stockpile',
+      priority: 'normal',
+      allowedCategories: ['material', 'rawFood', 'cookedMeal', 'preservedFood'],
+      deniedItems: [],
+      ...patch,
+    },
+    tiles,
+  );
+}
+
+export function withNeeds(w: WorldState, patch: Partial<NeedsState>, ids: readonly ColonistId[] = w.colonistIds): WorldState {
+  const needsById = { ...w.needsById };
+  for (const id of ids) needsById[id] = { ...must(w.needsById[id]), ...patch };
+  return { ...w, needsById };
+}
+
+/** Replaces shelter storage counts (missing kinds unchanged; 0 deletes a non-material kind's freshness). */
+export function withStorage(w: WorldState, patch: Readonly<Partial<Record<ItemKindId, number>>>): WorldState {
+  const storage: Record<string, number> = { ...w.storage };
+  const storageFreshness: Partial<Record<ItemKindId, number>> = { ...w.storageFreshness };
+  for (const [kind, n] of Object.entries(patch) as [ItemKindId, number][]) {
+    storage[kind] = n;
+    if (n === 0) delete storageFreshness[kind];
+    else if (cfg.item.items[kind].spoilageGroup !== 'none' && storageFreshness[kind] === undefined) {
+      storageFreshness[kind] = 1;
+    }
+  }
+  return { ...w, storage: storage as WorldState['storage'], storageFreshness };
+}
+
+/** Every work type disabled for `ids` (they still eat and sleep: needs jobs ignore work priorities, WLD-106/107). */
+export function withoutWork(w: WorldState, ids: readonly ColonistId[]): WorldState {
+  const none = Object.fromEntries(WORK_TYPE_IDS.map((t) => [t, 0])) as WorkPriorities;
+  return withPriorities(w, none, ids);
+}

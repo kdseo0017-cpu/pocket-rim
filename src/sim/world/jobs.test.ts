@@ -425,7 +425,7 @@ describe('WLD-93/94 item kinds, freshness and the shelter storage', () => {
     expect(rice2.storage.rice).toBe(40);
     expect(rice2.storageFreshness.rice).toBeCloseTo((10 * 0.8 + 30 * 0.4) / 40, 12);
     const preserved = depositToStorage(W0, 'preservedMeal', 3, null, cfg);
-    expect(preserved.storage.preservedMeal).toBe(3);
+    expect(preserved.storage.preservedMeal).toBe((W0.storage.preservedMeal ?? 0) + 3);
     expect(preserved.storageFreshness).toEqual({});
     expect(W0.storage).toEqual(WORLD_CONFIG.startingStorage); // input untouched
   });

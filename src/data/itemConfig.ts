@@ -7,8 +7,8 @@ import type { ItemConfig } from '../sim/items/types';
  * - shelf-life groups: cooked meals = short (3 days), rice / sweet potato / berries = long (20 days),
  *   preserved meal = none (never spoils); materials never spoil (야외 열화 삭제)
  *
- * [T] Tunable initial values (Claude proposal 2026-12-02, replaced by config only once OQ-126 is decided):
- * - maxStack: materials / raw foods 75, cooked meals / preserved meal 10
+ * - maxStack (OQ-126 director 2026-12-02, W2-2): materials 75 · crops / berries 75 · cooked meals 10 ·
+ *   preserved meal 20 (later item groups — ammo, medicine, ... — join this table)
  */
 export const ITEM_CONFIG: ItemConfig = {
   items: {
@@ -21,6 +21,6 @@ export const ITEM_CONFIG: ItemConfig = {
     wildBerry: { category: 'rawFood', maxStack: 75, spoilageGroup: 'long' },
     simpleMeal: { category: 'cookedMeal', maxStack: 10, spoilageGroup: 'short' },
     fineMeal: { category: 'cookedMeal', maxStack: 10, spoilageGroup: 'short' },
-    preservedMeal: { category: 'preservedFood', maxStack: 10, spoilageGroup: 'none' },
+    preservedMeal: { category: 'preservedFood', maxStack: 20, spoilageGroup: 'none' },
   },
 };

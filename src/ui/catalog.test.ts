@@ -45,9 +45,14 @@ const COMMAND_REJECT_REASONS = [
   'notBroken',
   'invalidTemperature',
   'invalidWeather',
+  'invalidFoodPolicy',
+  'invalidRationMode',
+  'invalidBill',
+  'tooManyBills',
+  'unknownBill',
 ] as const;
 const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
-const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated'] as const;
+const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
 const BUILDING_REJECT_REASONS = [
   'invalidRotation',
   'outOfBounds',
@@ -86,6 +91,13 @@ const EVENT_KINDS = [
   'batteryShorted',
   'weatherChanged',
   'temperatureIllness',
+  'mealEaten',
+  'cropSown',
+  'cropHarvested',
+  'cropDied',
+  'mealCooked',
+  'cookingFailed',
+  'foodSpoiled',
 ] as const;
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,
@@ -134,6 +146,11 @@ const ICON_IDS: readonly IconId[] = [
   'expand',
   'collapse',
   'rotate',
+  'lensZone',
+  'zones',
+  'food',
+  'hunger',
+  'rest',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;

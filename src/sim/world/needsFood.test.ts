@@ -1,0 +1,560 @@
+import { describe, expect, it } from 'vitest';
+import * as foodModule from '../food';
+import type { FoodApi } from '../food/types';
+import { getCapacities } from '../health';
+import type { ItemKindId } from '../items/types';
+import { toTilePos } from '../map';
+import type { TilePos } from '../map';
+import * as needsModule from '../needs';
+import type { NeedsApi, NeedsState } from '../needs/types';
+import { createRngStreams } from '../rng';
+import * as worldModule from './index';
+import { createWorld, getWorkSpeed, removeColonist, spawnColonist } from './index';
+import type { ColonistId, Job, NeedsFoodWorldApi, SimEvent, WorldState } from './types';
+import {
+  HATCH,
+  SEED,
+  W0,
+  at,
+  cfg,
+  eventsOf,
+  expectReservationInvariant,
+  idxOf,
+  must,
+  nearestTree,
+  run,
+  runUntil,
+  step,
+  tileOfColonist,
+  withBuildings,
+  withBuilt,
+  withItem,
+  withNeeds,
+  withStockpile,
+  withStorage,
+  withZone,
+  withoutWork,
+} from './testHelpers';
+
+// W2-2 phase-1 contracts: these modules gain their functions in phase 2 (the casts keep typecheck green).
+const api = worldModule as unknown as NeedsFoodWorldApi;
+const needsApi = needsModule as unknown as NeedsApi;
+const foodApi = foodModule as unknown as FoodApi;
+
+const tph = cfg.world.ticksPerGameHour;
+const N = cfg.needs;
+const foodOffset = cfg.world.hourlyOffsets.food;
+const others = (w: WorldState, keep: ColonistId = 'c1'): ColonistId[] => w.colonistIds.filter((id) => id !== keep);
+/** c1 alone at work (the others never take work jobs; their needs start full, so they stay put for hours). */
+const solo = (w: WorldState): WorldState => withoutWork(w, others(w));
+const jobOf = (w: WorldState, id: ColonistId = 'c1'): Job | null => w.jobById[id] ?? null;
+const needsOf = (w: WorldState, id: ColonistId = 'c1'): NeedsState => must(w.needsById[id]);
+const withHealth = (w: WorldState, id: ColonistId, patch: Partial<WorldState['healthById'][string]>): WorldState => ({
+  ...w,
+  healthById: { ...w.healthById, [id]: { ...must(w.healthById[id]), ...patch } },
+});
+const totalOf = (w: WorldState, kind: ItemKindId): number =>
+  (w.storage[kind] ?? 0) +
+  Object.values(w.items).reduce((s, it) => s + (it.itemKind === kind ? it.amount : 0), 0) +
+  Object.values(w.carryById).reduce((s, c) => s + (c !== null && c.itemKind === kind ? c.amount : 0), 0);
+const START_PRESERVED = must(cfg.world.startingStorage.preservedMeal);
+/** No food anywhere. */
+const STARVED = { preservedMeal: 0 } as const;
+const row = (dx: number, dy: number, n: number): TilePos[] => Array.from({ length: n }, (_, i) => at(dx + i, dy));
+const until = (w: WorldState, tick: number): { world: WorldState; events: SimEvent[] } => run(w, tick - w.tick);
+
+describe('WLD-20/21 W2-2 world state', () => {
+  it('createWorld: needs per colonist, default policies, no override / crops / bills, 15 preserved meals', () => {
+    const w = createWorld(SEED, cfg);
+    for (const id of w.colonistIds) {
+      expect(w.needsById[id]).toEqual({ hunger: 100, rest: 100, recreation: 100, wellFedUntilTick: null, lastMealStartTick: null });
+      expect(w.healthById[id]).toMatchObject({ malnutrition: 0, exhaustion: 0 });
+    }
+    expect(w.foodPolicyById).toEqual({});
+    expect(w.rationOverride).toEqual({ mode: 'none' });
+    expect(w.cropsByTile).toEqual({});
+    expect(w.berryRegrowByTile).toEqual({});
+    expect(w.billsByBuildingId).toEqual({});
+    expect(w.nextBillSeq).toBe(1);
+    expect(w.stockpileHaul).toEqual({ lastTick: null, lastTickByKind: {} });
+    expect(w.storage.preservedMeal).toBe(START_PRESERVED);
+    expect(w.storageFreshness.preservedMeal).toBeUndefined();
+    expect(w.rng.food).toEqual(createRngStreams(SEED).food);
+  });
+
+  it('spawnColonist adds full needs; removeColonist deletes needs and policy entries', () => {
+    const s = spawnColonist(
+      W0,
+      { position: { x: HATCH.x + 0.5, y: HATCH.y + 0.5 }, skills: must(W0.skillsById.c1), health: must(W0.healthById.c1) },
+      cfg,
+    );
+    expect(s.world.needsById[s.colonistId]).toEqual(needsApi.createNeedsState());
+    const withPolicy = step(s.world, [{ type: 'setFoodPolicy', colonistId: s.colonistId, policy: 'feast' }]).world;
+    expect(withPolicy.foodPolicyById[s.colonistId]).toBe('feast');
+    const removed = removeColonist(withPolicy, s.colonistId);
+    expect(removed.needsById[s.colonistId]).toBeUndefined();
+    expect(removed.foodPolicyById[s.colonistId]).toBeUndefined();
+  });
+});
+
+describe('NDS-20 / ORD-50~52 food policy commands', () => {
+  it('default = config default; personal policy; the override forces feast / ration and is lifted by none', () => {
+    expect(api.getColonistFoodPolicy(W0, 'c1', cfg)).toBe(N.defaultPolicy);
+    const personal = step(W0, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' }]).world;
+    expect(api.getColonistFoodPolicy(personal, 'c1', cfg)).toBe('feast');
+    expect(api.getColonistFoodPolicy(personal, 'c2', cfg)).toBe(N.defaultPolicy);
+    const survival = step(personal, [{ type: 'setRationOverride', mode: 'survival' }]).world;
+    expect(survival.rationOverride).toEqual({ mode: 'survival' });
+    for (const id of survival.colonistIds) expect(api.getColonistFoodPolicy(survival, id, cfg)).toBe('ration');
+    const feast = step(survival, [{ type: 'setRationOverride', mode: 'feast' }]).world;
+    for (const id of feast.colonistIds) expect(api.getColonistFoodPolicy(feast, id, cfg)).toBe('feast');
+    const lifted = step(feast, [{ type: 'setRationOverride', mode: 'none' }]).world;
+    expect(api.getColonistFoodPolicy(lifted, 'c1', cfg)).toBe('feast');
+    expect(api.getColonistFoodPolicy(lifted, 'c2', cfg)).toBe(N.defaultPolicy);
+  });
+
+  it('rejects: unknownColonist -> invalidFoodPolicy; invalidRationMode; state unchanged', () => {
+    const r = step(W0, [
+      { type: 'setFoodPolicy', colonistId: 'c9', policy: 'feast' },
+      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'gluttony' as never },
+      { type: 'setRationOverride', mode: 'party' as never },
+    ]);
+    expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
+      ['setFoodPolicy', 'unknownColonist'],
+      ['setFoodPolicy', 'invalidFoodPolicy'],
+      ['setRationOverride', 'invalidRationMode'],
+    ]);
+    expect(r.world.foodPolicyById).toEqual({});
+    expect(r.world.rationOverride).toEqual({ mode: 'none' });
+  });
+});
+
+describe('WLD-101/111 needs advance every tick', () => {
+  it('one idle game hour (rest tier): hunger and rest burn by the formula, recreation capped at 100', () => {
+    const w = withoutWork(W0, W0.colonistIds);
+    const r = run(w, tph);
+    const idleMult = N.hunger.tierMultiplier[N.activityTier.idle];
+    for (const id of r.world.colonistIds) {
+      expect(needsOf(r.world, id).hunger).toBeCloseTo(100 - (100 / N.hunger.hoursToEmpty) * idleMult, 9);
+      expect(needsOf(r.world, id).rest).toBeCloseTo(100 - 100 / N.rest.hoursToEmpty, 9);
+      expect(needsOf(r.world, id).recreation).toBe(100);
+    }
+  });
+
+  it('getColonistActivity: idle / unknown / dead / incapacitated / sleeping in a bed / carrying / chopping', () => {
+    expect(api.getColonistActivity(W0, 'c1', cfg)).toEqual({ activity: 'idle', sleepSurface: null });
+    expect(api.getColonistActivity(W0, 'c9', cfg)).toBeNull();
+    const dead: WorldState = { ...W0, lifeById: { ...W0.lifeById, c1: 'dead' } };
+    expect(api.getColonistActivity(dead, 'c1', cfg)).toBeNull();
+    const down: WorldState = { ...W0, lifeById: { ...W0.lifeById, c1: 'incapacitated' } };
+    expect(api.getColonistActivity(down, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'floor' });
+    const sleeping: WorldState = {
+      ...W0,
+      jobById: { ...W0.jobById, c1: { kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: W0.map.hatchIndex, stage: 'sleep' } },
+    };
+    expect(api.getColonistActivity(sleeping, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'bed' });
+    const carrying: WorldState = { ...W0, carryById: { ...W0.carryById, c1: { itemKind: 'wood', amount: 5, freshness: null } } };
+    expect(api.getColonistActivity(carrying, 'c1', cfg)).toEqual({ activity: 'haul', sleepSurface: null });
+    const tree = nearestTree(W0.map);
+    const chopping = runUntil(
+      solo(W0),
+      (x) => jobOf(x)?.kind === 'harvest' && (jobOf(x) as Extract<Job, { kind: 'harvest' }>).stage === 'work',
+      600,
+      [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }],
+    ).world;
+    expect(api.getColonistActivity(chopping, 'c1', cfg)).toEqual({ activity: 'chop', sleepSurface: null });
+  });
+});
+
+describe('WLD-106 eating (NDS-20~25)', () => {
+  it('standard at <= 25 with only preserved meals: one unit from the hatch, meal start recorded', () => {
+    const w = withNeeds(solo(W0), { hunger: N.policies.standard.startAtOrBelow - 5 }, ['c1']);
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 600);
+    const meal = must(eventsOf(r.events, 'mealEaten')[0]);
+    expect(meal.payload).toEqual({ colonistId: 'c1', itemKind: 'preservedMeal', units: 1 });
+    expect(meal.causeKey).toBe('food');
+    expect(r.world.storage.preservedMeal).toBe(START_PRESERVED - 1);
+    const n = needsOf(r.world);
+    expect(n.hunger).toBeGreaterThan(99);
+    expect(must(n.lastMealStartTick)).toBeGreaterThanOrEqual(meal.tick - N.meal.eatTicksPerUnit);
+    expect(must(n.lastMealStartTick)).toBeLessThanOrEqual(meal.tick);
+    expect(n.wellFedUntilTick).toBeNull();
+  });
+
+  it('above the threshold nobody eats; with no food at all no eat job is made', () => {
+    const fed = run(withNeeds(solo(W0), { hunger: N.policies.standard.startAtOrBelow + 1 }, ['c1']), 5);
+    expect(eventsOf(fed.events, 'mealEaten')).toEqual([]);
+    const none = run(withNeeds(withStorage(solo(W0), STARVED), { hunger: 5 }, ['c1']), 300);
+    expect(none.world.jobById.c1?.kind).not.toBe('eat');
+  });
+
+  it('NDS-23 standard fallback: berries before preserved, eaten until satisfied (same stack)', () => {
+    const P = row(3, 3, 1);
+    let w = withStockpile(solo(W0), P).world;
+    w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
+    w = withNeeds(w, { hunger: 20 }, ['c1']);
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800);
+    // 20 -> 50 -> 80 (not < satisfiedBelow 80) => 2 units
+    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload).toEqual({ colonistId: 'c1', itemKind: 'wildBerry', units: 2 });
+    expect(totalOf(r.world, 'wildBerry')).toBe(4);
+    expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
+  });
+
+  it('NDS-21 ration (no meal yet) prefers preserved meals over berries', () => {
+    const P = row(3, 3, 1);
+    let w = withStockpile(solo(W0), P).world;
+    w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
+    w = withNeeds(w, { hunger: N.policies.ration.startAtOrBelow }, ['c1']);
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
+      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'ration' },
+    ]);
+    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.itemKind).toBe('preservedMeal');
+  });
+
+  it('NDS-22 ration waits 23 h from the last meal START', () => {
+    const lastStart = -(N.policies.ration.minHoursSinceLastMealStart as number - 1) * tph; // 22 h before tick 0
+    const w = withNeeds(solo(W0), { hunger: 10, lastMealStartTick: lastStart }, ['c1']);
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 3 * tph, [
+      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'ration' },
+    ]);
+    const meal = must(eventsOf(r.events, 'mealEaten')[0]);
+    const firstAllowed = lastStart + (N.policies.ration.minHoursSinceLastMealStart as number) * tph;
+    expect(meal.tick).toBeGreaterThanOrEqual(firstAllowed);
+    expect(must(needsOf(r.world).lastMealStartTick)).toBeGreaterThanOrEqual(firstAllowed);
+  });
+
+  it('NDS-30 feast + cooked overflow >= 15: well-fed for 14 h', () => {
+    const P = row(3, 3, 1);
+    let w = withStockpile(solo(W0), P).world;
+    w = withItem(w, 'simpleMeal', 2, idxOf(must(P[0])), 1);
+    w = withNeeds(w, { hunger: 50 }, ['c1']);
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
+      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' },
+    ]);
+    const meal = must(eventsOf(r.events, 'mealEaten')[0]);
+    expect(meal.payload).toEqual({ colonistId: 'c1', itemKind: 'simpleMeal', units: 1 });
+    const until = must(needsOf(r.world).wellFedUntilTick);
+    expect(until).toBeGreaterThan(meal.tick + (N.wellFed.durationHours - 1) * tph);
+    expect(until).toBeLessThanOrEqual(meal.tick + N.wellFed.durationHours * tph + 1);
+    expect(needsApi.isWellFed(needsOf(r.world), r.world.tick)).toBe(true);
+  });
+
+  it('WLD-110 a need pre-empts a work job (reservation released, designation kept)', () => {
+    const tree = nearestTree(W0.map);
+    let w = withNeeds(solo(W0), { hunger: N.policies.standard.startAtOrBelow + 0.2 }, ['c1']);
+    w = runUntil(w, (x) => jobOf(x)?.kind === 'harvest', 50, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
+    const r = runUntil(w, (x) => jobOf(x)?.kind === 'eat', 300);
+    expect(Object.values(r.world.reservations)).not.toContain('c1');
+    expect(r.world.map.designations[String(idxOf(tree))]).toBeDefined();
+  });
+});
+
+describe('WLD-107 sleeping (NDS-11)', () => {
+  it('in a bed: bed:<id> reserved, activity sleep / bed, blood recovers with the bed multiplier, wakes at 100', () => {
+    const b = withBuildings(solo(W0), [{ kind: 'bed', pos: at(2, -3) }]);
+    const bedId = must(b.ids[0]);
+    const w = withNeeds(b.world, { rest: N.rest.sleepAtOrBelow - 5 }, ['c1']);
+    const asleep = runUntil(w, (x) => jobOf(x)?.kind === 'sleep' && (jobOf(x) as Extract<Job, { kind: 'sleep' }>).stage === 'sleep', 300);
+    expect(jobOf(asleep.world)).toMatchObject({ kind: 'sleep', reservedKey: `bed:${bedId}`, bedId });
+    expect(asleep.world.reservations[`bed:${bedId}`]).toBe('c1');
+    expect(api.getColonistActivity(asleep.world, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'bed' });
+
+    const bleeding = withHealth(asleep.world, 'c1', { bloodLoss: 10 });
+    const once = step(bleeding).world;
+    const per = (cfg.health.blood.naturalRecoveryPerHour * cfg.health.blood.bedRestRecoveryMultiplier) / tph;
+    expect(must(once.healthById.c1).bloodLoss).toBeCloseTo(10 - per, 9);
+
+    const woke = runUntil(asleep.world, (x) => jobOf(x)?.kind !== 'sleep', 10 * tph);
+    expect(needsOf(woke.world).rest).toBeGreaterThan(99.9);
+    expect(woke.world.reservations[`bed:${bedId}`]).toBeUndefined();
+  });
+
+  it('no bed: sleeps on the floor where it stands (no reservation), recovering at the floor rate', () => {
+    const w = withNeeds(solo(W0), { rest: 20 }, ['c1']);
+    const first = step(w).world;
+    expect(jobOf(first)).toMatchObject({ kind: 'sleep', reservedKey: null, bedId: null, target: tileOfColonist(w, 'c1') });
+    expect(api.getColonistActivity(first, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'floor' });
+    const hour = run(w, tph).world;
+    expect(needsOf(hour).rest).toBeCloseTo(20 + (100 / N.rest.bedHoursToFull) * N.rest.floorMultiplier, 1);
+  });
+
+  it('NDS-24 a ration sleeper wakes at hunger 0, eats, and goes back to sleep', () => {
+    let w = withNeeds(solo(W0), { rest: 20, hunger: N.policies.ration.startAtOrBelow + 1 }, ['c1']);
+    w = step(w, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'ration' }]).world;
+    let sawResume = false;
+    const r = runUntil(
+      w,
+      (x) => {
+        const job = jobOf(x);
+        if (job?.kind === 'eat' && job.resumeSleep) sawResume = true;
+        return sawResume && job?.kind === 'sleep';
+      },
+      12 * tph,
+    );
+    expect(sawResume).toBe(true);
+    expect(eventsOf(r.events, 'mealEaten').map((e) => e.payload.colonistId)).toEqual(['c1']);
+    expect(needsOf(r.world).rest).toBeLessThan(100);
+  });
+});
+
+describe('NDS-40~44 / HLT-28 starvation and exhaustion in the world', () => {
+  it('hunger 0 with no food: malnutrition stored on health grows 1/72 per hour', () => {
+    const w = withNeeds(withStorage(solo(W0), STARVED), { hunger: 0 }, ['c1']);
+    const r = run(w, tph);
+    expect(must(r.world.healthById.c1).malnutrition).toBeCloseTo(1 / N.malnutrition.hoursToFull, 6);
+  });
+
+  it('malnutrition reaching 0.85 incapacitates (causeKey food); reaching 1 kills (starvation)', () => {
+    const base = withNeeds(withStorage(solo(W0), STARVED), { hunger: 0 }, ['c1']);
+    const incap = runUntil(
+      withHealth(base, 'c1', { malnutrition: cfg.health.needs.starvationIncapacitation - 1e-4 }),
+      (_x, ev) => eventsOf(ev, 'colonistIncapacitated').length > 0,
+      20,
+    );
+    const e = must(eventsOf(incap.events, 'colonistIncapacitated')[0]);
+    expect(e.causeKey).toBe('food');
+    expect(e.payload).toEqual({ colonistId: 'c1', causes: ['starvation'] });
+
+    const died = runUntil(
+      withHealth(base, 'c1', { malnutrition: cfg.health.needs.starvationLethal - 1e-4 }),
+      (_x, ev) => eventsOf(ev, 'colonistDied').length > 0,
+      20,
+    );
+    const d = must(eventsOf(died.events, 'colonistDied')[0]);
+    expect(d.causeKey).toBe('food');
+    expect(d.payload.causes).toEqual(['starvation']);
+  });
+
+  it('exhaustion 1 at rest 0 incapacitates (causeKey injury)', () => {
+    const w = withHealth(withNeeds(solo(W0), { rest: 0 }, ['c1']), 'c1', { exhaustion: cfg.health.needs.exhaustionIncapacitation });
+    const r = step(w);
+    const e = must(eventsOf(r.events, 'colonistIncapacitated')[0]);
+    expect(e.causeKey).toBe('injury');
+    expect(e.payload).toEqual({ colonistId: 'c1', causes: ['exhaustion'] });
+  });
+
+  it('ARCH-11 malnutrition stage slows work (WLD-46 % sum)', () => {
+    const tree = nearestTree(W0.map);
+    const severe = N.malnutrition.stages.severe;
+    const w = withHealth(solo(W0), 'c1', { malnutrition: severe.from + 0.01 });
+    const working = runUntil(
+      w,
+      (x) => jobOf(x)?.kind === 'harvest' && (jobOf(x) as Extract<Job, { kind: 'harvest' }>).stage === 'work',
+      600,
+      [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }],
+    ).world;
+    const key = String(idxOf(tree));
+    const before = must(working.map.designations[key]).workDone;
+    const after = must(step(working).world.map.designations[key]).workDone;
+    const caps = getCapacities(must(working.healthById.c1), cfg.health);
+    const base = getWorkSpeed(must(working.skillsById.c1).plants, caps, cfg.work);
+    expect(after - before).toBeCloseTo(Math.max(cfg.work.minWorkSpeed, base * (1 + severe.workSpeedPct / 100)), 9);
+  });
+});
+
+describe('FOOD-20 forage [채집]', () => {
+  const bushTile = (): number => {
+    let best = -1;
+    W0.map.objects.forEach((o, i) => {
+      if (o !== 'berryBush') return;
+      const p = toTilePos(W0.map.width, i);
+      const q = best < 0 ? null : toTilePos(W0.map.width, best);
+      const d = Math.abs(p.x - HATCH.x) + Math.abs(p.y - HATCH.y);
+      if (q === null || d < Math.abs(q.x - HATCH.x) + Math.abs(q.y - HATCH.y)) best = i;
+    });
+    return best;
+  };
+
+  it('forage drops wild berries, keeps the bush, and records the regrow tick; re-designation -> regrowing', () => {
+    const tile = bushTile();
+    const pos = toTilePos(W0.map.width, tile);
+    const r = runUntil(solo(W0), (_x, ev) => eventsOf(ev, 'harvestCompleted').length > 0, 3000, [
+      { type: 'designateHarvest', designation: 'forage', tiles: [pos] },
+    ]);
+    const done = must(eventsOf(r.events, 'harvestCompleted')[0]);
+    expect(done.payload.designation).toBe('forage');
+    expect(r.world.map.objects[tile]).toBe('berryBush');
+    expect(totalOf(r.world, cfg.food.forage.item)).toBe(cfg.food.forage.amount);
+    expect(r.world.berryRegrowByTile[String(tile)]).toBe(done.tick + cfg.food.forage.regrowHours * tph);
+    const again = step(r.world, [{ type: 'designateHarvest', designation: 'forage', tiles: [pos] }]);
+    expect(eventsOf(again.events, 'designationRejected').map((e) => e.payload.reason)).toEqual(['regrowing']);
+  });
+
+  it('the food bucket removes passed regrow entries; then the bush can be designated again', () => {
+    const tile = bushTile();
+    const pos = toTilePos(W0.map.width, tile);
+    const w: WorldState = { ...withoutWork(W0, W0.colonistIds), berryRegrowByTile: { [String(tile)]: 100 } };
+    const early = until(w, 50).world;
+    expect(eventsOf(step(early, [{ type: 'designateHarvest', designation: 'forage', tiles: [pos] }]).events, 'designationRejected')).toHaveLength(1);
+    const after = until(w, foodOffset + 1).world;
+    expect(after.berryRegrowByTile).toEqual({});
+    expect(eventsOf(step(after, [{ type: 'designateHarvest', designation: 'forage', tiles: [pos] }]).events, 'designationRejected')).toEqual([]);
+  });
+});
+
+describe('FOOD-10~14 growing zones', () => {
+  const FIELD = row(-4, -3, 2);
+
+  it('sow: the zone crop goes on every empty soil tile (cropSown, growth 0, frost 0)', () => {
+    const { world } = withZone(solo(W0), { kind: 'growing', crop: 'rice' }, FIELD);
+    const r = runUntil(world, (x) => Object.keys(x.cropsByTile).length === FIELD.length, 2000);
+    expect(eventsOf(r.events, 'cropSown').map((e) => [e.payload.x, e.payload.y, e.payload.crop])).toEqual(
+      expect.arrayContaining(FIELD.map((p) => [p.x, p.y, 'rice'])),
+    );
+    for (const p of FIELD) expect(r.world.cropsByTile[String(idxOf(p))]).toMatchObject({ crop: 'rice', frost: 0 });
+  });
+
+  it('the food bucket grows a crop by advanceCropHour at the tile climate', () => {
+    const { world } = withZone(withoutWork(W0, W0.colonistIds), { kind: 'growing', crop: 'rice' }, FIELD);
+    const tile = idxOf(must(FIELD[0]));
+    const w: WorldState = { ...world, cropsByTile: { [String(tile)]: { crop: 'rice', growth: 0.5, frost: 0 } } };
+    const before = until(w, foodOffset).world;
+    const climate = api.getTileFoodClimate(before, tile, cfg);
+    const expected = foodApi.advanceCropHour({ crop: 'rice', growth: 0.5, frost: 0 }, climate.tempC, cfg.food);
+    const after = step(before).world;
+    expect(after.cropsByTile[String(tile)]).toEqual(expected.crop);
+  });
+
+  it('a mature crop is harvested (yield dropped on its tile) and the tile is sown again', () => {
+    const { world } = withZone(solo(W0), { kind: 'growing', crop: 'rice' }, FIELD.slice(0, 1));
+    const tile = idxOf(must(FIELD[0]));
+    const mature = { crop: 'rice' as const, growth: 1, frost: 0 };
+    const w: WorldState = { ...world, cropsByTile: { [String(tile)]: mature } };
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'cropSown').length > 0, 3000);
+    const harvested = must(eventsOf(r.events, 'cropHarvested')[0]);
+    expect(harvested.payload).toMatchObject({ crop: 'rice', amount: foodApi.getHarvestYield(mature, cfg.food) });
+    expect(totalOf(r.world, 'rice')).toBe(foodApi.getHarvestYield(mature, cfg.food));
+    expect(r.world.cropsByTile[String(tile)]).toMatchObject({ crop: 'rice', growth: 0 });
+  });
+});
+
+describe('FOOD-30~36 stove bills and cooking', () => {
+  /** A stove east of the hatch, wired to it (shelter battery net), on bare soil (dirty). */
+  const stoveWorld = (wired = true): { world: WorldState; stoveId: number } => {
+    const base = wired ? withBuilt(solo(W0), 'wire', [at(1, 0)], false) : solo(W0);
+    const b = withBuildings(base, [{ kind: 'electricStove', pos: at(2, 0) }]);
+    return { world: b.world, stoveId: must(b.ids[0]) };
+  };
+
+  it('bill commands: add / retarget / remove and their rejections', () => {
+    const { world, stoveId } = stoveWorld();
+    const bed = withBuildings(world, [{ kind: 'bed', pos: at(-3, -3) }]);
+    const bedId = must(bed.ids[0]);
+    const r = step(bed.world, [
+      { type: 'addBill', buildingId: 999, recipe: 'simpleMeal', mode: 'doX', target: 1 },
+      { type: 'addBill', buildingId: bedId, recipe: 'simpleMeal', mode: 'doX', target: 1 },
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 0 },
+      { type: 'addBill', buildingId: stoveId, recipe: 'fineMeal', mode: 'doUntilX', target: 5 },
+      { type: 'setBillTarget', buildingId: stoveId, billId: 7, target: 3 },
+      { type: 'setBillTarget', buildingId: stoveId, billId: 1, target: 0 },
+      { type: 'setBillTarget', buildingId: stoveId, billId: 1, target: 8 },
+      { type: 'removeBill', buildingId: stoveId, billId: 7 },
+    ]);
+    expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
+      ['addBill', 'unknownBuilding'],
+      ['addBill', 'notApplicable'],
+      ['addBill', 'invalidBill'],
+      ['setBillTarget', 'unknownBill'],
+      ['setBillTarget', 'invalidBill'],
+      ['removeBill', 'unknownBill'],
+    ]);
+    expect(r.world.billsByBuildingId[String(stoveId)]).toEqual([{ id: 1, recipe: 'fineMeal', mode: 'doUntilX', target: 8, done: 0 }]);
+    expect(r.world.nextBillSeq).toBe(2);
+    const removed = step(r.world, [{ type: 'removeBill', buildingId: stoveId, billId: 1 }]).world;
+    expect(removed.billsByBuildingId[String(stoveId)] ?? []).toEqual([]);
+  });
+
+  it('tooManyBills past the stove maxBills', () => {
+    const { world, stoveId } = stoveWorld();
+    const max = must(cfg.food.stoves.electricStove).maxBills;
+    const adds = Array.from({ length: max + 1 }, () => ({
+      type: 'addBill' as const,
+      buildingId: stoveId,
+      recipe: 'simpleMeal' as const,
+      mode: 'forever' as const,
+      target: 0,
+    }));
+    const r = step(withoutWork(world, ['c1']), adds);
+    expect(r.world.billsByBuildingId[String(stoveId)]).toHaveLength(max);
+    expect(eventsOf(r.events, 'commandRejected').map((e) => e.payload.reason)).toEqual(['tooManyBills']);
+  });
+
+  it('doX 2 at a powered dirty stove: two products, failures consume ingredients and draw the food stream', () => {
+    const { world, stoveId } = stoveWorld();
+    const w = withStorage(world, { rice: 10 });
+    const r = runUntil(
+      w,
+      (x) => (x.billsByBuildingId[String(stoveId)]?.[0]?.done ?? 0) === 2 && jobOf(x)?.kind !== 'cook',
+      6000,
+      [{ type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 2 }],
+    );
+    const cooked = eventsOf(r.events, 'mealCooked');
+    const failed = eventsOf(r.events, 'cookingFailed');
+    expect(cooked.map((e) => [e.payload.recipe, e.payload.product, e.payload.amount])).toEqual([
+      ['simpleMeal', 'simpleMeal', cfg.food.recipes.simpleMeal.productAmount],
+      ['simpleMeal', 'simpleMeal', cfg.food.recipes.simpleMeal.productAmount],
+    ]);
+    expect(totalOf(r.world, 'simpleMeal')).toBe(2 * cfg.food.recipes.simpleMeal.productAmount);
+    expect(totalOf(r.world, 'rice')).toBe(10 - (2 + failed.length) * cfg.food.recipes.simpleMeal.ingredients.count);
+    expect(r.world.rng.food).not.toEqual(w.rng.food);
+    // inactive bill: nothing more is cooked
+    const later = run(r.world, 600);
+    expect(eventsOf(later.events, 'mealCooked')).toEqual([]);
+  });
+
+  it('a floored (clean) stove never fails and never draws the food stream', () => {
+    const { world, stoveId } = stoveWorld();
+    const w = withStorage(withBuilt(world, 'floor', [at(2, 0), at(3, 0)], false), { rice: 10 });
+    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealCooked').length > 0, 3000, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 1 },
+    ]);
+    expect(eventsOf(r.events, 'cookingFailed')).toEqual([]);
+    expect(r.world.rng.food).toEqual(w.rng.food);
+  });
+
+  it('an unpowered stove gets no cook job', () => {
+    const { world, stoveId } = stoveWorld(false);
+    const r = run(withStorage(world, { rice: 10 }), 600, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
+    ]);
+    expect(eventsOf(r.events, 'mealCooked')).toEqual([]);
+    expect(Object.values(r.world.reservations)).toEqual([]);
+    expectReservationInvariant(r.world);
+  });
+});
+
+describe('FOOD-40~42 spoilage (food bucket)', () => {
+  it('a ground stack loses spoilagePerHour at its tile climate once per hour', () => {
+    const tile = idxOf(at(-3, -3));
+    const w = withItem(withoutWork(W0, W0.colonistIds), 'rice', 10, tile, 1);
+    const id = `i${W0.nextItemSeq}`;
+    const before = until(w, foodOffset).world;
+    const climate = api.getTileFoodClimate(before, tile, cfg);
+    expect(climate.exposure).toBe('outdoor');
+    const after = step(before).world;
+    expect(must(after.items[id]).freshness).toBeCloseTo(
+      1 - foodApi.spoilagePerHour('rice', climate.tempC, 'outdoor', { food: cfg.food, item: cfg.item }),
+      12,
+    );
+  });
+
+  it('freshness <= 0 removes the stack: foodSpoiled ground / storage (causeKey food); preserved meals never spoil', () => {
+    const tile = idxOf(at(-3, -3));
+    let w = withItem(withoutWork(W0, W0.colonistIds), 'simpleMeal', 3, tile, 1e-9);
+    w = withStorage(w, { fineMeal: 4 });
+    w = { ...w, storageFreshness: { ...w.storageFreshness, fineMeal: 1e-9 } };
+    const r = until(w, foodOffset + 1);
+    const spoiled = eventsOf(r.events, 'foodSpoiled');
+    expect(spoiled.map((e) => e.causeKey)).toEqual(['food', 'food']);
+    expect(spoiled.map((e) => e.payload)).toEqual(
+      expect.arrayContaining([
+        { itemKind: 'simpleMeal', amount: 3, where: 'ground', x: at(-3, -3).x, y: at(-3, -3).y },
+        { itemKind: 'fineMeal', amount: 4, where: 'storage', x: HATCH.x, y: HATCH.y },
+      ]),
+    );
+    expect(Object.values(r.world.items)).toEqual([]);
+    expect(r.world.storage.fineMeal ?? 0).toBe(0);
+    expect(r.world.storageFreshness.fineMeal).toBeUndefined();
+    expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
+  });
+});

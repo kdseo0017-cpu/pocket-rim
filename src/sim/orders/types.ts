@@ -227,8 +227,17 @@ export interface RationOverrideState {
   readonly mode: RationOverrideMode;
 }
 
-/** A colonist's personal food policy, owned by the FOOD domain: feast / standard / survival (fasting). */
-export type FoodPolicy = 'feast' | 'standard' | 'survival';
+/**
+ * A colonist's personal food policy, owned by the NDS domain (needs.md NDS-20, W2-2 director 2026-12-03):
+ * feast 특식 / standard 정량 / ration 절식. The 생존 배급령 override (`RationOverrideMode` 'survival') reads as 'ration'.
+ */
+export type FoodPolicy = 'feast' | 'standard' | 'ration';
+
+/** ORD-51 (W2-2): the policy each active override mode forces (mode 'survival' = 생존 배급령 -> 절식 'ration'). */
+export const RATION_OVERRIDE_POLICY: Readonly<Record<Exclude<RationOverrideMode, 'none'>, FoodPolicy>> = {
+  feast: 'feast',
+  survival: 'ration',
+};
 
 // ---------------------------------------------------------------------------
 // Aggregate state
@@ -470,7 +479,7 @@ export interface OrdersApi {
 
   /**
    * Read-time override layer (ORD-50~52): the food policy a colonist (patients included) follows.
-   * mode 'feast' => 'feast', mode 'survival' => 'survival', mode 'none' => `personal`.
+   * mode 'feast' => 'feast', mode 'survival' => 'ration' (W2-2: RATION_OVERRIDE_POLICY), mode 'none' => `personal`.
    * The personal policy itself is never changed.
    */
   getEffectiveFoodPolicy(personal: FoodPolicy, state: RationOverrideState): FoodPolicy;

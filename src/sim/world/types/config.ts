@@ -1,6 +1,16 @@
+import type { FoodConfig } from '../../food/types';
 import type { HealthConfig } from '../../health/types';
-import type { ItemConfig } from '../../items/types';
-import type { BuildConfig, DesignationKind, IntRange, MapConfig, MovementConfig, ResourceId } from '../../map/types';
+import type { ItemConfig, ItemKindId } from '../../items/types';
+import type {
+  BuildConfig,
+  DesignationKind,
+  IntRange,
+  MapConfig,
+  MovementConfig,
+  ResourceId,
+  StockpilePriority,
+} from '../../map/types';
+import type { NeedsActivity, NeedsConfig } from '../../needs/types';
 import type { PowerConfig } from '../../power/types';
 import type { TempConfig, WeatherConfig } from '../../temp/types';
 import type { SkillId, WorkTypeId } from './entities';
@@ -38,7 +48,24 @@ export interface WorldConfig {
   readonly colonistCount: number;
   /** [F 1, 3, 6, 12]. */
   readonly speedOptions: readonly number[];
-  readonly startingStorage: Readonly<Record<ResourceId, number>>;
+  /** Every material plus (W2-2) the starting food: preservedMeal [F 15] (shelter emergency food, NDS-23). */
+  readonly startingStorage: Readonly<Record<ResourceId, number>> & Readonly<Partial<Record<ItemKindId, number>>>;
+  /** WLD-102~105 storage destinations (OQ-126, W2-2). */
+  readonly storage: StorageRulesConfig;
+}
+
+/** WLD-102~105 (OQ-126 결정 2026-12-02 + 아키텍트 보완 4항). */
+export interface StorageRulesConfig {
+  /** [F] effective priority rank of each stockpile priority (low 1 / normal 2 / high 3). 0 = not stored (WLD-102). */
+  readonly priorityRank: Readonly<Record<StockpilePriority, number>>;
+  /** [F 'low'] the shelter hatch storage's fixed priority (OQ-126). */
+  readonly hatchPriority: StockpilePriority;
+  /** [F 8] hatch virtual slots: Σ ceil(storage[kind] / maxStack) over the stored kinds (claims included) <= this. */
+  readonly hatchVirtualSlots: number;
+  /** [F 15] ticks between two stockpile -> stockpile haul assignments (any kind). Not for hatch moves (보완 ②). */
+  readonly stockpileHaulGlobalCooldownTicks: number;
+  /** [F 60] ticks between two stockpile -> stockpile haul assignments of the same item kind (보완 ②). */
+  readonly stockpileHaulSameKindCooldownTicks: number;
 }
 
 /** WLD-17 minimal hourly-bucket contract. */
@@ -62,6 +89,11 @@ export interface WorkAssignment {
   readonly skill: SkillId;
 }
 
+/** A designation's work assignment + its NDS-04 needs activity (W2-2: mine / chop / forage / ... burn tiers). */
+export interface DesignationWork extends WorkAssignment {
+  readonly activity: NeedsActivity;
+}
+
 export interface WorkConfig {
   /** [F] GDD §2-5 order, left = first. */
   readonly workTypeOrder: readonly WorkTypeId[];
@@ -75,12 +107,19 @@ export interface WorkConfig {
   readonly carryCapacity: number;
   /** Starting skill level range [R, mapGen] (WLD-20). */
   readonly startingSkillLevel: IntRange;
-  /** Work type + skill per designation kind (GDD §2-1: mining = construction, chopping = plants). */
-  readonly designationWork: Readonly<Record<DesignationKind, WorkAssignment>>;
+  /**
+   * Work type + skill + needs activity per designation kind (GDD §2-1: mining = construction, chopping = plants;
+   * W2-2 forage = growing / plants, activity 'forage').
+   */
+  readonly designationWork: Readonly<Record<DesignationKind, DesignationWork>>;
   /** Work type + skill for blueprint delivery and building. */
   readonly construction: WorkAssignment;
   /** Work type for hauling ground items to storage (no skill). */
   readonly hauling: { readonly workType: WorkTypeId };
+  /** W2-2 WLD-108: sowing / harvesting crops (GDD §2-5 growing, skill plants). */
+  readonly growing: WorkAssignment;
+  /** W2-2 WLD-109: cooking bills (GDD §2-5 cooking, skill cooking). */
+  readonly cooking: WorkAssignment;
 }
 
 /** Every config the world needs, injected as an argument (ARCH-03). */
@@ -99,4 +138,8 @@ export interface SimConfig {
   readonly temp: TempConfig;
   /** TMP weather (src/data/weatherConfig.ts); `weather.rain` doubles as the power domain's RainPowerEffects. */
   readonly weather: WeatherConfig;
+  /** NDS (src/data/needsConfig.ts, W2-2). */
+  readonly needs: NeedsConfig;
+  /** FOOD (src/data/foodConfig.ts, W2-2). */
+  readonly food: FoodConfig;
 }

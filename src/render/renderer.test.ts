@@ -95,6 +95,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       chop: tile('overlay', 'designation'),
       deconstruct: tile('overlay', 'designation'),
       demolish: tile('overlay', 'designation'),
+      forage: tile('overlay', 'designation'),
     },
     preview: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'preview', x, y, extra: valid }),
     selection: (_e, p) => calls.push({ layer: 'overlay', what: 'selection', x: p.x, y: p.y }),
@@ -485,10 +486,20 @@ describe('colonist look (work / haul state display)', () => {
         target: 1,
         resource: 'stone',
         amount: 5,
+        source: { kind: 'storage' },
         stage: 'toSite',
       }),
     ).toBe('hauling');
-    expect(colonistActivity({ kind: 'haul', reservedKey: null, itemId: 'i1', stage: 'toStorage' })).toBe('hauling');
+    expect(
+      colonistActivity({
+        kind: 'haul',
+        reservedKey: null,
+        itemId: 'i1',
+        destination: { kind: 'storage' },
+        slotKey: null,
+        stage: 'toStorage',
+      }),
+    ).toBe('hauling');
   });
 
   it('colonistLooks: one look per colonist in spawn order with carry, life and selection', () => {

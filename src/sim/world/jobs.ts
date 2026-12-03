@@ -573,6 +573,7 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
         target: best.target,
         resource: best.resource,
         amount: best.amount,
+        source: { kind: 'storage' }, // W2-2 phase-1 compile stub (WLD-100 sources in phase 2)
         stage: 'toStorage',
       };
       return applyAssignment(
@@ -604,7 +605,15 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
     }
     case 'haul': {
       if (best.itemId === null) return world;
-      const job: Job = { kind: 'haul', reservedKey: best.reservationKey, itemId: best.itemId, stage: 'toItem' };
+      // W2-2 phase-1 compile stub: hatch destination only (WLD-103 destinations in phase 2).
+      const job: Job = {
+        kind: 'haul',
+        reservedKey: best.reservationKey,
+        itemId: best.itemId,
+        destination: { kind: 'storage' },
+        slotKey: null,
+        stage: 'toItem',
+      };
       return applyAssignment(
         world,
         colonistId,
@@ -620,6 +629,7 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
         reservedKey: best.reservationKey,
         buildingId: best.buildingId,
         amount: best.amount,
+        source: { kind: 'storage' }, // W2-2 phase-1 compile stub (WLD-100 sources in phase 2)
         stage: 'toStorage',
       };
       return applyAssignment(

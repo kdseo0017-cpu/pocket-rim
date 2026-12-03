@@ -118,6 +118,14 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
     }
     case 'move':
       return [job.goal];
+    // W2-2 phase-1 compile stub (new job kinds, implemented in phase 2): no goal => the job is cancelled.
+    case 'unload':
+    case 'eat':
+    case 'sleep':
+    case 'sow':
+    case 'harvestCrop':
+    case 'cook':
+      return null;
   }
 }
 
@@ -132,6 +140,14 @@ function isTravelStage(job: Job): boolean {
     case 'refuel':
       return true;
     case 'move':
+      return true;
+    // W2-2 phase-1 compile stub (implemented in phase 2).
+    case 'unload':
+    case 'eat':
+    case 'sleep':
+    case 'sow':
+    case 'harvestCrop':
+    case 'cook':
       return true;
   }
 }
@@ -234,6 +250,14 @@ function arrive(
     case 'repair':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
+    // W2-2 phase-1 compile stub (implemented in phase 2).
+    case 'unload':
+    case 'eat':
+    case 'sleep':
+    case 'sow':
+    case 'harvestCrop':
+    case 'cook':
+      return world;
   }
 }
 

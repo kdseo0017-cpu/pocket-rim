@@ -35,11 +35,18 @@ const tileOfObject = (id: string): TilePos => {
 };
 
 describe('tool registry', () => {
-  it('9 tools; build tray = wall/door/floor/roof/cancel; designate tray = mine/chop/deconstruct/demolish/cancel', () => {
+  it('tools; build tray = wall/door/floor/roof/wire/cancel; designate tray = mine/chop/deconstruct/demolish/forage/cancel', () => {
     expect(Object.keys(TOOL_SPECS).sort()).toEqual([...TOOL_IDS].sort());
     expect(toolsForMode('build')).toEqual(['wall', 'door', 'floor', 'roof', 'wire', 'cancel']);
-    expect(toolsForMode('designate')).toEqual(['mine', 'chop', 'deconstruct', 'demolish', 'cancel']);
+    // W2-2 P1a-03: [채집] joins the designate tray.
+    expect(toolsForMode('designate')).toEqual(['mine', 'chop', 'deconstruct', 'demolish', 'forage', 'cancel']);
     expect(toolsForMode('select')).toEqual([]);
+    // W2-2 P1a-03: the [구역] tools live only in the build tray's [구역 ▸] category (no direct tray slot).
+    for (const id of ['stockpile', 'growing', 'zoneErase'] as const) expect(TOOL_SPECS[id].modes).toEqual([]);
+    expect(TOOL_SPECS.stockpile.action).toEqual({ kind: 'zone', zone: 'stockpile' });
+    expect(TOOL_SPECS.growing.action).toEqual({ kind: 'zone', zone: 'growing' });
+    expect(TOOL_SPECS.zoneErase.action).toEqual({ kind: 'zoneErase' });
+    expect(TOOL_SPECS.forage.action).toEqual({ kind: 'designate', designation: 'forage' });
   });
 });
 

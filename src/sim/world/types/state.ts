@@ -1,6 +1,9 @@
+import type { Bill, CropState } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { MapState, ResourceId } from '../../map/types';
+import type { NeedsState } from '../../needs/types';
+import type { FoodPolicy, RationOverrideState } from '../../orders/types';
 import type { PathGrid } from '../../pathfinding/types';
 import type { PowerGrid } from '../../power/types';
 import type { RngStreams } from '../../rng/types';
@@ -68,7 +71,7 @@ export interface WorldState {
   readonly storage: Readonly<Record<ResourceId, number>> & Readonly<Partial<Record<ItemKindId, number>>>;
   /**
    * WLD-94 count-weighted freshness of each perishable kind held in `storage` (present iff its count > 0).
-   * Non-perishable kinds never appear. Spoilage over time is W2-2.
+   * Non-perishable kinds never appear. W2-2: spoils hourly in the food bucket (FOOD-41 'shelter' exposure).
    */
   readonly storageFreshness: Readonly<Partial<Record<ItemKindId, number>>>;
   /** Reservation table (ARCH-08, WLD-40). */
@@ -87,4 +90,32 @@ export interface WorldState {
   readonly powerGrid: PowerGrid;
   /** TMP-01 weather + indoor room temperatures. Saved. */
   readonly climate: ClimateState;
+  /** NDS-01 (W2-2) needs per colonist (every colonist in colonistIds has one). Saved. */
+  readonly needsById: Readonly<Record<ColonistId, NeedsState>>;
+  /**
+   * NDS-20 (W2-2) personal food policies. Sparse: a colonist without an entry uses config.needs.defaultPolicy
+   * (setFoodPolicy always writes an entry). Read through getEffectiveFoodPolicy with `rationOverride` (ORD-51).
+   */
+  readonly foodPolicyById: Readonly<Record<ColonistId, FoodPolicy>>;
+  /** ORD-50~52 (W2-2) colony-wide ration override. `{ mode: 'none' }` at start. Saved. */
+  readonly rationOverride: RationOverrideState;
+  /** FOOD-10 (W2-2) planted crops by growing tile (`String(tile)`). Saved. */
+  readonly cropsByTile: Readonly<Record<string, CropState>>;
+  /**
+   * FOOD-20 (W2-2) wild berry bushes that were foraged: `String(tile)` -> the tick from which the bush can be foraged
+   * again. Entries whose tick has passed are removed by the food bucket. Saved.
+   */
+  readonly berryRegrowByTile: Readonly<Record<string, number>>;
+  /** FOOD-32 (W2-2) ordered bill list per stove (`String(buildingId)`; missing = no bills). Saved. */
+  readonly billsByBuildingId: Readonly<Record<string, readonly Bill[]>>;
+  /** FOOD-32 id of the next bill (starts at 1). */
+  readonly nextBillSeq: number;
+  /**
+   * WLD-105 (W2-2, OQ-126 보완 ②) stockpile -> stockpile haul cooldowns: the tick of the last such assignment (null =
+   * never) and the last one per item kind. Saved.
+   */
+  readonly stockpileHaul: {
+    readonly lastTick: number | null;
+    readonly lastTickByKind: Readonly<Partial<Record<ItemKindId, number>>>;
+  };
 }

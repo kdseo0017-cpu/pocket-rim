@@ -40,9 +40,10 @@ export type HealthFaction = 'colonist' | 'enemy';
 
 /**
  * Reporting order:
- *   headDestroyed, torsoDestroyed, bloodLoss, hypothermia, heatstroke   (HLT-17, every faction)
+ *   headDestroyed, torsoDestroyed, bloodLoss, hypothermia, heatstroke, starvation   (HLT-17 / HLT-28, every faction)
  *   then, for 'enemy' only, every incapacitation condition not already listed, in
- *   IncapacitationCause order: legDestroyed, bloodLoss, painShock          (HLT-21)
+ *   IncapacitationCause order: legDestroyed, bloodLoss, painShock, starvation, exhaustion   (HLT-21)
+ * ('exhaustion' is a death cause only through that enemy rule: a colonist never dies of exhaustion.)
  */
 export type DeathCause =
   | 'headDestroyed'
@@ -50,11 +51,13 @@ export type DeathCause =
   | 'bloodLoss'
   | 'hypothermia'
   | 'heatstroke'
+  | 'starvation'
   | 'legDestroyed'
-  | 'painShock';
+  | 'painShock'
+  | 'exhaustion';
 
-/** Fixed reporting order: legDestroyed, bloodLoss, painShock. */
-export type IncapacitationCause = 'legDestroyed' | 'bloodLoss' | 'painShock';
+/** Fixed reporting order: legDestroyed, bloodLoss, painShock, starvation, exhaustion (W2-2 HLT-28 appended). */
+export type IncapacitationCause = 'legDestroyed' | 'bloodLoss' | 'painShock' | 'starvation' | 'exhaustion';
 
 // ---------------------------------------------------------------------------
 // State
@@ -71,6 +74,10 @@ export interface HealthState {
   readonly hypothermia: number;
   /** Heatstroke severity, 0..1 (1 = 100%). Driven by an external temperature system. */
   readonly heatstroke: number;
+  /** HLT-28 (W2-2) malnutrition severity, 0..1. Driven by the needs domain (NDS-40/41). */
+  readonly malnutrition: number;
+  /** HLT-28 (W2-2) sleep exhaustion severity, 0..1. Driven by the needs domain (NDS-43). */
+  readonly exhaustion: number;
 }
 
 /** Situational input for evaluation (supplied by the caller each tick). */
@@ -86,8 +93,13 @@ export interface HealthContext {
 
 /** Environmental input for time advancement. */
 export interface HealthEnvironment {
-  /** Resting in a bed accelerates natural blood recovery. */
+  /** Resting in a bed accelerates natural blood recovery (W2-2: the world passes true while the colonist sleeps in a bed). */
   readonly inBed: boolean;
+  /**
+   * HLT-15 (W2-2) extra natural-recovery multiplier, e.g. the well-fed buff (needsConfig.wellFed.bloodRecoveryMultiplier
+   * 1.25). Absent = 1.
+   */
+  readonly recoveryMultiplier?: number;
 }
 
 export type Capacities = Readonly<Record<CapacityId, number>>;
@@ -188,6 +200,15 @@ export interface HealthConfig {
     /** Severity >= this value (1 = 100%) => death. */
     readonly lethalSeverity: number;
   };
+  /** HLT-28 (W2-2) need-driven severities (inclusive thresholds, 1 = 100%). */
+  readonly needs: {
+    /** [F 0.85] malnutrition >= this => incapacitated ('starvation'). */
+    readonly starvationIncapacitation: number;
+    /** [F 1] malnutrition >= this => death ('starvation'). */
+    readonly starvationLethal: number;
+    /** [F 1] exhaustion >= this => incapacitated ('exhaustion'). */
+    readonly exhaustionIncapacitation: number;
+  };
   readonly traits: {
     readonly tough: {
       /** Fraction of incoming damage removed (0.25 = -25%). */
@@ -213,7 +234,7 @@ export interface HealthConfig {
 // ---------------------------------------------------------------------------
 
 export interface HealthApi {
-  /** Full HP, 0 blood loss, bleedingTended=false, temperatures 0. */
+  /** Full HP, 0 blood loss, bleedingTended=false, temperatures 0, malnutrition 0, exhaustion 0. */
   createHealthState(config: HealthConfig): HealthState;
 
   /**
@@ -253,8 +274,10 @@ export interface HealthApi {
    * - hours <= 0 or the creature is dead by an HLT-17 cause (head/torso destroyed, blood loss 100%,
    *   hypothermia/heatstroke 100%) => unchanged. Faction is not known here.
    * - bleeding (untended and rate > 0) => bloodLoss += rate * hours, clamped to maxBloodLoss.
-   * - otherwise => bloodLoss -= naturalRecoveryPerHour * (inBed ? bedRestRecoveryMultiplier : 1) * hours, clamped to 0.
-   * Part HP and temperature severities are not changed.
+   * - otherwise => bloodLoss -= naturalRecoveryPerHour * (inBed ? bedRestRecoveryMultiplier : 1) *
+   *   (env.recoveryMultiplier ?? 1) * hours, clamped to 0.
+   * Part HP, temperature severities and need severities (malnutrition / exhaustion) are not changed.
+   * The HLT-17 death check above includes malnutrition >= needs.starvationLethal (HLT-28).
    */
   advanceHealth(
     state: HealthState,
@@ -269,7 +292,9 @@ export interface HealthApi {
    * and (activity === 'combat' or hoursSinceCombatEnded !== null && hoursSinceCombatEnded < grace).
    * Incapacitation conditions: a part with incapacitatesWhenDestroyed at 0 HP (legDestroyed),
    * bloodLoss >= maxBloodLoss * incapacitationRatio (bloodLoss), extreme pain while pain is not
-   * ignored (painShock).
+   * ignored (painShock), malnutrition >= needs.starvationIncapacitation (starvation, HLT-28),
+   * exhaustion >= needs.exhaustionIncapacitation (exhaustion, HLT-28).
+   * Death (HLT-17 + HLT-28): ... heatstroke, then malnutrition >= needs.starvationLethal (starvation).
    */
   evaluateHealth(
     state: HealthState,

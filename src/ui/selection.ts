@@ -122,5 +122,9 @@ export function toolCommands(tool: ToolId, tiles: readonly TilePos[]): SimComman
         { type: 'cancelBlueprints', tiles },
         { type: 'cancelDesignations', tiles },
       ];
+    // W2-2 phase-1 compile stub: zone tools go through needsFood.zoneToolCommands (phase 2).
+    case 'zone':
+    case 'zoneErase':
+      return [];
   }
 }

@@ -6,6 +6,7 @@
  * the order returns everyone to their own policy (ORD-50~52).
  */
 
+import { RATION_OVERRIDE_POLICY } from './types';
 import type { FoodPolicy, RationOverrideMode, RationOverrideState } from './types';
 
 export function setRationOverride(
@@ -23,8 +24,9 @@ export function getEffectiveFoodPolicy(
   personal: FoodPolicy,
   state: RationOverrideState,
 ): FoodPolicy {
-  if (state.mode === 'feast' || state.mode === 'survival') {
-    return state.mode;
+  // W2-2 phase-1 contract alignment (FoodPolicy 'survival' -> 'ration'): read the override table.
+  if (state.mode !== 'none') {
+    return RATION_OVERRIDE_POLICY[state.mode];
   }
 
   return personal;

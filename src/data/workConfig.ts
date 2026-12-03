@@ -7,6 +7,8 @@ import type { WorkConfig } from '../sim/world/types';
  * - work type order (GDD §2-5): firefighting → patient → doctor → cooking → hunting → construction →
  *   growing → crafting → hauling → cleaning → research (OQ-111: firefighting slot kept, no fire jobs)
  * - mining / ruin deconstruction / demolition use construction; chopping uses plants (GDD §2-1)
+ * - W2-2: foraging / sowing / crop harvest use growing + plants, cooking uses cooking + cooking (GDD §2-5);
+ *   needs activities (NDS-04): mine / deconstruct -> mine, demolish -> construct, chop -> chop, forage -> forage
  *
  * [T] Tunable initial values:
  * - OQ-105 (2026-11-30): work speed table = 0.20 + 0.16 × level (0 → 0.20, 5 → 1.00, 10 → 1.80),
@@ -33,11 +35,14 @@ export const WORK_CONFIG: WorkConfig = {
   carryCapacity: 75,
   startingSkillLevel: { min: 3, max: 6 },
   designationWork: {
-    mine: { workType: 'construction', skill: 'construction' },
-    deconstruct: { workType: 'construction', skill: 'construction' },
-    demolish: { workType: 'construction', skill: 'construction' },
-    chop: { workType: 'growing', skill: 'plants' },
+    mine: { workType: 'construction', skill: 'construction', activity: 'mine' },
+    deconstruct: { workType: 'construction', skill: 'construction', activity: 'mine' },
+    demolish: { workType: 'construction', skill: 'construction', activity: 'construct' },
+    chop: { workType: 'growing', skill: 'plants', activity: 'chop' },
+    forage: { workType: 'growing', skill: 'plants', activity: 'forage' },
   },
   construction: { workType: 'construction', skill: 'construction' },
   hauling: { workType: 'hauling' },
+  growing: { workType: 'growing', skill: 'plants' },
+  cooking: { workType: 'cooking', skill: 'cooking' },
 };

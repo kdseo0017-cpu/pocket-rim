@@ -57,7 +57,7 @@ describe('WLD-91 item registry (config spec values)', () => {
     });
   });
 
-  it('[T] maxStack (Claude proposal 2026-12-02, OQ-126 may replace): materials / raw foods 75, meals / preserved 10', () => {
+  it('[F] maxStack (OQ-126 director 2026-12-02): materials 75 · crops / berries 75 · cooked 10 · preserved 20', () => {
     const stacks = Object.fromEntries(ITEM_KIND_IDS.map((id) => [id, cfg.items[id].maxStack]));
     expect(stacks).toEqual({
       wood: 75,
@@ -69,8 +69,10 @@ describe('WLD-91 item registry (config spec values)', () => {
       wildBerry: 75,
       simpleMeal: 10,
       fineMeal: 10,
-      preservedMeal: 10,
+      preservedMeal: 20,
     });
+    // W2-2 regression: the preserved meal stacks to 20 (was 10 before OQ-126).
+    expect(cfg.items.preservedMeal.maxStack).toBe(20);
   });
 });
 

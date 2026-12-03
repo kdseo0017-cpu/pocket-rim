@@ -41,6 +41,8 @@ export const designation: Readonly<Record<DesignationKind, TileDrawer>> = {
   chop: drawDesignation(PALETTE.designationChop),
   deconstruct: drawDesignation(PALETTE.designationDeconstruct),
   demolish: drawDesignation(PALETTE.designationDemolish),
+  // W2-2 phase-1 compile stub: forage reuses the chop marker until phase 2 adds its own colour.
+  forage: drawDesignation(PALETTE.designationChop),
 };
 
 export const preview = drawPreview;

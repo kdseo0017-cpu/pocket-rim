@@ -42,7 +42,11 @@ describe('P0-08 object sheet model (UX-10: tree / rock / ruin -> 1-tap designati
   it('no sheet for empty tiles, objects without a harvest spec and out-of-range indices', () => {
     const empty = W0.map.objects.findIndex((o) => o === null);
     expect(objectSheetModel(W0, empty, cfg)).toBeNull();
-    for (const id of ['berryBush', 'geyser', 'shelterHatch'] as const) {
+    // W2-2: a berry bush now has a 1-tap [채집] (forage) sheet; its yield is FoodConfig.forage (map yield {}).
+    const bush = W0.map.objects.findIndex((o) => o === 'berryBush');
+    expect(bush).toBeGreaterThanOrEqual(0);
+    expect(objectSheetModel(W0, bush, cfg)).toMatchObject({ object: 'berryBush', designation: 'forage', yield: {} });
+    for (const id of ['geyser', 'shelterHatch'] as const) {
       const i = W0.map.objects.findIndex((o) => o === id);
       if (i >= 0) expect(objectSheetModel(W0, i, cfg)).toBeNull();
     }

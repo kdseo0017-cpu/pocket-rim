@@ -359,6 +359,9 @@ export function TargetSheet(props: {
     return <RoomSheet model={model} detent={detent} onDetent={props.onDetent} onClose={props.onClose} />;
   }
 
+  // W2-2 phase-1 compile stub: the zone sheets (P1a-04) are phase 2.
+  if (props.target.kind === 'zone') return null;
+
   const model = objectSheetModel(props.world, props.target.tile, props.config);
   if (model === null) return null;
   return (

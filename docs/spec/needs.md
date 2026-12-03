@@ -1,0 +1,185 @@
+# `NDS` — 욕구(허기·수면·오락)·배급 정책·영양실조 구현 명세
+
+| 항목 | 내용 |
+|---|---|
+| 도메인 코드 | `NDS` (README §3 표에 등록) |
+| 상태 | **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
+| GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-3(욕구·무드), 3-4(식량), 6-3(시간) |
+| 코드 | `src/sim/needs/` (계약 `types.ts`, 테스트 `needs.test.ts`), 설정 `src/data/needsConfig.ts` |
+| 관련 미결 질문 | 결정 완료: [`OQ-103`](OPEN_QUESTIONS.md#oq-103)(W2-2 개정), [`OQ-010`](OPEN_QUESTIONS.md#oq-010)(배급령 오버라이드) / 3주차 이관: [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(일과표 4프리셋, W2-3) |
+
+---
+
+## 1. 범위
+
+- **포함:** 욕구 게이지 3종(허기·수면·오락, `0..100`, 100 = 가득)의 틱 단위 증감, 활동 4단계 허기 소모(열역학 배율), 개인 배급 정책 3종(특식·정량·절식)의 식사 시작·음식 선택·포만 판정, 포만(well-fed) 버프, 누적 게이지 2종(영양실조·탈진)의 누적·점진 회복과 단계 효과, 욕구 무드 사유(키만).
+- **제외 (다른 도메인 소관):** 행동불능·사망 판정(`HLT-28`, `sim/health`) · 정착민 작업·이동·예약·식사/수면 작업 상태기계(`WLD-101`·`106`·`107`·`110`·`111`, `sim/world`) · 배급령 오버라이드 상태(`ORD-50`~`52`, `sim/orders`) · 음식 품목·부패·조리(`FOOD`, `sim/food`) · 무드 합산·정신 붕괴(`MOOD`, W2-3) · 일과표(`OQ-113`, W2-3) · 오락 세부(4주차).
+- **경계 입력/출력:** 입력 = 욕구 상태 + 누적 게이지 2종(건강 상태에 저장) + 이번 틱 활동(`NeedsActivity`, 월드가 작업에서 유도) + 틱 / 음식 후보 목록(`FoodCandidate`: 품목·신선도·거리). 출력 = 새 욕구 상태·누적 게이지, 식사 여부·음식 선택 인덱스, 파생 효과(`NeedsEffects`: 작업·이동 % 보정, 혈액 회복 배율, 무드 사유).
+
+## 2. 적용 아키텍처 패턴 (`ARCH-xx`)
+
+| 패턴 | 이 도메인에서 적용되는 방식 |
+|---|---|
+| [`ARCH-01`](../ARCHITECTURE.md) 계층 의존성 | `src/sim/needs`는 자기 `types.ts`와 `items`·`orders` 타입만 import. 월드·맵·작업을 모른다 |
+| [`ARCH-02`](../ARCHITECTURE.md) 최소 계약 | 욕구 5필드 + 누적 게이지 2필드 + 활동 1개만 받는다. 정착민 전체 타입 없음 |
+| [`ARCH-03`](../ARCHITECTURE.md) 불변성·수치 분리 | 입력 불변, 모든 수치는 `NeedsConfig`(`src/data/needsConfig.ts`) 주입 |
+| [`ARCH-04`](../ARCHITECTURE.md) 시간 | 시간당 비율 ÷ `ticksPerGameHour`(375)로 **매 틱** 진행(`NeedsRuntimeConfig`) |
+| [`ARCH-11`](../ARCHITECTURE.md) 파생 수정자 | 영양실조 단계의 작업·이동 %와 포만 혈액 회복 배율은 `getNeedsEffects`로 파생(저장 금지), 소비는 `WLD-46`·`WLD-30`·`HLT-15` |
+| 도메인 분리 (`CLAUDE.md`) | 영양실조·탈진 **수치는 건강 상태에 저장**(온도 질환과 같은 방식) — 쓰러짐·사망 판정은 `HLT-28`. 무드 합산은 `MOOD` |
+
+## 3. 최소 상태 계약
+
+> 정식 정의는 `src/sim/needs/types.ts`.
+
+| 타입 / 필드 | 의미 | 단위·범위 | 저장/파생 |
+|---|---|---|---|
+| `NeedsState.hunger` / `rest` / `recreation` | 허기 / 수면 / 오락 게이지 (`OQ-103`: 100 = 가득, 0 = 고갈) | `0..100` | 저장 (`world.needsById`, v6~) |
+| `NeedsState.wellFedUntilTick` | 포만 버프 종료 틱(`tick < until`이면 활성), 없음 `null` | 틱 | 저장 |
+| `NeedsState.lastMealStartTick` | 마지막 식사를 **시작한** 틱(절식 23시간 규칙), 없음 `null` | 틱 | 저장 |
+| `HealthState.malnutrition` / `exhaustion` | 영양실조 / 탈진 누적 게이지 (`HLT-28`) | `0..1` | 저장 (`world.healthById`) |
+| `NeedsEffects` | 영양실조 단계·작업/이동 %·포만·혈액 회복 배율·무드 사유 | — | 파생 |
+
+## 4. 규칙
+
+### 4-1. 규칙 목록
+
+**게이지 · 소모 (`NDS-0x`)**
+
+- **`NDS-01` 초기 상태** — `createNeedsState()` = 허기·수면·오락 100, 포만 없음, 식사 기록 없음. 월드 생성·정착민 추가·v5 세이브 마이그레이션(`WLD-86`)에서 사용.
+  - 출처: `OQ-103`, 디렉터 W2-2 지시 · 상태: 미구현 (`createNeedsState`)
+- **`NDS-02` 허기 기본 소모** — 기본 소모 = `100 / hoursToEmpty [T 16]` = **6.25 / 게임시간**, 매 틱 `/ ticksPerGameHour`로 나눠 진행, `[0, 100]` 클램프.
+  - 출처: `OQ-103`(16h), 디렉터 W2-2 지시(6.25/h) · 상태: 미구현 (`advanceNeedsTick`)
+- **`NDS-03` 활동 4단계 배율 (열역학)** — 소모 = 기본 × 단계 배율 `[F sleep 0.45 · rest 0.70 · light 1.00 · heavy 1.35]`. 별도 할인 계수 없음.
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현
+- **`NDS-04` 활동 → 단계 표** — `needsConfig.activityTier`: `sleep`→sleep / `idle`·`eat`·`recreation`→rest / `move`·`research`·`cook`·`doctor`·`craft`·`clean`→light / `mine`·`chop`·`construct`·`repair`·`plant`·`forage`·`haul`·`firefight`·`hunt`→heavy. 월드의 활동 유도는 `WLD-101`.
+  - 출처: 디렉터 W2-2 지시(목록), `해석(W2-2)`(GDD 작업 종류 → 활동 이름 대응) · 상태: 미구현 (`activityTier`)
+
+**식사 · 포만 (`NDS-1x`, `NDS-3x`)**
+
+- **`NDS-10` 1단위 섭취** — `eatFood`: `raw = hunger + nutrition[kind]`, `overflow = max(0, raw − 100)`, `hunger = min(100, raw)`. 영양값 `[F 조리식(간편·일반)·보존식 +80 · 베리·생식(벼·고구마) +30]`. 영양값이 없는 품목은 `RangeError('notFood')`.
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`eatFood`)
+- **`NDS-11` 수면** — 수면 중(`activity = sleep`) 휴식 `+100 / bedHoursToFull [F 8]`/h(침대), 바닥은 × `floorMultiplier [T 0.7]`. 깨어 있으면 `−100 / hoursToEmpty [F 20]`/h(= −5/h, 작업 무관). **취침 `rest ≤ 25`** (`wantsToSleep`), **기상 `rest ≥ 100`** (`shouldWake`).
+  - 출처: 디렉터 W2-2 지시(−5/h·침대 8h·≤25·100), `OQ-103`(20h), `해석(W2-2)`(바닥 0.7) · 상태: 미구현
+- **`NDS-12` 포만의 수면 절약** — 포만 활성(`tick < wellFedUntilTick`) 동안 깨어 있을 때의 휴식 소모 × `restBurnMultiplier [F 0.9]`(−10%).
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현
+- **`NDS-13` 오락 (게이지만)** — 수면 단계: 변화 없음 / rest 단계 활동: `+restRecoveryPerHour [T 2]`/h / light·heavy: `−100 / hoursToEmpty [T 48]`/h. 효과·무드는 4주차(`OQ-103`).
+  - 출처: `OQ-103`, `해석(W2-2)` · 상태: 미구현
+- **`NDS-20` 배급 정책 3종 (개인)** — `특식 feast`·`정량 standard`·`절식 ration`(UI 순서). 식사 시작 조건(`wantsToEat`): `hunger ≤ startAtOrBelow [F 특식 55 · 정량 25 · 절식 20]` **AND** (절식만) 마지막 식사 **시작**으로부터 `≥ 23` 게임시간(기록 없음 `null`은 통과) **AND** (수면 중이면) 절식의 기상 규칙(`NDS-24`)을 만족. 개인 정책은 `world.foodPolicyById`(없으면 `defaultPolicy` `[T standard]`), 실효 정책 = `getEffectiveFoodPolicy`(배급령 오버라이드, `ORD-51`).
+  - 출처: 디렉터 W2-2 지시, `OQ-010` · 상태: 미구현 (`wantsToEat`)
+- **`NDS-21` 식단 단계 (음식 선택)** — `chooseFood(policy, candidates, allowFallback)`: 정책의 `diet` 단계를 차례로, (`allowFallback`일 때만) `fallback` 단계를 이어서 시도하고 후보가 1개 이상 있는 첫 단계가 이긴다. 단계 안에서는 **신선도 낮은 순(`null`은 모든 숫자 뒤) → 거리 → 인덱스**. 특식·정량 식단 = `일반식 > 간편식`(조리식만), 절식 식단 = `일반식 > 간편식 > 보존식 > 베리 > 상해 가는 생식 > 생식`(fallback 없음).
+  - 출처: 디렉터 W2-2 지시, `해석(W2-2)`(단계 안 정렬) · 상태: 미구현 (`chooseFood`)
+- **`NDS-22` 절식 23시간 시계** — 기준은 마지막 식사의 **시작 틱**(`startMeal`이 첫 단위를 먹기 시작할 때 기록). 정책을 바꿔도 시계·게이지는 그대로(전환 꼼수 방지).
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`startMeal`)
+- **`NDS-23` 조리식 없음 폴백 (특식·정량)** — 조리식을 얻을 수 없으면 `베리 > 상해 가는 생식(신선도 ≤ spoilingAtOrBelow [T 0.25]) > 생식 > 보존식` 순. W2-2 월드는 **항상 `allowFallback = true`**로 넘긴다(조리식이 없으면 곧바로 폴백 — "곧 조리될 식사를 기다리기" 판단은 이후 과제, `WLD-106`).
+  - 출처: 디렉터 W2-2 지시(순서), `해석(W2-2)`(특식 폴백 = 정량과 동일, 월드는 항상 폴백 허용) · 상태: 미구현
+- **`NDS-24` 절식 수면자 기상** — 수면 중인 정착민은 절식이고 `hunger ≤ wakeAtOrBelow [F 0]`일 때만(다른 조건도 만족) 깨어 먹는다. 특식·정량은 수면자를 깨우지 않는다. 먹고 나면 다시 잔다(`WLD-106` `resumeSleep`).
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현
+- **`NDS-25` 배부를 때까지** — 한 단위 후 `hunger < satisfiedBelow [T 80]`이고 같은 공급원에 같은 품목이 남아 있으면 다음 단위(`continueEating`). 단위당 `eatTicksPerUnit [T 75]`틱.
+  - 출처: 디렉터 W2-2 지시(배부를 때까지), `해석(W2-2)`(80 · 75틱) · 상태: 미구현
+- **`NDS-30` 포만(well-fed) 버프** — 특식 정책으로 조리식(`wellFed.categories [F cookedMeal]`)을 먹어 그 단위의 `overflow ≥ minOverflow [F 15]`이면 `wellFedUntilTick = tick + 14 × tph` `[F 14h]`(진행 중이면 교체). 생식·베리·보존식, 정량·절식 식사는 주지 않는다. 효과: 무드 `[F +5]`(W2-3 합산), 혈액 회복 `[F ×1.25]`(`HLT-15`), 깨어 있을 때 휴식 소모 `[F −10%]`(`NDS-12`).
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`eatFood`, `isWellFed`)
+
+**누적 게이지 (`NDS-4x`) · 효과 (`NDS-50`)**
+
+- **`NDS-40` 영양실조 누적** — 틱 시작 `hunger = 0`이면 `+1 / hoursToFull [F 72]`/h(최대 1), 아니면 `−1 / hoursToRecover [F 120]`/h(최소 0). 저장·해체·식사로 즉시 리셋되지 않는다.
+  - 출처: 디렉터 W2-2 지시, `전반 원칙 anti-cheese` · 상태: 미구현
+- **`NDS-41` 회복 중 가속 소모** — 영양실조 `> 0`이고 `hunger > 0`이면 허기 소모 × `recoveryBurnMultiplier [F 1.25]`.
+  - 출처: 디렉터 W2-2 지시 · 상태: 미구현
+- **`NDS-42` 영양실조 단계** — 하한 포함: 경미 `[F 0.15]`(작업·이동 −10%) / 중증 `[F 0.40]`(−25%, 무드 −8) / 위중 `[F 0.70]`(−50%, 무드 −8). 행동불능 `0.85`·사망 `1.0`은 `HLT-28`.
+  - 출처: 디렉터 W2-2 지시(단계 경계·쓰러짐·사망), `해석(W2-2)`(% 크기 `[T]`) · 상태: 미구현 (`getMalnutritionStage`)
+- **`NDS-43` 탈진 누적** — 틱 시작 `rest = 0`이면 `+1 / hoursToFull [T 12]`/h, 아니면 `−1 / hoursToRecover [T 12]`/h. `1`이면 행동불능(`HLT-28`, 사망 없음).
+  - 출처: 디렉터 W2-2 지시(12h 탈진 → 행동불능), `해석(W2-2)`(회복 12h) · 상태: 미구현
+- **`NDS-44` 조건은 입력 값으로 판정** — 한 틱 안의 모든 조건은 **입력 상태**를 읽는다(같은 틱의 식사·수면 결과가 그 틱 누적에 끼어들지 않음).
+  - 출처: `ARCH-06`, `해석(W2-2)` · 상태: 미구현
+- **`NDS-50` 파생 효과·무드 사유** — `getNeedsEffects`: 영양실조 단계 %(작업·이동), 포만 여부·혈액 회복 배율, 무드 사유(순서 고정: `hungry`(0 < 허기 < `hungryBelow [T 15]`, −4) | `starving`(허기 0, −10) 배타 → `malnourished`(단계 무드 ≠ 0) → `wellFed`(+5)), 무드 = 합. 무드 적용은 W2-3.
+  - 출처: 디렉터 W2-2 지시(−4/−10, +5) · 상태: 미구현
+
+### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
+
+| 함수 | 단계 | 주기 |
+|---|---|---|
+| `wantsToEat` · `chooseFood` · `wantsToSleep` (월드 `WLD-110` 선점) | ③ 작업 할당 직전 | 매 틱 |
+| `startMeal` · `eatFood` · `continueEating` · `shouldWake` (월드 식사·수면 작업) | ④ 정착민 행동 | 매 틱 |
+| `advanceNeedsTick` (월드 `WLD-111`) | ④ 끝 (전원 행동·출혈 후, 건강 평가 전) | 매 틱 |
+| `getNeedsEffects` | ④ 작업·이동 속도 계산, `advanceHealth` 환경 | 매 틱 (파생) |
+
+### 4-3. 동시 조건 충돌·우선순위
+
+| 동시에 성립하는 조건 | 결과 | 근거 |
+|---|---|---|
+| 먹고 싶고 자고 싶다 (깨어 있음) | 식사 먼저, 끝나면 수면 | `WLD-110` |
+| 수면 중 + 절식 + 허기 0 | 깨어 식사 → 다시 수면 (`resumeSleep`) | `NDS-24` |
+| 같은 틱에 허기 0 도달 + 식사 완료 | 그 틱 영양실조는 입력(식사 전) 허기로 판정 | `NDS-44` |
+| 포만 진행 중 다시 포만 조건 | 남은 시간을 새 14h로 **교체** (합산 아님) | `NDS-30` |
+
+## 5. 수식
+
+```
+tph            = ticksPerGameHour (375)
+hungerBurn/t   = (100 / hoursToEmpty) × tierMultiplier[tier] × (hunger > 0 && malnutrition > 0 ? 1.25 : 1) / tph
+restAwake/t    = (100 / rest.hoursToEmpty) × (wellFed ? 0.9 : 1) / tph
+restSleep/t    = (100 / bedHoursToFull) × (floor ? floorMultiplier : 1) / tph
+malnutrition/t = hunger == 0 ? +1 / (72 × tph) : −1 / (120 × tph)          (0..1 클램프)
+exhaustion/t   = rest == 0 ? +1 / (12 × tph) : −1 / (12 × tph)              (0..1 클램프)
+eat            = hunger' = min(100, hunger + nutrition[kind]); overflow = max(0, hunger + nutrition − 100)
+```
+
+## 6. 수치표 (F · T · R)
+
+| 항목 | 표기 | 값 | 단위 | config 경로 | 비고 |
+|---|---|---|---|---|---|
+| 허기 기본 소모 | `[T 16]` → 6.25/h | 16 | 게임시간 | `needs.hunger.hoursToEmpty` | `OQ-103`, 디렉터 W2-2 |
+| 활동 단계 배율 | `[F]` | 0.45 / 0.70 / 1.00 / 1.35 | 배 | `needs.hunger.tierMultiplier` | 디렉터 W2-2 |
+| 영양값 (조리식·보존식 / 베리·생식) | `[F]` | 80 / 30 | 허기 | `needs.nutrition` | 디렉터 W2-2 |
+| 식사 시작 (특식 / 정량 / 절식) | `[F]` | ≤55 / ≤25 / ≤20 | 허기 | `needs.policies.*.startAtOrBelow` | 디렉터 W2-2 |
+| 절식 간격 | `[F]` | 23 | 게임시간 (시작 기준) | `needs.policies.ration.minHoursSinceLastMealStart` | 디렉터 W2-2 |
+| 절식 수면자 기상 | `[F]` | 0 | 허기 | `needs.policies.ration.wakeAtOrBelow` | 디렉터 W2-2 |
+| 배고픔 무드 경계 / 무드 | `[T]` | <15 / −4 · 0에서 −10 | — | `needs.hunger.hungryBelow` 등 | 디렉터 W2-2 (무드 W2-3) |
+| 포만 (최소 초과분 / 지속 / 무드 / 혈액 / 휴식) | `[F]` | 15 / 14h / +5 / ×1.25 / ×0.9 | — | `needs.wellFed` | 디렉터 W2-2 |
+| 영양실조 (누적 / 회복 / 회복 중 소모) | `[F]` | 72h / 120h / ×1.25 | — | `needs.malnutrition` | 디렉터 W2-2 |
+| 영양실조 단계 하한 | `[F]` | 0.15 / 0.40 / 0.70 | — | `needs.malnutrition.stages.*.from` | 디렉터 W2-2 |
+| 단계 작업·이동 % / 무드 | `[T]` | −10 / −25 / −50 · 0 / −8 / −8 | % | `needs.malnutrition.stages` | Claude 제안 |
+| 휴식 (깨어 / 침대 / 취침 / 기상) | `[F]` | −5/h(20h) / 8h / ≤25 / 100 | — | `needs.rest` | 디렉터 W2-2 |
+| 바닥 수면 배율 | `[T 0.7]` | 0.7 | 배 | `needs.rest.floorMultiplier` | Claude 제안 |
+| 탈진 (누적 / 회복) | `[F 12]` / `[T 12]` | 12h / 12h | 게임시간 | `needs.exhaustion` | 디렉터(누적), Claude(회복) |
+| 오락 (고갈 / rest 단계 회복) | `[T]` | 48h / +2/h | — | `needs.recreation` | `OQ-103`, 세부 4주차 |
+| 식사 (만족 / 단위 시간 / 상해 경계) | `[T]` | <80 / 75틱 / ≤0.25 | — | `needs.meal` | Claude 제안 |
+| 기본 정책 | `[T]` | standard | — | `needs.defaultPolicy` | Claude 제안 |
+
+## 7. 난수 사용처 (`ARCH-05`)
+
+이 도메인은 난수를 사용하지 않는다 (모든 함수 결정론적).
+
+## 8. 엣지케이스
+
+| 상황 | 기대 동작 | 출처 | 테스트 |
+|---|---|---|---|
+| 허기 100에서 조리식 | 허기 100, 초과분 80 (특식이면 포만) | `NDS-10`·`30` | `needs.test.ts` › nutrition caps at 100 |
+| 초과분 정확히 15 / 14 | 15 포만 / 14 없음 | `NDS-30` | feast 경계 테스트 |
+| 영양실조 0.85 직전 | 즉시 도달하지 않고 0.85 × 72h에 도달 | `NDS-40` | incapacitation line 테스트 |
+| 정책 전환 꼼수 (절식→정량→절식) | 23h 시계·게이지 유지 | `NDS-22` | switch cheese 테스트 |
+| 수면 중 정량 + 허기 0 | 깨지 않음 (영양실조 누적) | `NDS-24` | thresholds inclusive 테스트 |
+| 신선도 `null`(보존식)과 숫자 혼재 | 숫자 먼저, `null`은 마지막 | `NDS-21` | null freshness 테스트 |
+
+## 9. 수용 테스트 목록
+
+| 규칙 ID | 테스트 (`파일` › `describe` › `it`) | 상태 |
+|---|---|---|
+| `NDS` 수치 | `needs.test.ts` › `NDS config spec values` › `[F] director 2026-12-03 ...`, `[F] NDS-04 activity tiers`, `[F] NDS-21/23 diets ...`, `[T] Claude proposal ...` | ❌ RED (1단계) |
+| `NDS-01`·`04` | `needs.test.ts` › `NDS module` › `NDS-01 createNeedsState ...`, `NDS-04 activityTier ...` | ❌ RED |
+| `NDS-02`·`03` | `needs.test.ts` › `NDS-02/03 hunger burn (4 tiers)` › 3건 | ❌ RED |
+| `NDS-40`~`42`·`44` | `needs.test.ts` › `NDS-40~42 malnutrition ...` › 5건 | ❌ RED |
+| `NDS-11`·`12`·`43` | `needs.test.ts` › `NDS-11/12/43 rest, sleep and exhaustion` › 4건 | ❌ RED |
+| `NDS-13` | `needs.test.ts` › `NDS-13 recreation (gauge only in W2-2)` | ❌ RED |
+| `NDS-10`·`25`·`30` | `needs.test.ts` › `NDS-10/30 eating and the well-fed buff` › 7건 (특식 8페이즈 가동률 ≥ 95% 포함) | ❌ RED |
+| `NDS-20`·`22`·`24` | `needs.test.ts` › `NDS-20/22/24 meal decisions ...` › 5건 (절식 8페이즈 단조성 포함) | ❌ RED |
+| `NDS-21`·`23` | `needs.test.ts` › `NDS-21/23 food choice` › 4건 | ❌ RED |
+| `NDS-50` | `needs.test.ts` › `NDS-42/50 derived effects` | ❌ RED |
+| 월드 연동 | `needsFood.test.ts`(world) › `WLD-101/111 ...`, `WLD-106 eating ...`, `WLD-107 sleeping ...`, `NDS-40~44 / HLT-28 ...` | ❌ RED |
+
+## 10. 미결 사항 · 튜닝 메모
+
+| OQ / 메모 | 요약 | 영향 규칙 |
+|---|---|---|
+| [`OQ-113`](OPEN_QUESTIONS.md#oq-113) | 일과표 4프리셋(표준·야간·휴양·비상) — W2-3에서 수면 시간대와 결합 | `NDS-11` |
+| 튜닝 메모 (1단계 오라클 시뮬, 2026-12-03) | 절식(생식 위주) 8페이즈 시뮬: 23h 간격 10일 10끼, 수면 중 기상 식사 발생, 영양실조 0.04~0.42 누적(보존식 위주는 최대 0.72) — 생존 배급령 장기 유지 시 중증 진입 가능. 의도(장기 절식 = 대가)와 일치하나 `[T]` 조정 후보로 기록 | `NDS-20`·`40` |

@@ -69,13 +69,17 @@ describe('config spec values', () => {
     expect(WORK_CONFIG.workTypeOrder).toEqual(WORK_TYPE_IDS);
     expect(WORK_CONFIG.workTypeOrder[0]).toBe('firefighting');
     expect(WORK_CONFIG.designationWork).toEqual({
-      mine: { workType: 'construction', skill: 'construction' },
-      deconstruct: { workType: 'construction', skill: 'construction' },
-      demolish: { workType: 'construction', skill: 'construction' },
-      chop: { workType: 'growing', skill: 'plants' },
+      mine: { workType: 'construction', skill: 'construction', activity: 'mine' },
+      deconstruct: { workType: 'construction', skill: 'construction', activity: 'mine' },
+      demolish: { workType: 'construction', skill: 'construction', activity: 'construct' },
+      chop: { workType: 'growing', skill: 'plants', activity: 'chop' },
+      forage: { workType: 'growing', skill: 'plants', activity: 'forage' },
     });
     expect(WORK_CONFIG.construction).toEqual({ workType: 'construction', skill: 'construction' });
     expect(WORK_CONFIG.hauling).toEqual({ workType: 'hauling' });
+    // W2-2 (GDD §2-5): sowing / crop harvest = growing + plants, bills = cooking + cooking.
+    expect(WORK_CONFIG.growing).toEqual({ workType: 'growing', skill: 'plants' });
+    expect(WORK_CONFIG.cooking).toEqual({ workType: 'cooking', skill: 'cooking' });
   });
 
   it('WLD-16 calendar (director decision PR-D, 2026-12-02): [F] 24 game hours per day, [T] day 1 starts at 06:00', () => {
@@ -86,7 +90,8 @@ describe('config spec values', () => {
   });
 
   it('[T] initial values (Claude proposal, 2026-11-30)', () => {
-    expect(WORLD_CONFIG.startingStorage).toEqual({ wood: 20, stone: 20, steel: 20, parts: 4 });
+    // W2-2 [F] (director 2026-12-03): + 15 preserved meals (NDS-23 emergency food).
+    expect(WORLD_CONFIG.startingStorage).toEqual({ wood: 20, stone: 20, steel: 20, parts: 4, preservedMeal: 15 });
     expect(WORK_CONFIG.defaultPriority).toBe(3);
     expect(WORK_CONFIG.carryCapacity).toBe(75);
     expect(WORK_CONFIG.startingSkillLevel).toEqual({ min: 3, max: 6 });

@@ -26,6 +26,12 @@ export const TOOL_SPECS: Readonly<Record<ToolId, ToolSpec>> = {
     shape: 'filled',
     modes: ['designate'],
   },
+  forage: { id: 'forage', action: { kind: 'designate', designation: 'forage' }, shape: 'filled', modes: ['designate'] },
+  // W2-2 [구역] category tools (P1a-03): no direct tray slot (modes []); the build tray's [구역 ▸] category lists
+  // ZONE_TOOL_IDS (viewConfig) like the [설비 ▸] catalog.
+  stockpile: { id: 'stockpile', action: { kind: 'zone', zone: 'stockpile' }, shape: 'filled', modes: [] },
+  growing: { id: 'growing', action: { kind: 'zone', zone: 'growing' }, shape: 'filled', modes: [] },
+  zoneErase: { id: 'zoneErase', action: { kind: 'zoneErase' }, shape: 'filled', modes: [] },
   cancel: { id: 'cancel', action: { kind: 'cancel' }, shape: 'filled', modes: ['build', 'designate'] },
 };
 

@@ -141,6 +141,8 @@ const designation: Readonly<Record<DesignationKind, TileDrawer>> = {
   chop: marker(PALETTE.designationChop),
   deconstruct: marker(PALETTE.designationDeconstruct),
   demolish: marker(PALETTE.designationDemolish),
+  // W2-2 phase-1 compile stub: forage reuses the chop marker until phase 2 adds its own colour.
+  forage: marker(PALETTE.designationChop),
 };
 
 function preview(env: DrawEnv, x: number, y: number, valid: boolean): void {

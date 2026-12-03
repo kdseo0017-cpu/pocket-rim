@@ -159,6 +159,11 @@ describe('WLD-18/19 event ids and the event log', () => {
       'harvestCompleted',
       'structureCompleted',
       'itemsStored',
+      // W2-2 per-meal / per-tile noise (cropDied, cookingFailed and foodSpoiled stay in the log).
+      'mealEaten',
+      'cropSown',
+      'cropHarvested',
+      'mealCooked',
     ]);
   });
 

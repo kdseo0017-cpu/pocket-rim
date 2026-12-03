@@ -1,0 +1,284 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { HOST_CONFIG } from '../../data/hostConfig';
+import { SIM_CONFIG } from '../../data/worldConfig';
+import { VIEW_CONFIG } from '../../data/viewConfig';
+import type { LensId, ZoomPresetId } from '../../data/viewConfig';
+import { createGameRuntime } from '../../host/runtime';
+import type { GameRuntime, HudSnapshot } from '../../host/types';
+import { createWebPorts, requestPersistentStorage } from '../../platform';
+import { centerOn, createCamera, setZoomPreset as applyZoomPreset } from '../../render';
+import type { CameraState, LensOverlay, Viewport } from '../../render';
+import { createSaveSlots } from '../../save';
+import type { SaveSlots } from '../../save';
+import { createWorld } from '../../sim/world';
+import type { SimCommand, Vec2, WorldState } from '../../sim/world/types';
+import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
+import { nextSpeed } from '../../ui/hudModel';
+import { powerLensOverlay, tempLensOverlay } from '../../ui/powerTemp';
+import type { SystemPageId } from '../../ui/types';
+import type { CanvasApi } from '../GameCanvas';
+import { initialSeed } from '../seed';
+
+interface Session {
+  readonly runtime: GameRuntime;
+  readonly slots: SaveSlots;
+}
+
+function hatchCentre(world: WorldState): Vec2 {
+  const width = world.map.width;
+  return { x: (world.map.hatchIndex % width) + 0.5, y: Math.floor(world.map.hatchIndex / width) + 0.5 };
+}
+
+/** Rotate hint: only a coarse-pointer portrait phone (a fine-pointer narrow desktop window must not show it). */
+function computePortrait(): boolean {
+  return window.innerHeight > window.innerWidth && window.matchMedia('(pointer: coarse)').matches;
+}
+
+export interface GameSession {
+  readonly runtime: GameRuntime;
+  readonly slots: SaveSlots;
+  readonly hud: HudSnapshot;
+  readonly world: WorldState;
+  readonly cameraRef: React.RefObject<CameraState | null>;
+  readonly viewportRef: React.RefObject<Viewport>;
+  readonly apiRef: React.RefObject<CanvasApi | null>;
+  readonly zoomPreset: ZoomPresetId | null;
+  readonly lensOpen: boolean;
+  readonly setLensOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly activeLens: LensId | null;
+  readonly setActiveLens: React.Dispatch<React.SetStateAction<LensId | null>>;
+  readonly setPreviewLens: React.Dispatch<React.SetStateAction<LensId | null>>;
+  readonly lensOverlay: LensOverlay | null;
+  readonly hubOpen: boolean;
+  readonly hubPage: SystemPageId;
+  readonly setHubPage: React.Dispatch<React.SetStateAction<SystemPageId>>;
+  readonly hatchVisible: boolean;
+  readonly setHatchVisible: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly portrait: boolean;
+  readonly canUndo: boolean;
+  readonly handleUndo: () => void;
+  readonly handleSpeed: () => void;
+  readonly handlePause: () => void;
+  readonly handlePreset: (id: ZoomPresetId) => void;
+  readonly handleCameraPreset: (preset: ZoomPresetId | null) => void;
+  readonly handleLensToggle: (id: LensId) => void;
+  readonly handleTempToggle: () => void;
+  readonly handlePowerToggle: () => void;
+  readonly centerCameraOnHatch: () => boolean;
+  readonly resetCameraForWorld: (next: WorldState) => void;
+  readonly handleOpenHub: () => void;
+  readonly closeHub: () => void;
+  readonly keepHubPaused: (next: WorldState) => void;
+  readonly handleCommand: (command: SimCommand) => void;
+}
+
+export function useGameSession(): GameSession {
+  const sessionRef = useRef<Session | null>(null);
+  if (sessionRef.current === null) {
+    const ports = createWebPorts();
+    void requestPersistentStorage();
+    const slots = createSaveSlots({
+      storage: ports.storage,
+      autoSlotCount: HOST_CONFIG.saves.autoSlotCount,
+      manualSlotCount: HOST_CONFIG.saves.manualSlotCount,
+      now: () => Date.now(),
+    });
+    const runtime = createGameRuntime({
+      world: createWorld(initialSeed(window.location.search, Math.random), SIM_CONFIG),
+      simConfig: SIM_CONFIG,
+      hostConfig: HOST_CONFIG,
+      scheduler: {
+        request: (cb) => requestAnimationFrame(cb),
+        cancel: (h) => cancelAnimationFrame(h),
+      },
+    });
+    sessionRef.current = { runtime, slots };
+  }
+  const { runtime, slots } = sessionRef.current;
+
+  useEffect(() => {
+    const unsubscribe = runtime.onAutosave((w) => {
+      void slots.saveAuto(w).catch(() => undefined);
+    });
+    runtime.start();
+    return () => {
+      unsubscribe();
+      runtime.stop();
+    };
+  }, [runtime, slots]);
+
+  const hud = useSyncExternalStore(runtime.subscribeHud, runtime.getHud);
+  const world = hud.world;
+
+  const [zoomPreset, setZoomPreset] = useState<ZoomPresetId | null>('base');
+  const [lensOpen, setLensOpen] = useState(false);
+  const [activeLens, setActiveLens] = useState<LensId | null>(null);
+  const [previewLens, setPreviewLens] = useState<LensId | null>(null);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [hubPage, setHubPage] = useState<SystemPageId>('save');
+  const [hatchVisible, setHatchVisible] = useState(true);
+  const [portrait, setPortrait] = useState(computePortrait);
+
+  const cameraRef = useRef<CameraState | null>(null);
+  const viewportRef = useRef<Viewport>({ width: 0, height: 0 });
+  const apiRef = useRef<CanvasApi | null>(null);
+  const hubBeforeRef = useRef<{ readonly paused: boolean; readonly speed: number } | null>(null);
+
+  const shownLens = previewLens ?? activeLens;
+  const gameHour = Math.floor(world.tick / SIM_CONFIG.world.ticksPerGameHour);
+  const worldMap = world.map;
+  const worldClimate = world.climate;
+  const worldPowerGrid = world.powerGrid;
+  const lensOverlay = useMemo(() => {
+    if (shownLens === 'power') return powerLensOverlay(world, SIM_CONFIG);
+    if (shownLens === 'temp') return tempLensOverlay(world, SIM_CONFIG);
+    return null;
+  }, [shownLens, worldMap, worldClimate, worldPowerGrid, gameHour]);
+
+  const canUndo = world.map.lastPlacement.length > 0;
+
+  const handleUndo = (): void => {
+    runtime.dispatch({ type: 'undoLastPlacement' });
+  };
+
+  const handleSpeed = (): void => {
+    runtime.dispatch({ type: 'setSpeed', speed: nextSpeed(world.speed, SIM_CONFIG.world.speedOptions) });
+  };
+
+  const handlePause = (): void => {
+    runtime.dispatch({ type: 'togglePause' });
+  };
+
+  const handlePreset = (id: ZoomPresetId): void => {
+    apiRef.current?.stopInertia();
+    const camera = cameraRef.current;
+    if (camera !== null) {
+      cameraRef.current = applyZoomPreset(
+        camera,
+        id,
+        { width: world.map.width, height: world.map.height },
+        viewportRef.current,
+        VIEW_CONFIG,
+      );
+    }
+    setZoomPreset(id);
+    setLensOpen(false);
+  };
+
+  const handleCameraPreset = (preset: ZoomPresetId | null): void => {
+    setZoomPreset(preset);
+  };
+
+  const handleLensToggle = (id: LensId): void => {
+    setActiveLens((prev) => (prev === id ? null : id));
+    setLensOpen(false);
+  };
+
+  const handleTempToggle = (): void => {
+    setActiveLens((prev) => (prev === 'temp' ? null : 'temp'));
+  };
+
+  const handlePowerToggle = (): void => {
+    setActiveLens((prev) => (prev === 'power' ? null : 'power'));
+  };
+
+  const centerCameraOnHatch = (): boolean => {
+    apiRef.current?.stopInertia();
+    const camera = cameraRef.current;
+    if (camera === null) return false;
+    cameraRef.current = centerOn(
+      camera,
+      hatchCentre(world),
+      { width: world.map.width, height: world.map.height },
+      viewportRef.current,
+      VIEW_CONFIG,
+    );
+    return true;
+  };
+
+  const resetCameraForWorld = (next: WorldState): void => {
+    cameraRef.current = createCamera(
+      { width: next.map.width, height: next.map.height },
+      viewportRef.current,
+      hatchCentre(next),
+      VIEW_CONFIG,
+    );
+    setZoomPreset('base');
+  };
+
+  const closeHub = (): void => {
+    if (hubBeforeRef.current !== null) {
+      const current = runtime.getFrame().currWorld;
+      hubCloseCommands(current, hubBeforeRef.current).forEach((command) => runtime.dispatch(command));
+      hubBeforeRef.current = null;
+    }
+    setHubOpen(false);
+  };
+
+  const handleOpenHub = (): void => {
+    const w = runtime.getFrame().currWorld;
+    hubBeforeRef.current = { paused: w.paused, speed: w.speed };
+    hubOpenCommands(w).forEach((command) => runtime.dispatch(command));
+    setHubOpen(true);
+    setLensOpen(false);
+  };
+
+  /** A world replacement while the hub is open must keep the hub paused (UX-13). */
+  const keepHubPaused = (next: WorldState): void => {
+    if (!hubOpen) return;
+    hubOpenCommands(next).forEach((command) => runtime.dispatch(command));
+  };
+
+  const handleCommand = (command: SimCommand): void => {
+    runtime.dispatch(command);
+  };
+
+  useEffect(() => {
+    const media = window.matchMedia('(pointer: coarse)');
+    const update = (): void => setPortrait(computePortrait());
+    window.addEventListener('resize', update);
+    media.addEventListener('change', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      media.removeEventListener('change', update);
+    };
+  }, []);
+
+  return {
+    runtime,
+    slots,
+    hud,
+    world,
+    cameraRef,
+    viewportRef,
+    apiRef,
+    zoomPreset,
+    lensOpen,
+    setLensOpen,
+    activeLens,
+    setActiveLens,
+    setPreviewLens,
+    lensOverlay,
+    hubOpen,
+    hubPage,
+    setHubPage,
+    hatchVisible,
+    setHatchVisible,
+    portrait,
+    canUndo,
+    handleUndo,
+    handleSpeed,
+    handlePause,
+    handlePreset,
+    handleCameraPreset,
+    handleLensToggle,
+    handleTempToggle,
+    handlePowerToggle,
+    centerCameraOnHatch,
+    resetCameraForWorld,
+    handleOpenHub,
+    closeHub,
+    keepHubPaused,
+    handleCommand,
+  };
+}

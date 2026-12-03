@@ -1,0 +1,354 @@
+import type { RngState } from '../../rng/types';
+import type {
+  Blueprint,
+  BlueprintKind,
+  BuildingInstance,
+  BuildingKindId,
+  BuildingPlacementRejectReason,
+  Rotation,
+} from './buildings';
+import type { BuildConfig, MapConfig, MovementConfig } from './config';
+import type { MapState } from './state';
+import type {
+  BlueprintKey,
+  DesignationKind,
+  DesignationRejectReason,
+  DirtyFlags,
+  MapZoneId,
+  PlacementRejectReason,
+  ResourceAmounts,
+  ResourceId,
+  RoomsResult,
+  StructureKind,
+  StructureLayer,
+  TileIndex,
+  TilePos,
+} from './structures';
+import type { ZoneId, ZoneSettings, ZoneTileRejectReason } from './zones';
+
+// ---------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------
+
+export interface MapGenResult {
+  readonly map: MapState;
+  /** mapGen stream state after generation (the world keeps drawing from it). */
+  readonly rng: RngState;
+}
+
+export interface TileRejection<R> {
+  readonly tile: TilePos;
+  readonly reason: R;
+}
+
+export interface PlaceBlueprintsResult {
+  readonly map: MapState;
+  /** Keys placed, in input order. */
+  readonly placed: readonly BlueprintKey[];
+  /** In input order. */
+  readonly rejected: readonly TileRejection<PlacementRejectReason>[];
+}
+
+export interface CancelBlueprintsResult {
+  readonly map: MapState;
+  /** Removed blueprints (with their delivered resources). Order: see MAP-22 / MAP-23. */
+  readonly cancelled: readonly Blueprint[];
+}
+
+export interface DesignateResult {
+  readonly map: MapState;
+  /** Tile indices designated, in input order. */
+  readonly added: readonly TileIndex[];
+  readonly rejected: readonly TileRejection<DesignationRejectReason>[];
+}
+
+export interface CancelDesignationsResult {
+  readonly map: MapState;
+  /** Tile indices whose designation was removed, in input order. */
+  readonly removed: readonly TileIndex[];
+}
+
+/** MAP-53. */
+export interface PlaceBuildingResult {
+  readonly map: MapState;
+  /** The new blueprint key (`"building:<anchor>"`), or null when rejected. */
+  readonly placed: BlueprintKey | null;
+  readonly rejected: BuildingPlacementRejectReason | null;
+}
+
+/** MAP-61 createZone. */
+export interface CreateZoneResult {
+  readonly map: MapState;
+  /** The new zone id, or null when no tile was accepted (no zone is created). */
+  readonly zoneId: ZoneId | null;
+  /** Accepted tile indices, in input order. */
+  readonly added: readonly TileIndex[];
+  readonly rejected: readonly TileRejection<ZoneTileRejectReason>[];
+}
+
+/** MAP-61 addZoneTiles. */
+export interface AddZoneTilesResult {
+  readonly map: MapState;
+  readonly added: readonly TileIndex[];
+  readonly rejected: readonly TileRejection<ZoneTileRejectReason>[];
+}
+
+/** MAP-61 removeZoneTiles. */
+export interface RemoveZoneTilesResult {
+  readonly map: MapState;
+  /** Tile indices removed from the zone, in input order. */
+  readonly removed: readonly TileIndex[];
+  /** true when the zone lost its last tile and was deleted. */
+  readonly deleted: boolean;
+}
+
+export interface HarvestResult {
+  readonly map: MapState;
+  /** Only resources with amount > 0. */
+  readonly yields: ResourceAmounts;
+}
+
+// ---------------------------------------------------------------------------
+// Public API contract (implemented under ./, re-exported from ./index.ts)
+// ---------------------------------------------------------------------------
+
+export interface MapApi {
+  /** `y * width + x`. */
+  toIndex(width: number, x: number, y: number): TileIndex;
+  /** Inverse of toIndex. */
+  toTilePos(width: number, index: TileIndex): TilePos;
+  /** `"<layer>:<index>"`. A building blueprint uses `blueprintKey('building', anchorTile)` (MAP-53). */
+  blueprintKey(layer: StructureLayer, index: TileIndex): BlueprintKey;
+
+  /**
+   * MAP-04 ~ MAP-14. Deterministic: same rng + config => deeply equal result.
+   * The result has dirtyFlags all true (MAP-28), no blueprints / designations / buildings / zones,
+   * lastPlacement [], nextBuildingSeq = nextZoneSeq = 1, every structure layer (wire included) all null,
+   * buildingIdByTile and roomIdByTile Int32Arrays filled with -1 and rooms [] (the world computes rooms afterwards).
+   */
+  generateMap(rng: RngState, config: MapConfig): MapGenResult;
+
+  /** MAP-14. Zone of tile `index` by its squared Euclidean distance to `map.hatchIndex`. */
+  getMapZone(map: MapState, index: TileIndex, config: MapConfig): MapZoneId;
+
+  /**
+   * MAP-15. Every ruin tile of the cluster that tile `index` belongs to, ascending (includes `index`).
+   * `index` without a `ruinClusterByTile` entry (not a ruin, out of range) => []. Used by UX-10
+   * "[군락 전체 해체]" together with designate(map, 'deconstruct', tiles).
+   */
+  getRuinClusterTiles(map: MapState, index: TileIndex): readonly TileIndex[];
+
+  /**
+   * MAP-30. Out-of-range index => false. Impassable when the tile has an impassable natural object, an impassable
+   * building-layer structure, or is covered by a building whose spec is not passable (buildingIdByTile).
+   */
+  isTilePassable(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): boolean;
+
+  /** MAP-31 tile speed multiplier (> 0). Buildings do not change it. */
+  getTileSpeed(map: MapState, index: TileIndex, movement: MovementConfig): number;
+
+  /** true when `kind` is a BUILDING_KIND_IDS entry (MAP-50), false for a structure kind. */
+  isBuildingKind(kind: BlueprintKind): kind is BuildingKindId;
+
+  /**
+   * MAP-51. Footprint tiles of building `kind` anchored (top-left) at `anchor` with `rotation`: rotated size
+   * (odd rotation swaps w / h), row-major ascending. null when any footprint tile is outside the grid.
+   */
+  getBuildingFootprint(
+    map: MapState,
+    kind: BuildingKindId,
+    anchor: TilePos,
+    rotation: Rotation,
+    buildConfig: BuildConfig,
+  ): readonly TileIndex[] | null;
+
+  /**
+   * MAP-51 wall-embedded sides of a 1x1 device at `tile` facing `rotation`: front = the neighbour in the facing
+   * direction (0 up, 1 right, 2 down, 3 left), back = the opposite neighbour; -1 when outside the grid.
+   */
+  getEmbedSides(map: MapState, tile: TileIndex, rotation: Rotation): { readonly front: TileIndex; readonly back: TileIndex };
+
+  /** MAP-52. The completed building covering tile `index` (via buildingIdByTile), or null. */
+  getBuildingAt(map: MapState, index: TileIndex): BuildingInstance | null;
+
+  /**
+   * MAP-52. A fresh occupancy cache built from `map.buildingsById` (used on load). Throws Error('invalidSave') when a
+   * building's kind is not in the registry or its footprint leaves the grid or overlaps another building.
+   */
+  computeBuildingIdByTile(map: MapState, buildConfig: BuildConfig): Int32Array;
+
+  /**
+   * MAP-54. Tiles a blueprint occupies: a structure => [tile]; a building => its footprint from (tile, rotation)
+   * ([] if it would leave the grid).
+   */
+  getBlueprintFootprint(map: MapState, blueprint: Blueprint, buildConfig: BuildConfig): readonly TileIndex[];
+
+  /**
+   * MAP-54. Tiles a harvest / demolish target occupies: the footprint of the completed building covering `index`
+   * (from its anchorTile / rotation / kind), otherwise [index].
+   */
+  getTargetFootprint(map: MapState, index: TileIndex, buildConfig: BuildConfig): readonly TileIndex[];
+
+  /**
+   * MAP-54 work access tiles of a footprint: every passable (MAP-30) in-grid tile 4-adjacent to some footprint tile
+   * and not itself in the footprint, ascending, no duplicates. For one tile this equals its passable 4-neighbours
+   * in the fixed order up, left, right, down.
+   */
+  getAccessTiles(
+    map: MapState,
+    footprint: readonly TileIndex[],
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): readonly TileIndex[];
+
+  /**
+   * MAP-21 (+ MAP-55 wire). A `building`-layer structure (wall / door) is also rejected with `layerOccupied` on a
+   * tile covered by a completed building and with `blueprintExists` on a tile covered by a building blueprint.
+   * Placed blueprints get rotation 0.
+   */
+  placeBlueprints(
+    map: MapState,
+    kind: StructureKind,
+    tiles: readonly TilePos[],
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): PlaceBlueprintsResult;
+
+  /**
+   * MAP-53. One building blueprint anchored at `anchor` (top-left of the rotated footprint). Checks in order:
+   * invalidRotation (not an integer 0..3, or != 0 for a non-rotatable kind) -> outOfBounds (any footprint tile) ->
+   * naturalObject (any footprint tile has an object) -> layerOccupied (any footprint tile has a building-layer
+   * structure or a completed building) -> blueprintExists (any footprint tile is covered by a building-layer
+   * blueprint: wall / door blueprint or another building blueprint's footprint) -> maxPerBase (completed + blueprinted
+   * buildings of the kind >= maxPerBase) -> embedSideBlocked (wallEmbedded only: front or back side outside the grid or
+   * not passable, MAP-30). Accepted: `blueprints["building:<anchor>"] = { kind, tile: anchor, rotation, delivered: {},
+   * workDone: 0 }` and lastPlacement = [that key]. Rejected: the same map object. dirtyFlags unchanged.
+   */
+  placeBuildingBlueprint(
+    map: MapState,
+    kind: BuildingKindId,
+    anchor: TilePos,
+    rotation: number,
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): PlaceBuildingResult;
+
+  /**
+   * MAP-22: every layer's blueprint on each listed tile (out-of-range tiles ignored); a building blueprint is
+   * cancelled from any of its footprint tiles (reported in the `building` layer slot of the first listed tile that
+   * covers it, once).
+   */
+  cancelBlueprints(map: MapState, tiles: readonly TilePos[], buildConfig: BuildConfig): CancelBlueprintsResult;
+
+  /** MAP-23. */
+  undoLastPlacement(map: MapState): CancelBlueprintsResult;
+
+  /**
+   * MAP-24. `demolish` on a tile covered by a completed building targets that building: the designation is stored on
+   * the building's anchor tile (`alreadyDesignated` when the anchor already has one). Otherwise `demolish` needs a
+   * completed structure on the tile (wire included).
+   */
+  designate(
+    map: MapState,
+    kind: DesignationKind,
+    tiles: readonly TilePos[],
+    mapConfig: MapConfig,
+  ): DesignateResult;
+
+  /** MAP-24 (cancel). Tiles without a designation are ignored. */
+  cancelDesignations(map: MapState, tiles: readonly TilePos[]): CancelDesignationsResult;
+
+  /**
+   * Missing cost of a blueprint (structure or building spec cost): cost - delivered per resource, only entries > 0.
+   * Empty object = fully delivered.
+   */
+  getMissingCost(blueprint: Blueprint, buildConfig: BuildConfig): ResourceAmounts;
+
+  /** Adds `amount` of `resource` to blueprint `key`'s delivered (unknown key => the same map object). */
+  addDelivery(map: MapState, key: BlueprintKey, resource: ResourceId, amount: number): MapState;
+
+  /** workDone += amount on blueprint `key` (unknown key => the same map object). */
+  addBlueprintWork(map: MapState, key: BlueprintKey, amount: number): MapState;
+
+  /** workDone += amount on the designation at `index` (none => the same map object). */
+  addDesignationWork(map: MapState, index: TileIndex, amount: number): MapState;
+
+  /**
+   * MAP-25 work required by the designation at `index` (none => 0). Demolish of a tile covered by a building =
+   * building workTicks x workRatio; otherwise the sum over the tile's structures x workRatio.
+   */
+  getDesignationWork(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): number;
+
+  /** MAP-25 work required by a blueprint = the structure's or building's workTicks. */
+  getBlueprintWork(blueprint: Blueprint, buildConfig: BuildConfig): number;
+
+  /** Minimum construction skill level of a blueprint = the structure's or building's skillHurdle (WLD-41). */
+  getBlueprintSkillHurdle(blueprint: Blueprint, buildConfig: BuildConfig): number;
+
+  /**
+   * MAP-26. No designation at `index` => { map: the same map object, yields: {} }.
+   * A ruin also loses its `ruinParts` and `ruinClusterByTile` entries (records copied only when they change).
+   * Object removal raises all three dirty flags (MAP-28).
+   * Demolish of a tile covered by a building removes that building (buildingsById entry + its buildingIdByTile
+   * cells, other tiles' structures untouched), yields floor(cost x refundRatio) per resource and raises the building
+   * flags (MAP-28); otherwise it removes every structure on the tile and raises the OR of their layers' flags.
+   */
+  completeHarvest(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): HarvestResult;
+
+  /**
+   * MAP-27. Unknown key => the same map object. Does not change lastPlacement.
+   * Structure: writes its layer and ORs STRUCTURE_LAYER_DIRTY[layer] into dirtyFlags.
+   * Building: adds `{ id: nextBuildingSeq, kind, anchorTile: tile, rotation, enabled: true, state: {} }` to
+   * buildingsById, nextBuildingSeq + 1, a new buildingIdByTile with the footprint set to the id, and ORs the building
+   * flags (MAP-28): nav = !passable, room = !passable || roomBoundary, power = !passable || conductsPower.
+   */
+  completeBlueprint(map: MapState, key: BlueprintKey, buildConfig: BuildConfig): MapState;
+
+  /**
+   * MAP-40. Boundary = building-layer structure with roomBoundary, impassable natural object, or a tile covered by a
+   * building whose spec has roomBoundary. Does not read or change dirtyFlags. roomIdByTile is a new Int32Array.
+   */
+  computeRooms(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig): RoomsResult;
+
+  /** MAP-28. Field-wise OR (returns `a` itself when `b` adds nothing). */
+  mergeDirtyFlags(a: DirtyFlags, b: DirtyFlags): DirtyFlags;
+
+  /**
+   * MAP-60 settings validation: kind is 'stockpile' or 'growing'; stockpile priority in STOCKPILE_PRIORITIES, every
+   * allowedCategories entry in ITEM_CATEGORIES and every deniedItems entry in ITEM_KIND_IDS (arrays); growing crop in
+   * GROWING_CROP_IDS or null.
+   */
+  isValidZoneSettings(settings: unknown): settings is ZoneSettings;
+
+  /**
+   * MAP-61. Creates zone `nextZoneSeq` from valid `settings` (normalized: stockpile arrays deduplicated and sorted in
+   * registry order) with the accepted tiles, ascending. Tile checks in order: outOfBounds -> impassable (MAP-30) ->
+   * notSoil (growing only: terrain !== 'soil') -> zoneOccupied (already in any zone, or repeated in this call).
+   * No accepted tile => no zone (`zoneId: null`, the same map object). dirtyFlags unchanged.
+   */
+  createZone(
+    map: MapState,
+    settings: ZoneSettings,
+    tiles: readonly TilePos[],
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): CreateZoneResult;
+
+  /** MAP-61. Same tile checks with the zone's own kind; unknown zone => the same map, nothing added or rejected. */
+  addZoneTiles(
+    map: MapState,
+    zoneId: ZoneId,
+    tiles: readonly TilePos[],
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): AddZoneTilesResult;
+
+  /**
+   * MAP-61. Removes the listed tiles that belong to the zone (others ignored). A zone left with no tile is deleted.
+   * Nothing removed / unknown zone => the same map object.
+   */
+  removeZoneTiles(map: MapState, zoneId: ZoneId, tiles: readonly TilePos[]): RemoveZoneTilesResult;
+
+  /** MAP-61. Unknown zone => the same map object. */
+  deleteZone(map: MapState, zoneId: ZoneId): MapState;
+}

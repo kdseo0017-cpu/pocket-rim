@@ -1,0 +1,49 @@
+import type { MapObjectId, MapState, StructureKind, StructureLayer, TerrainId } from '../../map/types';
+import type { WorldState } from './state';
+
+// ---------------------------------------------------------------------------
+// Save (ARCH-13, WLD-80~84)
+// ---------------------------------------------------------------------------
+
+/**
+ * WLD-81 / WLD-85. v1 = whole WorldState; v2 = derived caches removed; v3 = v2 + `seed` + compact map layers
+ * (RLE terrain / objects, sparse structures); v4 = v3 + W2-0 infrastructure (dirtyFlags, wire layer, buildings,
+ * zones, blueprint rotation, item kinds + freshness, storageFreshness, event ids + eventLog); v5 = v4 + W2-1
+ * climate (weather + room temperatures) and the milestone-only eventLog (power state lives in building slots).
+ */
+export const CURRENT_SCHEMA_VERSION = 5;
+
+/**
+ * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
+ * Encoding is canonical: `values.length === runs.length`, every run is an integer >= 1, two adjacent values
+ * always differ (`!==`, so `null` runs merge too), and the runs sum to `width * height`.
+ */
+export interface RleLayer<T> {
+  readonly values: readonly T[];
+  readonly runs: readonly number[];
+}
+
+/** WLD-81 sparse structure layer: `String(tileIndex) -> kind` for the non-null cells only. */
+export type SparseLayer<T> = Readonly<Record<string, T>>;
+
+/**
+ * WLD-81 / WLD-85 saved map: the map without its derived caches (`roomIdByTile`, `rooms` = MAP-40 output,
+ * `buildingIdByTile` = MAP-52), `terrain` / `objects` run-length encoded and each structure layer (wire included)
+ * sparse. Every other MapState field (dirtyFlags, buildingsById, zonesById included) is saved as is.
+ */
+export type SavedMap = Omit<
+  MapState,
+  'roomIdByTile' | 'rooms' | 'buildingIdByTile' | 'terrain' | 'objects' | 'structures'
+> & {
+  readonly terrain: RleLayer<TerrainId>;
+  readonly objects: RleLayer<MapObjectId | null>;
+  readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
+};
+
+/** WLD-81 v5: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
+export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid'> & { readonly map: SavedMap };
+
+export interface SaveFile {
+  readonly schemaVersion: typeof CURRENT_SCHEMA_VERSION;
+  readonly world: SavedWorld;
+}

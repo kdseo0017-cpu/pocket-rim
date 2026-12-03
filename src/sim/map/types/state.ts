@@ -1,0 +1,60 @@
+import type { Blueprint, BuildingId, BuildingInstance } from './buildings';
+import type {
+  BlueprintKey,
+  Designation,
+  DesignationKey,
+  DirtyFlags,
+  MapObjectId,
+  RoomInfo,
+  StructureKind,
+  StructureLayer,
+  TerrainId,
+  TileIndex,
+} from './structures';
+import type { Zone, ZoneId } from './zones';
+
+// ---------------------------------------------------------------------------
+// State (plain JSON, ARCH-13)
+// ---------------------------------------------------------------------------
+
+export interface MapState {
+  readonly width: number;
+  readonly height: number;
+  readonly terrain: readonly TerrainId[];
+  readonly objects: readonly (MapObjectId | null)[];
+  /** Completed structures per layer. building: wall/door, floor: floor, roof: roof, wire: wire (MAP-55). */
+  readonly structures: Readonly<Record<StructureLayer, readonly (StructureKind | null)[]>>;
+  /** MAP-51 completed buildings by id (JSON key = String(id)). */
+  readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+  /** Id of the next completed building (starts at 1). */
+  readonly nextBuildingSeq: number;
+  /**
+   * MAP-52 derived occupancy cache: building id per tile, -1 = none. Kept up to date by every map function that
+   * adds / removes a building; never saved (rebuilt on load with computeBuildingIdByTile). Never mutated in place.
+   */
+  readonly buildingIdByTile: Readonly<Int32Array>;
+  /** MAP-60 zones by id (JSON key = String(id)). */
+  readonly zonesById: Readonly<Record<ZoneId, Zone>>;
+  /** Id of the next created zone (starts at 1). */
+  readonly nextZoneSeq: number;
+  readonly blueprints: Readonly<Record<BlueprintKey, Blueprint>>;
+  readonly designations: Readonly<Record<DesignationKey, Designation>>;
+  /** Pre-rolled parts per ruin tile (only entries > 0), consumed on deconstruction (MAP-08). */
+  readonly ruinParts: Readonly<Record<DesignationKey, number>>;
+  /**
+   * Ruin cluster id per ruin tile (MAP-08, MAP-15). Keys = exactly the tiles whose object is `ruin`;
+   * ids are 0, 1, 2, ... in cluster placement order. An entry is removed when that ruin is
+   * deconstructed (MAP-26), so a cluster keeps its id while it shrinks.
+   */
+  readonly ruinClusterByTile: Readonly<Record<DesignationKey, number>>;
+  readonly hatchIndex: TileIndex;
+  /** Exactly geysers.count entries, in band order near -> mid -> far (MAP-10). */
+  readonly geyserIndices: readonly TileIndex[];
+  /** Blueprint keys placed by the last placement that placed >= 1 blueprint (MAP-21, MAP-23). */
+  readonly lastPlacement: readonly BlueprintKey[];
+  /** MAP-28 change flags (replaces the week-1 `gridDirty`). Saved. */
+  readonly dirtyFlags: DirtyFlags;
+  /** Room cache (MAP-40, MAP-42), valid when dirtyFlags.room === false. Derived, never saved. */
+  readonly roomIdByTile: Readonly<Int32Array>;
+  readonly rooms: readonly RoomInfo[];
+}

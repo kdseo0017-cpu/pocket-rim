@@ -1,0 +1,101 @@
+import type { ItemKindId } from '../../items/types';
+import type { TileIndex } from '../../map/types';
+
+// ---------------------------------------------------------------------------
+// Identifiers
+// ---------------------------------------------------------------------------
+
+/** `"c" + sequence`, e.g. "c1" (WLD-21). */
+export type ColonistId = string;
+
+/** `"i" + sequence`, e.g. "i7". */
+export type ItemId = string;
+
+/**
+ * `designation:<i>` | `blueprint:<layer>:<i>` | `item:<itemId>` (WLD-40) | `refuel:<buildingId>` |
+ * `repair:<buildingId>` (WLD-55 / WLD-56, W2-1).
+ */
+export type TargetKey = string;
+
+/** GDD §2-1 seven core skills, in GDD order. */
+export type SkillId = 'shooting' | 'construction' | 'crafting' | 'plants' | 'cooking' | 'medicine' | 'research';
+export const SKILL_IDS: readonly SkillId[] = [
+  'shooting',
+  'construction',
+  'crafting',
+  'plants',
+  'cooking',
+  'medicine',
+  'research',
+];
+
+/** GDD §2-5 eleven work types (the default left-to-right order is data: WorkConfig.workTypeOrder). */
+export type WorkTypeId =
+  | 'firefighting'
+  | 'patient'
+  | 'doctor'
+  | 'cooking'
+  | 'hunting'
+  | 'construction'
+  | 'growing'
+  | 'crafting'
+  | 'hauling'
+  | 'cleaning'
+  | 'research';
+export const WORK_TYPE_IDS: readonly WorkTypeId[] = [
+  'firefighting',
+  'patient',
+  'doctor',
+  'cooking',
+  'hunting',
+  'construction',
+  'growing',
+  'crafting',
+  'hauling',
+  'cleaning',
+  'research',
+];
+
+/** Last evaluated life state (WLD-61). */
+export type LifeState = 'active' | 'incapacitated' | 'dead';
+
+// ---------------------------------------------------------------------------
+// Entity tables
+// ---------------------------------------------------------------------------
+
+/** Continuous position in tiles (ARCH-16). Tile = (floor(x), floor(y)). */
+export interface Vec2 {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Skill levels 0..10 for every SkillId. */
+export type Skills = Readonly<Record<SkillId, number>>;
+
+/** Priority per work type: 1 (first) .. 4 (last), 0 = disabled. */
+export type WorkPriorities = Readonly<Record<WorkTypeId, number>>;
+
+export interface MovementState {
+  /** Remaining waypoints (tile indices); path[0] is the next tile centre to reach. */
+  readonly path: readonly TileIndex[];
+}
+
+/** WLD-93. What a colonist carries: one stack of one item kind. */
+export interface CarriedStack {
+  readonly itemKind: ItemKindId;
+  readonly amount: number;
+  /** null for a non-perishable kind, otherwise [0, 1] (WLD-93). */
+  readonly freshness: number | null;
+}
+
+/** WLD-93 ground item stack (week 1 `resource` renamed to `itemKind`; v3 saves migrate, WLD-85). */
+export interface GroundItem {
+  readonly id: ItemId;
+  /** Creation sequence number (tie-break, WLD-42). */
+  readonly seq: number;
+  readonly itemKind: ItemKindId;
+  readonly amount: number;
+  readonly tile: TileIndex;
+  /** null for a non-perishable kind, otherwise [0, 1] (WLD-93). */
+  readonly freshness: number | null;
+}

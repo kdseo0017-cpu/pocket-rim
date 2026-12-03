@@ -1,0 +1,182 @@
+import type { Capacities, HealthState, PainPenalty } from '../../health/types';
+import type { ItemKindId } from '../../items/types';
+import type { MapState, MovementConfig, TileIndex } from '../../map/types';
+import type { SimCommand } from './commands';
+import type { CalendarConfig, GameTime, HourlyBucketId, HourlyConfig, SimConfig, WorkConfig, WorldConfig } from './config';
+import type { ColonistId, Skills, Vec2 } from './entities';
+import type { SimEvent } from './events';
+import type { RleLayer, SaveFile } from './save';
+import type { NavCache, WorldState } from './state';
+
+// ---------------------------------------------------------------------------
+// Public API contract (implemented under ./, re-exported from ./index.ts)
+// ---------------------------------------------------------------------------
+
+export interface StepResult {
+  readonly world: WorldState;
+  readonly events: readonly SimEvent[];
+}
+
+export interface ColonistSpawnSpec {
+  readonly position: Vec2;
+  readonly skills: Skills;
+  readonly health: HealthState;
+}
+
+export interface WorldApi {
+  /**
+   * WLD-20. seed = `seed >>> 0`, tick 0, not paused, speed = speedOptions[0], dirtyFlags all false with rooms + nav
+   * computed, storageFreshness {}, nextEventSeq 1, eventLog [], powerGrid = computePowerGrid(map, build, power),
+   * climate = { weather: { rain: null, anomaly: null }, roomTemps } with every indoor room at the tick-0 outdoor
+   * temperature (TMP-26 inheritRoomTemperatures(rooms, {}, rooms, outdoor)).
+   */
+  createWorld(seed: number, config: SimConfig): WorldState;
+
+  /**
+   * WLD-10/11: exactly one tick (plus WLD-14 skipped ticks). Every simulated tick ends with the WLD-70 stage-6
+   * selective rebuild, so the returned world has dirtyFlags all false whenever >= 1 tick was simulated. Stage 6 also
+   * numbers the tick's events (WLD-18) and appends the non-excluded ones to eventLog (WLD-19); the returned `events`
+   * carry their ids (all of them, excluded kinds included).
+   *
+   * W2-1 stage 2, in this order (`tick` = the tick being simulated):
+   *   a. WLD-70 selective rebuild (also at stage 6): room -> computeRooms, then climate.roomTemps =
+   *      inheritRoomTemperatures(old rooms, roomTemps, new rooms, outdoorTemperature(tick)) and one `roomFormed` per
+   *      findFormedRooms (ascending id); nav -> buildNav; power -> powerGrid = computePowerGrid.
+   *   b. `power` bucket due (WLD-17): runPowerHour({ map, grid: powerGrid, tick, hourOfDay: getGameTime(tick).hour,
+   *      raining: isRaining(climate.weather, tick), ticksPerGameHour }) -> map.buildingsById + its events in order.
+   *   c. `temp` bucket due: advanceWeatherHour(weather, tick, rng.storyteller) (+ weatherChanged); outdoor =
+   *      outdoorTemperature(tick, new weather); roomTemps = runTemperatureHour with runningDeviceIds = heaters /
+   *      coolers that are enabled, powered and not broken (ascending id); then runColonistTemperatureHour for every
+   *      colonist whose life state is not 'dead' (colonistIds order, tile = getColonistTile) -> healthById + events.
+   */
+  stepWorld(world: WorldState, commands: readonly SimCommand[], config: SimConfig): StepResult;
+
+  /**
+   * WLD-17: true iff `tick mod ticksPerGameHour === hourlyOffsets[bucket]` (`tick` = the tick being simulated, an
+   * integer >= 0). Every bucket is due exactly once per game hour and no two buckets share a tick.
+   */
+  isHourlyDue(tick: number, bucket: HourlyBucketId, config: HourlyConfig): boolean;
+
+  /**
+   * WLD-19: `[...log, ...kept]` (kept = `events` whose kind is not in EVENT_LOG_EXCLUDED_KINDS, order kept) pruned
+   * for the stage-6 tick `tick`: keep only events with `tick - event.tick < maxAgeHours * ticksPerGameHour`, then only
+   * the last `maxEntries`. Returns `log` itself when nothing is kept and nothing is pruned. Pure.
+   */
+  appendEventLog(log: readonly SimEvent[], events: readonly SimEvent[], tick: number, config: WorldConfig): readonly SimEvent[];
+
+  /**
+   * WLD-94: puts `amount` (integer >= 1) of `itemKind` into the shelter storage: `storage[itemKind] += amount`; for a
+   * perishable kind `storageFreshness[itemKind]` becomes the count-weighted average of the stored and the deposited
+   * freshness (the deposit alone when nothing was stored). The shelter has no stack limit. Pure.
+   */
+  depositToStorage(
+    world: WorldState,
+    itemKind: ItemKindId,
+    amount: number,
+    freshness: number | null,
+    config: SimConfig,
+  ): WorldState;
+
+  /** WLD-21. New id "c" + nextColonistSeq; lifeById 'active'; default priorities; no job/carry; empty path. */
+  spawnColonist(
+    world: WorldState,
+    spec: ColonistSpawnSpec,
+    config: SimConfig,
+  ): { readonly world: WorldState; readonly colonistId: ColonistId };
+
+  /** WLD-21 + WLD-51. Unknown id => world unchanged. */
+  removeColonist(world: WorldState, colonistId: ColonistId): WorldState;
+
+  /** Tile index of floor(x), floor(y) (WLD-22). */
+  getColonistTile(world: WorldState, colonistId: ColonistId): TileIndex;
+
+  /** WLD-46 with no percentage modifiers. */
+  getWorkSpeed(skillLevel: number, capacities: Capacities, config: WorkConfig): number;
+
+  /** WLD-30. */
+  getMoveSpeed(painPenalty: PainPenalty, capacities: Capacities, tileSpeed: number, config: MovementConfig): number;
+
+  /** WLD-70/73 nav cache (TypedArrays) for the current map (ignores dirtyFlags). */
+  buildNav(map: MapState, config: SimConfig): NavCache;
+
+  /** WLD-16. hoursPerGameDay * ticksPerGameHour. */
+  ticksPerGameDay(config: CalendarConfig): number;
+
+  /**
+   * WLD-16. With D = ticksPerGameDay and t = tick + startHour * ticksPerGameHour (ticks since day 1 00:00):
+   * day = floor(t / D) + 1, hour = floor((t mod D) / ticksPerGameHour),
+   * minute = floor(((t mod D) mod ticksPerGameHour) * 60 / ticksPerGameHour). `tick` is an integer >= 0.
+   */
+  getGameTime(tick: number, config: CalendarConfig): GameTime;
+
+  /** WLD-81 canonical run-length encoding (see RleLayer). Pure. */
+  encodeRle<T>(layer: readonly T[]): RleLayer<T>;
+
+  /**
+   * WLD-82 inverse of encodeRle for a layer of `length` cells. Throws Error('invalidSave') unless `layer` is a
+   * plain object whose `values` / `runs` are arrays of equal length, every run is an integer >= 1 and the runs
+   * sum to `length`. Adjacent equal values are accepted (decoding does not require canonical input).
+   */
+  decodeRle<T>(layer: unknown, length: number): T[];
+
+  /**
+   * WLD-84 standard default filler for old saves: a shallow copy of `value` where every key of `defaults` that is
+   * absent from `value` (or holds `undefined`) takes the default. Existing values — including `null`, `0`,
+   * `false` and objects — are kept as they are (no deep merge). Never mutates its inputs.
+   */
+  fillSaveDefaults<T extends object>(value: Readonly<Record<string, unknown>>, defaults: T): Record<string, unknown> & T;
+
+  /**
+   * WLD-81 / WLD-85. `{ schemaVersion: 5, world }` where `world` is the input minus `nav`, `powerGrid`, `map.roomIdByTile`,
+   * `map.rooms` and `map.buildingIdByTile`, with `map.terrain` / `map.objects` as `encodeRle(...)` and each
+   * `map.structures[layer]` (wire included) as a sparse record (non-null cells only, keys ascending). Every other
+   * field and value is unchanged (`seed`, dirtyFlags, buildingsById, zonesById, eventLog included). Pure.
+   */
+  serializeWorld(world: WorldState): SaveFile;
+
+  /**
+   * WLD-82. Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
+   * time (each step's result has schemaVersion N+1):
+   * - v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
+   *   `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
+   *   `map.objects` grouped into 8-connected components, ids 0, 1, 2, ... in ascending order of each
+   *   component's smallest tile index (an existing plain-object `ruinClusterByTile` is kept as is).
+   * - v2 -> v3 encodes `map.terrain` / `map.objects` with encodeRle and each of the three week-1 structure layers
+   *   (`building`, `floor`, `roof` — v2 has no `wire`) as a sparse record, and backfills `world.seed` through fillSaveDefaults when it is missing: the original world seed is
+   *   recovered exactly from the never-consumed `combat` stream (WLD-03 k = 1, unused in v1 / v2):
+   *   seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0.
+   * - v3 -> v4 (WLD-85) requires `world.map`, `map.structures`, `map.blueprints`, `world.items` and `world.carryById`
+   *   to be plain objects (else invalidSave) and then: `map.dirtyFlags` = `{ nav: g, room: g, power: g }` with
+   *   g = (`map.gridDirty === true`) when absent, `map.gridDirty` deleted; `map.structures.wire` = {} when absent;
+   *   map defaults buildingsById {}, nextBuildingSeq 1, zonesById {}, nextZoneSeq 1; every blueprint gets rotation 0
+   *   when absent; every ground item and every non-null carried stack without `itemKind` gets `itemKind` = its old
+   *   `resource` (which is deleted) and freshness null when absent; world defaults storageFreshness {},
+   *   nextEventSeq 1, eventLog []. Every fill goes through fillSaveDefaults (existing values kept).
+   * - v4 -> v5 (WLD-85, W2-1): `world.climate` defaults to `{ weather: { rain: null, anomaly: null }, roomTemps: {} }`
+   *   through fillSaveDefaults; `world.eventLog` (absent -> []) must be an array (else invalidSave) and loses every
+   *   entry whose `kind` is in EVENT_LOG_EXCLUDED_KINDS (order kept). Power state needs no step (missing building
+   *   slots read as PowerSlots defaults).
+   * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
+   * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
+   * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
+   * Throws Error('unsupportedSchemaVersion') for a future version and Error('invalidSave') for a bad envelope, a
+   * `world` / `world.map` that is not a plain object, a v1 backfill or v2 -> v3 encoding whose `map.width` /
+   * `map.height` are not integers >= 1 or whose layer arrays (terrain, objects, structures.building / floor / roof)
+   * are not arrays of length width * height, a seed backfill without an integer `rng.combat.s` in [0, 2^32), an
+   * invalid seed or a `world.rng` that is not a plain object after the chain, or (after the chain) a `world.climate`,
+   * `climate.weather` or `climate.roomTemps` that is not a plain object.
+   */
+  migrateSave(raw: unknown): SaveFile;
+
+  /**
+   * WLD-82/83/85: `migrateSave(raw).world` decoded back to a WorldState: `terrain` / `objects` via decodeRle,
+   * structure layers expanded to `width * height` arrays (null where absent; Error('invalidSave') when
+   * `structures` or one of its four layers is not a plain object, or for a key that is not the decimal string of
+   * a tile index in [0, width * height)), `buildingsById` / `zonesById` must be plain objects (else invalidSave),
+   * then the derived caches rebuilt from that map: `buildingIdByTile = computeBuildingIdByTile(map, config.build)`
+   * (its invalidSave propagates), `{ ...map, ...computeRooms(map, config.map, config.build) }` (dirtyFlags kept as
+   * saved), `nav = buildNav(map, config)` and `powerGrid = computePowerGrid(map, config.build, config.power)`. Throws
+   * the same errors as `migrateSave` and `decodeRle`.
+   */
+  deserializeSave(raw: unknown, config: SimConfig): WorldState;
+}

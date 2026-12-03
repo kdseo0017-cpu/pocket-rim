@@ -1,0 +1,3 @@
+src/sim/world/fixtures/*.json
+dist/
+*.map

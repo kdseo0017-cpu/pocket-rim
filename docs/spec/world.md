@@ -111,8 +111,8 @@
 
 - **`WLD-30` 이동 속도** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과.
   - 출처: `OQ-109`(2026-11-30), `HLT-25`, `MAP-31` · 상태: 구현 (`getMoveSpeed`)
-- **`WLD-30` 빗물 감속 (W2-1)** — 비가 오는 동안(`TMP-02` `isRaining`) 지붕 없는 타일에서 시작하는 단계는 `weather.rain.outdoorMoveMultiplier` `[T 0.9]`배 속도로 이동한다. 지붕(`map.structures.roof[i]`)이 있는 타일에서 시작하면 감속 없음.
-  - 출처: `OQ-110`(2026-11-30 결정: 야외 이동 −10%), `해석(W2-1)`(출발 타일 지붕 판정) · 상태: 구현 (`runColonistActions`)
+- **`WLD-30` 빗물 감속 (W2-1)** — 비가 오는 동안(`TMP-02` `isRaining`) 다음 웨이포인트 타일에 지붕이 없는 단계는 `weather.rain.outdoorMoveMultiplier` `[T 0.9]`배 속도로 이동한다. 다음 웨이포인트 타일에 지붕(`map.structures.roof[i]`)이 있으면 감속 없음.
+  - 출처: `OQ-110`(2026-11-30 결정: 야외 이동 −10%), `해석(W2-1)`(다음 웨이포인트 타일 지붕 판정) · 상태: 구현 (`runColonistActions`)
 - **`WLD-31` 경로 추종** — 틱 시작 시 `v`를 한 번 계산해 이번 틱 이동 예산으로 쓴다. 다음 웨이포인트 중심까지 직선 거리 `d ≤ 남은 예산`이면 중심으로 이동하고 웨이포인트를 꺼낸 뒤 남은 예산으로 계속, 아니면 그 방향으로 예산만큼 이동하고 끝낸다.
   - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-32` 막힌 경로** — 다음 웨이포인트로 향하기 전에 그 타일이 통과 불가(`MAP-30`, 현재 맵 기준)면 현재 타일에서 작업 목표 집합까지 다시 탐색한다(`findPathToAny`, `nav` 기준). 경로가 없고 이미 목표에 있지도 않으면 작업을 취소한다(`WLD-51`).

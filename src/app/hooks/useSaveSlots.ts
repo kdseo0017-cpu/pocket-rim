@@ -1,0 +1,160 @@
+import { useEffect, useState } from 'react';
+import { SIM_CONFIG } from '../../data/worldConfig';
+import type { GameRuntime } from '../../host/types';
+import { SaveError, exportFileName, exportSaveJson, importSaveJson } from '../../save';
+import type { SaveSlots, SlotRef, SlotSummary } from '../../save';
+import { createWorld } from '../../sim/world';
+import type { WorldState } from '../../sim/world/types';
+import { KO } from '../../ui/i18n/ko';
+import type { SystemPageId } from '../../ui/types';
+import { randomSeed } from '../seed';
+
+export interface UseSaveSlotsOptions {
+  readonly runtime: GameRuntime;
+  readonly slots: SaveSlots;
+  readonly hubOpen: boolean;
+  readonly hubPage: SystemPageId;
+  readonly resetInteraction: () => void;
+  readonly keepHubPaused: (next: WorldState) => void;
+  readonly resetCameraForWorld: (next: WorldState) => void;
+}
+
+export interface SaveSlotsController {
+  readonly slotList: readonly SlotSummary[];
+  readonly saveMessage: { readonly ok: boolean; readonly text: string } | null;
+  readonly saveBusy: boolean;
+  readonly handleSave: (index: number) => void;
+  readonly handleLoad: (ref: SlotRef) => void;
+  readonly handleRemove: (ref: SlotRef) => void;
+  readonly handleExport: () => void;
+  readonly handleImportText: (text: string) => void;
+  readonly handleImportFile: (file: File) => void;
+  readonly handleNewMap: (seed: number) => void;
+  readonly handleRandomMap: () => void;
+}
+
+export function useSaveSlots({
+  runtime,
+  slots,
+  hubOpen,
+  hubPage,
+  resetInteraction,
+  keepHubPaused,
+  resetCameraForWorld,
+}: UseSaveSlotsOptions): SaveSlotsController {
+  const [slotList, setSlotList] = useState<readonly SlotSummary[]>([]);
+  const [saveMessage, setSaveMessage] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
+
+  const refreshSlots = async (): Promise<void> => {
+    setSlotList(await slots.list());
+  };
+
+  const runSaveAction = async (
+    action: () => Promise<{ readonly ok: boolean; readonly text: string } | null>,
+  ): Promise<void> => {
+    setSaveBusy(true);
+    try {
+      setSaveMessage(await action());
+    } catch (error) {
+      setSaveMessage({
+        ok: false,
+        text: error instanceof SaveError ? KO.saveErrors[error.key] : KO.saveErrors.storageUnavailable,
+      });
+    } finally {
+      setSaveBusy(false);
+    }
+    await refreshSlots().catch(() => undefined);
+  };
+
+  const handleSave = (index: number): void => {
+    void runSaveAction(async () => {
+      await slots.saveManual(index, runtime.getFrame().currWorld);
+      return { ok: true, text: KO.save.saved };
+    });
+  };
+
+  const handleLoad = (ref: SlotRef): void => {
+    void runSaveAction(async () => {
+      const next = await slots.load(ref);
+      runtime.replaceWorld(next);
+      resetInteraction();
+      keepHubPaused(next);
+      return { ok: true, text: KO.save.loaded };
+    });
+  };
+
+  const handleRemove = (ref: SlotRef): void => {
+    void runSaveAction(async () => {
+      await slots.remove(ref);
+      return null;
+    });
+  };
+
+  const handleExport = (): void => {
+    const currWorld = runtime.getFrame().currWorld;
+    const blob = new Blob([exportSaveJson(currWorld)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = exportFileName(currWorld);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportText = (text: string): void => {
+    void runSaveAction(async () => {
+      const next = importSaveJson(text);
+      runtime.replaceWorld(next);
+      resetInteraction();
+      keepHubPaused(next);
+      return { ok: true, text: KO.save.loaded };
+    });
+  };
+
+  const handleImportFile = (file: File): void => {
+    void runSaveAction(async () => {
+      const next = importSaveJson(await file.text());
+      runtime.replaceWorld(next);
+      resetInteraction();
+      keepHubPaused(next);
+      return { ok: true, text: KO.save.loaded };
+    });
+  };
+
+  const handleNewMap = (seed: number): void => {
+    const next = createWorld(seed, SIM_CONFIG);
+    runtime.replaceWorld(next);
+    resetInteraction();
+    resetCameraForWorld(next);
+    keepHubPaused(next);
+  };
+
+  const handleRandomMap = (): void => {
+    handleNewMap(randomSeed(Math.random));
+  };
+
+  useEffect(() => {
+    if (!hubOpen || hubPage !== 'save') return;
+    void slots
+      .list()
+      .then((summaries) => setSlotList(summaries))
+      .catch(() => undefined);
+  }, [hubOpen, hubPage, slots]);
+
+  return {
+    slotList,
+    saveMessage,
+    saveBusy,
+    handleSave,
+    handleLoad,
+    handleRemove,
+    handleExport,
+    handleImportText,
+    handleImportFile,
+    handleNewMap,
+    handleRandomMap,
+  };
+}

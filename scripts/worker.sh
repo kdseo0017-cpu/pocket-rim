@@ -39,6 +39,7 @@
 #   WORKER_VERIFY_LOG      default: <task>.verify.log
 #   WORKER_PROTECTED       space-separated git pathspecs (replaces the default list)
 #   WORKER_PROTECTED_DIFF  default: <task>.protected.diff
+#   WORKER_START_STAGGER   seconds between parallel opencode startups, default: 2 (0 = off)
 set -uo pipefail
 
 TASK_FILE="${1:-}"
@@ -57,7 +58,9 @@ if [[ -n "${WORKER_PROTECTED:-}" ]]; then
 else
   PROTECTED=(
     ':(glob)src/**/types.ts'
+    ':(glob)src/**/types/**'
     ':(glob)src/**/*.test.ts'
+    ':(glob)src/**/testHelpers.ts'
     ':(glob)src/data/**'
     'package.json'
     'package-lock.json'
@@ -146,6 +149,46 @@ backup_protected "$MANIFEST_BEFORE"
 # ---------------------------------------------------------------------------
 # 2. Run worker
 # ---------------------------------------------------------------------------
+# Stagger parallel opencode startups (default 2s gap) so concurrent server
+# initializations do not collide and exit 1; worker bodies still run in parallel.
+START_STAGGER_SEC="${WORKER_START_STAGGER:-2}"
+if (( START_STAGGER_SEC > 0 )); then
+  stagger_wait() {
+    local stamp_file="${TMPDIR:-/tmp}/pocket-rim-opencode-start.ts"
+    local now last wait_sec
+    now=$(date +%s)
+    last=0
+    [[ -f "$stamp_file" ]] && read -r last <"$stamp_file" 2>/dev/null || true
+    [[ "$last" =~ ^[0-9]+$ ]] || last=0
+    wait_sec=$(( last + START_STAGGER_SEC - now ))
+    if (( wait_sec > 0 )); then
+      sleep "$wait_sec"
+      now=$(date +%s)
+    fi
+    printf '%s\n' "$now" >"$stamp_file"
+  }
+  lock_file="${TMPDIR:-/tmp}/pocket-rim-opencode-start.lock"
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -x 9
+      stagger_wait
+    ) 9>"$lock_file"
+  else
+    # Fallback when flock is unavailable: atomic mkdir spinlock with stale guard.
+    lock_dir="${lock_file}.d"
+    waited=0
+    while ! mkdir "$lock_dir" 2>/dev/null; do
+      sleep 0.2
+      waited=$(( waited + 1 ))
+      (( waited >= 50 )) && break
+    done
+    trap 'rmdir "$lock_dir" 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT
+    stagger_wait
+    rmdir "$lock_dir" 2>/dev/null || true
+    trap 'rm -rf "$WORK_DIR"' EXIT
+  fi
+fi
+
 start_ts=$(date +%s)
 timeout "$TIMEOUT_SEC" opencode run --model "$MODEL" "$(cat "$TASK_FILE")" </dev/null >"$LOG_FILE" 2>&1
 code=$?

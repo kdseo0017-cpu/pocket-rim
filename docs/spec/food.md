@@ -53,20 +53,20 @@
   - 출처: 디렉터 W2-2 지시(24시간), `해석(W2-2)`(온도 구간·계수 `[T]`) · 상태: 미구현 (`cropGrowthFactor`, `advanceCropHour`)
 - **`FOOD-12` 서리 게이지** — `T < frostBelow`이면 시간당 `frost += 1 / frostHoursToKill`, 아니면 `frost −= 1 / frostRecoveryHours`(점진 회복, 즉시 리셋 없음). `frost ≥ 1`이면 작물 사망(`crop = null`, `died = true`) — 월드는 `cropDied` 이벤트를 발행하고 타일을 비운다(`WLD-112`).
   - 출처: `OQ-107`, 디렉터 W2-2 지시 · 상태: 미구현
-- **`FOOD-13` 수확량** — `yield = floor(baseYield [T 4] × Y × (1 − frost))`. 벼 4개/3일, 고구마 2개/1.5일 = **일 생산 비율 동일**(GDD). 수확물은 작물 타일에 떨어지고 같은 작물을 다시 파종한다(`WLD-108`).
+- **`FOOD-13` 수확량** — `yield = floor(baseYield [T 2] × Y × (1 − frost))`. 벼 2개/3일, 고구마 1개/1.5일 = **일 생산 비율 동일**(GDD). 수확량 스케일은 디렉터 결정(2026-12-03, 1단계 전수 검수 보정). 수확물은 작물 타일에 떨어지고 같은 작물을 다시 파종한다(`WLD-108`).
   - 출처: `OQ-107`, 디렉터 W2-2 지시(수확 → 드롭 → 재파종) · 상태: 미구현 (`getHarvestYield`)
 - **`FOOD-14` 노동량** — 파종 `sowWorkTicks [T 75] × L`, 수확 `harvestWorkTicks [T 75] × L`. 파종은 온도와 무관(서리 구간에서도 가능).
   - 출처: `OQ-107`, `해석(W2-2)` · 상태: 미구현 (`getSowWork`, `getHarvestWork`)
 
 **채집 (`FOOD-20`)**
 
-- **`FOOD-20` 야생 베리 채집** — 베리 덤불의 `[채집]` 지정(`MAP-24` `forage`) → 채집 작업 완료 시 `wildBerry × amount [T 6]`(신선도 1.0)이 덤불 타일에 떨어지고 **덤불은 남는다**(`MAP-26`). `berryRegrowByTile[tile] = tick + regrowHours [F 72] × tph`. `isBerryReady` = 기록 없음 또는 `tick ≥ 기록`. 재성장 중 덤불에는 채집 지정이 거부된다(`MAP-24`).
+- **`FOOD-20` 야생 베리 채집** — 베리 덤불의 `[채집]` 지정(`MAP-24` `forage`) → 채집 작업 완료 시 `wildBerry × amount [T 4]`(신선도 1.0)이 덤불 타일에 떨어지고 **덤불은 남는다**(`MAP-26`). `berryRegrowByTile[tile] = tick + regrowHours [F 72] × tph`. `isBerryReady` = 기록 없음 또는 `tick ≥ 기록`. 재성장 중 덤불에는 채집 지정이 거부된다(`MAP-24`).
   - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`isBerryReady`)
 
 **조리 (`FOOD-3x`)**
 
-- **`FOOD-30` 레시피 3종** — `OQ-123`: 간편식 = 벼 또는 고구마 1개(베리 불가), 일반식 = 벼 1 + 고구마 1, 보존식 = **서로 다른** 재료 2개(베리 포함 가능, 부패 없음). 각 1개 생산. 작업량 `[T 300 / 450 / 600]`.
-  - 출처: `OQ-123`, 디렉터 W2-2 지시, `해석(W2-2)`(보존식 재료에 베리 허용) · 상태: 미구현 (`foodConfig.recipes`)
+- **`FOOD-30` 레시피 3종** — `OQ-123`: 간편식 = 벼 또는 고구마 1개(베리 불가), 일반식 = 벼 1 + 고구마 1, 보존식 = **서로 다른** 재료 2개 = 벼 1 + 고구마 1(**베리 불가**, 부패 없음 — GDD 조각 ①·③ 확정 규칙, 1단계 전수 검수 보정). 각 1개 생산. 작업량 `[T 300 / 450 / 600]`.
+  - 출처: `OQ-123`, 디렉터 W2-2 지시, GDD 조각 ①·③(보존식 베리 불가) · 상태: 미구현 (`foodConfig.recipes`)
 - **`FOOD-31` 조리 건물** — `FoodConfig.stoves` 표에 있는 건물만 조리한다(`ARCH-18`). W2-2 = 전기 화로(`electricStove`, 레시피 3종, 지시 최대 `[T 10]`개). 조리 가능 조건: **전력 공급 중 AND 고장 아님 AND 활성**(`WLD-109`).
   - 출처: 디렉터 W2-2 지시(전기 화로), `해석(W2-2)`(전력 필수) · 상태: 미구현
 - **`FOOD-32` 조리 지시 3모드** — `doX`(N개 만들기: `done < target`이면 활성), `doUntilX`(N개 유지: 재고 `< target`이면 활성, 재고 = 창고 + 바닥 묶음), `forever`(항상 활성, `target = 0`). 유효성: 화로의 레시피 목록에 있음 AND 목표 정수 `1..maxTarget [T 99]`(forever는 0). 화로는 목록의 **첫 활성 지시** 중 재료가 있는 것을 조리한다.
@@ -127,9 +127,9 @@ band             = exposure == shelter ? shelterBand : (T > 10 ? room : T > 0 ? 
 | 추위 성장 계수 (벼 / 고구마) | `[T]` | 0 / 0.5 | 배 | `food.crops.*.coldGrowthMultiplier` | 내한성 = 둔화 |
 | 서리 시작 / 사망 / 회복 (벼) | `[T]` | < 0 °C / 72h / 48h | — | `food.crops.rice.frost*` | Claude 제안 |
 | 서리 시작 / 사망 / 회복 (고구마) | `[T]` | < −5 °C / 144h / 48h | — | `food.crops.sweetPotato.frost*` | 서리 느림 |
-| 기본 수확량 | `[T 4]` | 4 | 개 | `food.farming.baseYield` | 벼 4, 고구마 2 |
+| 기본 수확량 | `[T 2]` | 2 | 개 | `food.farming.baseYield` | 벼 2, 고구마 1 (디렉터 스케일) |
 | 파종 / 수확 작업량 | `[T 75]` | 75 / 75 | 작업 | `food.farming.*WorkTicks` | × L |
-| 채집량 / 재성장 | `[T 6]` / `[F 72]` | 6개 / 72h | — | `food.forage` | 디렉터 W2-2 |
+| 채집량 / 재성장 | `[T 4]` / `[F 72]` | 4개 / 72h | — | `food.forage` | 디렉터 W2-2 (채집량 스케일 2026-12-03) |
 | 유통기한 short / long | `[F]` | 72h / 480h | 게임시간 | `food.spoilage.shelfLifeHours` | 디렉터 W2-2 |
 | 구간 경계 / 배율 | `[F]` (냉장 `[T 0.25]`) | >10 상온 1 · (0,10] 0.25 · ≤0 0 | — | `food.spoilage.*` | 디렉터 W2-2 |
 | 노출 배율 (지붕 / 실외 / 해치) | `[F]` | 1.0 / 1.5 / 1.0 | 배 | `food.spoilage.exposureMultiplier` | 디렉터 W2-2 |

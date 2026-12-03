@@ -51,12 +51,13 @@ describe('FOOD config spec values', () => {
     expect(cfg.forage.regrowHours).toBe(72);
   });
 
-  it('[F] OQ-123 recipes: simple = 1 rice or sweet potato (no berries); fine = rice + sweet potato; preserved = 2 different', () => {
+  it('[F] OQ-123 recipes: simple = 1 rice or sweet potato; fine = rice + sweet potato; preserved = 2 different (no berries anywhere)', () => {
     expect(RECIPE_IDS).toEqual(['simpleMeal', 'fineMeal', 'preservedMeal']);
     expect(cfg.recipes.simpleMeal.ingredients).toEqual({ count: 1, distinctKinds: false, allowed: ['rice', 'sweetPotato'] });
     expect(cfg.recipes.fineMeal.ingredients).toEqual({ count: 2, distinctKinds: true, allowed: ['rice', 'sweetPotato'] });
-    expect(cfg.recipes.preservedMeal.ingredients.count).toBe(2);
-    expect(cfg.recipes.preservedMeal.ingredients.distinctKinds).toBe(true);
+    // GDD pieces 1 / 3 (W2-2 stage-1 review): the preserved meal never takes wild berries.
+    expect(cfg.recipes.preservedMeal.ingredients).toEqual({ count: 2, distinctKinds: true, allowed: ['rice', 'sweetPotato'] });
+    for (const id of RECIPE_IDS) expect(cfg.recipes[id].ingredients.allowed).not.toContain('wildBerry');
     for (const id of RECIPE_IDS) expect(cfg.recipes[id].product).toBe(id);
     expect(cfg.stoves.electricStove?.recipes).toEqual(RECIPE_IDS);
     expect(BILL_MODES).toEqual(['doX', 'doUntilX', 'forever']);
@@ -72,9 +73,9 @@ describe('FOOD config spec values', () => {
     expect(cfg.spoilage.shelterBand).toBe('room');
   });
 
-  it('[T] Claude proposal: base yield 4, sow / harvest 75, forage 6, cook 300 / 450 / 600, dirty failure 20%, 10 bills, target <= 99', () => {
-    expect(cfg.farming).toEqual({ baseYield: 4, sowWorkTicks: 75, harvestWorkTicks: 75 });
-    expect(cfg.forage.amount).toBe(6);
+  it('[T] director scale: base yield 2, forage 4; Claude proposal: sow / harvest 75, cook 300 / 450 / 600, dirty failure 20%, 10 bills, target <= 99', () => {
+    expect(cfg.farming).toEqual({ baseYield: 2, sowWorkTicks: 75, harvestWorkTicks: 75 });
+    expect(cfg.forage.amount).toBe(4);
     expect(RECIPE_IDS.map((r) => cfg.recipes[r].workTicks)).toEqual([300, 450, 600]);
     expect(cfg.cooking.dirtyFailChance).toBe(0.2);
     expect(cfg.stoves.electricStove?.maxBills).toBe(10);
@@ -263,12 +264,14 @@ describe('FOOD-33 ingredient choice', () => {
     expect(api.chooseIngredients('fineMeal', [c('rice', 0.3, 5, 1), c('rice', 0.2, 1, 2)], cfg)).toBeNull();
   });
 
-  it('preserved meal: two different kinds (berries allowed); ties by distance, then index', () => {
-    const list = [c('rice', 0.6, 3, 4), c('wildBerry', 0.5, 3, 9), c('rice', 0.6, 3, 2)];
+  it('preserved meal: two different kinds of rice / sweet potato (berries never); ties by distance, then index', () => {
+    const list = [c('rice', 0.6, 3, 4), c('wildBerry', 0.1, 3, 0), c('sweetPotato', 0.7, 3, 9), c('rice', 0.6, 3, 2)];
     expect(api.chooseIngredients('preservedMeal', list, cfg)).toEqual([
-      { index: 1, amount: 1 },
+      { index: 3, amount: 1 },
       { index: 2, amount: 1 },
     ]);
+    // regression (W2-2 stage-1 review): berries are no substitute for a missing second kind
+    expect(api.chooseIngredients('preservedMeal', [c('rice', 0.6, 3, 4), c('wildBerry', 0.5, 3, 9)], cfg)).toBeNull();
   });
 });
 

@@ -153,11 +153,11 @@ describe('NDS config spec values', () => {
     expect(cfg.policies.ration.fallback).toEqual([]);
   });
 
-  it('[T] Claude proposal: floor sleep 0.7, exhaustion 12 h / 12 h, recreation 48 h / +2, meal 80 / 75 ticks / spoiling 0.25', () => {
+  it('[T] Claude proposal: floor sleep 0.7, exhaustion 12 h / 12 h, recreation 48 h / +2, meal 80 / 75 ticks; [F] GDD piece 4: spoiling 0.20', () => {
     expect(cfg.rest.floorMultiplier).toBe(0.7);
     expect(cfg.exhaustion).toEqual({ hoursToFull: 12, hoursToRecover: 12 });
     expect(cfg.recreation).toEqual({ hoursToEmpty: 48, restRecoveryPerHour: 2 });
-    expect(cfg.meal).toEqual({ satisfiedBelow: 80, eatTicksPerUnit: 75, spoilingAtOrBelow: 0.25 });
+    expect(cfg.meal).toEqual({ satisfiedBelow: 80, eatTicksPerUnit: 75, spoilingAtOrBelow: 0.2 });
   });
 });
 

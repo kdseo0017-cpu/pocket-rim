@@ -18,7 +18,7 @@ import type { DietTier, NeedsConfig } from '../sim/needs/types';
  * [T] tunable initial values (Claude proposal, ARCH-14 simulator tuning):
  * - floor sleep 0.7× bed, exhaustion 12 h up / 12 h down
  * - recreation 48 h to empty, +2 per hour during rest-tier activities (details week 4, OQ-103)
- * - meal: keep eating while hunger < 80, 75 ticks (12 game minutes) per unit, spoiling at freshness <= 0.25
+ * - meal: keep eating while hunger < 80, 75 ticks (12 game minutes) per unit, spoiling at freshness <= 0.20 (GDD piece 4)
  */
 
 /** NDS-21 diet tier helpers (data only). */
@@ -105,7 +105,7 @@ export const NEEDS_CONFIG: NeedsConfig = {
   meal: {
     satisfiedBelow: 80,
     eatTicksPerUnit: 75,
-    spoilingAtOrBelow: 0.25,
+    spoilingAtOrBelow: 0.2,
   },
   policies: {
     feast: {

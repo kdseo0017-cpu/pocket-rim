@@ -238,7 +238,8 @@ export interface NeedsFoodWorldApi {
 
   /**
    * WLD-101, first match: unknown or dead -> null; incapacitated -> sleep / floor (collapsed); job 'sleep' in stage
-   * 'sleep' -> sleep / (bedId !== null ? 'bed' : 'floor'); carrying a stack -> 'haul'; a non-empty movement path ->
+   * 'sleep' -> sleep / (bedId !== null ? 'bed' : 'floor'); job 'eat' in stage 'eat' -> eat (even while holding the unit
+   * it eats, WLD-106); carrying a stack -> 'haul'; a non-empty movement path ->
    * 'move'; no job -> 'idle'; otherwise by job kind (work stage): harvest -> designationWork[designation].activity,
    * build -> 'construct', repair -> 'repair', sow / harvestCrop -> 'plant', cook -> 'cook', eat -> 'eat',
    * deliver / haul / unload / refuel -> 'haul', sleep (travel, arrived) / move -> 'idle'.

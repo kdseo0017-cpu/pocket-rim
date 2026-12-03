@@ -239,6 +239,57 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     expect(needsApi.isWellFed(needsOf(r.world), r.world.tick)).toBe(true);
   });
 
+  it('WLD-106 eating holds the unit in carryById; cancelled mid-unit it drops on the colonist tile (no nutrition, no loss)', () => {
+    const w = withNeeds(solo(W0), { hunger: N.policies.standard.startAtOrBelow - 5 }, ['c1']);
+    const eating = runUntil(w, (x) => jobOf(x)?.kind === 'eat' && (jobOf(x) as Extract<Job, { kind: 'eat' }>).stage === 'eat', 600).world;
+    expect(eating.carryById.c1).toEqual({ itemKind: 'preservedMeal', amount: 1, freshness: null });
+    expect(eating.storage.preservedMeal).toBe(START_PRESERVED - 1);
+    expect(totalOf(eating, 'preservedMeal')).toBe(START_PRESERVED);
+    // WLD-101: the eater holding its unit is eating, not hauling
+    expect(api.getColonistActivity(eating, 'c1', cfg)).toEqual({ activity: 'eat', sleepSurface: null });
+    const hungerBefore = needsOf(eating).hunger;
+    const tile = tileOfColonist(eating, 'c1');
+    const to = toTilePos(W0.map.width, tile);
+    const r = step(eating, [{ type: 'moveColonist', colonistId: 'c1', x: to.x + 2, y: to.y }]);
+    expect(eventsOf(r.events, 'mealEaten')).toEqual([]);
+    expect(r.world.carryById.c1).toBeNull();
+    const dropped = Object.values(r.world.items).filter((it) => it.itemKind === 'preservedMeal');
+    expect(dropped.map((it) => [it.tile, it.amount, it.freshness])).toEqual([[tile, 1, null]]);
+    expect(totalOf(r.world, 'preservedMeal')).toBe(START_PRESERVED);
+    expect(needsOf(r.world).hunger).toBeLessThanOrEqual(hungerBefore);
+  });
+
+  it('WLD-106 / NDS-23 no fallback while a cook job runs: the hungry colonist waits for the cooked meal', () => {
+    // c1 cooks at a clean (floored) powered stove; c2 gets hungry only once the cook job exists.
+    const base = withBuilt(solo(W0), 'wire', [at(1, 0)], false);
+    const b = withBuildings(base, [{ kind: 'electricStove', pos: at(2, 0) }]);
+    const stoveId = must(b.ids[0]);
+    let w = withStorage(withBuilt(b.world, 'floor', [at(2, 0), at(3, 0)], false), { rice: 10 });
+    w = runUntil(w, (x) => jobOf(x)?.kind === 'cook', 300, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 1 },
+    ]).world;
+    w = withNeeds(w, { hunger: N.policies.standard.startAtOrBelow - 5 }, ['c2']);
+    // while the cook job lasts, c2 never starts eating berries / raw food / preserved meals
+    let anyEatJob = false;
+    const waiting = runUntil(
+      w,
+      (x) => {
+        if (Object.values(x.jobById).some((j) => j?.kind === 'eat')) anyEatJob = true;
+        return jobOf(x)?.kind !== 'cook';
+      },
+      3000,
+    );
+    expect(anyEatJob).toBe(false);
+    expect(eventsOf(waiting.events, 'mealEaten')).toEqual([]);
+    expect(waiting.world.storage.preservedMeal).toBe(START_PRESERVED);
+    const cooked = must(eventsOf(waiting.events, 'mealCooked')[0]);
+    const r = runUntil(waiting.world, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 600);
+    const meal = must(eventsOf(r.events, 'mealEaten')[0]);
+    expect(meal.payload).toEqual({ colonistId: 'c2', itemKind: 'simpleMeal', units: 1 });
+    expect(meal.tick).toBeGreaterThan(cooked.tick);
+    expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
+  });
+
   it('WLD-110 a need pre-empts a work job (reservation released, designation kept)', () => {
     const tree = nearestTree(W0.map);
     let w = withNeeds(solo(W0), { hunger: N.policies.standard.startAtOrBelow + 0.2 }, ['c1']);

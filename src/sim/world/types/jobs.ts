@@ -5,8 +5,9 @@ import type { ItemId, TargetKey } from './entities';
 
 /**
  * WLD-100 (W2-2, OQ-126 보완): where a supply (construction / refuel delivery, cooking ingredient, food) is taken
- * from — the shelter hatch storage or one ground stack lying on a stockpile zone tile. Claims are derived from the
- * jobs (WLD-44 storage claims, WLD-100 item claims), never stored.
+ * from — the shelter hatch storage or any one ground stack (inside or outside a stockpile zone, director 2026-12-03),
+ * except a stack reserved by a haul (`item:<id>`). Claims are derived from the jobs (WLD-44 storage claims, WLD-100
+ * item claims), never stored.
  */
 export type SupplySource = { readonly kind: 'storage' } | { readonly kind: 'item'; readonly itemId: ItemId };
 
@@ -132,10 +133,12 @@ export interface RepairJob {
 }
 
 /**
- * WLD-106 / NDS-25 (W2-2) eat: walk to the food source, then eat units one by one. At the start of each unit one unit
- * leaves the source (storage count or ground stack); after needs.meal.eatTicksPerUnit ticks eatFood applies. Another
- * unit follows while continueEating and the same source still holds unclaimed `itemKind`. A job cancelled mid-unit loses
- * that unit (no nutrition). While stage === 'travel' one unit counts as a claim on `source`.
+ * WLD-106 / NDS-25 (W2-2) eat: walk to the food source, then eat units one by one. At the start of each unit (stage
+ * 'eat') one unit leaves the source (storage count or ground stack) into carryById ({ itemKind, amount: 1, freshness });
+ * after needs.meal.eatTicksPerUnit ticks eatFood applies and the held unit is consumed (carryById = null). Another unit
+ * follows while continueEating and the same source still holds unclaimed `itemKind`. A job cancelled mid-unit
+ * (cancelJob, WLD-51) drops the held unit on the colonist's tile like any carried stack (no nutrition, never lost).
+ * While stage === 'travel' one unit counts as a claim on `source`.
  */
 export interface EatJob {
   readonly kind: 'eat';

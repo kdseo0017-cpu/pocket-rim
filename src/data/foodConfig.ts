@@ -10,15 +10,15 @@ import type { FoodConfig } from '../sim/food/types';
  *   100% kills the crop
  * - wild berries: forage -> wildBerry (freshness 1.0), the bush stays and can be foraged again after 72 h
  * - recipes: simple meal = 1 rice or sweet potato (no berries), fine meal = rice 1 + sweet potato 1,
- *   preserved meal = 2 different ingredients (never spoils)
+ *   preserved meal = 2 different ingredients among rice / sweet potato (no berries, never spoils; GDD pieces 1 and 3)
  * - hygiene: floor-based lite (soil without a floor = dirty -> failure chance), contamination / cleaning week 4
  * - spoilage: short 72 h / long 480 h / none at > 10 °C; 0 < T <= 10 °C [T 0.25]×; <= 0 °C 0×;
  *   outdoors (unroofed) ×1.5; shelter hatch storage ×1.0 at room temperature
  *
  * [T] tunable initial values (Claude proposal, ARCH-14 15-day survival simulator):
- * - base yield 4 per tile (rice 4 per 3 days, sweet potato 2 per 1.5 days), sow / harvest 75 work each
+ * - base yield 2 per tile (rice 2 per 3 days, sweet potato 1 per 1.5 days; director 2026-12-03 scale), sow / harvest 75 work each
  * - temperature bands of crops, frost speeds (rice dies after 72 h below 0 °C, sweet potato after 144 h below -5 °C)
- * - forage 6 berries; cooking work 300 / 450 / 600; dirty failure 20%; 10 bills per stove, target <= 99
+ * - forage 4 berries (director 2026-12-03 scale); cooking work 300 / 450 / 600; dirty failure 20%; 10 bills per stove, target <= 99
  */
 export const FOOD_CONFIG: FoodConfig = {
   crops: {
@@ -46,13 +46,13 @@ export const FOOD_CONFIG: FoodConfig = {
     },
   },
   farming: {
-    baseYield: 4,
+    baseYield: 2,
     sowWorkTicks: 75,
     harvestWorkTicks: 75,
   },
   forage: {
     item: 'wildBerry',
-    amount: 6,
+    amount: 4,
     regrowHours: 72,
   },
   spoilage: {
@@ -79,7 +79,7 @@ export const FOOD_CONFIG: FoodConfig = {
     preservedMeal: {
       product: 'preservedMeal',
       productAmount: 1,
-      ingredients: { count: 2, distinctKinds: true, allowed: ['rice', 'sweetPotato', 'wildBerry'] },
+      ingredients: { count: 2, distinctKinds: true, allowed: ['rice', 'sweetPotato'] },
       workTicks: 600,
     },
   },

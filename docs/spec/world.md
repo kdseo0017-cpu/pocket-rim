@@ -203,17 +203,17 @@
 
 **공급원 · 활동 (`WLD-100`·`101`)**
 
-- **`WLD-100` 공급원과 주장 (파생, 저장 안 함)** — 건설·급유 투입, 조리 재료, 음식은 **해치 창고**와 **적치 구역에 보관된 바닥 묶음**(그 칸 구역이 받아들이는 품목 = `getStoredPriority ≥ 1`)에서만 가져온다. 구역 밖(또는 필터가 거부한) 묶음은 공급원이 아니다(운반으로 먼저 보관돼야 함). 주장(`getSupplyClaims`)은 작업에서 파생: `deliver`·`refuel`·`unload`의 `toStorage` 단계 수량, `eat`의 `travel` 단계 1단위, `cook`의 아직 집지 않은 재료, **수리 작업의 `power.repair.cost`(단계 무관, 완료 시 소비 — W2-1 메모)**. 공급원별 가용량 = 개수 − 주장. 여러 공급원이 있으면 정착민 타일에서 **맨해튼 거리**가 가까운 곳, 동률이면 창고 → 바닥 묶음 `seq` 순. 수리 비용은 창고 주장만 한다.
-  - 출처: 디렉터 W2-2 지시(§C "해치와 적치 구역 바닥 아이템 양쪽에서 공급", W2-1 메모 `storageClaims` + 수리 비용), `ARCH-08`, `해석(W2-2)`(거리·동률·구역 밖 묶음 제외·수리 비용은 창고만) · 상태: 미구현 (`getSupplyClaims`)
-- **`WLD-101` 욕구 활동 유도** — `getColonistActivity`(첫 일치): 없음·사망 → `null` / 행동불능 → `sleep`·`floor`(쓰러져 누움) / `sleep` 작업의 `sleep` 단계 → `sleep`(침대면 `bed`, 아니면 `floor`) / 묶음을 들고 있음 → `haul` / 이동 경로가 남음 → `move` / 작업 없음 → `idle` / 작업 단계별: 채집·벌목·채광 등 지정 작업 → `workConfig.designationWork[지정].activity`, 건설 → `construct`, 수리 → `repair`, 파종·수확 → `plant`, 조리 → `cook`, 식사 → `eat`, 투입·운반·하역·급유 → `haul`, 그 밖(수면 이동 도착 등) → `idle`. 단계 배율은 `NDS-04`.
+- **`WLD-100` 공급원과 주장 (파생, 저장 안 함)** — 건설·급유 투입, 조리 재료, 음식은 **해치 창고**와 **모든 바닥 묶음**(적치 구역 안·밖, 구역 필터 거부 여부 무관 — 디렉터 결정 2026-12-03, 1단계 전수 검수 보정)에서 가져온다. 단, 운반 작업이 집으려고 예약한 묶음(`item:<id>` 예약이 걸린 묶음, `WLD-103`)은 공급원이 아니다. 주장(`getSupplyClaims`)은 작업에서 파생: `deliver`·`refuel`·`unload`의 `toStorage` 단계 수량, `eat`의 `travel` 단계 1단위, `cook`의 아직 집지 않은 재료, **수리 작업의 `power.repair.cost`(단계 무관, 완료 시 소비 — W2-1 메모)**. 공급원별 가용량 = 개수 − 주장. 여러 공급원이 있으면 정착민 타일에서 **맨해튼 거리**가 가까운 곳, 동률이면 창고 → 바닥 묶음 `seq` 순. 수리 비용은 창고 주장만 한다.
+  - 출처: 디렉터 W2-2 지시(§C "해치와 적치 구역 바닥 아이템 양쪽에서 공급", W2-1 메모 `storageClaims` + 수리 비용), **디렉터 결정 2026-12-03(구역 밖 바닥 묶음도 직접 공급원)**, `ARCH-08`, `해석(W2-2)`(거리·동률·수리 비용은 창고만·운반 예약 묶음 제외) · 상태: 미구현 (`getSupplyClaims`)
+- **`WLD-101` 욕구 활동 유도** — `getColonistActivity`(첫 일치): 없음·사망 → `null` / 행동불능 → `sleep`·`floor`(쓰러져 누움) / `sleep` 작업의 `sleep` 단계 → `sleep`(침대면 `bed`, 아니면 `floor`) / **`eat` 작업의 `eat` 단계 → `eat`(먹는 1단위를 들고 있어도, `WLD-106`)** / 묶음을 들고 있음 → `haul` / 이동 경로가 남음 → `move` / 작업 없음 → `idle` / 작업 단계별: 채집·벌목·채광 등 지정 작업 → `workConfig.designationWork[지정].activity`, 건설 → `construct`, 수리 → `repair`, 파종·수확 → `plant`, 조리 → `cook`, 식사 → `eat`, 투입·운반·하역·급유 → `haul`, 그 밖(수면 이동 도착 등) → `idle`. 단계 배율은 `NDS-04`.
   - 출처: 디렉터 W2-2 지시(활동 4단계), `해석(W2-2)`(유도 순서·행동불능 = 바닥 수면) · 상태: 미구현 (`getColonistActivity`)
 
 **적치 · 운반 (`WLD-102`~`105`, `OQ-126`)**
 
 - **`WLD-102` 실효 우선순위 · 해치 가상 슬롯** — 바닥 묶음의 보관 우선순위(`getStoredPriority`) = 그 칸의 적치 구역이 품목을 받아들이면(`allowedCategories`에 범주가 있고 `deniedItems`에 없음) `priorityRank[구역 우선순위]`(`[F]` 낮음 1 · 보통 2 · 높음 3), 필터가 거부하거나 구역 밖이면 **0**(`OQ-126` 보완 ①). 해치 = 고정 `낮음`(1). 해치 가상 슬롯 사용량 = `Σ ceil(storage[kind] / maxStack)`(개수 > 0 품목), 상한 `[F 8]`. 해치가 품목 `k`를 받을 수 있는지 = 기존 저장량 + 해치로 오는 중인 운반량 + 이번 양으로 계산한 슬롯 합이 8 이하.
   - 출처: `OQ-126`(2026-12-02 결정 + 아키텍트 보완 ①③), `해석(W2-2)`(운반 중 포함 계산) · 상태: 미구현 (`getStoredPriority`, `getHatchSlotsUsed`)
-- **`WLD-103` 운반 목적지 (`haul`)** — 예약되지 않은 바닥 묶음(보관 우선순위 `p`)마다 **실효 우선순위가 `p`보다 큰** 목적지만 후보(같은 순위끼리 이동 금지 = 핑퐁 방지 G1). 적치 칸 목적지 조건: 구역 필터가 품목을 받음 AND (빈 칸 OR 같은 품목 묶음이 `maxStack` 미만) AND `slot:<tile>` 예약 없음 AND 도달 가능(G3 — 다른 품목이 놓인 칸·가득 찬 칸 제외). 선택 = 우선순위 높은 순 → 묶음에서 목적지까지 맨해튼 거리 → 타일 인덱스(해치 = 해치 타일). 운반량 = `min(묶음 개수, carryCapacity, 목적지 남은 칸)`. 적치 칸이면 `slotKey = slot:<tile>`를 배정 시점에 잡는다.
-  - 출처: `OQ-126` 보완 ①③④, 디렉터 W2-2 지시(G1~G5), `해석(W2-2)`(동률 규칙·부분 운반) · 상태: 미구현 (`assignJobs`)
+- **`WLD-103` 운반 목적지 (`haul`)** — 예약되지 않고 **공급 주장(`WLD-100` `getSupplyClaims().items`)이 없는** 바닥 묶음(보관 우선순위 `p`)마다 **실효 우선순위가 `p`보다 큰** 목적지만 후보(같은 순위끼리 이동 금지 = 핑퐁 방지 G1). 적치 칸 목적지 조건: 구역 필터가 품목을 받음 AND (빈 칸 OR 같은 품목 묶음이 `maxStack` 미만) AND `slot:<tile>` 예약 없음 AND 도달 가능(G3 — 다른 품목이 놓인 칸·가득 찬 칸 제외). 선택 = 우선순위 높은 순 → 묶음에서 목적지까지 맨해튼 거리 → 타일 인덱스(해치 = 해치 타일). 운반량 = `min(묶음 개수, carryCapacity, 목적지 남은 칸)`. 적치 칸이면 `slotKey = slot:<tile>`를 배정 시점에 잡는다.
+  - 출처: `OQ-126` 보완 ①③④, 디렉터 W2-2 지시(G1~G5), `해석(W2-2)`(동률 규칙·부분 운반·공급 주장이 걸린 묶음은 운반 후보 아님 — 구역 밖 묶음이 공급원이 되면서 운반과 투입·식사·조리가 같은 묶음을 노리는 충돌 방지) · 상태: 미구현 (`assignJobs`)
 - **`WLD-104` 칸 예약 해제 · 도착 처리** — `slotKey`는 내려놓을 때 또는 `cancelJob`(`WLD-51`, 이동 명령 포함)에서 해제한다. 도착 시 같은 품목 묶음이 있으면 `mergeStacks`(`WLD-92`, G4), 없으면 새 묶음. 도착 시 칸이 더는 유효하지 않으면(필터 변경·다른 품목 등장) 그 타일에 그대로 내려놓는다(다음 할당에서 다시 운반 후보).
   - 출처: `OQ-126` 보완 ④, `ARCH-08`, `해석(W2-2)`(무효 도착 = 그 자리 드롭) · 상태: 미구현 (`runColonistActions`, `cancelJob`)
 - **`WLD-105` 해치 하역 (`unload`) · 적치→적치 쿨다운** — 해치 창고의 품목이 해치(1)보다 실효 우선순위가 큰 적치 칸에 들어갈 수 있으면 운반꾼이 하역한다: `ITEM_KIND_IDS` 순으로 가용량(창고 − 주장) > 0이고 받아 줄 칸이 있는 첫 품목, 양 = `min(가용량, carryCapacity, 칸 남은 양)`, `toStorage` 동안 창고 주장, 해치에서 `storageFreshness`와 함께 집어 칸으로. 하역에는 쿨다운이 없다. **적치→적치 운반**(`p ≥ 1`인 묶음)은 마지막 배정 후 전체 `[F 15]`틱, 같은 품목 `[F 60]`틱이 지나야 배정되고, 배정 시 `world.stockpileHaul`에 기록한다(G5 — 구역 밖·필터 거부 묶음 운반은 제한 없음).
@@ -221,11 +221,11 @@
 
 **식사 · 수면 · 선점 (`WLD-106`·`107`·`110`·`111`)**
 
-- **`WLD-106` 식사 작업 (`eat`)** — 활동 중(쓰러지지 않음) 정착민이 `wantsToEat`(실효 정책 = `getColonistFoodPolicy`)이면 후보 = 공급원(`WLD-100`)의 음식 품목(가용량 ≥ 1, 신선도 = 창고 `storageFreshness` 또는 묶음 신선도, 거리 = 맨해튼)으로 `chooseFood(…, allowFallback = true)`. 선택이 없으면 식사 작업을 만들지 않는다. 흐름: 공급원으로 이동 → 단위 시작 시 공급원에서 1단위 제거(첫 단위에서 `startMeal`) → `eatTicksPerUnit`틱 뒤 `eatFood` → `continueEating`이고 같은 공급원에 같은 품목이 남으면 다음 단위 → 끝나면 `mealEaten { colonistId, itemKind, units }`. 단위 도중 취소되면 그 단위는 영양 없이 사라진다. `resumeSleep`이면 끝난 뒤 수면 작업으로 돌아간다(`NDS-24`).
+- **`WLD-106` 식사 작업 (`eat`)** — 활동 중(쓰러지지 않음) 정착민이 `wantsToEat`(실효 정책 = `getColonistFoodPolicy`)이면 후보 = 공급원(`WLD-100`)의 음식 품목(가용량 ≥ 1, 신선도 = 창고 `storageFreshness` 또는 묶음 신선도, 거리 = 맨해튼)으로 `chooseFood(…, allowFallback)`. **`allowFallback` = 월드에 `cook` 작업이 하나도 없을 때만 `true`**(어느 정착민이든, 어느 단계든 — 배정되어 `stove:<id>`를 예약한 순간부터 끝날 때까지 "조리 진행·예약 중"). 요리사가 조리 중이면 특식·정량 정착민은 야생 베리·생식·보존식으로 끼어들지 않고 조리식을 기다린다(조리 중 폴백 차단 — GDD 조각 ⑤, 1단계 전수 검수 보정; 절식은 `fallback` 단계가 없어 영향 없음, `NDS-23`). 선택이 없으면 식사 작업을 만들지 않는다. 흐름: 공급원으로 이동 → 단위 시작(`stage: 'eat'`) 시 공급원에서 1단위를 꺼내 **`carryById`에 든다**(`{ itemKind, amount: 1, freshness }` — 신선도는 창고 `storageFreshness` 또는 묶음 신선도, 첫 단위에서 `startMeal`) → `eatTicksPerUnit`틱 뒤 `eatFood` 적용과 함께 든 단위를 소비(`carryById = null`) → `continueEating`이고 같은 공급원에 같은 품목이 남으면 다음 단위 → 끝나면 `mealEaten { colonistId, itemKind, units }`. **단위 도중 `cancelJob`(`WLD-51`)으로 취소되면 든 1단위는 기존 규칙대로 정착민 타일에 바닥 묶음으로 떨어진다**(영양 없음, 증발 금지 — 디렉터 결정 2026-12-03). `resumeSleep`이면 끝난 뒤 수면 작업으로 돌아간다(`NDS-24`).
   - 출처: 디렉터 W2-2 지시(§A 식사), `해석(W2-2)`(항상 폴백 허용·단위 시작 시 제거·취소 손실) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-107` 수면 작업 (`sleep`)** — `wantsToSleep`이면 예약 안 된·도달 가능한 침대(건물 종류 `bed`, 완공) 중 맨해튼 거리 최소(동률 건물 id)를 `bed:<id>`로 예약하고 앵커 타일로 이동해 잔다. 침대가 없으면 **선 자리 바닥**에서 이동·예약 없이 잔다. `shouldWake`(휴식 100)면 작업 종료. 침대에서 자는 동안 건강 평가 문맥 `inBed = true`(`HLT-15` 침대 회복 배율).
   - 출처: 디렉터 W2-2 지시(침대 8h·바닥 수면·`inBed` 배선), `해석(W2-2)`(침대 선택·바닥 즉시) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
-- **`WLD-110` 욕구 선점** — 3단계 할당 직전, 활동 중 정착민마다(`colonistIds` 순): 식사 조건 + 음식 있음 → 진행 중 작업(식사 제외, 수면은 이동 단계만)을 `cancelJob`하고 식사 / 아니면 수면 조건 → 일 작업을 취소하고 수면. 우선순위 **식사 > 수면 > 일**. 잠든 정착민은 `NDS-24`(절식·허기 0)만 깨운다. 취소된 일의 지정·청사진은 남는다.
+- **`WLD-110` 욕구 선점** — 3단계 할당 직전, 활동 중 정착민마다(`colonistIds` 순): 식사 조건 + 음식 있음(`WLD-106`의 선택, 같은 `allowFallback` 규칙) → 진행 중 작업(식사 제외, 수면은 이동 단계만)을 `cancelJob`하고 식사 / 아니면 수면 조건 → 일 작업을 취소하고 수면. 우선순위 **식사 > 수면 > 일**. 잠든 정착민은 `NDS-24`(절식·허기 0)만 깨운다. 취소된 일의 지정·청사진은 남는다.
   - 출처: 디렉터 W2-2 지시, `ARCH-08`, `해석(W2-2)`(선점 위치·순서) · 상태: 미구현 (`assignJobs`)
 - **`WLD-111` 욕구 진행** — 4단계 끝(출혈 진행 `WLD-60` 뒤, 5단계 건강 평가 전)에 **살아 있는 모든 정착민**(쓰러진 정착민 포함)마다 `advanceNeedsTick({ needs, severities: { malnutrition, exhaustion }, activity, sleepSurface, tick })`(`NeedsTickInput`) → `needsById` 갱신, 결과 `malnutrition`·`exhaustion`은 `healthById`에 쓴다(5단계 `HLT-28` 판정 입력). 작업·이동 속도와 혈액 회복은 `getNeedsEffects`로 파생(`WLD-46`·`WLD-30`·`HLT-15`).
   - 출처: 디렉터 W2-2 지시, `ARCH-06`·`ARCH-11`, `해석(W2-2)`(매 틱·쓰러진 정착민 포함) · 상태: 미구현 (`stepWorld` 4단계)
@@ -274,7 +274,7 @@
 | 일시정지 + 디버그 스킵 | 정규 틱 생략, 스킵 틱 n회는 진행 | `WLD-14` |
 | 사망과 행동불능 동시 | 사망(`colonistDied`)만 | `HLT-18` |
 | 먹고 싶고 자고 싶고 일도 있다 (W2-2) | 식사 > 수면 > 일 (일은 `cancelJob`으로 선점, 지정 유지) | `WLD-110` |
-| 같은 묶음을 운반·식사·조리가 동시에 원함 (W2-2) | 주장(`WLD-100`) 합이 개수를 넘지 않게, `colonistIds` 앞 정착민 먼저 | `WLD-100` |
+| 같은 묶음을 운반·식사·조리가 동시에 원함 (W2-2) | 주장(`WLD-100`) 합이 개수를 넘지 않게, `colonistIds` 앞 정착민 먼저. 공급 주장이 걸린 묶음은 운반 후보가 아니고(`WLD-103`), 운반 예약(`item:<id>`)이 걸린 묶음은 공급원이 아니다(`WLD-100`) | `WLD-100`·`103` |
 | 같은 적치 칸으로 운반 2건 (W2-2) | 칸 예약(`slot:<tile>`)이 있는 칸은 목적지가 아님 → 다음 칸 | `WLD-103`·`104` |
 
 ## 5. 수식
@@ -537,14 +537,14 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `[F]` `OQ-126` | `stockpile.test.ts` › `WLD-102 storage rules config (OQ-126, director 2026-12-02)` › `[F] ranks low 1 / normal 2 / high 3, hatch fixed low with 8 virtual slots, cooldowns 15 / 60 ticks` | ✅ 커버 (config) |
 | `계약` W2-2 | `stockpile.test.ts` › `WLD-102 storage rules config ...` › `module exports the W2-2 world queries` | ❌ RED (1단계) |
 | `WLD-102` | `stockpile.test.ts` › `WLD-102 effective priority / hatch virtual slots` › 2건 | ❌ RED |
-| `WLD-100` | `stockpile.test.ts` › `WLD-100 derived supply claims` › 2건, `WLD-100 supplies come from the hatch and from stockpile stacks only` › 2건 | ❌ RED |
+| `WLD-100` | `stockpile.test.ts` › `WLD-100 derived supply claims` › 2건, `WLD-100 supplies come from the hatch and from every ground stack` › 2건 (구역 밖 묶음 직접 공급 포함) | ❌ RED |
 | `WLD-103`·`104`·`105` | `stockpile.test.ts` › `WLD-103/104 haul destinations (OQ-126 보완 ①③④)` › 9건 (G1~G4, 해치 슬롯·운반 중 포함, 취소 시 칸 해제, 하역) | ❌ RED |
 | `WLD-105` | `stockpile.test.ts` › `WLD-105 stockpile -> stockpile cooldowns (OQ-126 보완 ②)` › 3건 | ❌ RED |
 | `WLD-12`·`90`, `MAP-62` | `stockpile.test.ts` › `WLD-12 debugAddResource overflow / MAP-62 setZoneSettings command` › 3건 | ❌ RED |
 | `WLD-20`·`21` W2-2 | `needsFood.test.ts` › `WLD-20/21 W2-2 world state` › 2건 | ❌ RED |
 | `WLD-12` `NDS-20`·`ORD-50`~`52` | `needsFood.test.ts` › `NDS-20 / ORD-50~52 food policy commands` › 2건 | ❌ RED |
 | `WLD-101`·`111` | `needsFood.test.ts` › `WLD-101/111 needs advance every tick` › 2건 | ❌ RED |
-| `WLD-106`·`110` | `needsFood.test.ts` › `WLD-106 eating (NDS-20~25)` › 7건 (선점 포함) | ❌ RED |
+| `WLD-106`·`110` | `needsFood.test.ts` › `WLD-106 eating (NDS-20~25)` › 9건 (선점, 조리 중 폴백 차단, 식사 도중 취소 시 바닥 드롭 포함) | ❌ RED |
 | `WLD-107` | `needsFood.test.ts` › `WLD-107 sleeping (NDS-11)` › 3건 (절식 수면자 기상 포함) | ❌ RED |
 | `WLD-111`·`46`, `HLT-28` | `needsFood.test.ts` › `NDS-40~44 / HLT-28 starvation and exhaustion in the world` › 4건 | ❌ RED |
 | `FOOD-20`·`WLD-112` | `needsFood.test.ts` › `FOOD-20 forage [채집]` › 2건 | ❌ RED |

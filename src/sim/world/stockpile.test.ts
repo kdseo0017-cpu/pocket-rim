@@ -13,7 +13,6 @@ import {
   expectReservationInvariant,
   idxOf,
   must,
-  run,
   runUntil,
   step,
   withItem,
@@ -366,7 +365,7 @@ describe('WLD-105 stockpile -> stockpile cooldowns (OQ-126 보완 ②)', () => {
   });
 });
 
-describe('WLD-100 supplies come from the hatch and from stockpile stacks only', () => {
+describe('WLD-100 supplies come from the hatch and from every ground stack', () => {
   it('construction is supplied from a stockpile stack when the hatch has none', () => {
     const P = row(3, 3, 1);
     let w = withStockpile(EMPTY, P).world;
@@ -380,13 +379,23 @@ describe('WLD-100 supplies come from the hatch and from stockpile stacks only', 
     expect(onTiles(r.world, 'stone', P)).toBe(10 - WALL_STONE);
   });
 
-  it('a loose stack is not a supply (with hauling off it stays and the blueprint gets nothing)', () => {
+  it('a loose stack outside a stockpile can still be used directly as a supply', () => {
+    // director 2026-12-03 (W2-2 stage-1 review): no stockpile, hauling off -> the loose stack itself supplies the wall
     let w = withPriorities(EMPTY, { hauling: 0 });
-    w = withItem(w, 'stone', 10, idxOf(at(-3, -3)));
-    const r = run(w, 600, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(-3, 2)] }]);
-    const bp = Object.values(r.world.map.blueprints)[0];
-    expect(bp?.delivered.stone ?? 0).toBe(0);
-    expect(Object.values(r.world.jobById).some((j) => j?.kind === 'deliver')).toBe(false);
+    const LOOSE = at(-3, -3);
+    w = withItem(w, 'stone', 10, idxOf(LOOSE));
+    const looseId = `i${EMPTY.nextItemSeq}`;
+    expect(api.getStoredPriority(w, looseId, cfg)).toBe(0);
+    const r = runUntil(
+      w,
+      (_x, ev) => eventsOf(ev, 'structureCompleted').length > 0,
+      3000,
+      [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(-3, 2)] }],
+    );
+    const delivers = eventsOf(r.events, 'structureCompleted');
+    expect(delivers).toHaveLength(1);
+    expect(onTiles(r.world, 'stone', [LOOSE])).toBe(10 - WALL_STONE);
+    expect(totalOf(r.world, 'stone')).toBe(10 - WALL_STONE);
   });
 });
 

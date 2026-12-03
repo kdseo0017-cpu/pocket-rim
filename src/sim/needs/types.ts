@@ -228,7 +228,7 @@ export interface NeedsConfig {
     readonly satisfiedBelow: number;
     /** [T 75] ticks to eat one unit (12 game minutes). */
     readonly eatTicksPerUnit: number;
-    /** [T 0.25] "변질 임박(적)": a perishable stack at freshness <= this is spoiling (DietTier.spoilingOnly, UI red). */
+    /** [F 0.20] (GDD piece 4) "변질 임박(적)": a perishable stack at freshness <= this is spoiling (DietTier.spoilingOnly, UI red). */
     readonly spoilingAtOrBelow: number;
   };
   readonly policies: Readonly<Record<FoodPolicy, FoodPolicySpec>>;

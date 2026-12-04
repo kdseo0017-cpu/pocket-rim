@@ -14,9 +14,10 @@ import {
   toIndex,
   toTilePos,
 } from '../map';
-import type { BlueprintKey, BuildingId, MapState, ResourceId, TileIndex } from '../map/types';
+import type { BlueprintKey, BuildingId, GrowingCropId, MapState, ResourceId, TileIndex } from '../map/types';
 import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
+import type { RecipeId } from '../food/types';
 import { wantsToEat, wantsToSleep } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { getPowerRole, readPowerSlots } from '../power';
@@ -27,6 +28,7 @@ import {
   type EatPlan,
   type SleepPlan,
 } from './needsWorld';
+import { collectFarmCandidates } from './farmFood';
 import {
   findHaulDestination,
   findStockpileSlot,
@@ -36,6 +38,7 @@ import {
 } from './supply';
 import type {
   ColonistId,
+  CookIngredient,
   EatJob,
   GroundItem,
   HaulDestination,
@@ -179,6 +182,20 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
   if (movement !== undefined && movement.path.length > 0) {
     result = setMovementPath(result, colonistId, []);
   }
+  // WLD-109: a cook already fetched some ingredients -> drop them like any carried stack (never lost).
+  if (job !== null && job.kind === 'cook') {
+    for (let i = 0; i < job.fetched; i++) {
+      const ingredient = job.ingredients[i];
+      if (ingredient === undefined) continue;
+      result = dropItem(
+        result,
+        ingredient.itemKind,
+        ingredient.amount,
+        tileOf(result, colonistId),
+        ingredient.freshness,
+      );
+    }
+  }
   if (carry !== null) {
     result = dropItem(result, carry.itemKind, carry.amount, tileOf(result, colonistId), carry.freshness);
     result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
@@ -190,7 +207,17 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
 // Job selection (WLD-41~43)
 // ---------------------------------------------------------------------------
 
-type CandidateKind = 'harvest' | 'deliver' | 'build' | 'haul' | 'unload' | 'refuel' | 'repair';
+type CandidateKind =
+  | 'harvest'
+  | 'deliver'
+  | 'build'
+  | 'haul'
+  | 'unload'
+  | 'refuel'
+  | 'repair'
+  | 'sow'
+  | 'harvestCrop'
+  | 'cook';
 
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvest: 0,
@@ -200,6 +227,9 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   unload: 4,
   refuel: 5,
   repair: 6,
+  sow: 7,
+  harvestCrop: 8,
+  cook: 9,
 };
 
 interface JobCandidate {
@@ -225,6 +255,12 @@ interface JobCandidate {
   /** WLD-105 hauling kind / stockpile -> stockpile cooldown kind. */
   readonly supplyKind?: ItemKindId;
   readonly stockpileKind?: ItemKindId;
+  /** WLD-108 sow crop. */
+  readonly crop?: GrowingCropId;
+  /** WLD-109 cook bill / recipe / resolved ingredients. */
+  readonly billId?: number;
+  readonly recipe?: RecipeId;
+  readonly ingredients?: readonly CookIngredient[];
 }
 
 /** WLD-105: the global / same-kind cooldown for stockpile -> stockpile haul assignments. */
@@ -664,6 +700,27 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
   unloadCandidates(world, region, hatchOk, priorities, claims, distanceTo, config, candidates);
   refuelCandidates(world, colonistId, region, priorities, claims, distanceTo, config, candidates);
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
+  for (const farm of collectFarmCandidates(world, region, priorities, colonistTile, config)) {
+    candidates.push({
+      kind: farm.kind,
+      workType: farm.workType,
+      priority: farm.priority,
+      target: farm.target,
+      reservationKey: farm.reservationKey,
+      blueprintKey: null,
+      resource: null,
+      amount: 0,
+      itemId: null,
+      buildingId: farm.buildingId,
+      layerIndex: 0,
+      itemSeq: 0,
+      distance: farm.distance,
+      crop: farm.crop ?? undefined,
+      billId: farm.billId ?? undefined,
+      recipe: farm.recipe ?? undefined,
+      ingredients: farm.ingredients ?? undefined,
+    });
+  }
 
   const best = sortCandidates(candidates, config.work.workTypeOrder)[0];
   if (best === undefined) return world;
@@ -800,6 +857,75 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
         workDone: 0,
       };
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
+    }
+    case 'sow': {
+      if (best.crop === undefined) return world;
+      const job: Job = {
+        kind: 'sow',
+        reservedKey: best.reservationKey,
+        target: best.target,
+        crop: best.crop,
+        stage: 'travel',
+        workDone: 0,
+      };
+      return applyAssignment(
+        world,
+        colonistId,
+        best,
+        job,
+        findPathToAny(world.nav, colonistTile, [best.target]),
+      );
+    }
+    case 'harvestCrop': {
+      const job: Job = {
+        kind: 'harvestCrop',
+        reservedKey: best.reservationKey,
+        target: best.target,
+        stage: 'travel',
+        workDone: 0,
+      };
+      return applyAssignment(
+        world,
+        colonistId,
+        best,
+        job,
+        findPathToAny(world.nav, colonistTile, [best.target]),
+      );
+    }
+    case 'cook': {
+      if (
+        best.buildingId === null ||
+        best.billId === undefined ||
+        best.recipe === undefined ||
+        best.ingredients === undefined
+      ) {
+        return world;
+      }
+      const first = best.ingredients[0];
+      let goalTile = world.map.hatchIndex;
+      if (first !== undefined && first.source.kind === 'item') {
+        const item = world.items[first.source.itemId];
+        if (item === undefined) return world;
+        goalTile = item.tile;
+      }
+      const job: Job = {
+        kind: 'cook',
+        reservedKey: best.reservationKey,
+        buildingId: best.buildingId,
+        billId: best.billId,
+        recipe: best.recipe,
+        ingredients: best.ingredients,
+        fetched: 0,
+        stage: 'fetch',
+        workDone: 0,
+      };
+      return applyAssignment(
+        world,
+        colonistId,
+        best,
+        job,
+        findPathToAny(world.nav, colonistTile, [goalTile]),
+      );
     }
   }
 }

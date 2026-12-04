@@ -21,6 +21,7 @@ import { appendEventLog } from './events';
 import { isHourlyDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import { advanceNeedsWorld, getColonistNeedsEffects } from './needsWorld';
+import { runFoodBucket } from './farmFood';
 import type {
   ColonistId,
   LifeState,
@@ -281,6 +282,9 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
 
   // Stage 2c (WLD-17): hourly weather / room / colonist temperatures.
   if (isHourlyDue(tick, 'temp', config.world)) result = runTempBucket(result, config, tick, events);
+
+  // Stage 2d (WLD-17 / WLD-112): hourly crops / berry regrowth / spoilage.
+  if (isHourlyDue(tick, 'food', config.world)) result = runFoodBucket(result, config, tick, events);
 
   // Stage 3 (WLD-41~43).
   result = assignJobs(result, config);

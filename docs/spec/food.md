@@ -48,46 +48,46 @@
 **작물 (`FOOD-1x`)**
 
 - **`FOOD-10` 작물 레지스트리** — `OQ-107` 벼 기준 상대 비율: 벼 `T 3.0일 · L 1.0 · Y 1.0`, 고구마 `T 1.5일 · L 1.0 · Y 0.5`(내한성: 추위 구간에서 성장 둔화, 서리 느림). 새 재배 구역의 기본 작물은 벼(`MAP-62`).
-  - 출처: `OQ-107`, 디렉터 W2-2 지시 · 상태: 미구현 (`foodConfig.crops`)
+  - 출처: `OQ-107`, 디렉터 W2-2 지시 · 상태: 구현 (`foodConfig.crops`)
 - **`FOOD-11` 하루 24시간 성장** — 시간당 `growth += cropGrowthFactor / (growDays × 24)`(최대 1). 낮/밤 구분 없음(실외 포함). 성장 계수: `growTemp.min ≤ T ≤ growTemp.max` → 1, `frostBelow ≤ T < growTemp.min` → `coldGrowthMultiplier`(벼 0, 고구마 0.5), `T < frostBelow` 또는 `T > growTemp.max` → 0.
-  - 출처: 디렉터 W2-2 지시(24시간), `해석(W2-2)`(온도 구간·계수 `[T]`) · 상태: 미구현 (`cropGrowthFactor`, `advanceCropHour`)
+  - 출처: 디렉터 W2-2 지시(24시간), `해석(W2-2)`(온도 구간·계수 `[T]`) · 상태: 구현 (`cropGrowthFactor`, `advanceCropHour`)
 - **`FOOD-12` 서리 게이지** — `T < frostBelow`이면 시간당 `frost += 1 / frostHoursToKill`, 아니면 `frost −= 1 / frostRecoveryHours`(점진 회복, 즉시 리셋 없음). `frost ≥ 1`이면 작물 사망(`crop = null`, `died = true`) — 월드는 `cropDied` 이벤트를 발행하고 타일을 비운다(`WLD-112`).
-  - 출처: `OQ-107`, 디렉터 W2-2 지시 · 상태: 미구현
+  - 출처: `OQ-107`, 디렉터 W2-2 지시 · 상태: 구현
 - **`FOOD-13` 수확량** — `yield = floor(baseYield [T 2] × Y × (1 − frost))`. 벼 2개/3일, 고구마 1개/1.5일 = **일 생산 비율 동일**(GDD). 수확량 스케일은 디렉터 결정(2026-12-03, 1단계 전수 검수 보정). 수확물은 작물 타일에 떨어지고 같은 작물을 다시 파종한다(`WLD-108`).
-  - 출처: `OQ-107`, 디렉터 W2-2 지시(수확 → 드롭 → 재파종) · 상태: 미구현 (`getHarvestYield`)
+  - 출처: `OQ-107`, 디렉터 W2-2 지시(수확 → 드롭 → 재파종) · 상태: 구현 (`getHarvestYield`)
 - **`FOOD-14` 노동량** — 파종 `sowWorkTicks [T 75] × L`, 수확 `harvestWorkTicks [T 75] × L`. 파종은 온도와 무관(서리 구간에서도 가능).
-  - 출처: `OQ-107`, `해석(W2-2)` · 상태: 미구현 (`getSowWork`, `getHarvestWork`)
+  - 출처: `OQ-107`, `해석(W2-2)` · 상태: 구현 (`getSowWork`, `getHarvestWork`)
 
 **채집 (`FOOD-20`)**
 
 - **`FOOD-20` 야생 베리 채집** — 베리 덤불의 `[채집]` 지정(`MAP-24` `forage`) → 채집 작업 완료 시 `wildBerry × amount [T 4]`(신선도 1.0)이 덤불 타일에 떨어지고 **덤불은 남는다**(`MAP-26`). `berryRegrowByTile[tile] = tick + regrowHours [F 72] × tph`. `isBerryReady` = 기록 없음 또는 `tick ≥ 기록`. 재성장 중 덤불에는 채집 지정이 거부된다(`MAP-24`).
-  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`isBerryReady`)
+  - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`isBerryReady`)
 
 **조리 (`FOOD-3x`)**
 
 - **`FOOD-30` 레시피 3종** — `OQ-123`: 간편식 = 벼 또는 고구마 1개(베리 불가), 일반식 = 벼 1 + 고구마 1, 보존식 = **서로 다른** 재료 2개 = 벼 1 + 고구마 1(**베리 불가**, 부패 없음 — GDD 조각 ①·③ 확정 규칙, 1단계 전수 검수 보정). 각 1개 생산. 작업량 `[T 300 / 450 / 600]`.
-  - 출처: `OQ-123`, 디렉터 W2-2 지시, GDD 조각 ①·③(보존식 베리 불가) · 상태: 미구현 (`foodConfig.recipes`)
+  - 출처: `OQ-123`, 디렉터 W2-2 지시, GDD 조각 ①·③(보존식 베리 불가) · 상태: 구현 (`foodConfig.recipes`)
 - **`FOOD-31` 조리 건물** — `FoodConfig.stoves` 표에 있는 건물만 조리한다(`ARCH-18`). W2-2 = 전기 화로(`electricStove`, 레시피 3종, 지시 최대 `[T 10]`개). 조리 가능 조건: **전력 공급 중 AND 고장 아님 AND 활성**(`WLD-109`).
-  - 출처: 디렉터 W2-2 지시(전기 화로), `해석(W2-2)`(전력 필수) · 상태: 미구현
+  - 출처: 디렉터 W2-2 지시(전기 화로), `해석(W2-2)`(전력 필수) · 상태: 구현
 - **`FOOD-32` 조리 지시 3모드** — `doX`(N개 만들기: `done < target`이면 활성), `doUntilX`(N개 유지: 재고 `< target`이면 활성, 재고 = 창고 + 바닥 묶음), `forever`(항상 활성, `target = 0`). 유효성: 화로의 레시피 목록에 있음 AND 목표 정수 `1..maxTarget [T 99]`(forever는 0). 화로는 목록의 **첫 활성 지시** 중 재료가 있는 것을 조리한다.
-  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`isBillActive`, `isValidBill`)
+  - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`isBillActive`, `isValidBill`)
 - **`FOOD-33` 재료 선택** — `chooseIngredients(recipe, candidates)`: 허용 재료 중 **신선도 낮은 순(`null` 뒤) → 거리 → 인덱스**. 간편식 = 1개, 일반식 = 종류별 1개씩(한 종류라도 없으면 `null`), 보존식 = 서로 다른 2종(종류별 대표 묶음끼리 같은 정렬로 상위 2종). 부족하면 `null`.
-  - 출처: `OQ-123`, `해석(W2-2)`(정렬) · 상태: 미구현 (`chooseIngredients`)
+  - 출처: `OQ-123`, `해석(W2-2)`(정렬) · 상태: 구현 (`chooseIngredients`)
 - **`FOOD-34` 조리 결과** — 완료 시 재료를 소비하고 제품 1개를 **조리사 타일**에 떨어뜨린다(신선도 `initialFreshness` = 1.0, 운반은 `WLD-103`). `mealCooked` 이벤트, 지시 `done + 1`. 실패(`FOOD-36`)는 재료만 소비하고 `cookingFailed` 이벤트, `done`은 늘지 않는다.
-  - 출처: 디렉터 W2-2 지시, `해석(W2-2)`(실패는 `done` 미증가) · 상태: 미구현 (월드 `WLD-109`)
+  - 출처: 디렉터 W2-2 지시, `해석(W2-2)`(실패는 `done` 미증가) · 상태: 구현 (월드 `WLD-109`)
 - **`FOOD-35` 화로 위생 (바닥 기반 lite)** — 실외 화로: **화로 점유 타일**만 본다. 실내(방 소속) 화로: **방의 모든 타일**을 본다. 바닥 구조물 없이 `dirtyTerrains [F soil]` 지형인 타일이 하나라도 있으면 `dirty`. 오염·청소는 4주차.
-  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`getStoveHygiene`)
+  - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`getStoveHygiene`)
 - **`FOOD-36` 조리 실패 판정** — 불결 화로의 조리 완료 1회당 `food` 스트림에서 `nextChance(dirtyFailChance [T 0.2])` **정확히 1회**. 청결 화로는 추첨하지 않는다(스트림 상태 불변).
-  - 출처: 디렉터 W2-2 지시(~20%), `ARCH-05` · 상태: 미구현 (`rollCookingFailure`)
+  - 출처: 디렉터 W2-2 지시(~20%), `ARCH-05` · 상태: 구현 (`rollCookingFailure`)
 
 **부패 (`FOOD-4x`)**
 
 - **`FOOD-40` 유통기한 그룹** — `itemConfig.spoilageGroup`: 조리식(간편·일반) `short 72h`, 벼·고구마·베리 `long 480h`, 보존식·자재 `none`(부패 없음, 신선도 `null`).
-  - 출처: 디렉터 W2-2 지시 · 상태: 미구현
+  - 출처: 디렉터 W2-2 지시 · 상태: 구현
 - **`FOOD-41` 온도 구간·노출** — 구간: `T > 10` 상온 ×1 / `0 < T ≤ 10` 냉장 `[T ×0.25]` / `T ≤ 0` 냉동 ×0. 노출: 지붕 있음 ×1 / **실외(지붕 없음) ×1.5** / **해치(쉘터 창고) ×1.0 + 항상 상온 구간**(`shelterBand`). 시간당 감소 = `1 / shelfLife × band × exposure`.
-  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (`spoilageBand`, `spoilagePerHour`)
+  - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`spoilageBand`, `spoilagePerHour`)
 - **`FOOD-42` 부패 소멸** — 신선도 ≤ 0이 된 묶음·창고 수량은 사라지고 `foodSpoiled` 이벤트(`causeKey: 'food'`)를 발행한다. 적용 대상과 순서(바닥 → 운반 중 → 창고)는 `WLD-112`.
-  - 출처: 디렉터 W2-2 지시 · 상태: 미구현 (월드 `WLD-112`)
+  - 출처: 디렉터 W2-2 지시 · 상태: 구현 (월드 `WLD-112`)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -160,17 +160,17 @@ band             = exposure == shelter ? shelterBand : (T > 10 ? room : T > 0 ? 
 
 | 규칙 ID | 테스트 (`파일` › `describe` › `it`) | 상태 |
 |---|---|---|
-| `FOOD` 수치 | `food.test.ts` › `FOOD config spec values` › 5건 | ❌ RED (1단계) |
-| 모듈 | `food.test.ts` › `FOOD module` › exports every FoodApi function | ❌ RED |
-| `FOOD-11`·`12` | `food.test.ts` › `FOOD-11/12 crop growth and frost` › 5건 | ❌ RED |
-| `FOOD-13`·`14` | `food.test.ts` › `FOOD-13/14 harvest yield and labour` › 3건 | ❌ RED |
-| `FOOD-20` | `food.test.ts` › `FOOD-20 wild berry regrowth` | ❌ RED |
-| `FOOD-40`~`42` | `food.test.ts` › `FOOD-40~42 spoilage` › 4건 | ❌ RED |
-| `FOOD-32` | `food.test.ts` › `FOOD-32 bills` › 2건 | ❌ RED |
-| `FOOD-33` | `food.test.ts` › `FOOD-33 ingredient choice` › 3건+ | ❌ RED |
-| `FOOD-35` | `food.test.ts` › `FOOD-35 stove hygiene ...` › 2건 | ❌ RED |
-| `FOOD-36` | `food.test.ts` › `FOOD-36 cooking failure roll ...` › 3건 | ❌ RED |
-| 월드 연동 | `needsFood.test.ts`(world) › `FOOD-20 forage ...`, `FOOD-10~14 growing ...`, `FOOD-30~36 cooking ...`, `FOOD-40~42 spoilage ...` | ❌ RED |
+| `FOOD` 수치 | `food.test.ts` › `FOOD config spec values` › 5건 | ✅ 커버 (W2-2) |
+| 모듈 | `food.test.ts` › `FOOD module` › exports every FoodApi function | ✅ 커버 (W2-2) |
+| `FOOD-11`·`12` | `food.test.ts` › `FOOD-11/12 crop growth and frost` › 5건 | ✅ 커버 (W2-2) |
+| `FOOD-13`·`14` | `food.test.ts` › `FOOD-13/14 harvest yield and labour` › 3건 | ✅ 커버 (W2-2) |
+| `FOOD-20` | `food.test.ts` › `FOOD-20 wild berry regrowth` | ✅ 커버 (W2-2) |
+| `FOOD-40`~`42` | `food.test.ts` › `FOOD-40~42 spoilage` › 4건 | ✅ 커버 (W2-2) |
+| `FOOD-32` | `food.test.ts` › `FOOD-32 bills` › 2건 | ✅ 커버 (W2-2) |
+| `FOOD-33` | `food.test.ts` › `FOOD-33 ingredient choice` › 3건+ | ✅ 커버 (W2-2) |
+| `FOOD-35` | `food.test.ts` › `FOOD-35 stove hygiene ...` › 2건 | ✅ 커버 (W2-2) |
+| `FOOD-36` | `food.test.ts` › `FOOD-36 cooking failure roll ...` › 3건 | ✅ 커버 (W2-2) |
+| 월드 연동 | `needsFood.test.ts`(world) › `FOOD-20 forage ...`, `FOOD-10~14 growing ...`, `FOOD-30~36 cooking ...`, `FOOD-40~42 spoilage ...` | ✅ 커버 (W2-2) |
 
 ## 10. 미결 사항 · 튜닝 메모
 

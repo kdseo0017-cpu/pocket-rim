@@ -141,7 +141,7 @@
 #### 욕구 연동 (W2-2)
 
 - **`HLT-28` 굶주림 · 탈진** — 건강 상태에 욕구 진행도 2개를 둔다: `malnutrition`(영양실조)·`exhaustion`(탈진), 각 `0..1`, 생성 시 0. 누적·회복은 욕구 도메인(`NDS-40`~`43`)이 계산하고 월드가 매 틱 기록한다(`WLD-111`) — 건강은 **판정만** 한다(도메인 분리). 판정(경계 포함): 영양실조 `≥ 0.85` → 행동불능 `starvation`, `≥ 1` → 사망 `starvation` / 탈진 `≥ 1` → 행동불능 `exhaustion`(**정착민은 탈진으로 죽지 않는다**). 원인 보고 순서: 사망 = `HLT-17` 순서 뒤에 `starvation`, 행동불능 = `legDestroyed · bloodLoss · painShock · starvation · exhaustion`. 적(`HLT-21`)은 행동불능 조건이 곧 사망이므로 `starvation`·`exhaustion`이 사망 원인 목록에 같은 순서로 덧붙는다. 월드 이벤트 원인 키: 굶주림 쓰러짐·사망 = `food`, 탈진 쓰러짐 = `injury`(`WLD-13`).
-  - 출처: 디렉터 W2-2 지시(영양실조 85% 쓰러짐·100% 사망, 탈진 12h → 행동불능), `해석(W2-2)`(원인 순서·적 규칙 확장·원인 키) · 상태: 미구현 (`evaluateHealth`, `createHealthState`)
+  - 출처: 디렉터 W2-2 지시(영양실조 85% 쓰러짐·100% 사망, 탈진 12h → 행동불능), `해석(W2-2)`(원인 순서·적 규칙 확장·원인 키) · 상태: 구현 (`evaluateHealth`, `createHealthState`)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -319,8 +319,8 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | `HLT-21` | `vagrant raider retreat (HLT-21)` › `does not mutate the input state` | ✅ |
 | `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › `[F] config: starvation incapacitates at 0.85 and kills at 1; exhaustion incapacitates at 1` | ✅ (config) |
 | `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › `createHealthState: malnutrition 0, exhaustion 0` | ✅ (1단계 계약 스텁) |
-| `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › 영양실조 행동불능 경계 · 사망 순서 · 탈진 행동불능 · 적 확장 · 시간 불변 (5건) | ❌ RED (1단계) |
-| `HLT-15` | `HLT-28 starvation / exhaustion (W2-2)` › `HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks` | ❌ RED (1단계) |
+| `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › 영양실조 행동불능 경계 · 사망 순서 · 탈진 행동불능 · 적 확장 · 시간 불변 (5건) | ✅ 커버 (W2-2) |
+| `HLT-15` | `HLT-28 starvation / exhaustion (W2-2)` › `HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks` | ✅ 커버 (W2-2) |
 | `HLT-26` | — | ❌ 미구현 (확정됨 · 4주차 전 구현) |
 | `HLT-27` | — | ⚠ 미결 (`OQ-313`, 결정 전 테스트 보류) |
 

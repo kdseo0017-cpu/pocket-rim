@@ -204,27 +204,27 @@
 **공급원 · 활동 (`WLD-100`·`101`)**
 
 - **`WLD-100` 공급원과 주장 (파생, 저장 안 함)** — 건설·급유 투입, 조리 재료, 음식은 **해치 창고**와 **모든 바닥 묶음**(적치 구역 안·밖, 구역 필터 거부 여부 무관 — 디렉터 결정 2026-12-03, 1단계 전수 검수 보정)에서 가져온다. 단, 운반 작업이 집으려고 예약한 묶음(`item:<id>` 예약이 걸린 묶음, `WLD-103`)은 공급원이 아니다. 주장(`getSupplyClaims`)은 작업에서 파생: `deliver`·`refuel`·`unload`의 `toStorage` 단계 수량, `eat`의 `travel` 단계 1단위, `cook`의 아직 집지 않은 재료, **수리 작업의 `power.repair.cost`(단계 무관, 완료 시 소비 — W2-1 메모)**. 공급원별 가용량 = 개수 − 주장. 여러 공급원이 있으면 정착민 타일에서 **맨해튼 거리**가 가까운 곳, 동률이면 창고 → 바닥 묶음 `seq` 순. 수리 비용은 창고 주장만 한다.
-  - 출처: 디렉터 W2-2 지시(§C "해치와 적치 구역 바닥 아이템 양쪽에서 공급", W2-1 메모 `storageClaims` + 수리 비용), **디렉터 결정 2026-12-03(구역 밖 바닥 묶음도 직접 공급원)**, `ARCH-08`, `해석(W2-2)`(거리·동률·수리 비용은 창고만·운반 예약 묶음 제외) · 상태: 미구현 (`getSupplyClaims`)
+  - 출처: 디렉터 W2-2 지시(§C "해치와 적치 구역 바닥 아이템 양쪽에서 공급", W2-1 메모 `storageClaims` + 수리 비용), **디렉터 결정 2026-12-03(구역 밖 바닥 묶음도 직접 공급원)**, `ARCH-08`, `해석(W2-2)`(거리·동률·수리 비용은 창고만·운반 예약 묶음 제외) · 상태: 구현 (`getSupplyClaims`)
 - **`WLD-101` 욕구 활동 유도** — `getColonistActivity`(첫 일치): 없음·사망 → `null` / 행동불능 → `sleep`·`floor`(쓰러져 누움) / `sleep` 작업의 `sleep` 단계 → `sleep`(침대면 `bed`, 아니면 `floor`) / **`eat` 작업의 `eat` 단계 → `eat`(먹는 1단위를 들고 있어도, `WLD-106`)** / 묶음을 들고 있음 → `haul` / 이동 경로가 남음 → `move` / 작업 없음 → `idle` / 작업 단계별: 채집·벌목·채광 등 지정 작업 → `workConfig.designationWork[지정].activity`, 건설 → `construct`, 수리 → `repair`, 파종·수확 → `plant`, 조리 → `cook`, 식사 → `eat`, 투입·운반·하역·급유 → `haul`, 그 밖(수면 이동 도착 등) → `idle`. 단계 배율은 `NDS-04`.
-  - 출처: 디렉터 W2-2 지시(활동 4단계), `해석(W2-2)`(유도 순서·행동불능 = 바닥 수면) · 상태: 미구현 (`getColonistActivity`)
+  - 출처: 디렉터 W2-2 지시(활동 4단계), `해석(W2-2)`(유도 순서·행동불능 = 바닥 수면) · 상태: 구현 (`getColonistActivity`)
 
 **적치 · 운반 (`WLD-102`~`105`, `OQ-126`)**
 
 - **`WLD-102` 실효 우선순위 · 해치 가상 슬롯** — 바닥 묶음의 보관 우선순위(`getStoredPriority`) = 그 칸의 적치 구역이 품목을 받아들이면(`allowedCategories`에 범주가 있고 `deniedItems`에 없음) `priorityRank[구역 우선순위]`(`[F]` 낮음 1 · 보통 2 · 높음 3), 필터가 거부하거나 구역 밖이면 **0**(`OQ-126` 보완 ①). 해치 = 고정 `낮음`(1). 해치 가상 슬롯 사용량 = `Σ ceil(storage[kind] / maxStack)`(개수 > 0 품목), 상한 `[F 8]`. 해치가 품목 `k`를 받을 수 있는지 = 기존 저장량 + 해치로 오는 중인 운반량 + 이번 양으로 계산한 슬롯 합이 8 이하.
-  - 출처: `OQ-126`(2026-12-02 결정 + 아키텍트 보완 ①③), `해석(W2-2)`(운반 중 포함 계산) · 상태: 미구현 (`getStoredPriority`, `getHatchSlotsUsed`)
+  - 출처: `OQ-126`(2026-12-02 결정 + 아키텍트 보완 ①③), `해석(W2-2)`(운반 중 포함 계산) · 상태: 구현 (`getStoredPriority`, `getHatchSlotsUsed`)
 - **`WLD-103` 운반 목적지 (`haul`)** — 예약되지 않고 **공급 주장(`WLD-100` `getSupplyClaims().items`)이 없는** 바닥 묶음(보관 우선순위 `p`)마다 **실효 우선순위가 `p`보다 큰** 목적지만 후보(같은 순위끼리 이동 금지 = 핑퐁 방지 G1). 적치 칸 목적지 조건: 구역 필터가 품목을 받음 AND (빈 칸 OR 같은 품목 묶음이 `maxStack` 미만) AND `slot:<tile>` 예약 없음 AND 도달 가능(G3 — 다른 품목이 놓인 칸·가득 찬 칸 제외). 선택 = 우선순위 높은 순 → 묶음에서 목적지까지 맨해튼 거리 → 타일 인덱스(해치 = 해치 타일). 운반량 = `min(묶음 개수, carryCapacity, 목적지 남은 칸)`. 적치 칸이면 `slotKey = slot:<tile>`를 배정 시점에 잡는다.
-  - 출처: `OQ-126` 보완 ①③④, 디렉터 W2-2 지시(G1~G5), `해석(W2-2)`(동률 규칙·부분 운반·공급 주장이 걸린 묶음은 운반 후보 아님 — 구역 밖 묶음이 공급원이 되면서 운반과 투입·식사·조리가 같은 묶음을 노리는 충돌 방지) · 상태: 미구현 (`assignJobs`)
+  - 출처: `OQ-126` 보완 ①③④, 디렉터 W2-2 지시(G1~G5), `해석(W2-2)`(동률 규칙·부분 운반·공급 주장이 걸린 묶음은 운반 후보 아님 — 구역 밖 묶음이 공급원이 되면서 운반과 투입·식사·조리가 같은 묶음을 노리는 충돌 방지) · 상태: 구현 (`assignJobs`)
 - **`WLD-104` 칸 예약 해제 · 도착 처리** — `slotKey`는 내려놓을 때 또는 `cancelJob`(`WLD-51`, 이동 명령 포함)에서 해제한다. 도착 시 같은 품목 묶음이 있으면 `mergeStacks`(`WLD-92`, G4), 없으면 새 묶음. 도착 시 칸이 더는 유효하지 않으면(필터 변경·다른 품목 등장) 그 타일에 그대로 내려놓는다(다음 할당에서 다시 운반 후보).
-  - 출처: `OQ-126` 보완 ④, `ARCH-08`, `해석(W2-2)`(무효 도착 = 그 자리 드롭) · 상태: 미구현 (`runColonistActions`, `cancelJob`)
+  - 출처: `OQ-126` 보완 ④, `ARCH-08`, `해석(W2-2)`(무효 도착 = 그 자리 드롭) · 상태: 구현 (`runColonistActions`, `cancelJob`)
 - **`WLD-105` 해치 하역 (`unload`) · 적치→적치 쿨다운** — 해치 창고의 품목이 해치(1)보다 실효 우선순위가 큰 적치 칸에 들어갈 수 있으면 운반꾼이 하역한다: `ITEM_KIND_IDS` 순으로 가용량(창고 − 주장) > 0이고 받아 줄 칸이 있는 첫 품목, 양 = `min(가용량, carryCapacity, 칸 남은 양)`, `toStorage` 동안 창고 주장, 해치에서 `storageFreshness`와 함께 집어 칸으로. 하역에는 쿨다운이 없다. **적치→적치 운반**(`p ≥ 1`인 묶음)은 마지막 배정 후 전체 `[F 15]`틱, 같은 품목 `[F 60]`틱이 지나야 배정되고, 배정 시 `world.stockpileHaul`에 기록한다(G5 — 구역 밖·필터 거부 묶음 운반은 제한 없음).
-  - 출처: `OQ-126` 보완 ②, 디렉터 W2-2 지시, `해석(W2-2)`(하역 품목 순서·하역 무쿨다운) · 상태: 미구현 (`assignJobs`)
+  - 출처: `OQ-126` 보완 ②, 디렉터 W2-2 지시, `해석(W2-2)`(하역 품목 순서·하역 무쿨다운) · 상태: 구현 (`assignJobs`)
 
 **식사 · 수면 · 선점 (`WLD-106`·`107`·`110`·`111`)**
 
 - **`WLD-106` 식사 작업 (`eat`)** — 활동 중(쓰러지지 않음) 정착민이 `wantsToEat`(실효 정책 = `getColonistFoodPolicy`)이면 후보 = 공급원(`WLD-100`)의 음식 품목(가용량 ≥ 1, 신선도 = 창고 `storageFreshness` 또는 묶음 신선도, 거리 = 맨해튼)으로 `chooseFood(…, allowFallback)`. **`allowFallback` = 월드에 `cook` 작업이 하나도 없을 때만 `true`**(어느 정착민이든, 어느 단계든 — 배정되어 `stove:<id>`를 예약한 순간부터 끝날 때까지 "조리 진행·예약 중"). 요리사가 조리 중이면 특식·정량 정착민은 야생 베리·생식·보존식으로 끼어들지 않고 조리식을 기다린다(조리 중 폴백 차단 — GDD 조각 ⑤, 1단계 전수 검수 보정; 절식은 `fallback` 단계가 없어 영향 없음, `NDS-23`). 선택이 없으면 식사 작업을 만들지 않는다. 흐름: 공급원으로 이동 → 단위 시작(`stage: 'eat'`) 시 공급원에서 1단위를 꺼내 **`carryById`에 든다**(`{ itemKind, amount: 1, freshness }` — 신선도는 창고 `storageFreshness` 또는 묶음 신선도, 첫 단위에서 `startMeal`) → `eatTicksPerUnit`틱 뒤 `eatFood` 적용과 함께 든 단위를 소비(`carryById = null`) → `continueEating`이고 같은 공급원에 같은 품목이 남으면 다음 단위 → 끝나면 `mealEaten { colonistId, itemKind, units }`. **단위 도중 `cancelJob`(`WLD-51`)으로 취소되면 든 1단위는 기존 규칙대로 정착민 타일에 바닥 묶음으로 떨어진다**(영양 없음, 증발 금지 — 디렉터 결정 2026-12-03). `resumeSleep`이면 끝난 뒤 수면 작업으로 돌아간다(`NDS-24`).
-  - 출처: 디렉터 W2-2 지시(§A 식사), `해석(W2-2)`(항상 폴백 허용·단위 시작 시 제거·취소 손실) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
+  - 출처: 디렉터 W2-2 지시(§A 식사), `해석(W2-2)`(항상 폴백 허용·단위 시작 시 제거·취소 손실) · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-107` 수면 작업 (`sleep`)** — `wantsToSleep`이면 예약 안 된·도달 가능한 침대(건물 종류 `bed`, 완공) 중 맨해튼 거리 최소(동률 건물 id)를 `bed:<id>`로 예약하고 앵커 타일로 이동해 잔다. 침대가 없으면 **선 자리 바닥**에서 이동·예약 없이 잔다. `shouldWake`(휴식 100)면 작업 종료. 침대에서 자는 동안 건강 평가 문맥 `inBed = true`(`HLT-15` 침대 회복 배율).
-  - 출처: 디렉터 W2-2 지시(침대 8h·바닥 수면·`inBed` 배선), `해석(W2-2)`(침대 선택·바닥 즉시) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
+  - 출처: 디렉터 W2-2 지시(침대 8h·바닥 수면·`inBed` 배선), `해석(W2-2)`(침대 선택·바닥 즉시) · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-110` 욕구 선점** — 3단계 할당 직전, 활동 중 정착민마다(`colonistIds` 순): 식사 조건 + 음식 있음(`WLD-106`의 선택, 같은 `allowFallback` 규칙) → 진행 중 작업(식사 제외, 수면은 이동 단계만)을 `cancelJob`하고 식사 / 아니면 수면 조건 → 일 작업을 취소하고 수면. 우선순위 **식사 > 수면 > 일**. 잠든 정착민은 `NDS-24`(절식·허기 0)만 깨운다. 취소된 일의 지정·청사진은 남는다. **플레이어 이동 명령(`move` 작업)은 선점하지 않는다** — 직접 명령이 우선이고, 도착해 작업이 끝난 다음 할당에서 욕구를 판정한다(배고픈 정착민도 조작 가능).
   - 출처: 디렉터 W2-2 지시, `ARCH-08`, `해석(W2-2)`(선점 위치·순서·이동 명령 비선점 — 워커 E2 구현을 검수에서 채택) · 상태: 구현 (`assignJobs`)
 - **`WLD-111` 욕구 진행** — 4단계 끝(출혈 진행 `WLD-60` 뒤, 5단계 건강 평가 전)에 **살아 있는 모든 정착민**(쓰러진 정착민 포함)마다 `advanceNeedsTick({ needs, severities: { malnutrition, exhaustion }, activity, sleepSurface, tick })`(`NeedsTickInput`) → `needsById` 갱신, 결과 `malnutrition`·`exhaustion`은 `healthById`에 쓴다(5단계 `HLT-28` 판정 입력). 작업·이동 속도와 혈액 회복은 `getNeedsEffects`로 파생(`WLD-46`·`WLD-30`·`HLT-15`). `NDS-44`의 "입력 상태"는 이 호출 시점의 값(같은 틱 4단계 식사·수면 반영 후)이다 — 같은 틱에 허기 0에서 식사를 마치면 그 틱은 회복 쪽으로 계산된다(차이 최대 1틱분).
@@ -233,11 +233,11 @@
 **재배 · 조리 · 식량 버킷 (`WLD-108`·`109`·`112`)**
 
 - **`WLD-108` 파종 · 수확 (`sow` · `harvestCrop`)** — 재배 구역의 작물 없는 칸 → 구역 작물(`settings.crop`, `null`이면 파종 안 함 — `MAP-62`) 파종 작업(`crop:<tile>` 예약, 작업량 `getSowWork`, **온도 무관**), 완료 시 `cropsByTile[tile] = { crop, growth 0, frost 0 }` + `cropSown`. 성장 1 이상 → 수확 작업(`getHarvestWork`), 완료 시 `getHarvestYield`만큼 작물 품목을 그 칸에 떨어뜨리고(0이면 없음) 작물 삭제 + `cropHarvested { amount }` → 빈 칸이 되어 다시 파종된다. 일 종류·스킬 = `workConfig.growing`(재배 / plants), 활동 `plant`.
-  - 출처: 디렉터 W2-2 지시(수확 → 드롭 → 재파종), `해석(W2-2)`(온도 무관 파종) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
+  - 출처: 디렉터 W2-2 지시(수확 → 드롭 → 재파종), `해석(W2-2)`(온도 무관 파종) · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-109` 조리 (`cook`)** — 화로(`food.stoves`에 있는 종류, 완공) 중 **전력 공급 AND 고장 아님 AND 활성**인 것마다, 목록에서 `isBillActive`(재고 = 창고 + 바닥 묶음의 제품 수)이고 `chooseIngredients`(공급원 가용량 후보)가 `null`이 아닌 첫 지시를 조리 작업으로(`stove:<id>` 예약, 화로당 1명). 재료 공급원을 차례로 들러 집기 → 화로 → 작업량 `recipes[recipe].workTicks`(조리 속도 `WLD-46`) → 위생(`getStoveHygiene`) + 실패 판정(`rollCookingFailure`, `food` 스트림). 성공: 재료 소비, 제품을 조리사 타일에 `initialFreshness`로 드롭, `mealCooked`, 지시 `done + 1`. 실패: 재료 소비, `cookingFailed`, `done` 그대로. 취소 시 집은 재료는 조리사 타일에 떨어진다.
-  - 출처: 디렉터 W2-2 지시(§B 전기 화로·지시 3모드·위생 실패), `해석(W2-2)`(전력 필수·재고 정의·실패는 done 미증가) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
+  - 출처: 디렉터 W2-2 지시(§B 전기 화로·지시 3모드·위생 실패), `해석(W2-2)`(전력 필수·재고 정의·실패는 done 미증가) · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-112` 식량 시간 버킷** — `food` 버킷(오프셋 150틱, `WLD-17`)에서 차례로: ① 작물(타일 순) `advanceCropHour(그 칸 getTileFoodClimate 온도)` → 사망 시 삭제 + `cropDied` ② `berryRegrowByTile`에서 틱이 지난 항목 삭제 ③ 부패: 바닥 묶음(`seq` 순, 그 칸 기후·노출) → 운반 중 묶음(`colonistIds` 순, 운반꾼 칸 기후) → 해치 창고(`ITEM_KIND_IDS` 순, 노출 `shelter` = 상온 ×1.0)의 신선도에서 `spoilagePerHour`를 빼고, 0 이하면 제거 + `foodSpoiled { where }`(원인 `food`). 사라진 묶음을 대상으로 하던 작업은 취소한다(`WLD-51`). 기후: 실내 방 칸 = `climate.roomTemps[방]`, 아니면 실외 온도, 지붕 있으면 `roofed` 아니면 `outdoor`(`getTileFoodClimate`).
-  - 출처: 디렉터 W2-2 지시(§B), `WLD-17`, `해석(W2-2)`(처리 순서·사라진 대상 작업 취소) · 상태: 미구현 (`stepWorld` 2단계 시간 버킷)
+  - 출처: 디렉터 W2-2 지시(§B), `WLD-17`, `해석(W2-2)`(처리 순서·사라진 대상 작업 취소) · 상태: 구현 (`stepWorld` 2단계 시간 버킷)
 
 ### 4-8. 세이브 (`ARCH-13`)
 
@@ -259,8 +259,8 @@
   - 출처: `ARCH-13`, 사용자 지시, 디렉터 지시(PR-D: 1주차 v1 + 1.5주차 v2 실세이브 왕복·마이그레이션·틱 진행 회귀) · 상태: 구현 (`serializeWorld`, `deserializeSave`)
 - **`WLD-85` 세이브 v5 · `v4 → v5` 마이그레이션 (W2-1)** — `CURRENT_SCHEMA_VERSION = 5`. `serializeWorld` = `{ schemaVersion: 5, world }`(`WLD-81` 형식 + 맵 파생 캐시 `powerGrid` 제외 — 파생이라 저장하지 않고 로드 시 재계산 + `climate`(날씨·방 온도) 저장 + 마일스톤 기록장). **v4 → v5** (`WLD-84` `fillSaveDefaults`로만 채움, 입력 불변): `climate`가 없으면 기본값(빈 날씨·빈 방 온도), `eventLog`가 없으면 `[]`, 배열이 아니면 `invalidSave`, `EVENT_LOG_EXCLUDED_KINDS`에 든 종류는 걸러낸다. 체인 이후 `climate`·`climate.weather`·`climate.roomTemps`가 평범한 객체가 아니면 `invalidSave`. 전력 상태는 단계가 필요 없다(설비 슬롯에 살아 있음). **로드:** 전력망 재계산(`computePowerGrid`) + 방·이동 그래프 재계산. **예산:** 160×120 세이브 JSON **200KB 이하**(150KB에서 상향, 디렉터 W2-1 지시) — 실측(2026-12-03, `JSON.stringify` 바이트, ASCII): 새 160×120 맵 49,111 B · 작업 중 3인 49,171 B · 후반 기지(8인, 벽·문 597/바닥 1,264/지붕 1,861) 111,532 B · **W2-1 최악(후반 기지 + 슬롯 채운 설비 20 + 구역 3 + 전선 + 방 온도 + 기록장 200건) 153,397 B(예산 200,000 B의 76.7%)**. 실세이브 마이그레이션: v1(131,173 B) → v5 11,329 B, v2(477,822 B) → v5 46,609 B, v3(48,391 B) → v5 48,665 B, v4(67,868 B, 기록장 126건 전부 제외 종류) → v5 52,877 B.
   - 출처: 디렉터 W2-1 지시(Save v5·마일스톤 기록장·예산 200KB·실측 회귀), `해석(W2-1)`(기후 기본값·기록장 선별·사슬 후 평범 객체 검사) · 상태: 구현 (`serializeWorld`, `migrateSave`, `deserializeSave`)
-- **`WLD-86` 세이브 v6 · `v5 → v6` 마이그레이션 (W2-2)** — `CURRENT_SCHEMA_VERSION = 6`. `serializeWorld` = `{ schemaVersion: 6, world }`(`WLD-85` 형식 + W2-2 필드: `needsById` · `foodPolicyById` · `rationOverride` · `cropsByTile` · `berryRegrowByTile` · `billsByBuildingId` · `nextBillSeq` · `stockpileHaul`, 건강 상태의 `malnutrition`·`exhaustion`, 작업의 공급원 `source`·운반 목적지 `destination`/`slotKey`, `food` 난수 스트림). **v5 → v6** (입력 불변, 모든 채움은 `fillSaveDefaults` — 이미 있는 값 유지): ① `world.colonistIds`가 배열이 아니거나 `healthById`·`jobById`가 평범한 객체가 아니면 `invalidSave` ② 월드 기본값 `needsById {}` · `foodPolicyById {}` · `rationOverride { mode: 'none' }` · `cropsByTile {}` · `berryRegrowByTile {}` · `billsByBuildingId {}` · `nextBillSeq 1` · `stockpileHaul { lastTick: null, lastTickByKind: {} }` ③ `colonistIds`의 각 정착민에 `needsById` 항목이 없으면 `createNeedsState()`(허기·수면·오락 100) ④ 모든 `healthById` 값에 `malnutrition 0`·`exhaustion 0` ⑤ `null`이 아닌 작업 중 `deliver`·`refuel`은 `source { kind: 'storage' }`, `haul`은 `destination { kind: 'storage' }`·`slotKey null`. **창고는 채우지 않는다**(구 세이브에 시작 보존식 15를 주지 않음). `food` 스트림은 체인 이후 `WLD-84` 규칙으로 `seed`에서 파생. **로드:** `WLD-85`와 같음(전력망·방·이동 그래프 재계산). **예산:** 160×120 세이브 JSON 200KB 유지 — W2-2 최악(W2-1 최악 + 식량 묶음·작물 81칸·조리 지시·욕구·정책) 테스트 `WLD-81/85/86 160x120 W2-2 base`가 1단계에서 이미 통과(실측 수치는 2단계 구현 후 이 줄에 기록). 실세이브 회귀: W2-1 v5 실세이브(`fixtures/week2_1-v5-save.json`, 시드 20261204, 틱 6,903, 3인 작업 중) → v6 오라클과 동일 + 재저장·같은 진행.
-  - 출처: 디렉터 W2-2 지시(Save v6·v5 실세이브 회귀), `해석(W2-2)`(구 세이브 식량 미지급·작업 공급원 기본값·채움 순서) · 상태: 미구현 (`serializeWorld`, `migrateSave`, `deserializeSave`)
+- **`WLD-86` 세이브 v6 · `v5 → v6` 마이그레이션 (W2-2)** — `CURRENT_SCHEMA_VERSION = 6`. `serializeWorld` = `{ schemaVersion: 6, world }`(`WLD-85` 형식 + W2-2 필드: `needsById` · `foodPolicyById` · `rationOverride` · `cropsByTile` · `berryRegrowByTile` · `billsByBuildingId` · `nextBillSeq` · `stockpileHaul`, 건강 상태의 `malnutrition`·`exhaustion`, 작업의 공급원 `source`·운반 목적지 `destination`/`slotKey`, `food` 난수 스트림). **v5 → v6** (입력 불변, 모든 채움은 `fillSaveDefaults` — 이미 있는 값 유지): ① `world.colonistIds`가 배열이 아니거나 `healthById`·`jobById`가 평범한 객체가 아니면 `invalidSave` ② 월드 기본값 `needsById {}` · `foodPolicyById {}` · `rationOverride { mode: 'none' }` · `cropsByTile {}` · `berryRegrowByTile {}` · `billsByBuildingId {}` · `nextBillSeq 1` · `stockpileHaul { lastTick: null, lastTickByKind: {} }` ③ `colonistIds`의 각 정착민에 `needsById` 항목이 없으면 `createNeedsState()`(허기·수면·오락 100) ④ 모든 `healthById` 값에 `malnutrition 0`·`exhaustion 0` ⑤ `null`이 아닌 작업 중 `deliver`·`refuel`은 `source { kind: 'storage' }`, `haul`은 `destination { kind: 'storage' }`·`slotKey null`. **창고는 채우지 않는다**(구 세이브에 시작 보존식 15를 주지 않음). `food` 스트림은 체인 이후 `WLD-84` 규칙으로 `seed`에서 파생. **로드:** `WLD-85`와 같음(전력망·방·이동 그래프 재계산). **예산:** 160×120 세이브 JSON 200KB 유지 — W2-2 최악(W2-1 최악 + 식량 묶음·작물 81칸·조리 지시·욕구·정책) 테스트 `WLD-81/85/86 160x120 W2-2 base`로 고정. **실측(2단계 구현 후, ASCII = 바이트):** W2-2 최악 **159,978 B (200,000 B의 80.0%)** — W2-1 최악 153,397 B(76.7%) 대비 +6,581 B / late base 112,807 B(56.4%) / 진행 중 기지 49,911 B / 새 맵 49,741 B. **구 세이브 → v6 (`migrateSave` 결과 = 로드 후 재저장 크기, 모두 `schemaVersion 6`):** v1 131,173 → 11,940 B(56×56 유지) · v2 477,822 → 47,220 B · v3 48,391 → 49,276 B · v4 67,868 → 53,516 B · v5 66,719 → 67,330 B. 실세이브 회귀: W2-1 v5 실세이브(`fixtures/week2_1-v5-save.json`, 시드 20261204, 틱 6,903, 3인 작업 중) → v6 오라클과 동일 + 재저장·같은 진행.
+  - 출처: 디렉터 W2-2 지시(Save v6·v5 실세이브 회귀), `해석(W2-2)`(구 세이브 식량 미지급·작업 공급원 기본값·채움 순서) · 상태: 구현 (`serializeWorld`, `migrateSave`, `deserializeSave`)
 - **`WLD-84` 구 세이브 기본값 채우기 표준 · 새 난수 스트림 파생** — 구 세이브에 없는 필드는 마이그레이션마다 임의 코드로 채우지 않고 **표준 도우미** `fillSaveDefaults(value, defaults)`로 채운다: `value`의 얕은 복사본에서 `defaults`의 키 중 `value`에 없거나 값이 `undefined`인 키만 기본값을 넣는다(`null`·`0`·`false`·객체 등 기존 값 유지, 깊은 병합 없음, 입력 불변). **새 난수 스트림 규칙:** 앞으로 `RNG_STREAM_IDS`에 스트림이 추가되면, 그 스트림이 없는 구 세이브는 로드 시 저장된 `world.seed`에서 `createRngStreams(seed)[id]`(소비 전 처음 상태)로 결정론적으로 파생한다(`WLD-82` 체인 이후 공통 정규화). 이미 있는 스트림(소비된 `mapGen` 등)은 절대 다시 만들지 않는다.
   - 출처: 디렉터 지시(PR-D `🔴1 A`: 기본값 채우기 마이그레이션 도우미 표준화 · 새 스트림 `seed` 파생), `해석(PR-D)`(얕은 채우기 · `undefined` = 없음 취급 · 처음 상태로 파생) · 상태: 구현 (`fillSaveDefaults`, `migrateSave`)
 
@@ -309,7 +309,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 기본 우선순위 | `[T 3]` | 3 | 1~4 | `workConfig.defaultPriority` | 해석 |
 | 시작 스킬 레벨 | `[T 3~6]` | | 레벨 | `workConfig.startingSkillLevel` | 해석(`OQ-104` 스트림) |
 | 작업 열 순서 | `[F]` | 11종 | — | `workConfig.workTypeOrder` | `GDD §2-5` |
-| 세이브 크기 예산 | 디렉터 확정(W2-1 상향) | 200 | KB (JSON) | — (테스트 상수) | `WLD-85`, 200,000 B 중 W2-1 최악 153,397 B(76.7%) |
+| 세이브 크기 예산 | 디렉터 확정(W2-1 상향) | 200 | KB (JSON) | — (테스트 상수) | `WLD-85`·`WLD-86`, 200,000 B 중 W2-2 최악 159,978 B(80.0%) (W2-1 최악 153,397 B, 76.7%) |
 | 매시 버킷 오프셋 (전력 / 온도 / 식량 / 욕구·무드 / 스토리텔러) | 디렉터 W2-0 `[T]` | 0 / 75 / 150 / 225 / 300 | 틱 (375틱 안) | `worldConfig.hourlyOffsets` | `WLD-17` |
 | 기록장 최대 건수 / 보존 시간 | 디렉터 W2-0 `[T]` | 200 / 24 | 건 / 게임시간 (= 9,000틱) | `worldConfig.eventLog.maxEntries/maxAgeHours` | `WLD-19` |
 | 묶음 상한 (원자재 / 식재료 / 조리식 / 보존식) | `[F]` `OQ-126` 확정 | 75 / 75 / 10 / 20 | 개 | `itemConfig.items.<id>.maxStack` | `WLD-91` (W2-2) |
@@ -535,23 +535,23 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `GDD §6-5` | `scenario.test.ts` › `week-1 integration scenario` › `seed 20261130: 3 colonists gather, haul and build one indoor room on their own` | ✅ 커버 |
 | `GDD §6-5` | `scenario.test.ts` › `week-1 integration scenario` › `seed 7: 3 colonists gather, haul and build one indoor room on their own` | ✅ 커버 |
 | `[F]` `OQ-126` | `stockpile.test.ts` › `WLD-102 storage rules config (OQ-126, director 2026-12-02)` › `[F] ranks low 1 / normal 2 / high 3, hatch fixed low with 8 virtual slots, cooldowns 15 / 60 ticks` | ✅ 커버 (config) |
-| `계약` W2-2 | `stockpile.test.ts` › `WLD-102 storage rules config ...` › `module exports the W2-2 world queries` | ❌ RED (1단계) |
-| `WLD-102` | `stockpile.test.ts` › `WLD-102 effective priority / hatch virtual slots` › 2건 | ❌ RED |
-| `WLD-100` | `stockpile.test.ts` › `WLD-100 derived supply claims` › 2건, `WLD-100 supplies come from the hatch and from every ground stack` › 2건 (구역 밖 묶음 직접 공급 포함) | ❌ RED |
-| `WLD-103`·`104`·`105` | `stockpile.test.ts` › `WLD-103/104 haul destinations (OQ-126 보완 ①③④)` › 9건 (G1~G4, 해치 슬롯·운반 중 포함, 취소 시 칸 해제, 하역) | ❌ RED |
-| `WLD-105` | `stockpile.test.ts` › `WLD-105 stockpile -> stockpile cooldowns (OQ-126 보완 ②)` › 3건 | ❌ RED |
-| `WLD-12`·`90`, `MAP-62` | `stockpile.test.ts` › `WLD-12 debugAddResource overflow / MAP-62 setZoneSettings command` › 3건 | ❌ RED |
-| `WLD-20`·`21` W2-2 | `needsFood.test.ts` › `WLD-20/21 W2-2 world state` › 2건 | ❌ RED |
-| `WLD-12` `NDS-20`·`ORD-50`~`52` | `needsFood.test.ts` › `NDS-20 / ORD-50~52 food policy commands` › 2건 | ❌ RED |
-| `WLD-101`·`111` | `needsFood.test.ts` › `WLD-101/111 needs advance every tick` › 2건 | ❌ RED |
-| `WLD-106`·`110` | `needsFood.test.ts` › `WLD-106 eating (NDS-20~25)` › 9건 (선점, 조리 중 폴백 차단, 식사 도중 취소 시 바닥 드롭 포함) | ❌ RED |
-| `WLD-107` | `needsFood.test.ts` › `WLD-107 sleeping (NDS-11)` › 3건 (절식 수면자 기상 포함) | ❌ RED |
-| `WLD-111`·`46`, `HLT-28` | `needsFood.test.ts` › `NDS-40~44 / HLT-28 starvation and exhaustion in the world` › 4건 | ❌ RED |
-| `FOOD-20`·`WLD-112` | `needsFood.test.ts` › `FOOD-20 forage [채집]` › 2건 | ❌ RED |
-| `WLD-108`·`112` | `needsFood.test.ts` › `FOOD-10~14 growing zones` › 3건 | ❌ RED |
-| `WLD-109`·`12` | `needsFood.test.ts` › `FOOD-30~36 stove bills and cooking` › 5건 | ❌ RED |
-| `WLD-112` | `needsFood.test.ts` › `FOOD-40~42 spoilage (food bucket)` › 2건 | ❌ RED |
-| `WLD-86` | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-86 a real W2-1 v5 save (160x120, mid-work) migrates to v6: fresh needs, W2-2 defaults, food stream, no food top-up` 외 v5→v6 3건 + 기존 v1~v4 체인 테스트(v6 기준으로 갱신) | ❌ RED (마이그레이션 미구현) |
+| `계약` W2-2 | `stockpile.test.ts` › `WLD-102 storage rules config ...` › `module exports the W2-2 world queries` | ✅ 커버 (W2-2) |
+| `WLD-102` | `stockpile.test.ts` › `WLD-102 effective priority / hatch virtual slots` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-100` | `stockpile.test.ts` › `WLD-100 derived supply claims` › 2건, `WLD-100 supplies come from the hatch and from every ground stack` › 2건 (구역 밖 묶음 직접 공급 포함) | ✅ 커버 (W2-2) |
+| `WLD-103`·`104`·`105` | `stockpile.test.ts` › `WLD-103/104 haul destinations (OQ-126 보완 ①③④)` › 9건 (G1~G4, 해치 슬롯·운반 중 포함, 취소 시 칸 해제, 하역) | ✅ 커버 (W2-2) |
+| `WLD-105` | `stockpile.test.ts` › `WLD-105 stockpile -> stockpile cooldowns (OQ-126 보완 ②)` › 3건 | ✅ 커버 (W2-2) |
+| `WLD-12`·`90`, `MAP-62` | `stockpile.test.ts` › `WLD-12 debugAddResource overflow / MAP-62 setZoneSettings command` › 3건 | ✅ 커버 (W2-2) |
+| `WLD-20`·`21` W2-2 | `needsFood.test.ts` › `WLD-20/21 W2-2 world state` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-12` `NDS-20`·`ORD-50`~`52` | `needsFood.test.ts` › `NDS-20 / ORD-50~52 food policy commands` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-101`·`111` | `needsFood.test.ts` › `WLD-101/111 needs advance every tick` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-106`·`110` | `needsFood.test.ts` › `WLD-106 eating (NDS-20~25)` › 9건 (선점, 조리 중 폴백 차단, 식사 도중 취소 시 바닥 드롭 포함) | ✅ 커버 (W2-2) |
+| `WLD-107` | `needsFood.test.ts` › `WLD-107 sleeping (NDS-11)` › 3건 (절식 수면자 기상 포함) | ✅ 커버 (W2-2) |
+| `WLD-111`·`46`, `HLT-28` | `needsFood.test.ts` › `NDS-40~44 / HLT-28 starvation and exhaustion in the world` › 4건 | ✅ 커버 (W2-2) |
+| `FOOD-20`·`WLD-112` | `needsFood.test.ts` › `FOOD-20 forage [채집]` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-108`·`112` | `needsFood.test.ts` › `FOOD-10~14 growing zones` › 3건 | ✅ 커버 (W2-2) |
+| `WLD-109`·`12` | `needsFood.test.ts` › `FOOD-30~36 stove bills and cooking` › 5건 | ✅ 커버 (W2-2) |
+| `WLD-112` | `needsFood.test.ts` › `FOOD-40~42 spoilage (food bucket)` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-86` | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-86 a real W2-1 v5 save (160x120, mid-work) migrates to v6: fresh needs, W2-2 defaults, food stream, no food top-up` 외 v5→v6 3건 + 기존 v1~v4 체인 테스트(v6 기준으로 갱신) | ✅ 커버 (W2-2) |
 | `WLD-81`·`86` 예산 | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-81/85/86 160x120 W2-2 base (...) stays within 200KB` | ✅ 커버 (1단계 통과) |
 
 ## 10. 미결 사항

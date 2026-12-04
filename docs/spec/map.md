@@ -195,7 +195,7 @@
 - **`MAP-61` 구역 생성·타일 추가/제거·삭제** — 타일 판정 순서(첫 사유 1개): `outOfBounds` → `impassable`(`MAP-30`) → `notSoil`(재배 구역만, 지형 ≠ `soil`) → `zoneOccupied`(어느 구역에든 이미 속함, 같은 호출의 중복 포함). `createZone` = 받아들인 타일이 1개 이상일 때만 새 구역(없으면 `zoneId: null`, 같은 맵). `addZoneTiles` = 그 구역 종류로 같은 판정. `removeZoneTiles` = 그 구역 타일만 제거, 비면 구역 삭제. `deleteZone`. id는 재사용하지 않는다. 구역 변경은 깃발·지형·구조물 참조를 바꾸지 않는다.
   - 출처: 디렉터 W2-0 지시(생성/추가/제거/삭제, 토양 타일만 재배), `해석(W2-0)`(통과 불가 칸 거부·빈 구역 자동 삭제·벽이 나중에 지어져도 구역 타일은 유지(`W2-2`에서 정리)) · 상태: 구현 (`createZone`, `addZoneTiles`, `removeZoneTiles`, `deleteZone`)
 - **`MAP-62` 구역 설정 교체 (W2-2)** — `setZoneSettings(map, zoneId, settings)`: 구역의 설정을 `createZone`과 같은 정규화(창고 배열 중복 제거·레지스트리 순 정렬)로 바꾼다. id·타일·`dirtyFlags`는 그대로. 없는 구역, `isValidZoneSettings` 실패, **다른 종류**(`settings.kind` ≠ 구역 종류)는 같은 맵 객체. 재배 구역 작물은 `null`(파종 안 함) 허용. 월드 명령 `setZoneSettings`(`WLD-12`)가 부르며, 필터 변경으로 거부된 묶음은 다음 할당부터 운반 후보(`WLD-102`). UI는 필터 편집을 디바운스한다(`OQ-126` ③).
-  - 출처: `OQ-126`(설정 변경·디바운스), 디렉터 W2-2 지시, `해석(W2-2)`(종류 변경 거부) · 상태: 미구현 (`setZoneSettings`)
+  - 출처: `OQ-126`(설정 변경·디바운스), 디렉터 W2-2 지시, `해석(W2-2)`(종류 변경 거부) · 상태: 구현 (`setZoneSettings`)
 
 ## 5. 수식
 
@@ -403,8 +403,8 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 createZone: normalized settings, ascending tiles, rejections in order outOfBounds -> impassable -> notSoil -> zoneOccupied` | ✅ 커버 (W2-0) |
 | `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 growing zones accept soil only; a tile in another zone is zoneOccupied; nothing accepted => no zone` | ✅ 커버 (W2-0) |
 | `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 addZoneTiles / removeZoneTiles / deleteZone` | ✅ 커버 (W2-0) |
-| `MAP-62` | `zoneSettings.test.ts` › `MAP-62 setZoneSettings (W2-2, OQ-126)` › 4건 (모듈 노출·정규화 교체·거부 = 같은 객체·재배 작물 변경) | ❌ RED (1단계) |
-| `MAP-24`·`26` | `zoneSettings.test.ts` › `MAP-24/26 forage designation (W2-2, FOOD-20)` › 3건 (덤불만 대상 · 지정만 제거 · 벌목 회귀) | ❌ RED 1 (지정만 제거) / ✅ 2 (1단계 — 대상 판정은 config 데이터로 이미 통과) |
+| `MAP-62` | `zoneSettings.test.ts` › `MAP-62 setZoneSettings (W2-2, OQ-126)` › 4건 (모듈 노출·정규화 교체·거부 = 같은 객체·재배 작물 변경) | ✅ 커버 (W2-2) |
+| `MAP-24`·`26` | `zoneSettings.test.ts` › `MAP-24/26 forage designation (W2-2, FOOD-20)` › 3건 (덤불만 대상 · 지정만 제거 · 벌목 회귀) | ✅ 커버 (W2-2) |
 | `PTH-01` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-01 equal-cost detours prefer the upper route (up before down)` | ✅ 커버 |
 | `PTH-01` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-01 never moves diagonally and never enters impassable tiles` | ✅ 커버 |
 | `PTH-02` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-02 prefers cheaper tiles over the shorter expensive route` | ✅ 커버 |

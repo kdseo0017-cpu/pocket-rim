@@ -16,12 +16,17 @@
  *     8 px drag threshold, 450 ms long press, 300 ms double tap, 1.5-tile interpolation snap,
  *     0.75-tile colonist pick radius, fling sampling / friction, resource signal thresholds.
  * [T] W2-0 (Claude proposal 2026-12-02): static terrain cache at 8 cache px per tile (160x120 -> 1280x960 surface).
+ * [F] W2-2 (director 2026-12-03 / OQ-126): zone lens, [구역] category (stockpile / growing / erase, auto zone lens),
+ *     stockpile presets [전체] [냉동고](조리식·식재료) [야적장](원자재) [주방](식재료·조리식), filter debounce in src/ui.
+ * [T] W2-2 (Claude proposal): food days signal yellow < 3 / red < 1 day, 400 ms filter debounce, rest badge < 10,
+ *     냉동고 / 주방 share categories and differ by priority (high / normal); stove bill editor default target 5, step 1.
  * [F] W2-1 (director instruction 2026-12-03, UX-04 / UX-07): two lenses (power / temp, one at a time) and the facility
  *     catalog half-sheet sections 전력 · 생활/온도 · 생산/저장; placing a power facility opens the power lens and a
  *     living / temperature facility the temp lens.
  */
 
-import type { BuildingKindId } from '../sim/map/types';
+import type { ItemCategory } from '../sim/items/types';
+import type { BuildingKindId, StockpilePriority } from '../sim/map/types';
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
 export type ZoomPresetId = 'tactical' | 'base' | 'strategic';
@@ -33,9 +38,24 @@ export const ZOOM_PRESET_IDS: readonly ZoomPresetId[] = ['tactical', 'base', 'st
  */
 export type ZoomPresetSpec = number | 'fitMapWidth';
 
-/** UX-04 information lenses (one at a time): power net / room temperatures. */
-export type LensId = 'power' | 'temp';
-export const LENS_IDS: readonly LensId[] = ['power', 'temp'];
+/** UX-04 information lenses (one at a time): power net / room temperatures / (W2-2) stockpile + growing zones. */
+export type LensId = 'power' | 'temp' | 'zone';
+export const LENS_IDS: readonly LensId[] = ['power', 'temp', 'zone'];
+
+/** W2-2 P1a-04 stockpile filter presets (OQ-126), in sheet order: [전체] [냉동고] [야적장] [주방]. */
+export type StockpilePresetId = 'all' | 'freezer' | 'yard' | 'kitchen';
+export const STOCKPILE_PRESET_IDS: readonly StockpilePresetId[] = ['all', 'freezer', 'yard', 'kitchen'];
+
+export interface StockpilePresetSpec {
+  /** allowedCategories written by the preset (deniedItems are cleared). Canonical ITEM_CATEGORIES order. */
+  readonly categories: readonly ItemCategory[];
+  /** Priority written by the preset; null = keep the zone's current priority. */
+  readonly priority: StockpilePriority | null;
+}
+
+/** W2-2 P1a-03 [구역] build category tools (UX-07), in tray order. */
+export type ZoneToolId = 'stockpile' | 'growing' | 'zoneErase';
+export const ZONE_TOOL_IDS: readonly ZoneToolId[] = ['stockpile', 'growing', 'zoneErase'];
 
 /** UX-07 facility catalog half-sheet sections, in sheet order. */
 export type FacilityCategoryId = 'power' | 'livingTemp' | 'production';
@@ -111,7 +131,22 @@ export interface ViewConfig {
   readonly signals: {
     /** Resource amount: >= yellowBelow green, >= redBelow yellow, otherwise red. */
     readonly resource: { readonly yellowBelow: number; readonly redBelow: number };
+    /** W2-2 P1a-01 `[식량 n일]`: days >= yellowBelowDays green, >= redBelowDays yellow, otherwise red. */
+    readonly foodDays: { readonly yellowBelowDays: number; readonly redBelowDays: number };
   };
+  /** W2-2 P1a-03 [구역] category: the zone lens opens while one of these tools is active. */
+  readonly zoneTools: { readonly lens: LensId };
+  /** W2-2 P1a-04 stockpile presets (OQ-126). */
+  readonly stockpilePresets: Readonly<Record<StockpilePresetId, StockpilePresetSpec>>;
+  /** W2-2 OQ-126 보완 ③: stockpile filter edits are sent as one setZoneSettings after this quiet time (ms). */
+  readonly zoneFilterDebounceMs: number;
+  /** W2-2 P1a-06 roster badges (UX-03): rest badge while rest < restBelow (hunger uses needs.hunger.hungryBelow). */
+  readonly rosterBadges: { readonly restBelow: number };
+  /**
+   * W2-2 P1a-04 stove sheet bill editor: [+지시] adds doX / doUntilX with defaultTarget (forever: 0); the -/+ buttons
+   * change the target by step, clamped to [1, food.cooking.maxTarget].
+   */
+  readonly stoveBills: { readonly defaultTarget: number; readonly step: number };
 }
 
 export const VIEW_CONFIG: ViewConfig = {
@@ -152,5 +187,16 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   signals: {
     resource: { yellowBelow: 10, redBelow: 1 },
+    foodDays: { yellowBelowDays: 3, redBelowDays: 1 },
   },
+  zoneTools: { lens: 'zone' },
+  stockpilePresets: {
+    all: { categories: ['material', 'rawFood', 'cookedMeal', 'preservedFood'], priority: null },
+    freezer: { categories: ['rawFood', 'cookedMeal'], priority: 'high' },
+    yard: { categories: ['material'], priority: null },
+    kitchen: { categories: ['rawFood', 'cookedMeal'], priority: 'normal' },
+  },
+  zoneFilterDebounceMs: 400,
+  rosterBadges: { restBelow: 10 },
+  stoveBills: { defaultTarget: 5, step: 1 },
 };

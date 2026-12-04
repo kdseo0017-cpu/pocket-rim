@@ -53,6 +53,9 @@ function computeDeathCauses(state: HealthState, config: HealthConfig): DeathCaus
   if (state.heatstroke >= config.temperature.lethalSeverity) {
     causes.push('heatstroke');
   }
+  if (state.malnutrition >= config.needs.starvationLethal) {
+    causes.push('starvation');
+  }
 
   return causes;
 }
@@ -78,6 +81,12 @@ function computeIncapacitationCauses(
   if (painLevel === 'extreme' && !painShockSuppressed) {
     causes.push('painShock');
   }
+  if (state.malnutrition >= config.needs.starvationIncapacitation) {
+    causes.push('starvation');
+  }
+  if (state.exhaustion >= config.needs.exhaustionIncapacitation) {
+    causes.push('exhaustion');
+  }
 
   return causes;
 }
@@ -94,6 +103,9 @@ export function createHealthState(config: HealthConfig): HealthState {
     bleedingTended: false,
     hypothermia: 0,
     heatstroke: 0,
+    // W2-2 phase-1 contract alignment (HLT-28 HealthState fields).
+    malnutrition: 0,
+    exhaustion: 0,
   };
 }
 
@@ -222,7 +234,8 @@ export function advanceHealth(
   if (bleedRate > 0) {
     bloodLoss = Math.min(config.blood.maxBloodLoss, state.bloodLoss + bleedRate * hours);
   } else {
-    const multiplier = env.inBed ? config.blood.bedRestRecoveryMultiplier : 1;
+    const multiplier =
+      (env.inBed ? config.blood.bedRestRecoveryMultiplier : 1) * (env.recoveryMultiplier ?? 1);
     const recovered = config.blood.naturalRecoveryPerHour * multiplier * hours;
     bloodLoss = Math.max(0, state.bloodLoss - recovered);
   }

@@ -351,4 +351,46 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M12 2V22', 'M4 7L20 17', 'M20 7L4 17', 'M9 4L12 7L15 4', 'M9 20L12 17L15 20'],
     filled: false,
   },
+  // W2-2 (P1a-01 / 03 / 06) phase-1 icon drafts; phase 2 may refine the artwork.
+  forage: {
+    paths: [
+      'M12 3V7',
+      'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+      'M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+      'M13 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+    ],
+    filled: false,
+  },
+  stockpile: {
+    paths: ['M4 4H20V20H4Z', 'M4 12H20', 'M12 4V20'],
+    filled: false,
+  },
+  growing: {
+    paths: ['M12 21V12', 'M12 12C12 8 15 5 19 5C19 9 16 12 12 12Z', 'M12 14C12 11 10 9 6 9C6 12 8 14 12 14Z'],
+    filled: false,
+  },
+  zoneErase: {
+    paths: ['M4 4H20V20H4Z', 'M9 9L15 15', 'M15 9L9 15'],
+    filled: false,
+  },
+  zones: {
+    paths: ['M3 3H11V11H3Z', 'M13 3H21V11H13Z', 'M13 13H21V21H13Z'],
+    filled: false,
+  },
+  lensZone: {
+    paths: ['M3 3H21V21H3Z', 'M3 12H21', 'M12 3V21'],
+    filled: false,
+  },
+  food: {
+    paths: ['M3 11H21', 'M4 11a8 8 0 0 0 16 0', 'M9 4C9 6 11 6 11 8', 'M14 4C14 6 16 6 16 8'],
+    filled: false,
+  },
+  hunger: {
+    paths: ['M7 3V21', 'M4 3V8a3 3 0 0 0 6 0V3', 'M17 3C15 5 14 8 14 11H17V21'],
+    filled: false,
+  },
+  rest: {
+    paths: ['M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z'],
+    filled: false,
+  },
 };

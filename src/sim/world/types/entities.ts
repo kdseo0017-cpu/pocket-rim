@@ -13,7 +13,8 @@ export type ItemId = string;
 
 /**
  * `designation:<i>` | `blueprint:<layer>:<i>` | `item:<itemId>` (WLD-40) | `refuel:<buildingId>` |
- * `repair:<buildingId>` (WLD-55 / WLD-56, W2-1).
+ * `repair:<buildingId>` (WLD-55 / WLD-56, W2-1) | `slot:<tile>` (stockpile destination, WLD-104) |
+ * `bed:<buildingId>` (WLD-107) | `crop:<tile>` (sow / harvest, WLD-108) | `stove:<buildingId>` (WLD-109) (W2-2).
  */
 export type TargetKey = string;
 

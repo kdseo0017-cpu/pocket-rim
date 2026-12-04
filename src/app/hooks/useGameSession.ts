@@ -15,6 +15,7 @@ import type { SimCommand, Vec2, WorldState } from '../../sim/world/types';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
 import { nextSpeed } from '../../ui/hudModel';
 import { powerLensOverlay, tempLensOverlay } from '../../ui/powerTemp';
+import { zoneLensOverlay } from '../../ui/needsFood';
 import type { SystemPageId } from '../../ui/types';
 import type { CanvasApi } from '../GameCanvas';
 import { initialSeed } from '../seed';
@@ -132,6 +133,7 @@ export function useGameSession(): GameSession {
   const lensOverlay = useMemo(() => {
     if (shownLens === 'power') return powerLensOverlay(world, SIM_CONFIG);
     if (shownLens === 'temp') return tempLensOverlay(world, SIM_CONFIG);
+    if (shownLens === 'zone') return { kind: 'zone' as const, tiles: zoneLensOverlay(world).tiles };
     return null;
   }, [shownLens, worldMap, worldClimate, worldPowerGrid, gameHour]);
 

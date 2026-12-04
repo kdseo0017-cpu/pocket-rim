@@ -130,8 +130,8 @@ describe('WLD-02 derived draws', () => {
 });
 
 describe('WLD-03 domain streams', () => {
-  it('WLD-03 has exactly the five streams in order', () => {
-    expect(RNG_STREAM_IDS).toEqual(['mapGen', 'combat', 'storyteller', 'wildlife', 'social']);
+  it('WLD-03 has exactly the six streams in order (W2-2 appends food, k = 5)', () => {
+    expect(RNG_STREAM_IDS).toEqual(['mapGen', 'combat', 'storyteller', 'wildlife', 'social', 'food']);
     expect(Object.keys(createRngStreams(1)).sort()).toEqual([...RNG_STREAM_IDS].sort());
   });
 
@@ -142,6 +142,7 @@ describe('WLD-03 domain streams', () => {
       storyteller: { s: 3668339969 },
       wildlife: { s: 2027808462 },
       social: { s: 387276983 },
+      food: { s: 3041712764 },
     });
   });
 

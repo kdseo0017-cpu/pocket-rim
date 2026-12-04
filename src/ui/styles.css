@@ -224,6 +224,14 @@ textarea {
   color: #eb5757;
 }
 
+.roster-badge.hunger {
+  color: #f2c94c;
+}
+
+.roster-badge.rest {
+  color: #57c6d6;
+}
+
 .hud-resource-bar {
   left: 50%;
   transform: translateX(-50%);

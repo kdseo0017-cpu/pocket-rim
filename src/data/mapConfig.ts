@@ -19,6 +19,7 @@ import type { MapConfig } from '../sim/map/types';
  * - zone radii 25 / 35, per-zone hill counts / radii / lobes, vein count, cluster counts / radius /
  *   spacing / forest, geyser bands, per-zone vegetation, hatch radii, attempts
  * - harvest work / yields. Ruin steel per work must exceed vein steel per work (GDD §1).
+ * - W2-2 berry bush [채집] (forage) work 100; its yield is FoodConfig.forage (wild berries, the bush stays, FOOD-20).
  */
 export const MAP_CONFIG: MapConfig = {
   width: 160,
@@ -79,7 +80,7 @@ export const MAP_CONFIG: MapConfig = {
     steelVein: { passable: false, harvest: { designation: 'mine', workTicks: 300, yield: { steel: 20 } } },
     ruin: { passable: false, harvest: { designation: 'deconstruct', workTicks: 300, yield: { steel: 30 } } },
     tree: { passable: true, harvest: { designation: 'chop', workTicks: 150, yield: { wood: 25 } } },
-    berryBush: { passable: true, harvest: null },
+    berryBush: { passable: true, harvest: { designation: 'forage', workTicks: 100, yield: {} } },
     geyser: { passable: true, harvest: null },
     shelterHatch: { passable: true, harvest: null },
   },

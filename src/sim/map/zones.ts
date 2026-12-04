@@ -227,6 +227,17 @@ export function removeZoneTiles(
   return { map: { ...map, zonesById }, removed, deleted: false };
 }
 
+/** MAP-62 (W2-2). Replaces a zone's settings with the same normalization as createZone. */
+export function setZoneSettings(map: MapState, zoneId: ZoneId, settings: ZoneSettings): MapState {
+  const zone = map.zonesById[zoneId];
+  if (zone === undefined) return map;
+  if (!isValidZoneSettings(settings)) return map;
+  if (settings.kind !== zone.kind) return map;
+
+  const updated: Zone = { ...normalizeSettings(settings), id: zone.id, tiles: zone.tiles };
+  return { ...map, zonesById: { ...map.zonesById, [zoneId]: updated } };
+}
+
 /** MAP-61. Unknown zone => the same map object. */
 export function deleteZone(map: MapState, zoneId: ZoneId): MapState {
   if (map.zonesById[zoneId] === undefined) return map;

@@ -10,6 +10,18 @@ const ZOOM_ICONS: Readonly<Record<ZoomPresetId, IconId>> = {
   strategic: 'zoomStrategic',
 };
 
+const LENS_ICONS: Readonly<Record<LensId, IconId>> = {
+  power: 'lensPower',
+  temp: 'lensTemp',
+  zone: 'lensZone',
+};
+
+const LENS_TIPS: Readonly<Record<LensId, string>> = {
+  power: KO.hudButtons.lensPower.tip,
+  temp: KO.hudButtons.lensTemp.tip,
+  zone: KO.hudButtons.lensZone.tip,
+};
+
 export function TopRightControls(props: {
   readonly lensOpen: boolean;
   readonly zoomPreset: ZoomPresetId | null;
@@ -55,8 +67,8 @@ export function TopRightControls(props: {
           {LENS_IDS.map((id) => (
             <HudButton
               key={id}
-              icon={id === 'power' ? 'lensPower' : 'lensTemp'}
-              tip={KO.hudButtons[id === 'power' ? 'lensPower' : 'lensTemp'].tip}
+              icon={LENS_ICONS[id]}
+              tip={LENS_TIPS[id]}
               onPress={() => props.onLensToggle(id)}
               active={props.activeLens === id}
               tooltipSide="bottom-end"

@@ -1,9 +1,12 @@
+import type { FoodExposure } from '../../food/types';
 import type { Capacities, HealthState, PainPenalty } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { MapState, MovementConfig, TileIndex } from '../../map/types';
+import type { NeedsActivity, SleepSurface } from '../../needs/types';
+import type { FoodPolicy } from '../../orders/types';
 import type { SimCommand } from './commands';
 import type { CalendarConfig, GameTime, HourlyBucketId, HourlyConfig, SimConfig, WorkConfig, WorldConfig } from './config';
-import type { ColonistId, Skills, Vec2 } from './entities';
+import type { ColonistId, ItemId, Skills, Vec2 } from './entities';
 import type { SimEvent } from './events';
 import type { RleLayer, SaveFile } from './save';
 import type { NavCache, WorldState } from './state';
@@ -29,6 +32,9 @@ export interface WorldApi {
    * computed, storageFreshness {}, nextEventSeq 1, eventLog [], powerGrid = computePowerGrid(map, build, power),
    * climate = { weather: { rain: null, anomaly: null }, roomTemps } with every indoor room at the tick-0 outdoor
    * temperature (TMP-26 inheritRoomTemperatures(rooms, {}, rooms, outdoor)).
+   * W2-2: storage = config.world.startingStorage (preservedMeal 15 included), needsById = createNeedsState() per
+   * colonist, foodPolicyById {}, rationOverride { mode: 'none' }, cropsByTile {}, berryRegrowByTile {},
+   * billsByBuildingId {}, nextBillSeq 1, stockpileHaul { lastTick: null, lastTickByKind: {} }.
    */
   createWorld(seed: number, config: SimConfig): WorldState;
 
@@ -77,14 +83,17 @@ export interface WorldApi {
     config: SimConfig,
   ): WorldState;
 
-  /** WLD-21. New id "c" + nextColonistSeq; lifeById 'active'; default priorities; no job/carry; empty path. */
+  /**
+   * WLD-21. New id "c" + nextColonistSeq; lifeById 'active'; default priorities; no job/carry; empty path;
+   * W2-2: needsById = createNeedsState() (no foodPolicyById entry = default policy).
+   */
   spawnColonist(
     world: WorldState,
     spec: ColonistSpawnSpec,
     config: SimConfig,
   ): { readonly world: WorldState; readonly colonistId: ColonistId };
 
-  /** WLD-21 + WLD-51. Unknown id => world unchanged. */
+  /** WLD-21 + WLD-51. Unknown id => world unchanged. W2-2: also deletes needsById / foodPolicyById entries. */
   removeColonist(world: WorldState, colonistId: ColonistId): WorldState;
 
   /** Tile index of floor(x), floor(y) (WLD-22). */
@@ -127,7 +136,7 @@ export interface WorldApi {
   fillSaveDefaults<T extends object>(value: Readonly<Record<string, unknown>>, defaults: T): Record<string, unknown> & T;
 
   /**
-   * WLD-81 / WLD-85. `{ schemaVersion: 5, world }` where `world` is the input minus `nav`, `powerGrid`, `map.roomIdByTile`,
+   * WLD-81 / WLD-85. `{ schemaVersion: CURRENT_SCHEMA_VERSION, world }` where `world` is the input minus `nav`, `powerGrid`, `map.roomIdByTile`,
    * `map.rooms` and `map.buildingIdByTile`, with `map.terrain` / `map.objects` as `encodeRle(...)` and each
    * `map.structures[layer]` (wire included) as a sparse record (non-null cells only, keys ascending). Every other
    * field and value is unchanged (`seed`, dirtyFlags, buildingsById, zonesById, eventLog included). Pure.
@@ -156,6 +165,14 @@ export interface WorldApi {
    *   through fillSaveDefaults; `world.eventLog` (absent -> []) must be an array (else invalidSave) and loses every
    *   entry whose `kind` is in EVENT_LOG_EXCLUDED_KINDS (order kept). Power state needs no step (missing building
    *   slots read as PowerSlots defaults).
+   * - v5 -> v6 (WLD-86, W2-2): `world.colonistIds`, `world.healthById` and `world.jobById` must be an array / plain
+   *   objects (else invalidSave); world defaults needsById {}, foodPolicyById {}, rationOverride { mode: 'none' },
+   *   cropsByTile {}, berryRegrowByTile {}, billsByBuildingId {}, nextBillSeq 1,
+   *   stockpileHaul { lastTick: null, lastTickByKind: {} }; then every id of colonistIds without a needsById entry gets
+   *   createNeedsState(); every healthById value gets malnutrition 0 / exhaustion 0 when absent; every non-null job of
+   *   kind 'deliver' / 'refuel' gets source { kind: 'storage' } and every 'haul' job destination { kind: 'storage' } +
+   *   slotKey null when absent. Storage is NOT topped up (no starting food for old saves). The `food` PRNG stream is
+   *   filled by the WLD-84 post-chain rule. Every fill goes through fillSaveDefaults (existing values kept).
    * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
    * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
    * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
@@ -179,4 +196,69 @@ export interface WorldApi {
    * the same errors as `migrateSave` and `decodeRle`.
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
+}
+
+// ---------------------------------------------------------------------------
+// W2-2 needs / food / stockpile world queries (WLD-100~112). A separate interface so the existing WorldApi conformance
+// check keeps compiling until phase 2 implements them; `index.ts` re-exports the implementations.
+// ---------------------------------------------------------------------------
+
+/** WLD-100 derived supply claims (never stored). */
+export interface SupplyClaims {
+  /**
+   * Units of each kind claimed from the hatch storage: deliver / refuel / unload in 'toStorage', eat in 'travel'
+   * (1 unit), cook ingredients not yet fetched, and (W2-1 memo) every repair job's config.power.repair.cost (any stage,
+   * consumed at completion).
+   */
+  readonly storage: Readonly<Partial<Record<ItemKindId, number>>>;
+  /** Units claimed from each ground stack (same job stages with `source.kind === 'item'`). */
+  readonly items: Readonly<Record<ItemId, number>>;
+}
+
+/** WLD-101 what a colonist is doing for the needs burn this tick. */
+export interface ColonistActivity {
+  readonly activity: NeedsActivity;
+  /** 'bed' / 'floor' iff activity === 'sleep', else null. */
+  readonly sleepSurface: SleepSurface | null;
+}
+
+/** FOOD-41 spoilage conditions of a tile. */
+export interface TileFoodClimate {
+  /** roomTemps[room] for a tile of an indoor room, else the outdoor temperature at world.tick. */
+  readonly tempC: number;
+  /** 'shelter' for map.hatchIndex storage is decided by the caller; here: 'roofed' when the tile has a roof, else 'outdoor'. */
+  readonly exposure: FoodExposure;
+}
+
+export interface NeedsFoodWorldApi {
+  /**
+   * NDS-20 / ORD-51: getEffectiveFoodPolicy(foodPolicyById[id] ?? config.needs.defaultPolicy, world.rationOverride).
+   */
+  getColonistFoodPolicy(world: WorldState, colonistId: ColonistId, config: SimConfig): FoodPolicy;
+
+  /**
+   * WLD-101, first match: unknown or dead -> null; incapacitated -> sleep / floor (collapsed); job 'sleep' in stage
+   * 'sleep' -> sleep / (bedId !== null ? 'bed' : 'floor'); job 'eat' in stage 'eat' -> eat (even while holding the unit
+   * it eats, WLD-106); carrying a stack -> 'haul'; a non-empty movement path ->
+   * 'move'; no job -> 'idle'; otherwise by job kind (work stage): harvest -> designationWork[designation].activity,
+   * build -> 'construct', repair -> 'repair', sow / harvestCrop -> 'plant', cook -> 'cook', eat -> 'eat',
+   * deliver / haul / unload / refuel -> 'haul', sleep (travel, arrived) / move -> 'idle'.
+   */
+  getColonistActivity(world: WorldState, colonistId: ColonistId, config: SimConfig): ColonistActivity | null;
+
+  /** WLD-100 derived claims of every job (colonistIds order). */
+  getSupplyClaims(world: WorldState, config: SimConfig): SupplyClaims;
+
+  /**
+   * WLD-102 effective priority rank of a ground item where it lies: the stockpile zone of its tile accepts its kind
+   * (allowedCategories has its category and deniedItems does not list it) -> priorityRank[zone.priority]; refused by
+   * that zone's filter (OQ-126 보완 ①) or not on a stockpile tile -> 0. Unknown item -> 0.
+   */
+  getStoredPriority(world: WorldState, itemId: ItemId, config: SimConfig): number;
+
+  /** WLD-102 hatch virtual slots in use: Σ over kinds with storage[kind] > 0 of ceil(storage[kind] / maxStack). */
+  getHatchSlotsUsed(world: WorldState, config: SimConfig): number;
+
+  /** FOOD-41 temperature + exposure of a tile (see TileFoodClimate). */
+  getTileFoodClimate(world: WorldState, tile: TileIndex, config: SimConfig): TileFoodClimate;
 }

@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `HLT` |
-| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30)** — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `312`, `313`, `404`) |
+| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30)** + **W2-2 개정 (2026-12-03)**: 굶주림·탈진(`HLT-28`, 디렉터 W2-2 지시 `[F]`)·포만 혈액 회복 배율(`HLT-15`) 추가 — 1단계 계약·테스트, 구현은 2단계 — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `312`, `313`, `404`) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-4 (건강), 2-2 (특성: 강인함·광전사), 4-2-5 (단일 피해 공식), 1 (패배 조건) |
 | 코드 | `src/sim/health/` (`types.ts` 계약, `health.ts` 구현, `health.test.ts` 44개), 설정 `src/data/healthConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-001`](OPEN_QUESTIONS.md#oq-001)~[`OQ-009`](OPEN_QUESTIONS.md#oq-009), [`OQ-013`](OPEN_QUESTIONS.md#oq-013)~[`OQ-015`](OPEN_QUESTIONS.md#oq-015), [`OQ-019`](OPEN_QUESTIONS.md#oq-019) / 잔여: [`OQ-101`](OPEN_QUESTIONS.md#oq-101), [`OQ-302`](OPEN_QUESTIONS.md#oq-302), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-313`](OPEN_QUESTIONS.md#oq-313), [`OQ-404`](OPEN_QUESTIONS.md#oq-404) |
@@ -103,9 +103,9 @@
   - 출처: `GDD §2-4` · 상태: 구현
 - **`HLT-14` 지혈** — 지혈하면 `bleedingTended = true`, 출혈 속도 0. 이후 유효 피해가 들어오면 다시 출혈한다(`HLT-03`).
   - 출처: `GDD §2-4`, `해석(PR #1)` · 상태: 구현 `tendWounds`. 지혈에 걸리는 시간·지혈팩(1.5실시간초(1×))은 `AI`·`CMB` 소관
-- **`HLT-15` 혈액 자연 회복** — 출혈 속도가 0이면(지혈됨 또는 상처 없음) `혈액 손실 −= 자연 회복량 × (침대면 침대 배율) × h`, 0에서 클램프. `[T 50 (범위 미정)]`, 침대 `[T 2 (범위 미정)]` 유지.
+- **`HLT-15` 혈액 자연 회복** — 출혈 속도가 0이면(지혈됨 또는 상처 없음) `혈액 손실 −= 자연 회복량 × (침대면 침대 배율) × h`, 0에서 클램프. `[T 50 (범위 미정)]`, 침대 `[T 2 (범위 미정)]` 유지. **W2-2:** 환경 `recoveryMultiplier`(없으면 1)를 곱한다 — 포만(well-fed) 버프 `[F ×1.25]`(`NDS-30`, 월드가 `getNeedsEffects().bloodRecoveryMultiplier`를 넘김). 침대 배율과 곱으로 쌓인다. 월드는 침대에서 자는 동안 `inBed = true`(`WLD-107`).
   - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-015`(2026-11-30 확정) · 상태: 구현
-  - 특식 정책의 "부상(HP·혈액) 회복 속도 +25%"(GDD §3-4)는 미구현 → `OQ-313`
+  - 특식 정책의 "부상(HP·혈액) 회복 속도 +25%"(GDD §3-4): **혈액 회복은 W2-2에서 포만 버프로 반영**(`recoveryMultiplier`, 디렉터 W2-2 지시). 부위 HP 회복은 규칙 자체가 없어 여전히 `OQ-313`
 
 #### 온도 질환
 
@@ -114,13 +114,13 @@
 
 #### 판정·보고
 
-- **`HLT-17` 사망 판정** — 사망 원인: 머리 파괴 · 몸통 파괴 · 출혈 100% · 저체온증 100% · 열사병 100% 중 하나 이상. 성립하는 원인을 **모두** 아래 고정 순서로 보고한다: `headDestroyed → torsoDestroyed → bloodLoss → hypothermia → heatstroke`.
+- **`HLT-17` 사망 판정** — 사망 원인: 머리 파괴 · 몸통 파괴 · 출혈 100% · 저체온증 100% · 열사병 100% 중 하나 이상. 성립하는 원인을 **모두** 아래 고정 순서로 보고한다: `headDestroyed → torsoDestroyed → bloodLoss → hypothermia → heatstroke`. **W2-2:** 영양실조 `≥ needs.starvationLethal [F 1]`이면 사망 원인 `starvation`(열사병 다음 순서, `HLT-28`).
   - 출처: `GDD §2-4`, `해석(PR #1)` · 상태: 구현
-- **`HLT-18` 행동불능 판정** — 살아 있고 다음 중 하나 이상이면 행동불능: 다리 파괴 · 혈액 손실 70% 이상 · 통증 쇼크(억제되지 않은 극심 통증). 원인 보고 순서: `legDestroyed → bloodLoss → painShock`. **사망하면 행동불능은 항상 `false`, 원인 목록은 비어 있다.**
+- **`HLT-18` 행동불능 판정** — 살아 있고 다음 중 하나 이상이면 행동불능: 다리 파괴 · 혈액 손실 70% 이상 · 통증 쇼크(억제되지 않은 극심 통증). 원인 보고 순서: `legDestroyed → bloodLoss → painShock`. **사망하면 행동불능은 항상 `false`, 원인 목록은 비어 있다.** **W2-2:** 영양실조 `≥ starvationIncapacitation [F 0.85]` → `starvation`, 탈진 `≥ exhaustionIncapacitation [F 1]` → `exhaustion`(통증 쇼크 다음 순서로 덧붙임, `HLT-28`).
   - 출처: `GDD §2-4`, `해석(PR #1)` · 상태: 구현
 - **`HLT-19` 광전사 통증 완전 무시** — `berserker` 특성은 **전투 중**과 **전투 종료 후 유예 시간(`[T 1.5 (1~2)]` 게임시간) 미만(<)** 동안 **통증 쇼크(극심)뿐 아니라 중등도 통증 −10% 페널티까지 통증을 완전히 무시**한다. **사냥 중에는 유예 시간 안이어도 적용하지 않는다.** 통증 단계(`painLevel`)는 그대로 보고하고, 부위 손상에 의한 기능 저하(`capacities`)와 다른 행동불능 원인(다리 파괴·출혈)은 그대로 유지한다.
   - 출처: `GDD §2-2`, `§2-4`, `OQ-013`·`OQ-014`(2026-11-30 확정) · 상태: 구현 (`painShockSuppressed` = 통증 완전 무시: 통증 쇼크 + 중등도 페널티 모두 무시)
-- **`HLT-20` 시간 진행 범위** — 사망 상태이거나 `h ≤ 0`이면 상태 불변. 시간 진행은 혈액 손실만 바꾸며 부위 HP와 질환 진행도는 바꾸지 않는다.
+- **`HLT-20` 시간 진행 범위** — 사망 상태이거나 `h ≤ 0`이면 상태 불변. 시간 진행은 혈액 손실만 바꾸며 부위 HP와 질환 진행도는 바꾸지 않는다. **W2-2:** 욕구 진행도(`malnutrition`·`exhaustion`)도 시간 진행으로 바뀌지 않는다(누적·회복은 `NDS-40`~`43`, 월드가 기록).
   - 출처: `해석(PR #1)` · 상태: 구현 `advanceHealth`
 
 #### 확장 규칙 (v0.9 동기화 완료) 및 잔여 미결
@@ -137,6 +137,11 @@
   - 출처: `GDD §2-4`, `OQ-007`(2026-11-30 확정) · 상태: **확정 (4주차 전 구현)**
 - **`HLT-27` 부위 HP 회복·치료** — GDD는 의학 스킬·치료 3단계(맨손→약초→의약품)·특식 회복 +25%를 언급하지만 부위 HP 회복 규칙 자체가 없다.
   - 출처: `GDD §2-1`, `§3-1`, `§3-4` · `⚠ 미결 → OQ-313`
+
+#### 욕구 연동 (W2-2)
+
+- **`HLT-28` 굶주림 · 탈진** — 건강 상태에 욕구 진행도 2개를 둔다: `malnutrition`(영양실조)·`exhaustion`(탈진), 각 `0..1`, 생성 시 0. 누적·회복은 욕구 도메인(`NDS-40`~`43`)이 계산하고 월드가 매 틱 기록한다(`WLD-111`) — 건강은 **판정만** 한다(도메인 분리). 판정(경계 포함): 영양실조 `≥ 0.85` → 행동불능 `starvation`, `≥ 1` → 사망 `starvation` / 탈진 `≥ 1` → 행동불능 `exhaustion`(**정착민은 탈진으로 죽지 않는다**). 원인 보고 순서: 사망 = `HLT-17` 순서 뒤에 `starvation`, 행동불능 = `legDestroyed · bloodLoss · painShock · starvation · exhaustion`. 적(`HLT-21`)은 행동불능 조건이 곧 사망이므로 `starvation`·`exhaustion`이 사망 원인 목록에 같은 순서로 덧붙는다. 월드 이벤트 원인 키: 굶주림 쓰러짐·사망 = `food`, 탈진 쓰러짐 = `injury`(`WLD-13`).
+  - 출처: 디렉터 W2-2 지시(영양실조 85% 쓰러짐·100% 사망, 탈진 12h → 행동불능), `해석(W2-2)`(원인 순서·적 규칙 확장·원인 키) · 상태: 구현 (`evaluateHealth`, `createHealthState`)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -229,6 +234,9 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 중장 약탈자 5부위 배율 | `[T 2.5]` (`OQ-009` 확정) | HP·통증 임계 ×2.5 | 2.5 | 배율 | `enemyScaling.heavyRaider` |
 | 부랑 변형 퇴각 임계 비율 | `[F]` (`OQ-009` 확정) | 쓰러짐 임계치의 60% 도달 (잔여 여유 40% 이하) | 0.6 | 비율 | `enemyRetreat.vagrancyThresholdRatio` |
 | 기계 손상 단계 (누적) | `[F]` (`OQ-007` 확정) | 내구도 ≤50% 이동 −20% / ≤25% 이동 −20% + 명중 −20% | *(4주차 전 추가)* | 비율 | `machine.damageStages` |
+| 굶주림 행동불능 / 사망 (W2-2) | `[F]` (디렉터 W2-2) | 영양실조 85% / 100% | 0.85 / 1 | 비율 | `needs.starvationIncapacitation` / `needs.starvationLethal` |
+| 탈진 행동불능 (W2-2) | `[F]` (디렉터 W2-2) | 탈진 100% (사망 없음) | 1 | 비율 | `needs.exhaustionIncapacitation` |
+| 포만 혈액 회복 배율 (W2-2) | `[F]` (디렉터 W2-2) | ×1.25 | `needsConfig.wellFed.bloodRecoveryMultiplier` | 배율 | 환경 `recoveryMultiplier` |
 
 구조 값(수치 아님, `[F]`): 부위 파괴 효과(머리·몸통 사망 / 눈·팔·다리 영구 결손 / 다리 행동불능), 기능 연결(눈→시야, 머리→의식, 팔→조작, 다리→이동). config 스펙 테스트에서 고정됨.
 
@@ -309,6 +317,10 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | `HLT-21` | `vagrant raider retreat (HLT-21)` › `retreats once blood loss reaches 60% of the incapacitation threshold (inclusive)` | ✅ |
 | `HLT-21` | `vagrant raider retreat (HLT-21)` › `either condition alone is enough; uses the thresholds of the given (scaled) config` | ✅ |
 | `HLT-21` | `vagrant raider retreat (HLT-21)` › `does not mutate the input state` | ✅ |
+| `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › `[F] config: starvation incapacitates at 0.85 and kills at 1; exhaustion incapacitates at 1` | ✅ (config) |
+| `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › `createHealthState: malnutrition 0, exhaustion 0` | ✅ (1단계 계약 스텁) |
+| `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › 영양실조 행동불능 경계 · 사망 순서 · 탈진 행동불능 · 적 확장 · 시간 불변 (5건) | ✅ 커버 (W2-2) |
+| `HLT-15` | `HLT-28 starvation / exhaustion (W2-2)` › `HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks` | ✅ 커버 (W2-2) |
 | `HLT-26` | — | ❌ 미구현 (확정됨 · 4주차 전 구현) |
 | `HLT-27` | — | ⚠ 미결 (`OQ-313`, 결정 전 테스트 보류) |
 

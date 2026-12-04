@@ -2,6 +2,7 @@ import { computeBuildingIdByTile, computeRooms } from '../map';
 import type { MapObjectId, MapState, StructureKind, StructureLayer, TerrainId } from '../map/types';
 import { STRUCTURE_LAYERS } from '../map/types';
 import { computePowerGrid } from '../power';
+import { createNeedsState } from '../needs';
 import { createRngStreams } from '../rng';
 import { buildNav } from './create';
 import type { RleLayer, SaveFile, SavedWorld, SimConfig, SimEventKind, SparseLayer, WorldState } from './types';
@@ -334,12 +335,72 @@ function migrateV4ToV5(raw: Record<string, unknown>): Record<string, unknown> {
   return { ...raw, schemaVersion: 5, world: { ...savedWorld, eventLog: keptLog } };
 }
 
+/** WLD-86 v5 -> v6: defaults for needs / food / stockpiles, health need severities, job supply fields (W2-2). */
+function migrateV5ToV6(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const colonistIds = world.colonistIds;
+  const healthById = world.healthById;
+  const jobById = world.jobById;
+  if (!Array.isArray(colonistIds) || !isPlainObject(healthById) || !isPlainObject(jobById)) {
+    throw new Error('invalidSave');
+  }
+
+  const filled = fillSaveDefaults(world, {
+    needsById: {},
+    foodPolicyById: {},
+    rationOverride: { mode: 'none' },
+    cropsByTile: {},
+    berryRegrowByTile: {},
+    billsByBuildingId: {},
+    nextBillSeq: 1,
+    stockpileHaul: { lastTick: null, lastTickByKind: {} },
+  });
+
+  // Every colonist gets a needs entry (a present one is kept as is).
+  const presentNeeds = isPlainObject(filled.needsById) ? filled.needsById : {};
+  const needsById: Record<string, unknown> = { ...presentNeeds };
+  for (const colonistId of colonistIds) {
+    if (typeof colonistId !== 'string') continue;
+    if (needsById[colonistId] === undefined) needsById[colonistId] = createNeedsState();
+  }
+
+  const migratedHealth = mapRecord(healthById, (health) =>
+    isPlainObject(health) ? fillSaveDefaults(health, { malnutrition: 0, exhaustion: 0 }) : health,
+  );
+
+  // 'deliver' / 'refuel' pick up from storage and 'haul' goes to storage in v5 (WLD-100 / WLD-103).
+  const migratedJobs = mapRecord(jobById, (job) => {
+    if (!isPlainObject(job)) return job;
+    if (job.kind === 'deliver' || job.kind === 'refuel') {
+      return fillSaveDefaults(job, { source: { kind: 'storage' } });
+    }
+    if (job.kind === 'haul') {
+      return fillSaveDefaults(job, { destination: { kind: 'storage' }, slotKey: null });
+    }
+    return job;
+  });
+
+  return {
+    ...raw,
+    schemaVersion: 6,
+    world: {
+      ...filled,
+      needsById,
+      healthById: migratedHealth,
+      jobById: migratedJobs,
+    },
+  };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
   3: migrateV3ToV4,
   4: migrateV4ToV5,
+  5: migrateV5ToV6,
 };
 
 /** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate and fill missing streams. */

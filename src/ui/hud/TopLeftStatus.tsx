@@ -7,6 +7,7 @@ import type { SimConfig, WorldState } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
 import { formatClock, formatTemplate } from '../hudModel';
+import { foodIndicator } from '../needsFood';
 import { powerIndicator, tempIndicator } from '../powerTemp';
 import type { IconId } from '../types';
 import { Tooltip } from './Tooltip';
@@ -31,11 +32,13 @@ export function TopLeftStatus(props: {
   readonly config: SimConfig;
   readonly onTempToggle: () => void;
   readonly onPowerToggle: () => void;
+  readonly onFoodToggle: () => void;
   readonly onPreview: (lens: LensId | null) => void;
 }): React.JSX.Element {
   const time = getGameTime(props.world.tick, props.host);
   const temp = tempIndicator(props.world, props.config);
   const power = powerIndicator(props.world, props.config);
+  const food = foodIndicator(props.world, props.config, props.view);
   const weatherIcon = WEATHER_ICONS[temp.weather] ?? null;
   const bandClass = temp.band === 'cold' ? ' temp-cold' : temp.band === 'hot' ? ' temp-hot' : '';
 
@@ -68,6 +71,19 @@ export function TopLeftStatus(props: {
     },
     () => {
       setShowPowerTip(false);
+      props.onPreview(null);
+    },
+  );
+
+  const [showFoodTip, setShowFoodTip] = useState(false);
+  const { consumeLongPress: consumeFoodLongPress, ...foodPress } = useLongPress(
+    props.view.longPressMs,
+    () => {
+      setShowFoodTip(true);
+      props.onPreview('zone');
+    },
+    () => {
+      setShowFoodTip(false);
       props.onPreview(null);
     },
   );
@@ -139,6 +155,22 @@ export function TopLeftStatus(props: {
               anchor="bottom-start"
             />
           ) : null}
+        </div>
+        <span className="status-sep" aria-hidden="true" />
+        <div className="status-temp" {...foodPress}>
+          <Icon id="food" size={14} />
+          <span className={`status-value level-${food.level}`}>{food.days ?? '—'}</span>
+          <button
+            type="button"
+            data-hud-button="true"
+            aria-label={KO.hudButtons.statusFood.tip}
+            onClick={() => {
+              if (consumeFoodLongPress()) return;
+              props.onFoodToggle();
+            }}
+            className="status-hit"
+          />
+          {showFoodTip ? <Tooltip text={KO.hudButtons.statusFood.tip} anchor="bottom-start" /> : null}
         </div>
       </div>
     </>

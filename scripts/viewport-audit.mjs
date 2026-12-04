@@ -13,8 +13,10 @@
  * (--safe-top/right/bottom/left, which default to env(safe-area-inset-*)) are overridden with the landscape
  * iPhone insets confirmed on device for OQ-117 (2026-12-02: left/right 59 px, bottom 21 px).
  *
- * Per viewport x inset mode x HUD state (view / colonist sheet / lens bar / build + 2-step selection / command /
- * object sheet / hub save page / hub developer page):
+ * Per viewport x inset mode x HUD state (view / colonist sheet with the W2-2 needs block / lens bar / power / temp / zone
+ * lens / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
+ * W2-2 [구역 ▸] tools + zone selection / stockpile and growing zone sheets (half, full) / command / hub save page / hub
+ * developer page):
  *   1) smallest field HUD touch target ([data-hud-button]) — its hit box (the button element, not the drawn icon /
  *      frame; ARCH-15 / UX-03 / UX-16) must be >= 44x44 px; roster portraits (inside .hud-roster) may narrow to
  *      >= 36 px wide x 44 px tall for the dense 8-colonist roster (2026-12-02 decision 12)
@@ -42,6 +44,9 @@
  *   - W2-1: lens toggles (power / temp, after the presets) light one lens at a time and close the bar; the [설비]
  *     tray button opens the facility catalog half-sheet; picking a living / temp facility auto-lights the temp lens
  *     and placing it shows [회전]
+ *   - W2-2: [구역 ▸] switches the build tray to the zone tools (structure tools hidden) and back; a pending selection
+ *     hides the category buttons and [되돌리기]; painted stockpile / growing zones open their zone sheets on tap; the
+ *     food indicator's long-press tooltip shows and its tap toggles the zone lens (UX-02 / UX-04 / UX-07 / UX-10)
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
  *   - tapping a natural object (view state, nothing selected) opens the object sheet; its verb designates and closes it
  *   - rotate hint: shown for a coarse-pointer portrait phone, never for a fine-pointer portrait desktop window
@@ -238,6 +243,11 @@ const SEL = {
   facility: '.tool-tray .tool-facility',
   rotate: '.tool-tray .tool-rotate',
   facilitySheet: '[data-sheet="facility"]',
+  lensZone: '.hud-lens-bar [data-hud-button] >> nth=5',
+  food: '.hud-top-left-row2 [data-hud-button] >> nth=1',
+  zones: '.tool-tray .tool-zones',
+  zoneTools: '.tool-tray .tool-zone',
+  zoneSheet: '[data-sheet="target"][data-target-kind="zone"]',
 };
 
 async function newPage(browser, vp, options = {}) {
@@ -337,6 +347,50 @@ async function openObjectSheet(page) {
   return { found: false };
 }
 
+/** Presses ESC until no tray, sheet or lens bar is open (the view state). */
+async function toViewState(page) {
+  for (let i = 0; i < 6; i++) {
+    const open = (await count(page, '.tool-tray')) + (await count(page, SEL.targetSheet)) + (await count(page, '.hud-lens-bar'));
+    if (open === 0) return;
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(120);
+  }
+}
+
+/** Clicks the [확정] button when it is enabled (some painted tiles are valid); reports whether it did. */
+async function confirmIfValid(page) {
+  const confirm = page.locator(SEL.confirm).first();
+  if ((await confirm.count()) === 0 || !(await confirm.isEnabled())) return false;
+  await confirm.click();
+  await page.waitForTimeout(250);
+  return true;
+}
+
+/** Taps around `p` (view state) until a zone sheet opens; other sheets are closed again. */
+async function openZoneSheet(page, p) {
+  for (const [dx, dy] of [[0, 0], [-12, 0], [12, 0], [0, -12], [0, 12], [-24, 0], [24, 0]]) {
+    await page.mouse.click(p.x + dx, p.y + dy);
+    await page.waitForTimeout(150);
+    if ((await count(page, SEL.zoneSheet)) > 0) return true;
+    if ((await count(page, SEL.targetSheet)) > 0) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(120);
+    }
+  }
+  return false;
+}
+
+/** W2-2 zone rectangles (canvas fractions): soil west of the hatch on seed 1, clear of the HUD at both viewports. */
+const ZONE_RECTS = {
+  stockpile: [0.22, 0.42, 0.32, 0.56],
+  growing: [0.22, 0.62, 0.32, 0.74],
+};
+const rectPoints = (box, [x0, y0, x1, y1]) => [
+  { x: box.x + box.width * x0, y: box.y + box.height * y0 },
+  { x: box.x + box.width * x1, y: box.y + box.height * y1 },
+];
+const midpoint = ([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
 // ---------------------------------------------------------------------------
 // States
 // ---------------------------------------------------------------------------
@@ -390,6 +444,16 @@ async function measureStates(browser, vp, insets, scale) {
   await page.waitForTimeout(150);
   await page.locator(SEL.lensTemp).click(); // toggle off
   await page.waitForTimeout(150);
+  // W2-2 zone lens (UX-04 / P1a-01): the third lens toggle.
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lensZone).click();
+  await page.waitForTimeout(250);
+  await snap('lens-zone', true);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lensZone).click(); // toggle off
+  await page.waitForTimeout(150);
   // Object sheet.
   const obj = await openObjectSheet(page);
   if (obj.found) await snap('object-sheet', true);
@@ -406,9 +470,14 @@ async function measureStates(browser, vp, insets, scale) {
   );
   await page.waitForTimeout(300);
   await snap('build-selection', true);
+  // W2-2: confirm the walls -> the widest build tray (structure tools + [구역 ▸] + [설비] + [되돌리기]).
+  const wallsPlaced = await confirmIfValid(page);
+  if (wallsPlaced) await snap('build-undo', true);
+  else {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+  }
   // W2-1 facility catalog half-sheet (UX-07) and a cooler placement with [회전] + embedded sides.
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(150);
   await page.locator(SEL.facility).click();
   await page.waitForSelector(SEL.facilitySheet);
   await page.waitForTimeout(250);
@@ -421,6 +490,41 @@ async function measureStates(browser, vp, insets, scale) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
+  // W2-2 [구역 ▸] category (UX-07 / P1a-03) and the stockpile / growing zone sheets (UX-10 / P1a-04). Paused, so no
+  // colonist walks onto a zone before it is tapped.
+  await page.locator(SEL.pause).click();
+  await page.waitForTimeout(120);
+  await toViewState(page);
+  await page.locator(SEL.build).click();
+  await page.waitForTimeout(200);
+  await page.locator(SEL.zones).click(); // selects the first zone tool (stockpile)
+  await page.waitForTimeout(250);
+  await snap('zone-tools', true);
+  const stockpileRect = rectPoints(box, ZONE_RECTS.stockpile);
+  await mouseDrag(page, stockpileRect[0], stockpileRect[1]);
+  await page.waitForTimeout(300);
+  await snap('zone-selection', true);
+  const zones = { stockpilePainted: await confirmIfValid(page) };
+  await page.locator(SEL.zoneTools).nth(1).click(); // growing
+  await page.waitForTimeout(200);
+  const growingRect = rectPoints(box, ZONE_RECTS.growing);
+  await mouseDrag(page, growingRect[0], growingRect[1]);
+  await page.waitForTimeout(300);
+  zones.growingPainted = await confirmIfValid(page);
+  await toViewState(page);
+  for (const [name, rect] of [['stockpile', stockpileRect], ['growing', growingRect]]) {
+    zones[`${name}Sheet`] = await openZoneSheet(page, midpoint(rect));
+    if (!zones[`${name}Sheet`]) continue;
+    await snap(`${name}-sheet`, true);
+    const zoneExpand = page.locator(`${SEL.zoneSheet} button`).first();
+    await zoneExpand.click();
+    await page.waitForTimeout(200);
+    await snap(`${name}-sheet-full`, true);
+    await toViewState(page);
+  }
+  zones.pass = zones.stockpilePainted && zones.growingPainted && zones.stockpileSheet && zones.growingSheet;
+  await page.locator(SEL.pause).click();
+  await page.waitForTimeout(120);
   // Command mode.
   await page.locator(SEL.command).click();
   await page.waitForTimeout(250);
@@ -441,7 +545,7 @@ async function measureStates(browser, vp, insets, scale) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   await context.close();
-  return { states, objectSheet: obj };
+  return { states, objectSheet: obj, zones };
 }
 
 function judge(s) {
@@ -476,6 +580,7 @@ async function interactionChecks(browser, vp) {
     pause: await longPressTooltip(page, page.locator(SEL.pause)),
     speed: await longPressTooltip(page, page.locator(SEL.speed)),
     build: await longPressTooltip(page, page.locator(SEL.build)),
+    food: await longPressTooltip(page, page.locator(SEL.food)),
   };
   await page.locator(SEL.lens).click();
   await page.waitForTimeout(150);
@@ -648,6 +753,62 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(150);
   out.facilityFlow = { catalogOpen, catalogClosed, rotateShown, autoTempLens, pass: catalogOpen && catalogClosed && rotateShown && autoTempLens };
 
+  // W2-2 food indicator (UX-02 / UX-04): a tap toggles the zone lens on and off.
+  await page.locator(SEL.food).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const foodLensOn = await pressed(page, SEL.lensZone);
+  await page.keyboard.press('Escape'); // closes the lens bar only
+  await page.waitForTimeout(150);
+  await page.locator(SEL.food).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const foodLensOff = !(await pressed(page, SEL.lensZone));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  out.foodIndicator = { foodLensOn, foodLensOff, pass: foodLensOn && foodLensOff };
+
+  // W2-2 [구역 ▸] (UX-07): the 3 zone tools replace the 5 structure tools, the zone lens lights, a pending selection hides the
+  // category buttons, and [구역 ▸] again returns to the structure tools.
+  await toViewState(page);
+  await page.locator(SEL.build).click();
+  await page.waitForTimeout(200);
+  const structureTools = await count(page, '.tool-tray [data-hud-button]');
+  await page.locator(SEL.zones).click();
+  await page.waitForTimeout(200);
+  const zoneToolCount = await count(page, SEL.zoneTools);
+  const trayInZones = await count(page, '.tool-tray [data-hud-button]');
+  const zonesActive = await pressed(page, SEL.zones);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  const autoZoneLens = await pressed(page, SEL.lensZone);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  const zbox = await canvasBox(page);
+  const zrect = rectPoints(zbox, ZONE_RECTS.stockpile);
+  await mouseDrag(page, zrect[0], zrect[1]);
+  await page.waitForTimeout(250);
+  const pendingHidesCategories =
+    (await count(page, SEL.confirm)) > 0 && (await count(page, SEL.zones)) === 0 && (await count(page, SEL.facility)) === 0;
+  if ((await count(page, SEL.clear)) > 0) await page.locator(SEL.clear).first().click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.zones).click();
+  await page.waitForTimeout(200);
+  const backToStructure = (await count(page, SEL.zoneTools)) === 0 && (await count(page, '.tool-tray [data-hud-button]')) === structureTools;
+  await toViewState(page);
+  out.zoneTray = {
+    structureTools,
+    zoneToolCount,
+    trayInZones,
+    zonesActive,
+    autoZoneLens,
+    pendingHidesCategories,
+    backToStructure,
+    pass: zoneToolCount === 3 && trayInZones === structureTools - 2 && zonesActive && autoZoneLens && pendingHidesCategories && backToStructure,
+  };
+
   // Speed gear 1 -> 3 -> 6 -> 12 -> 1 and its tooltip text; speed tap while paused keeps the pause (OQ-114).
   const speedLabels = [await label(page, SEL.speed)];
   for (let i = 0; i < 4; i++) {
@@ -741,8 +902,9 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(200);
   out.roster.followStoppedByPan = !(((await portrait.getAttribute('class')) ?? '').includes('following'));
   out.roster.pass = out.roster.pass && out.roster.followStoppedByPan;
-  // Simple right click closes the sheet (one ESC level).
-  await page.mouse.click(centre.x + 120, centre.y + 60, { button: 'right' });
+  // Simple right click closes the sheet (one ESC level). Clicked above the centre: at 780x360 the colonist half sheet
+  // with the W2-2 needs block reaches its 112px cap and covers centre + 60.
+  await page.mouse.click(centre.x + 120, centre.y - 60, { button: 'right' });
   await page.waitForTimeout(200);
   out.rightClickDeselect = { sheetAfter: await count(page, SEL.targetSheet) };
   out.rightClickDeselect.pass = out.roster.sheetAfterDouble > 0 && out.rightClickDeselect.sheetAfter === 0;
@@ -788,6 +950,8 @@ async function interactionChecks(browser, vp) {
     out.lensPresets,
     out.lensToggles,
     out.facilityFlow,
+    out.foodIndicator,
+    out.zoneTray,
     out.speedGear,
     out.hub,
     out.roster,
@@ -822,12 +986,17 @@ const browser = await chromium.launch();
 const report = [];
 const interactions = [];
 const objectSheets = [];
+const zoneFlows = [];
 let failed = false;
 for (const vp of VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
-      const { states, objectSheet } = await measureStates(browser, vp, insets, scale);
+      const { states, objectSheet, zones } = await measureStates(browser, vp, insets, scale);
       if (scale === 1) objectSheets.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...objectSheet });
+      if (scale === 1) {
+        zoneFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...zones });
+        if (!zones.pass) failed = true;
+      }
       for (const s of states) {
         s.pass = judge(s);
         if (!s.pass) failed = true;
@@ -854,6 +1023,7 @@ console.log(
       heroLabels: HERO_LABELS,
       results: report,
       objectSheets,
+      zoneFlows,
       interactions,
       rotate,
     },

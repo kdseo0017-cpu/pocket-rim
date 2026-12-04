@@ -1,9 +1,11 @@
 import type { SimConfig, WorldConfig } from '../sim/world/types';
 import { BUILD_CONFIG } from './buildConfig';
+import { FOOD_CONFIG } from './foodConfig';
 import { HEALTH_CONFIG } from './healthConfig';
 import { ITEM_CONFIG } from './itemConfig';
 import { MAP_CONFIG } from './mapConfig';
 import { MOVEMENT_CONFIG } from './movementConfig';
+import { NEEDS_CONFIG } from './needsConfig';
 import { POWER_CONFIG } from './powerConfig';
 import { TEMP_CONFIG } from './tempConfig';
 import { WEATHER_CONFIG } from './weatherConfig';
@@ -17,6 +19,9 @@ import { WORK_CONFIG } from './workConfig';
  * - 1 game day = 24 game hours (WLD-16, 2026-12-02 director decision: the calendar moves from the host to the simulation)
  * - speeds 1x / 3x / 6x / 12x (GDD §6-3; 2026-12-01 director v2 revision 10x -> 12x, WLD-15 / UX-06)
  * - 3 starting colonists (week-1 directive)
+ * - W2-2 (director 2026-12-03): 15 preserved meals in the shelter at start (NDS-23 emergency food)
+ * - OQ-126 (director 2026-12-02): hatch fixed priority 'low' (1), 8 virtual slots, stockpile -> stockpile haul
+ *   cooldowns 15 ticks (any kind) / 60 ticks (same kind); priority ranks low 1 / normal 2 / high 3
  *
  * [T] Tunable initial values:
  * - day 1 starts at 06:00 (WLD-16 startHour, 2026-12-02 director decision)
@@ -34,7 +39,14 @@ export const WORLD_CONFIG: WorldConfig = {
   ticksPerRealSecond1x: 10,
   colonistCount: 3,
   speedOptions: [1, 3, 6, 12],
-  startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4 },
+  startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4, preservedMeal: 15 },
+  storage: {
+    priorityRank: { low: 1, normal: 2, high: 3 },
+    hatchPriority: 'low',
+    hatchVirtualSlots: 8,
+    stockpileHaulGlobalCooldownTicks: 15,
+    stockpileHaulSameKindCooldownTicks: 60,
+  },
 };
 
 /** Every config the headless world needs, bundled for injection (ARCH-03). */
@@ -49,4 +61,6 @@ export const SIM_CONFIG: SimConfig = {
   power: POWER_CONFIG,
   temp: TEMP_CONFIG,
   weather: WEATHER_CONFIG,
+  needs: NEEDS_CONFIG,
+  food: FOOD_CONFIG,
 };

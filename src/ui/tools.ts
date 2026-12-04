@@ -4,7 +4,7 @@ import { TOOL_IDS } from './types';
 /**
  * Tool registry (ARCH-18: the tray and the command builder read this table instead of branching on ids).
  * Walls take the drag rectangle's perimeter (draw a room outline); every other tool fills the rectangle.
- * `cancel` appears in both trays.
+ * `cancel` lives only in the command (designate) tray: it cancels blueprints and designations alike (UX-07).
  */
 export const TOOL_SPECS: Readonly<Record<ToolId, ToolSpec>> = {
   wall: { id: 'wall', action: { kind: 'blueprint', structure: 'wall' }, shape: 'outline', modes: ['build'] },
@@ -26,7 +26,13 @@ export const TOOL_SPECS: Readonly<Record<ToolId, ToolSpec>> = {
     shape: 'filled',
     modes: ['designate'],
   },
-  cancel: { id: 'cancel', action: { kind: 'cancel' }, shape: 'filled', modes: ['build', 'designate'] },
+  forage: { id: 'forage', action: { kind: 'designate', designation: 'forage' }, shape: 'filled', modes: ['designate'] },
+  // W2-2 [구역] category tools (P1a-03): no direct tray slot (modes []); the build tray's [구역 ▸] category lists
+  // ZONE_TOOL_IDS (viewConfig) like the [설비 ▸] catalog.
+  stockpile: { id: 'stockpile', action: { kind: 'zone', zone: 'stockpile' }, shape: 'filled', modes: [] },
+  growing: { id: 'growing', action: { kind: 'zone', zone: 'growing' }, shape: 'filled', modes: [] },
+  zoneErase: { id: 'zoneErase', action: { kind: 'zoneErase' }, shape: 'filled', modes: [] },
+  cancel: { id: 'cancel', action: { kind: 'cancel' }, shape: 'filled', modes: ['designate'] },
 };
 
 /** Tools shown in a mode's tray, in TOOL_IDS order. */

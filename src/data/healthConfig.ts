@@ -9,6 +9,8 @@ import type { HealthConfig } from '../sim/health/types';
  * - bleed weights: eye 0, head 0.5, arm 1, leg 2, torso 3
  * - max blood loss 1500, incapacitated at 70% (1050)
  * - temperature illness lethal at 100%
+ * - W2-2 (director 2026-12-03, HLT-28): malnutrition incapacitates at 85% and kills at 100% (starvation);
+ *   exhaustion incapacitates at 100% (never lethal)
  * - tough: -25% damage taken
  * - vagrant raider retreat at 60% of the incapacitation thresholds (OQ-009)
  *
@@ -89,6 +91,11 @@ export const HEALTH_CONFIG: HealthConfig = {
   },
   temperature: {
     lethalSeverity: 1,
+  },
+  needs: {
+    starvationIncapacitation: 0.85,
+    starvationLethal: 1,
+    exhaustionIncapacitation: 1,
   },
   traits: {
     tough: {

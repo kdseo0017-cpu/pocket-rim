@@ -9,9 +9,12 @@ import type { WorldState } from './state';
  * WLD-81 / WLD-85. v1 = whole WorldState; v2 = derived caches removed; v3 = v2 + `seed` + compact map layers
  * (RLE terrain / objects, sparse structures); v4 = v3 + W2-0 infrastructure (dirtyFlags, wire layer, buildings,
  * zones, blueprint rotation, item kinds + freshness, storageFreshness, event ids + eventLog); v5 = v4 + W2-1
- * climate (weather + room temperatures) and the milestone-only eventLog (power state lives in building slots).
+ * climate (weather + room temperatures) and the milestone-only eventLog (power state lives in building slots);
+ * v6 = v5 + W2-2 needs / food / stockpiles (needsById, foodPolicyById, rationOverride, cropsByTile, berryRegrowByTile,
+ * billsByBuildingId, nextBillSeq, stockpileHaul, HealthState malnutrition / exhaustion, job supply sources / haul
+ * destinations, the `food` PRNG stream).
  */
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -40,7 +43,7 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v5: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
+/** WLD-81 v6: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
 export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid'> & { readonly map: SavedMap };
 
 export interface SaveFile {

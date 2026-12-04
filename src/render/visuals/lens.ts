@@ -3,6 +3,7 @@
  * Positions only via `env.projection`; colours are presentation constants from the palette.
  */
 
+import type { GrowingCropId, StockpilePriority, ZoneKind } from '../../sim/map/types';
 import type { DrawEnv, PowerLensState, PowerNetStatus, TempBand, VisualRegistry } from '../types';
 import { PALETTE } from './palette';
 
@@ -93,10 +94,40 @@ function drawEmbedSide(env: DrawEnv, x: number, y: number, side: 'front' | 'back
   ctx.fill();
 }
 
+function drawZoneTile(
+  env: DrawEnv,
+  x: number,
+  y: number,
+  zone: ZoneKind,
+  priority: StockpilePriority | null,
+  crop: GrowingCropId | null,
+): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = zoneFill(zone, priority, crop);
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+}
+
+export function zoneFill(
+  zone: ZoneKind,
+  priority: StockpilePriority | null,
+  crop: GrowingCropId | null,
+): string {
+  if (zone === 'stockpile') {
+    if (priority === 'high') return PALETTE.zoneStockpileHigh;
+    if (priority === 'low') return PALETTE.zoneStockpileLow;
+    return PALETTE.zoneStockpileNormal;
+  }
+  if (crop === 'rice') return PALETTE.zoneGrowingRice;
+  if (crop === 'sweetPotato') return PALETTE.zoneGrowingSweetPotato;
+  return PALETTE.zoneGrowingFallow;
+}
+
 export const lens: VisualRegistry['lens'] = {
   netTile: drawNetTile,
   building: drawLensBuilding,
   roomTile: drawRoomTile,
   roomLabel: drawRoomLabel,
   embedSide: drawEmbedSide,
+  zoneTile: drawZoneTile,
 };

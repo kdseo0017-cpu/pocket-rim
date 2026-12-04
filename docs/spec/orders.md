@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `ORD` |
-| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동)** |
+| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동) · W2-2 개정(2026-12-03): 개인 정책 소유 `NDS`, 절식 값 `ration`·`RATION_OVERRIDE_POLICY`(`ORD-51`)** |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-6 (사령관 프로토콜), 2-5 (일과표·작업 순서), 3-4 조각 ⑤ (배급 정책), 3-5 (전투 사물함 환복), 4-2-1 (정문), 4-2-6 (진형 스탬프), 5-2 · 5-8 (패널·개별 징집 토글) |
 | 코드 | `src/sim/orders/` (`types.ts` 계약, `state.ts`·`emergencyWork.ts`·`powerSaving.ts`·`battleFormation.ts`·`shelter.ts`·`rationOverride.ts` 구현, `orders.test.ts` 53개), 설정 `src/data/ordersConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012)(2026-12-01 개정), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) / 잔여: [`OQ-113`](OPEN_QUESTIONS.md#oq-113), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) |
@@ -18,7 +18,7 @@
   - 정문 미지정 시 소집 차단·외곽 문 봉쇄·진형 스탬프 생성 → 상위 월드/전투 계층(`OQ-018` 확정, `orders`는 정문을 모른다)
   - 일과 프리셋의 24시간 배치 내용 → `AI`(일과표, `OQ-113`)
   - 전력 부족 시 최원거리 순차 차단 → `PWR`
-  - 정착민 개인 식량 정책(특식/정량/절식) → `FOOD`
+  - 정착민 개인 식량 정책(특식/정량/절식) → `NDS` ([`needs.md`](needs.md) `NDS-20`, W2-2)
   - 환자(중상자) 판정 → `HLT` 결과를 통합 계층이 `isPatient`로 번역 (`OQ-312`)
 - **경계 입력:** 현재 일과 프리셋 ID, 전기 설비 목록(`id`, `kind`), 소집 후보(`id`, `isPatient`), 구조 격자(`open`/`wall`/`door`).
 - **경계 출력:** 적용할 일과 프리셋, 스위치 OFF/ON 예약 목록, 정착민별 징집·환복·배치 상태, 안전 구역 타일 목록, 배급 오버라이드 모드, 활성 비상령 목록.
@@ -51,7 +51,7 @@
 | `BattleFormationState` | `preset`(평시 고정 프리셋, 정착민당 슬롯 ≤ 1), `active`(소집 비상령), `deployment`(`DeployedColonist`: 정착민·현재 타일·`needsGearSwap` 환복 플래그, 비활성 시 빈 배열), `drafted`(정착민별 단일 징집 플래그 목록, 고유) | 타일 좌표 | 저장 |
 | `ShelterState` | `active`, `mode`(`auto`/`manual`), `safeZone`(중복 없음, row-major 정렬, 비활성이어도 유지) | 타일 좌표 | 저장 |
 | `RationOverrideState` | `mode`: `'none' \| 'feast' \| 'survival'` (활성 = `mode !== 'none'`) | — | 저장 |
-| `FoodPolicy` | 개인 식량 정책 `'feast'` 특식 · `'standard'` 정량 · `'survival'` 절식 (`FOOD` 소유, 읽기 전용 입력) | — | 입력 |
+| `FoodPolicy` | 개인 식량 정책 `'feast'` 특식 · `'standard'` 정량 · `'ration'` 절식 (`NDS` 소유, 읽기 전용 입력 — W2-2에서 `'survival'` → `'ration'`) | — | 입력 |
 | `MusterCandidate` / `MusterGear` | 후보 `id`·`isPatient`·`hasCombatOutfit`(전투복장 프리셋 보유) / 기지 `hasCombatLocker`(전투 사물함 보유) | — | 입력 |
 | `OrdersGrid` | `width`, `height`, `tiles`(row-major, `open` 통행·`wall` 불통·`door` 통행하지만 실내를 닫음) | 타일 | 입력 |
 | `TilePos` | `x` 오른쪽 증가, `y` 아래쪽 증가 | 타일 | — |
@@ -146,9 +146,9 @@
 #### 배급령 오버라이드 (식량)
 
 - **`ORD-50` 특식 배급령** — `rationOverride.mode = 'feast'`로 전환한다. 전원(환자 포함) 식량 정책 조회 시 특식을 최상위 오버라이드로 적용한다.
-- **`ORD-51` 생존 배급령** — `rationOverride.mode = 'survival'`로 전환한다. 전원 식량 정책 조회 시 절식을 최상위 오버라이드로 적용한다. 특식과 생존은 **상호 배타**이며, 한쪽이 활성일 때 다른 쪽을 누르면 즉시 전환된다.
-- **`ORD-52` 해제 시 복귀** — `rationOverride.mode = 'none'`으로 해제한다. `FOOD` 도메인의 개인 식량 정책은 애초에 덮어쓰지 않았으므로 즉시 개인 설정으로 복귀한다.
-  - 출처: `GDD §2-6`, `§3-4` 조각 ⑤, `§5-8`, `OQ-010`(2026-11-30 확정) · 상태: 구현 `setRationOverride`, `getEffectiveFoodPolicy`
+- **`ORD-51` 생존 배급령** — `rationOverride.mode = 'survival'`로 전환한다. 전원 식량 정책 조회 시 절식을 최상위 오버라이드로 적용한다. **W2-2:** 배급령 모드 → 정책 대응은 표 `RATION_OVERRIDE_POLICY`(`feast → 'feast'`, `survival → 'ration'`)에서 읽는다(모드 이름 `survival`은 명령·UI 용어로 유지, 정책 값은 `NDS-20`의 `ration`). 특식과 생존은 **상호 배타**이며, 한쪽이 활성일 때 다른 쪽을 누르면 즉시 전환된다.
+- **`ORD-52` 해제 시 복귀** — `rationOverride.mode = 'none'`으로 해제한다. `NDS` 도메인의 개인 식량 정책(`world.foodPolicyById`)은 애초에 덮어쓰지 않았으므로 즉시 개인 설정으로 복귀한다.
+  - 출처: `GDD §2-6`, `§3-4` 조각 ⑤, `§5-8`, `OQ-010`(2026-11-30 확정), 디렉터 W2-2 지시(정책 이름 절식 `ration`) · 상태: 구현 `setRationOverride`, `getEffectiveFoodPolicy` (W2-2 표 조회로 정렬). 월드 명령 `setRationOverride`·`setFoodPolicy`는 `WLD-12`
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 

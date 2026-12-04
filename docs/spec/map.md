@@ -3,10 +3,10 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `MAP` (맵·지형·건설), `PTH` (경로탐색, §11) |
-| 상태 | **개정 (2주차 W2-0, 2026-12-02)** — 설비·가구 정규화 표(`buildingsById`)·전선 레이어·변경 깃발 세분화(`dirtyFlags`)·TypedArray 파생 캐시·구역(`zonesById`) 계약 추가(`MAP-28`, `MAP-42`, `MAP-50`~`55`, `MAP-60`~`61`, 디렉터 W2-0 지시) / 160×120(4:3)·간헐천 가장자리 여백 12칸(PR-D) / 동심원 3구역·유기적 언덕·폐허 군락·간헐천 거리 계층(PR-B)은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
+| 상태 | **개정 (2주차 W2-2, 2026-12-03)** — 베리 덤불 `[채집]` 지정(`forage`, `MAP-24`·`26`), 구역 설정 교체 `setZoneSettings`(`MAP-62`), `OQ-126` 결정 반영(`MAP-60`) — 디렉터 W2-2 지시 / **이전 개정 (W2-0)** — 설비·가구 정규화 표(`buildingsById`)·전선 레이어·변경 깃발 세분화(`dirtyFlags`)·TypedArray 파생 캐시·구역(`zonesById`) 계약 추가(`MAP-28`, `MAP-42`, `MAP-50`~`55`, `MAP-60`~`61`, 디렉터 W2-0 지시) / 160×120(4:3)·간헐천 가장자리 여백 12칸(PR-D) / 동심원 3구역·유기적 언덕·폐허 군락·간헐천 거리 계층(PR-B)은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 1 (맵·지형 레이어·바위 언덕·간헐천·쉘터 해치·폐허), 3-1 (자원), 3-2 (건축·방), 3-6 (0티어 벽·문·바닥·지붕), 6-4 (층별 배열·4방향 A*, 56×56 → 128×128(PR-B) → 160×120(PR-D) 디렉터 개정), 6-5 (1주차 통과 기준) |
 | 코드 | `src/sim/map/` (계약 `types.ts`, 테스트 `map.test.ts`), `src/sim/pathfinding/` (계약 `types.ts`, 테스트 `pathfinding.test.ts`), 설정 `src/data/mapConfig.ts`, `src/data/buildConfig.ts`, `src/data/movementConfig.ts` |
-| 관련 미결 질문 | 결정 완료: [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-106`](OPEN_QUESTIONS.md#oq-106), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-016`](OPEN_QUESTIONS.md#oq-016), [`OQ-120`](OPEN_QUESTIONS.md#oq-120)(전도), [`OQ-122`](OPEN_QUESTIONS.md#oq-122)(벽 삽입형), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(축전기 해금) / ⏳ 미결: [`OQ-126`](OPEN_QUESTIONS.md#oq-126)(창고 구역 필터·묶음 상한 — `MAP-60`은 유연 계약만) |
+| 관련 미결 질문 | 결정 완료: [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-106`](OPEN_QUESTIONS.md#oq-106), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-016`](OPEN_QUESTIONS.md#oq-016), [`OQ-120`](OPEN_QUESTIONS.md#oq-120)(전도), [`OQ-122`](OPEN_QUESTIONS.md#oq-122)(벽 삽입형), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(축전기 해금), [`OQ-126`](OPEN_QUESTIONS.md#oq-126)(적치 필터·묶음 상한·해치, W2-2 반영) |
 
 ---
 
@@ -127,11 +127,11 @@
   - 출처: `해석(이 PR)` · 상태: 구현 (`cancelBlueprints`)
 - **`MAP-23` Undo 1단계** — `undoLastPlacement(map)`는 `lastPlacement` 중 아직 청사진으로 남은 것만 취소하고(완공·취소된 것은 무시), `lastPlacement = []`로 비운다. 반환 형식은 `MAP-22`와 같다(순서는 `lastPlacement` 순).
   - 출처: `GDD §6-5`("Undo"), `해석(이 PR)` · 상태: 구현 (`undoLastPlacement`)
-- **`MAP-24` 지정** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물(전선 포함)이 1개 이상 있을 때만 유효하다. **W2-0:** 완공 설비가 덮은 타일의 `demolish`는 그 설비가 대상이며 지정은 설비의 **기준 타일(anchor)**에 저장한다(같은 설비의 다른 칸 → `alreadyDesignated`). 설비 아래 바닥 등은 설비를 먼저 철거한 뒤 지정한다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다.
+- **`MAP-24` 지정** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물(전선 포함)이 1개 이상 있을 때만 유효하다. **W2-0:** 완공 설비가 덮은 타일의 `demolish`는 그 설비가 대상이며 지정은 설비의 **기준 타일(anchor)**에 저장한다(같은 설비의 다른 칸 → `alreadyDesignated`). 설비 아래 바닥 등은 설비를 먼저 철거한 뒤 지정한다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다. **W2-2 `forage` [채집]:** 대상 = `harvest.designation = 'forage'`인 오브젝트(베리 덤불, 작업량 `[T 100]`, 산출 `{}`). 맵 판정을 통과한 뒤 월드가 `berryRegrowByTile`의 틱이 아직 안 된 덤불을 `regrowing`으로 거부한다(`FOOD-20`, `designationRejected`).
   - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`)
 - **`MAP-25` 필요 작업량** — 오브젝트 지정 = `objects.<id>.harvest.workTicks`. 철거 = 그 타일 완공 구조물들의 `workTicks` 합 × `demolish.workRatio` `[T 0.5]` (**W2-0:** 설비가 덮은 타일은 그 설비의 `workTicks` × `workRatio`). 청사진 = `structures.<id>.workTicks` 또는 `buildings.<id>.workTicks`(비용·스킬 허들도 같은 표, `getBlueprintSkillHurdle`). 작업량 단위는 "작업 속도 1.0으로 1틱 = 1".
   - 출처: `OQ-105`(작업 속도 1.0 = 5레벨 기준), `해석(이 PR)` · 상태: 구현 (`getDesignationWork`, `getBlueprintWork`, `getMissingCost`, `addDelivery`, `addBlueprintWork`, `addDesignationWork`)
-- **`MAP-26` 수확 완료** — **W2-0:** 단일 `gridDirty`(W2-0 `MAP-28`로 세분화) 대신 변경별 깃발(오브젝트 제거 = 3종 모두, 구조물 철거 = 제거된 레이어 깃발의 OR, 설비 철거 = 설비 깃발)을 켜고, 설비가 덮은 타일의 철거는 그 설비만 제거(`buildingsById`·`buildingIdByTile` 칸, 다른 구조물 유지)하며 환급 = 설비 `cost` × `refundRatio` 자원별 내림. `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, 제거된 레이어의 `MAP-28` 깃발을 켠다.
+- **`MAP-26` 수확 완료** — **W2-0:** 단일 `gridDirty`(W2-0 `MAP-28`로 세분화) 대신 변경별 깃발(오브젝트 제거 = 3종 모두, 구조물 철거 = 제거된 레이어 깃발의 OR, 설비 철거 = 설비 깃발)을 켜고, 설비가 덮은 타일의 철거는 그 설비만 제거(`buildingsById`·`buildingIdByTile` 칸, 다른 구조물 유지)하며 환급 = 설비 `cost` × `refundRatio` 자원별 내림. `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, 제거된 레이어의 `MAP-28` 깃발을 켠다. **W2-2:** `forage` 지정의 완료는 **지정만 지운다** — 덤불 오브젝트 유지, 산출 `{}`, 변경 깃발 없음. 베리 드롭(`FoodConfig.forage`)과 재성장 기록은 월드(`FOOD-20`).
   - 출처: `GDD §1`·`§3-1`, `해석(이 PR)`(철거 환급·철거 범위) · 상태: 구현 (`completeHarvest`)
 - **`MAP-27` 청사진 완공** — `completeBlueprint(map, key)`: 구조물 = `structures[layer][i] = kind`, 청사진 삭제, `dirtyFlags |= STRUCTURE_LAYER_DIRTY[layer]`(`MAP-28`). **W2-0 설비** = `buildingsById[nextBuildingSeq] = { id, kind, anchorTile, rotation, enabled: true, state: {} }`, `nextBuildingSeq + 1`, 새 `buildingIdByTile`(발자국 칸 = id), 설비 깃발(`MAP-28`), `structures`는 같은 참조. 같은 타일 위 정착민·아이템 밀어내기는 `WLD-33`.
   - 출처: `해석(이 PR)`, 디렉터 W2-0 지시(설비 정규화 표) · 상태: 구현 (`completeBlueprint`)
@@ -190,9 +190,12 @@
 - **`MAP-55` 전선 레이어** — 야외 배전용 전선 `wire`는 독립 레이어 `structures.wire`(메모리: 다른 레이어와 같은 길이 `W × H` 배열, 세이브: 희소 Record `WLD-81`)에 놓인다. 통과 가능·방 경계 아님·벽/바닥/지붕/설비와 공존, 오브젝트 위에는 불가(`MAP-21` 공통 규칙), 철거(`demolish`)는 다른 구조물과 함께. 전도 계산은 `W2-1`.
   - 출처: 디렉터 W2-0 지시(바닥/벽과 공존·통과 가능), GDD 0티어 "전선", `해석(W2-0)`(메모리 표현은 기존 레이어와 같은 조밀 배열 — `MAP-29` 구조적 공유 유지) · 상태: 구현 (`placeBlueprints`, `completeBlueprint`, `completeHarvest`)
 - **`MAP-60` 구역 상태·설정 계약** — `zonesById[id] = { id, kind, tiles, …설정 }`(id = `nextZoneSeq` 1부터, `tiles` 오름차순·중복 없음·비지 않음). `stockpile` 창고 = `{ priority: 'low' | 'normal' | 'high', allowedCategories: ItemCategory[], deniedItems: ItemKindId[] }`(`OQ-126` 결론이 범주·품목 어느 단위여도 수용하는 유연 필터 — 생성 시 중복 제거·레지스트리 순 정렬), `growing` 재배 = `{ crop: 'rice' | 'sweetPotato' | null }`. 설정 검증 `isValidZoneSettings`. 운반 목적지·재배 로직은 `W2-2`.
-  - 출처: 디렉터 W2-0 지시, `OQ-126`(미확정 — 계약만), `해석(W2-0)`(정규화) · 상태: 구현 (`isValidZoneSettings`)
+  - **W2-2 (`OQ-126` 결정 2026-12-02):** 적치 구역 필터 = 범주 허용(`allowedCategories`) + 품목 거부(`deniedItems`), 필터가 거부한 묶음의 보관 우선순위 0·해치 고정 낮음·가상 8칸·묶음 상한은 월드(`WLD-102`~`105`, `WLD-91`). UI 프리셋 4종(`all` 전체 · `freezer` 냉동고(식재료·조리식, 높음) · `yard` 야적장(자재) · `kitchen` 주방(식재료·조리식, 보통) — `viewConfig.stockpilePresets`)과 새 적치 구역 기본(보통·전체), 새 재배 구역 기본 작물(벼)은 UI 계약(`src/ui/types.ts`).
+  - 출처: 디렉터 W2-0 지시, `OQ-126`(2026-12-02 결정, W2-2 반영), `해석(W2-0)`(정규화) · 상태: 구현 (`isValidZoneSettings`)
 - **`MAP-61` 구역 생성·타일 추가/제거·삭제** — 타일 판정 순서(첫 사유 1개): `outOfBounds` → `impassable`(`MAP-30`) → `notSoil`(재배 구역만, 지형 ≠ `soil`) → `zoneOccupied`(어느 구역에든 이미 속함, 같은 호출의 중복 포함). `createZone` = 받아들인 타일이 1개 이상일 때만 새 구역(없으면 `zoneId: null`, 같은 맵). `addZoneTiles` = 그 구역 종류로 같은 판정. `removeZoneTiles` = 그 구역 타일만 제거, 비면 구역 삭제. `deleteZone`. id는 재사용하지 않는다. 구역 변경은 깃발·지형·구조물 참조를 바꾸지 않는다.
   - 출처: 디렉터 W2-0 지시(생성/추가/제거/삭제, 토양 타일만 재배), `해석(W2-0)`(통과 불가 칸 거부·빈 구역 자동 삭제·벽이 나중에 지어져도 구역 타일은 유지(`W2-2`에서 정리)) · 상태: 구현 (`createZone`, `addZoneTiles`, `removeZoneTiles`, `deleteZone`)
+- **`MAP-62` 구역 설정 교체 (W2-2)** — `setZoneSettings(map, zoneId, settings)`: 구역의 설정을 `createZone`과 같은 정규화(창고 배열 중복 제거·레지스트리 순 정렬)로 바꾼다. id·타일·`dirtyFlags`는 그대로. 없는 구역, `isValidZoneSettings` 실패, **다른 종류**(`settings.kind` ≠ 구역 종류)는 같은 맵 객체. 재배 구역 작물은 `null`(파종 안 함) 허용. 월드 명령 `setZoneSettings`(`WLD-12`)가 부르며, 필터 변경으로 거부된 묶음은 다음 할당부터 운반 후보(`WLD-102`). UI는 필터 편집을 디바운스한다(`OQ-126` ③).
+  - 출처: `OQ-126`(설정 변경·디바운스), 디렉터 W2-2 지시, `해석(W2-2)`(종류 변경 거부) · 상태: 구현 (`setZoneSettings`)
 
 ## 5. 수식
 
@@ -400,6 +403,8 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 createZone: normalized settings, ascending tiles, rejections in order outOfBounds -> impassable -> notSoil -> zoneOccupied` | ✅ 커버 (W2-0) |
 | `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 growing zones accept soil only; a tile in another zone is zoneOccupied; nothing accepted => no zone` | ✅ 커버 (W2-0) |
 | `MAP-61` | `map.test.ts` › `MAP-60/61 zones` › `MAP-61 addZoneTiles / removeZoneTiles / deleteZone` | ✅ 커버 (W2-0) |
+| `MAP-62` | `zoneSettings.test.ts` › `MAP-62 setZoneSettings (W2-2, OQ-126)` › 4건 (모듈 노출·정규화 교체·거부 = 같은 객체·재배 작물 변경) | ✅ 커버 (W2-2) |
+| `MAP-24`·`26` | `zoneSettings.test.ts` › `MAP-24/26 forage designation (W2-2, FOOD-20)` › 3건 (덤불만 대상 · 지정만 제거 · 벌목 회귀) | ✅ 커버 (W2-2) |
 | `PTH-01` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-01 equal-cost detours prefer the upper route (up before down)` | ✅ 커버 |
 | `PTH-01` | `pathfinding.test.ts` › `PTH-01/03 deterministic 4-direction A*` › `PTH-01 never moves diagonally and never enters impassable tiles` | ✅ 커버 |
 | `PTH-02` | `pathfinding.test.ts` › `PTH-02/03 least-cost paths` › `PTH-02 prefers cheaper tiles over the shorter expensive route` | ✅ 커버 |

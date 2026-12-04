@@ -6,8 +6,8 @@ import type { ColonistId } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
 import { formatTemplate } from '../hudModel';
-import { tempBadge } from '../powerTemp';
-import type { TempBadge } from '../types';
+import { rosterBadge } from '../needsFood';
+import type { RosterBadge } from '../types';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
 
@@ -17,7 +17,7 @@ function RosterPortrait(props: {
   readonly selected: boolean;
   readonly following: boolean;
   readonly life: string;
-  readonly badge: TempBadge;
+  readonly badge: RosterBadge;
   readonly view: ViewConfig;
   readonly onTap: (id: ColonistId) => void;
   readonly onDoubleTap: (id: ColonistId) => void;
@@ -30,6 +30,15 @@ function RosterPortrait(props: {
     () => setShowTip(false),
   );
   const label = `${formatTemplate(KO.templates.colonistName, { n: props.index + 1 })} · ${KO.roster.tip}`;
+  const badgeText =
+    props.badge === null
+      ? null
+      : props.badge.kind === 'temp'
+        ? KO.illnesses[props.badge.illness]
+        : KO.rosterBadges[props.badge.kind];
+  const tipText = badgeText === null ? label : `${label} · ${badgeText}`;
+  const badgeIcon = props.badge === null ? null : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
+  const badgeClass = props.badge === null ? '' : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
   const lifeClass = props.life === 'dead' ? ' life-dead' : props.life === 'incapacitated' ? ' life-incapacitated' : '';
   return (
     <button
@@ -52,12 +61,12 @@ function RosterPortrait(props: {
       {...handlers}
     >
       <Icon id="colonist" size={28} />
-      {props.badge !== null ? (
-        <span className={`roster-badge ${props.badge}`} aria-hidden="true">
-          <Icon id={props.badge} size={12} />
+      {badgeIcon !== null ? (
+        <span className={`roster-badge ${badgeClass}`} aria-hidden="true">
+          <Icon id={badgeIcon} size={12} />
         </span>
       ) : null}
-      {showTip ? <Tooltip text={label} anchor="bottom" /> : null}
+      {showTip ? <Tooltip text={tipText} anchor="bottom" /> : null}
     </button>
   );
 }
@@ -82,10 +91,7 @@ export function Roster(props: {
           selected={props.selectedId === id}
           following={props.followId === id}
           life={props.world.lifeById[id] ?? 'active'}
-          badge={(() => {
-            const health = props.world.healthById[id];
-            return health === undefined ? null : tempBadge(health, props.config.temp);
-          })()}
+          badge={rosterBadge(props.world, id, props.config, props.view)}
           view={props.view}
           onTap={props.onTap}
           onDoubleTap={props.onDoubleTap}

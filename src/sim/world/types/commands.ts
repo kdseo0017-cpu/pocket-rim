@@ -1,4 +1,6 @@
+import type { BillMode, RecipeId } from '../../food/types';
 import type { BodyPartId } from '../../health/types';
+import type { FoodPolicy, RationOverrideMode } from '../../orders/types';
 import type {
   BuildingId,
   BuildingKindId,
@@ -57,7 +59,25 @@ export type SimCommand =
   /** TMP-31: heater / cooler target temperature (°C). */
   | { readonly type: 'setTargetTemperature'; readonly buildingId: BuildingId; readonly target: number }
   /** TMP-06 debug / test trigger: force a weather for `hours` game hours. */
-  | { readonly type: 'debugSetWeather'; readonly weather: WeatherKind; readonly hours: number };
+  | { readonly type: 'debugSetWeather'; readonly weather: WeatherKind; readonly hours: number }
+  /** MAP-62 (W2-2): replace a zone's settings (same kind). The UI debounces filter edits (OQ-126 ③). */
+  | { readonly type: 'setZoneSettings'; readonly zoneId: ZoneId; readonly settings: ZoneSettings }
+  /** NDS-20 (W2-2): a colonist's personal food policy. */
+  | { readonly type: 'setFoodPolicy'; readonly colonistId: ColonistId; readonly policy: FoodPolicy }
+  /** ORD-50~52 (W2-2): the colony-wide ration override (특식령 / 생존 배급령 / 해제). */
+  | { readonly type: 'setRationOverride'; readonly mode: RationOverrideMode }
+  /** FOOD-32 (W2-2): append a bill to a stove's list. */
+  | {
+      readonly type: 'addBill';
+      readonly buildingId: BuildingId;
+      readonly recipe: RecipeId;
+      readonly mode: BillMode;
+      readonly target: number;
+    }
+  /** FOOD-32 (W2-2): change a bill's target (doX / doUntilX). */
+  | { readonly type: 'setBillTarget'; readonly buildingId: BuildingId; readonly billId: number; readonly target: number }
+  /** FOOD-32 (W2-2): delete a bill (an in-progress cook of it is cancelled). */
+  | { readonly type: 'removeBill'; readonly buildingId: BuildingId; readonly billId: number };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -76,6 +96,16 @@ export type SimCommandType = SimCommand['type'];
  *     invalidTemperature when normalizeTargetTemperature(target) is null.
  * debugSetWeather: invalidWeather unless WEATHER_KINDS includes `weather`, then invalidTicks unless `hours` is an
  *   integer >= 1.
+ * W2-2:
+ *   setZoneSettings: unknownZone -> invalidZoneSettings (isValidZoneSettings false, or settings.kind differs from the
+ *     zone's kind).
+ *   setFoodPolicy: unknownColonist -> invalidFoodPolicy (not in FOOD_POLICIES).
+ *   setRationOverride: invalidRationMode (not 'none' / 'feast' / 'survival').
+ *   addBill: unknownBuilding -> notApplicable (config.food.stoves[kind] missing) -> invalidBill (isValidBill false)
+ *     -> tooManyBills (the list already holds stoves[kind].maxBills bills).
+ *   setBillTarget: unknownBuilding -> unknownBill (no bill with that id on the building) -> invalidBill
+ *     (isValidBill(kind, bill.recipe, bill.mode, target) false).
+ *   removeBill: unknownBuilding -> unknownBill.
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -91,4 +121,9 @@ export type CommandRejectReason =
   | 'notApplicable'
   | 'notBroken'
   | 'invalidTemperature'
-  | 'invalidWeather';
+  | 'invalidWeather'
+  | 'invalidFoodPolicy'
+  | 'invalidRationMode'
+  | 'invalidBill'
+  | 'tooManyBills'
+  | 'unknownBill';

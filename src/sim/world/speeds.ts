@@ -27,3 +27,28 @@ export function getMoveSpeed(
 ): number {
   return config.baseTilesPerTick * (1 - painPenalty.moveSpeed) * capacities.moving * tileSpeed;
 }
+
+/** ARCH-11: apply a derived % modifier (e.g. NDS-42 malnutrition) to a speed value. */
+export function applyPercentModifier(value: number, percent: number): number {
+  return value * (1 + percent / 100);
+}
+
+/**
+ * WLD-46 with the NDS-42 malnutrition % in the sum: `max(minWorkSpeed, table[level] × (1 + pct/100) ×
+ * manipulation × consciousness)`. `pct = 0` equals `getWorkSpeed`.
+ */
+export function getWorkSpeedWithModifiers(
+  skillLevel: number,
+  capacities: Capacities,
+  percent: number,
+  config: WorkConfig,
+): number {
+  const table = config.skillSpeedByLevel;
+  const last = table.length - 1;
+  const level = Math.min(Math.max(skillLevel, 0), last);
+  const base = table[level] ?? 0;
+  return Math.max(
+    config.minWorkSpeed,
+    base * (1 + percent / 100) * capacities.manipulation * capacities.consciousness,
+  );
+}

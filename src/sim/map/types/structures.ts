@@ -86,9 +86,12 @@ export const STRUCTURE_LAYER_DIRTY: Readonly<Record<StructureLayer, DirtyFlags>>
 export type MapZoneId = 'inner' | 'middle' | 'outer';
 export const MAP_ZONE_IDS: readonly MapZoneId[] = ['inner', 'middle', 'outer'];
 
-/** MAP-24. `mine` / `chop` / `deconstruct` target objects; `demolish` targets built structures. */
-export type DesignationKind = 'mine' | 'chop' | 'deconstruct' | 'demolish';
-export const DESIGNATION_KINDS: readonly DesignationKind[] = ['mine', 'chop', 'deconstruct', 'demolish'];
+/**
+ * MAP-24. `mine` / `chop` / `deconstruct` / `forage` (W2-2 [채집], FOOD-20) target objects; `demolish` targets built
+ * structures. A `forage` harvest keeps its object (the bush regrows, FOOD-20) — the world reads FoodConfig.forage.
+ */
+export type DesignationKind = 'mine' | 'chop' | 'deconstruct' | 'demolish' | 'forage';
+export const DESIGNATION_KINDS: readonly DesignationKind[] = ['mine', 'chop', 'deconstruct', 'demolish', 'forage'];
 
 /** Designation kinds that target a natural object (`MapObjectSpec.harvest.designation`). */
 export type ObjectDesignationKind = Exclude<DesignationKind, 'demolish'>;
@@ -102,8 +105,11 @@ export type DesignationKey = string;
 /** MAP-21 rejection reasons, checked in this order. */
 export type PlacementRejectReason = 'outOfBounds' | 'naturalObject' | 'layerOccupied' | 'blueprintExists';
 
-/** MAP-24 rejection reasons, checked in this order. */
-export type DesignationRejectReason = 'outOfBounds' | 'invalidTarget' | 'alreadyDesignated';
+/**
+ * MAP-24 rejection reasons, checked in this order. `regrowing` (W2-2, FOOD-20) is added by the world after the map's
+ * own checks pass: a `forage` designation on a bush whose berryRegrowByTile tick has not passed yet.
+ */
+export type DesignationRejectReason = 'outOfBounds' | 'invalidTarget' | 'alreadyDesignated' | 'regrowing';
 
 // ---------------------------------------------------------------------------
 // Designations & Rooms

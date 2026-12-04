@@ -74,6 +74,7 @@ export function App(): React.JSX.Element {
         config={SIM_CONFIG}
         onTempToggle={session.handleTempToggle}
         onPowerToggle={session.handlePowerToggle}
+        onFoodToggle={() => session.handleLensToggle('zone')}
         onPreview={session.setPreviewLens}
       />
       {sel.mode === 'select' ? (

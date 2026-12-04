@@ -67,10 +67,11 @@ export function objectSheetCommands(
 /**
  * Default-view tap (UX-10, OQ-124): a target tap switches the slim sheet, tapping the same target again
  * deselects, and an empty tap closes the current sheet.
- * T1 colonist (highest priority: select / toggle) -> T2 building -> T3 object -> T4 room -> T5 empty.
+ * T1 colonist (highest priority: select / toggle) -> T2 building -> T3 object -> W2-2 zone -> T4 room -> T5 empty.
  */
 export function viewTap(input: ViewTapInput): ViewTapResult {
   const { picked, objectTile, buildingId, roomId, target } = input;
+  const zoneId = input.zoneId ?? null;
 
   if (picked !== null) {
     if (target !== null && target.kind === 'colonist' && target.id === picked) return { kind: 'deselect' };
@@ -85,6 +86,11 @@ export function viewTap(input: ViewTapInput): ViewTapResult {
   if (objectTile !== null) {
     if (target !== null && target.kind === 'object' && target.tile === objectTile) return { kind: 'deselect' };
     return { kind: 'openObject', tile: objectTile };
+  }
+
+  if (zoneId !== null) {
+    if (target !== null && target.kind === 'zone' && target.id === zoneId) return { kind: 'deselect' };
+    return { kind: 'openZone', id: zoneId };
   }
 
   if (roomId !== null) {

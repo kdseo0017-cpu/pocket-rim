@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { VIEW_CONFIG } from '../../data/viewConfig';
-import type { LensId } from '../../data/viewConfig';
+import type { LensId, ZoneToolId } from '../../data/viewConfig';
 import type { GameRuntime } from '../../host/types';
 import { interpolateColonistPositions } from '../../render';
 import type { DragMode, LensOverlay, OverlayState } from '../../render';
@@ -11,6 +11,7 @@ import type { ColonistId, Vec2, WorldState } from '../../sim/world/types';
 import { escapeAction } from '../../ui/escape';
 import { pickColonist, previewCost } from '../../ui/hudModel';
 import { buildingSheetCommands, facilityLens, facilityPreview, nextRotation } from '../../ui/powerTemp';
+import { zoneToolCommands } from '../../ui/needsFood';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from '../../ui/selection';
 import { objectSheetCommands, objectSheetModel, viewTap } from '../../ui/targets';
 import { TOOL_SPECS, toolsForMode } from '../../ui/tools';
@@ -154,18 +155,41 @@ export function useSelection({
     setLensOpen(false);
     setFacility(null);
     setFacilitySheetOpen(false);
+    if (tool !== null) {
+      const prev = TOOL_SPECS[tool].action;
+      if (prev.kind === 'zone' || prev.kind === 'zoneErase') setActiveLens(null);
+    }
   };
 
   const handleTool = (t: ToolId): void => {
+    const entering = TOOL_SPECS[t].action.kind === 'zone' || TOOL_SPECS[t].action.kind === 'zoneErase';
+    // Tapping the active zone tool again turns it off and restores the previous lens.
+    if (tool === t && entering) {
+      setTool(null);
+      setSelection([]);
+      setDragRect(null);
+      setFacility(null);
+      setFacilitySheetOpen(false);
+      setActiveLens(null);
+      return;
+    }
+    const leaving =
+      tool !== null &&
+      (TOOL_SPECS[tool].action.kind === 'zone' || TOOL_SPECS[tool].action.kind === 'zoneErase') &&
+      !entering;
     setTool(t);
     setSelection([]);
     setDragRect(null);
     setFacility(null);
     setFacilitySheetOpen(false);
+    if (entering) setActiveLens(VIEW_CONFIG.zoneTools.lens);
+    else if (leaving) setActiveLens(null);
   };
 
   /** Catalog tile: close the sheet, clear the structure tool and start facility placement with auto lens. */
   const handleFacilityPick = (kind: BuildingKindId): void => {
+    const wasZone =
+      tool !== null && (TOOL_SPECS[tool].action.kind === 'zone' || TOOL_SPECS[tool].action.kind === 'zoneErase');
     setFacilitySheetOpen(false);
     setTool(null);
     setSelection([]);
@@ -173,6 +197,7 @@ export function useSelection({
     setFacility({ kind, rotation: 0, anchor: null });
     const lens = facilityLens(kind, VIEW_CONFIG);
     if (lens !== null) setActiveLens(lens);
+    else if (wasZone) setActiveLens(null);
   };
 
   const handleFacilityRotate = (): void => {
@@ -199,7 +224,12 @@ export function useSelection({
 
   const handleConfirm = (): void => {
     if (tool === null) return;
-    for (const command of toolCommands(tool, validTiles)) runtime.dispatch(command);
+    const action = TOOL_SPECS[tool].action;
+    if (action.kind === 'zone' || action.kind === 'zoneErase') {
+      for (const command of zoneToolCommands(tool as ZoneToolId, validTiles, world)) runtime.dispatch(command);
+    } else {
+      for (const command of toolCommands(tool, validTiles)) runtime.dispatch(command);
+    }
     setSelection([]);
     setDragRect(null);
   };
@@ -243,7 +273,16 @@ export function useSelection({
         roomId = candidate;
       }
     }
-    const result = viewTap({ picked, tile, objectTile, buildingId, roomId, target });
+    let zoneId: number | null = null;
+    if (index !== null) {
+      for (const zone of Object.values(frame.currWorld.map.zonesById)) {
+        if (zone.tiles.includes(index)) {
+          zoneId = zone.id;
+          break;
+        }
+      }
+    }
+    const result = viewTap({ picked, tile, objectTile, buildingId, roomId, zoneId, target });
     switch (result.kind) {
       case 'selectColonist':
         setTarget({ kind: 'colonist', id: result.id });
@@ -262,6 +301,11 @@ export function useSelection({
         break;
       case 'openRoom':
         setTarget({ kind: 'room', roomId: result.roomId });
+        setDetent('half');
+        setFollowId(null);
+        break;
+      case 'openZone':
+        setTarget({ kind: 'zone', id: result.id });
         setDetent('half');
         setFollowId(null);
         break;
@@ -376,6 +420,10 @@ export function useSelection({
         setFollowId(null);
         break;
       case 'exitMode':
+        if (tool !== null) {
+          const exiting = TOOL_SPECS[tool].action;
+          if (exiting.kind === 'zone' || exiting.kind === 'zoneErase') setActiveLens(null);
+        }
         setMode('select');
         setTool(null);
         setSelection([]);
@@ -399,6 +447,10 @@ export function useSelection({
 
   /** Clears every pending interaction after the world is replaced (new map / load / import). */
   const resetInteraction = (): void => {
+    if (tool !== null) {
+      const resetting = TOOL_SPECS[tool].action;
+      if (resetting.kind === 'zone' || resetting.kind === 'zoneErase') setActiveLens(null);
+    }
     setSelection([]);
     setDragRect(null);
     setTarget(null);

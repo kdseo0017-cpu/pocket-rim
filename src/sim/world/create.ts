@@ -1,5 +1,6 @@
 import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
+import { createNeedsState } from '../needs';
 import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid } from '../power';
@@ -75,7 +76,7 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     eventLog: [],
     powerGrid,
     climate,
-    // W2-2 phase-1 compile stub: empty defaults (phase 2 fills needsById per colonist, WLD-20).
+    // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},
     rationOverride: { mode: 'none' },
@@ -132,6 +133,7 @@ export function spawnColonist(
       movementById: { ...world.movementById, [colonistId]: { path: [] } },
       jobById: { ...world.jobById, [colonistId]: null },
       carryById: { ...world.carryById, [colonistId]: null },
+      needsById: { ...world.needsById, [colonistId]: createNeedsState() },
     },
   };
 }
@@ -151,6 +153,8 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     movementById: withoutKey(released.movementById, colonistId),
     jobById: withoutKey(released.jobById, colonistId),
     carryById: withoutKey(released.carryById, colonistId),
+    needsById: withoutKey(released.needsById, colonistId),
+    foodPolicyById: withoutKey(released.foodPolicyById, colonistId),
   };
 }
 

@@ -1,5 +1,6 @@
 import { applyDamage } from '../health';
 import { initialFreshness } from '../items';
+import { isBerryReady, isValidBill } from '../food';
 import {
   addZoneTiles,
   blueprintKey,
@@ -15,10 +16,13 @@ import {
   placeBuildingBlueprint,
   removeZoneTiles,
   RESOURCE_IDS,
+  setZoneSettings,
   toIndex,
   toTilePos,
   undoLastPlacement,
 } from '../map';
+import { FOOD_POLICIES } from '../needs';
+import { setRationOverride as setRationOverrideState } from '../orders';
 import { findPath } from '../pathfinding';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
 import { WEATHER_KINDS, getWeatherKind, normalizeTargetTemperature, setWeather } from '../temp';
@@ -279,6 +283,130 @@ function applyZoneCommand(
   }
 }
 
+function applyZoneSettingsCommand(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'setZoneSettings' }>,
+  events: SimEventDraft[],
+): WorldState {
+  const zone = world.map.zonesById[command.zoneId];
+  if (zone === undefined) {
+    reject(world, command.type, 'unknownZone', events);
+    return world;
+  }
+  if (!isValidZoneSettings(command.settings) || command.settings.kind !== zone.kind) {
+    reject(world, command.type, 'invalidZoneSettings', events);
+    return world;
+  }
+  return withMap(world, setZoneSettings(world.map, command.zoneId, command.settings));
+}
+
+function applyFoodPolicyCommand(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'setFoodPolicy' | 'setRationOverride' }>,
+  events: SimEventDraft[],
+): WorldState {
+  if (command.type === 'setFoodPolicy') {
+    if (!world.colonistIds.includes(command.colonistId)) {
+      reject(world, command.type, 'unknownColonist', events);
+      return world;
+    }
+    if (!FOOD_POLICIES.includes(command.policy)) {
+      reject(world, command.type, 'invalidFoodPolicy', events);
+      return world;
+    }
+    if (world.foodPolicyById[command.colonistId] === command.policy) return world;
+    return {
+      ...world,
+      foodPolicyById: { ...world.foodPolicyById, [command.colonistId]: command.policy },
+    };
+  }
+
+  if (command.mode !== 'none' && command.mode !== 'feast' && command.mode !== 'survival') {
+    reject(world, command.type, 'invalidRationMode', events);
+    return world;
+  }
+  const rationOverride = setRationOverrideState(world.rationOverride, command.mode);
+  return rationOverride === world.rationOverride ? world : { ...world, rationOverride };
+}
+
+function applyBillCommand(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'addBill' | 'setBillTarget' | 'removeBill' }>,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  const building = world.map.buildingsById[command.buildingId];
+  if (building === undefined) {
+    reject(world, command.type, 'unknownBuilding', events);
+    return world;
+  }
+
+  if (command.type === 'addBill') {
+    const stove = config.food.stoves[building.kind];
+    if (stove === undefined) {
+      reject(world, command.type, 'notApplicable', events);
+      return world;
+    }
+    if (!isValidBill(building.kind, command.recipe, command.mode, command.target, config.food)) {
+      reject(world, command.type, 'invalidBill', events);
+      return world;
+    }
+    const key = String(command.buildingId);
+    const bills = world.billsByBuildingId[key] ?? [];
+    if (bills.length >= stove.maxBills) {
+      reject(world, command.type, 'tooManyBills', events);
+      return world;
+    }
+    const bill = {
+      id: world.nextBillSeq,
+      recipe: command.recipe,
+      mode: command.mode,
+      target: command.target,
+      done: 0,
+    };
+    return {
+      ...world,
+      billsByBuildingId: { ...world.billsByBuildingId, [key]: [...bills, bill] },
+      nextBillSeq: world.nextBillSeq + 1,
+    };
+  }
+
+  const key = String(command.buildingId);
+  const bills = world.billsByBuildingId[key] ?? [];
+  const index = bills.findIndex((bill) => bill.id === command.billId);
+  if (index < 0) {
+    reject(world, command.type, 'unknownBill', events);
+    return world;
+  }
+  const bill = bills[index] as (typeof bills)[number];
+
+  if (command.type === 'setBillTarget') {
+    if (!isValidBill(building.kind, bill.recipe, bill.mode, command.target, config.food)) {
+      reject(world, command.type, 'invalidBill', events);
+      return world;
+    }
+    if (bill.target === command.target) return world;
+    const updated = bills.map((entry, entryIndex) =>
+      entryIndex === index ? { ...entry, target: command.target } : entry,
+    );
+    return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: updated } };
+  }
+
+  const remaining = bills.filter((_, entryIndex) => entryIndex !== index);
+  let result: WorldState = {
+    ...world,
+    billsByBuildingId: { ...world.billsByBuildingId, [key]: remaining },
+  };
+  // WLD-51: cancel the cook job working on the removed bill (at most one per stove).
+  for (const colonistId of world.colonistIds) {
+    const job = result.jobById[colonistId];
+    if (job === undefined || job === null || job.kind !== 'cook') continue;
+    if (job.buildingId !== command.buildingId || job.billId !== command.billId) continue;
+    result = cancelJob(result, colonistId);
+  }
+  return result;
+}
+
 function applyDesignationCommand(
   world: WorldState,
   command: Extract<SimCommand, { type: 'designateHarvest' | 'cancelDesignations' }>,
@@ -287,7 +415,7 @@ function applyDesignationCommand(
 ): WorldState {
   if (command.type === 'designateHarvest') {
     const designated = designate(world.map, command.designation, command.tiles, config.map);
-    const result = withMap(world, designated.map);
+    let result = withMap(world, designated.map);
     for (const rejected of designated.rejected) {
       events.push({
         tick: result.tick,
@@ -300,6 +428,33 @@ function applyDesignationCommand(
           reason: rejected.reason,
         },
       });
+    }
+    if (command.designation === 'forage') {
+      // FOOD-20 / MAP-24: a bush still regrowing is rejected after the map checks pass; remove its designation.
+      const regrowing = command.tiles.filter((pos) => {
+        const tile = toIndex(result.map.width, pos.x, pos.y);
+        if (tile < 0 || tile >= result.map.width * result.map.height) return false;
+        if (world.map.designations[String(tile)] !== undefined) return false;
+        const designation = result.map.designations[String(tile)];
+        if (designation === undefined || designation.kind !== 'forage') return false;
+        return !isBerryReady(world.berryRegrowByTile, tile, world.tick);
+      });
+      if (regrowing.length > 0) {
+        result = withMap(result, cancelDesignations(result.map, regrowing).map);
+        for (const pos of regrowing) {
+          events.push({
+            tick: result.tick,
+            kind: 'designationRejected',
+            causeKey: 'labor',
+            payload: {
+              designation: command.designation,
+              x: pos.x,
+              y: pos.y,
+              reason: 'regrowing',
+            },
+          });
+        }
+      }
     }
     return result;
   }
@@ -461,6 +616,18 @@ export function applyCommands(
       case 'removeZoneTiles':
       case 'deleteZone':
         result = applyZoneCommand(result, command, config, events);
+        break;
+      case 'setZoneSettings':
+        result = applyZoneSettingsCommand(result, command, events);
+        break;
+      case 'setFoodPolicy':
+      case 'setRationOverride':
+        result = applyFoodPolicyCommand(result, command, events);
+        break;
+      case 'addBill':
+      case 'setBillTarget':
+      case 'removeBill':
+        result = applyBillCommand(result, command, config, events);
         break;
       case 'designateHarvest':
       case 'cancelDesignations':

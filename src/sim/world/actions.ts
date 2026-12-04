@@ -1,5 +1,5 @@
 import { getCapacities } from '../health';
-import { initialFreshness } from '../items';
+import { initialFreshness, mergeStacks } from '../items';
 import {
   addBlueprintWork,
   addDelivery,
@@ -23,6 +23,7 @@ import { findPathToAny } from '../pathfinding';
 import { readPowerSlots, writePowerSlots } from '../power';
 import { isRaining } from '../temp';
 import type {
+  CarriedStack,
   ColonistId,
   GroundItem,
   ItemId,
@@ -46,6 +47,7 @@ import {
 } from './jobs';
 import { getMoveSpeed, getWorkSpeed } from './speeds';
 import { depositToStorage } from './storage';
+import { getStockpileZoneAt, stockpileAccepts } from './supply';
 
 // ---------------------------------------------------------------------------
 // Stage 4 (WLD-45)
@@ -72,7 +74,11 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       );
     }
     case 'deliver': {
-      if (job.stage === 'toStorage') return [world.map.hatchIndex];
+      if (job.stage === 'toStorage') {
+        if (job.source.kind === 'storage') return [world.map.hatchIndex];
+        const item = world.items[job.source.itemId];
+        return item === undefined ? null : [item.tile];
+      }
       const blueprint = world.map.blueprints[job.blueprintKey];
       if (blueprint === undefined) return null;
       return getAccessTiles(
@@ -87,12 +93,18 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
         const item = world.items[job.itemId];
         return item === undefined ? null : [item.tile];
       }
-      return [world.map.hatchIndex];
+      return job.destination.kind === 'storage' ? [world.map.hatchIndex] : [job.destination.tile];
     }
+    case 'unload':
+      return job.stage === 'toStorage' ? [world.map.hatchIndex] : [job.tile];
     case 'refuel': {
       const building = world.map.buildingsById[job.buildingId];
       if (building === undefined) return null;
-      if (job.stage === 'toStorage') return [world.map.hatchIndex];
+      if (job.stage === 'toStorage') {
+        if (job.source.kind === 'storage') return [world.map.hatchIndex];
+        const item = world.items[job.source.itemId];
+        return item === undefined ? null : [item.tile];
+      }
       const footprint = getBuildingFootprint(
         world.map,
         building.kind,
@@ -119,7 +131,6 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
     case 'move':
       return [job.goal];
     // W2-2 phase-1 compile stub (new job kinds, implemented in phase 2): no goal => the job is cancelled.
-    case 'unload':
     case 'eat':
     case 'sleep':
     case 'sow':
@@ -137,12 +148,12 @@ function isTravelStage(job: Job): boolean {
       return job.stage === 'travel';
     case 'deliver':
     case 'haul':
+    case 'unload':
     case 'refuel':
       return true;
     case 'move':
       return true;
     // W2-2 phase-1 compile stub (implemented in phase 2).
-    case 'unload':
     case 'eat':
     case 'sleep':
     case 'sow':
@@ -245,13 +256,14 @@ function arrive(
       return arriveDeliver(world, colonistId, job, config);
     case 'haul':
       return arriveHaul(world, colonistId, job, config, tick, events);
+    case 'unload':
+      return arriveUnload(world, colonistId, job, config);
     case 'refuel':
       return arriveRefuel(world, colonistId, job, config);
     case 'repair':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
     // W2-2 phase-1 compile stub (implemented in phase 2).
-    case 'unload':
     case 'eat':
     case 'sleep':
     case 'sow':
@@ -279,6 +291,28 @@ function arriveDeliver(
     );
     const path = findPathToAny(world.nav, start, goals);
     if (path.length === 0 && !goals.includes(start)) return cancelJob(world, colonistId);
+
+    if (job.source.kind === 'item') {
+      const item = world.items[job.source.itemId];
+      if (item === undefined) return cancelJob(world, colonistId);
+      const take = Math.min(job.amount, item.amount);
+      if (!(take > 0)) return cancelJob(world, colonistId);
+      const remaining = item.amount - take;
+      const items = { ...world.items };
+      if (remaining > 0) items[item.id] = { ...item, amount: remaining };
+      else delete items[item.id];
+      let result: WorldState = {
+        ...world,
+        items,
+        carryById: {
+          ...world.carryById,
+          [colonistId]: { itemKind: item.itemKind, amount: take, freshness: item.freshness },
+        },
+      };
+      result = setJob(result, colonistId, { ...job, amount: take, stage: 'toSite' });
+      return setMovementPath(result, colonistId, path);
+    }
+
     const stored = world.storage[job.resource] ?? 0;
     const take = Math.min(job.amount, stored);
     if (!(take > 0)) return cancelJob(world, colonistId);
@@ -302,6 +336,58 @@ function arriveDeliver(
   return setJob(result, colonistId, null);
 }
 
+/**
+ * WLD-104 / WLD-92: puts a carried stack down on a stockpile tile. A still valid slot merges into a same-kind stack
+ * (overflow as a new stack); an invalid slot (filter change, another kind, full) just gets the stack as it is.
+ */
+function placeOnSlot(
+  world: WorldState,
+  tile: TileIndex,
+  stack: CarriedStack,
+  config: SimConfig,
+): WorldState {
+  const zone = getStockpileZoneAt(world, tile);
+  const filterOk = zone !== null && stockpileAccepts(zone, stack.itemKind, config);
+
+  let same: GroundItem | undefined;
+  let otherKind = false;
+  for (const item of Object.values(world.items)) {
+    if (item === undefined || item.tile !== tile) continue;
+    if (item.itemKind === stack.itemKind) {
+      if (same === undefined || item.seq < same.seq) same = item;
+    } else {
+      otherKind = true;
+    }
+  }
+
+  if (!filterOk || otherKind) {
+    return dropItem(world, stack.itemKind, stack.amount, tile, stack.freshness);
+  }
+
+  const merge = mergeStacks(
+    stack.itemKind,
+    same === undefined ? null : { amount: same.amount, freshness: same.freshness },
+    { amount: stack.amount, freshness: stack.freshness },
+    config.item,
+  );
+  let result = world;
+  if (same === undefined) {
+    result = dropItem(result, stack.itemKind, merge.merged.amount, tile, merge.merged.freshness);
+  } else {
+    result = {
+      ...result,
+      items: {
+        ...result.items,
+        [same.id]: { ...same, amount: merge.merged.amount, freshness: merge.merged.freshness },
+      },
+    };
+  }
+  if (merge.overflow !== null) {
+    result = dropItem(result, stack.itemKind, merge.overflow.amount, tile, merge.overflow.freshness);
+  }
+  return result;
+}
+
 function arriveHaul(
   world: WorldState,
   colonistId: ColonistId,
@@ -314,8 +400,10 @@ function arriveHaul(
     const item = world.items[job.itemId];
     if (item === undefined) return cancelJob(world, colonistId);
     const start = tileOf(world, colonistId);
-    const path = findPathToAny(world.nav, start, [world.map.hatchIndex]);
-    if (path.length === 0 && start !== world.map.hatchIndex) return cancelJob(world, colonistId);
+    const destinationTile =
+      job.destination.kind === 'storage' ? world.map.hatchIndex : job.destination.tile;
+    const path = findPathToAny(world.nav, start, [destinationTile]);
+    if (path.length === 0 && start !== destinationTile) return cancelJob(world, colonistId);
     const take = Math.min(item.amount, config.work.carryCapacity);
     const remaining = item.amount - take;
     let items: Record<ItemId, GroundItem> = { ...world.items };
@@ -338,6 +426,14 @@ function arriveHaul(
   }
 
   const carry = world.carryById[colonistId] ?? null;
+
+  if (job.destination.kind === 'slot') {
+    let result = carry === null ? world : placeOnSlot(world, job.destination.tile, carry, config);
+    result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
+    if (job.slotKey !== null) result = releaseReservation(result, job.slotKey);
+    return setJob(result, colonistId, null);
+  }
+
   if (carry === null) return setJob(world, colonistId, null);
   let result = depositToStorage(world, carry.itemKind, carry.amount, carry.freshness, config);
   result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
@@ -349,6 +445,51 @@ function arriveHaul(
     payload: { itemKind: carry.itemKind, amount: carry.amount, colonistId },
   });
   return result;
+}
+
+/** WLD-105: hatch storage -> a strictly higher priority stockpile slot. */
+function arriveUnload(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'unload' }>,
+  config: SimConfig,
+): WorldState {
+  if (job.stage === 'toStorage') {
+    const stored = world.storage[job.itemKind] ?? 0;
+    const take = Math.min(job.amount, stored);
+    if (!(take > 0)) return cancelJob(world, colonistId);
+    const start = tileOf(world, colonistId);
+    const path = findPathToAny(world.nav, start, [job.tile]);
+    if (path.length === 0 && start !== job.tile) return cancelJob(world, colonistId);
+
+    const nextCount = stored - take;
+    const freshness = world.storageFreshness[job.itemKind] ?? null;
+    const storage = { ...world.storage, [job.itemKind]: nextCount };
+    let storageFreshness = world.storageFreshness;
+    if (nextCount === 0 && storageFreshness[job.itemKind] !== undefined) {
+      const remaining = { ...storageFreshness };
+      delete remaining[job.itemKind];
+      storageFreshness = remaining;
+    }
+    let result: WorldState = {
+      ...world,
+      storage,
+      storageFreshness,
+      carryById: {
+        ...world.carryById,
+        [colonistId]: { itemKind: job.itemKind, amount: take, freshness },
+      },
+    };
+    result = setJob(result, colonistId, { ...job, amount: take, stage: 'toSlot' });
+    return setMovementPath(result, colonistId, path);
+  }
+
+  const carry = world.carryById[colonistId] ?? null;
+  let result = world;
+  if (carry !== null) result = placeOnSlot(result, job.tile, carry, config);
+  result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
+  result = releaseReservation(result, job.reservedKey);
+  return setJob(result, colonistId, null);
 }
 
 /** WLD-55: shelter fuel -> an auto-refuelling generator (mirrors the deliver job). */
@@ -376,6 +517,28 @@ function arriveRefuel(
     const start = tileOf(world, colonistId);
     const path = findPathToAny(world.nav, start, goals);
     if (path.length === 0 && !goals.includes(start)) return cancelJob(world, colonistId);
+
+    if (job.source.kind === 'item') {
+      const item = world.items[job.source.itemId];
+      if (item === undefined) return cancelJob(world, colonistId);
+      const take = Math.min(job.amount, item.amount);
+      if (!(take > 0)) return cancelJob(world, colonistId);
+      const remaining = item.amount - take;
+      const items = { ...world.items };
+      if (remaining > 0) items[item.id] = { ...item, amount: remaining };
+      else delete items[item.id];
+      let result: WorldState = {
+        ...world,
+        items,
+        carryById: {
+          ...world.carryById,
+          [colonistId]: { itemKind: item.itemKind, amount: take, freshness: item.freshness },
+        },
+      };
+      result = setJob(result, colonistId, { ...job, amount: take, stage: 'toSite' });
+      return setMovementPath(result, colonistId, path);
+    }
+
     const stored = world.storage[spec.fuelItem] ?? 0;
     const take = Math.min(job.amount, stored);
     if (!(take > 0)) return cancelJob(world, colonistId);

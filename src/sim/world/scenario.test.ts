@@ -159,9 +159,10 @@ describe('week-1 integration scenario', () => {
       const of = (kind: SimEvent['kind']): SimEvent[] => result.events.filter((e) => e.kind === kind);
       expect(of('structureCompleted')).toHaveLength(plan.walls.length + 1 + plan.interior.length * 2);
       expect(of('harvestCompleted')).toHaveLength(plan.rocks.length + plan.trees.length);
+      // W2-2 (WLD-100, director 2026-12-03): loose ground stacks are supplies too, so gathered stone / wood may go
+      // straight into the blueprints without a hatch deposit. Whatever is stored is still the gathered material.
       const stored = of('itemsStored').map((e) => (e.payload as { itemKind: string }).itemKind);
-      expect(stored).toContain('stone');
-      expect(stored).toContain('wood');
+      for (const kind of stored) expect(['stone', 'wood']).toContain(kind);
       expect(result.events.filter((e) => e.kind === 'commandRejected' || e.kind === 'blueprintRejected')).toEqual([]);
 
       const workers = new Set<ColonistId>(

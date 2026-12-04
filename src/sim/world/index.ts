@@ -3,6 +3,7 @@ export * from './calendar';
 export * from './hourly';
 export * from './events';
 export * from './storage';
+export * from './supply';
 export * from './create';
 export * from './speeds';
 export * from './save';

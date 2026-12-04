@@ -215,10 +215,46 @@ describe('WLD-103/104 haul destinations (OQ-126 보완 ①③④)', () => {
   it('WLD-105 hatch -> stockpile unload: accepted kinds leave the shelter, refused ones stay; totals conserved', () => {
     const { world: zoned } = withStockpile(W0, row(1, 3, 6), { allowedCategories: ['material'] });
     const before = { wood: totalOf(zoned, 'wood'), stone: totalOf(zoned, 'stone'), preservedMeal: totalOf(zoned, 'preservedMeal') };
-    const r = runUntil(zoned, (x) => (x.storage.wood ?? 0) === 0 && (x.storage.stone ?? 0) === 0, 3000);
+    // done = the hatch holds no material AND nothing is still being carried to a slot (units leave the hatch at pick-up)
+    const r = runUntil(
+      zoned,
+      (x) =>
+        (x.storage.wood ?? 0) === 0 &&
+        (x.storage.stone ?? 0) === 0 &&
+        x.colonistIds.every((id) => x.jobById[id]?.kind !== 'unload' && x.carryById[id] === null),
+      3000,
+    );
     expect(onTiles(r.world, 'wood', row(1, 3, 6))).toBe(before.wood);
     expect(totalOf(r.world, 'stone')).toBe(before.stone);
     expect(r.world.storage.preservedMeal).toBe(before.preservedMeal);
+  });
+
+  it('WLD-105 regression: units leave the hatch when picked up (never counted twice in transit); a cancel conserves them', () => {
+    const P = row(1, 3, 6);
+    const { world: zoned } = withStockpile(W0, P, { allowedCategories: ['material'] });
+    const kinds = ['wood', 'stone'] as const;
+    const before = Object.fromEntries(kinds.map((k) => [k, totalOf(zoned, k)])) as Record<(typeof kinds)[number], number>;
+    let carrierId: ColonistId | null = null;
+    const inTransit = runUntil(
+      zoned,
+      (x) => {
+        // every tick: storage + ground + carried never exceeds (or loses) the starting totals
+        for (const k of kinds) expect(totalOf(x, k)).toBe(before[k]);
+        carrierId = x.colonistIds.find((id) => x.jobById[id]?.kind === 'unload' && (x.jobById[id] as Extract<Job, { kind: 'unload' }>).stage === 'toSlot') ?? null;
+        return carrierId !== null;
+      },
+      3000,
+    ).world;
+    const id = must(carrierId as ColonistId | null);
+    const job = inTransit.jobById[id] as Extract<Job, { kind: 'unload' }>;
+    const carried = must(inTransit.carryById[id]);
+    expect(carried.itemKind).toBe(job.itemKind);
+    // the carried units are no longer a hatch claim
+    expect(api.getSupplyClaims(inTransit, cfg).storage[job.itemKind] ?? 0).toBe(0);
+    const pos = must(inTransit.positionById[id]);
+    const moved = step(inTransit, [{ type: 'moveColonist', colonistId: id, x: Math.floor(pos.x), y: Math.floor(pos.y) + 1 }]).world;
+    expect(moved.carryById[id]).toBeNull();
+    for (const k of kinds) expect(totalOf(moved, k)).toBe(before[k]);
   });
 
   it('G1 no ping-pong: a stored stack never moves to another stockpile of the same priority', () => {

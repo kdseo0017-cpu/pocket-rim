@@ -469,7 +469,7 @@ describe('NDS-20/22/24 meal decisions (feast 55 / standard 25 / ration 20 + 23 h
     }
     expect(new Set(counts).size).toBe(1);
     expect(sleepMeals).toBeGreaterThan(0);
-  });
+  }, 15_000); // 8 phases x 10 days per tick: ~5 s under a parallel `npm test` (PR #19 review) -> explicit 15 s timeout
 });
 
 describe('NDS-21/23 food choice', () => {

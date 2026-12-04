@@ -626,4 +626,30 @@ describe('FOOD-40~42 spoilage (food bucket)', () => {
     expect(r.world.storageFreshness.fineMeal).toBeUndefined();
     expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
   });
+
+  it('WLD-112 carried food that spoils cancels its job at once: a haul to slot:<tile> releases the slot and stops walking (PR #19 review)', () => {
+    // c1 carries rice from beside the hatch to a single far stockpile slot, so the stack is still in hand at the first
+    // food bucket, where it spoils (freshness 1e-9). Without the cancel the haul kept slot:<tile> and walked on empty-handed.
+    const FAR = at(-40, 0);
+    const slot = `slot:${idxOf(FAR)}`;
+    const empty = withStorage(W0, { wood: 0, stone: 0, steel: 0, parts: 0, preservedMeal: 0 });
+    const { world: zoned } = withStockpile(withoutWork(empty, others(empty)), [FAR]);
+    const before = until(withItem(zoned, 'rice', 10, idxOf(at(1, 1)), 1e-9), foodOffset).world;
+    // Premise: mid-haul toward the slot with the rice in hand when the bucket runs.
+    expect(jobOf(before)).toMatchObject({ kind: 'haul', stage: 'toStorage', slotKey: slot });
+    expect(before.carryById.c1).toMatchObject({ itemKind: 'rice', amount: 10 });
+    expect(before.reservations[slot]).toBe('c1');
+    expect(must(before.movementById.c1).path.length).toBeGreaterThan(0);
+
+    const r = step(before);
+    expect(eventsOf(r.events, 'foodSpoiled').map((e) => e.payload)).toEqual([
+      expect.objectContaining({ itemKind: 'rice', amount: 10, where: 'carried' }),
+    ]);
+    expect(r.world.carryById.c1).toBeNull();
+    expect(jobOf(r.world)).toBeNull();
+    expect(Object.keys(r.world.reservations).filter((k) => k.startsWith('slot:'))).toEqual([]);
+    expect(must(r.world.movementById.c1).path).toEqual([]);
+    expect(Object.values(r.world.items)).toEqual([]); // the spoiled stack is gone, nothing dropped
+    expectReservationInvariant(r.world);
+  });
 });

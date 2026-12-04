@@ -478,6 +478,8 @@ export function runFoodBucket(
   for (const entry of carriedSpoiled) {
     const pos = toTilePos(result.map.width, entry.tile);
     spoiled.push({ itemKind: entry.itemKind, amount: entry.amount, where: 'carried', x: pos.x, y: pos.y });
+    // WLD-112: the carried stack is gone -> cancel the job now (releases slot:<tile>, no empty-handed walk).
+    result = cancelJob(result, entry.colonistId);
   }
 
   // ③ spoilage — hatch storage (ITEM_KIND_IDS order, 'shelter' exposure).

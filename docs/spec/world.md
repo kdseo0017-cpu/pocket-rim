@@ -236,8 +236,8 @@
   - 출처: 디렉터 W2-2 지시(수확 → 드롭 → 재파종), `해석(W2-2)`(온도 무관 파종) · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-109` 조리 (`cook`)** — 화로(`food.stoves`에 있는 종류, 완공) 중 **전력 공급 AND 고장 아님 AND 활성**인 것마다, 목록에서 `isBillActive`(재고 = 창고 + 바닥 묶음의 제품 수)이고 `chooseIngredients`(공급원 가용량 후보)가 `null`이 아닌 첫 지시를 조리 작업으로(`stove:<id>` 예약, 화로당 1명). 재료 공급원을 차례로 들러 집기 → 화로 → 작업량 `recipes[recipe].workTicks`(조리 속도 `WLD-46`) → 위생(`getStoveHygiene`) + 실패 판정(`rollCookingFailure`, `food` 스트림). 성공: 재료 소비, 제품을 조리사 타일에 `initialFreshness`로 드롭, `mealCooked`, 지시 `done + 1`. 실패: 재료 소비, `cookingFailed`, `done` 그대로. 취소 시 집은 재료는 조리사 타일에 떨어진다.
   - 출처: 디렉터 W2-2 지시(§B 전기 화로·지시 3모드·위생 실패), `해석(W2-2)`(전력 필수·재고 정의·실패는 done 미증가) · 상태: 구현 (`assignJobs`, `runColonistActions`)
-- **`WLD-112` 식량 시간 버킷** — `food` 버킷(오프셋 150틱, `WLD-17`)에서 차례로: ① 작물(타일 순) `advanceCropHour(그 칸 getTileFoodClimate 온도)` → 사망 시 삭제 + `cropDied` ② `berryRegrowByTile`에서 틱이 지난 항목 삭제 ③ 부패: 바닥 묶음(`seq` 순, 그 칸 기후·노출) → 운반 중 묶음(`colonistIds` 순, 운반꾼 칸 기후) → 해치 창고(`ITEM_KIND_IDS` 순, 노출 `shelter` = 상온 ×1.0)의 신선도에서 `spoilagePerHour`를 빼고, 0 이하면 제거 + `foodSpoiled { where }`(원인 `food`). 사라진 묶음을 대상으로 하던 작업은 취소한다(`WLD-51`). 기후: 실내 방 칸 = `climate.roomTemps[방]`, 아니면 실외 온도, 지붕 있으면 `roofed` 아니면 `outdoor`(`getTileFoodClimate`).
-  - 출처: 디렉터 W2-2 지시(§B), `WLD-17`, `해석(W2-2)`(처리 순서·사라진 대상 작업 취소) · 상태: 구현 (`stepWorld` 2단계 시간 버킷)
+- **`WLD-112` 식량 시간 버킷** — `food` 버킷(오프셋 150틱, `WLD-17`)에서 차례로: ① 작물(타일 순) `advanceCropHour(그 칸 getTileFoodClimate 온도)` → 사망 시 삭제 + `cropDied` ② `berryRegrowByTile`에서 틱이 지난 항목 삭제 ③ 부패: 바닥 묶음(`seq` 순, 그 칸 기후·노출) → 운반 중 묶음(`colonistIds` 순, 운반꾼 칸 기후) → 해치 창고(`ITEM_KIND_IDS` 순, 노출 `shelter` = 상온 ×1.0)의 신선도에서 `spoilagePerHour`를 빼고, 0 이하면 제거 + `foodSpoiled { where }`(원인 `food`). 사라진 묶음을 대상으로 하던 작업은 취소한다(`WLD-51`). **운반 중 묶음이 사라지면(`carryById = null`) 그 정착민의 작업을 즉시 `cancelJob`한다** — 운반(`haul` `toStorage`)·하역(`unload` `toSlot`)·식사(`eat` `eat`) 등 무엇이든, `slot:<tile>`을 포함한 예약을 풀고 경로를 비운다(빈손으로 목적지까지 걷지 않음, PR #19 독립 검수 보정). 기후: 실내 방 칸 = `climate.roomTemps[방]`, 아니면 실외 온도, 지붕 있으면 `roofed` 아니면 `outdoor`(`getTileFoodClimate`).
+  - 출처: 디렉터 W2-2 지시(§B), `WLD-17`, `해석(W2-2)`(처리 순서·사라진 대상 작업 취소·운반 중 부패 시 즉시 작업 취소) · 상태: 구현 (`stepWorld` 2단계 시간 버킷)
 
 ### 4-8. 세이브 (`ARCH-13`)
 
@@ -550,7 +550,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `FOOD-20`·`WLD-112` | `needsFood.test.ts` › `FOOD-20 forage [채집]` › 2건 | ✅ 커버 (W2-2) |
 | `WLD-108`·`112` | `needsFood.test.ts` › `FOOD-10~14 growing zones` › 3건 | ✅ 커버 (W2-2) |
 | `WLD-109`·`12` | `needsFood.test.ts` › `FOOD-30~36 stove bills and cooking` › 5건 | ✅ 커버 (W2-2) |
-| `WLD-112` | `needsFood.test.ts` › `FOOD-40~42 spoilage (food bucket)` › 2건 | ✅ 커버 (W2-2) |
+| `WLD-112` | `needsFood.test.ts` › `FOOD-40~42 spoilage (food bucket)` › 3건 (운반 중 부패 → 즉시 작업 취소·`slot:<tile>` 해제 포함, PR #19 검수) | ✅ 커버 (W2-2) |
 | `WLD-86` | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-86 a real W2-1 v5 save (160x120, mid-work) migrates to v6: fresh needs, W2-2 defaults, food stream, no food top-up` 외 v5→v6 3건 + 기존 v1~v4 체인 테스트(v6 기준으로 갱신) | ✅ 커버 (W2-2) |
 | `WLD-81`·`86` 예산 | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-81/85/86 160x120 W2-2 base (...) stays within 200KB` | ✅ 커버 (1단계 통과) |
 

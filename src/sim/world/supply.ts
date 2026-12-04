@@ -221,9 +221,45 @@ export interface SupplyChoice {
 }
 
 /**
- * WLD-100: the closest supplier of `kind` for a colonist on `colonistTile`: the hatch and every ground stack
- * (inside or outside stockpile zones) except stacks reserved by a haul (`item:<id>`). Availability = count − claim.
- * Ties: the hatch before a ground stack, then the stack `seq`. `accept` can reject unreachable suppliers.
+ * WLD-100: every supplier of `kind` — the hatch first, then every ground stack (inside or outside stockpile zones)
+ * in `seq` order, except stacks reserved by a haul (`item:<id>`). Availability = count − claim. `accept` can reject
+ * unreachable suppliers. The caller applies its own ordering (distance / freshness / …).
+ */
+export function listSupplySources(
+  world: WorldState,
+  kind: ItemKindId,
+  claims: SupplyClaims,
+  accept: ((source: SupplySource, tile: TileIndex) => boolean) | null = null,
+): SupplyChoice[] {
+  const choices: SupplyChoice[] = [];
+
+  const storageAvailable = (world.storage[kind] ?? 0) - (claims.storage[kind] ?? 0);
+  if (storageAvailable > 0 && (accept === null || accept({ kind: 'storage' }, world.map.hatchIndex))) {
+    choices.push({
+      source: { kind: 'storage' },
+      available: storageAvailable,
+      tile: world.map.hatchIndex,
+      item: null,
+    });
+  }
+
+  const stacks = Object.values(world.items)
+    .filter((item): item is GroundItem => item !== undefined && item.itemKind === kind)
+    .sort((a, b) => a.seq - b.seq);
+  for (const item of stacks) {
+    if (world.reservations['item:' + item.id] !== undefined) continue;
+    const available = item.amount - (claims.items[item.id] ?? 0);
+    if (available <= 0) continue;
+    if (accept !== null && !accept({ kind: 'item', itemId: item.id }, item.tile)) continue;
+    choices.push({ source: { kind: 'item', itemId: item.id }, available, tile: item.tile, item });
+  }
+
+  return choices;
+}
+
+/**
+ * WLD-100: the closest supplier of `kind` for a colonist on `colonistTile` (see `listSupplySources`).
+ * Ties: the hatch before a ground stack, then the stack `seq`.
  */
 export function findSupplySource(
   world: WorldState,
@@ -235,43 +271,14 @@ export function findSupplySource(
   const width = world.map.width;
   let best: SupplyChoice | null = null;
   let bestDistance = 0;
-  let bestSeq = 0;
 
-  const consider = (choice: SupplyChoice, seq: number): void => {
+  for (const choice of listSupplySources(world, kind, claims, accept)) {
     const distance = tileDistance(width, colonistTile, choice.tile);
-    if (best === null || distance < bestDistance || (distance === bestDistance && seq < bestSeq)) {
+    // The list order (hatch, then stack seq) breaks distance ties because only a strictly closer source wins.
+    if (best === null || distance < bestDistance) {
       best = choice;
       bestDistance = distance;
-      bestSeq = seq;
     }
-  };
-
-  const storageAvailable = (world.storage[kind] ?? 0) - (claims.storage[kind] ?? 0);
-  if (storageAvailable > 0 && (accept === null || accept({ kind: 'storage' }, world.map.hatchIndex))) {
-    // The hatch sorts before any ground stack on a distance tie (seq -1).
-    consider(
-      {
-        source: { kind: 'storage' },
-        available: storageAvailable,
-        tile: world.map.hatchIndex,
-        item: null,
-      },
-      -1,
-    );
-  }
-
-  const stacks = Object.values(world.items)
-    .filter((item): item is GroundItem => item !== undefined && item.itemKind === kind)
-    .sort((a, b) => a.seq - b.seq);
-  for (const item of stacks) {
-    if (world.reservations['item:' + item.id] !== undefined) continue;
-    const available = item.amount - (claims.items[item.id] ?? 0);
-    if (available <= 0) continue;
-    if (accept !== null && !accept({ kind: 'item', itemId: item.id }, item.tile)) continue;
-    consider(
-      { source: { kind: 'item', itemId: item.id }, available, tile: item.tile, item },
-      item.seq,
-    );
   }
 
   return best;

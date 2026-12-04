@@ -20,6 +20,7 @@ import { buildNav, getColonistTile } from './create';
 import { appendEventLog } from './events';
 import { isHourlyDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
+import { advanceNeedsWorld, getColonistNeedsEffects } from './needsWorld';
 import type {
   ColonistId,
   LifeState,
@@ -45,7 +46,18 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
     const health = world.healthById[colonistId];
     if (health === undefined) continue;
     if (getBleedRatePerHour(health, config.health) === 0 && health.bloodLoss === 0) continue;
-    const advanced = advanceHealth(health, hours, { inBed: false }, config.health);
+
+    // HLT-15 / WLD-107: a bed sleeper recovers faster; the well-fed buff (NDS-30) multiplies the recovery.
+    const job = world.jobById[colonistId] ?? null;
+    const inBed = job !== null && job.kind === 'sleep' && job.stage === 'sleep' && job.bedId !== null;
+    const recoveryMultiplier =
+      getColonistNeedsEffects(world, colonistId, config)?.bloodRecoveryMultiplier ?? 1;
+    const advanced = advanceHealth(
+      health,
+      hours,
+      { inBed, recoveryMultiplier },
+      config.health,
+    );
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
 
@@ -77,18 +89,16 @@ function refreshLifeStates(
       if (life === 'dead') {
         const causes = status.deathCauses;
         const temperature = causes.includes('hypothermia') || causes.includes('heatstroke');
-        events.push({
-          tick,
-          kind: 'colonistDied',
-          causeKey: temperature ? 'temp' : 'injury',
-          payload: { colonistId, causes },
-        });
+        // HLT-28 (W2-2): starvation is a 'food' cause, every other death an 'injury' one.
+        const causeKey = temperature ? 'temp' : causes.includes('starvation') ? 'food' : 'injury';
+        events.push({ tick, kind: 'colonistDied', causeKey, payload: { colonistId, causes } });
       } else if (life === 'incapacitated') {
+        const causes = status.incapacitationCauses;
         events.push({
           tick,
           kind: 'colonistIncapacitated',
-          causeKey: 'injury',
-          payload: { colonistId, causes: status.incapacitationCauses },
+          causeKey: causes.includes('starvation') ? 'food' : 'injury',
+          payload: { colonistId, causes },
         });
       }
     }
@@ -285,6 +295,9 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
 
   // Stage 4 (WLD-60): bleeding for every colonist.
   result = advanceBleeding(result, config);
+
+  // Stage 4 end (WLD-111): needs for every living colonist (the stage-5 HLT-28 check reads the severities).
+  result = advanceNeedsWorld(result, config);
 
   // Stage 5 (WLD-61).
   result = refreshLifeStates(result, config, tick, events);

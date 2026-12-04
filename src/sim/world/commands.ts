@@ -36,6 +36,7 @@ import type {
   WorldState,
 } from './types';
 import { cancelJob, dropItem, isColonistAble, tileOf, withMap } from './jobs';
+import { hatchRoomFor } from './supply';
 
 export interface CommandApplication {
   readonly world: WorldState;
@@ -654,10 +655,34 @@ export function applyCommands(
         result = { ...result, paused: !result.paused };
         break;
       case 'debugAddResource': {
-        const current = result.storage[command.resource] ?? 0;
-        const value = Math.max(0, current + command.amount);
-        if (value !== current) {
-          result = { ...result, storage: { ...result.storage, [command.resource]: value } };
+        const kind = command.resource;
+        const current = result.storage[kind] ?? 0;
+        const target = Math.max(0, current + command.amount);
+        if (target === current) break;
+
+        if (target < current) {
+          result = { ...result, storage: { ...result.storage, [kind]: target } };
+          break;
+        }
+
+        // WLD-90 / WLD-102: only what fits the hatch virtual slots is stored; the rest falls on the hatch tile in
+        // `maxStack`-sized ground stacks.
+        const room = hatchRoomFor(result, kind, config);
+        const stored = Math.min(target, current + room);
+        const overflow = target - stored;
+        if (stored !== current) {
+          result = { ...result, storage: { ...result.storage, [kind]: stored } };
+        }
+        const maxStack = config.item.items[kind].maxStack;
+        const freshness = initialFreshness(kind, config.item);
+        for (let left = overflow; left > 0; left -= maxStack) {
+          result = dropItem(
+            result,
+            kind,
+            Math.min(left, maxStack),
+            result.map.hatchIndex,
+            freshness,
+          );
         }
         break;
       }

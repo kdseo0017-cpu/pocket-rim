@@ -192,9 +192,14 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     const P = row(3, 3, 1);
     let w = withStockpile(solo(W0), P).world;
     w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
-    w = withNeeds(w, { hunger: 20 }, ['c1']);
+    // Start at the standard threshold: one berry stays below satisfiedBelow, two clear it even after the hunger burnt
+    // while walking to the stack and eating (75 ticks / unit) — the first fix assumed no burn (20 -> 50 -> 80).
+    const start = N.policies.standard.startAtOrBelow;
+    const berry = N.nutrition.wildBerry ?? 0;
+    expect(start + berry).toBeLessThan(N.meal.satisfiedBelow);
+    expect(start + 2 * berry - N.meal.satisfiedBelow).toBeGreaterThanOrEqual(5);
+    w = withNeeds(w, { hunger: start }, ['c1']);
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800);
-    // 20 -> 50 -> 80 (not < satisfiedBelow 80) => 2 units
     expect(must(eventsOf(r.events, 'mealEaten')[0]).payload).toEqual({ colonistId: 'c1', itemKind: 'wildBerry', units: 2 });
     expect(totalOf(r.world, 'wildBerry')).toBe(4);
     expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
@@ -297,6 +302,19 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     const r = runUntil(w, (x) => jobOf(x)?.kind === 'eat', 300);
     expect(Object.values(r.world.reservations)).not.toContain('c1');
     expect(r.world.map.designations[String(idxOf(tree))]).toBeDefined();
+  });
+
+  it('WLD-110 (interpretation) a player move order is not pre-empted: the hungry colonist arrives first, then eats', () => {
+    const w0 = withNeeds(solo(W0), { hunger: N.policies.standard.startAtOrBelow - 5 }, ['c1']);
+    const goal = at(-3, -3);
+    const moving = run(w0, 1, [{ type: 'moveColonist', colonistId: 'c1', x: goal.x, y: goal.y }]).world;
+    expect(jobOf(moving)?.kind).toBe('move');
+    // Stops on the first tick the move job is gone: it must have ended by arriving, not by an eat pre-emption.
+    const arrived = runUntil(moving, (x) => jobOf(x)?.kind !== 'move', 600).world;
+    expect(jobOf(arrived)?.kind).not.toBe('eat');
+    const p = must(arrived.positionById.c1);
+    expect({ x: Math.floor(p.x), y: Math.floor(p.y) }).toEqual(goal);
+    expect(jobOf(runUntil(arrived, (x) => jobOf(x)?.kind === 'eat', 5).world)?.kind).toBe('eat');
   });
 });
 

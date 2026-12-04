@@ -19,6 +19,7 @@ import {
   toTilePos,
 } from '../map';
 import type { TileIndex } from '../map/types';
+import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { readPowerSlots, writePowerSlots } from '../power';
 import { isRaining } from '../temp';
@@ -41,11 +42,18 @@ import {
   releaseReservation,
   setJob,
   setMovementPath,
+  startSleepJob,
   tileIndexAt,
   tileOf,
   withMap,
 } from './jobs';
-import { getMoveSpeed, getWorkSpeed } from './speeds';
+import {
+  getColonistFoodPolicy,
+  getColonistNeedsEffects,
+  sourceHasFood,
+  takeFoodUnit,
+} from './needsWorld';
+import { applyPercentModifier, getMoveSpeed, getWorkSpeedWithModifiers } from './speeds';
 import { depositToStorage } from './storage';
 import { getStockpileZoneAt, stockpileAccepts } from './supply';
 
@@ -130,9 +138,15 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
     }
     case 'move':
       return [job.goal];
-    // W2-2 phase-1 compile stub (new job kinds, implemented in phase 2): no goal => the job is cancelled.
-    case 'eat':
+    case 'eat': {
+      if (job.stage === 'eat') return [];
+      if (job.source.kind === 'storage') return [world.map.hatchIndex];
+      const item = world.items[job.source.itemId];
+      return item === undefined ? null : [item.tile];
+    }
     case 'sleep':
+      return job.stage === 'sleep' ? [] : [job.target];
+    // W2-2 phase-1 compile stub (sow / harvestCrop / cook, implemented in the next task): no goal => cancelled.
     case 'sow':
     case 'harvestCrop':
     case 'cook':
@@ -153,9 +167,10 @@ function isTravelStage(job: Job): boolean {
       return true;
     case 'move':
       return true;
-    // W2-2 phase-1 compile stub (implemented in phase 2).
     case 'eat':
     case 'sleep':
+      return job.stage === 'travel';
+    // W2-2 phase-1 compile stub (implemented in the next task).
     case 'sow':
     case 'harvestCrop':
     case 'cook':
@@ -178,7 +193,12 @@ function moveAlong(world: WorldState, colonistId: ColonistId, config: SimConfig,
   if (isRaining(world.climate.weather, tick) && (world.map.structures.roof[firstTile] ?? null) === null) {
     tileSpeed *= config.weather.rain.outdoorMoveMultiplier;
   }
-  let budget = getMoveSpeed(status.painPenalty, capacities, tileSpeed, config.movement);
+  // WLD-30 / NDS-42 (ARCH-11): the malnutrition move % is a derived multiplier, never stored.
+  const movePercent = getColonistNeedsEffects(world, colonistId, config)?.moveSpeedPct ?? 0;
+  let budget = applyPercentModifier(
+    getMoveSpeed(status.painPenalty, capacities, tileSpeed, config.movement),
+    movePercent,
+  );
   if (!(budget > 0)) return world;
 
   let position = initialPosition;
@@ -263,14 +283,44 @@ function arrive(
     case 'repair':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
-    // W2-2 phase-1 compile stub (implemented in phase 2).
     case 'eat':
+      if (job.stage !== 'travel') return world;
+      return startEatUnit(world, colonistId, job, tick);
     case 'sleep':
+      if (job.stage !== 'travel') return world;
+      return setJob(world, colonistId, { ...job, stage: 'sleep' });
+    // W2-2 phase-1 compile stub (implemented in the next task).
     case 'sow':
     case 'harvestCrop':
     case 'cook':
       return world;
   }
+}
+
+/** WLD-106: one unit leaves the source into carryById; the first unit records the NDS-22 meal start. */
+function startEatUnit(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'eat' }>,
+  tick: number,
+): WorldState {
+  const taken = takeFoodUnit(world, job.source, job.itemKind);
+  if (taken === null) return cancelJob(world, colonistId);
+
+  let result: WorldState = {
+    ...taken.world,
+    carryById: {
+      ...taken.world.carryById,
+      [colonistId]: { itemKind: job.itemKind, amount: 1, freshness: taken.freshness },
+    },
+  };
+  if (job.unitsEaten === 0) {
+    const needs = result.needsById[colonistId];
+    if (needs !== undefined) {
+      result = { ...result, needsById: { ...result.needsById, [colonistId]: startMeal(needs, tick) } };
+    }
+  }
+  return setJob(result, colonistId, { ...job, stage: 'eat', progress: 0 });
 }
 
 function arriveDeliver(
@@ -585,6 +635,8 @@ function work(
   if (job.kind === 'harvest') return harvestWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'build') return buildWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'repair') return repairWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'eat') return eatWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'sleep') return sleepWork(world, colonistId, job, config);
   return world;
 }
 
@@ -604,7 +656,12 @@ function harvestWork(
   }
 
   const skill = config.work.designationWork[designation.kind].skill;
-  const speed = getWorkSpeed(skills[skill], getCapacities(health, config.health), config.work);
+  const speed = getWorkSpeedWithModifiers(
+    skills[skill],
+    getCapacities(health, config.health),
+    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+    config.work,
+  );
   let result = withMap(world, addDesignationWork(world.map, job.target, speed));
   const progressed = result.map.designations[String(job.target)];
   if (progressed === undefined) return cancelJob(result, colonistId);
@@ -646,9 +703,10 @@ function buildWork(
     return cancelJob(world, colonistId);
   }
 
-  const speed = getWorkSpeed(
+  const speed = getWorkSpeedWithModifiers(
     skills[config.work.construction.skill],
     getCapacities(health, config.health),
+    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
   let result = withMap(world, addBlueprintWork(world.map, job.blueprintKey, speed));
@@ -702,9 +760,10 @@ function repairWork(
   }
   if (!readPowerSlots(building, config.power).broken) return cancelJob(world, colonistId);
 
-  const speed = getWorkSpeed(
+  const speed = getWorkSpeedWithModifiers(
     skills[config.work.construction.skill],
     getCapacities(health, config.health),
+    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
   const workDone = job.workDone + speed;
@@ -744,6 +803,77 @@ function repairWork(
     payload: { building: building.kind, buildingId: building.id, x: pos.x, y: pos.y, colonistId },
   });
   return result;
+}
+
+/** WLD-106 / NDS-25: eat the held unit after `meal.eatTicksPerUnit` ticks, then continue or finish the meal. */
+function eatWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'eat' }>,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  const needs = world.needsById[colonistId];
+  const carry = world.carryById[colonistId] ?? null;
+  if (needs === undefined || carry === null) return cancelJob(world, colonistId);
+
+  const progress = job.progress + 1;
+  if (progress < config.needs.meal.eatTicksPerUnit) {
+    return setJob(world, colonistId, { ...job, progress });
+  }
+
+  const eaten = eatFood(
+    needs,
+    carry.itemKind,
+    getColonistFoodPolicy(world, colonistId, config),
+    tick,
+    config.item.items[carry.itemKind].category,
+    { needs: config.needs, ticksPerGameHour: config.world.ticksPerGameHour },
+  );
+  let result: WorldState = {
+    ...world,
+    needsById: { ...world.needsById, [colonistId]: eaten.needs },
+    carryById: { ...world.carryById, [colonistId]: null },
+  };
+  const units = job.unitsEaten + 1;
+
+  if (continueEating(eaten.needs, config.needs) && sourceHasFood(result, job.source, job.itemKind, config)) {
+    const next = takeFoodUnit(result, job.source, job.itemKind);
+    if (next !== null) {
+      result = {
+        ...next.world,
+        carryById: {
+          ...next.world.carryById,
+          [colonistId]: { itemKind: job.itemKind, amount: 1, freshness: next.freshness },
+        },
+      };
+      return setJob(result, colonistId, { ...job, progress: 0, unitsEaten: units });
+    }
+  }
+
+  events.push({
+    tick,
+    kind: 'mealEaten',
+    causeKey: 'food',
+    payload: { colonistId, itemKind: job.itemKind, units },
+  });
+  result = setJob(result, colonistId, null);
+  // NDS-24: a ration sleeper goes back to sleep after eating.
+  return job.resumeSleep ? startSleepJob(result, colonistId, config) : result;
+}
+
+/** WLD-107 / NDS-11: sleep until rest reaches the wake threshold (the bed reservation is released with the job). */
+function sleepWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  _job: Extract<Job, { kind: 'sleep' }>,
+  config: SimConfig,
+): WorldState {
+  const needs = world.needsById[colonistId];
+  if (needs === undefined) return cancelJob(world, colonistId);
+  if (!shouldWake(needs, config.needs)) return world;
+  return cancelJob(world, colonistId);
 }
 
 /** WLD-33: push colonists and ground items off a footprint that just became impassable. */

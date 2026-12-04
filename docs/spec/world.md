@@ -225,10 +225,10 @@
   - 출처: 디렉터 W2-2 지시(§A 식사), `해석(W2-2)`(항상 폴백 허용·단위 시작 시 제거·취소 손실) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-107` 수면 작업 (`sleep`)** — `wantsToSleep`이면 예약 안 된·도달 가능한 침대(건물 종류 `bed`, 완공) 중 맨해튼 거리 최소(동률 건물 id)를 `bed:<id>`로 예약하고 앵커 타일로 이동해 잔다. 침대가 없으면 **선 자리 바닥**에서 이동·예약 없이 잔다. `shouldWake`(휴식 100)면 작업 종료. 침대에서 자는 동안 건강 평가 문맥 `inBed = true`(`HLT-15` 침대 회복 배율).
   - 출처: 디렉터 W2-2 지시(침대 8h·바닥 수면·`inBed` 배선), `해석(W2-2)`(침대 선택·바닥 즉시) · 상태: 미구현 (`assignJobs`, `runColonistActions`)
-- **`WLD-110` 욕구 선점** — 3단계 할당 직전, 활동 중 정착민마다(`colonistIds` 순): 식사 조건 + 음식 있음(`WLD-106`의 선택, 같은 `allowFallback` 규칙) → 진행 중 작업(식사 제외, 수면은 이동 단계만)을 `cancelJob`하고 식사 / 아니면 수면 조건 → 일 작업을 취소하고 수면. 우선순위 **식사 > 수면 > 일**. 잠든 정착민은 `NDS-24`(절식·허기 0)만 깨운다. 취소된 일의 지정·청사진은 남는다.
-  - 출처: 디렉터 W2-2 지시, `ARCH-08`, `해석(W2-2)`(선점 위치·순서) · 상태: 미구현 (`assignJobs`)
-- **`WLD-111` 욕구 진행** — 4단계 끝(출혈 진행 `WLD-60` 뒤, 5단계 건강 평가 전)에 **살아 있는 모든 정착민**(쓰러진 정착민 포함)마다 `advanceNeedsTick({ needs, severities: { malnutrition, exhaustion }, activity, sleepSurface, tick })`(`NeedsTickInput`) → `needsById` 갱신, 결과 `malnutrition`·`exhaustion`은 `healthById`에 쓴다(5단계 `HLT-28` 판정 입력). 작업·이동 속도와 혈액 회복은 `getNeedsEffects`로 파생(`WLD-46`·`WLD-30`·`HLT-15`).
-  - 출처: 디렉터 W2-2 지시, `ARCH-06`·`ARCH-11`, `해석(W2-2)`(매 틱·쓰러진 정착민 포함) · 상태: 미구현 (`stepWorld` 4단계)
+- **`WLD-110` 욕구 선점** — 3단계 할당 직전, 활동 중 정착민마다(`colonistIds` 순): 식사 조건 + 음식 있음(`WLD-106`의 선택, 같은 `allowFallback` 규칙) → 진행 중 작업(식사 제외, 수면은 이동 단계만)을 `cancelJob`하고 식사 / 아니면 수면 조건 → 일 작업을 취소하고 수면. 우선순위 **식사 > 수면 > 일**. 잠든 정착민은 `NDS-24`(절식·허기 0)만 깨운다. 취소된 일의 지정·청사진은 남는다. **플레이어 이동 명령(`move` 작업)은 선점하지 않는다** — 직접 명령이 우선이고, 도착해 작업이 끝난 다음 할당에서 욕구를 판정한다(배고픈 정착민도 조작 가능).
+  - 출처: 디렉터 W2-2 지시, `ARCH-08`, `해석(W2-2)`(선점 위치·순서·이동 명령 비선점 — 워커 E2 구현을 검수에서 채택) · 상태: 구현 (`assignJobs`)
+- **`WLD-111` 욕구 진행** — 4단계 끝(출혈 진행 `WLD-60` 뒤, 5단계 건강 평가 전)에 **살아 있는 모든 정착민**(쓰러진 정착민 포함)마다 `advanceNeedsTick({ needs, severities: { malnutrition, exhaustion }, activity, sleepSurface, tick })`(`NeedsTickInput`) → `needsById` 갱신, 결과 `malnutrition`·`exhaustion`은 `healthById`에 쓴다(5단계 `HLT-28` 판정 입력). 작업·이동 속도와 혈액 회복은 `getNeedsEffects`로 파생(`WLD-46`·`WLD-30`·`HLT-15`). `NDS-44`의 "입력 상태"는 이 호출 시점의 값(같은 틱 4단계 식사·수면 반영 후)이다 — 같은 틱에 허기 0에서 식사를 마치면 그 틱은 회복 쪽으로 계산된다(차이 최대 1틱분).
+  - 출처: 디렉터 W2-2 지시, `ARCH-06`·`ARCH-11`, `해석(W2-2)`(매 틱·쓰러진 정착민 포함·입력 시점 = 4단계 끝) · 상태: 구현 (`stepWorld` 4단계)
 
 **재배 · 조리 · 식량 버킷 (`WLD-108`·`109`·`112`)**
 

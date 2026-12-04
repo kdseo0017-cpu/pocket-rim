@@ -17,8 +17,16 @@ import {
 import type { BlueprintKey, BuildingId, MapState, ResourceId, TileIndex } from '../map/types';
 import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
+import { wantsToEat, wantsToSleep } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { getPowerRole, readPowerSlots } from '../power';
+import {
+  getColonistFoodPolicy,
+  getEatPlan,
+  getSleepPlan,
+  type EatPlan,
+  type SleepPlan,
+} from './needsWorld';
 import {
   findHaulDestination,
   findStockpileSlot,
@@ -28,12 +36,14 @@ import {
 } from './supply';
 import type {
   ColonistId,
+  EatJob,
   GroundItem,
   HaulDestination,
   ItemId,
   Job,
   SimConfig,
   Skills,
+  SleepJob,
   SupplyClaims,
   SupplySource,
   TargetKey,
@@ -794,9 +804,113 @@ function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig)
   }
 }
 
-/** WLD-41~43 assignment stage: idle able colonists pick the best unreserved candidate. */
-export function assignJobs(world: WorldState, config: SimConfig): WorldState {
+// ---------------------------------------------------------------------------
+// WLD-106 / WLD-107 / WLD-110 needs jobs
+// ---------------------------------------------------------------------------
+
+/** WLD-106: walk to the chosen source; the unit is taken on arrival (stage 'eat'). */
+function beginEat(
+  world: WorldState,
+  colonistId: ColonistId,
+  plan: EatPlan,
+  resumeSleep: boolean,
+): WorldState | null {
+  const start = tileOf(world, colonistId);
+  const path = findPathToAny(world.nav, start, [plan.goalTile]);
+  if (path.length === 0 && start !== plan.goalTile) return null;
+  const job: EatJob = {
+    kind: 'eat',
+    reservedKey: null,
+    source: plan.source,
+    itemKind: plan.itemKind,
+    stage: 'travel',
+    progress: 0,
+    unitsEaten: 0,
+    resumeSleep,
+  };
+  return {
+    ...world,
+    jobById: { ...world.jobById, [colonistId]: job },
+    movementById: { ...world.movementById, [colonistId]: { path } },
+  };
+}
+
+/** WLD-107: reserve the bed (if any) and walk to it; the floor needs no travel. */
+export function startSleepJob(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
+  const start = tileOf(world, colonistId);
+  let plan: SleepPlan = getSleepPlan(world, colonistId, config);
+  let path = plan.reservedKey === null ? [] : findPathToAny(world.nav, start, [plan.target]);
+  if (plan.reservedKey !== null && path.length === 0 && start !== plan.target) {
+    // Unreachable bed -> sleep where the colonist stands, without a reservation.
+    plan = { bedId: null, reservedKey: null, target: start };
+    path = [];
+  }
+  const reservations =
+    plan.reservedKey === null
+      ? world.reservations
+      : { ...world.reservations, [plan.reservedKey]: colonistId };
+  const job: SleepJob = {
+    kind: 'sleep',
+    reservedKey: plan.reservedKey,
+    bedId: plan.bedId,
+    target: plan.target,
+    stage: 'travel',
+  };
+  return {
+    ...world,
+    reservations,
+    jobById: { ...world.jobById, [colonistId]: job },
+    movementById: { ...world.movementById, [colonistId]: { path } },
+  };
+}
+
+/**
+ * WLD-110: eating pre-empts any job except a running meal, sleeping pre-empts work. Sleep only yields to the NDS-24
+ * ration wake rule (`wantsToEat` with `sleeping = true`). Eating is tried before sleeping (food > sleep > work).
+ */
+function preemptForNeeds(world: WorldState, config: SimConfig): WorldState {
   let result = world;
+
+  for (const colonistId of world.colonistIds) {
+    if (!isColonistAble(result, colonistId, config)) continue;
+    const job = result.jobById[colonistId] ?? null;
+    // A running meal and a player move order are never pre-empted (WLD-106 / WLD-110 "work" jobs).
+    if (job !== null && (job.kind === 'eat' || job.kind === 'move')) continue;
+
+    const needs = result.needsById[colonistId];
+    if (needs === undefined) continue;
+
+    const sleeping = job !== null && job.kind === 'sleep' && job.stage === 'sleep';
+    const policy = getColonistFoodPolicy(result, colonistId, config);
+    const hungry = wantsToEat(
+      { needs, policy, tick: result.tick, sleeping },
+      { needs: config.needs, ticksPerGameHour: config.world.ticksPerGameHour },
+    );
+
+    if (hungry) {
+      const plan = getEatPlan(result, colonistId, config);
+      if (plan !== null) {
+        const base = job === null ? result : cancelJob(result, colonistId);
+        const eating = beginEat(base, colonistId, plan, sleeping);
+        if (eating !== null) {
+          result = eating;
+          continue;
+        }
+      }
+    }
+
+    if (!sleeping && wantsToSleep(needs, config.needs) && (job === null || job.kind !== 'sleep')) {
+      const base = job === null ? result : cancelJob(result, colonistId);
+      result = startSleepJob(base, colonistId, config);
+    }
+  }
+
+  return result;
+}
+
+/** WLD-41~43 / WLD-110 assignment stage: needs pre-emption, then idle able colonists pick a work candidate. */
+export function assignJobs(world: WorldState, config: SimConfig): WorldState {
+  let result = preemptForNeeds(world, config);
   for (const colonistId of world.colonistIds) {
     if ((result.jobById[colonistId] ?? null) !== null) continue;
     if (!isColonistAble(result, colonistId, config)) continue;

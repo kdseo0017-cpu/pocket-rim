@@ -4,6 +4,7 @@ export * from './hourly';
 export * from './events';
 export * from './storage';
 export * from './supply';
+export * from './needsWorld';
 export * from './create';
 export * from './speeds';
 export * from './save';

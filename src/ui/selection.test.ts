@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { HOST_CONFIG } from '../data/hostConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../data/worldConfig';
-import { designate, placeBlueprints, toIndex } from '../sim/map';
-import type { TilePos } from '../sim/map/types';
+import { createZone, designate, placeBlueprints, toIndex } from '../sim/map';
+import type { TilePos, ZoneSettings } from '../sim/map/types';
 import { createWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
 import {
@@ -144,6 +144,25 @@ describe('two-step preview (green / red) mirrors the simulation rules', () => {
       true,
       false,
     ]);
+  });
+
+  it('W2-2 zone tools: stockpile / growing preview = MAP-61 createZone dry run with the tool settings; erase = tile in a zone', () => {
+    const tiles = [at(1, 1), at(2, 1), tileOfObject('rockHill'), { x: -1, y: 0 }];
+    const settingsOf: Record<'stockpile' | 'growing', ZoneSettings> = {
+      stockpile: { kind: 'stockpile', priority: 'normal', allowedCategories: [...VIEW_CONFIG.stockpilePresets.all.categories], deniedItems: [] },
+      growing: { kind: 'growing', crop: 'rice' },
+    };
+    for (const tool of ['stockpile', 'growing'] as const) {
+      const added = new Set(createZone(W0.map, settingsOf[tool], tiles, cfg.map, cfg.build).added);
+      if (tool === 'stockpile') expect(added.size).toBeGreaterThan(0);
+      const preview = previewTiles(W0, tool, tiles, cfg);
+      expect(preview.map((p) => [p.x, p.y])).toEqual(tiles.map((t) => [t.x, t.y]));
+      expect(preview.map((p) => p.valid)).toEqual(tiles.map((t) => added.has(toIndex(WIDTH, t.x, t.y))));
+    }
+    const zoned: WorldState = { ...W0, map: createZone(W0.map, settingsOf.stockpile, [at(1, 1)], cfg.map, cfg.build).map };
+    expect(previewTiles(zoned, 'zoneErase', [at(1, 1), at(2, 1), { x: -1, y: 0 }], cfg).map((p) => p.valid)).toEqual([true, false, false]);
+    // The zone commands themselves come from needsFood.zoneToolCommands (they need the world); toolCommands stays [].
+    expect(toolCommands('stockpile', [at(1, 1)])).toEqual([]);
   });
 
   it('toolCommands builds the SimCommands for the confirmed tiles', () => {

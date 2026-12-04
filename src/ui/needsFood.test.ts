@@ -81,6 +81,7 @@ describe('W2-2 UI module (P1a-01/03/04/06)', () => {
     expect(view.stockpilePresets.all).toEqual({ categories: [...ITEM_CATEGORIES], priority: null });
     expect(view.zoneFilterDebounceMs).toBe(400);
     expect(view.rosterBadges).toEqual({ restBelow: 10 });
+    expect(view.stoveBills).toEqual({ defaultTarget: 5, step: 1 });
   });
 });
 

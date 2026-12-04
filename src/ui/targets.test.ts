@@ -133,6 +133,20 @@ describe('view-state tap (UX-10 + OQ-124: a target tap switches the sheet, an em
     expect(viewTap({ ...none, roomId: 3, target: C1 })).toEqual({ kind: 'openRoom', roomId: 3 });
   });
 
+  it('W2-2 a zone tile opens its zone sheet: after colonist / building / object, before room; the same zone closes it', () => {
+    const Z4: TargetRef = { kind: 'zone', id: 4 };
+    expect(viewTap({ ...none, zoneId: 4, roomId: 3, target: null })).toEqual({ kind: 'openZone', id: 4 });
+    expect(viewTap({ ...none, buildingId: 7, zoneId: 4, target: null })).toEqual({ kind: 'openBuilding', id: 7 });
+    expect(viewTap({ ...none, objectTile: TREE, zoneId: 4, target: null })).toEqual({ kind: 'openObject', tile: TREE });
+    expect(viewTap({ ...none, picked: 'c2', zoneId: 4, target: null })).toEqual({ kind: 'selectColonist', id: 'c2' });
+    expect(viewTap({ ...none, zoneId: 4, target: Z4 })).toEqual({ kind: 'deselect' });
+    expect(viewTap({ ...none, zoneId: 5, target: Z4 })).toEqual({ kind: 'openZone', id: 5 });
+    expect(viewTap({ ...none, zoneId: 4, target: C1 })).toEqual({ kind: 'openZone', id: 4 });
+    // Absent / null zoneId (callers before W2-2) behaves as before.
+    expect(viewTap({ ...none, zoneId: null, target: Z4 })).toEqual({ kind: 'deselect' });
+    expect(viewTap({ ...none, target: null })).toEqual({ kind: 'none' });
+  });
+
   it('T2 a completed building opens its sheet (before the object and room underneath); the same building closes it', () => {
     expect(viewTap({ ...none, buildingId: 7, roomId: 3, target: null })).toEqual({ kind: 'openBuilding', id: 7 });
     expect(viewTap({ ...none, buildingId: 7, target: OBJ })).toEqual({ kind: 'openBuilding', id: 7 });

@@ -6,7 +6,11 @@
  * `tip`: long-press tooltip or opened-sheet text (one short sentence).
  */
 
-import type { FacilityCategoryId, LensId, ZoomPresetId } from '../../data/viewConfig';
+import type { FacilityCategoryId, LensId, StockpilePresetId, ZoomPresetId } from '../../data/viewConfig';
+import type { BillMode, RecipeId, StoveHygiene } from '../../sim/food/types';
+import type { ItemCategory, ItemKindId } from '../../sim/items/types';
+import type { MalnutritionStage } from '../../sim/needs/types';
+import type { FoodPolicy } from '../../sim/orders/types';
 import type { ColonistActivity, PowerLensState } from '../../render/types';
 import type { IllnessKind, RoomTempStatus, WeatherKind } from '../../sim/temp/types';
 import type { BodyPartId } from '../../sim/health/types';
@@ -17,10 +21,11 @@ import type {
   MapObjectId,
   PlacementRejectReason,
   ResourceId,
+  StockpilePriority,
 } from '../../sim/map/types';
 import type { CommandRejectReason, LifeState, SimEventKind } from '../../sim/world/types';
 import type { SaveErrorKey } from '../../save/types';
-import type { HubTabId, HudButtonId, ModeId, StatusItemId, SystemPageId, ToolId } from '../types';
+import type { BuildingHeaderStatus, HubTabId, HudButtonId, ModeId, StatusItemId, SystemPageId, ToolId } from '../types';
 
 export interface LabelTip {
   readonly label: string;
@@ -179,6 +184,84 @@ export const ROOM_SHEET_TEXT_KEYS: readonly RoomSheetTextKey[] = [
   'doors',
 ];
 
+/**
+ * W2-2 P1a-04 opened-sheet words (UX-10): stockpile / growing zone sheets, the stove sheet and the colonist needs
+ * block. Sheet text only (ARCH-15: the field HUD stays icon + number + colour).
+ */
+export type NeedsFoodSheetTextKey =
+  | 'stockpileZone'
+  | 'growingZone'
+  | 'priority'
+  | 'preset'
+  | 'customPreset'
+  | 'categories'
+  | 'items'
+  | 'tiles'
+  | 'usedTiles'
+  | 'deleteZone'
+  | 'crop'
+  | 'fallow'
+  | 'planted'
+  | 'mature'
+  | 'growth'
+  | 'frost'
+  | 'hygiene'
+  | 'bills'
+  | 'addBill'
+  | 'removeBill'
+  | 'billTarget'
+  | 'stock'
+  | 'done'
+  | 'needs'
+  | 'hunger'
+  | 'rest'
+  | 'recreation'
+  | 'malnutrition'
+  | 'exhaustion'
+  | 'wellFed'
+  | 'hoursLeft'
+  | 'foodPolicy'
+  | 'overridden';
+export const NEEDS_FOOD_SHEET_TEXT_KEYS: readonly NeedsFoodSheetTextKey[] = [
+  'stockpileZone',
+  'growingZone',
+  'priority',
+  'preset',
+  'customPreset',
+  'categories',
+  'items',
+  'tiles',
+  'usedTiles',
+  'deleteZone',
+  'crop',
+  'fallow',
+  'planted',
+  'mature',
+  'growth',
+  'frost',
+  'hygiene',
+  'bills',
+  'addBill',
+  'removeBill',
+  'billTarget',
+  'stock',
+  'done',
+  'needs',
+  'hunger',
+  'rest',
+  'recreation',
+  'malnutrition',
+  'exhaustion',
+  'wellFed',
+  'hoursLeft',
+  'foodPolicy',
+  'overridden',
+];
+
+/** W2-2 P1a-06 roster badge long-press tips (the temp badge uses `illnesses`). */
+export type RosterBadgeTextKey = 'hunger' | 'rest';
+export const ROSTER_BADGE_TEXT_KEYS: readonly RosterBadgeTextKey[] = ['hunger', 'rest'];
+
 /** App-level texts (outside the field HUD). */
 export type AppTextKey = 'title' | 'rotateDevice' | 'close';
 export const APP_TEXT_KEYS: readonly AppTextKey[] = ['title', 'rotateDevice', 'close'];
@@ -228,4 +311,21 @@ export interface Catalog {
   readonly designationRejected: Readonly<Record<DesignationRejectReason, string>>;
   readonly events: Readonly<Record<SimEventKind, string>>;
   readonly app: Readonly<Record<AppTextKey, string>>;
+  /** W2-2 item names (stockpile item filters, bills, food events) in ITEM_KIND_IDS order. */
+  readonly items: Readonly<Record<ItemKindId, string>>;
+  /** W2-2 stockpile filter categories (MAP-60). */
+  readonly itemCategories: Readonly<Record<ItemCategory, string>>;
+  readonly stockpilePriorities: Readonly<Record<StockpilePriority, string>>;
+  /** OQ-126 stockpile presets (sheet chips): label <= 4 characters. */
+  readonly stockpilePresets: Readonly<Record<StockpilePresetId, LabelTip>>;
+  readonly recipes: Readonly<Record<RecipeId, string>>;
+  readonly billModes: Readonly<Record<BillMode, string>>;
+  readonly stoveHygiene: Readonly<Record<StoveHygiene, string>>;
+  /** NDS-20 food policies (1-tap chips on the colonist sheet): label <= 4 characters. */
+  readonly foodPolicies: Readonly<Record<FoodPolicy, LabelTip>>;
+  readonly malnutritionStages: Readonly<Record<MalnutritionStage, string>>;
+  readonly rosterBadges: Readonly<Record<RosterBadgeTextKey, string>>;
+  /** W2-1 memo: building sheet header status (buildingHeaderStatus). */
+  readonly buildingHeaderStatus: Readonly<Record<Exclude<BuildingHeaderStatus, null>, string>>;
+  readonly needsFoodSheet: Readonly<Record<NeedsFoodSheetTextKey, string>>;
 }

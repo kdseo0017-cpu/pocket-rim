@@ -19,7 +19,7 @@
  * [F] W2-2 (director 2026-12-03 / OQ-126): zone lens, [구역] category (stockpile / growing / erase, auto zone lens),
  *     stockpile presets [전체] [냉동고](조리식·식재료) [야적장](원자재) [주방](식재료·조리식), filter debounce in src/ui.
  * [T] W2-2 (Claude proposal): food days signal yellow < 3 / red < 1 day, 400 ms filter debounce, rest badge < 10,
- *     냉동고 / 주방 share categories and differ by priority (high / normal).
+ *     냉동고 / 주방 share categories and differ by priority (high / normal); stove bill editor default target 5, step 1.
  * [F] W2-1 (director instruction 2026-12-03, UX-04 / UX-07): two lenses (power / temp, one at a time) and the facility
  *     catalog half-sheet sections 전력 · 생활/온도 · 생산/저장; placing a power facility opens the power lens and a
  *     living / temperature facility the temp lens.
@@ -142,6 +142,11 @@ export interface ViewConfig {
   readonly zoneFilterDebounceMs: number;
   /** W2-2 P1a-06 roster badges (UX-03): rest badge while rest < restBelow (hunger uses needs.hunger.hungryBelow). */
   readonly rosterBadges: { readonly restBelow: number };
+  /**
+   * W2-2 P1a-04 stove sheet bill editor: [+지시] adds doX / doUntilX with defaultTarget (forever: 0); the -/+ buttons
+   * change the target by step, clamped to [1, food.cooking.maxTarget].
+   */
+  readonly stoveBills: { readonly defaultTarget: number; readonly step: number };
 }
 
 export const VIEW_CONFIG: ViewConfig = {
@@ -193,4 +198,5 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   zoneFilterDebounceMs: 400,
   rosterBadges: { restBelow: 10 },
+  stoveBills: { defaultTarget: 5, step: 1 },
 };

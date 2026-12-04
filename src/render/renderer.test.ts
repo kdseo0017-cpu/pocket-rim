@@ -68,6 +68,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     floor: tile('floor', 'floor'),
     wire: tile('floor', 'wire'),
     indoorRoom: tile('floor', 'indoorRoom'),
+    crop: (_e, x, y, crop, growth, frost) => calls.push({ layer: 'floor', what: 'crop', x, y, extra: { crop, growth, frost } }),
     shadow: {
       object: tile('shadow', 'shadowObject'),
       building: tile('shadow', 'shadowBuilding'),
@@ -82,6 +83,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       geyser: tile('depth', 'object'),
       shelterHatch: tile('depth', 'object'),
     },
+    berryBushRegrowing: tile('depth', 'berryBushRegrowing'),
     buildings: { wall: tile('depth', 'building'), door: tile('depth', 'building') },
     facility: (_e, x, y, w, h, kind) => calls.push({ layer: 'depth', what: 'facility', x, y, extra: { w, h, kind } }),
     groundItem: (_e, x, y, itemKind, amount) =>
@@ -106,6 +108,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       roomTile: (_e, x, y, band) => calls.push({ layer: 'overlay', what: 'roomTile', x, y, extra: band }),
       roomLabel: (_e, x, y, tempC, band) => calls.push({ layer: 'overlay', what: 'roomLabel', x, y, extra: { tempC, band } }),
       embedSide: (_e, x, y, side) => calls.push({ layer: 'overlay', what: 'embedSide', x, y, extra: side }),
+      zoneTile: (_e, x, y, zone, priority, crop) => calls.push({ layer: 'overlay', what: 'zoneTile', x, y, extra: { zone, priority, crop } }),
     },
   };
 }
@@ -471,6 +474,30 @@ describe('colonist look (work / haul state display)', () => {
     stage,
   });
 
+  it('W2-2 jobs: travel stages move; sow / harvestCrop / cook work; unload hauls; eat / sleep in place are idle', () => {
+    expect(colonistActivity({ kind: 'unload', reservedKey: 'slot:1', itemKind: 'wood', amount: 5, tile: 1, stage: 'toStorage' })).toBe('hauling');
+    const eat = (stage: 'travel' | 'eat') =>
+      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false });
+    expect(eat('travel')).toBe('moving');
+    expect(eat('eat')).toBe('idle');
+    const sleep = (stage: 'travel' | 'sleep') => colonistActivity({ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage });
+    expect(sleep('travel')).toBe('moving');
+    expect(sleep('sleep')).toBe('idle');
+    for (const kind of ['sow', 'harvestCrop'] as const) {
+      const job = (stage: 'travel' | 'work') =>
+        kind === 'sow'
+          ? colonistActivity({ kind, reservedKey: 'crop:1', target: 1, crop: 'rice', stage, workDone: 0 })
+          : colonistActivity({ kind, reservedKey: 'crop:1', target: 1, stage, workDone: 0 });
+      expect(job('travel')).toBe('moving');
+      expect(job('work')).toBe('working');
+    }
+    const cook = (stage: 'fetch' | 'toStove' | 'work') =>
+      colonistActivity({ kind: 'cook', reservedKey: 'stove:1', buildingId: 1, billId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage, workDone: 0 });
+    expect(cook('fetch')).toBe('moving');
+    expect(cook('toStove')).toBe('moving');
+    expect(cook('work')).toBe('working');
+  });
+
   it('maps the job FSM to idle / moving / working / hauling', () => {
     expect(colonistActivity(null)).toBe('idle');
     expect(colonistActivity({ kind: 'move', reservedKey: null, goal: 3 })).toBe('moving');
@@ -572,10 +599,57 @@ describe('W2-1 lens overlays (UX-04) and embedded-side markers (UX-07)', () => {
     expect(draw(lensFrame({ kind: 'temp', rooms: [] })).filter((c) => c.what === 'roomTile' || c.what === 'roomLabel')).toEqual([]);
   });
 
+  it('W2-2 zone lens: one zoneTile per listed tile with kind / priority / crop; other lenses draw no zone tiles', () => {
+    const t1 = at(3, 3);
+    const t2 = at(4, 3);
+    const calls = draw(
+      lensFrame({
+        kind: 'zone',
+        tiles: [
+          { tile: idx(t1), kind: 'stockpile', priority: 'high', crop: null },
+          { tile: idx(t2), kind: 'growing', priority: null, crop: 'sweetPotato' },
+        ],
+      }),
+    );
+    expect(calls.filter((c) => c.what === 'zoneTile').map((c) => [c.layer, c.x, c.y, c.extra])).toEqual([
+      ['overlay', t1.x, t1.y, { zone: 'stockpile', priority: 'high', crop: null }],
+      ['overlay', t2.x, t2.y, { zone: 'growing', priority: null, crop: 'sweetPotato' }],
+    ]);
+    expect(draw(lensFrame({ kind: 'temp', rooms: [] })).some((c) => c.what === 'zoneTile')).toBe(false);
+  });
+
   it('embedded sides: front and back markers on their tiles; a missing side is skipped', () => {
     const calls = draw(lensFrame(null, { front: at(1, 2), back: null }));
     expect(calls.filter((c) => c.what === 'embedSide').map((c) => [c.x, c.y, c.extra])).toEqual([[at(1, 2).x, at(1, 2).y, 'front']]);
     const both = draw(lensFrame(null, { front: at(1, 2), back: at(1, 4) }));
     expect(both.filter((c) => c.what === 'embedSide').map((c) => c.extra)).toEqual(['front', 'back']);
+  });
+});
+
+describe('W2-2 crops and berry bushes (FOOD-10~20)', () => {
+  const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
+  it('a crop is drawn on the floor layer with its growth / frost; tiles without a crop draw none', () => {
+    const tile = at(3, 3);
+    const w: WorldState = { ...CURR, cropsByTile: { [String(idx(tile))]: { crop: 'rice', growth: 0.5, frost: 0.25 } } };
+    const calls = draw(frame({ prevWorld: w, currWorld: w }));
+    expect(calls.filter((c) => c.what === 'crop').map((c) => [c.layer, c.x, c.y, c.extra])).toEqual([
+      ['floor', tile.x, tile.y, { crop: 'rice', growth: 0.5, frost: 0.25 }],
+    ]);
+    expect(draw(frame()).some((c) => c.what === 'crop')).toBe(false);
+  });
+
+  it('a bush whose regrow tick has not passed draws as regrowing (with its shadow); once passed, as the object again', () => {
+    const bush = W0.map.objects.findIndex((o) => o === 'berryBush');
+    expect(bush).toBeGreaterThanOrEqual(0);
+    const bx = bush % WIDTH;
+    const by = Math.floor(bush / WIDTH);
+    const at0 = (w: WorldState, what: string) => draw(frame({ prevWorld: w, currWorld: w })).filter((c) => c.what === what && c.x === bx && c.y === by);
+    const regrowing: WorldState = { ...CURR, berryRegrowByTile: { [String(bush)]: CURR.tick + 10 } };
+    expect(at0(regrowing, 'berryBushRegrowing')).toHaveLength(1);
+    expect(at0(regrowing, 'object')).toHaveLength(0);
+    expect(at0(regrowing, 'shadowObject')).toHaveLength(1);
+    const ready: WorldState = { ...CURR, berryRegrowByTile: { [String(bush)]: CURR.tick } };
+    expect(at0(ready, 'berryBushRegrowing')).toHaveLength(0);
+    expect(at0(ready, 'object')).toHaveLength(1);
   });
 });

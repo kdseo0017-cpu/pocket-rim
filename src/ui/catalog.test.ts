@@ -4,6 +4,11 @@ import { POWER_LENS_STATES } from '../render/types';
 import { BODY_PART_IDS } from '../sim/health/types';
 import { BUILDING_KIND_IDS, MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
 import { ILLNESS_KINDS, WEATHER_KINDS } from '../sim/temp/types';
+import { BILL_MODES, RECIPE_IDS } from '../sim/food/types';
+import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../sim/items/types';
+import { FOOD_POLICIES, MALNUTRITION_STAGES } from '../sim/needs/types';
+import { STOCKPILE_PRIORITIES } from '../sim/map/types';
+import { STOCKPILE_PRESET_IDS } from '../data/viewConfig';
 import { SAVE_ERROR_KEYS } from '../save/types';
 import { ICONS } from './icons';
 import { KO } from './i18n/ko';
@@ -12,6 +17,8 @@ import {
   BUILDING_SHEET_TEXT_KEYS,
   COLONIST_SHEET_TEXT_KEYS,
   DEBUG_TEXT_KEYS,
+  NEEDS_FOOD_SHEET_TEXT_KEYS,
+  ROSTER_BADGE_TEXT_KEYS,
   OBJECT_SHEET_TEXT_KEYS,
   ROOM_SHEET_TEXT_KEYS,
   SAVE_TEXT_KEYS,
@@ -289,5 +296,38 @@ describe('ARCH-17 icons.ts catalog: complete, pure SVG path data, no text', () =
         }
       }
     }
+  });
+});
+
+describe('W2-2 catalog (P1a-04 / P1a-06, ARCH-17): complete, chip labels <= 4 characters', () => {
+  it('item / zone / stove / policy / needs texts cover every key', () => {
+    expectStrings(KO.items, ITEM_KIND_IDS);
+    expectStrings(KO.itemCategories, ITEM_CATEGORIES);
+    expectStrings(KO.stockpilePriorities, STOCKPILE_PRIORITIES);
+    expectLabelTips(KO.stockpilePresets, STOCKPILE_PRESET_IDS);
+    expectStrings(KO.recipes, RECIPE_IDS);
+    expectStrings(KO.billModes, BILL_MODES);
+    expectStrings(KO.stoveHygiene, ['normal', 'dirty']);
+    expectLabelTips(KO.foodPolicies, FOOD_POLICIES);
+    expectStrings(KO.malnutritionStages, MALNUTRITION_STAGES);
+    expectStrings(KO.rosterBadges, ROSTER_BADGE_TEXT_KEYS);
+    expectStrings(KO.buildingHeaderStatus, [
+      'broken',
+      'off',
+      'ventOpen',
+      'ventClosed',
+      'noFuel',
+      'generating',
+      'idle',
+      'storing',
+      'shed',
+      'powered',
+      'unpowered',
+    ]);
+    expectStrings(KO.needsFoodSheet, NEEDS_FOOD_SHEET_TEXT_KEYS);
+  });
+
+  it('NDS-20 policy chips read 특식 · 정량 · 절식 (UI order)', () => {
+    expect(FOOD_POLICIES.map((p) => KO.foodPolicies[p].label)).toEqual(['특식', '정량', '절식']);
   });
 });

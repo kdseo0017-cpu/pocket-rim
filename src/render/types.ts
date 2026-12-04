@@ -16,12 +16,15 @@ import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  GrowingCropId,
   MapObjectId,
   MapState,
+  StockpilePriority,
   StructureKind,
   TerrainId,
   TileIndex,
   TilePos,
+  ZoneKind,
 } from '../sim/map/types';
 import type { RoomTempStatus } from '../sim/temp/types';
 import type { ColonistId, LifeState, Vec2, WorldState } from '../sim/world/types';
@@ -225,6 +228,11 @@ export interface VisualRegistry {
   readonly wire: TileDrawer;
   /** Layer 2 — tint of a tile that belongs to an indoor room (MAP-40). */
   readonly indoorRoom: TileDrawer;
+  /**
+   * Layer 2 — W2-2 growing crop on a tile (FOOD-10~12, world.cropsByTile), drawn after floors / wires / indoor tint:
+   * growth 0..1 (>= 1 = ready to harvest), frost 0..1 (frost-bitten tint).
+   */
+  readonly crop: (env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number) => void;
   /** Layer 3 — shadows. */
   readonly shadow: {
     readonly object: TileDrawer;
@@ -233,6 +241,11 @@ export interface VisualRegistry {
   };
   /** Layer 4 (depth sorted) — the 7 natural / map objects. */
   readonly objects: Readonly<Record<MapObjectId, TileDrawer>>;
+  /**
+   * Layer 4 (depth sorted) — W2-2 (FOOD-20) a berry bush without ripe berries: world.berryRegrowByTile[tile] > tick.
+   * Drawn instead of objects.berryBush on that tile (same object shadow); a ready bush keeps objects.berryBush.
+   */
+  readonly berryBushRegrowing: TileDrawer;
   /**
    * Layer 4 (depth sorted) — completed building-layer structures, keyed by structure kind (ARCH-18). The renderer
    * draws (and casts a building shadow for) every `structures.building` cell whose kind has an entry here and never
@@ -276,6 +289,11 @@ export interface VisualRegistry {
     readonly roomTile: (env: DrawEnv, x: number, y: number, band: TempBand) => void;
     /** Temperature lens: the room's number label at its label tile (shows Math.round(tempC); no unit text). */
     readonly roomLabel: (env: DrawEnv, x: number, y: number, tempC: number, band: TempBand) => void;
+    /**
+     * W2-2 zone lens (UX-04, P1a-01/03): one visible zone tile — stockpile tinted by priority, growing tinted by crop
+     * (null crop = fallow). The simplified (strategic) registry draws the same colours (ARCH-16).
+     */
+    readonly zoneTile: (env: DrawEnv, x: number, y: number, zone: ZoneKind, priority: StockpilePriority | null, crop: GrowingCropId | null) => void;
     /** Wall-embedded placement side marker: front = blue arrow, back = red arrow. */
     readonly embedSide: (env: DrawEnv, x: number, y: number, side: 'front' | 'back') => void;
   };
@@ -335,7 +353,23 @@ export interface TempLensOverlay {
   readonly rooms: readonly TempLensRoom[];
 }
 
-export type LensOverlay = PowerLensOverlay | TempLensOverlay;
+/** W2-2 zone lens tile (structurally a subset of the UI's ZoneLensTile, so the app passes those through). */
+export interface ZoneLensMark {
+  readonly tile: TileIndex;
+  readonly kind: ZoneKind;
+  /** Stockpile priority, null for a growing zone. */
+  readonly priority: StockpilePriority | null;
+  /** Growing crop (null = fallow), null for a stockpile. */
+  readonly crop: GrowingCropId | null;
+}
+
+/** UX-04 zone lens (W2-2): every listed tile drawn through registry.lens.zoneTile when visible. */
+export interface ZoneLensOverlay {
+  readonly kind: 'zone';
+  readonly tiles: readonly ZoneLensMark[];
+}
+
+export type LensOverlay = PowerLensOverlay | TempLensOverlay | ZoneLensOverlay;
 
 export interface OverlayState {
   readonly preview: readonly PreviewMark[];

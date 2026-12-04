@@ -303,7 +303,10 @@ export type ViewTapResult =
   | { readonly kind: 'openObject'; readonly tile: TileIndex }
   | { readonly kind: 'openBuilding'; readonly id: BuildingId }
   | { readonly kind: 'openRoom'; readonly roomId: number }
-  /** W2-2: the tapped tile belongs to a zone (checked after building, before room). */
+  /**
+   * W2-2: the tapped tile belongs to a zone. Order: colonist -> building -> object -> zone -> room (a zone is ground
+   * paint, so anything standing on it wins; it still wins over the room around it). Same zone again -> deselect.
+   */
   | { readonly kind: 'openZone'; readonly id: ZoneId }
   | { readonly kind: 'deselect' }
   | { readonly kind: 'none' };

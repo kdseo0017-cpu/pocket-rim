@@ -5,7 +5,7 @@
 
 import type { ViewConfig } from '../../data/viewConfig';
 import type { LodLevel, VisualRegistry } from '../types';
-import { groundItem, objects, shadowObject } from './objects';
+import { groundItem, objects, berryBushRegrowing, crop, shadowObject } from './objects';
 import { designation, preview } from './overlays';
 import { lens } from './lens';
 import { VISUALS_SIMPLE } from './simple';
@@ -18,12 +18,14 @@ export const VISUALS: VisualRegistry = {
   floor,
   wire,
   indoorRoom,
+  crop,
   shadow: {
     object: shadowObject,
     building: shadowBuilding,
     colonist: shadowColonist,
   },
   objects,
+  berryBushRegrowing,
   buildings,
   facility,
   groundItem,

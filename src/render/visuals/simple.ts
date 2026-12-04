@@ -7,9 +7,11 @@
 import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { ItemKindId } from '../../sim/items/types';
 import type { BlueprintKind, BuildingKindId, DesignationKind, MapObjectId, TerrainId } from '../../sim/map/types';
+import type { GrowingCropId, StockpilePriority, ZoneKind } from '../../sim/map/types';
 import type { Vec2 } from '../../sim/world/types';
 import type { ColonistLook, DrawEnv, PowerLensState, PowerNetStatus, TempBand, TileDrawer, VisualRegistry } from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
+import { zoneFill } from './lens';
 
 const TAU = Math.PI * 2;
 
@@ -70,6 +72,33 @@ const indoorRoom: TileDrawer = (env, x, y) => {
   env.ctx.fillStyle = PALETTE.indoorTint;
   env.ctx.fillRect(p.sx, p.sy, s, s);
 };
+
+function simpleCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ripe = growth >= 1;
+  const colour =
+    crop === 'rice'
+      ? ripe
+        ? PALETTE.cropRiceRipe
+        : PALETTE.cropRice
+      : ripe
+        ? PALETTE.cropSweetPotatoRipe
+        : PALETTE.cropSweetPotato;
+  const size = s / 2;
+  env.ctx.fillStyle = colour;
+  env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
+  const f = Math.min(Math.max(frost, 0), 1);
+  if (f > 0) {
+    env.ctx.save();
+    env.ctx.globalAlpha = f * 0.6;
+    env.ctx.fillStyle = PALETTE.cropFrost;
+    env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
+    env.ctx.restore();
+  }
+}
+
+const berryBushRegrowing: TileDrawer = marker(PALETTE.berryBush);
 
 const roof: TileDrawer = noopTile;
 
@@ -253,17 +282,33 @@ function lensEmbedSide(env: DrawEnv, x: number, y: number, side: 'front' | 'back
   ctx.fill();
 }
 
+function lensZoneTile(
+  env: DrawEnv,
+  x: number,
+  y: number,
+  zone: ZoneKind,
+  priority: StockpilePriority | null,
+  crop: GrowingCropId | null,
+): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  env.ctx.fillStyle = zoneFill(zone, priority, crop);
+  env.ctx.fillRect(p.sx, p.sy, s, s);
+}
+
 export const VISUALS_SIMPLE: VisualRegistry = {
   terrain,
   floor,
   wire,
   indoorRoom,
+  crop: simpleCrop,
   shadow: {
     object: noopTile,
     building: noopTile,
     colonist: noopColonist,
   },
   objects,
+  berryBushRegrowing,
   buildings,
   facility,
   groundItem,
@@ -280,5 +325,6 @@ export const VISUALS_SIMPLE: VisualRegistry = {
     roomTile: lensRoomTile,
     roomLabel: lensRoomLabel,
     embedSide: lensEmbedSide,
+    zoneTile: lensZoneTile,
   },
 };

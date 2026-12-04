@@ -1,27 +1,43 @@
 import { BODY_PART_IDS } from '../../sim/health/types';
 import { RESOURCE_IDS } from '../../sim/map/types';
-import type { ColonistId, SimConfig, WorldState } from '../../sim/world/types';
+import { VIEW_CONFIG } from '../../data/viewConfig';
+import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/world/types';
 import { colonistActivity } from '../../render/look';
 import { PALETTE } from '../../render/visuals/palette';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
+import {
+  buildingHeaderStatus,
+  growingSheetModel,
+  stockpileSheetModel,
+  stoveSheetModel,
+} from '../needsFood';
 import { buildingSheetModel, roomSheetModel } from '../powerTemp';
 import { objectSheetModel } from '../targets';
 import type {
+  BuildingHeaderStatus,
   BuildingSheetAction,
   BuildingSheetModel,
   ObjectSheetAction,
   ObjectSheetModel,
   RoomSheetModel,
   SheetDetent,
+  StoveSheetModel,
   TargetRef,
 } from '../types';
 import { Icon } from '../Icon';
+import { GrowingSheet, StockpileSheet } from './ZoneSheets';
+import { StoveSection } from './StoveSection';
+import { NeedsBlock } from './NeedsBlock';
 import '../panels.css';
 
 function BuildingSheet(props: {
   readonly model: BuildingSheetModel;
   readonly detent: SheetDetent;
+  readonly headerStatus: BuildingHeaderStatus;
+  readonly stove: StoveSheetModel | null;
+  readonly config: SimConfig;
+  readonly onCommands: (commands: readonly SimCommand[]) => void;
   readonly onDetent: (d: SheetDetent) => void;
   readonly onAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
   readonly onClose: () => void;
@@ -75,6 +91,12 @@ function BuildingSheet(props: {
         <span className="target-sheet-title">{KO.buildings[model.kind].label}</span>
         <span className="target-sheet-state">
           {powerWord}
+          {props.headerStatus !== null ? (
+            <span className="target-sheet-header-status">
+              <span className="sheet-status-dot" data-status={props.headerStatus} />
+              <span>{KO.buildingHeaderStatus[props.headerStatus]}</span>
+            </span>
+          ) : null}
           {model.repairRequested ? ` · ${KO.buildingSheet.repairRequested}` : null}
         </span>
         {toggle}
@@ -201,6 +223,11 @@ function BuildingSheet(props: {
           </div>
         ) : null}
       </div>
+      {props.stove !== null ? (
+        <div className="target-sheet-body">
+          <StoveSection model={props.stove} config={props.config} onCommands={props.onCommands} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -278,6 +305,7 @@ export function TargetSheet(props: {
   readonly detent: SheetDetent;
   readonly config: SimConfig;
   readonly followId: ColonistId | null;
+  readonly onCommands: (commands: readonly SimCommand[]) => void;
   readonly onDetent: (d: SheetDetent) => void;
   readonly onObjectAction: (model: ObjectSheetModel, action: ObjectSheetAction) => void;
   readonly onBuildingAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
@@ -339,8 +367,24 @@ export function TargetSheet(props: {
                 <span className="target-sheet-row-value">{`${Math.ceil(health.partHp[part])}/${props.config.health.parts[part].maxHp}`}</span>
               </div>
             ))}
+            <NeedsBlock
+              world={props.world}
+              colonistId={id}
+              config={props.config}
+              onCommands={props.onCommands}
+            />
           </div>
-        ) : null}
+        ) : (
+          <div className="target-sheet-body">
+            <NeedsBlock
+              world={props.world}
+              colonistId={id}
+              config={props.config}
+              compact
+              onCommands={props.onCommands}
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -348,8 +392,19 @@ export function TargetSheet(props: {
   if (props.target.kind === 'building') {
     const model = buildingSheetModel(props.world, props.target.id, props.config);
     if (model === null) return null;
+    const stove = stoveSheetModel(props.world, props.target.id, props.config);
     return (
-      <BuildingSheet model={model} detent={detent} onDetent={props.onDetent} onAction={props.onBuildingAction} onClose={props.onClose} />
+      <BuildingSheet
+        model={model}
+        detent={detent}
+        headerStatus={buildingHeaderStatus(model)}
+        stove={stove}
+        config={props.config}
+        onCommands={props.onCommands}
+        onDetent={props.onDetent}
+        onAction={props.onBuildingAction}
+        onClose={props.onClose}
+      />
     );
   }
 
@@ -359,8 +414,36 @@ export function TargetSheet(props: {
     return <RoomSheet model={model} detent={detent} onDetent={props.onDetent} onClose={props.onClose} />;
   }
 
-  // W2-2 phase-1 compile stub: the zone sheets (P1a-04) are phase 2.
-  if (props.target.kind === 'zone') return null;
+  if (props.target.kind === 'zone') {
+    const id = props.target.id;
+    if (stockpileSheetModel(props.world, id, props.config, VIEW_CONFIG) !== null) {
+      return (
+        <StockpileSheet
+          world={props.world}
+          zoneId={id}
+          detent={detent}
+          config={props.config}
+          onDetent={props.onDetent}
+          onClose={props.onClose}
+          onCommands={props.onCommands}
+        />
+      );
+    }
+    if (growingSheetModel(props.world, id, props.config) !== null) {
+      return (
+        <GrowingSheet
+          world={props.world}
+          zoneId={id}
+          detent={detent}
+          config={props.config}
+          onDetent={props.onDetent}
+          onClose={props.onClose}
+          onCommands={props.onCommands}
+        />
+      );
+    }
+    return null;
+  }
 
   const model = objectSheetModel(props.world, props.target.tile, props.config);
   if (model === null) return null;

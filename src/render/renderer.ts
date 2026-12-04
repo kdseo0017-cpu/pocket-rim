@@ -110,6 +110,8 @@ export function renderFrame(
         }
         const wire = map.structures.wire[i];
         if (wire !== null && wire !== undefined) registry.wire(env, x, y);
+        const planted = currWorld.cropsByTile[String(i)];
+        if (planted !== undefined) registry.crop(env, x, y, planted.crop, planted.growth, planted.frost);
       }
     }
   }
@@ -144,12 +146,14 @@ export function renderFrame(
         const i = y * map.width + x;
         const object = map.objects[i];
         if (object !== null && object !== undefined) {
+          const regrow = currWorld.berryRegrowByTile[String(i)];
+          const regrowing = object === 'berryBush' && regrow !== undefined && regrow > currWorld.tick;
           entries.push({
             depth: y + 0.5,
             rank: 0,
             x,
             order: order++,
-            draw: () => registry.objects[object](env, x, y),
+            draw: regrowing ? () => registry.berryBushRegrowing(env, x, y) : () => registry.objects[object](env, x, y),
           });
         }
         const building = map.structures.building[i];
@@ -324,7 +328,7 @@ export function renderFrame(
         }
         registry.lens.building(env, minX, minY, maxX - minX + 1, maxY - minY + 1, building.state);
       }
-    } else {
+    } else if (lens.kind === 'temp') {
       const bandByRoom = new Map<number, TempBand>();
       for (const room of lens.rooms) bandByRoom.set(room.roomId, room.band);
       if (bounds !== null) {
@@ -346,6 +350,13 @@ export function renderFrame(
           room.tempC,
           room.band,
         );
+      }
+    } else {
+      for (const mark of lens.tiles) {
+        const x = tileX(map.width, mark.tile);
+        const y = tileY(map.width, mark.tile);
+        if (!isVisible(bounds, x, y)) continue;
+        registry.lens.zoneTile(env, x, y, mark.kind, mark.priority, mark.crop);
       }
     }
   }

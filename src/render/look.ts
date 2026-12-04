@@ -21,14 +21,17 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return 'hauling';
     case 'repair':
       return job.stage === 'travel' ? 'moving' : 'working';
-    // W2-2 phase-1 compile stub (phase 2 maps eat / sleep / sow / harvestCrop / cook / unload properly).
     case 'unload':
+      return 'hauling';
     case 'eat':
+      return job.stage === 'travel' ? 'moving' : 'idle';
     case 'sleep':
+      return job.stage === 'travel' ? 'moving' : 'idle';
     case 'sow':
     case 'harvestCrop':
+      return job.stage === 'travel' ? 'moving' : 'working';
     case 'cook':
-      return 'idle';
+      return job.stage === 'work' ? 'working' : 'moving';
     default: {
       const exhaustive: never = job;
       return exhaustive;

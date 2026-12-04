@@ -148,6 +148,9 @@ export function App(): React.JSX.Element {
           detent={sel.detent}
           config={SIM_CONFIG}
           followId={sel.followId}
+          onCommands={(commands) => {
+            for (const command of commands) session.handleCommand(command);
+          }}
           onDetent={sel.setDetent}
           onObjectAction={sel.handleObjectAction}
           onBuildingAction={sel.handleBuildingAction}

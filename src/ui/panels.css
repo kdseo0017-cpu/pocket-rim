@@ -524,3 +524,115 @@
   color: #e8edf2;
   cursor: pointer;
 }
+
+/* W2-2 needs/food sheets (P1a-04, ARCH-15): chips, gauges, status dot, accordion.
+   Touch targets stay >= 44px (VIEW_CONFIG.hud.minTouchTargetPx). */
+
+.sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sheet-chip {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.12);
+  color: #e8edf2;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.sheet-chip[aria-pressed='true'],
+.sheet-chip-selected {
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+}
+
+.sheet-chip-effective {
+  outline: 2px solid #f2c94c;
+  outline-offset: -2px;
+}
+
+.sheet-gauge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sheet-gauge-track {
+  display: inline-block;
+  width: 96px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(232, 237, 242, 0.15);
+  overflow: hidden;
+}
+
+.sheet-gauge-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: #4caf50;
+}
+
+.sheet-warn {
+  color: #eb5757;
+}
+
+.sheet-dim {
+  opacity: 0.45;
+}
+
+.target-sheet-header-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.sheet-status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f2c94c;
+}
+
+.sheet-status-dot[data-status='powered'],
+.sheet-status-dot[data-status='generating'],
+.sheet-status-dot[data-status='storing'],
+.sheet-status-dot[data-status='ventOpen'] {
+  background: #4caf50;
+}
+
+.sheet-status-dot[data-status='broken'],
+.sheet-status-dot[data-status='shed'],
+.sheet-status-dot[data-status='noFuel'],
+.sheet-status-dot[data-status='unpowered'] {
+  background: #eb5757;
+}
+
+.sheet-accordion {
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.06);
+  padding: 4px 8px;
+}
+
+.sheet-accordion summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sheet-accordion .sheet-chips {
+  padding-bottom: 8px;
+}

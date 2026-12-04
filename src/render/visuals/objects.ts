@@ -4,7 +4,7 @@
  */
 
 import type { ItemKindId } from '../../sim/items/types';
-import type { MapObjectId } from '../../sim/map/types';
+import type { GrowingCropId, MapObjectId } from '../../sim/map/types';
 import type { DrawEnv, TileDrawer } from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
 
@@ -90,6 +90,53 @@ function drawBerryBush(env: DrawEnv, x: number, y: number): void {
   }
 }
 
+function drawBerryBushRegrowing(env: DrawEnv, x: number, y: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ctx = env.ctx;
+  const cx = p.sx + s / 2;
+  const cy = p.sy + s * 0.57;
+  ctx.fillStyle = PALETTE.berryBush;
+  ctx.beginPath();
+  ctx.arc(cx, cy, s * 0.24, 0, TAU);
+  ctx.fill();
+}
+
+function drawCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ctx = env.ctx;
+  const g = Math.min(Math.max(growth, 0), 1);
+  const ripe = growth >= 1;
+  const base = crop === 'rice' ? PALETTE.cropRice : PALETTE.cropSweetPotato;
+  const ripeColour = crop === 'rice' ? PALETTE.cropRiceRipe : PALETTE.cropSweetPotatoRipe;
+  const h = s * (0.2 + 0.5 * g);
+  const baseY = p.sy + s * 0.85;
+  const cx = p.sx + s / 2;
+  ctx.strokeStyle = PALETTE.cropStem;
+  ctx.lineWidth = Math.max(s * 0.04, 1);
+  ctx.beginPath();
+  for (const dx of [-0.18, 0, 0.18]) {
+    ctx.moveTo(cx + s * dx * 0.4, baseY);
+    ctx.lineTo(cx + s * dx, baseY - h);
+  }
+  ctx.stroke();
+  ctx.fillStyle = ripe ? ripeColour : base;
+  for (const dx of [-0.18, 0, 0.18]) {
+    ctx.beginPath();
+    ctx.arc(cx + s * dx, baseY - h, s * (ripe ? 0.09 : 0.06), 0, TAU);
+    ctx.fill();
+  }
+  const f = Math.min(Math.max(frost, 0), 1);
+  if (f > 0) {
+    ctx.save();
+    ctx.globalAlpha = f * 0.6;
+    ctx.fillStyle = PALETTE.cropFrost;
+    ctx.fillRect(p.sx + s * 0.1, p.sy + s * 0.1, s * 0.8, s * 0.8);
+    ctx.restore();
+  }
+}
+
 function drawGeyser(env: DrawEnv, x: number, y: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
@@ -163,6 +210,9 @@ export const objects: Readonly<Record<MapObjectId, TileDrawer>> = {
   geyser: drawGeyser,
   shelterHatch: drawShelterHatch,
 };
+
+export const berryBushRegrowing: TileDrawer = drawBerryBushRegrowing;
+export const crop = drawCrop;
 
 export const groundItem = drawGroundItem;
 export const shadowObject: TileDrawer = drawTileShadow;

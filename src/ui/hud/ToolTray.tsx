@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ZONE_TOOL_IDS } from '../../data/viewConfig';
 import { KO } from '../i18n/ko';
 import { toolsForMode } from '../tools';
@@ -21,50 +20,60 @@ export function ToolTray(props: {
   readonly onRotate: () => void;
   readonly longPressMs: number;
 }): React.JSX.Element | null {
-  const [zonesOpen, setZonesOpen] = useState(false);
   if (props.mode === 'select') return null;
   const zoneActive =
     props.tool !== null &&
     (TOOL_SPECS[props.tool].action.kind === 'zone' || TOOL_SPECS[props.tool].action.kind === 'zoneErase');
+  const pending = props.selectionCount > 0;
+  const isBuild = props.mode === 'build';
+  const firstBuildTool = toolsForMode('build')[0];
+  const firstZoneTool = ZONE_TOOL_IDS[0];
   return (
     <div data-hud="field" className="hud-panel tool-tray">
-      {props.facilitySelected ? null : toolsForMode(props.mode).map((id) => (
-        <HudButton
-          key={id}
-          icon={id}
-          tip={KO.tools[id].tip}
-          onPress={() => props.onTool(id)}
-          active={props.tool === id}
-          tooltipSide="top"
-          longPressMs={props.longPressMs}
-        />
-      ))}
-      {props.mode === 'build' && !props.facilitySelected ? (
+      {props.facilitySelected ? null : isBuild && zoneActive ? (
+        ZONE_TOOL_IDS.map((id) => (
+          <HudButton
+            key={id}
+            icon={id}
+            tip={KO.tools[id].tip}
+            onPress={() => props.onTool(id)}
+            active={props.tool === id}
+            tooltipSide="top"
+            longPressMs={props.longPressMs}
+            className="tool-zone"
+          />
+        ))
+      ) : (
+        toolsForMode(props.mode).map((id) => (
+          <HudButton
+            key={id}
+            icon={id}
+            tip={KO.tools[id].tip}
+            onPress={() => props.onTool(id)}
+            active={props.tool === id}
+            tooltipSide="top"
+            longPressMs={props.longPressMs}
+          />
+        ))
+      )}
+      {isBuild && !props.facilitySelected && !pending ? (
         <HudButton
           icon="zones"
           tip={KO.hudButtons.zones.tip}
-          onPress={() => setZonesOpen((open) => !open)}
-          active={zoneActive || zonesOpen}
+          onPress={() => {
+            if (zoneActive) {
+              if (firstBuildTool !== undefined) props.onTool(firstBuildTool);
+            } else {
+              if (firstZoneTool !== undefined) props.onTool(firstZoneTool);
+            }
+          }}
+          active={zoneActive}
           tooltipSide="top"
           longPressMs={props.longPressMs}
           className="tool-zones"
         />
       ) : null}
-      {props.mode === 'build' && zonesOpen && !props.facilitySelected
-        ? ZONE_TOOL_IDS.map((id) => (
-            <HudButton
-              key={id}
-              icon={id}
-              tip={KO.tools[id].tip}
-              onPress={() => props.onTool(id)}
-              active={props.tool === id}
-              tooltipSide="top"
-              longPressMs={props.longPressMs}
-              className="tool-zone"
-            />
-          ))
-        : null}
-      {props.mode === 'build' ? (
+      {isBuild && !pending ? (
         <HudButton
           icon="facility"
           tip={KO.hudButtons.facility.tip}
@@ -85,7 +94,7 @@ export function ToolTray(props: {
           className="tool-rotate"
         />
       ) : null}
-      {props.canUndo ? (
+      {props.canUndo && !pending ? (
         <HudButton
           icon="undo"
           tip={KO.hudButtons.undo.tip}

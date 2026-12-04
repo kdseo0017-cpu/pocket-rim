@@ -35,9 +35,12 @@ const tileOfObject = (id: string): TilePos => {
 };
 
 describe('tool registry', () => {
-  it('tools; build tray = wall/door/floor/roof/wire/cancel; designate tray = mine/chop/deconstruct/demolish/forage/cancel', () => {
+  it('tools; build tray = wall/door/floor/roof/wire; designate tray = mine/chop/deconstruct/demolish/forage/cancel', () => {
     expect(Object.keys(TOOL_SPECS).sort()).toEqual([...TOOL_IDS].sort());
-    expect(toolsForMode('build')).toEqual(['wall', 'door', 'floor', 'roof', 'wire', 'cancel']);
+    // W2-2 (UX-07 / UX-16): [취소] lives only in the command tray (it cancels blueprints and designations alike), so the
+    // build tray fits the 780x360 20% budget with [구역 ▸] [설비] [되돌리기].
+    expect(toolsForMode('build')).toEqual(['wall', 'door', 'floor', 'roof', 'wire']);
+    expect(TOOL_SPECS.cancel.modes).toEqual(['designate']);
     // W2-2 P1a-03: [채집] joins the designate tray.
     expect(toolsForMode('designate')).toEqual(['mine', 'chop', 'deconstruct', 'demolish', 'forage', 'cancel']);
     expect(toolsForMode('select')).toEqual([]);

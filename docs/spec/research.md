@@ -3,10 +3,10 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `RES` ([`README.md`](README.md) §3 등록 — "자원·건설·제작·연구" 중 **연구**와 허브 **생산** 탭을 이 문서에서 다룬다. 자원·제작 세부는 해당 주차에 이 문서를 확장한다) |
-| 상태 | **초안 (2주차 W2-4 `1A`, 2026-12-05)** — 디렉터 W2-4 확정 사양(연구 12노드 RP·속도 공식·명령 앞단 해금 가드·허브 마감)을 GDD §3-6 연구 트리·현행 코드(`src/data/buildConfig.ts`·`src/sim/world/`·`src/ui/`)와 대조해 정식 명세로 옮겼다. GDD에 없는 세부는 `해석(W2-4 1A)`로 표시했다. 계약·설정·테스트는 `1B`, 구현은 2단계 |
+| 상태 | **`1B` 보정 (2026-12-05)** — 1A 검수 반영: `OQ-127` 확정(`RES-41` 지시 명령 2종), `RES-22` 조명 판정 개정(같은 공간 + 유클리드 반경 `light.radius [T 5]` — "같은 방이면 크기 무관 밝음" 폐기, 디렉터 확정) / **초안 (2주차 W2-4 `1A`, 2026-12-05)** — 디렉터 W2-4 확정 사양(연구 12노드 RP·속도 공식·명령 앞단 해금 가드·허브 마감)을 GDD §3-6 연구 트리·현행 코드(`src/data/buildConfig.ts`·`src/sim/world/`·`src/ui/`)와 대조해 정식 명세로 옮겼다. GDD에 없는 세부는 `해석(W2-4 1A)`로 표시했다. 계약·설정·테스트는 `1B`, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 3-6(연구 시스템 코어·0티어·1막 기초 연구 트리), Block 3-3(트랙 3 연구 · 작업대 지시), Block 2-1(연구 스킬), Block 2-5(작업 11종 — 연구 = 무한 반복 작업 후순위), Block 5-10(관리 메뉴 `정착민 · 연구 · 생산 · 물자`) |
 | 코드 | 신규 `src/sim/research/` (계약 `types.ts`, 테스트 `research.test.ts` — 노드 상태·선택 검증·속도 공식·진척/완료 순수 함수), 설정 신규 `src/data/researchConfig.ts` + `src/data/workConfig.ts`(`research` 작업 연결), 월드 연동 `src/sim/world/`(`commandMap.ts` 배치 앞단 가드 · `commandOps.ts` 연구 명령 · `jobCandidates.ts` 연구 작업 후보 · `actionWorkLabor.ts` 연구 진척 · 신규 `researchWorld.ts` 조명/위생/온도 판정 · `saveCodec.ts`·`saveMigrations.ts` Save v9), UI `src/ui/colonyHub.ts`·`src/ui/types/hub.ts`·`src/ui/hub/`·`src/ui/i18n/{types,ko}/` |
-| 관련 미결 질문 | 결정 완료: [`OQ-112`](OPEN_QUESTIONS.md#oq-112)(12노드 구성), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(풍력 4주차 잠금 · 축전기 = 태양광 동반 해금), [`OQ-123`](OPEN_QUESTIONS.md#oq-123)(바닥재 위생 — 불결 판정 재사용), [`OQ-105`](OPEN_QUESTIONS.md#oq-105)(작업 속도 13칸) / ⏳ 미결: [`OQ-127`](OPEN_QUESTIONS.md#oq-127)(생산 탭 지시 모드 변경·순서 조정 명령 — `RES-41`) |
+| 관련 미결 질문 | 결정 완료: [`OQ-112`](OPEN_QUESTIONS.md#oq-112)(12노드 구성), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(풍력 4주차 잠금 · 축전기 = 태양광 동반 해금), [`OQ-123`](OPEN_QUESTIONS.md#oq-123)(바닥재 위생 — 불결 판정 재사용), [`OQ-105`](OPEN_QUESTIONS.md#oq-105)(작업 속도 13칸), **[`OQ-127`](OPEN_QUESTIONS.md#oq-127)(생산 탭 지시 명령 `setBillMode`·`moveBill` 추가 — `RES-41`, W2-4 `1B` 디렉터 확정)** / 새 미결 없음 |
 
 ---
 
@@ -153,12 +153,13 @@
 - **`RES-21` 불결 판정 (`dirty`)** — `OQ-123` 바닥재 기반 경량 위생을 **그대로 재사용**한다: 연구대 건물에 `FOOD-35` `getStoveHygiene`(실외 = 점유 타일, 실내 방 = 방의 모든 타일, 바닥 구조물 없는 `dirtyTerrains [F soil]` 칸이 하나라도 있으면 `dirty`)을 적용한 결과가 `dirty`이면 참. 판정 함수는 건물 종류와 무관하게 발자국·방만 읽으므로 새 규칙을 만들지 않는다(`1B`에서 이름만 일반화할지는 계약 판단 — 동작 불변).
   - 출처: 디렉터 W2-4 확정(`OQ-123` 재사용), `FOOD-35` · 상태: 미구현
 - **`RES-22` 어둠 판정 (`dark`)** — 연구대 **기준 타일**(anchor, `MAP-51`)이 밝으면 `dark = false`. 밝음(`isTileLit`, 월드 `researchWorld.ts`, 파생):
-  1. **동작 중 조명** = 완공 설비 중 종류가 `researchConfig.light.sourceKinds [F ['lamp']]`에 있고 `enabled` AND 고장 아님 AND `powered`(`PWR-05` 슬롯 — 조리대 `WLD-109`의 "전력 공급 AND 고장 아님 AND 활성"과 같은 판정)인 것.
-  2. 기준 타일이 **실내 방**(`MAP-40` `indoor`)에 속하면: 같은 방에 기준 타일이 있는 동작 중 조명이 1개 이상이면 밝음, 아니면 어둠(지붕 75% 이상 실내는 햇빛이 들지 않는다).
-  3. 그 외(실외·실내 아닌 방): **낮**(`powerConfig.solar.sunriseHour [T 6] ≤ 달력 시 < sunsetHour [T 18]` — `PWR-13` 태양광 낮 구간을 그대로 재사용, `WLD-16` 시)이거나, 연구대 발자국과 **체비셰프 거리 1 이내**(8방향 인접)에 발자국 칸이 있는 동작 중 조명이 있으면 밝음, 아니면 어둠.
+  1. **동작 중 조명** = 완공 설비 중 종류가 `researchConfig.light.sourceKinds [F ['lamp']]`에 있고 `enabled` AND 고장 아님 AND `powered`(`PWR-05` 슬롯 — 조리대 `WLD-109`의 "전력 공급 AND 고장 아님 AND 활성"과 같은 판정)인 것. 조명은 `1×1` 바닥 스탠드 전등(`lamp`, `buildConfig` 불변 — 벽 조명은 3~4주차 확장 후보).
+  2. **반경** = 연구대 기준 타일 `(bx, by)`와 조명 기준 타일 `(lx, ly)` 사이 **유클리드 원형 반경** `dx² + dy² ≤ researchConfig.light.radius² [T 5 (3~8)]`(`dx = lx − bx`, `dy = ly − by`, 경계 포함).
+  3. 기준 타일이 **실내 방**(`MAP-40` `indoor`)에 속하면: **같은 방**(`roomIdByTile` 동일 — 벽이 공간을 가른다)에 기준 타일이 있고 반경 안인 동작 중 조명이 1개 이상이면 밝음, 아니면 어둠(지붕 75% 이상 실내는 햇빛이 들지 않는다). **같은 방이라도 반경 밖이면 어둠**(큰 방 한쪽 끝 전등이 반대쪽 연구대를 밝히지 않는다).
+  4. 그 외(**실외** = 실내 방이 아닌 칸 — 방 없음 또는 `indoor = false` 방): **낮**(`powerConfig.solarPanels.solarPanel.sunriseHour [T 6] ≤ 달력 시 < sunsetHour [T 18]` — `PWR-13` 태양광 낮 구간을 그대로 재사용, `WLD-16` 시; `1B` 경로 정정)이면 밝음. 밤에는 **실외 칸**(실내 방이 아닌 칸)에 기준 타일이 있고 반경 안인 동작 중 조명이 1개 이상이면 밝음, 아니면 어둠. 실내 방 안의 전등은 실외 연구대를 밝히지 않는다(벽 차단).
   - 조명 설비가 없는 1막 초반 실내 연구는 항상 `× 0.85`다(0티어 `lamp ⚡1`이 해법 — `GDD Block 1` "기본 전등: 작업대·실내 조명용").
   - 어둠은 연구 속도에만 쓴다 — **무드 페널티 0**([`mood.md`](mood.md) `MOOD-16`, `GDD §2-3` "조명 무드 페널티 제외, 작업대 능률로 연동").
-  - 출처: 디렉터 W2-4 확정(어둠 0.85 · 무드 0), `GDD Block 1`·`§2-3`, `해석(W2-4 1A)`(실내 = 같은 방 조명 / 실외 = 낮 또는 인접 조명 · 낮 구간 재사용 · 기준 타일) · 상태: 미구현
+  - 출처: 디렉터 W2-4 확정(어둠 0.85 · 무드 0), **디렉터 W2-4 `1B` 확정(같은 공간(벽 차단) + 유클리드 반경 `[T 5 (3~8)]` — 1A의 "같은 방이면 크기 무관 밝음"·실외 체비셰프 1 인접 폐기)**, `GDD Block 1`·`§2-3`, `해석(W2-4 1A)`(낮 구간 재사용 · 기준 타일) · 상태: 미구현
 - **`RES-23` 온도이탈 판정 (`temperatureOutOfRange`)** — 연구대 기준 타일 온도 `T = temperatureAt(map, anchor, roomTemps, outdoorTemperature(tick))`(`TMP-25` — 실내 방이면 방 온도, 아니면 실외 온도)가 `tempConfig.comfort` 쾌적 범위 `[F 10 ~ 30] °C`를 벗어나면(`T < min` 또는 `T > max`, 경계 포함 = 쾌적) 참.
   - 출처: 디렉터 W2-4 확정(`tempConfig` 참조), `TMP-25`·`TMP-30`(같은 쾌적 범위), `해석(W2-4 1A)`(기준 타일 · 경계 포함) · 상태: 미구현
 - **`RES-24` 진척 적립 · 완료** — `addResearchProgress(state, rp, config)`: `activeId === null`이면 같은 상태. 아니면 `p = (progressById[activeId] ?? 0) + rp`; `p ≥ cost`이면 **완료** — `completed` 끝에 `activeId` 추가, `progressById`에서 그 항목 삭제(넘친 RP는 버린다), `activeId = null`, 결과에 `completedNodeId` 반환. 아니면 `progressById[activeId] = p`. 월드는 완료 시 `researchCompleted { nodeId }` 이벤트(원인 `labor`, 마일스톤 — `WLD-19` 제외 목록에 넣지 않음)를 내고 **모든** 연구 작업을 끝낸다(같은 틱 뒤 순번 정착민은 진척 없이 작업 종료, 앞 순번은 이미 적립 — `WLD-114`).
@@ -181,9 +182,11 @@
   - 출처: `UX-07`, `해석(W2-4 1A)`(잠금 표시 · 이중 방어) · 상태: 미구현
 - **`RES-40` 허브 `[생산]` 탭** — 서브페이지 1개(`productionBills`). 완공 생산 설비 = `food.stoves`에 있는 종류(`W2-4` = `electricStove`)를 `BUILDING_KINDS` 순 → 건물 id 오름차순으로 카드 나열. 카드 = W2-2 조리대 시트 모델(`StoveSheetModel`: 전원·위생·지시 목록·`canAddBill`)을 **그대로 재사용** + 지시 행마다 순번(`1, 2, 3…` — 목록 순서 = 조리 우선순위, `WLD-109` "목록에서 활성인 첫 지시"). 카드 탭 = 그 설비로 카메라 이동 없이 허브 안에서 조작. 생산 설비가 0대면 빈 상태 "생산 설비가 없어요"(+ `electricCooking` 미완료면 "전기 조리 연구 필요").
   - 출처: `UX-13`, `P1a-05`, 디렉터 W2-4 확정(허브 한 화면 조회 · 기존 bill 체계 재사용), `해석(W2-4 1A)`(카드 순서 · 순번 표시 · 빈 상태) · 상태: 미구현
-- **`RES-41` 생산 탭 지시 조작 (기존 명령만)** — 추가 = `[+지시]`(레시피 × 모드 × 목표 선택 → `addBill`), 삭제 = `removeBill`, 목표치 = `setBillTarget`(`FOOD-32` 유효 범위) — 조리대 시트와 **같은 명령·같은 거부 사유**만 쓴다(새 시뮬레이션 명령 없음, Save 영향 없음). **모드 변경·순서(우선순위) 조정은 기존 명령 체계로 손실 없이 표현할 수 없다**(삭제 후 재추가는 `done`이 0으로 돌아가고 목록 끝으로 간다) → `W2-4`는 모드를 추가 시점에 고르고 순서는 순번으로 **표시만** 하며, 손실 없는 조정 명령은 [`OQ-127`](OPEN_QUESTIONS.md#oq-127)로 디렉터 결정을 기다린다(결정되면 `1B`에서 반영).
-  - 출처: 디렉터 W2-4 확정(기존 bill 명령 100% 재사용), `해석(W2-4 1A)`(지시 사항 간 충돌 발견 → `OQ-127`) · 상태: 미구현 · ⚠ 모드 변경·순서 조정은 미결 → `OQ-127`
-
+- **`RES-41` 생산 탭 지시 조작 (`OQ-127` 확정)** — 추가 = `[+지시]`(레시피 × 모드 × 목표 선택 → `addBill`), 삭제 = `removeBill`, 목표치 = `setBillTarget`(`FOOD-32` 유효 범위), **모드 변경 = `setBillMode`, 순서(우선순위) 조정 = `moveBill`** — 조리대 시트와 **같은 명령·같은 거부 사유**만 쓴다(허브 `[생산]` 탭과 조리대 시트 공통, Save 영향 없음 — v9 스키마 불변).
+  - `setBillMode { type: 'setBillMode', buildingId, billId, mode, target }`: 모드와 목표를 **함께** 바꾸고 **기존 진척 `done`을 유지**한다. 유효성은 `FOOD-32` `isValidBill`(그 설비 종류·지시 레시피·새 모드·새 목표) 재사용. 같은 모드·목표면 같은 월드 객체. 조리 중인 작업은 취소하지 않는다(다음 할당부터 새 모드로 활성 판정).
+  - `moveBill { type: 'moveBill', buildingId, billId, toIndex }`: 같은 설비 지시 목록 안에서 그 지시를 꺼내 `toIndex` 자리에 넣는다(다른 지시의 상대 순서 유지). `toIndex`가 범위 밖이면 `0 .. length − 1`로 클램프. 결과 순서가 같으면(같은 자리) 같은 월드 객체. 조리 중인 작업은 취소하지 않는다.
+  - 거부 사유 순서(둘 다, `commandRejected`): `unknownBuilding` → `unknownBill` → `invalidBill`(`setBillTarget`과 같음). `moveBill`의 `invalidBill` = `toIndex`가 정수가 아님(`해석(W2-4 1B)` — 평면 JSON 방어, 정수면 클램프만).
+  - 출처: 디렉터 W2-4 확정(기존 bill 체계 재사용), **디렉터 `OQ-127` 확정(W2-4 `1B`, 명령 2종 · `done` 유지 · 클램프 · 거부 순서 · Save 불변)**, `해석(W2-4 1B)`(비정수 `toIndex` 거부 · 같은 값 같은 객체 · 조리 작업 유지) · 상태: 미구현
 ### 4-5. 틱 파이프라인 위치 (`ARCH-06`)
 
 | 함수 (월드 측 호출) | 단계 | 주기 |
@@ -227,8 +230,8 @@ completed   ⇔ progress + RP/tick ≥ cost                       (넘침 버림
 | 불결 / 어둠 / 온도이탈 배율 | `[F]` | ×0.85 / ×0.85 / ×0.90 | 배 | `research.speed.{dirty,dark,temperature}Multiplier` | 디렉터 W2-4 |
 | 연구대 종류 | `[F]` | `['researchBench']` | — | `research.benchKinds` | `GDD §3-6-1`(기초 연구대 단독) |
 | 조명 설비 종류 | `[F]` | `['lamp']` | — | `research.light.sourceKinds` | `GDD Block 1`(기본 전등) |
-| 실외 조명 인접 거리 | `[F]` | 체비셰프 1 (8방향 인접) | 타일 | — (구조 규칙) | `해석(W2-4 1A)` |
-| 낮 구간 | `[T]` 재사용 | 06:00 ≤ 시 < 18:00 | 게임시간 | `power.solar.sunriseHour`·`sunsetHour` | `PWR-13` 값 재사용 (새 수치 없음) |
+| 조명 반경 (실내 같은 방 · 실외 밤) | `[T]` | 5 (3~8), 유클리드 `dx² + dy² ≤ r²` (경계 포함) | 타일 | `research.light.radius` | 디렉터 W2-4 `1B` 확정 (1A 체비셰프 1·같은 방 무제한 폐기) |
+| 낮 구간 | `[T]` 재사용 | 06:00 ≤ 시 < 18:00 | 게임시간 | `power.solarPanels.solarPanel.sunriseHour`·`sunsetHour` | `PWR-13` 값 재사용 (새 수치 없음) |
 | 쾌적 범위 | `[F]` 재사용 | 10~30 | °C | `temp.comfort` | `TMP` §6 |
 | 연구 세션 길이 | `[T 2 (1~4)]` | 2 (= 750틱) | 게임시간 | `research.job.sessionHours` | `해석(W2-4 1A)` — Claude 제안 (`WLD-114`) |
 
@@ -241,7 +244,7 @@ completed   ⇔ progress + RP/tick ≥ cost                       (넘침 버림
 | 상황 | 기대 동작 | 출처 | 테스트 |
 |---|---|---|---|
 | 활성 연구가 있지만 완공 연구대 0대 | 연구 작업 후보 없음, 허브 "연구대 없음" 배지 | `WLD-114`, `RES-30` | ❌ 미커버 (`1B`) |
-| 연구 중 연구대가 철거됨 | 그 연구 작업 `cancelJob` (대상 소멸) | `WLD-114` | ❌ 미커버 |
+| 연구 중 연구대가 철거됨 | 그 연구 작업 `cancelJob` (대상 소멸) + `work` 틱 진입 시 `buildingsById[benchId]` 없음 가드 | `WLD-114` | ❌ 미커버 |
 | 연구 열 우선순위 0으로 변경 | `AI-10` — 현재 연구 작업 즉시 `cancelJob` | `AI-10` | ❌ 미커버 |
 | `setActiveResearch(windPower)` | `commandRejected(lockedByMilestone)` | `RES-12` | ❌ 미커버 |
 | 선행 미완료 노드 선택 | `commandRejected(prerequisitesMissing)` | `RES-12` | ❌ 미커버 |
@@ -250,7 +253,11 @@ completed   ⇔ progress + RP/tick ≥ cost                       (넘침 버림
 | A 50 RP 진행 → B 전환 → A 복귀 | A의 50 RP 그대로 | `RES-12` | ❌ 미커버 |
 | 마지막 틱 적립이 비용을 넘음 | 완료, 넘친 RP 버림, 진척 항목 삭제 | `RES-24` | ❌ 미커버 |
 | 실내 방에 전등 있음 · 전력 차단(`shed`)·꺼짐·고장 | 어둠 (`powered`·`enabled`·미고장 모두 필요) | `RES-22` | ❌ 미커버 |
-| 실외 연구대 · 밤 · 인접 전등 동작 | 밝음 | `RES-22` | ❌ 미커버 |
+| 실외 연구대 · 밤 · 반경 안 실외 전등 동작 | 밝음 | `RES-22` | ❌ 미커버 |
+| 실외 연구대 · 밤 · 전등이 실내 방 안(반경 안) | 어둠 (벽 차단) | `RES-22` | ❌ 미커버 |
+| 큰 실내 방 · 같은 방 전등이 반경 밖 (`dx² + dy² > r²`) | 어둠 | `RES-22` | ❌ 미커버 |
+| 같은 방 전등이 정확히 반경 경계 (`dx = 5, dy = 0`) | 밝음 (경계 포함) | `RES-22` | ❌ 미커버 |
+| 벽 너머 인접 실내 방의 전등 (반경 안) | 어둠 (다른 방) | `RES-22` | ❌ 미커버 |
 | 실내 연구대 · 낮 · 전등 없음 | 어둠 (실내는 햇빛 없음) | `RES-22` | ❌ 미커버 |
 | 기준 타일 온도 정확히 10 °C / 30 °C | 쾌적 (경계 포함) | `RES-23` | ❌ 미커버 |
 | 흙바닥 방의 연구대 | 불결 ×0.85 (조리 실패 추첨 없음) | `RES-21` | ❌ 미커버 |
@@ -271,11 +278,12 @@ completed   ⇔ progress + RP/tick ≥ cost                       (넘침 버림
 | `RES-21`~`23` | 신규 `researchWorld.test.ts` › `RES-21/22/23 bench conditions` | ❌ 미커버 |
 | `RES-24`·`25` | `research.test.ts` › `RES-24 progress and completion` + `jobs.test.ts` › `WLD-114 research job` (XP·세션·완료 이벤트) | ❌ 미커버 |
 | `RES-30`~`32`·`40`·`41` | `colonyHub.test.ts` › `RES-30 research tab model` · `RES-40 production tab model` / `hub.test.ts` › 탭 5개 · 라벨 4자 / `catalog.test.ts` › `RES-32 locked catalog entries` | ❌ 미커버 |
+| `RES-41` (`OQ-127`) | `commands.test.ts` › `OQ-127 setBillMode · moveBill` (거부 순서 · `done` 유지 · 클램프 · 같은 객체 · 조리 작업 유지) | ❌ 미커버 |
 | `ARCH-01` | `arch.test.ts` › `ARCH-01 (RES, W2-4): src/sim/research imports only its own modules` · `src/sim/map never imports research` | ❌ 미커버 |
 
 ## 10. 미결 사항
 
 | OQ | 요약 | 영향 규칙 |
 |---|---|---|
-| [`OQ-127`](OPEN_QUESTIONS.md#oq-127) | 생산 탭 "모드·우선순위 조정"을 손실 없이 하려면 지시 명령 2종(`setBillMode`·`moveBill`)이 필요 — "기존 bill 명령 100% 재사용"과 충돌 | `RES-41` |
+| ~~[`OQ-127`](OPEN_QUESTIONS.md#oq-127)~~ | ✅ 결정(W2-4 `1B`) — 지시 명령 2종 `setBillMode`·`moveBill` 추가, Save v9 불변 | `RES-41` |
 | 4주차 이월 | 풍력 잠금 해제·풍력 터빈·축전기 OR 해금(`MAP-50` `requiredResearch` 다중 값 확장), 나머지 1막 5노드·통신 중계기·첨단 모듈, 방 청결 가속 | `RES-03`, `RES-05` |

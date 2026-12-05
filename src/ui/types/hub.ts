@@ -9,14 +9,23 @@ import type { FoodIndicatorModel } from './needsFood';
 // ---------------------------------------------------------------------------
 
 /**
- * Hub tabs (AI-40, W2-3): 정착민 · 물자 · 시스템 (연구 · 생산 W2-4, 연대기 P1c). UI order. Labels <= 4 characters.
+ * Hub tabs (AI-40, W2-3; RES-30 W2-4): 정착민 · 연구 · 생산 · 물자 · 시스템 (연대기 P1c). UI order (UX-13). Labels <= 4
+ * characters.
  */
-export type HubTabId = 'colonists' | 'stock' | 'system';
-export const HUB_TAB_IDS: readonly HubTabId[] = ['colonists', 'stock', 'system'];
+export type HubTabId = 'colonists' | 'research' | 'production' | 'stock' | 'system';
+export const HUB_TAB_IDS: readonly HubTabId[] = ['colonists', 'research', 'production', 'stock', 'system'];
 
 /** Pages of the 정착민 tab (AI-41/42): 개인 · 작업 · 일과. */
 export type ColonistsPageId = 'personal' | 'work' | 'schedule';
 export const COLONISTS_PAGE_IDS: readonly ColonistsPageId[] = ['personal', 'work', 'schedule'];
+
+/** RES-30 (W2-4) pages of the 연구 tab: one page (the sub-tab row is hidden). */
+export type ResearchPageId = 'researchTree';
+export const RESEARCH_PAGE_IDS: readonly ResearchPageId[] = ['researchTree'];
+
+/** RES-40 (W2-4) pages of the 생산 tab: one page (the sub-tab row is hidden). */
+export type ProductionPageId = 'productionBills';
+export const PRODUCTION_PAGE_IDS: readonly ProductionPageId[] = ['productionBills'];
 
 /** Pages of the 물자 tab (AI-43): 재고. */
 export type StockPageId = 'inventory';
@@ -26,11 +35,13 @@ export const STOCK_PAGE_IDS: readonly StockPageId[] = ['inventory'];
 export type SystemPageId = 'save' | 'developer';
 export const SYSTEM_PAGE_IDS: readonly SystemPageId[] = ['save', 'developer'];
 
-export type HubPageId = ColonistsPageId | StockPageId | SystemPageId;
+export type HubPageId = ColonistsPageId | ResearchPageId | ProductionPageId | StockPageId | SystemPageId;
 
 /** AI-40 pages of every tab, UI order (every HubPageId belongs to exactly one tab). */
 export const HUB_PAGES_BY_TAB: Readonly<Record<HubTabId, readonly HubPageId[]>> = {
   colonists: COLONISTS_PAGE_IDS,
+  research: RESEARCH_PAGE_IDS,
+  production: PRODUCTION_PAGE_IDS,
   stock: STOCK_PAGE_IDS,
   system: SYSTEM_PAGE_IDS,
 };
@@ -43,6 +54,8 @@ export interface HubNav {
   readonly tab: HubTabId;
   readonly pageByTab: {
     readonly colonists: ColonistsPageId;
+    readonly research: ResearchPageId;
+    readonly production: ProductionPageId;
     readonly stock: StockPageId;
     readonly system: SystemPageId;
   };
@@ -141,7 +154,10 @@ export interface InventoryModel {
 // ---------------------------------------------------------------------------
 
 export interface ColonyHubUiApi {
-  /** AI-40 first open: { tab: 'colonists', pageByTab: { colonists: 'personal', stock: 'inventory', system: 'save' } }. */
+  /**
+   * AI-40 first open: { tab: 'colonists', pageByTab: { colonists: 'personal', research: 'researchTree',
+   * production: 'productionBills', stock: 'inventory', system: 'save' } } (W2-4: every tab starts on its first page).
+   */
   initialHubNav(): HubNav;
   /** AI-40 switch tab, keeping every tab's last page. The open tab again -> the same object. */
   selectHubTab(nav: HubNav, tab: HubTabId): HubNav;
@@ -161,8 +177,8 @@ export interface ColonyHubUiApi {
   colonistProfileModel(world: WorldState, colonistId: ColonistId, config: SimConfig): ColonistProfileModel | null;
   /**
    * AI-41 작업 grid. active columns = the work types workConfig actually wires: designationWork[*].workType ∪
-   * construction.workType ∪ hauling.workType ∪ growing.workType ∪ cooking.workType (W2-3: cooking · construction ·
-   * growing · hauling).
+   * construction.workType ∪ hauling.workType ∪ growing.workType ∪ cooking.workType ∪ research.workType (RES-31, W2-4:
+   * cooking · construction · growing · hauling · research).
    */
   workGridModel(world: WorldState, config: SimConfig): WorkGridModel;
   /**

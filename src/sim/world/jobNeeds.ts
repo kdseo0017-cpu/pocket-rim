@@ -44,6 +44,9 @@ function beginEat(
     unitsEaten: 0,
     resumeSleep,
     resumeSleepEmergency,
+    // W2-4 1B compile stub: the W2-2 flow (no table, one unit at a time) until WLD-113 lands in phase 2.
+    table: null,
+    plannedUnits: 1,
   };
   return {
     ...world,

@@ -10,16 +10,22 @@ import type { FoodPolicy } from '../../../sim/orders/types';
 import type { ColonistActivity, PowerLensState } from '../../../render/types';
 import type { IllnessKind, RoomTempStatus, WeatherKind } from '../../../sim/temp/types';
 import type { BodyPartId } from '../../../sim/health/types';
+import type { MoodBand, MoodFactorId } from '../../../sim/mood/types';
+import type {
+  ResearchGroupId,
+  ResearchNodeId,
+  ResearchNodeStatus,
+  ResearchUpcomingUnlockKey,
+} from '../../../sim/research/types';
 import type {
   BuildingKindId,
-  BuildingPlacementRejectReason,
   DesignationRejectReason,
   MapObjectId,
   PlacementRejectReason,
   ResourceId,
   StockpilePriority,
 } from '../../../sim/map/types';
-import type { CommandRejectReason, LifeState, SimEventKind } from '../../../sim/world/types';
+import type { CommandRejectReason, LifeState, SimEventKind, WorldBuildingRejectReason } from '../../../sim/world/types';
 import type { SaveErrorKey } from '../../../save/types';
 import type {
   BuildingHeaderStatus,
@@ -27,6 +33,8 @@ import type {
   HubTabId,
   HudButtonId,
   ModeId,
+  ProductionPageId,
+  ResearchPageId,
   StatusItemId,
   StockPageId,
   SystemPageId,
@@ -46,7 +54,10 @@ import type {
   ColonistSheetTextKey,
   ColonyHubTextKey,
   GridWorkTypeId,
+  MoodBlockTextKey,
   NeedsFoodSheetTextKey,
+  ProductionTabTextKey,
+  ResearchTabTextKey,
   ObjectSheetTextKey,
   RoomSheetTextKey,
 } from './sheets';
@@ -65,6 +76,10 @@ export interface Catalog {
     readonly tabs: Readonly<Record<HubTabId, LabelTip>>;
     /** W2-3 AI-41/42. */
     readonly colonistsPages: Readonly<Record<ColonistsPageId, LabelTip>>;
+    /** W2-4 RES-30 (one page; the sub-tab row is hidden). */
+    readonly researchPages: Readonly<Record<ResearchPageId, LabelTip>>;
+    /** W2-4 RES-40 (one page; the sub-tab row is hidden). */
+    readonly productionPages: Readonly<Record<ProductionPageId, LabelTip>>;
     /** W2-3 AI-43. */
     readonly stockPages: Readonly<Record<StockPageId, LabelTip>>;
     readonly systemPages: Readonly<Record<SystemPageId, LabelTip>>;
@@ -85,8 +100,8 @@ export interface Catalog {
   readonly weather: Readonly<Record<WeatherKind, string>>;
   /** Power lens legend. */
   readonly powerLensStates: Readonly<Record<PowerLensState, string>>;
-  /** MAP-53 building placement rejections (facility preview). */
-  readonly buildingRejected: Readonly<Record<BuildingPlacementRejectReason, string>>;
+  /** MAP-53 building placement rejections (facility preview) + W2-4 WLD-115 'researchLocked' (world command guard). */
+  readonly buildingRejected: Readonly<Record<WorldBuildingRejectReason, string>>;
   readonly objectSheet: Readonly<Record<ObjectSheetTextKey, string>>;
   readonly colonistSheet: Readonly<Record<ColonistSheetTextKey, string>>;
   readonly lifeStates: Readonly<Record<LifeState, string>>;
@@ -131,4 +146,19 @@ export interface Catalog {
   /** W2-3 AI-31 occupation names (ai.md §4-4 table). */
   readonly occupations: Readonly<Record<OccupationKey, string>>;
   readonly colonyHub: Readonly<Record<ColonyHubTextKey, string>>;
+  /** W2-4 RES-01 node names (research tab rows, researchCompleted toast, catalog locks). */
+  readonly researchNodes: Readonly<Record<ResearchNodeId, string>>;
+  /** W2-4 RES-01 groups (입문 · 전력 · 3주차 대비). */
+  readonly researchGroups: Readonly<Record<ResearchGroupId, string>>;
+  /** W2-4 RES-30 status badges (완료 · 진행중 · 연구가능 · 선행미달 · 4주차): label <= 4 characters. */
+  readonly researchStatuses: Readonly<Record<ResearchNodeStatus, LabelTip>>;
+  /** W2-4 RES-05 display-only upcoming unlock names. */
+  readonly researchUnlocks: Readonly<Record<ResearchUpcomingUnlockKey, string>>;
+  readonly researchTab: Readonly<Record<ResearchTabTextKey, string>>;
+  readonly productionTab: Readonly<Record<ProductionTabTextKey, string>>;
+  /** W2-4 MOOD-10~16 factor chip labels (`라벨 ±N`). */
+  readonly moodFactors: Readonly<Record<MoodFactorId, LabelTip>>;
+  /** W2-4 MOOD-22 band names (ring colour legend / accessibility). */
+  readonly moodBands: Readonly<Record<MoodBand, string>>;
+  readonly moodBlock: Readonly<Record<MoodBlockTextKey, string>>;
 }

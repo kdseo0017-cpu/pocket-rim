@@ -85,6 +85,8 @@ export const KO_HUD: Pick<
   hub: {
     tabs: {
       colonists: { label: '정착민', tip: '정착민의 개인 정보 · 작업 · 일과' },
+      research: { label: '연구', tip: '연구를 고르고 진행도를 봐요' },
+      production: { label: '생산', tip: '생산 설비의 지시를 한곳에서 관리해요' },
       stock: { label: '물자', tip: '창고와 바닥의 물자를 한눈에 봐요' },
       system: { label: '시스템', tip: '저장과 개발 도구를 모아뒀어요' },
     },
@@ -95,6 +97,12 @@ export const KO_HUD: Pick<
     },
     stockPages: {
       inventory: { label: '재고', tip: '품목별 총량과 신선도' },
+    },
+    researchPages: {
+      researchTree: { label: '연구', tip: '연구 목록과 해금 안내' },
+    },
+    productionPages: {
+      productionBills: { label: '지시', tip: '조리 지시의 순서 · 모드 · 목표' },
     },
     systemPages: {
       save: { label: '저장', tip: '슬롯에 저장하고 불러와요' },

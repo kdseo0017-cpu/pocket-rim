@@ -1,6 +1,6 @@
 # Pocket Rim — 완료된 미결 질문 아카이브 (`OPEN_QUESTIONS_RESOLVED.md`)
 
-> 이 문서는 이미 결정·반영이 완료된 과거 OQ(`OQ-001`~`019`, `OQ-101`~`126`)의 상세 기록을 보관한다.
+> 이 문서는 이미 결정·반영이 완료된 과거 OQ(`OQ-001`~`019`, `OQ-101`~`127`)의 상세 기록을 보관한다.
 > 현재 활성/미결 OQ와 완료 OQ 1줄 요약표는 [`../OPEN_QUESTIONS.md`](../OPEN_QUESTIONS.md)를 참조한다.
 
 ---
@@ -442,3 +442,13 @@ Antigravity 검토와 디렉터 /grill-me 세션(2026-11-30)에서 13건이 확�
 - **쉽게 말한 근거:** 아직 없는 기능에 빈 팝업이나 임시 토글을 붙이지 않아 조작 일관성을 지킨다.
 - **상태:** **결정됨 (2026-12-02 · 디렉터 확정 — P2 예보 레일 전까지 좌상단 일시 탭은 동작 없음(길게 누르기 툴팁만). PR #13 잠정 구현을 그대로 확정)**
 
+<a id="oq-127"></a>
+### OQ-127 · (추가 발견, W2-4) 허브 `[생산]` 탭 지시 모드 변경 · 우선순위(순서) 조정 명령
+
+- **현황 (W2-4 `1A`):** 디렉터 W2-4 확정 사양은 `[생산]` 탭에서 "지시 조회·추가·삭제·**모드·목표치·우선순위 조정**"과 "**기존 bill 명령 체계 100% 재사용**"을 함께 요구했다. 당시 조리대 지시 명령은 `addBill`·`setBillTarget`·`removeBill` 3종뿐이라 삭제 후 재추가 외에 모드·순서를 바꿀 방법이 없었고, 재추가는 진척(`done`)을 잃고 목록 끝으로 갔다.
+- **1A 잠정 처리:** 기존 3개 명령만 쓰고 순서는 읽기 전용 순번으로 표시.
+- **상태:** **결정됨 (2026-12-05 · 디렉터 W2-4 `1B` 확정 — 권장안 채택)**
+  - `setBillMode { type: 'setBillMode', buildingId, billId, mode, target }`: 모드·목표 함께 변경, 기존 진척 `done` 유지, 유효성은 `FOOD-32` `isValidBill` 재사용.
+  - `moveBill { type: 'moveBill', buildingId, billId, toIndex }`: 같은 설비 지시 목록 안 순서 이동, 범위 밖은 `0 .. length − 1` 클램프.
+  - 거부 사유 순서 `unknownBuilding` → `unknownBill` → `invalidBill`(`setBillTarget`과 같음). Save v9 스키마 불변. 허브 `[생산]` 탭과 조리대 시트가 같은 명령을 쓴다.
+  - 반영: [`../research.md`](../research.md) `RES-41`, [`../world.md`](../world.md) `WLD-12`, [`../food.md`](../food.md) `FOOD-32`. `1B` 해석: `moveBill`의 `invalidBill` = `toIndex`가 정수가 아님, 같은 결과면 같은 월드 객체, 조리 중 작업 유지.

@@ -187,6 +187,8 @@ describe('WLD-100 derived supply claims', () => {
           unitsEaten: 0,
           resumeSleep: false,
           resumeSleepEmergency: false,
+          table: null,
+          plannedUnits: 1,
         },
       },
     };

@@ -4,11 +4,11 @@
 > - "결정됨" 항목은 디렉터(사용자) 확정, 나머지는 **미확정**("권장안"은 제안이며 확정 전 명세 `[F]`/`[T]` 반영 금지).
 > - ID: `OQ-0xx` 초기 충돌(완료) / `OQ-1xx` 1~2주차 / `OQ-3xx` 3주차 / `OQ-4xx` 4주차+ ([`README.md`](README.md) §3).
 > - **전반 원칙 (2026-11-30):** 모든 시스템에 꼼수 방지(anti-cheese) 적용 — 게이지는 누적·점진 회복, 저장/해체 리셋 금지.
-> - **완료 OQ 상세 본문 아카이브:** 이미 결정·반영 완료된 `OQ-001`~`019`, `OQ-101`~`126` 상세 원문(W2-3 `OQ-104`·`105`·`113` 추가 결정 포함)은 [`archive/OPEN_QUESTIONS_RESOLVED.md`](archive/OPEN_QUESTIONS_RESOLVED.md)에 보관한다.
+> - **완료 OQ 상세 본문 아카이브:** 이미 결정·반영 완료된 `OQ-001`~`019`, `OQ-101`~`127` 상세 원문(W2-3 `OQ-104`·`105`·`113` 추가 결정 포함)은 [`archive/OPEN_QUESTIONS_RESOLVED.md`](archive/OPEN_QUESTIONS_RESOLVED.md)에 보관한다.
 
 ---
 
-## 0. 완료 OQ 1줄 요약표 (`OQ-001`~`019`, `OQ-101`~`126`)
+## 0. 완료 OQ 1줄 요약표 (`OQ-001`~`019`, `OQ-101`~`127`)
 
 > 상세 배경·계산·반영 이력은 [`archive/OPEN_QUESTIONS_RESOLVED.md`](archive/OPEN_QUESTIONS_RESOLVED.md) 참조.
 > **2주차 절단선 (2026-12-02):** 비(강수, 단 W2-1에 배터리 합선·태양광·야외이동 앞당김)·풍력·오락 세부·몰입(Flow)·작업 자동 최적화는 4주차 이관(결정 수치 유지).
@@ -60,24 +60,18 @@
 | <a id="oq-124"></a>`OQ-124` | 과도기 조작 전환 | W2-1 완료 — 설비/사물/방 탭=시트 전환, 빈 땅=닫기(직접 이동 3주차 징집) |
 | <a id="oq-125"></a>`OQ-125` | 2주차 PR·풍력 | `W2-0`~`W2-5` 시뮬+UI 동시 연동 · 풍력 잠금, 축전기 태양광 해금 — **W2-4 `1A` 반영**: 풍력 `lockedByMilestone`([`research.md`](research.md) `RES-03`), 해금 배치 가드([`world.md`](world.md) `WLD-115`) |
 | <a id="oq-126"></a>`OQ-126` | 창고 필터·묶음 상한·해치 이송 | 묶음 75/75/10/20 · 해치 낮음(1)+가상 8칸 · 필터 거부 = 우선순위 0 · 창고→창고 쿨다운 15/60틱 · UI 디바운스 · 취소 시 칸 해제 · `debugAddResource` 넘침 드롭 — **W2-2 반영** (`WLD-100`~`105`, `MAP-62`) |
+| <a id="oq-127"></a>`OQ-127` | 생산 탭 지시 모드·순서 명령 | **W2-4 `1B` 디렉터 확정(2026-12-05):** `setBillMode { buildingId, billId, mode, target }`(모드·목표 함께, `done` 유지, `isValidBill` 재사용) · `moveBill { buildingId, billId, toIndex }`(같은 설비 목록 안 이동, `0 .. length − 1` 클램프) · 거부 `unknownBuilding` → `unknownBill` → `invalidBill` · Save v9 불변 · 허브 `[생산]`·조리대 시트 공통 ([`research.md`](research.md) `RES-41`, [`world.md`](world.md) `WLD-12`, [`food.md`](food.md) `FOOD-32`) |
 
 ---
 
 ## 1. 2주차 반영 예정 (결정됨 · 미구현)
 
-- **W2-4 `1A` (2026-12-05):** 디렉터 W2-4 확정 사양(연구 12노드·속도 공식·해금 가드 / 무드 기본 50·±속도·링 3색·마법 디버프 0개·요인·`moodCritical` / 허브 연구·생산 탭 / Save v9)을 [`research.md`](research.md)·[`mood.md`](mood.md)·[`world.md`](world.md)(`WLD-89`·`113`~`116`)에 반영했다. `OQ-102`·`112`·`125`는 §0 요약표에 W2-4 반영 표시를 더했다. `1B`(계약·설정·테스트)·2단계(구현)가 남았다.
+- **W2-4 `1A` (2026-12-05):** 디렉터 W2-4 확정 사양(연구 12노드·속도 공식·해금 가드 / 무드 기본 50·±속도·링 3색·마법 디버프 0개·요인·`moodCritical` / 허브 연구·생산 탭 / Save v9)을 [`research.md`](research.md)·[`mood.md`](mood.md)·[`world.md`](world.md)(`WLD-89`·`113`~`116`)에 반영했다. `OQ-102`·`112`·`125`는 §0 요약표에 W2-4 반영 표시를 더했다. `1B`(계약·설정·테스트 — `OQ-127` 확정 반영)·2단계(구현)가 남았다.
 - W2-3 결정(`OQ-104` v3·`105` 13칸·`113` 시간 배치, 2026-12-04)은 [`ai.md`](ai.md)에 반영되어 구현 완료(#21). `OQ-126`은 W2-2에 반영되어 §0·[아카이브](archive/OPEN_QUESTIONS_RESOLVED.md)로 옮겼다.
 
-### 1-1. 2주차 미결 (W2-4 `1B` 착수 전 결정 필요)
+### 1-1. 2주차 미결
 
-<a id="oq-127"></a>
-### OQ-127 · (추가 발견, W2-4) 허브 `[생산]` 탭 지시 모드 변경 · 우선순위(순서) 조정 명령
-
-- **현황:** 디렉터 W2-4 확정 사양은 `[생산]` 탭에서 "지시 조회·추가·삭제·**모드·목표치·우선순위 조정**"과 "**기존 bill 명령 체계 100% 재사용**"을 함께 요구한다. 현재 조리대 지시 명령은 `addBill`·`setBillTarget`·`removeBill` 3종뿐이다([`food.md`](food.md) `FOOD-32`). 모드(`doX`·`doUntilX`·`forever`) 변경과 순서 조정 명령은 없다. 삭제 후 다시 추가하면 진척(`done`)이 사라지고 목록 끝으로 가므로, 손실 없이 모드·순서를 바꿀 방법이 없다.
-- **W2-4 `1A` 잠정 처리 (확정 아님):** `[생산]` 탭은 기존 3개 명령만 쓰고, 순서는 **읽기 전용 순번**으로 표시한다([`research.md`](research.md) `RES-40`·`41`). 모드 변경은 "삭제 → 새 모드로 추가" 안내 없이 지원하지 않는다.
-- **권장안 (미확정):** 명령 2종 추가 — `setBillMode(buildingId, billId, mode, target)`(모드·목표를 함께 바꾸고 `done` 유지, 유효성은 `isValidBill`·`FOOD-32` 재사용) · `moveBill(buildingId, billId, toIndex)`(같은 조리대 안 순서 이동, 범위 밖이면 끝으로 클램프). 둘 다 기존 지시 상태 필드만 바꿔 **Save 스키마 불변**(v9 그대로)이고, 거부 사유는 기존 `unknownBuilding` → `unknownBill` → `invalidBill`(`setBillTarget`과 같은 순서)을 재사용한다. 조리대 시트도 같은 명령을 쓴다.
-- **쉽게 말한 근거:** 지금은 "5개 만들기"를 "재고 10개 유지"로 바꾸려면 지웠다 다시 만들어야 해서 이미 만든 개수 기록이 사라진다. 명령 2개만 더하면 기록을 지키며 바꿀 수 있고 세이브 구조는 그대로다.
-- **영향 규칙:** [`research.md`](research.md) `RES-41`, [`world.md`](world.md) `WLD-12`, [`food.md`](food.md) `FOOD-32`. 결정되면 `1B`에서 명령 계약·테스트를 추가한다(결정 전이면 `RES-41` 잠정 처리대로 진행).
+- 없음 — `OQ-127`은 W2-4 `1B`에서 디렉터 확정(§0 요약표, 상세 [아카이브](archive/OPEN_QUESTIONS_RESOLVED.md#oq-127)).
 
 ---
 

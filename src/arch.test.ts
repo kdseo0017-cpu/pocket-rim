@@ -88,6 +88,39 @@ describe('static architecture checks', () => {
     expect(bad).toEqual([]);
   });
 
+  it('ARCH-01 (RES, W2-4): src/sim/research imports only its own modules (never sim/world or another domain)', () => {
+    const bad: string[] = [];
+    for (const [path, text] of filesUnder('sim/research')) {
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(filesUnder('sim/research').length).toBeGreaterThan(0);
+    expect(bad).toEqual([]);
+  });
+
+  it('ARCH-01 (MOOD, W2-4): src/sim/mood imports only its own modules and needs / health / ai / items types (never sim/world)', () => {
+    const bad: string[] = [];
+    for (const [path, text] of filesUnder('sim/mood')) {
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec) && !/^\.\.\/(needs|health|ai|items)\/types$/.test(spec)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(filesUnder('sim/mood').length).toBeGreaterThan(0);
+    expect(bad).toEqual([]);
+  });
+
+  it('ARCH-01 (MAP, W2-4): src/sim/map never imports sim/research (requiredResearch stays a plain string, RES-14)', () => {
+    const bad: string[] = [];
+    for (const [path, text] of filesUnder('sim/map')) {
+      for (const spec of importsOf(text)) {
+        if (/(^|\/)research(\/|$)/.test(spec)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(filesUnder('sim/map').length).toBeGreaterThan(0);
+    expect(bad).toEqual([]);
+  });
+
   it('ARCH-01: src/data imports only data files and src/sim/**/types', () => {
     const bad: string[] = [];
     for (const [path, text] of filesUnder('data')) {

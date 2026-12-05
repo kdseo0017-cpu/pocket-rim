@@ -69,6 +69,7 @@ export const KO_WORLD: Pick<
     blueprintExists: '이미 청사진이 있어요',
     maxPerBase: '더 지을 수 없어요',
     embedSideBlocked: '앞뒤가 막혀 있어요',
+    researchLocked: '연구가 필요해요',
   },
   lifeStates: {
     active: '활동',
@@ -111,6 +112,10 @@ export const KO_WORLD: Pick<
     invalidWorkType: '알 수 없는 작업 종류예요',
     invalidPriority: '잘못된 우선순위예요',
     invalidSchedulePreset: '알 수 없는 일과표예요',
+    unknownResearch: '알 수 없는 연구예요',
+    alreadyResearched: '이미 완료한 연구예요',
+    lockedByMilestone: '아직 열리지 않은 연구예요',
+    prerequisitesMissing: '먼저 선행 연구를 마쳐야 해요',
   },
   placementRejected: {
     outOfBounds: '맵 밖이에요',
@@ -159,5 +164,7 @@ export const KO_WORLD: Pick<
     mealCooked: '요리를 마쳤어요',
     cookingFailed: '더러운 조리대에서 요리를 망쳤어요',
     foodSpoiled: '음식이 상해 버렸어요',
+    researchCompleted: '연구를 완료했어요',
+    moodCritical: '정착민의 기분이 위험해요',
   },
 };

@@ -106,6 +106,9 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     skillXpById: {},
     profileById: {},
     workedSkillsById: {},
+    // W2-4 1B compile stub (phase 2: createResearchState() — RES-10 — and spawnColonist fills moodById, WLD-21/116).
+    research: { completed: [], progressById: {}, activeId: null },
+    moodById: {},
   };
 
   for (let index = 0; index < config.world.colonistCount; index++) {

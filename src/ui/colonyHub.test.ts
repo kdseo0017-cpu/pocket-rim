@@ -15,7 +15,15 @@ import type { ColonistId, SimConfig, WorkTypeId, WorldState } from '../sim/world
 import * as hubModule from './colonyHub';
 import * as hudModule from './hudModel';
 import { foodIndicator } from './needsFood';
-import { COLONISTS_PAGE_IDS, HUB_PAGES_BY_TAB, HUB_TAB_IDS, STOCK_PAGE_IDS, SYSTEM_PAGE_IDS } from './types';
+import {
+  COLONISTS_PAGE_IDS,
+  HUB_PAGES_BY_TAB,
+  HUB_TAB_IDS,
+  PRODUCTION_PAGE_IDS,
+  RESEARCH_PAGE_IDS,
+  STOCK_PAGE_IDS,
+  SYSTEM_PAGE_IDS,
+} from './types';
 import type { ColonyHubUiApi, DayClockUiApi, HubNav, HubPageId } from './types';
 
 /** W2-3 phase-1 contracts: src/ui/colonyHub.ts is a placeholder and hudModel gains formatDayClock in phase 2. */
@@ -69,20 +77,38 @@ function deepFreeze<T>(value: T): T {
 // AI-40 navigation · UX-02
 // ---------------------------------------------------------------------------
 
-describe('AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session memory)', () => {
-  it('AI-40 tab and page ids; every page belongs to exactly one tab', () => {
-    expect(HUB_TAB_IDS).toEqual(['colonists', 'stock', 'system']);
+describe('AI-40 hub navigation (tabs 정착민 · 연구 · 생산 · 물자 · 시스템, session memory)', () => {
+  it('AI-40 / RES-30 / RES-40 tab and page ids (W2-4: 연구 · 생산 between 정착민 and 물자); one tab per page', () => {
+    expect(HUB_TAB_IDS).toEqual(['colonists', 'research', 'production', 'stock', 'system']);
     expect(COLONISTS_PAGE_IDS).toEqual(['personal', 'work', 'schedule']);
+    expect(RESEARCH_PAGE_IDS).toEqual(['researchTree']);
+    expect(PRODUCTION_PAGE_IDS).toEqual(['productionBills']);
     expect(STOCK_PAGE_IDS).toEqual(['inventory']);
     expect(SYSTEM_PAGE_IDS).toEqual(['save', 'developer']);
-    expect(HUB_PAGES_BY_TAB).toEqual({ colonists: COLONISTS_PAGE_IDS, stock: STOCK_PAGE_IDS, system: SYSTEM_PAGE_IDS });
+    expect(HUB_PAGES_BY_TAB).toEqual({
+      colonists: COLONISTS_PAGE_IDS,
+      research: RESEARCH_PAGE_IDS,
+      production: PRODUCTION_PAGE_IDS,
+      stock: STOCK_PAGE_IDS,
+      system: SYSTEM_PAGE_IDS,
+    });
     const all = HUB_TAB_IDS.flatMap((t) => HUB_PAGES_BY_TAB[t]);
     expect(new Set(all).size).toBe(all.length);
   });
 
   it('AI-40 the first open is 정착민 › 개인 (every tab starts on its first page)', () => {
     const nav = ui.initialHubNav();
-    expect(nav).toEqual({ tab: 'colonists', pageByTab: { colonists: 'personal', stock: 'inventory', system: 'save' } });
+    expect(nav).toEqual({
+      tab: 'colonists',
+      pageByTab: {
+        colonists: 'personal',
+        research: 'researchTree',
+        production: 'productionBills',
+        stock: 'inventory',
+        system: 'save',
+      },
+    });
+    for (const tab of HUB_TAB_IDS) expect(nav.pageByTab[tab], tab).toBe(HUB_PAGES_BY_TAB[tab][0]);
     expect(ui.currentHubPage(nav)).toBe('personal');
   });
 
@@ -97,6 +123,20 @@ describe('AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session m
     expect(ui.currentHubPage(n4)).toBe('schedule');
     expect(ui.currentHubPage(ui.selectHubTab(n4, 'system'))).toBe('developer');
     expect(ui.currentHubPage(ui.selectHubTab(n4, 'stock'))).toBe('inventory');
+    const n5 = ui.selectHubTab(n4, 'research');
+    expect(ui.currentHubPage(n5)).toBe('researchTree');
+    expect(ui.currentHubPage(ui.selectHubTab(n5, 'production'))).toBe('productionBills');
+    expect(ui.currentHubPage(ui.selectHubTab(n5, 'colonists'))).toBe('schedule');
+  });
+
+  it('RES-30 / RES-40 selecting researchTree / productionBills opens their tab, keeping the others\' memory', () => {
+    const base = ui.selectHubPage(ui.selectHubPage(ui.initialHubNav(), 'work'), 'developer');
+    const research = ui.selectHubPage(base, 'researchTree');
+    expect(research.tab).toBe('research');
+    expect(research.pageByTab).toEqual(base.pageByTab);
+    const production = ui.selectHubPage(research, 'productionBills');
+    expect(production.tab).toBe('production');
+    expect(production.pageByTab).toEqual(base.pageByTab);
   });
 
   it('AI-40 re-selecting the open tab / page returns the same object; inputs are never mutated', () => {
@@ -110,7 +150,7 @@ describe('AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session m
   });
 
   it('UX-02 the [식량 n일] tap opens 물자 › 재고 from any page, keeping the other tabs\' memory', () => {
-    const pages: readonly HubPageId[] = ['personal', 'work', 'schedule', 'inventory', 'save', 'developer'];
+    const pages: readonly HubPageId[] = HUB_TAB_IDS.flatMap((t) => HUB_PAGES_BY_TAB[t]);
     for (const page of pages) {
       const nav: HubNav = ui.selectHubPage(ui.initialHubNav(), page);
       const food = ui.selectHubPage(nav, 'inventory');
@@ -118,6 +158,8 @@ describe('AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session m
       expect(ui.currentHubPage(food), page).toBe('inventory');
       expect(food.pageByTab.colonists, page).toBe(nav.pageByTab.colonists);
       expect(food.pageByTab.system, page).toBe(nav.pageByTab.system);
+      expect(food.pageByTab.research, page).toBe(nav.pageByTab.research);
+      expect(food.pageByTab.production, page).toBe(nav.pageByTab.production);
     }
   });
 });
@@ -192,17 +234,26 @@ describe('AI-41 정착민 › 개인', () => {
 describe('AI-41 정착민 › 작업 grid', () => {
   const columns = cfg.work.workTypeOrder.filter((t) => t !== 'firefighting');
 
-  it('AI-41 / OQ-111 ten columns = workTypeOrder without firefighting; W2-3 active columns 조리 · 건설 · 원예 · 운반', () => {
+  it('AI-41 / OQ-111 / RES-31 ten columns = workTypeOrder without firefighting; active 조리 · 건설 · 원예 · 운반 · 연구', () => {
     const m = ui.workGridModel(BASE, cfg);
     expect(m.columns.map((c) => c.workType)).toEqual(columns);
     expect(m.columns).toHaveLength(10);
-    expect(m.columns.filter((c) => c.active).map((c) => c.workType)).toEqual(['cooking', 'construction', 'growing', 'hauling']);
+    expect(m.columns.filter((c) => c.active).map((c) => c.workType)).toEqual([
+      'cooking',
+      'construction',
+      'growing',
+      'hauling',
+      'research',
+    ]);
   });
 
   it('AI-41 active columns are derived from workConfig (a column wired to a new work type unlocks it)', () => {
-    const tuned: SimConfig = { ...cfg, work: { ...cfg.work, cooking: { ...cfg.work.cooking, workType: 'research' } } };
+    const tuned: SimConfig = { ...cfg, work: { ...cfg.work, cooking: { ...cfg.work.cooking, workType: 'crafting' } } };
     const active = ui.workGridModel(BASE, tuned).columns.filter((c) => c.active).map((c) => c.workType);
-    expect(active).toEqual(['construction', 'growing', 'hauling', 'research']);
+    expect(active).toEqual(['construction', 'growing', 'crafting', 'hauling', 'research']);
+    const noResearch: SimConfig = { ...cfg, work: { ...cfg.work, research: { ...cfg.work.research, workType: 'cleaning' } } };
+    const active2 = ui.workGridModel(BASE, noResearch).columns.filter((c) => c.active).map((c) => c.workType);
+    expect(active2).toEqual(['cooking', 'construction', 'growing', 'hauling', 'cleaning']);
   });
 
   it('AI-41 rows = living colonists in colonistIds order, priorities in column order', () => {
@@ -233,8 +284,18 @@ describe('AI-41 정착민 › 작업 grid', () => {
     }
   });
 
+  it('RES-31 the 연구 column is tappable (W2-4)', () => {
+    const w: WorldState = {
+      ...BASE,
+      workPrioritiesById: { ...BASE.workPrioritiesById, c2: { ...must(BASE.workPrioritiesById.c2), research: 0 } },
+    };
+    expect(ui.workPriorityTapCommands(w, 'c2', 'research', cfg)).toEqual([
+      { type: 'setWorkPriority', colonistId: 'c2', workType: 'research', priority: cfg.work.priorityRange.min + 1 },
+    ]);
+  });
+
   it('AI-41 locked columns, firefighting, unknown and dead colonists ignore taps', () => {
-    const locked: readonly WorkTypeId[] = ['patient', 'doctor', 'hunting', 'crafting', 'cleaning', 'research', 'firefighting'];
+    const locked: readonly WorkTypeId[] = ['patient', 'doctor', 'hunting', 'crafting', 'cleaning', 'firefighting'];
     for (const t of locked) expect(ui.workPriorityTapCommands(BASE, 'c1', t, cfg), t).toEqual([]);
     expect(ui.workPriorityTapCommands(BASE, 'c9', 'cooking', cfg)).toEqual([]);
     expect(ui.workPriorityTapCommands(dead(BASE, 'c1'), 'c1', 'cooking', cfg)).toEqual([]);

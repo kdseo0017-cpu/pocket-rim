@@ -40,6 +40,7 @@ import {
   v7WorldOracle,
   v8Objects,
   v8WorldOracle,
+  v9WorldOracle,
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 /**
@@ -80,7 +81,7 @@ import WEEK1_5_V2_SAVE from './fixtures/week1_5-v2-save.json';
  */
 import WEEK2_0_V4_SAVE from './fixtures/week2_0-v4-save.json';
 
-describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
+describe('WLD-82~89 save migrations legacy (v1 ~ v4)', () => {
   // --- Real week-1 v1 save (WLD-82 ruinClusterByTile backfill) -------------------------------------------------
 
   /** A fresh deep copy of the week-1 save file, as untyped JSON. */
@@ -131,7 +132,7 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
     delete expectedWorld.nav;
     const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
     expect(json(save.world)).toEqual(
-      v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap }))))),
+      v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap })))))),
     );
     // Regression (W2-3 phase 2): the v1 chain ends at v7 — W2-3 tables filled, no generation info, default schedules.
     // Setting sync (WLD-88): ... and at v8 — the week-1 1x1 legacy sites become 1x1 orbital beam nodes.
@@ -283,7 +284,7 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
     // Saved from createWorld(1) (the app's default seed at the time).
     expect(save.world.seed).toBe(1);
     expect(json(save.world)).toEqual(
-      v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) }))))),
+      v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) })))))),
     );
     // Regression (W2-3 phase 2): the v2 chain ends at v7 (every colonist gets the W2-3 per-colonist entries).
     expect(Object.keys(save.world.skillTalentsById).sort()).toEqual([...save.world.colonistIds].sort());
@@ -331,7 +332,7 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
   const week15V3Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_5_V3_SAVE);
 
-  it('WLD-85/86/87/88 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v8 exactly as the WLD-85/86/87/88 oracles say', () => {
+  it('WLD-85/86/87/88 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v9 exactly as the WLD-85/86/87/88 oracles say', () => {
     const raw = week15V3Save();
     // The fixture really is a PR-D v3 save.
     expect(raw.schemaVersion).toBe(3);
@@ -345,12 +346,12 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week15V3Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle(raw.world))))));
+    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle(raw.world)))))));
     expect(Object.values(save.world.map.blueprints).every((b) => b.rotation === 0)).toBe(true);
     expect(save.world.map.dirtyFlags).toEqual(CLEAN);
   });
 
-  it('WLD-83/85 the loaded v3 save round-trips through v8 and keeps simulating identically (work completes)', () => {
+  it('WLD-83/85 the loaded v3 save round-trips through v9 and keeps simulating identically (work completes)', () => {
     const w = deserializeSave(week15V3Save(), cfg);
     expect(w.nextEventSeq).toBe(1);
     expect(w.eventLog).toEqual([]);
@@ -397,7 +398,7 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
   const week20V4Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_0_V4_SAVE);
 
-  it('WLD-85/86/87/88 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v8: empty climate, log without excluded kinds, the rest kept', () => {
+  it('WLD-85/86/87/88 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v9: empty climate, log without excluded kinds, the rest kept', () => {
     const raw = week20V4Save();
     // The fixture really is a W2-0 v4 save.
     expect(raw.schemaVersion).toBe(4);
@@ -415,7 +416,7 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week20V4Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(raw.world)))));
+    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(raw.world))))));
     // Every W2-0 entry is per-tile noise under the W2-1 policy: the migrated log is empty, the id counter is kept.
     expect(save.world.eventLog).toEqual([]);
     expect(save.world.nextEventSeq).toBe(raw.world.nextEventSeq);
@@ -423,7 +424,7 @@ describe('WLD-82~88 save migrations legacy (v1 ~ v4)', () => {
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
-  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v8 and keeps simulating identically', () => {
+  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v9 and keeps simulating identically', () => {
     const w = deserializeSave(week20V4Save(), cfg);
     expect(w.powerGrid).toEqual(computePowerGrid(w.map, cfg.build, cfg.power));
     expect(w.powerGrid.nets.some((n) => n.hasHatch)).toBe(true);

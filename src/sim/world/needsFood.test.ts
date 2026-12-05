@@ -15,7 +15,9 @@ import {
   HATCH,
   SEED,
   W0,
+  accessTilesOf,
   at,
+  centerOf,
   cfg,
   eventsOf,
   expectReservationInvariant,
@@ -28,6 +30,7 @@ import {
   tileOfColonist,
   withBuildings,
   withBuilt,
+  withDemolished,
   withItem,
   withNeeds,
   withStockpile,
@@ -668,5 +671,243 @@ describe('FOOD-40~42 spoilage (food bucket)', () => {
     expect(must(r.world.movementById.c1).path).toEqual([]);
     expect(Object.values(r.world.items)).toEqual([]); // the spoiled stack is gone, nothing dropped
     expectReservationInvariant(r.world);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-4 WLD-113 dining tables (non-exclusive, 25 tiles, 1-2 exception, path-blocked fallback). Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('WLD-113 dining tables (W2-4)', () => {
+  const MAXD = cfg.mood.table.maxManhattan;
+  const BERRY = N.nutrition.wildBerry ?? 0;
+  const { warningHungerBelow } = cfg.ai.preempt;
+  type EatJob = Extract<Job, { kind: 'eat' }>;
+  const eatJob = (w: WorldState, id: ColonistId = 'c1'): EatJob | null => {
+    const j = w.jobById[id];
+    return j !== null && j !== undefined && j.kind === 'eat' ? j : null;
+  };
+  /**
+   * c1 (and `alsoHungry`) hungry, 6 berries in the shelter (source = hatch tile), a 2×2 table south-east of the hatch
+   * (anchor dx 3, dy 3; its nearest access tile to the hatch is derived by eatTileOf).
+   */
+  const dining = (
+    hunger: number,
+    alsoHungry: readonly ColonistId[] = [],
+    berries = 6,
+  ): { world: WorldState; tableId: number } => {
+    let w = withStorage(solo(W0), { preservedMeal: 0, wildBerry: berries });
+    w = withNeeds(w, { hunger }, ['c1', ...alsoHungry]);
+    // c1 starts a few tiles west of the hatch, so the `travel` stage lasts several ticks
+    w = { ...w, positionById: { ...w.positionById, c1: centerOf(at(-3, 1)) } };
+    const b = withBuildings(w, [{ kind: 'table', pos: at(3, 3) }]);
+    return { world: b.world, tableId: must(b.ids[0]) };
+  };
+  /** WLD-113 eat tile oracle: same-region access tile nearest (Manhattan) to the source, ties lowest index. */
+  const eatTileOf = (w: WorldState, tableId: number, source: number): { tile: number; d: number } => {
+    const region = w.nav.regionByTile[source];
+    const cands = accessTilesOf(w, tableId).filter((t) => w.nav.regionByTile[t] === region);
+    const ds = cands.map((t) => ({ tile: t, d: manhattanOf(t, source) }));
+    ds.sort((a, b) => a.d - b.d || a.tile - b.tile);
+    return must(ds[0]);
+  };
+  const manhattanOf = (a: number, b: number): number => {
+    const pa = toTilePos(W0.map.width, a);
+    const pb = toTilePos(W0.map.width, b);
+    return Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y);
+  };
+  /** WLD-113 plannedUnits oracle at `hunger` (available, carry and stack limits from config). */
+  const planned = (hunger: number, available: number, c = cfg): number =>
+    Math.min(
+      available,
+      Math.max(1, Math.ceil((N.meal.satisfiedBelow - hunger) / BERRY)),
+      c.work.carryCapacity,
+      c.item.items.wildBerry.maxStack,
+    );
+  const firstEat = (w: WorldState, id: ColonistId = 'c1', c = cfg): WorldState => {
+    let x = w;
+    for (let i = 0; i < 20; i++) {
+      x = worldModule.stepWorld(x, [], c).world;
+      if (eatJob(x, id) !== null) return x;
+    }
+    throw new Error('no eat job within 20 ticks');
+  };
+
+  it('WLD-113 fixture: hunger 22 and 10 give a stable ceil (no integer boundary within one tick of burn)', () => {
+    for (const h of [22, 10]) {
+      const v = (N.meal.satisfiedBelow - h) / BERRY;
+      expect(Math.abs(v - Math.round(v))).toBeGreaterThan(0.05);
+    }
+    expect(22).toBeLessThanOrEqual(N.policies.standard.startAtOrBelow);
+    expect(22).toBeGreaterThanOrEqual(warningHungerBelow);
+    expect(10).toBeLessThan(warningHungerBelow);
+  });
+
+  it('WLD-113 2-2 normal and 2-1 warning meals pick the table: { buildingId, tile } and plannedUnits (config clamp)', () => {
+    for (const h of [22, 10]) {
+      const { world, tableId } = dining(h);
+      const job = must(eatJob(firstEat(world)));
+      const { tile } = eatTileOf(world, tableId, world.map.hatchIndex);
+      expect(job.table).toEqual({ buildingId: tableId, tile });
+      expect(job.plannedUnits).toBe(planned(h, 6));
+      expect(job.stage).toBe('travel');
+    }
+  });
+
+  it('WLD-113 1-2 critical meal ignores a table within range: table null, eaten at the source unit by unit', () => {
+    const { world } = dining(0);
+    const job = must(eatJob(firstEat(world)));
+    expect(job.table).toBeNull();
+    expect(job.plannedUnits).toBe(1);
+  });
+
+  it('WLD-113 non-exclusive: two colonists take the same table and tile, and no reservation key names the table', () => {
+    const { world, tableId } = dining(22, ['c2']);
+    let x = world;
+    for (let i = 0; i < 20 && (eatJob(x, 'c1') === null || eatJob(x, 'c2') === null); i++) x = step(x).world;
+    const j1 = must(eatJob(x, 'c1'));
+    const j2 = must(eatJob(x, 'c2'));
+    expect(j1.table?.buildingId).toBe(tableId);
+    expect(j2.table).toEqual(j1.table);
+    expect(Object.keys(x.reservations).filter((k) => k.startsWith('table:') || k === `bench:${tableId}`)).toEqual([]);
+    expectReservationInvariant(x);
+  });
+
+  it(`WLD-113 distance: the nearest access tile at Manhattan ${'maxManhattan'} is a candidate; one more is not`, () => {
+    // Source = one berry stack on a stockpile tile chosen at an exact distance from the table (shelter emptied).
+    const base = withBuildings(withNeeds(withStorage(solo(W0), { preservedMeal: 0 }), { hunger: 22 }, ['c1']), [
+      { kind: 'table', pos: at(3, 3) },
+    ]);
+    const tableId = must(base.ids[0]);
+    const hatchRegion = base.world.nav.regionByTile[base.world.map.hatchIndex];
+    const at25 = (target: number): number => {
+      const n = base.world.map.width * base.world.map.height;
+      for (let i = 0; i < n; i++) {
+        if (base.world.nav.passable[i] !== 1 || base.world.map.objects[i] !== null) continue;
+        if (base.world.map.terrain[i] !== 'soil' || base.world.nav.regionByTile[i] !== hatchRegion) continue;
+        if (base.world.map.buildingIdByTile[i] !== undefined && base.world.map.buildingIdByTile[i] !== -1) continue;
+        if (eatTileOf(base.world, tableId, i).d === target) return i;
+      }
+      throw new Error(`no tile at distance ${target}`);
+    };
+    for (const [d, chosen] of [
+      [MAXD, true],
+      [MAXD + 1, false],
+    ] as const) {
+      const s = at25(d);
+      const zoned = withStockpile(base.world, [toTilePos(W0.map.width, s)]).world;
+      const w = withItem(zoned, 'wildBerry', 6, s, 1);
+      const job = must(eatJob(firstEat(w)));
+      expect(job.table === null ? null : job.table.buildingId).toBe(chosen ? tableId : null);
+    }
+  });
+
+  it('WLD-113 flow: travel -> plannedUnits picked at once -> toTable -> eat at the table tile; mealEaten units', () => {
+    const { world, tableId } = dining(10);
+    const plan = planned(10, 6);
+    const { tile } = eatTileOf(world, tableId, world.map.hatchIndex);
+    let x = world;
+    let sawToTable = false;
+    let mealTick = -1;
+    let units = 0;
+    for (let i = 0; i < 4000 && mealTick < 0; i++) {
+      const r = step(x);
+      x = r.world;
+      const j = eatJob(x);
+      if (j?.stage === 'toTable') {
+        sawToTable = true;
+        expect(x.carryById.c1).toMatchObject({ itemKind: 'wildBerry', amount: plan });
+        expect(x.storage.wildBerry ?? 0).toBe(6 - plan);
+      }
+      const meal = eventsOf(r.events, 'mealEaten')[0];
+      if (meal !== undefined) {
+        mealTick = meal.tick;
+        units = meal.payload.units;
+        expect(tileOfColonist(x, 'c1')).toBe(tile);
+      }
+    }
+    expect(sawToTable).toBe(true);
+    expect(units).toBe(plan); // 10 + 3 × 30 >= satisfiedBelow only after the third unit
+    expect(totalOf(x, 'wildBerry')).toBe(6 - units);
+    expect(x.carryById.c1 ?? null).toBeNull();
+  });
+
+  it('WLD-113 leftovers: units still carried when the colonist stops eating are dropped on the eat tile (WLD-93)', () => {
+    const { world, tableId } = dining(10);
+    const assigned = firstEat(world);
+    const job = must(eatJob(assigned));
+    const padded: WorldState = { ...assigned, jobById: { ...assigned.jobById, c1: { ...job, plannedUnits: 5 } } };
+    const r = runUntil(padded, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 4000);
+    const eaten = must(eventsOf(r.events, 'mealEaten')[0]).payload.units;
+    const { tile } = eatTileOf(world, tableId, world.map.hatchIndex);
+    const ground = Object.values(r.world.items).filter((it) => it.itemKind === 'wildBerry');
+    expect(ground.map((it) => [it.tile, it.amount])).toEqual([[tile, 5 - eaten]]);
+    expect(totalOf(r.world, 'wildBerry')).toBe(6 - eaten);
+  });
+
+  it('WLD-113 1B clamp: plannedUnits never exceeds work.carryCapacity nor the item maxStack', () => {
+    const tightStack = { ...cfg, item: { ...cfg.item, items: { ...cfg.item.items, wildBerry: { ...cfg.item.items.wildBerry, maxStack: 2 } } } };
+    const tightCarry = { ...cfg, work: { ...cfg.work, carryCapacity: 1 } };
+    for (const c of [tightStack, tightCarry]) {
+      const { world } = dining(10);
+      const job = must(eatJob(firstEat(world, 'c1', c)));
+      expect(job.plannedUnits).toBe(planned(10, 6, c));
+      expect(job.plannedUnits).toBeLessThan(planned(10, 6));
+    }
+  });
+
+  it('WLD-113 the table demolished before arrival: eaten on the eat tile anyway (recorded as without a table, WLD-116)', () => {
+    const { world, tableId } = dining(10);
+    const carrying = runUntil(world, (x) => eatJob(x)?.stage === 'toTable', 2000).world;
+    const r = runUntil(withDemolished(carrying, tableId), (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 4000);
+    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.units).toBeGreaterThanOrEqual(1);
+  });
+
+  /** Walls on the eat tile and its free 4-neighbours (dirty: nav rebuilt in stage 2, WLD-32 re-path on contact). */
+  const sealEatTile = (w: WorldState, eatTile: number): WorldState => {
+    const p = toTilePos(W0.map.width, eatTile);
+    const tiles = [p, { x: p.x + 1, y: p.y }, { x: p.x - 1, y: p.y }, { x: p.x, y: p.y + 1 }, { x: p.x, y: p.y - 1 }].filter(
+      (q) => (w.map.buildingIdByTile[idxOf(q)] ?? -1) === -1 && idxOf(q) !== w.map.hatchIndex,
+    );
+    return withBuilt(w, 'wall', tiles, true);
+  };
+  const untilStageLeaves = (w: WorldState, stage: EatJob['stage']): WorldState =>
+    runUntil(w, (x) => eatJob(x)?.stage !== stage, 2000).world;
+
+  it('WLD-113 1B path-blocked fallback at the source: no path to the eat tile -> eat there at once (stage eat, table null)', () => {
+    const { world } = dining(10);
+    const assigned = firstEat(world);
+    const job = must(eatJob(assigned));
+    expect(job.stage).toBe('travel');
+    const sealed = sealEatTile(assigned, must(job.table).tile);
+    const left = untilStageLeaves(sealed, 'travel');
+    const j = must(eatJob(left));
+    expect(j.stage).toBe('eat');
+    expect(j.table).toBeNull();
+    expect(tileOfColonist(left, 'c1')).toBe(left.map.hatchIndex);
+    expect(left.carryById.c1?.itemKind).toBe('wildBerry');
+    const r = runUntil(left, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 2000);
+    const eaten = must(eventsOf(r.events, 'mealEaten')[0]).payload.units;
+    expect(eaten).toBeGreaterThanOrEqual(1);
+    expect(totalOf(r.world, 'wildBerry')).toBe(6 - eaten);
+    expect(tileOfColonist(r.world, 'c1')).toBe(left.map.hatchIndex);
+  });
+
+  it('WLD-113 1B path-blocked fallback on the way (toTable re-path fails): eat in place, the load is never dropped', () => {
+    const { world } = dining(10);
+    const carrying = runUntil(world, (x) => eatJob(x)?.stage === 'toTable', 2000).world;
+    const job = must(eatJob(carrying));
+    const sealed = sealEatTile(carrying, must(job.table).tile);
+    const left = untilStageLeaves(sealed, 'toTable');
+    const j = must(eatJob(left));
+    expect(j.stage).toBe('eat');
+    expect(j.table).toBeNull();
+    expect(left.carryById.c1).toMatchObject({ itemKind: 'wildBerry' });
+    expect(Object.values(left.items).filter((it) => it.itemKind === 'wildBerry')).toEqual([]);
+    const here = tileOfColonist(left, 'c1');
+    const r = runUntil(left, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 2000);
+    expect(tileOfColonist(r.world, 'c1')).toBe(here);
+    const eaten = must(eventsOf(r.events, 'mealEaten')[0]).payload.units;
+    expect(totalOf(r.world, 'wildBerry')).toBe(6 - eaten);
   });
 });

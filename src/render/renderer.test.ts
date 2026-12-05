@@ -475,12 +475,21 @@ describe('colonist look (work / haul state display)', () => {
     stage,
   });
 
+  it('W2-4 research job (WLD-114): travel moves, work works', () => {
+    const research = (stage: 'travel' | 'work') =>
+      colonistActivity({ kind: 'research', reservedKey: 'bench:1', benchId: 1, stage, sessionTicks: 0 });
+    expect(research('travel')).toBe('moving');
+    expect(research('work')).toBe('working');
+  });
+
   it('W2-2 jobs: travel stages move; sow / harvestCrop / cook work; unload hauls; eat / sleep in place are idle', () => {
     expect(colonistActivity({ kind: 'unload', reservedKey: 'slot:1', itemKind: 'wood', amount: 5, tile: 1, stage: 'toStorage' })).toBe('hauling');
-    const eat = (stage: 'travel' | 'eat') =>
-      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false, resumeSleepEmergency: false });
+    const eat = (stage: 'travel' | 'toTable' | 'eat') =>
+      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false, resumeSleepEmergency: false, table: null, plannedUnits: 1 });
     expect(eat('travel')).toBe('moving');
     expect(eat('eat')).toBe('idle');
+    // W2-4 WLD-113: carrying the meal to the table is a travel stage.
+    expect(eat('toTable')).toBe('moving');
     const sleep = (stage: 'travel' | 'sleep') => colonistActivity({ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage, emergency: false });
     expect(sleep('travel')).toBe('moving');
     expect(sleep('sleep')).toBe('idle');

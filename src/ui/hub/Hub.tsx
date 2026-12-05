@@ -12,18 +12,24 @@ import { InventoryPanel } from './InventoryPanel';
 
 const TAB_ICONS: Readonly<Record<HubTabId, IconId>> = {
   colonists: 'colonist',
+  research: 'researchBench',
+  production: 'electricStove',
   stock: 'stockpile',
   system: 'system',
 };
 
 function pageLabel(tab: HubTabId, page: HubPageId): string {
   if (tab === 'colonists') return KO.hub.colonistsPages[page as keyof typeof KO.hub.colonistsPages].label;
+  if (tab === 'research') return KO.hub.researchPages[page as keyof typeof KO.hub.researchPages].label;
+  if (tab === 'production') return KO.hub.productionPages[page as keyof typeof KO.hub.productionPages].label;
   if (tab === 'stock') return KO.hub.stockPages[page as keyof typeof KO.hub.stockPages].label;
   return KO.hub.systemPages[page as keyof typeof KO.hub.systemPages].label;
 }
 
 function pageTip(tab: HubTabId, page: HubPageId): string {
   if (tab === 'colonists') return KO.hub.colonistsPages[page as keyof typeof KO.hub.colonistsPages].tip;
+  if (tab === 'research') return KO.hub.researchPages[page as keyof typeof KO.hub.researchPages].tip;
+  if (tab === 'production') return KO.hub.productionPages[page as keyof typeof KO.hub.productionPages].tip;
   if (tab === 'stock') return KO.hub.stockPages[page as keyof typeof KO.hub.stockPages].tip;
   return KO.hub.systemPages[page as keyof typeof KO.hub.systemPages].tip;
 }
@@ -57,7 +63,7 @@ export function Hub(props: {
       />
     ) : effectivePage === 'inventory' ? (
       <InventoryPanel world={props.world} config={props.config} view={props.view} />
-    ) : effectivePage === 'developer' ? (
+    ) : effectivePage === 'researchTree' || effectivePage === 'productionBills' ? null /* W2-4 stage 2 */ : effectivePage === 'developer' ? (
       props.developerPanel
     ) : (
       props.savePanel

@@ -4,6 +4,7 @@ import type { HealthConfig } from '../../health/types';
 import type { ItemConfig, ItemKindId } from '../../items/types';
 import type {
   BuildConfig,
+  BuildingKindId,
   DesignationKind,
   IntRange,
   MapConfig,
@@ -11,8 +12,10 @@ import type {
   ResourceId,
   StockpilePriority,
 } from '../../map/types';
+import type { MoodConfig } from '../../mood/types';
 import type { NeedsActivity, NeedsConfig } from '../../needs/types';
 import type { PowerConfig } from '../../power/types';
+import type { ResearchConfig } from '../../research/types';
 import type { TempConfig, WeatherConfig } from '../../temp/types';
 import type { SkillId, WorkTypeId } from './entities';
 
@@ -121,7 +124,50 @@ export interface WorkConfig {
   readonly growing: WorkAssignment;
   /** W2-2 WLD-109: cooking bills (GDD §2-5 cooking, skill cooking). */
   readonly cooking: WorkAssignment;
+  /**
+   * W2-4 WLD-114 / RES-31: research jobs (GDD §2-5 research, skill research — the director's "intellectual" skill is
+   * the existing `research` skill). Its work type joins the AI-41 active work-grid columns.
+   */
+  readonly research: WorkAssignment;
 }
+
+/**
+ * W2-4 world-side research settings (RES-21~23, WLD-114). They name building kinds, which the pure research domain
+ * cannot import (ARCH-01), so they are typed here and live in the same `research` config object.
+ */
+export interface ResearchWorldConfig {
+  /** [F ['researchBench']] completed buildings of these kinds are research benches (WLD-114). */
+  readonly benchKinds: readonly BuildingKindId[];
+  readonly light: {
+    /** [F ['lamp']] RES-22 light sources (working = enabled AND powered AND not broken). */
+    readonly sourceKinds: readonly BuildingKindId[];
+    /**
+     * [T 5 (3~8)] RES-22 (director W2-4 1B): a working source lights the bench anchor when its anchor is in the same
+     * space (same indoor room / both outdoor) and dx² + dy² <= radius² (Euclidean, boundary included).
+     */
+    readonly radius: number;
+  };
+  readonly job: {
+    /** [T 2 (1~4)] WLD-114 a research job ends after sessionHours × tph ticks of work stage (re-assigned at stage 3). */
+    readonly sessionHours: number;
+  };
+}
+
+/** W2-4 the whole `research` config object (src/data/researchConfig.ts). */
+export type ResearchSimConfig = ResearchConfig & ResearchWorldConfig;
+
+/** W2-4 world-side mood settings (WLD-113 dining tables, building kinds — ARCH-01 keeps them out of sim/mood). */
+export interface MoodWorldConfig {
+  readonly table: {
+    /** [F ['table']] completed buildings of these kinds are dining tables. */
+    readonly kinds: readonly BuildingKindId[];
+    /** [F 25] Manhattan distance (inclusive) from the food source tile to the table's nearest access tile. */
+    readonly maxManhattan: number;
+  };
+}
+
+/** W2-4 the whole `mood` config object (src/data/moodConfig.ts). */
+export type MoodSimConfig = MoodConfig & MoodWorldConfig;
 
 /** Every config the world needs, injected as an argument (ARCH-03). */
 export interface SimConfig {
@@ -145,4 +191,8 @@ export interface SimConfig {
   readonly food: FoodConfig;
   /** AI (src/data/aiConfig.ts, W2-3): schedules, need layers, skills, colonist generation. */
   readonly ai: AiConfig;
+  /** RES (src/data/researchConfig.ts, W2-4): nodes, speed, benches, light, session. */
+  readonly research: ResearchSimConfig;
+  /** MOOD (src/data/moodConfig.ts, W2-4): factors, convergence, bands, memories, dining tables. */
+  readonly mood: MoodSimConfig;
 }

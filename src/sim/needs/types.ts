@@ -93,8 +93,13 @@ export type SleepSurface = 'bed' | 'floor';
 export type MalnutritionStage = 'none' | 'mild' | 'severe' | 'critical';
 export const MALNUTRITION_STAGES: readonly MalnutritionStage[] = ['none', 'mild', 'severe', 'critical'];
 
-/** NDS-50 mood reasons reported by this domain (W2-3 mood sums them; keys only, ARCH-17). */
-export type NeedsMoodReason = 'hungry' | 'starving' | 'malnourished' | 'wellFed';
+/**
+ * NDS-50 (W2-4 1B revision) hunger condition: 'starving' at hunger 0, 'hungry' while 0 < hunger < hunger.hungryBelow,
+ * else 'normal'. The mood values / sum moved to `src/sim/mood` (MOOD-10/12, moodConfig.factors) — this domain only
+ * judges the condition (one boundary, shared with the roster badge P1a-06).
+ */
+export type HungerState = 'normal' | 'hungry' | 'starving';
+export const HUNGER_STATES: readonly HungerState[] = ['normal', 'hungry', 'starving'];
 
 // ---------------------------------------------------------------------------
 // State (plain JSON, saved — WLD-80)
@@ -152,8 +157,7 @@ export interface MalnutritionStageSpec {
   readonly workSpeedPct: number;
   /** Move speed % added to the WLD-30 % sum (negative). */
   readonly moveSpeedPct: number;
-  /** Mood offset (W2-3 consumer). */
-  readonly mood: number;
+  // W2-4 1B (NDS-50): the stage mood moved to moodConfig.factors.malnourished (MOOD-10).
 }
 
 export interface NeedsConfig {
@@ -162,12 +166,11 @@ export interface NeedsConfig {
     readonly hoursToEmpty: number;
     /** [F] 0.45 / 0.70 / 1.00 / 1.35 (director 2026-12-03). */
     readonly tierMultiplier: Readonly<Record<ActivityTier, number>>;
-    /** [T 15] hungry mood below this (strict). */
+    /**
+     * [T 15] 'hungry' below this (strict) — NDS-50 getHungerState, the roster badge (P1a-06) and the MOOD-12 hungry
+     * factor share this one boundary. (W2-4 1B: hungryMood / starvingMood moved to moodConfig.factors.)
+     */
     readonly hungryBelow: number;
-    /** [T -4] mood while 0 < hunger < hungryBelow. */
-    readonly hungryMood: number;
-    /** [T -10] mood while hunger === 0. */
-    readonly starvingMood: number;
   };
   /** NDS-04 tier of every activity. */
   readonly activityTier: Readonly<Record<NeedsActivity, ActivityTier>>;
@@ -212,8 +215,7 @@ export interface NeedsConfig {
     readonly minOverflow: number;
     /** [F] categories that can grant it: cookedMeal only (raw / berries / preserved never). */
     readonly categories: readonly ItemCategory[];
-    /** [F +5]. */
-    readonly mood: number;
+    // W2-4 1B (NDS-50): the +5 mood moved to moodConfig.factors.wellFed (MOOD-10).
     /** [F 1.25] blood recovery multiplier passed to advanceHealth (HLT-15). */
     readonly bloodRecoveryMultiplier: number;
     /** [F 0.9] rest burn multiplier (−10%). */
@@ -298,10 +300,7 @@ export interface NeedsEffects {
   readonly wellFed: boolean;
   /** advanceHealth recoveryMultiplier (wellFed.bloodRecoveryMultiplier or 1). */
   readonly bloodRecoveryMultiplier: number;
-  /** Sum of the mood offsets of `moodReasons`. */
-  readonly mood: number;
-  /** In NeedsMoodReason order: hungry | starving (exclusive), malnourished, wellFed. */
-  readonly moodReasons: readonly NeedsMoodReason[];
+  // W2-4 1B (NDS-50): `mood` / `moodReasons` removed — mood factors are MOOD-10 (src/sim/mood, moodConfig).
 }
 
 // ---------------------------------------------------------------------------
@@ -384,8 +383,14 @@ export interface NeedsApi {
   getMalnutritionStage(malnutrition: number, config: NeedsConfig): MalnutritionStage;
 
   /**
-   * NDS-42/50 derived effects: stage % modifiers (none = 0), well-fed blood multiplier, mood reasons in order
-   * hungry (0 < hunger < hungryBelow) | starving (hunger === 0), malnourished (stage mood !== 0), wellFed; mood = sum.
+   * NDS-42/50 derived effects: stage % modifiers (none = 0) and the well-fed blood multiplier.
+   * (W2-4 1B: no mood — MOOD-10/12 own the mood values.)
    */
   getNeedsEffects(needs: NeedsState, severities: NeedsSeverities, tick: number, config: NeedsConfig): NeedsEffects;
+
+  /**
+   * NDS-50 (W2-4 1B) hunger condition: hunger === 0 => 'starving'; hunger < config.hunger.hungryBelow => 'hungry';
+   * else 'normal'. Input-only (no tick, no malnutrition).
+   */
+  getHungerState(needs: NeedsState, config: NeedsConfig): HungerState;
 }

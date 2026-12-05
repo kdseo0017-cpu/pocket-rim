@@ -30,6 +30,9 @@ export type HaulDestination = { readonly kind: 'storage' } | { readonly kind: 's
  *   sleep travel              -> [bed anchor tile] (bed) or [the colonist's own tile] (floor, no travel);
  *   sow / harvestCrop travel  -> [target] (the growing tile itself is passable soil);
  *   cook fetch                -> the current ingredient source; cook toStove / work -> access tiles of the stove.
+ * W2-4 (WLD-113 / WLD-114):
+ *   eat toTable               -> [table.tile] (the chosen access tile of the dining table);
+ *   research (travel / work)  -> access tiles of the research bench footprint.
  * `reservedKey` is the reservation the job holds (null = none). A haul job may hold a second one, `slotKey`.
  */
 export interface HarvestJob {
@@ -132,6 +135,12 @@ export interface RepairJob {
   readonly workDone: number;
 }
 
+/** WLD-113 (W2-4) the dining table a meal walks to: the building and the access tile (MAP-54) the colonist eats on. */
+export interface EatTable {
+  readonly buildingId: BuildingId;
+  readonly tile: TileIndex;
+}
+
 /**
  * WLD-106 / NDS-25 (W2-2) eat: walk to the food source, then eat units one by one. At the start of each unit (stage
  * 'eat') one unit leaves the source (storage count or ground stack) into carryById ({ itemKind, amount: 1, freshness });
@@ -139,6 +148,14 @@ export interface RepairJob {
  * follows while continueEating and the same source still holds unclaimed `itemKind`. A job cancelled mid-unit
  * (cancelJob, WLD-51) drops the held unit on the colonist's tile like any carried stack (no nutrition, never lost).
  * While stage === 'travel' one unit counts as a claim on `source`.
+ *
+ * W2-4 (WLD-113) table meals: when `table !== null` (warning / normal meal layers 2-1 / 2-2 only — a critical meal
+ * 1-2 never uses a table) the colonist picks up min(plannedUnits, available) units at once at the source (into
+ * carryById), walks to `table.tile` (stage 'toTable', carrying), then eats them one by one from the carried stack;
+ * leftovers are dropped on that tile at the end (WLD-93). While stage === 'travel' the claim on `source` is
+ * `plannedUnits`. No reservation (tables are shared). If the path to `table.tile` is blocked (at pick-up or while
+ * 'toTable'), the meal switches to stage 'eat' with table = null on the spot (eating from the carried stack,
+ * ateWithoutTable). `table === null` keeps the W2-2 flow above (one unit at a time from the source).
  */
 export interface EatJob {
   readonly kind: 'eat';
@@ -146,7 +163,19 @@ export interface EatJob {
   readonly reservedKey: null;
   readonly source: SupplySource;
   readonly itemKind: FoodItemId;
-  readonly stage: 'travel' | 'eat';
+  /** W2-4: 'toTable' = carrying the planned units to `table.tile` (WLD-113). */
+  readonly stage: 'travel' | 'toTable' | 'eat';
+  /**
+   * WLD-113 (W2-4) the dining table chosen at assignment, or null (no table within mood.table.maxManhattan, a critical
+   * meal, or the blocked-path / demolished-table fallback). v8 saves migrate to null (WLD-89).
+   */
+  readonly table: EatTable | null;
+  /**
+   * WLD-113 (W2-4) units to pick up at once for a table meal: min(available, max(1, ceil((meal.satisfiedBelow - hunger)
+   * / nutrition[itemKind])), work.carryCapacity, items.kinds[itemKind].maxStack), integer >= 1. Also the travel claim.
+   * v8 saves migrate to 1 (WLD-89).
+   */
+  readonly plannedUnits: number;
   /** Ticks spent on the current unit (0 .. eatTicksPerUnit). */
   readonly progress: number;
   /** Units finished in this meal. */
@@ -233,6 +262,23 @@ export interface CookJob {
   readonly workDone: number;
 }
 
+/**
+ * WLD-114 (W2-4) research at a research bench (`research.benchKinds`). Work type + skill = WorkConfig.research.
+ * travel -> work; every work tick (bench still in buildingsById, active research present) adds
+ * getResearchRatePerHour / tph RP to the active node (RES-20/24) and research XP (RES-25 / AI-33), sessionTicks + 1.
+ * Ends when sessionTicks >= research.job.sessionHours × tph (re-assigned at stage 3), when the active node completes
+ * (every research job ends), when research is cleared, or when the bench is gone (work-tick guard -> cancelJob).
+ */
+export interface ResearchJob {
+  readonly kind: 'research';
+  /** `bench:<buildingId>` (one researcher per bench, WLD-40). */
+  readonly reservedKey: TargetKey;
+  readonly benchId: BuildingId;
+  readonly stage: 'travel' | 'work';
+  /** Work-stage ticks spent in this session (0 .. sessionHours × tph). */
+  readonly sessionTicks: number;
+}
+
 export type Job =
   | HarvestJob
   | BuildJob
@@ -246,5 +292,6 @@ export type Job =
   | SleepJob
   | SowJob
   | HarvestCropJob
-  | CookJob;
+  | CookJob
+  | ResearchJob;
 export type JobKind = Job['kind'];

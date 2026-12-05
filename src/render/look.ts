@@ -32,6 +32,9 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'cook':
       return job.stage === 'work' ? 'working' : 'moving';
+    case 'research':
+      // W2-4 1B compile stub (no research job exists before phase 2): travel moves, work works.
+      throw new Error('W2-4 phase 2: research job look (WLD-114) not implemented');
     default: {
       const exhaustive: never = job;
       return exhaustive;

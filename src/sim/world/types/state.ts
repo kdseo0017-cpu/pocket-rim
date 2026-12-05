@@ -3,10 +3,12 @@ import type { Bill, CropState } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { MapState, ResourceId } from '../../map/types';
+import type { MoodState } from '../../mood/types';
 import type { NeedsState } from '../../needs/types';
 import type { FoodPolicy, RationOverrideState } from '../../orders/types';
 import type { PathGrid } from '../../pathfinding/types';
 import type { PowerGrid } from '../../power/types';
+import type { ResearchState } from '../../research/types';
 import type { RngStreams } from '../../rng/types';
 import type { ClimateState } from '../../temp/types';
 import type {
@@ -141,4 +143,14 @@ export interface WorldState {
    * duplicates): exempt from that bucket's decay, emptied by every needsMood bucket. Every colonist has one. Saved (v7).
    */
   readonly workedSkillsById: Readonly<Record<ColonistId, readonly SkillId[]>>;
+  /**
+   * RES-10 (W2-4) colony-wide research: completed nodes (completion order), sparse RP per node, the active node.
+   * createWorld / v8 -> v9 start from createResearchState(). Saved (v9).
+   */
+  readonly research: ResearchState;
+  /**
+   * MOOD-01 (W2-4) mood per colonist (every colonist in colonistIds has one: spawnColonist adds createMoodState(),
+   * removeColonist deletes it — WLD-21/116). Factors / target / band are derived, never saved. Saved (v9).
+   */
+  readonly moodById: Readonly<Record<ColonistId, MoodState>>;
 }

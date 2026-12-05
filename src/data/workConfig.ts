@@ -10,10 +10,13 @@ import type { WorkConfig } from '../sim/world/types';
  * - W2-2: foraging / sowing / crop harvest use growing + plants, cooking uses cooking + cooking (GDD §2-5);
  *   needs activities (NDS-04): mine / deconstruct -> mine, demolish -> construct, chop -> chop, forage -> forage
  *
+ * - W2-3 (GDD §2-5, AI-10): work priority range 0..4 (0 = disabled, 1 = first)
+ *
  * [T] Tunable initial values:
- * - OQ-105 (2026-11-30): work speed table = 0.20 + 0.16 × level (0 → 0.20, 5 → 1.00, 10 → 1.80),
- *   lower clamp 0.1
- * - Claude proposal (pending): default priority 3, carry capacity 75, starting skill level 3~6
+ * - OQ-105 (2026-11-30, W2-3 13-entry extension): work speed table = 0.20 + 0.16 × level for levels 0..12
+ *   (0 → 0.20, 5 → 1.00, 10 → 1.80, 12 → 2.12), lower clamp 0.1
+ * - Claude proposal (pending): default priority 3, carry capacity 75
+ * - W2-3: starting skills come from the AI-31/32 generation (aiConfig.generation); startingSkillLevel removed
  */
 export const WORK_CONFIG: WorkConfig = {
   workTypeOrder: [
@@ -30,10 +33,10 @@ export const WORK_CONFIG: WorkConfig = {
     'research',
   ],
   defaultPriority: 3,
-  skillSpeedByLevel: [0.2, 0.36, 0.52, 0.68, 0.84, 1.0, 1.16, 1.32, 1.48, 1.64, 1.8],
+  priorityRange: { min: 0, max: 4 },
+  skillSpeedByLevel: [0.2, 0.36, 0.52, 0.68, 0.84, 1.0, 1.16, 1.32, 1.48, 1.64, 1.8, 1.96, 2.12],
   minWorkSpeed: 0.1,
   carryCapacity: 75,
-  startingSkillLevel: { min: 3, max: 6 },
   designationWork: {
     mine: { workType: 'construction', skill: 'construction', activity: 'mine' },
     deconstruct: { workType: 'construction', skill: 'construction', activity: 'mine' },

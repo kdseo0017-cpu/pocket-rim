@@ -1,3 +1,4 @@
+import type { AiConfig } from '../../ai/types';
 import type { FoodConfig } from '../../food/types';
 import type { HealthConfig } from '../../health/types';
 import type { ItemConfig, ItemKindId } from '../../items/types';
@@ -99,14 +100,14 @@ export interface WorkConfig {
   readonly workTypeOrder: readonly WorkTypeId[];
   /** Priority given to every work type at spawn (1..4). */
   readonly defaultPriority: number;
-  /** 11 entries, index = skill level 0..10 (OQ-105). */
+  /** [F 0..4] AI-10 accepted priorities (integers min..max; 0 = disabled, 1 = first). */
+  readonly priorityRange: IntRange;
+  /** 13 entries, index = skill level 0..12 (OQ-105, W2-3 extension; AI-30). */
   readonly skillSpeedByLevel: readonly number[];
   /** OQ-105 lower clamp. */
   readonly minWorkSpeed: number;
   /** Max resources carried per trip (WLD-44). */
   readonly carryCapacity: number;
-  /** Starting skill level range [R, mapGen] (WLD-20). */
-  readonly startingSkillLevel: IntRange;
   /**
    * Work type + skill + needs activity per designation kind (GDD §2-1: mining = construction, chopping = plants;
    * W2-2 forage = growing / plants, activity 'forage').
@@ -142,4 +143,6 @@ export interface SimConfig {
   readonly needs: NeedsConfig;
   /** FOOD (src/data/foodConfig.ts, W2-2). */
   readonly food: FoodConfig;
+  /** AI (src/data/aiConfig.ts, W2-3): schedules, need layers, skills, colonist generation. */
+  readonly ai: AiConfig;
 }

@@ -85,12 +85,21 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     billsByBuildingId: {},
     nextBillSeq: 1,
     stockpileHaul: { lastTick: null, lastTickByKind: {} },
+    // W2-3 phase-1 compile stub replaced in phase 2: spawnColonist fills talents / XP / profile / worked skills (WLD-21).
+    schedulePresetById: {},
+    skillTalentsById: {},
+    skillXpById: {},
+    profileById: {},
+    workedSkillsById: {},
   };
 
   for (let index = 0; index < config.world.colonistCount; index++) {
     const levels = {} as Record<SkillId, number>;
     for (const skillId of SKILL_IDS) {
-      const draw = nextInt(mapRng, config.work.startingSkillLevel.min, config.work.startingSkillLevel.max);
+      // W2-3 phase-1 compile stub (workConfig.startingSkillLevel removed): one mapGen draw per skill as before, in the
+      // general main-skill range; phase 2 replaces the whole loop with generateColonistProfile (AI-31/32, WLD-20).
+      const range = config.ai.generation.general.mainLevel;
+      const draw = nextInt(mapRng, range.min, range.max);
       levels[skillId] = draw.value;
       mapRng = draw.rng;
     }

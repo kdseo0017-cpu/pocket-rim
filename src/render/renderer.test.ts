@@ -477,10 +477,10 @@ describe('colonist look (work / haul state display)', () => {
   it('W2-2 jobs: travel stages move; sow / harvestCrop / cook work; unload hauls; eat / sleep in place are idle', () => {
     expect(colonistActivity({ kind: 'unload', reservedKey: 'slot:1', itemKind: 'wood', amount: 5, tile: 1, stage: 'toStorage' })).toBe('hauling');
     const eat = (stage: 'travel' | 'eat') =>
-      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false });
+      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false, resumeSleepEmergency: false });
     expect(eat('travel')).toBe('moving');
     expect(eat('eat')).toBe('idle');
-    const sleep = (stage: 'travel' | 'sleep') => colonistActivity({ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage });
+    const sleep = (stage: 'travel' | 'sleep') => colonistActivity({ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage, emergency: false });
     expect(sleep('travel')).toBe('moving');
     expect(sleep('sleep')).toBe('idle');
     for (const kind of ['sow', 'harvestCrop'] as const) {

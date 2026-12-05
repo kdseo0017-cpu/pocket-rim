@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AI_CONFIG } from '../../data/aiConfig';
 import { ITEM_CONFIG } from '../../data/itemConfig';
 import { NEEDS_CONFIG } from '../../data/needsConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
@@ -67,6 +68,17 @@ function run(
 }
 
 /** One meal as the world runs it (pure harness): startMeal, then units while continueEating. */
+/**
+ * AI-22 (W2-3, replaces NDS-24) test-side model of the world rule: an awake colonist eats on `wantsToEat`; a sleeper only
+ * on a critical meal (wantsToEat AND (hunger 0 OR (malnutrition >= 0.40 AND hunger < 15))). Thresholds from aiConfig.
+ */
+function eatsNow(state: NeedsState, severities: NeedsSeverities, policy: FoodPolicy, tick: number, sleeping: boolean): boolean {
+  if (!api.wantsToEat({ needs: state, policy, tick }, rt)) return false;
+  if (!sleeping) return true;
+  const p = AI_CONFIG.preempt;
+  return state.hunger === 0 || (severities.malnutrition >= p.criticalMalnutritionAtOrAbove && state.hunger < p.criticalHungerBelow);
+}
+
 function meal(state: NeedsState, kind: FoodItemId, policy: FoodPolicy, tick: number): { needs: NeedsState; granted: boolean; units: number } {
   let current = api.startMeal(state, tick);
   let granted = false;
@@ -93,11 +105,10 @@ describe('NDS config spec values', () => {
     expect(cfg.policies.standard.startAtOrBelow).toBe(25);
     expect(cfg.policies.ration.startAtOrBelow).toBe(20);
     expect(cfg.policies.ration.minHoursSinceLastMealStart).toBe(23);
-    expect(cfg.policies.ration.wakeAtOrBelow).toBe(0);
     expect(cfg.policies.feast.minHoursSinceLastMealStart).toBeNull();
     expect(cfg.policies.standard.minHoursSinceLastMealStart).toBeNull();
-    expect(cfg.policies.feast.wakeAtOrBelow).toBeNull();
-    expect(cfg.policies.standard.wakeAtOrBelow).toBeNull();
+    // W2-3 1B: the NDS-24 ration wake line is removed (AI-22 critical meal, aiConfig.preempt, replaces it).
+    for (const policy of FOOD_POLICIES) expect('wakeAtOrBelow' in cfg.policies[policy], policy).toBe(false);
     expect(FOOD_POLICIES.map((p) => cfg.policies[p].wellFedOnOverflow)).toEqual([true, false, false]);
     expect(cfg.wellFed).toEqual({
       durationHours: 14,
@@ -366,7 +377,7 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
       for (let t = 0; t < days * 24 * tph; t++) {
         const hour = (t / tph + phase * 3) % 24;
         const sleeping = hour >= 16;
-        if (api.wantsToEat({ needs: state, policy: 'feast', tick: t, sleeping }, rt)) {
+        if (eatsNow(state, severities, 'feast', t, sleeping)) {
           const m = meal(state, 'fineMeal', 'feast', t);
           state = m.needs;
           if (m.granted && firstGrant === null) firstGrant = t;
@@ -389,29 +400,27 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
   });
 });
 
-describe('NDS-20/22/24 meal decisions (feast 55 / standard 25 / ration 20 + 23 h from the last meal START)', () => {
-  it('thresholds are inclusive; standard / feast never wake a sleeper', () => {
+describe('NDS-20/22 meal decisions (feast 55 / standard 25 / ration 20 + 23 h from the last meal START; W2-3: NDS-24 -> AI-22)', () => {
+  it('thresholds are inclusive (awake rule — W2-3: no sleeping input, sleepers are AI-22)', () => {
     for (const policy of FOOD_POLICIES) {
       const at = cfg.policies[policy].startAtOrBelow;
-      expect(api.wantsToEat({ needs: needs({ hunger: at }), policy, tick: 0, sleeping: false }, rt), policy).toBe(true);
-      expect(api.wantsToEat({ needs: needs({ hunger: at + 0.01 }), policy, tick: 0, sleeping: false }, rt), policy).toBe(false);
-    }
-    for (const policy of ['feast', 'standard'] as const) {
-      expect(api.wantsToEat({ needs: needs({ hunger: 0 }), policy, tick: 0, sleeping: true }, rt)).toBe(false);
+      expect(api.wantsToEat({ needs: needs({ hunger: at }), policy, tick: 0 }, rt), policy).toBe(true);
+      expect(api.wantsToEat({ needs: needs({ hunger: at + 0.01 }), policy, tick: 0 }, rt), policy).toBe(false);
+      // Hunger 0 is an ordinary awake meal for every policy (whether it wakes a sleeper is AI-22, not wantsToEat).
+      expect(api.wantsToEat({ needs: needs({ hunger: 0 }), policy, tick: 0 }, rt), policy).toBe(true);
     }
   });
 
-  it('ration: 23 h counted from the last meal start (null passes); a sleeper wakes only at hunger 0', () => {
+  it('ration: 23 h counted from the last meal start (null passes), also at hunger 0', () => {
     const minTicks = (cfg.policies.ration.minHoursSinceLastMealStart ?? 0) * tph;
     const start = 500;
     const ate = needs({ hunger: 10, lastMealStartTick: start });
-    expect(api.wantsToEat({ needs: needs({ hunger: 10 }), policy: 'ration', tick: 0, sleeping: false }, rt)).toBe(true);
-    expect(api.wantsToEat({ needs: ate, policy: 'ration', tick: start + minTicks - 1, sleeping: false }, rt)).toBe(false);
-    expect(api.wantsToEat({ needs: ate, policy: 'ration', tick: start + minTicks, sleeping: false }, rt)).toBe(true);
-    expect(api.wantsToEat({ needs: ate, policy: 'ration', tick: start + minTicks, sleeping: true }, rt)).toBe(false);
+    expect(api.wantsToEat({ needs: needs({ hunger: 10 }), policy: 'ration', tick: 0 }, rt)).toBe(true);
+    expect(api.wantsToEat({ needs: ate, policy: 'ration', tick: start + minTicks - 1 }, rt)).toBe(false);
+    expect(api.wantsToEat({ needs: ate, policy: 'ration', tick: start + minTicks }, rt)).toBe(true);
     const starving = needs({ hunger: 0, lastMealStartTick: start });
-    expect(api.wantsToEat({ needs: starving, policy: 'ration', tick: start + minTicks - 1, sleeping: true }, rt)).toBe(false);
-    expect(api.wantsToEat({ needs: starving, policy: 'ration', tick: start + minTicks, sleeping: true }, rt)).toBe(true);
+    expect(api.wantsToEat({ needs: starving, policy: 'ration', tick: start + minTicks - 1 }, rt)).toBe(false);
+    expect(api.wantsToEat({ needs: starving, policy: 'ration', tick: start + minTicks }, rt)).toBe(true);
   });
 
   it('startMeal stamps the START tick only', () => {
@@ -425,9 +434,9 @@ describe('NDS-20/22/24 meal decisions (feast 55 / standard 25 / ration 20 + 23 h
     const t = 2000;
     const fed = meal(needs({ hunger: 20 }), 'simpleMeal', 'standard', t).needs;
     const hungry = { ...fed, hunger: 5 };
-    expect(api.wantsToEat({ needs: hungry, policy: 'ration', tick: t + tph, sleeping: false }, rt)).toBe(false);
+    expect(api.wantsToEat({ needs: hungry, policy: 'ration', tick: t + tph }, rt)).toBe(false);
     // Switching to feast at a high hunger does not make a colonist eat (no overflow farming above 55).
-    expect(api.wantsToEat({ needs: needs({ hunger: 56 }), policy: 'feast', tick: 0, sleeping: false }, rt)).toBe(false);
+    expect(api.wantsToEat({ needs: needs({ hunger: 56 }), policy: 'feast', tick: 0 }, rt)).toBe(false);
     // A policy never appears in the severities: eating (any policy) leaves malnutrition to its gradual recovery.
     const r = api.advanceNeedsTick(
       { needs: fed, severities: { malnutrition: 0.3, exhaustion: 0 }, activity: 'idle', sleepSurface: null, tick: t + 1 },
@@ -436,7 +445,7 @@ describe('NDS-20/22/24 meal decisions (feast 55 / standard 25 / ration 20 + 23 h
     expect(r.severities.malnutrition).toBeGreaterThan(0.29);
   });
 
-  it('ration 8-phase monotonicity: meals >= 23 h apart, hunger never rises between meals, same meal count, sleepers woken at 0', () => {
+  it('ration 8-phase monotonicity: meals >= 23 h apart, hunger never rises between meals, same meal count, sleepers woken only by a critical meal (AI-22)', () => {
     const counts: number[] = [];
     let sleepMeals = 0;
     for (let phase = 0; phase < 8; phase++) {
@@ -445,9 +454,13 @@ describe('NDS-20/22/24 meal decisions (feast 55 / standard 25 / ration 20 + 23 h
       const starts: number[] = [];
       for (let t = 0; t < 10 * 24 * tph; t++) {
         const sleeping = (t / tph + phase * 3) % 24 >= 16;
-        if (api.wantsToEat({ needs: state, policy: 'ration', tick: t, sleeping }, rt)) {
+        if (eatsNow(state, severities, 'ration', t, sleeping)) {
           if (sleeping) {
-            expect(state.hunger).toBe(0);
+            const critical =
+              state.hunger === 0 ||
+              (severities.malnutrition >= AI_CONFIG.preempt.criticalMalnutritionAtOrAbove &&
+                state.hunger < AI_CONFIG.preempt.criticalHungerBelow);
+            expect(critical).toBe(true);
             sleepMeals++;
           }
           starts.push(t);

@@ -953,6 +953,7 @@ function beginEat(
     progress: 0,
     unitsEaten: 0,
     resumeSleep,
+    resumeSleepEmergency: false, // W2-3 phase-1 compile stub (AI-22 inheritance in phase 2)
   };
   return {
     ...world,
@@ -981,6 +982,7 @@ export function startSleepJob(world: WorldState, colonistId: ColonistId, config:
     bedId: plan.bedId,
     target: plan.target,
     stage: 'travel',
+    emergency: false, // W2-3 phase-1 compile stub (AI-21 emergency flag in phase 2)
   };
   return {
     ...world,
@@ -1008,10 +1010,11 @@ function preemptForNeeds(world: WorldState, config: SimConfig): WorldState {
 
     const sleeping = job !== null && job.kind === 'sleep' && job.stage === 'sleep';
     const policy = getColonistFoodPolicy(result, colonistId, config);
-    const hungry = wantsToEat(
-      { needs, policy, tick: result.tick, sleeping },
-      { needs: config.needs, ticksPerGameHour: config.world.ticksPerGameHour },
-    );
+    // W2-3 phase-1 compile stub (EatDecisionInput.sleeping / wakeAtOrBelow removed): keeps the W2-2 NDS-24 wake rule
+    // (only a ration sleeper at hunger 0) until phase 2 replaces this whole function with AI-20~25.
+    const hungry =
+      wantsToEat({ needs, policy, tick: result.tick }, { needs: config.needs, ticksPerGameHour: config.world.ticksPerGameHour }) &&
+      (!sleeping || (policy === 'ration' && needs.hunger <= 0));
 
     if (hungry) {
       const plan = getEatPlan(result, colonistId, config);

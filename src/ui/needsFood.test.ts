@@ -121,18 +121,56 @@ describe('UX-04 zone lens / P1a-03 zone tools', () => {
 
   it('zoneToolCommands: stockpile (normal, all categories) / growing (rice) / erase per zone; no tiles -> []', () => {
     const tiles = [at(1, 1), at(2, 1)];
-    expect(ui.zoneToolCommands('stockpile', tiles, BASE)).toEqual([
+    expect(ui.zoneToolCommands('stockpile', tiles, BASE, view)).toEqual([
       { type: 'createZone', zone: { kind: 'stockpile', priority: 'normal', allowedCategories: [...view.stockpilePresets.all.categories], deniedItems: [] }, tiles },
     ]);
-    expect(ui.zoneToolCommands('growing', tiles, BASE)).toEqual([{ type: 'createZone', zone: { kind: 'growing', crop: 'rice' }, tiles }]);
+    expect(ui.zoneToolCommands('growing', tiles, BASE, view)).toEqual([{ type: 'createZone', zone: { kind: 'growing', crop: 'rice' }, tiles }]);
     let w = withZone(BASE, STOCK, [at(1, 1), at(2, 1)]).world;
     w = withZone(w, { kind: 'growing', crop: 'rice' }, [at(3, 1)]).world;
-    expect(ui.zoneToolCommands('zoneErase', [at(3, 1), at(5, 5), at(2, 1)], w)).toEqual([
+    expect(ui.zoneToolCommands('zoneErase', [at(3, 1), at(5, 5), at(2, 1)], w, view)).toEqual([
       { type: 'removeZoneTiles', zoneId: 1, tiles: [at(2, 1)] },
       { type: 'removeZoneTiles', zoneId: 2, tiles: [at(3, 1)] },
     ]);
-    expect(ui.zoneToolCommands('stockpile', [], BASE)).toEqual([]);
-    expect(ui.zoneToolCommands('zoneErase', [at(5, 5)], w)).toEqual([]);
+    expect(ui.zoneToolCommands('stockpile', [], BASE, view)).toEqual([]);
+    expect(ui.zoneToolCommands('zoneErase', [at(5, 5)], w, view)).toEqual([]);
+  });
+
+  it('[F] AI-44 zoneDefaults: stockpile normal / all preset, growing rice (the W2-2 behaviour, now data)', () => {
+    expect(view.zoneDefaults).toEqual({ stockpile: { priority: 'normal', preset: 'all' }, growingCrop: 'rice' });
+  });
+
+  it('AI-44 defaultZoneSettings is the one helper and follows the injected view (fresh arrays every call)', () => {
+    expect(ui.defaultZoneSettings('stockpile', view)).toEqual({
+      kind: 'stockpile',
+      priority: 'normal',
+      allowedCategories: [...view.stockpilePresets.all.categories],
+      deniedItems: [],
+    });
+    expect(ui.defaultZoneSettings('growing', view)).toEqual({ kind: 'growing', crop: 'rice' });
+    const custom = { ...view, zoneDefaults: { stockpile: { priority: 'high', preset: 'yard' }, growingCrop: 'sweetPotato' } } as const;
+    expect(ui.defaultZoneSettings('stockpile', custom)).toEqual({
+      kind: 'stockpile',
+      priority: 'high',
+      allowedCategories: [...view.stockpilePresets.yard.categories],
+      deniedItems: [],
+    });
+    expect(ui.defaultZoneSettings('growing', custom)).toEqual({ kind: 'growing', crop: 'sweetPotato' });
+    const a = ui.defaultZoneSettings('stockpile', view);
+    const b = ui.defaultZoneSettings('stockpile', view);
+    if (a.kind !== 'stockpile' || b.kind !== 'stockpile') throw new Error('stockpile expected');
+    expect(a.allowedCategories).not.toBe(b.allowedCategories);
+    expect(a.allowedCategories).not.toBe(view.stockpilePresets.all.categories);
+  });
+
+  it('AI-44 zoneToolCommands uses the injected view (never VIEW_CONFIG directly)', () => {
+    const tiles = [at(1, 1)];
+    const custom = { ...view, zoneDefaults: { stockpile: { priority: 'low', preset: 'kitchen' }, growingCrop: 'sweetPotato' } } as const;
+    expect(ui.zoneToolCommands('stockpile', tiles, BASE, custom)).toEqual([
+      { type: 'createZone', zone: ui.defaultZoneSettings('stockpile', custom), tiles },
+    ]);
+    expect(ui.zoneToolCommands('growing', tiles, BASE, custom)).toEqual([
+      { type: 'createZone', zone: { kind: 'growing', crop: 'sweetPotato' }, tiles },
+    ]);
   });
 });
 

@@ -77,6 +77,17 @@ describe('static architecture checks', () => {
     expect(bad).toEqual([]);
   });
 
+  it('ARCH-01 (AI, W2-3): src/sim/ai imports only its own modules, sim/needs and sim/rng (never sim/world)', () => {
+    const bad: string[] = [];
+    for (const [path, text] of filesUnder('sim/ai')) {
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec) && !/^\.\.\/(needs|rng)(\/types)?$/.test(spec)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(filesUnder('sim/ai').length).toBeGreaterThan(0);
+    expect(bad).toEqual([]);
+  });
+
   it('ARCH-01: src/data imports only data files and src/sim/**/types', () => {
     const bad: string[] = [];
     for (const [path, text] of filesUnder('data')) {

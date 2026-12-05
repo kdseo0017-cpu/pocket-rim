@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `NDS` (README §3 표에 등록) |
-| 상태 | **W2-3 개정 초안 (2026-12-04)** — 수면자 기상(`NDS-24`)을 [`ai.md`](ai.md) `AI-22`(전 정책 치명 식사 기상)로 대체, `wantsToEat`의 수면 입력·`wakeAtOrBelow` 제거 예정(`1B`), 취침 시점은 일과 슬롯과 결합(`AI-03`·`04`, `NDS-11`) / **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
+| 상태 | **W2-3 개정 초안 (2026-12-04)** — 수면자 기상(`NDS-24`)을 [`ai.md`](ai.md) `AI-22`(전 정책 치명 식사 기상)로 대체, `wantsToEat`의 수면 입력·`wakeAtOrBelow` 제거(`1B` 반영 완료), 취침 시점은 일과 슬롯과 결합(`AI-03`·`04`, `NDS-11`) / **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-3(욕구·무드), 3-4(식량), 6-3(시간) |
 | 코드 | `src/sim/needs/` (계약 `types.ts`, 테스트 `needs.test.ts`), 설정 `src/data/needsConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-103`](OPEN_QUESTIONS.md#oq-103)(W2-2 개정), [`OQ-010`](OPEN_QUESTIONS.md#oq-010)(배급령 오버라이드) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(일과표 4프리셋 — W2-3 [`ai.md`](ai.md) `AI-01`~`05`) |
@@ -64,7 +64,7 @@
   - 출처: 디렉터 W2-2 지시 · 상태: 구현
 - **`NDS-13` 오락 (게이지만)** — 수면 단계: 변화 없음 / rest 단계 활동: `+restRecoveryPerHour [T 2]`/h / light·heavy: `−100 / hoursToEmpty [T 48]`/h. 효과·무드는 4주차(`OQ-103`).
   - 출처: `OQ-103`, `해석(W2-2)` · 상태: 구현
-- **`NDS-20` 배급 정책 3종 (개인)** — `특식 feast`·`정량 standard`·`절식 ration`(UI 순서). 식사 시작 조건(`wantsToEat`): `hunger ≤ startAtOrBelow [F 특식 55 · 정량 25 · 절식 20]` **AND** (절식만) 마지막 식사 **시작**으로부터 `≥ 23` 게임시간(기록 없음 `null`은 통과) ~~**AND** (수면 중이면) 절식의 기상 규칙(`NDS-24`)을 만족~~ (**W2-3:** `wantsToEat`는 깨어 있는 기준만 판정하고, 잠든 정착민을 깨울지는 `AI-22`가 정한다 — `1B`에서 `sleeping` 입력 제거). 개인 정책은 `world.foodPolicyById`(없으면 `defaultPolicy` `[T standard]`), 실효 정책 = `getEffectiveFoodPolicy`(배급령 오버라이드, `ORD-51`).
+- **`NDS-20` 배급 정책 3종 (개인)** — `특식 feast`·`정량 standard`·`절식 ration`(UI 순서). 식사 시작 조건(`wantsToEat`): `hunger ≤ startAtOrBelow [F 특식 55 · 정량 25 · 절식 20]` **AND** (절식만) 마지막 식사 **시작**으로부터 `≥ 23` 게임시간(기록 없음 `null`은 통과) ~~**AND** (수면 중이면) 절식의 기상 규칙(`NDS-24`)을 만족~~ (**W2-3:** `wantsToEat`는 깨어 있는 기준만 판정하고, 잠든 정착민을 깨울지는 `AI-22`가 정한다 — `1B`에서 `EatDecisionInput.sleeping` 제거 완료). 개인 정책은 `world.foodPolicyById`(없으면 `defaultPolicy` `[T standard]`), 실효 정책 = `getEffectiveFoodPolicy`(배급령 오버라이드, `ORD-51`).
   - 출처: 디렉터 W2-2 지시, `OQ-010` · 상태: 구현 (`wantsToEat`)
 - **`NDS-21` 식단 단계 (음식 선택)** — `chooseFood(policy, candidates, allowFallback)`: 정책의 `diet` 단계를 차례로, (`allowFallback`일 때만) `fallback` 단계를 이어서 시도하고 후보가 1개 이상 있는 첫 단계가 이긴다. 단계 안에서는 **신선도 낮은 순(`null`은 모든 숫자 뒤) → 거리 → 인덱스**. 특식·정량 식단 = `일반식 > 간편식`(조리식만), 절식 식단 = `일반식 > 간편식 > 보존식 > 베리 > 상해 가는 생식 > 생식`(fallback 없음).
   - 출처: 디렉터 W2-2 지시, `해석(W2-2)`(단계 안 정렬) · 상태: 구현 (`chooseFood`)
@@ -158,7 +158,7 @@ eat            = hunger' = min(100, hunger + nutrition[kind]); overflow = max(0,
 | 초과분 정확히 15 / 14 | 15 포만 / 14 없음 | `NDS-30` | feast 경계 테스트 |
 | 영양실조 0.85 직전 | 즉시 도달하지 않고 0.85 × 72h에 도달 | `NDS-40` | incapacitation line 테스트 |
 | 정책 전환 꼼수 (절식→정량→절식) | 23h 시계·게이지 유지 | `NDS-22` | switch cheese 테스트 |
-| 수면 중 정량 + 허기 0 | W2-2: 깨지 않음 → **W2-3: 치명 식사로 깨어 먹음**(음식이 있을 때) | `NDS-24` → `AI-22` | (1B 갱신) thresholds inclusive 테스트 |
+| 수면 중 정량 + 허기 0 | W2-2: 깨지 않음 → **W2-3: 치명 식사로 깨어 먹음**(음식이 있을 때) | `NDS-24` → `AI-22` | `needs.test.ts` › `thresholds are inclusive (awake rule — W2-3: no sleeping input, sleepers are AI-22)`; `needsFood.test.ts`(world) › `AI-22 a standard sleeper also wakes at hunger 0 ...` |
 | 신선도 `null`(보존식)과 숫자 혼재 | 숫자 먼저, `null`은 마지막 | `NDS-21` | null freshness 테스트 |
 
 ## 9. 수용 테스트 목록
@@ -172,7 +172,7 @@ eat            = hunger' = min(100, hunger + nutrition[kind]); overflow = max(0,
 | `NDS-11`·`12`·`43` | `needs.test.ts` › `NDS-11/12/43 rest, sleep and exhaustion` › 4건 | ✅ 커버 (W2-2) |
 | `NDS-13` | `needs.test.ts` › `NDS-13 recreation (gauge only in W2-2)` | ✅ 커버 (W2-2) |
 | `NDS-10`·`25`·`30` | `needs.test.ts` › `NDS-10/30 eating and the well-fed buff` › 7건 (특식 8페이즈 가동률 ≥ 95% 포함) | ✅ 커버 (W2-2) |
-| `NDS-20`·`22`·`24` | `needs.test.ts` › `NDS-20/22/24 meal decisions ...` › 5건 (절식 8페이즈 단조성 포함) | ✅ 커버 (W2-2) — W2-3 `1B`에서 수면 입력 케이스를 `AI-22` 테스트로 이전 |
+| `NDS-20`·`22` (`24` → `AI-22`) | `needs.test.ts` › `NDS-20/22 meal decisions (...; W2-3: NDS-24 -> AI-22)` › 5건 (깨어 있는 기준 경계, 절식 8페이즈 단조성 — 수면자 기상은 `AI-22` 테스트 측 모델 `eatsNow`) · `NDS config spec values`의 `wakeAtOrBelow` 부재 확인 | ✅ 커버 (W2-2, W2-3 1B 갱신) — 월드 기상은 [`ai.md`](ai.md) §9 `AI-22` |
 | `NDS-21`·`23` | `needs.test.ts` › `NDS-21/23 food choice` › 4건 | ✅ 커버 (W2-2) |
 | `NDS-50` | `needs.test.ts` › `NDS-42/50 derived effects` | ✅ 커버 (W2-2) |
 | 월드 연동 | `needsFood.test.ts`(world) › `WLD-101/111 ...`, `WLD-106 eating ...`, `WLD-107 sleeping ...`, `NDS-40~44 / HLT-28 ...` | ✅ 커버 (W2-2) |

@@ -1,4 +1,5 @@
 import type { SimConfig, WorldConfig } from '../sim/world/types';
+import { AI_CONFIG } from './aiConfig';
 import { BUILD_CONFIG } from './buildConfig';
 import { FOOD_CONFIG } from './foodConfig';
 import { HEALTH_CONFIG } from './healthConfig';
@@ -63,4 +64,5 @@ export const SIM_CONFIG: SimConfig = {
   weather: WEATHER_CONFIG,
   needs: NEEDS_CONFIG,
   food: FOOD_CONFIG,
+  ai: AI_CONFIG,
 };

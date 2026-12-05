@@ -1,3 +1,4 @@
+import type { SchedulePresetId } from '../../ai/types';
 import type { BillMode, RecipeId } from '../../food/types';
 import type { BodyPartId } from '../../health/types';
 import type { FoodPolicy, RationOverrideMode } from '../../orders/types';
@@ -12,7 +13,7 @@ import type {
   ZoneSettings,
 } from '../../map/types';
 import type { WeatherKind } from '../../temp/types';
-import type { ColonistId } from './entities';
+import type { ColonistId, WorkTypeId } from './entities';
 
 // ---------------------------------------------------------------------------
 // Commands (ARCH-12, WLD-12)
@@ -77,7 +78,19 @@ export type SimCommand =
   /** FOOD-32 (W2-2): change a bill's target (doX / doUntilX). */
   | { readonly type: 'setBillTarget'; readonly buildingId: BuildingId; readonly billId: number; readonly target: number }
   /** FOOD-32 (W2-2): delete a bill (an in-progress cook of it is cancelled). */
-  | { readonly type: 'removeBill'; readonly buildingId: BuildingId; readonly billId: number };
+  | { readonly type: 'removeBill'; readonly buildingId: BuildingId; readonly billId: number }
+  /**
+   * AI-10 (W2-3): one cell of the work tab. Priority 0 on the work type of the colonist's current job cancels that job
+   * in the same stage 1 (cancelJob, WLD-51).
+   */
+  | {
+      readonly type: 'setWorkPriority';
+      readonly colonistId: ColonistId;
+      readonly workType: WorkTypeId;
+      readonly priority: number;
+    }
+  /** AI-11 (W2-3): a colonist's schedule preset (running jobs untouched; the next tick reads the new slot). */
+  | { readonly type: 'setSchedulePreset'; readonly colonistId: ColonistId; readonly preset: SchedulePresetId };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -106,6 +119,10 @@ export type SimCommandType = SimCommand['type'];
  *   setBillTarget: unknownBuilding -> unknownBill (no bill with that id on the building) -> invalidBill
  *     (isValidBill(kind, bill.recipe, bill.mode, target) false).
  *   removeBill: unknownBuilding -> unknownBill.
+ * W2-3 (AI-10 / AI-11; the same value again = the same world object, no event):
+ *   setWorkPriority: unknownColonist (not in colonistIds) -> invalidWorkType (not in WORK_TYPE_IDS) -> invalidPriority
+ *     (not an integer in WorkConfig.priorityRange).
+ *   setSchedulePreset: unknownColonist -> invalidSchedulePreset (not in SCHEDULE_PRESET_IDS).
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -126,4 +143,7 @@ export type CommandRejectReason =
   | 'invalidRationMode'
   | 'invalidBill'
   | 'tooManyBills'
-  | 'unknownBill';
+  | 'unknownBill'
+  | 'invalidWorkType'
+  | 'invalidPriority'
+  | 'invalidSchedulePreset';

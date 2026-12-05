@@ -1,4 +1,5 @@
 import type { ItemKindId } from '../../items/types';
+import type { SkillId } from '../../ai/types';
 import type { TileIndex } from '../../map/types';
 
 // ---------------------------------------------------------------------------
@@ -18,17 +19,12 @@ export type ItemId = string;
  */
 export type TargetKey = string;
 
-/** GDD §2-1 seven core skills, in GDD order. */
-export type SkillId = 'shooting' | 'construction' | 'crafting' | 'plants' | 'cooking' | 'medicine' | 'research';
-export const SKILL_IDS: readonly SkillId[] = [
-  'shooting',
-  'construction',
-  'crafting',
-  'plants',
-  'cooking',
-  'medicine',
-  'research',
-];
+/**
+ * GDD §2-1 seven core skills, in GDD order. W2-3 (ARCH-01): defined in `sim/ai/types` (the world depends on `ai`, never
+ * the reverse) and re-exported here — values and order unchanged.
+ */
+export type { SkillId } from '../../ai/types';
+export { SKILL_IDS } from '../../ai/types';
 
 /** GDD §2-5 eleven work types (the default left-to-right order is data: WorkConfig.workTypeOrder). */
 export type WorkTypeId =
@@ -70,10 +66,10 @@ export interface Vec2 {
   readonly y: number;
 }
 
-/** Skill levels 0..10 for every SkillId. */
+/** Skill levels 0..12 for every SkillId (W2-3 AI-30: 0..ai.skill.maxLevel). */
 export type Skills = Readonly<Record<SkillId, number>>;
 
-/** Priority per work type: 1 (first) .. 4 (last), 0 = disabled. */
+/** Priority per work type: 1 (first) .. 4 (last), 0 = disabled (range = WorkConfig.priorityRange, AI-10). */
 export type WorkPriorities = Readonly<Record<WorkTypeId, number>>;
 
 export interface MovementState {

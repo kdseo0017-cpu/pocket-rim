@@ -1,3 +1,4 @@
+import type { ColonistProfile, SchedulePresetId, SkillId, SkillTalents, SkillXp } from '../../ai/types';
 import type { Bill, CropState } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
@@ -118,4 +119,26 @@ export interface WorldState {
     readonly lastTick: number | null;
     readonly lastTickByKind: Readonly<Partial<Record<ItemKindId, number>>>;
   };
+  /**
+   * AI-02 (W2-3) schedule preset per colonist. Sparse: a colonist without an entry uses config.ai.defaultPreset
+   * ('standard'); setSchedulePreset always writes an entry. Saved (v7).
+   */
+  readonly schedulePresetById: Readonly<Record<ColonistId, SchedulePresetId>>;
+  /** AI-30 (W2-3) talent of every skill (every colonist in colonistIds has one; spawn default all 'none'). Saved (v7). */
+  readonly skillTalentsById: Readonly<Record<ColonistId, SkillTalents>>;
+  /**
+   * AI-33 (W2-3) XP inside the current level of every skill (at the talent cap: the cap buffer). Every colonist has one
+   * (spawn: all 0). Saved (v7).
+   */
+  readonly skillXpById: Readonly<Record<ColonistId, SkillXp>>;
+  /**
+   * AI-31/32 (W2-3) occupation bucket / name key / age / flaw slot; null = no generation info (old saves, spawned without
+   * a profile). Every colonist has an entry. Saved (v7).
+   */
+  readonly profileById: Readonly<Record<ColonistId, ColonistProfile | null>>;
+  /**
+   * AI-33/34 (W2-3) skills whose work stage progressed >= 1 tick since the last needsMood bucket (SKILL_IDS order, no
+   * duplicates): exempt from that bucket's decay, emptied by every needsMood bucket. Every colonist has one. Saved (v7).
+   */
+  readonly workedSkillsById: Readonly<Record<ColonistId, readonly SkillId[]>>;
 }

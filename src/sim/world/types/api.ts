@@ -1,3 +1,4 @@
+import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalents } from '../../ai/types';
 import type { FoodExposure } from '../../food/types';
 import type { Capacities, HealthState, PainPenalty } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
@@ -6,8 +7,9 @@ import type { NeedsActivity, SleepSurface } from '../../needs/types';
 import type { FoodPolicy } from '../../orders/types';
 import type { SimCommand } from './commands';
 import type { CalendarConfig, GameTime, HourlyBucketId, HourlyConfig, SimConfig, WorkConfig, WorldConfig } from './config';
-import type { ColonistId, ItemId, Skills, Vec2 } from './entities';
+import type { ColonistId, ItemId, Skills, Vec2, WorkTypeId } from './entities';
 import type { SimEvent } from './events';
+import type { Job } from './jobs';
 import type { RleLayer, SaveFile } from './save';
 import type { NavCache, WorldState } from './state';
 
@@ -24,6 +26,10 @@ export interface ColonistSpawnSpec {
   readonly position: Vec2;
   readonly skills: Skills;
   readonly health: HealthState;
+  /** WLD-21 (W2-3) AI-30 talents; absent = every skill 'none'. */
+  readonly talents?: SkillTalents;
+  /** WLD-21 (W2-3) AI-31 profile; absent = null (no generation info). */
+  readonly profile?: ColonistProfile | null;
 }
 
 export interface WorldApi {
@@ -35,6 +41,10 @@ export interface WorldApi {
    * W2-2: storage = config.world.startingStorage (preservedMeal 15 included), needsById = createNeedsState() per
    * colonist, foodPolicyById {}, rationOverride { mode: 'none' }, cropsByTile {}, berryRegrowByTile {},
    * billsByBuildingId {}, nextBillSeq 1, stockpileHaul { lastTick: null, lastTickByKind: {} }.
+   * W2-3 (WLD-20, AI-31/32): after generateMap the same mapGen stream generates config.world.colonistCount colonists in
+   * order (c1, c2, c3): each = generateColonistProfile(stream) -> spawnColonist with its skills / talents / profile
+   * (the stream continues from one colonist to the next; world.rng.mapGen = the state after the last colonist).
+   * schedulePresetById {} (everyone 'standard'), XP all 0, workedSkillsById [] per colonist.
    */
   createWorld(seed: number, config: SimConfig): WorldState;
 
@@ -86,6 +96,8 @@ export interface WorldApi {
   /**
    * WLD-21. New id "c" + nextColonistSeq; lifeById 'active'; default priorities; no job/carry; empty path;
    * W2-2: needsById = createNeedsState() (no foodPolicyById entry = default policy).
+   * W2-3: skillTalentsById = spec.talents ?? every skill 'none', skillXpById = every skill 0, profileById = spec.profile ??
+   * null, workedSkillsById = []; no schedulePresetById entry (default preset).
    */
   spawnColonist(
     world: WorldState,
@@ -93,7 +105,10 @@ export interface WorldApi {
     config: SimConfig,
   ): { readonly world: WorldState; readonly colonistId: ColonistId };
 
-  /** WLD-21 + WLD-51. Unknown id => world unchanged. W2-2: also deletes needsById / foodPolicyById entries. */
+  /**
+   * WLD-21 + WLD-51. Unknown id => world unchanged. W2-2: also deletes needsById / foodPolicyById entries. W2-3: also
+   * schedulePresetById / skillTalentsById / skillXpById / profileById / workedSkillsById entries.
+   */
   removeColonist(world: WorldState, colonistId: ColonistId): WorldState;
 
   /** Tile index of floor(x), floor(y) (WLD-22). */
@@ -173,6 +188,13 @@ export interface WorldApi {
    *   kind 'deliver' / 'refuel' gets source { kind: 'storage' } and every 'haul' job destination { kind: 'storage' } +
    *   slotKey null when absent. Storage is NOT topped up (no starting food for old saves). The `food` PRNG stream is
    *   filled by the WLD-84 post-chain rule. Every fill goes through fillSaveDefaults (existing values kept).
+   * - v6 -> v7 (WLD-87, W2-3): `world.colonistIds` must be an array and `world.skillsById` / `world.jobById` plain
+   *   objects (else invalidSave); world defaults schedulePresetById {}, skillTalentsById {}, skillXpById {},
+   *   profileById {}, workedSkillsById {}; then every string id of colonistIds without an entry gets skillTalentsById =
+   *   every SKILL_IDS skill 'none', skillXpById = every skill 0, profileById = null, workedSkillsById = []
+   *   (schedulePresetById stays sparse); every non-null job of kind 'sleep' gets emergency false and every 'eat' job
+   *   resumeSleepEmergency false when absent. Skill levels are NOT changed. No new PRNG stream. Every fill goes through
+   *   fillSaveDefaults (existing values kept).
    * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
    * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
    * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
@@ -261,4 +283,35 @@ export interface NeedsFoodWorldApi {
 
   /** FOOD-41 temperature + exposure of a tile (see TileFoodClimate). */
   getTileFoodClimate(world: WorldState, tile: TileIndex, config: SimConfig): TileFoodClimate;
+}
+
+// ---------------------------------------------------------------------------
+// W2-3 autonomous work AI world queries (AI-02 / AI-10 / AI-33). A separate interface so the existing WorldApi
+// conformance check keeps compiling until phase 2 implements them; `index.ts` re-exports the implementations.
+// ---------------------------------------------------------------------------
+
+export interface AiWorldApi {
+  /** AI-02 effective preset: `schedulePresetById[colonistId] ?? config.ai.defaultPreset`. */
+  getColonistSchedulePreset(world: WorldState, colonistId: ColonistId, config: SimConfig): SchedulePresetId;
+
+  /**
+   * AI-02 current slot at `world.tick` (the tick being simulated inside stepWorld):
+   * getScheduleSlot(getColonistSchedulePreset(...), getGameTime(world.tick, config.world).hour, config.ai).
+   */
+  getColonistScheduleSlot(world: WorldState, colonistId: ColonistId, config: SimConfig): ScheduleSlot;
+
+  /**
+   * AI-10 work column of a job: harvest -> designationWork[kind of map.designations[String(job.target)]].workType (null
+   * when the designation is gone); build / deliver / repair -> work.construction.workType; haul / unload / refuel ->
+   * work.hauling.workType; sow / harvestCrop -> work.growing.workType; cook -> work.cooking.workType; eat / sleep / move
+   * -> null.
+   */
+  getJobWorkType(world: WorldState, job: Job, config: SimConfig): WorkTypeId | null;
+
+  /**
+   * AI-33 skill trained by a job's work stage: harvest -> designationWork[kind].skill (null when the designation is
+   * gone); build / repair -> work.construction.skill; sow / harvestCrop -> work.growing.skill; cook ->
+   * work.cooking.skill; deliver / haul / unload / refuel / eat / sleep / move -> null.
+   */
+  getJobSkill(world: WorldState, job: Job, config: SimConfig): SkillId | null;
 }

@@ -311,6 +311,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 작업 속도 하한 | `[T 0.1]` | 0.1 | 배 | `workConfig.minWorkSpeed` | `OQ-105` |
 | 운반 용량 | `[T 75]` | 75 | 개 | `workConfig.carryCapacity` | 해석 |
 | 기본 우선순위 | `[T 3]` | 3 | 1~4 | `workConfig.defaultPriority` | 해석 |
+| 우선순위 범위 | `[F]` | `0..4` (0 = 끔 `—`, 1 = 최우선, 정수) | — | `workConfig.priorityRange` | `AI-10`(거부 `invalidPriority`)·`AI-41`(셀 순환 `1→2→3→4→0`), `GDD §2-5`, W2-3 |
 | ~~시작 스킬 레벨~~ | ~~`[T 3~6]`~~ | — | — | ~~`workConfig.startingSkillLevel`~~ (W2-3 제거) | W2-3 생성 교체 → [`ai.md`](ai.md) §6 `ai.generation.*` |
 | 작업 열 순서 | `[F]` | 11종 | — | `workConfig.workTypeOrder` | `GDD §2-5` |
 | 세이브 크기 예산 | 디렉터 확정(W2-1 상향) | 200 | KB (JSON) | — (테스트 상수) | `WLD-85`·`86`·`87`, 200,000 B 중 W2-2 최악 159,978 B(80.0%) (W2-1 최악 153,397 B, 76.7%) / W2-3 최악은 2단계 실측(추정 약 165KB) |
@@ -395,12 +396,13 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-16` | `clock.test.ts` › `game calendar & autosave boundary (reuses the WLD-16 simulation calendar)` › `getGameTime is the simulation calendar: day 1 starts at startHour, days roll over at 00:00` | ✅ 커버 |
 | `WLD-16` | `clock.test.ts` › `game calendar & autosave boundary (reuses the WLD-16 simulation calendar)` › `autosaveDue when a frame crosses a calendar-day boundary that is a multiple of the autosave period` | ✅ 커버 |
 | `WLD-16` | `runtime.test.ts` › `ARCH-04/12 game runtime (rAF loop)` › `onAutosave fires once when a frame crosses a game-day boundary` | ✅ 커버 |
-| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` | ✅ 커버 |
+| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 initial state` (W2-3 테이블 5종 포함) | ❌ RED (W2-3 1단계) |
 | `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 the seed is stored uint32-normalized and recreates every unconsumed stream` | ✅ 커버 |
-| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 map, then colonist skills (colonist order x SKILL_IDS order) come from the mapGen stream` | ✅ 커버 |
+| `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20 (W2-3) map, then c1, c2, c3 each = generateColonistProfile on the same mapGen stream (AI-31/32)` (구 `... colonist skills ... come from the mapGen stream` 대체) | ❌ RED (W2-3 1단계) |
 | `WLD-20` | `world.test.ts` › `WLD-20 world creation` › `WLD-20/80 deterministic per seed; the saved state is plain JSON` | ✅ 커버 |
-| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 spawnColonist adds one id to every table` | ✅ 커버 |
-| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 removeColonist leaves no ghost data and releases its reservation` | ✅ 커버 |
+| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 spawnColonist adds one id to every table` (W2-3 테이블 기본값 포함) | ❌ RED (W2-3 1단계) |
+| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 (W2-3) spawnColonist takes the talents and the profile of the spawn spec` | ❌ RED (W2-3 1단계) |
+| `WLD-21` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-21 removeColonist leaves no ghost data and releases its reservation` (W2-3 희소 일과 항목 제거 포함) | ❌ RED (W2-3 1단계) |
 | `WLD-22` | `world.test.ts` › `WLD-21/22 entity helpers` › `WLD-22 colonist tile = floor of the continuous position` | ✅ 커버 |
 | `WLD-30` | `world.test.ts` › `WLD-30/46 derived speeds (ARCH-11)` › `WLD-30 move speed = base x (1 - pain) x moving x tile speed` | ✅ 커버 |
 | `WLD-30` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-30/31 walks 6 tiles at 0.25 tiles/tick and arrives on tick 24` | ✅ 커버 |
@@ -423,7 +425,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-44` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-44 hauling takes at most carryCapacity and leaves the rest` | ✅ 커버 |
 | `WLD-45` | `world.test.ts` › `WLD-40~44 reservations and job selection` › `WLD-43/45 one target -> only c1 reserves it; already at storage -> withdraws the same tick` | ✅ 커버 |
 | `WLD-45` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
-| `WLD-46` | `world.test.ts` › `WLD-30/46 derived speeds (ARCH-11)` › `WLD-46 work speed = max(min, table[level] x manipulation x consciousness)` | ✅ 커버 |
+| `WLD-46` | `world.test.ts` › `WLD-30/46 derived speeds (ARCH-11)` › `WLD-46 work speed = max(min, table[level] x manipulation x consciousness)` (W2-3: 레벨 12·11 포함) | ✅ 커버 |
 | `WLD-47` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
 | `WLD-48` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-45/47/48 chop -> work ticks per OQ-105 -> wood dropped -> hauled into storage` | ✅ 커버 |
 | `WLD-48` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `haul: hatch sealed off during the trip to the item -> no remote storing, item kept, job cancelled` | ✅ 커버 |
@@ -533,7 +535,8 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 디렉터 확정 | `world.test.ts` › `config spec values` › `WLD-16 calendar (director decision PR-D, 2026-12-02): [F] 24 game hours per day, [T] day 1 starts at 06:00` | ✅ 커버 |
 | 디렉터 W2-0 `[T]` | `world.test.ts` › `config spec values` › `[T] W2-0 hourly bucket offsets and event log retention (director W2-0 table, 2026-12-02)` | ✅ 커버 |
 | `[F]` W2-2 | `items.test.ts` › `WLD-91 item registry (config spec values)` › `[F] maxStack (OQ-126 director 2026-12-02): materials 75 · crops / berries 75 · cooked 10 · preserved 20` | ✅ 커버 |
-| `OQ-105` | `world.test.ts` › `config spec values` › `OQ-105 work speed table = 0.20 + 0.16 x level (11 entries)` | ✅ 커버 |
+| `OQ-105` · `AI-30` | `world.test.ts` › `config spec values` › `OQ-105 / AI-30 work speed table = 0.20 + 0.16 x level (13 entries, levels 0..12 — W2-3 extension)` | ✅ 커버 |
+| `[F]` `AI-10` | `world.test.ts` › `config spec values` › `[F] AI-10 work priority range 0..4 (GDD §2-5: 0 = disabled, 1 = first); the default priority is inside it` | ✅ 커버 |
 | `ARCH-03` | `world.test.ts` › `WLD-10/13/14/15 ticks, pause, speed, events` › `ARCH-03 an idle tick keeps unchanged tables by reference` | ✅ 커버 |
 | `계약` | `world.test.ts` › `world module surface` › `implements the WorldApi contract` | ✅ 커버 |
 | `계약` | `rng.test.ts` › `rng module surface` › `implements the RngApi contract` | ✅ 커버 |
@@ -551,17 +554,19 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-12` `NDS-20`·`ORD-50`~`52` | `needsFood.test.ts` › `NDS-20 / ORD-50~52 food policy commands` › 2건 | ✅ 커버 (W2-2) |
 | `WLD-101`·`111` | `needsFood.test.ts` › `WLD-101/111 needs advance every tick` › 2건 | ✅ 커버 (W2-2) |
 | `WLD-106`·`110` | `needsFood.test.ts` › `WLD-106 eating (NDS-20~25)` › 9건 (선점, 조리 중 폴백 차단, 식사 도중 취소 시 바닥 드롭 포함) | ✅ 커버 (W2-2) |
-| `WLD-107` | `needsFood.test.ts` › `WLD-107 sleeping (NDS-11)` › 3건 (절식 수면자 기상 포함) | ✅ 커버 (W2-2) |
+| `WLD-107` | `needsFood.test.ts` › `WLD-107 sleeping (NDS-11)` › 2건 (침대·바닥) | ✅ 커버 (W2-2) |
 | `WLD-111`·`46`, `HLT-28` | `needsFood.test.ts` › `NDS-40~44 / HLT-28 starvation and exhaustion in the world` › 4건 | ✅ 커버 (W2-2) |
 | `FOOD-20`·`WLD-112` | `needsFood.test.ts` › `FOOD-20 forage [채집]` › 2건 | ✅ 커버 (W2-2) |
 | `WLD-108`·`112` | `needsFood.test.ts` › `FOOD-10~14 growing zones` › 3건 | ✅ 커버 (W2-2) |
 | `WLD-109`·`12` | `needsFood.test.ts` › `FOOD-30~36 stove bills and cooking` › 5건 | ✅ 커버 (W2-2) |
 | `WLD-112` | `needsFood.test.ts` › `FOOD-40~42 spoilage (food bucket)` › 3건 (운반 중 부패 → 즉시 작업 취소·`slot:<tile>` 해제 포함, PR #19 검수) | ✅ 커버 (W2-2) |
-| `WLD-86` | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-86 a real W2-1 v5 save (160x120, mid-work) migrates to v6: fresh needs, W2-2 defaults, food stream, no food top-up` 외 v5→v6 3건 + 기존 v1~v4 체인 테스트(v6 기준으로 갱신) | ✅ 커버 (W2-2) |
-| `WLD-81`·`86` 예산 | `save.test.ts` › `WLD-80~86 save schema v6` › `WLD-81/85/86 160x120 W2-2 base (...) stays within 200KB` | ✅ 커버 (1단계 통과) |
-| `WLD-02` `nextWeighted` (W2-3) | (1B `rng.test.ts`) | ❌ 미커버 (W2-3 1B) |
-| `WLD-12` W2-3 명령 · `WLD-20`·`21` W2-3 · `WLD-46` 13칸 · `WLD-106`·`107`·`110` 개정 | (1B — [`ai.md`](ai.md) §9 표와 함께 채움. 기존 `WLD-20 map, then colonist skills ... come from the mapGen stream`·`WLD-106 eating` 선점 테스트·`WLD-107 sleeping` 절식 기상 테스트는 W2-3 규칙으로 갱신) | ❌ 미커버 (W2-3 1B) |
-| `WLD-87` | (1B `save.test.ts` — v6→v7 기본값·W2-2 v6 실세이브 회귀·W2-3 최악 예산) | ❌ 미커버 (W2-3 1B) |
+| `WLD-86` | `save.test.ts` › `WLD-80~87 save schema v7`(W2-3에서 describe 개명, 구 `WLD-80~86 save schema v6`) › `WLD-86 a real W2-1 v5 save (160x120, mid-work) migrates to v6: fresh needs, W2-2 defaults, food stream, no food top-up` 외 v5→v6 3건 + 기존 v1~v4 체인 테스트(v6 기준으로 갱신) | ✅ 커버 (W2-2) |
+| `WLD-81`·`86` 예산 | `save.test.ts` › `WLD-80~87 save schema v7` › `WLD-81/85/86 160x120 W2-2 base (...) stays within 200KB` | ✅ 커버 (1단계 통과) |
+| `WLD-02` `nextWeighted` (W2-3) | `rng.test.ts` › `WLD-02 (W2-3) nextWeighted` › 3건 (오라클 일치·1회 소비, 가중치 0 미추첨·분포, 순수·`RangeError`); `rng module surface` › `implements the RngApi contract` | ❌ RED (W2-3 1단계) |
+| `WLD-12` W2-3 명령 | `commands.test.ts` › `AI-10 setWorkPriority` › 7건, `AI-11 setSchedulePreset` › 3건 ([`ai.md`](ai.md) §9) | ❌ RED (W2-3 1단계) |
+| `WLD-106`·`107`·`110` W2-3 개정 | `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › 8건, `AI-22 critical meal wakes a sleeper (every policy)` › 5건, `AI-20/23/25 pre-emption of work jobs` › 5건, `AI-05 recreation slot (resume 90 / pre-empt 85)` › 3건; `needsFood.test.ts` › `WLD-107 sleeping (NDS-11)` › `AI-22 (replaces NDS-24) a ration sleeper wakes at hunger 0 ... (emergency flag inherited: false)`, `AI-22 a standard sleeper also wakes at hunger 0 ...` (`EatJob.resumeSleepEmergency`·`SleepJob.emergency` 포함) | ❌ RED (W2-3 1단계) |
+| `WLD-87` | `save.test.ts` › `WLD-80~87 save schema v7` › `WLD-87 a real W2-2 v6 save (160x120, eating / foraging / asleep) migrates to v7: ...`, `WLD-83/87 the loaded v6 save round-trips through v7 and keeps simulating identically (c1 finishes its meal)`, `WLD-87 v6 -> v7 fills sleep / eat job flags and keeps present W2-3 fields (fillSaveDefaults)`, `WLD-87 v6 -> v7 rejects worlds whose colonistIds / skillsById / jobById are unusable` + 기존 v1~v5 체인 테스트(v7 기준으로 갱신) | ❌ RED (W2-3 1단계) |
+| `WLD-81`·`87` 예산 | `save.test.ts` › `WLD-80~87 save schema v7` › `WLD-81/87 160x120 W2-3 base (W2-2 worst + 8 colonists with talents, long-float XP, profiles, worked skills, schedules) stays within 200KB` | ✅ 커버 (1단계 통과 — 바이트 실측은 2단계 기록) |
 
 ## 10. 미결 사항
 

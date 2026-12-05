@@ -435,7 +435,8 @@ export function zoneToolCommands(
     .map(([zoneId, zoneTiles]) => ({ type: 'removeZoneTiles', zoneId, tiles: zoneTiles }));
 }
 
-const _api: NeedsFoodUiApi = {
+// W2-3 phase-1 compile stub: defaultZoneSettings (AI-44) is added in phase 2.
+const _api: Omit<NeedsFoodUiApi, 'defaultZoneSettings'> = {
   foodIndicator,
   zoneLensOverlay,
   stockpileSheetModel,

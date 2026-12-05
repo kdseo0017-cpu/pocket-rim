@@ -8,7 +8,7 @@ import type { DietTier, NeedsConfig } from '../sim/needs/types';
  * - hunger base burn 6.25 per hour (16 h at the light tier), tiers sleep 0.45 / rest 0.70 / light 1.00 / heavy 1.35
  * - nutrition: cooked meals and the preserved meal +80 (cap 100), wild berry / rice / sweet potato +30
  * - policies: feast <= 55 (cooked overflow >= 15 -> well-fed 14 h), standard <= 25 (hungry line < 15),
- *   ration <= 20 and 23 h since the last meal start (wakes a sleeper at 0)
+ *   ration <= 20 and 23 h since the last meal start (W2-3: sleepers wake by the AI-22 critical meal, aiConfig.preempt)
  * - well-fed: mood +5, blood recovery +25%, rest burn -10%; raw / berries / preserved never grant it
  * - malnutrition 0..1: +1 over 72 h at hunger 0, -1 over 120 h at hunger > 0 with +25% hunger burn while recovering;
  *   stages mild 0.15 (-10%) / severe 0.40 (-25%, mood -8) / critical 0.70 (-50%); incap 0.85 / death 1.0 (HLT-28)
@@ -111,7 +111,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
     feast: {
       startAtOrBelow: 55,
       minHoursSinceLastMealStart: null,
-      wakeAtOrBelow: null,
       diet: [tier(['fineMeal']), tier(['simpleMeal'])],
       fallback: COOKED_FALLBACK,
       wellFedOnOverflow: true,
@@ -119,7 +118,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
     standard: {
       startAtOrBelow: 25,
       minHoursSinceLastMealStart: null,
-      wakeAtOrBelow: null,
       diet: [tier(['fineMeal']), tier(['simpleMeal'])],
       fallback: COOKED_FALLBACK,
       wellFedOnOverflow: false,
@@ -127,7 +125,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
     ration: {
       startAtOrBelow: 20,
       minHoursSinceLastMealStart: 23,
-      wakeAtOrBelow: 0,
       diet: [
         tier(['fineMeal']),
         tier(['simpleMeal']),

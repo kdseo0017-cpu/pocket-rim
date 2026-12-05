@@ -26,7 +26,7 @@
  */
 
 import type { ItemCategory } from '../sim/items/types';
-import type { BuildingKindId, StockpilePriority } from '../sim/map/types';
+import type { BuildingKindId, GrowingCropId, StockpilePriority } from '../sim/map/types';
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
 export type ZoomPresetId = 'tactical' | 'base' | 'strategic';
@@ -147,6 +147,15 @@ export interface ViewConfig {
    * change the target by step, clamped to [1, food.cooking.maxTarget].
    */
   readonly stoveBills: { readonly defaultTarget: number; readonly step: number };
+  /**
+   * W2-3 AI-44 settings of a newly painted zone (one helper `defaultZoneSettings` feeds the preview and the [구역]
+   * tools): stockpile = { priority, allowedCategories: stockpilePresets[preset].categories, deniedItems: [] };
+   * growing = { crop: growingCrop }.
+   */
+  readonly zoneDefaults: {
+    readonly stockpile: { readonly priority: StockpilePriority; readonly preset: StockpilePresetId };
+    readonly growingCrop: GrowingCropId;
+  };
 }
 
 export const VIEW_CONFIG: ViewConfig = {
@@ -199,4 +208,5 @@ export const VIEW_CONFIG: ViewConfig = {
   zoneFilterDebounceMs: 400,
   rosterBadges: { restBelow: 10 },
   stoveBills: { defaultTarget: 5, step: 1 },
+  zoneDefaults: { stockpile: { priority: 'normal', preset: 'all' }, growingCrop: 'rice' },
 };

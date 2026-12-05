@@ -8,10 +8,10 @@
 
 import { blueprintKey, createZone, designate, placeBlueprints, toIndex } from '../sim/map';
 import { VIEW_CONFIG } from '../data/viewConfig';
-import type { ZoneSettings } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { TileIndex, TilePos } from '../sim/map/types';
 import type { SimConfig, SimCommand, WorldState } from '../sim/world/types';
+import { defaultZoneSettings } from './needsFood';
 import { TOOL_SPECS } from './tools';
 import type { PreviewTile, SelectionShape, ToolId } from './types';
 
@@ -107,15 +107,7 @@ export function previewTiles(
   }
 
   if (action.kind === 'zone') {
-    const settings: ZoneSettings =
-      action.zone === 'stockpile'
-        ? {
-            kind: 'stockpile',
-            priority: 'normal',
-            allowedCategories: [...VIEW_CONFIG.stockpilePresets.all.categories],
-            deniedItems: [],
-          }
-        : { kind: 'growing', crop: 'rice' };
+    const settings = defaultZoneSettings(action.zone, VIEW_CONFIG);
     const added = new Set(createZone(world.map, settings, tiles, config.map, config.build).added);
     return tiles.map((tile) => ({
       x: tile.x,

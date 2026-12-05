@@ -226,7 +226,7 @@ export function useSelection({
     if (tool === null) return;
     const action = TOOL_SPECS[tool].action;
     if (action.kind === 'zone' || action.kind === 'zoneErase') {
-      for (const command of zoneToolCommands(tool as ZoneToolId, validTiles, world)) runtime.dispatch(command);
+      for (const command of zoneToolCommands(tool as ZoneToolId, validTiles, world, VIEW_CONFIG)) runtime.dispatch(command);
     } else {
       for (const command of toolCommands(tool, validTiles)) runtime.dispatch(command);
     }

@@ -15,7 +15,8 @@
  *
  * Per viewport x inset mode x HUD state (view / colonist sheet with the W2-2 needs block / lens bar / power / temp / zone
  * lens / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
- * W2-2 [구역 ▸] tools + zone selection / stockpile and growing zone sheets (half, full) / command / hub save page / hub
+ * W2-2 [구역 ▸] tools + zone selection / stockpile and growing zone sheets (half, full) / command / W2-3 hub 정착민 › 개인 ·
+ * 작업 · 일과 / 물자 › 재고 / hub save page / hub
  * developer page):
  *   1) smallest field HUD touch target ([data-hud-button]) — its hit box (the button element, not the drawn icon /
  *      frame; ARCH-15 / UX-03 / UX-16) must be >= 44x44 px; roster portraits (inside .hud-roster) may narrow to
@@ -35,7 +36,8 @@
  *   - active mode / tool buttons keep a non-transparent highlight background
  *   - a paint drag released outside the map leaves no stuck preview
  *   - speed gear cycles 1 -> 3 -> 6 -> 12 -> 1 (tooltip "현재 N× · 누르면 M×"); speed tap while paused keeps the pause (OQ-114)
- *   - hub (≡) pauses on open, restores the previous state on close and remembers the last page
+ *   - hub (≡) pauses on open, restores the previous state on close and remembers the last tab / page for the session
+ *     (W2-3: the first open is 정착민 › 개인)
  *   - ESC: mid-drag cancel, then pending tiles cleared, then back to the view state
  *   - roster: tap opens the colonist sheet, re-tap closes it; double tap marks the portrait as followed; closing the
  *     sheet with its X button also stops following (same as ESC / empty ground / roster re-tap)
@@ -46,7 +48,8 @@
  *     and placing it shows [회전]
  *   - W2-2: [구역 ▸] switches the build tray to the zone tools (structure tools hidden) and back; a pending selection
  *     hides the category buttons and [되돌리기]; painted stockpile / growing zones open their zone sheets on tap; the
- *     food indicator's long-press tooltip shows and its tap toggles the zone lens (UX-02 / UX-04 / UX-07 / UX-10)
+ *     food indicator's long-press tooltip shows and its tap opens 관리 허브 › 물자 › 재고 (W2-3, UX-02 / AI-43; the zone lens stays
+ *     off) (UX-02 / UX-04 / UX-07 / UX-10)
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
  *   - tapping a natural object (view state, nothing selected) opens the object sheet; its verb designates and closes it
  *   - rotate hint: shown for a coarse-pointer portrait phone, never for a fine-pointer portrait desktop window
@@ -531,10 +534,21 @@ async function measureStates(browser, vp, insets, scale) {
   await snap('command', true);
   await page.locator(SEL.command).click();
   await page.waitForTimeout(150);
-  // Hub: save page, developer page.
+  // Hub (W2-3 AI-40~43): the first open is 정착민 › 개인, then 작업 · 일과, 물자 › 재고, 시스템 › 저장 · 개발자.
   await page.locator(SEL.hub).click();
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(400);
+  await snap('hub-personal', false);
+  for (const hubPage of ['work', 'schedule']) {
+    await page.locator(`${SEL.hubSheet} [data-hub-page="${hubPage}"]`).click();
+    await page.waitForTimeout(300);
+    await snap(`hub-${hubPage}`, false);
+  }
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="stock"]`).click();
+  await page.waitForTimeout(300);
+  await snap('hub-inventory', false);
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.waitForTimeout(300);
   await snap('hub-save', false);
   const devTab = page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`);
   if ((await devTab.count()) > 0) {
@@ -753,22 +767,39 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(150);
   out.facilityFlow = { catalogOpen, catalogClosed, rotateShown, autoTempLens, pass: catalogOpen && catalogClosed && rotateShown && autoTempLens };
 
-  // W2-2 food indicator (UX-02 / UX-04): a tap toggles the zone lens on and off.
+  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 (replaces the W2-2 zone-lens toggle) and
+  // leaves the zone lens off; ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.waitForTimeout(250);
+  const firstPersonal =
+    (await page.locator(`${SEL.hubSheet} [data-hub-tab="colonists"]`).getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator(`${SEL.hubSheet} [data-hub-page="personal"]`).getAttribute('aria-pressed')) === 'true';
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
   await page.locator(SEL.food).click();
-  await page.waitForTimeout(150);
-  await page.locator(SEL.lens).click();
-  await page.waitForTimeout(150);
-  const foodLensOn = await pressed(page, SEL.lensZone);
-  await page.keyboard.press('Escape'); // closes the lens bar only
-  await page.waitForTimeout(150);
-  await page.locator(SEL.food).click();
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(300);
+  const foodHubOpen = (await count(page, SEL.hubSheet)) === 1;
+  const foodInventory =
+    foodHubOpen &&
+    (await page.locator(`${SEL.hubSheet} [data-hub-tab="stock"]`).getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator(`${SEL.hubSheet} [data-hub-page="inventory"]`).getAttribute('aria-pressed')) === 'true';
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  const foodHubClosed = (await count(page, SEL.hubSheet)) === 0;
   await page.locator(SEL.lens).click();
   await page.waitForTimeout(150);
   const foodLensOff = !(await pressed(page, SEL.lensZone));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
-  out.foodIndicator = { foodLensOn, foodLensOff, pass: foodLensOn && foodLensOff };
+  out.foodIndicator = {
+    firstPersonal,
+    foodHubOpen,
+    foodInventory,
+    foodHubClosed,
+    foodLensOff,
+    pass: firstPersonal && foodHubOpen && foodInventory && foodHubClosed && foodLensOff,
+  };
 
   // W2-2 [구역 ▸] (UX-07): the 3 zone tools replace the 5 structure tools, the zone lens lights, a pending selection hides the
   // category buttons, and [구역 ▸] again returns to the structure tools.
@@ -847,6 +878,13 @@ async function interactionChecks(browser, vp) {
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(250);
   const pausedInHub = await pressed(page, SEL.pause);
+  // W2-3 (AI-40): the session remembers 물자 › 재고 from the earlier food-indicator tap; move to 시스템 to test the
+  // remembered page again.
+  const rememberedStock =
+    (await page.locator(`${SEL.hubSheet} [data-hub-tab="stock"]`).getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator(`${SEL.hubSheet} [data-hub-page="inventory"]`).getAttribute('aria-pressed')) === 'true';
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.waitForTimeout(150);
   const devTab = page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`);
   const hasDevTab = (await devTab.count()) > 0;
   if (hasDevTab) await devTab.click();
@@ -858,20 +896,23 @@ async function interactionChecks(browser, vp) {
   await page.locator(SEL.hub).click();
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(150);
-  const rememberedPage = hasDevTab
-    ? (await page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`).getAttribute('aria-pressed')) === 'true'
-    : true;
+  const rememberedPage =
+    (await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).getAttribute('aria-pressed')) === 'true' &&
+    (hasDevTab
+      ? (await page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`).getAttribute('aria-pressed')) === 'true'
+      : true);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
   const escClosedHub = (await count(page, SEL.hubSheet)) === 0;
   out.hub = {
     runningBefore,
     pausedInHub,
+    rememberedStock,
     hubClosed,
     runningAfter,
     rememberedPage,
     escClosedHub,
-    pass: runningBefore && pausedInHub && hubClosed && runningAfter && rememberedPage && escClosedHub,
+    pass: runningBefore && pausedInHub && rememberedStock && hubClosed && runningAfter && rememberedPage && escClosedHub,
   };
 
   // Roster: tap opens the colonist sheet, re-tap closes it; double tap marks the portrait followed.

@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `NDS` (README §3 표에 등록) |
-| 상태 | **W2-3 개정 초안 (2026-12-04)** — 수면자 기상(`NDS-24`)을 [`ai.md`](ai.md) `AI-22`(전 정책 치명 식사 기상)로 대체, `wantsToEat`의 수면 입력·`wakeAtOrBelow` 제거(`1B` 반영 완료, `AI-22` 월드 구현 #21), 취침 시점은 일과 슬롯과 결합(`AI-03`·`04`, `NDS-11`) / **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
+| 상태 | **W2-4 `1A` 개정 (2026-12-05)** — 무드 값·합산을 [`mood.md`](mood.md)(`MOOD`)로 이관: `NDS-30`·`42`·`50`의 무드 값은 `MOOD-10` 표가 단일 원천(위중 영양실조 −8 → 디렉터 확정 −14), `NDS-50`에 허기 상태 판정 `getHungerState` 추가·`NeedsEffects.mood`/`moodReasons` 제거 예정(`1B`). 게이지·배급·누적 규칙은 불변 / **이전 개정 (W2-3, 2026-12-04)** — 수면자 기상(`NDS-24`)을 [`ai.md`](ai.md) `AI-22`(전 정책 치명 식사 기상)로 대체, `wantsToEat`의 수면 입력·`wakeAtOrBelow` 제거(`1B` 반영 완료, `AI-22` 월드 구현 #21), 취침 시점은 일과 슬롯과 결합(`AI-03`·`04`, `NDS-11`) / **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-3(욕구·무드), 3-4(식량), 6-3(시간) |
 | 코드 | `src/sim/needs/` (계약 `types.ts`, 테스트 `needs.test.ts`), 설정 `src/data/needsConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-103`](OPEN_QUESTIONS.md#oq-103)(W2-2 개정), [`OQ-010`](OPEN_QUESTIONS.md#oq-010)(배급령 오버라이드) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(일과표 4프리셋 — W2-3 [`ai.md`](ai.md) `AI-01`~`05`) |
@@ -76,7 +76,7 @@
   - 출처: 디렉터 W2-2 지시 · 상태: 구현
 - **`NDS-25` 배부를 때까지** — 한 단위 후 `hunger < satisfiedBelow [T 80]`이고 같은 공급원에 같은 품목이 남아 있으면 다음 단위(`continueEating`). 단위당 `eatTicksPerUnit [T 75]`틱.
   - 출처: 디렉터 W2-2 지시(배부를 때까지), `해석(W2-2)`(80 · 75틱) · 상태: 구현
-- **`NDS-30` 포만(well-fed) 버프** — 특식 정책으로 조리식(`wellFed.categories [F cookedMeal]`)을 먹어 그 단위의 `overflow ≥ minOverflow [F 15]`이면 `wellFedUntilTick = tick + 14 × tph` `[F 14h]`(진행 중이면 교체). 생식·베리·보존식, 정량·절식 식사는 주지 않는다. 효과: 무드 `[F +5]`(W2-3 합산), 혈액 회복 `[F ×1.25]`(`HLT-15`), 깨어 있을 때 휴식 소모 `[F −10%]`(`NDS-12`).
+- **`NDS-30` 포만(well-fed) 버프** — 특식 정책으로 조리식(`wellFed.categories [F cookedMeal]`)을 먹어 그 단위의 `overflow ≥ minOverflow [F 15]`이면 `wellFedUntilTick = tick + 14 × tph` `[F 14h]`(진행 중이면 교체). 생식·베리·보존식, 정량·절식 식사는 주지 않는다. 효과: 무드 `wellFed` 요인(값 `[F +5]`는 [`mood.md`](mood.md) `MOOD-10`이 단일 원천 — W2-4 이관), 혈액 회복 `[F ×1.25]`(`HLT-15`), 깨어 있을 때 휴식 소모 `[F −10%]`(`NDS-12`).
   - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`eatFood`, `isWellFed`)
 
 **누적 게이지 (`NDS-4x`) · 효과 (`NDS-50`)**
@@ -85,14 +85,15 @@
   - 출처: 디렉터 W2-2 지시, `전반 원칙 anti-cheese` · 상태: 구현
 - **`NDS-41` 회복 중 가속 소모** — 영양실조 `> 0`이고 `hunger > 0`이면 허기 소모 × `recoveryBurnMultiplier [F 1.25]`.
   - 출처: 디렉터 W2-2 지시 · 상태: 구현
-- **`NDS-42` 영양실조 단계** — 하한 포함: 경미 `[F 0.15]`(작업·이동 −10%) / 중증 `[F 0.40]`(−25%, 무드 −8) / 위중 `[F 0.70]`(−50%, 무드 −8). 행동불능 `0.85`·사망 `1.0`은 `HLT-28`.
+- **`NDS-42` 영양실조 단계** — 하한 포함: 경미 `[F 0.15]`(작업·이동 −10%) / 중증 `[F 0.40]`(−25%) / 위중 `[F 0.70]`(−50%). 단계별 무드(경미 0 · 중증 −8 · 위중 **−14**, 디렉터 W2-4 — 이전 −8/−8)는 [`mood.md`](mood.md) `MOOD-10` `malnourished`가 단일 원천. 행동불능 `0.85`·사망 `1.0`은 `HLT-28`.
   - 출처: 디렉터 W2-2 지시(단계 경계·쓰러짐·사망), `해석(W2-2)`(% 크기 `[T]`) · 상태: 구현 (`getMalnutritionStage`)
 - **`NDS-43` 탈진 누적** — 틱 시작 `rest = 0`이면 `+1 / hoursToFull [T 12]`/h, 아니면 `−1 / hoursToRecover [T 12]`/h. `1`이면 행동불능(`HLT-28`, 사망 없음).
   - 출처: 디렉터 W2-2 지시(12h 탈진 → 행동불능), `해석(W2-2)`(회복 12h) · 상태: 구현
 - **`NDS-44` 조건은 입력 값으로 판정** — 한 틱 안의 모든 조건은 **입력 상태**를 읽는다(같은 틱의 식사·수면 결과가 그 틱 누적에 끼어들지 않음).
   - 출처: `ARCH-06`, `해석(W2-2)` · 상태: 구현
 - **`NDS-50` 파생 효과·무드 사유** — `getNeedsEffects`: 영양실조 단계 %(작업·이동), 포만 여부·혈액 회복 배율, 무드 사유(순서 고정: `hungry`(0 < 허기 < `hungryBelow [T 15]`, −4) | `starving`(허기 0, −10) 배타 → `malnourished`(단계 무드 ≠ 0) → `wellFed`(+5)), 무드 = 합. 무드 적용은 W2-3.
-  - 출처: 디렉터 W2-2 지시(−4/−10, +5) · 상태: 구현
+  - **W2-4 개정 (`1B` 반영 예정):** 무드 사유·값·합산은 [`mood.md`](mood.md) `MOOD-10`·`12`·`20`으로 이관한다. `needs`는 **조건만** 판정한다 — 신규 `getHungerState(needs, config): 'normal' | 'hungry' | 'starving'`(`hunger = 0` → `starving`, `hunger < hungryBelow` → `hungry`, 아니면 `normal`; 경계 `needs.hunger.hungryBelow`는 로스터 배지와 공유). `NeedsEffects`의 `mood`·`moodReasons`와 `needsConfig`의 무드 값 4종(`hunger.hungryMood`·`starvingMood`·`malnutrition.stages.*.mood`·`wellFed.mood`)은 제거하고 `moodConfig.factors`로 옮긴다(중복 원천 금지, `ARCH-18`). 작업·이동 %·포만·혈액 배율은 그대로.
+  - 출처: 디렉터 W2-2 지시(−4/−10, +5), 디렉터 W2-4(무드 일원화 · 위중 −14), `해석(W2-4 1A)`(조건 판정만 `needs`에 남김) · 상태: 구현 / W2-4 개정 미구현
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -134,11 +135,11 @@ eat            = hunger' = min(100, hunger + nutrition[kind]); overflow = max(0,
 | 식사 시작 (특식 / 정량 / 절식) | `[F]` | ≤55 / ≤25 / ≤20 | 허기 | `needs.policies.*.startAtOrBelow` | 디렉터 W2-2 |
 | 절식 간격 | `[F]` | 23 | 게임시간 (시작 기준) | `needs.policies.ration.minHoursSinceLastMealStart` | 디렉터 W2-2 |
 | ~~절식 수면자 기상~~ | ~~`[F]`~~ | ~~0~~ | 허기 | ~~`needs.policies.ration.wakeAtOrBelow`~~ (W2-3 `1B` 제거) | `AI-22` 치명 식사(`ai.preempt.*`)로 대체 |
-| 배고픔 무드 경계 / 무드 | `[T]` | <15 / −4 · 0에서 −10 | — | `needs.hunger.hungryBelow` 등 | 디렉터 W2-2 (무드 W2-3) |
-| 포만 (최소 초과분 / 지속 / 무드 / 혈액 / 휴식) | `[F]` | 15 / 14h / +5 / ×1.25 / ×0.9 | — | `needs.wellFed` | 디렉터 W2-2 |
+| 배고픔 무드 경계 / 무드 | `[T]` | <15 / −4 · 0에서 −10 | — | `needs.hunger.hungryBelow` 등 | 디렉터 W2-2 (무드 W2-3) — **W2-4: 무드 값은 `mood.factors.hungry`·`starving`으로 이관**, 경계만 여기 |
+| 포만 (최소 초과분 / 지속 / 무드 / 혈액 / 휴식) | `[F]` | 15 / 14h / +5 / ×1.25 / ×0.9 | — | `needs.wellFed` | 디렉터 W2-2 — **W2-4: 무드 +5는 `mood.factors.wellFed`로 이관** |
 | 영양실조 (누적 / 회복 / 회복 중 소모) | `[F]` | 72h / 120h / ×1.25 | — | `needs.malnutrition` | 디렉터 W2-2 |
 | 영양실조 단계 하한 | `[F]` | 0.15 / 0.40 / 0.70 | — | `needs.malnutrition.stages.*.from` | 디렉터 W2-2 |
-| 단계 작업·이동 % / 무드 | `[T]` | −10 / −25 / −50 · 0 / −8 / −8 | % | `needs.malnutrition.stages` | Claude 제안 |
+| 단계 작업·이동 % / 무드 | `[T]` | −10 / −25 / −50 · 0 / −8 / −8 | % | `needs.malnutrition.stages` | Claude 제안 — **W2-4: 무드는 `mood.factors.malnourished` `[F 0 / −8 / −14]`로 이관**(디렉터 W2-4), 여기는 % 만 |
 | 휴식 (깨어 / 침대 / 취침 / 기상) | `[F]` | −5/h(20h) / 8h / ≤25 / 100 | — | `needs.rest` | 디렉터 W2-2 |
 | 바닥 수면 배율 | `[T 0.7]` | 0.7 | 배 | `needs.rest.floorMultiplier` | Claude 제안 |
 | 탈진 (누적 / 회복) | `[F 12]` / `[T 12]` | 12h / 12h | 게임시간 | `needs.exhaustion` | 디렉터(누적), Claude(회복) |

@@ -26,14 +26,17 @@ export type ResourceAmounts = Readonly<Partial<Record<ResourceId, number>>>;
 export type TerrainId = 'soil' | 'rockFloor';
 export const TERRAIN_IDS: readonly TerrainId[] = ['soil', 'rockFloor'];
 
-/** MAP-03. Properties live in `MapConfig.objects` (ARCH-18). */
+/**
+ * MAP-03. Properties live in `MapConfig.objects` (ARCH-18). `orbitalBeamNode` is the only multi-tile object: every tile
+ * of its 2x2 footprint holds the id (MAP-10); position / size come from `MapState.orbitalBeamNodeAnchors` (MAP-16).
+ */
 export type MapObjectId =
   | 'rockHill'
   | 'steelVein'
   | 'ruin'
   | 'tree'
   | 'berryBush'
-  | 'geyser'
+  | 'orbitalBeamNode'
   | 'shelterHatch';
 export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
   'rockHill',
@@ -41,7 +44,7 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
   'ruin',
   'tree',
   'berryBush',
-  'geyser',
+  'orbitalBeamNode',
   'shelterHatch',
 ];
 

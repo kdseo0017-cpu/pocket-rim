@@ -91,7 +91,7 @@ export const KO: Catalog = {
     ruin: { label: '폐허', tip: '해체하면 강철과 부품을 얻어요' },
     tree: { label: '나무', tip: '베면 목재를 얻어요' },
     berryBush: { label: '덤불', tip: '열매가 열리는 덤불이에요' },
-    geyser: { label: '간헐천', tip: '뜨거운 김이 솟는 곳이에요' },
+    orbitalBeamNode: { label: '궤도 송전 지점', tip: '궤도에서 내려오는 전력 빔이 닿는 2×2 자리예요' },
     shelterHatch: { label: '해치', tip: '쉘터로 들어가는 입구예요' },
   },
   buildings: {

@@ -195,6 +195,12 @@ export interface WorldApi {
    *   (schedulePresetById stays sparse); every non-null job of kind 'sleep' gets emergency false and every 'eat' job
    *   resumeSleepEmergency false when absent. Skill levels are NOT changed. No new PRNG stream. Every fill goes through
    *   fillSaveDefaults (existing values kept).
+   * - v7 -> v8 (WLD-88, setting sync 2026-12-05): `world.map` must be a plain object, its legacy v7 index list of the
+   *   1x1 fixed power sites an array and `map.objects` a plain object whose `values` is an array (else invalidSave);
+   *   the legacy list moves unchanged (values and order) to `map.orbitalBeamNodeAnchors` and the legacy key is
+   *   deleted; every `map.objects.values` entry equal to the legacy object id becomes 'orbitalBeamNode' (`runs`
+   *   unchanged). The footprint is NOT widened: only the stored tiles change, so neighbouring buildings / structures /
+   *   objects are kept and MAP-16 reports such a node as 1x1. The legacy key / id strings are save.ts constants.
    * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
    * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
    * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).

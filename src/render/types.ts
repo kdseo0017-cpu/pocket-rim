@@ -26,6 +26,7 @@ import type {
   TilePos,
   ZoneKind,
 } from '../sim/map/types';
+import { MAP_OBJECT_IDS } from '../sim/map/types';
 import type { RoomTempStatus } from '../sim/temp/types';
 import type { ColonistId, LifeState, Vec2, WorldState } from '../sim/world/types';
 
@@ -219,6 +220,21 @@ export interface DrawEnv {
 /** Draws something that occupies tile (x, y). */
 export type TileDrawer = (env: DrawEnv, x: number, y: number) => void;
 
+/**
+ * MAP-03 natural objects drawn per tile (layer 4). The 2x2 orbital beam node (MAP-10) is the one multi-tile object: it
+ * is drawn once per footprint through `VisualRegistry.orbitalBeamNode` (MAP-16), never per tile.
+ */
+export type TileObjectId = Exclude<MapObjectId, 'orbitalBeamNode'>;
+export const TILE_OBJECT_IDS: readonly TileObjectId[] = MAP_OBJECT_IDS.filter(
+  (id): id is TileObjectId => id !== 'orbitalBeamNode',
+);
+
+/**
+ * Draws one MAP-10 orbital beam node covering the `w` x `h` tiles from its top-left anchor (x, y): the footprint of
+ * getOrbitalBeamNodeFootprints (MAP-16) — 2x2, or 1x1 for a legacy node migrated from a v7 save (WLD-88).
+ */
+export type FootprintDrawer = (env: DrawEnv, x: number, y: number, w: number, h: number) => void;
+
 export interface VisualRegistry {
   /** Layer 1 — ground. */
   readonly terrain: Readonly<Record<TerrainId, TileDrawer>>;
@@ -233,14 +249,20 @@ export interface VisualRegistry {
    * growth 0..1 (>= 1 = ready to harvest), frost 0..1 (frost-bitten tint).
    */
   readonly crop: (env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number) => void;
+  /**
+   * Layer 2 (after floors / wires / indoor tint / crops) — one orbital beam node, a flush ground pad (MAP-10). The renderer
+   * calls it exactly once per footprint of getOrbitalBeamNodeFootprints that intersects the view (ARCH-16: never once per
+   * footprint tile); node tiles get no object drawer and no object shadow. Canvas 2D placeholder until the PR-2.5B art.
+   */
+  readonly orbitalBeamNode: FootprintDrawer;
   /** Layer 3 — shadows. */
   readonly shadow: {
     readonly object: TileDrawer;
     readonly building: TileDrawer;
     readonly colonist: (env: DrawEnv, pos: Vec2) => void;
   };
-  /** Layer 4 (depth sorted) — the 7 natural / map objects. */
-  readonly objects: Readonly<Record<MapObjectId, TileDrawer>>;
+  /** Layer 4 (depth sorted) — the per-tile natural / map objects (every MapObjectId but the orbital beam node). */
+  readonly objects: Readonly<Record<TileObjectId, TileDrawer>>;
   /**
    * Layer 4 (depth sorted) — W2-2 (FOOD-20) a berry bush without ripe berries: world.berryRegrowByTile[tile] > tick.
    * Drawn instead of objects.berryBush on that tile (same object shadow); a ready bush keeps objects.berryBush.

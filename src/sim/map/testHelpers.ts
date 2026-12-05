@@ -36,7 +36,10 @@ export function deepFreeze<T>(value: T): T {
 /**
  * Hand-made map. Characters:
  *   '.' soil, 'r' rock floor, 'T' tree, 'B' berry bush, 'R' rock hill (rock floor), 'V' steel vein
- *   (rock floor), 'U' ruin (soil), 'H' shelter hatch (soil), 'G' geyser (soil).
+ *   (rock floor), 'U' ruin (soil), 'H' shelter hatch (soil), 'O' orbital beam node tile (soil).
+ * Orbital beam node anchors (MAP-10) = every 'O' whose left and upper neighbours are not 'O' (the top-left tile of each
+ * 'O' block), in row-major order — draw a 2x2 'OO' / 'OO' block for a generated-style node, a lone 'O' for a legacy
+ * 1x1 node (WLD-88).
  */
 export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}): MapState {
   const height = rows.length;
@@ -44,7 +47,7 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
   const terrain: TerrainId[] = [];
   const objects: (MapObjectId | null)[] = [];
   let hatchIndex = 0;
-  const geyserIndices: number[] = [];
+  const orbitalBeamNodeAnchors: number[] = [];
   const objectOf: Record<string, MapObjectId | null> = {
     '.': null,
     r: null,
@@ -54,14 +57,14 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     V: 'steelVein',
     U: 'ruin',
     H: 'shelterHatch',
-    G: 'geyser',
+    O: 'orbitalBeamNode',
   };
   rows.forEach((row, y) => {
     [...row].forEach((ch, x) => {
       terrain.push(ch === 'r' || ch === 'R' || ch === 'V' ? 'rockFloor' : 'soil');
       objects.push(objectOf[ch] ?? null);
       if (ch === 'H') hatchIndex = y * width + x;
-      if (ch === 'G') geyserIndices.push(y * width + x);
+      if (ch === 'O' && row[x - 1] !== 'O' && rows[y - 1]?.[x] !== 'O') orbitalBeamNodeAnchors.push(y * width + x);
     });
   });
   const n = width * height;
@@ -86,7 +89,7 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     ruinParts: {},
     ruinClusterByTile: {},
     hatchIndex,
-    geyserIndices,
+    orbitalBeamNodeAnchors,
     lastPlacement: [],
     dirtyFlags: CLEAN,
     roomIdByTile: new Int32Array(n).fill(-1),
@@ -268,6 +271,21 @@ export const discTiles = (r: number): number => {
 
 export const inClearing = (m: MapState, i: number): boolean => chebyshev(i, m.hatchIndex, m.width) <= mcfg.hatch.clearRadius;
 
+/**
+ * MAP-10 footprint tiles (row-major) of an orbital beam node anchored at `anchor` with mcfg.orbitalBeamNodes.size
+ * (test-side oracle; tiles outside the grid are dropped).
+ */
+export function footprintOf(m: MapState, anchor: number): number[] {
+  const { w, h } = mcfg.orbitalBeamNodes.size;
+  const ax = anchor % m.width;
+  const ay = (anchor - ax) / m.width;
+  const tiles: number[] = [];
+  for (let y = ay; y < ay + h && y < m.height; y++) {
+    for (let x = ax; x < ax + w && x < m.width; x++) tiles.push(y * m.width + x);
+  }
+  return tiles;
+}
+
 /** Ruin tiles grouped by cluster id (ascending tiles), from ruinClusterByTile. */
 export function clustersOf(m: MapState): Map<number, number[]> {
   const byId = new Map<number, number[]>();
@@ -316,8 +334,8 @@ export const BASE_ROWS = ['..........', // 0
   '..U.....V.', // 3
   '..........', // 4
   '.B.......H', // 5
-  '..........', // 6
-  'G.........']; // 7
+  'OO........', // 6
+  'OO........']; // 7  (2x2 orbital beam node anchored at (0, 6))
 export const base = makeMap(BASE_ROWS, { ruinParts: { [String(3 * 10 + 2)]: 2 }, ruinClusterByTile: { [String(3 * 10 + 2)]: 0 } });
 export const idx = (x: number, y: number): number => y * 10 + x;
 

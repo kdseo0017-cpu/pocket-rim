@@ -124,6 +124,12 @@ export interface ViewConfig {
     readonly maxScreenRatio: number;
     /** Maximum characters of a menu tile / tab label. */
     readonly menuLabelMaxChars: number;
+    /**
+     * Maximum characters (spaces included) of a target-sheet title (UX-10). Only the natural-object names
+     * (`Catalog.objects` labels) use it: they are sheet titles, not menu tiles / tabs (setting sync 2026-12-05,
+     * director: '궤도 송전 지점' kept whole).
+     */
+    readonly sheetTitleMaxChars: number;
   };
   /** UX-07 facility catalog (W2-1). */
   readonly facilityCatalog: Readonly<Record<FacilityCategoryId, FacilityCategorySpec>>;
@@ -188,6 +194,7 @@ export const VIEW_CONFIG: ViewConfig = {
     minTouchTargetPx: 44,
     maxScreenRatio: 0.2,
     menuLabelMaxChars: 4,
+    sheetTitleMaxChars: 10,
   },
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },

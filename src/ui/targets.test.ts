@@ -46,9 +46,11 @@ describe('P0-08 object sheet model (UX-10: tree / rock / ruin -> 1-tap designati
     const bush = W0.map.objects.findIndex((o) => o === 'berryBush');
     expect(bush).toBeGreaterThanOrEqual(0);
     expect(objectSheetModel(W0, bush, cfg)).toMatchObject({ object: 'berryBush', designation: 'forage', yield: {} });
-    for (const id of ['geyser', 'shelterHatch'] as const) {
-      const i = W0.map.objects.findIndex((o) => o === id);
-      if (i >= 0) expect(objectSheetModel(W0, i, cfg)).toBeNull();
+    for (const id of ['orbitalBeamNode', 'shelterHatch'] as const) {
+      // Every tile of the object (all 4 footprint tiles of each 2x2 orbital beam node, MAP-10).
+      const tiles = W0.map.objects.flatMap((o, i) => (o === id ? [i] : []));
+      expect(tiles.length, id).toBeGreaterThan(0);
+      for (const i of tiles) expect(objectSheetModel(W0, i, cfg)).toBeNull();
     }
     expect(objectSheetModel(W0, -1, cfg)).toBeNull();
     expect(objectSheetModel(W0, WIDTH * W0.map.height, cfg)).toBeNull();

@@ -52,7 +52,7 @@ export interface MapConfig {
   readonly height: number;
   /** [F 3] MAP-09. */
   readonly minPassageWidth: number;
-  /** Random placement attempts per feature / cluster / geyser before giving up (MAP-06 ~ MAP-10). */
+  /** Random placement attempts per feature / cluster / orbital beam node before giving up (MAP-06 ~ MAP-10). */
   readonly maxPlacementAttempts: number;
   readonly hatch: {
     /** Chebyshev radius around the map centre tile (floor(W/2), floor(H/2)) (MAP-05). */
@@ -89,19 +89,23 @@ export interface MapConfig {
     readonly partsChance: number;
     readonly partsAmount: IntRange;
   };
-  readonly geysers: {
+  /** MAP-10 orbital beam nodes (2x2 late-game fixed power sites; MAP-17 orbitalReceiver is weeks 3~4). */
+  readonly orbitalBeamNodes: {
     /** [F 3] MAP-10. Equals bands.length. */
     readonly count: number;
-    /** Minimum Manhattan distance between two geysers. */
+    /** Footprint from the top-left anchor (director: 2x2). Every footprint tile holds 'orbitalBeamNode'. */
+    readonly size: { readonly w: number; readonly h: number };
+    /** Minimum Manhattan distance between two node anchors. */
     readonly minSpacing: number;
     /**
-     * MAP-10: a geyser tile keeps at least this many tiles to every map edge
-     * (edgeMargin <= x <= W - 1 - edgeMargin, same for y), in every placement stage including both fallbacks.
+     * MAP-10: every footprint tile keeps at least this many tiles to every map edge
+     * (edgeMargin <= x and x + w - 1 <= W - 1 - edgeMargin, same for y / h), in every placement stage including both
+     * fallbacks.
      */
     readonly edgeMargin: number;
     /**
-     * MAP-10 distance bands (Euclidean tiles from the hatch, inclusive), in order near -> mid -> far.
-     * Geyser k is placed in bands[k].
+     * MAP-10 distance bands (Euclidean tiles from the hatch to the anchor tile, inclusive), in order near -> mid -> far.
+     * Node k is anchored in bands[k].
      */
     readonly bands: readonly IntRange[];
   };

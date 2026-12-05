@@ -41,7 +41,7 @@ const W = MAP_CONFIG.width;
 const H = MAP_CONFIG.height;
 
 /** PathGrid of a freshly generated map (MAP-30 passability, MAP-31 speed -> cost 1 / speed). */
-function generatedGrid(seed: number): { grid: PathGrid; hatch: number; geysers: readonly number[] } {
+function generatedGrid(seed: number): { grid: PathGrid; hatch: number; nodeTiles: readonly number[] } {
   const { map } = generateMap(createRng(seed), MAP_CONFIG);
   const n = map.width * map.height;
   const passable: boolean[] = [];
@@ -56,7 +56,9 @@ function generatedGrid(seed: number): { grid: PathGrid; hatch: number; geysers: 
     passable: Object.freeze(passable),
     moveCost: Object.freeze(moveCost),
   });
-  return { grid, hatch: map.hatchIndex, geysers: map.geyserIndices };
+  // Every footprint tile of the 2x2 orbital beam nodes (MAP-10), row-major.
+  const nodeTiles = map.objects.flatMap((o, i) => (o === 'orbitalBeamNode' ? [i] : []));
+  return { grid, hatch: map.hatchIndex, nodeTiles };
 }
 
 /** Reference BFS step count on a grid (test oracle when every passable tile costs 1). */
@@ -234,20 +236,21 @@ describe('PTH-02/03 least-cost paths', () => {
     expectValidPath(grid, 0, path);
   });
 
-  it('PTH-03 regression on generated 160x120 maps: hatch -> every geyser is a valid shortest path (BFS oracle)', () => {
+  it('PTH-03 regression on generated 160x120 maps: hatch -> every orbital beam node tile is a valid shortest path (BFS oracle)', () => {
     for (const seed of [1, 42, 2024]) {
-      const { grid, hatch, geysers } = generatedGrid(seed);
+      const { grid, hatch, nodeTiles } = generatedGrid(seed);
+      expect(nodeTiles.length).toBe(MAP_CONFIG.orbitalBeamNodes.count * MAP_CONFIG.orbitalBeamNodes.size.w * MAP_CONFIG.orbitalBeamNodes.size.h);
       // Freshly generated terrain (soil / rock floor) has unit cost everywhere, so BFS steps = optimal cost.
       expect(Array.from(grid.moveCost).every((c, i) => !grid.passable[i] || c === 1)).toBe(true);
-      for (const g of geysers) {
+      for (const g of nodeTiles) {
         const path = findPath(grid, hatch, g);
         expect(path.length).toBeGreaterThan(0);
         expect(path[path.length - 1]).toBe(g);
         expectValidPath(grid, hatch, path);
         expect(path.length).toBe(bfsSteps(grid, hatch, g));
       }
-      const far = findPathToAny(grid, hatch, geysers);
-      expect(far.length).toBe(Math.min(...geysers.map((g) => bfsSteps(grid, hatch, g))));
+      const far = findPathToAny(grid, hatch, nodeTiles);
+      expect(far.length).toBe(Math.min(...nodeTiles.map((g) => bfsSteps(grid, hatch, g))));
     }
   });
 });

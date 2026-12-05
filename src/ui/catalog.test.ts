@@ -167,6 +167,7 @@ const ICON_IDS: readonly IconId[] = [
   'food',
   'hunger',
   'rest',
+  'lock',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;

@@ -232,7 +232,9 @@ export type IconId =
   | 'zones'
   | 'food'
   | 'hunger'
-  | 'rest';
+  | 'rest'
+  /** W2-3 (AI-41) locked work-grid column. */
+  | 'lock';
 
 /**
  * One SVG icon: path data for a 24x24 viewBox. Rendered as

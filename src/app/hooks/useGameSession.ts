@@ -13,10 +13,11 @@ import type { SaveSlots } from '../../save';
 import { createWorld } from '../../sim/world';
 import type { SimCommand, Vec2, WorldState } from '../../sim/world/types';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
+import { initialHubNav, selectHubPage, selectHubTab } from '../../ui/colonyHub';
 import { nextSpeed } from '../../ui/hudModel';
 import { powerLensOverlay, tempLensOverlay } from '../../ui/powerTemp';
 import { zoneLensOverlay } from '../../ui/needsFood';
-import type { SystemPageId } from '../../ui/types';
+import type { HubNav, HubPageId, HubTabId } from '../../ui/types';
 import type { CanvasApi } from '../GameCanvas';
 import { initialSeed } from '../seed';
 
@@ -51,8 +52,9 @@ export interface GameSession {
   readonly setPreviewLens: React.Dispatch<React.SetStateAction<LensId | null>>;
   readonly lensOverlay: LensOverlay | null;
   readonly hubOpen: boolean;
-  readonly hubPage: SystemPageId;
-  readonly setHubPage: React.Dispatch<React.SetStateAction<SystemPageId>>;
+  readonly hubNav: HubNav;
+  readonly handleHubTab: (tab: HubTabId) => void;
+  readonly handleHubPage: (page: HubPageId) => void;
   readonly hatchVisible: boolean;
   readonly setHatchVisible: React.Dispatch<React.SetStateAction<boolean>>;
   readonly portrait: boolean;
@@ -68,6 +70,7 @@ export interface GameSession {
   readonly centerCameraOnHatch: () => boolean;
   readonly resetCameraForWorld: (next: WorldState) => void;
   readonly handleOpenHub: () => void;
+  readonly handleOpenInventory: () => void;
   readonly closeHub: () => void;
   readonly keepHubPaused: (next: WorldState) => void;
   readonly handleCommand: (command: SimCommand) => void;
@@ -116,7 +119,7 @@ export function useGameSession(): GameSession {
   const [activeLens, setActiveLens] = useState<LensId | null>(null);
   const [previewLens, setPreviewLens] = useState<LensId | null>(null);
   const [hubOpen, setHubOpen] = useState(false);
-  const [hubPage, setHubPage] = useState<SystemPageId>('save');
+  const [hubNav, setHubNav] = useState<HubNav>(initialHubNav);
   const [hatchVisible, setHatchVisible] = useState(true);
   const [portrait, setPortrait] = useState(computePortrait);
 
@@ -225,6 +228,19 @@ export function useGameSession(): GameSession {
     setLensOpen(false);
   };
 
+  const handleOpenInventory = (): void => {
+    setHubNav((nav) => selectHubPage(nav, 'inventory'));
+    handleOpenHub();
+  };
+
+  const handleHubTab = (tab: HubTabId): void => {
+    setHubNav((nav) => selectHubTab(nav, tab));
+  };
+
+  const handleHubPage = (page: HubPageId): void => {
+    setHubNav((nav) => selectHubPage(nav, page));
+  };
+
   /** A world replacement while the hub is open must keep the hub paused (UX-13). */
   const keepHubPaused = (next: WorldState): void => {
     if (!hubOpen) return;
@@ -262,8 +278,9 @@ export function useGameSession(): GameSession {
     setPreviewLens,
     lensOverlay,
     hubOpen,
-    hubPage,
-    setHubPage,
+    hubNav,
+    handleHubTab,
+    handleHubPage,
     hatchVisible,
     setHatchVisible,
     portrait,
@@ -279,6 +296,7 @@ export function useGameSession(): GameSession {
     centerCameraOnHatch,
     resetCameraForWorld,
     handleOpenHub,
+    handleOpenInventory,
     closeHub,
     keepHubPaused,
     handleCommand,

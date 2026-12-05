@@ -457,8 +457,15 @@ describe('AI-34 hourly skill decay at the needsMood bucket', () => {
 
   it('AI-34 a dead colonist never decays; an incapacitated one does', () => {
     const w = decaying(0);
-    const dead = step({ ...w, lifeById: { ...w.lifeById, c1: 'dead' } }).world;
-    expect(must(dead.skillXpById.c1).plants).toBe(100);
+    // A real death (WLD-61 re-derives the life state from health every tick, so a bare lifeById 'dead' label with
+    // healthy parts is not a dead colonist): torso destroyed in stage 1, dead in stage 5, then the bucket skips it.
+    const killed = step(w, [{ type: 'debugDamageColonist', colonistId: 'c1', part: 'torso', amount: 1000 }]);
+    expect(killed.world.lifeById.c1).toBe('dead');
+    expect(must(killed.world.skillXpById.c1).plants).toBe(100);
+    // Regression (W2-3 phase 2): still no decay one game hour later (the next needsMood bucket).
+    const later = run(killed.world, tph).world;
+    expect(later.lifeById.c1).toBe('dead');
+    expect(must(later.skillXpById.c1).plants).toBe(100);
     // Exhaustion 100 % with rest 0 (no recovery) incapacitates (HLT-28).
     const down = step(withHealth(withNeeds(w, { rest: 0 }, ['c1']), 'c1', { exhaustion: 1 })).world;
     expect(down.lifeById.c1).toBe('incapacitated');

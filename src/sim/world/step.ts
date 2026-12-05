@@ -21,6 +21,7 @@ import { appendEventLog } from './events';
 import { isHourlyDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import { advanceNeedsWorld, getColonistNeedsEffects } from './needsWorld';
+import { decaySkillsHour } from './skillsWorld';
 import { runFoodBucket } from './farmFood';
 import type {
   ColonistId,
@@ -305,6 +306,9 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
 
   // Stage 5 (WLD-61).
   result = refreshLifeStates(result, config, tick, events);
+
+  // Stage 5 (AI-34 / WLD-17): hourly skill decay on the needsMood bucket, then clear the worked-skill lists.
+  if (isHourlyDue(tick, 'needsMood', config.world)) result = decaySkillsHour(result, config);
 
   // Stage 6 (WLD-70/72): reflect this tick's map completions before returning.
   result = rebuildDerivedCaches(result, config, tick, events);

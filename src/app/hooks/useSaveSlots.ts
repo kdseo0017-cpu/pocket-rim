@@ -6,14 +6,14 @@ import type { SaveSlots, SlotRef, SlotSummary } from '../../save';
 import { createWorld } from '../../sim/world';
 import type { WorldState } from '../../sim/world/types';
 import { KO } from '../../ui/i18n/ko';
-import type { SystemPageId } from '../../ui/types';
+import type { HubPageId } from '../../ui/types';
 import { randomSeed } from '../seed';
 
 export interface UseSaveSlotsOptions {
   readonly runtime: GameRuntime;
   readonly slots: SaveSlots;
   readonly hubOpen: boolean;
-  readonly hubPage: SystemPageId;
+  readonly hubPage: HubPageId;
   readonly resetInteraction: () => void;
   readonly keepHubPaused: (next: WorldState) => void;
   readonly resetCameraForWorld: (next: WorldState) => void;

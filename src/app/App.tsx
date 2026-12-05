@@ -12,6 +12,7 @@ import { TopLeftStatus } from '../ui/hud/TopLeftStatus';
 import { TopRightControls } from '../ui/hud/TopRightControls';
 import { DeveloperPanel } from '../ui/hub/DeveloperPanel';
 import { Hub } from '../ui/hub/Hub';
+import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
 import { FacilitySheet } from '../ui/sheets/FacilitySheet';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
@@ -37,7 +38,7 @@ export function App(): React.JSX.Element {
     runtime: session.runtime,
     slots: session.slots,
     hubOpen: session.hubOpen,
-    hubPage: session.hubPage,
+    hubPage: currentHubPage(session.hubNav),
     resetInteraction: sel.resetInteraction,
     keepHubPaused: session.keepHubPaused,
     resetCameraForWorld: session.resetCameraForWorld,
@@ -74,7 +75,7 @@ export function App(): React.JSX.Element {
         config={SIM_CONFIG}
         onTempToggle={session.handleTempToggle}
         onPowerToggle={session.handlePowerToggle}
-        onFoodToggle={() => session.handleLensToggle('zone')}
+        onFoodTap={session.handleOpenInventory}
         onPreview={session.setPreviewLens}
       />
       {sel.mode === 'select' ? (
@@ -160,10 +161,18 @@ export function App(): React.JSX.Element {
       ) : null}
       {session.hubOpen ? (
         <Hub
-          page={session.hubPage}
-          onPage={session.setHubPage}
+          nav={session.hubNav}
+          onTab={session.handleHubTab}
+          onPage={session.handleHubPage}
           onClose={session.closeHub}
           devTools={HOST_CONFIG.debug.devTools}
+          world={session.world}
+          config={SIM_CONFIG}
+          view={VIEW_CONFIG}
+          selectedColonist={sel.selectedColonist}
+          onCommands={(commands) => {
+            for (const command of commands) session.handleCommand(command);
+          }}
           savePanel={
             <SavePanel
               slots={save.slotList}

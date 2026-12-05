@@ -13,9 +13,11 @@ import type { WorldState } from './state';
  * v6 = v5 + W2-2 needs / food / stockpiles (needsById, foodPolicyById, rationOverride, cropsByTile, berryRegrowByTile,
  * billsByBuildingId, nextBillSeq, stockpileHaul, HealthState malnutrition / exhaustion, job supply sources / haul
  * destinations, the `food` PRNG stream); v7 = v6 + W2-3 autonomous work AI (schedulePresetById, skillTalentsById,
- * skillXpById, profileById, workedSkillsById, SleepJob.emergency, EatJob.resumeSleepEmergency — WLD-87).
+ * skillXpById, profileById, workedSkillsById, SleepJob.emergency, EatJob.resumeSleepEmergency — WLD-87); v8 = v7 with
+ * the late-game fixed power sites as 2x2 orbital beam nodes (`map.orbitalBeamNodeAnchors`, object id
+ * 'orbitalBeamNode' — WLD-88, MAP-10; the legacy v7 key / id strings live only in save.ts).
  */
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.

@@ -57,6 +57,7 @@ describe('MAP-21 blueprint placement', () => {
         { x: 1, y: 1 },
         { x: 9, y: 5 },
         { x: 0, y: 7 },
+        { x: 1, y: 6 },
         { x: 5, y: 6 },
         { x: 0, y: 0 },
         { x: 4, y: 0 },
@@ -72,6 +73,7 @@ describe('MAP-21 blueprint placement', () => {
       { tile: { x: 1, y: 1 }, reason: 'naturalObject' },
       { tile: { x: 9, y: 5 }, reason: 'naturalObject' },
       { tile: { x: 0, y: 7 }, reason: 'naturalObject' },
+      { tile: { x: 1, y: 6 }, reason: 'naturalObject' }, // every tile of the 2x2 orbital beam node blocks (MAP-10/21)
       { tile: { x: 5, y: 6 }, reason: 'layerOccupied' },
       { tile: { x: 0, y: 0 }, reason: 'blueprintExists' },
       { tile: { x: 4, y: 0 }, reason: 'blueprintExists' },

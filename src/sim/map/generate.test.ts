@@ -8,8 +8,11 @@ import {
   designate,
   generateMap,
   getMapZone,
+  getOrbitalBeamNodeFootprints,
   getRuinClusterTiles,
   isTilePassable,
+  placeBlueprints,
+  placeBuildingBlueprint,
   toIndex,
   toTilePos,
 } from './index';
@@ -28,6 +31,7 @@ import {
   components4,
   discTiles,
   dist2,
+  footprintOf,
   inClearing,
   makeMap,
   manhattan,
@@ -47,6 +51,7 @@ describe('map module surface', () => {
     expect(typeof api.computeRooms).toBe('function');
     expect(typeof api.getMapZone).toBe('function');
     expect(typeof api.getRuinClusterTiles).toBe('function');
+    expect(typeof api.getOrbitalBeamNodeFootprints).toBe('function');
     expect(typeof api.placeBuildingBlueprint).toBe('function');
     expect(typeof api.createZone).toBe('function');
   });
@@ -55,25 +60,28 @@ describe('map module surface', () => {
 describe('config spec values', () => {
   it('[F] confirmed values (GDD Block 1)', () => {
     expect(mcfg.minPassageWidth).toBe(3);
-    expect(mcfg.geysers.count).toBe(3);
+    expect(mcfg.orbitalBeamNodes.count).toBe(3);
     expect(mcfg.rooms.indoorRoofRatio).toBe(0.75);
   });
 
-  it('director decisions (PR-B 2026-12-01, PR-D 2026-12-02): 160x120 (4:3), ~20% rock floor, 3~5 pieces per ruin cluster, one band per geyser, geyser edge margin 12', () => {
+  it('director decisions (PR-B 2026-12-01, PR-D 2026-12-02, sync 2026-12-05): 160x120 (4:3), ~20% rock floor, 3~5 pieces per ruin cluster, one band per orbital beam node, 2x2 nodes, edge margin 12', () => {
     expect([mcfg.width, mcfg.height]).toEqual([160, 120]);
     expect(mcfg.width * 3).toBe(mcfg.height * 4);
-    expect(mcfg.geysers.edgeMargin).toBe(12);
+    expect(mcfg.orbitalBeamNodes.edgeMargin).toBe(12);
     expect(mcfg.rockFloor.targetRatio).toBe(0.2);
     expect(mcfg.ruins.piecesPerCluster).toEqual({ min: 3, max: 5 });
-    expect(mcfg.geysers.bands.length).toBe(mcfg.geysers.count);
+    expect(mcfg.orbitalBeamNodes.bands.length).toBe(mcfg.orbitalBeamNodes.count);
+    // Setting change 2026-12-05 (upper design doc): 2x2 orbital beam nodes, passable, no harvest.
+    expect(mcfg.orbitalBeamNodes.size).toEqual({ w: 2, h: 2 });
+    expect(mcfg.objects.orbitalBeamNode).toEqual({ passable: true, harvest: null });
   });
 
   it('[T] initial values (Claude proposal, 2026-11-30 / 2026-12-01)', () => {
     expect(mcfg.rockFloor.tolerance).toBe(0.02);
     expect(mcfg.hatch).toEqual({ centerRadius: 4, clearRadius: 6 });
     expect(mcfg.zones).toEqual({ innerRadius: 25, middleRadius: 35 });
-    expect(mcfg.geysers.minSpacing).toBe(16);
-    expect(mcfg.geysers.bands).toEqual([
+    expect(mcfg.orbitalBeamNodes.minSpacing).toBe(16);
+    expect(mcfg.orbitalBeamNodes.bands).toEqual([
       { min: 16, max: 24 },
       { min: 28, max: 34 },
       { min: 44, max: 56 },
@@ -100,30 +108,43 @@ describe('config spec values', () => {
       expect(veg.treeChance + veg.berryChance).toBeLessThanOrEqual(1);
       expect(mcfg.ruins.forestTreeChance + veg.berryChance).toBeLessThanOrEqual(1);
     }
-    // Geyser bands: increasing, disjoint, outside the start clearing.
-    expect(2 * mcfg.hatch.clearRadius ** 2).toBeLessThan((mcfg.geysers.bands[0]?.min ?? 0) ** 2);
-    mcfg.geysers.bands.forEach((band, k) => {
+    // Orbital beam node bands: increasing, disjoint, outside the start clearing; a footprint of positive size.
+    expect(2 * mcfg.hatch.clearRadius ** 2).toBeLessThan((mcfg.orbitalBeamNodes.bands[0]?.min ?? 0) ** 2);
+    expect(mcfg.orbitalBeamNodes.size.w).toBeGreaterThanOrEqual(1);
+    expect(mcfg.orbitalBeamNodes.size.h).toBeGreaterThanOrEqual(1);
+    mcfg.orbitalBeamNodes.bands.forEach((band, k) => {
       expect(band.min).toBeLessThanOrEqual(band.max);
-      const next = mcfg.geysers.bands[k + 1];
+      const next = mcfg.orbitalBeamNodes.bands[k + 1];
       if (next) expect(band.max).toBeLessThan(next.min);
     });
     // Every tile next to a ruin piece lies inside its cluster's forest (MAP-12 forest test relies on it).
     expect(2 * (mcfg.ruins.clusterRadius + mcfg.ruins.pieceSize.max) ** 2).toBeLessThanOrEqual(mcfg.ruins.forestRadius ** 2);
   });
 
-  it('MAP-10 every geyser band keeps candidate tiles inside the edge margin for every possible hatch tile (3 geysers always fit)', () => {
+  it('MAP-10 every band keeps 2x2 anchor candidates inside the edge margin for every possible hatch tile (3 orbital beam nodes always fit)', () => {
     const { width, height } = mcfg;
-    const m = mcfg.geysers.edgeMargin;
+    const m = mcfg.orbitalBeamNodes.edgeMargin;
+    const { w, h } = mcfg.orbitalBeamNodes.size;
     const cx = Math.floor(width / 2);
     const cy = Math.floor(height / 2);
     const r = mcfg.hatch.centerRadius;
+    /** Some footprint tile of the anchor (x, y) lies in the start clearing of a hatch at (hx, hy). */
+    const touchesClearing = (x: number, y: number, hx: number, hy: number): boolean => {
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          if (Math.max(Math.abs(x + dx - hx), Math.abs(y + dy - hy)) <= mcfg.hatch.clearRadius) return true;
+        }
+      }
+      return false;
+    };
     for (let hy = cy - r; hy <= cy + r; hy++) {
       for (let hx = cx - r; hx <= cx + r; hx++) {
-        mcfg.geysers.bands.forEach((band, k) => {
+        mcfg.orbitalBeamNodes.bands.forEach((band, k) => {
           let candidates = 0;
-          for (let y = m; y <= height - 1 - m; y++) {
-            for (let x = m; x <= width - 1 - m; x++) {
-              if (Math.max(Math.abs(x - hx), Math.abs(y - hy)) <= mcfg.hatch.clearRadius) continue;
+          // Anchors whose whole footprint keeps the margin: x in [m, W - 1 - m - (w - 1)], same for y.
+          for (let y = m; y <= height - 1 - m - (h - 1); y++) {
+            for (let x = m; x <= width - 1 - m - (w - 1); x++) {
+              if (touchesClearing(x, y, hx, hy)) continue;
               const d2 = (x - hx) ** 2 + (y - hy) ** 2;
               if (d2 >= band.min ** 2 && d2 <= band.max ** 2) candidates++;
             }
@@ -479,73 +500,122 @@ describe('MAP-05~15 generation invariants (10 seeds, 160x120)', () => {
     }
   });
 
-  it('MAP-10 exactly 3 geysers in near / mid / far bands, spaced apart, outside the start clearing, on soil', () => {
+  it('MAP-10 exactly 3 orbital beam nodes: 2x2 footprints anchored in near / mid / far bands, spaced apart, inside the edge margin, outside the start clearing, on soil', () => {
+    const nodes = mcfg.orbitalBeamNodes;
+    const m = nodes.edgeMargin;
     for (const { map } of generated) {
-      expect(map.geyserIndices.length).toBe(mcfg.geysers.count);
-      expect(map.objects.filter((o) => o === 'geyser').length).toBe(mcfg.geysers.count);
-      map.geyserIndices.forEach((g, k) => {
-        const band = mcfg.geysers.bands[k] ?? { min: 0, max: -1 };
-        const d2 = dist2(g, map.hatchIndex, map.width);
+      expect(map.orbitalBeamNodeAnchors.length).toBe(nodes.count);
+      const covered = new Set<number>();
+      map.orbitalBeamNodeAnchors.forEach((a, k) => {
+        const band = nodes.bands[k] ?? { min: 0, max: -1 };
+        // Band distance is measured from the anchor tile.
+        const d2 = dist2(a, map.hatchIndex, map.width);
         expect(d2).toBeGreaterThanOrEqual(band.min ** 2);
         expect(d2).toBeLessThanOrEqual(band.max ** 2);
-        expect(map.objects[g]).toBe('geyser');
-        expect(map.terrain[g]).toBe('soil');
-        expect(inClearing(map, g)).toBe(false);
-        // PR-D edge margin: at least edgeMargin tiles to every map edge.
-        const { x, y } = toTilePos(map.width, g);
-        const m = mcfg.geysers.edgeMargin;
-        expect(Math.min(x, y, map.width - 1 - x, map.height - 1 - y)).toBeGreaterThanOrEqual(m);
+        for (const t of footprintOf(map, a)) {
+          expect(covered.has(t), `footprints overlap at ${t}`).toBe(false);
+          covered.add(t);
+          expect(map.objects[t]).toBe('orbitalBeamNode');
+          expect(map.terrain[t]).toBe('soil');
+          expect(inClearing(map, t)).toBe(false);
+          // PR-D edge margin on every footprint tile.
+          const { x, y } = toTilePos(map.width, t);
+          expect(Math.min(x, y, map.width - 1 - x, map.height - 1 - y)).toBeGreaterThanOrEqual(m);
+        }
       });
-      for (let a = 0; a < map.geyserIndices.length; a++) {
-        for (let b = a + 1; b < map.geyserIndices.length; b++) {
+      // Exactly the footprint tiles hold the node (4 per node, never fewer: no 1x1 node on a generated map).
+      const nodeTiles = map.objects.flatMap((o, i) => (o === 'orbitalBeamNode' ? [i] : []));
+      expect(nodeTiles.length).toBe(nodes.count * nodes.size.w * nodes.size.h);
+      expect(new Set(nodeTiles)).toEqual(covered);
+      for (let a = 0; a < map.orbitalBeamNodeAnchors.length; a++) {
+        for (let b = a + 1; b < map.orbitalBeamNodeAnchors.length; b++) {
           expect(
-            manhattan(map.geyserIndices[a] ?? 0, map.geyserIndices[b] ?? 0, map.width),
-          ).toBeGreaterThanOrEqual(mcfg.geysers.minSpacing);
+            manhattan(map.orbitalBeamNodeAnchors[a] ?? 0, map.orbitalBeamNodeAnchors[b] ?? 0, map.width),
+          ).toBeGreaterThanOrEqual(nodes.minSpacing);
         }
       }
     }
   });
 
-  it('MAP-10 fallbacks keep the edge margin: row-major first valid tile, then the same without the spacing rule', () => {
-    const m = mcfg.geysers.edgeMargin;
+  it('MAP-10 fallbacks keep the edge margin and the 2x2 footprint: row-major first valid anchor, then the same without the spacing rule', () => {
+    const nodes = mcfg.orbitalBeamNodes;
+    const m = nodes.edgeMargin;
     const inMargin = (map: MapState, i: number): boolean => {
       const { x, y } = toTilePos(map.width, i);
       return x >= m && y >= m && x <= map.width - 1 - m && y <= map.height - 1 - m;
     };
-    /** Row-major first tile of band k (objects at geyser time = hatch + earlier geysers: no attempts place hills / ruins). */
+    /**
+     * Row-major first anchor of band k (objects at node time = hatch + earlier node footprints: no attempts place
+     * hills / veins / ruins). Every footprint tile: inside the grid and the margin, outside the clearing, not the hatch,
+     * not an earlier node tile; the anchor in the band; anchors spaced (when `spacing`).
+     */
     const expectedFallback = (map: MapState, k: number, spacing: boolean): number => {
-      const band = mcfg.geysers.bands[k] ?? { min: 0, max: -1 };
-      const earlier = map.geyserIndices.slice(0, k);
+      const band = nodes.bands[k] ?? { min: 0, max: -1 };
+      const earlier = map.orbitalBeamNodeAnchors.slice(0, k);
+      const taken = new Set(earlier.flatMap((a) => footprintOf(map, a)));
       for (let i = 0; i < map.width * map.height; i++) {
-        if (i === map.hatchIndex || earlier.includes(i) || inClearing(map, i) || !inMargin(map, i)) continue;
+        const { x, y } = toTilePos(map.width, i);
+        if (x + nodes.size.w > map.width || y + nodes.size.h > map.height) continue;
+        const fp = footprintOf(map, i);
+        if (fp.some((t) => t === map.hatchIndex || taken.has(t) || inClearing(map, t) || !inMargin(map, t))) continue;
         const d2 = dist2(i, map.hatchIndex, map.width);
         if (d2 < band.min ** 2 || d2 > band.max ** 2) continue;
-        if (spacing && earlier.some((g) => manhattan(g, i, map.width) < mcfg.geysers.minSpacing)) continue;
+        if (spacing && earlier.some((a) => manhattan(a, i, map.width) < nodes.minSpacing)) continue;
         return i;
       }
       return -1;
     };
+    const expectWhole2x2 = (map: MapState, a: number): void => {
+      for (const t of footprintOf(map, a)) {
+        expect(map.objects[t]).toBe('orbitalBeamNode');
+        expect(inMargin(map, t)).toBe(true);
+      }
+    };
 
-    // No random attempts at all -> every geyser comes from the first (spacing-checked) fallback.
+    // No random attempts at all -> every node comes from the first (spacing-checked) fallback.
     const noAttempts: MapConfig = { ...mcfg, maxPlacementAttempts: 0 };
     const a = generateMap(createRng(3), noAttempts).map;
-    expect(a.geyserIndices).toHaveLength(mcfg.geysers.count);
-    a.geyserIndices.forEach((g, k) => {
-      expect(g).toBe(expectedFallback(a, k, true));
-      expect(inMargin(a, g)).toBe(true);
+    expect(a.orbitalBeamNodeAnchors).toHaveLength(nodes.count);
+    a.orbitalBeamNodeAnchors.forEach((anchor, k) => {
+      expect(anchor).toBe(expectedFallback(a, k, true));
+      expectWhole2x2(a, anchor);
     });
 
-    // Spacing impossible -> geysers after the first come from the second fallback (spacing dropped, margin kept).
-    const noSpacing: MapConfig = { ...noAttempts, geysers: { ...mcfg.geysers, minSpacing: 10_000 } };
+    // Spacing impossible -> nodes after the first come from the second fallback (spacing dropped, margin and 2x2 kept).
+    const noSpacing: MapConfig = { ...noAttempts, orbitalBeamNodes: { ...nodes, minSpacing: 10_000 } };
     const b = generateMap(createRng(3), noSpacing).map;
-    expect(b.geyserIndices).toHaveLength(mcfg.geysers.count);
-    b.geyserIndices.forEach((g, k) => {
-      expect(g).toBe(expectedFallback(b, k, k === 0));
-      expect(inMargin(b, g)).toBe(true);
+    expect(b.orbitalBeamNodeAnchors).toHaveLength(nodes.count);
+    b.orbitalBeamNodeAnchors.forEach((anchor, k) => {
+      expect(anchor).toBe(expectedFallback(b, k, k === 0));
+      expectWhole2x2(b, anchor);
     });
+    // The second fallback still never overlaps an earlier footprint.
+    expect(b.objects.filter((o) => o === 'orbitalBeamNode').length).toBe(nodes.count * nodes.size.w * nodes.size.h);
   });
 
-  it('MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, geysers, hatch stay soil', () => {
+  it('MAP-03/21/53 every footprint tile of a generated node is passable, has no harvest and rejects blueprints and buildings (naturalObject)', () => {
+    for (const { map } of generated.slice(0, 3)) {
+      for (const anchor of map.orbitalBeamNodeAnchors) {
+        const tiles = footprintOf(map, anchor);
+        const positions = tiles.map((t) => toTilePos(map.width, t));
+        for (const t of tiles) expect(isTilePassable(map, t, mcfg, bcfg)).toBe(true);
+        for (const kind of STRUCTURE_KINDS) {
+          const r = placeBlueprints(map, kind, positions, mcfg, bcfg);
+          expect(r.placed, kind).toEqual([]);
+          expect(r.rejected.map((x) => x.reason), kind).toEqual(positions.map(() => 'naturalObject'));
+        }
+        for (const p of positions) {
+          expect(placeBuildingBlueprint(map, 'powerPanel', p, 0, mcfg, bcfg).rejected).toBe('naturalObject');
+        }
+        for (const kind of DESIGNATION_KINDS) {
+          const r = designate(map, kind, positions, mcfg);
+          expect(r.added, kind).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('MAP-11 rock floor ~20%: every rock-floor patch touches a hill or vein; clearing, ruins, orbital beam nodes (all footprint tiles), hatch stay soil', () => {
     for (const { map } of generated) {
       const ratio = map.terrain.filter((t) => t === 'rockFloor').length / map.terrain.length;
       expect(Math.abs(ratio - mcfg.rockFloor.targetRatio)).toBeLessThanOrEqual(mcfg.rockFloor.tolerance);
@@ -554,7 +624,7 @@ describe('MAP-05~15 generation invariants (10 seeds, 160x120)', () => {
       }
       map.terrain.forEach((terrain, i) => {
         const o = map.objects[i];
-        if (inClearing(map, i) || o === 'ruin' || o === 'geyser' || o === 'shelterHatch') expect(terrain).toBe('soil');
+        if (inClearing(map, i) || o === 'ruin' || o === 'orbitalBeamNode' || o === 'shelterHatch') expect(terrain).toBe('soil');
       });
     }
   });
@@ -682,3 +752,36 @@ describe('MAP-05~15 generation invariants (10 seeds, 160x120)', () => {
   });
 });
 
+describe('MAP-16 orbital beam node footprints', () => {
+  const size = mcfg.orbitalBeamNodes.size;
+
+  it('MAP-16 generated maps: one config-size footprint per anchor, in anchor order', () => {
+    for (const { map } of generated) {
+      expect(getOrbitalBeamNodeFootprints(map, mcfg)).toEqual(
+        map.orbitalBeamNodeAnchors.map((anchor) => ({ anchor, w: size.w, h: size.h })),
+      );
+    }
+  });
+
+  it('MAP-16 a legacy single node tile (WLD-88) or a footprint leaving the grid is reported 1x1; the input is not mutated', () => {
+    //               0123456
+    const rows = ['OO.....', // 0  2x2 node anchored at (0, 0)
+      'OO.O...', //                 1  lone legacy node at (3, 1)
+      '.....OO', //                 2  'OO' at the right edge: only 1 row tall (L / bar shapes are not 2x2)
+      '......O', //                 3  ... and a node tile under its right end -> anchor (5, 2) is not a full 2x2
+      '......O']; //                4  lone tile at the right edge: anchor (6, 4), the 2x2 would leave the grid
+    const map = makeMap(rows);
+    const at = (x: number, y: number): number => toIndex(map.width, x, y);
+    expect(map.orbitalBeamNodeAnchors).toEqual([at(0, 0), at(3, 1), at(5, 2)]);
+    const custom = makeMap(rows, { orbitalBeamNodeAnchors: [at(6, 4), at(3, 1), at(0, 0), at(5, 2)] });
+    const before = JSON.stringify(custom);
+    expect(getOrbitalBeamNodeFootprints(custom, mcfg)).toEqual([
+      { anchor: at(6, 4), w: 1, h: 1 },
+      { anchor: at(3, 1), w: 1, h: 1 },
+      { anchor: at(0, 0), w: size.w, h: size.h },
+      { anchor: at(5, 2), w: 1, h: 1 },
+    ]);
+    expect(JSON.stringify(custom)).toBe(before);
+    expect(getOrbitalBeamNodeFootprints(makeMap(['....']), mcfg)).toEqual([]);
+  });
+});

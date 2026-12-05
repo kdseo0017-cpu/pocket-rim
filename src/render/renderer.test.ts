@@ -69,6 +69,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     wire: tile('floor', 'wire'),
     indoorRoom: tile('floor', 'indoorRoom'),
     crop: (_e, x, y, crop, growth, frost) => calls.push({ layer: 'floor', what: 'crop', x, y, extra: { crop, growth, frost } }),
+    orbitalBeamNode: (_e, x, y, w, h) => calls.push({ layer: 'floor', what: 'orbitalBeamNode', x, y, extra: { w, h } }),
     shadow: {
       object: tile('shadow', 'shadowObject'),
       building: tile('shadow', 'shadowBuilding'),
@@ -80,7 +81,6 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       ruin: tile('depth', 'object'),
       tree: tile('depth', 'object'),
       berryBush: tile('depth', 'object'),
-      geyser: tile('depth', 'object'),
       shelterHatch: tile('depth', 'object'),
     },
     berryBushRegrowing: tile('depth', 'berryBushRegrowing'),
@@ -239,7 +239,8 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
     expect(depth.filter((c) => c.what === 'item')).toEqual([
       { layer: 'depth', what: 'item', x: at(-3, 1).x, y: at(-3, 1).y, extra: { itemKind: 'wood', amount: 7 } },
     ]);
-    const objectCount = WORLD.map.objects.filter((o) => o !== null).length;
+    // Per-tile objects only: the 2x2 orbital beam nodes are drawn once per footprint in the floor layer (MAP-16).
+    const objectCount = WORLD.map.objects.filter((o) => o !== null && o !== 'orbitalBeamNode').length;
     expect(depth.filter((c) => c.what === 'object')).toHaveLength(objectCount);
     expect(calls.filter((c) => c.what === 'shadowObject')).toHaveLength(objectCount);
     expect(calls.filter((c) => c.what === 'shadowBuilding')).toHaveLength(1);
@@ -651,5 +652,56 @@ describe('W2-2 crops and berry bushes (FOOD-10~20)', () => {
     const ready: WorldState = { ...CURR, berryRegrowByTile: { [String(bush)]: CURR.tick } };
     expect(at0(ready, 'berryBushRegrowing')).toHaveLength(0);
     expect(at0(ready, 'object')).toHaveLength(1);
+  });
+});
+
+describe('ARCH-16 / MAP-16 orbital beam nodes: one draw per footprint', () => {
+  const NODE = WORLD.map.orbitalBeamNodeAnchors[0] as number;
+  const NX = NODE % WIDTH;
+  const NY = Math.floor(NODE / WIDTH);
+  const SIZE = cfg.map.orbitalBeamNodes.size;
+  const keyOf = (i: number): string => `${i % WIDTH},${Math.floor(i / WIDTH)}`;
+  /** A projection whose screen origin is tile (ox, oy). */
+  const projectionAt = (ox: number, oy: number): Projection => ({
+    tileToScreen: (x, y) => ({ sx: (x - ox) * PX, sy: (y - oy) * PX }),
+    screenToTile: (sx, sy) => ({ x: sx / PX + ox, y: sy / PX + oy }),
+    lengthToScreen: (t) => t * PX,
+  });
+
+  it('each node is drawn exactly once in the floor layer from its anchor with the config size; its tiles get no object drawer and no object shadow', () => {
+    const calls = draw(frame());
+    const anchors = WORLD.map.orbitalBeamNodeAnchors;
+    expect(anchors).toHaveLength(cfg.map.orbitalBeamNodes.count);
+    expect(calls.filter((c) => c.what === 'orbitalBeamNode')).toEqual(
+      anchors.map((a) => ({ layer: 'floor', what: 'orbitalBeamNode', x: a % WIDTH, y: Math.floor(a / WIDTH), extra: { w: SIZE.w, h: SIZE.h } })),
+    );
+    const nodeTiles = new Set(WORLD.map.objects.flatMap((o, i) => (o === 'orbitalBeamNode' ? [keyOf(i)] : [])));
+    expect(nodeTiles.size).toBe(anchors.length * SIZE.w * SIZE.h);
+    const perTile = calls.filter((c) => (c.what === 'object' || c.what === 'shadowObject') && nodeTiles.has(`${c.x},${c.y}`));
+    expect(perTile).toEqual([]);
+  });
+
+  it('culling: a node is drawn once (from its anchor) when any footprint tile is visible, and not at all when none is', () => {
+    // Only the bottom-right footprint tile is visible: the anchor itself lies outside the view.
+    const corner = draw(frame({ projection: projectionAt(NX + SIZE.w - 1, NY + SIZE.h - 1), viewport: { width: 3 * PX, height: 3 * PX } }));
+    expect(corner.filter((c) => c.what === 'orbitalBeamNode')).toEqual([
+      { layer: 'floor', what: 'orbitalBeamNode', x: NX, y: NY, extra: { w: SIZE.w, h: SIZE.h } },
+    ]);
+    // Just past the footprint: nothing of the node is drawn.
+    const past = draw(frame({ projection: projectionAt(NX + SIZE.w, NY + SIZE.h), viewport: { width: 3 * PX, height: 3 * PX } }));
+    expect(past.filter((c) => c.what === 'orbitalBeamNode')).toEqual([]);
+  });
+
+  it('a legacy 1x1 node (WLD-88: only the stored tile holds the node) is drawn once with w = h = 1 and never as a tile object', () => {
+    const objects = [...CURR.map.objects];
+    for (let dy = 0; dy < SIZE.h; dy++) {
+      for (let dx = 0; dx < SIZE.w; dx++) if (dx !== 0 || dy !== 0) objects[NODE + dy * WIDTH + dx] = null;
+    }
+    const legacy: WorldState = { ...CURR, map: { ...CURR.map, objects } };
+    const calls = draw(frame({ prevWorld: legacy, currWorld: legacy }));
+    expect(calls.filter((c) => c.what === 'orbitalBeamNode' && c.x === NX && c.y === NY)).toEqual([
+      { layer: 'floor', what: 'orbitalBeamNode', x: NX, y: NY, extra: { w: 1, h: 1 } },
+    ]);
+    expect(calls.filter((c) => (c.what === 'object' || c.what === 'shadowObject') && c.x === NX && c.y === NY)).toEqual([]);
   });
 });

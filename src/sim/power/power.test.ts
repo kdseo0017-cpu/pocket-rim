@@ -62,7 +62,7 @@ function blankMap(): MapState {
     ruinParts: {},
     ruinClusterByTile: {},
     hatchIndex: idx(1, 1),
-    geyserIndices: [],
+    orbitalBeamNodeAnchors: [],
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
     roomIdByTile: new Int32Array(n).fill(-1),

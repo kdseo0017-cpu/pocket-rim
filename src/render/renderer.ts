@@ -7,9 +7,10 @@
  */
 
 import { BUILD_CONFIG } from '../data/buildConfig';
+import { MAP_CONFIG } from '../data/mapConfig';
 import type { ViewConfig } from '../data/viewConfig';
-import { getBlueprintFootprint, isBuildingKind } from '../sim/map';
-import type { BlueprintKind, BuildConfig } from '../sim/map/types';
+import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
+import type { BlueprintKind, BuildConfig, MapConfig } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions } from './interpolate';
@@ -58,6 +59,7 @@ export function renderFrame(
   view: ViewConfig,
   build: BuildConfig = BUILD_CONFIG,
   terrainCache: TerrainCache | null = null,
+  mapConfig: MapConfig = MAP_CONFIG,
 ): void {
   const { prevWorld, currWorld, projection, viewport } = frame;
   const map = currWorld.map;
@@ -114,6 +116,17 @@ export function renderFrame(
         if (planted !== undefined) registry.crop(env, x, y, planted.crop, planted.growth, planted.frost);
       }
     }
+    // Multi-tile orbital beam nodes (MAP-16): one draw per footprint from its anchor, never once per tile.
+    for (const footprint of getOrbitalBeamNodeFootprints(map, mapConfig)) {
+      const ax = footprint.anchor % map.width;
+      const ay = (footprint.anchor - ax) / map.width;
+      const intersects =
+        ax + footprint.w - 1 >= bounds.minX &&
+        ax <= bounds.maxX &&
+        ay + footprint.h - 1 >= bounds.minY &&
+        ay <= bounds.maxY;
+      if (intersects) registry.orbitalBeamNode(env, ax, ay, footprint.w, footprint.h);
+    }
   }
 
   // 3. shadow -----------------------------------------------------------------
@@ -122,7 +135,7 @@ export function renderFrame(
       for (let tx = bounds.minX; tx <= bounds.maxX; tx++) {
         const i = ty * map.width + tx;
         const object = map.objects[i];
-        if (object !== null && object !== undefined) registry.shadow.object(env, tx, ty);
+        if (object !== null && object !== undefined && object !== 'orbitalBeamNode') registry.shadow.object(env, tx, ty);
         const building = map.structures.building[i];
         if (building !== null && building !== undefined) {
           const drawer = registry.buildings[building];
@@ -145,7 +158,7 @@ export function renderFrame(
       for (let x = bounds.minX; x <= bounds.maxX; x++) {
         const i = y * map.width + x;
         const object = map.objects[i];
-        if (object !== null && object !== undefined) {
+        if (object !== null && object !== undefined && object !== 'orbitalBeamNode') {
           const regrow = currWorld.berryRegrowByTile[String(i)];
           const regrowing = object === 'berryBush' && regrow !== undefined && regrow > currWorld.tick;
           entries.push({

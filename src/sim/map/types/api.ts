@@ -102,6 +102,13 @@ export interface RemoveZoneTilesResult {
   readonly deleted: boolean;
 }
 
+/** MAP-16 one orbital beam node as drawn / queried: top-left anchor tile and footprint size in tiles. */
+export interface OrbitalBeamNodeFootprint {
+  readonly anchor: TileIndex;
+  readonly w: number;
+  readonly h: number;
+}
+
 export interface HarvestResult {
   readonly map: MapState;
   /** Only resources with amount > 0. */
@@ -137,6 +144,14 @@ export interface MapApi {
    * "[군락 전체 해체]" together with designate(map, 'deconstruct', tiles).
    */
   getRuinClusterTiles(map: MapState, index: TileIndex): readonly TileIndex[];
+
+  /**
+   * MAP-16. One footprint per `map.orbitalBeamNodeAnchors` entry, in the same order: `config.orbitalBeamNodes.size`
+   * when that rectangle from the anchor lies inside the grid and every one of its tiles holds 'orbitalBeamNode';
+   * otherwise 1x1 (a legacy single-tile node migrated from a v7 save, WLD-88). Pure; never mutates `map`.
+   * The renderer draws each node exactly once from this list (ARCH-16).
+   */
+  getOrbitalBeamNodeFootprints(map: MapState, config: MapConfig): readonly OrbitalBeamNodeFootprint[];
 
   /**
    * MAP-30. Out-of-range index => false. Impassable when the tile has an impassable natural object, an impassable

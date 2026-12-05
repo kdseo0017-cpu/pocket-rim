@@ -173,17 +173,19 @@ const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
 
 const MAX = VIEW_CONFIG.hud.menuLabelMaxChars;
+/** Target-sheet titles (natural-object names, UX-10): a separate, longer limit (setting sync 2026-12-05). */
+const SHEET_TITLE_MAX = VIEW_CONFIG.hud.sheetTitleMaxChars;
 const nonEmpty = (s: unknown): boolean => typeof s === 'string' && s.trim().length > 0;
 /** Grapheme-ish length (Hangul syllables are single code points). */
 const chars = (s: string): number => [...s].length;
 
-function expectLabelTips(group: Readonly<Record<string, LabelTip>>, keys: readonly string[]): void {
+function expectLabelTips(group: Readonly<Record<string, LabelTip>>, keys: readonly string[], max: number = MAX): void {
   expect(Object.keys(group).sort()).toEqual([...keys].sort());
   for (const key of keys) {
     const entry = group[key] as LabelTip;
     expect(nonEmpty(entry.label), `${key}.label`).toBe(true);
     expect(nonEmpty(entry.tip), `${key}.tip`).toBe(true);
-    expect(chars(entry.label), `${key}.label "${entry.label}" <= ${MAX} chars`).toBeLessThanOrEqual(MAX);
+    expect(chars(entry.label), `${key}.label "${entry.label}" <= ${max} chars`).toBeLessThanOrEqual(max);
   }
 }
 
@@ -203,7 +205,7 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectLabelTips({ roster: KO.roster }, ['roster']);
     expectLabelTips(KO.hub.tabs, HUB_TAB_IDS);
     expectLabelTips(KO.hub.systemPages, SYSTEM_PAGE_IDS);
-    expectLabelTips(KO.objects, MAP_OBJECT_IDS);
+    expectLabelTips(KO.objects, MAP_OBJECT_IDS, SHEET_TITLE_MAX);
     expectLabelTips(KO.buildings, BUILDING_KIND_IDS);
     expectLabelTips(KO.facilityCategories, FACILITY_CATEGORY_IDS);
     expectLabelTips(KO.lenses, LENS_IDS);
@@ -213,6 +215,16 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expect(KO.hub.tabs.system.label).toBe('시스템');
     expect(KO.hub.systemPages.save.label).toBe('저장');
     expect(KO.hub.systemPages.developer.label).toBe('개발자');
+  });
+
+  it('setting sync 2026-12-05: object names are sheet titles (limit 10, spaces counted) — 궤도 송전 지점 kept whole; menu labels stay <= 4', () => {
+    expect(MAX).toBe(4);
+    expect(SHEET_TITLE_MAX).toBe(10);
+    expect(SHEET_TITLE_MAX).toBeGreaterThan(MAX);
+    expect(KO.objects.orbitalBeamNode.label).toBe('궤도 송전 지점');
+    expect(chars(KO.objects.orbitalBeamNode.label)).toBeLessThanOrEqual(SHEET_TITLE_MAX);
+    // The separate limit applies to the object names only: every other label group keeps the 4-character rule above.
+    expect(Object.values(KO.objects).filter((o) => chars(o.label) > MAX).map((o) => o.label)).toEqual(['궤도 송전 지점']);
   });
 
   it('UX-07 / UX-04 icon-button names: 건설 · 명령 · 렌즈 · 관리; zoom presets 전술 · 기지 · 전략', () => {

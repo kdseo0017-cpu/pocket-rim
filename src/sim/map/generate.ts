@@ -19,7 +19,7 @@ interface Lobe {
 
 /**
  * MAP-04 ~ MAP-14 deterministic generation. One `mapGen` stream, fixed step order:
- * soil grid → hatch → rock hills → steel veins → ruin clusters → geysers → rock-floor spread →
+ * soil grid → hatch → rock hills → steel veins → ruin clusters → orbital beam nodes → rock-floor spread →
  * vegetation → ruin parts. Pure: the input rng state is never mutated.
  */
 export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
@@ -378,34 +378,38 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   placeRuinClusters('middle');
   placeRuinClusters('outer');
 
-  // ⑥ Geysers (MAP-10), bands near → mid → far.
-  const geyserIndices: number[] = [];
-  const geyserEdgeMargin = config.geysers.edgeMargin;
-  const geyserValid = (i: number, band: { readonly min: number; readonly max: number }, checkSpacing: boolean): boolean => {
-    if (objects[i] !== null) return false;
+  // ⑥ Orbital beam nodes (MAP-10), bands near → mid → far.
+  const orbitalBeamNodeAnchors: number[] = [];
+  const beamNodes = config.orbitalBeamNodes;
+  const beamW = beamNodes.size.w;
+  const beamH = beamNodes.size.h;
+  const beamEdgeMargin = beamNodes.edgeMargin;
+  const beamNodeValid = (i: number, band: { readonly min: number; readonly max: number }, checkSpacing: boolean): boolean => {
     const x = i % width;
     const y = (i - x) / width;
-    if (
-      x < geyserEdgeMargin ||
-      y < geyserEdgeMargin ||
-      x > width - 1 - geyserEdgeMargin ||
-      y > height - 1 - geyserEdgeMargin
-    )
-      return false;
-    if (inClearing(x, y)) return false;
+    if (x < beamEdgeMargin || y < beamEdgeMargin) return false;
+    if (x + beamW - 1 > width - 1 - beamEdgeMargin || y + beamH - 1 > height - 1 - beamEdgeMargin) return false;
+    for (let dy = 0; dy < beamH; dy++) {
+      for (let dx = 0; dx < beamW; dx++) {
+        const fx = x + dx;
+        const fy = y + dy;
+        if (objects[fy * width + fx] !== null) return false;
+        if (inClearing(fx, fy)) return false;
+      }
+    }
     const d2 = dist2(x, y);
     if (d2 < band.min * band.min || d2 > band.max * band.max) return false;
     if (!checkSpacing) return true;
-    for (const g of geyserIndices) {
-      const gx = g % width;
-      const gy = (g - gx) / width;
-      if (Math.abs(x - gx) + Math.abs(y - gy) < config.geysers.minSpacing) return false;
+    for (const a of orbitalBeamNodeAnchors) {
+      const ax = a % width;
+      const ay = (a - ax) / width;
+      if (Math.abs(x - ax) + Math.abs(y - ay) < beamNodes.minSpacing) return false;
     }
     return true;
   };
 
-  for (let k = 0; k < config.geysers.count; k++) {
-    const band = config.geysers.bands[k];
+  for (let k = 0; k < beamNodes.count; k++) {
+    const band = beamNodes.bands[k];
     if (band === undefined) break;
     const bx0 = Math.max(0, hatchX - band.max);
     const bx1 = Math.min(width - 1, hatchX + band.max);
@@ -417,11 +421,11 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
       const x = drawInt(bx0, bx1);
       const y = drawInt(by0, by1);
       const i = y * width + x;
-      if (geyserValid(i, band, true)) chosen = i;
+      if (beamNodeValid(i, band, true)) chosen = i;
     }
     if (chosen < 0) {
       for (let i = 0; i < n; i++) {
-        if (geyserValid(i, band, true)) {
+        if (beamNodeValid(i, band, true)) {
           chosen = i;
           break;
         }
@@ -429,15 +433,23 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     }
     if (chosen < 0) {
       for (let i = 0; i < n; i++) {
-        if (geyserValid(i, band, false)) {
+        if (beamNodeValid(i, band, false)) {
           chosen = i;
           break;
         }
       }
     }
     if (chosen < 0) break;
-    objects[chosen] = 'geyser';
-    geyserIndices.push(chosen);
+    const ax = chosen % width;
+    const ay = (chosen - ax) / width;
+    for (let dy = 0; dy < beamH; dy++) {
+      for (let dx = 0; dx < beamW; dx++) {
+        const t = (ay + dy) * width + (ax + dx);
+        objects[t] = 'orbitalBeamNode';
+        terrain[t] = 'soil';
+      }
+    }
+    orbitalBeamNodeAnchors.push(chosen);
   }
 
   // ⑦ Rock-floor spread, Eden growth from hill / vein footprints (MAP-11).
@@ -551,7 +563,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     ruinParts,
     ruinClusterByTile,
     hatchIndex,
-    geyserIndices,
+    orbitalBeamNodeAnchors,
     lastPlacement: [],
     dirtyFlags: { nav: true, room: true, power: true },
     roomIdByTile: new Int32Array(n).fill(-1),

@@ -8,6 +8,7 @@ import {
   completeHarvest,
   createZone,
   computeRooms,
+  getOrbitalBeamNodeFootprints,
   getRuinClusterTiles,
   placeBuildingBlueprint,
   toTilePos,
@@ -103,8 +104,17 @@ import WEEK2_1_V5_SAVE from './fixtures/week2_1-v5-save.json';
  * no sleep `emergency` / eat `resumeSleepEmergency` flags. Keep it byte-for-byte; never regenerate it with current code.
  */
 import WEEK2_2_V6_SAVE from './fixtures/week2_2-v6-save.json';
+/**
+ * A W2-3 v7 save (setting-sync regression, WLD-88): `JSON.stringify(serializeWorld(w))` written by the W2-3 release code
+ * (commit e6aa9ca = PR #21 merge: schema v7, 160x120, 1x1 legacy power sites) for `createWorld(20261210)` driven
+ * headlessly like a player: +150 stone +80 wood, walls east (82, 76) and south (81, 77) and a floor south-east (82, 77)
+ * of the near legacy site at (81, 76) — exactly the tiles a 2x2 widening would cover — completed at tick 828, c2 on the
+ * nightShift schedule; then 3 walls north-east of the hatch and 4 trees designated for chopping, saved at tick 1,228
+ * mid-work (2 blueprints, 4 designations, c1 / c2 building, c3 chopping). Keep it byte-for-byte; never regenerate it.
+ */
+import WEEK2_3_V7_SAVE from './fixtures/week2_3-v7-save.json';
 
-describe('WLD-80~87 save schema v7', () => {
+describe('WLD-80~88 save schema v8', () => {
   /**
    * Director budget for one save: serialized JSON <= 200KB for a late-game base on 160x120 (PR-D 2026-12-02: 150KB;
    * raised to 200KB by the 2026-12-03 W2-1 directive §0 for power / climate state).
@@ -259,9 +269,46 @@ describe('WLD-80~87 save schema v7', () => {
       jobById: mapValues(w6.jobById, (j) => job(j as JsonRecord | null)),
     };
   };
+  /**
+   * WLD-88 legacy v7 strings (test side; the implementation keeps its own copies in save.ts). A v7 map stores the
+   * 1x1 legacy power sites under LEGACY_V7_NODE_LIST_KEY and as LEGACY_V7_NODE_ID object tiles.
+   */
+  const LEGACY_V7_NODE_LIST_KEY = 'geyserIndices';
+  const LEGACY_V7_NODE_ID = 'geyser';
+  /**
+   * WLD-88 test-side oracle: the v8 form of a v7 saved world — the legacy list moves unchanged to
+   * map.orbitalBeamNodeAnchors, legacy object values (RLE) become 'orbitalBeamNode' with the runs kept, nothing else.
+   */
+  const v8WorldOracle = (w7: JsonRecord): JsonRecord => {
+    const map: JsonRecord = { ...(w7.map as JsonRecord) };
+    map.orbitalBeamNodeAnchors = map[LEGACY_V7_NODE_LIST_KEY];
+    delete map[LEGACY_V7_NODE_LIST_KEY];
+    const objects = map.objects as { values: unknown[]; runs: number[] };
+    map.objects = { values: objects.values.map((v) => (v === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : v)), runs: objects.runs };
+    return { ...w7, map };
+  };
+  /** WLD-88: a pre-v8 plain objects layer as a v8 load restores it — legacy ids renamed in place, nothing widened. */
+  const v8Objects = (objects: readonly unknown[]): unknown[] => objects.map((o) => (o === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : o));
+  /** The v7 form of a (plain JSON) map: anchors under the legacy key, every node tile as the legacy id (array or RLE). */
+  const v7Map = (map: JsonRecord): JsonRecord => {
+    const out: JsonRecord = { ...map, [LEGACY_V7_NODE_LIST_KEY]: map.orbitalBeamNodeAnchors };
+    delete out.orbitalBeamNodeAnchors;
+    const rename = (v: unknown): unknown => (v === 'orbitalBeamNode' ? LEGACY_V7_NODE_ID : v);
+    const objects = map.objects;
+    out.objects = Array.isArray(objects)
+      ? objects.map(rename)
+      : { ...(objects as JsonRecord), values: ((objects as JsonRecord).values as unknown[]).map(rename) };
+    return out;
+  };
+  /** The v7 form of a current world (test-side downgrade of the WLD-88 map fields). */
+  const v7World = (w: WorldState): JsonRecord => {
+    const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
+    world.map = v7Map(world.map as JsonRecord);
+    return world;
+  };
   /** The v6 form of a current world (test-side downgrade of the W2-3 fields, WLD-87). */
   const v6World = (w: WorldState): JsonRecord => {
-    const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
+    const world = v7World(w);
     for (const key of V7_KEYS) delete world[key];
     world.jobById = mapValues(world.jobById, (j) => {
       if (j === null) return null;
@@ -321,6 +368,7 @@ describe('WLD-80~87 save schema v7', () => {
    */
   const legacyWorld = (w: WorldState, version: 1 | 2 | 3): JsonRecord => {
     const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
+    world.map = v7Map(world.map);
     const v5 = v5World(w);
     for (const key of [...Object.keys(V6_DEFAULTS), 'needsById', ...V7_KEYS]) delete world[key];
     world.healthById = v5.healthById;
@@ -403,8 +451,8 @@ describe('WLD-80~87 save schema v7', () => {
   };
   const RESOURCE_ORDER: readonly ItemKindId[] = ['wood', 'stone', 'steel', 'parts'];
 
-  it('WLD-81/87 serializeWorld v7: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(7);
+  it('WLD-81/87/88 serializeWorld v8: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(8);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -413,7 +461,12 @@ describe('WLD-80~87 save schema v7', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(7);
+    expect(save.schemaVersion).toBe(8);
+    // WLD-88: the 2x2 node anchors and the 'orbitalBeamNode' object tiles are saved as they are.
+    expect(save.world.map.orbitalBeamNodeAnchors).toEqual(built.map.orbitalBeamNodeAnchors);
+    expect(save.world.map.objects.values).toContain('orbitalBeamNode');
+    expect(LEGACY_V7_NODE_LIST_KEY in save.world.map).toBe(false);
+    expect((save.world.map.objects.values as unknown[]).includes(LEGACY_V7_NODE_ID)).toBe(false);
     // W2-3 tables travel as plain JSON (WLD-87).
     for (const key of V7_KEYS) expect(save.world[key]).toEqual(built[key]);
     const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
@@ -512,7 +565,7 @@ describe('WLD-80~87 save schema v7', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82/85/86/87 v1, v2 and v3 saves migrate along v1 -> ... -> v7, recover the seed and load identically', () => {
+  it('WLD-82/85/86/87/88 v1, v2 and v3 saves migrate along v1 -> ... -> v8, recover the seed and load identically', () => {
     // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history (W2-1: only
     // milestone kinds are logged, so a debug weather change provides the logged `weatherChanged`; older saves have
     // neither the log nor the climate).
@@ -682,9 +735,11 @@ describe('WLD-80~87 save schema v7', () => {
     delete expectedWorld.nav;
     const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
     expect(json(save.world)).toEqual(
-      v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap })))),
+      v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap }))))),
     );
     // Regression (W2-3 phase 2): the v1 chain ends at v7 — W2-3 tables filled, no generation info, default schedules.
+    // Setting sync (WLD-88): ... and at v8 — the week-1 1x1 legacy sites become 1x1 orbital beam nodes.
+    expect(save.world.map.orbitalBeamNodeAnchors).toEqual((raw.world.map as JsonRecord)[LEGACY_V7_NODE_LIST_KEY]);
     expect(save.world.schedulePresetById).toEqual({});
     expect(save.world.colonistIds.map((id) => save.world.profileById[id])).toEqual(save.world.colonistIds.map(() => null));
 
@@ -719,7 +774,13 @@ describe('WLD-80~87 save schema v7', () => {
     const map = w.map;
     expect(map.width).toBe(V1_MAP.width);
     expect(map.terrain).toEqual(V1_MAP.terrain);
-    expect(map.objects).toEqual(V1_MAP.objects);
+    // WLD-88: the legacy 1x1 sites keep their single stored tile (renamed, not widened) and are reported 1x1 (MAP-16).
+    expect(map.objects).toEqual(v8Objects(V1_MAP.objects));
+    const legacyAnchors = (V1_MAP as unknown as JsonRecord)[LEGACY_V7_NODE_LIST_KEY] as number[];
+    expect(legacyAnchors.length).toBeGreaterThan(0);
+    expect(map.orbitalBeamNodeAnchors).toEqual(legacyAnchors);
+    expect(map.objects.filter((o) => o === 'orbitalBeamNode')).toHaveLength(legacyAnchors.length);
+    expect(getOrbitalBeamNodeFootprints(map, cfg.map)).toEqual(legacyAnchors.map((anchor) => ({ anchor, w: 1, h: 1 })));
     expect(map.structures).toEqual({ ...V1_MAP.structures, wire: new Array(map.width * map.height).fill(null) });
     expect(w.nav).toEqual(buildNav(map, cfg));
     const rooms = computeRooms(map, cfg.map, cfg.build);
@@ -826,7 +887,7 @@ describe('WLD-80~87 save schema v7', () => {
     // Saved from createWorld(1) (the app's default seed at the time).
     expect(save.world.seed).toBe(1);
     expect(json(save.world)).toEqual(
-      v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) })))),
+      v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) }))))),
     );
     // Regression (W2-3 phase 2): the v2 chain ends at v7 (every colonist gets the W2-3 per-colonist entries).
     expect(Object.keys(save.world.skillTalentsById).sort()).toEqual([...save.world.colonistIds].sort());
@@ -843,7 +904,12 @@ describe('WLD-80~87 save schema v7', () => {
     const w = deserializeSave(raw, cfg);
     const v2Map = raw.world.map as unknown as MapState;
     expect(w.map.terrain).toEqual(v2Map.terrain);
-    expect(w.map.objects).toEqual(v2Map.objects);
+    // WLD-88: legacy 1x1 sites renamed in place (never widened), reported 1x1 (MAP-16).
+    expect(w.map.objects).toEqual(v8Objects(v2Map.objects));
+    const legacyAnchors = (v2Map as unknown as JsonRecord)[LEGACY_V7_NODE_LIST_KEY] as number[];
+    expect(legacyAnchors.length).toBeGreaterThan(0);
+    expect(w.map.objects.filter((o) => o === 'orbitalBeamNode')).toHaveLength(legacyAnchors.length);
+    expect(getOrbitalBeamNodeFootprints(w.map, cfg.map)).toEqual(legacyAnchors.map((anchor) => ({ anchor, w: 1, h: 1 })));
     expect(w.map.structures).toEqual({ ...v2Map.structures, wire: new Array(128 * 128).fill(null) });
     expect(w.nav).toEqual(buildNav(w.map, cfg));
     expect(Object.keys(w.map.designations).length).toBeGreaterThan(0);
@@ -920,7 +986,10 @@ describe('WLD-80~87 save schema v7', () => {
     const roomTemps = Object.fromEntries(
       w.map.rooms.filter((r) => r.indoor).map((r) => [String(r.id), 18.5 + r.id * 0.0123456789012]),
     );
-    expect(Object.keys(roomTemps).length).toBeGreaterThan(5); // every indoor room of the late base (7)
+    // Every indoor room of the late base gets a temperature (the count depends on the seed map: natural objects —
+    // the 2x2 orbital beam node footprints included — are skipped, leaving those rooms unroofed).
+    expect(Object.keys(roomTemps)).toHaveLength(w.map.rooms.filter((r) => r.indoor).length);
+    expect(Object.keys(roomTemps).length).toBeGreaterThan(1);
     w = { ...w, climate: { weather: { rain: { untilTick: 1_234_567 }, anomaly: null }, roomTemps } };
     for (let k = 0; k < 30; k++) w = withItem(w, k % 2 === 0 ? 'rice' : 'simpleMeal', k % 2 === 0 ? 75 : 10, idxOf(at(-30 + k, 41)), 1 - k / 97);
     const log: SimEvent[] = Array.from({ length: cfg.world.eventLog.maxEntries }, (_, k): SimEvent => {
@@ -1043,7 +1112,7 @@ describe('WLD-80~87 save schema v7', () => {
   const week15V3Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_5_V3_SAVE);
 
-  it('WLD-85/86/87 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v7 exactly as the WLD-85/86/87 oracles say', () => {
+  it('WLD-85/86/87/88 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v8 exactly as the WLD-85/86/87/88 oracles say', () => {
     const raw = week15V3Save();
     // The fixture really is a PR-D v3 save.
     expect(raw.schemaVersion).toBe(3);
@@ -1057,12 +1126,12 @@ describe('WLD-80~87 save schema v7', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week15V3Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle(raw.world)))));
+    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle(raw.world))))));
     expect(Object.values(save.world.map.blueprints).every((b) => b.rotation === 0)).toBe(true);
     expect(save.world.map.dirtyFlags).toEqual(CLEAN);
   });
 
-  it('WLD-83/85 the loaded v3 save round-trips through v7 and keeps simulating identically (work completes)', () => {
+  it('WLD-83/85 the loaded v3 save round-trips through v8 and keeps simulating identically (work completes)', () => {
     const w = deserializeSave(week15V3Save(), cfg);
     expect(w.nextEventSeq).toBe(1);
     expect(w.eventLog).toEqual([]);
@@ -1109,7 +1178,7 @@ describe('WLD-80~87 save schema v7', () => {
   const week20V4Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_0_V4_SAVE);
 
-  it('WLD-85/86/87 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v7: empty climate, log without excluded kinds, the rest kept', () => {
+  it('WLD-85/86/87/88 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v8: empty climate, log without excluded kinds, the rest kept', () => {
     const raw = week20V4Save();
     // The fixture really is a W2-0 v4 save.
     expect(raw.schemaVersion).toBe(4);
@@ -1127,7 +1196,7 @@ describe('WLD-80~87 save schema v7', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week20V4Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(v5WorldOracle(raw.world))));
+    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5WorldOracle(raw.world)))));
     // Every W2-0 entry is per-tile noise under the W2-1 policy: the migrated log is empty, the id counter is kept.
     expect(save.world.eventLog).toEqual([]);
     expect(save.world.nextEventSeq).toBe(raw.world.nextEventSeq);
@@ -1135,7 +1204,7 @@ describe('WLD-80~87 save schema v7', () => {
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
-  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v7 and keeps simulating identically', () => {
+  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v8 and keeps simulating identically', () => {
     const w = deserializeSave(week20V4Save(), cfg);
     expect(w.powerGrid).toEqual(computePowerGrid(w.map, cfg.build, cfg.power));
     expect(w.powerGrid.nets.some((n) => n.hasHatch)).toBe(true);
@@ -1179,7 +1248,7 @@ describe('WLD-80~87 save schema v7', () => {
   const week21V5Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_1_V5_SAVE);
 
-  it('WLD-86/87 a real W2-1 v5 save (160x120, mid-work) migrates to v7: fresh needs, W2-2 / W2-3 defaults, food stream, no food top-up', () => {
+  it('WLD-86/87/88 a real W2-1 v5 save (160x120, mid-work) migrates to v8: fresh needs, W2-2 / W2-3 defaults, food stream, no food top-up', () => {
     const raw = week21V5Save();
     // The fixture really is a W2-1 v5 save.
     expect(raw.schemaVersion).toBe(5);
@@ -1194,14 +1263,14 @@ describe('WLD-80~87 save schema v7', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week21V5Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(raw.world)));
+    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world))));
     expect(save.world.storage.preservedMeal).toBeUndefined();
     for (const id of save.world.colonistIds) expect(save.world.needsById[id]).toEqual(FRESH_NEEDS);
     expect(save.world.rng.food).toEqual(createRngStreams(20261204).food);
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
-  it('WLD-83/86 the loaded v5 save round-trips through v7 and keeps simulating identically (work continues)', () => {
+  it('WLD-83/86 the loaded v5 save round-trips through v8 and keeps simulating identically (work continues)', () => {
     const w = deserializeSave(week21V5Save(), cfg);
     expect(w.colonistIds.every((id) => w.jobById[id]?.kind === 'harvest')).toBe(true);
     const again = deserializeSave(json(serializeWorld(w)), cfg);
@@ -1227,7 +1296,7 @@ describe('WLD-80~87 save schema v7', () => {
     expect(save.world.jobById.c3).toEqual({ ...refuel, source: { kind: 'storage' } });
     const deliver = Object.values(save.world.jobById).find((j) => j?.kind === 'deliver');
     expect(deliver).toMatchObject({ source: { kind: 'storage' } });
-    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(v5)));
+    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5))));
 
     const keptNeeds = { hunger: 42, rest: 7, recreation: 3, wellFedUntilTick: null, lastMealStartTick: 12 };
     const present = migrateSave({
@@ -1258,7 +1327,7 @@ describe('WLD-80~87 save schema v7', () => {
   const week22V6Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_2_V6_SAVE);
 
-  it('WLD-87 a real W2-2 v6 save (160x120, eating / foraging / asleep) migrates to v7: standard schedules, talents none, XP 0, no profile, job flags false, levels kept', () => {
+  it('WLD-87/88 a real W2-2 v6 save (160x120, eating / foraging / asleep) migrates to v8: standard schedules, talents none, XP 0, no profile, job flags false, levels kept', () => {
     const raw = week22V6Save();
     // The fixture really is the W2-2 v6 save described above.
     expect(raw.schemaVersion).toBe(6);
@@ -1277,7 +1346,7 @@ describe('WLD-80~87 save schema v7', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week22V6Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v7WorldOracle(raw.world));
+    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(raw.world)));
     expect(save.world.schedulePresetById).toEqual({});
     for (const id of save.world.colonistIds) {
       expect(save.world.skillTalentsById[id]).toEqual(NONE_TALENTS);
@@ -1293,7 +1362,7 @@ describe('WLD-80~87 save schema v7', () => {
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
-  it('WLD-83/87 the loaded v6 save round-trips through v7 and keeps simulating identically (c1 finishes its meal)', () => {
+  it('WLD-83/87 the loaded v6 save round-trips through v8 and keeps simulating identically (c1 finishes its meal)', () => {
     const w = deserializeSave(week22V6Save(), cfg);
     const again = deserializeSave(json(serializeWorld(w)), cfg);
     expect(again).toEqual(w);
@@ -1325,7 +1394,7 @@ describe('WLD-80~87 save schema v7', () => {
     const save = migrateSave({ schemaVersion: 6, world: v6 });
     expect(save.world.jobById.c2).toEqual({ ...sleep, emergency: false });
     expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false });
-    expect(json(save.world)).toEqual(v7WorldOracle(v6));
+    expect(json(save.world)).toEqual(v8WorldOracle(v7WorldOracle(v6)));
 
     const passion = { ...NONE_TALENTS, plants: 'passion' };
     const profile: ColonistProfile = { bucketId: 'cookPlant', occupationKey: 'baker', age: 30, flawTraitId: null };
@@ -1361,6 +1430,124 @@ describe('WLD-80~87 save schema v7', () => {
     const v6 = v6World(W0);
     for (const patch of [{ colonistIds: null }, { colonistIds: {} }, { skillsById: null }, { skillsById: [] }, { jobById: 3 }, { jobById: [] }]) {
       expect(() => migrateSave({ schemaVersion: 6, world: { ...v6, ...patch } }), JSON.stringify(patch)).toThrow('invalidSave');
+    }
+  });
+
+  // --- W2-3 v7 save (setting-sync regression: v7 -> v8, WLD-88) ---------------------------------------------------
+
+  const week23V7Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
+    jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_3_V7_SAVE);
+  const V7_TILES = 160 * 120;
+  /** Tiles a 2x2 widening of `anchor` would add (east, south, south-east) on a 160-wide map. */
+  const widened = (anchor: number): readonly number[] => [anchor + 1, anchor + 160, anchor + 161];
+
+  it('WLD-88 a real W2-3 v7 save (160x120, walls next to the near node, mid-work) migrates to v8: anchors from the legacy list, only the stored legacy tiles renamed, nothing widened', () => {
+    const raw = week23V7Save();
+    // The fixture really is the W2-3 v7 save described above.
+    expect(raw.schemaVersion).toBe(7);
+    expect([raw.world.map.width, raw.world.map.height]).toEqual([160, 120]);
+    expect(raw.world.seed).toBe(20261210);
+    expect(raw.world.tick).toBe(1228);
+    expect(raw.world.colonistIds).toEqual(['c1', 'c2', 'c3']);
+    expect(raw.world.schedulePresetById).toEqual({ c2: 'nightShift' });
+    expect('orbitalBeamNodeAnchors' in raw.world.map).toBe(false);
+    const legacy = raw.world.map[LEGACY_V7_NODE_LIST_KEY] as number[];
+    expect(legacy).toHaveLength(3);
+    const near = legacy[0] as number;
+    expect([near % 160, Math.floor(near / 160)]).toEqual([81, 76]);
+    const rawObjects = decodeRle<unknown>(raw.world.map.objects, V7_TILES);
+    expect(rawObjects.flatMap((o, i) => (o === LEGACY_V7_NODE_ID ? [i] : []))).toEqual([...legacy].sort((a, b) => a - b));
+    expect(rawObjects.includes('orbitalBeamNode')).toBe(false);
+    const rawStructures = raw.world.map.structures as Record<string, Record<string, string>>;
+    const [east, south, southEast] = widened(near) as [number, number, number];
+    expect([rawStructures.building?.[String(east)], rawStructures.building?.[String(south)], rawStructures.floor?.[String(southEast)]]).toEqual(['wall', 'wall', 'floor']);
+    expect(Object.keys(raw.world.map.blueprints as JsonRecord)).toHaveLength(2);
+    expect(Object.keys(raw.world.map.designations as JsonRecord)).toHaveLength(4);
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week23V7Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(json(save.world)).toEqual(v8WorldOracle(raw.world));
+    expect(save.world.map.orbitalBeamNodeAnchors).toEqual(legacy);
+    expect(LEGACY_V7_NODE_LIST_KEY in save.world.map).toBe(false);
+    // Only the stored tiles change: the RLE runs are kept and no neighbour becomes a node (nothing widened).
+    expect(save.world.map.objects.runs).toEqual((raw.world.map.objects as JsonRecord).runs);
+    const objects = decodeRle<unknown>(save.world.map.objects, V7_TILES);
+    expect(objects.flatMap((o, i) => (o === 'orbitalBeamNode' ? [i] : []))).toEqual([...legacy].sort((a, b) => a - b));
+    expect(objects.includes(LEGACY_V7_NODE_ID)).toBe(false);
+    expect(save.world.map.structures).toEqual(raw.world.map.structures);
+    expect(save.world.map.terrain).toEqual(raw.world.map.terrain);
+    // No PRNG stream and no world field is added.
+    expect(Object.keys(save.world.rng).sort()).toEqual(Object.keys(raw.world.rng as JsonRecord).sort());
+    expect(Object.keys(save.world).sort()).toEqual(Object.keys(raw.world).sort());
+    expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+  });
+
+  it('WLD-83/88 the loaded v7 save round-trips through v8 and keeps simulating identically (the walls and floor next to the near node stay, every node reported 1x1)', () => {
+    const w = deserializeSave(week23V7Save(), cfg);
+    const anchors = w.map.orbitalBeamNodeAnchors;
+    const near = anchors[0] as number;
+    const [east, south, southEast] = widened(near) as [number, number, number];
+    expect(w.map.objects[near]).toBe('orbitalBeamNode');
+    expect([w.map.objects[east], w.map.objects[south], w.map.objects[southEast]]).toEqual([null, null, null]);
+    expect([w.map.structures.building[east], w.map.structures.building[south], w.map.structures.floor[southEast]]).toEqual(['wall', 'wall', 'floor']);
+    // MAP-16: a legacy node is a single tile.
+    expect(getOrbitalBeamNodeFootprints(w.map, cfg.map)).toEqual(anchors.map((anchor) => ({ anchor, w: 1, h: 1 })));
+
+    const again = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(again).toEqual(w);
+    const a = run(w, 1500);
+    const b = run(again, 1500);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
+    // The work goes on as in the W2-3 code: both wall blueprints are built and the 4 trees are chopped.
+    expect(Object.keys(a.world.map.blueprints)).toEqual([]);
+    expect(Object.keys(a.world.map.designations)).toEqual([]);
+    expect(eventsOf(a.events, 'structureCompleted')).toHaveLength(2);
+    expect(eventsOf(a.events, 'harvestCompleted')).toHaveLength(4);
+    expect([a.world.map.structures.building[east], a.world.map.structures.building[south], a.world.map.structures.floor[southEast]]).toEqual(['wall', 'wall', 'floor']);
+    expect(a.world.map.orbitalBeamNodeAnchors).toEqual(anchors);
+    expectReservationInvariant(a.world);
+  });
+
+  it('WLD-88 v7 -> v8 keeps RLE runs, and a current world downgraded to v7 migrates back to the identical 2x2 map', () => {
+    const base = run(W0, 3, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
+    const anchors = base.map.orbitalBeamNodeAnchors;
+    const size = cfg.map.orbitalBeamNodes.size;
+    expect(getOrbitalBeamNodeFootprints(base.map, cfg.map)).toEqual(anchors.map((anchor) => ({ anchor, w: size.w, h: size.h })));
+    const v7 = v7World(base);
+    const v7MapRecord = v7.map as JsonRecord;
+    // The v7 form keeps all 4 footprint tiles of each node, under the legacy id.
+    expect(v7MapRecord[LEGACY_V7_NODE_LIST_KEY]).toEqual(anchors);
+    expect(decodeRle<unknown>(v7MapRecord.objects, base.map.width * base.map.height).filter((o) => o === LEGACY_V7_NODE_ID)).toHaveLength(
+      anchors.length * size.w * size.h,
+    );
+    const save = migrateSave({ schemaVersion: 7, world: v7 });
+    expect(json(save.world)).toEqual(v8WorldOracle(v7));
+    expect(save.world.map.objects.runs).toEqual((v7MapRecord.objects as JsonRecord).runs);
+    expect(json(save)).toEqual(json(serializeWorld(base)));
+    const loaded = deserializeSave({ schemaVersion: 7, world: v7 }, cfg);
+    expect(loaded).toEqual(base);
+    expect(getOrbitalBeamNodeFootprints(loaded.map, cfg.map)).toEqual(anchors.map((anchor) => ({ anchor, w: size.w, h: size.h })));
+  });
+
+  it('WLD-88 v7 -> v8 rejects maps whose legacy index list or objects layer is unusable', () => {
+    const v7 = v7World(W0);
+    const map = v7.map as JsonRecord;
+    const withoutList: JsonRecord = { ...map };
+    delete withoutList[LEGACY_V7_NODE_LIST_KEY];
+    const badMaps: readonly unknown[] = [
+      null,
+      [],
+      withoutList,
+      { ...map, [LEGACY_V7_NODE_LIST_KEY]: null },
+      { ...map, [LEGACY_V7_NODE_LIST_KEY]: {} },
+      { ...map, objects: null },
+      { ...map, objects: [] },
+      { ...map, objects: { values: 3, runs: [] } },
+    ];
+    for (const bad of badMaps) {
+      expect(() => migrateSave({ schemaVersion: 7, world: { ...v7, map: bad } }), JSON.stringify(bad)?.slice(0, 80)).toThrow('invalidSave');
     }
   });
 });

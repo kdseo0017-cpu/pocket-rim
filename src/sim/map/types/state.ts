@@ -48,8 +48,11 @@ export interface MapState {
    */
   readonly ruinClusterByTile: Readonly<Record<DesignationKey, number>>;
   readonly hatchIndex: TileIndex;
-  /** Exactly geysers.count entries, in band order near -> mid -> far (MAP-10). */
-  readonly geyserIndices: readonly TileIndex[];
+  /**
+   * MAP-10 top-left anchor tile of each orbital beam node: exactly orbitalBeamNodes.count entries, in band order
+   * near -> mid -> far. Footprint tiles are not listed (read them with getOrbitalBeamNodeFootprints, MAP-16).
+   */
+  readonly orbitalBeamNodeAnchors: readonly TileIndex[];
   /** Blueprint keys placed by the last placement that placed >= 1 blueprint (MAP-21, MAP-23). */
   readonly lastPlacement: readonly BlueprintKey[];
   /** MAP-28 change flags (replaces the week-1 `gridDirty`). Saved. */

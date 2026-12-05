@@ -1,0 +1,168 @@
+import type { Catalog } from '../types';
+
+/**
+ * Korean HUD, navigation, system, save, debug, template, and app texts (ARCH-17).
+ */
+export const KO_HUD: Pick<
+  Catalog,
+  | 'tools'
+  | 'modes'
+  | 'hudButtons'
+  | 'zoomPresets'
+  | 'resources'
+  | 'status'
+  | 'roster'
+  | 'hub'
+  | 'facilityCategories'
+  | 'lenses'
+  | 'templates'
+  | 'debug'
+  | 'save'
+  | 'saveErrors'
+  | 'app'
+> = {
+  tools: {
+    wall: { label: '벽', tip: '드래그해서 벽 테두리를 그려요' },
+    door: { label: '문', tip: '벽 사이에 문을 놓아요' },
+    floor: { label: '바닥', tip: '드래그해서 바닥을 깔아요' },
+    roof: { label: '지붕', tip: '드래그해서 지붕을 덮어요' },
+    wire: { label: '전선', tip: '전력망을 잇는 전선을 깔아요' },
+    mine: { label: '채굴', tip: '바위를 지정해 돌을 캐내요' },
+    chop: { label: '벌목', tip: '나무를 지정해 목재를 얻어요' },
+    deconstruct: { label: '해체', tip: '폐허를 분해해 자원을 얻어요' },
+    demolish: { label: '철거', tip: '지은 구조물을 허물어요' },
+    forage: { label: '채집', tip: '산딸기 덤불에서 열매를 따요 (3일 뒤 다시 열려요)' },
+    stockpile: { label: '창고', tip: '드래그해서 창고 구역을 지정해요' },
+    growing: { label: '재배', tip: '드래그해서 흙 위에 재배 구역을 지정해요' },
+    zoneErase: { label: '구역해제', tip: '드래그한 칸을 구역에서 빼요' },
+    cancel: { label: '취소', tip: '청사진과 지정을 지워요' },
+  },
+  modes: {
+    select: { label: '보기', tip: '대상을 눌러 고르고 끌어서 둘러봐요' },
+    build: { label: '건설', tip: '벽과 문 같은 구조물을 지어요' },
+    designate: { label: '명령', tip: '채굴·벌목·해체·철거를 지시해요' },
+  },
+  hudButtons: {
+    modeBuild: { label: '건설', tip: '건설 도구 모음을 열어요' },
+    modeDesignate: { label: '명령', tip: '명령 도구 모음을 열어요' },
+    baseReturn: { label: '복귀', tip: '기지 중심으로 돌아가요' },
+    pause: { label: '정지', tip: '시간을 멈추거나 다시 흘려요' },
+    speed: { label: '배속', tip: '1·3·6·12배를 차례로 바꿔요' },
+    lens: { label: '렌즈', tip: '줌 단계를 골라요' },
+    hub: { label: '관리', tip: '관리 메뉴를 열어요 (시간이 멈춰요)' },
+    undo: { label: '되돌림', tip: '마지막 청사진을 되돌려요' },
+    confirm: { label: '확정', tip: '고른 칸을 확정해요' },
+    clear: { label: '비우기', tip: '고른 칸을 비워요' },
+    statusTemp: { label: '기온', tip: '실외 기온·추세·실내 요약 — 누르면 온도 렌즈' },
+    statusPower: { label: '전력', tip: '전력 사용/총 — 누르면 전력 렌즈' },
+    lensPower: { label: '전력', tip: '전력망 렌즈: 발전·소비·차단·합선' },
+    lensTemp: { label: '온도', tip: '온도 렌즈: 방 온도' },
+    facility: { label: '설비', tip: '설비 카탈로그를 열어요' },
+    rotate: { label: '회전', tip: '배치할 설비를 돌려요' },
+    statusFood: { label: '식량', tip: '남은 식량으로 버틸 날 수 — 누르면 구역 렌즈' },
+    lensZone: { label: '구역', tip: '구역 렌즈: 창고·재배 구역' },
+    zones: { label: '구역', tip: '창고·재배 구역 도구를 열어요' },
+  },
+  zoomPresets: {
+    tactical: { label: '전술', tip: '방어선과 적 사수까지 가까이 봐요' },
+    base: { label: '기지', tip: '기지와 정문 앞을 한눈에 봐요' },
+    strategic: { label: '전략', tip: '맵 전체를 넓게 내려다봐요' },
+  },
+  resources: {
+    wood: { label: '목재', tip: '나무에서 얻어 건축에 써요' },
+    stone: { label: '석재', tip: '바위에서 얻어 건축에 써요' },
+    steel: { label: '강철', tip: '광맥에서 얻어 건축에 써요' },
+    parts: { label: '부품', tip: '폐허에서 얻어 건축에 써요' },
+  },
+  status: {
+    dayTime: { label: '일시', tip: '정착 일차와 오늘의 시각이에요' },
+    outdoorTemp: { label: '기온', tip: '실외 기온과 6시간 추세' },
+    indoorTemp: { label: '실내', tip: '목표를 벗어난 방 수' },
+    power: { label: '전력', tip: '전력 사용 / 총 발전' },
+    food: { label: '식량', tip: '남은 식량으로 버틸 날 수' },
+  },
+  roster: { label: '정착민', tip: '탭 선택 · 두 번 탭 따라가기' },
+  hub: {
+    tabs: {
+      colonists: { label: '정착민', tip: '정착민의 개인 정보 · 작업 · 일과' },
+      stock: { label: '물자', tip: '창고와 바닥의 물자를 한눈에 봐요' },
+      system: { label: '시스템', tip: '저장과 개발 도구를 모아뒀어요' },
+    },
+    colonistsPages: {
+      personal: { label: '개인', tip: '직업 · 나이 · 욕구 · 스킬을 봐요' },
+      work: { label: '작업', tip: '칸을 눌러 작업 우선순위를 바꿔요' },
+      schedule: { label: '일과', tip: '일과표 프리셋을 골라요' },
+    },
+    stockPages: {
+      inventory: { label: '재고', tip: '품목별 총량과 신선도' },
+    },
+    systemPages: {
+      save: { label: '저장', tip: '슬롯에 저장하고 불러와요' },
+      developer: { label: '개발자', tip: '테스트 도구를 모아뒀어요' },
+    },
+  },
+  facilityCategories: {
+    power: { label: '전력', tip: '발전기·배터리·배전반' },
+    livingTemp: { label: '생활', tip: '생활·온도 설비' },
+    production: { label: '생산', tip: '생산·저장 설비' },
+  },
+  lenses: {
+    power: { label: '전력', tip: '전력망 렌즈' },
+    temp: { label: '온도', tip: '온도 렌즈' },
+    zone: { label: '구역', tip: '구역 렌즈' },
+  },
+  templates: {
+    speedTip: '현재 {current}× · 누르면 {next}×',
+    colonistName: '정착민 {n}',
+    powerTip: '사용 {used}/총 {total} · 저장 {stored}/{capacity} · 쉘터 {hours}시간',
+    tempTip: '실외 {outdoor}°C · 이탈한 방 {count}개',
+    tileCount: '{n}칸',
+    celsius: '{t}°C',
+    dayClock: 'Day {day} · {clock}',
+  },
+  debug: {
+    seed: '시드',
+    currentSeed: '현재 시드',
+    newMap: '새 맵 생성',
+    randomMap: '무작위 새 맵',
+    timeSkip: '시간 건너뛰기',
+    addResource: '자원 추가',
+    damage: '부상 테스트',
+    colonist: '정착민',
+    bodyPart: '부위',
+    fps: '초당 프레임',
+    tick: '틱',
+    reservations: '예약',
+    rooms: '방',
+    indoorRooms: '실내 방',
+    hourUnit: '시간',
+    dayUnit: '일',
+  },
+  save: {
+    autoSlot: '자동',
+    manualSlot: '수동',
+    empty: '비어 있음',
+    corrupt: '손상됨',
+    save: '저장',
+    load: '불러오기',
+    remove: '삭제',
+    exportJson: 'JSON 내보내기',
+    importFile: '파일 가져오기',
+    importText: '텍스트 붙여넣기',
+    importApply: '가져오기',
+    saved: '저장했어요',
+    loaded: '불러왔어요',
+    persistHint: '홈 화면에 추가하면 저장이 더 오래 보존돼요',
+  },
+  saveErrors: {
+    invalidSave: '깨진 저장 파일이에요',
+    unsupportedSchemaVersion: '새 버전의 저장 파일이에요',
+    slotEmpty: '빈 슬롯이에요',
+    storageUnavailable: '저장소를 쓸 수 없어요',
+  },
+  app: {
+    title: 'Pocket Rim',
+    rotateDevice: '가로로 돌려주세요',
+    close: '닫기',
+  },
+};

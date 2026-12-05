@@ -461,6 +461,37 @@ function migrateV6ToV7(raw: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/** WLD-88 v7 map field holding the legacy 1x1 power-site tile indices (renamed to orbitalBeamNodeAnchors in v8). */
+const LEGACY_V7_NODE_LIST_KEY = 'geyserIndices';
+/** WLD-88 v7 map object id of a legacy 1x1 power site (renamed to 'orbitalBeamNode' in v8). */
+const LEGACY_V7_NODE_ID = 'geyser';
+
+/** WLD-88 v7 -> v8: rename the legacy 1x1 power sites to orbital beam nodes (list key + objects RLE values only). */
+function migrateV7ToV8(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const map = world.map;
+  if (!isPlainObject(map)) throw new Error('invalidSave');
+
+  const list = map[LEGACY_V7_NODE_LIST_KEY];
+  const objects = map.objects;
+  if (!Array.isArray(list) || !isPlainObject(objects) || !Array.isArray(objects.values)) {
+    throw new Error('invalidSave');
+  }
+
+  const newMap: Record<string, unknown> = {
+    ...omit(map, [LEGACY_V7_NODE_LIST_KEY]),
+    orbitalBeamNodeAnchors: list,
+    objects: {
+      ...objects,
+      values: objects.values.map((value) => (value === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : value)),
+    },
+  };
+
+  return { ...raw, schemaVersion: 8, world: { ...world, map: newMap } };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -469,6 +500,7 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   4: migrateV4ToV5,
   5: migrateV5ToV6,
   6: migrateV6ToV7,
+  7: migrateV7ToV8,
 };
 
 /** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate and fill missing streams. */

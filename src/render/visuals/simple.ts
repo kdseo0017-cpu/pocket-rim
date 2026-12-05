@@ -6,10 +6,20 @@
 
 import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { ItemKindId } from '../../sim/items/types';
-import type { BlueprintKind, BuildingKindId, DesignationKind, MapObjectId, TerrainId } from '../../sim/map/types';
+import type { BlueprintKind, BuildingKindId, DesignationKind, TerrainId } from '../../sim/map/types';
 import type { GrowingCropId, StockpilePriority, ZoneKind } from '../../sim/map/types';
 import type { Vec2 } from '../../sim/world/types';
-import type { ColonistLook, DrawEnv, PowerLensState, PowerNetStatus, TempBand, TileDrawer, VisualRegistry } from '../types';
+import type {
+  ColonistLook,
+  DrawEnv,
+  FootprintDrawer,
+  PowerLensState,
+  PowerNetStatus,
+  TempBand,
+  TileDrawer,
+  TileObjectId,
+  VisualRegistry,
+} from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
 import { zoneFill } from './lens';
 
@@ -44,14 +54,25 @@ const terrain: Readonly<Record<TerrainId, TileDrawer>> = {
   rockFloor: block(PALETTE.rockFloor),
 };
 
-const objects: Readonly<Record<MapObjectId, TileDrawer>> = {
+const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   rockHill: block(PALETTE.rockHill),
   steelVein: block(PALETTE.steelVein),
   ruin: block(PALETTE.ruin),
   tree: block(PALETTE.treeCanopy),
   berryBush: block(PALETTE.berryBush),
-  geyser: block(PALETTE.geyser),
   shelterHatch: block(PALETTE.hazardYellow),
+};
+
+const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const width = w * s;
+  const height = h * s;
+  env.ctx.fillStyle = PALETTE.beamPad;
+  env.ctx.fillRect(p.sx, p.sy, width, height);
+  const core = Math.min(width, height) * 0.5;
+  env.ctx.fillStyle = PALETTE.beamCore;
+  env.ctx.fillRect(p.sx + width / 2 - core / 2, p.sy + height / 2 - core / 2, core, core);
 };
 
 const buildings: Readonly<Record<'wall' | 'door', TileDrawer>> = {
@@ -302,6 +323,7 @@ export const VISUALS_SIMPLE: VisualRegistry = {
   wire,
   indoorRoom,
   crop: simpleCrop,
+  orbitalBeamNode,
   shadow: {
     object: noopTile,
     building: noopTile,

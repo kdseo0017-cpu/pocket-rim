@@ -287,6 +287,8 @@ describe('WLD-80~88 save schema v8', () => {
     map.objects = { values: objects.values.map((v) => (v === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : v)), runs: objects.runs };
     return { ...w7, map };
   };
+  /** WLD-88: a pre-v8 plain objects layer as a v8 load restores it — legacy ids renamed in place, nothing widened. */
+  const v8Objects = (objects: readonly unknown[]): unknown[] => objects.map((o) => (o === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : o));
   /** The v7 form of a (plain JSON) map: anchors under the legacy key, every node tile as the legacy id (array or RLE). */
   const v7Map = (map: JsonRecord): JsonRecord => {
     const out: JsonRecord = { ...map, [LEGACY_V7_NODE_LIST_KEY]: map.orbitalBeamNodeAnchors };
@@ -772,7 +774,13 @@ describe('WLD-80~88 save schema v8', () => {
     const map = w.map;
     expect(map.width).toBe(V1_MAP.width);
     expect(map.terrain).toEqual(V1_MAP.terrain);
-    expect(map.objects).toEqual(V1_MAP.objects);
+    // WLD-88: the legacy 1x1 sites keep their single stored tile (renamed, not widened) and are reported 1x1 (MAP-16).
+    expect(map.objects).toEqual(v8Objects(V1_MAP.objects));
+    const legacyAnchors = (V1_MAP as unknown as JsonRecord)[LEGACY_V7_NODE_LIST_KEY] as number[];
+    expect(legacyAnchors.length).toBeGreaterThan(0);
+    expect(map.orbitalBeamNodeAnchors).toEqual(legacyAnchors);
+    expect(map.objects.filter((o) => o === 'orbitalBeamNode')).toHaveLength(legacyAnchors.length);
+    expect(getOrbitalBeamNodeFootprints(map, cfg.map)).toEqual(legacyAnchors.map((anchor) => ({ anchor, w: 1, h: 1 })));
     expect(map.structures).toEqual({ ...V1_MAP.structures, wire: new Array(map.width * map.height).fill(null) });
     expect(w.nav).toEqual(buildNav(map, cfg));
     const rooms = computeRooms(map, cfg.map, cfg.build);
@@ -896,7 +904,12 @@ describe('WLD-80~88 save schema v8', () => {
     const w = deserializeSave(raw, cfg);
     const v2Map = raw.world.map as unknown as MapState;
     expect(w.map.terrain).toEqual(v2Map.terrain);
-    expect(w.map.objects).toEqual(v2Map.objects);
+    // WLD-88: legacy 1x1 sites renamed in place (never widened), reported 1x1 (MAP-16).
+    expect(w.map.objects).toEqual(v8Objects(v2Map.objects));
+    const legacyAnchors = (v2Map as unknown as JsonRecord)[LEGACY_V7_NODE_LIST_KEY] as number[];
+    expect(legacyAnchors.length).toBeGreaterThan(0);
+    expect(w.map.objects.filter((o) => o === 'orbitalBeamNode')).toHaveLength(legacyAnchors.length);
+    expect(getOrbitalBeamNodeFootprints(w.map, cfg.map)).toEqual(legacyAnchors.map((anchor) => ({ anchor, w: 1, h: 1 })));
     expect(w.map.structures).toEqual({ ...v2Map.structures, wire: new Array(128 * 128).fill(null) });
     expect(w.nav).toEqual(buildNav(w.map, cfg));
     expect(Object.keys(w.map.designations).length).toBeGreaterThan(0);
@@ -973,7 +986,10 @@ describe('WLD-80~88 save schema v8', () => {
     const roomTemps = Object.fromEntries(
       w.map.rooms.filter((r) => r.indoor).map((r) => [String(r.id), 18.5 + r.id * 0.0123456789012]),
     );
-    expect(Object.keys(roomTemps).length).toBeGreaterThan(5); // every indoor room of the late base (7)
+    // Every indoor room of the late base gets a temperature (the count depends on the seed map: natural objects —
+    // the 2x2 orbital beam node footprints included — are skipped, leaving those rooms unroofed).
+    expect(Object.keys(roomTemps)).toHaveLength(w.map.rooms.filter((r) => r.indoor).length);
+    expect(Object.keys(roomTemps).length).toBeGreaterThan(1);
     w = { ...w, climate: { weather: { rain: { untilTick: 1_234_567 }, anomaly: null }, roomTemps } };
     for (let k = 0; k < 30; k++) w = withItem(w, k % 2 === 0 ? 'rice' : 'simpleMeal', k % 2 === 0 ? 75 : 10, idxOf(at(-30 + k, 41)), 1 - k / 97);
     const log: SimEvent[] = Array.from({ length: cfg.world.eventLog.maxEntries }, (_, k): SimEvent => {

@@ -4,12 +4,12 @@
  */
 
 import type { ItemKindId } from '../../sim/items/types';
-import type { GrowingCropId, MapObjectId } from '../../sim/map/types';
-import type { DrawEnv, TileDrawer } from '../types';
+import type { GrowingCropId } from '../../sim/map/types';
+import type { DrawEnv, FootprintDrawer, TileDrawer, TileObjectId } from '../types';
 import { PALETTE, RESOURCE_COLOURS } from './palette';
 
 const TAU = Math.PI * 2;
-const STEAM_PERIOD_MS = 2000;
+const BEAM_PERIOD_MS = 1600;
 
 function drawRockHill(env: DrawEnv, x: number, y: number): void {
   const p = env.projection.tileToScreen(x, y);
@@ -137,23 +137,64 @@ function drawCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growt
   }
 }
 
-function drawGeyser(env: DrawEnv, x: number, y: number): void {
+function drawOrbitalBeamNode(env: DrawEnv, x: number, y: number, w: number, h: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ctx = env.ctx;
-  const cx = p.sx + s / 2;
-  const cy = p.sy + s / 2;
-  const phase = (env.timeMs % STEAM_PERIOD_MS) / STEAM_PERIOD_MS;
-  ctx.fillStyle = PALETTE.geyser;
+  const width = w * s;
+  const height = h * s;
+  const cx = p.sx + width / 2;
+  const cy = p.sy + height / 2;
+  const radius = Math.min(width, height) / 2;
+
+  // 1. Flush octagonal pad: inset far enough that the edge stroke stays inside the footprint.
+  const inset = s * 0.07;
+  const left = p.sx + inset;
+  const top = p.sy + inset;
+  const right = p.sx + width - inset;
+  const bottom = p.sy + height - inset;
+  const chamfer = Math.min(width, height) * 0.16;
+  ctx.fillStyle = PALETTE.beamPad;
   ctx.beginPath();
-  ctx.arc(cx, cy, s * 0.18, 0, TAU);
+  ctx.moveTo(left + chamfer, top);
+  ctx.lineTo(right - chamfer, top);
+  ctx.lineTo(right, top + chamfer);
+  ctx.lineTo(right, bottom - chamfer);
+  ctx.lineTo(right - chamfer, bottom);
+  ctx.lineTo(left + chamfer, bottom);
+  ctx.lineTo(left, bottom - chamfer);
+  ctx.lineTo(left, top + chamfer);
+  ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = PALETTE.beamPadEdge;
+  ctx.lineWidth = s * 0.04;
+  ctx.stroke();
+
+  // 2. Teal glowing core: alpha layers only, all centred on the footprint centre.
   ctx.save();
-  ctx.globalAlpha = 1 - phase;
-  ctx.strokeStyle = PALETTE.geyserSteam;
-  ctx.lineWidth = s * 0.05;
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = PALETTE.beamGlow;
   ctx.beginPath();
-  ctx.arc(cx, cy, s * (0.24 + 0.22 * phase), 0, TAU);
+  ctx.arc(cx, cy, radius * 0.62, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = PALETTE.beamCore;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.3, 0, TAU);
+  ctx.fill();
+
+  // 3. Converging ring: radius shrinks toward the core, alpha rising as it converges.
+  const phase = (env.timeMs % BEAM_PERIOD_MS) / BEAM_PERIOD_MS;
+  const outer = radius * 0.82;
+  const core = radius * 0.4;
+  const ringRadius = core + (outer - core) * (1 - phase);
+  ctx.save();
+  ctx.globalAlpha = 0.2 + 0.6 * phase;
+  ctx.strokeStyle = PALETTE.beamRing;
+  ctx.lineWidth = s * 0.02;
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringRadius, 0, TAU);
   ctx.stroke();
   ctx.restore();
 }
@@ -201,16 +242,16 @@ function drawTileShadow(env: DrawEnv, x: number, y: number): void {
   ctx.fill();
 }
 
-export const objects: Readonly<Record<MapObjectId, TileDrawer>> = {
+export const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   rockHill: drawRockHill,
   steelVein: drawSteelVein,
   ruin: drawRuin,
   tree: drawTree,
   berryBush: drawBerryBush,
-  geyser: drawGeyser,
   shelterHatch: drawShelterHatch,
 };
 
+export const orbitalBeamNode: FootprintDrawer = drawOrbitalBeamNode;
 export const berryBushRegrowing: TileDrawer = drawBerryBushRegrowing;
 export const crop = drawCrop;
 

@@ -21,7 +21,7 @@ import { getAccessTiles, getBuildingFootprint, toIndex, toTilePos } from '../map
 import type { BuildingId, BuildingInstance, GrowingCropId, TileIndex } from '../map/types';
 import { readPowerSlots } from '../power';
 import type { RngState } from '../rng/types';
-import { cancelJob } from './jobs';
+import { cancelJob } from './jobPrimitives';
 import { getTileFoodClimate } from './needsWorld';
 import { getSupplyClaims, listSupplySources, tileDistance } from './supply';
 import type {

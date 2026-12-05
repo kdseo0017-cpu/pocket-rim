@@ -1,0 +1,316 @@
+import { shouldEndEmergencySleep } from '../ai';
+import { getCapacities } from '../health';
+import { initialFreshness } from '../items';
+import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
+import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
+import { findPathToAny } from '../pathfinding';
+import { getColonistScheduleSlot } from './aiWorld';
+import { resolveCook } from './farmFood';
+import { startSleepJob } from './jobNeeds';
+import { cancelJob, dropItem, releaseReservation, setJob, setMovementPath, tileOf } from './jobPrimitives';
+import {
+  getColonistFoodPolicy,
+  getColonistNeedsEffects,
+  sourceHasFood,
+  takeFoodUnit,
+} from './needsWorld';
+import { trainSkill } from './skillsWorld';
+import { getWorkSpeedWithModifiers } from './speeds';
+import type { ColonistId, CookIngredient, Job, SimConfig, SimEventDraft, WorldState } from './types';
+
+/** WLD-106: one unit leaves the source into carryById; the first unit records the NDS-22 meal start. */
+export function startEatUnit(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'eat' }>,
+  tick: number,
+): WorldState {
+  const taken = takeFoodUnit(world, job.source, job.itemKind);
+  if (taken === null) return cancelJob(world, colonistId);
+
+  let result: WorldState = {
+    ...taken.world,
+    carryById: {
+      ...taken.world.carryById,
+      [colonistId]: { itemKind: job.itemKind, amount: 1, freshness: taken.freshness },
+    },
+  };
+  if (job.unitsEaten === 0) {
+    const needs = result.needsById[colonistId];
+    if (needs !== undefined) {
+      result = { ...result, needsById: { ...result.needsById, [colonistId]: startMeal(needs, tick) } };
+    }
+  }
+  return setJob(result, colonistId, { ...job, stage: 'eat', progress: 0 });
+}
+
+/** WLD-109: one cook ingredient leaves its source (storage count or ground stack) into the job's fetched list. */
+function takeCookIngredient(
+  world: WorldState,
+  ingredient: CookIngredient,
+): { readonly world: WorldState; readonly freshness: number | null } | null {
+  if (ingredient.source.kind === 'storage') {
+    const count = world.storage[ingredient.itemKind] ?? 0;
+    if (count < ingredient.amount) return null;
+    const freshness = world.storageFreshness[ingredient.itemKind] ?? null;
+    const next = count - ingredient.amount;
+    let storageFreshness = world.storageFreshness;
+    if (next === 0 && storageFreshness[ingredient.itemKind] !== undefined) {
+      const remaining = { ...storageFreshness };
+      delete remaining[ingredient.itemKind];
+      storageFreshness = remaining;
+    }
+    return {
+      world: {
+        ...world,
+        storage: { ...world.storage, [ingredient.itemKind]: next },
+        storageFreshness,
+      },
+      freshness,
+    };
+  }
+
+  const item = world.items[ingredient.source.itemId];
+  if (item === undefined || item.amount < ingredient.amount) return null;
+  const remaining = item.amount - ingredient.amount;
+  const items = { ...world.items };
+  if (remaining > 0) items[item.id] = { ...item, amount: remaining };
+  else delete items[item.id];
+  return { world: { ...world, items }, freshness: item.freshness };
+}
+
+/** WLD-109: walk to the next unfetched ingredient source, or to the stove once everything is picked up. */
+function walkToCookGoal(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'cook' }>,
+  config: SimConfig,
+): WorldState {
+  const start = tileOf(world, colonistId);
+  const ingredient = job.stage === 'fetch' ? job.ingredients[job.fetched] : undefined;
+  if (ingredient !== undefined) {
+    const goal =
+      ingredient.source.kind === 'storage'
+        ? world.map.hatchIndex
+        : (world.items[ingredient.source.itemId]?.tile ?? null);
+    if (goal === null) return cancelJob(world, colonistId);
+    const path = findPathToAny(world.nav, start, [goal]);
+    if (path.length === 0 && start !== goal) return cancelJob(world, colonistId);
+    return setMovementPath(world, colonistId, path);
+  }
+
+  const building = world.map.buildingsById[job.buildingId];
+  if (building === undefined) return cancelJob(world, colonistId);
+  const footprint = getBuildingFootprint(
+    world.map,
+    building.kind,
+    toTilePos(world.map.width, building.anchorTile),
+    building.rotation,
+    config.build,
+  );
+  if (footprint === null) return cancelJob(world, colonistId);
+  const goals = getAccessTiles(world.map, footprint, config.map, config.build);
+  const path = findPathToAny(world.nav, start, goals);
+  if (path.length === 0 && !goals.includes(start)) return cancelJob(world, colonistId);
+  return setMovementPath(world, colonistId, path);
+}
+
+/** WLD-109 arrival: pick up the current ingredient, then walk to the next source / the stove. */
+export function arriveCook(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'cook' }>,
+  config: SimConfig,
+): WorldState {
+  if (job.stage === 'toStove') {
+    return setJob(world, colonistId, { ...job, stage: 'work' });
+  }
+  if (job.stage === 'work') return world;
+
+  const ingredient = job.ingredients[job.fetched];
+  if (ingredient === undefined) {
+    let result = setJob(world, colonistId, { ...job, stage: 'toStove' });
+    result = walkToCookGoal(result, colonistId, { ...job, stage: 'toStove' }, config);
+    return result;
+  }
+
+  const taken = takeCookIngredient(world, ingredient);
+  if (taken === null) return cancelJob(world, colonistId);
+  const ingredients = job.ingredients.map((entry, index) =>
+    index === job.fetched ? { ...entry, freshness: taken.freshness } : entry,
+  );
+  const fetched = job.fetched + 1;
+  const nextJob: Extract<Job, { kind: 'cook' }> =
+    fetched < ingredients.length
+      ? { ...job, ingredients, fetched, stage: 'fetch' }
+      : { ...job, ingredients, fetched, stage: 'toStove' };
+  let result = setJob(taken.world, colonistId, nextJob);
+  result = walkToCookGoal(result, colonistId, nextJob, config);
+  return result;
+}
+
+/** WLD-106 / NDS-25: eat the held unit after `meal.eatTicksPerUnit` ticks, then continue or finish the meal. */
+export function eatWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'eat' }>,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  const needs = world.needsById[colonistId];
+  const carry = world.carryById[colonistId] ?? null;
+  if (needs === undefined || carry === null) return cancelJob(world, colonistId);
+
+  const progress = job.progress + 1;
+  if (progress < config.needs.meal.eatTicksPerUnit) {
+    return setJob(world, colonistId, { ...job, progress });
+  }
+
+  const eaten = eatFood(
+    needs,
+    carry.itemKind,
+    getColonistFoodPolicy(world, colonistId, config),
+    tick,
+    config.item.items[carry.itemKind].category,
+    { needs: config.needs, ticksPerGameHour: config.world.ticksPerGameHour },
+  );
+  let result: WorldState = {
+    ...world,
+    needsById: { ...world.needsById, [colonistId]: eaten.needs },
+    carryById: { ...world.carryById, [colonistId]: null },
+  };
+  const units = job.unitsEaten + 1;
+
+  if (continueEating(eaten.needs, config.needs) && sourceHasFood(result, job.source, job.itemKind, config)) {
+    const next = takeFoodUnit(result, job.source, job.itemKind);
+    if (next !== null) {
+      result = {
+        ...next.world,
+        carryById: {
+          ...next.world.carryById,
+          [colonistId]: { itemKind: job.itemKind, amount: 1, freshness: next.freshness },
+        },
+      };
+      return setJob(result, colonistId, { ...job, progress: 0, unitsEaten: units });
+    }
+  }
+
+  events.push({
+    tick,
+    kind: 'mealEaten',
+    causeKey: 'food',
+    payload: { colonistId, itemKind: job.itemKind, units },
+  });
+  result = setJob(result, colonistId, null);
+  // AI-22: a critical-meal sleeper goes back to sleep, inheriting the interrupted sleep's emergency flag.
+  return job.resumeSleep
+    ? startSleepJob(result, colonistId, config, job.resumeSleepEmergency)
+    : result;
+}
+
+/** WLD-107 / NDS-11 / AI-21: sleep until rest 100, or leave an emergency sleep early. */
+export function sleepWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'sleep' }>,
+  config: SimConfig,
+): WorldState {
+  const needs = world.needsById[colonistId];
+  if (needs === undefined) return cancelJob(world, colonistId);
+  if (shouldWake(needs, config.needs)) return cancelJob(world, colonistId);
+  if (job.emergency) {
+    const health = world.healthById[colonistId];
+    if (health !== undefined) {
+      const slot = getColonistScheduleSlot(world, colonistId, config);
+      if (
+        shouldEndEmergencySleep(
+          { rest: needs.rest, exhaustion: health.exhaustion, slot },
+          config.ai,
+        )
+      ) {
+        return cancelJob(world, colonistId);
+      }
+    }
+  }
+  return world;
+}
+
+/** WLD-109 / FOOD-34/36: cook progress, then hygiene roll -> product drop + bill done, or failure. */
+export function cookWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'cook' }>,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  const building = world.map.buildingsById[job.buildingId];
+  const health = world.healthById[colonistId];
+  const skills = world.skillsById[colonistId];
+  if (building === undefined || health === undefined || skills === undefined) {
+    return cancelJob(world, colonistId);
+  }
+
+  const speed = getWorkSpeedWithModifiers(
+    skills[config.work.cooking.skill],
+    getCapacities(health, config.health),
+    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+    config.work,
+  );
+  const trained = trainSkill(world, colonistId, config.work.cooking.skill, config);
+  const workDone = job.workDone + speed;
+  if (workDone < config.food.recipes[job.recipe].workTicks) {
+    return setJob(trained, colonistId, { ...job, workDone });
+  }
+
+  const completion = resolveCook(trained, job.buildingId, job.recipe, config);
+  if (completion === null) return cancelJob(trained, colonistId);
+  let result = trained;
+  if (completion.rng !== trained.rng.food) {
+    result = { ...result, rng: { ...result.rng, food: completion.rng } };
+  }
+  result = releaseReservation(result, job.reservedKey);
+  result = setJob(result, colonistId, null);
+
+  if (completion.failed) {
+    events.push({
+      tick,
+      kind: 'cookingFailed',
+      causeKey: 'food',
+      payload: { buildingId: job.buildingId, recipe: job.recipe, colonistId },
+    });
+    return result;
+  }
+
+  const colonistTile = tileOf(result, colonistId);
+  result = dropItem(
+    result,
+    completion.product,
+    completion.amount,
+    colonistTile,
+    initialFreshness(completion.product, config.item),
+  );
+  const key = String(job.buildingId);
+  const bills = result.billsByBuildingId[key] ?? [];
+  const updated = bills.map((bill) =>
+    bill.id === job.billId ? { ...bill, done: bill.done + 1 } : bill,
+  );
+  result = { ...result, billsByBuildingId: { ...result.billsByBuildingId, [key]: updated } };
+  const pos = toTilePos(result.map.width, colonistTile);
+  events.push({
+    tick,
+    kind: 'mealCooked',
+    causeKey: 'food',
+    payload: {
+      buildingId: job.buildingId,
+      recipe: job.recipe,
+      product: completion.product,
+      amount: completion.amount,
+      x: pos.x,
+      y: pos.y,
+      colonistId,
+    },
+  });
+  return result;
+}

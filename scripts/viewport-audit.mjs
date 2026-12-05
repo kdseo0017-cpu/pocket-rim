@@ -25,7 +25,8 @@
  *   3) visible text characters inside field HUD buttons, digits excluded (badges) — must be 0, except the
  *      label exception [data-hud-label="hero"] (UX-08 / ARCH-15: at most 1 element, text exactly 전투준비 or
  *      소집해제, <= 4 characters; P0 has none); status text of [data-hud="field"] groups may only contain
- *      digits, whitespace and the number signs : / + - .
+ *      digits, whitespace and the number signs : / + - . — except the date-clock token `Day N · HH:MM`
+ *      (AI-43 / WLD-16 fixed notation, W2-3), which is removed whole before counting
  *   4) text overflow: elements in the field HUD / opened sheets whose content overflows their box, or HUD boxes
  *      leaving the viewport — must be 0
  *   5) safe area (notch mode): every field HUD box and every interactive element of an opened sheet / hub lies
@@ -77,6 +78,8 @@ const MAX_RATIO = 0.2;
 const NOTCH = { top: 0, right: 59, bottom: 21, left: 59 };
 const TOP_BAND_MAX = 52;
 const HERO_LABELS = ['전투준비', '소집해제'];
+/** AI-43 / WLD-16: the top-left date-clock `Day N · HH:MM` is the one allowed lettered status token (W2-3). */
+const STATUS_DAY_CLOCK = String.raw`Day\s+\d+\s+·\s+\d{2}:\d{2}`;
 const LONG_PRESS_MS = 450;
 const DOUBLE_TAP_MS = 300;
 
@@ -85,7 +88,7 @@ const DOUBLE_TAP_MS = 300;
 // ---------------------------------------------------------------------------
 
 function measure(args) {
-  const { insets, heroLabels, topBandMax, minTarget, rosterMinWidth } = args;
+  const { insets, heroLabels, topBandMax, minTarget, rosterMinWidth, statusDayClock } = args;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const visible = (el) => el.getClientRects().length > 0;
@@ -133,7 +136,9 @@ function measure(args) {
     .map((g) => {
       const clone = g.cloneNode(true);
       for (const b of clone.querySelectorAll('[data-hud-button], .tooltip')) b.remove();
-      return (clone.textContent ?? '').replace(/[\d\s:/+\-.]/g, '');
+      return (clone.textContent ?? '')
+        .replace(new RegExp(statusDayClock, 'g'), '')
+        .replace(/[\d\s:/+\-.]/g, '');
     })
     .join('');
 
@@ -408,6 +413,7 @@ async function measureStates(browser, vp, insets, scale) {
       const m = await page.evaluate(measure, {
         insets: insets ?? zero,
         heroLabels: HERO_LABELS,
+        statusDayClock: STATUS_DAY_CLOCK,
         topBandMax: TOP_BAND_MAX,
         minTarget: MIN_TARGET,
         rosterMinWidth: ROSTER_MIN_WIDTH,

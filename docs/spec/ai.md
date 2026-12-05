@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `AI` ([`README.md`](README.md) §3 등록) |
-| 상태 | **초안 (2주차 W2-3 `1A`, 2026-12-04)** — 디렉터 기획 확정안(`origin/w2-3-1a-prep` `59b0999`: `/grill-me` Q1~Q4·밸런스 시뮬레이션)을 Claude가 현행 코드(`src/sim/world/`·`src/sim/needs/`·`src/ui/hub/`)와 대조해 정식 명세로 옮겼다. 대조 중 찾은 경계 조건 3건은 디렉터가 결정했고(2026-12-04: 상한 레벨 XP **상한 버퍼** · 오락 슬롯 **이중 문턱 85/90** · 비상 위급 수면 탈출 **탈진 < 0.85 추가**), 나머지 보완은 `해석(W2-3)`으로 표시했다. 계약·설정·테스트는 `1B`(2026-12-05 완료 — §9 매핑), 구현은 2단계 |
+| 상태 | **초안 (2주차 W2-3 `1A`, 2026-12-04 · 구현 2026-12-05 #21)** — 디렉터 기획 확정안(`origin/w2-3-1a-prep` `59b0999`: `/grill-me` Q1~Q4·밸런스 시뮬레이션)을 Claude가 현행 코드(`src/sim/world/`·`src/sim/needs/`·`src/ui/hub/`)와 대조해 정식 명세로 옮겼다. 대조 중 찾은 경계 조건 3건은 디렉터가 결정했고(2026-12-04: 상한 레벨 XP **상한 버퍼** · 오락 슬롯 **이중 문턱 85/90** · 비상 위급 수면 탈출 **탈진 < 0.85 추가**), 나머지 보완은 `해석(W2-3)`으로 표시했다. 계약·설정·테스트는 `1B`(2026-12-05 완료 — §9 매핑), 구현은 2단계(2026-12-05 완료, #21 — §9 전 항목 ✅, `AI-35`만 예약) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-1(7대 스킬·열정), Block 2-5(작업 11종·우선순위 1~4·일과표 24시간), Block 5-10(관리 메뉴) |
 | 코드 | 신규 `src/sim/ai/` (계약 `types.ts`, 테스트 `ai.test.ts` — 일과 슬롯·욕구 계층 판정·직업/스킬/재능 생성·XP/감쇠 순수 함수), 설정 신규 `src/data/aiConfig.ts` + `src/data/workConfig.ts`(13칸 속도 표), 월드 연동 `src/sim/world/`(`create.ts`·`jobs.ts`·`actions.ts`·`commands.ts`·`step.ts`·`save.ts`), UI `src/ui/hub/`(`P1a-05`) |
 | 관련 미결 질문 | 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(2026-12-04 최종안 v3 + 상한 버퍼), [`OQ-105`](OPEN_QUESTIONS.md#oq-105)(`0..12` 13칸), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(소방 열 숨김), [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(4프리셋 시간 배치) / ⏳ 3주차: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(비상령 `ORD-10`의 정착민별 일과 연동) |
@@ -80,25 +80,25 @@
   | `emergencyWork` | 비상 | `01~04` (4h) | 없음 | `05~00` (20h) | 없음 |
 
   - 기본 프리셋 `[F standard]`(`aiConfig.defaultPreset`). `emergencyWork` ID는 비상령 `ORD-10`의 `ordersConfig.emergencyWork.presetId`와 같아야 한다(config 스펙 테스트로 고정).
-  - 출처: `OQ-113`(2026-11-30 3종 → W2-2 2026-12-03 4종 확장), 디렉터 확정(2026-12-04 시간 배치) · 상태: 미구현
+  - 출처: `OQ-113`(2026-11-30 3종 → W2-2 2026-12-03 4종 확장), 디렉터 확정(2026-12-04 시간 배치) · 상태: 구현 (W2-3 #21)
 - **`AI-02` 현재 슬롯** — 실효 프리셋 = `schedulePresetById[id] ?? aiConfig.defaultPreset`. 현재 슬롯 = `presets[실효 프리셋][getGameTime(tick).hour]`. `tick`은 지금 시뮬레이션하는 틱(`WLD-17`과 같은 기준).
-  - 출처: `WLD-16`, `ARCH-04` · 상태: 미구현
+  - 출처: `WLD-16`, `ARCH-04` · 상태: 구현 (W2-3 #21)
 - **`AI-03` 수면 슬롯** — 슬롯이 `sleep`이고 `rest < sleepSlotStartBelow [T 75]`이면 일반 수면(`normalSleep`, 2-3)이 켜진다(`rest ≤ 25` 조건과 OR). 잠든 뒤에는 `100%` 완충 잠금(`AI-21`)을 따른다.
-  - 출처: 디렉터 확정(2026-12-04 `/grill-me` Q2) · 상태: 미구현
+  - 출처: 디렉터 확정(2026-12-04 `/grill-me` Q2) · 상태: 구현 (W2-3 #21)
 - **`AI-04` 작업 슬롯** — 슬롯이 `work`이면 일반 수면(`normalSleep`)을 **켜지 않는다**(`rest ≤ 25`여도). 위급 수면(`criticalSleep`)과 식사 3계층은 억제하지 않는다. 이미 시작한 수면 작업은 취소하지 않는다(`AI-25` — 3층은 비선점).
-  - 출처: 디렉터 확정(Q2), `해석(W2-3)`(진행 중 수면 유지) · 상태: 미구현
+  - 출처: 디렉터 확정(Q2), `해석(W2-3)`(진행 중 수면 유지) · 상태: 구현 (W2-3 #21)
 - **`AI-05` 오락 슬롯 (이중 문턱)** — 오락 세부는 4주차라, 슬롯이 `recreation`이고 `recreation < recreationSlotResumeAtOrAbove [T 90]`이면 오락 휴식(`recreationRest`, 2-4)이 켜진다: **새 일 작업을 받지 않고 쉰다**(작업 `null` → 활동 `idle` → `NDS-04` rest 단계: 허기 소모 ×0.70, 오락 `+2/h` — `NDS-13`). **진행 중인 일 작업은 `recreation < recreationSlotPreemptBelow [T 85]`일 때만** 소프트 선점(`AI-23`)한다 — `85 ≤ recreation < 90`이면 하던 일은 계속하고, 끝난 뒤 새 일은 받지 않는다. `recreation ≥ 90`이면 자유 슬롯처럼 일한다.
   - 이중 문턱 이유: 배정선과 선점선이 같으면(90) 오락 90 부근에서 "쉼 → 90 도달 → 일 배정 → 일하며 89.99 → 다음 틱 취소"가 1~2틱마다 반복된다(제자리 떨림·예약 반복). 85~90 띠에서는 일하는 쪽은 일을, 쉬는 쪽은 쉼을 유지한다(일 약 2.4h ↔ 휴식 약 2.5h 주기). 슬롯 시작 시 오락이 낮으면(보통 70대) 원래대로 즉시 선점한다.
-  - 출처: 디렉터 확정(Q2), 2주차 절단선, **디렉터 결정 2026-12-04(1A 검수 질문 — 이중 문턱 85/90)** · 상태: 미구현
+  - 출처: 디렉터 확정(Q2), 2주차 절단선, **디렉터 결정 2026-12-04(1A 검수 질문 — 이중 문턱 85/90)** · 상태: 구현 (W2-3 #21)
 - 자유 슬롯(`anything`)에는 슬롯 고유 규칙이 없다(식사 3계층 · 위급 수면 · `rest ≤ 25` 일반 수면 · 3층 일).
 
 ### 4-2. 명령 (`AI-10`·`11`, `WLD-12` 확장)
 
 - **`AI-10` 작업 우선순위 (`setWorkPriority`)** — `{ type: 'setWorkPriority', colonistId, workType, priority }`. 거부 순서: `unknownColonist`(`colonistIds`에 없음) → `invalidWorkType`(`WORK_TYPE_IDS`에 없음) → `invalidPriority`(정수 `0..4`가 아님 — 범위는 `workConfig.priorityRange`). 성공 시 `workPrioritiesById[id][workType] = priority`(같은 값이면 같은 월드 객체).
   - **즉시 반영:** `priority = 0`이고 그 정착민의 현재 작업의 **작업 열**(`getJobWorkType` — `harvest` = `designationWork[지정 종류].workType`, `build`·`deliver`·`repair` = `construction`, `haul`·`unload`·`refuel` = `hauling`, `sow`·`harvestCrop` = `growing`, `cook` = `cooking`; `eat`·`sleep`·`move`는 열 없음)이 `workType`과 같으면 같은 1단계에서 `cancelJob`(`WLD-51`)한다(들고 있던 것은 바닥에, 보호 단계도 예외 없음 — 플레이어 명령).
-  - 출처: `GDD §2-5`, `ARCH-08`·`12`, 디렉터 확정(2026-12-04), `해석(W2-3)`(같은 값 무변경·작업 열 대응표) · 상태: 미구현
+  - 출처: `GDD §2-5`, `ARCH-08`·`12`, 디렉터 확정(2026-12-04), `해석(W2-3)`(같은 값 무변경·작업 열 대응표) · 상태: 구현 (W2-3 #21)
 - **`AI-11` 일과 프리셋 (`setSchedulePreset`)** — `{ type: 'setSchedulePreset', colonistId, preset }`. 거부 순서: `unknownColonist` → `invalidSchedulePreset`(`SCHEDULE_PRESET_IDS`에 없음). 성공 시 `schedulePresetById[id] = preset`(같은 값이면 같은 월드 객체). 진행 중 작업은 건드리지 않는다(다음 틱 판정부터 새 슬롯). 2주차는 프리셋 4종 1탭 전환만, 24칸 개별 편집은 4주차 이후.
-  - 출처: `OQ-113`, 디렉터 확정(Q3), `해석(W2-3)`(진행 중 작업 유지) · 상태: 미구현
+  - 출처: `OQ-113`, 디렉터 확정(Q3), `해석(W2-3)`(진행 중 작업 유지) · 상태: 구현 (W2-3 #21)
 
 ### 4-3. 욕구 선점 계층 (`WLD-110` 개정 + 보정 3건, `AI-20`~`25`)
 
@@ -120,14 +120,14 @@
   - 식사 계층(`1-2`·`2-1`·`2-2`)은 **음식이 있어야**(`WLD-106` 식사 계획이 `null` 아님) 성립한다. 없으면 `AI-24`.
   - 경계: `hunger = 0`·`rest = 0`은 클램프 하한과의 정확한 일치(`NDS-02`·`11`), `≥`·`<`·`≤`는 표 그대로.
   - 판정 함수 `getNeedLayers`(`src/sim/ai`)는 켜진 계층 키를 **높은 순서**로 모두 돌려준다(음식 판정 없음). 월드가 `AI-25` 절차로 적용한다.
-  - 출처: 디렉터 W2-3 확정(`WLD-110` 개정안 + 보정 3건, `/grill-me` Q2), `해석(W2-3)`(`식사 가능` 정의 · 계층 키 · 판정/적용 분리) · 상태: 미구현
+  - 출처: 디렉터 W2-3 확정(`WLD-110` 개정안 + 보정 3건, `/grill-me` Q2), `해석(W2-3)`(`식사 가능` 정의 · 계층 키 · 판정/적용 분리) · 상태: 구현 (W2-3 #21)
 - **`AI-21` 수면 `100%` 완충 잠금 · 비상 위급 수면 탈출** — 수면 작업이 `sleep` 단계(잠듦)에 들어가면 `rest ≥ needs.rest.wakeAtOrAbove [F 100]`(`shouldWake`, `NDS-11`)까지 잔다. 깨우는 것은 `0층`·(`1-1`)·`1-2`뿐이다.
   - **`emergency` 표시:** 수면 작업을 시작한 계층이 `criticalSleep`이고 그때 실효 프리셋이 `emergencyWork`이면 `emergency = true`, 그 밖(일반 수면·다른 프리셋)은 `false`. 시작 뒤 프리셋이 바뀌어도 표시는 그대로다.
   - **탈출:** `emergency = true`인 수면은 ④단계 수면 진행에서 현재 슬롯이 `sleep`이 **아니고** `rest ≥ emergencyWakeRestAtOrAbove [F 25]` **AND `exhaustion < emergencyExhaustionAtOrAbove [F 0.85]`**이면 끝난다(침대 예약 해제, 다음 틱부터 일). 현재 슬롯이 `sleep`이면 `100`까지 잔다.
   - 탈진 조건 이유: 깬 순간 탈진이 아직 `≥ 0.85`면 다음 틱 `criticalSleep`이 다시 켜져 "잠듦 → 즉시 기상"이 진동한다. 현재 수치에서는 휴식 `0 → 25` 동안(침대 2h · 바닥 약 2.9h) 탈진이 `−1/12`h로 0.17 이상 줄어 `rest ≥ 25`이면 항상 성립한다 — 동작은 바뀌지 않고, 튜닝(`NDS-11`·`43`) 변경 시의 진동만 막는다.
-  - 출처: 디렉터 W2-3 확정(`WLD-110` 개정안), **디렉터 결정 2026-12-04(1A 검수 질문 — 탈진 < 0.85 추가)**, `해석(W2-3)`(표시 시점·프리셋 변경 시 유지·판정 위치 ④단계) · 상태: 미구현
+  - 출처: 디렉터 W2-3 확정(`WLD-110` 개정안), **디렉터 결정 2026-12-04(1A 검수 질문 — 탈진 < 0.85 추가)**, `해석(W2-3)`(표시 시점·프리셋 변경 시 유지·판정 위치 ④단계) · 상태: 구현 (W2-3 #21)
 - **`AI-22` 보정 ② 치명 식사 기상 (전 정책)** — 잠든 정착민(`sleep` 작업 `sleep` 단계)에게 `criticalMeal`이 켜지고 음식이 있으면 **특식·정량·절식 모두** 수면을 끝내고(`cancelJob` — 침대 예약 해제) 식사한다. 절식은 마지막 식사 시작 후 `23h`(`NDS-22`)가 지나야 한다(`식사 가능`). 식사를 마치면 수면으로 돌아간다(`EatJob.resumeSleep = true`, `WLD-106`) — 다시 시작하는 수면의 `emergency`는 깨우기 전 수면의 값(`resumeSleepEmergency`)을 물려받는다. `2-1`·`2-2`는 잠든 정착민을 깨우지 않는다. **`NDS-24`(절식·허기 0만 기상)를 대체**한다(절식 허기 0은 `1-2`에 포함).
-  - 출처: 디렉터 W2-3 확정(보정 ②), `해석(W2-3)`(복귀 수면의 `emergency` 승계) · 상태: 미구현
+  - 출처: 디렉터 W2-3 확정(보정 ②), `해석(W2-3)`(복귀 수면의 `emergency` 승계) · 상태: 구현 (W2-3 #21)
 - **`AI-23` 보정 ① 소프트 선점 마무리 보호** — 소프트 계층(`2-2`·`2-3`·`2-4`)이 일 작업(3층)을 선점하려 할 때, 작업이 아래 **보호 단계**이면 중단하지 않고 그대로 둔다(그 틱 계층은 보류, 다음 틱에 다시 판정). 보호 단계에 들어선 작업은 끝날 때까지(완료 또는 다른 사유의 취소) 보호된다. 강제 계층(`1-2`·`1-3`·`2-1`)은 보호를 무시하고 즉시 `cancelJob`한다.
 
   | 작업 | 보호 단계 | 즉시 중단되는 단계 |
@@ -141,9 +141,9 @@
 
   - 그 밖의 일 작업(`harvest`·`build`·`sow`·`harvestCrop`, `W2-4` `research` 등)은 단계와 무관하게 즉시 `cancelJob`한다. `harvest`·`build`의 진척은 지정·청사진(`workDone`)에 남는다. `sow`·`harvestCrop`의 진척은 작업 안에 있어 취소 시 사라진다(최대 `farming.sowWorkTicks`/`harvestWorkTicks [T 75]` 작업량 — 손실이 작아 보호하지 않는다).
   - 판정 함수 `isSoftPreemptProtected({ kind, stage, fetched })`(`src/sim/ai`, 월드 타입 비참조).
-  - 출처: 디렉터 W2-3 확정(보정 ①), `해석(W2-3)`(보호 = 작업 종료까지 · 재배 진척 손실 명시 — 초안의 "진행도 보존" 서술을 코드 기준으로 정정) · 상태: 미구현
+  - 출처: 디렉터 W2-3 확정(보정 ①), `해석(W2-3)`(보호 = 작업 종료까지 · 재배 진척 손실 명시 — 초안의 "진행도 보존" 서술을 코드 기준으로 정정) · 상태: 구현 (W2-3 #21)
 - **`AI-24` 보정 ③ 식량 부재 순수 폴백** — 식사 계층에서 식사 계획(`WLD-106` `getEatPlan`, `chooseFood` 포함)이 `null`이거나 경로가 없으면, 그 계층을 건너뛰고 **같은 틱에** 다음 계층(`1-3`·`2-3`·`2-4`·`3층`)으로 내려간다. 재평가 캐시·쿨다운·"음식 없음" 기록을 저장하지 않고 매 틱 다시 판정한다. 같은 틱 안에서 식사 3계층은 식사 계획 1회 계산을 공유해도 된다(틱을 넘기지 않음).
-  - 출처: 디렉터 W2-3 확정(보정 ③), `ARCH-03` · 상태: 미구현 (현행 `preemptForNeeds`도 캐시 없이 폴백한다 — 계약으로 고정)
+  - 출처: 디렉터 W2-3 확정(보정 ③), `ARCH-03` · 상태: 구현 (W2-3 #21) (현행 `preemptForNeeds`도 캐시 없이 폴백한다 — 계약으로 고정)
 - **`AI-25` 계층 적용 절차** — 정착민마다(`colonistIds` 순, 앞 정착민의 결과·예약을 본다):
   1. 활동 불가(쓰러짐·사망)는 건너뛴다(`0층`은 `WLD-61`이 이미 해제).
   2. 현재 작업이 `move`(플레이어 명령) 또는 `eat`(식사 중)이면 손대지 않는다(`WLD-110` 유지 — 직접 명령 우선, 식사는 끝까지).
@@ -155,7 +155,7 @@
      - `T`가 없으면 아무것도 하지 않는다.
   5. `T` 시작: 식사 → `WLD-106` 식사 작업(`resumeSleep = false`), 수면 → `WLD-107` 수면 작업(`emergency`는 `AI-21`), 오락 휴식 → 작업 없이 둔다.
   6. 이번 틱 `T = recreationRest`인 정착민은 이어지는 3층 배정(`WLD-43`)에서 제외한다(빈손으로 쉰다).
-  - 출처: 디렉터 W2-3 확정(계층 표·강도), `WLD-110`(이동·식사 비선점), 디렉터 결정 2026-12-04(오락 이중 문턱), `해석(W2-3)`(수면 이동의 계층·오락 휴식 = 배정 제외·적용 순서) · 상태: 미구현
+  - 출처: 디렉터 W2-3 확정(계층 표·강도), `WLD-110`(이동·식사 비선점), 디렉터 결정 2026-12-04(오락 이중 문턱), `해석(W2-3)`(수면 이동의 계층·오락 휴식 = 배정 제외·적용 순서) · 상태: 구현 (W2-3 #21)
 
 ### 4-4. 스킬 `0..12` · 재능 3단 · 8버킷 직업 생성 · XP/상한 버퍼/감쇠 (`OQ-104` 최종안 · `AI-30`~`35`)
 
@@ -169,7 +169,7 @@
 
   - 레벨 범위 `0..maxLevel [F 12]`. 작업 속도 표(`WLD-46`, `workConfig.skillSpeedByLevel`)를 13칸 `0..12`로 늘린다: `0.20 + 0.16 × L`(0: 0.20 · 5: 1.00 · 9: 1.64 · 10: 1.80 · 11: 1.96 · 12: 2.12).
   - **1막 스킬 허들 원칙:** 1막 필수 설비·제작의 `skillHurdle`은 6레벨 이하(7 이상은 선택 고급품 전용). 현재 등록 허들은 모두 0.
-  - 출처: 디렉터 `OQ-104` 최종안(v3, 2026-12-04), `OQ-105`(13칸 연장) · 상태: 미구현
+  - 출처: 디렉터 `OQ-104` 최종안(v3, 2026-12-04), `OQ-105`(13칸 연장) · 상태: 구현 (W2-3 #21)
 - **`AI-31` 1단계 — 8버킷 직업 · 초기 스킬 레벨** — `generateColonistProfile(rng, config)`. 시작 정착민은 `mapGen` 스트림(`generateMap` 직후, `c1, c2, c3` 순), 합류 정착민은 `storyteller` 스트림(합류 이벤트는 4주차 — `W2-3`은 함수 계약만). 시작 3명 사이의 인위적 분산 보정은 없다.
   - **8버킷** (가중치 `[T 10]` 동일 — 각 12.5%, 7대 스킬 완전 대칭: 스킬마다 주력 1곳·보조 1곳):
 
@@ -188,7 +188,7 @@
   - **나이:** `[R 21~48 · 정수 균등 · 같은 스트림 · 생성 시 1회]` 플레이버(노쇠 없음).
   - **추첨 순서 (정착민 1명):** ① 버킷 가중 추첨(`OCCUPATION_BUCKET_IDS` = 위 표 순서) ② 직업명 키 `nextInt(0, 키 수 − 1)` ③ 나이 `nextInt(21, 48)` ④ 스킬 — 일반: 주력 `nextInt(4, 6)` → 보조 `nextInt(2, 4)` → 나머지 `SKILL_IDS` 순 / 원석형: 주력 스킬 `nextInt(0, 6)`(`SKILL_IDS` 인덱스) → 주력 레벨 `nextInt(1, 2)` → 나머지 `SKILL_IDS` 순 ⑤ 재능(`AI-32`). 버킷 표 순서·키 순서가 추첨 결과를 정하므로 config 스펙 테스트로 고정한다.
   - **가중 추첨** `nextWeighted(rng, weights)`(`WLD-02` 확장): 1회 소비, `t = f × Σw`, 누적합이 `t`보다 커지는 첫 인덱스(가중치 0은 뽑히지 않음).
-  - 출처: 디렉터 `OQ-104` 최종안(v3), `해석(W2-3)`(추첨 순서·가중 추첨 정의·직업명 키 이름) · 상태: 미구현
+  - 출처: 디렉터 `OQ-104` 최종안(v3), `해석(W2-3)`(추첨 순서·가중 추첨 정의·직업명 키 이름) · 상태: 구현 (W2-3 #21)
 - **`AI-32` 2~3단계 — 재능 배정 · 천재 단점 슬롯**
   - **일반 7버킷:**
     1. **첫 재능 (1개 확정):** `level ≥ firstTalentMinLevel [T 2]`인 스킬을 레벨 내림차순으로 세워 위에서 `2`개를 뽑는다(경계 레벨에 동률이 남은 자리보다 많으면 동률 목록(`SKILL_IDS` 순)에서 `nextInt`로 1개씩 비복원 추첨, 아니면 추첨 없음). 뽑힌 2개(`SKILL_IDS` 순)에서 **`level²` 가중 추첨**으로 1개를 고른 뒤 `nextChance(geniusChance [T 0.08])`이면 `genius`, 아니면 `passion`. (주력 4~6·보조 2~4라 후보는 항상 2개 이상.)
@@ -201,42 +201,42 @@
     4. **단점 슬롯:** `✨✨`(이중 천재)만 `'pending_genius_flaw'`, 단일 천재·비천재는 `null`(초반 체급 약세를 단점 1개로 상쇄 — 디렉터 v3).
   - `W2-3`에서 `flawTraitId`는 시뮬레이션 수치에 영향이 없다(표시만).
   - 참고 분포(Claude 몬테카를로 20만 명, 2026-12-04): 재능 1개 37.9% · 2개 51.7% · 3개 9.4% · 4개 이상 1.0%, 천재 보유 11.5%, 단점 슬롯 7.7%.
-  - 출처: 디렉터 `OQ-104` 최종안(v3), `해석(W2-3)`(동률·추첨 소비 규칙) · 상태: 미구현
+  - 출처: 디렉터 `OQ-104` 최종안(v3), `해석(W2-3)`(동률·추첨 소비 규칙) · 상태: 구현 (W2-3 #21)
 - **`AI-33` XP 적립 · 레벨업 · 상한 버퍼** — 스킬을 쓰는 작업의 `work` 단계 진척 1회(`WLD-45` ③)마다 — `harvest`(`designationWork[지정].skill`) · `build`·`repair`(`construction`) · `sow`·`harvestCrop`(`growing.skill` = plants) · `cook`(`cooking`) — 그 스킬에:
   - `gain = baseXpPerHour [T 100] / ticksPerGameHour × xpMultiplier[재능]`(작업 속도와 무관). 스킬 없는 작업(`haul`·`unload`·`deliver`·`refuel`)과 `eat`·`sleep`·`move`는 적립하지 않는다.
   - 그 스킬을 `workedSkillsById[id]`에 넣는다(이미 있으면 그대로, `SKILL_IDS` 순 유지).
   - **상한 미만:** `xp += gain`; `level < cap`이고 `xp ≥ xpToNext[level]`인 동안 `xp −= xpToNext[level]`, `level += 1`.
   - **상한 버퍼 (디렉터 2026-12-04):** 상한 레벨(`cap[재능]`)에서도 XP를 계속 쌓되 `capBuffer = xpToNext[cap − 1]`까지만 보관한다(`xp = min(xp + gain, capBuffer)`; 상한에 막 올라선 틱의 나머지도 같은 상한으로 자른다). 일반 6 = 16,000 · 열정 9 = 27,000 · 천재 12 = 68,000. 상한을 넘는 레벨은 생기지 않는다(생겨도 상한으로 취급 — 방어).
   - **필요 XP 표** `aiConfig.skill.xpToNext [T]` (인덱스 `L` = `L → L+1`): `[1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000]`(초반 15일 튜토리얼 · 70~100일 2막 완주 페이싱).
-  - 출처: 디렉터 `OQ-104` 최종안(v3) + 상한 버퍼 결정(2026-12-04, 1A 검수 질문), `해석(W2-3)`(적립 시점 = 진척 1회·대상 작업 표) · 상태: 미구현
+  - 출처: 디렉터 `OQ-104` 최종안(v3) + 상한 버퍼 결정(2026-12-04, 1A 검수 질문), `해석(W2-3)`(적립 시점 = 진척 1회·대상 작업 표) · 상태: 구현 (W2-3 #21)
 - **`AI-34` 매시 감쇠** — `needsMood` 버킷 틱(`WLD-17`)의 ⑤단계(건강 평가 `WLD-61` 뒤)에서 사망하지 않은 정착민마다 `SKILL_IDS` 순으로:
   - **면제:** ① 재능에 감쇠가 없음(`none`) ② 그 스킬이 `workedSkillsById[id]`에 있음(직전 버킷 이후 1틱 이상 작업) ③ `level < decay.fromLevel`(`passion` 8 · `genius` 10).
   - **감쇠:** `xp −= decay.xpPerHour`(`passion` 30 · `genius` 60). `xp < 0`이면 `level −= 1`, 그리고 새 레벨이 `fromLevel` 미만이면 **`xp = ⌊xpToNext[level] × decayFloorRatio [F 0.9]⌋`**(7레벨 19,800 · 9레벨 29,700에서 정지 — 이후 면제 ③), 아니면 `xp = max(0, xpToNext[level] + xp)`(연속 차감, 예: 열정 9 → 8. `max(0, …)`는 튜닝 방어 — 한 버킷에 최대 1레벨만 내려간다).
   - 그다음 모든 정착민(`colonistIds`)의 `workedSkillsById[id]`를 `[]`로 비운다(이미 비어 있으면 같은 배열).
-  - 출처: 디렉터 `OQ-104` 최종안(v3: −30/−60 XP/h, 초안 §1의 −15/−40은 구판 표기라 폐기), `해석(W2-3)`(⑤단계 위치·사망자 제외) · 상태: 미구현
+  - 출처: 디렉터 `OQ-104` 최종안(v3: −30/−60 XP/h, 초안 §1의 −15/−40은 구판 표기라 폐기), `해석(W2-3)`(⑤단계 위치·사망자 제외) · 상태: 구현 (W2-3 #21)
 - **`AI-35` 시작 리롤 (후속 소형 UI PR 예약 규약)** — `3명 일괄 리롤` + 팀 전체 최대 1명 잠금 + 횟수 무제한, 모든 재능(`★`·`✨`·`✨✨`)과 단점 슬롯을 시작 화면에 즉시 공개(숨김 각성 없음). 리롤은 `generateMap` 뒤 `mapGen` 스트림을 이어서 소비하므로 맵은 바뀌지 않는다.
   - 출처: 디렉터 `OQ-104` 최종안 + 2026-12-04 분리 결정 · 상태: 예약 (후속 PR)
 
 ### 4-5. 관리 허브 · HUD (`P1a-05` · `UX-02` · `AI-40`~`44`)
 
 - **`AI-40` 허브 탭** — `≡` 관리 허브(`UX-13`) 최상위 탭을 **`정착민` · `물자` · `시스템`** 3개로 늘린다(연구·생산은 `W2-4`, 연대기는 `P1c`). 서브페이지: 정착민 `[개인 · 작업 · 일과]`, 물자 `[재고]`, 시스템 `[저장 · 개발자]`. 열면 자동 일시정지, 닫으면 직전 배속·일시정지 복귀(`P0-01` 동작 유지). **마지막 탭·서브페이지를 세션 동안 기억**하고, 처음 열 때는 `정착민 › 개인`. 모든 라벨 4자 이하.
-  - 출처: `UX-13`·`UX-14`, `P1a-05`, `해석(W2-3)`(첫 탭 · 세션 기억) · 상태: 미구현
+  - 출처: `UX-13`·`UX-14`, `P1a-05`, `해석(W2-3)`(첫 탭 · 세션 기억) · 상태: 구현 (W2-3 #21)
 - **`AI-41` 정착민 › 개인 · 작업**
   - **개인:** 정착민 1명 상세(위쪽 정착민 칩 행에서 선택, 기본 = 필드에서 선택된 정착민, 없으면 첫 생존 정착민) — 직업명·나이(구 세이브 `null`은 `—`), 현재 활동, 욕구 3종·영양실조/탈진(`colonistNeedsModel` 재사용), 건강 요약, 식사 정책 3버튼(`setFoodPolicy`), 7대 스킬 행(레벨 `0..12` + 재능 아이콘 `★`/`✨` + XP 진행 바: 상한 미만 `xp / xpToNext[level]`, 상한이면 `MAX` + 버퍼 충전율 `xp / xpToNext[cap − 1]`), `flawTraitId ≠ null`이면 단점 예고 배지(툴팁 = 특성 도입 시 공개).
   - **작업:** 행 = 생존 정착민(`colonistIds` 순), 열 = `workTypeOrder`에서 `firefighting`을 뺀 10열(`OQ-111`: 환자·치료·조리·사냥·건설·원예·제작·운반·청소·연구).
     - **활성 열** = `workConfig`가 실제 작업을 연결한 작업 열(파생: `designationWork[*].workType` ∪ `construction` ∪ `hauling` ∪ `growing` ∪ `cooking` → `W2-3`은 조리·건설·원예·운반 4열). 셀 탭 = `setWorkPriority`로 `1 → 2 → 3 → 4 → 0 → 1` 순환(`0` = `—`), 셀 터치 판정 44px.
     - **잠금 열**(나머지 6열: 환자·치료·사냥·제작·청소·연구): 흐림 + 잠금 아이콘, 탭 무반응, 저장된 우선순위는 그대로 둔다.
-  - 출처: `GDD §2-5`, `OQ-111`, `P1a-05`, 디렉터 확정(Q4), `해석(W2-3)`(활성 열 파생 · 순환 순서 · XP 바 표시) · 상태: 미구현
+  - 출처: `GDD §2-5`, `OQ-111`, `P1a-05`, 디렉터 확정(Q4), `해석(W2-3)`(활성 열 파생 · 순환 순서 · XP 바 표시) · 상태: 구현 (W2-3 #21)
 - **`AI-42` 정착민 › 일과** — 생존 정착민마다 프리셋 4버튼 `[표준] [야간] [휴양] [비상]`(현재 = 눌림, 탭 = `setSchedulePreset`)과 24칸 색 타임라인(`00..23`, 슬롯 4색, 읽기 전용) + 현재 시각 표식(`getGameTime(tick).hour`).
-  - 출처: `OQ-113`, `P1a-05`, 디렉터 확정(Q3) · 상태: 미구현
+  - 출처: `OQ-113`, `P1a-05`, 디렉터 확정(Q3) · 상태: 구현 (W2-3 #21)
 - **`AI-43` 물자 › 재고 · `UX-02` 식량 지표 연결**
   - **재고:** 범주별(`원자재`·`식재료`·`조리식`·`보존식` = `ITEM_CATEGORIES` 순) 품목 행(`ITEM_KIND_IDS` 순) — 총량 = 창고 + 바닥 묶음(운반 중 제외), 창고/바닥 내역, 부패 품목은 개수 가중평균 신선도 %(창고 `storageFreshness`와 바닥 묶음), 위쪽에 `[식량 n일]`(`foodIndicator`와 같은 값). 총량 0인 품목은 숨긴다(원자재 4종은 항상 표시).
   - **`UX-02`:** 좌상단 `[식량 n일]` 탭 = `관리 허브 › 물자 › 재고` 직행(`W2-2`의 임시 구역 렌즈 토글을 교체). 길게 누르기(툴팁 + 구역 렌즈 미리보기)는 그대로. 구역 렌즈는 우상단 `[렌즈]`와 `[구역 ▸]` 도구 자동 점등으로 계속 쓴다.
-  - 출처: `UX-02`, `P1a-05`, 디렉터 확정(Q4), `해석(W2-3)`(총량 정의 · 0 숨김) · 상태: 미구현
+  - 출처: `UX-02`, `P1a-05`, 디렉터 확정(Q4), `해석(W2-3)`(총량 정의 · 0 숨김) · 상태: 구현 (W2-3 #21)
 - **`AI-44` W2-2 비차단 UI 정리 2건 · 달력 표기**
   - ① `src/ui/needsFood.ts` `zoneToolCommands`가 `VIEW_CONFIG`를 직접 import하지 않고 주입된 `view`를 쓴다. ② 구역 기본 설정(적치: 보통 우선순위·전체 프리셋 범주·거부 없음 / 재배: 벼) 생성을 `src/ui/selection.ts`와 `needsFood.ts`에서 단일 헬퍼로 합친다.
   - 좌상단 일시 지표는 `WLD-16` 확정 표기 **`Day N · HH:MM`** 한 덩어리로 보여 준다(문구 템플릿은 `ko.ts`, 기본 온대림 모드 — 월·연도·계절 표시 없음).
-  - 출처: `W2-2` 검수 이관(#19), 디렉터 확정(2026-12-04 `WLD-16`) · 상태: 미구현
+  - 출처: `W2-2` 검수 이관(#19), 디렉터 확정(2026-12-04 `WLD-16`) · 상태: 구현 (W2-3 #21)
 
 ### 4-6. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -369,37 +369,37 @@ firstTalentPick   ∝ L²                                                       
 
 ## 9. 수용 테스트 목록
 
-> `1B`(2026-12-05) 작성. `❌ RED (1단계)` = 계약·테스트만 있고 구현은 2단계(`src/sim/ai/ai.ts`·월드 연동·`src/ui/colonyHub.ts`). config 스펙 테스트와, W2-2와 같은 동작을 고정하는 일부 월드 테스트(이동·식사 비선점, 음식 부재 폴백, 절식 수면자 기상 등 7건)는 1단계에서 이미 통과한다.
+> `1B`(2026-12-05) 작성, 2단계(2026-12-05, #21) 구현으로 1단계 RED 121건이 모두 통과해 `✅ 커버`로 갱신했다(`npm test` 947/947). config 스펙 테스트와, W2-2와 같은 동작을 고정하는 일부 월드 테스트(이동·식사 비선점, 음식 부재 폴백, 절식 수면자 기상 등 7건)는 1단계부터 통과했다.
 
 | 규칙 ID | 테스트 (`파일` › `describe` › `it`) | 상태 |
 |---|---|---|
 | `AI` 수치 | `ai.test.ts` › `aiConfig spec (ai.md §6)` › 7건 (`[F] AI-01 default preset ...`, `[T] AI-01 preset time layout ...`, `[T] AI-03/05 slot thresholds ...`, `[F] AI-20/21 layer thresholds ...`, `[F] AI-30 skills 0..12 ...`, `[T] AI-31 eight buckets ...`, `[T] AI-31/32 generation numbers ...`) | ✅ 커버 (config) |
-| `계약` | `ai.test.ts` › `AI module surface (W2-3)` › `exports every AiApi function`, `id lists ...` | ❌ RED (1단계) / id 목록 ✅ |
+| `계약` | `ai.test.ts` › `AI module surface (W2-3)` › `exports every AiApi function`, `id lists ...` | ✅ 커버 |
 | `ARCH-01` (AI) | `arch.test.ts` › `static architecture checks` › `ARCH-01 (AI, W2-3): src/sim/ai imports only its own modules, sim/needs and sim/rng (never sim/world)` | ✅ 커버 |
 | `AI-01` | `ai.test.ts` › `aiConfig spec (ai.md §6)` › `[F] AI-01 default preset standard; ...`, `[T] AI-01 preset time layout (director 2026-12-04)` | ✅ 커버 (config) |
-| `AI-02` | `ai.test.ts` › `AI-02 getScheduleSlot` › 2건; `aiWorld.test.ts` › `AI-02 schedule preset and slot in the world` › 2건 | ❌ RED (1단계) |
-| `AI-03` | `ai.test.ts` › `AI-20 getNeedLayers` › `AI-03 sleep slot: 2-3 when rest < 75 (74.99 on, 75 off)`; `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › `AI-03 sleep slot: bedtime when rest < 75; rest 75 stays awake` | ❌ RED (1단계) |
-| `AI-04` | `ai.test.ts` › `AI-20 getNeedLayers` › `AI-04 work slot suppresses only 2-3 ...`; `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › `AI-04 work slot: rest <= 25 does not start a normal sleep ...`, `AI-04/25 a sleep travel started before the work slot keeps going after 07:00 ...` | ❌ RED (1단계) |
-| `AI-05` | `ai.test.ts` › `AI-20 getNeedLayers` › `AI-05 recreation slot: 2-4 recreationRest while recreation < 90 ...`; `aiWorld.test.ts` › `AI-05 recreation slot (resume 90 / pre-empt 85)` › 3건 | ❌ RED (1단계) |
-| `AI-10` | `commands.test.ts` › `AI-10 setWorkPriority` › 7건 (성공·같은 값 무변경·범위 전체/잠금 열/소방 수락·거부 순서·0 즉시 취소(수확·보호 운반)·다른 열 유지); `aiWorld.test.ts` › `AI-10 / AI-33 getJobWorkType · getJobSkill` › 2건 | ❌ RED (1단계) |
-| `AI-11` | `commands.test.ts` › `AI-11 setSchedulePreset` › 3건 (성공·같은 값·거부 순서·진행 작업 유지) | ❌ RED (1단계) |
-| `AI-20` | `ai.test.ts` › `AI-20 getNeedLayers` › 12건 (경계·전 계층 순서·순수성); `aiWorld.test.ts` › `AI-20/23/25 pre-emption of work jobs` › 5건 | ❌ RED (1단계) |
-| `AI-21` | `ai.test.ts` › `AI-21 shouldEndEmergencySleep` › 1건; `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › `AI-21 ...` 5건 (완충 잠금·비상 표시·비상 기상 경계·일반 수면 유지·프리셋 변경 시 표시 유지) | ❌ RED (1단계) |
-| `AI-22` | `aiWorld.test.ts` › `AI-22 critical meal wakes a sleeper (every policy)` › 5건; `needsFood.test.ts`(world) › `WLD-107 sleeping (NDS-11)` › `AI-22 (replaces NDS-24) a ration sleeper wakes at hunger 0 ...`, `AI-22 a standard sleeper also wakes at hunger 0 ...` | ❌ RED (1단계) (절식 회귀 1건은 W2-2 동작과 같아 통과) |
-| `AI-23` | `ai.test.ts` › `AI-23 isSoftPreemptProtected` › 2건; `aiWorld.test.ts` › `AI-23 a soft normal meal leaves a protected haul ...`, `AI-23 a soft normal meal cancels an unprotected harvest ...`, `AI-05/23 recreation 70 leaves a protected haul ...` | ❌ RED (1단계) |
-| `AI-24` | `aiWorld.test.ts` › `AI-24 no food: the meal layers fall through in the same tick ...`, `AI-22 / AI-24 no food: the sleeper keeps sleeping at hunger 0` | ⚠ 1단계 통과 (W2-2 폴백과 같은 동작 — 계약 고정) |
-| `AI-25` | `aiWorld.test.ts` › `AI-25 an eat job is never pre-empted ...; a move command is never pre-empted`, `AI-25 sleep travel: a higher meal layer cancels it; a lower one does not`, `AI-04/25 ...` | ❌ RED (1단계) |
-| `AI-30` | `ai.test.ts` › `AI-30/33 caps and work XP` › `AI-30 getSkillCap / AI-33 getSkillCapBuffer = xpToNext[cap - 1]`; `world.test.ts` › `config spec values` › `OQ-105 / AI-30 work speed table = 0.20 + 0.16 x level (13 entries, ...)` | ❌ RED (1단계) / 속도 표 ✅ |
-| `AI-31` | `ai.test.ts` › `AI-31/32 generateColonistProfile` › `AI-31/32 matches the documented draw order exactly (300 seeds, ...)`, `AI-31/32 invariants over 5,000 colonists`, `AI-31 generateColonistProfile is pure and deterministic`; `world.test.ts` › `WLD-20 world creation` › `WLD-20 (W2-3) map, then c1, c2, c3 each = generateColonistProfile on the same mapGen stream (AI-31/32)` | ❌ RED (1단계) |
-| `AI-32` | `ai.test.ts` › `AI-31/32 generateColonistProfile` › `AI-32 edge: a prodigy whose other six skills are all 0 ...`, `AI-32 edge: a general colonist with a tie at the candidate boundary ...`, `AI-32 distribution matches the director reference (20,000 colonists, ±1.5 pp)` | ❌ RED (1단계) (테스트 측 오라클은 참고 분포 재현 확인) |
-| `AI-33` | `ai.test.ts` › `AI-33 gainSkillXp` › 5건, `AI-30/33 caps and work XP` › `AI-33 getWorkTickXp ...`, `AI-33 addWorkedSkill` › 1건; `aiWorld.test.ts` › `AI-33 work XP in the world` › 3건 | ❌ RED (1단계) |
-| `AI-34` | `ai.test.ts` › `AI-34 decaySkillHour` › 7건 (면제·연속 차감·하락 정지·`max(0, …)` 방어); `aiWorld.test.ts` › `AI-34 hourly skill decay at the needsMood bucket` › 4건 | ❌ RED (1단계) |
+| `AI-02` | `ai.test.ts` › `AI-02 getScheduleSlot` › 2건; `aiWorld.test.ts` › `AI-02 schedule preset and slot in the world` › 2건 | ✅ 커버 |
+| `AI-03` | `ai.test.ts` › `AI-20 getNeedLayers` › `AI-03 sleep slot: 2-3 when rest < 75 (74.99 on, 75 off)`; `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › `AI-03 sleep slot: bedtime when rest < 75; rest 75 stays awake` | ✅ 커버 |
+| `AI-04` | `ai.test.ts` › `AI-20 getNeedLayers` › `AI-04 work slot suppresses only 2-3 ...`; `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › `AI-04 work slot: rest <= 25 does not start a normal sleep ...`, `AI-04/25 a sleep travel started before the work slot keeps going after 07:00 ...` | ✅ 커버 |
+| `AI-05` | `ai.test.ts` › `AI-20 getNeedLayers` › `AI-05 recreation slot: 2-4 recreationRest while recreation < 90 ...`; `aiWorld.test.ts` › `AI-05 recreation slot (resume 90 / pre-empt 85)` › 3건 | ✅ 커버 |
+| `AI-10` | `commands.test.ts` › `AI-10 setWorkPriority` › 7건 (성공·같은 값 무변경·범위 전체/잠금 열/소방 수락·거부 순서·0 즉시 취소(수확·보호 운반)·다른 열 유지); `aiWorld.test.ts` › `AI-10 / AI-33 getJobWorkType · getJobSkill` › 2건 | ✅ 커버 |
+| `AI-11` | `commands.test.ts` › `AI-11 setSchedulePreset` › 3건 (성공·같은 값·거부 순서·진행 작업 유지) | ✅ 커버 |
+| `AI-20` | `ai.test.ts` › `AI-20 getNeedLayers` › 12건 (경계·전 계층 순서·순수성); `aiWorld.test.ts` › `AI-20/23/25 pre-emption of work jobs` › 5건 | ✅ 커버 |
+| `AI-21` | `ai.test.ts` › `AI-21 shouldEndEmergencySleep` › 1건; `aiWorld.test.ts` › `AI-03/04/21 sleep and the schedule` › `AI-21 ...` 5건 (완충 잠금·비상 표시·비상 기상 경계·일반 수면 유지·프리셋 변경 시 표시 유지) | ✅ 커버 |
+| `AI-22` | `aiWorld.test.ts` › `AI-22 critical meal wakes a sleeper (every policy)` › 5건; `needsFood.test.ts`(world) › `WLD-107 sleeping (NDS-11)` › `AI-22 (replaces NDS-24) a ration sleeper wakes at hunger 0 ...`, `AI-22 a standard sleeper also wakes at hunger 0 ...` | ✅ 커버 |
+| `AI-23` | `ai.test.ts` › `AI-23 isSoftPreemptProtected` › 2건; `aiWorld.test.ts` › `AI-23 a soft normal meal leaves a protected haul ...`, `AI-23 a soft normal meal cancels an unprotected harvest ...`, `AI-05/23 recreation 70 leaves a protected haul ...` | ✅ 커버 |
+| `AI-24` | `aiWorld.test.ts` › `AI-24 no food: the meal layers fall through in the same tick ...`, `AI-22 / AI-24 no food: the sleeper keeps sleeping at hunger 0` | ✅ 커버 (경로 없음 판정 = `beginEat` 드라이런, 틱당 1회) |
+| `AI-25` | `aiWorld.test.ts` › `AI-25 an eat job is never pre-empted ...; a move command is never pre-empted`, `AI-25 sleep travel: a higher meal layer cancels it; a lower one does not`, `AI-04/25 ...` | ✅ 커버 |
+| `AI-30` | `ai.test.ts` › `AI-30/33 caps and work XP` › `AI-30 getSkillCap / AI-33 getSkillCapBuffer = xpToNext[cap - 1]`; `world.test.ts` › `config spec values` › `OQ-105 / AI-30 work speed table = 0.20 + 0.16 x level (13 entries, ...)` | ✅ 커버 |
+| `AI-31` | `ai.test.ts` › `AI-31/32 generateColonistProfile` › `AI-31/32 matches the documented draw order exactly (300 seeds, ...)`, `AI-31/32 invariants over 5,000 colonists`, `AI-31 generateColonistProfile is pure and deterministic`; `world.test.ts` › `WLD-20 world creation` › `WLD-20 (W2-3) map, then c1, c2, c3 each = generateColonistProfile on the same mapGen stream (AI-31/32)` | ✅ 커버 |
+| `AI-32` | `ai.test.ts` › `AI-31/32 generateColonistProfile` › `AI-32 edge: a prodigy whose other six skills are all 0 ...`, `AI-32 edge: a general colonist with a tie at the candidate boundary ...`, `AI-32 distribution matches the director reference (20,000 colonists, ±1.5 pp)` | ✅ 커버 (테스트 측 오라클은 참고 분포 재현 확인) |
+| `AI-33` | `ai.test.ts` › `AI-33 gainSkillXp` › 5건, `AI-30/33 caps and work XP` › `AI-33 getWorkTickXp ...`, `AI-33 addWorkedSkill` › 1건; `aiWorld.test.ts` › `AI-33 work XP in the world` › 3건 | ✅ 커버 |
+| `AI-34` | `ai.test.ts` › `AI-34 decaySkillHour` › 7건 (면제·연속 차감·하락 정지·`max(0, …)` 방어); `aiWorld.test.ts` › `AI-34 hourly skill decay at the needsMood bucket` › 4건 | ✅ 커버 |
 | `AI-35` | — | 예약 (후속 PR) |
-| `AI-40` | `colonyHub.test.ts` › `AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session memory)` › 5건 (탭/페이지 ID는 ✅); `catalog.test.ts` › `W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17) ...` › `AI-40 hub labels ...` | ❌ RED (1단계) / 라벨 ✅ |
-| `AI-41` | `colonyHub.test.ts` › `AI-41 정착민 › 개인` › 4건, `AI-41 정착민 › 작업 grid` › 5건; `catalog.test.ts` › `AI-41 work columns read 환자 · 치료 · ...` | ❌ RED (1단계) / 라벨 ✅ |
-| `AI-42` | `colonyHub.test.ts` › `AI-42 정착민 › 일과` › 1건; `catalog.test.ts` › `AI-42 presets read 표준 · 야간 · 휴양 · 비상; ...` | ❌ RED (1단계) / 라벨 ✅ |
-| `AI-43` · `UX-02` | `colonyHub.test.ts` › `AI-43 물자 › 재고` › 4건, `AI-40 ...` › `UX-02 the [식량 n일] tap opens 물자 › 재고 ...` | ❌ RED (1단계) |
-| `AI-44` | `needsFood.test.ts`(ui) › `UX-04 zone lens / P1a-03 zone tools` › `[F] AI-44 zoneDefaults ...` (✅), `AI-44 defaultZoneSettings is the one helper ...`, `AI-44 zoneToolCommands uses the injected view ...`; `colonyHub.test.ts` › `AI-44 / WLD-16 HUD calendar` › 1건 | ❌ RED (1단계) / 설정 ✅ |
+| `AI-40` | `colonyHub.test.ts` › `AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session memory)` › 5건 (탭/페이지 ID는 ✅); `catalog.test.ts` › `W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17) ...` › `AI-40 hub labels ...` | ✅ 커버 |
+| `AI-41` | `colonyHub.test.ts` › `AI-41 정착민 › 개인` › 4건, `AI-41 정착민 › 작업 grid` › 5건; `catalog.test.ts` › `AI-41 work columns read 환자 · 치료 · ...` | ✅ 커버 |
+| `AI-42` | `colonyHub.test.ts` › `AI-42 정착민 › 일과` › 1건; `catalog.test.ts` › `AI-42 presets read 표준 · 야간 · 휴양 · 비상; ...` | ✅ 커버 |
+| `AI-43` · `UX-02` | `colonyHub.test.ts` › `AI-43 물자 › 재고` › 4건, `AI-40 ...` › `UX-02 the [식량 n일] tap opens 물자 › 재고 ...` | ✅ 커버 |
+| `AI-44` | `needsFood.test.ts`(ui) › `UX-04 zone lens / P1a-03 zone tools` › `[F] AI-44 zoneDefaults ...` (✅), `AI-44 defaultZoneSettings is the one helper ...`, `AI-44 zoneToolCommands uses the injected view ...`; `colonyHub.test.ts` › `AI-44 / WLD-16 HUD calendar` › 1건 | ✅ 커버 |
 
 ## 10. 미결 사항 · 튜닝 메모
 

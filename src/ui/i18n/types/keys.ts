@@ -1,0 +1,97 @@
+/**
+ * Shared text-catalog primitives and top-level HUD / system / app text keys (ARCH-17).
+ */
+
+export interface LabelTip {
+  readonly label: string;
+  readonly tip: string;
+}
+
+/** Texts inside the opened debug sheet. */
+export type DebugTextKey =
+  | 'seed'
+  | 'currentSeed'
+  | 'newMap'
+  | 'randomMap'
+  | 'timeSkip'
+  | 'addResource'
+  | 'damage'
+  | 'colonist'
+  | 'bodyPart'
+  | 'fps'
+  | 'tick'
+  | 'reservations'
+  | 'rooms'
+  | 'indoorRooms'
+  | 'hourUnit'
+  | 'dayUnit';
+export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
+  'seed',
+  'currentSeed',
+  'newMap',
+  'randomMap',
+  'timeSkip',
+  'addResource',
+  'damage',
+  'colonist',
+  'bodyPart',
+  'fps',
+  'tick',
+  'reservations',
+  'rooms',
+  'indoorRooms',
+  'hourUnit',
+  'dayUnit',
+];
+
+/** Texts inside the opened save sheet. */
+export type SaveTextKey =
+  | 'autoSlot'
+  | 'manualSlot'
+  | 'empty'
+  | 'corrupt'
+  | 'save'
+  | 'load'
+  | 'remove'
+  | 'exportJson'
+  | 'importFile'
+  | 'importText'
+  | 'importApply'
+  | 'saved'
+  | 'loaded'
+  | 'persistHint';
+export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
+  'autoSlot',
+  'manualSlot',
+  'empty',
+  'corrupt',
+  'save',
+  'load',
+  'remove',
+  'exportJson',
+  'importFile',
+  'importText',
+  'importApply',
+  'saved',
+  'loaded',
+  'persistHint',
+];
+
+/**
+ * Text templates: `{name}` placeholders are filled by `formatTemplate` (src/ui/hudModel.ts).
+ * speedTip (UX-06): "현재 N× · 누르면 M×" with {current} {next}; colonistName with {n} (1-based roster index).
+ */
+/**
+ * speedTip {current} {next}; colonistName {n}; W2-1: powerTip {used} {total} {stored} {capacity} {hours} (⚡ long press),
+ * tempTip {outdoor} {count} (temperature long press), tileCount {n} (room size), celsius {t} (sheet values).
+ */
+export type TemplateKey = 'speedTip' | 'colonistName' | 'powerTip' | 'tempTip' | 'tileCount' | 'celsius' | 'dayClock';
+export const TEMPLATE_KEYS: readonly TemplateKey[] = ['speedTip', 'colonistName', 'powerTip', 'tempTip', 'tileCount', 'celsius', 'dayClock'];
+
+/** W2-2 P1a-06 roster badge long-press tips (the temp badge uses `illnesses`). */
+export type RosterBadgeTextKey = 'hunger' | 'rest';
+export const ROSTER_BADGE_TEXT_KEYS: readonly RosterBadgeTextKey[] = ['hunger', 'rest'];
+
+/** App-level texts (outside the field HUD). */
+export type AppTextKey = 'title' | 'rotateDevice' | 'close';
+export const APP_TEXT_KEYS: readonly AppTextKey[] = ['title', 'rotateDevice', 'close'];

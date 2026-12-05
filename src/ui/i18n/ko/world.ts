@@ -1,0 +1,163 @@
+import type { Catalog } from '../types';
+
+/**
+ * Korean world-domain catalog entries: objects, buildings, status/weather, rejections, and events (ARCH-17).
+ */
+export const KO_WORLD: Pick<
+  Catalog,
+  | 'objects'
+  | 'buildings'
+  | 'illnesses'
+  | 'weather'
+  | 'powerLensStates'
+  | 'buildingRejected'
+  | 'lifeStates'
+  | 'activities'
+  | 'bodyParts'
+  | 'commandRejected'
+  | 'placementRejected'
+  | 'designationRejected'
+  | 'events'
+> = {
+  objects: {
+    rockHill: { label: '바위', tip: '캐내면 석재를 얻어요' },
+    steelVein: { label: '강철광맥', tip: '캐내면 강철을 얻어요' },
+    ruin: { label: '폐허', tip: '해체하면 강철과 부품을 얻어요' },
+    tree: { label: '나무', tip: '베면 목재를 얻어요' },
+    berryBush: { label: '덤불', tip: '열매가 열리는 덤불이에요' },
+    orbitalBeamNode: { label: '궤도 송전 지점', tip: '궤도에서 내려오는 전력 빔이 닿는 2×2 자리예요' },
+    shelterHatch: { label: '해치', tip: '쉘터로 들어가는 입구예요' },
+  },
+  buildings: {
+    powerPanel: { label: '배전반', tip: '전력망의 기준점이에요. 부하 차단 순서를 정해요' },
+    woodGenerator: { label: '발전기', tip: '목재를 태워 전력을 만들어요' },
+    solarPanel: { label: '태양광', tip: '낮에만 전력을 만들어요' },
+    battery: { label: '배터리', tip: '남는 전력을 저장해요' },
+    cooler: { label: '냉각기', tip: '벽에 설치해 앞쪽 방을 식혀요' },
+    heater: { label: '난방기', tip: '방을 데워요' },
+    vent: { label: '환풍구', tip: '양쪽 공간의 공기를 섞어요' },
+    electricStove: { label: '조리대', tip: '전기로 요리해요' },
+    researchBench: { label: '연구대', tip: '연구를 진행해요' },
+    lamp: { label: '조명', tip: '방을 밝혀요' },
+    bed: { label: '침대', tip: '잠을 자는 곳이에요' },
+    table: { label: '탁자', tip: '식사하는 곳이에요' },
+  },
+  illnesses: {
+    hypothermia: '저체온',
+    heatstroke: '열사병',
+  },
+  weather: {
+    clear: '맑음',
+    rain: '비',
+    heatwave: '폭염',
+    coldSnap: '한파',
+  },
+  powerLensStates: {
+    producing: '발전',
+    consuming: '소비',
+    shed: '차단',
+    broken: '고장·합선',
+    off: '꺼짐',
+    idle: '대기',
+    battery: '배터리',
+  },
+  buildingRejected: {
+    invalidRotation: '이 방향으로는 놓을 수 없어요',
+    outOfBounds: '지도 밖이에요',
+    naturalObject: '자연물이 있어요',
+    layerOccupied: '이미 무언가 있어요',
+    blueprintExists: '이미 청사진이 있어요',
+    maxPerBase: '더 지을 수 없어요',
+    embedSideBlocked: '앞뒤가 막혀 있어요',
+  },
+  lifeStates: {
+    active: '활동',
+    incapacitated: '쓰러짐',
+    dead: '사망',
+  },
+  activities: {
+    idle: '대기',
+    moving: '이동',
+    working: '작업',
+    hauling: '운반',
+  },
+  bodyParts: {
+    eye: '눈',
+    head: '머리',
+    torso: '몸통',
+    arm: '팔',
+    leg: '다리',
+  },
+  commandRejected: {
+    unknownColonist: '정착민을 찾을 수 없어요',
+    colonistUnavailable: '움직일 수 없는 정착민이에요',
+    outOfBounds: '맵 밖이에요',
+    impassable: '갈 수 없는 칸이에요',
+    unreachable: '닿을 수 없는 곳이에요',
+    invalidSpeed: '지원하지 않는 배속이에요',
+    invalidTicks: '잘못된 시간이에요',
+    invalidZoneSettings: '잘못된 구역 설정이에요',
+    unknownZone: '구역을 찾을 수 없어요',
+    unknownBuilding: '설비를 찾을 수 없어요',
+    notApplicable: '이 설비에는 쓸 수 없어요',
+    notBroken: '고장 나지 않았어요',
+    invalidTemperature: '잘못된 온도예요',
+    invalidWeather: '알 수 없는 날씨예요',
+    invalidFoodPolicy: '알 수 없는 식사 방침이에요',
+    invalidRationMode: '알 수 없는 배급령이에요',
+    invalidBill: '잘못된 조리 지시예요',
+    tooManyBills: '조리 지시가 가득 찼어요',
+    unknownBill: '조리 지시를 찾을 수 없어요',
+    invalidWorkType: '알 수 없는 작업 종류예요',
+    invalidPriority: '잘못된 우선순위예요',
+    invalidSchedulePreset: '알 수 없는 일과표예요',
+  },
+  placementRejected: {
+    outOfBounds: '맵 밖이에요',
+    naturalObject: '자연 지형 위에는 지을 수 없어요',
+    layerOccupied: '이미 지어져 있어요',
+    blueprintExists: '이미 청사진이 있어요',
+  },
+  designationRejected: {
+    outOfBounds: '맵 밖이에요',
+    invalidTarget: '대상이 없어요',
+    alreadyDesignated: '이미 지정했어요',
+    regrowing: '열매가 아직 다시 열리지 않았어요',
+  },
+  events: {
+    commandRejected: '명령이 거부됐어요',
+    blueprintPlaced: '청사진을 놓았어요',
+    blueprintRejected: '청사진을 놓을 수 없어요',
+    buildingRejected: '설비를 놓을 수 없어요',
+    blueprintCancelled: '청사진을 취소했어요',
+    zoneTileRejected: '구역을 지정할 수 없어요',
+    designationRejected: '작업을 지정할 수 없어요',
+    harvestCompleted: '수확을 마쳤어요',
+    structureCompleted: '건축을 마쳤어요',
+    itemsStored: '자원을 보관했어요',
+    colonistIncapacitated: '정착민이 쓰러졌어요',
+    colonistDied: '정착민이 죽었어요',
+    buildingCompleted: '설비를 완성했어요',
+    roomFormed: '새 방이 생겼어요',
+    zoneCreated: '구역을 만들었어요',
+    buildingRepaired: '설비를 고쳤어요',
+    shelterBatteryLow: '쉘터 배터리가 얼마 남지 않았어요',
+    shelterBatteryDepleted: '쉘터 배터리가 다 닳았어요',
+    powerShed: '전력이 부족해 설비가 꺼졌어요',
+    powerRestored: '설비에 전력이 다시 들어왔어요',
+    generatorOutOfFuel: '발전기 연료가 떨어졌어요',
+    generatorOverheatWarning: '발전기가 과열되고 있어요',
+    generatorOverheated: '발전기가 과열로 멈췄어요',
+    batteryLow: '배터리가 얼마 남지 않았어요',
+    batteryShorted: '비에 젖어 배터리가 합선됐어요',
+    weatherChanged: '날씨가 바뀌었어요',
+    temperatureIllness: '정착민이 온도 때문에 아파요',
+    mealEaten: '식사를 마쳤어요',
+    cropSown: '작물을 심었어요',
+    cropHarvested: '작물을 거뒀어요',
+    cropDied: '작물이 얼어 죽었어요',
+    mealCooked: '요리를 마쳤어요',
+    cookingFailed: '더러운 조리대에서 요리를 망쳤어요',
+    foodSpoiled: '음식이 상해 버렸어요',
+  },
+};

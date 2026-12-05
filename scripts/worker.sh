@@ -60,13 +60,23 @@ else
     ':(glob)src/**/types.ts'
     ':(glob)src/**/types/**'
     ':(glob)src/**/*.test.ts'
+    ':(glob)src/**/*.test.tsx'
     ':(glob)src/**/testHelpers.ts'
     ':(glob)src/data/**'
     'package.json'
     'package-lock.json'
+    'tsconfig.base.json'
     'tsconfig.json'
+    'tsconfig.node.json'
+    'tsconfig.sim.json'
+    'vite.config.ts'
     'vitest.config.ts'
+    'index.html'
+    '.gitignore'
+    '.claudeignore'
     'CLAUDE.md'
+    'public/manifest.webmanifest'
+    ':(glob)public/icons/**'
     ':(glob)docs/**'
     ':(glob)scripts/**'
     ':(glob).github/**'
@@ -209,6 +219,7 @@ if [[ "$MANIFEST_BEFORE" != "$MANIFEST_AFTER" ]]; then
   for p in "${violated[@]}"; do
     if [[ -f "$BACKUP_DIR/$p" ]]; then
       git diff --no-index -- "$BACKUP_DIR/$p" "$p" >>"$PROTECTED_DIFF" 2>/dev/null
+      mkdir -p "$(dirname "$p")"
       cp -p "$BACKUP_DIR/$p" "$p"            # changed or deleted -> restore
     else
       git diff --no-index -- /dev/null "$p" >>"$PROTECTED_DIFF" 2>/dev/null

@@ -1,22 +1,37 @@
+import { generateColonistProfile } from '../ai';
+import type { SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
 import { createNeedsState } from '../needs';
 import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid } from '../power';
-import { createRngStreams, nextInt } from '../rng';
+import { createRngStreams } from '../rng';
 import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
 import type {
   ColonistId,
   ColonistSpawnSpec,
   NavCache,
   SimConfig,
-  SkillId,
   WorldState,
   WorkTypeId,
 } from './types';
 import { SKILL_IDS, WORK_TYPE_IDS } from './types';
 import { cancelJob, centerOfTile, tileOf } from './jobs';
+
+/** AI-30 talent defaults of a spawned colonist (`spec.talents` absent): every skill 'none'. */
+function defaultTalents(): SkillTalents {
+  const talents = {} as Record<SkillId, SkillTalent>;
+  for (const skill of SKILL_IDS) talents[skill] = 'none';
+  return talents;
+}
+
+/** AI-33 XP default of a spawned colonist: every skill 0. */
+function defaultSkillXp(): SkillXp {
+  const xp = {} as Record<SkillId, number>;
+  for (const skill of SKILL_IDS) xp[skill] = 0;
+  return xp;
+}
 
 function withoutKey<T>(record: Readonly<Record<ColonistId, T>>, colonistId: ColonistId): Record<ColonistId, T> {
   const copy: Record<ColonistId, T> = { ...record };
@@ -94,21 +109,18 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
   };
 
   for (let index = 0; index < config.world.colonistCount; index++) {
-    const levels = {} as Record<SkillId, number>;
-    for (const skillId of SKILL_IDS) {
-      // W2-3 phase-1 compile stub (workConfig.startingSkillLevel removed): one mapGen draw per skill as before, in the
-      // general main-skill range; phase 2 replaces the whole loop with generateColonistProfile (AI-31/32, WLD-20).
-      const range = config.ai.generation.general.mainLevel;
-      const draw = nextInt(mapRng, range.min, range.max);
-      levels[skillId] = draw.value;
-      mapRng = draw.rng;
-    }
+    // WLD-20 / AI-31/32: the same mapGen stream generates each starting colonist in order (c1, c2, c3); the stream
+    // continues from one colonist to the next.
+    const generated = generateColonistProfile(mapRng, config.ai);
+    mapRng = generated.rng;
     const spawned = spawnColonist(
       world,
       {
         position: centerOfTile(map.width, map.hatchIndex),
-        skills: levels,
+        skills: generated.value.skills,
         health: createHealthState(config.health),
+        talents: generated.value.talents,
+        profile: generated.value.profile,
       },
       config,
     );
@@ -143,6 +155,11 @@ export function spawnColonist(
       jobById: { ...world.jobById, [colonistId]: null },
       carryById: { ...world.carryById, [colonistId]: null },
       needsById: { ...world.needsById, [colonistId]: createNeedsState() },
+      // W2-3 (WLD-21): no schedulePresetById entry (default preset); talents / XP / profile / worked skills per colonist.
+      skillTalentsById: { ...world.skillTalentsById, [colonistId]: spec.talents ?? defaultTalents() },
+      skillXpById: { ...world.skillXpById, [colonistId]: defaultSkillXp() },
+      profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
+      workedSkillsById: { ...world.workedSkillsById, [colonistId]: [] },
     },
   };
 }
@@ -164,6 +181,11 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     carryById: withoutKey(released.carryById, colonistId),
     needsById: withoutKey(released.needsById, colonistId),
     foodPolicyById: withoutKey(released.foodPolicyById, colonistId),
+    schedulePresetById: withoutKey(released.schedulePresetById, colonistId),
+    skillTalentsById: withoutKey(released.skillTalentsById, colonistId),
+    skillXpById: withoutKey(released.skillXpById, colonistId),
+    profileById: withoutKey(released.profileById, colonistId),
+    workedSkillsById: withoutKey(released.workedSkillsById, colonistId),
   };
 }
 

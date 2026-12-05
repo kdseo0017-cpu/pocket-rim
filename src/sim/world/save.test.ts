@@ -681,7 +681,12 @@ describe('WLD-80~87 save schema v7', () => {
     const expectedWorld: JsonRecord = { ...raw.world, seed: 20261130 };
     delete expectedWorld.nav;
     const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
-    expect(json(save.world)).toEqual(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap }))));
+    expect(json(save.world)).toEqual(
+      v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap })))),
+    );
+    // Regression (W2-3 phase 2): the v1 chain ends at v7 — W2-3 tables filled, no generation info, default schedules.
+    expect(save.world.schedulePresetById).toEqual({});
+    expect(save.world.colonistIds.map((id) => save.world.profileById[id])).toEqual(save.world.colonistIds.map(() => null));
 
     // MAP-08 invariant: keys = exactly the ruin tiles.
     expect(V1_RUINS.length).toBeGreaterThan(0);
@@ -821,8 +826,10 @@ describe('WLD-80~87 save schema v7', () => {
     // Saved from createWorld(1) (the app's default seed at the time).
     expect(save.world.seed).toBe(1);
     expect(json(save.world)).toEqual(
-      v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) }))),
+      v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) })))),
     );
+    // Regression (W2-3 phase 2): the v2 chain ends at v7 (every colonist gets the W2-3 per-colonist entries).
+    expect(Object.keys(save.world.skillTalentsById).sort()).toEqual([...save.world.colonistIds].sort());
 
     // v3 / v4 / v5 is far smaller than the v2 file and within the save budget.
     const v2Bytes = JSON.stringify(raw).length;

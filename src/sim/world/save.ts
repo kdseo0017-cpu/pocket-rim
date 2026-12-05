@@ -6,7 +6,7 @@ import { createNeedsState } from '../needs';
 import { createRngStreams } from '../rng';
 import { buildNav } from './create';
 import type { RleLayer, SaveFile, SavedWorld, SimConfig, SimEventKind, SparseLayer, WorldState } from './types';
-import { CURRENT_SCHEMA_VERSION, EVENT_LOG_EXCLUDED_KINDS } from './types';
+import { CURRENT_SCHEMA_VERSION, EVENT_LOG_EXCLUDED_KINDS, SKILL_IDS } from './types';
 
 /** Copy of `value` without `keys` (never mutates the input). */
 function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Omit<T, K> {
@@ -394,6 +394,73 @@ function migrateV5ToV6(raw: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/** WLD-87 v6 -> v7: W2-3 defaults (schedules, talents, XP, profiles, worked skills, sleep / eat job flags). */
+function migrateV6ToV7(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const colonistIds = world.colonistIds;
+  const skillsById = world.skillsById;
+  const jobById = world.jobById;
+  if (!Array.isArray(colonistIds) || !isPlainObject(skillsById) || !isPlainObject(jobById)) {
+    throw new Error('invalidSave');
+  }
+
+  const filled = fillSaveDefaults(world, {
+    schedulePresetById: {},
+    skillTalentsById: {},
+    skillXpById: {},
+    profileById: {},
+    workedSkillsById: {},
+  });
+
+  const fillPerColonist = (key: string, make: () => unknown): Record<string, unknown> => {
+    const present = isPlainObject(filled[key]) ? filled[key] : {};
+    const out: Record<string, unknown> = { ...present };
+    for (const colonistId of colonistIds) {
+      if (typeof colonistId !== 'string') continue;
+      if (out[colonistId] === undefined) out[colonistId] = make();
+    }
+    return out;
+  };
+  const noneTalents = (): Record<string, string> => {
+    const talents: Record<string, string> = {};
+    for (const skill of SKILL_IDS) talents[skill] = 'none';
+    return talents;
+  };
+  const zeroXp = (): Record<string, number> => {
+    const xp: Record<string, number> = {};
+    for (const skill of SKILL_IDS) xp[skill] = 0;
+    return xp;
+  };
+
+  // schedulePresetById stays sparse (a missing entry = the default preset), so it is not filled per colonist.
+  const skillTalentsById = fillPerColonist('skillTalentsById', noneTalents);
+  const skillXpById = fillPerColonist('skillXpById', zeroXp);
+  const profileById = fillPerColonist('profileById', () => null);
+  const workedSkillsById = fillPerColonist('workedSkillsById', () => []);
+
+  const migratedJobs = mapRecord(jobById, (job) => {
+    if (!isPlainObject(job)) return job;
+    if (job.kind === 'sleep') return fillSaveDefaults(job, { emergency: false });
+    if (job.kind === 'eat') return fillSaveDefaults(job, { resumeSleepEmergency: false });
+    return job;
+  });
+
+  return {
+    ...raw,
+    schemaVersion: 7,
+    world: {
+      ...filled,
+      skillTalentsById,
+      skillXpById,
+      profileById,
+      workedSkillsById,
+      jobById: migratedJobs,
+    },
+  };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -401,6 +468,7 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   3: migrateV3ToV4,
   4: migrateV4ToV5,
   5: migrateV5ToV6,
+  6: migrateV6ToV7,
 };
 
 /** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate and fill missing streams. */

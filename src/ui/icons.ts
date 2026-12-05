@@ -393,4 +393,8 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z'],
     filled: false,
   },
+  lock: {
+    paths: ['M7 11V8a5 5 0 0 1 10 0v3', 'M6 11H18V21H6Z', 'M12 15v3'],
+    filled: false,
+  },
 };

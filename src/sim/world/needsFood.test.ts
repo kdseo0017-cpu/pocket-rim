@@ -150,7 +150,7 @@ describe('WLD-101/111 needs advance every tick', () => {
     expect(api.getColonistActivity(down, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'floor' });
     const sleeping: WorldState = {
       ...W0,
-      jobById: { ...W0.jobById, c1: { kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: W0.map.hatchIndex, stage: 'sleep' } },
+      jobById: { ...W0.jobById, c1: { kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: W0.map.hatchIndex, stage: 'sleep', emergency: false } },
     };
     expect(api.getColonistActivity(sleeping, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'bed' });
     const carrying: WorldState = { ...W0, carryById: { ...W0.carryById, c1: { itemKind: 'wood', amount: 5, freshness: null } } };
@@ -347,7 +347,7 @@ describe('WLD-107 sleeping (NDS-11)', () => {
     expect(needsOf(hour).rest).toBeCloseTo(20 + (100 / N.rest.bedHoursToFull) * N.rest.floorMultiplier, 1);
   });
 
-  it('NDS-24 a ration sleeper wakes at hunger 0, eats, and goes back to sleep', () => {
+  it('AI-22 (replaces NDS-24) a ration sleeper wakes at hunger 0, eats, and goes back to sleep (emergency flag inherited: false)', () => {
     let w = withNeeds(solo(W0), { rest: 20, hunger: N.policies.ration.startAtOrBelow + 1 }, ['c1']);
     w = step(w, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'ration' }]).world;
     let sawResume = false;
@@ -355,7 +355,10 @@ describe('WLD-107 sleeping (NDS-11)', () => {
       w,
       (x) => {
         const job = jobOf(x);
-        if (job?.kind === 'eat' && job.resumeSleep) sawResume = true;
+        if (job?.kind === 'eat' && job.resumeSleep) {
+          sawResume = true;
+          expect(job.resumeSleepEmergency).toBe(false);
+        }
         return sawResume && job?.kind === 'sleep';
       },
       12 * tph,
@@ -363,6 +366,20 @@ describe('WLD-107 sleeping (NDS-11)', () => {
     expect(sawResume).toBe(true);
     expect(eventsOf(r.events, 'mealEaten').map((e) => e.payload.colonistId)).toEqual(['c1']);
     expect(needsOf(r.world).rest).toBeLessThan(100);
+    expect(jobOf(r.world)).toMatchObject({ kind: 'sleep', emergency: false });
+  });
+
+  it('AI-22 a standard sleeper also wakes at hunger 0 (critical meal, every policy), eats, and goes back to sleep', () => {
+    const asleep = runUntil(
+      withNeeds(solo(W0), { rest: 20 }, ['c1']),
+      (x) => jobOf(x)?.kind === 'sleep' && (jobOf(x) as Extract<Job, { kind: 'sleep' }>).stage === 'sleep',
+      300,
+    ).world;
+    const hungry = withNeeds(asleep, { hunger: 0 }, ['c1']);
+    const woke = step(hungry).world;
+    expect(jobOf(woke)).toMatchObject({ kind: 'eat', resumeSleep: true, resumeSleepEmergency: false });
+    const r = runUntil(woke, (x) => jobOf(x)?.kind === 'sleep', 2 * tph);
+    expect(eventsOf(r.events, 'mealEaten').map((e) => e.payload.colonistId)).toEqual(['c1']);
   });
 });
 

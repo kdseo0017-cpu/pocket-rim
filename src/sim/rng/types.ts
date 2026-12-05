@@ -58,6 +58,13 @@ export interface RngApi {
   nextChance(rng: RngState, probability: number): RngDraw<boolean>;
 
   /**
+   * W2-3 weighted index (WLD-02, AI-31/32): t = f × Σweights with f = one nextFloat draw (Σ summed in index order);
+   * returns the first index whose running sum (index order) is > t. A weight-0 index is never drawn. Throws RangeError
+   * when `weights` is empty, holds a non-finite or negative weight, or sums to 0.
+   */
+  nextWeighted(rng: RngState, weights: readonly number[]): RngDraw<number>;
+
+  /**
    * One state per stream (WLD-03). Stream k = index in RNG_STREAM_IDS:
    *   createRng((worldSeed ^ Math.imul(k + 1, 0x9E3779B9)) >>> 0)
    */

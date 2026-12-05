@@ -25,7 +25,19 @@ import type {
 } from '../../sim/map/types';
 import type { CommandRejectReason, LifeState, SimEventKind } from '../../sim/world/types';
 import type { SaveErrorKey } from '../../save/types';
-import type { BuildingHeaderStatus, HubTabId, HudButtonId, ModeId, StatusItemId, SystemPageId, ToolId } from '../types';
+import type {
+  BuildingHeaderStatus,
+  ColonistsPageId,
+  HubTabId,
+  HudButtonId,
+  ModeId,
+  StatusItemId,
+  StockPageId,
+  SystemPageId,
+  ToolId,
+} from '../types';
+import type { OccupationKey, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent } from '../../sim/ai/types';
+import type { WorkTypeId } from '../../sim/world/types';
 
 export interface LabelTip {
   readonly label: string;
@@ -110,8 +122,8 @@ export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
  * speedTip {current} {next}; colonistName {n}; W2-1: powerTip {used} {total} {stored} {capacity} {hours} (⚡ long press),
  * tempTip {outdoor} {count} (temperature long press), tileCount {n} (room size), celsius {t} (sheet values).
  */
-export type TemplateKey = 'speedTip' | 'colonistName' | 'powerTip' | 'tempTip' | 'tileCount' | 'celsius';
-export const TEMPLATE_KEYS: readonly TemplateKey[] = ['speedTip', 'colonistName', 'powerTip', 'tempTip', 'tileCount', 'celsius'];
+export type TemplateKey = 'speedTip' | 'colonistName' | 'powerTip' | 'tempTip' | 'tileCount' | 'celsius' | 'dayClock';
+export const TEMPLATE_KEYS: readonly TemplateKey[] = ['speedTip', 'colonistName', 'powerTip', 'tempTip', 'tileCount', 'celsius', 'dayClock'];
 
 /** Texts inside the object slim sheet (P0-08). */
 export type ObjectSheetTextKey = 'designated' | 'cancel' | 'clusterAll' | 'yield' | 'clusterPieces' | 'expand' | 'collapse';
@@ -278,6 +290,10 @@ export interface Catalog {
   /** Management hub (UX-13): tab and page labels <= 4 characters. */
   readonly hub: {
     readonly tabs: Readonly<Record<HubTabId, LabelTip>>;
+    /** W2-3 AI-41/42. */
+    readonly colonistsPages: Readonly<Record<ColonistsPageId, LabelTip>>;
+    /** W2-3 AI-43. */
+    readonly stockPages: Readonly<Record<StockPageId, LabelTip>>;
     readonly systemPages: Readonly<Record<SystemPageId, LabelTip>>;
   };
   /** Natural / map object names (slim sheet headers). */
@@ -328,4 +344,53 @@ export interface Catalog {
   /** W2-1 memo: building sheet header status (buildingHeaderStatus). */
   readonly buildingHeaderStatus: Readonly<Record<Exclude<BuildingHeaderStatus, null>, string>>;
   readonly needsFoodSheet: Readonly<Record<NeedsFoodSheetTextKey, string>>;
+  /** W2-3 AI-41 work grid columns (OQ-111: no firefighting column, so no firefighting text): label <= 4 characters. */
+  readonly workTypes: Readonly<Record<GridWorkTypeId, LabelTip>>;
+  /** W2-3 AI-42 schedule preset buttons (표준 · 야간 · 휴양 · 비상): label <= 4 characters. */
+  readonly schedulePresets: Readonly<Record<SchedulePresetId, LabelTip>>;
+  /** W2-3 AI-42 timeline slot legend (수면 · 자유 · 작업 · 오락). */
+  readonly scheduleSlots: Readonly<Record<ScheduleSlot, string>>;
+  /** W2-3 AI-41 skill rows (GDD §2-1). */
+  readonly skills: Readonly<Record<SkillId, string>>;
+  /** W2-3 AI-30 talent names (icons ★ / ✨ come from the icon catalog). */
+  readonly talents: Readonly<Record<SkillTalent, string>>;
+  /** W2-3 AI-31 occupation names (ai.md §4-4 table). */
+  readonly occupations: Readonly<Record<OccupationKey, string>>;
+  readonly colonyHub: Readonly<Record<ColonyHubTextKey, string>>;
 }
+
+/** AI-41 grid columns: every work type except firefighting (OQ-111). */
+export type GridWorkTypeId = Exclude<WorkTypeId, 'firefighting'>;
+
+/** W2-3 texts inside the colony hub pages (AI-41~43). */
+export type ColonyHubTextKey =
+  | 'occupation'
+  | 'age'
+  | 'unknown'
+  | 'skills'
+  | 'max'
+  | 'flawPending'
+  | 'flawTip'
+  | 'locked'
+  | 'priorityOff'
+  | 'now'
+  | 'total'
+  | 'storage'
+  | 'ground'
+  | 'freshness';
+export const COLONY_HUB_TEXT_KEYS: readonly ColonyHubTextKey[] = [
+  'occupation',
+  'age',
+  'unknown',
+  'skills',
+  'max',
+  'flawPending',
+  'flawTip',
+  'locked',
+  'priorityOff',
+  'now',
+  'total',
+  'storage',
+  'ground',
+  'freshness',
+];

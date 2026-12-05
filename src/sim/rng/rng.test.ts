@@ -26,14 +26,17 @@ function drawFloats(start: RngState, n: number): { values: number[]; rng: RngSta
   return { values, rng };
 }
 
+// W2-3 phase 1: nextWeighted joins RngApi; the module gains it in phase 2 (the cast keeps typecheck green).
+const api = rngModule as unknown as RngApi;
+
 describe('rng module surface', () => {
   it('implements the RngApi contract', () => {
-    const api: RngApi = rngModule;
     expect(typeof api.createRng).toBe('function');
     expect(typeof api.nextFloat).toBe('function');
     expect(typeof api.nextInt).toBe('function');
     expect(typeof api.nextChance).toBe('function');
     expect(typeof api.createRngStreams).toBe('function');
+    expect(typeof api.nextWeighted).toBe('function');
   });
 });
 
@@ -126,6 +129,59 @@ describe('WLD-02 derived draws', () => {
     }
     expect(nextChance(createRng(8), 0).value).toBe(false);
     expect(nextChance(createRng(8), 1).value).toBe(true);
+  });
+});
+
+describe('WLD-02 (W2-3) nextWeighted', () => {
+  /** Test-side oracle of the WLD-02 formula: t = f × Σw, first index whose running sum > t. */
+  const weightedOracle = (f: number, weights: readonly number[]): number => {
+    const total = weights.reduce((a, b) => a + b, 0);
+    const t = f * total;
+    let sum = 0;
+    for (let i = 0; i < weights.length; i++) {
+      sum += weights[i] ?? 0;
+      if (sum > t) return i;
+    }
+    return -1;
+  };
+
+  it('WLD-02 nextWeighted = first index whose running sum > f × Σw, consuming exactly one draw', () => {
+    const tables: readonly (readonly number[])[] = [[1], [1, 1], [0.45, 0.3, 0.15, 0.1], [10, 10, 10, 10, 10, 10, 10, 10], [16, 36], [0, 5, 0, 1]];
+    let rng = createRng(20261204);
+    for (const weights of tables) {
+      for (let k = 0; k < 200; k++) {
+        const f = nextFloat(rng);
+        const d = api.nextWeighted(rng, weights);
+        expect(d.value, JSON.stringify(weights)).toBe(weightedOracle(f.value, weights));
+        expect(d.rng).toEqual(f.rng);
+        rng = d.rng;
+      }
+    }
+  });
+
+  it('WLD-02 nextWeighted never draws a weight-0 index and roughly follows the weights', () => {
+    const counts = [0, 0, 0, 0];
+    let rng = createRng(7);
+    for (let k = 0; k < 20_000; k++) {
+      const d = api.nextWeighted(rng, [0, 3, 0, 1]);
+      counts[d.value] = (counts[d.value] ?? 0) + 1;
+      rng = d.rng;
+    }
+    expect(counts[0]).toBe(0);
+    expect(counts[2]).toBe(0);
+    expect((counts[1] ?? 0) / 20_000).toBeCloseTo(0.75, 1);
+  });
+
+  it('WLD-02 nextWeighted is pure and throws RangeError on empty / negative / non-finite / zero-sum weights', () => {
+    const rng = createRng(1);
+    const frozen = { ...rng };
+    const weights = [1, 2, 3];
+    expect(api.nextWeighted(rng, weights)).toEqual(api.nextWeighted(rng, weights));
+    expect(rng).toEqual(frozen);
+    expect(weights).toEqual([1, 2, 3]);
+    for (const bad of [[], [0], [0, 0], [1, -1], [Number.NaN], [1, Number.POSITIVE_INFINITY]]) {
+      expect(() => api.nextWeighted(rng, bad), JSON.stringify(bad)).toThrow(RangeError);
+    }
   });
 });
 

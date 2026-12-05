@@ -136,8 +136,6 @@ export interface FoodPolicySpec {
   readonly startAtOrBelow: number;
   /** ration: also require `tick - lastMealStartTick >= this × ticksPerGameHour` (null lastMealStartTick passes). null = no rule. */
   readonly minHoursSinceLastMealStart: number | null;
-  /** ration: a sleeping colonist wakes to eat when hunger <= this (and every other rule passes). null = never wakes. */
-  readonly wakeAtOrBelow: number | null;
   /** Tiers tried in order (the first tier with a candidate wins). */
   readonly diet: readonly DietTier[];
   /** Tiers appended after `diet` only when the world says no cooked meal can come (NDS-23 `allowFallback`). */
@@ -271,13 +269,14 @@ export interface EatResult {
   readonly wellFedGranted: boolean;
 }
 
-/** NDS-20/22 meal decision input. */
+/**
+ * NDS-20/22 meal decision input (awake rule). W2-3: the `sleeping` input is gone — whether a sleeper wakes to eat is
+ * the AI-22 critical-meal rule (`sim/ai` getNeedLayers + the world), which replaces NDS-24.
+ */
 export interface EatDecisionInput {
   readonly needs: NeedsState;
   readonly policy: FoodPolicy;
   readonly tick: number;
-  /** true while the colonist is asleep (only the ration wake rule can start a meal then). */
-  readonly sleeping: boolean;
 }
 
 /** NDS-21 one food source the world can reach (hatch kind or stockpile stack), in the world's source order. */
@@ -350,10 +349,9 @@ export interface NeedsApi {
   ): EatResult;
 
   /**
-   * NDS-20/22/24 start a meal now? spec = policies[policy]:
+   * NDS-20/22 start a meal now (awake rule)? spec = policies[policy]:
    * hunger <= spec.startAtOrBelow AND (minHoursSinceLastMealStart === null || lastMealStartTick === null ||
-   * tick - lastMealStartTick >= minHours × tph) AND (!sleeping || (spec.wakeAtOrBelow !== null &&
-   * hunger <= spec.wakeAtOrBelow)).
+   * tick - lastMealStartTick >= minHours × tph). (W2-3: the NDS-24 sleeping input moved to AI-22.)
    */
   wantsToEat(input: EatDecisionInput, config: NeedsRuntimeConfig): boolean;
 

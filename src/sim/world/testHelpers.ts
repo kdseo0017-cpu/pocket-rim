@@ -14,6 +14,7 @@ import type {
   ZoneId,
   ZoneSettings,
 } from '../map';
+import type { SchedulePresetId, SkillTalent, SkillId } from '../ai/types';
 import type { NeedsState } from '../needs/types';
 import { computePowerGrid } from '../power';
 import { buildNav, createWorld, stepWorld } from './index';
@@ -27,7 +28,7 @@ import type {
   WorkPriorities,
   WorldState,
 } from './types';
-import { WORK_TYPE_IDS } from './types';
+import { SKILL_IDS, WORK_TYPE_IDS } from './types';
 
 // ---------------------------------------------------------------------------
 // Test helpers (state construction / driving only — no implementation logic)
@@ -38,6 +39,7 @@ export const SEED = 20261130;
 export const W0 = createWorld(SEED, cfg);
 export const WIDTH = W0.map.width;
 export const HATCH = toTilePos(WIDTH, W0.map.hatchIndex);
+/** WLD-21 tables that hold an entry for every colonist (W2-2 needsById, W2-3 AI tables included). */
 export const TABLES = [
   'positionById',
   'healthById',
@@ -47,6 +49,11 @@ export const TABLES = [
   'movementById',
   'jobById',
   'carryById',
+  'needsById',
+  'skillTalentsById',
+  'skillXpById',
+  'profileById',
+  'workedSkillsById',
 ] as const;
 
 export function must<T>(value: T | null | undefined): T {
@@ -283,4 +290,52 @@ export function withStorage(w: WorldState, patch: Readonly<Partial<Record<ItemKi
 export function withoutWork(w: WorldState, ids: readonly ColonistId[]): WorldState {
   const none = Object.fromEntries(WORK_TYPE_IDS.map((t) => [t, 0])) as WorkPriorities;
   return withPriorities(w, none, ids);
+}
+
+
+// ---------------------------------------------------------------------------
+// W2-3 setup helpers (schedules / skills). State writers only — no implementation logic.
+// ---------------------------------------------------------------------------
+
+/** World tick moved to `hour`:00 (day 1 when hour >= startHour, else day 2), so getGameTime(tick).hour === hour. */
+export function atHour(w: WorldState, hour: number): WorldState {
+  const { startHour, hoursPerGameDay, ticksPerGameHour } = cfg.world;
+  return { ...w, tick: ((hour - startHour + hoursPerGameDay) % hoursPerGameDay) * ticksPerGameHour };
+}
+
+/** schedulePresetById entries written directly (test setup; the command path is tested separately). */
+export function withSchedule(w: WorldState, preset: SchedulePresetId, ids: readonly ColonistId[] = w.colonistIds): WorldState {
+  const schedulePresetById = { ...w.schedulePresetById };
+  for (const id of ids) schedulePresetById[id] = preset;
+  return { ...w, schedulePresetById };
+}
+
+/**
+ * One skill's level / XP / talent written directly for one colonist (the other skills and tables kept; a missing
+ * talent or XP table entry starts from all 'none' / 0).
+ */
+export function withSkill(
+  w: WorldState,
+  id: ColonistId,
+  skill: SkillId,
+  patch: { readonly level?: number; readonly xp?: number; readonly talent?: SkillTalent },
+): WorldState {
+  const skills = { ...must(w.skillsById[id]) };
+  if (patch.level !== undefined) skills[skill] = patch.level;
+  const talents: Record<SkillId, SkillTalent> = {
+    ...(Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])) as Record<SkillId, SkillTalent>),
+    ...w.skillTalentsById[id],
+  };
+  if (patch.talent !== undefined) talents[skill] = patch.talent;
+  const xp: Record<SkillId, number> = {
+    ...(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])) as Record<SkillId, number>),
+    ...w.skillXpById[id],
+  };
+  if (patch.xp !== undefined) xp[skill] = patch.xp;
+  return {
+    ...w,
+    skillsById: { ...w.skillsById, [id]: skills },
+    skillTalentsById: { ...w.skillTalentsById, [id]: talents },
+    skillXpById: { ...w.skillXpById, [id]: xp },
+  };
 }

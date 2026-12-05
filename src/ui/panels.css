@@ -232,10 +232,15 @@
   gap: 2px;
   border: none;
   border-radius: 12px;
+  background: transparent;
+  color: #e8edf2;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hub-tab.active {
   background: rgba(242, 201, 76, 0.25);
   color: #f2c94c;
-  font-size: 12px;
-  cursor: default;
 }
 
 .hub-tab-label {
@@ -635,4 +640,115 @@
 
 .sheet-accordion .sheet-chips {
   padding-bottom: 8px;
+}
+
+/* W2-3 colony hub pages (AI-40~43, UX-16): scrollable grids inside .hub-content,
+   every tappable element >= 44px, no text overflow at 780x360 and 852x393. */
+
+.hub-scroll-x {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x pan-y;
+}
+
+.hub-food-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.hub-grid {
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-grid-corner,
+.hub-grid-head,
+.hub-grid-name,
+.hub-grid-cell {
+  padding: 2px;
+  text-align: center;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+.hub-grid-head {
+  min-width: 44px;
+  font-size: 12px;
+}
+
+.hub-grid-name {
+  text-align: left;
+}
+
+.hub-grid-btn {
+  min-width: 44px;
+  min-height: 44px;
+  width: 100%;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.12);
+  color: #e8edf2;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hub-grid-locked {
+  opacity: 0.45;
+}
+
+.hub-grid-locked .hub-grid-btn {
+  cursor: default;
+}
+
+.hub-sched-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hub-timeline {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hub-timeline-cell {
+  flex: 1 1 0;
+  min-width: 8px;
+  height: 24px;
+  border-radius: 4px;
+}
+
+.hub-sched-sleep {
+  background: #3a4a6b;
+}
+
+.hub-sched-anything {
+  background: #4f4f55;
+}
+
+.hub-sched-work {
+  background: #6b5a3a;
+}
+
+.hub-sched-recreation {
+  background: #3f6b4f;
+}
+
+.hub-timeline-now {
+  outline: 2px solid #f2c94c;
+  outline-offset: -2px;
 }

@@ -3,7 +3,7 @@
  * Pure (ARCH-03/04): no input mutation, no randomness, no clocks — debounce uses the `nowMs` argument.
  */
 
-import { STOCKPILE_PRESET_IDS, VIEW_CONFIG } from '../data/viewConfig';
+import { STOCKPILE_PRESET_IDS } from '../data/viewConfig';
 import type { StockpilePresetId, ViewConfig, ZoneToolId } from '../data/viewConfig';
 import { ITEM_CONFIG } from '../data/itemConfig';
 import { getStoveHygiene, isBillActive } from '../sim/food';
@@ -16,6 +16,7 @@ import type {
   TileIndex,
   TilePos,
   ZoneId,
+  ZoneKind,
   ZoneSettings,
 } from '../sim/map/types';
 import { getMalnutritionStage, isWellFed } from '../sim/needs';
@@ -392,29 +393,29 @@ export function buildingHeaderStatus(model: BuildingSheetModel): BuildingHeaderS
   return null;
 }
 
+/** AI-44 (W2-3) the one helper for a new zone's settings (zone tool preview + zoneToolCommands). */
+export function defaultZoneSettings(kind: ZoneKind, view: ViewConfig): ZoneSettings {
+  if (kind === 'stockpile') {
+    return {
+      kind: 'stockpile',
+      priority: view.zoneDefaults.stockpile.priority,
+      allowedCategories: [...view.stockpilePresets[view.zoneDefaults.stockpile.preset].categories],
+      deniedItems: [],
+    };
+  }
+  return { kind: 'growing', crop: view.zoneDefaults.growingCrop };
+}
+
 /** [구역] tools (P1a-03): zone creation / erase commands. */
 export function zoneToolCommands(
   tool: ZoneToolId,
   tiles: readonly TilePos[],
   world: WorldState,
+  view: ViewConfig,
 ): readonly SimCommand[] {
   if (tiles.length === 0) return [];
-  if (tool === 'stockpile') {
-    return [
-      {
-        type: 'createZone',
-        zone: {
-          kind: 'stockpile',
-          priority: 'normal',
-          allowedCategories: [...VIEW_CONFIG.stockpilePresets.all.categories],
-          deniedItems: [],
-        },
-        tiles,
-      },
-    ];
-  }
-  if (tool === 'growing') {
-    return [{ type: 'createZone', zone: { kind: 'growing', crop: 'rice' }, tiles }];
+  if (tool === 'stockpile' || tool === 'growing') {
+    return [{ type: 'createZone', zone: defaultZoneSettings(tool, view), tiles }];
   }
   const tileToZone = new Map<TileIndex, ZoneId>();
   for (const zone of Object.values(world.map.zonesById)) {
@@ -435,6 +436,7 @@ export function zoneToolCommands(
     .map(([zoneId, zoneTiles]) => ({ type: 'removeZoneTiles', zoneId, tiles: zoneTiles }));
 }
 
+// W2-3: the full NeedsFoodUiApi contract (AI-44 defaultZoneSettings included).
 const _api: NeedsFoodUiApi = {
   foodIndicator,
   zoneLensOverlay,
@@ -447,6 +449,7 @@ const _api: NeedsFoodUiApi = {
   colonistNeedsModel,
   rosterBadge,
   buildingHeaderStatus,
+  defaultZoneSettings,
   zoneToolCommands,
 };
 void _api;

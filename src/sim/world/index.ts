@@ -5,6 +5,7 @@ export * from './events';
 export * from './storage';
 export * from './supply';
 export * from './needsWorld';
+export * from './aiWorld';
 export * from './farmFood';
 export * from './create';
 export * from './speeds';

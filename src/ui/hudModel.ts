@@ -8,6 +8,7 @@ import type { GameTime } from '../host/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceAmounts, ResourceId } from '../sim/map/types';
 import type { ColonistId, SimConfig, Vec2, WorldState } from '../sim/world/types';
+import { KO } from './i18n/ko';
 import { TOOL_SPECS } from './tools';
 import { SPEED_ICON_IDS } from './types';
 import type { SignalLevel, SpeedIconId, ToolId } from './types';
@@ -95,4 +96,9 @@ export function pickColonist(
     }
   }
   return best;
+}
+
+/** AI-44 HUD calendar (WLD-16): `Day N · HH:MM`. */
+export function formatDayClock(time: GameTime): string {
+  return formatTemplate(KO.templates.dayClock, { day: time.day, clock: formatClock(time) });
 }

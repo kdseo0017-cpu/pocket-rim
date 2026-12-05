@@ -21,6 +21,7 @@ import {
 } from '../map';
 import type { TileIndex } from '../map/types';
 import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
+import { shouldEndEmergencySleep } from '../ai';
 import { findPathToAny } from '../pathfinding';
 import { readPowerSlots, writePowerSlots } from '../power';
 import { isRaining } from '../temp';
@@ -49,12 +50,14 @@ import {
   tileOf,
   withMap,
 } from './jobs';
+import { getColonistScheduleSlot } from './aiWorld';
 import {
   getColonistFoodPolicy,
   getColonistNeedsEffects,
   sourceHasFood,
   takeFoodUnit,
 } from './needsWorld';
+import { trainSkill } from './skillsWorld';
 import { resolveCook } from './farmFood';
 import { applyPercentModifier, getMoveSpeed, getWorkSpeedWithModifiers } from './speeds';
 import { depositToStorage } from './storage';
@@ -795,6 +798,7 @@ function harvestWork(
   let result = withMap(world, addDesignationWork(world.map, job.target, speed));
   const progressed = result.map.designations[String(job.target)];
   if (progressed === undefined) return cancelJob(result, colonistId);
+  result = trainSkill(result, colonistId, skill, config);
   const required = getDesignationWork(result.map, job.target, config.map, config.build);
   if (progressed.workDone < required) return result;
 
@@ -860,6 +864,7 @@ function buildWork(
   let result = withMap(world, addBlueprintWork(world.map, job.blueprintKey, speed));
   const progressed = result.map.blueprints[job.blueprintKey];
   if (progressed === undefined) return cancelJob(result, colonistId);
+  result = trainSkill(result, colonistId, config.work.construction.skill, config);
   if (progressed.workDone < getBlueprintWork(progressed, config.build)) return result;
 
   const footprint = getBlueprintFootprint(result.map, blueprint, config.build);
@@ -914,16 +919,17 @@ function repairWork(
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
+  const trained = trainSkill(world, colonistId, config.work.construction.skill, config);
   const workDone = job.workDone + speed;
   if (workDone < config.power.repair.workTicks) {
-    return setJob(world, colonistId, { ...job, workDone });
+    return setJob(trained, colonistId, { ...job, workDone });
   }
 
   const cost = config.power.repair.cost;
   const affordable = RESOURCE_IDS.every(
     (resource) => (world.storage[resource] ?? 0) >= (cost[resource] ?? 0),
   );
-  if (!affordable) return cancelJob(world, colonistId);
+  if (!affordable) return cancelJob(trained, colonistId);
 
   let storage = world.storage;
   for (const resource of RESOURCE_IDS) {
@@ -937,7 +943,7 @@ function repairWork(
     heat: 0,
   });
   let result: WorldState = {
-    ...world,
+    ...trained,
     storage,
     map: { ...world.map, buildingsById: { ...world.map.buildingsById, [building.id]: repaired } },
   };
@@ -1007,21 +1013,37 @@ function eatWork(
     payload: { colonistId, itemKind: job.itemKind, units },
   });
   result = setJob(result, colonistId, null);
-  // NDS-24: a ration sleeper goes back to sleep after eating.
-  return job.resumeSleep ? startSleepJob(result, colonistId, config) : result;
+  // AI-22: a critical-meal sleeper goes back to sleep, inheriting the interrupted sleep's emergency flag.
+  return job.resumeSleep
+    ? startSleepJob(result, colonistId, config, job.resumeSleepEmergency)
+    : result;
 }
 
-/** WLD-107 / NDS-11: sleep until rest reaches the wake threshold (the bed reservation is released with the job). */
+/** WLD-107 / NDS-11 / AI-21: sleep until rest 100, or leave an emergency sleep early. */
 function sleepWork(
   world: WorldState,
   colonistId: ColonistId,
-  _job: Extract<Job, { kind: 'sleep' }>,
+  job: Extract<Job, { kind: 'sleep' }>,
   config: SimConfig,
 ): WorldState {
   const needs = world.needsById[colonistId];
   if (needs === undefined) return cancelJob(world, colonistId);
-  if (!shouldWake(needs, config.needs)) return world;
-  return cancelJob(world, colonistId);
+  if (shouldWake(needs, config.needs)) return cancelJob(world, colonistId);
+  if (job.emergency) {
+    const health = world.healthById[colonistId];
+    if (health !== undefined) {
+      const slot = getColonistScheduleSlot(world, colonistId, config);
+      if (
+        shouldEndEmergencySleep(
+          { rest: needs.rest, exhaustion: health.exhaustion, slot },
+          config.ai,
+        )
+      ) {
+        return cancelJob(world, colonistId);
+      }
+    }
+  }
+  return world;
 }
 
 /** WLD-108 / FOOD-14: sow progress until `getSowWork`, then plant the zone crop (cropSown). */
@@ -1044,13 +1066,14 @@ function sowWork(
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
+  const trained = trainSkill(world, colonistId, config.work.growing.skill, config);
   const workDone = job.workDone + speed;
   if (workDone < getSowWork(job.crop, config.food)) {
-    return setJob(world, colonistId, { ...job, workDone });
+    return setJob(trained, colonistId, { ...job, workDone });
   }
 
   let result: WorldState = {
-    ...world,
+    ...trained,
     cropsByTile: {
       ...world.cropsByTile,
       [String(job.target)]: { crop: job.crop, growth: 0, frost: 0 },
@@ -1090,14 +1113,15 @@ function harvestCropWork(
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
+  const trained = trainSkill(world, colonistId, config.work.growing.skill, config);
   const workDone = job.workDone + speed;
   if (workDone < getHarvestWork(crop.crop, config.food)) {
-    return setJob(world, colonistId, { ...job, workDone });
+    return setJob(trained, colonistId, { ...job, workDone });
   }
 
   const item = config.food.crops[crop.crop].item;
   const amount = getHarvestYield(crop, config.food);
-  let result = world;
+  let result = trained;
   if (amount > 0) {
     result = dropItem(result, item, amount, job.target, initialFreshness(item, config.item));
   }
@@ -1138,15 +1162,16 @@ function cookWork(
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
+  const trained = trainSkill(world, colonistId, config.work.cooking.skill, config);
   const workDone = job.workDone + speed;
   if (workDone < config.food.recipes[job.recipe].workTicks) {
-    return setJob(world, colonistId, { ...job, workDone });
+    return setJob(trained, colonistId, { ...job, workDone });
   }
 
-  const completion = resolveCook(world, job.buildingId, job.recipe, config);
-  if (completion === null) return cancelJob(world, colonistId);
-  let result = world;
-  if (completion.rng !== world.rng.food) {
+  const completion = resolveCook(trained, job.buildingId, job.recipe, config);
+  if (completion === null) return cancelJob(trained, colonistId);
+  let result = trained;
+  if (completion.rng !== trained.rng.food) {
     result = { ...result, rng: { ...result.rng, food: completion.rng } };
   }
   result = releaseReservation(result, job.reservedKey);

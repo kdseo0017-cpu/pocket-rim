@@ -13,7 +13,7 @@ import {
   buildNav,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { SimCommand, WorkPriorities, WorldState } from './types';
+import type { SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
 import {
   CLEAN,
   W0,
@@ -23,6 +23,7 @@ import {
   eventsOf,
   idxOf,
   manhattan,
+  nearestTree,
   must,
   noIds,
   run,
@@ -275,3 +276,137 @@ describe('WLD-54 zone commands', () => {
   });
 });
 
+
+// ---------------------------------------------------------------------------
+// W2-3 AI-10 / AI-11 work priority and schedule preset commands
+// ---------------------------------------------------------------------------
+
+describe('AI-10 setWorkPriority', () => {
+  const rejections = (events: readonly SimEvent[]): string[][] =>
+    eventsOf(events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason]);
+
+  it('AI-10 success writes workPrioritiesById[id][workType]; the other colonists and columns are kept', () => {
+    const r = step(W0, [{ type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: 1 }]);
+    expect(rejections(r.events)).toEqual([]);
+    expect(r.world.workPrioritiesById.c1).toEqual({ ...must(W0.workPrioritiesById.c1), cooking: 1 });
+    expect(r.world.workPrioritiesById.c2).toBe(W0.workPrioritiesById.c2);
+    expect(r.world.workPrioritiesById.c3).toBe(W0.workPrioritiesById.c3);
+  });
+
+  it('AI-10 the same value again = the same table object and no event', () => {
+    const same = must(W0.workPrioritiesById.c1).growing;
+    const r = step(W0, [{ type: 'setWorkPriority', colonistId: 'c1', workType: 'growing', priority: same }]);
+    expect(r.events).toEqual([]);
+    expect(r.world.workPrioritiesById).toBe(W0.workPrioritiesById);
+  });
+
+  it('AI-10 every integer in priorityRange is accepted; locked columns (research) and firefighting are accepted too', () => {
+    const { min, max } = cfg.work.priorityRange;
+    let w = W0;
+    for (let p = min; p <= max; p++) {
+      const r = step(w, [{ type: 'setWorkPriority', colonistId: 'c2', workType: 'research', priority: p }]);
+      expect(rejections(r.events), String(p)).toEqual([]);
+      expect(r.world.workPrioritiesById.c2?.research).toBe(p);
+      w = r.world;
+    }
+    const fire = step(W0, [{ type: 'setWorkPriority', colonistId: 'c2', workType: 'firefighting', priority: 1 }]);
+    expect(fire.world.workPrioritiesById.c2?.firefighting).toBe(1);
+    for (const t of WORK_TYPE_IDS) {
+      const r = step(W0, [{ type: 'setWorkPriority', colonistId: 'c3', workType: t, priority: max }]);
+      expect(rejections(r.events), t).toEqual([]);
+    }
+  });
+
+  it('AI-10 rejection order: unknownColonist -> invalidWorkType -> invalidPriority (non-integer / out of range / NaN); state unchanged', () => {
+    const { min, max } = cfg.work.priorityRange;
+    const r = step(W0, [
+      { type: 'setWorkPriority', colonistId: 'c9', workType: 'mopping' as never, priority: 99 },
+      { type: 'setWorkPriority', colonistId: 'c1', workType: 'mopping' as never, priority: 99 },
+      { type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: max + 1 },
+      { type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: min - 1 },
+      { type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: 1.5 },
+      { type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: Number.NaN },
+      { type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: Number.POSITIVE_INFINITY },
+    ]);
+    expect(rejections(r.events)).toEqual([
+      ['setWorkPriority', 'unknownColonist'],
+      ['setWorkPriority', 'invalidWorkType'],
+      ['setWorkPriority', 'invalidPriority'],
+      ['setWorkPriority', 'invalidPriority'],
+      ['setWorkPriority', 'invalidPriority'],
+      ['setWorkPriority', 'invalidPriority'],
+      ['setWorkPriority', 'invalidPriority'],
+    ]);
+    expect(r.world.workPrioritiesById).toBe(W0.workPrioritiesById);
+  });
+
+  it('AI-10 priority 0 on the column of the current job cancels it in the same step (harvest = growing; designation kept)', () => {
+    const tree = nearestTree(W0.map);
+    const solo = withPriorities(W0, { growing: 0 }, ['c2', 'c3']);
+    const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
+    expect(w1.jobById.c1).toMatchObject({ kind: 'harvest', target: idxOf(tree) });
+    const r = step(w1, [{ type: 'setWorkPriority', colonistId: 'c1', workType: 'growing', priority: 0 }]);
+    expect(rejections(r.events)).toEqual([]);
+    expect(r.world.jobById.c1).toBeNull();
+    expect(r.world.reservations).toEqual({});
+    expect(Object.keys(r.world.map.designations)).toEqual(Object.keys(w1.map.designations));
+  });
+
+  it('AI-10 another column, or a non-zero priority on the same column, keeps the running job', () => {
+    const tree = nearestTree(W0.map);
+    const solo = withPriorities(W0, { growing: 0 }, ['c2', 'c3']);
+    const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
+    const key = w1.jobById.c1?.reservedKey;
+    const other = step(w1, [{ type: 'setWorkPriority', colonistId: 'c1', workType: 'cooking', priority: 0 }]).world;
+    expect(other.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: key });
+    const lower = step(w1, [{ type: 'setWorkPriority', colonistId: 'c1', workType: 'growing', priority: 4 }]).world;
+    expect(lower.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: key });
+  });
+
+  it('AI-10 priority 0 cancels even an AI-23 protected stage (haul toStorage): the load drops on the colonist tile', () => {
+    const tile = idxOf(at(3, 0));
+    const solo = withPriorities(withItem(W0, 'stone', 10, tile), { hauling: 0 }, ['c2', 'c3']);
+    const loaded = runUntil(solo, (cur) => cur.carryById.c1 !== null, 100).world;
+    expect(loaded.jobById.c1).toMatchObject({ kind: 'haul', stage: 'toStorage' });
+    const r = step(loaded, [{ type: 'setWorkPriority', colonistId: 'c1', workType: 'hauling', priority: 0 }]);
+    expect(r.world.jobById.c1).toBeNull();
+    expect(r.world.carryById.c1).toBeNull();
+    const here = tileOfColonist(r.world, 'c1');
+    expect(Object.values(r.world.items).filter((i) => i.tile === here && i.itemKind === 'stone').map((i) => i.amount)).toEqual([10]);
+  });
+});
+
+describe('AI-11 setSchedulePreset', () => {
+  it('AI-11 success always writes an entry; the same stored value again = the same table and no event', () => {
+    expect(W0.schedulePresetById).toEqual({});
+    const night = step(W0, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'nightShift' }]);
+    expect(eventsOf(night.events, 'commandRejected')).toEqual([]);
+    expect(night.world.schedulePresetById).toEqual({ c1: 'nightShift' });
+    const again = step(night.world, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'nightShift' }]);
+    expect(again.events).toEqual([]);
+    expect(again.world.schedulePresetById).toBe(night.world.schedulePresetById);
+    // The default preset is written explicitly too (sparse table, AI-02).
+    const std = step(W0, [{ type: 'setSchedulePreset', colonistId: 'c2', preset: cfg.ai.defaultPreset }]);
+    expect(std.world.schedulePresetById).toEqual({ c2: cfg.ai.defaultPreset });
+  });
+
+  it('AI-11 rejection order: unknownColonist -> invalidSchedulePreset; state unchanged', () => {
+    const r = step(W0, [
+      { type: 'setSchedulePreset', colonistId: 'c9', preset: 'siesta' as never },
+      { type: 'setSchedulePreset', colonistId: 'c1', preset: 'siesta' as never },
+    ]);
+    expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
+      ['setSchedulePreset', 'unknownColonist'],
+      ['setSchedulePreset', 'invalidSchedulePreset'],
+    ]);
+    expect(r.world.schedulePresetById).toBe(W0.schedulePresetById);
+  });
+
+  it('AI-11 a running job is not touched by a preset change', () => {
+    const tree = nearestTree(W0.map);
+    const solo = withPriorities(W0, { growing: 0 }, ['c2', 'c3']);
+    const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
+    const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'emergencyWork' }]);
+    expect(r.world.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: w1.jobById.c1?.reservedKey });
+  });
+});

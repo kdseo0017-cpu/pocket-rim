@@ -6,7 +6,7 @@ import type { TemperatureTrend, WeatherKind } from '../../sim/temp/types';
 import type { SimConfig, WorldState } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
-import { formatClock, formatTemplate } from '../hudModel';
+import { formatDayClock, formatTemplate } from '../hudModel';
 import { foodIndicator } from '../needsFood';
 import { powerIndicator, tempIndicator } from '../powerTemp';
 import type { IconId } from '../types';
@@ -32,7 +32,7 @@ export function TopLeftStatus(props: {
   readonly config: SimConfig;
   readonly onTempToggle: () => void;
   readonly onPowerToggle: () => void;
-  readonly onFoodToggle: () => void;
+  readonly onFoodTap: () => void;
   readonly onPreview: (lens: LensId | null) => void;
 }): React.JSX.Element {
   const time = getGameTime(props.world.tick, props.host);
@@ -93,9 +93,7 @@ export function TopLeftStatus(props: {
       <div data-hud="field" data-hud-band="top" className="hud-panel hud-top-left">
         <div className="status-item" {...dayHandlers}>
           <Icon id="day" size={16} />
-          <span className="status-value">{time.day}</span>
-          <span className="status-sep" aria-hidden="true" />
-          <span className="status-value">{formatClock(time)}</span>
+          <span className="status-value">{formatDayClock(time)}</span>
           {showDayTip ? <Tooltip text={KO.status.dayTime.tip} anchor="bottom-start" /> : null}
         </div>
         <div className="status-temp" {...tempPress}>
@@ -166,7 +164,7 @@ export function TopLeftStatus(props: {
             aria-label={KO.hudButtons.statusFood.tip}
             onClick={() => {
               if (consumeFoodLongPress()) return;
-              props.onFoodToggle();
+              props.onFoodTap();
             }}
             className="status-hit"
           />

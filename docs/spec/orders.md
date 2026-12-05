@@ -6,7 +6,7 @@
 | 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동) · W2-2 개정(2026-12-03): 개인 정책 소유 `NDS`, 절식 값 `ration`·`RATION_OVERRIDE_POLICY`(`ORD-51`)** |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-6 (사령관 프로토콜), 2-5 (일과표·작업 순서), 3-4 조각 ⑤ (배급 정책), 3-5 (전투 사물함 환복), 4-2-1 (정문), 4-2-6 (진형 스탬프), 5-2 · 5-8 (패널·개별 징집 토글) |
 | 코드 | `src/sim/orders/` (`types.ts` 계약, `state.ts`·`emergencyWork.ts`·`powerSaving.ts`·`battleFormation.ts`·`shelter.ts`·`rationOverride.ts` 구현, `orders.test.ts` 53개), 설정 `src/data/ordersConfig.ts` |
-| 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012)(2026-12-01 개정), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) / 잔여: [`OQ-113`](OPEN_QUESTIONS.md#oq-113), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) |
+| 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012)(2026-12-01 개정), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(W2-3 `AI-01`) / 잔여: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(정착민별 일과와의 연동, 3주차), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) |
 
 ---
 
@@ -16,7 +16,7 @@
 - **제외 (다른 도메인 소관):**
   - 예약된 스위치를 **누가 언제 끄거나 켜러 가는가**, 사물함 환복 실행, 배치 위치로의 이동, 안전 구역 밖 활동 제한의 실행 → `AI`
   - 정문 미지정 시 소집 차단·외곽 문 봉쇄·진형 스탬프 생성 → 상위 월드/전투 계층(`OQ-018` 확정, `orders`는 정문을 모른다)
-  - 일과 프리셋의 24시간 배치 내용 → `AI`(일과표, `OQ-113`)
+  - 일과 프리셋의 24시간 배치 내용 → `AI`(일과표, `OQ-113` — W2-3 [`ai.md`](ai.md) `AI-01`)
   - 전력 부족 시 최원거리 순차 차단 → `PWR`
   - 정착민 개인 식량 정책(특식/정량/절식) → `NDS` ([`needs.md`](needs.md) `NDS-20`, W2-2)
   - 환자(중상자) 판정 → `HLT` 결과를 통합 계층이 `isPatient`로 번역 (`OQ-312`)
@@ -76,7 +76,7 @@
 #### 비상 근무 (노동)
 
 - **`ORD-10` 활성** — 현재 일과 프리셋을 기억하고, 일과표를 **비상 근무 프리셋**(수면 최소화·오락 제거)으로 전환한다.
-  - 출처: `GDD §2-6`, `§2-5` · 상태: 구현 `activateEmergencyWork`. 프리셋의 시간 배치는 `OQ-113`
+  - 출처: `GDD §2-6`, `§2-5` · 상태: 구현 `activateEmergencyWork`. 프리셋의 시간 배치는 `OQ-113`(W2-3 [`ai.md`](ai.md) `AI-01` 확정). 정착민별 일과(`AI-02`)와의 연동은 `OQ-315`(3주차 월드 연동 때)
 - **`ORD-11` 중복 활성** — 이미 활성이면 상태·일과표 불변 (기억한 프리셋을 비상 프리셋으로 덮어쓰지 않음).
   - 출처: `해석(PR #2)` · 상태: 구현
 - **`ORD-12` 해제** — 활성 직전에 기억한 프리셋으로 **항상** 복원한다 (활성 중에 사용자가 일과표를 바꿨어도). 비활성 상태에서 해제하면 불변.
@@ -193,7 +193,7 @@ row-major 인덱스 = y × width + x
 |---|---|---|---|---|---|
 | 비상령 카테고리 | `[F]` | `labor` / `power` / `combat` / `safety` / `food` | — | `categories` | §2-6, `OQ-010` 확정 |
 | 절전령 예외 설비 종류 | `[F]` (`OQ-011` 확정) | `cooler`, `heater` (M5 시 정화망 교란기 추가, 포탑은 무전력이라 미포함) | — | `powerSaving.exemptDeviceKinds` | §2-6 v0.9 |
-| 비상 근무 프리셋 ID | 이름 자리표시자 (수치 아님) | `'emergencyWork'` | — | `emergencyWork.presetId` | 일과표 도메인의 실제 프리셋 ID와 맞춰야 함 (`OQ-113`) |
+| 비상 근무 프리셋 ID | 이름 자리표시자 (수치 아님) | `'emergencyWork'` | — | `emergencyWork.presetId` | 일과표 도메인의 실제 프리셋 ID와 맞춰야 함 (`OQ-113` → W2-3 `SCHEDULE_PRESET_IDS`에 포함, config 스펙 테스트로 고정) |
 | 전투 대형 프리셋 개수 | `[F]` (구조, 계약에 내장) | 1 | 개 | — | §2-6 "프리셋 1개 고정" |
 | 안전 구역 통로 폭 | `[F]` (구조, 계약에 내장) | 1 | 타일 | — | §2-6 "최소 1칸 연결 통로" |
 
@@ -294,6 +294,7 @@ row-major 인덱스 = y × width + x
 
 | OQ | 요약 | 영향 규칙 |
 |---|---|---|
-| [`OQ-113`](OPEN_QUESTIONS.md#oq-113) | 일과표 3종 프리셋의 24시간 배치 | `ORD-10` |
+| ~~[`OQ-113`](OPEN_QUESTIONS.md#oq-113)~~ | ✅ W2-3 결정 — 4프리셋 24칸 배치([`ai.md`](ai.md) `AI-01`) | `ORD-10` |
+| [`OQ-315`](OPEN_QUESTIONS.md#oq-315) | 비상령(전역 `ScheduleState`)과 정착민별 일과 프리셋의 연동 — 권장: 읽기 오버라이드 | `ORD-10`~`12`, `AI-02` |
 | [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | 환자(`isPatient`) 판정 기준 | `ORD-31` |
 | [`OQ-314`](OPEN_QUESTIONS.md#oq-314) | 대피령 중 구역 밖 정착민·작업 처리 | `ORD-48` |

@@ -12,9 +12,10 @@ import type { WorldState } from './state';
  * climate (weather + room temperatures) and the milestone-only eventLog (power state lives in building slots);
  * v6 = v5 + W2-2 needs / food / stockpiles (needsById, foodPolicyById, rationOverride, cropsByTile, berryRegrowByTile,
  * billsByBuildingId, nextBillSeq, stockpileHaul, HealthState malnutrition / exhaustion, job supply sources / haul
- * destinations, the `food` PRNG stream).
+ * destinations, the `food` PRNG stream); v7 = v6 + W2-3 autonomous work AI (schedulePresetById, skillTalentsById,
+ * skillXpById, profileById, workedSkillsById, SleepJob.emergency, EatJob.resumeSleepEmergency — WLD-87).
  */
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -43,7 +44,7 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v6: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
+/** WLD-81 v7: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
 export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid'> & { readonly map: SavedMap };
 
 export interface SaveFile {

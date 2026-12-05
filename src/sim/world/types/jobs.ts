@@ -151,11 +151,20 @@ export interface EatJob {
   readonly progress: number;
   /** Units finished in this meal. */
   readonly unitsEaten: number;
-  /** NDS-24: a ration sleeper woke up for this meal -> a sleep job follows it. */
+  /** AI-22 (W2-3, was NDS-24): a sleeper woke up for this critical meal -> a sleep job follows it. */
   readonly resumeSleep: boolean;
+  /**
+   * AI-22 (W2-3): the `emergency` flag of the sleep this meal interrupted; the sleep job that follows the meal inherits
+   * it. false when resumeSleep is false. v6 saves migrate to false (WLD-87).
+   */
+  readonly resumeSleepEmergency: boolean;
 }
 
-/** WLD-107 / NDS-11 (W2-2) sleep in a bed (`bed:<buildingId>` reserved) or on the floor where the colonist stands. */
+/**
+ * WLD-107 / NDS-11 (W2-2) sleep in a bed (`bed:<buildingId>` reserved) or on the floor where the colonist stands.
+ * W2-3: started by the AI-20 sleep layers; once asleep it runs to rest 100 (AI-21 full-rest lock) unless layer 0, a
+ * critical meal (AI-22) or the emergency wake ends it.
+ */
 export interface SleepJob {
   readonly kind: 'sleep';
   /** `bed:<buildingId>` or null (floor). */
@@ -164,6 +173,12 @@ export interface SleepJob {
   /** Bed anchor tile, or the colonist's tile when sleeping on the floor. */
   readonly target: TileIndex;
   readonly stage: 'travel' | 'sleep';
+  /**
+   * AI-21 (W2-3): started by criticalSleep (1-3) while the effective preset was 'emergencyWork' (kept when the preset
+   * changes later). Such a sleep also ends (stage 4) when shouldEndEmergencySleep: slot !== 'sleep' AND rest >= 25 AND
+   * exhaustion < 0.85. v6 saves migrate to false (WLD-87).
+   */
+  readonly emergency: boolean;
 }
 
 /** WLD-108 / FOOD-14 (W2-2) sow the growing zone's crop on one empty soil tile. Work type + skill = WorkConfig.growing. */

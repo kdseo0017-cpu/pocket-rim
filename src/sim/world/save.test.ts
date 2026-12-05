@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { SCHEDULE_PRESET_IDS, SKILL_IDS, SKILL_TALENTS } from '../ai/types';
+import type { ColonistProfile, SkillTalents, SkillXp } from '../ai/types';
 import { createHealthState } from '../health';
 import type { ItemKindId } from '../items/types';
 import {
@@ -92,8 +94,17 @@ import WEEK2_0_V4_SAVE from './fixtures/week2_0-v4-save.json';
  * Keep it byte-for-byte; never regenerate it with current code.
  */
 import WEEK2_1_V5_SAVE from './fixtures/week2_1-v5-save.json';
+/**
+ * A real W2-2 v6 save (W2-3 regression, WLD-87): `JSON.stringify(serializeWorld(w))` written by the W2-2 release code
+ * (main after PR #19: schema v6, 160x120, needs / food / stockpiles) for `createWorld(20261205)` driven headlessly like a
+ * player; saved at tick 7,899 (day 2 03:03) with c1 walking to eat ground wild berries (feast), c2 walking to forage
+ * (ration), c3 asleep on the floor (rest 78): 2 beds, an electric stove with one bill (simple meal until 6), a 6-tile
+ * stockpile and a 9-tile rice growing zone, 8 regrowing bushes, 325 wood in the shelter, 7 ground stacks. No W2-3 tables,
+ * no sleep `emergency` / eat `resumeSleepEmergency` flags. Keep it byte-for-byte; never regenerate it with current code.
+ */
+import WEEK2_2_V6_SAVE from './fixtures/week2_2-v6-save.json';
 
-describe('WLD-80~86 save schema v6', () => {
+describe('WLD-80~87 save schema v7', () => {
   /**
    * Director budget for one save: serialized JSON <= 200KB for a late-game base on 160x120 (PR-D 2026-12-02: 150KB;
    * raised to 200KB by the 2026-12-03 W2-1 directive §0 for power / climate state).
@@ -216,9 +227,61 @@ describe('WLD-80~86 save schema v6', () => {
       rng: { food: json(createRngStreams(w5.seed as number).food), ...(w5.rng as JsonRecord) },
     };
   };
+  /** AI-30/33 per-colonist defaults of a migrated v6 save (test-side literals, WLD-87). */
+  const NONE_TALENTS = Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])) as unknown as SkillTalents;
+  const ZERO_XP = Object.fromEntries(SKILL_IDS.map((s) => [s, 0])) as unknown as SkillXp;
+  /** WLD-87 W2-3 world tables (all absent from a v6 save). */
+  const V7_KEYS = ['schedulePresetById', 'skillTalentsById', 'skillXpById', 'profileById', 'workedSkillsById'] as const;
+  /**
+   * WLD-87 test-side oracle: the v7 form of a v6 saved world — schedulePresetById {} (sparse), and for every colonist
+   * without an entry: talents all 'none', XP all 0, profile null, worked skills []; sleep jobs emergency false, eat jobs
+   * resumeSleepEmergency false. Skill levels, the RNG streams and every other field are kept.
+   */
+  const v7WorldOracle = (w6: JsonRecord): JsonRecord => {
+    const ids = w6.colonistIds as string[];
+    const fill = (key: string, value: unknown): JsonRecord => ({
+      ...Object.fromEntries(ids.map((id) => [id, value])),
+      ...((w6[key] ?? {}) as JsonRecord),
+    });
+    const job = (j: JsonRecord | null): JsonRecord | null => {
+      if (j === null) return null;
+      if (j.kind === 'sleep') return { emergency: false, ...j };
+      if (j.kind === 'eat') return { resumeSleepEmergency: false, ...j };
+      return j;
+    };
+    return {
+      ...w6,
+      schedulePresetById: (w6.schedulePresetById ?? {}) as JsonRecord,
+      skillTalentsById: fill('skillTalentsById', NONE_TALENTS),
+      skillXpById: fill('skillXpById', ZERO_XP),
+      profileById: fill('profileById', null),
+      workedSkillsById: fill('workedSkillsById', []),
+      jobById: mapValues(w6.jobById, (j) => job(j as JsonRecord | null)),
+    };
+  };
+  /** The v6 form of a current world (test-side downgrade of the W2-3 fields, WLD-87). */
+  const v6World = (w: WorldState): JsonRecord => {
+    const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
+    for (const key of V7_KEYS) delete world[key];
+    world.jobById = mapValues(world.jobById, (j) => {
+      if (j === null) return null;
+      const { emergency: _e, resumeSleepEmergency: _r, ...rest } = j as JsonRecord;
+      return rest;
+    });
+    return world;
+  };
+  /** The world as a pre-v7 save restores it (WLD-87): standard schedules, talents 'none', XP 0, no profile, nothing worked. */
+  const withV7Defaults = (w: WorldState): WorldState => ({
+    ...w,
+    schedulePresetById: {},
+    skillTalentsById: Object.fromEntries(w.colonistIds.map((id) => [id, NONE_TALENTS])),
+    skillXpById: Object.fromEntries(w.colonistIds.map((id) => [id, ZERO_XP])),
+    profileById: Object.fromEntries(w.colonistIds.map((id) => [id, null])),
+    workedSkillsById: Object.fromEntries(w.colonistIds.map((id) => [id, []])),
+  });
   /** The v5 form of a current world (test-side downgrade of the W2-2 fields; storage food removed like a v5 start). */
   const v5World = (w: WorldState): JsonRecord => {
-    const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
+    const world = v6World(w);
     for (const key of [...Object.keys(V6_DEFAULTS), 'needsById']) delete world[key];
     world.healthById = mapValues(world.healthById, (h) => {
       const { malnutrition: _m, exhaustion: _e, ...rest } = h;
@@ -242,7 +305,7 @@ describe('WLD-80~86 save schema v6', () => {
   const withoutEventLog = (w: WorldState): WorldState => {
     const { preservedMeal: _p, ...storage } = w.storage;
     return {
-      ...w,
+      ...withV7Defaults(w),
       ...V6_DEFAULTS,
       eventLog: [],
       nextEventSeq: 1,
@@ -259,7 +322,7 @@ describe('WLD-80~86 save schema v6', () => {
   const legacyWorld = (w: WorldState, version: 1 | 2 | 3): JsonRecord => {
     const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
     const v5 = v5World(w);
-    for (const key of [...Object.keys(V6_DEFAULTS), 'needsById']) delete world[key];
+    for (const key of [...Object.keys(V6_DEFAULTS), 'needsById', ...V7_KEYS]) delete world[key];
     world.healthById = v5.healthById;
     world.jobById = v5.jobById;
     world.rng = v5.rng;
@@ -340,8 +403,8 @@ describe('WLD-80~86 save schema v6', () => {
   };
   const RESOURCE_ORDER: readonly ItemKindId[] = ['wood', 'stone', 'steel', 'parts'];
 
-  it('WLD-81/86 serializeWorld v6: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(6);
+  it('WLD-81/87 serializeWorld v7: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(7);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -350,7 +413,9 @@ describe('WLD-80~86 save schema v6', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(6);
+    expect(save.schemaVersion).toBe(7);
+    // W2-3 tables travel as plain JSON (WLD-87).
+    for (const key of V7_KEYS) expect(save.world[key]).toEqual(built[key]);
     const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
     delete expected.nav;
     delete expected.powerGrid;
@@ -447,7 +512,7 @@ describe('WLD-80~86 save schema v6', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82/85/86 v1, v2 and v3 saves migrate along v1 -> ... -> v6, recover the seed and load identically', () => {
+  it('WLD-82/85/86/87 v1, v2 and v3 saves migrate along v1 -> ... -> v7, recover the seed and load identically', () => {
     // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history (W2-1: only
     // milestone kinds are logged, so a debug weather change provides the logged `weatherChanged`; older saves have
     // neither the log nor the climate).
@@ -616,7 +681,12 @@ describe('WLD-80~86 save schema v6', () => {
     const expectedWorld: JsonRecord = { ...raw.world, seed: 20261130 };
     delete expectedWorld.nav;
     const expectedMap = compactMapOracle({ ...raw.world.map, ruinClusterByTile: byTile });
-    expect(json(save.world)).toEqual(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap }))));
+    expect(json(save.world)).toEqual(
+      v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...expectedWorld, map: expectedMap })))),
+    );
+    // Regression (W2-3 phase 2): the v1 chain ends at v7 — W2-3 tables filled, no generation info, default schedules.
+    expect(save.world.schedulePresetById).toEqual({});
+    expect(save.world.colonistIds.map((id) => save.world.profileById[id])).toEqual(save.world.colonistIds.map(() => null));
 
     // MAP-08 invariant: keys = exactly the ruin tiles.
     expect(V1_RUINS.length).toBeGreaterThan(0);
@@ -756,8 +826,10 @@ describe('WLD-80~86 save schema v6', () => {
     // Saved from createWorld(1) (the app's default seed at the time).
     expect(save.world.seed).toBe(1);
     expect(json(save.world)).toEqual(
-      v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) }))),
+      v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle({ ...raw.world, seed: 1, map: compactMapOracle(raw.world.map) })))),
     );
+    // Regression (W2-3 phase 2): the v2 chain ends at v7 (every colonist gets the W2-3 per-colonist entries).
+    expect(Object.keys(save.world.skillTalentsById).sort()).toEqual([...save.world.colonistIds].sort());
 
     // v3 / v4 / v5 is far smaller than the v2 file and within the save budget.
     const v2Bytes = JSON.stringify(raw).length;
@@ -931,10 +1003,47 @@ describe('WLD-80~86 save schema v6', () => {
     expect(restored.nav.passable).toBeInstanceOf(Uint8Array);
   });
 
+  /**
+   * WLD-87 W2-3 worst case: the W2-2 base plus, for all 8 colonists, every skill at level 12 with long-float XP, mixed
+   * talents, the longest bucket / occupation keys with a flaw slot, every skill in the worked list and a schedule entry.
+   */
+  const w3Base = (): WorldState => {
+    const w = w2Base();
+    const ids = w.colonistIds;
+    const profile: ColonistProfile = {
+      bucketId: 'plantConst',
+      occupationKey: 'precisionTechnician',
+      age: 48,
+      flawTraitId: cfg.ai.generation.geniusFlawTraitId,
+    };
+    return {
+      ...w,
+      skillsById: Object.fromEntries(ids.map((id) => [id, Object.fromEntries(SKILL_IDS.map((s) => [s, cfg.ai.skill.maxLevel]))])) as WorldState['skillsById'],
+      schedulePresetById: Object.fromEntries(ids.map((id, k) => [id, must(SCHEDULE_PRESET_IDS[k % SCHEDULE_PRESET_IDS.length])])),
+      skillTalentsById: Object.fromEntries(
+        ids.map((id, k) => [id, Object.fromEntries(SKILL_IDS.map((s, i) => [s, must(SKILL_TALENTS[(k + i) % SKILL_TALENTS.length])])) as unknown as SkillTalents]),
+      ),
+      skillXpById: Object.fromEntries(
+        ids.map((id, k) => [id, Object.fromEntries(SKILL_IDS.map((s, i) => [s, 12345.678901234567 + k * 7 + i])) as unknown as SkillXp]),
+      ),
+      profileById: Object.fromEntries(ids.map((id) => [id, profile])),
+      workedSkillsById: Object.fromEntries(ids.map((id) => [id, [...SKILL_IDS]])),
+    };
+  };
+
+  it('WLD-81/87 160x120 W2-3 base (W2-2 worst + 8 colonists with talents, long-float XP, profiles, worked skills, schedules) stays within 200KB', () => {
+    const w = w3Base();
+    expect(w.colonistIds).toHaveLength(8);
+    const text = JSON.stringify(serializeWorld(w));
+    expect(/^[\x20-\x7e]*$/.test(text)).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
+  });
+
   const week15V3Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK1_5_V3_SAVE);
 
-  it('WLD-85/86 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v6 exactly as the WLD-85/86 oracles say', () => {
+  it('WLD-85/86/87 a real 1.5-week v3 save (PR-D release, 160x120, mid-work) migrates to v7 exactly as the WLD-85/86/87 oracles say', () => {
     const raw = week15V3Save();
     // The fixture really is a PR-D v3 save.
     expect(raw.schemaVersion).toBe(3);
@@ -948,12 +1057,12 @@ describe('WLD-80~86 save schema v6', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week15V3Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v6WorldOracle(v5WorldOracle(v4WorldOracle(raw.world))));
+    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(v5WorldOracle(v4WorldOracle(raw.world)))));
     expect(Object.values(save.world.map.blueprints).every((b) => b.rotation === 0)).toBe(true);
     expect(save.world.map.dirtyFlags).toEqual(CLEAN);
   });
 
-  it('WLD-83/85 the loaded v3 save round-trips through v6 and keeps simulating identically (work completes)', () => {
+  it('WLD-83/85 the loaded v3 save round-trips through v7 and keeps simulating identically (work completes)', () => {
     const w = deserializeSave(week15V3Save(), cfg);
     expect(w.nextEventSeq).toBe(1);
     expect(w.eventLog).toEqual([]);
@@ -1000,7 +1109,7 @@ describe('WLD-80~86 save schema v6', () => {
   const week20V4Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_0_V4_SAVE);
 
-  it('WLD-85/86 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v6: empty climate, log without excluded kinds, the rest kept', () => {
+  it('WLD-85/86/87 a real W2-0 v4 save (PR #16 release, 160x120, mid-work) migrates to v7: empty climate, log without excluded kinds, the rest kept', () => {
     const raw = week20V4Save();
     // The fixture really is a W2-0 v4 save.
     expect(raw.schemaVersion).toBe(4);
@@ -1018,7 +1127,7 @@ describe('WLD-80~86 save schema v6', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week20V4Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v6WorldOracle(v5WorldOracle(raw.world)));
+    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(v5WorldOracle(raw.world))));
     // Every W2-0 entry is per-tile noise under the W2-1 policy: the migrated log is empty, the id counter is kept.
     expect(save.world.eventLog).toEqual([]);
     expect(save.world.nextEventSeq).toBe(raw.world.nextEventSeq);
@@ -1026,7 +1135,7 @@ describe('WLD-80~86 save schema v6', () => {
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
-  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v6 and keeps simulating identically', () => {
+  it('WLD-83/85 the loaded v4 save rebuilds its power grid, round-trips through v7 and keeps simulating identically', () => {
     const w = deserializeSave(week20V4Save(), cfg);
     expect(w.powerGrid).toEqual(computePowerGrid(w.map, cfg.build, cfg.power));
     expect(w.powerGrid.nets.some((n) => n.hasHatch)).toBe(true);
@@ -1070,7 +1179,7 @@ describe('WLD-80~86 save schema v6', () => {
   const week21V5Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
     jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_1_V5_SAVE);
 
-  it('WLD-86 a real W2-1 v5 save (160x120, mid-work) migrates to v6: fresh needs, W2-2 defaults, food stream, no food top-up', () => {
+  it('WLD-86/87 a real W2-1 v5 save (160x120, mid-work) migrates to v7: fresh needs, W2-2 / W2-3 defaults, food stream, no food top-up', () => {
     const raw = week21V5Save();
     // The fixture really is a W2-1 v5 save.
     expect(raw.schemaVersion).toBe(5);
@@ -1085,14 +1194,14 @@ describe('WLD-80~86 save schema v6', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week21V5Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v6WorldOracle(raw.world));
+    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(raw.world)));
     expect(save.world.storage.preservedMeal).toBeUndefined();
     for (const id of save.world.colonistIds) expect(save.world.needsById[id]).toEqual(FRESH_NEEDS);
     expect(save.world.rng.food).toEqual(createRngStreams(20261204).food);
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
-  it('WLD-83/86 the loaded v5 save round-trips through v6 and keeps simulating identically (work continues)', () => {
+  it('WLD-83/86 the loaded v5 save round-trips through v7 and keeps simulating identically (work continues)', () => {
     const w = deserializeSave(week21V5Save(), cfg);
     expect(w.colonistIds.every((id) => w.jobById[id]?.kind === 'harvest')).toBe(true);
     const again = deserializeSave(json(serializeWorld(w)), cfg);
@@ -1118,7 +1227,7 @@ describe('WLD-80~86 save schema v6', () => {
     expect(save.world.jobById.c3).toEqual({ ...refuel, source: { kind: 'storage' } });
     const deliver = Object.values(save.world.jobById).find((j) => j?.kind === 'deliver');
     expect(deliver).toMatchObject({ source: { kind: 'storage' } });
-    expect(json(save.world)).toEqual(v6WorldOracle(v5));
+    expect(json(save.world)).toEqual(v7WorldOracle(v6WorldOracle(v5)));
 
     const keptNeeds = { hunger: 42, rest: 7, recreation: 3, wellFedUntilTick: null, lastMealStartTick: 12 };
     const present = migrateSave({
@@ -1143,5 +1252,115 @@ describe('WLD-80~86 save schema v6', () => {
       expect(() => migrateSave({ schemaVersion: 5, world: { ...v5, ...patch } }), JSON.stringify(patch)).toThrow('invalidSave');
     }
   });
-});
 
+  // --- Real W2-2 v6 save (W2-3 regression: v6 -> v7, WLD-87) -------------------------------------------------------
+
+  const week22V6Save = (): { schemaVersion: number; world: JsonRecord & { map: JsonRecord } } =>
+    jsonRecord<{ schemaVersion: number; world: JsonRecord & { map: JsonRecord } }>(WEEK2_2_V6_SAVE);
+
+  it('WLD-87 a real W2-2 v6 save (160x120, eating / foraging / asleep) migrates to v7: standard schedules, talents none, XP 0, no profile, job flags false, levels kept', () => {
+    const raw = week22V6Save();
+    // The fixture really is the W2-2 v6 save described above.
+    expect(raw.schemaVersion).toBe(6);
+    expect([raw.world.map.width, raw.world.map.height]).toEqual([160, 120]);
+    expect(raw.world.seed).toBe(20261205);
+    expect(raw.world.tick).toBe(7899);
+    expect(raw.world.colonistIds).toEqual(['c1', 'c2', 'c3']);
+    for (const key of V7_KEYS) expect(key in raw.world, key).toBe(false);
+    const rawJobs = raw.world.jobById as Record<string, JsonRecord>;
+    expect([rawJobs.c1?.kind, rawJobs.c2?.kind, rawJobs.c3?.kind]).toEqual(['eat', 'harvest', 'sleep']);
+    expect(rawJobs.c3?.stage).toBe('sleep');
+    expect('emergency' in must(rawJobs.c3) || 'resumeSleepEmergency' in must(rawJobs.c1)).toBe(false);
+    expect(raw.world.foodPolicyById).toEqual({ c1: 'feast', c2: 'ration' });
+    expect(Object.values(raw.world.map.buildingsById as Record<string, JsonRecord>).map((b) => b.kind)).toEqual(['bed', 'bed', 'electricStove']);
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week22V6Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(json(save.world)).toEqual(v7WorldOracle(raw.world));
+    expect(save.world.schedulePresetById).toEqual({});
+    for (const id of save.world.colonistIds) {
+      expect(save.world.skillTalentsById[id]).toEqual(NONE_TALENTS);
+      expect(save.world.skillXpById[id]).toEqual(ZERO_XP);
+      expect(save.world.profileById[id]).toBeNull();
+      expect(save.world.workedSkillsById[id]).toEqual([]);
+    }
+    expect(save.world.jobById.c3).toMatchObject({ kind: 'sleep', stage: 'sleep', emergency: false });
+    expect(save.world.jobById.c1).toMatchObject({ kind: 'eat', resumeSleepEmergency: false });
+    // Skill levels are never changed (old 3~6 levels fit the 'none' cap 6) and no PRNG stream is added.
+    expect(save.world.skillsById).toEqual(raw.world.skillsById);
+    expect(Object.keys(save.world.rng).sort()).toEqual(Object.keys(raw.world.rng as JsonRecord).sort());
+    expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+  });
+
+  it('WLD-83/87 the loaded v6 save round-trips through v7 and keeps simulating identically (c1 finishes its meal)', () => {
+    const w = deserializeSave(week22V6Save(), cfg);
+    const again = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(again).toEqual(w);
+    const a = run(w, 2500);
+    const b = run(again, 2500);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
+    expect(eventsOf(a.events, 'mealEaten').some((e) => e.payload.colonistId === 'c1')).toBe(true);
+    expectReservationInvariant(a.world);
+  });
+
+  it('WLD-87 v6 -> v7 fills sleep / eat job flags and keeps present W2-3 fields (fillSaveDefaults)', () => {
+    const base = run(W0, 3, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
+    const v6 = v6World(base);
+    const jobs = v6.jobById as Record<string, JsonRecord | null>;
+    const sleep: JsonRecord = { kind: 'sleep', reservedKey: null, bedId: null, target: 5, stage: 'sleep' };
+    const eat: JsonRecord = {
+      kind: 'eat',
+      reservedKey: null,
+      source: { kind: 'storage' },
+      itemKind: 'preservedMeal',
+      stage: 'travel',
+      progress: 0,
+      unitsEaten: 0,
+      resumeSleep: true,
+    };
+    jobs.c2 = sleep;
+    jobs.c3 = eat;
+    const save = migrateSave({ schemaVersion: 6, world: v6 });
+    expect(save.world.jobById.c2).toEqual({ ...sleep, emergency: false });
+    expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false });
+    expect(json(save.world)).toEqual(v7WorldOracle(v6));
+
+    const passion = { ...NONE_TALENTS, plants: 'passion' };
+    const profile: ColonistProfile = { bucketId: 'cookPlant', occupationKey: 'baker', age: 30, flawTraitId: null };
+    const present = migrateSave({
+      schemaVersion: 6,
+      world: {
+        ...v6,
+        schedulePresetById: { c1: 'nightShift' },
+        skillTalentsById: { c1: passion },
+        skillXpById: { c1: { ...ZERO_XP, plants: 12.5 } },
+        profileById: { c1: profile },
+        workedSkillsById: { c1: ['plants'] },
+        jobById: { ...jobs, c2: { ...sleep, emergency: true }, c3: { ...eat, resumeSleepEmergency: true } },
+      },
+    });
+    expect(present.world.schedulePresetById).toEqual({ c1: 'nightShift' });
+    expect(present.world.skillTalentsById).toEqual({ c1: passion, c2: NONE_TALENTS, c3: NONE_TALENTS });
+    expect(present.world.skillXpById).toEqual({ c1: { ...ZERO_XP, plants: 12.5 }, c2: ZERO_XP, c3: ZERO_XP });
+    expect(present.world.profileById).toEqual({ c1: profile, c2: null, c3: null });
+    expect(present.world.workedSkillsById).toEqual({ c1: ['plants'], c2: [], c3: [] });
+    expect(present.world.jobById.c2).toMatchObject({ emergency: true });
+    expect(present.world.jobById.c3).toMatchObject({ resumeSleepEmergency: true });
+
+    // A corrupted level above every talent cap is kept as is (AI-33 treats it as the cap).
+    const corrupted = migrateSave({
+      schemaVersion: 6,
+      world: { ...v6, skillsById: { ...(v6.skillsById as JsonRecord), c1: { ...ZERO_XP, construction: 13 } } },
+    });
+    expect(corrupted.world.skillsById.c1?.construction).toBe(13);
+  });
+
+  it('WLD-87 v6 -> v7 rejects worlds whose colonistIds / skillsById / jobById are unusable', () => {
+    const v6 = v6World(W0);
+    for (const patch of [{ colonistIds: null }, { colonistIds: {} }, { skillsById: null }, { skillsById: [] }, { jobById: 3 }, { jobById: [] }]) {
+      expect(() => migrateSave({ schemaVersion: 6, world: { ...v6, ...patch } }), JSON.stringify(patch)).toThrow('invalidSave');
+    }
+  });
+});

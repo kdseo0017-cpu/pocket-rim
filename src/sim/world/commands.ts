@@ -1,4 +1,5 @@
 import { applyDamage } from '../health';
+import { SCHEDULE_PRESET_IDS } from '../ai/types';
 import { initialFreshness } from '../items';
 import { isBerryReady, isValidBill } from '../food';
 import {
@@ -34,7 +35,10 @@ import type {
   SimConfig,
   SimEventDraft,
   WorldState,
+  WorkPriorities,
 } from './types';
+import { WORK_TYPE_IDS } from './types';
+import { getJobWorkType } from './aiWorld';
 import { cancelJob, dropItem, isColonistAble, tileOf, withMap } from './jobs';
 import { hatchRoomFor } from './supply';
 
@@ -586,6 +590,63 @@ function applyDebugSetWeather(
   return { ...world, climate: { ...world.climate, weather } };
 }
 
+function applyWorkPriorityCommand(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'setWorkPriority' }>,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  const { colonistId, workType, priority } = command;
+  if (!world.colonistIds.includes(colonistId)) {
+    reject(world, command.type, 'unknownColonist', events);
+    return world;
+  }
+  if (!WORK_TYPE_IDS.includes(workType)) {
+    reject(world, command.type, 'invalidWorkType', events);
+    return world;
+  }
+  const range = config.work.priorityRange;
+  if (!Number.isInteger(priority) || priority < range.min || priority > range.max) {
+    reject(world, command.type, 'invalidPriority', events);
+    return world;
+  }
+
+  const priorities = world.workPrioritiesById[colonistId] ?? ({} as WorkPriorities);
+  if (priorities[workType] === priority) return world;
+  const updated = { ...priorities, [workType]: priority } as WorkPriorities;
+  let result: WorldState = {
+    ...world,
+    workPrioritiesById: { ...world.workPrioritiesById, [colonistId]: updated },
+  };
+
+  // AI-10 immediate effect: priority 0 on the work column of the current job cancels it (WLD-51), protected or not.
+  if (priority === 0) {
+    const job = result.jobById[colonistId];
+    if (job !== null && job !== undefined && getJobWorkType(result, job, config) === workType) {
+      result = cancelJob(result, colonistId);
+    }
+  }
+  return result;
+}
+
+function applySchedulePresetCommand(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'setSchedulePreset' }>,
+  events: SimEventDraft[],
+): WorldState {
+  const { colonistId, preset } = command;
+  if (!world.colonistIds.includes(colonistId)) {
+    reject(world, command.type, 'unknownColonist', events);
+    return world;
+  }
+  if (!SCHEDULE_PRESET_IDS.includes(preset)) {
+    reject(world, command.type, 'invalidSchedulePreset', events);
+    return world;
+  }
+  if (world.schedulePresetById[colonistId] === preset) return world;
+  return { ...world, schedulePresetById: { ...world.schedulePresetById, [colonistId]: preset } };
+}
+
 /**
  * Stage 1 (WLD-12): applies commands in array order.
  * Rejected commands emit `commandRejected` and change nothing.
@@ -643,6 +704,12 @@ export function applyCommands(
         break;
       case 'debugSetWeather':
         result = applyDebugSetWeather(result, command, config, events);
+        break;
+      case 'setWorkPriority':
+        result = applyWorkPriorityCommand(result, command, config, events);
+        break;
+      case 'setSchedulePreset':
+        result = applySchedulePresetCommand(result, command, events);
         break;
       case 'setSpeed':
         if (config.world.speedOptions.includes(command.speed)) {

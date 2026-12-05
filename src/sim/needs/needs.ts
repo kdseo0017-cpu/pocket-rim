@@ -138,9 +138,9 @@ export function eatFood(
   };
 }
 
-/** NDS-20/22/24. */
+/** NDS-20/22 (awake rule; W2-3 the NDS-24 sleeping input moved to AI-22). */
 export function wantsToEat(input: EatDecisionInput, config: NeedsRuntimeConfig): boolean {
-  const { needs, policy, tick, sleeping } = input;
+  const { needs, policy, tick } = input;
   const cfg = config.needs;
   const spec = cfg.policies[policy];
 
@@ -153,8 +153,6 @@ export function wantsToEat(input: EatDecisionInput, config: NeedsRuntimeConfig):
   ) {
     return false;
   }
-
-  if (sleeping && (spec.wakeAtOrBelow === null || needs.hunger > spec.wakeAtOrBelow)) return false;
 
   return true;
 }

@@ -40,6 +40,32 @@ export function nextChance(rng: RngState, probability: number): RngDraw<boolean>
   return { value: draw.value < probability, rng: draw.rng };
 }
 
+/** WLD-02 weighted index: t = f * total, first index whose running sum (index order) exceeds t. */
+export function nextWeighted(rng: RngState, weights: readonly number[]): RngDraw<number> {
+  if (weights.length === 0) {
+    throw new RangeError('nextWeighted requires at least one weight');
+  }
+  let total = 0;
+  for (const weight of weights) {
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new RangeError(`nextWeighted requires finite non-negative weights, got ${weight}`);
+    }
+    total += weight;
+  }
+  if (total === 0) {
+    throw new RangeError('nextWeighted requires a positive weight sum');
+  }
+  const draw = nextFloat(rng);
+  const t = draw.value * total;
+  let sum = 0;
+  for (let i = 0; i < weights.length; i++) {
+    sum += weights[i] ?? 0;
+    if (sum > t) return { value: i, rng: draw.rng };
+  }
+  // Unreachable for f in [0, 1) and a finite positive total; kept as a defensive fallback.
+  return { value: weights.length - 1, rng: draw.rng };
+}
+
 /** One independent state per domain stream; stream k uses index k of RNG_STREAM_IDS (WLD-03). */
 export function createRngStreams(worldSeed: number): RngStreams {
   const streams = {} as Record<RngStreamId, RngState>;

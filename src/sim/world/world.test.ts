@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { AI_CONFIG } from '../../data/aiConfig';
 import { MOVEMENT_CONFIG } from '../../data/movementConfig';
 import { ITEM_CONFIG } from '../../data/itemConfig';
 import { WORK_CONFIG } from '../../data/workConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../../data/worldConfig';
+import * as aiModule from '../ai';
+import type { AiApi, ColonistProfile, SkillTalents } from '../ai/types';
 import { createHealthState } from '../health';
 import type { BodyPartId } from '../health';
 import {
@@ -10,7 +13,7 @@ import {
   getTileSpeed,
   toTilePos,
 } from '../map';
-import { createRngStreams, nextInt } from '../rng';
+import { createRngStreams } from '../rng';
 import * as worldModule from './index';
 import {
   buildNav,
@@ -94,8 +97,16 @@ describe('config spec values', () => {
     expect(WORLD_CONFIG.startingStorage).toEqual({ wood: 20, stone: 20, steel: 20, parts: 4, preservedMeal: 15 });
     expect(WORK_CONFIG.defaultPriority).toBe(3);
     expect(WORK_CONFIG.carryCapacity).toBe(75);
-    expect(WORK_CONFIG.startingSkillLevel).toEqual({ min: 3, max: 6 });
     expect(WORK_CONFIG.minWorkSpeed).toBe(0.1);
+    // W2-3: starting skills come from the AI-31/32 generation; the 3~6 range key is gone (WLD-20).
+    expect('startingSkillLevel' in WORK_CONFIG).toBe(false);
+  });
+
+  it('[F] AI-10 work priority range 0..4 (GDD §2-5: 0 = disabled, 1 = first); the default priority is inside it', () => {
+    expect(WORK_CONFIG.priorityRange).toEqual({ min: 0, max: 4 });
+    expect(WORK_CONFIG.defaultPriority).toBeGreaterThan(WORK_CONFIG.priorityRange.min);
+    expect(WORK_CONFIG.defaultPriority).toBeLessThanOrEqual(WORK_CONFIG.priorityRange.max);
+    expect(SIM_CONFIG.ai).toBe(AI_CONFIG);
   });
 
   it('[T] W2-0 hourly bucket offsets and event log retention (director W2-0 table, 2026-12-02)', () => {
@@ -109,10 +120,13 @@ describe('config spec values', () => {
     expect(SIM_CONFIG.item).toBe(ITEM_CONFIG);
   });
 
-  it('OQ-105 work speed table = 0.20 + 0.16 x level (11 entries)', () => {
-    expect(WORK_CONFIG.skillSpeedByLevel.length).toBe(11);
+  it('OQ-105 / AI-30 work speed table = 0.20 + 0.16 x level (13 entries, levels 0..12 — W2-3 extension)', () => {
+    expect(WORK_CONFIG.skillSpeedByLevel.length).toBe(13);
+    expect(WORK_CONFIG.skillSpeedByLevel.length).toBe(AI_CONFIG.skill.maxLevel + 1);
     WORK_CONFIG.skillSpeedByLevel.forEach((v, level) => expect(v).toBeCloseTo(0.2 + 0.16 * level, 12));
     expect(WORK_CONFIG.skillSpeedByLevel[5]).toBe(1);
+    expect(WORK_CONFIG.skillSpeedByLevel[10]).toBeCloseTo(1.8, 12);
+    expect(WORK_CONFIG.skillSpeedByLevel[12]).toBeCloseTo(2.12, 12);
   });
 });
 
@@ -142,9 +156,17 @@ describe('WLD-20 world creation', () => {
     expect(W0.map.dirtyFlags).toEqual(CLEAN);
     expect(W0.map.rooms).toEqual([]);
     expect(W0.nav).toEqual(buildNav(W0.map, cfg));
+    // W2-3 (WLD-20/21, AI-02/33): everyone on the default preset (sparse table), XP 0, nothing worked yet.
+    expect(W0.schedulePresetById).toEqual({});
+    for (const id of W0.colonistIds) {
+      expect(W0.skillXpById[id]).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
+      expect(W0.workedSkillsById[id]).toEqual([]);
+      expect(W0.profileById[id]).not.toBeNull();
+    }
   });
 
-  it('WLD-20 map, then colonist skills (colonist order x SKILL_IDS order) come from the mapGen stream', () => {
+  it('WLD-20 (W2-3) map, then c1, c2, c3 each = generateColonistProfile on the same mapGen stream (AI-31/32)', () => {
+    const aiApi = aiModule as unknown as AiApi; // phase 1: implemented in phase 2
     const streams = createRngStreams(SEED);
     const gen = generateMap(streams.mapGen, cfg.map);
     expect(W0.map.terrain).toEqual(gen.map.terrain);
@@ -152,11 +174,11 @@ describe('WLD-20 world creation', () => {
     expect(W0.map.hatchIndex).toBe(gen.map.hatchIndex);
     let rng = gen.rng;
     for (const id of ['c1', 'c2', 'c3']) {
-      for (const skill of SKILL_IDS) {
-        const d = nextInt(rng, WORK_CONFIG.startingSkillLevel.min, WORK_CONFIG.startingSkillLevel.max);
-        expect(W0.skillsById[id]?.[skill]).toBe(d.value);
-        rng = d.rng;
-      }
+      const g = aiApi.generateColonistProfile(rng, cfg.ai);
+      expect(W0.skillsById[id], id).toEqual(g.value.skills);
+      expect(W0.skillTalentsById[id], id).toEqual(g.value.talents);
+      expect(W0.profileById[id], id).toEqual(g.value.profile);
+      rng = g.rng;
     }
     expect(W0.rng.mapGen).toEqual(rng);
     expect(W0.rng.combat).toEqual(streams.combat);
@@ -201,6 +223,23 @@ describe('WLD-21/22 entity helpers', () => {
     expect(r.world.movementById.c4).toEqual({ path: [] });
     for (const table of TABLES) expect(r.world[table]).toHaveProperty('c4');
     expect(W0.colonistIds).toEqual(['c1', 'c2', 'c3']);
+    // W2-3 defaults: talents all 'none', XP 0, profile null, nothing worked, no schedule entry (= default preset).
+    expect(r.world.skillTalentsById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])));
+    expect(r.world.skillXpById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
+    expect(r.world.profileById.c4).toBeNull();
+    expect(r.world.workedSkillsById.c4).toEqual([]);
+    expect(r.world.schedulePresetById).not.toHaveProperty('c4');
+  });
+
+  it('WLD-21 (W2-3) spawnColonist takes the talents and the profile of the spawn spec', () => {
+    const talents = { ...Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])), cooking: 'genius', plants: 'passion' } as SkillTalents;
+    const profile: ColonistProfile = { bucketId: 'cookPlant', occupationKey: 'headChef', age: 33, flawTraitId: cfg.ai.generation.geniusFlawTraitId };
+    const spec = { position: { x: 3.5, y: 4.5 }, skills: must(W0.skillsById.c1), health: createHealthState(cfg.health), talents, profile };
+    const r = spawnColonist(W0, spec, cfg);
+    expect(r.world.skillTalentsById.c4).toEqual(talents);
+    expect(r.world.profileById.c4).toEqual(profile);
+    expect(r.world.skillXpById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
+    expect(spawnColonist(W0, { ...spec, profile: null }, cfg).world.profileById.c4).toBeNull();
   });
 
   it('WLD-21 removeColonist leaves no ghost data and releases its reservation', () => {
@@ -209,6 +248,9 @@ describe('WLD-21/22 entity helpers', () => {
     const r = removeColonist(w, 'c1');
     expect(r.colonistIds).toEqual(['c2', 'c3']);
     for (const table of TABLES) expect(r[table]).not.toHaveProperty('c1');
+    // Sparse tables lose their entry too (W2-2 foodPolicyById, W2-3 schedulePresetById).
+    const sparse = removeColonist({ ...w, schedulePresetById: { c1: 'nightShift', c2: 'conserve' } }, 'c1');
+    expect(sparse.schedulePresetById).toEqual({ c2: 'conserve' });
     expect(r.reservations).toEqual({});
     expect(Object.values(r.items).map((i) => [i.itemKind, i.amount, i.freshness])).toEqual([['stone', WALL_STONE, null]]);
     expect(removeColonist(w, 'c99')).toBe(w);
@@ -236,6 +278,9 @@ describe('WLD-30/46 derived speeds (ARCH-11)', () => {
     expect(getWorkSpeed(10, { ...full, manipulation: 0.5 }, WORK_CONFIG)).toBeCloseTo((t[10] ?? 0) * 0.5, 12);
     expect(getWorkSpeed(8, { ...full, manipulation: 0.5, consciousness: 0.5 }, WORK_CONFIG)).toBeCloseTo((t[8] ?? 0) * 0.25, 12);
     expect(getWorkSpeed(10, { ...full, manipulation: 0 }, WORK_CONFIG)).toBe(WORK_CONFIG.minWorkSpeed);
+    // W2-3 13-entry table (AI-30): a genius at level 12 works at 2.12x.
+    expect(getWorkSpeed(12, full, WORK_CONFIG)).toBe(t[12]);
+    expect(getWorkSpeed(11, full, WORK_CONFIG)).toBe(t[11]);
   });
 });
 

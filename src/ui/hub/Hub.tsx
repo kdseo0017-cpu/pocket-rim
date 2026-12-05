@@ -1,27 +1,81 @@
 import type { ReactNode } from 'react';
-import { HUB_TAB_IDS, SYSTEM_PAGE_IDS } from '../types';
-import type { SystemPageId } from '../types';
+import type { ViewConfig } from '../../data/viewConfig';
+import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/world/types';
+import { currentHubPage } from '../colonyHub';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
+import type { HubNav, HubPageId, HubTabId, IconId } from '../types';
+import { HUB_PAGES_BY_TAB, HUB_TAB_IDS } from '../types';
 import '../panels.css';
+import { ColonistsPanel } from './ColonistsPanel';
+import { InventoryPanel } from './InventoryPanel';
+
+const TAB_ICONS: Readonly<Record<HubTabId, IconId>> = {
+  colonists: 'colonist',
+  stock: 'stockpile',
+  system: 'system',
+};
+
+function pageLabel(tab: HubTabId, page: HubPageId): string {
+  if (tab === 'colonists') return KO.hub.colonistsPages[page as keyof typeof KO.hub.colonistsPages].label;
+  if (tab === 'stock') return KO.hub.stockPages[page as keyof typeof KO.hub.stockPages].label;
+  return KO.hub.systemPages[page as keyof typeof KO.hub.systemPages].label;
+}
+
+function pageTip(tab: HubTabId, page: HubPageId): string {
+  if (tab === 'colonists') return KO.hub.colonistsPages[page as keyof typeof KO.hub.colonistsPages].tip;
+  if (tab === 'stock') return KO.hub.stockPages[page as keyof typeof KO.hub.stockPages].tip;
+  return KO.hub.systemPages[page as keyof typeof KO.hub.systemPages].tip;
+}
 
 export function Hub(props: {
-  readonly page: SystemPageId;
-  readonly onPage: (p: SystemPageId) => void;
+  readonly nav: HubNav;
+  readonly onTab: (tab: HubTabId) => void;
+  readonly onPage: (page: HubPageId) => void;
   readonly onClose: () => void;
   readonly devTools: boolean;
+  readonly world: WorldState;
+  readonly config: SimConfig;
+  readonly view: ViewConfig;
+  readonly selectedColonist: ColonistId | null;
+  readonly onCommands: (commands: readonly SimCommand[]) => void;
   readonly savePanel: ReactNode;
   readonly developerPanel: ReactNode;
 }): React.JSX.Element {
-  const pages = SYSTEM_PAGE_IDS.filter((p) => props.devTools || p !== 'developer');
-  const effectivePage: SystemPageId = props.page === 'developer' && !props.devTools ? 'save' : props.page;
-  const content = effectivePage === 'save' ? props.savePanel : props.developerPanel;
+  const allPages = HUB_PAGES_BY_TAB[props.nav.tab];
+  const pages = allPages.filter((p) => p !== 'developer' || props.devTools);
+  const open = currentHubPage(props.nav);
+  const effectivePage: HubPageId = open === 'developer' && !props.devTools ? 'save' : open;
+  const content =
+    effectivePage === 'personal' || effectivePage === 'work' || effectivePage === 'schedule' ? (
+      <ColonistsPanel
+        page={effectivePage}
+        world={props.world}
+        config={props.config}
+        selectedColonist={props.selectedColonist}
+        onCommands={props.onCommands}
+      />
+    ) : effectivePage === 'inventory' ? (
+      <InventoryPanel world={props.world} config={props.config} view={props.view} />
+    ) : effectivePage === 'developer' ? (
+      props.developerPanel
+    ) : (
+      props.savePanel
+    );
   return (
     <div data-sheet="hub" className="hub">
       <div className="hub-tabs">
         {HUB_TAB_IDS.map((id) => (
-          <button key={id} type="button" className="hub-tab active">
-            <Icon id="system" size={28} />
+          <button
+            key={id}
+            type="button"
+            data-hub-tab={id}
+            aria-pressed={props.nav.tab === id}
+            title={KO.hub.tabs[id].tip}
+            className={props.nav.tab === id ? 'hub-tab active' : 'hub-tab'}
+            onClick={() => props.onTab(id)}
+          >
+            <Icon id={TAB_ICONS[id]} size={28} />
             <span className="hub-tab-label">{KO.hub.tabs[id].label}</span>
           </button>
         ))}
@@ -34,11 +88,14 @@ export function Hub(props: {
               type="button"
               data-hub-page={p}
               aria-pressed={p === effectivePage}
+              title={pageTip(props.nav.tab, p)}
               className={p === effectivePage ? 'hub-page active' : 'hub-page'}
               onClick={() => props.onPage(p)}
             >
-              <Icon id={p === 'save' ? 'save' : 'debug'} size={20} />
-              <span className="hub-page-label">{KO.hub.systemPages[p].label}</span>
+              {props.nav.tab === 'system' ? (
+                <Icon id={p === 'save' ? 'save' : 'debug'} size={20} />
+              ) : null}
+              <span className="hub-page-label">{pageLabel(props.nav.tab, p)}</span>
             </button>
           ))}
           <button

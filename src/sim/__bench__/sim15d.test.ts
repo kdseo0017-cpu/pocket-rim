@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { BENCH_CONFIG } from '../../data/benchConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
+import { GROWING_CROP_IDS } from '../map/types';
 import { getPowerSummary } from '../power';
 import { RESEARCH_NODE_IDS } from '../research/types';
 import { createWorld, serializeWorld, stepWorld } from '../world';
@@ -25,7 +26,11 @@ const DAYS = B.smokeDays;
 
 const noop: Sim15dPolicy = () => [];
 
-/** Kills the first colonist at hour 2 (a test policy may use debug commands; the base policy never does). */
+/**
+ * Kills the first colonist at hour 2 (a test policy may use debug commands; the base policy never does).
+ * HLT-22 head two-hit guarantee: a huge hit on a full head stops it at 1 HP and the overflow destroys the torso, so the
+ * death cause is torsoDestroyed (W2-5 phase 2 fix — phase 1 expected headDestroyed).
+ */
 const killAtHour2: Sim15dPolicy = (world) => {
   if (world.tick !== 2 * tph) return [];
   const c1 = world.colonistIds[0] as ColonistId;
@@ -91,6 +96,7 @@ describe('WLD-122 bench config spec (pinned once here)', () => {
     const stoveRecipes = Object.values(cfg.food.stoves).flatMap((s) => s.recipes);
     expect(stoveRecipes).toContain(p.stoveBill.recipe);
     expect(p.stoveBill.target).toBeGreaterThanOrEqual(1);
+    expect(GROWING_CROP_IDS).toContain(p.growingCrop);
   });
 });
 
@@ -141,7 +147,7 @@ describe('WLD-120 runSim15d (runner contract)', () => {
     const out = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: killAtHour2 }, cfg);
     const r = out.result;
     const c1 = out.world.colonistIds[0] as ColonistId;
-    expect(r.deaths).toEqual([{ tick: 2 * tph, colonistId: c1, causes: expect.arrayContaining(['headDestroyed']) }]);
+    expect(r.deaths).toEqual([{ tick: 2 * tph, colonistId: c1, causes: ['torsoDestroyed'] }]);
     expect(r.zeroDeaths).toBe(false);
     expect(r.alive).toBe(cfg.world.colonistCount - 1);
     expect(r.finalTick).toBe(ticksOf(DAYS));

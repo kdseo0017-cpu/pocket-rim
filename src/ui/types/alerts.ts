@@ -18,7 +18,7 @@ export type ChipDismissals = Readonly<Partial<Record<ChipCauseKey, number>>>;
 export interface AlertFocus {
   /** Camera centre in continuous tile coordinates (a tile event = its tile centre x + 0.5, y + 0.5). */
   readonly at: Vec2;
-  /** The colonist the event is about (resolution step 1), else null. */
+  /** The colonist the event is about, only when the focus was resolved from its colonistId (step 3), else null. */
   readonly colonistId: ColonistId | null;
 }
 
@@ -83,7 +83,7 @@ export interface EmergencyReaction {
 }
 
 export interface AlertsUiApi {
-  /** WLD-118 focus of an event: colonist position -> payload tile -> building anchor -> hatch centre. */
+  /** WLD-118 focus of an event: payload tile -> building anchor -> colonist position -> hatch centre (first match). */
   eventFocus(event: SimEvent, world: WorldState): AlertFocus;
   /** WLD-117 chips of world.eventLog: level desc -> latestId desc, at most view.causeChips.maxVisible. */
   causeChips(world: WorldState, dismissals: ChipDismissals, view: ViewConfig): CauseChipModel[];

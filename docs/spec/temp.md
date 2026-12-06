@@ -209,7 +209,7 @@ target          = normalizeTargetTemperature(v) = 비유한수 → null, 아니�
 | 비·이상기후 활성 중 버킷 | 추첨 없음 | `TMP-03/04` | ✅ 활성 중 무추첨 테스트 |
 | 새 방인데 이전 실내 타일 없음 | 실외 온도로 시작 (`roomFormed`) | `TMP-26`·`27` | ✅ 방 형성 테스트 |
 | 방 합병·분할 | 타일 가중평균 승계 | `TMP-26` | ✅ 합병·분할 승계 테스트 |
-| 앞/뒤가 같은 방인 환풍기 | 효과 없음 | `TMP-23` | 🔴 W2-4.5 ④ 1단계 테스트 (`temp.test.ts` › `W2-4.5 ④ TMP-23 vent with both sides in the same room`), 구현은 2단계 |
+| 앞/뒤가 같은 방인 환풍기 | 효과 없음 | `TMP-23` | ✅ W2-4.5 ④ (`temp.test.ts` › `W2-4.5 ④ TMP-23 vent with both sides in the same room`) |
 | 꺼진 설비의 방 | 상태 계산에서 목표 비교를 건너뜀 | `TMP-40` | ✅ 실내 요약 테스트 |
 | 실내 아닌 방 id 조회 | `ok` | `TMP-40` | ✅ 실내 요약 테스트 |
 | 비·풍력·무드·전투 영향은 4주차 | W2-1 이상기후는 `debugSetWeather`로만 발동, 스토리텔러 추첨은 4주차 (`해석(W2-1)`) | `OQ-110` | ✅ 디버그 발동 테스트 |

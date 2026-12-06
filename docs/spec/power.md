@@ -130,7 +130,7 @@
 | 쉘터 출력 + 발전기 출력 | 합산(`G`) | `PWR-20` c |
 
 - **W2-4.5 ⑥ IEEE 754 경계 스냅** — 누적·감소 한 단계 뒤 값 `v`가 보호 경계 `b`와 `|v − b| ≤ ε`(`ε = boundarySnapEpsilon [F 1e-9]`, 공용 상수 `src/data/numericConfig.ts` `BOUNDARY_SNAP_EPSILON`)이면 `b`로 쓴다(잔차 `1.39e-16`·`0.9999999999999999`가 `=== 0`·`>= 1`·`>= 100`·`<= 0` 판정을 1틱·1시간 밀지 않게). ε 밖의 값은 그대로(범위 안 반올림 없음). 배터리 `stored`(경계 0·`capacity`)·발전기 `fuel`(경계 0) — 시간당 갱신(`PWR-12`·`PWR-20`) 결과가 `PowerConfig.boundarySnapEpsilon` 이내로 경계에 닿으면 경계값으로 쓴다(예: 연료 1에서 0.1씩 10시간 → 정확히 0, `generatorOutOfFuel`은 10시간째). 테스트: `power.test.ts` › `W2-4.5 ⑥ PWR boundary snap (fuel 0, battery stored 0)`.
-  - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: W2-4.5 1단계 회귀 테스트, 구현은 2단계
+  - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: 구현 (W2-4.5 2단계, `runPowerHour`)
 
 ## 5. 수식
 

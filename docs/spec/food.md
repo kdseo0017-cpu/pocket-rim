@@ -106,7 +106,7 @@
 | 재료 후보 동률 (신선도·거리 같음) | 후보 인덱스(월드 공급원 순서) | `FOOD-33` |
 
 - **W2-4.5 ⑥ IEEE 754 경계 스냅** — 누적·감소 한 단계 뒤 값 `v`가 보호 경계 `b`와 `|v − b| ≤ ε`(`ε = boundarySnapEpsilon [F 1e-9]`, 공용 상수 `src/data/numericConfig.ts` `BOUNDARY_SNAP_EPSILON`)이면 `b`로 쓴다(잔차 `1.39e-16`·`0.9999999999999999`가 `=== 0`·`>= 1`·`>= 100`·`<= 0` 판정을 1틱·1시간 밀지 않게). ε 밖의 값은 그대로(범위 안 반올림 없음). 작물 `growth`(경계 1, `FOOD-11`)와 품목 신선도(경계 0, 부패 판정 — 월드 `WLD-112`)는 `FoodConfig.boundarySnapEpsilon` 이내로 경계에 닿으면 경계값으로 쓴다(예: 시간당 0.1씩 10시간 → 정확히 1 = 수확 가능). 테스트: `food.test.ts` › `W2-4.5 ⑥ FOOD-11 growth boundary snap`, `needsFood.test.ts` › `W2-4.5 ⑥ FOOD-40 freshness boundary snap (food bucket)`.
-  - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: W2-4.5 1단계 회귀 테스트, 구현은 2단계
+  - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: 구현 (W2-4.5 2단계, `advanceCropHour` · 월드 `runFoodBucket`)
 
 ## 5. 수식
 

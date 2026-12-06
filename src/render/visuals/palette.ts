@@ -4,8 +4,9 @@
  *
  * v4.0 tokens (UPPER-case hex): ART_PIPELINE.md v4.0 + art master DB v4.0 (B-01~B-04, B-06~B-08, director-confirmed
  * 2026-12-05) — no-outline 2.5D (top light face + darker side + ground shadow), top-left light / bottom-right shadow.
- * Legacy tokens (lower-case hex): the pre-v4.0 prototype visuals still in use; PR-2.5B-1 phase 2 replaces their uses and
- * the obsolete ones are removed afterwards (colonist / unit tokens belong to PR-2.5B-2).
+ * Non-art tokens (lower-case hex): UI overlays (indoor tint, wire, roof, blueprint, designation, preview, selection, path,
+ * lenses, zone fills) and the colonist / unit tokens of PR-2.5B-2. The pre-v4.0 prototype art tokens (old rock / vein /
+ * ruin / tree / berry / crop / beam / hatch / wall / door / facility / crate colours) were removed in PR-2.5B-1 phase 2.
  */
 
 import type { BuildingKindId, GrowingCropId } from '../../sim/map/types';
@@ -142,47 +143,14 @@ export const PALETTE = {
   zoneGrowingBorder: '#9ED474',
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Legacy prototype tokens (still referenced; see the file comment)
+  // UI overlays and colonist / unit tokens (non-art; see the file comment)
   // ---------------------------------------------------------------------------------------------------------------
   indoorTint: 'rgba(214, 168, 96, 0.16)',
 
-  rockHill: '#8a8d8f',
-  rockHillLight: '#b3b6b8',
-  steelVein: '#6f7f95',
-  steelVeinLight: '#c3d0e0',
-  ruin: '#7a6e60',
-  ruinDark: '#5f5549',
-  treeTrunk: '#5b4430',
-  berryBush: '#4c7a37',
-  berry: '#c43b3b',
-  cropStem: '#4a6b2f',
-  cropRice: '#6fa544',
-  cropRiceRipe: '#e8dca8',
-  cropSweetPotato: '#5d8a3c',
-  cropSweetPotatoRipe: '#b5652f',
-  cropFrost: '#cfe8f5',
-  beamPad: '#2f3b42',
-  beamPadEdge: '#5f737d',
-  beamCore: '#4fe3d8',
-  beamGlow: '#4fe3d8',
-  beamRing: '#9ff5ec',
-  shelterSteel: '#8d949b',
-  hazardYellow: '#d9b02b',
+  /** Dead colonist cross stroke (units.ts, PR-2.5B-2 scope). */
   hazardBlack: '#22221f',
 
-  wall: '#4d4a46',
-  wallBevel: '#6f6b64',
-  wallDark: '#3a3733',
-  door: '#9a6b3f',
-  doorDark: '#7a5230',
-  doorKnob: '#e0c060',
-
   wire: '#2b2b2b',
-
-  facility: '#8f8a80',
-  facilityBorder: '#5d5952',
-
-  crateLine: '#3a352c',
 
   roofHatch: 'rgba(30, 28, 24, 0.15)',
 
@@ -236,9 +204,9 @@ export const PALETTE = {
 
 /** Per-item colour of a CARRIED resource (colonist hauling marker, units.ts — PR-2.5B-2 scope). */
 export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
-  wood: PALETTE.door,
+  wood: '#9a6b3f',
   stone: PALETTE.rockFloor,
-  steel: PALETTE.steelVein,
+  steel: '#6f7f95',
   parts: PALETTE.designationMine,
   rice: '#e8dca8',
   sweetPotato: '#b5652f',

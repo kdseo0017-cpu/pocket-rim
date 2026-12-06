@@ -174,6 +174,21 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
     });
   });
 
+  it('palette: the pre-v4.0 prototype art tokens are removed (palette-only art can no longer paint them)', () => {
+    const removed = [
+      'rockHill', 'rockHillLight', 'steelVein', 'steelVeinLight', 'ruin', 'ruinDark', 'treeTrunk', 'berryBush', 'berry',
+      'cropStem', 'cropRice', 'cropRiceRipe', 'cropSweetPotato', 'cropSweetPotatoRipe', 'cropFrost',
+      'beamPad', 'beamPadEdge', 'beamCore', 'beamGlow', 'beamRing', 'shelterSteel', 'hazardYellow',
+      'wall', 'wallBevel', 'wallDark', 'door', 'doorDark', 'doorKnob', 'facility', 'facilityBorder', 'crateLine',
+    ];
+    const keys = new Set(Object.keys(PALETTE));
+    for (const key of removed) expect(keys.has(key), `PALETTE.${key}`).toBe(false);
+    // Tokens still used outside the v4.0 art (UI overlays, PR-2.5B-2 colonists) stay.
+    for (const key of ['indoorTint', 'wire', 'roofHatch', 'hazardBlack', 'colonist', 'colonistOutline', 'lifeMark']) {
+      expect(keys.has(key), `PALETTE.${key}`).toBe(true);
+    }
+  });
+
   it('Simple LOD colour maps', () => {
     expect(FACILITY_SIMPLE_COLOURS).toEqual({
       powerPanel: '#D9B838',
@@ -313,9 +328,7 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
     for (const kind of BUILDING_KIND_IDS) {
       for (const over of Object.values(STATE_LOOKS)) {
         const colours = paintedColours(drawFacility(kind, over));
-        for (const token of [PALETTE.facility, PALETTE.facilityBorder, PALETTE.shadow]) {
-          expect(colours.has(token), `${kind} paints ${token}`).toBe(false);
-        }
+        expect(colours.has(PALETTE.shadow), `${kind} paints ${PALETTE.shadow}`).toBe(false);
       }
     }
   });
@@ -428,9 +441,8 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
 describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
   const draw = (kind: 'wall' | 'door', px = PX): CtxCall[] => record(px, (env) => must(VISUALS.buildings[kind])(env, X0, Y0));
 
-  it('wall paints wallTop + wallSide, door paints doorTop + doorSide, inside the tile, palette only, no legacy tokens', () => {
+  it('wall paints wallTop + wallSide, door paints doorTop + doorSide, inside the tile, palette only, no shadow', () => {
     const expected = { wall: [PALETTE.wallTop, PALETTE.wallSide], door: [PALETTE.doorTop, PALETTE.doorSide] } as const;
-    const legacy = [PALETTE.wall, PALETTE.wallBevel, PALETTE.wallDark, PALETTE.door, PALETTE.doorDark, PALETTE.shadow];
     for (const kind of ['wall', 'door'] as const) {
       for (const px of [12, PX]) {
         const calls = draw(kind, px);
@@ -438,7 +450,7 @@ describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
         expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), `${kind} px${px}`);
         const colours = paintedColours(calls);
         for (const token of expected[kind]) expect(colours.has(token), `${kind} paints ${token}`).toBe(true);
-        for (const token of legacy) expect(colours.has(token), `${kind} paints legacy ${token}`).toBe(false);
+        expect(colours.has(PALETTE.shadow), `${kind} paints shadow`).toBe(false);
       }
     }
   });
@@ -448,26 +460,11 @@ describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
 // Natural objects (B-04a~g)
 // ---------------------------------------------------------------------------------------------------------------------
 
-const LEGACY_OBJECT_TOKENS: readonly string[] = [
-  PALETTE.rockHill,
-  PALETTE.rockHillLight,
-  PALETTE.steelVein,
-  PALETTE.steelVeinLight,
-  PALETTE.ruin,
-  PALETTE.ruinDark,
-  PALETTE.treeTrunk,
-  PALETTE.berryBush,
-  PALETTE.berry,
-  PALETTE.shelterSteel,
-  PALETTE.hazardYellow,
-  PALETTE.shadow,
-];
-
 describe('PR-2.5B-1 natural objects (B-04a~e) and crops (B-04f/g)', () => {
   const drawObject = (id: (typeof TILE_OBJECT_IDS)[number], px = PX, timeMs = 0): CtxCall[] =>
     record(px, (env) => VISUALS.objects[id](env, X0, Y0), timeMs);
 
-  it('every tile object and the regrowing bush: inside the tile, palette only, no legacy tokens, no shadow of its own', () => {
+  it('every tile object and the regrowing bush: inside the tile, palette only, no shadow of its own', () => {
     const drawers: Array<[string, (px: number) => CtxCall[]]> = [
       ...TILE_OBJECT_IDS.map((id) => [id, (px: number) => drawObject(id, px)] as [string, (px: number) => CtxCall[]]),
       ['berryBushRegrowing', (px: number) => record(px, (env) => VISUALS.berryBushRegrowing(env, X0, Y0))],
@@ -479,7 +476,7 @@ describe('PR-2.5B-1 natural objects (B-04a~e) and crops (B-04f/g)', () => {
         expectArtInvariants(calls, `${name} px${px}`);
         expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), `${name} px${px}`);
         const colours = paintedColours(calls);
-        for (const token of LEGACY_OBJECT_TOKENS) expect(colours.has(token), `${name} paints legacy ${token}`).toBe(false);
+        expect(colours.has(PALETTE.shadow), `${name} paints shadow`).toBe(false);
       }
     }
   });
@@ -506,7 +503,6 @@ describe('PR-2.5B-1 natural objects (B-04a~e) and crops (B-04f/g)', () => {
   });
 
   it('crops: furrows on tilled soil, ripe rice ears, ripe purple sweet potatoes between leaves, frost tint only when frosted', () => {
-    const legacy = [PALETTE.cropStem, PALETTE.cropRice, PALETTE.cropRiceRipe, PALETTE.cropSweetPotato, PALETTE.cropSweetPotatoRipe, PALETTE.cropFrost];
     const drawCrop = (crop: GrowingCropId, growth: number, frost: number, px = PX): CtxCall[] =>
       record(px, (env) => VISUALS.crop(env, X0, Y0, crop, growth, frost));
     for (const crop of GROWING_CROP_IDS) {
@@ -520,7 +516,6 @@ describe('PR-2.5B-1 natural objects (B-04a~e) and crops (B-04f/g)', () => {
             const colours = paintedColours(calls);
             expect(colours.has(PALETTE.tilledSoil) || colours.has(PALETTE.tilledFurrow), `${label} furrows`).toBe(true);
             expect(colours.has(PALETTE.frostTint), `${label} frost`).toBe(frost > 0);
-            for (const token of legacy) expect(colours.has(token), `${label} legacy ${token}`).toBe(false);
           }
         }
       }
@@ -598,7 +593,6 @@ describe('PR-2.5B-1 landmarks: 1x1 shelter hatch (B-04h) and 2x2 orbital beam no
 
   it('B-04i: an abandoned concrete rectifier pad (concrete, copper, verdigris grid, amber beacon) inside the 2x2 / legacy 1x1 footprint', () => {
     const { w: W2, h: H2 } = MAP_CONFIG.orbitalBeamNodes.size;
-    const legacy = [PALETTE.beamPad, PALETTE.beamPadEdge, PALETTE.beamCore, PALETTE.beamGlow, PALETTE.beamRing, PALETTE.shadow];
     for (const [w, h] of [[W2, H2], [1, 1]] as const) {
       for (const timeMs of [0, 777, 123_456]) {
         for (const px of [12, PX]) {
@@ -610,7 +604,7 @@ describe('PR-2.5B-1 landmarks: 1x1 shelter hatch (B-04h) and 2x2 orbital beam no
           for (const token of [PALETTE.beamConcrete, PALETTE.beamCopper, PALETTE.beamVerdigris, PALETTE.beamBeacon]) {
             expect(colours.has(token), `${label} paints ${token}`).toBe(true);
           }
-          for (const token of legacy) expect(colours.has(token), `${label} legacy ${token}`).toBe(false);
+          expect(colours.has(PALETTE.shadow), `${label} shadow`).toBe(false);
         }
       }
     }
@@ -624,7 +618,7 @@ describe('PR-2.5B-1 landmarks: 1x1 shelter hatch (B-04h) and 2x2 orbital beam no
 describe('PR-2.5B-1 ground resource stacks (B-06): 10 items drawn as 6 groups', () => {
   const drawItem = (item: ItemKindId, px = PX, amount = 10): CtxCall[] => record(px, (env) => VISUALS.groundItem(env, X0, Y0, item, amount));
 
-  it('every item: inside the tile, palette only, no legacy crate outline, no shadow colour', () => {
+  it('every item: inside the tile, palette only, no shadow colour', () => {
     for (const item of ITEM_KIND_IDS) {
       for (const px of [12, PX]) {
         for (const amount of [1, 75]) {
@@ -633,7 +627,6 @@ describe('PR-2.5B-1 ground resource stacks (B-06): 10 items drawn as 6 groups', 
           expectArtInvariants(calls, label);
           expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), label);
           const colours = paintedColours(calls);
-          expect(colours.has(PALETTE.crateLine), `${label} crate line`).toBe(false);
           expect(colours.has(PALETTE.shadow), `${label} shadow`).toBe(false);
         }
       }

@@ -2,7 +2,10 @@ import { HOST_CONFIG } from '../data/hostConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import { KO } from '../ui/i18n/ko';
+import { causeChipTap } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
+import { CauseChips } from '../ui/hud/CauseChips';
+import { DeathBanner } from '../ui/hud/DeathBanner';
 import { ModeButtons } from '../ui/hud/ModeButtons';
 import { ResourceBar } from '../ui/hud/ResourceBar';
 import { Roster } from '../ui/hud/Roster';
@@ -16,6 +19,7 @@ import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
 import { FacilitySheet } from '../ui/sheets/FacilitySheet';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
+import type { CauseChipModel } from '../ui/types/alerts';
 import { GameCanvas } from './GameCanvas';
 import { useGameSession } from './hooks/useGameSession';
 import { useSaveSlots } from './hooks/useSaveSlots';
@@ -42,10 +46,23 @@ export function App(): React.JSX.Element {
     resetInteraction: sel.resetInteraction,
     keepHubPaused: session.keepHubPaused,
     resetCameraForWorld: session.resetCameraForWorld,
+    resetAlerts: session.resetAlerts,
   });
 
   const handleBaseReturn = (): void => {
     if (session.centerCameraOnHatch()) sel.setFollowId(null);
+  };
+
+  const handleChipTap = (chip: CauseChipModel): void => {
+    const tap = causeChipTap(chip, VIEW_CONFIG);
+    if (session.jumpCameraTo(tap.at)) sel.setFollowId(null);
+    if (tap.selectColonistId !== null) sel.selectColonist(tap.selectColonistId);
+    if (tap.lens !== null) session.setActiveLens(tap.lens);
+  };
+
+  const handleBannerJump = (): void => {
+    session.handleBannerJump();
+    sel.setFollowId(null);
   };
 
   return (
@@ -105,6 +122,14 @@ export function App(): React.JSX.Element {
         onHub={session.handleOpenHub}
         longPressMs={VIEW_CONFIG.longPressMs}
       />
+      <CauseChips
+        chips={session.causeChips}
+        lensBarOpen={session.lensOpen}
+        onTap={handleChipTap}
+        onDismiss={session.handleChipDismiss}
+        longPressMs={VIEW_CONFIG.longPressMs}
+        swipePx={VIEW_CONFIG.dragThresholdPx}
+      />
       <TimeControl
         paused={session.world.paused}
         speed={session.world.speed}
@@ -133,6 +158,12 @@ export function App(): React.JSX.Element {
         facilitySelected={sel.facilitySelected}
         onFacility={() => sel.setFacilitySheetOpen(true)}
         onRotate={sel.handleFacilityRotate}
+        longPressMs={VIEW_CONFIG.longPressMs}
+      />
+      <DeathBanner
+        model={session.deathBannerModel}
+        onJump={handleBannerJump}
+        onConfirm={session.handleBannerConfirm}
         longPressMs={VIEW_CONFIG.longPressMs}
       />
       {sel.mode === 'build' && sel.facilitySheetOpen ? (

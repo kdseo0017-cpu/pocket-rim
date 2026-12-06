@@ -1,0 +1,118 @@
+import { useRef, useState } from 'react';
+import { CAUSE_CHIP_ICONS } from '../icons';
+import { KO } from '../i18n/ko';
+import { causeChipTip } from '../alerts';
+import type { CauseChipModel } from '../types/alerts';
+import { Icon } from '../Icon';
+import { Tooltip } from './Tooltip';
+import { useLongPress } from './useLongPress';
+
+export function CauseChips(props: {
+  readonly chips: readonly CauseChipModel[];
+  readonly lensBarOpen: boolean;
+  readonly onTap: (chip: CauseChipModel) => void;
+  readonly onDismiss: (chip: CauseChipModel) => void;
+  readonly longPressMs: number;
+  readonly swipePx: number;
+}): React.JSX.Element | null {
+  if (props.chips.length === 0) return null;
+  return (
+    <div
+      data-hud="field"
+      data-hud-chips="true"
+      className={`hud-panel hud-chips${props.lensBarOpen ? ' below-lens-bar' : ''}`}
+    >
+      {props.chips.map((chip) => (
+        <CauseChipButton
+          key={chip.causeKey}
+          chip={chip}
+          onTap={props.onTap}
+          onDismiss={props.onDismiss}
+          longPressMs={props.longPressMs}
+          swipePx={props.swipePx}
+        />
+      ))}
+    </div>
+  );
+}
+
+function CauseChipButton(props: {
+  readonly chip: CauseChipModel;
+  readonly onTap: (chip: CauseChipModel) => void;
+  readonly onDismiss: (chip: CauseChipModel) => void;
+  readonly longPressMs: number;
+  readonly swipePx: number;
+}): React.JSX.Element {
+  const [showTip, setShowTip] = useState(false);
+  const { consumeLongPress, ...pressHandlers } = useLongPress(
+    props.longPressMs,
+    () => setShowTip(true),
+    () => setShowTip(false),
+  );
+  const startXRef = useRef<number | null>(null);
+  const swipedRef = useRef(false);
+  const swipeCancelRef = useRef(false);
+
+  return (
+    <button
+      type="button"
+      data-hud-button="true"
+      data-chip-cause={props.chip.causeKey}
+      data-chip-level={props.chip.level}
+      aria-label={KO.alerts.chips[props.chip.causeKey].tip}
+      onClick={() => {
+        if (consumeLongPress()) return;
+        if (swipedRef.current) {
+          swipedRef.current = false;
+          return;
+        }
+        props.onTap(props.chip);
+      }}
+      className={`hud-button cause-chip chip-${props.chip.level}`}
+      onPointerDown={(event) => {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // setPointerCapture can throw for an inactive pointer; swipe still works via pointerup.
+        }
+        startXRef.current = event.clientX;
+        swipedRef.current = false;
+        swipeCancelRef.current = false;
+        pressHandlers.onPointerDown(event);
+      }}
+      onPointerUp={(event) => {
+        const startX = startXRef.current;
+        pressHandlers.onPointerUp(event);
+        if (startX !== null && Math.abs(event.clientX - startX) >= props.swipePx) {
+          swipedRef.current = true;
+          setShowTip(false);
+          props.onDismiss(props.chip);
+        }
+        startXRef.current = null;
+      }}
+      onPointerMove={(event) => {
+        if (
+          !swipeCancelRef.current &&
+          startXRef.current !== null &&
+          Math.abs(event.clientX - startXRef.current) >= props.swipePx
+        ) {
+          swipeCancelRef.current = true;
+          pressHandlers.onPointerCancel(event);
+          setShowTip(false);
+        }
+      }}
+      onPointerLeave={(event) => {
+        pressHandlers.onPointerLeave(event);
+      }}
+      onPointerCancel={(event) => {
+        startXRef.current = null;
+        pressHandlers.onPointerCancel(event);
+      }}
+      onContextMenu={pressHandlers.onContextMenu}
+    >
+      <Icon id={CAUSE_CHIP_ICONS[props.chip.causeKey]} size={22} />
+      <span className="cause-chip-count">{props.chip.count}</span>
+      {showTip ? <Tooltip text={causeChipTip(props.chip)} anchor="bottom-end" /> : null}
+    </button>
+  );
+}

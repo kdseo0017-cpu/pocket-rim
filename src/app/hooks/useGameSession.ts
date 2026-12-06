@@ -13,11 +13,25 @@ import type { SaveSlots } from '../../save';
 import { createWorld } from '../../sim/world';
 import type { SimCommand, Vec2, WorldState } from '../../sim/world/types';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
+import {
+  causeChips,
+  deathBannerModel,
+  dismissCauseChip,
+  dismissDeathAlert,
+  emptyDeathBanner,
+  reactToFrameEvents,
+} from '../../ui/alerts';
 import { initialHubNav, selectHubPage, selectHubTab } from '../../ui/colonyHub';
 import { nextSpeed } from '../../ui/hudModel';
 import { powerLensOverlay, tempLensOverlay } from '../../ui/powerTemp';
 import { zoneLensOverlay } from '../../ui/needsFood';
 import type { HubNav, HubPageId, HubTabId } from '../../ui/types';
+import type {
+  CauseChipModel,
+  ChipDismissals,
+  DeathBannerModel,
+  DeathBannerState,
+} from '../../ui/types/alerts';
 import type { CanvasApi } from '../GameCanvas';
 import { initialSeed } from '../seed';
 
@@ -69,6 +83,13 @@ export interface GameSession {
   readonly handlePowerToggle: () => void;
   readonly centerCameraOnHatch: () => boolean;
   readonly resetCameraForWorld: (next: WorldState) => void;
+  readonly causeChips: readonly CauseChipModel[];
+  readonly deathBannerModel: DeathBannerModel | null;
+  readonly jumpCameraTo: (at: Vec2) => boolean;
+  readonly handleChipDismiss: (chip: CauseChipModel) => void;
+  readonly handleBannerJump: () => void;
+  readonly handleBannerConfirm: () => void;
+  readonly resetAlerts: () => void;
   readonly handleOpenHub: () => void;
   readonly handleOpenInventory: () => void;
   readonly closeHub: () => void;
@@ -122,6 +143,9 @@ export function useGameSession(): GameSession {
   const [hubNav, setHubNav] = useState<HubNav>(initialHubNav);
   const [hatchVisible, setHatchVisible] = useState(true);
   const [portrait, setPortrait] = useState(computePortrait);
+  const [dismissals, setDismissals] = useState<ChipDismissals>({});
+  const [deathBanner, setDeathBanner] = useState<DeathBannerState>(emptyDeathBanner);
+  const bannerRef = useRef<DeathBannerState>(deathBanner);
 
   const cameraRef = useRef<CameraState | null>(null);
   const viewportRef = useRef<Viewport>({ width: 0, height: 0 });
@@ -247,6 +271,61 @@ export function useGameSession(): GameSession {
     hubOpenCommands(next).forEach((command) => runtime.dispatch(command));
   };
 
+  useEffect(() => {
+    const off = runtime.onEvents((events) => {
+      const current = runtime.getFrame().currWorld;
+      const reaction = reactToFrameEvents(bannerRef.current, events, current, SIM_CONFIG.world);
+      if (reaction.banner !== bannerRef.current) {
+        bannerRef.current = reaction.banner;
+        setDeathBanner(reaction.banner);
+      }
+      if (reaction.commands.length > 0) {
+        reaction.commands.forEach((c) => runtime.dispatch(c));
+        if (hubBeforeRef.current !== null) {
+          hubBeforeRef.current = { paused: true, speed: SIM_CONFIG.world.speedOptions[0] ?? current.speed };
+        }
+      }
+    });
+    return off;
+  }, [runtime]);
+
+  const causeChipModels = useMemo(() => causeChips(world, dismissals, VIEW_CONFIG), [world, dismissals]);
+  const deathBannerModelValue = deathBannerModel(deathBanner, world);
+
+  const jumpCameraTo = (at: Vec2): boolean => {
+    apiRef.current?.stopInertia();
+    const camera = cameraRef.current;
+    if (camera === null) return false;
+    cameraRef.current = centerOn(
+      camera,
+      at,
+      { width: world.map.width, height: world.map.height },
+      viewportRef.current,
+      VIEW_CONFIG,
+    );
+    return true;
+  };
+
+  const handleChipDismiss = (chip: CauseChipModel): void => {
+    setDismissals((d) => dismissCauseChip(d, chip));
+  };
+
+  const handleBannerJump = (): void => {
+    const head = bannerRef.current.queue[0];
+    if (head !== undefined) jumpCameraTo(head.at);
+  };
+
+  const handleBannerConfirm = (): void => {
+    bannerRef.current = dismissDeathAlert(bannerRef.current);
+    setDeathBanner(bannerRef.current);
+  };
+
+  const resetAlerts = (): void => {
+    setDismissals({});
+    bannerRef.current = emptyDeathBanner();
+    setDeathBanner(bannerRef.current);
+  };
+
   const handleCommand = (command: SimCommand): void => {
     runtime.dispatch(command);
   };
@@ -295,6 +374,13 @@ export function useGameSession(): GameSession {
     handlePowerToggle,
     centerCameraOnHatch,
     resetCameraForWorld,
+    causeChips: causeChipModels,
+    deathBannerModel: deathBannerModelValue,
+    jumpCameraTo,
+    handleChipDismiss,
+    handleBannerJump,
+    handleBannerConfirm,
+    resetAlerts,
     handleOpenHub,
     handleOpenInventory,
     closeHub,

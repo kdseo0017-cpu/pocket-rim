@@ -215,8 +215,9 @@ export function renderFrame(
       anchorY <= bounds.maxY;
     if (!intersects) continue;
     const look = facilityLook(currWorld, building, { power, build });
+    const underUnit = view.art.underUnitFacilityKinds.includes(building.kind);
     entries.push({
-      depth: anchorY + h - 1 + 0.5,
+      depth: underUnit ? anchorY : anchorY + h - 1 + 0.5,
       rank: 0,
       x: anchorX,
       order: order++,

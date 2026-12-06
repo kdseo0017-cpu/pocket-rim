@@ -14,10 +14,23 @@ import type {
   FacilityLook,
   FacilityLookConfig,
   FacilityVisualState,
+  MoodEmote,
+  TempBand,
+  UnitTone,
 } from './types';
-import { BODY_TYPES } from './types';
+import {
+  BODY_TYPES,
+  BODY_TYPE_IDS,
+  COLONIST_ACCESSORY_IDS,
+  COLONIST_TOOL_IDS,
+  COLONIST_TRAIT_IDS,
+  ROLE_BY_OCCUPATION_BUCKET,
+  ROLE_RULES,
+} from './types';
 import { HAIR_PALETTES, HAT_PALETTES, PANTS_PALETTES, SHIRT_PALETTES, SKIN_PALETTES } from './visuals/palette';
 import { VIEW_CONFIG } from '../data/viewConfig';
+import { getColonistMoodFactors, getColonistTile, getTileFoodClimate } from '../sim/world';
+import { getMoodBand, getTemperatureFeel } from '../sim/mood';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -66,34 +79,44 @@ export function colonistActivity(job: Job | null): ColonistActivity {
   }
 }
 
-// PR-2.5B-2 phase-1 compile stub (contract only, behaviour unchanged): every colonist gets the same fixed appearance and
-// the neutral look fields below. Phase 2 (worker) derives them as documented on ColonistAppearance / ColonistLook.
-const STUB_SHIRT = SHIRT_PALETTES[0] ?? { base: '', shade: '' };
-const STUB_PANTS = PANTS_PALETTES[0] ?? STUB_SHIRT;
-const STUB_SKIN = SKIN_PALETTES[0] ?? STUB_SHIRT;
-const STUB_HAIR = HAIR_PALETTES[0] ?? STUB_SHIRT;
-const STUB_HAT = HAT_PALETTES[0] ?? STUB_SHIRT;
-const STUB_APPEARANCE: ColonistAppearance = {
-  role: null,
-  bodyType: 'standard',
-  outfit: BODY_TYPES.standard.outfits[0] ?? 'crewneck',
-  headgear: BODY_TYPES.standard.headgear[0] ?? 'short',
-  accessory: null,
-  trait: null,
-  tool: 'wrench',
-  shirtColour: STUB_SHIRT.base,
-  shirtShade: STUB_SHIRT.shade,
-  pantsColour: STUB_PANTS.base,
-  pantsShade: STUB_PANTS.shade,
-  skinColour: STUB_SKIN.base,
-  skinShade: STUB_SKIN.shade,
-  hairColour: STUB_HAIR.base,
-  hairShade: STUB_HAIR.shade,
-  hatColour: STUB_HAT.base,
-  hatShade: STUB_HAT.shade,
-  blinkPeriodMs: VIEW_CONFIG.art.blinkPeriodMs.min,
-  blinkOffsetMs: 0,
-};
+// PR-2.5B-2 (B-05 v3.4) deterministic appearance hash: FNV-1a over `${seed}|${id}|${field}` + murmur3 fmix32 finalizer.
+const FNV1A_OFFSET_BASIS = 0x811c9dc5;
+const FNV1A_PRIME = 0x01000193;
+const FMIX32_C1 = 0x85ebca6b;
+const FMIX32_C2 = 0xc2b2ae35;
+
+function hash32(seed: number, id: ColonistId, field: string): number {
+  const text = `${seed}|${id}|${field}`;
+  let h = FNV1A_OFFSET_BASIS;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, FNV1A_PRIME);
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, FMIX32_C1);
+  h ^= h >>> 13;
+  h = Math.imul(h, FMIX32_C2);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/** Deterministic choice from a non-empty list (no rng, no Math.random). */
+function pick<T>(list: readonly T[], seed: number, id: ColonistId, field: string): T {
+  const value = list[hash32(seed, id, field) % list.length];
+  if (value === undefined) throw new Error(`empty pick list for '${field}'`);
+  return value;
+}
+
+/** Deterministic choice from a palette (same index -> base + shade of one entry). */
+function pickTone(list: readonly UnitTone[], seed: number, id: ColonistId, field: string): UnitTone {
+  return pick(list, seed, id, field);
+}
+
+function toneAt(list: readonly UnitTone[], index: number): UnitTone {
+  const tone = list[index];
+  if (tone === undefined) throw new Error('palette index out of range');
+  return tone;
+}
 
 /**
  * PR-2.5B-2 (B-05 v3.4) the fixed appearance of every colonist in world.colonistIds (see ColonistAppearance for the
@@ -101,27 +124,140 @@ const STUB_APPEARANCE: ColonistAppearance = {
  */
 export function colonistAppearances(world: WorldState): Readonly<Record<ColonistId, ColonistAppearance>> {
   const out: Record<ColonistId, ColonistAppearance> = {};
-  for (const id of world.colonistIds) out[id] = STUB_APPEARANCE;
+  const seed = world.seed;
+  const art = VIEW_CONFIG.art;
+  const takenShirts = new Set<number>();
+
+  for (const id of world.colonistIds) {
+    const profile = world.profileById[id] ?? null;
+    const role = profile === null ? null : ROLE_BY_OCCUPATION_BUCKET[profile.bucketId];
+
+    const bodyType = pick(role === null ? BODY_TYPE_IDS : ROLE_RULES[role].bodyTypes, seed, id, 'body');
+    const outfit = pick(
+      role === null
+        ? BODY_TYPES[bodyType].outfits
+        : BODY_TYPES[bodyType].outfits.filter((o) => ROLE_RULES[role].outfits.includes(o)),
+      seed,
+      id,
+      'outfit',
+    );
+    const headgear = pick(BODY_TYPES[bodyType].headgear, seed, id, 'headgear');
+    const tool = pick(role === null ? COLONIST_TOOL_IDS : ROLE_RULES[role].tools, seed, id, 'tool');
+    const accessory = pick([null, ...COLONIST_ACCESSORY_IDS], seed, id, 'accessory');
+    const trait = pick([null, ...COLONIST_TRAIT_IDS], seed, id, 'trait');
+
+    const pants = pickTone(PANTS_PALETTES, seed, id, 'pants');
+    const skin = pickTone(SKIN_PALETTES, seed, id, 'skin');
+    const hair = pickTone(HAIR_PALETTES, seed, id, 'hair');
+    const hat = pickTone(HAT_PALETTES, seed, id, 'hat');
+
+    const periodSpan = art.blinkPeriodMs.max - art.blinkPeriodMs.min + 1;
+    const blinkPeriodMs = art.blinkPeriodMs.min + (hash32(seed, id, 'blinkPeriod') % periodSpan);
+    const blinkOffsetMs = hash32(seed, id, 'blinkOffset') % blinkPeriodMs;
+
+    // Shirt colour: squad assignment over colonistIds in order (linear probe from the hashed preference).
+    const shirtCount = SHIRT_PALETTES.length;
+    const preferred = hash32(seed, id, 'shirt') % shirtCount;
+    let shirtIndex = preferred;
+    for (let k = 0; k < shirtCount; k++) {
+      const candidate = (preferred + k) % shirtCount;
+      if (!takenShirts.has(candidate)) {
+        shirtIndex = candidate;
+        break;
+      }
+    }
+    takenShirts.add(shirtIndex);
+    if (takenShirts.size === shirtCount) takenShirts.clear();
+    const shirt = toneAt(SHIRT_PALETTES, shirtIndex);
+
+    out[id] = {
+      role,
+      bodyType,
+      outfit,
+      headgear,
+      accessory,
+      trait,
+      tool,
+      shirtColour: shirt.base,
+      shirtShade: shirt.shade,
+      pantsColour: pants.base,
+      pantsShade: pants.shade,
+      skinColour: skin.base,
+      skinShade: skin.shade,
+      hairColour: hair.base,
+      hairShade: hair.shade,
+      hatColour: hat.base,
+      hatShade: hat.shade,
+      blinkPeriodMs,
+      blinkOffsetMs,
+    };
+  }
+
   return out;
 }
 
 /** One look per colonist, in spawn order (see ColonistLook for every field). */
-export function colonistLooks(world: WorldState, selectedId: ColonistId | null, _config: ColonistLookConfig): ColonistLook[] {
+export function colonistLooks(world: WorldState, selectedId: ColonistId | null, config: ColonistLookConfig): ColonistLook[] {
   const appearances = colonistAppearances(world);
-  return world.colonistIds.map((id, index) => ({
-    id,
-    index,
-    activity: colonistActivity(world.jobById[id] ?? null),
-    carrying: world.carryById[id]?.itemKind ?? null,
-    life: world.lifeById[id] ?? 'active',
-    selected: id === selectedId,
-    appearance: appearances[id] ?? STUB_APPEARANCE,
-    facing: 1,
-    onSoil: false,
-    thermal: 'comfort',
-    moodEmote: 'calm',
-    tool: null,
-  }));
+  const art = VIEW_CONFIG.art;
+
+  return world.colonistIds.map((id, index) => {
+    const appearance = appearances[id];
+    if (appearance === undefined) throw new Error(`missing appearance for '${id}'`);
+    const life = world.lifeById[id] ?? 'active';
+    const activity = colonistActivity(world.jobById[id] ?? null);
+
+    const pos = world.positionById[id];
+    const path = world.movementById[id]?.path ?? [];
+    let facing: -1 | 1 = 1;
+    if (pos !== undefined) {
+      for (const tile of path) {
+        const centreX = (tile % world.map.width) + 0.5;
+        if (centreX !== pos.x) {
+          facing = centreX < pos.x ? -1 : 1;
+          break;
+        }
+      }
+    }
+
+    const tile = getColonistTile(world, id);
+    const onSoil =
+      tile >= 0 && world.map.terrain[tile] === 'soil' && (world.map.structures.floor[tile] ?? null) === null;
+
+    let thermal: TempBand = 'comfort';
+    if (life !== 'dead') {
+      const tempC = getTileFoodClimate(world, tile, config).tempC;
+      const feel = getTemperatureFeel(tempC, config.temp.comfort);
+      thermal = feel === 'comfortable' ? 'comfort' : feel;
+    }
+
+    let moodEmote: MoodEmote = 'calm';
+    if (life === 'active') {
+      const mood = world.moodById[id]?.mood;
+      const factorIds = getColonistMoodFactors(world, id, config).map((factor) => factor.id);
+      const alert =
+        (mood !== undefined && getMoodBand(mood, config.mood) === 'critical') ||
+        factorIds.some((factorId) => art.moodEmote.alertFactors.includes(factorId));
+      if (alert) moodEmote = 'alert';
+      else if (factorIds.some((factorId) => art.moodEmote.tiredFactors.includes(factorId))) moodEmote = 'tired';
+      else if (mood !== undefined && mood > config.mood.baseMood) moodEmote = 'happy';
+    }
+
+    return {
+      id,
+      index,
+      activity,
+      carrying: world.carryById[id]?.itemKind ?? null,
+      life,
+      selected: id === selectedId,
+      appearance,
+      facing,
+      onSoil,
+      thermal,
+      moodEmote,
+      tool: life === 'active' && activity === 'working' ? appearance.tool : null,
+    };
+  });
 }
 
 /**

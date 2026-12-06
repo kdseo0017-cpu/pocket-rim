@@ -21,7 +21,7 @@ import type {
   TileObjectId,
   VisualRegistry,
 } from '../types';
-import { GROUND_RESOURCE_GROUP_BY_ITEM } from '../types';
+import { BODY_TYPES, GROUND_RESOURCE_GROUP_BY_ITEM, HAT_HEADGEAR_IDS } from '../types';
 import {
   CROP_SIMPLE_COLOURS,
   FACILITY_SIMPLE_COLOURS,
@@ -172,25 +172,48 @@ function unitRadius(env: DrawEnv): number {
 function bodyColour(look: ColonistLook): string {
   if (look.life === 'dead') return PALETTE.dead;
   if (look.life === 'incapacitated') return PALETTE.incapacitated;
-  const colours = PALETTE.colonist;
-  return colours[look.index % colours.length] ?? PALETTE.incapacitated;
+  return look.appearance.shirtColour;
 }
+
+/** Head centre drops 0.25 body radii; the head radius is 0.45 body radii (pure figure ratios). */
+const HEAD_DY_R = 0.25;
+const HEAD_R_R = 0.45;
+/** Selection ring radius is twice the body radius. */
+const SELECTION_R_MULT = 2;
 
 function colonist(env: DrawEnv, pos: Vec2, look: ColonistLook): void {
   const p = env.projection.tileToScreen(pos.x, pos.y);
-  const radius = unitRadius(env);
+  const s = env.projection.lengthToScreen(1);
+  const a = look.appearance;
+  const body = BODY_TYPES[a.bodyType];
+  const R = Math.max(body.simpleR * s, VIEW_CONFIG.lod.unitMinRadiusPx);
   const ctx = env.ctx;
 
   ctx.fillStyle = bodyColour(look);
   ctx.beginPath();
-  ctx.arc(p.sx, p.sy, radius, 0, TAU);
+  ctx.arc(p.sx, p.sy, R, 0, TAU);
   ctx.fill();
+
+  if (look.life === 'active') {
+    const headR = HEAD_R_R * R;
+    const hx = p.sx;
+    const hy = p.sy - HEAD_DY_R * R;
+    ctx.fillStyle = a.skinColour;
+    ctx.beginPath();
+    ctx.arc(hx, hy, headR, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = HAT_HEADGEAR_IDS.includes(a.headgear) ? a.hatColour : a.hairColour;
+    ctx.beginPath();
+    ctx.arc(hx, hy, headR, Math.PI, 2 * Math.PI);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   if (look.selected) {
     ctx.strokeStyle = PALETTE.selection;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(p.sx, p.sy, radius * 2, 0, TAU);
+    ctx.arc(p.sx, p.sy, SELECTION_R_MULT * R, 0, TAU);
     ctx.stroke();
   }
 }

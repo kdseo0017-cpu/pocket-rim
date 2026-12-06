@@ -161,6 +161,11 @@ export interface MalnutritionStageSpec {
 }
 
 export interface NeedsConfig {
+  /**
+   * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
+   * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: `hunger` / `rest` (0, 100), `malnutrition` / `exhaustion` (0, 1) — NDS-10~44.
+   */
+  readonly boundarySnapEpsilon: number;
   readonly hunger: {
     /** [T 16] game hours from 100 to 0 at the light tier (base burn 100 / 16 = 6.25 per hour). */
     readonly hoursToEmpty: number;

@@ -8,6 +8,7 @@ import {
   completeHarvest,
   getBlueprintFootprint,
   getBlueprintWork,
+  getBuildingAt,
   getDesignationWork,
   isBuildingKind,
   RESOURCE_IDS,
@@ -16,7 +17,7 @@ import {
 import { readPowerSlots, writePowerSlots } from '../power';
 import { addResearchProgress, getResearchRatePerHour } from '../research';
 import { displace } from './actionMove';
-import { cancelJob, dropItem, releaseReservation, setJob, withMap } from './jobPrimitives';
+import { cancelJob, dropItem, isGrowingZoneTile, releaseReservation, setJob, withMap } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
 import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
@@ -52,6 +53,8 @@ export function harvestWork(
   const required = getDesignationWork(result.map, job.target, config.map, config.build);
   if (progressed.workDone < required) return result;
 
+  // WLD-47 / MAP-26: capture the demolished building before the harvest removes it.
+  const removedBuilding = designation.kind === 'demolish' ? getBuildingAt(result.map, job.target) : null;
   const harvested = completeHarvest(result.map, job.target, config.map, config.build);
   result = withMap(result, harvested.map);
   for (const resource of RESOURCE_IDS) {
@@ -80,6 +83,26 @@ export function harvestWork(
   }
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);
+  // WLD-47 (W2-4.5): no ghost job / reservation / orphan bills survive a completed demolition.
+  if (removedBuilding !== null) {
+    const buildingId = removedBuilding.id;
+    for (const otherId of world.colonistIds) {
+      const otherJob = result.jobById[otherId] ?? null;
+      if (otherJob === null) continue;
+      const aimedAtBuilding =
+        ((otherJob.kind === 'repair' || otherJob.kind === 'refuel' || otherJob.kind === 'cook') &&
+          otherJob.buildingId === buildingId) ||
+        (otherJob.kind === 'sleep' && otherJob.bedId === buildingId) ||
+        (otherJob.kind === 'research' && otherJob.benchId === buildingId);
+      if (aimedAtBuilding) result = cancelJob(result, otherId);
+    }
+    const billKey = String(buildingId);
+    if (result.billsByBuildingId[billKey] !== undefined) {
+      const billsByBuildingId = { ...result.billsByBuildingId };
+      delete billsByBuildingId[billKey];
+      result = { ...result, billsByBuildingId };
+    }
+  }
   const pos = toTilePos(result.map.width, job.target);
   events.push({
     tick,
@@ -282,6 +305,8 @@ export function sowWork(
   const health = world.healthById[colonistId];
   const skills = world.skillsById[colonistId];
   if (health === undefined || skills === undefined) return cancelJob(world, colonistId);
+  // WLD-108 / WLD-54: the target must still be a growing tile of the job's crop (defends against direct map edits).
+  if (!isGrowingZoneTile(world, job.target, job.crop)) return cancelJob(world, colonistId);
   if (world.cropsByTile[String(job.target)] !== undefined) return cancelJob(world, colonistId);
 
   const speed = getWorkSpeedWithModifiers(

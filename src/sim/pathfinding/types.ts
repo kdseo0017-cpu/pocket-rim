@@ -18,6 +18,13 @@ export interface PathGrid {
   readonly passable: ArrayLike<boolean | number>;
   /** Cost to ENTER tile i (> 0). Ignored for impassable tiles. A number array or a Float32Array (WLD-73). */
   readonly moveCost: ArrayLike<number>;
+  /**
+   * W2-4.5 (PTH-03 cache): the cheapest moveCost over passable tiles, precomputed by the grid's owner (the world nav
+   * cache sets it in `buildNav`, WLD-73). When present, the search uses it as the heuristic scale instead of rescanning
+   * the whole grid; it must equal `min(moveCost[i] for passable i)` exactly (same number, Float32 values included), so
+   * paths never change. Absent (plain grids, tests) => computed per call as before.
+   */
+  readonly minMoveCost?: number;
 }
 
 export interface PathfindingApi {

@@ -160,21 +160,25 @@ export function getHatchSlotsUsed(world: WorldState, config: SimConfig): number 
   return slots;
 }
 
-/** Units of `kind` already on their way into the hatch (assigned hauls, both stages). */
-function hatchIncoming(world: WorldState, kind: ItemKindId, config: SimConfig): number {
-  let incoming = 0;
+/** Units of every kind already on their way into the hatch (assigned hauls, both stages), in ONE pass. */
+function hatchIncomingByKind(
+  world: WorldState,
+  config: SimConfig,
+): Partial<Record<ItemKindId, number>> {
+  const incoming: Partial<Record<ItemKindId, number>> = {};
   for (const colonistId of world.colonistIds) {
     const job = world.jobById[colonistId];
     if (job === undefined || job === null || job.kind !== 'haul') continue;
     if (job.destination.kind !== 'storage') continue;
     if (job.stage === 'toItem') {
       const item = world.items[job.itemId];
-      if (item === undefined || item.itemKind !== kind) continue;
-      incoming += Math.min(item.amount, config.work.carryCapacity);
+      if (item === undefined) continue;
+      incoming[item.itemKind] =
+        (incoming[item.itemKind] ?? 0) + Math.min(item.amount, config.work.carryCapacity);
     } else {
       const carry = world.carryById[colonistId];
-      if (carry === null || carry === undefined || carry.itemKind !== kind) continue;
-      incoming += carry.amount;
+      if (carry === null || carry === undefined) continue;
+      incoming[carry.itemKind] = (incoming[carry.itemKind] ?? 0) + carry.amount;
     }
   }
   return incoming;
@@ -187,12 +191,13 @@ function hatchIncoming(world: WorldState, kind: ItemKindId, config: SimConfig): 
 export function hatchRoomFor(world: WorldState, kind: ItemKindId, config: SimConfig): number {
   const maxStack = config.item.items[kind].maxStack;
   const limit = config.world.storage.hatchVirtualSlots;
-  const current = (world.storage[kind] ?? 0) + hatchIncoming(world, kind, config);
+  const incoming = hatchIncomingByKind(world, config);
+  const current = (world.storage[kind] ?? 0) + (incoming[kind] ?? 0);
 
   let otherSlots = 0;
   for (const other of ITEM_KIND_IDS) {
     if (other === kind) continue;
-    const count = (world.storage[other] ?? 0) + hatchIncoming(world, other, config);
+    const count = (world.storage[other] ?? 0) + (incoming[other] ?? 0);
     if (count <= 0) continue;
     otherSlots += Math.ceil(count / config.item.items[other].maxStack);
   }
@@ -322,6 +327,24 @@ function stockpileSlotChoices(
   const choices: SlotChoice[] = [];
   const zones = Object.values(world.map.zonesById).sort((a, b) => a.id - b.id);
 
+  // W2-4.5 ⑤: one pass over every ground stack summarises each tile (same-kind amount, any other kind present),
+  // so the zone loop never rescans `world.items` per tile.
+  interface TileSummary {
+    sameAmount: number;
+    otherKind: boolean;
+  }
+  const byTile = new Map<TileIndex, TileSummary>();
+  for (const item of Object.values(world.items)) {
+    if (item === undefined || item.id === ignoredItemId) continue;
+    let summary = byTile.get(item.tile);
+    if (summary === undefined) {
+      summary = { sameAmount: 0, otherKind: false };
+      byTile.set(item.tile, summary);
+    }
+    if (item.itemKind === kind) summary.sameAmount += item.amount;
+    else summary.otherKind = true;
+  }
+
   for (const zone of zones) {
     if (zone.kind !== 'stockpile') continue;
     if (!stockpileAccepts(zone, kind, config)) continue;
@@ -332,15 +355,9 @@ function stockpileSlotChoices(
       if (isSlotReserved(world, tile)) continue;
       if (world.nav.regionByTile[tile] !== region) continue;
 
-      let sameAmount = 0;
-      let otherKind = false;
-      for (const item of Object.values(world.items)) {
-        if (item === undefined || item.tile !== tile) continue;
-        if (item.id === ignoredItemId) continue;
-        if (item.itemKind === kind) sameAmount += item.amount;
-        else otherKind = true;
-      }
-      if (otherKind) continue;
+      const summary = byTile.get(tile);
+      const sameAmount = summary === undefined ? 0 : summary.sameAmount;
+      if (summary !== undefined && summary.otherKind) continue;
       const room = maxStack - sameAmount;
       if (room <= 0) continue;
       const amount = Math.min(maxAmount, room);

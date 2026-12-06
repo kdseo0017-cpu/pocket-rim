@@ -21,11 +21,12 @@ import { getAccessTiles, getBuildingFootprint, toIndex, toTilePos } from '../map
 import type { BuildingId, BuildingInstance, GrowingCropId, TileIndex } from '../map/types';
 import { readPowerSlots } from '../power';
 import type { RngState } from '../rng/types';
-import { cancelJob } from './jobPrimitives';
+import { cancelJob, tileOf } from './jobPrimitives';
 import { getTileFoodClimate } from './needsWorld';
 import { getSupplyClaims, listSupplySources, tileDistance } from './supply';
 import type {
   CarriedStack,
+  ColonistId,
   CookIngredient,
   GroundItem,
   Job,
@@ -343,6 +344,11 @@ function sortBySeq(items: readonly GroundItem[]): GroundItem[] {
   return [...items].sort((a, b) => a.seq - b.seq);
 }
 
+/** FOOD-40 (W2-4.5 ⑥): a decrement landing within `epsilon` of 0 snaps to 0 so it spoils on this bucket. */
+function snapFreshness(freshness: number, epsilon: number): number {
+  return Math.abs(freshness - 0) <= epsilon ? 0 : freshness;
+}
+
 /**
  * WLD-112 (WLD-17 `food` bucket): ① grow / frost every crop in tile order (`advanceCropHour`, death removes it and
  * emits `cropDied`) ② drop passed `berryRegrowByTile` entries ③ spoilage — ground stacks (`seq` order, tile climate),
@@ -427,7 +433,7 @@ export function runFoodBucket(
         item: config.item,
       });
       if (!(loss > 0)) continue;
-      const freshness = item.freshness - loss;
+      const freshness = snapFreshness(item.freshness - loss, config.food.boundarySnapEpsilon);
       itemsChanged = true;
       if (freshness <= 0) {
         delete items[item.id];
@@ -461,7 +467,7 @@ export function runFoodBucket(
         item: config.item,
       });
       if (!(loss > 0)) continue;
-      const freshness = carry.freshness - loss;
+      const freshness = snapFreshness(carry.freshness - loss, config.food.boundarySnapEpsilon);
       if (!carryChanged) {
         carryById = { ...carryById };
         carryChanged = true;
@@ -482,6 +488,67 @@ export function runFoodBucket(
     result = cancelJob(result, entry.colonistId);
   }
 
+  // ③ spoilage — cook jobs' fetched ingredients (colonistIds order, stove anchor tile climate).
+  const spoiledCooks: ColonistId[] = [];
+  {
+    let jobById = { ...result.jobById };
+    let jobsChanged = false;
+    for (const colonistId of result.colonistIds) {
+      const job = jobById[colonistId] ?? null;
+      if (job === null || job.kind !== 'cook') continue;
+      const stove = result.map.buildingsById[job.buildingId];
+      if (stove === undefined) continue;
+      const climate = getTileFoodClimate(result, stove.anchorTile, config);
+      const survivors: CookIngredient[] = [];
+      const spoiledHere: CookIngredient[] = [];
+      let changed = false;
+      for (let i = 0; i < job.fetched; i++) {
+        const ingredient = job.ingredients[i];
+        if (ingredient === undefined) continue;
+        if (ingredient.freshness === null) {
+          survivors.push(ingredient);
+          continue;
+        }
+        const loss = spoilagePerHour(ingredient.itemKind, climate.tempC, climate.exposure, {
+          food: config.food,
+          item: config.item,
+        });
+        if (!(loss > 0)) {
+          survivors.push(ingredient);
+          continue;
+        }
+        changed = true;
+        const freshness = snapFreshness(ingredient.freshness - loss, config.food.boundarySnapEpsilon);
+        if (freshness <= 0) spoiledHere.push(ingredient);
+        else survivors.push({ ...ingredient, freshness });
+      }
+      if (!changed) continue;
+      const updated: Extract<Job, { kind: 'cook' }> = {
+        ...job,
+        ingredients: [...survivors, ...job.ingredients.slice(job.fetched)],
+        fetched: survivors.length,
+      };
+      jobById = { ...jobById, [colonistId]: updated };
+      jobsChanged = true;
+      if (spoiledHere.length > 0) {
+        const pos = toTilePos(result.map.width, tileOf(result, colonistId));
+        for (const ingredient of spoiledHere) {
+          spoiled.push({
+            itemKind: ingredient.itemKind,
+            amount: ingredient.amount,
+            where: 'carried',
+            x: pos.x,
+            y: pos.y,
+          });
+        }
+        spoiledCooks.push(colonistId);
+      }
+    }
+    if (jobsChanged) result = { ...result, jobById };
+  }
+  // WLD-112: the job is written first (survivors only), so cancelJob drops only the non-spoiled fetched ingredients.
+  for (const colonistId of spoiledCooks) result = cancelJob(result, colonistId);
+
   // ③ spoilage — hatch storage (ITEM_KIND_IDS order, 'shelter' exposure).
   const storageSpoiledKinds: ItemKindId[] = [];
   {
@@ -496,7 +563,7 @@ export function runFoodBucket(
       if (old === undefined) continue;
       const loss = spoilagePerHour(kind, 0, 'shelter', { food: config.food, item: config.item });
       if (!(loss > 0)) continue;
-      const freshness = old - loss;
+      const freshness = snapFreshness(old - loss, config.food.boundarySnapEpsilon);
       if (freshness <= 0) {
         if (!storageChanged) {
           storage = { ...storage };

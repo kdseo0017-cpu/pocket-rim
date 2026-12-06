@@ -1,4 +1,5 @@
 import type { FoodConfig } from '../sim/food/types';
+import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
 
 /**
  * Food values (FOOD, W2-2). SSOT: `docs/spec/food.md` §6.
@@ -21,6 +22,7 @@ import type { FoodConfig } from '../sim/food/types';
  * - forage 4 berries (director 2026-12-03 scale); cooking work 300 / 450 / 600; dirty failure 20%; 10 bills per stove, target <= 99
  */
 export const FOOD_CONFIG: FoodConfig = {
+  boundarySnapEpsilon: BOUNDARY_SNAP_EPSILON,
   crops: {
     rice: {
       item: 'rice',

@@ -18,7 +18,7 @@ import {
   stepWorld,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { ColonistId, Job, ResearchMoodWorldApi, SimCommand, WorldState } from './types';
+import type { ColonistId, Job, ResearchMoodWorldApi, SimCommand, SimEvent, WorldState } from './types';
 import {
   CLEAN,
   HATCH,
@@ -42,9 +42,13 @@ import {
   tileOfColonist,
   withBuildings,
   withBuilt,
+  withDemolished,
   withItem,
+  withNeeds,
   withPriorities,
   withResearch,
+  withSkill,
+  withStorage,
   withoutWork,
 } from './testHelpers';
 
@@ -614,5 +618,128 @@ describe('WLD-114 research jobs (W2-4)', () => {
     expect(r.reservations[benchKey(id)]).toBeUndefined();
     expect(r.research.progressById[ROOT]).toBe(w.research.progressById[ROOT]);
     expect(must(r.skillXpById.c1).research).toBe(must(w.skillXpById.c1).research);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ① a completed demolition (WLD-47 / MAP-26) removes the building and, in the same tick, every job aimed at it
+// (repair / refuel / cook / sleep bedId / research benchId -> cancelJob, WLD-51) and its billsByBuildingId entry;
+// sleepWork also guards a missing bed. Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ① demolition leaves no ghost jobs, reservations or bills', () => {
+  const DEMOLISH = cfg.work.designationWork.demolish;
+  const RESEARCH = cfg.work.research.workType;
+  const COOKING = cfg.work.cooking.workType;
+  const ROOT = must(
+    RESEARCH_NODE_IDS.find((id) => cfg.research.nodes[id].prerequisites.length === 0 && !cfg.research.nodes[id].milestoneLocked),
+  );
+  const jobOf = (w: WorldState, id: ColonistId = 'c1'): Job | null => w.jobById[id] ?? null;
+  /** c2 alone demolishes: the demolish work type only, skilled (everything else of c2 off). */
+  const withDemolisher = (w: WorldState): WorldState =>
+    withSkill(withPriorities(withoutWork(w, ['c2']), { [DEMOLISH.workType]: 1 }, ['c2']), 'c2', DEMOLISH.skill, { level: 10 });
+  /** Designates the building and runs until its demolition completes; the world is the end of that very tick. */
+  const demolishNow = (w: WorldState, id: number): { world: WorldState; events: SimEvent[] } => {
+    const anchor = toTilePos(WIDTH, must(w.map.buildingsById[id]).anchorTile);
+    const r = runUntil(
+      w,
+      (_x, ev) => eventsOf(ev, 'harvestCompleted').some((e) => e.payload.designation === 'demolish'),
+      8000,
+      [{ type: 'designateHarvest', designation: 'demolish', tiles: [anchor] }],
+    );
+    expect(r.world.map.buildingsById[id]).toBeUndefined();
+    return r;
+  };
+  /** Jobs and reservation keys still naming building `id` (WLD-40 keys + the job fields that point at a building). */
+  const ghostsOf = (w: WorldState, id: number): string[] => {
+    const out: string[] = [];
+    for (const cid of w.colonistIds) {
+      const j = jobOf(w, cid);
+      if (j === null) continue;
+      if ((j.kind === 'repair' || j.kind === 'refuel' || j.kind === 'cook') && j.buildingId === id) out.push(`${cid}:${j.kind}`);
+      if (j.kind === 'sleep' && j.bedId === id) out.push(`${cid}:sleep`);
+      if (j.kind === 'research' && j.benchId === id) out.push(`${cid}:research`);
+    }
+    for (const key of Object.keys(w.reservations)) {
+      if (/^(bed|bench|stove|repair|refuel):/.test(key) && key.endsWith(`:${id}`)) out.push(key);
+    }
+    return out;
+  };
+
+  it('a bed demolished under its sleeper: the sleep job and bed:<id> end in the completion tick', () => {
+    const b = withBuildings(withoutWork(W0, ['c1', 'c3']), [{ kind: 'bed', pos: at(2, -3) }]);
+    const bedId = must(b.ids[0]);
+    const tired = withNeeds(b.world, { rest: cfg.needs.rest.sleepAtOrBelow - 5 }, ['c1']);
+    const asleep = runUntil(tired, (x) => {
+      const j = jobOf(x);
+      return j?.kind === 'sleep' && j.stage === 'sleep';
+    }, 300).world;
+    expect(asleep.reservations[`bed:${bedId}`]).toBe('c1');
+    const r = demolishNow(withDemolisher(asleep), bedId);
+    expect(ghostsOf(r.world, bedId)).toEqual([]);
+    expectReservationInvariant(r.world);
+  });
+
+  it('a research bench demolished during a session: the research job and bench:<id> end in the completion tick', () => {
+    let w = withPriorities(withoutWork(W0, ['c1', 'c3']), { [RESEARCH]: 1 }, ['c1']);
+    const b = withBuildings(w, [{ kind: 'researchBench', pos: at(3, 2) }]);
+    const benchId = must(b.ids[0]);
+    w = withResearch(b.world, { activeId: ROOT });
+    const working = runUntil(w, (x) => {
+      const j = jobOf(x);
+      return j?.kind === 'research' && j.stage === 'work';
+    }, 900).world;
+    const r = demolishNow(withDemolisher(working), benchId);
+    expect(ghostsOf(r.world, benchId)).toEqual([]);
+    expectReservationInvariant(r.world);
+  });
+
+  it('a stove demolished while cooking: the cook job, stove:<id> and its billsByBuildingId entry go; fetched food is dropped', () => {
+    let w = withPriorities(withoutWork(W0, ['c1', 'c3']), { [COOKING]: 1 }, ['c1']);
+    w = withBuilt(w, 'wire', [at(1, 0)], false);
+    const b = withBuildings(w, [{ kind: 'electricStove', pos: at(2, 0) }]);
+    const stoveId = must(b.ids[0]);
+    w = withStorage(b.world, { rice: 10 });
+    const cooking = runUntil(w, (x) => jobOf(x)?.kind === 'cook', 600, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
+    ]).world;
+    expect(cooking.billsByBuildingId[String(stoveId)]).toHaveLength(1);
+    const r = demolishNow(withDemolisher(cooking), stoveId);
+    expect(ghostsOf(r.world, stoveId)).toEqual([]);
+    expect(r.world.billsByBuildingId[String(stoveId)]).toBeUndefined();
+    expect(Object.keys(r.world.billsByBuildingId)).not.toContain(String(stoveId));
+    // WLD-109: rice already picked up is dropped, never lost (10 = shelter + ground + carried + cooked or failed uses)
+    const used = eventsOf(r.events, 'mealCooked').length + eventsOf(r.events, 'cookingFailed').length;
+    const rice =
+      (r.world.storage.rice ?? 0) +
+      Object.values(r.world.items).reduce((s, it) => s + (it.itemKind === 'rice' ? it.amount : 0), 0) +
+      Object.values(r.world.carryById).reduce((s, c) => s + (c !== null && c.itemKind === 'rice' ? c.amount : 0), 0);
+    expect(rice + used * cfg.food.recipes.simpleMeal.ingredients.count).toBe(10);
+    expectReservationInvariant(r.world);
+  });
+
+  it('an idle stove with bills demolished: its billsByBuildingId entry is deleted (no orphan bills in the save)', () => {
+    const b = withBuildings(withoutWork(W0, ['c1', 'c3']), [{ kind: 'electricStove', pos: at(2, 0) }]); // unwired: no cook
+    const stoveId = must(b.ids[0]);
+    const billed = step(b.world, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
+      { type: 'addBill', buildingId: stoveId, recipe: 'fineMeal', mode: 'doX', target: 2 },
+    ]).world;
+    expect(billed.billsByBuildingId[String(stoveId)]).toHaveLength(2);
+    const r = demolishNow(withDemolisher(billed), stoveId);
+    expect(r.world.billsByBuildingId[String(stoveId)]).toBeUndefined();
+  });
+
+  it('sleepWork guard: a bed that vanished without a demolition job (direct map edit) cancels the sleep at its next tick', () => {
+    const b = withBuildings(withoutWork(W0, W0.colonistIds), [{ kind: 'bed', pos: at(2, -3) }]);
+    const bedId = must(b.ids[0]);
+    const tired = withNeeds(b.world, { rest: cfg.needs.rest.sleepAtOrBelow - 5 }, ['c1']);
+    const asleep = runUntil(tired, (x) => {
+      const j = jobOf(x);
+      return j?.kind === 'sleep' && j.stage === 'sleep';
+    }, 300).world;
+    const r = step(withDemolished(asleep, bedId)).world;
+    expect(ghostsOf(r, bedId)).toEqual([]);
+    expectReservationInvariant(r);
   });
 });

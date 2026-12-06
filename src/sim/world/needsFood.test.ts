@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as foodModule from '../food';
-import type { FoodApi } from '../food/types';
+import type { FoodApi, RecipeId } from '../food/types';
 import { getCapacities } from '../health';
 import type { ItemKindId } from '../items/types';
 import { toTilePos } from '../map';
@@ -28,11 +28,14 @@ import {
   runUntil,
   step,
   tileOfColonist,
+  withBuildingPatch,
   withBuildings,
   withBuilt,
   withDemolished,
   withItem,
   withNeeds,
+  withPriorities,
+  withSlots,
   withStockpile,
   withStorage,
   withZone,
@@ -675,6 +678,147 @@ describe('FOOD-40~42 spoilage (food bucket)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// W2-4.5 ③ cookWork stove guard + fetched-ingredient spoilage, ⑥ freshness boundary snap. Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ③ cook guard and fetched-ingredient spoilage (WLD-109 / WLD-112)', () => {
+  const COOKING = cfg.work.cooking.workType;
+  const rt = { food: cfg.food, item: cfg.item };
+  type CookJob = Extract<Job, { kind: 'cook' }>;
+  const cookJob = (w: WorldState, id: ColonistId = 'c1'): CookJob | null => {
+    const j = w.jobById[id];
+    return j !== null && j !== undefined && j.kind === 'cook' ? j : null;
+  };
+  /** c1 cooks and does nothing else (a dropped ingredient stays where it fell); a wired stove on bare soil. */
+  const kitchen = (storage: Readonly<Partial<Record<ItemKindId, number>>>, recipe: RecipeId): { world: WorldState; stoveId: number } => {
+    let w = withPriorities(withoutWork(W0, W0.colonistIds), { [COOKING]: 1 }, ['c1']);
+    w = withBuilt(w, 'wire', [at(1, 0)], false);
+    const b = withBuildings(w, [{ kind: 'electricStove', pos: at(2, 0) }]);
+    const stoveId = must(b.ids[0]);
+    const cooking = runUntil(withStorage(b.world, { preservedMeal: 0, ...storage }), (x) => cookJob(x)?.stage === 'work', 3000, [
+      { type: 'addBill', buildingId: stoveId, recipe, mode: 'forever', target: 0 },
+    ]).world;
+    return { world: cooking, stoveId };
+  };
+  /** The tick moved forward to the next food bucket (< 1 h), so the next step runs it. */
+  const atFoodBucket = (w: WorldState): WorldState => ({ ...w, tick: w.tick + ((foodOffset - (w.tick % tph) + tph) % tph) });
+  const withCook = (w: WorldState, job: CookJob): WorldState => ({ ...w, jobById: { ...w.jobById, c1: job } });
+  const groundOf = (w: WorldState, kind: ItemKindId): [number, number, number | null][] =>
+    Object.values(w.items)
+      .filter((it) => it.itemKind === kind)
+      .map((it) => [it.tile, it.amount, it.freshness]);
+
+  it('WLD-109 cookWork guard: unpowered / switched off / broken stove -> cancelled at once, no product, fetched rice dropped', () => {
+    const { world, stoveId } = kitchen({ rice: 1 }, 'simpleMeal');
+    const job = must(cookJob(world));
+    expect(job.fetched).toBe(job.ingredients.length); // premise: everything is in hand
+    // one work tick from completion: without the guard this very tick would cook the meal
+    const ready = withCook(world, { ...job, workDone: cfg.food.recipes.simpleMeal.workTicks - 1e-6 });
+    expect(ready.tick % tph).not.toBe(cfg.world.hourlyOffsets.power); // premise: the power bucket keeps the patched slots
+    expect(ready.tick % tph).not.toBe(foodOffset); // premise: no spoilage this tick
+    const tile = tileOfColonist(ready, 'c1');
+    const fresh = must(job.ingredients[0]).freshness;
+    for (const stopped of [
+      withSlots(ready, stoveId, { powered: false }),
+      withBuildingPatch(ready, stoveId, { enabled: false }),
+      withSlots(ready, stoveId, { broken: true }),
+    ]) {
+      const r = step(stopped);
+      expect(eventsOf(r.events, 'mealCooked')).toEqual([]);
+      expect(eventsOf(r.events, 'cookingFailed')).toEqual([]);
+      expect(cookJob(r.world)).toBeNull();
+      expect(r.world.reservations[`stove:${stoveId}`]).toBeUndefined();
+      expect(groundOf(r.world, 'rice')).toEqual([[tile, 1, fresh]]); // WLD-109: dropped, never lost
+      expect(totalOf(r.world, 'simpleMeal')).toBe(0);
+      expectReservationInvariant(r.world);
+    }
+    // control: the same tick on a working stove completes the meal
+    expect(eventsOf(step(ready).events, 'mealCooked')).toHaveLength(1);
+  });
+
+  it('WLD-112 the food bucket also ages a running cook job\'s fetched ingredients at the stove tile climate (job kept)', () => {
+    const { world, stoveId } = kitchen({ rice: 1, sweetPotato: 1 }, 'fineMeal');
+    const job = must(cookJob(world));
+    expect(job.fetched).toBe(2);
+    const w = withCook(atFoodBucket(world), { ...job, workDone: 0 });
+    const climate = api.getTileFoodClimate(w, must(w.map.buildingsById[stoveId]).anchorTile, cfg);
+    const r = step(w);
+    const after = must(cookJob(r.world));
+    expect(after.fetched).toBe(2);
+    expect(after.stage).toBe('work');
+    after.ingredients.forEach((ing, i) => {
+      const loss = foodApi.spoilagePerHour(ing.itemKind, climate.tempC, climate.exposure, rt);
+      expect(loss).toBeGreaterThan(0);
+      expect(must(ing.freshness)).toBeCloseTo(must(must(job.ingredients[i]).freshness) - loss, 12);
+    });
+    expect(eventsOf(r.events, 'foodSpoiled')).toEqual([]);
+  });
+
+  it('WLD-112 a fetched ingredient that spoils is destroyed (foodSpoiled, carried) and cancels the cook; the rest drops intact', () => {
+    const { world, stoveId } = kitchen({ rice: 1, sweetPotato: 1 }, 'fineMeal');
+    const job = must(cookJob(world));
+    const [gone, kept] = [must(job.ingredients[0]), must(job.ingredients[1])];
+    const base = atFoodBucket(world);
+    const climate = api.getTileFoodClimate(base, must(base.map.buildingsById[stoveId]).anchorTile, cfg);
+    const lossOf = (k: ItemKindId): number => foodApi.spoilagePerHour(k, climate.tempC, climate.exposure, rt);
+    const w = withCook(base, {
+      ...job,
+      workDone: 0,
+      ingredients: [
+        { ...gone, freshness: lossOf(gone.itemKind) / 2 },
+        { ...kept, freshness: 1 },
+      ],
+    });
+    const tile = tileOfColonist(w, 'c1');
+    const pos = toTilePos(W0.map.width, tile);
+    const r = step(w);
+    expect(eventsOf(r.events, 'foodSpoiled').map((e) => [e.causeKey, e.payload])).toEqual([
+      ['food', { itemKind: gone.itemKind, amount: gone.amount, where: 'carried', x: pos.x, y: pos.y }],
+    ]);
+    expect(cookJob(r.world)).toBeNull(); // only the kept kind is left: no new fineMeal job either
+    expect(r.world.reservations[`stove:${stoveId}`]).toBeUndefined();
+    expect(totalOf(r.world, gone.itemKind)).toBe(0); // destroyed, not dropped
+    const dropped = groundOf(r.world, kept.itemKind);
+    expect(dropped.map(([t, n]) => [t, n])).toEqual([[tile, kept.amount]]);
+    expect(must(dropped[0])[2]).toBeCloseTo(1 - lossOf(kept.itemKind), 12);
+    expect(eventsOf(r.events, 'mealCooked')).toEqual([]);
+    expectReservationInvariant(r.world);
+  });
+});
+
+describe('W2-4.5 ⑥ FOOD-40 freshness boundary snap (food bucket)', () => {
+  it('a ground stack / shelter stock left within epsilon above 0 by the hourly loss spoils on that bucket', () => {
+    const rt = { food: cfg.food, item: cfg.item };
+    const eps = cfg.food.boundarySnapEpsilon;
+    const tile = idxOf(at(-3, -3));
+    const id = `i${W0.nextItemSeq}`;
+    let w = withItem(withoutWork(W0, W0.colonistIds), 'rice', 10, tile, 1);
+    w = withStorage(w, { sweetPotato: 4 });
+    const before = until(w, foodOffset).world;
+    const climate = api.getTileFoodClimate(before, tile, cfg);
+    const groundLoss = foodApi.spoilagePerHour('rice', climate.tempC, climate.exposure, rt);
+    const shelterLoss = foodApi.spoilagePerHour('sweetPotato', 0, 'shelter', rt);
+    const primed: WorldState = {
+      ...before,
+      items: { ...before.items, [id]: { ...must(before.items[id]), freshness: groundLoss + eps / 4 } },
+      storageFreshness: { ...before.storageFreshness, sweetPotato: shelterLoss + eps / 4 },
+    };
+    // premise: the naive subtraction leaves a positive residue (> 0 -> no spoilage for another hour)
+    expect(groundLoss + eps / 4 - groundLoss).toBeGreaterThan(0);
+    expect(shelterLoss + eps / 4 - shelterLoss).toBeGreaterThan(0);
+    const r = step(primed);
+    expect(eventsOf(r.events, 'foodSpoiled').map((e) => [e.payload.itemKind, e.payload.where])).toEqual(
+      expect.arrayContaining([
+        ['rice', 'ground'],
+        ['sweetPotato', 'storage'],
+      ]),
+    );
+    expect(r.world.items[id]).toBeUndefined();
+    expect(r.world.storage.sweetPotato ?? 0).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // W2-4 WLD-113 dining tables (non-exclusive, 25 tiles, 1-2 exception, path-blocked fallback). Red until phase 2.
 // ---------------------------------------------------------------------------
 
@@ -909,5 +1053,38 @@ describe('WLD-113 dining tables (W2-4)', () => {
     expect(tileOfColonist(r.world, 'c1')).toBe(here);
     const eaten = must(eventsOf(r.events, 'mealEaten')[0]).payload.units;
     expect(totalOf(r.world, 'wildBerry')).toBe(6 - eaten);
+  });
+
+  it('W2-4.5 ⑦ a table meal of plannedUnits 1 that fell back to table null away from its source never eats remotely from it', () => {
+    // One berry available at assignment caps plannedUnits to 1 although c1 is hungry enough for three (WLD-113 clamp).
+    const { world, tableId } = dining(10, [], 1);
+    const carrying = runUntil(world, (x) => eatJob(x)?.stage === 'toTable', 2000).world;
+    expect(must(eatJob(carrying)).plannedUnits).toBe(1);
+    // The table is demolished on the way (-> table null on arrival, WLD-113) and the shelter is restocked meanwhile.
+    const restocked = withStorage(withDemolished(carrying, tableId), { wildBerry: 5 });
+    let x = restocked;
+    let meal: SimEvent | undefined;
+    for (let i = 0; i < 4000 && meal === undefined; i++) {
+      const r = step(x);
+      x = r.world;
+      expectReservationInvariant(x);
+      const j = eatJob(x);
+      if (j !== null && j.table === null && j.stage === 'eat') {
+        // eating away from the hatch: never a second unit taken out of the shelter
+        expect(tileOfColonist(x, 'c1')).not.toBe(x.map.hatchIndex);
+        expect(x.storage.wildBerry ?? 0).toBe(5);
+      }
+      meal = eventsOf(r.events, 'mealEaten')[0];
+    }
+    const eaten = must(meal as Extract<SimEvent, { kind: 'mealEaten' }> | undefined);
+    expect(eaten.payload).toEqual({ colonistId: 'c1', itemKind: 'wildBerry', units: 1 });
+    expect(x.storage.wildBerry ?? 0).toBe(5);
+    expect(needsOf(x).hunger).toBeLessThan(N.meal.satisfiedBelow); // premise: continueEating was still true
+  });
+
+  it('W2-4.5 ⑦ control: a table-null meal standing on its source tile keeps taking units from it (W2-2 flow unchanged)', () => {
+    const { world } = dining(0); // 1-2 critical meal: table null, eaten at the hatch unit by unit
+    const r = runUntil(world, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 4000);
+    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.units).toBeGreaterThan(1);
   });
 });

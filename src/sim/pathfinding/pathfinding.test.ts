@@ -7,6 +7,9 @@ import { createRng } from '../rng';
 import * as pathfinding from './index';
 import { computeRegions, findPath, findPathToAny } from './index';
 import type { PathfindingApi, PathGrid } from './types';
+import { SIM_CONFIG } from '../../data/worldConfig';
+import { buildNav, createWorld, stepWorld } from '../world';
+import { SEED, at, idxOf, withBuilt } from '../world/testHelpers';
 
 // ---------------------------------------------------------------------------
 // Test helpers (no implementation logic)
@@ -353,5 +356,170 @@ describe('PTH-07 purity', () => {
       findPathToAny(grid, 0, [50, 99]);
       computeRegions(grid);
     }).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ⑤ PTH-03 minMoveCost cache + few-goal search (performance only). Paths, costs and ties must stay 100%
+// identical: the equivalence tests are green before and after; only the NavCache field test is red until phase 2.
+// ---------------------------------------------------------------------------
+
+/**
+ * Reference A* (test oracle, a frozen transcription of PTH-01~05): h = (Manhattan distance to the nearest valid goal)
+ * × (min moveCost over passable tiles); the open list is scanned linearly for the smallest (f, h, tile); a parent
+ * changes only when g strictly decreases. No heap, no distance field — independent of the implementation's shortcuts.
+ */
+function referencePathToAny(grid: PathGrid, start: number, goals: readonly number[]): number[] {
+  const { width, height } = grid;
+  const size = width * height;
+  if (start < 0 || start >= size || goals.includes(start)) return [];
+  const valid = [...new Set(goals.filter((g) => g >= 0 && g < size && Boolean(grid.passable[g])))];
+  if (valid.length === 0) return [];
+  let minCost = Number.POSITIVE_INFINITY;
+  for (let t = 0; t < size; t++) {
+    const c = grid.moveCost[t] as number;
+    if (grid.passable[t] && c < minCost) minCost = c;
+  }
+  if (!Number.isFinite(minCost)) return [];
+  const hOf = (t: number): number => {
+    const x = t % width;
+    const y = (t - x) / width;
+    let d = Number.POSITIVE_INFINITY;
+    for (const goal of valid) {
+      const gx = goal % width;
+      d = Math.min(d, Math.abs(gx - x) + Math.abs((goal - gx) / width - y));
+    }
+    return d * minCost;
+  };
+  const goalSet = new Set(valid);
+  const g = new Array<number>(size).fill(Number.POSITIVE_INFINITY);
+  const parent = new Array<number>(size).fill(-1);
+  const closed = new Array<boolean>(size).fill(false);
+  const open: { f: number; h: number; tile: number }[] = [];
+  g[start] = 0;
+  const h0 = hOf(start);
+  open.push({ f: h0, h: h0, tile: start });
+  while (open.length > 0) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) {
+      const a = open[i] as { f: number; h: number; tile: number };
+      const b = open[bi] as { f: number; h: number; tile: number };
+      if (a.f < b.f || (a.f === b.f && (a.h < b.h || (a.h === b.h && a.tile < b.tile)))) bi = i;
+    }
+    const node = open.splice(bi, 1)[0] as { f: number; h: number; tile: number };
+    if (closed[node.tile]) continue;
+    closed[node.tile] = true;
+    if (goalSet.has(node.tile)) {
+      const path: number[] = [];
+      for (let c = node.tile; c !== start; c = parent[c] as number) path.push(c);
+      return path.reverse();
+    }
+    const x = node.tile % width;
+    const y = (node.tile - x) / width;
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const n = ny * width + nx;
+      if (!grid.passable[n] || closed[n]) continue;
+      const tentative = (g[node.tile] as number) + (grid.moveCost[n] as number);
+      if (tentative < (g[n] as number)) {
+        g[n] = tentative;
+        parent[n] = node.tile;
+        const h = hOf(n);
+        open.push({ f: tentative + h, h, tile: n });
+      }
+    }
+  }
+  return [];
+}
+
+/** min moveCost over passable tiles (oracle). */
+function minPassableCost(grid: PathGrid): number {
+  let m = Number.POSITIVE_INFINITY;
+  for (let t = 0; t < grid.width * grid.height; t++) {
+    const c = grid.moveCost[t] as number;
+    if (grid.passable[t] && c < m) m = c;
+  }
+  return m;
+}
+
+/** Deterministic goal sets of 1~4 tiles (plus one larger set, duplicates, an impassable and an out-of-range one). */
+function goalSets(grid: PathGrid, seed: number): number[][] {
+  const n = grid.width * grid.height;
+  let s = seed >>> 0;
+  const next = (): number => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s % n;
+  };
+  const sets: number[][] = [];
+  for (let k = 1; k <= 4; k++) for (let rep = 0; rep < 3; rep++) sets.push(Array.from({ length: k }, next));
+  const a = next();
+  sets.push([a, a, next()]);
+  const blocked = Array.from({ length: n }, (_, i) => i).find((i) => !grid.passable[i]);
+  if (blocked !== undefined) sets.push([blocked, next()]);
+  sets.push([-1, n + 3, next()]);
+  sets.push(Array.from({ length: 8 }, next));
+  return sets;
+}
+
+describe('W2-4.5 ⑤ PTH-03 minMoveCost cache and few-goal search (paths 100% unchanged)', () => {
+  it('findPathToAny equals the frozen PTH-01~05 reference A* on random grids, 1~4 goals (and larger sets)', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const grid = randomGrid(seed, 17, 13);
+      for (const start of [0, 40, 17 * 13 - 1]) {
+        for (const goals of goalSets(grid, seed * 31 + start)) {
+          expect(findPathToAny(grid, start, goals), `seed ${seed} start ${start} goals ${goals.join(',')}`).toEqual(
+            referencePathToAny(grid, start, goals),
+          );
+        }
+      }
+    }
+  });
+
+  it('findPath equals the reference on a generated MAP-01 map (hatch -> orbital beam nodes, ties included)', () => {
+    const { grid, hatch, nodeTiles } = generatedGrid(42);
+    for (const node of nodeTiles.slice(0, 6)) {
+      expect(findPath(grid, hatch, node)).toEqual(referencePathToAny(grid, hatch, [node]));
+    }
+    expect(findPathToAny(grid, hatch, nodeTiles.slice(0, 4))).toEqual(referencePathToAny(grid, hatch, nodeTiles.slice(0, 4)));
+  });
+
+  it('a grid carrying the exact minMoveCost gives the same paths as one without (plain and typed arrays)', () => {
+    for (const seed of [3, 7, 42]) {
+      const grid = randomGrid(seed, 12, 12);
+      const typed: PathGrid = {
+        width: grid.width,
+        height: grid.height,
+        passable: Uint8Array.from(Array.from(grid.passable, (p) => (p ? 1 : 0))),
+        moveCost: Float32Array.from(Array.from(grid.moveCost)),
+      };
+      for (const base of [grid, typed]) {
+        const cached: PathGrid = { ...base, minMoveCost: minPassableCost(base) };
+        for (const goals of goalSets(base, seed)) {
+          expect(findPathToAny(cached, 5, goals)).toEqual(findPathToAny(base, 5, goals));
+        }
+        expect(findPath(cached, 0, 143)).toEqual(findPath(base, 0, 143));
+      }
+    }
+  });
+
+  it('WLD-73 NavCache: buildNav caches minMoveCost = min(moveCost over passable) exactly; a floor rebuild lowers it', () => {
+    const w0 = createWorld(SEED, SIM_CONFIG);
+    const nav = w0.nav;
+    expect(nav.minMoveCost).toBe(minPassableCost(nav));
+    expect(buildNav(w0.map, SIM_CONFIG).minMoveCost).toBe(minPassableCost(nav));
+
+    // A floor (tileSpeed 1.1 -> moveCost float32(1 / 1.1) < 1) next to the hatch, rebuilt by stage 2 of stepWorld.
+    const floors = withBuilt(w0, 'floor', [at(1, 1), at(2, 1)], true);
+    const stepped = stepWorld(floors, [], SIM_CONFIG).world;
+    expect(minPassableCost(stepped.nav)).toBeLessThan(minPassableCost(nav));
+    expect(stepped.nav.minMoveCost).toBe(minPassableCost(stepped.nav));
+    // ...and paths through the cached grid equal the plain search (the field is only a cache).
+    const { minMoveCost: _cache, ...plain } = stepped.nav;
+    const goals = [idxOf(at(-5, 4)), idxOf(at(6, -3))];
+    expect(findPathToAny(stepped.nav, stepped.map.hatchIndex, goals)).toEqual(
+      findPathToAny(plain, stepped.map.hatchIndex, goals),
+    );
   });
 });

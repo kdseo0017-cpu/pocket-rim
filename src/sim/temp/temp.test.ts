@@ -422,6 +422,40 @@ describe('TMP-20~24 hourly indoor update', () => {
   });
 });
 
+// W2-4.5 ④ (TMP-23 "그 외 효과 없음"): a vent whose front and back are the same indoor room must not fall into the
+// one-sided outdoor exchange branch. Red until phase 2 (rooms.ts vent branch).
+describe('W2-4.5 ④ TMP-23 vent with both sides in the same room', () => {
+  const run = (map: MapState, roomTemps: Record<string, number>, outdoorTemp: number, c = noExchange) =>
+    runTemperatureHour({ map, roomTemps, outdoorTemp, runningDeviceIds: [] }, c);
+  /** A vent standing inside room A (7, 4): front (7, 3) and back (7, 5) are both room A (it wraps around the vent). */
+  const inner = (rotation: Rotation) => withRooms(withBuildings(baseWalls(), [{ kind: 'vent', x: 7, y: 4, rotation }]));
+
+  it('fixture: front and back of the inner vent resolve to the same indoor room A', () => {
+    for (const rotation of [0, 2] as const) {
+      const m = inner(rotation);
+      expect(m.roomIdByTile[idx(7, 3)]).toBe(A);
+      expect(m.roomIdByTile[idx(7, 5)]).toBe(A);
+      expect(m.rooms.find((r) => r.id === A)?.indoor).toBe(true);
+    }
+  });
+
+  it('same room on both sides: no exchange at all (no outdoor pull), whatever the outdoor temperature', () => {
+    for (const rotation of [0, 2] as const) {
+      for (const outdoor of [40, -20]) {
+        expect(run(inner(rotation), { [A]: 10, [B]: 30 }, outdoor)).toEqual({ [A]: 10, [B]: 30 });
+      }
+    }
+  });
+
+  it('regression: indoor <-> outdoor and room <-> room vents keep their exchange', () => {
+    const outdoor = withRooms(withBuildings(baseWalls(), [{ kind: 'vent', x: 10, y: 3, rotation: 1 }]));
+    expect(run(outdoor, { [A]: 10, [B]: 10 }, 30)[A]).toBeCloseTo(10 + (ventSpec.conductance * 20) / 12, 9);
+    const between = withRooms(withBuildings(baseWalls(), [{ kind: 'vent', x: 5, y: 3, rotation: 1 }]));
+    const eq = (12 * 10 + 9 * 30) / 21;
+    expect(run(between, { [A]: 10, [B]: 30 }, 20)[A]).toBeCloseTo(eq, 9);
+  });
+});
+
 describe('TMP-25/26/27 tile temperature, inheritance and formed rooms', () => {
   const room = (id: number, tileCount: number, indoor: boolean): RoomInfo => ({ id, tileCount, roofedCount: indoor ? tileCount : 0, indoor });
   const snap = (ids: number[], rooms: RoomInfo[]): RoomSnapshot => ({ roomIdByTile: Int32Array.from(ids), rooms });

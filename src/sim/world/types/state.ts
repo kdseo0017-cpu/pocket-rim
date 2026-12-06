@@ -35,6 +35,12 @@ export interface NavCache extends PathGrid {
   readonly passable: Readonly<Uint8Array>;
   readonly moveCost: Readonly<Float32Array>;
   readonly regionByTile: Readonly<Int32Array>;
+  /**
+   * W2-4.5 (PTH-03 cache): `min(moveCost[i] for passable[i] === 1)`, computed once per rebuild by `buildNav` (never
+   * per search). Optional in the type only so phase 1 compiles; every NavCache built by `buildNav` carries it.
+   * Derived like the arrays — never saved.
+   */
+  readonly minMoveCost?: number;
 }
 
 export interface WorldState {

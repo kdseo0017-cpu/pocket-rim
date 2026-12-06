@@ -175,7 +175,7 @@ export function findPathToAny(
   }
 
   const isGoal = new Uint8Array(size);
-  let hasGoal = false;
+  const validGoals: TileIndex[] = [];
   for (const goal of goals) {
     if (goal < 0 || goal >= size) {
       continue;
@@ -185,35 +185,62 @@ export function findPathToAny(
     }
     if (isGoal[goal] !== 1) {
       isGoal[goal] = 1;
-      hasGoal = true;
+      validGoals.push(goal);
     }
   }
-  if (!hasGoal) {
+  if (validGoals.length === 0) {
     return [];
   }
 
-  // PTH-03 heuristic scale: the cheapest cost of entering any passable tile.
-  let minCost = Number.POSITIVE_INFINITY;
-  for (let tile = 0; tile < size; tile++) {
-    if (grid.passable[tile]) {
-      const cost = grid.moveCost[tile];
-      if (cost !== undefined && cost < minCost) {
-        minCost = cost;
+  // PTH-03 heuristic scale: the cheapest cost of entering any passable tile. `buildNav` (WLD-73) caches it on the
+  // grid; when present it is used as-is and the full-grid rescan is skipped (identical value by contract).
+  let minCost = grid.minMoveCost;
+  if (minCost === undefined) {
+    minCost = Number.POSITIVE_INFINITY;
+    for (let tile = 0; tile < size; tile++) {
+      if (grid.passable[tile]) {
+        const cost = grid.moveCost[tile];
+        if (cost !== undefined && cost < minCost) {
+          minCost = cost;
+        }
       }
     }
   }
   if (!Number.isFinite(minCost)) {
     return [];
   }
+  const scale = minCost;
 
-  const distance = goalDistanceField(width, height, isGoal);
+  // PTH-03 few-goal shortcut: with 1~4 valid goals the full-grid distance field is skipped and h is the minimum
+  // Manhattan distance over those goals — the same integer distance, hence identical h, paths and ties.
+  let heuristic: (tile: TileIndex) => number;
+  if (validGoals.length <= 4) {
+    const goalX = validGoals.map((goal) => goal % width);
+    const goalY = validGoals.map((goal) => (goal - (goal % width)) / width);
+    heuristic = (tile: TileIndex): number => {
+      const x = tile % width;
+      const y = (tile - x) / width;
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < goalX.length; i++) {
+        const candidate = Math.abs((goalX[i] ?? 0) - x) + Math.abs((goalY[i] ?? 0) - y);
+        if (candidate < best) {
+          best = candidate;
+        }
+      }
+      return best * scale;
+    };
+  } else {
+    const distance = goalDistanceField(width, height, isGoal);
+    heuristic = (tile: TileIndex): number => (distance[tile] ?? 0) * scale;
+  }
+
   const g = new Float64Array(size).fill(Number.POSITIVE_INFINITY);
   const parent = new Int32Array(size).fill(-1);
   const closed = new Uint8Array(size);
   const heap: HeapNode[] = [];
 
   g[start] = 0;
-  const startH = (distance[start] ?? 0) * minCost;
+  const startH = heuristic(start);
   heapPush(heap, { f: startH, h: startH, tile: start });
 
   while (heap.length > 0) {
@@ -254,7 +281,7 @@ export function findPathToAny(
       if (tentativeG < (g[neighbour] ?? Number.POSITIVE_INFINITY)) {
         g[neighbour] = tentativeG;
         parent[neighbour] = tile;
-        const h = (distance[neighbour] ?? 0) * minCost;
+        const h = heuristic(neighbour);
         heapPush(heap, { f: tentativeG + h, h, tile: neighbour });
       }
     }

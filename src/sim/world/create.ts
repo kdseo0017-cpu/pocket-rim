@@ -206,9 +206,16 @@ export function buildNav(map: MapState, config: SimConfig): NavCache {
   const size = map.width * map.height;
   const passable = new Uint8Array(size);
   const moveCost = new Float32Array(size);
+  let minMoveCost = Number.POSITIVE_INFINITY;
   for (let index = 0; index < size; index++) {
-    passable[index] = isTilePassable(map, index, config.map, config.build) ? 1 : 0;
+    const isPassable = isTilePassable(map, index, config.map, config.build);
+    passable[index] = isPassable ? 1 : 0;
     moveCost[index] = 1 / getTileSpeed(map, index, config.movement);
+    if (isPassable) {
+      // Read back from the Float32Array so the cached scale equals the stored (rounded) value exactly.
+      const cost = moveCost[index];
+      if (cost !== undefined && cost < minMoveCost) minMoveCost = cost;
+    }
   }
   return {
     width: map.width,
@@ -216,5 +223,6 @@ export function buildNav(map: MapState, config: SimConfig): NavCache {
     passable,
     moveCost,
     regionByTile: computeRegions({ width: map.width, height: map.height, passable, moveCost }),
+    minMoveCost,
   };
 }

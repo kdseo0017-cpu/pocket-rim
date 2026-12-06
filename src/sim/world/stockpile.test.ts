@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_CONFIG } from '../../data/worldConfig';
+import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
+import { toTilePos } from '../map';
 import type { TilePos } from '../map';
 import * as worldModule from './index';
-import type { ColonistId, GroundItem, Job, NeedsFoodWorldApi, SimEvent, WorldState } from './types';
+import type { ColonistId, GroundItem, Job, NeedsFoodWorldApi, SimCommand, SimEvent, WorldState } from './types';
 import {
   W0,
   WALL_STONE,
@@ -23,7 +25,9 @@ import {
 } from './testHelpers';
 
 // W2-2 phase-1 contract: the NeedsFoodWorldApi queries join the world module in phase 2 (the cast keeps typecheck green).
-const api = worldModule as unknown as NeedsFoodWorldApi;
+const api = worldModule as unknown as NeedsFoodWorldApi & typeof worldModule;
+/** Every stockpile category (setZoneSettings fixtures). */
+const ALL_CATEGORIES = ['material', 'rawFood', 'cookedMeal', 'preservedFood'] as const;
 const rules = cfg.world.storage;
 const rank = rules.priorityRank;
 const maxStack = (k: ItemKindId): number => cfg.item.items[k].maxStack;
@@ -488,5 +492,225 @@ describe('WLD-12 debugAddResource overflow / MAP-62 setZoneSettings command', ()
       [{ type: 'setZoneSettings', zoneId: z.zoneId, settings: { kind: 'stockpile', priority: 'normal', allowedCategories: ['rawFood'], deniedItems: [] } }],
     );
     expect(onTiles(r.world, 'wood', P)).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ② a stockpile tile that stops accepting an item (deleteZone / removeZoneTiles / setZoneSettings filter) cancels,
+// in the command stage, every haul / unload heading to it (slot:<tile> released at once, the load dropped — WLD-51).
+// Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ② zone edits cancel hauls / unloads aimed at slots that no longer accept the item', () => {
+  const PAUSE: SimCommand = { type: 'togglePause' };
+  const PILE = row(3, 3, 3);
+  const slotOf = (j: Job | null | undefined): number | null => {
+    if (j === null || j === undefined) return null;
+    if (j.kind === 'haul') return j.destination.kind === 'slot' ? j.destination.tile : null;
+    return j.kind === 'unload' ? j.tile : null;
+  };
+  const slotJobs = (w: WorldState): number[] => w.colonistIds.flatMap((id) => {
+    const t = slotOf(w.jobById[id]);
+    return t === null ? [] : [t];
+  });
+  /** One loose wood stack hauled toward PILE: just assigned (toItem) or already carried (toStorage). */
+  const hauling = (carrying: boolean): { world: WorldState; zoneId: number; hauler: ColonistId; tile: number } => {
+    const z = withStockpile(EMPTY, PILE);
+    const w = withItem(z.world, 'wood', 10, idxOf(at(-5, -5)));
+    const r = runUntil(
+      w,
+      (x) => x.colonistIds.some((id) => {
+        const j = x.jobById[id];
+        return j?.kind === 'haul' && j.destination.kind === 'slot' && j.stage === (carrying ? 'toStorage' : 'toItem');
+      }),
+      2000,
+    ).world;
+    const hauler = must(r.colonistIds.find((id) => slotOf(r.jobById[id]) !== null));
+    return { world: r, zoneId: z.zoneId, hauler, tile: must(slotOf(r.jobById[hauler])) };
+  };
+  const expectCancelled = (before: WorldState, after: WorldState, hauler: ColonistId): void => {
+    expect(slotJobs(after)).toEqual([]);
+    expect(slotKeys(after)).toEqual([]);
+    expect(after.jobById[hauler] ?? null).toBeNull();
+    expect(after.carryById[hauler] ?? null).toBeNull();
+    expect(totalOf(after, 'wood')).toBe(totalOf(before, 'wood'));
+    expectReservationInvariant(after);
+  };
+
+  it('deleteZone: the haul is cancelled at once, before and after pick-up (slot released, the load dropped)', () => {
+    for (const carrying of [false, true]) {
+      const { world, zoneId, hauler } = hauling(carrying);
+      expectCancelled(world, step(world, [PAUSE, { type: 'deleteZone', zoneId }]).world, hauler);
+    }
+  });
+
+  it('removeZoneTiles: removing the destination tile cancels it; removing another tile keeps it', () => {
+    const { world, zoneId, hauler, tile } = hauling(true);
+    expectCancelled(world, step(world, [PAUSE, { type: 'removeZoneTiles', zoneId, tiles: [toTilePos(world.map.width, tile)] }]).world, hauler);
+    const other = must(PILE.find((p) => idxOf(p) !== tile));
+    const kept = step(world, [PAUSE, { type: 'removeZoneTiles', zoneId, tiles: [other] }]).world;
+    expect(slotJobs(kept)).toEqual([tile]);
+  });
+
+  it('setZoneSettings: a filter refusing the item (category or denied item) cancels it; a priority-only edit keeps it', () => {
+    const { world, zoneId, hauler, tile } = hauling(true);
+    const base = { kind: 'stockpile' as const, priority: 'normal' as const, allowedCategories: [...ALL_CATEGORIES], deniedItems: [] as ItemKindId[] };
+    for (const settings of [
+      { ...base, allowedCategories: ['rawFood' as const] },
+      { ...base, deniedItems: ['wood' as const] },
+    ]) {
+      expectCancelled(world, step(world, [PAUSE, { type: 'setZoneSettings', zoneId, settings }]).world, hauler);
+    }
+    const kept = step(world, [PAUSE, { type: 'setZoneSettings', zoneId, settings: { ...base, priority: 'high' } }]).world;
+    expect(slotJobs(kept)).toEqual([tile]);
+  });
+
+  it('WLD-105 unload: deleting the target zone cancels it whether still at the hatch or carrying (units conserved)', () => {
+    const P = row(1, 3, 6);
+    for (const stage of ['toStorage', 'toSlot'] as const) {
+      const z = withStockpile(W0, P, { allowedCategories: ['material'] });
+      const w = runUntil(
+        z.world,
+        (x) => x.colonistIds.some((id) => {
+          const j = x.jobById[id];
+          return j?.kind === 'unload' && j.stage === stage;
+        }),
+        3000,
+      ).world;
+      const before = Object.fromEntries((['wood', 'stone'] as const).map((k) => [k, totalOf(w, k)]));
+      const r = step(w, [PAUSE, { type: 'deleteZone', zoneId: z.zoneId }]).world;
+      expect(slotJobs(r)).toEqual([]);
+      expect(slotKeys(r)).toEqual([]);
+      for (const k of ['wood', 'stone'] as const) expect(totalOf(r, k)).toBe(before[k]);
+      expectReservationInvariant(r);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ⑤ supply.ts indexing (performance only): every query must return exactly what the WLD-100 / 102 / 103 / 105
+// rules give, in the same order with the same ties. Oracles below transcribe the rules; green before and after.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ⑤ supply queries equal their rule oracles on a crowded world (order and ties included)', () => {
+  const rank = cfg.world.storage.priorityRank;
+  const hatchRank = rank[cfg.world.storage.hatchPriority];
+  const Z1 = row(3, 3, 4); // normal, everything
+  const Z2 = row(3, 5, 3); // high, materials only
+  const Z3 = row(-6, 3, 3); // low, raw food without rice
+  const Z4 = row(-6, 5, 2); // normal, everything
+  const crowded = (): WorldState => {
+    let w = withoutWork(EMPTY, EMPTY.colonistIds);
+    w = withStockpile(w, Z1).world;
+    w = withStockpile(w, Z2, { priority: 'high', allowedCategories: ['material'] }).world;
+    w = withStockpile(w, Z3, { priority: 'low', allowedCategories: ['rawFood'], deniedItems: ['rice'] }).world;
+    w = withStockpile(w, Z4).world;
+    const t = (p: TilePos | undefined): number => idxOf(must(p));
+    w = withItem(w, 'wood', 10, t(Z1[0]));
+    w = withItem(w, 'wood', maxStack('wood'), t(Z1[1]));
+    w = withItem(w, 'stone', 5, t(Z1[2]));
+    w = withItem(w, 'rice', 7, t(Z3[0]), 1);
+    w = withItem(w, 'wildBerry', 3, t(Z3[1]), 1);
+    w = withItem(w, 'sweetPotato', 4, t(Z4[0]), 1);
+    w = withItem(w, 'wood', 4, idxOf(at(-2, -6)));
+    w = withItem(w, 'stone', 20, idxOf(at(6, -4)));
+    w = withItem(w, 'rice', 2, idxOf(at(0, -5)), 1);
+    w = withItem(w, 'wood', 3, idxOf(at(5, 6)));
+    w = withStorage(w, { wood: 30, rice: 5 });
+    // a reserved slot and a reserved stack (data only: no invariant check in this test)
+    return { ...w, reservations: { [`slot:${t(Z2[0])}`]: 'c1', [`item:i${EMPTY.nextItemSeq + 6}`]: 'c2' } };
+  };
+  const dist = (a: number, b: number): number => {
+    const pa = toTilePos(WIDTH_, a);
+    const pb = toTilePos(WIDTH_, b);
+    return Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y);
+  };
+  const WIDTH_ = W0.map.width;
+  const accepts = (z: { allowedCategories: readonly string[]; deniedItems: readonly string[] }, k: ItemKindId): boolean =>
+    z.allowedCategories.includes(cfg.item.items[k].category) && !z.deniedItems.includes(k);
+  const zoneAt = (w: WorldState, tile: number) =>
+    Object.values(w.map.zonesById).find((z) => z.kind === 'stockpile' && z.tiles.includes(tile)) ?? null;
+  const storedPriority = (w: WorldState, item: GroundItem): number => {
+    const z = zoneAt(w, item.tile);
+    return z !== null && z.kind === 'stockpile' && accepts(z, item.itemKind) ? rank[z.priority] : 0;
+  };
+  /** WLD-103 slot rule oracle (zones by id, tiles in zone order). */
+  const slotChoices = (w: WorldState, kind: ItemKindId, maxAmount: number, from: number, region: number, ignored: string | null) => {
+    const out: { tile: number; amount: number; priority: number }[] = [];
+    for (const z of Object.values(w.map.zonesById).sort((a, b) => a.id - b.id)) {
+      if (z.kind !== 'stockpile' || !accepts(z, kind) || rank[z.priority] <= from) continue;
+      for (const tile of z.tiles) {
+        if (w.reservations[`slot:${tile}`] !== undefined || w.nav.regionByTile[tile] !== region) continue;
+        const here = Object.values(w.items).filter((it) => it.tile === tile && it.id !== ignored);
+        if (here.some((it) => it.itemKind !== kind)) continue;
+        const room = maxStack(kind) - here.reduce((s, it) => s + it.amount, 0);
+        const amount = Math.min(maxAmount, room);
+        if (room > 0 && amount >= 1) out.push({ tile, amount, priority: rank[z.priority] });
+      }
+    }
+    return out;
+  };
+  const better = <T extends { tile: number; priority: number }>(a: T | null, b: T, origin: number): T => {
+    if (a === null) return b;
+    if (a.priority !== b.priority) return a.priority > b.priority ? a : b;
+    const da = dist(origin, a.tile);
+    const db = dist(origin, b.tile);
+    if (da !== db) return da < db ? a : b;
+    return a.tile <= b.tile ? a : b;
+  };
+
+  it('getStockpileZoneAt / getStoredPriority', () => {
+    const w = crowded();
+    for (const p of [...Z1, ...Z2, ...Z3, ...Z4, at(0, 0), at(-2, -6)]) {
+      expect(api.getStockpileZoneAt(w, idxOf(p))).toEqual(zoneAt(w, idxOf(p)));
+    }
+    for (const item of Object.values(w.items)) expect(api.getStoredPriority(w, item.id, cfg)).toBe(storedPriority(w, item));
+  });
+
+  it('listSupplySources: the hatch first, then unreserved stacks by seq with availability = amount − claim', () => {
+    const w = crowded();
+    const claims = { storage: { wood: 12 }, items: { [`i${EMPTY.nextItemSeq}`]: 4, [`i${EMPTY.nextItemSeq + 7}`]: 20 } };
+    for (const kind of ITEM_KIND_IDS) {
+      const expected: unknown[] = [];
+      const hatch = (w.storage[kind] ?? 0) - ((claims.storage as Partial<Record<ItemKindId, number>>)[kind] ?? 0);
+      if (hatch > 0) expected.push({ source: { kind: 'storage' }, available: hatch, tile: w.map.hatchIndex, item: null });
+      for (const it of Object.values(w.items).filter((x) => x.itemKind === kind).sort((a, b) => a.seq - b.seq)) {
+        if (w.reservations[`item:${it.id}`] !== undefined) continue;
+        const available = it.amount - ((claims.items as Record<string, number>)[it.id] ?? 0);
+        if (available > 0) expected.push({ source: { kind: 'item', itemId: it.id }, available, tile: it.tile, item: it });
+      }
+      expect(api.listSupplySources(w, kind, claims, null), kind).toEqual(expected);
+    }
+  });
+
+  it('findHaulDestination: hatch vs slots by priority, then distance from the stack, then tile', () => {
+    const w = crowded();
+    for (const item of Object.values(w.items).sort((a, b) => a.seq - b.seq)) {
+      const from = storedPriority(w, item);
+      const region = must(w.nav.regionByTile[item.tile]);
+      const maxAmount = Math.min(item.amount, cfg.work.carryCapacity);
+      type Dest = { destination: unknown; slotKey: string | null; amount: number; priority: number; tile: number };
+      let best: Dest | null = null;
+      if (from < hatchRank && w.nav.regionByTile[w.map.hatchIndex] === region) {
+        const amount = Math.min(maxAmount, api.hatchRoomFor(w, item.itemKind, cfg));
+        if (amount >= 1) best = { destination: { kind: 'storage' }, slotKey: null, amount, priority: hatchRank, tile: w.map.hatchIndex };
+      }
+      for (const s of slotChoices(w, item.itemKind, maxAmount, from, region, item.id)) {
+        best = better<Dest>(best, { destination: { kind: 'slot', tile: s.tile }, slotKey: `slot:${s.tile}`, ...s }, item.tile);
+      }
+      expect(api.findHaulDestination(w, item, from, region, cfg), item.id).toEqual(best);
+    }
+  });
+
+  it('findStockpileSlot: the best slot above the hatch for every kind, from several origins', () => {
+    const w = crowded();
+    const region = must(w.nav.regionByTile[w.map.hatchIndex]);
+    for (const kind of ITEM_KIND_IDS) {
+      for (const origin of [w.map.hatchIndex, idxOf(at(-6, 6)), idxOf(at(6, 6))]) {
+        let best: { tile: number; amount: number; priority: number } | null = null;
+        for (const s of slotChoices(w, kind, cfg.work.carryCapacity, hatchRank, region, null)) best = better(best, s, origin);
+        expect(api.findStockpileSlot(w, kind, cfg.work.carryCapacity, origin, hatchRank, region, cfg), `${kind}@${origin}`).toEqual(best);
+      }
+    }
   });
 });

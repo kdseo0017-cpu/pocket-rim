@@ -170,6 +170,11 @@ export interface BatterySpec {
 }
 
 export interface PowerConfig {
+  /**
+   * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
+   * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: battery `stored` (0, capacity), generator `fuel` (0) — PWR-12 / PWR-20.
+   */
+  readonly boundarySnapEpsilon: number;
   /** PWR-10 shelter battery pack (OQ-121). */
   readonly shelterBattery: {
     /** [F 10] ⚡ supplied to the hatch net while time is left. */

@@ -363,3 +363,32 @@ describe('FOOD-36 cooking failure roll (food stream, WLD-03 k = 5)', () => {
     expect(failed / n).toBeLessThan(cfg.cooking.dirtyFailChance + 0.03);
   });
 });
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ⑥ IEEE 754 boundary snap (FoodConfig.boundarySnapEpsilon): crop growth reaching 1. Red until phase 2.
+// (Item freshness reaching 0 is a world food-bucket rule: needsFood.test.ts › FOOD-40~42 spoilage.)
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ⑥ FOOD-11 growth boundary snap', () => {
+  /** growDays × 24 = 10 exactly, so one full-speed hour adds the double 0.1. */
+  const tenth = { ...cfg, crops: { ...cfg.crops, rice: { ...cfg.crops.rice, growDays: 10 / 24 } } };
+  const warm = (cfg.crops.rice.growTemp.min + cfg.crops.rice.growTemp.max) / 2;
+
+  it('ten full-speed hours of 0.1 from growth 0 reach exactly 1 (mature, FOOD-13 harvestable)', () => {
+    expect(tenth.crops.rice.growDays * 24).toBe(10);
+    expect(api.cropGrowthFactor('rice', warm, tenth)).toBe(1);
+    let raw = 0;
+    for (let i = 0; i < 10; i++) raw = Math.min(1, raw + 0.1);
+    expect(raw).toBeLessThan(1); // premise: 0.9999999999999999 without the snap
+
+    let state = crop();
+    for (let i = 0; i < 10; i++) state = must(api.advanceCropHour(state, warm, tenth).crop);
+    expect(state.growth).toBe(1);
+    expect(state.frost).toBe(0);
+  });
+
+  it('growth farther than epsilon below 1 is not rounded up', () => {
+    const r = must(api.advanceCropHour(crop({ growth: 0.9 - 10 * cfg.boundarySnapEpsilon }), warm, tenth).crop);
+    expect(r.growth).toBeLessThan(1);
+  });
+});

@@ -57,7 +57,7 @@ export function applyCommands(
         result = applyZoneCommand(result, command, config, events);
         break;
       case 'setZoneSettings':
-        result = applyZoneSettingsCommand(result, command, events);
+        result = applyZoneSettingsCommand(result, command, config, events);
         break;
       case 'setFoodPolicy':
       case 'setRationOverride':

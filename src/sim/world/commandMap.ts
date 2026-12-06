@@ -22,8 +22,41 @@ import {
 import { findPath } from '../pathfinding';
 import { isBuildingUnlocked } from '../research';
 import { reject } from './commandUtils';
-import { cancelJob, dropItem, isColonistAble, tileOf, withMap } from './jobPrimitives';
-import type { SimCommand, SimConfig, SimEventDraft, WorldState } from './types';
+import { cancelJob, dropItem, isColonistAble, isGrowingZoneTile, tileOf, withMap } from './jobPrimitives';
+import { getStockpileZoneAt, stockpileAccepts } from './supply';
+import type { ColonistId, Job, SimCommand, SimConfig, SimEventDraft, WorldState } from './types';
+
+/** W2-4.5 ②: does an edited zone leave this job without a valid target / destination? */
+function isStaleZoneJob(world: WorldState, colonistId: ColonistId, job: Job, config: SimConfig): boolean {
+  if (job.kind === 'sow') return !isGrowingZoneTile(world, job.target, job.crop);
+  if (job.kind === 'unload') {
+    const zone = getStockpileZoneAt(world, job.tile);
+    return zone === null || !stockpileAccepts(zone, job.itemKind, config);
+  }
+  if (job.kind === 'haul') {
+    if (job.destination.kind !== 'slot') return false;
+    const kind =
+      job.stage === 'toItem'
+        ? world.items[job.itemId]?.itemKind
+        : (world.carryById[colonistId] ?? null)?.itemKind;
+    if (kind === undefined) return false;
+    const zone = getStockpileZoneAt(world, job.destination.tile);
+    return zone === null || !stockpileAccepts(zone, kind, config);
+  }
+  return false;
+}
+
+/** W2-4.5 ②: after a zone edit, cancel every sow / haul(slot) / unload the new map no longer supports. */
+export function cancelStaleZoneJobs(world: WorldState, config: SimConfig): WorldState {
+  let result = world;
+  for (const colonistId of world.colonistIds) {
+    const job = result.jobById[colonistId] ?? null;
+    if (job === null) continue;
+    if (!isStaleZoneJob(result, colonistId, job, config)) continue;
+    result = cancelJob(result, colonistId);
+  }
+  return result;
+}
 
 export function applyMoveColonist(
   world: WorldState,
@@ -259,14 +292,17 @@ export function applyZoneCommand(
         reject(world, command.type, 'unknownZone', events);
         return world;
       }
-      return withMap(world, removeZoneTiles(world.map, command.zoneId, command.tiles).map);
+      return cancelStaleZoneJobs(
+        withMap(world, removeZoneTiles(world.map, command.zoneId, command.tiles).map),
+        config,
+      );
     }
     case 'deleteZone': {
       if (world.map.zonesById[command.zoneId] === undefined) {
         reject(world, command.type, 'unknownZone', events);
         return world;
       }
-      return withMap(world, deleteZone(world.map, command.zoneId));
+      return cancelStaleZoneJobs(withMap(world, deleteZone(world.map, command.zoneId)), config);
     }
   }
 }

@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ViewConfig } from '../../data/viewConfig';
-import { PALETTE } from '../../render/visuals/palette';
+import { colonistAppearances } from '../../render/look';
 import type { SimConfig, WorldState } from '../../sim/world/types';
 import type { ColonistId } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
@@ -16,6 +16,7 @@ import { useLongPress } from './useLongPress';
 function RosterPortrait(props: {
   readonly id: ColonistId;
   readonly index: number;
+  readonly colour: string | undefined;
   readonly selected: boolean;
   readonly following: boolean;
   readonly life: string;
@@ -63,7 +64,7 @@ function RosterPortrait(props: {
         }
       }}
       className={`roster-portrait${props.selected ? ' active' : ''}${props.following ? ' following' : ''}${lifeClass}`}
-      style={{ color: PALETTE.colonist[props.index % PALETTE.colonist.length] }}
+      style={{ color: props.colour }}
       {...handlers}
     >
       {props.moodBand !== null ? (
@@ -90,6 +91,10 @@ export function Roster(props: {
   readonly view: ViewConfig;
 }): React.JSX.Element {
   const lastClick = useRef<{ readonly id: ColonistId; readonly time: number } | null>(null);
+  const appearances = useMemo(
+    () => colonistAppearances(props.world),
+    [props.world.seed, props.world.colonistIds, props.world.profileById],
+  );
   return (
     <div data-hud="field" data-hud-band="top" className="hud-panel hud-roster">
       {props.world.colonistIds.map((id, index) => (
@@ -97,6 +102,7 @@ export function Roster(props: {
           key={id}
           id={id}
           index={index}
+          colour={appearances[id]?.shirtColour}
           selected={props.selectedId === id}
           following={props.followId === id}
           life={props.world.lifeById[id] ?? 'active'}

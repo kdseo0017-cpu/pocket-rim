@@ -2,8 +2,7 @@ import { BODY_PART_IDS } from '../../sim/health/types';
 import { RESOURCE_IDS } from '../../sim/map/types';
 import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/world/types';
-import { colonistActivity } from '../../render/look';
-import { PALETTE } from '../../render/visuals/palette';
+import { colonistActivity, colonistAppearances } from '../../render/look';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import {
@@ -346,7 +345,7 @@ export function TargetSheet(props: {
     const index = props.world.colonistIds.indexOf(id);
     const health = props.world.healthById[id];
     if (health === undefined) return null;
-    const color = PALETTE.colonist[index % PALETTE.colonist.length] ?? PALETTE.colonist[0];
+    const color = colonistAppearances(props.world)[id]?.shirtColour;
     const stateText = `${KO.lifeStates[props.world.lifeById[id] ?? 'active']} · ${KO.activities[colonistActivity(props.world.jobById[id] ?? null)]}`;
     return (
       <div data-sheet="target" data-target-kind="colonist" className={`target-sheet detent-${detent}`}>

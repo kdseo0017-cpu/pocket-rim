@@ -1,4 +1,5 @@
 /** New-game seed helpers (app layer; the random source is injected). */
+import type { AppEntry } from './types';
 
 /** `seed` parameter of a location.search string when it is a plain decimal integer within the safe-integer
  *  range -> `n >>> 0`; otherwise (missing, empty, decimals, exponents, words, spaces, unsafe size) -> null. */
@@ -22,8 +23,6 @@ export function initialSeed(search: string, random: () => number): number {
   if (queried !== null) return queried;
   return randomSeed(random);
 }
-
-import type { AppEntry } from './types';
 
 /** AI-36: the `setup` query parameter equals exactly `'1'` -> true; otherwise false. */
 export function setupFromQuery(search: string): boolean {

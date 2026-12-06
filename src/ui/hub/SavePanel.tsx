@@ -20,6 +20,7 @@ export function SavePanel(props: {
   readonly onLoad: (ref: SlotRef) => void;
   readonly onRemove: (ref: SlotRef) => void;
   readonly onExport: () => void;
+  readonly onNewGame: () => void;
   readonly onImportText: (text: string) => void;
   readonly onImportFile: (file: File) => void;
 }): React.JSX.Element {
@@ -37,6 +38,10 @@ export function SavePanel(props: {
 
   return (
     <>
+      <button type="button" className="sheet-button" data-save-action="newGame" disabled={props.busy} onClick={props.onNewGame}>
+        {KO.save.newGame}
+      </button>
+      <p className="panel-hint">{KO.save.newGameHint}</p>
       <p className="panel-hint">{KO.save.persistHint}</p>
       {props.slots.map((slot) => {
         const kindLabel = slot.kind === 'auto' ? KO.save.autoSlot : KO.save.manualSlot;

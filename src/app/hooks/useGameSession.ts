@@ -10,8 +10,8 @@ import { centerOn, createCamera, setZoomPreset as applyZoomPreset } from '../../
 import type { CameraState, LensOverlay, Viewport } from '../../render';
 import { createSaveSlots } from '../../save';
 import type { SaveSlots } from '../../save';
-import { createWorld } from '../../sim/world';
-import type { SimCommand, Vec2, WorldState } from '../../sim/world/types';
+import { createStartDraft, createWorld, rerollStartDraft, toggleStartLock } from '../../sim/world';
+import type { SimCommand, StartDraft, Vec2, WorldState } from '../../sim/world/types';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
 import {
   causeChips,
@@ -24,8 +24,9 @@ import {
 import { initialHubNav, selectHubPage, selectHubTab } from '../../ui/colonyHub';
 import { nextSpeed } from '../../ui/hudModel';
 import { powerLensOverlay, tempLensOverlay } from '../../ui/powerTemp';
+import { startSetupModel } from '../../ui/startSetup';
 import { zoneLensOverlay } from '../../ui/needsFood';
-import type { HubNav, HubPageId, HubTabId } from '../../ui/types';
+import type { HubNav, HubPageId, HubTabId, StartSetupModel } from '../../ui/types';
 import type {
   CauseChipModel,
   ChipDismissals,
@@ -33,11 +34,13 @@ import type {
   DeathBannerState,
 } from '../../ui/types/alerts';
 import type { CanvasApi } from '../GameCanvas';
-import { initialSeed } from '../seed';
+import type { AppEntry } from '../types';
+import { appEntry, randomSeed } from '../seed';
 
 interface Session {
   readonly runtime: GameRuntime;
   readonly slots: SaveSlots;
+  readonly entry: AppEntry;
 }
 
 function hatchCentre(world: WorldState): Vec2 {
@@ -95,6 +98,13 @@ export interface GameSession {
   readonly closeHub: () => void;
   readonly keepHubPaused: (next: WorldState) => void;
   readonly handleCommand: (command: SimCommand) => void;
+  readonly setupModel: StartSetupModel | null;
+  readonly setupDraft: StartDraft | null;
+  readonly handleSetupReroll: () => void;
+  readonly handleSetupLock: (index: number) => void;
+  readonly handleNewGame: () => void;
+  readonly handleSetupCancel: () => void;
+  readonly finishSetup: () => void;
 }
 
 export function useGameSession(): GameSession {
@@ -108,8 +118,11 @@ export function useGameSession(): GameSession {
       manualSlotCount: HOST_CONFIG.saves.manualSlotCount,
       now: () => Date.now(),
     });
+    const entry = appEntry(window.location.search, Math.random);
+    const startWorld = createWorld(entry.seed, SIM_CONFIG);
     const runtime = createGameRuntime({
-      world: createWorld(initialSeed(window.location.search, Math.random), SIM_CONFIG),
+      // AI-36: behind the start screen the runtime holds the 0-reroll world (= createWorld(seed)) paused.
+      world: entry.kind === 'setup' ? { ...startWorld, paused: true } : startWorld,
       simConfig: SIM_CONFIG,
       hostConfig: HOST_CONFIG,
       scheduler: {
@@ -117,9 +130,9 @@ export function useGameSession(): GameSession {
         cancel: (h) => cancelAnimationFrame(h),
       },
     });
-    sessionRef.current = { runtime, slots };
+    sessionRef.current = { runtime, slots, entry };
   }
-  const { runtime, slots } = sessionRef.current;
+  const { runtime, slots, entry } = sessionRef.current;
 
   useEffect(() => {
     const unsubscribe = runtime.onAutosave((w) => {
@@ -151,6 +164,16 @@ export function useGameSession(): GameSession {
   const viewportRef = useRef<Viewport>({ width: 0, height: 0 });
   const apiRef = useRef<CanvasApi | null>(null);
   const hubBeforeRef = useRef<{ readonly paused: boolean; readonly speed: number } | null>(null);
+  /** AI-36 start screen session state (never saved). */
+  const [setup, setSetup] = useState<{ readonly draft: StartDraft; readonly canCancel: boolean } | null>(() =>
+    entry.kind === 'setup' ? { draft: createStartDraft(entry.seed, SIM_CONFIG), canCancel: false } : null,
+  );
+  /** AI-36 [새 게임]: the pre-hub { paused, speed } handed over from hubBeforeRef; restored on cancel, dropped on confirm. */
+  const setupReturnRef = useRef<{ readonly paused: boolean; readonly speed: number } | null>(null);
+  const setupModel = useMemo(
+    () => (setup === null ? null : startSetupModel(setup.draft, setup.canCancel)),
+    [setup],
+  );
 
   const shownLens = previewLens ?? activeLens;
   const gameHour = Math.floor(world.tick / SIM_CONFIG.world.ticksPerGameHour);
@@ -271,6 +294,47 @@ export function useGameSession(): GameSession {
     hubOpenCommands(next).forEach((command) => runtime.dispatch(command));
   };
 
+  const handleSetupReroll = (): void => {
+    setSetup((s) => (s === null ? s : { ...s, draft: rerollStartDraft(s.draft, SIM_CONFIG.ai) }));
+  };
+
+  const handleSetupLock = (index: number): void => {
+    setSetup((s) => (s === null ? s : { ...s, draft: toggleStartLock(s.draft, index) }));
+  };
+
+  /** AI-36 시스템 › 저장 › [새 게임]: hand the hub's pause over to the start screen (no unpause in between). */
+  const handleNewGame = (): void => {
+    let before = hubBeforeRef.current;
+    if (before === null) {
+      const w = runtime.getFrame().currWorld;
+      before = { paused: w.paused, speed: w.speed };
+      hubOpenCommands(w).forEach((command) => runtime.dispatch(command));
+    }
+    setupReturnRef.current = before;
+    hubBeforeRef.current = null;
+    setHubOpen(false);
+    setLensOpen(false);
+    setSetup({ draft: createStartDraft(randomSeed(Math.random), SIM_CONFIG), canCancel: true });
+  };
+
+  /** AI-36 [닫기] / ESC / right click (only when canCancel): back to the pre-hub { paused, speed }; world untouched. */
+  const handleSetupCancel = (): void => {
+    if (setup === null || !setup.canCancel) return;
+    const before = setupReturnRef.current;
+    if (before !== null) {
+      const current = runtime.getFrame().currWorld;
+      hubCloseCommands(current, before).forEach((command) => runtime.dispatch(command));
+    }
+    setupReturnRef.current = null;
+    setSetup(null);
+  };
+
+  /** AI-36 after [해치 개방]: the confirmed world wins — drop the remembered state and close the start screen. */
+  const finishSetup = (): void => {
+    setupReturnRef.current = null;
+    setSetup(null);
+  };
+
   useEffect(() => {
     const off = runtime.onEvents((events) => {
       const current = runtime.getFrame().currWorld;
@@ -386,5 +450,12 @@ export function useGameSession(): GameSession {
     closeHub,
     keepHubPaused,
     handleCommand,
+    setupModel,
+    setupDraft: setup?.draft ?? null,
+    handleSetupReroll,
+    handleSetupLock,
+    handleNewGame,
+    handleSetupCancel,
+    finishSetup,
   };
 }

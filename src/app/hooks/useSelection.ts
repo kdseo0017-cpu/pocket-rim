@@ -36,6 +36,7 @@ export interface UseSelectionOptions {
   readonly lensOverlay: LensOverlay | null;
   readonly hubOpen: boolean;
   readonly closeHub: () => void;
+  readonly setupOpen: boolean;
   readonly apiRef: React.RefObject<CanvasApi | null>;
 }
 
@@ -87,6 +88,7 @@ export function useSelection({
   lensOverlay,
   hubOpen,
   closeHub,
+  setupOpen,
   apiRef,
 }: UseSelectionOptions): SelectionState {
   const [mode, setMode] = useState<ModeId>('select');
@@ -399,6 +401,7 @@ export function useSelection({
   };
 
   const runEscape = (): void => {
+    if (setupOpen) return; // AI-36: the start screen owns ESC / right click (StartSetup).
     // UX-07 facility cascade (extends escape.ts without changing its existing cases):
     // the catalog sheet closes first, then the anchor, then the placement, then the mode.
     if (!hubOpen && !lensOpen && dragRect === null) {

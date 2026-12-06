@@ -145,6 +145,7 @@ export const KO_HUD: Pick<
     indoorRooms: '실내 방',
     hourUnit: '시간',
     dayUnit: '일',
+    completeResearch: '연구 완료',
   },
   save: {
     autoSlot: '자동',

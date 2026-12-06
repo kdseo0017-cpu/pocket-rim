@@ -102,7 +102,7 @@ export function colonistProfileModel(
   };
 }
 
-/** AI-41 the work types the simulation wires work to (W2-3: cooking · construction · growing · hauling). */
+/** AI-41 the work types the simulation wires work to (W2-3: cooking · construction · growing · hauling; W2-4: + research). */
 function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
   const work = config.work;
   const active = new Set<WorkTypeId>();
@@ -111,6 +111,7 @@ function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
   active.add(work.hauling.workType);
   active.add(work.growing.workType);
   active.add(work.cooking.workType);
+  active.add(work.research.workType);
   return active;
 }
 

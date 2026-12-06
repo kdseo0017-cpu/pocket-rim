@@ -9,6 +9,8 @@ import { HUB_PAGES_BY_TAB, HUB_TAB_IDS } from '../types';
 import '../panels.css';
 import { ColonistsPanel } from './ColonistsPanel';
 import { InventoryPanel } from './InventoryPanel';
+import { ProductionPanel } from './ProductionPanel';
+import { ResearchPanel } from './ResearchPanel';
 
 const TAB_ICONS: Readonly<Record<HubTabId, IconId>> = {
   colonists: 'colonist',
@@ -63,11 +65,21 @@ export function Hub(props: {
       />
     ) : effectivePage === 'inventory' ? (
       <InventoryPanel world={props.world} config={props.config} view={props.view} />
-    ) : effectivePage === 'researchTree' || effectivePage === 'productionBills' ? null /* W2-4 stage 2 */ : effectivePage === 'developer' ? (
+    ) : effectivePage === 'researchTree' ? (
+      <ResearchPanel
+        world={props.world}
+        config={props.config}
+        longPressMs={props.view.longPressMs}
+        onCommands={props.onCommands}
+      />
+    ) : effectivePage === 'productionBills' ? (
+      <ProductionPanel world={props.world} config={props.config} onCommands={props.onCommands} />
+    ) : effectivePage === 'developer' ? (
       props.developerPanel
     ) : (
       props.savePanel
     );
+  const singlePageTab = props.nav.tab === 'research' || props.nav.tab === 'production';
   return (
     <div data-sheet="hub" className="hub">
       <div className="hub-tabs">
@@ -88,22 +100,24 @@ export function Hub(props: {
       </div>
       <div className="hub-main">
         <div className="hub-pages">
-          {pages.map((p) => (
-            <button
-              key={p}
-              type="button"
-              data-hub-page={p}
-              aria-pressed={p === effectivePage}
-              title={pageTip(props.nav.tab, p)}
-              className={p === effectivePage ? 'hub-page active' : 'hub-page'}
-              onClick={() => props.onPage(p)}
-            >
-              {props.nav.tab === 'system' ? (
-                <Icon id={p === 'save' ? 'save' : 'debug'} size={20} />
-              ) : null}
-              <span className="hub-page-label">{pageLabel(props.nav.tab, p)}</span>
-            </button>
-          ))}
+          {singlePageTab
+            ? null
+            : pages.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  data-hub-page={p}
+                  aria-pressed={p === effectivePage}
+                  title={pageTip(props.nav.tab, p)}
+                  className={p === effectivePage ? 'hub-page active' : 'hub-page'}
+                  onClick={() => props.onPage(p)}
+                >
+                  {props.nav.tab === 'system' ? (
+                    <Icon id={p === 'save' ? 'save' : 'debug'} size={20} />
+                  ) : null}
+                  <span className="hub-page-label">{pageLabel(props.nav.tab, p)}</span>
+                </button>
+              ))}
           <button
             type="button"
             className="hub-close"

@@ -60,7 +60,11 @@ const paints = (calls: readonly CtxCall[], colours: readonly string[]): boolean 
 const EMOTE_TOKENS = [PALETTE.emoteBubble, PALETTE.emoteHappy, PALETTE.emoteTired, PALETTE.emoteAlert];
 const TOOL_TOKENS = [PALETTE.toolHandle, PALETTE.toolMetal, PALETTE.toolMetalDark, PALETTE.toolCan];
 const THERMAL_TOKENS = [PALETTE.unitBreath, PALETTE.unitBlush, PALETTE.unitSweat];
-const LEGACY_TOKENS: readonly string[] = [PALETTE.colonistOutline, PALETTE.lifeMark, ...PALETTE.colonist];
+/**
+ * The week-1 colonist tokens: `colonist` stays in PALETTE (StartSetup, D-02); colonistOutline '#ffffff' / lifeMark
+ * '#d63b3b' are retired from PALETTE in phase 2 (visuals.test.ts), so their former values are pinned here as literals.
+ */
+const LEGACY_TOKENS: readonly string[] = ['#ffffff', '#d63b3b', ...PALETTE.colonist];
 const MOOD_MARK: Readonly<Record<Exclude<MoodEmote, 'calm'>, string>> = {
   happy: PALETTE.emoteHappy,
   tired: PALETTE.emoteTired,

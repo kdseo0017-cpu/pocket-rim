@@ -125,7 +125,10 @@ export type IconId =
   | 'mood'
   | 'injury'
   | 'death'
-  | 'jump';
+  | 'jump'
+  /** W2-6 (AI-37) start screen: [다시 뽑기] and the unlocked state of the colonist-card lock toggle. */
+  | 'reroll'
+  | 'unlock';
 
 /**
  * One SVG icon: path data for a 24x24 viewBox. Rendered as

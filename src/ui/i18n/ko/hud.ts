@@ -162,6 +162,8 @@ export const KO_HUD: Pick<
     saved: '저장했어요',
     loaded: '불러왔어요',
     persistHint: '홈 화면에 추가하면 저장이 더 오래 보존돼요',
+    newGame: '새 게임',
+    newGameHint: '정착민을 고르는 동안 지금 게임은 그대로예요',
   },
   saveErrors: {
     invalidSave: '깨진 저장 파일이에요',

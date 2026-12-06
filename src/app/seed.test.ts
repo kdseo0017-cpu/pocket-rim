@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import * as seedModule from './seed';
 import { initialSeed, randomSeed, seedFromQuery } from './seed';
+import type { AppEntryApi } from './types';
+
+/** W2-6 phase-1 contract: setupFromQuery / appEntry are implemented in src/app/seed.ts in phase 2. */
+const entryApi = seedModule as unknown as AppEntryApi;
 
 /**
  * PR-D D-6 new-game seed (app layer — ARCH-05 keeps Math.random out of src/sim only; the random source is injected):
@@ -48,5 +53,59 @@ describe('D-6 new-game seed', () => {
     expect(initialSeed('', random)).toBe(2 ** 30);
     expect(initialSeed('?seed=x', random)).toBe(2 ** 30);
     expect(draws).toBe(2);
+  });
+});
+
+/**
+ * W2-6 AI-36 app entry (docs/spec/ai.md AI-36):
+ * - setupFromQuery(search): the `setup` parameter is exactly '1'.
+ * - appEntry(search, random): a valid `seed` without setup=1 -> field (legacy audit / dev entry, viewport-audit `?seed=1`);
+ *   a valid seed with setup=1 -> the start screen with that seed; no / invalid seed -> the start screen with
+ *   randomSeed(random) (random called exactly once, and only then).
+ */
+describe('AI-36 app entry (start screen)', () => {
+  const counting = (value: number): { readonly random: () => number; readonly draws: () => number } => {
+    let draws = 0;
+    return {
+      random: () => {
+        draws++;
+        return value;
+      },
+      draws: () => draws,
+    };
+  };
+
+  it('AI-36 setupFromQuery is true only for setup=1', () => {
+    for (const search of ['?setup=1', 'setup=1', '?seed=1&setup=1', '?setup=1&seed=4', '?x=2&setup=1']) {
+      expect(entryApi.setupFromQuery(search), search).toBe(true);
+    }
+    for (const search of ['', '?', '?seed=1', '?setup=', '?setup=0', '?setup=true', '?setup=01', '?setup=%201', '?setups=1']) {
+      expect(entryApi.setupFromQuery(search), search).toBe(false);
+    }
+  });
+
+  it('AI-36 appEntry: ?seed=<int> opens the field directly (legacy audit / dev entry), random never called', () => {
+    const r = counting(0.25);
+    expect(entryApi.appEntry('?seed=1', r.random)).toEqual({ kind: 'field', seed: 1 });
+    expect(entryApi.appEntry('?seed=-5', r.random)).toEqual({ kind: 'field', seed: -5 >>> 0 });
+    expect(entryApi.appEntry('?seed=7&setup=0', r.random)).toEqual({ kind: 'field', seed: 7 });
+    expect(entryApi.appEntry('?seed=7&setup=', r.random)).toEqual({ kind: 'field', seed: 7 });
+    expect(r.draws()).toBe(0);
+  });
+
+  it('AI-36 appEntry: ?seed=<int>&setup=1 opens the start screen with that seed', () => {
+    const r = counting(0.25);
+    expect(entryApi.appEntry('?seed=1&setup=1', r.random)).toEqual({ kind: 'setup', seed: 1 });
+    expect(entryApi.appEntry('?setup=1&seed=20261206', r.random)).toEqual({ kind: 'setup', seed: 20261206 });
+    expect(entryApi.appEntry('?seed=4294967296&setup=1', r.random)).toEqual({ kind: 'setup', seed: 0 });
+    expect(r.draws()).toBe(0);
+  });
+
+  it('AI-36 appEntry: no or invalid seed opens the start screen with one random seed', () => {
+    for (const search of ['', '?', '?setup=1', '?seed=abc', '?seed=1.5', '?seed=&setup=1', '?x=1']) {
+      const r = counting(0.5);
+      expect(entryApi.appEntry(search, r.random), search).toEqual({ kind: 'setup', seed: randomSeed(() => 0.5) });
+      expect(r.draws(), search).toBe(1);
+    }
   });
 });

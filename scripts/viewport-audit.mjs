@@ -56,6 +56,14 @@
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
  *   - tapping a natural object (view state, nothing selected) opens the object sheet; its verb designates and closes it
  *   - rotate hint: shown for a coarse-pointer portrait phone, never for a fine-pointer portrait desktop window
+ *   - W2-5 P1a-02 / WLD-117~119 (alert scenario, fresh page: 개발자 › +1일 × 8 = hunger -> mood + food chips, then torso
+ *     damage on colonist 1 until death = injury chip + central death banner; one more +1일 = two starvation deaths, `+2`):
+ *     states `alerts` (3 chips + banner) and `alerts-multi` (`+2`) are measured like every other state — the banner
+ *     ([data-hud="alert"], an emergency overlay outside the 20% field budget) must stay inside the safe area, without
+ *     overflow, its icon-only buttons >= 44 px; interactions: exactly the 3 chips food / injury / mood, the death left the
+ *     game paused at 1x, chip long-press tooltip, [현장 점프] keeps the banner, food chip tap lights the zone lens, injury
+ *     chip tap opens the colonist sheet, a horizontal swipe hides the mood chip, [확인] walks the queue (+2, +1, none)
+ *     and the pause stays
  * Prints one JSON report; exit code 1 when any check fails.
  */
 import { chromium } from 'playwright';
@@ -98,6 +106,8 @@ function measure(args) {
   const buttons = [...document.querySelectorAll('[data-hud-button]')].filter(visible);
   const sheets = [...document.querySelectorAll('[data-sheet]')].filter(visible);
   const heroes = [...document.querySelectorAll('[data-hud-label="hero"]')].filter(visible);
+  // W2-5 emergency overlays (death banner): not field HUD (no share budget), but overflow / safe area apply.
+  const alerts = [...document.querySelectorAll('[data-hud="alert"]')].filter(visible);
 
   // Union area of the field HUD boxes on a 1 px grid (overlaps counted once).
   const grid = new Uint8Array(vw * vh);
@@ -140,7 +150,7 @@ function measure(args) {
       for (const b of clone.querySelectorAll('[data-hud-button], .tooltip')) b.remove();
       return (clone.textContent ?? '')
         .replace(new RegExp(statusDayClock, 'g'), '')
-        .replace(/[\d\s:/+\-.]/g, '');
+        .replace(/[\d\s:/+\-.\u2014]/g, ''); // '—' = "no value" placeholder of a numeric slot (food days with no eaters)
     })
     .join('');
 
@@ -151,7 +161,7 @@ function measure(args) {
   const openTips = [...document.querySelectorAll('.tooltip')].filter((t) => t instanceof HTMLElement);
   const tipDisplay = openTips.map((t) => t.style.display);
   for (const t of openTips) t.style.display = 'none';
-  for (const root of [...groups, ...sheets]) {
+  for (const root of [...groups, ...sheets, ...alerts]) {
     for (const el of [root, ...root.querySelectorAll('*')]) {
       if (!(el instanceof HTMLElement) || !visible(el)) continue;
       if (el.classList.contains('tooltip')) continue;
@@ -178,7 +188,7 @@ function measure(args) {
   const outsideSafe = [];
   const inSafe = (r) =>
     r.left >= safe.left - 0.5 && r.top >= safe.top - 0.5 && r.right <= safe.right + 0.5 && r.bottom <= safe.bottom + 0.5;
-  for (const g of groups) {
+  for (const g of [...groups, ...alerts]) {
     const r = g.getBoundingClientRect();
     if (!inSafe(r)) outsideSafe.push({ el: g.className, box: [r.left, r.top, r.right, r.bottom].map(Math.round) });
   }
@@ -219,6 +229,7 @@ function measure(args) {
   return {
     viewport: `${vw}x${vh}`,
     hudGroups: groups.length,
+    alerts: alerts.length,
     buttons: buttons.length,
     minTarget: `${minW}x${minH}`,
     tooSmall,
@@ -266,7 +277,17 @@ const SEL = {
   zones: '.tool-tray .tool-zones',
   zoneTools: '.tool-tray .tool-zone',
   zoneSheet: '[data-sheet="target"][data-target-kind="zone"]',
+  chips: '[data-hud-chips] [data-chip-cause]',
+  banner: '[data-death-banner]',
+  bannerJump: '[data-death-banner] [data-hud-button] >> nth=0',
+  bannerConfirm: '[data-death-banner] [data-hud-button] >> nth=1',
+  bannerMore: '[data-death-banner] [data-death-more]',
+  colonistSheet: '[data-sheet="target"][data-target-kind="colonist"]',
 };
+/** W2-5 alert scenario: developer +1 day presses until hunger raises the mood / food chips (seed 1: day 8). */
+const HUNGER_SKIP_DAYS = 8;
+/** Developer torso hits (10 damage each) at most, until colonist 1 dies. */
+const MAX_DAMAGE_HITS = 30;
 
 async function newPage(browser, vp, options = {}) {
   const context = await browser.newContext({
@@ -669,6 +690,148 @@ async function productionScenario(page, box) {
   return out;
 }
 
+/** Opens 관리 허브 › 시스템 › 개발자 (the hub pauses the game). */
+async function openDeveloperPage(page) {
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.waitForTimeout(150);
+  await page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`).click();
+  await page.waitForTimeout(150);
+}
+
+async function skipDays(page, days) {
+  const skipRow = page.locator(`${SEL.hubSheet} .sheet-row`, { has: page.getByRole('button', { name: /^\+6/ }) });
+  for (let d = 0; d < days; d++) {
+    await skipRow.getByRole('button').last().click();
+    await page.waitForTimeout(300);
+  }
+}
+
+/**
+ * W2-5 WLD-117~119 phase 1: hunger days (mood + food chips), then torso hits on colonist 1 until the death banner
+ * appears (injury chip); closes the hub. Phase 2 (`more`): one more day starves the two others (`+2`).
+ */
+async function deathScenario(page, phase) {
+  await openDeveloperPage(page);
+  if (phase === 'first') {
+    await skipDays(page, HUNGER_SKIP_DAYS);
+    const damage = page.locator(`${SEL.hubSheet} section`, { has: page.locator('select option[value="torso"]') });
+    await damage.locator('select').nth(0).selectOption({ index: 0 });
+    await damage.locator('select').nth(1).selectOption('torso');
+    for (let i = 0; i < MAX_DAMAGE_HITS && (await count(page, SEL.banner)) === 0; i++) {
+      await damage.getByRole('button').last().click();
+      await page.waitForTimeout(120);
+    }
+  } else {
+    await skipDays(page, 1);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  if ((await count(page, SEL.hubSheet)) > 0) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  }
+}
+
+/** W2-5: measured states `alerts` (3 chips + banner) and `alerts-multi` (banner `+2`) on a fresh page. */
+async function alertStates(browser, vp, insets, scale) {
+  const { context, page } = await newPage(browser, vp, { insets, scale });
+  const tag = insets === null ? 'plain' : 'notch';
+  const zero = { top: 0, right: 0, bottom: 0, left: 0 };
+  const states = [];
+  const snap = async (name) => {
+    if (scale === 1) {
+      const m = await page.evaluate(measure, {
+        insets: insets ?? zero,
+        heroLabels: HERO_LABELS,
+        statusDayClock: STATUS_DAY_CLOCK,
+        topBandMax: TOP_BAND_MAX,
+        minTarget: MIN_TARGET,
+        rosterMinWidth: ROSTER_MIN_WIDTH,
+      });
+      const present = (await count(page, SEL.banner)) === 1 && (await count(page, SEL.chips)) > 0;
+      states.push({ state: name, insets: tag, field: true, alertPresent: present, ...m });
+    }
+    if (SHOTS && scale === 2) await page.screenshot({ path: `${SHOTS}/${vp.width}x${vp.height}-${tag}-${name}.png` });
+  };
+  await deathScenario(page, 'first');
+  await snap('alerts');
+  await deathScenario(page, 'more');
+  await snap('alerts-multi');
+  await context.close();
+  return states;
+}
+
+/** W2-5 WLD-117~119 interaction checks (plain insets). */
+async function alertChecks(browser, vp) {
+  const { context, page } = await newPage(browser, vp);
+  const out = {};
+  const speedLabel = async () => (await page.locator(SEL.speed).getAttribute('aria-label')) ?? '';
+  const chipCauses = async () =>
+    page.locator(SEL.chips).evaluateAll((els) => els.map((e) => e.getAttribute('data-chip-cause')));
+  await deathScenario(page, 'first');
+  const causes = await chipCauses();
+  out.chips = { causes, pass: [...causes].sort().join(',') === 'food,injury,mood' };
+  out.emergencyPause = { paused: await pressed(page, SEL.pause), speed: await speedLabel() };
+  out.emergencyPause.pass = out.emergencyPause.paused && out.emergencyPause.speed.startsWith('현재 1×');
+  out.chipTooltip = await longPressTooltip(page, page.locator(`${SEL.chips}[data-chip-cause="mood"]`));
+  await page.locator(SEL.bannerJump).click();
+  await page.waitForTimeout(200);
+  out.bannerJump = { bannerAfter: await count(page, SEL.banner) };
+  out.bannerJump.pass = out.bannerJump.bannerAfter === 1;
+  await page.locator(`${SEL.chips}[data-chip-cause="food"]`).click();
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape'); // close the colonist sheet the food chip may have opened (incapacitated colonist)
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  out.foodChipLens = { zoneLens: await pressed(page, SEL.lensZone) };
+  out.foodChipLens.pass = out.foodChipLens.zoneLens;
+  await page.locator(SEL.lensZone).click(); // zone lens off, bar closed
+  await page.waitForTimeout(200);
+  await page.locator(`${SEL.chips}[data-chip-cause="injury"]`).click();
+  await page.waitForTimeout(250);
+  out.injuryChipSheet = { colonistSheet: await count(page, SEL.colonistSheet) };
+  out.injuryChipSheet.pass = out.injuryChipSheet.colonistSheet === 1;
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  const mood = await page.locator(`${SEL.chips}[data-chip-cause="mood"]`).boundingBox();
+  if (mood !== null) {
+    const c = { x: mood.x + mood.width / 2, y: mood.y + mood.height / 2 };
+    await mouseDrag(page, c, { x: c.x - 60, y: c.y }, { steps: 6 });
+    await page.waitForTimeout(250);
+  }
+  const afterSwipe = await chipCauses();
+  out.swipeHide = { causes: afterSwipe, pass: !afterSwipe.includes('mood') && afterSwipe.length === 2 };
+  await deathScenario(page, 'more');
+  const mores = [];
+  for (let i = 0; i < 4 && (await count(page, SEL.banner)) > 0; i++) {
+    mores.push((await count(page, SEL.bannerMore)) > 0 ? ((await page.locator(SEL.bannerMore).innerText()) ?? '') : '');
+    await page.locator(SEL.bannerConfirm).click();
+    await page.waitForTimeout(200);
+  }
+  out.bannerQueue = {
+    mores,
+    bannerAfter: await count(page, SEL.banner),
+    pausedAfter: await pressed(page, SEL.pause),
+  };
+  out.bannerQueue.pass =
+    mores.join(',') === '+2,+1,' && out.bannerQueue.bannerAfter === 0 && out.bannerQueue.pausedAfter;
+  out.pass = [
+    out.chips,
+    out.emergencyPause,
+    out.chipTooltip,
+    out.bannerJump,
+    out.foodChipLens,
+    out.injuryChipSheet,
+    out.swipeHide,
+    out.bannerQueue,
+  ].every((c) => c.pass);
+  await context.close();
+  return out;
+}
+
 function judge(s) {
   const ok =
     s.tooSmall.length === 0 &&
@@ -678,7 +841,8 @@ function judge(s) {
     s.statusTextChars === 0 &&
     s.overflow.length === 0 &&
     s.outsideSafe.length === 0 &&
-    (!s.field || s.topBandOk);
+    (!s.field || s.topBandOk) &&
+    s.alertPresent !== false;
   return ok;
 }
 
@@ -1212,6 +1376,7 @@ const interactions = [];
 const objectSheets = [];
 const zoneFlows = [];
 const productionFlows = [];
+const alertFlows = [];
 let failed = false;
 for (const vp of VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
@@ -1224,7 +1389,7 @@ for (const vp of VIEWPORTS) {
         productionFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...production });
         if (!production.pass) failed = true;
       }
-      for (const s of states) {
+      for (const s of [...states, ...(await alertStates(browser, vp, insets, scale))]) {
         s.pass = judge(s);
         if (!s.pass) failed = true;
         report.push(s);
@@ -1234,6 +1399,9 @@ for (const vp of VIEWPORTS) {
   const checks = await interactionChecks(browser, vp);
   if (!checks.pass) failed = true;
   interactions.push(checks);
+  const alerts = await alertChecks(browser, vp);
+  if (!alerts.pass) failed = true;
+  alertFlows.push({ viewport: `${vp.width}x${vp.height}`, ...alerts });
 }
 const rotate = await rotateChecks(browser);
 if (!rotate.pass) failed = true;
@@ -1252,6 +1420,7 @@ console.log(
       objectSheets,
       zoneFlows,
       productionFlows,
+      alertFlows,
       interactions,
       rotate,
     },

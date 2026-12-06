@@ -243,12 +243,9 @@ export const PALETTE = {
   toolCan: '#4F8A6E',
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Legacy week-1 colonist tokens. `colonist` stays for the start-setup cards (StartSetup.tsx, redesigned in week 4
-  // D-02); colonistOutline / lifeMark go once units.ts uses the v3.4 tokens (PR-2.5B-2 phase 2).
+  // Legacy week-1 colonist tokens. `colonist` stays for the start-setup cards (StartSetup.tsx, D-02);
+  // colonistOutline / lifeMark were retired in PR-2.5B-2 phase 2.
   // ---------------------------------------------------------------------------------------------------------------
-  colonistOutline: '#ffffff',
-  lifeMark: '#d63b3b',
-
   colonist: ['#e0b070', '#7fb3d5', '#c98f8f', '#9fc87f', '#b39ddb', '#e6c86e'],
 } as const;
 

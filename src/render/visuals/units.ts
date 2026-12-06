@@ -7,8 +7,9 @@
  * every x offset is mirrored by the sign of `look.facing` about p.sx — never by a canvas transform. Units are the only
  * outlined art: every PALETTE.unitOutline stroke uses the clamped 1.5~2 px width.
  *
- * The job tools, foot dust, thermal effects and mood emotes of B2 are deliberately not drawn here yet; the partial
- * functions (`drawHead`, `drawHeadgear`, `drawEyes`, ...) already take the head x offset `dx` so B2 can add them.
+ * PR-2.5B-2 phase 2 (B2) adds liveliness: the job tool at the facing hand, foot dust while moving on soil, cold / hot
+ * effects and the mood emote above the head. Every new shape goes through the same facing helpers, so a `facing: -1`
+ * figure is the exact mirror of a `facing: 1` one; animation uses `env.timeMs` only.
  */
 
 import { VIEW_CONFIG } from '../../data/viewConfig';
@@ -27,6 +28,35 @@ const OUTLINE_RATIO = 0.05;
 const HAUL_MARKER_RATIO = 0.22;
 /** Gap between the haul marker's bottom edge and the top of the head (a fraction of s). */
 const HAUL_MARKER_GAP = 0.06;
+
+// ---------------------------------------------------------------------------
+// PR-2.5B-2 phase 2 (B2) liveliness: pure drawing ratios and animation periods. Tile-px thresholds live in
+// VIEW_CONFIG.art (toolMinTilePx, footDustMinTilePx).
+// ---------------------------------------------------------------------------
+
+/** Cold shiver: the head parts alternate left / right every SHIVER_STEP_MS by SHIVER_RATIO * s. */
+const SHIVER_STEP_MS = 80;
+const SHIVER_RATIO = 0.02;
+
+/** Foot dust: a 600 ms puff cycle visible for 80% of it (>= 50% of the period). */
+const DUST_PERIOD_MS = 600;
+const DUST_VISIBLE_RATIO = 0.8;
+
+/** Cold breath: a 1200 ms cycle visible for 60% of it. */
+const BREATH_PERIOD_MS = 1200;
+const BREATH_VISIBLE_RATIO = 0.6;
+
+/** Hot sweat: a 1000 ms cycle visible for 75% of it, the drops flowing down the forehead. */
+const SWEAT_PERIOD_MS = 1000;
+const SWEAT_VISIBLE_RATIO = 0.75;
+
+/** Mood emote backing bubble radius (a fraction of s), beside / above the head. */
+const EMOTE_BUBBLE_RATIO = 0.15;
+
+/** Non-negative `timeMs` modulo a period (the animation clock only). */
+function cycle(timeMs: number, period: number): number {
+  return ((timeMs % period) + period) % period;
+}
 
 /** Drawer frame: screen position / scale plus the facing mirroring sign. */
 interface Pt {
@@ -570,6 +600,191 @@ function drawWorkingArc(pt: Pt, env: DrawEnv, look: ColonistLook): void {
 }
 
 // ---------------------------------------------------------------------------
+// PR-2.5B-2 phase 2 (B2) liveliness parts
+// ---------------------------------------------------------------------------
+
+/**
+ * The job tool at the facing hand (the sleeve end), only while active + working, tool not null and s >= toolMinTilePx.
+ * Only the four PALETTE.tool* tokens are used here — no other part of the drawer paints them. Hammer / pickaxe / wrench /
+ * watercan have four different shapes. Tools draw no outline (the outline is optional for props).
+ */
+function drawTool(pt: Pt, body: BodyTypeSpec, look: ColonistLook): void {
+  const art = VIEW_CONFIG.art;
+  if (look.life !== 'active' || look.activity !== 'working' || look.tool === null || pt.s < art.toolMinTilePx) return;
+
+  const s = pt.s;
+  const ctx = pt.ctx;
+  const hx = (body.bodyW / 2 + body.armW / 2) * s;
+  const hy = (body.bodyTop + body.armH) * s;
+
+  switch (look.tool) {
+    case 'hammer': {
+      const handleW = 0.035 * s;
+      const handleLen = 0.28 * s;
+      fillRectAt(pt, hx - handleW / 2, hy - handleLen, handleW, handleLen, PALETTE.toolHandle);
+      const headY = hy - handleLen - 0.09 * s;
+      fillRectAt(pt, hx - 0.14 * s, headY, 0.26 * s, 0.09 * s, PALETTE.toolMetal);
+      fillRectAt(pt, hx + 0.12 * s, headY - 0.02 * s, 0.06 * s, 0.13 * s, PALETTE.toolMetalDark);
+      break;
+    }
+    case 'pickaxe': {
+      fillRectAt(pt, hx - 0.017 * s, hy - 0.32 * s, 0.034 * s, 0.32 * s, PALETTE.toolHandle);
+      ctx.fillStyle = PALETTE.toolMetal;
+      ctx.beginPath();
+      ctx.moveTo(X(pt, hx + 0.02 * s), Y(pt, hy - 0.36 * s));
+      ctx.lineTo(X(pt, hx + 0.27 * s), Y(pt, hy - 0.42 * s));
+      ctx.lineTo(X(pt, hx + 0.20 * s), Y(pt, hy - 0.29 * s));
+      ctx.closePath();
+      ctx.moveTo(X(pt, hx - 0.02 * s), Y(pt, hy - 0.36 * s));
+      ctx.lineTo(X(pt, hx - 0.18 * s), Y(pt, hy - 0.42 * s));
+      ctx.lineTo(X(pt, hx - 0.13 * s), Y(pt, hy - 0.29 * s));
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'wrench': {
+      fillRectAt(pt, hx - 0.02 * s, hy - 0.36 * s, 0.04 * s, 0.36 * s, PALETTE.toolMetal);
+      fillRectAt(pt, hx - 0.1 * s, hy - 0.42 * s, 0.2 * s, 0.055 * s, PALETTE.toolMetalDark);
+      fillRectAt(pt, hx - 0.1 * s, hy - 0.56 * s, 0.04 * s, 0.15 * s, PALETTE.toolMetalDark);
+      fillRectAt(pt, hx + 0.06 * s, hy - 0.56 * s, 0.04 * s, 0.15 * s, PALETTE.toolMetalDark);
+      break;
+    }
+    case 'watercan': {
+      fillRectAt(pt, hx - 0.02 * s, hy - 0.24 * s, 0.16 * s, 0.16 * s, PALETTE.toolCan);
+      ctx.strokeStyle = PALETTE.toolCan;
+      ctx.lineWidth = 0.035 * s;
+      ctx.beginPath();
+      ctx.moveTo(X(pt, hx + 0.13 * s), Y(pt, hy - 0.21 * s));
+      ctx.lineTo(X(pt, hx + 0.28 * s), Y(pt, hy - 0.3 * s));
+      ctx.stroke();
+      ctx.strokeStyle = PALETTE.toolMetalDark;
+      ctx.lineWidth = 0.03 * s;
+      ctx.beginPath();
+      arcM(pt, hx + 0.06 * s, hy - 0.24 * s, 0.08 * s, Math.PI, TAU);
+      ctx.stroke();
+      break;
+    }
+  }
+}
+
+/** Foot dust puffs behind the moving feet, only on soil and s >= footDustMinTilePx (600 ms cycle, visible 80%). */
+function drawFootDust(pt: Pt, body: BodyTypeSpec, look: ColonistLook, env: DrawEnv): void {
+  if (look.activity !== 'moving' || !look.onSoil || pt.s < VIEW_CONFIG.art.footDustMinTilePx) return;
+  const phase = cycle(env.timeMs, DUST_PERIOD_MS);
+  const visibleMs = DUST_PERIOD_MS * DUST_VISIBLE_RATIO;
+  if (phase >= visibleMs) return;
+
+  const s = pt.s;
+  const grown = phase / visibleMs;
+  const footY = (body.bodyTop + body.bodyH + body.legH) * s;
+  const puffs: ReadonlyArray<readonly [number, number, number]> = [
+    [-0.1, -0.02, 0.032 + 0.024 * grown],
+    [-0.2, 0.01, 0.026 + 0.02 * grown],
+    [-0.29, -0.04, 0.02 + 0.018 * grown],
+  ];
+  for (const [dx, dy, r] of puffs) fillArc(pt, dx * s, footY + dy * s, r * s, 0, TAU, PALETTE.unitDust);
+}
+
+/** Cold scarf: a neck band in hatColour with a hatShade knot on the facing side (active + cold only). */
+function drawScarf(pt: Pt, body: BodyTypeSpec, a: ColonistAppearance): void {
+  const s = pt.s;
+  const bandW = body.bodyW * 0.72 * s;
+  const y = (body.bodyTop - 0.02) * s;
+  fillRectAt(pt, -bandW / 2, y, bandW, 0.07 * s, a.hatColour);
+  fillRectAt(pt, bandW * 0.25, y + 0.03 * s, 0.08 * s, 0.09 * s, a.hatShade);
+}
+
+/** One hot sweat drop: a pointed tip (moveTo / lineTo) over a filled arc, mirrored through X / Y. */
+function drawDrop(pt: Pt, dx: number, dy: number, r: number): void {
+  const ctx = pt.ctx;
+  ctx.fillStyle = PALETTE.unitSweat;
+  ctx.beginPath();
+  ctx.moveTo(X(pt, dx), Y(pt, dy - r * 1.6));
+  ctx.lineTo(X(pt, dx - r), Y(pt, dy - r * 0.2));
+  arcM(pt, dx, dy, r, 0, TAU);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Cold breath + blush / hot sweat in front of the face (active only; comfort and the non-active states draw none). */
+function drawFaceEffects(pt: Pt, body: BodyTypeSpec, look: ColonistLook, env: DrawEnv, headDx: number): void {
+  if (look.life !== 'active') return;
+  const s = pt.s;
+  const R = body.headR * s;
+  const cy = body.headY * s;
+
+  if (look.thermal === 'cold') {
+    // Blush on both cheeks, always while cold.
+    fillEllipse(pt, headDx - R * 0.55, cy + R * 0.32, R * 0.18, R * 0.11, 0, PALETTE.unitBlush);
+    fillEllipse(pt, headDx + R * 0.55, cy + R * 0.32, R * 0.18, R * 0.11, 0, PALETTE.unitBlush);
+
+    // Breath: two small circles just outside the mouth, on the facing side.
+    const phase = cycle(env.timeMs, BREATH_PERIOD_MS);
+    const visibleMs = BREATH_PERIOD_MS * BREATH_VISIBLE_RATIO;
+    if (phase < visibleMs) {
+      const grown = phase / visibleMs;
+      fillArc(pt, headDx + R * 0.95, cy + R * 0.28, R * (0.1 + 0.08 * grown), 0, TAU, PALETTE.unitBreath);
+      fillArc(pt, headDx + R * 1.3, cy + R * 0.15, R * (0.07 + 0.06 * grown), 0, TAU, PALETTE.unitBreath);
+    }
+    return;
+  }
+
+  if (look.thermal === 'hot') {
+    const phase = cycle(env.timeMs, SWEAT_PERIOD_MS);
+    const visibleMs = SWEAT_PERIOD_MS * SWEAT_VISIBLE_RATIO;
+    if (phase >= visibleMs) return;
+    const flow = phase / visibleMs;
+    const r = R * 0.11;
+    drawDrop(pt, headDx + R * 0.5, cy - R * 0.15 + R * flow, r);
+    drawDrop(pt, headDx + R * 0.72, cy - R * 0.05 + R * 0.8 * flow, r * 0.8);
+  }
+}
+
+/**
+ * Mood emote above the head on the facing side: an optional emoteBubble backing plus exactly one mood mark in its own
+ * token (happy smile + dots, tired 'z' zigzag, alert '!' bar + dot). Static, so it shows at every timeMs. calm draws
+ * nothing; inactive states never reach this (drawColonist gates it).
+ */
+function drawEmote(pt: Pt, body: BodyTypeSpec, look: ColonistLook): void {
+  if (look.life !== 'active' || look.moodEmote === 'calm') return;
+
+  const s = pt.s;
+  const ctx = pt.ctx;
+  const cx = 0.36 * s;
+  const cy = (body.headY - body.headR - 0.2) * s;
+  fillArc(pt, cx, cy, EMOTE_BUBBLE_RATIO * s, 0, TAU, PALETTE.emoteBubble);
+
+  switch (look.moodEmote) {
+    case 'happy': {
+      ctx.strokeStyle = PALETTE.emoteHappy;
+      ctx.lineWidth = 0.035 * s;
+      ctx.beginPath();
+      arcM(pt, cx, cy - 0.01 * s, 0.07 * s, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+      fillArc(pt, cx - 0.06 * s, cy - 0.05 * s, 0.018 * s, 0, TAU, PALETTE.emoteHappy);
+      fillArc(pt, cx + 0.06 * s, cy - 0.05 * s, 0.018 * s, 0, TAU, PALETTE.emoteHappy);
+      break;
+    }
+    case 'tired': {
+      // 'z' zigzag: moveTo -> lineTo x3 (never text).
+      ctx.strokeStyle = PALETTE.emoteTired;
+      ctx.lineWidth = 0.03 * s;
+      ctx.beginPath();
+      ctx.moveTo(X(pt, cx - 0.06 * s), Y(pt, cy - 0.07 * s));
+      ctx.lineTo(X(pt, cx + 0.06 * s), Y(pt, cy - 0.07 * s));
+      ctx.lineTo(X(pt, cx - 0.06 * s), Y(pt, cy + 0.06 * s));
+      ctx.lineTo(X(pt, cx + 0.06 * s), Y(pt, cy + 0.06 * s));
+      ctx.stroke();
+      break;
+    }
+    case 'alert':
+      fillRectAt(pt, cx - 0.018 * s, cy - 0.09 * s, 0.036 * s, 0.11 * s, PALETTE.emoteAlert);
+      fillArc(pt, cx, cy + 0.06 * s, 0.022 * s, 0, TAU, PALETTE.emoteAlert);
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Drawers
 // ---------------------------------------------------------------------------
 
@@ -580,20 +795,29 @@ function drawColonist(env: DrawEnv, pos: Vec2, look: ColonistLook): void {
   const a = look.appearance;
   const body = BODY_TYPES[a.bodyType];
   const active = look.life === 'active';
-  const headDx = 0;
+  // Cold shiver: the head / face parts alternate left / right with timeMs; 0 in every other state.
+  const headDx =
+    active && look.thermal === 'cold'
+      ? (Math.floor(env.timeMs / SHIVER_STEP_MS) % 2 === 0 ? -1 : 1) * SHIVER_RATIO * s
+      : 0;
 
+  drawFootDust(pt, body, look, env);
   drawLegs(pt, body, a);
   drawArms(pt, body, a, torsoColour(look.life, a), active);
   drawTorso(pt, body, a, look.life);
   if (active) drawOutfit(pt, body, a);
+  drawTool(pt, body, look);
+  if (active && look.thermal === 'cold') drawScarf(pt, body, a);
   drawHead(pt, body, a, headDx);
   drawHeadgear(pt, body, a, headDx);
   drawEyes(pt, body, a, look, env, headDx);
   drawAccessory(pt, body, a);
   drawTrait(pt, body, a, headDx);
+  drawFaceEffects(pt, body, look, env, headDx);
   drawLifeMark(pt, body, look.life);
   drawHaulMarker(pt, body, look);
   drawWorkingArc(pt, env, look);
+  drawEmote(pt, body, look);
 }
 
 function drawColonistShadow(env: DrawEnv, pos: Vec2, look: ColonistLook): void {

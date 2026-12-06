@@ -6,11 +6,17 @@
 import { getJobSkill } from './aiWorld';
 import { getColonistTile } from './create';
 import { getPainLevel } from '../health';
-import { getTemperatureFeel, getMoodFactors, getMoodTarget } from '../mood';
-import type { MoodFactor, MoodFactorInput } from '../mood/types';
+import {
+  advanceMoodHour,
+  getTemperatureFeel,
+  getMoodFactors,
+  getMoodTarget,
+  recordMoodMemory,
+} from '../mood';
+import type { MoodFactor, MoodFactorInput, MoodState } from '../mood/types';
 import { getHungerState, getMalnutritionStage, isWellFed } from '../needs';
 import { getTileFoodClimate } from './needsWorld';
-import type { ColonistId, SimConfig, WorldState } from './types';
+import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 import type { SkillTalent } from '../ai/types';
 
 /** MOOD-15: talent of the skill used by the colonist's current job (any stage), or null. */
@@ -73,4 +79,85 @@ export function getColonistMoodTarget(
 ): number | null {
   const input = getColonistMoodFactorInput(world, colonistId, config);
   return input === null ? null : getMoodTarget(getMoodFactors(input, config.mood), config.mood);
+}
+
+/**
+ * MOOD-24 (WLD-116): one hourly mood update for every living (incapacitated included) colonist, with the factors
+ * built at `world.tick`. Emits moodCritical when the latch is entered (MOOD-23). Returns `world` itself with the same
+ * `moodById` object when no colonist's state changed (ARCH-03).
+ */
+export function advanceMoodWorldHour(
+  world: WorldState,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  const changed: Record<ColonistId, MoodState> = {};
+  let anyChanged = false;
+
+  for (const colonistId of world.colonistIds) {
+    if ((world.lifeById[colonistId] ?? 'active') === 'dead') continue;
+    const mood = world.moodById[colonistId];
+    if (mood === undefined) continue;
+
+    const factors = getColonistMoodFactors(world, colonistId, config);
+    const hour = advanceMoodHour(mood, factors, tick, config.mood);
+    if (hour.criticalEntered) {
+      events.push({
+        tick,
+        kind: 'moodCritical',
+        causeKey: 'mood',
+        payload: { colonistId, mood: hour.state.mood },
+      });
+    }
+    if (hour.state !== mood) {
+      changed[colonistId] = hour.state;
+      anyChanged = true;
+    }
+  }
+
+  if (!anyChanged) return world;
+  return { ...world, moodById: { ...world.moodById, ...changed } };
+}
+
+/** MOOD-17: colonists asleep on the floor (job `sleep` in stage `sleep` with `bedId === null`). */
+export function floorSleepers(world: WorldState): ReadonlySet<ColonistId> {
+  const sleepers = new Set<ColonistId>();
+  for (const colonistId of world.colonistIds) {
+    const job = world.jobById[colonistId] ?? null;
+    if (job !== null && job.kind === 'sleep' && job.stage === 'sleep' && job.bedId === null) {
+      sleepers.add(colonistId);
+    }
+  }
+  return sleepers;
+}
+
+/**
+ * MOOD-17: every colonist in `before` whose current job is no longer a sleep in stage `sleep` records sleptOnFloor at
+ * `tick`, whatever ended the sleep. Returns `world` itself when nothing is recorded (ARCH-03).
+ */
+export function recordEndedFloorSleeps(
+  before: ReadonlySet<ColonistId>,
+  world: WorldState,
+  config: SimConfig,
+  tick: number,
+): WorldState {
+  let result = world;
+
+  for (const colonistId of world.colonistIds) {
+    if (!before.has(colonistId)) continue;
+    const job = result.jobById[colonistId] ?? null;
+    if (job !== null && job.kind === 'sleep' && job.stage === 'sleep') continue;
+    const mood = result.moodById[colonistId];
+    if (mood === undefined) continue;
+
+    const next = recordMoodMemory(mood, 'sleptOnFloor', tick, {
+      mood: config.mood,
+      ticksPerGameHour: config.world.ticksPerGameHour,
+    });
+    if (next === mood) continue;
+    result = { ...result, moodById: { ...result.moodById, [colonistId]: next } };
+  }
+
+  return result;
 }

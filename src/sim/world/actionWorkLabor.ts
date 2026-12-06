@@ -14,9 +14,11 @@ import {
   toTilePos,
 } from '../map';
 import { readPowerSlots, writePowerSlots } from '../power';
+import { addResearchProgress, getResearchRatePerHour } from '../research';
 import { displace } from './actionMove';
 import { cancelJob, dropItem, releaseReservation, setJob, withMap } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
+import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
 import { getWorkSpeedWithModifiers } from './speeds';
 import type { ColonistId, Job, SimConfig, SimEventDraft, WorldState } from './types';
@@ -205,6 +207,67 @@ export function repairWork(
     payload: { building: building.kind, buildingId: building.id, x: pos.x, y: pos.y, colonistId },
   });
   return result;
+}
+
+/**
+ * WLD-114 / RES-20~25 (W2-4): one research work tick. Guards (bench gone / no active research / no conditions) cancel
+ * the job; otherwise the RES-20 rate adds RP to the active node, trains the research skill (RES-25), and either ends on
+ * completion (every research job) or on the session length. Never mutates inputs.
+ */
+export function researchWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'research' }>,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  const building = world.map.buildingsById[job.benchId];
+  if (building === undefined) return cancelJob(world, colonistId);
+  if (world.research.activeId === null) return cancelJob(world, colonistId);
+
+  const conditions = getResearchBenchConditions(world, job.benchId, config);
+  if (conditions === null) return cancelJob(world, colonistId);
+
+  const health = world.healthById[colonistId];
+  const skills = world.skillsById[colonistId];
+  if (health === undefined || skills === undefined) return cancelJob(world, colonistId);
+
+  const workSpeed = getWorkSpeedWithModifiers(
+    skills[config.work.research.skill],
+    getCapacities(health, config.health),
+    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+    config.work,
+  );
+  const rp =
+    getResearchRatePerHour({ workSpeed, ...conditions }, config.research) / config.world.ticksPerGameHour;
+  const { state, completedNodeId } = addResearchProgress(world.research, rp, config.research);
+  let result = trainSkill(world, colonistId, config.work.research.skill, config);
+  if (state !== result.research) result = { ...result, research: state };
+
+  if (completedNodeId !== null) {
+    events.push({
+      tick,
+      kind: 'researchCompleted',
+      causeKey: 'labor',
+      payload: { nodeId: completedNodeId },
+    });
+    result = releaseReservation(result, job.reservedKey);
+    result = setJob(result, colonistId, null);
+    for (const otherId of world.colonistIds) {
+      if (otherId === colonistId) continue;
+      if ((result.jobById[otherId] ?? null)?.kind !== 'research') continue;
+      result = cancelJob(result, otherId);
+    }
+    return result;
+  }
+
+  const sessionTicks = job.sessionTicks + 1;
+  if (sessionTicks >= config.research.job.sessionHours * config.world.ticksPerGameHour) {
+    result = releaseReservation(result, job.reservedKey);
+    return setJob(result, colonistId, null);
+  }
+  return setJob(result, colonistId, { ...job, sessionTicks });
 }
 
 /** WLD-108 / FOOD-14: sow progress until `getSowWork`, then plant the zone crop (cropSown). */

@@ -529,7 +529,8 @@ describe('WLD-114 research jobs (W2-4)', () => {
     const { world, benchIds } = lab();
     const id = must(benchIds[0]);
     const w = working(world);
-    expect(getColonistActivity(w, 'c1', cfg)).toBe('research');
+    // 2단계 보정: getColonistActivity returns { activity, sleepSurface } (WLD-101 contract), not a bare string.
+    expect(getColonistActivity(w, 'c1', cfg)).toEqual({ activity: 'research', sleepSurface: null });
     const before = w.research.progressById[ROOT] ?? 0;
     const xpBefore = must(w.skillXpById.c1).research;
     const next = step(w).world;

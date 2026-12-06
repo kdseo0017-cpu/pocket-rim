@@ -2,6 +2,7 @@ import { shouldEndEmergencySleep } from '../ai';
 import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
+import { recordMoodMemory } from '../mood';
 import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { getColonistScheduleSlot } from './aiWorld';
@@ -218,7 +219,23 @@ export function sleepWork(
 ): WorldState {
   const needs = world.needsById[colonistId];
   if (needs === undefined) return cancelJob(world, colonistId);
-  if (shouldWake(needs, config.needs)) return cancelJob(world, colonistId);
+  if (shouldWake(needs, config.needs)) {
+    let result = world;
+    // MOOD-17: a bed sleep that ends at rest 100 records wellRested (floor sleeps are handled by the world).
+    if (job.bedId !== null) {
+      const mood = result.moodById[colonistId];
+      if (mood !== undefined) {
+        const recorded = recordMoodMemory(mood, 'wellRested', result.tick, {
+          mood: config.mood,
+          ticksPerGameHour: config.world.ticksPerGameHour,
+        });
+        if (recorded !== mood) {
+          result = { ...result, moodById: { ...result.moodById, [colonistId]: recorded } };
+        }
+      }
+    }
+    return cancelJob(result, colonistId);
+  }
   if (job.emergency) {
     const health = world.healthById[colonistId];
     if (health !== undefined) {

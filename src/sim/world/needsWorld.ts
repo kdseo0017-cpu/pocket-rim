@@ -112,8 +112,7 @@ export function getColonistActivity(
     case 'move':
       return { activity: 'idle', sleepSurface: null };
     case 'research':
-      // W2-4 1B compile stub (no research job exists before phase 2).
-      throw new Error('W2-4 phase 2: research job (WLD-114) not implemented');
+      return { activity: 'research', sleepSurface: null };
   }
 }
 

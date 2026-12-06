@@ -56,7 +56,8 @@ type CandidateKind =
   | 'repair'
   | 'sow'
   | 'harvestCrop'
-  | 'cook';
+  | 'cook'
+  | 'research';
 
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvest: 0,
@@ -69,6 +70,7 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   sow: 7,
   harvestCrop: 8,
   cook: 9,
+  research: 10,
 };
 
 interface JobCandidate {
@@ -486,6 +488,56 @@ function repairCandidates(
   }
 }
 
+/** WLD-114: completed research benches (`research.benchKinds`) reachable from the colonist's region, one per bench. */
+function researchCandidates(
+  world: WorldState,
+  region: number,
+  priorities: WorkPriorities,
+  distanceTo: (tile: TileIndex) => number,
+  config: SimConfig,
+  out: JobCandidate[],
+): void {
+  if (world.research.activeId === null) return;
+  const workType = config.work.research.workType;
+  const priority = priorities[workType];
+  if (!(priority > 0)) return;
+
+  const buildings = Object.values(world.map.buildingsById).sort((a, b) => a.id - b.id);
+  for (const building of buildings) {
+    if (!config.research.benchKinds.includes(building.kind)) continue;
+
+    const reservationKey = 'bench:' + building.id;
+    if (world.reservations[reservationKey] !== undefined) continue;
+
+    const footprint = getBuildingFootprint(
+      world.map,
+      building.kind,
+      toTilePos(world.map.width, building.anchorTile),
+      building.rotation,
+      config.build,
+    );
+    if (footprint === null) continue;
+    const goals = getAccessTiles(world.map, footprint, config.map, config.build);
+    if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
+
+    out.push({
+      kind: 'research',
+      workType,
+      priority,
+      target: building.anchorTile,
+      reservationKey,
+      blueprintKey: null,
+      resource: null,
+      amount: 0,
+      itemId: null,
+      buildingId: building.id,
+      layerIndex: 0,
+      itemSeq: 0,
+      distance: distanceTo(building.anchorTile),
+    });
+  }
+}
+
 function applyAssignment(
   world: WorldState,
   colonistId: ColonistId,
@@ -538,6 +590,7 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   unloadCandidates(world, region, hatchOk, priorities, claims, distanceTo, config, candidates);
   refuelCandidates(world, colonistId, region, priorities, claims, distanceTo, config, candidates);
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
+  researchCandidates(world, region, priorities, distanceTo, config, candidates);
   for (const farm of collectFarmCandidates(world, region, priorities, colonistTile, config)) {
     candidates.push({
       kind: farm.kind,
@@ -764,6 +817,28 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         job,
         findPathToAny(world.nav, colonistTile, [goalTile]),
       );
+    }
+    case 'research': {
+      if (best.buildingId === null) return world;
+      const building = world.map.buildingsById[best.buildingId];
+      if (building === undefined) return world;
+      const footprint = getBuildingFootprint(
+        world.map,
+        building.kind,
+        toTilePos(world.map.width, building.anchorTile),
+        building.rotation,
+        config.build,
+      );
+      if (footprint === null) return world;
+      const goals = getAccessTiles(world.map, footprint, config.map, config.build);
+      const job: Job = {
+        kind: 'research',
+        reservedKey: best.reservationKey,
+        benchId: best.buildingId,
+        stage: 'travel',
+        sessionTicks: 0,
+      };
+      return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
     }
   }
 }

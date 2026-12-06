@@ -1,7 +1,7 @@
 import { arriveCook, cookWork, eatWork, sleepWork, startEatUnit } from './actionLifeCook';
 import { arriveDeliver, arriveHaul, arriveRefuel, arriveUnload } from './actionLogistics';
 import { isTravelStage, moveAlong } from './actionMove';
-import { buildWork, harvestCropWork, harvestWork, repairWork, sowWork } from './actionWorkLabor';
+import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowWork } from './actionWorkLabor';
 import { setJob } from './jobPrimitives';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 
@@ -47,8 +47,8 @@ function arrive(
     case 'cook':
       return arriveCook(world, colonistId, job, config);
     case 'research':
-      // W2-4 1B compile stub (no research job exists before phase 2).
-      throw new Error('W2-4 phase 2: research job (WLD-114) not implemented');
+      if (job.stage !== 'travel') return world;
+      return setJob(world, colonistId, { ...job, stage: 'work' });
   }
 }
 
@@ -70,6 +70,7 @@ function work(
   if (job.kind === 'sow') return sowWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'harvestCrop') return harvestCropWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'cook') return cookWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'research') return researchWork(world, colonistId, job, config, tick, events);
   return world;
 }
 

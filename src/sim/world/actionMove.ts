@@ -137,9 +137,19 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       if (footprint === null) return null;
       return getAccessTiles(world.map, footprint, config.map, config.build);
     }
-    case 'research':
-      // W2-4 1B compile stub (no research job exists before phase 2).
-      throw new Error('W2-4 phase 2: research job (WLD-114) not implemented');
+    case 'research': {
+      const building = world.map.buildingsById[job.benchId];
+      if (building === undefined) return null;
+      const footprint = getBuildingFootprint(
+        world.map,
+        building.kind,
+        toTilePos(world.map.width, building.anchorTile),
+        building.rotation,
+        config.build,
+      );
+      if (footprint === null) return null;
+      return getAccessTiles(world.map, footprint, config.map, config.build);
+    }
   }
 }
 
@@ -165,8 +175,7 @@ export function isTravelStage(job: Job): boolean {
     case 'cook':
       return job.stage !== 'work';
     case 'research':
-      // W2-4 1B compile stub (no research job exists before phase 2).
-      throw new Error('W2-4 phase 2: research job (WLD-114) not implemented');
+      return job.stage === 'travel';
   }
 }
 

@@ -28,6 +28,7 @@ import {
   NO_MOOD_MEMORIES,
   SAVE_BUDGET_BYTES,
   V7_KEYS,
+  V9_KEYS,
   ZERO_XP,
   json,
   jsonRecord,
@@ -234,7 +235,8 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     jobs.c3 = eat;
     const save = migrateSave({ schemaVersion: 6, world: v6 });
     expect(save.world.jobById.c2).toEqual({ ...sleep, emergency: false });
-    expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false });
+    // 2단계 보정: the chain continues to v9, which adds the WLD-113 eat-job fields (table null, 1 planned unit — WLD-89).
+    expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false, table: null, plannedUnits: 1 });
     expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6))));
 
     const passion = { ...NONE_TALENTS, plants: 'passion' };
@@ -318,9 +320,9 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(objects.includes(LEGACY_V7_NODE_ID)).toBe(false);
     expect(save.world.map.structures).toEqual(raw.world.map.structures);
     expect(save.world.map.terrain).toEqual(raw.world.map.terrain);
-    // No PRNG stream and no world field is added.
+    // No PRNG stream is added; the only new world fields are the W2-4 v9 tables (2단계 보정: WLD-89 adds V9_KEYS).
     expect(Object.keys(save.world.rng).sort()).toEqual(Object.keys(raw.world.rng as JsonRecord).sort());
-    expect(Object.keys(save.world).sort()).toEqual(Object.keys(raw.world).sort());
+    expect(Object.keys(save.world).sort()).toEqual([...Object.keys(raw.world), ...V9_KEYS].sort());
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 

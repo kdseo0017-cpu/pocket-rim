@@ -50,8 +50,7 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
     case 'cook':
       return config.work.cooking.workType;
     case 'research':
-      // W2-4 1B compile stub (no research job exists before phase 2).
-      throw new Error('W2-4 phase 2: research job (WLD-114) not implemented');
+      return config.work.research.workType;
     case 'eat':
     case 'sleep':
     case 'move':
@@ -75,8 +74,7 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
     case 'cook':
       return config.work.cooking.skill;
     case 'research':
-      // W2-4 1B compile stub (no research job exists before phase 2).
-      throw new Error('W2-4 phase 2: research job (WLD-114) not implemented');
+      return config.work.research.skill;
     case 'deliver':
     case 'haul':
     case 'unload':

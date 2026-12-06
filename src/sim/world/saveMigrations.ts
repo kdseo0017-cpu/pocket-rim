@@ -1,4 +1,6 @@
+import { MOOD_CONFIG } from '../../data/moodConfig';
 import type { MapObjectId, StructureKind, StructureLayer, TerrainId } from '../map/types';
+import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
 import { createRngStreams } from '../rng';
 import {
@@ -387,6 +389,51 @@ function migrateV7ToV8(raw: Record<string, unknown>): Record<string, unknown> {
   return { ...raw, schemaVersion: 8, world: { ...world, map: newMap } };
 }
 
+/** WLD-89 v8 -> v9: W2-4 research / mood tables and the eat job table / planned units. */
+function migrateV8ToV9(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const colonistIds = world.colonistIds;
+  const jobById = world.jobById;
+  if (!Array.isArray(colonistIds) || !isPlainObject(jobById)) {
+    throw new Error('invalidSave');
+  }
+
+  const filled = fillSaveDefaults(world, {
+    research: { completed: [], progressById: {}, activeId: null },
+    moodById: {},
+  });
+
+  // Every colonist gets a fresh mood (a present entry is kept as is). A non-plain moodById is left for the
+  // post-chain validation to reject.
+  let moodById: unknown = filled.moodById;
+  if (isPlainObject(filled.moodById)) {
+    const presentMoods: Record<string, unknown> = { ...filled.moodById };
+    for (const colonistId of colonistIds) {
+      if (typeof colonistId !== 'string') continue;
+      if (presentMoods[colonistId] === undefined) presentMoods[colonistId] = createMoodState(MOOD_CONFIG);
+    }
+    moodById = presentMoods;
+  }
+
+  const migratedJobs = mapRecord(jobById, (job) => {
+    if (!isPlainObject(job)) return job;
+    if (job.kind === 'eat') return fillSaveDefaults(job, { table: null, plannedUnits: 1 });
+    return job;
+  });
+
+  return {
+    ...raw,
+    schemaVersion: 9,
+    world: {
+      ...filled,
+      moodById,
+      jobById: migratedJobs,
+    },
+  };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -396,9 +443,10 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   5: migrateV5ToV6,
   6: migrateV6ToV7,
   7: migrateV7ToV8,
+  8: migrateV8ToV9,
 };
 
-/** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate and fill missing streams. */
+/** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables and fill missing streams. */
 function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const map = world.map;
   if (!isPlainObject(map)) throw new Error('invalidSave');
@@ -414,6 +462,13 @@ function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   if (!isPlainObject(climate) || !isPlainObject(climate.weather) || !isPlainObject(climate.roomTemps)) {
     throw new Error('invalidSave');
   }
+
+  // WLD-89: the W2-4 saved tables (also validated for saves already at v9).
+  const research = world.research;
+  if (!isPlainObject(research) || !Array.isArray(research.completed) || !isPlainObject(research.progressById)) {
+    throw new Error('invalidSave');
+  }
+  if (!isPlainObject(world.moodById)) throw new Error('invalidSave');
 
   return { ...world, rng: normalizedRng } as unknown as SavedWorld;
 }

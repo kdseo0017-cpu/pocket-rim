@@ -11,7 +11,7 @@ import { MAP_CONFIG } from '../data/mapConfig';
 import { POWER_CONFIG } from '../data/powerConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
-import type { BlueprintKind, BuildConfig, MapConfig } from '../sim/map/types';
+import type { BlueprintKind, BuildConfig, MapConfig, TileIndex, ZoneId } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { PowerConfig } from '../sim/power/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
@@ -19,12 +19,6 @@ import { interpolateColonistPositions } from './interpolate';
 import { colonistLooks, facilityLook } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
 import type { DrawEnv, RenderFrame, TempBand, TerrainCache, TileBounds, VisualRegistry, ZoneEdgeMask } from './types';
-
-/**
- * PR-2.5B-1 phase-1 compile stub: every zone tile is passed "no outer edge". Phase 2 replaces it with the real
- * per-tile ZoneEdgeMask computed from all listed zone lens tiles (B-07).
- */
-const STUB_ZONE_EDGES: ZoneEdgeMask = { top: false, right: false, bottom: false, left: false };
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -375,11 +369,25 @@ export function renderFrame(
         );
       }
     } else {
+      // B-07: the mask is computed from ALL listed tiles (culled / off-screen neighbours still count as inside);
+      // only the draw itself is culled.
+      const zoneByTile = new Map<TileIndex, ZoneId>();
+      for (const mark of lens.tiles) zoneByTile.set(mark.tile, mark.zoneId);
+      const isOuterSide = (nx: number, ny: number, zoneId: ZoneId): boolean => {
+        if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return true;
+        return zoneByTile.get(ny * map.width + nx) !== zoneId;
+      };
       for (const mark of lens.tiles) {
         const x = tileX(map.width, mark.tile);
         const y = tileY(map.width, mark.tile);
         if (!isVisible(bounds, x, y)) continue;
-        registry.lens.zoneTile(env, x, y, mark.kind, mark.priority, mark.crop, STUB_ZONE_EDGES);
+        const edges: ZoneEdgeMask = {
+          top: isOuterSide(x, y - 1, mark.zoneId),
+          right: isOuterSide(x + 1, y, mark.zoneId),
+          bottom: isOuterSide(x, y + 1, mark.zoneId),
+          left: isOuterSide(x - 1, y, mark.zoneId),
+        };
+        registry.lens.zoneTile(env, x, y, mark.kind, mark.priority, mark.crop, edges);
       }
     }
   }

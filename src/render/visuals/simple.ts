@@ -12,6 +12,7 @@ import type { Vec2 } from '../../sim/world/types';
 import type {
   ColonistLook,
   DrawEnv,
+  FacilityLook,
   FootprintDrawer,
   PowerLensState,
   PowerNetStatus,
@@ -20,7 +21,14 @@ import type {
   TileObjectId,
   VisualRegistry,
 } from '../types';
-import { PALETTE, RESOURCE_COLOURS } from './palette';
+import { GROUND_RESOURCE_GROUP_BY_ITEM } from '../types';
+import {
+  CROP_SIMPLE_COLOURS,
+  FACILITY_SIMPLE_COLOURS,
+  OBJECT_SIMPLE_COLOURS,
+  PALETTE,
+  RESOURCE_GROUP_SIMPLE_COLOURS,
+} from './palette';
 import { zoneFill } from './lens';
 
 const TAU = Math.PI * 2;
@@ -55,29 +63,46 @@ const terrain: Readonly<Record<TerrainId, TileDrawer>> = {
 };
 
 const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
-  rockHill: block(PALETTE.rockHill),
-  steelVein: block(PALETTE.steelVein),
-  ruin: block(PALETTE.ruin),
-  tree: block(PALETTE.treeCanopy),
-  berryBush: block(PALETTE.berryBush),
-  shelterHatch: block(PALETTE.hazardYellow),
+  rockHill: block(OBJECT_SIMPLE_COLOURS.rockHill),
+  steelVein: block(OBJECT_SIMPLE_COLOURS.steelVein),
+  ruin: block(OBJECT_SIMPLE_COLOURS.ruin),
+  tree: block(OBJECT_SIMPLE_COLOURS.tree),
+  berryBush: block(OBJECT_SIMPLE_COLOURS.berryBush),
+  shelterHatch: simpleShelterHatch,
 };
+
+function simpleShelterHatch(env: DrawEnv, x: number, y: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const c = env.projection.tileToScreen(x + 0.5, y + 0.5);
+  env.ctx.fillStyle = PALETTE.hatchTop;
+  env.ctx.beginPath();
+  env.ctx.arc(c.sx, c.sy, s * 0.4, 0, TAU);
+  env.ctx.fill();
+  const led = VIEW_CONFIG.art.simpleHatchLedPx;
+  const d = s * 0.22;
+  const lx = Math.min(Math.max(c.sx + d * Math.cos(Math.PI / 6) - led / 2, p.sx), p.sx + s - led);
+  const ly = Math.min(Math.max(c.sy + d * Math.sin(Math.PI / 6) - led / 2, p.sy), p.sy + s - led);
+  env.ctx.fillStyle = PALETTE.amberGlow;
+  env.ctx.fillRect(lx, ly, led, led);
+}
 
 const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
   const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  const width = w * s;
-  const height = h * s;
-  env.ctx.fillStyle = PALETTE.beamPad;
+  const width = env.projection.lengthToScreen(w);
+  const height = env.projection.lengthToScreen(h);
+  env.ctx.fillStyle = PALETTE.beamSimplePad;
   env.ctx.fillRect(p.sx, p.sy, width, height);
-  const core = Math.min(width, height) * 0.5;
-  env.ctx.fillStyle = PALETTE.beamCore;
-  env.ctx.fillRect(p.sx + width / 2 - core / 2, p.sy + height / 2 - core / 2, core, core);
+  const c = env.projection.tileToScreen(x + w / 2, y + h / 2);
+  env.ctx.fillStyle = PALETTE.beamSimpleCore;
+  env.ctx.beginPath();
+  env.ctx.arc(c.sx, c.sy, Math.min(width, height) * 0.25, 0, TAU);
+  env.ctx.fill();
 };
 
 const buildings: Readonly<Record<'wall' | 'door', TileDrawer>> = {
-  wall: block(PALETTE.wall),
-  door: block(PALETTE.door),
+  wall: block(PALETTE.wallTop),
+  door: block(PALETTE.doorTop),
 };
 
 const floor: TileDrawer = (env, x, y) => {
@@ -98,14 +123,7 @@ function simpleCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, gro
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ripe = growth >= 1;
-  const colour =
-    crop === 'rice'
-      ? ripe
-        ? PALETTE.cropRiceRipe
-        : PALETTE.cropRice
-      : ripe
-        ? PALETTE.cropSweetPotatoRipe
-        : PALETTE.cropSweetPotato;
+  const colour = ripe ? CROP_SIMPLE_COLOURS[crop] : PALETTE.potatoLeaf;
   const size = s / 2;
   env.ctx.fillStyle = colour;
   env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
@@ -113,13 +131,13 @@ function simpleCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, gro
   if (f > 0) {
     env.ctx.save();
     env.ctx.globalAlpha = f * 0.6;
-    env.ctx.fillStyle = PALETTE.cropFrost;
+    env.ctx.fillStyle = PALETTE.frostTint;
     env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
     env.ctx.restore();
   }
 }
 
-const berryBushRegrowing: TileDrawer = marker(PALETTE.berryBush);
+const berryBushRegrowing: TileDrawer = marker(PALETTE.treeCanopy);
 
 const roof: TileDrawer = noopTile;
 
@@ -132,20 +150,19 @@ const wire: TileDrawer = (env, x, y) => {
   env.ctx.fillRect(p.sx + s / 2 - thickness / 2, p.sy + s * 0.2, thickness, s * 0.6);
 };
 
-const facility = (env: DrawEnv, x: number, y: number, w: number, h: number, _kind: BuildingKindId): void => {
+const facility = (env: DrawEnv, x: number, y: number, w: number, h: number, kind: BuildingKindId, _look: FacilityLook): void => {
   const p = env.projection.tileToScreen(x, y);
   const width = env.projection.lengthToScreen(w);
   const height = env.projection.lengthToScreen(h);
-  env.ctx.fillStyle = PALETTE.facility;
+  env.ctx.fillStyle = FACILITY_SIMPLE_COLOURS[kind];
   env.ctx.fillRect(p.sx, p.sy, width, height);
 };
 
 function groundItem(env: DrawEnv, x: number, y: number, itemKind: ItemKindId, _amount: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
-  const size = s / 2;
-  env.ctx.fillStyle = RESOURCE_COLOURS[itemKind];
-  env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
+  env.ctx.fillStyle = RESOURCE_GROUP_SIMPLE_COLOURS[GROUND_RESOURCE_GROUP_BY_ITEM[itemKind]];
+  env.ctx.fillRect(p.sx + s / 4, p.sy + s / 4, s / 2, s / 2);
 }
 
 function unitRadius(env: DrawEnv): number {

@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `NDS` (README §3 표에 등록) |
-| 상태 | **W2-4 `1A` 개정 (2026-12-05)** — 무드 값·합산을 [`mood.md`](mood.md)(`MOOD`)로 이관: `NDS-30`·`42`·`50`의 무드 값은 `MOOD-10` 표가 단일 원천(위중 영양실조 −8 → 디렉터 확정 −14), `NDS-50`에 허기 상태 판정 `getHungerState` 추가·`NeedsEffects.mood`/`moodReasons` 제거 예정(`1B`). 게이지·배급·누적 규칙은 불변 / **이전 개정 (W2-3, 2026-12-04)** — 수면자 기상(`NDS-24`)을 [`ai.md`](ai.md) `AI-22`(전 정책 치명 식사 기상)로 대체, `wantsToEat`의 수면 입력·`wakeAtOrBelow` 제거(`1B` 반영 완료, `AI-22` 월드 구현 #21), 취침 시점은 일과 슬롯과 결합(`AI-03`·`04`, `NDS-11`) / **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
+| 상태 | **W2-4 2단계 구현 (2026-12-06)** — `NDS-50` `getHungerState` 구현·무드 값 `MOOD-10` 단일 원천 이관 완료(테스트 통과) / **W2-4 `1A` 개정 (2026-12-05)** — 무드 값·합산을 [`mood.md`](mood.md)(`MOOD`)로 이관: `NDS-30`·`42`·`50`의 무드 값은 `MOOD-10` 표가 단일 원천(위중 영양실조 −8 → 디렉터 확정 −14), `NDS-50`에 허기 상태 판정 `getHungerState` 추가·`NeedsEffects.mood`/`moodReasons` 제거 예정(`1B`). 게이지·배급·누적 규칙은 불변 / **이전 개정 (W2-3, 2026-12-04)** — 수면자 기상(`NDS-24`)을 [`ai.md`](ai.md) `AI-22`(전 정책 치명 식사 기상)로 대체, `wantsToEat`의 수면 입력·`wakeAtOrBelow` 제거(`1B` 반영 완료, `AI-22` 월드 구현 #21), 취침 시점은 일과 슬롯과 결합(`AI-03`·`04`, `NDS-11`) / **초안 (2주차 W2-2, 2026-12-03)** — 디렉터 W2-2 지시(§A NEEDS) 확정 수치 `[F]` 반영, `[T]` 초기값은 Claude 제안(디렉터 확정 대기). 1단계(계약·설정·테스트) 커밋, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-3(욕구·무드), 3-4(식량), 6-3(시간) |
 | 코드 | `src/sim/needs/` (계약 `types.ts`, 테스트 `needs.test.ts`), 설정 `src/data/needsConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-103`](OPEN_QUESTIONS.md#oq-103)(W2-2 개정), [`OQ-010`](OPEN_QUESTIONS.md#oq-010)(배급령 오버라이드) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(일과표 4프리셋 — W2-3 [`ai.md`](ai.md) `AI-01`~`05`) |
@@ -92,7 +92,7 @@
 - **`NDS-44` 조건은 입력 값으로 판정** — 한 틱 안의 모든 조건은 **입력 상태**를 읽는다(같은 틱의 식사·수면 결과가 그 틱 누적에 끼어들지 않음).
   - 출처: `ARCH-06`, `해석(W2-2)` · 상태: 구현
 - **`NDS-50` 파생 효과·무드 사유** — `getNeedsEffects`: 영양실조 단계 %(작업·이동), 포만 여부·혈액 회복 배율, 무드 사유(순서 고정: `hungry`(0 < 허기 < `hungryBelow [T 15]`, −4) | `starving`(허기 0, −10) 배타 → `malnourished`(단계 무드 ≠ 0) → `wellFed`(+5)), 무드 = 합. 무드 적용은 W2-3.
-  - **W2-4 개정 (`1B` 반영 예정):** 무드 사유·값·합산은 [`mood.md`](mood.md) `MOOD-10`·`12`·`20`으로 이관한다. `needs`는 **조건만** 판정한다 — 신규 `getHungerState(needs, config): 'normal' | 'hungry' | 'starving'`(`hunger = 0` → `starving`, `hunger < hungryBelow` → `hungry`, 아니면 `normal`; 경계 `needs.hunger.hungryBelow`는 로스터 배지와 공유). `NeedsEffects`의 `mood`·`moodReasons`와 `needsConfig`의 무드 값 4종(`hunger.hungryMood`·`starvingMood`·`malnutrition.stages.*.mood`·`wellFed.mood`)은 제거하고 `moodConfig.factors`로 옮긴다(중복 원천 금지, `ARCH-18`). 작업·이동 %·포만·혈액 배율은 그대로.
+  - **W2-4 개정 (`1B` 반영 · 2단계 구현 완료 2026-12-06):** 무드 사유·값·합산은 [`mood.md`](mood.md) `MOOD-10`·`12`·`20`으로 이관한다. `needs`는 **조건만** 판정한다 — 신규 `getHungerState(needs, config): 'normal' | 'hungry' | 'starving'`(`hunger = 0` → `starving`, `hunger < hungryBelow` → `hungry`, 아니면 `normal`; 경계 `needs.hunger.hungryBelow`는 로스터 배지와 공유). `NeedsEffects`의 `mood`·`moodReasons`와 `needsConfig`의 무드 값 4종(`hunger.hungryMood`·`starvingMood`·`malnutrition.stages.*.mood`·`wellFed.mood`)은 제거하고 `moodConfig.factors`로 옮긴다(중복 원천 금지, `ARCH-18`). 작업·이동 %·포만·혈액 배율은 그대로.
   - 출처: 디렉터 W2-2 지시(−4/−10, +5), 디렉터 W2-4(무드 일원화 · 위중 −14), `해석(W2-4 1A)`(조건 판정만 `needs`에 남김) · 상태: 구현 / W2-4 개정 미구현
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
@@ -175,7 +175,7 @@ eat            = hunger' = min(100, hunger + nutrition[kind]); overflow = max(0,
 | `NDS-10`·`25`·`30` | `needs.test.ts` › `NDS-10/30 eating and the well-fed buff` › 7건 (특식 8페이즈 가동률 ≥ 95% 포함) | ✅ 커버 (W2-2) |
 | `NDS-20`·`22` (`24` → `AI-22`) | `needs.test.ts` › `NDS-20/22 meal decisions (...; W2-3: NDS-24 -> AI-22)` › 5건 (깨어 있는 기준 경계, 절식 8페이즈 단조성 — 수면자 기상은 `AI-22` 테스트 측 모델 `eatsNow`) · `NDS config spec values`의 `wakeAtOrBelow` 부재 확인 | ✅ 커버 (W2-2, W2-3 1B 갱신) — 월드 기상은 [`ai.md`](ai.md) §9 `AI-22` |
 | `NDS-21`·`23` | `needs.test.ts` › `NDS-21/23 food choice` › 4건 | ✅ 커버 (W2-2) |
-| `NDS-50` | `needs.test.ts` › `NDS-42/50 derived effects` | ✅ 커버 (W2-2) |
+| `NDS-50` | `needs.test.ts` › `NDS-42/50 derived effects` (W2-2) · `NDS-50 (W2-4 1B) getHungerState: starving at 0, hungry strictly below hungryBelow, normal from hungryBelow` / `mood.test.ts` › `NDS-50 single source: needsConfig keeps no mood value` | ✅ 커버 (W2-2 · W2-4 2단계) |
 | 월드 연동 | `needsFood.test.ts`(world) › `WLD-101/111 ...`, `WLD-106 eating ...`, `WLD-107 sleeping ...`, `NDS-40~44 / HLT-28 ...` | ✅ 커버 (W2-2) |
 
 ## 10. 미결 사항 · 튜닝 메모

@@ -64,7 +64,7 @@ export function MoodBlock(props: {
     model.trend === 'up' ? 'trendRising' : model.trend === 'down' ? 'trendFalling' : 'trendSteady';
   return (
     <div className="sheet-section mood-block" data-mood-block="true">
-      <div className="target-sheet-row">
+      <div className="target-sheet-row mood-line">
         <span className="target-sheet-row-label">{KO.moodBlock.mood}</span>
         <span className={`mood-value mood-${model.band}`} title={KO.moodBands[model.band]}>
           {model.mood}

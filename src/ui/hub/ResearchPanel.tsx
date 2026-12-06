@@ -63,18 +63,18 @@ function ResearchRow(props: {
       </span>
       {showUnlocks ? (
         <span className="research-unlocks">
-          {KO.researchTab.unlocks}
+          <span>{KO.researchTab.unlocks}</span>
           {props.row.unlocks.map((kind) => (
             <Icon key={kind} id={kind} size={14} />
           ))}
-          {upcomingNames !== '' ? upcomingNames : null}
-          {weekText}
+          {upcomingNames !== '' ? <span className="research-upcoming">{upcomingNames}</span> : null}
+          {weekText !== null ? <span className="research-week">{weekText}</span> : null}
         </span>
       ) : null}
       {props.row.missingPrerequisites.length > 0 ? (
         <span className="research-prereq">
-          {KO.researchTab.prerequisites}
-          {props.row.missingPrerequisites.map((id) => KO.researchNodes[id]).join(', ')}
+          <span>{KO.researchTab.prerequisites}</span>
+          <span>{props.row.missingPrerequisites.map((id) => KO.researchNodes[id]).join(', ')}</span>
         </span>
       ) : null}
       {showTip ? <Tooltip text={tipText} anchor="top" /> : null}
@@ -97,27 +97,31 @@ export function ResearchPanel(props: {
     <div className="research-panel" data-hub-section="research">
       <div className="sheet-section research-header" data-research-header="true">
         <div className="target-sheet-row">
-          <span className="target-sheet-row-label">{activeName}</span>
-          <span className="sheet-gauge" role="img" aria-label={`${activeName} ${header.progress} / ${header.cost}`}>
-            <span className="sheet-gauge-track">
-              <span className="sheet-gauge-fill" style={{ width: `${header.ratio * 100}%` }} />
-            </span>
-          </span>
-          <span className="target-sheet-row-value">
-            {header.progress} / {header.cost}
-          </span>
-          {header.activeId !== null ? (
-            <button
-              type="button"
-              className="sheet-button"
-              data-research-stop="true"
-              onClick={() => {
-                if (stopCommands.length > 0) props.onCommands(stopCommands);
-              }}
-            >
-              {KO.researchTab.stop}
-            </button>
-          ) : null}
+          {header.activeId === null ? (
+            <span className="target-sheet-row-label">{KO.researchTab.chooseResearch}</span>
+          ) : (
+            <>
+              <span className="target-sheet-row-label">{activeName}</span>
+              <span className="sheet-gauge" role="img" aria-label={`${activeName} ${header.progress} / ${header.cost}`}>
+                <span className="sheet-gauge-track">
+                  <span className="sheet-gauge-fill" style={{ width: `${header.ratio * 100}%` }} />
+                </span>
+              </span>
+              <span className="target-sheet-row-value">
+                {header.progress} / {header.cost}
+              </span>
+              <button
+                type="button"
+                className="sheet-button"
+                data-research-stop="true"
+                onClick={() => {
+                  if (stopCommands.length > 0) props.onCommands(stopCommands);
+                }}
+              >
+                {KO.researchTab.stop}
+              </button>
+            </>
+          )}
         </div>
         {header.noBench || header.noResearcher ? (
           <div className="sheet-row">

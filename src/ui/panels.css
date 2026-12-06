@@ -911,3 +911,15 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+/* U3 mood line: left-align the mood summary row instead of space-between. */
+.mood-line {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mood-line > * {
+  flex: none;
+  margin-left: 0;
+}

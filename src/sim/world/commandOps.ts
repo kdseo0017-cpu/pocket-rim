@@ -1,10 +1,11 @@
 import { SCHEDULE_PRESET_IDS } from '../ai/types';
-import { isValidBill } from '../food';
+import { BILL_MODES, isValidBill } from '../food';
 import { isValidZoneSettings, setZoneSettings } from '../map';
 import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
 import { setRationOverride as setRationOverrideState } from '../orders';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
+import { completeResearchNode, getResearchSelectRejection, setActiveResearchNode } from '../research';
 import { WEATHER_KINDS, getWeatherKind, normalizeTargetTemperature, setWeather } from '../temp';
 import { getJobWorkType } from './aiWorld';
 import { reject, withBuilding } from './commandUtils';
@@ -60,7 +61,10 @@ export function applyFoodPolicyCommand(
 
 export function applyBillCommand(
   world: WorldState,
-  command: Extract<SimCommand, { type: 'addBill' | 'setBillTarget' | 'removeBill' }>,
+  command: Extract<
+    SimCommand,
+    { type: 'addBill' | 'setBillTarget' | 'removeBill' | 'setBillMode' | 'moveBill' }
+  >,
   config: SimConfig,
   events: SimEventDraft[],
 ): WorldState {
@@ -119,6 +123,30 @@ export function applyBillCommand(
       entryIndex === index ? { ...entry, target: command.target } : entry,
     );
     return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: updated } };
+  }
+
+  if (command.type === 'setBillMode') {
+    if (!BILL_MODES.includes(command.mode) || !isValidBill(building.kind, bill.recipe, command.mode, command.target, config.food)) {
+      reject(world, command.type, 'invalidBill', events);
+      return world;
+    }
+    if (bill.mode === command.mode && bill.target === command.target) return world;
+    const updated = bills.map((entry, entryIndex) =>
+      entryIndex === index ? { ...entry, mode: command.mode, target: command.target } : entry,
+    );
+    return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: updated } };
+  }
+
+  if (command.type === 'moveBill') {
+    if (!Number.isInteger(command.toIndex)) {
+      reject(world, command.type, 'invalidBill', events);
+      return world;
+    }
+    const to = Math.min(Math.max(command.toIndex, 0), bills.length - 1);
+    if (to === index) return world;
+    const moved = bills.filter((_, entryIndex) => entryIndex !== index);
+    moved.splice(to, 0, bill);
+    return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: moved } };
   }
 
   const remaining = bills.filter((_, entryIndex) => entryIndex !== index);
@@ -299,4 +327,49 @@ export function applySchedulePresetCommand(
   }
   if (world.schedulePresetById[colonistId] === preset) return world;
   return { ...world, schedulePresetById: { ...world.schedulePresetById, [colonistId]: preset } };
+}
+
+export function applyResearchCommand(
+  world: WorldState,
+  command: Extract<SimCommand, { type: 'setActiveResearch' | 'debugCompleteResearch' }>,
+  config: SimConfig,
+  events: SimEventDraft[],
+): WorldState {
+  if (command.type === 'setActiveResearch') {
+    if (command.nodeId === null) {
+      if (world.research.activeId === null) return world;
+      let result: WorldState = { ...world, research: setActiveResearchNode(world.research, null) };
+      for (const colonistId of world.colonistIds) {
+        if (result.jobById[colonistId]?.kind === 'research') result = cancelJob(result, colonistId);
+      }
+      return result;
+    }
+    const reason = getResearchSelectRejection(world.research, command.nodeId, config.research);
+    if (reason !== null) {
+      reject(world, command.type, reason, events);
+      return world;
+    }
+    if (world.research.activeId === command.nodeId) return world;
+    return { ...world, research: setActiveResearchNode(world.research, command.nodeId) };
+  }
+
+  const reason = getResearchSelectRejection(world.research, command.nodeId, config.research);
+  if (reason !== null) {
+    reject(world, command.type, reason, events);
+    return world;
+  }
+  const wasActive = world.research.activeId === command.nodeId;
+  let result: WorldState = { ...world, research: completeResearchNode(world.research, command.nodeId) };
+  events.push({
+    tick: world.tick,
+    kind: 'researchCompleted',
+    causeKey: 'labor',
+    payload: { nodeId: command.nodeId },
+  });
+  if (wasActive) {
+    for (const colonistId of world.colonistIds) {
+      if (result.jobById[colonistId]?.kind === 'research') result = cancelJob(result, colonistId);
+    }
+  }
+  return result;
 }

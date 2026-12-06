@@ -2,10 +2,12 @@ import { generateColonistProfile } from '../ai';
 import type { SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
+import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
 import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid } from '../power';
+import { createResearchState } from '../research';
 import { createRngStreams } from '../rng';
 import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
 import type {
@@ -106,8 +108,8 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     skillXpById: {},
     profileById: {},
     workedSkillsById: {},
-    // W2-4 1B compile stub (phase 2: createResearchState() — RES-10 — and spawnColonist fills moodById, WLD-21/116).
-    research: { completed: [], progressById: {}, activeId: null },
+    // W2-4 research / mood state (RES-10, MOOD-01): spawnColonist fills moodById (WLD-21/116).
+    research: createResearchState(),
     moodById: {},
   };
 
@@ -163,6 +165,7 @@ export function spawnColonist(
       skillXpById: { ...world.skillXpById, [colonistId]: defaultSkillXp() },
       profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
       workedSkillsById: { ...world.workedSkillsById, [colonistId]: [] },
+      moodById: { ...world.moodById, [colonistId]: createMoodState(config.mood) },
     },
   };
 }
@@ -189,6 +192,7 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     skillXpById: withoutKey(released.skillXpById, colonistId),
     profileById: withoutKey(released.profileById, colonistId),
     workedSkillsById: withoutKey(released.workedSkillsById, colonistId),
+    moodById: withoutKey(released.moodById, colonistId),
   };
 }
 

@@ -1633,8 +1633,9 @@ async function setupChecks(browser, vp) {
   // closed, field HUD back.
   ({ context, page } = await newPage(browser, vp));
   await page.locator(SEL.speed).click(); // 1 -> 3
-  await page.locator(SEL.pause).click();
   await page.waitForTimeout(150);
+  await page.locator(SEL.pause).click();
+  await page.waitForTimeout(250);
   const clockBefore = await dayClock(page);
   await openNewGame(page);
   const newGame = {
@@ -1668,11 +1669,15 @@ async function setupChecks(browser, vp) {
 
   // Running at 1x: the start screen keeps the world paused (2.5 s there = 4 game minutes if it ran), ESC returns to
   // running 1x. Clock read with the hub open (paused) vs right after ESC: at most 1 minute apart.
-  await page.locator(SEL.speed).click(); // 3 -> 6
-  await page.locator(SEL.speed).click(); // 6 -> 12
-  await page.locator(SEL.speed).click(); // 12 -> 1
+  // Commands are queued and applied on the next frame: wait after every tap so a busy run never merges them.
+  for (let i = 0; i < 3; i++) {
+    await page.locator(SEL.speed).click(); // 3 -> 6 -> 12 -> 1
+    await page.waitForTimeout(150);
+  }
   await page.locator(SEL.pause).click(); // running
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(250);
+  const runningBeforeHub = !(await pressed(page, SEL.pause));
+  const speedBeforeHub = await label(page, SEL.speed);
   await page.locator(SEL.hub).click();
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(150);
@@ -1683,6 +1688,8 @@ async function setupChecks(browser, vp) {
   await page.waitForSelector('[data-hud="field"]');
   const escClock = clockMinutes(await dayClock(page));
   out.newGameEsc = {
+    runningBeforeHub,
+    speedBeforeHub,
     setupAfter: await count(page, SETUP.root),
     hubAfter: await count(page, SEL.hubSheet),
     hubClock,
@@ -1691,6 +1698,8 @@ async function setupChecks(browser, vp) {
     speed: await label(page, SEL.speed),
   };
   out.newGameEsc.pass =
+    runningBeforeHub &&
+    (speedBeforeHub ?? '').startsWith('현재 1×') &&
     out.newGameEsc.setupAfter === 0 &&
     out.newGameEsc.hubAfter === 0 &&
     hubClock !== null &&

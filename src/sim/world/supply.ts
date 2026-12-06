@@ -111,7 +111,8 @@ export function getSupplyClaims(world: WorldState, config: SimConfig): SupplyCla
         if (job.stage === 'toStorage') addStorageClaim(claims, job.itemKind, job.amount);
         break;
       case 'eat':
-        if (job.stage === 'travel') claimSource(claims, job.source, job.itemKind, 1);
+        // WLD-113 (W2-4): a table meal claims its planned units; a W2-2 meal plans exactly one.
+        if (job.stage === 'travel') claimSource(claims, job.source, job.itemKind, job.plannedUnits);
         break;
       case 'cook':
         for (let i = job.fetched; i < job.ingredients.length; i++) {

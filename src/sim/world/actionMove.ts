@@ -22,6 +22,7 @@ import {
   tileOf,
 } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
+import { startEatingAt } from './actionLifeCook';
 import { applyPercentModifier, getMoveSpeed } from './speeds';
 import type { ColonistId, GroundItem, ItemId, Job, SimConfig, WorldState } from './types';
 
@@ -108,6 +109,7 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       return [job.goal];
     case 'eat': {
       if (job.stage === 'eat') return [];
+      if (job.stage === 'toTable') return job.table === null ? [] : [job.table.tile];
       if (job.source.kind === 'storage') return [world.map.hatchIndex];
       const item = world.items[job.source.itemId];
       return item === undefined ? null : [item.tile];
@@ -167,6 +169,7 @@ export function isTravelStage(job: Job): boolean {
     case 'move':
       return true;
     case 'eat':
+      return job.stage === 'travel' || job.stage === 'toTable';
     case 'sleep':
       return job.stage === 'travel';
     case 'sow':
@@ -206,6 +209,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   let path: readonly TileIndex[] = initialPath;
   let repathed = false;
   let cancelled = false;
+  let eatInPlace: Extract<Job, { kind: 'eat' }> | null = null;
 
   while (budget > 0 && path.length > 0) {
     const next = path[0];
@@ -224,7 +228,9 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
       const start = tileIndexAt(world.map.width, position);
       path = findPathToAny(world.nav, start, goals);
       if (path.length === 0) {
-        if (!goals.includes(start)) cancelled = true;
+        // W2-4: a blocked route to the table eats on the spot instead of cancelling (the load is never dropped).
+        if (job.kind === 'eat' && job.stage === 'toTable') eatInPlace = job;
+        else if (!goals.includes(start)) cancelled = true;
         break;
       }
       continue;
@@ -252,6 +258,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   }
   result = setMovementPath(result, colonistId, path);
   if (cancelled) result = cancelJob(result, colonistId);
+  if (eatInPlace !== null) result = startEatingAt(result, colonistId, { ...eatInPlace, table: null }, tick);
   return result;
 }
 

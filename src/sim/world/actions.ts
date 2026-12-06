@@ -1,4 +1,4 @@
-import { arriveCook, cookWork, eatWork, sleepWork, startEatUnit } from './actionLifeCook';
+import { arriveCook, arriveEat, cookWork, eatWork, sleepWork } from './actionLifeCook';
 import { arriveDeliver, arriveHaul, arriveRefuel, arriveUnload } from './actionLogistics';
 import { isTravelStage, moveAlong } from './actionMove';
 import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowWork } from './actionWorkLabor';
@@ -35,8 +35,7 @@ function arrive(
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
     case 'eat':
-      if (job.stage !== 'travel') return world;
-      return startEatUnit(world, colonistId, job, tick);
+      return arriveEat(world, colonistId, job, tick);
     case 'sleep':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'sleep' });

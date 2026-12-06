@@ -10,6 +10,8 @@ import {
   placeBuildingBlueprint,
 } from '../../map';
 import type { MapState, TilePos } from '../../map';
+import type { MoodState } from '../../mood/types';
+import { RESEARCH_NODE_IDS } from '../../research/types';
 import { computePowerGrid } from '../../power';
 import { createRngStreams } from '../../rng';
 import { createClimateState } from '../../temp';
@@ -223,6 +225,70 @@ export const v8WorldOracle = (w7: JsonRecord): JsonRecord => {
 export const v8Objects = (objects: readonly unknown[]): unknown[] =>
   objects.map((o) => (o === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : o));
 
+// ---------------------------------------------------------------------------
+// W2-4 Save v9 (WLD-89) — test-side oracles, independent of the implementation
+// ---------------------------------------------------------------------------
+
+/** WLD-89 the two W2-4 world tables (absent from a v8 save). */
+export const V9_KEYS = ['research', 'moodById'] as const;
+
+/** RES-10 a fresh research state (what v8 -> v9 writes). */
+export const FRESH_RESEARCH = { completed: [], progressById: {}, activeId: null } as const;
+
+/** MOOD-01 every memory slot empty. */
+export const NO_MOOD_MEMORIES: MoodState['memoryUntilTick'] = {
+  wellRested: null,
+  sleptOnFloor: null,
+  ateFineMeal: null,
+  ateRawFood: null,
+  ateWithoutTable: null,
+};
+
+/** MOOD-01 a fresh mood (base mood from config, unlatched, no memory) — what v8 -> v9 writes per colonist. */
+export const FRESH_MOOD: MoodState = { mood: cfg.mood.baseMood, criticalLatched: false, memoryUntilTick: NO_MOOD_MEMORIES };
+
+/**
+ * WLD-89 test-side oracle: the v9 form of a v8 saved world — research { [], {}, null } and moodById {} when absent,
+ * a fresh mood for every colonist without one, and every non-null eat job gets table null + plannedUnits 1 (present
+ * values kept, fillSaveDefaults). No research completion is inferred (locked kinds already built stay, RES-14).
+ */
+export const v9WorldOracle = (w8: JsonRecord): JsonRecord => {
+  const ids = w8.colonistIds as string[];
+  return {
+    ...w8,
+    research: (w8.research ?? json(FRESH_RESEARCH)) as JsonRecord,
+    moodById: { ...Object.fromEntries(ids.map((id) => [id, json(FRESH_MOOD)])), ...((w8.moodById ?? {}) as JsonRecord) },
+    jobById: mapValues(w8.jobById, (j) => (j !== null && j.kind === 'eat' ? { table: null, plannedUnits: 1, ...j } : j)),
+  };
+};
+
+/**
+ * The v8 form of a current world (test-side downgrade of the W2-4 fields, WLD-89). Only for worlds a v8 save could hold:
+ * no research job and no eat job in stage 'toTable' (checked).
+ */
+export const v8World = (w: WorldState): JsonRecord => {
+  const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
+  for (const key of V9_KEYS) delete world[key];
+  world.jobById = mapValues(world.jobById, (j) => {
+    if (j === null) return null;
+    if (j.kind === 'research' || (j.kind === 'eat' && j.stage === 'toTable')) throw new Error('v8World: a W2-4-only job');
+    if (j.kind !== 'eat') return j;
+    const { table: _t, plannedUnits: _p, ...rest } = j;
+    return rest;
+  });
+  return world;
+};
+
+/** The world as a pre-v9 save restores it (WLD-89): no research, fresh moods, eat jobs without a table, 1 planned unit. */
+export const withV9Defaults = (w: WorldState): WorldState => ({
+  ...w,
+  research: { completed: [], progressById: {}, activeId: null },
+  moodById: Object.fromEntries(w.colonistIds.map((id) => [id, FRESH_MOOD])),
+  jobById: Object.fromEntries(
+    Object.entries(w.jobById).map(([id, j]) => [id, j !== null && j.kind === 'eat' ? { ...j, table: null, plannedUnits: 1 } : j]),
+  ),
+});
+
 /** The v7 form of a (plain JSON) map: anchors under the legacy key, every node tile as the legacy id (array or RLE). */
 export const v7Map = (map: JsonRecord): JsonRecord => {
   const out: JsonRecord = { ...map, [LEGACY_V7_NODE_LIST_KEY]: map.orbitalBeamNodeAnchors };
@@ -235,9 +301,9 @@ export const v7Map = (map: JsonRecord): JsonRecord => {
   return out;
 };
 
-/** The v7 form of a current world (test-side downgrade of the WLD-88 map fields). */
+/** The v7 form of a current world (test-side downgrade of the WLD-89 fields, then of the WLD-88 map fields). */
 export const v7World = (w: WorldState): JsonRecord => {
-  const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
+  const world = v8World(w);
   world.map = v7Map(world.map as JsonRecord);
   return world;
 };
@@ -291,7 +357,7 @@ export const v5World = (w: WorldState): JsonRecord => {
 export const withoutEventLog = (w: WorldState): WorldState => {
   const { preservedMeal: _p, ...storage } = w.storage;
   return {
-    ...withV7Defaults(w),
+    ...withV9Defaults(withV7Defaults(w)),
     ...V6_DEFAULTS,
     eventLog: [],
     nextEventSeq: 1,
@@ -310,7 +376,7 @@ export const legacyWorld = (w: WorldState, version: 1 | 2 | 3): JsonRecord => {
   const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
   world.map = v7Map(world.map);
   const v5 = v5World(w);
-  for (const key of [...Object.keys(V6_DEFAULTS), 'needsById', ...V7_KEYS]) delete world[key];
+  for (const key of [...Object.keys(V6_DEFAULTS), 'needsById', ...V7_KEYS, ...V9_KEYS]) delete world[key];
   world.healthById = v5.healthById;
   world.jobById = v5.jobById;
   world.rng = v5.rng;
@@ -539,5 +605,58 @@ export const w3Base = (): WorldState => {
     ),
     profileById: Object.fromEntries(ids.map((id) => [id, profile])),
     workedSkillsById: Object.fromEntries(ids.map((id) => [id, [...SKILL_IDS]])),
+  };
+};
+
+/**
+ * WLD-89 W2-4 worst case: the W2-3 worst base plus 6 of the 12 research nodes completed and 5 in progress (long-float
+ * RP), one active, every colonist (8) at a long-float mood with all 5 memories active (large tick values), two research
+ * jobs (bench reservations) and one table meal on its way (stage 'toTable', table and plannedUnits set).
+ * Shape-only (save size / round trip): the jobs are written directly, not simulated.
+ */
+export const w4Base = (): WorldState => {
+  const w = w3Base();
+  const ids = w.colonistIds;
+  const done = RESEARCH_NODE_IDS.slice(0, 6);
+  const inProgress = RESEARCH_NODE_IDS.slice(6, 11);
+  const bigTick = 9_876_543;
+  const memories: MoodState['memoryUntilTick'] = {
+    wellRested: bigTick + 1,
+    sleptOnFloor: bigTick + 2,
+    ateFineMeal: bigTick + 3,
+    ateRawFood: bigTick + 4,
+    ateWithoutTable: bigTick + 5,
+  };
+  const benchIds = [90_001, 90_002];
+  const jobById: Record<string, WorldState['jobById'][string]> = { ...w.jobById };
+  ids.slice(0, 2).forEach((id, k) => {
+    const benchId = must(benchIds[k]);
+    jobById[id] = { kind: 'research', reservedKey: `bench:${benchId}`, benchId, stage: 'work', sessionTicks: 701 + k };
+  });
+  const eater = must(ids[2]);
+  jobById[eater] = {
+    kind: 'eat',
+    reservedKey: null,
+    source: { kind: 'storage' },
+    itemKind: 'fineMeal',
+    stage: 'toTable',
+    table: { buildingId: 90_003, tile: idxOf(at(5, 5)) },
+    plannedUnits: 3,
+    progress: 0,
+    unitsEaten: 0,
+    resumeSleep: false,
+    resumeSleepEmergency: false,
+  };
+  return {
+    ...w,
+    research: {
+      completed: done,
+      progressById: Object.fromEntries(inProgress.map((id, k) => [id, 12.345678901234567 + k])),
+      activeId: must(inProgress[0]),
+    },
+    moodById: Object.fromEntries(
+      ids.map((id, k) => [id, { mood: 37.123456789012345 + k, criticalLatched: k % 2 === 0, memoryUntilTick: memories }]),
+    ),
+    jobById,
   };
 };

@@ -24,7 +24,9 @@ export type DebugTextKey =
   | 'rooms'
   | 'indoorRooms'
   | 'hourUnit'
-  | 'dayUnit';
+  | 'dayUnit'
+  /** W2-4 RES-24 developer research completion (debugCompleteResearch). */
+  | 'completeResearch';
 export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
   'seed',
   'currentSeed',
@@ -42,6 +44,7 @@ export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
   'indoorRooms',
   'hourUnit',
   'dayUnit',
+  'completeResearch',
 ];
 
 /** Texts inside the opened save sheet. */

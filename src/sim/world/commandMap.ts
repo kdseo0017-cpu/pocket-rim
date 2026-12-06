@@ -20,6 +20,7 @@ import {
   undoLastPlacement,
 } from '../map';
 import { findPath } from '../pathfinding';
+import { isBuildingUnlocked } from '../research';
 import { reject } from './commandUtils';
 import { cancelJob, dropItem, isColonistAble, tileOf, withMap } from './jobPrimitives';
 import type { SimCommand, SimConfig, SimEventDraft, WorldState } from './types';
@@ -139,6 +140,22 @@ export function applyPlaceBuilding(
   config: SimConfig,
   events: SimEventDraft[],
 ): WorldState {
+  const required = config.build.buildings[command.building].requiredResearch;
+  if (!isBuildingUnlocked(world.research, required)) {
+    events.push({
+      tick: world.tick,
+      kind: 'buildingRejected',
+      causeKey: 'labor',
+      payload: {
+        building: command.building,
+        x: command.x,
+        y: command.y,
+        rotation: command.rotation,
+        reason: 'researchLocked',
+      },
+    });
+    return world;
+  }
   const placed = placeBuildingBlueprint(
     world.map,
     command.building,

@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `AI` ([`README.md`](README.md) §3 등록) |
-| 상태 | **초안 (2주차 W2-3 `1A`, 2026-12-04 · 구현 2026-12-05 #21)** — 디렉터 기획 확정안(`origin/w2-3-1a-prep` `59b0999`: `/grill-me` Q1~Q4·밸런스 시뮬레이션)을 Claude가 현행 코드(`src/sim/world/`·`src/sim/needs/`·`src/ui/hub/`)와 대조해 정식 명세로 옮겼다. 대조 중 찾은 경계 조건 3건은 디렉터가 결정했고(2026-12-04: 상한 레벨 XP **상한 버퍼** · 오락 슬롯 **이중 문턱 85/90** · 비상 위급 수면 탈출 **탈진 < 0.85 추가**), 나머지 보완은 `해석(W2-3)`으로 표시했다. 계약·설정·테스트는 `1B`(2026-12-05 완료 — §9 매핑), 구현은 2단계(2026-12-05 완료, #21 — §9 전 항목 ✅, `AI-35`만 예약) |
+| 상태 | **W2-4 `1A` 교차 참조 (2026-12-05)** — `AI-33` 대상 작업에 `research`(→ [`research.md`](research.md) `RES-25`), `AI-40` 허브 탭 5개(`RES-30`), `AI-41` 활성 열에 `연구`(`RES-31`), `AI-34` 뒤 무드 갱신(`MOOD-24`)만 주석으로 더했다. 이 문서의 규칙 자체는 불변 / **초안 (2주차 W2-3 `1A`, 2026-12-04 · 구현 2026-12-05 #21)** — 디렉터 기획 확정안(`origin/w2-3-1a-prep` `59b0999`: `/grill-me` Q1~Q4·밸런스 시뮬레이션)을 Claude가 현행 코드(`src/sim/world/`·`src/sim/needs/`·`src/ui/hub/`)와 대조해 정식 명세로 옮겼다. 대조 중 찾은 경계 조건 3건은 디렉터가 결정했고(2026-12-04: 상한 레벨 XP **상한 버퍼** · 오락 슬롯 **이중 문턱 85/90** · 비상 위급 수면 탈출 **탈진 < 0.85 추가**), 나머지 보완은 `해석(W2-3)`으로 표시했다. 계약·설정·테스트는 `1B`(2026-12-05 완료 — §9 매핑), 구현은 2단계(2026-12-05 완료, #21 — §9 전 항목 ✅, `AI-35`만 예약) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-1(7대 스킬·열정), Block 2-5(작업 11종·우선순위 1~4·일과표 24시간), Block 5-10(관리 메뉴) |
 | 코드 | 신규 `src/sim/ai/` (계약 `types.ts`, 테스트 `ai.test.ts` — 일과 슬롯·욕구 계층 판정·직업/스킬/재능 생성·XP/감쇠 순수 함수), 설정 신규 `src/data/aiConfig.ts` + `src/data/workConfig.ts`(13칸 속도 표), 월드 연동 `src/sim/world/`(`create.ts`·`jobs.ts`·`actions.ts`·`commands.ts`·`step.ts`·`save.ts`), UI `src/ui/hub/`(`P1a-05`) |
 | 관련 미결 질문 | 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(2026-12-04 최종안 v3 + 상한 버퍼), [`OQ-105`](OPEN_QUESTIONS.md#oq-105)(`0..12` 13칸), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(소방 열 숨김), [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(4프리셋 시간 배치) / ⏳ 3주차: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(비상령 `ORD-10`의 정착민별 일과 연동) |
@@ -202,7 +202,7 @@
   - `W2-3`에서 `flawTraitId`는 시뮬레이션 수치에 영향이 없다(표시만).
   - 참고 분포(Claude 몬테카를로 20만 명, 2026-12-04): 재능 1개 37.9% · 2개 51.7% · 3개 9.4% · 4개 이상 1.0%, 천재 보유 11.5%, 단점 슬롯 7.7%.
   - 출처: 디렉터 `OQ-104` 최종안(v3), `해석(W2-3)`(동률·추첨 소비 규칙) · 상태: 구현 (W2-3 #21)
-- **`AI-33` XP 적립 · 레벨업 · 상한 버퍼** — 스킬을 쓰는 작업의 `work` 단계 진척 1회(`WLD-45` ③)마다 — `harvest`(`designationWork[지정].skill`) · `build`·`repair`(`construction`) · `sow`·`harvestCrop`(`growing.skill` = plants) · `cook`(`cooking`) — 그 스킬에:
+- **`AI-33` XP 적립 · 레벨업 · 상한 버퍼** — 스킬을 쓰는 작업의 `work` 단계 진척 1회(`WLD-45` ③)마다 — `harvest`(`designationWork[지정].skill`) · `build`·`repair`(`construction`) · `sow`·`harvestCrop`(`growing.skill` = plants) · `cook`(`cooking`) · **W2-4 `research`(`workConfig.research.skill` = research, [`research.md`](research.md) `RES-25`)** — 그 스킬에:
   - `gain = baseXpPerHour [T 100] / ticksPerGameHour × xpMultiplier[재능]`(작업 속도와 무관). 스킬 없는 작업(`haul`·`unload`·`deliver`·`refuel`)과 `eat`·`sleep`·`move`는 적립하지 않는다.
   - 그 스킬을 `workedSkillsById[id]`에 넣는다(이미 있으면 그대로, `SKILL_IDS` 순 유지).
   - **상한 미만:** `xp += gain`; `level < cap`이고 `xp ≥ xpToNext[level]`인 동안 `xp −= xpToNext[level]`, `level += 1`.
@@ -213,6 +213,7 @@
   - **면제:** ① 재능에 감쇠가 없음(`none`) ② 그 스킬이 `workedSkillsById[id]`에 있음(직전 버킷 이후 1틱 이상 작업) ③ `level < decay.fromLevel`(`passion` 8 · `genius` 10).
   - **감쇠:** `xp −= decay.xpPerHour`(`passion` 30 · `genius` 60). `xp < 0`이면 `level −= 1`, 그리고 새 레벨이 `fromLevel` 미만이면 **`xp = ⌊xpToNext[level] × decayFloorRatio [F 0.9]⌋`**(7레벨 19,800 · 9레벨 29,700에서 정지 — 이후 면제 ③), 아니면 `xp = max(0, xpToNext[level] + xp)`(연속 차감, 예: 열정 9 → 8. `max(0, …)`는 튜닝 방어 — 한 버킷에 최대 1레벨만 내려간다).
   - 그다음 모든 정착민(`colonistIds`)의 `workedSkillsById[id]`를 `[]`로 비운다(이미 비어 있으면 같은 배열).
+  - **W2-4:** 같은 버킷에서 이 감쇠(비우기 포함)가 끝난 **뒤** 무드 매시 갱신이 돈다([`mood.md`](mood.md) `MOOD-24`, [`world.md`](world.md) `WLD-116`). 무드의 작업 재능 요인은 `workedSkillsById`가 아니라 현재 작업에서 유도하므로 비우기 순서의 영향을 받지 않는다.
   - 출처: 디렉터 `OQ-104` 최종안(v3: −30/−60 XP/h, 초안 §1의 −15/−40은 구판 표기라 폐기), `해석(W2-3)`(⑤단계 위치·사망자 제외) · 상태: 구현 (W2-3 #21)
 - **`AI-35` 시작 리롤 (후속 소형 UI PR 예약 규약)** — `3명 일괄 리롤` + 팀 전체 최대 1명 잠금 + 횟수 무제한, 모든 재능(`★`·`✨`·`✨✨`)과 단점 슬롯을 시작 화면에 즉시 공개(숨김 각성 없음). 리롤은 `generateMap` 뒤 `mapGen` 스트림을 이어서 소비하므로 맵은 바뀌지 않는다.
   - 출처: 디렉터 `OQ-104` 최종안 + 2026-12-04 분리 결정 · 상태: 예약 (후속 PR)
@@ -220,12 +221,14 @@
 ### 4-5. 관리 허브 · HUD (`P1a-05` · `UX-02` · `AI-40`~`44`)
 
 - **`AI-40` 허브 탭** — `≡` 관리 허브(`UX-13`) 최상위 탭을 **`정착민` · `물자` · `시스템`** 3개로 늘린다(연구·생산은 `W2-4`, 연대기는 `P1c`). 서브페이지: 정착민 `[개인 · 작업 · 일과]`, 물자 `[재고]`, 시스템 `[저장 · 개발자]`. 열면 자동 일시정지, 닫으면 직전 배속·일시정지 복귀(`P0-01` 동작 유지). **마지막 탭·서브페이지를 세션 동안 기억**하고, 처음 열 때는 `정착민 › 개인`. 모든 라벨 4자 이하.
-  - 출처: `UX-13`·`UX-14`, `P1a-05`, `해석(W2-3)`(첫 탭 · 세션 기억) · 상태: 구현 (W2-3 #21)
+  - **W2-4:** 최상위 탭을 `정착민 · 연구 · 생산 · 물자 · 시스템` 5개로 늘린다([`research.md`](research.md) `RES-30`·`40`). 첫 탭·세션 기억 규칙은 그대로.
+  - 출처: `UX-13`·`UX-14`, `P1a-05`, `해석(W2-3)`(첫 탭 · 세션 기억) · 상태: 구현 (W2-3 #21) / W2-4 탭 추가 미구현
 - **`AI-41` 정착민 › 개인 · 작업**
   - **개인:** 정착민 1명 상세(위쪽 정착민 칩 행에서 선택, 기본 = 필드에서 선택된 정착민, 없으면 첫 생존 정착민) — 직업명·나이(구 세이브 `null`은 `—`), 현재 활동, 욕구 3종·영양실조/탈진(`colonistNeedsModel` 재사용), 건강 요약, 식사 정책 3버튼(`setFoodPolicy`), 7대 스킬 행(레벨 `0..12` + 재능 아이콘 `★`/`✨` + XP 진행 바: 상한 미만 `xp / xpToNext[level]`, 상한이면 `MAX` + 버퍼 충전율 `xp / xpToNext[cap − 1]`), `flawTraitId ≠ null`이면 단점 예고 배지(툴팁 = 특성 도입 시 공개).
   - **작업:** 행 = 생존 정착민(`colonistIds` 순), 열 = `workTypeOrder`에서 `firefighting`을 뺀 10열(`OQ-111`: 환자·치료·조리·사냥·건설·원예·제작·운반·청소·연구).
     - **활성 열** = `workConfig`가 실제 작업을 연결한 작업 열(파생: `designationWork[*].workType` ∪ `construction` ∪ `hauling` ∪ `growing` ∪ `cooking` → `W2-3`은 조리·건설·원예·운반 4열). 셀 탭 = `setWorkPriority`로 `1 → 2 → 3 → 4 → 0 → 1` 순환(`0` = `—`), 셀 터치 판정 44px.
     - **잠금 열**(나머지 6열: 환자·치료·사냥·제작·청소·연구): 흐림 + 잠금 아이콘, 탭 무반응, 저장된 우선순위는 그대로 둔다.
+    - **W2-4:** 파생식에 `workConfig.research.workType`이 더해져 활성 열 = 조리·건설·원예·운반·**연구** 5열, 잠금 열 = 환자·치료·사냥·제작·청소 5열([`research.md`](research.md) `RES-31`). 개인 페이지에 무드 블록 추가([`mood.md`](mood.md) `MOOD-41`).
   - 출처: `GDD §2-5`, `OQ-111`, `P1a-05`, 디렉터 확정(Q4), `해석(W2-3)`(활성 열 파생 · 순환 순서 · XP 바 표시) · 상태: 구현 (W2-3 #21)
 - **`AI-42` 정착민 › 일과** — 생존 정착민마다 프리셋 4버튼 `[표준] [야간] [휴양] [비상]`(현재 = 눌림, 탭 = `setSchedulePreset`)과 24칸 색 타임라인(`00..23`, 슬롯 4색, 읽기 전용) + 현재 시각 표식(`getGameTime(tick).hour`).
   - 출처: `OQ-113`, `P1a-05`, 디렉터 확정(Q3) · 상태: 구현 (W2-3 #21)

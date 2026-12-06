@@ -22,6 +22,9 @@ export const KO_SHEETS: Pick<
   | 'rosterBadges'
   | 'buildingHeaderStatus'
   | 'needsFoodSheet'
+  | 'moodFactors'
+  | 'moodBands'
+  | 'moodBlock'
 > = {
   buildingSheet: {
     output: '출력',
@@ -176,5 +179,35 @@ export const KO_SHEETS: Pick<
     hoursLeft: '남은 시간',
     foodPolicy: '식사 방침',
     overridden: '배급령 적용 중',
+  },
+  moodFactors: {
+    wellRested: { label: '푹 잤음', tip: '침대에서 개운하게 잤어요' },
+    sleptOnFloor: { label: '바닥잠', tip: '바닥에서 잤어요' },
+    tired: { label: '피곤함', tip: '휴식이 부족해요' },
+    exhausted: { label: '탈진', tip: '휴식이 바닥났어요' },
+    wellFed: { label: '든든함', tip: '배불리 먹었어요' },
+    ateFineMeal: { label: '특식', tip: '맛있는 특식을 먹었어요' },
+    ateRawFood: { label: '날것', tip: '익히지 않은 음식을 먹었어요' },
+    ateWithoutTable: { label: '식탁없음', tip: '식탁 없이 먹었어요' },
+    hungry: { label: '배고픔', tip: '배가 고파요' },
+    starving: { label: '굶주림', tip: '먹을 것이 바닥났어요' },
+    malnourished: { label: '영양실조', tip: '영양이 부족해 몸이 약해졌어요' },
+    cold: { label: '추움', tip: '쾌적 범위보다 추워요' },
+    hot: { label: '더움', tip: '쾌적 범위보다 더워요' },
+    pain: { label: '통증', tip: '다친 곳이 아파요' },
+    workPassion: { label: '열정', tip: '좋아하는 일을 하고 있어요' },
+    workGenius: { label: '천재', tip: '타고난 재능을 쓰고 있어요' },
+  },
+  moodBands: {
+    good: '좋음',
+    warn: '주의',
+    critical: '위험',
+  },
+  moodBlock: {
+    mood: '무드',
+    target: '목표',
+    nothingSpecial: '특별한 일 없음',
+    critical: '기분이 위험해요',
+    hoursLeft: '{h}시간 남음',
   },
 };

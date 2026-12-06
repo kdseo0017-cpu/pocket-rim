@@ -9,13 +9,17 @@ import {
   getBuildingFootprint,
   placeBuildingBlueprint,
 } from '../map';
+import type { BuildingKindId } from '../map';
+import { RESEARCH_NODE_IDS } from '../research/types';
+import type { ResearchNodeId } from '../research/types';
 import {
   buildNav,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
+import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
 import {
   CLEAN,
+  HATCH,
   W0,
   at,
   centerOf,
@@ -30,8 +34,13 @@ import {
   runUntil,
   step,
   tileOfColonist,
+  withBuildings,
+  withBuilt,
   withItem,
   withPriorities,
+  withResearch,
+  withStorage,
+  withoutWork,
 } from './testHelpers';
 
 describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
@@ -408,5 +417,318 @@ describe('AI-11 setSchedulePreset', () => {
     const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
     const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'emergencyWork' }]);
     expect(r.world.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: w1.jobById.c1?.reservedKey });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W2-4 research commands (RES-12/13), placement guard (WLD-115), bill order / mode commands (OQ-127, RES-41)
+// ---------------------------------------------------------------------------
+
+const NODES = cfg.research.nodes;
+const nodeWhere = (pred: (id: ResearchNodeId) => boolean): ResearchNodeId => must(RESEARCH_NODE_IDS.find(pred));
+/** A node with no prerequisite and no milestone lock (selectable at start). */
+const ROOT = nodeWhere((id) => NODES[id].prerequisites.length === 0 && !NODES[id].milestoneLocked);
+const ROOT2 = nodeWhere((id) => id !== ROOT && NODES[id].prerequisites.length === 0 && !NODES[id].milestoneLocked);
+/** A milestone-locked node whose prerequisites are missing at start (lockedByMilestone must win, RES-12 order). */
+const MILESTONE = nodeWhere((id) => NODES[id].milestoneLocked && NODES[id].prerequisites.length > 0);
+/** A selectable-later node (prerequisites, no milestone lock). */
+const CHILD = nodeWhere((id) => !NODES[id].milestoneLocked && NODES[id].prerequisites.length > 0);
+const rejections = (events: readonly SimEvent[]): [string, string][] =>
+  eventsOf(events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason]);
+/** Paused: commands still apply (WLD-10) but nothing else moves, so unchanged parts keep their identity. */
+const PAUSED = step(W0, [{ type: 'togglePause' }]).world;
+
+describe('RES-12 setActiveResearch (W2-4)', () => {
+  it('RES-10 / WLD-20 a new world has no research (fixture check)', () => {
+    expect(W0.research).toEqual({ completed: [], progressById: {}, activeId: null });
+  });
+
+  it('RES-12 selects an available node; the same node again = the same research object and no event', () => {
+    const r = step(PAUSED, [{ type: 'setActiveResearch', nodeId: ROOT }]);
+    expect(r.world.research).toEqual({ completed: [], progressById: {}, activeId: ROOT });
+    expect(r.events).toEqual([]);
+    const again = step(r.world, [{ type: 'setActiveResearch', nodeId: ROOT }]);
+    expect(again.world.research).toBe(r.world.research);
+    expect(again.events).toEqual([]);
+  });
+
+  it('RES-12 switching keeps every node RP (progressById untouched); null clears; null again = same object', () => {
+    const w = withResearch(PAUSED, { activeId: ROOT, progressById: { [ROOT]: 1.5, [ROOT2]: 2.25 } });
+    const switched = step(w, [{ type: 'setActiveResearch', nodeId: ROOT2 }]).world;
+    expect(switched.research.activeId).toBe(ROOT2);
+    expect(switched.research.progressById).toEqual({ [ROOT]: 1.5, [ROOT2]: 2.25 });
+    const cleared = step(switched, [{ type: 'setActiveResearch', nodeId: null }]).world;
+    expect(cleared.research).toEqual({ completed: [], progressById: { [ROOT]: 1.5, [ROOT2]: 2.25 }, activeId: null });
+    expect(step(cleared, [{ type: 'setActiveResearch', nodeId: null }]).world.research).toBe(cleared.research);
+  });
+
+  it('RES-12 rejection order unknownResearch -> alreadyResearched -> lockedByMilestone -> prerequisitesMissing; state unchanged', () => {
+    const w = withResearch(PAUSED, { completed: [ROOT] });
+    const r = step(w, [
+      { type: 'setActiveResearch', nodeId: 'nope' as unknown as ResearchNodeId },
+      { type: 'setActiveResearch', nodeId: ROOT },
+      { type: 'setActiveResearch', nodeId: MILESTONE },
+      { type: 'setActiveResearch', nodeId: CHILD },
+    ]);
+    expect(rejections(r.events)).toEqual([
+      ['setActiveResearch', 'unknownResearch'],
+      ['setActiveResearch', 'alreadyResearched'],
+      ['setActiveResearch', 'lockedByMilestone'],
+      ['setActiveResearch', 'prerequisitesMissing'],
+    ]);
+    expect(eventsOf(r.events, 'commandRejected').every((e) => e.causeKey === 'system')).toBe(true);
+    expect(r.world.research).toBe(w.research);
+    // alreadyResearched is judged before lockedByMilestone (a completed milestone node, e.g. after week 4)
+    const done = withResearch(PAUSED, { completed: [MILESTONE] });
+    expect(rejections(step(done, [{ type: 'setActiveResearch', nodeId: MILESTONE }]).events)).toEqual([
+      ['setActiveResearch', 'alreadyResearched'],
+    ]);
+  });
+
+  it('RES-12 a node becomes selectable once its prerequisites are completed', () => {
+    const w = withResearch(PAUSED, { completed: [...NODES[CHILD].prerequisites] });
+    const r = step(w, [{ type: 'setActiveResearch', nodeId: CHILD }]);
+    expect(rejections(r.events)).toEqual([]);
+    expect(r.world.research.activeId).toBe(CHILD);
+  });
+});
+
+describe('RES-13 debugCompleteResearch (W2-4)', () => {
+  it('RES-13 completes the active node: appended, progress entry deleted, active cleared, researchCompleted (labor)', () => {
+    const w = withResearch(PAUSED, { activeId: ROOT, progressById: { [ROOT]: 3, [ROOT2]: 4 } });
+    const r = step(w, [{ type: 'debugCompleteResearch', nodeId: ROOT }]);
+    expect(r.world.research).toEqual({ completed: [ROOT], progressById: { [ROOT2]: 4 }, activeId: null });
+    expect(noIds(eventsOf(r.events, 'researchCompleted'))).toEqual([
+      { tick: w.tick, kind: 'researchCompleted', causeKey: 'labor', payload: { nodeId: ROOT } },
+    ]);
+  });
+
+  it('RES-13 completing another node keeps the active one; completion order is kept', () => {
+    const w = withResearch(PAUSED, { activeId: ROOT });
+    const r = step(w, [
+      { type: 'debugCompleteResearch', nodeId: ROOT2 },
+      { type: 'debugCompleteResearch', nodeId: ROOT },
+    ]);
+    expect(r.world.research.completed).toEqual([ROOT2, ROOT]);
+    expect(r.world.research.activeId).toBeNull();
+    expect(eventsOf(r.events, 'researchCompleted').map((e) => e.payload.nodeId)).toEqual([ROOT2, ROOT]);
+  });
+
+  it('RES-13 same rejection order as RES-12; nothing completed', () => {
+    const w = withResearch(PAUSED, { completed: [ROOT] });
+    const r = step(w, [
+      { type: 'debugCompleteResearch', nodeId: 'nope' as unknown as ResearchNodeId },
+      { type: 'debugCompleteResearch', nodeId: ROOT },
+      { type: 'debugCompleteResearch', nodeId: MILESTONE },
+      { type: 'debugCompleteResearch', nodeId: CHILD },
+    ]);
+    expect(rejections(r.events)).toEqual([
+      ['debugCompleteResearch', 'unknownResearch'],
+      ['debugCompleteResearch', 'alreadyResearched'],
+      ['debugCompleteResearch', 'lockedByMilestone'],
+      ['debugCompleteResearch', 'prerequisitesMissing'],
+    ]);
+    expect(r.world.research).toBe(w.research);
+    expect(eventsOf(r.events, 'researchCompleted')).toEqual([]);
+  });
+});
+
+describe('WLD-115 placeBuilding research guard (command front, before MAP-53)', () => {
+  const kinds = Object.keys(cfg.build.buildings) as BuildingKindId[];
+  /** A research-locked kind whose required node has no prerequisite (debug-completable at start). */
+  const LOCKED = must(
+    kinds.find((k) => {
+      const req = cfg.build.buildings[k].requiredResearch;
+      return req !== null && (RESEARCH_NODE_IDS as readonly string[]).includes(req) && NODES[req as ResearchNodeId].prerequisites.length === 0;
+    }),
+  );
+  const REQ = cfg.build.buildings[LOCKED].requiredResearch as ResearchNodeId;
+  const FREE = must(kinds.find((k) => cfg.build.buildings[k].requiredResearch === null && cfg.build.buildings[k].size.w > 1));
+  const spot = at(2, 1);
+
+  it('RES-14 config invariant: every requiredResearch is null or a node id (fixture check)', () => {
+    for (const k of kinds) {
+      const req = cfg.build.buildings[k].requiredResearch;
+      if (req !== null) expect(RESEARCH_NODE_IDS as readonly string[]).toContain(req);
+    }
+  });
+
+  it('WLD-115 a locked kind: buildingRejected researchLocked (labor), the map is untouched (same object)', () => {
+    const r = step(PAUSED, [{ type: 'placeBuilding', building: LOCKED, ...spot, rotation: 0 }]);
+    expect(noIds(r.events)).toEqual([
+      {
+        tick: PAUSED.tick,
+        kind: 'buildingRejected',
+        causeKey: 'labor',
+        payload: { building: LOCKED, ...spot, rotation: 0, reason: 'researchLocked' },
+      },
+    ]);
+    expect(r.world.map).toBe(PAUSED.map);
+  });
+
+  it('WLD-115 researchLocked is reported before every map reason (out of bounds, bad rotation, occupied)', () => {
+    const r = step(PAUSED, [
+      { type: 'placeBuilding', building: LOCKED, x: -1, y: 0, rotation: 0 },
+      { type: 'placeBuilding', building: LOCKED, ...spot, rotation: 7 as never },
+      { type: 'placeBuilding', building: LOCKED, ...HATCH, rotation: 0 },
+    ]);
+    expect(eventsOf(r.events, 'buildingRejected').map((e) => e.payload.reason)).toEqual([
+      'researchLocked',
+      'researchLocked',
+      'researchLocked',
+    ]);
+    expect(r.world.map).toBe(PAUSED.map);
+  });
+
+  it('WLD-115 once the node is completed the same placement succeeds; unlocked kinds are never checked', () => {
+    const unlocked = step(PAUSED, [{ type: 'debugCompleteResearch', nodeId: REQ }]).world;
+    const r = step(unlocked, [{ type: 'placeBuilding', building: LOCKED, ...spot, rotation: 0 }]);
+    expect(eventsOf(r.events, 'buildingRejected')).toEqual([]);
+    expect(eventsOf(r.events, 'blueprintPlaced').map((e) => e.payload.structure)).toEqual([LOCKED]);
+    const free = step(PAUSED, [{ type: 'placeBuilding', building: FREE, ...spot, rotation: 0 }]);
+    expect(eventsOf(free.events, 'blueprintPlaced').map((e) => e.payload.structure)).toEqual([FREE]);
+  });
+
+  it('RES-14 no retroactive check: a locked-kind building / blueprint that already exists stays and can still be cancelled', () => {
+    // built directly at map level (as an older save would hold it)
+    const built = withBuildings(PAUSED, [{ kind: LOCKED, pos: spot }]);
+    const r = step(built.world, [{ type: 'setActiveResearch', nodeId: ROOT }]);
+    expect(r.world.map.buildingsById[must(built.ids[0])]?.kind).toBe(LOCKED);
+    // a blueprint placed while unlocked, then cancelled: no research check on cancel
+    const unlocked = step(PAUSED, [{ type: 'debugCompleteResearch', nodeId: REQ }]).world;
+    const placed = step(unlocked, [{ type: 'placeBuilding', building: LOCKED, ...spot, rotation: 0 }]).world;
+    const relocked = withResearch(placed, { completed: [] });
+    const cancelled = step(relocked, [{ type: 'cancelBlueprints', tiles: [spot] }]);
+    expect(eventsOf(cancelled.events, 'buildingRejected')).toEqual([]);
+    expect(Object.keys(cancelled.world.map.blueprints)).toEqual([]);
+  });
+});
+
+describe('OQ-127 / RES-41 setBillMode and moveBill (W2-4 1B)', () => {
+  /** A stove east of the hatch (built at map level — WLD-115 guards commands only), c1 alone at work. */
+  const stove = (wired = false): { world: WorldState; stoveId: number } => {
+    const others: ColonistId[] = W0.colonistIds.filter((id) => id !== 'c1');
+    const base = withoutWork(wired ? withBuilt(W0, 'wire', [at(1, 0)], false) : W0, others);
+    const b = withBuildings(base, [{ kind: 'electricStove', pos: at(2, 0) }]);
+    return { world: b.world, stoveId: must(b.ids[0]) };
+  };
+  const billsOf = (w: WorldState, id: number) => w.billsByBuildingId[String(id)] ?? [];
+  const withThreeBills = (): { world: WorldState; stoveId: number } => {
+    const { world, stoveId } = stove();
+    const paused = step(world, [{ type: 'togglePause' }]).world;
+    const r = step(paused, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 1 },
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 2 },
+      { type: 'addBill', buildingId: stoveId, recipe: 'fineMeal', mode: 'doX', target: 3 },
+    ]);
+    return { world: r.world, stoveId };
+  };
+  const ids = (w: WorldState, id: number): number[] => billsOf(w, id).map((b) => b.id);
+
+  it('setBillMode replaces mode and target together; id, recipe and done are kept', () => {
+    const { world, stoveId } = withThreeBills();
+    const bills = billsOf(world, stoveId);
+    const withDone = {
+      ...world,
+      billsByBuildingId: { ...world.billsByBuildingId, [String(stoveId)]: bills.map((b) => (b.id === 2 ? { ...b, done: 1 } : b)) },
+    };
+    const r = step(withDone, [
+      { type: 'setBillMode', buildingId: stoveId, billId: 2, mode: 'doUntilX', target: 5 },
+      { type: 'setBillMode', buildingId: stoveId, billId: 3, mode: 'forever', target: 0 },
+    ]);
+    expect(rejections(r.events)).toEqual([]);
+    expect(billsOf(r.world, stoveId)).toEqual([
+      must(bills[0]),
+      { id: 2, recipe: 'simpleMeal', mode: 'doUntilX', target: 5, done: 1 },
+      { id: 3, recipe: 'fineMeal', mode: 'forever', target: 0, done: 0 },
+    ]);
+  });
+
+  it('setBillMode with the same mode and target = the same bills table object and no event', () => {
+    const { world, stoveId } = withThreeBills();
+    const r = step(world, [{ type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doX', target: 1 }]);
+    expect(r.events).toEqual([]);
+    expect(r.world.billsByBuildingId).toBe(world.billsByBuildingId);
+  });
+
+  it('setBillMode rejection order unknownBuilding -> unknownBill -> invalidBill (FOOD-32 isValidBill); state unchanged', () => {
+    const { world, stoveId } = withThreeBills();
+    const r = step(world, [
+      { type: 'setBillMode', buildingId: 999, billId: 7, mode: 'doX', target: 0 },
+      { type: 'setBillMode', buildingId: stoveId, billId: 7, mode: 'doX', target: 0 },
+      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doX', target: 0 },
+      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'forever', target: 3 },
+      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doUntilX', target: cfg.food.cooking.maxTarget + 1 },
+      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'sometimes' as never, target: 1 },
+    ]);
+    expect(rejections(r.events)).toEqual([
+      ['setBillMode', 'unknownBuilding'],
+      ['setBillMode', 'unknownBill'],
+      ['setBillMode', 'invalidBill'],
+      ['setBillMode', 'invalidBill'],
+      ['setBillMode', 'invalidBill'],
+      ['setBillMode', 'invalidBill'],
+    ]);
+    expect(r.world.billsByBuildingId).toBe(world.billsByBuildingId);
+  });
+
+  it('moveBill moves a bill to toIndex inside the same stove list (others keep their relative order)', () => {
+    const { world, stoveId } = withThreeBills();
+    expect(ids(world, stoveId)).toEqual([1, 2, 3]);
+    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 3, toIndex: 0 }]).world, stoveId)).toEqual([3, 1, 2]);
+    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 1 }]).world, stoveId)).toEqual([2, 1, 3]);
+    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 2 }]).world, stoveId)).toEqual([2, 3, 1]);
+    const moved = step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 2, toIndex: 0 }]).world;
+    expect(billsOf(moved, stoveId)).toEqual([must(billsOf(world, stoveId)[1]), must(billsOf(world, stoveId)[0]), must(billsOf(world, stoveId)[2])]);
+  });
+
+  it('moveBill clamps toIndex to 0 .. length - 1; the same resulting order = the same bills table object', () => {
+    const { world, stoveId } = withThreeBills();
+    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 99 }]).world, stoveId)).toEqual([2, 3, 1]);
+    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 3, toIndex: -5 }]).world, stoveId)).toEqual([3, 1, 2]);
+    const same = step(world, [
+      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: -5 },
+      { type: 'moveBill', buildingId: stoveId, billId: 3, toIndex: 2 },
+      { type: 'moveBill', buildingId: stoveId, billId: 2, toIndex: 1 },
+    ]);
+    expect(same.events).toEqual([]);
+    expect(same.world.billsByBuildingId).toBe(world.billsByBuildingId);
+  });
+
+  it('moveBill rejection order unknownBuilding -> unknownBill -> invalidBill (non-integer toIndex); state unchanged', () => {
+    const { world, stoveId } = withThreeBills();
+    const r = step(world, [
+      { type: 'moveBill', buildingId: 999, billId: 7, toIndex: 0.5 },
+      { type: 'moveBill', buildingId: stoveId, billId: 7, toIndex: 0.5 },
+      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 0.5 },
+      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: Number.NaN },
+    ]);
+    expect(rejections(r.events)).toEqual([
+      ['moveBill', 'unknownBuilding'],
+      ['moveBill', 'unknownBill'],
+      ['moveBill', 'invalidBill'],
+      ['moveBill', 'invalidBill'],
+    ]);
+    expect(r.world.billsByBuildingId).toBe(world.billsByBuildingId);
+  });
+
+  it('a running cook job is kept by setBillMode and moveBill (same billId, still cooking)', () => {
+    const { world, stoveId } = stove(true);
+    const w = withStorage(world, { rice: 10 });
+    const cooking = runUntil(w, (x) => x.jobById.c1?.kind === 'cook', 3000, [
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 3 },
+      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
+    ]).world;
+    const job = cooking.jobById.c1;
+    expect(job?.kind).toBe('cook');
+    const r = step(cooking, [
+      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doUntilX', target: 4 },
+      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 1 },
+    ]);
+    expect(rejections(r.events)).toEqual([]);
+    const after = r.world.jobById.c1;
+    expect(after?.kind).toBe('cook');
+    if (after?.kind === 'cook' && job?.kind === 'cook') expect(after.billId).toBe(job.billId);
+    expect(ids(r.world, stoveId)).toEqual([2, 1]);
   });
 });

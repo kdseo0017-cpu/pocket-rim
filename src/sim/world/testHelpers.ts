@@ -2,9 +2,22 @@ import { expect } from 'vitest';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { evaluateHealth } from '../health';
 import type { ItemKindId } from '../items/types';
-import { blueprintKey, completeBlueprint, computeRooms, createZone, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
+import {
+  blueprintKey,
+  completeBlueprint,
+  completeHarvest,
+  computeRooms,
+  createZone,
+  designate,
+  getAccessTiles,
+  getBuildingFootprint,
+  placeBuildingBlueprint,
+  toIndex,
+  toTilePos,
+} from '../map';
 import type {
   BuildingId,
+  BuildingInstance,
   BuildingKindId,
   DirtyFlags,
   MapState,
@@ -15,8 +28,11 @@ import type {
   ZoneSettings,
 } from '../map';
 import type { SchedulePresetId, SkillTalent, SkillId } from '../ai/types';
+import type { MoodState } from '../mood/types';
 import type { NeedsState } from '../needs/types';
-import { computePowerGrid } from '../power';
+import { computePowerGrid, writePowerSlots } from '../power';
+import type { PowerSlots } from '../power/types';
+import type { ResearchState } from '../research/types';
 import { buildNav, createWorld, stepWorld } from './index';
 import type {
   ColonistId,
@@ -54,6 +70,7 @@ export const TABLES = [
   'skillXpById',
   'profileById',
   'workedSkillsById',
+  'moodById',
 ] as const;
 
 export function must<T>(value: T | null | undefined): T {
@@ -338,4 +355,58 @@ export function withSkill(
     skillTalentsById: { ...w.skillTalentsById, [id]: talents },
     skillXpById: { ...w.skillXpById, [id]: xp },
   };
+}
+
+// ---------------------------------------------------------------------------
+// W2-4 setup helpers (research / mood / buildings). State writers and test oracles only — no implementation logic.
+// ---------------------------------------------------------------------------
+
+/** world.research patched directly (test setup; the command path is tested separately). */
+export function withResearch(w: WorldState, patch: Partial<ResearchState>): WorldState {
+  return { ...w, research: { ...w.research, ...patch } };
+}
+
+/** One building's instance fields patched directly (e.g. `enabled`). */
+export function withBuildingPatch(w: WorldState, id: BuildingId, patch: Partial<BuildingInstance>): WorldState {
+  const building = must(w.map.buildingsById[id]);
+  return { ...w, map: { ...w.map, buildingsById: { ...w.map.buildingsById, [id]: { ...building, ...patch } } } };
+}
+
+/** PWR-05 slots written directly (default: powered — what the hourly balance would write for a supplied consumer). */
+export function withSlots(w: WorldState, id: BuildingId, patch: Partial<PowerSlots> = { powered: true }): WorldState {
+  const building = must(w.map.buildingsById[id]);
+  return { ...w, map: { ...w.map, buildingsById: { ...w.map.buildingsById, [id]: writePowerSlots(building, patch) } } };
+}
+
+/** One colonist's MoodState patched directly (missing entry: an error — spawn writes it, WLD-116). */
+export function withMood(w: WorldState, id: ColonistId, patch: Partial<MoodState>): WorldState {
+  return { ...w, moodById: { ...w.moodById, [id]: { ...must(w.moodById[id]), ...patch } } };
+}
+
+/** MAP-54 access tiles of a completed building (ascending). */
+export function accessTilesOf(w: WorldState, id: BuildingId): readonly TileIndex[] {
+  const b = must(w.map.buildingsById[id]);
+  const footprint = must(getBuildingFootprint(w.map, b.kind, toTilePos(WIDTH, b.anchorTile), b.rotation, cfg.build));
+  return getAccessTiles(w.map, footprint, cfg.map, cfg.build);
+}
+
+/** Tiles of an axis-aligned rectangle (inclusive), relative to the hatch, row-major. */
+export function rect(dx0: number, dy0: number, dx1: number, dy1: number): TilePos[] {
+  const out: TilePos[] = [];
+  for (let dy = dy0; dy <= dy1; dy++) for (let dx = dx0; dx <= dx1; dx++) out.push(at(dx, dy));
+  return out;
+}
+
+/** The wall ring of a rectangle (its border tiles), relative to the hatch. */
+export function ringOf(dx0: number, dy0: number, dx1: number, dy1: number): TilePos[] {
+  return rect(dx0, dy0, dx1, dy1).filter((p) => p.x === HATCH.x + dx0 || p.x === HATCH.x + dx1 || p.y === HATCH.y + dy0 || p.y === HATCH.y + dy1);
+}
+
+/** A completed building removed as a finished demolition would (MAP-26 designate + completeHarvest; refund dropped). */
+export function withDemolished(w: WorldState, id: BuildingId): WorldState {
+  const b = must(w.map.buildingsById[id]);
+  const d = designate(w.map, 'demolish', [toTilePos(WIDTH, b.anchorTile)], cfg.map);
+  let map = completeHarvest(d.map, b.anchorTile, cfg.map, cfg.build).map;
+  map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
+  return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
 }

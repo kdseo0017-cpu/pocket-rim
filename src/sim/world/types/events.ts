@@ -16,6 +16,7 @@ import type {
   ZoneTileRejectReason,
 } from '../../map/types';
 import type { PowerEventDraft } from '../../power/types';
+import type { ResearchNodeId } from '../../research/types';
 import type { TempEventDraft } from '../../temp/types';
 import type { CommandRejectReason, SimCommandType } from './commands';
 import type { ColonistId } from './entities';
@@ -23,6 +24,12 @@ import type { ColonistId } from './entities';
 // ---------------------------------------------------------------------------
 // Events (ARCH-12, WLD-13) — identifier keys only, no display strings (ARCH-17)
 // ---------------------------------------------------------------------------
+
+/**
+ * WLD-115 (W2-4) the world's building rejection reasons: the map's MAP-53 reasons (7, unchanged — sim/map never knows
+ * research, ARCH-01) plus 'researchLocked', checked by the world command before any map check.
+ */
+export type WorldBuildingRejectReason = BuildingPlacementRejectReason | 'researchLocked';
 
 export type CauseKey = 'power' | 'temp' | 'food' | 'injury' | 'mood' | 'combat' | 'labor' | 'system';
 
@@ -54,7 +61,7 @@ export type SimEvent =
         readonly x: number;
         readonly y: number;
         readonly rotation: number;
-        readonly reason: BuildingPlacementRejectReason;
+        readonly reason: WorldBuildingRejectReason;
       }
     >
   | EventBase<'blueprintCancelled', 'labor', { readonly structure: BlueprintKind; readonly x: number; readonly y: number }>
@@ -176,6 +183,13 @@ export type SimEvent =
         readonly y: number;
       }
     >
+  /** RES-24 / WLD-114 (W2-4): a research node completed (by work or debugCompleteResearch). Milestone (kept in the log). */
+  | EventBase<'researchCompleted', 'labor', { readonly nodeId: ResearchNodeId }>
+  /**
+   * MOOD-23 / WLD-116 (W2-4): a colonist's mood fell below mood.critical.enterBelow while unlatched (once until it
+   * recovers to resetAtOrAbove). `mood` = the mood after the hourly update. Milestone (kept in the log).
+   */
+  | EventBase<'moodCritical', 'mood', { readonly colonistId: ColonistId; readonly mood: number }>
   /** PWR-xx hourly power events (PowerEventDraft), causeKey 'power'. */
   | DraftEvent<PowerEventDraft, 'power'>
   /** TMP-03 / TMP-32 weather and temperature illness events (TempEventDraft), causeKey 'temp'. */

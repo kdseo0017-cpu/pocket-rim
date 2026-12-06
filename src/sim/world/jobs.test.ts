@@ -8,14 +8,17 @@ import {
   toTilePos,
 } from '../map';
 import type { TilePos } from '../map';
+import { RESEARCH_NODE_IDS } from '../research/types';
+import * as worldModule from './index';
 import {
   buildNav,
   depositToStorage,
+  getColonistActivity,
   getWorkSpeed,
   stepWorld,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { SimCommand, WorldState } from './types';
+import type { ColonistId, Job, ResearchMoodWorldApi, SimCommand, WorldState } from './types';
 import {
   CLEAN,
   HATCH,
@@ -37,9 +40,12 @@ import {
   runUntil,
   step,
   tileOfColonist,
+  withBuildings,
   withBuilt,
   withItem,
   withPriorities,
+  withResearch,
+  withoutWork,
 } from './testHelpers';
 
 describe('WLD-40~44 reservations and job selection', () => {
@@ -452,3 +458,161 @@ describe('WLD-93/94 item kinds, freshness and the shelter storage', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// W2-4 WLD-114 research jobs (RES-20~25). Expected red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('WLD-114 research jobs (W2-4)', () => {
+  const rmApi = worldModule as unknown as ResearchMoodWorldApi;
+  const tph = cfg.world.ticksPerGameHour;
+  const S = cfg.research.speed;
+  const SESSION = cfg.research.job.sessionHours * tph;
+  const ROOT = must(
+    RESEARCH_NODE_IDS.find((id) => cfg.research.nodes[id].prerequisites.length === 0 && !cfg.research.nodes[id].milestoneLocked),
+  );
+  const ROOT2 = must(
+    RESEARCH_NODE_IDS.find(
+      (id) => id !== ROOT && cfg.research.nodes[id].prerequisites.length === 0 && !cfg.research.nodes[id].milestoneLocked,
+    ),
+  );
+  const RESEARCH = cfg.work.research.workType;
+  const benchKey = (id: number): string => `bench:${id}`;
+  const researchJob = (w: WorldState, id: ColonistId = 'c1'): Extract<Job, { kind: 'research' }> | null => {
+    const j = w.jobById[id];
+    return j !== null && j !== undefined && j.kind === 'research' ? j : null;
+  };
+  /** `who` research only (every other column off, everyone else idle); benches south-east of the hatch; ROOT active. */
+  const lab = (who: readonly ColonistId[] = ['c1'], benches = 1): { world: WorldState; benchIds: number[] } => {
+    let w = withoutWork(W0, W0.colonistIds);
+    w = withPriorities(w, { [RESEARCH]: 1 }, who);
+    const specs = [at(3, 2), at(3, 4)].slice(0, benches).map((pos) => ({ kind: 'researchBench' as const, pos }));
+    const b = withBuildings(w, specs);
+    return { world: withResearch(b.world, { activeId: ROOT }), benchIds: b.ids };
+  };
+  const working = (w: WorldState, ids: readonly ColonistId[] = ['c1']): WorldState =>
+    runUntil(w, (x) => ids.every((id) => researchJob(x, id)?.stage === 'work' && (researchJob(x, id)?.sessionTicks ?? 0) >= 1), 900)
+      .world;
+  /** RES-20 RP per tick for `id` at its bench, from config (oracle — conditions from the world query). */
+  const rpPerTick = (w: WorldState, id: ColonistId, benchId: number): number => {
+    const c = must(rmApi.getResearchBenchConditions(w, benchId, cfg));
+    const speed = getWorkSpeed(must(w.skillsById[id]).research, getCapacities(must(w.healthById[id]), cfg.health), WORK_CONFIG);
+    return (
+      (S.baseRpPerHour *
+        speed *
+        (c.dirty ? S.dirtyMultiplier : 1) *
+        (c.dark ? S.darkMultiplier : 1) *
+        (c.temperatureOutOfRange ? S.temperatureMultiplier : 1)) /
+      tph
+    );
+  };
+
+  it('WLD-114 no active research -> no research job; active -> bench:<id> reserved, stage travel, sessionTicks 0', () => {
+    const { world, benchIds } = lab();
+    const id = must(benchIds[0]);
+    const idle = run(withResearch(world, { activeId: null }), 5).world;
+    expect(researchJob(idle)).toBeNull();
+    expect(idle.reservations[benchKey(id)]).toBeUndefined();
+    const r = step(world);
+    expect(r.world.jobById.c1).toEqual({ kind: 'research', reservedKey: benchKey(id), benchId: id, stage: 'travel', sessionTicks: 0 });
+    expect(r.world.reservations[benchKey(id)]).toBe('c1');
+    expectReservationInvariant(r.world);
+  });
+
+  it('WLD-114 one researcher per bench: a second colonist does not take a reserved bench', () => {
+    const { world, benchIds } = lab(['c1', 'c2']);
+    const r = step(world).world;
+    expect(researchJob(r, 'c1')?.benchId).toBe(must(benchIds[0]));
+    expect(researchJob(r, 'c2')).toBeNull();
+  });
+
+  it('WLD-114 work tick: RP/tick = RES-20 rate / tph on the active node, sessionTicks + 1, research XP (RES-25), activity research', () => {
+    const { world, benchIds } = lab();
+    const id = must(benchIds[0]);
+    const w = working(world);
+    // 2단계 보정: getColonistActivity returns { activity, sleepSurface } (WLD-101 contract), not a bare string.
+    expect(getColonistActivity(w, 'c1', cfg)).toEqual({ activity: 'research', sleepSurface: null });
+    const before = w.research.progressById[ROOT] ?? 0;
+    const xpBefore = must(w.skillXpById.c1).research;
+    const next = step(w).world;
+    expect(next.research.progressById[ROOT] ?? 0).toBeCloseTo(before + rpPerTick(w, 'c1', id), 9);
+    expect(must(researchJob(next)).sessionTicks).toBe(must(researchJob(w)).sessionTicks + 1);
+    expect(must(next.skillXpById.c1).research).toBeGreaterThan(xpBefore);
+    expect(next.workedSkillsById.c1).toContain('research');
+  });
+
+  it('WLD-114 the session ends after sessionHours × tph work ticks (reservation released), then the bench is chosen again', () => {
+    const { world, benchIds } = lab();
+    const id = must(benchIds[0]);
+    const w = working(world);
+    const job = must(researchJob(w));
+    const near: WorldState = { ...w, jobById: { ...w.jobById, c1: { ...job, sessionTicks: SESSION - 1 } } };
+    const seen: (number | null)[] = [];
+    let x = near;
+    for (let i = 0; i < 3; i++) {
+      x = step(x).world;
+      seen.push(researchJob(x)?.sessionTicks ?? null);
+      expectReservationInvariant(x);
+    }
+    expect(Math.max(...seen.map((n) => n ?? 0))).toBeLessThanOrEqual(SESSION);
+    expect(seen.some((n) => n === null || n <= 1)).toBe(true); // released and re-chosen from 0
+    expect(researchJob(x)?.benchId ?? id).toBe(id);
+  });
+
+  it('RES-24 / WLD-114 completion: researchCompleted (labor), completed + active cleared, job ended, no new research job', () => {
+    const { world, benchIds } = lab();
+    const id = must(benchIds[0]);
+    const w = working(world);
+    const cost = cfg.research.nodes[ROOT].cost;
+    const ready = withResearch(w, { progressById: { [ROOT]: cost - rpPerTick(w, 'c1', id) / 2 } });
+    const r = step(ready);
+    expect(eventsOf(r.events, 'researchCompleted').map((e) => [e.causeKey, e.payload.nodeId])).toEqual([['labor', ROOT]]);
+    expect(r.world.research).toEqual({ completed: [ROOT], progressById: {}, activeId: null });
+    expect(researchJob(r.world)).toBeNull();
+    expect(r.world.reservations[benchKey(id)]).toBeUndefined();
+    expect(researchJob(run(r.world, 5).world)).toBeNull();
+  });
+
+  it('RES-24 same tick, two researchers: the front one completes; the back one ends with no progress and no XP', () => {
+    const { world, benchIds } = lab(['c1', 'c2'], 2);
+    const w = working(world, ['c1', 'c2']);
+    const b1 = must(researchJob(w, 'c1')).benchId;
+    expect(benchIds).toContain(b1);
+    const cost = cfg.research.nodes[ROOT].cost;
+    const ready = withResearch(w, { progressById: { [ROOT]: cost - rpPerTick(w, 'c1', b1) / 2 } });
+    const xp2 = must(ready.skillXpById.c2).research;
+    const r = step(ready);
+    expect(eventsOf(r.events, 'researchCompleted')).toHaveLength(1);
+    expect(researchJob(r.world, 'c1')).toBeNull();
+    expect(researchJob(r.world, 'c2')).toBeNull();
+    expect(Object.keys(r.world.reservations).filter((k) => k.startsWith('bench:'))).toEqual([]);
+    expect(must(r.world.skillXpById.c2).research).toBe(xp2);
+    expect(r.world.research.progressById).toEqual({});
+  });
+
+  it('RES-12 setActiveResearch(null) cancels every research job; switching keeps the job and accrues to the new node', () => {
+    const { world, benchIds } = lab();
+    const id = must(benchIds[0]);
+    const w = working(world);
+    const switched = step(w, [{ type: 'setActiveResearch', nodeId: ROOT2 }]).world;
+    expect(must(researchJob(switched)).benchId).toBe(id);
+    expect(switched.research.progressById[ROOT2] ?? 0).toBeGreaterThan(0);
+    expect(switched.research.progressById[ROOT]).toBe(w.research.progressById[ROOT]);
+    const cleared = step(switched, [{ type: 'setActiveResearch', nodeId: null }]).world;
+    expect(researchJob(cleared)).toBeNull();
+    expect(cleared.reservations[benchKey(id)]).toBeUndefined();
+    expect(cleared.research.progressById[ROOT2]).toBe(switched.research.progressById[ROOT2]);
+  });
+
+  it('WLD-114 work-tick guard (1B): buildingsById[job.benchId] missing -> cancelJob at once, no RP, no XP', () => {
+    const { world, benchIds } = lab();
+    const id = must(benchIds[0]);
+    const w = working(world);
+    const { [id]: _gone, ...rest } = w.map.buildingsById;
+    const broken: WorldState = { ...w, map: { ...w.map, buildingsById: rest } };
+    const r = step(broken).world;
+    expect(researchJob(r)).toBeNull();
+    expect(r.reservations[benchKey(id)]).toBeUndefined();
+    expect(r.research.progressById[ROOT]).toBe(w.research.progressById[ROOT]);
+    expect(must(r.skillXpById.c1).research).toBe(must(w.skillXpById.c1).research);
+  });
+});

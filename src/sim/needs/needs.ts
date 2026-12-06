@@ -12,12 +12,12 @@ import type {
   EatResult,
   FoodCandidate,
   FoodPolicy,
+  HungerState,
   MalnutritionStage,
   NeedsActivity,
   NeedsApi,
   NeedsConfig,
   NeedsEffects,
-  NeedsMoodReason,
   NeedsRuntimeConfig,
   NeedsSeverities,
   NeedsState,
@@ -241,36 +241,20 @@ export function getNeedsEffects(
   const stageSpec = malnutritionStage === 'none' ? null : config.malnutrition.stages[malnutritionStage];
   const wellFed = isWellFed(needs, tick);
 
-  const moodReasons: NeedsMoodReason[] = [];
-  let mood = 0;
-
-  if (needs.hunger === 0) {
-    moodReasons.push('starving');
-    mood += config.hunger.starvingMood;
-  } else if (needs.hunger < config.hunger.hungryBelow) {
-    moodReasons.push('hungry');
-    mood += config.hunger.hungryMood;
-  }
-
-  if (stageSpec !== null && stageSpec.mood !== 0) {
-    moodReasons.push('malnourished');
-    mood += stageSpec.mood;
-  }
-
-  if (wellFed) {
-    moodReasons.push('wellFed');
-    mood += config.wellFed.mood;
-  }
-
   return {
     malnutritionStage,
     workSpeedPct: stageSpec?.workSpeedPct ?? 0,
     moveSpeedPct: stageSpec?.moveSpeedPct ?? 0,
     wellFed,
     bloodRecoveryMultiplier: wellFed ? config.wellFed.bloodRecoveryMultiplier : 1,
-    mood,
-    moodReasons,
   };
+}
+
+/** NDS-50 hunger condition (W2-4). */
+export function getHungerState(needs: NeedsState, config: NeedsConfig): HungerState {
+  if (needs.hunger === 0) return 'starving';
+  if (needs.hunger < config.hunger.hungryBelow) return 'hungry';
+  return 'normal';
 }
 
 // Contract conformance check (compile-time): every NeedsApi member is exported under the same name.
@@ -288,5 +272,6 @@ const _api: NeedsApi = {
   isWellFed,
   getMalnutritionStage,
   getNeedsEffects,
+  getHungerState,
 };
 void _api;

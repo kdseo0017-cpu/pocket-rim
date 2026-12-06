@@ -7,6 +7,8 @@ import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
 import { formatTemplate } from '../hudModel';
 import { rosterBadge } from '../needsFood';
+import { rosterMoodBand } from '../researchMood';
+import type { MoodBand } from '../../sim/mood/types';
 import type { RosterBadge } from '../types';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
@@ -18,6 +20,7 @@ function RosterPortrait(props: {
   readonly following: boolean;
   readonly life: string;
   readonly badge: RosterBadge;
+  readonly moodBand: MoodBand | null;
   readonly view: ViewConfig;
   readonly onTap: (id: ColonistId) => void;
   readonly onDoubleTap: (id: ColonistId) => void;
@@ -36,7 +39,10 @@ function RosterPortrait(props: {
       : props.badge.kind === 'temp'
         ? KO.illnesses[props.badge.illness]
         : KO.rosterBadges[props.badge.kind];
-  const tipText = badgeText === null ? label : `${label} · ${badgeText}`;
+  const tipText =
+    badgeText === null ? label : `${label} · ${badgeText}`;
+  const moodText = props.moodBand === null ? null : `${KO.moodBlock.mood} ${KO.moodBands[props.moodBand]}`;
+  const fullTipText = moodText === null ? tipText : `${tipText} · ${moodText}`;
   const badgeIcon = props.badge === null ? null : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
   const badgeClass = props.badge === null ? '' : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
   const lifeClass = props.life === 'dead' ? ' life-dead' : props.life === 'incapacitated' ? ' life-incapacitated' : '';
@@ -60,13 +66,16 @@ function RosterPortrait(props: {
       style={{ color: PALETTE.colonist[props.index % PALETTE.colonist.length] }}
       {...handlers}
     >
+      {props.moodBand !== null ? (
+        <span className={`roster-mood-ring mood-${props.moodBand}`} data-mood-band={props.moodBand} aria-hidden="true" />
+      ) : null}
       <Icon id="colonist" size={28} />
       {badgeIcon !== null ? (
         <span className={`roster-badge ${badgeClass}`} aria-hidden="true">
           <Icon id={badgeIcon} size={12} />
         </span>
       ) : null}
-      {showTip ? <Tooltip text={tipText} anchor="bottom" /> : null}
+      {showTip ? <Tooltip text={fullTipText} anchor="bottom" /> : null}
     </button>
   );
 }
@@ -92,6 +101,7 @@ export function Roster(props: {
           following={props.followId === id}
           life={props.world.lifeById[id] ?? 'active'}
           badge={rosterBadge(props.world, id, props.config, props.view)}
+          moodBand={rosterMoodBand(props.world, id, props.config)}
           view={props.view}
           onTap={props.onTap}
           onDoubleTap={props.onDoubleTap}

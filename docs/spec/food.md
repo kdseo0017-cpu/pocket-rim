@@ -69,7 +69,7 @@
   - 출처: `OQ-123`, 디렉터 W2-2 지시, GDD 조각 ①·③(보존식 베리 불가) · 상태: 구현 (`foodConfig.recipes`)
 - **`FOOD-31` 조리 건물** — `FoodConfig.stoves` 표에 있는 건물만 조리한다(`ARCH-18`). W2-2 = 전기 화로(`electricStove`, 레시피 3종, 지시 최대 `[T 10]`개). 조리 가능 조건: **전력 공급 중 AND 고장 아님 AND 활성**(`WLD-109`).
   - 출처: 디렉터 W2-2 지시(전기 화로), `해석(W2-2)`(전력 필수) · 상태: 구현
-- **`FOOD-32` 조리 지시 3모드** — `doX`(N개 만들기: `done < target`이면 활성), `doUntilX`(N개 유지: 재고 `< target`이면 활성, 재고 = 창고 + 바닥 묶음), `forever`(항상 활성, `target = 0`). 유효성: 화로의 레시피 목록에 있음 AND 목표 정수 `1..maxTarget [T 99]`(forever는 0). 화로는 목록의 **첫 활성 지시** 중 재료가 있는 것을 조리한다.
+- **`FOOD-32` 조리 지시 3모드** — `doX`(N개 만들기: `done < target`이면 활성), `doUntilX`(N개 유지: 재고 `< target`이면 활성, 재고 = 창고 + 바닥 묶음), `forever`(항상 활성, `target = 0`). 유효성: 화로의 레시피 목록에 있음 AND 목표 정수 `1..maxTarget [T 99]`(forever는 0). 화로는 목록의 **첫 활성 지시** 중 재료가 있는 것을 조리한다. **W2-4 `1B` (`OQ-127` 확정):** 지시 명령은 `addBill`·`setBillTarget`·`removeBill`에 `setBillMode`(모드·목표 함께 교체, `done` 유지, 유효성 = 이 규칙의 `isValidBill`)·`moveBill`(같은 화로 목록 안 순서 이동, `toIndex`는 `0 .. length − 1` 클램프 — 순서 = 조리 우선순위)을 더한다. 거부 순서 `unknownBuilding` → `unknownBill` → `invalidBill`, Save 불변([`world.md`](world.md) `WLD-12`, [`research.md`](research.md) `RES-41`).
   - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`isBillActive`, `isValidBill`)
 - **`FOOD-33` 재료 선택** — `chooseIngredients(recipe, candidates)`: 허용 재료 중 **신선도 낮은 순(`null` 뒤) → 거리 → 인덱스**. 간편식 = 1개, 일반식 = 종류별 1개씩(한 종류라도 없으면 `null`), 보존식 = 서로 다른 2종(종류별 대표 묶음끼리 같은 정렬로 상위 2종). 부족하면 `null`.
   - 출처: `OQ-123`, `해석(W2-2)`(정렬) · 상태: 구현 (`chooseIngredients`)

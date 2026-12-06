@@ -39,7 +39,15 @@ import {
 import { AI_CONFIG } from '../data/aiConfig';
 import { WORK_CONFIG } from '../data/workConfig';
 import { OCCUPATION_BUCKET_IDS, SCHEDULE_PRESET_IDS, SCHEDULE_SLOTS, SKILL_IDS, SKILL_TALENTS } from '../sim/ai/types';
-import { COLONY_HUB_TEXT_KEYS } from './i18n/types';
+import { COLONY_HUB_TEXT_KEYS, MOOD_BLOCK_TEXT_KEYS, PRODUCTION_TAB_TEXT_KEYS, RESEARCH_TAB_TEXT_KEYS } from './i18n/types';
+import { MOOD_BANDS, MOOD_FACTOR_IDS } from '../sim/mood/types';
+import {
+  RESEARCH_GROUP_IDS,
+  RESEARCH_NODE_IDS,
+  RESEARCH_NODE_STATUSES,
+  RESEARCH_UPCOMING_UNLOCK_KEYS,
+} from '../sim/research/types';
+import { PRODUCTION_PAGE_IDS, RESEARCH_PAGE_IDS } from './types';
 import type { IconId } from './types';
 
 /** Every key the runtime can look up (unions spelled out so a missing entry fails here, not on screen). */
@@ -66,6 +74,11 @@ const COMMAND_REJECT_REASONS = [
   'invalidWorkType',
   'invalidPriority',
   'invalidSchedulePreset',
+  // W2-4 RES-12/13 (setActiveResearch / debugCompleteResearch)
+  'unknownResearch',
+  'alreadyResearched',
+  'lockedByMilestone',
+  'prerequisitesMissing',
 ] as const;
 const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
@@ -77,6 +90,8 @@ const BUILDING_REJECT_REASONS = [
   'blueprintExists',
   'maxPerBase',
   'embedSideBlocked',
+  // W2-4 WLD-115 (world command guard, not a map reason)
+  'researchLocked',
 ] as const;
 const ROOM_STATUSES = ['ok', 'warn', 'danger'] as const;
 const EVENT_KINDS = [
@@ -114,6 +129,9 @@ const EVENT_KINDS = [
   'mealCooked',
   'cookingFailed',
   'foodSpoiled',
+  // W2-4 RES-24 / MOOD-23
+  'researchCompleted',
+  'moodCritical',
 ] as const;
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,
@@ -364,8 +382,8 @@ describe('W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17): complete, labels 
     expectLabelTips(KO.schedulePresets, SCHEDULE_PRESET_IDS);
   });
 
-  it('AI-40 hub labels: 정착민 · 물자 · 시스템 / 개인 · 작업 · 일과 / 재고', () => {
-    expect(HUB_TAB_IDS.map((t) => KO.hub.tabs[t].label)).toEqual(['정착민', '물자', '시스템']);
+  it('AI-40 hub labels: 정착민 · 연구 · 생산 · 물자 · 시스템 (W2-4) / 개인 · 작업 · 일과 / 재고', () => {
+    expect(HUB_TAB_IDS.map((t) => KO.hub.tabs[t].label)).toEqual(['정착민', '연구', '생산', '물자', '시스템']);
     expect(COLONISTS_PAGE_IDS.map((p) => KO.hub.colonistsPages[p].label)).toEqual(['개인', '작업', '일과']);
     expect(STOCK_PAGE_IDS.map((p) => KO.hub.stockPages[p].label)).toEqual(['재고']);
   });
@@ -399,5 +417,60 @@ describe('W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17): complete, labels 
     expectStrings(KO.colonyHub, COLONY_HUB_TEXT_KEYS);
     expect(KO.templates.dayClock).toContain('{day}');
     expect(KO.templates.dayClock).toContain('{clock}');
+  });
+});
+
+describe('W2-4 catalog (RES-30/32/40/41, MOOD-40/41, ARCH-17): complete, labels <= 4 characters', () => {
+  it('RES-30 / RES-40 hub pages: label + tip, 연구 / 지시', () => {
+    expectLabelTips(KO.hub.researchPages, RESEARCH_PAGE_IDS);
+    expectLabelTips(KO.hub.productionPages, PRODUCTION_PAGE_IDS);
+    expect(RESEARCH_PAGE_IDS.map((p) => KO.hub.researchPages[p].label)).toEqual(['연구']);
+    expect(PRODUCTION_PAGE_IDS.map((p) => KO.hub.productionPages[p].label)).toEqual(['지시']);
+  });
+
+  it('RES-01 / RES-05 / RES-30 node names, groups, status badges, upcoming unlocks cover every key', () => {
+    expectStrings(KO.researchNodes, RESEARCH_NODE_IDS);
+    expectStrings(KO.researchGroups, RESEARCH_GROUP_IDS);
+    expectLabelTips(KO.researchStatuses, RESEARCH_NODE_STATUSES);
+    expectStrings(KO.researchUnlocks, RESEARCH_UPCOMING_UNLOCK_KEYS);
+    expectStrings(KO.researchTab, RESEARCH_TAB_TEXT_KEYS);
+    expectStrings(KO.productionTab, PRODUCTION_TAB_TEXT_KEYS);
+  });
+
+  it('RES-30 group names 입문 · 전력 · 3주차 대비; status badges 완료 · 진행중 · 연구가능 · 선행미달 · 4주차', () => {
+    expect(RESEARCH_GROUP_IDS.map((g) => KO.researchGroups[g])).toEqual(['입문', '전력', '3주차 대비']);
+    expect(RESEARCH_NODE_STATUSES.map((s) => KO.researchStatuses[s].label)).toEqual([
+      '완료',
+      '진행중',
+      '연구가능',
+      '선행미달',
+      '4주차',
+    ]);
+  });
+
+  it('RES-30 / RES-32 / RES-40 templates and empty states', () => {
+    expect(KO.researchTab.weekPlanned).toContain('{week}');
+    expect(KO.researchTab.needsResearch).toContain('{node}');
+    expect(KO.researchTab.chooseResearch).toBe('연구를 골라 주세요');
+    expect(KO.researchTab.noBench).toBe('연구대 없음');
+    expect(KO.researchTab.noResearcher).toBe('연구 담당 없음');
+    expect(KO.productionTab.noFacility).toBe('생산 설비가 없어요');
+  });
+
+  it('MOOD-41 factor chips (label <= 4 + tip), band names, mood block texts', () => {
+    expectLabelTips(KO.moodFactors, MOOD_FACTOR_IDS);
+    expectStrings(KO.moodBands, MOOD_BANDS);
+    expectStrings(KO.moodBlock, MOOD_BLOCK_TEXT_KEYS);
+    expect(KO.moodBlock.nothingSpecial).toBe('특별한 일 없음');
+    expect(KO.moodBlock.hoursLeft).toContain('{h}');
+  });
+
+  it('W2-4 event toasts and reject reasons have texts', () => {
+    expect(nonEmpty(KO.events.researchCompleted)).toBe(true);
+    expect(nonEmpty(KO.events.moodCritical)).toBe(true);
+    for (const r of ['unknownResearch', 'alreadyResearched', 'lockedByMilestone', 'prerequisitesMissing'] as const) {
+      expect(nonEmpty(KO.commandRejected[r]), r).toBe(true);
+    }
+    expect(nonEmpty(KO.buildingRejected.researchLocked)).toBe(true);
   });
 });

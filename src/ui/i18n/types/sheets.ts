@@ -184,3 +184,38 @@ export const COLONY_HUB_TEXT_KEYS: readonly ColonyHubTextKey[] = [
   'ground',
   'freshness',
 ];
+
+// ---------------------------------------------------------------------------
+// W2-4 research tab (RES-30/32), production tab (RES-40/41), mood block (MOOD-41)
+// ---------------------------------------------------------------------------
+
+/** RES-30 / RES-32 research tab and catalog-lock texts. Templates: weekPlanned {week}, needsResearch {node}. */
+export type ResearchTabTextKey =
+  | 'chooseResearch'
+  | 'stop'
+  | 'noBench'
+  | 'noResearcher'
+  | 'switchKeepsProgress'
+  | 'unlocks'
+  | 'weekPlanned'
+  | 'prerequisites'
+  | 'needsResearch';
+export const RESEARCH_TAB_TEXT_KEYS: readonly ResearchTabTextKey[] = [
+  'chooseResearch',
+  'stop',
+  'noBench',
+  'noResearcher',
+  'switchKeepsProgress',
+  'unlocks',
+  'weekPlanned',
+  'prerequisites',
+  'needsResearch',
+];
+
+/** RES-40 / RES-41 production tab texts. */
+export type ProductionTabTextKey = 'noFacility' | 'addBill' | 'moveUp' | 'moveDown' | 'order';
+export const PRODUCTION_TAB_TEXT_KEYS: readonly ProductionTabTextKey[] = ['noFacility', 'addBill', 'moveUp', 'moveDown', 'order'];
+
+/** MOOD-41 mood block texts (colonist sheet + 정착민 › 개인). Template: hoursLeft {h}. */
+export type MoodBlockTextKey = 'mood' | 'target' | 'nothingSpecial' | 'critical' | 'hoursLeft';
+export const MOOD_BLOCK_TEXT_KEYS: readonly MoodBlockTextKey[] = ['mood', 'target', 'nothingSpecial', 'critical', 'hoursLeft'];

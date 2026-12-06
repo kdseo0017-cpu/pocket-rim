@@ -5,7 +5,7 @@ import { NEEDS_CONFIG } from '../../data/needsConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
 import type { FoodItemId } from '../items/types';
 import * as needsModule from './index';
-import { ACTIVITY_TIERS, FOOD_POLICIES, MALNUTRITION_STAGES, NEEDS_ACTIVITIES } from './types';
+import { ACTIVITY_TIERS, FOOD_POLICIES, HUNGER_STATES, MALNUTRITION_STAGES, NEEDS_ACTIVITIES } from './types';
 import type {
   ActivityTier,
   FoodCandidate,
@@ -38,6 +38,7 @@ const NEEDS_API_FUNCTIONS: readonly (keyof NeedsApi)[] = [
   'isWellFed',
   'getMalnutritionStage',
   'getNeedsEffects',
+  'getHungerState',
 ];
 
 const FULL: NeedsState = { hunger: 100, rest: 100, recreation: 100, wellFedUntilTick: null, lastMealStartTick: null };
@@ -98,8 +99,9 @@ describe('NDS config spec values', () => {
     expect(100 / cfg.hunger.hoursToEmpty).toBe(6.25);
     expect(cfg.hunger.tierMultiplier).toEqual({ sleep: 0.45, rest: 0.7, light: 1, heavy: 1.35 });
     expect(cfg.hunger.hungryBelow).toBe(15);
-    expect(cfg.hunger.hungryMood).toBe(-4);
-    expect(cfg.hunger.starvingMood).toBe(-10);
+    // W2-4 1B (NDS-50): the mood values moved to moodConfig.factors (single source, MOOD config spec).
+    expect('hungryMood' in cfg.hunger).toBe(false);
+    expect('starvingMood' in cfg.hunger).toBe(false);
     expect(cfg.nutrition).toEqual({ rice: 30, sweetPotato: 30, wildBerry: 30, simpleMeal: 80, fineMeal: 80, preservedMeal: 80 });
     expect(cfg.policies.feast.startAtOrBelow).toBe(55);
     expect(cfg.policies.standard.startAtOrBelow).toBe(25);
@@ -114,7 +116,6 @@ describe('NDS config spec values', () => {
       durationHours: 14,
       minOverflow: 15,
       categories: ['cookedMeal'],
-      mood: 5,
       bloodRecoveryMultiplier: 1.25,
       restBurnMultiplier: 0.9,
     });
@@ -122,9 +123,9 @@ describe('NDS config spec values', () => {
     expect(cfg.malnutrition.hoursToRecover).toBe(120);
     expect(cfg.malnutrition.recoveryBurnMultiplier).toBe(1.25);
     expect(cfg.malnutrition.stages).toEqual({
-      mild: { from: 0.15, workSpeedPct: -10, moveSpeedPct: -10, mood: 0 },
-      severe: { from: 0.4, workSpeedPct: -25, moveSpeedPct: -25, mood: -8 },
-      critical: { from: 0.7, workSpeedPct: -50, moveSpeedPct: -50, mood: -8 },
+      mild: { from: 0.15, workSpeedPct: -10, moveSpeedPct: -10 },
+      severe: { from: 0.4, workSpeedPct: -25, moveSpeedPct: -25 },
+      critical: { from: 0.7, workSpeedPct: -50, moveSpeedPct: -50 },
     });
     expect(cfg.rest.hoursToEmpty).toBe(20);
     expect(cfg.rest.bedHoursToFull).toBe(8);
@@ -525,7 +526,7 @@ describe('NDS-21/23 food choice', () => {
 });
 
 describe('NDS-42/50 derived effects', () => {
-  it('stage modifiers, hungry / starving (exclusive), malnourished, well-fed (mood sum)', () => {
+  it('stage modifiers and the well-fed blood multiplier; no mood fields (W2-4 1B: MOOD-10 owns the values)', () => {
     const severe = cfg.malnutrition.stages.severe;
     const e = api.getNeedsEffects(
       needs({ hunger: 10, wellFedUntilTick: 100 }),
@@ -533,28 +534,36 @@ describe('NDS-42/50 derived effects', () => {
       50,
       cfg,
     );
-    expect(e.malnutritionStage).toBe('severe');
-    expect(e.workSpeedPct).toBe(severe.workSpeedPct);
-    expect(e.moveSpeedPct).toBe(severe.moveSpeedPct);
-    expect(e.wellFed).toBe(true);
-    expect(e.bloodRecoveryMultiplier).toBe(cfg.wellFed.bloodRecoveryMultiplier);
-    expect(e.moodReasons).toEqual(['hungry', 'malnourished', 'wellFed']);
-    expect(e.mood).toBe(cfg.hunger.hungryMood + severe.mood + cfg.wellFed.mood);
+    expect(e).toEqual({
+      malnutritionStage: 'severe',
+      workSpeedPct: severe.workSpeedPct,
+      moveSpeedPct: severe.moveSpeedPct,
+      wellFed: true,
+      bloodRecoveryMultiplier: cfg.wellFed.bloodRecoveryMultiplier,
+    });
+    expect('mood' in e).toBe(false);
+    expect('moodReasons' in e).toBe(false);
 
     const starving = api.getNeedsEffects(needs({ hunger: 0 }), NONE, 0, cfg);
-    expect(starving.moodReasons).toEqual(['starving']);
-    expect(starving.mood).toBe(cfg.hunger.starvingMood);
     expect(starving.bloodRecoveryMultiplier).toBe(1);
+    expect(starving.malnutritionStage).toBe('none');
+    expect(starving.workSpeedPct).toBe(0);
 
-    const fine = api.getNeedsEffects(needs({ hunger: cfg.hunger.hungryBelow }), NONE, 0, cfg);
-    expect(fine.moodReasons).toEqual([]);
-    expect(fine.mood).toBe(0);
-    expect(fine.workSpeedPct).toBe(0);
-    expect(fine.malnutritionStage).toBe('none');
-
-    // mild: speed penalty, no mood reason (its mood is 0).
     const mild = api.getNeedsEffects(FULL, { malnutrition: cfg.malnutrition.stages.mild.from, exhaustion: 0 }, 0, cfg);
     expect(mild.workSpeedPct).toBe(cfg.malnutrition.stages.mild.workSpeedPct);
-    expect(mild.moodReasons).toEqual([]);
+    expect(mild.malnutritionStage).toBe('mild');
+  });
+
+  it('NDS-50 (W2-4 1B) getHungerState: starving at 0, hungry strictly below hungryBelow, normal from hungryBelow', () => {
+    const below = cfg.hunger.hungryBelow;
+    expect(HUNGER_STATES).toEqual(['normal', 'hungry', 'starving']);
+    expect(api.getHungerState(needs({ hunger: 0 }), cfg)).toBe('starving');
+    expect(api.getHungerState(needs({ hunger: 0.001 }), cfg)).toBe('hungry');
+    expect(api.getHungerState(needs({ hunger: below - 0.001 }), cfg)).toBe('hungry');
+    expect(api.getHungerState(needs({ hunger: below }), cfg)).toBe('normal');
+    expect(api.getHungerState(FULL, cfg)).toBe('normal');
+    // Input-only: rest / buff / last meal never change the answer.
+    expect(api.getHungerState(needs({ hunger: 0, rest: 0, wellFedUntilTick: 10, lastMealStartTick: 3 }), cfg)).toBe('starving');
   });
 });
+

@@ -12,6 +12,7 @@ import {
   applyBuildingCommand,
   applyDebugSetWeather,
   applyFoodPolicyCommand,
+  applyResearchCommand,
   applySchedulePresetCommand,
   applyWorkPriorityCommand,
   applyZoneSettingsCommand,
@@ -65,6 +66,8 @@ export function applyCommands(
       case 'addBill':
       case 'setBillTarget':
       case 'removeBill':
+      case 'setBillMode':
+      case 'moveBill':
         result = applyBillCommand(result, command, config, events);
         break;
       case 'designateHarvest':
@@ -86,6 +89,10 @@ export function applyCommands(
         break;
       case 'setSchedulePreset':
         result = applySchedulePresetCommand(result, command, events);
+        break;
+      case 'setActiveResearch':
+      case 'debugCompleteResearch':
+        result = applyResearchCommand(result, command, config, events);
         break;
       case 'setSpeed':
         if (config.world.speedOptions.includes(command.speed)) {

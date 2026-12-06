@@ -111,6 +111,8 @@ export function getColonistActivity(
     case 'sleep':
     case 'move':
       return { activity: 'idle', sleepSurface: null };
+    case 'research':
+      return { activity: 'research', sleepSurface: null };
   }
 }
 
@@ -140,6 +142,8 @@ export interface EatPlan {
   readonly itemKind: FoodItemId;
   readonly source: SupplySource;
   readonly goalTile: TileIndex;
+  /** WLD-113 (W2-4): the unclaimed units at `source` when the plan is chosen. */
+  readonly available: number;
 }
 
 /**
@@ -174,7 +178,12 @@ export function getEatPlan(
         freshness,
         distance: tileDistance(world.map.width, start, choice.tile),
       });
-      plans.push({ itemKind: kind as FoodItemId, source: choice.source, goalTile: choice.tile });
+      plans.push({
+        itemKind: kind as FoodItemId,
+        source: choice.source,
+        goalTile: choice.tile,
+        available: choice.available,
+      });
     }
   }
 

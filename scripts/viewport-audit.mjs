@@ -17,7 +17,9 @@
  * lens / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
  * W2-2 [구역 ▸] tools + zone selection / stockpile and growing zone sheets (half, full) / command / W2-3 hub 정착민 › 개인 ·
  * 작업 · 일과 / 물자 › 재고 / hub save page / hub
- * developer page):
+ * developer page / W2-4 locked catalog tile tooltip (RES-32) / hub 연구 (fresh, a selected node) · 생산 (empty state, then a
+ * built electric stove card with two bills — RES-40/41) / the colonist sheet and 정착민 › 개인 carry the mood block (MOOD-41)
+ * and the roster the mood ring (MOOD-40)):
  *   1) smallest field HUD touch target ([data-hud-button]) — its hit box (the button element, not the drawn icon /
  *      frame; ARCH-15 / UX-03 / UX-16) must be >= 44x44 px; roster portraits (inside .hud-roster) may narrow to
  *      >= 36 px wide x 44 px tall for the dense 8-colonist roster (2026-12-02 decision 12)
@@ -142,8 +144,13 @@ function measure(args) {
     })
     .join('');
 
-  // 4) overflow inside the field HUD and opened sheets; HUD boxes leaving the viewport.
+  // 4) overflow inside the field HUD and opened sheets; HUD boxes leaving the viewport. An open tooltip is an overlay,
+  // not text overflow: it is hidden while measuring so the box that anchors it (W2-4 locked catalog tile) is judged
+  // on its own content.
   const overflow = [];
+  const openTips = [...document.querySelectorAll('.tooltip')].filter((t) => t instanceof HTMLElement);
+  const tipDisplay = openTips.map((t) => t.style.display);
+  for (const t of openTips) t.style.display = 'none';
   for (const root of [...groups, ...sheets]) {
     for (const el of [root, ...root.querySelectorAll('*')]) {
       if (!(el instanceof HTMLElement) || !visible(el)) continue;
@@ -157,6 +164,9 @@ function measure(args) {
         overflow.push({ el: el.className || el.tagName, axis: 'y', text: el.innerText?.slice(0, 30) });
     }
   }
+  openTips.forEach((t, i) => {
+    t.style.display = tipDisplay[i] ?? '';
+  });
   for (const g of groups) {
     const r = g.getBoundingClientRect();
     if (r.left < -0.5 || r.top < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5)
@@ -486,12 +496,17 @@ async function measureStates(browser, vp, insets, scale) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
   }
-  // W2-1 facility catalog half-sheet (UX-07) and a cooler placement with [회전] + embedded sides.
+  // W2-1 facility catalog half-sheet (UX-07) and a facility placement with [회전].
   await page.locator(SEL.facility).click();
   await page.waitForSelector(SEL.facilitySheet);
   await page.waitForTimeout(250);
   await snap('facility-catalog', true);
-  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="cooler"]`).click();
+  // W2-4 RES-32: on a fresh game the climate facilities are research-locked; a tap only shows the tooltip (forced:
+  // the locked tile is aria-disabled). The placement below uses the always-unlocked bed (rotatable, 생활/온도).
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="cooler"]`).click({ force: true });
+  await page.waitForTimeout(200);
+  await snap('facility-catalog-locked', true);
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="bed"]`).click();
   await page.waitForTimeout(200);
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.waitForTimeout(250);
@@ -550,6 +565,16 @@ async function measureStates(browser, vp, insets, scale) {
     await page.waitForTimeout(300);
     await snap(`hub-${hubPage}`, false);
   }
+  // W2-4 RES-30 / RES-40: 연구 (fresh, then the first available node selected) and 생산 (empty state).
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="research"]`).click();
+  await page.waitForTimeout(300);
+  await snap('hub-research', false);
+  await page.locator(`${SEL.hubSheet} [data-research-node][data-status="available"]`).first().click();
+  await page.waitForTimeout(300);
+  await snap('hub-research-active', false);
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="production"]`).click();
+  await page.waitForTimeout(300);
+  await snap('hub-production-empty', false);
   await page.locator(`${SEL.hubSheet} [data-hub-tab="stock"]`).click();
   await page.waitForTimeout(300);
   await snap('hub-inventory', false);
@@ -562,10 +587,86 @@ async function measureStates(browser, vp, insets, scale) {
     await page.waitForTimeout(300);
     await snap('hub-developer', false);
   }
+  const production = await productionScenario(page, box);
+  if (production.built) await snap('hub-production', false);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   await context.close();
-  return { states, objectSheet: obj, zones };
+  return { states, objectSheet: obj, zones, production };
+}
+
+/**
+ * W2-4 RES-40 / RES-41: 개발자 › 자원 추가 (steel, parts) + 연구 완료 (electricCooking) -> place an electric stove (catalog,
+ * map centre, [확정]) ->
+ * skip game days on the developer page until the colonists finish it -> 생산 card; adds two bills so the card shows the
+ * order numbers, mode chips and ▲ / ▼. Starts and ends with the hub open (developer page / 생산 tab).
+ */
+async function productionScenario(page, box) {
+  const out = { unlocked: false, placed: false, built: false, bills: 0, moveButtons: 0, pass: false };
+  const complete = page.locator(`${SEL.hubSheet} [data-debug="completeResearch"]`);
+  if ((await complete.count()) === 0) return out;
+  // The stove costs steel and parts the starting stock may lack: 개발자 › 자원 추가 (RESOURCE_IDS order: wood, stone,
+  // steel, parts) adds both before the placement.
+  const addRow = page.locator(`${SEL.hubSheet} .sheet-row`, { has: page.getByRole('button', { name: /\+\d+$/ }) });
+  for (const index of [2, 3]) {
+    await addRow.getByRole('button').nth(index).click();
+    await page.waitForTimeout(100);
+  }
+  await page
+    .locator(`${SEL.hubSheet} section`, { has: page.locator('[data-debug="completeResearch"]') })
+    .locator('select')
+    .selectOption('electricCooking');
+  await complete.click();
+  await page.waitForTimeout(200);
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="production"]`).click();
+  await page.waitForTimeout(200);
+  out.unlocked = (await count(page, `${SEL.hubSheet} [data-production-empty] span`)) === 1;
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await page.locator(SEL.build).click();
+  await page.waitForTimeout(200);
+  await page.locator(SEL.facility).click();
+  await page.waitForSelector(SEL.facilitySheet);
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="electricStove"]`).click();
+  await page.waitForTimeout(200);
+  for (const [fx, fy] of [[0.5, 0.5], [0.56, 0.44], [0.62, 0.5], [0.5, 0.36]]) {
+    await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+    await page.waitForTimeout(200);
+    if (await confirmIfValid(page)) {
+      out.placed = true;
+      break;
+    }
+  }
+  await toViewState(page);
+  if (!out.placed) return out;
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.waitForTimeout(150);
+  await page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`).click();
+  await page.waitForTimeout(150);
+  const skipRow = page.locator(`${SEL.hubSheet} .sheet-row`, { has: page.getByRole('button', { name: /^\+6/ }) });
+  for (let day = 0; day < 4 && !out.built; day++) {
+    await skipRow.getByRole('button').last().click();
+    await page.waitForTimeout(400);
+    await page.locator(`${SEL.hubSheet} [data-hub-tab="production"]`).click();
+    await page.waitForTimeout(200);
+    out.built = (await count(page, `${SEL.hubSheet} [data-production-card]`)) > 0;
+    if (!out.built) {
+      await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+      await page.waitForTimeout(150);
+    }
+  }
+  if (!out.built) return out;
+  const addBill = page.locator(`${SEL.hubSheet} [data-production-card] [data-sheet-verb="addBill"]`).first();
+  for (let i = 0; i < 2; i++) {
+    await addBill.click();
+    await page.waitForTimeout(200);
+  }
+  out.bills = await count(page, `${SEL.hubSheet} [data-production-card] .bill-row`);
+  out.moveButtons = await count(page, `${SEL.hubSheet} [data-production-card] [data-bill-move]`);
+  out.pass = out.unlocked && out.placed && out.built && out.bills === 2 && out.moveButtons === 2;
+  return out;
 }
 
 function judge(s) {
@@ -754,7 +855,18 @@ async function interactionChecks(browser, vp) {
   await page.locator(SEL.facility).click();
   await page.waitForTimeout(250);
   const catalogOpen = (await count(page, SEL.facilitySheet)) > 0;
-  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="heater"]`).click();
+  // W2-4 RES-32: a locked tile (heater, climateControl not researched) keeps the catalog open, selects no facility
+  // (no [회전]) and shows its tooltip; the always-unlocked bed (생활/온도) then runs the W2-1 flow.
+  const lockedTile = page.locator(`${SEL.facilitySheet} .facility-tile[data-building="heater"]`);
+  const lockedMarked = (await lockedTile.getAttribute('data-locked')) === 'true';
+  await lockedTile.click({ force: true });
+  await page.waitForTimeout(200);
+  const lockedTap =
+    lockedMarked &&
+    (await count(page, SEL.facilitySheet)) > 0 &&
+    (await count(page, SEL.rotate)) === 0 &&
+    (await count(page, `${SEL.facilitySheet} .facility-tile[data-building="heater"] .tooltip`)) === 1;
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="bed"]`).click();
   await page.waitForTimeout(200);
   const catalogClosed = (await count(page, SEL.facilitySheet)) === 0;
   const fbox = await canvasBox(page);
@@ -771,7 +883,14 @@ async function interactionChecks(browser, vp) {
   if (autoTempLens) await page.locator(SEL.lensTemp).click();
   else await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
-  out.facilityFlow = { catalogOpen, catalogClosed, rotateShown, autoTempLens, pass: catalogOpen && catalogClosed && rotateShown && autoTempLens };
+  out.facilityFlow = {
+    catalogOpen,
+    lockedTap,
+    catalogClosed,
+    rotateShown,
+    autoTempLens,
+    pass: catalogOpen && lockedTap && catalogClosed && rotateShown && autoTempLens,
+  };
 
   // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 (replaces the W2-2 zone-lens toggle) and
   // leaves the zone lens off; ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
@@ -921,6 +1040,63 @@ async function interactionChecks(browser, vp) {
     pass: runningBefore && pausedInHub && rememberedStock && hubClosed && runningAfter && rememberedPage && escClosedHub,
   };
 
+  // W2-4 MOOD-40 / RES-30 / RES-40: every living portrait carries a mood ring; 연구 is a single page (no sub-tab
+  // buttons, close kept); tapping an available node makes it active and shows [중단], [중단] clears it, a locked node
+  // only shows its tooltip; 생산 shows the empty state on a fresh game.
+  const portraitCount = await count(page, SEL.portraits);
+  const ringCount = await count(page, `${SEL.portraits} .roster-mood-ring`);
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="research"]`).click();
+  await page.waitForTimeout(200);
+  const singlePage =
+    (await count(page, `${SEL.hubSheet} [data-hub-page]`)) === 0 && (await count(page, `${SEL.hubSheet} [data-hub-close]`)) === 1;
+  const stopBefore = await count(page, `${SEL.hubSheet} [data-research-stop]`);
+  const available = page.locator(`${SEL.hubSheet} [data-research-node][data-status="available"]`).first();
+  const nodeId = await available.getAttribute('data-research-node');
+  await available.click();
+  await page.waitForTimeout(250);
+  const selected =
+    (await page.locator(`${SEL.hubSheet} [data-research-node="${nodeId}"]`).getAttribute('data-status')) === 'active' &&
+    (await count(page, `${SEL.hubSheet} [data-research-stop]`)) === 1;
+  await page.locator(`${SEL.hubSheet} [data-research-stop]`).click();
+  await page.waitForTimeout(250);
+  const stopped =
+    (await count(page, `${SEL.hubSheet} [data-research-node][data-status="active"]`)) === 0 &&
+    (await count(page, `${SEL.hubSheet} [data-research-stop]`)) === 0;
+  const locked = page.locator(`${SEL.hubSheet} [data-research-node][data-status="prerequisitesMissing"]`).first();
+  const lockedId = await locked.getAttribute('data-research-node');
+  await locked.click({ force: true });
+  await page.waitForTimeout(200);
+  const lockedTip =
+    (await page.locator(`${SEL.hubSheet} [data-research-node="${lockedId}"]`).getAttribute('data-status')) ===
+      'prerequisitesMissing' && (await count(page, `${SEL.hubSheet} [data-research-node="${lockedId}"] .tooltip`)) === 1;
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="production"]`).click();
+  await page.waitForTimeout(200);
+  const productionEmpty =
+    (await count(page, `${SEL.hubSheet} [data-production-empty]`)) === 1 && (await count(page, `${SEL.hubSheet} [data-hub-page]`)) === 0;
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  out.researchMood = {
+    portraitCount,
+    ringCount,
+    singlePage,
+    stopBefore,
+    selected,
+    stopped,
+    lockedTip,
+    productionEmpty,
+    pass:
+      portraitCount > 0 &&
+      ringCount === portraitCount &&
+      singlePage &&
+      stopBefore === 0 &&
+      selected &&
+      stopped &&
+      lockedTip &&
+      productionEmpty,
+  };
+
   // Roster: tap opens the colonist sheet, re-tap closes it; double tap marks the portrait followed.
   const portrait = page.locator(SEL.portraits).first();
   await portrait.click();
@@ -1001,6 +1177,7 @@ async function interactionChecks(browser, vp) {
     out.zoneTray,
     out.speedGear,
     out.hub,
+    out.researchMood,
     out.roster,
     out.rightClickDeselect,
     out.sheetCloseStopsFollow,
@@ -1034,15 +1211,18 @@ const report = [];
 const interactions = [];
 const objectSheets = [];
 const zoneFlows = [];
+const productionFlows = [];
 let failed = false;
 for (const vp of VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
-      const { states, objectSheet, zones } = await measureStates(browser, vp, insets, scale);
+      const { states, objectSheet, zones, production } = await measureStates(browser, vp, insets, scale);
       if (scale === 1) objectSheets.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...objectSheet });
       if (scale === 1) {
         zoneFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...zones });
         if (!zones.pass) failed = true;
+        productionFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...production });
+        if (!production.pass) failed = true;
       }
       for (const s of states) {
         s.pass = judge(s);
@@ -1071,6 +1251,7 @@ console.log(
       results: report,
       objectSheets,
       zoneFlows,
+      productionFlows,
       interactions,
       rotate,
     },

@@ -11,6 +11,7 @@ import type { WorkConfig } from '../sim/world/types';
  *   needs activities (NDS-04): mine / deconstruct -> mine, demolish -> construct, chop -> chop, forage -> forage
  *
  * - W2-3 (GDD §2-5, AI-10): work priority range 0..4 (0 = disabled, 1 = first)
+ * - W2-4 (RES-31, WLD-114): research jobs use the research work type + research skill (director W2-4)
  *
  * [T] Tunable initial values:
  * - OQ-105 (2026-11-30, W2-3 13-entry extension): work speed table = 0.20 + 0.16 × level for levels 0..12
@@ -48,4 +49,5 @@ export const WORK_CONFIG: WorkConfig = {
   hauling: { workType: 'hauling' },
   growing: { workType: 'growing', skill: 'plants' },
   cooking: { workType: 'cooking', skill: 'cooking' },
+  research: { workType: 'research', skill: 'research' },
 };

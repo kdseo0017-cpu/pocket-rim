@@ -28,6 +28,7 @@ import {
   LEGACY_V7_NODE_LIST_KEY,
   SAVE_BUDGET_BYTES,
   V7_KEYS,
+  V9_KEYS,
   busy,
   compactMapOracle,
   json,
@@ -37,13 +38,14 @@ import {
   rleOracle,
   w2Base,
   w3Base,
+  w4Base,
   withoutEventLog,
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 
-describe('WLD-80~88 save schema v8', () => {
-  it('WLD-81/87/88 serializeWorld v8: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(8);
+describe('WLD-80~89 save schema v9', () => {
+  it('WLD-81/87/88/89 serializeWorld v9: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(9);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -52,7 +54,7 @@ describe('WLD-80~88 save schema v8', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(8);
+    expect(save.schemaVersion).toBe(9);
     // WLD-88: the 2x2 node anchors and the 'orbitalBeamNode' object tiles are saved as they are.
     expect(save.world.map.orbitalBeamNodeAnchors).toEqual(built.map.orbitalBeamNodeAnchors);
     expect(save.world.map.objects.values).toContain('orbitalBeamNode');
@@ -60,6 +62,9 @@ describe('WLD-80~88 save schema v8', () => {
     expect((save.world.map.objects.values as unknown[]).includes(LEGACY_V7_NODE_ID)).toBe(false);
     // W2-3 tables travel as plain JSON (WLD-87).
     for (const key of V7_KEYS) expect(save.world[key]).toEqual(built[key]);
+    // W2-4 tables travel as plain JSON too (WLD-89): research state and one mood per colonist.
+    for (const key of V9_KEYS) expect(save.world[key]).toEqual(built[key]);
+    expect(Object.keys(save.world.moodById).sort()).toEqual([...built.colonistIds].sort());
     const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
     delete expected.nav;
     delete expected.powerGrid;
@@ -156,7 +161,7 @@ describe('WLD-80~88 save schema v8', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82/85/86/87/88 v1, v2 and v3 saves migrate along v1 -> ... -> v8, recover the seed and load identically', () => {
+  it('WLD-82/85/86/87/88/89 v1, v2 and v3 saves migrate along v1 -> ... -> v9, recover the seed and load identically', () => {
     // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history (W2-1: only
     // milestone kinds are logged, so a debug weather change provides the logged `weatherChanged`; older saves have
     // neither the log nor the climate).
@@ -304,5 +309,28 @@ describe('WLD-80~88 save schema v8', () => {
     expect(/^[\x20-\x7e]*$/.test(text)).toBe(true);
     expect(text.length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
     expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
+  });
+
+  it('WLD-81/89 160x120 W2-4 base (W2-3 worst + 6 nodes done / 5 in progress, 8 moods with every memory, research and table jobs) stays within 200KB', () => {
+    const w = w4Base();
+    expect(w.research.completed).toHaveLength(6);
+    expect(Object.keys(w.research.progressById)).toHaveLength(5);
+    const text = JSON.stringify(serializeWorld(w));
+    expect(/^[\x20-\x7e]*$/.test(text)).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
+  });
+
+  it('WLD-89 derived values are never saved: research = 3 fields, mood = 3 fields, no factors / target / band / statuses', () => {
+    const save = serializeWorld(w4Base());
+    expect(Object.keys(save.world.research).sort()).toEqual(['activeId', 'completed', 'progressById']);
+    for (const mood of Object.values(save.world.moodById)) {
+      expect(Object.keys(mood).sort()).toEqual(['criticalLatched', 'memoryUntilTick', 'mood']);
+      expect(Object.keys(mood.memoryUntilTick).sort()).toEqual(['ateFineMeal', 'ateRawFood', 'ateWithoutTable', 'sleptOnFloor', 'wellRested']);
+    }
+    const text = JSON.stringify(save);
+    for (const derived of ['moodFactors', 'moodTarget', 'moodBand', 'nodeStatus', 'unlockedBuildings', 'isLit', 'hygiene']) {
+      expect(text.includes(`"${derived}"`), derived).toBe(false);
+    }
   });
 });

@@ -24,7 +24,7 @@ export function colonistActivity(job: Job | null): ColonistActivity {
     case 'unload':
       return 'hauling';
     case 'eat':
-      return job.stage === 'travel' ? 'moving' : 'idle';
+      return job.stage === 'eat' ? 'idle' : 'moving';
     case 'sleep':
       return job.stage === 'travel' ? 'moving' : 'idle';
     case 'sow':
@@ -32,6 +32,8 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'cook':
       return job.stage === 'work' ? 'working' : 'moving';
+    case 'research':
+      return job.stage === 'travel' ? 'moving' : 'working';
     default: {
       const exhaustive: never = job;
       return exhaustive;

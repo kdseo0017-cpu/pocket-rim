@@ -6,8 +6,10 @@ import { HEALTH_CONFIG } from './healthConfig';
 import { ITEM_CONFIG } from './itemConfig';
 import { MAP_CONFIG } from './mapConfig';
 import { MOVEMENT_CONFIG } from './movementConfig';
+import { MOOD_CONFIG } from './moodConfig';
 import { NEEDS_CONFIG } from './needsConfig';
 import { POWER_CONFIG } from './powerConfig';
+import { RESEARCH_CONFIG } from './researchConfig';
 import { TEMP_CONFIG } from './tempConfig';
 import { WEATHER_CONFIG } from './weatherConfig';
 import { WORK_CONFIG } from './workConfig';
@@ -65,4 +67,6 @@ export const SIM_CONFIG: SimConfig = {
   needs: NEEDS_CONFIG,
   food: FOOD_CONFIG,
   ai: AI_CONFIG,
+  research: RESEARCH_CONFIG,
+  mood: MOOD_CONFIG,
 };

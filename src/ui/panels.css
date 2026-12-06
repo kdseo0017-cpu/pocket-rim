@@ -752,3 +752,174 @@
   outline: 2px solid #f2c94c;
   outline-offset: -2px;
 }
+
+/* W2-4 mood block (MOOD-41) · bill order (RES-41) */
+.mood-value.mood-good {
+  color: var(--mood-good, #4caf50);
+  font-weight: 700;
+}
+
+.mood-value.mood-warn {
+  color: var(--mood-warn, #f2c94c);
+  font-weight: 700;
+}
+
+.mood-value.mood-critical {
+  color: var(--mood-critical, #eb5757);
+  font-weight: 700;
+}
+
+.mood-trend {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mood-chips {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mood-chip {
+  position: relative;
+}
+
+.mood-chip-pos {
+  color: var(--mood-good, #4caf50);
+}
+
+.mood-chip-neg {
+  color: var(--mood-critical, #eb5757);
+}
+
+.mood-empty {
+  color: #9aa5b1;
+  font-size: 13px;
+}
+
+.bill-row {
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.bill-order {
+  min-width: 20px;
+  font-weight: 700;
+  color: #f2c94c;
+  text-align: center;
+}
+
+/* W2-4 hub 연구 tab · 생산 tab (RES-30 / RES-40) */
+.research-panel,
+.production-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.research-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.research-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.08);
+  color: #e8edf2;
+  text-align: left;
+  font-size: 13px;
+  position: relative;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.research-row.status-active {
+  background: rgba(242, 201, 76, 0.2);
+}
+
+.research-row.status-completed {
+  opacity: 0.75;
+}
+
+.research-row.status-prerequisitesMissing,
+.research-row.status-lockedByMilestone {
+  opacity: 0.55;
+}
+
+.research-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.research-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.12);
+  overflow-wrap: anywhere;
+}
+
+.research-rp {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.research-unlocks,
+.research-prereq {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #9aa5b1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.production-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.production-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #9aa5b1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* U3 mood line: left-align the mood summary row instead of space-between. */
+.mood-line {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mood-line > * {
+  flex: none;
+  margin-left: 0;
+}

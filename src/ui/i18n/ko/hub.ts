@@ -5,7 +5,19 @@ import type { Catalog } from '../types';
  */
 export const KO_HUB: Pick<
   Catalog,
-  'workTypes' | 'schedulePresets' | 'scheduleSlots' | 'skills' | 'talents' | 'occupations' | 'colonyHub'
+  | 'workTypes'
+  | 'schedulePresets'
+  | 'scheduleSlots'
+  | 'skills'
+  | 'talents'
+  | 'occupations'
+  | 'colonyHub'
+  | 'researchNodes'
+  | 'researchGroups'
+  | 'researchStatuses'
+  | 'researchUnlocks'
+  | 'researchTab'
+  | 'productionTab'
 > = {
   workTypes: {
     patient: { label: '환자', tip: '다쳤을 때 누워서 치료받아요' },
@@ -94,5 +106,74 @@ export const KO_HUB: Pick<
     storage: '창고',
     ground: '바닥',
     freshness: '신선도',
+  },
+  researchNodes: {
+    electricCooking: '전기 조리',
+    woodFiredPower: '목재 화력 발전',
+    basicCrafting: '기초 제작',
+    climateControl: '기초 공조',
+    componentCrafting: '부품 가공',
+    solarPower: '태양광 발전',
+    windPower: '풍력 발전',
+    baseDefense: '기지 방어',
+    warningRadar: '경보 레이더',
+    t2LightArms: '2티어 경화기',
+    t2BasicArmor: '2티어 기초 방호',
+    medicineRefining: '의약 정제',
+  },
+  researchGroups: {
+    intro: '입문',
+    power: '전력',
+    week3Prep: '3주차 대비',
+  },
+  researchStatuses: {
+    completed: { label: '완료', tip: '이미 마친 연구예요' },
+    active: { label: '진행중', tip: '지금 연구하고 있어요 — 중단은 위쪽 버튼' },
+    available: { label: '연구가능', tip: '눌러서 이 연구를 시작해요' },
+    prerequisitesMissing: { label: '선행미달', tip: '먼저 선행 연구를 마쳐야 해요' },
+    lockedByMilestone: { label: '4주차', tip: '4주차에 열리는 연구예요' },
+  },
+  researchUnlocks: {
+    basicWorkbench: '기초 작업대',
+    combatLocker: '전투 사물함',
+    workClothesT1: '1티어 작업복',
+    sidearmPistolT1: '1티어 보조 권총',
+    standardAmmo: '표준 탄약',
+    tools: '공구',
+    equipmentRepair: '장비 수리',
+    partsMachining: '부품 가공대',
+    windTurbine: '풍력 터빈',
+    sharedBatteryUnlock: '축전기 (공용 해금)',
+    barbedWire: '철조망',
+    reinforcedBarricade: '보강 바리케이드',
+    firingPlatform: '사격대',
+    warningRadar: '경보 레이더',
+    standardCarbine: '표준 카빈',
+    huntingRifle: '사냥 소총',
+    thermalPack: '보온 팩',
+    lightBodyArmor: '경량 방탄복',
+    helmet: '헬멧',
+    medicineRefinery: '의약 정제기',
+    medicine: '의약품',
+    hemostaticPack: '지혈 팩',
+    sterileTile: '멸균 타일',
+  },
+  researchTab: {
+    chooseResearch: '연구를 골라 주세요',
+    stop: '중단',
+    noBench: '연구대 없음',
+    noResearcher: '연구 담당 없음',
+    switchKeepsProgress: '바꿔도 연구마다 진행도가 남아요',
+    unlocks: '해금',
+    weekPlanned: '{week}주차 예정',
+    prerequisites: '선행 연구',
+    needsResearch: '{node} 연구 필요',
+  },
+  productionTab: {
+    noFacility: '생산 설비가 없어요',
+    addBill: '+지시',
+    moveUp: '우선순위를 올려요',
+    moveDown: '우선순위를 내려요',
+    order: '순번',
   },
 };

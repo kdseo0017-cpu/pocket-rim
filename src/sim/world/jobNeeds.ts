@@ -7,6 +7,8 @@ import {
   SLEEP_NEED_LAYERS,
 } from '../ai';
 import type { AiRuntimeConfig, NeedLayerId, SchedulePresetId } from '../ai/types';
+import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
+import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
 import { getColonistSchedulePreset, getColonistScheduleSlot } from './aiWorld';
 import { cancelJob, isColonistAble, tileOf } from './jobPrimitives';
@@ -17,11 +19,91 @@ import {
   type EatPlan,
   type SleepPlan,
 } from './needsWorld';
-import type { ColonistId, EatJob, SimConfig, SleepJob, WorldState } from './types';
+import { tileDistance } from './supply';
+import type { ColonistId, EatJob, EatTable, SimConfig, SleepJob, WorldState } from './types';
 
 // ---------------------------------------------------------------------------
 // WLD-106 / WLD-107 / WLD-110 needs jobs
 // ---------------------------------------------------------------------------
+
+/**
+ * WLD-113 (W2-4): the dining table to eat at, or null. Candidates are the configured table kinds in building id order;
+ * each needs a same-region access tile within `mood.table.maxManhattan` of the source tile. The nearest candidate
+ * (Manhattan, ties lowest building id / lowest tile index) wins. No reservation: tables are shared.
+ */
+function chooseTable(world: WorldState, source: TileIndex, config: SimConfig): EatTable | null {
+  const width = world.map.width;
+  const sourceRegion = world.nav.regionByTile[source];
+  const buildings = Object.values(world.map.buildingsById)
+    .filter((building) => config.mood.table.kinds.includes(building.kind))
+    .sort((a, b) => a.id - b.id);
+
+  let best: EatTable | null = null;
+  let bestDistance = 0;
+
+  for (const building of buildings) {
+    const footprint = getBuildingFootprint(
+      world.map,
+      building.kind,
+      toTilePos(width, building.anchorTile),
+      building.rotation,
+      config.build,
+    );
+    if (footprint === null) continue;
+
+    let tile: TileIndex | null = null;
+    let distance = 0;
+    for (const access of getAccessTiles(world.map, footprint, config.map, config.build)) {
+      if (world.nav.regionByTile[access] !== sourceRegion) continue;
+      const d = tileDistance(width, source, access);
+      if (tile === null || d < distance || (d === distance && access < tile)) {
+        tile = access;
+        distance = d;
+      }
+    }
+
+    if (tile === null || distance > config.mood.table.maxManhattan) continue;
+    if (
+      best === null ||
+      distance < bestDistance ||
+      (distance === bestDistance && building.id < best.buildingId)
+    ) {
+      best = { buildingId: building.id, tile };
+      bestDistance = distance;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * WLD-113 (W2-4): units to pick up at once for a table meal:
+ * min(available, max(1, ceil((satisfiedBelow - hunger) / nutrition)), carryCapacity, maxStack), at least 1.
+ */
+function plannedMealUnits(
+  world: WorldState,
+  colonistId: ColonistId,
+  plan: EatPlan,
+  config: SimConfig,
+): number {
+  // beginEat runs only for colonists that have needs (preemptForNeeds filters them); the guard is unreachable.
+  const needs = world.needsById[colonistId];
+  if (needs === undefined) return 1;
+  const hunger = needs.hunger;
+  const needed = Math.max(
+    1,
+    Math.ceil((config.needs.meal.satisfiedBelow - hunger) / config.needs.nutrition[plan.itemKind]),
+  );
+  return Math.max(
+    1,
+    Math.min(
+      plan.available,
+      needed,
+      config.work.carryCapacity,
+      config.item.items[plan.itemKind].maxStack,
+    ),
+  );
+}
 
 /** WLD-106: walk to the chosen source; the unit is taken on arrival (stage 'eat'). */
 function beginEat(
@@ -30,10 +112,13 @@ function beginEat(
   plan: EatPlan,
   resumeSleep: boolean,
   resumeSleepEmergency: boolean,
+  useTable: boolean,
+  config: SimConfig,
 ): WorldState | null {
   const start = tileOf(world, colonistId);
   const path = findPathToAny(world.nav, start, [plan.goalTile]);
   if (path.length === 0 && start !== plan.goalTile) return null;
+  const table = useTable ? chooseTable(world, plan.goalTile, config) : null;
   const job: EatJob = {
     kind: 'eat',
     reservedKey: null,
@@ -44,6 +129,8 @@ function beginEat(
     unitsEaten: 0,
     resumeSleep,
     resumeSleepEmergency,
+    table,
+    plannedUnits: table === null ? 1 : plannedMealUnits(world, colonistId, plan, config),
   };
   return {
     ...world,
@@ -98,7 +185,9 @@ function startNeedLayer(
 ): WorldState {
   if (MEAL_NEED_LAYERS.includes(layer)) {
     if (plan === null) return world;
-    return beginEat(world, colonistId, plan, false, false) ?? world;
+    return (
+      beginEat(world, colonistId, plan, false, false, layer !== 'criticalMeal', config) ?? world
+    );
   }
   if (SLEEP_NEED_LAYERS.includes(layer)) {
     // AI-21: the emergency flag is set only for criticalSleep while the effective preset is emergencyWork.
@@ -160,7 +249,7 @@ export function preemptForNeeds(
     const mealLayerHolds = (): boolean => {
       const chosen = eatPlan();
       if (chosen === null) return false;
-      if (eatStart === undefined) eatStart = beginEat(result, colonistId, chosen, false, false);
+      if (eatStart === undefined) eatStart = beginEat(result, colonistId, chosen, false, false, false, config);
       return eatStart !== null;
     };
 
@@ -170,7 +259,7 @@ export function preemptForNeeds(
         const chosen = eatPlan();
         if (chosen !== null) {
           const base = cancelJob(result, colonistId);
-          const eating = beginEat(base, colonistId, chosen, true, job.emergency);
+          const eating = beginEat(base, colonistId, chosen, true, job.emergency, false, config);
           if (eating !== null) result = eating;
         }
       }

@@ -30,7 +30,16 @@ import type {
 
 /** AI-40 first open: 정착민 › 개인 (every tab starts on its first page). */
 export function initialHubNav(): HubNav {
-  return { tab: 'colonists', pageByTab: { colonists: 'personal', stock: 'inventory', system: 'save' } };
+  return {
+    tab: 'colonists',
+    pageByTab: {
+      colonists: 'personal',
+      research: 'researchTree',
+      production: 'productionBills',
+      stock: 'inventory',
+      system: 'save',
+    },
+  };
 }
 
 /** AI-40 switch tab, keeping every tab's last page. The open tab again -> the same object. */
@@ -93,7 +102,7 @@ export function colonistProfileModel(
   };
 }
 
-/** AI-41 the work types the simulation wires work to (W2-3: cooking · construction · growing · hauling). */
+/** AI-41 the work types the simulation wires work to (W2-3: cooking · construction · growing · hauling; W2-4: + research). */
 function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
   const work = config.work;
   const active = new Set<WorkTypeId>();
@@ -102,6 +111,7 @@ function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
   active.add(work.hauling.workType);
   active.add(work.growing.workType);
   active.add(work.cooking.workType);
+  active.add(work.research.workType);
   return active;
 }
 

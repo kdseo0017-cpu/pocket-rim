@@ -131,6 +131,8 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
         W.cooking.workType,
         W.cooking.skill,
       ],
+      // W2-4 RES-25 / AI-33: research trains the research skill on the research work column (workConfig.research).
+      [{ kind: 'research', reservedKey: 'bench:1', benchId: 1, stage: 'work', sessionTicks: 0 }, W.research.workType, W.research.skill],
       [
         {
           kind: 'eat',
@@ -142,6 +144,8 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
           unitsEaten: 0,
           resumeSleep: false,
           resumeSleepEmergency: false,
+          table: null,
+          plannedUnits: 1,
         },
         null,
         null,

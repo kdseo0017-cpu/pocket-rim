@@ -49,6 +49,8 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
       return config.work.growing.workType;
     case 'cook':
       return config.work.cooking.workType;
+    case 'research':
+      return config.work.research.workType;
     case 'eat':
     case 'sleep':
     case 'move':
@@ -71,6 +73,8 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
       return config.work.growing.skill;
     case 'cook':
       return config.work.cooking.skill;
+    case 'research':
+      return config.work.research.skill;
     case 'deliver':
     case 'haul':
     case 'unload':

@@ -1,8 +1,9 @@
-import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalents } from '../../ai/types';
+import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
 import type { FoodExposure } from '../../food/types';
 import type { Capacities, HealthState, PainPenalty } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
-import type { MapState, MovementConfig, TileIndex } from '../../map/types';
+import type { BuildingId, MapState, MovementConfig, TileIndex } from '../../map/types';
+import type { MoodFactor, MoodFactorInput } from '../../mood/types';
 import type { NeedsActivity, SleepSurface } from '../../needs/types';
 import type { FoodPolicy } from '../../orders/types';
 import type { SimCommand } from './commands';
@@ -270,7 +271,9 @@ export interface NeedsFoodWorldApi {
    * it eats, WLD-106); carrying a stack -> 'haul'; a non-empty movement path ->
    * 'move'; no job -> 'idle'; otherwise by job kind (work stage): harvest -> designationWork[designation].activity,
    * build -> 'construct', repair -> 'repair', sow / harvestCrop -> 'plant', cook -> 'cook', eat -> 'eat',
-   * deliver / haul / unload / refuel -> 'haul', sleep (travel, arrived) / move -> 'idle'.
+   * deliver / haul / unload / refuel -> 'haul', sleep (travel, arrived) / move -> 'idle',
+   * W2-4 research -> 'research' (needsConfig.activityTier.research). An eat job in stage 'toTable' carries its meal,
+   * so it reads 'haul' (carrying) or 'move' (path) first (WLD-113).
    */
   getColonistActivity(world: WorldState, colonistId: ColonistId, config: SimConfig): ColonistActivity | null;
 
@@ -320,4 +323,59 @@ export interface AiWorldApi {
    * work.cooking.skill; deliver / haul / unload / refuel / eat / sleep / move -> null.
    */
   getJobSkill(world: WorldState, job: Job, config: SimConfig): SkillId | null;
+}
+
+// ---------------------------------------------------------------------------
+// W2-4 research / mood world queries (RES-21~23, WLD-113~116, MOOD-41). Pure derivations (never saved, ARCH-11);
+// a separate interface so the existing WorldApi conformance keeps compiling until phase 2; `index.ts` re-exports them.
+// ---------------------------------------------------------------------------
+
+/** RES-21~23 the three penalties of one research bench, judged now (world.tick). */
+export interface ResearchBenchConditions {
+  /** RES-21 food getStoveHygiene(map, bench, ...) === 'dirty' (FOOD-35 reused: soil floor in the room / footprint). */
+  readonly dirty: boolean;
+  /** RES-22 !isTileLit(world, bench anchor). */
+  readonly dark: boolean;
+  /** RES-23 temperatureAt(bench anchor) < temp.comfort.min || > temp.comfort.max (boundaries comfortable). */
+  readonly temperatureOutOfRange: boolean;
+}
+
+export interface ResearchMoodWorldApi {
+  /**
+   * RES-22 (director W2-4 1B) is `tile` lit at world.tick? Working source = a completed building of
+   * research.light.sourceKinds that is enabled AND powered AND not broken (PWR-05 slots). r = research.light.radius,
+   * distance from `tile` to the source's anchor tile: dx² + dy² <= r² (Euclidean, inclusive).
+   * - `tile` in an indoor room (MAP-40 rooms[roomIdByTile].indoor): lit iff a working source in range has its anchor in
+   *   the SAME room (roomIdByTile equal). Daylight never reaches indoors.
+   * - otherwise (outdoor: no room or a non-indoor room): lit iff daytime (PWR-13 window reused: power.solarPanels.solarPanel
+   *   .sunriseHour <= clock hour < .sunsetHour, WLD-16 getGameTime(world.tick).hour) OR a working source in range has its anchor outdoors too (not in
+   *   an indoor room).
+   */
+  isTileLit(world: WorldState, tile: TileIndex, config: SimConfig): boolean;
+
+  /**
+   * RES-21~23 conditions of a completed building whose kind is in research.benchKinds, judged at its anchor tile;
+   * null when `benchId` is not such a building.
+   */
+  getResearchBenchConditions(world: WorldState, benchId: BuildingId, config: SimConfig): ResearchBenchConditions | null;
+
+  /**
+   * MOOD-15 talent of the skill used by the colonist's current job (any stage, travel included): getJobSkill(job) ->
+   * skillTalentsById[id][skill]. null for no job, a skill-less job (haul / deliver / unload / refuel / eat / sleep /
+   * move) or an unknown colonist.
+   */
+  getColonistWorkTalent(world: WorldState, colonistId: ColonistId, config: SimConfig): SkillTalent | null;
+
+  /**
+   * WLD-116 MoodFactorInput of a living colonist at world.tick: rest, getHungerState, getMalnutritionStage(health
+   * malnutrition), isWellFed, getTemperatureFeel(temperatureAt(colonist tile), temp.comfort), getPainLevel(health),
+   * getColonistWorkTalent, moodById[id].memoryUntilTick. null for an unknown or dead colonist (incapacitated included).
+   */
+  getColonistMoodFactorInput(world: WorldState, colonistId: ColonistId, config: SimConfig): MoodFactorInput | null;
+
+  /** MOOD-41 getMoodFactors(getColonistMoodFactorInput) — [] for an unknown or dead colonist. */
+  getColonistMoodFactors(world: WorldState, colonistId: ColonistId, config: SimConfig): readonly MoodFactor[];
+
+  /** MOOD-41 getMoodTarget(getColonistMoodFactors) — null for an unknown or dead colonist. */
+  getColonistMoodTarget(world: WorldState, colonistId: ColonistId, config: SimConfig): number | null;
 }

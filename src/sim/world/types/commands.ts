@@ -12,6 +12,7 @@ import type {
   ZoneId,
   ZoneSettings,
 } from '../../map/types';
+import type { ResearchNodeId, ResearchSelectRejectReason } from '../../research/types';
 import type { WeatherKind } from '../../temp/types';
 import type { ColonistId, WorkTypeId } from './entities';
 
@@ -90,7 +91,30 @@ export type SimCommand =
       readonly priority: number;
     }
   /** AI-11 (W2-3): a colonist's schedule preset (running jobs untouched; the next tick reads the new slot). */
-  | { readonly type: 'setSchedulePreset'; readonly colonistId: ColonistId; readonly preset: SchedulePresetId };
+  | { readonly type: 'setSchedulePreset'; readonly colonistId: ColonistId; readonly preset: SchedulePresetId }
+  /**
+   * RES-12 (W2-4): select / switch / clear the active research. null clears it and cancels every research job
+   * (cancelJob); switching keeps every node's RP and keeps running research jobs (they progress the new node).
+   */
+  | { readonly type: 'setActiveResearch'; readonly nodeId: ResearchNodeId | null }
+  /** RES-13 (W2-4, developer panel / browser audit): complete a node now (same validation as setActiveResearch). */
+  | { readonly type: 'debugCompleteResearch'; readonly nodeId: ResearchNodeId }
+  /**
+   * OQ-127 / RES-41 (W2-4 1B): change a bill's mode and target together; `done` is kept (FOOD-32 isValidBill).
+   * Shared by the hub [생산] tab and the stove sheet. Save schema unchanged.
+   */
+  | {
+      readonly type: 'setBillMode';
+      readonly buildingId: BuildingId;
+      readonly billId: number;
+      readonly mode: BillMode;
+      readonly target: number;
+    }
+  /**
+   * OQ-127 / RES-41 (W2-4 1B): move a bill inside its stove's list to `toIndex` (clamped to 0 .. length - 1; the other
+   * bills keep their relative order). List order = cooking priority (WLD-109). Save schema unchanged.
+   */
+  | { readonly type: 'moveBill'; readonly buildingId: BuildingId; readonly billId: number; readonly toIndex: number };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -123,6 +147,14 @@ export type SimCommandType = SimCommand['type'];
  *   setWorkPriority: unknownColonist (not in colonistIds) -> invalidWorkType (not in WORK_TYPE_IDS) -> invalidPriority
  *     (not an integer in WorkConfig.priorityRange).
  *   setSchedulePreset: unknownColonist -> invalidSchedulePreset (not in SCHEDULE_PRESET_IDS).
+ * W2-4 (RES-12/13; the same value again = the same world object, no event):
+ *   setActiveResearch (nodeId !== null) / debugCompleteResearch: unknownResearch (not a RESEARCH_NODE_IDS entry) ->
+ *     alreadyResearched -> lockedByMilestone -> prerequisitesMissing (getResearchSelectRejection). A null nodeId is
+ *     never rejected.
+ *   placeBuilding: a locked kind is reported as buildingRejected { reason: 'researchLocked' } (WLD-115), not here.
+ * W2-4 1B (OQ-127; a result equal to the current list = the same world object, no event):
+ *   setBillMode: unknownBuilding -> unknownBill -> invalidBill (isValidBill(kind, bill.recipe, mode, target) false).
+ *   moveBill: unknownBuilding -> unknownBill -> invalidBill (toIndex is not an integer; integers are clamped).
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -146,4 +178,6 @@ export type CommandRejectReason =
   | 'unknownBill'
   | 'invalidWorkType'
   | 'invalidPriority'
-  | 'invalidSchedulePreset';
+  | 'invalidSchedulePreset'
+  /** W2-4 RES-12/13. */
+  | ResearchSelectRejectReason;

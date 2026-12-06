@@ -17,6 +17,7 @@ export interface UseSaveSlotsOptions {
   readonly resetInteraction: () => void;
   readonly keepHubPaused: (next: WorldState) => void;
   readonly resetCameraForWorld: (next: WorldState) => void;
+  readonly resetAlerts: () => void;
 }
 
 export interface SaveSlotsController {
@@ -41,6 +42,7 @@ export function useSaveSlots({
   resetInteraction,
   keepHubPaused,
   resetCameraForWorld,
+  resetAlerts,
 }: UseSaveSlotsOptions): SaveSlotsController {
   const [slotList, setSlotList] = useState<readonly SlotSummary[]>([]);
   const [saveMessage, setSaveMessage] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
@@ -78,6 +80,7 @@ export function useSaveSlots({
     void runSaveAction(async () => {
       const next = await slots.load(ref);
       runtime.replaceWorld(next);
+      resetAlerts();
       resetInteraction();
       keepHubPaused(next);
       return { ok: true, text: KO.save.loaded };
@@ -108,6 +111,7 @@ export function useSaveSlots({
     void runSaveAction(async () => {
       const next = importSaveJson(text);
       runtime.replaceWorld(next);
+      resetAlerts();
       resetInteraction();
       keepHubPaused(next);
       return { ok: true, text: KO.save.loaded };
@@ -118,6 +122,7 @@ export function useSaveSlots({
     void runSaveAction(async () => {
       const next = importSaveJson(await file.text());
       runtime.replaceWorld(next);
+      resetAlerts();
       resetInteraction();
       keepHubPaused(next);
       return { ok: true, text: KO.save.loaded };
@@ -127,6 +132,7 @@ export function useSaveSlots({
   const handleNewMap = (seed: number): void => {
     const next = createWorld(seed, SIM_CONFIG);
     runtime.replaceWorld(next);
+    resetAlerts();
     resetInteraction();
     resetCameraForWorld(next);
     keepHubPaused(next);

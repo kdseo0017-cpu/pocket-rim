@@ -23,10 +23,16 @@
  * [F] W2-1 (director instruction 2026-12-03, UX-04 / UX-07): two lenses (power / temp, one at a time) and the facility
  *     catalog half-sheet sections 전력 · 생활/온도 · 생산/저장; placing a power facility opens the power lens and a
  *     living / temperature facility the temp lens.
+ * [F] W2-5 (director W2-5 instruction 2026-12-06, UX-04 / UX-05, docs/spec/world.md WLD-117~119): at most 3 cause
+ *     chips; chip causes power · temp · food · mood · injury (normal completions / labor / system never); a tap lights
+ *     power -> power lens, temp -> temp lens, food -> zone lens, mood / injury -> no lens (the colonist is selected).
+ * [T] W2-5 (Claude proposal 2026-12-06): which problem event kinds become chips and their 3-colour level
+ *     (`causeChips.levelByKind`).
  */
 
 import type { ItemCategory } from '../sim/items/types';
 import type { BuildingKindId, GrowingCropId, StockpilePriority } from '../sim/map/types';
+import type { SimEventKind } from '../sim/world/types';
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
 export type ZoomPresetId = 'tactical' | 'base' | 'strategic';
@@ -67,6 +73,17 @@ export interface FacilityCategorySpec {
   /** Lens opened automatically while placing a building of this section (null = keep the current lens). */
   readonly lens: LensId | null;
 }
+
+/**
+ * W2-5 P1a-02 cause-chip buckets (UX-05, ARCH-12 causeKey): the problem causes of the field HUD. 'combat' joins in
+ * week 3 (P1b); 'labor' / 'system' (normal completions, rejections) never become chips. Order = tie-break order.
+ */
+export type ChipCauseKey = 'power' | 'temp' | 'food' | 'mood' | 'injury';
+export const CHIP_CAUSE_KEYS: readonly ChipCauseKey[] = ['power', 'temp', 'food', 'mood', 'injury'];
+
+/** W2-5 3-colour level of a chip event (ARCH-15 신호등): red = 위험, yellow = 경고, green = 일반. */
+export type ChipLevel = 'red' | 'yellow' | 'green';
+export const CHIP_LEVELS: readonly ChipLevel[] = ['red', 'yellow', 'green'];
 
 export interface ViewConfig {
   /** Zoom of each preset (see ZoomPresetSpec; resolved by render/camera.ts `presetZoom`). */
@@ -162,6 +179,18 @@ export interface ViewConfig {
     readonly stockpile: { readonly priority: StockpilePriority; readonly preset: StockpilePresetId };
     readonly growingCrop: GrowingCropId;
   };
+  /**
+   * W2-5 P1a-02 cause chips (UX-04 / UX-05, docs/spec/world.md WLD-117~119), derived from world.eventLog.
+   * - maxVisible [F 3]: chips stacked under [렌즈][≡].
+   * - levelByKind [T]: the problem / crisis event kinds that count toward a chip and their level. A kind not listed
+   *   (recoveries, repairs, weather changes, research, every labor / system kind) never becomes a chip.
+   * - lensByCause [F]: the lens a chip tap lights; null = none (mood / injury: the tap selects the colonist).
+   */
+  readonly causeChips: {
+    readonly maxVisible: number;
+    readonly levelByKind: Readonly<Partial<Record<SimEventKind, ChipLevel>>>;
+    readonly lensByCause: Readonly<Record<ChipCauseKey, LensId | null>>;
+  };
 }
 
 export const VIEW_CONFIG: ViewConfig = {
@@ -216,4 +245,25 @@ export const VIEW_CONFIG: ViewConfig = {
   rosterBadges: { restBelow: 10 },
   stoveBills: { defaultTarget: 5, step: 1 },
   zoneDefaults: { stockpile: { priority: 'normal', preset: 'all' }, growingCrop: 'rice' },
+  causeChips: {
+    maxVisible: 3,
+    levelByKind: {
+      shelterBatteryLow: 'yellow',
+      shelterBatteryDepleted: 'red',
+      powerShed: 'red',
+      generatorOutOfFuel: 'yellow',
+      generatorOverheatWarning: 'yellow',
+      generatorOverheated: 'red',
+      batteryLow: 'yellow',
+      batteryShorted: 'red',
+      temperatureIllness: 'yellow',
+      cropDied: 'yellow',
+      foodSpoiled: 'green',
+      cookingFailed: 'green',
+      moodCritical: 'yellow',
+      colonistIncapacitated: 'red',
+      colonistDied: 'red',
+    },
+    lensByCause: { power: 'power', temp: 'temp', food: 'zone', mood: null, injury: null },
+  },
 };

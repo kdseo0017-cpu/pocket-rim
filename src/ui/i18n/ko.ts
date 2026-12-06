@@ -1,4 +1,5 @@
 import type { Catalog } from './types';
+import { KO_ALERTS } from './ko/alerts';
 import { KO_HUB } from './ko/hub';
 import { KO_HUD } from './ko/hud';
 import { KO_SHEETS } from './ko/sheets';
@@ -13,4 +14,5 @@ export const KO: Catalog = {
   ...KO_WORLD,
   ...KO_SHEETS,
   ...KO_HUB,
+  ...KO_ALERTS,
 };

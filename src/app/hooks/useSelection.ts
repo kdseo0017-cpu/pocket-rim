@@ -66,6 +66,7 @@ export interface SelectionState {
   readonly handleTap: (point: Vec2, tile: TilePos | null) => void;
   readonly handleRosterTap: (id: ColonistId) => void;
   readonly handleRosterDoubleTap: (id: ColonistId) => void;
+  readonly selectColonist: (id: ColonistId) => void;
   readonly handleSelectStart: (tile: TilePos) => void;
   readonly handleSelectMove: (tile: TilePos) => void;
   readonly handleSelectEnd: (tile: TilePos | null) => void;
@@ -335,6 +336,27 @@ export function useSelection({
     setFollowId(id);
   };
 
+  const selectColonist = (id: ColonistId): void => {
+    if (mode !== 'select') {
+      setMode('select');
+      setTool(null);
+      setSelection([]);
+      setDragRect(null);
+      setTarget(null);
+      setFollowId(null);
+      setLensOpen(false);
+      setFacility(null);
+      setFacilitySheetOpen(false);
+      if (tool !== null) {
+        const prev = TOOL_SPECS[tool].action;
+        if (prev.kind === 'zone' || prev.kind === 'zoneErase') setActiveLens(null);
+      }
+    }
+    setTarget({ kind: 'colonist', id });
+    setDetent('half');
+    if (followId !== id) setFollowId(null);
+  };
+
   const handleSelectStart = (tile: TilePos): void => {
     if (tool === null) return;
     setDragRect({ a: tile, b: tile });
@@ -493,6 +515,7 @@ export function useSelection({
     handleTap,
     handleRosterTap,
     handleRosterDoubleTap,
+    selectColonist,
     handleSelectStart,
     handleSelectMove,
     handleSelectEnd,

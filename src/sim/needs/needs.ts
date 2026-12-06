@@ -250,9 +250,11 @@ export function getNeedsEffects(
   };
 }
 
-/** NDS-50 (W2-4 1B contract stub — implemented in phase 2). */
-export function getHungerState(_needs: NeedsState, _config: NeedsConfig): HungerState {
-  throw new Error('W2-4 phase 2: getHungerState (NDS-50) not implemented');
+/** NDS-50 hunger condition (W2-4). */
+export function getHungerState(needs: NeedsState, config: NeedsConfig): HungerState {
+  if (needs.hunger === 0) return 'starving';
+  if (needs.hunger < config.hunger.hungryBelow) return 'hungry';
+  return 'normal';
 }
 
 // Contract conformance check (compile-time): every NeedsApi member is exported under the same name.

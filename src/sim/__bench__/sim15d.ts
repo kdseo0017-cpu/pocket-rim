@@ -19,6 +19,7 @@ import type {
   Sim15dSummary,
   Sim15dTiming,
 } from './types';
+export { createBasePolicy } from './basePolicy';
 
 /** Shared empty command list (the policy runs only at hour boundaries); never mutated. */
 const NO_COMMANDS: readonly SimCommand[] = [];

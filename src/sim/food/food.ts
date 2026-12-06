@@ -30,6 +30,11 @@ import type {
   StoveHygiene,
 } from './types';
 
+/** W2-4.5 ⑥: write `value` as `boundary` exactly when within ε (IEEE 754 residue), else leave it unchanged. */
+function snapToBound(value: number, boundary: number, eps: number): number {
+  return Math.abs(value - boundary) <= eps ? boundary : value;
+}
+
 /** FOOD-11 growth factor at a given temperature. */
 export function cropGrowthFactor(crop: GrowingCropId, tempC: number, config: FoodConfig): number {
   const spec = config.crops[crop];
@@ -43,7 +48,11 @@ export function cropGrowthFactor(crop: GrowingCropId, tempC: number, config: Foo
 export function advanceCropHour(state: CropState, tempC: number, config: FoodConfig): CropHourResult {
   const spec = config.crops[state.crop];
   const factor = cropGrowthFactor(state.crop, tempC, config);
-  const growth = Math.min(1, state.growth + factor / (spec.growDays * 24));
+  const growth = snapToBound(
+    Math.min(1, state.growth + factor / (spec.growDays * 24)),
+    1,
+    config.boundarySnapEpsilon,
+  );
   const freezing = tempC < spec.frostBelow;
   const frost = freezing
     ? state.frost + 1 / spec.frostHoursToKill

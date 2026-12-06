@@ -28,6 +28,13 @@ import { MALNUTRITION_STAGES } from './types';
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+/** W2-4.5 ⑥: write `value` as `lo` / `hi` exactly when within ε (IEEE 754 residue), else leave it unchanged. */
+function snapToBounds(value: number, lo: number, hi: number, eps: number): number {
+  if (Math.abs(value - lo) <= eps) return lo;
+  if (Math.abs(value - hi) <= eps) return hi;
+  return value;
+}
+
 /** NDS-01. */
 export function createNeedsState(): NeedsState {
   return {
@@ -58,30 +65,45 @@ export function advanceNeedsTick(input: NeedsTickInput, config: NeedsRuntimeConf
     needs.hunger > 0 && severities.malnutrition > 0 ? cfg.malnutrition.recoveryBurnMultiplier : 1;
   const hungerBurn =
     ((100 / cfg.hunger.hoursToEmpty) * cfg.hunger.tierMultiplier[tier] * recoveryBurn) / tph;
-  const hunger = clamp(needs.hunger - hungerBurn, 0, 100);
+  const hunger = snapToBounds(clamp(needs.hunger - hungerBurn, 0, 100), 0, 100, cfg.boundarySnapEpsilon);
 
   // Malnutrition (reads the input hunger).
   const malnutritionDelta =
     needs.hunger === 0
       ? 1 / cfg.malnutrition.hoursToFull / tph
       : -1 / cfg.malnutrition.hoursToRecover / tph;
-  const malnutrition = clamp(severities.malnutrition + malnutritionDelta, 0, 1);
+  const malnutrition = snapToBounds(
+    clamp(severities.malnutrition + malnutritionDelta, 0, 1),
+    0,
+    1,
+    cfg.boundarySnapEpsilon,
+  );
 
   // Rest (input well-fed state and input rest for exhaustion below).
-  const rest = clamp(
-    activity === 'sleep'
-      ? needs.rest +
-          ((100 / cfg.rest.bedHoursToFull) * (sleepSurface === 'floor' ? cfg.rest.floorMultiplier : 1)) /
-            tph
-      : needs.rest - ((100 / cfg.rest.hoursToEmpty) * (wellFed ? cfg.wellFed.restBurnMultiplier : 1)) / tph,
+  const rest = snapToBounds(
+    clamp(
+      activity === 'sleep'
+        ? needs.rest +
+            ((100 / cfg.rest.bedHoursToFull) * (sleepSurface === 'floor' ? cfg.rest.floorMultiplier : 1)) /
+              tph
+        : needs.rest - ((100 / cfg.rest.hoursToEmpty) * (wellFed ? cfg.wellFed.restBurnMultiplier : 1)) / tph,
+      0,
+      100,
+    ),
     0,
     100,
+    cfg.boundarySnapEpsilon,
   );
 
   // Exhaustion (reads the input rest).
   const exhaustionDelta =
     needs.rest === 0 ? 1 / cfg.exhaustion.hoursToFull / tph : -1 / cfg.exhaustion.hoursToRecover / tph;
-  const exhaustion = clamp(severities.exhaustion + exhaustionDelta, 0, 1);
+  const exhaustion = snapToBounds(
+    clamp(severities.exhaustion + exhaustionDelta, 0, 1),
+    0,
+    1,
+    cfg.boundarySnapEpsilon,
+  );
 
   // Recreation (gauge only in W2-2).
   let recreation = needs.recreation;

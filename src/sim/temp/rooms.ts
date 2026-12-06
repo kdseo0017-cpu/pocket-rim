@@ -262,7 +262,8 @@ export function runTemperatureHour(
           const moved = Math.sign(delta) * Math.min(vent.conductance * Math.abs(delta), cap);
           temps[frontKey] = frontTemp + moved / front.tileCount;
           temps[backKey] = backTemp - moved / back.tileCount;
-        } else {
+        } else if (front === null || back === null) {
+          // Exactly one side indoor: outdoor exchange. Same room on both sides / both outdoor: no effect.
           const room = front !== null ? front : back;
           if (room !== null) {
             const key = String(room.id);

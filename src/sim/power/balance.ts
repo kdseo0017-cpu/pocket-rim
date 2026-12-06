@@ -21,6 +21,16 @@ import type {
 type ApplySlots = (building: BuildingInstance, patch: Partial<PowerSlots>) => BuildingInstance;
 type Coords = (building: BuildingInstance) => { readonly x: number; readonly y: number };
 
+/** W2-4.5 ⑥: write `value` as `boundary` exactly when within ε (IEEE 754 residue), else leave it unchanged. */
+function snapToBound(value: number, boundary: number, eps: number): number {
+  return Math.abs(value - boundary) <= eps ? boundary : value;
+}
+
+/** W2-4.5 ⑥: snap to either guarded boundary (`lo` / `hi`). */
+function snapToBounds(value: number, lo: number, hi: number, eps: number): number {
+  return snapToBound(snapToBound(value, lo, eps), hi, eps);
+}
+
 /** PWR-10. Whole game hours elapsed since `tick` 0, clamped at 0. */
 export function shelterBatteryHoursLeft(
   tick: number,
@@ -103,7 +113,7 @@ function runFuelGeneratorHour(
   const burned = Math.min(Math.max(0, slots.fuel), need);
   const fraction = need > 0 ? burned / need : 0;
   const output = base * (overdrive ? spec.overdrive.outputMultiplier : 1) * fraction;
-  const fuel = Math.max(0, slots.fuel - burned);
+  const fuel = snapToBound(Math.max(0, slots.fuel - burned), 0, config.power.boundarySnapEpsilon);
 
   const ranOverdrive = overdrive && burned > 0;
   const heat = ranOverdrive
@@ -355,9 +365,11 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
         const room = Math.max(0, spec.capacity - slots.stored);
         const maxInput = spec.efficiency > 0 ? room / spec.efficiency : 0;
         const input = Math.min(maxInput, remaining / (count - k));
-        const stored = Math.min(
+        const stored = snapToBounds(
+          Math.min(spec.capacity, Math.max(0, slots.stored + input * spec.efficiency)),
+          0,
           spec.capacity,
-          Math.max(0, slots.stored + input * spec.efficiency),
+          power.boundarySnapEpsilon,
         );
         apply(building, { stored });
         remaining -= input;
@@ -384,7 +396,12 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
 
         const slots = readPowerSlots(building, power);
         const give = Math.min(Math.max(0, slots.stored), remaining / (count - k));
-        const stored = Math.min(spec.capacity, Math.max(0, slots.stored - give));
+        const stored = snapToBounds(
+          Math.min(spec.capacity, Math.max(0, slots.stored - give)),
+          0,
+          spec.capacity,
+          power.boundarySnapEpsilon,
+        );
         apply(building, { stored });
         remaining -= give;
       }

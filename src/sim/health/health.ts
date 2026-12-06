@@ -34,6 +34,13 @@ function hasTrait(traits: readonly HealthTrait[], trait: HealthTrait): boolean {
   return traits.includes(trait);
 }
 
+/** W2-4.5 ⑥: write `value` as `lo` / `hi` exactly when within ε (IEEE 754 residue), else leave it unchanged. */
+function snapToBounds(value: number, lo: number, hi: number, eps: number): number {
+  if (Math.abs(value - lo) <= eps) return lo;
+  if (Math.abs(value - hi) <= eps) return hi;
+  return value;
+}
+
 /** Death causes in the fixed reporting order documented on `DeathCause`. */
 function computeDeathCauses(state: HealthState, config: HealthConfig): DeathCause[] {
   const causes: DeathCause[] = [];
@@ -239,6 +246,7 @@ export function advanceHealth(
     const recovered = config.blood.naturalRecoveryPerHour * multiplier * hours;
     bloodLoss = Math.max(0, state.bloodLoss - recovered);
   }
+  bloodLoss = snapToBounds(bloodLoss, 0, config.blood.maxBloodLoss, config.boundarySnapEpsilon);
 
   return {
     ...state,

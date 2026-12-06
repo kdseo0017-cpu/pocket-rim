@@ -3,6 +3,8 @@ import type { ChangeEvent } from 'react';
 import type { HostConfig } from '../../data/hostConfig';
 import { BODY_PART_IDS } from '../../sim/health/types';
 import type { BodyPartId } from '../../sim/health/types';
+import type { ResearchNodeId } from '../../sim/research/types';
+import { RESEARCH_NODE_IDS } from '../../sim/research/types';
 import { RESOURCE_IDS } from '../../sim/map/types';
 import type { SimCommand, WorldState } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
@@ -19,6 +21,7 @@ export function DeveloperPanel(props: {
   const [seed, setSeed] = useState(props.world.seed);
   const [colonist, setColonist] = useState<string>(props.world.colonistIds[0] ?? '');
   const [part, setPart] = useState<BodyPartId>('eye');
+  const [researchNode, setResearchNode] = useState<ResearchNodeId | null>(RESEARCH_NODE_IDS[0] ?? null);
 
   const onSeedChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const value = Number(event.target.value);
@@ -31,6 +34,15 @@ export function DeveloperPanel(props: {
 
   const onPartChange = (event: ChangeEvent<HTMLSelectElement>): void => {
     setPart(event.target.value as BodyPartId);
+  };
+
+  const onResearchNodeChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+    setResearchNode(event.target.value as ResearchNodeId);
+  };
+
+  const onCompleteResearch = (): void => {
+    if (researchNode === null) return;
+    props.onCommand({ type: 'debugCompleteResearch', nodeId: researchNode });
   };
 
   const onDamage = (): void => {
@@ -121,6 +133,27 @@ export function DeveloperPanel(props: {
         </label>
         <button type="button" className="sheet-button" disabled={colonist === ''} onClick={onDamage}>
           {KO.debug.damage}
+        </button>
+      </section>
+      <section className="sheet-section">
+        <label className="sheet-field">
+          <span>{KO.hub.tabs.research.label}</span>
+          <select value={researchNode ?? ''} onChange={onResearchNodeChange}>
+            {RESEARCH_NODE_IDS.map((id) => (
+              <option key={id} value={id}>
+                {KO.researchNodes[id]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="sheet-button"
+          data-debug="completeResearch"
+          disabled={researchNode === null}
+          onClick={onCompleteResearch}
+        >
+          {KO.debug.completeResearch}
         </button>
       </section>
       <section className="sheet-section">

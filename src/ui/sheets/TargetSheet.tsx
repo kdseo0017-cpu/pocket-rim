@@ -27,6 +27,7 @@ import type {
 } from '../types';
 import { Icon } from '../Icon';
 import { GrowingSheet, StockpileSheet } from './ZoneSheets';
+import { MoodBlock } from './MoodBlock';
 import { StoveSection } from './StoveSection';
 import { NeedsBlock } from './NeedsBlock';
 import '../panels.css';
@@ -37,6 +38,7 @@ function BuildingSheet(props: {
   readonly headerStatus: BuildingHeaderStatus;
   readonly stove: StoveSheetModel | null;
   readonly config: SimConfig;
+  readonly world: WorldState;
   readonly onCommands: (commands: readonly SimCommand[]) => void;
   readonly onDetent: (d: SheetDetent) => void;
   readonly onAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
@@ -225,7 +227,7 @@ function BuildingSheet(props: {
       </div>
       {props.stove !== null ? (
         <div className="target-sheet-body">
-          <StoveSection model={props.stove} config={props.config} onCommands={props.onCommands} />
+          <StoveSection model={props.stove} config={props.config} world={props.world} onCommands={props.onCommands} />
         </div>
       ) : null}
     </div>
@@ -360,6 +362,7 @@ export function TargetSheet(props: {
         </div>
         {detent === 'full' ? (
           <div className="target-sheet-body">
+            <MoodBlock world={props.world} colonistId={id} config={props.config} />
             <h2 className="sheet-section-title">{KO.colonistSheet.health}</h2>
             {BODY_PART_IDS.map((part) => (
               <div key={part} className="target-sheet-row">
@@ -376,6 +379,7 @@ export function TargetSheet(props: {
           </div>
         ) : (
           <div className="target-sheet-body">
+            <MoodBlock world={props.world} colonistId={id} config={props.config} compact />
             <NeedsBlock
               world={props.world}
               colonistId={id}
@@ -400,6 +404,7 @@ export function TargetSheet(props: {
         headerStatus={buildingHeaderStatus(model)}
         stove={stove}
         config={props.config}
+        world={props.world}
         onCommands={props.onCommands}
         onDetent={props.onDetent}
         onAction={props.onBuildingAction}

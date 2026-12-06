@@ -11,6 +11,7 @@ import type { ColonistsPageId } from '../types';
 import type { GridWorkTypeId } from '../i18n/types';
 import type { ScheduleSlot } from '../../sim/ai/types';
 import '../panels.css';
+import { MoodBlock } from '../sheets/MoodBlock';
 import { NeedsBlock } from '../sheets/NeedsBlock';
 
 function colonistName(world: WorldState, id: ColonistId): string {
@@ -66,6 +67,7 @@ function PersonalTab(props: {
           {KO.colonyHub.flawPending}
         </span>
       ) : null}
+      <MoodBlock world={props.world} colonistId={shown} config={props.config} />
       {health !== undefined ? (
         <>
           <h2 className="sheet-section-title">{KO.colonistSheet.health}</h2>

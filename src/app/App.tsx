@@ -138,6 +138,8 @@ export function App(): React.JSX.Element {
       {sel.mode === 'build' && sel.facilitySheetOpen ? (
         <FacilitySheet
           view={VIEW_CONFIG}
+          world={session.world}
+          config={SIM_CONFIG}
           onPick={sel.handleFacilityPick}
           onClose={() => sel.setFacilitySheetOpen(false)}
           longPressMs={VIEW_CONFIG.longPressMs}

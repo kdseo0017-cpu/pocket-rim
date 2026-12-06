@@ -752,3 +752,59 @@
   outline: 2px solid #f2c94c;
   outline-offset: -2px;
 }
+
+/* W2-4 mood block (MOOD-41) · bill order (RES-41) */
+.mood-value.mood-good {
+  color: var(--mood-good, #4caf50);
+  font-weight: 700;
+}
+
+.mood-value.mood-warn {
+  color: var(--mood-warn, #f2c94c);
+  font-weight: 700;
+}
+
+.mood-value.mood-critical {
+  color: var(--mood-critical, #eb5757);
+  font-weight: 700;
+}
+
+.mood-trend {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mood-chips {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mood-chip {
+  position: relative;
+}
+
+.mood-chip-pos {
+  color: var(--mood-good, #4caf50);
+}
+
+.mood-chip-neg {
+  color: var(--mood-critical, #eb5757);
+}
+
+.mood-empty {
+  color: #9aa5b1;
+  font-size: 13px;
+}
+
+.bill-row {
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.bill-order {
+  min-width: 20px;
+  font-weight: 700;
+  color: #f2c94c;
+  text-align: center;
+}

@@ -8,9 +8,11 @@ import { useState } from 'react';
 import { VIEW_CONFIG } from '../../data/viewConfig';
 import { BILL_MODES } from '../../sim/food/types';
 import type { BillMode, RecipeId } from '../../sim/food/types';
-import type { SimCommand, SimConfig } from '../../sim/world/types';
+import type { SimCommand, SimConfig, WorldState } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
+import { Icon } from '../Icon';
 import type { StoveSheetModel } from '../types';
+import { billModeCommands, billMoveCommands } from '../researchMood';
 import '../panels.css';
 
 function clampTarget(value: number, config: SimConfig): number {
@@ -24,6 +26,8 @@ function clampTarget(value: number, config: SimConfig): number {
 export function StoveSection(props: {
   readonly model: StoveSheetModel;
   readonly config: SimConfig;
+  readonly world: WorldState;
+  readonly order?: readonly number[];
   readonly onCommands: (commands: readonly SimCommand[]) => void;
 }): React.JSX.Element {
   const model = props.model;
@@ -53,15 +57,23 @@ export function StoveSection(props: {
           {hygieneWord}
         </span>
       </div>
-      {model.bills.map((bill) => {
+      {model.bills.map((bill, index) => {
         const progress =
           bill.mode === 'doX'
             ? `${KO.needsFoodSheet.done} ${bill.done} / ${bill.target}`
             : bill.mode === 'doUntilX'
               ? `${KO.needsFoodSheet.stock} ${bill.stock} / ${bill.target}`
               : KO.billModes[bill.mode];
+        const moveUp = billMoveCommands(props.world, model.id, bill.id, -1);
+        const moveDown = billMoveCommands(props.world, model.id, bill.id, 1);
+        const orderNumber = props.order?.[index];
         return (
-          <div key={bill.id} className={`sheet-row${bill.active ? '' : ' sheet-dim'}`}>
+          <div key={bill.id} className={`sheet-row bill-row${bill.active ? '' : ' sheet-dim'}`}>
+            {orderNumber !== undefined ? (
+              <span className="bill-order" title={KO.productionTab.order}>
+                {orderNumber}
+              </span>
+            ) : null}
             <span className="sheet-field">
               {KO.recipes[bill.recipe]} · {KO.billModes[bill.mode]}
             </span>
@@ -103,6 +115,45 @@ export function StoveSection(props: {
                   +
                 </button>
               </span>
+            ) : null}
+            {BILL_MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className="sheet-chip"
+                data-bill-mode={m}
+                aria-pressed={bill.mode === m}
+                onClick={() => {
+                  const commands = billModeCommands(props.world, model.id, bill.id, m);
+                  if (commands.length > 0) props.onCommands(commands);
+                }}
+              >
+                {KO.billModes[m]}
+              </button>
+            ))}
+            {moveUp.length > 0 ? (
+              <button
+                type="button"
+                className="sheet-button"
+                data-bill-move="up"
+                aria-label={KO.productionTab.moveUp}
+                title={KO.productionTab.moveUp}
+                onClick={() => props.onCommands(moveUp)}
+              >
+                <Icon id="targetUp" size={16} />
+              </button>
+            ) : null}
+            {moveDown.length > 0 ? (
+              <button
+                type="button"
+                className="sheet-button"
+                data-bill-move="down"
+                aria-label={KO.productionTab.moveDown}
+                title={KO.productionTab.moveDown}
+                onClick={() => props.onCommands(moveDown)}
+              >
+                <Icon id="targetDown" size={16} />
+              </button>
             ) : null}
             <button
               type="button"

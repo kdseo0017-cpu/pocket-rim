@@ -141,6 +141,26 @@ describe('static architecture checks', () => {
     expect(violations(filesUnder('render', 'ui', 'app'), multiply, allow)).toEqual([]);
   });
 
+  it('ARCH-16 (PR-2.5B-1): colour literals in src/render only in visuals/palette.ts', () => {
+    const colourLiteral = /['"`](#[0-9a-fA-F]{3,8}|rgba?\()/;
+    const allow = (p: string): boolean => p === 'render/visuals/palette.ts' || p === 'render/testHelpers.ts';
+    expect(violations(filesUnder('render'), colourLiteral, allow)).toEqual([]);
+  });
+
+  it('ARCH-15 (PR-2.5B-1): canvas text only in the temperature lens number label (render/visuals/lens.ts)', () => {
+    const allow = (p: string): boolean => p === 'render/visuals/lens.ts' || p === 'render/testHelpers.ts';
+    expect(violations(filesUnder('render'), /\b(fillText|strokeText)\b/, allow)).toEqual([]);
+  });
+
+  it('ARCH-16 (PR-2.5B-1): render visuals position everything through the Projection (no canvas transforms)', () => {
+    const transform = /\.(translate|rotate|scale|transform|setTransform|resetTransform)\s*\(/;
+    expect(violations(filesUnder('render/visuals'), transform)).toEqual([]);
+  });
+
+  it('ARCH-16 (PR-2.5B-1): render is deterministic — animation only from env.timeMs, details from tile hashes', () => {
+    expect(violations(filesUnder('render'), /\b(Math\.random|Date\.now|performance\.now)\b/)).toEqual([]);
+  });
+
   it('ARCH-17: Hangul text only in src/ui/i18n', () => {
     expect(violations(FILES, /[ㄱ-ㆎ가-힣]/, (p) => p.startsWith('ui/i18n/'))).toEqual([]);
   });

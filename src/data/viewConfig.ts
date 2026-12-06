@@ -16,6 +16,8 @@
  *     8 px drag threshold, 450 ms long press, 300 ms double tap, 1.5-tile interpolation snap,
  *     0.75-tile colonist pick radius, fling sampling / friction, resource signal thresholds.
  * [T] W2-0 (Claude proposal 2026-12-02): static terrain cache at 8 cache px per tile (160x120 -> 1280x960 surface).
+ * [F] PR-2.5B-1 (ART_PIPELINE v4.0 / art master DB v4.0, director-confirmed 2026-12-05): terrain details from 16 px per
+ *     tile, zone outer-edge dashes from 14 px per tile, hatch LED radius >= 1.8 px, simplified hatch LED 2.5 px square.
  * [F] W2-2 (director 2026-12-03 / OQ-126): zone lens, [구역] category (stockpile / growing / erase, auto zone lens),
  *     stockpile presets [전체] [냉동고](조리식·식재료) [야적장](원자재) [주방](식재료·조리식), filter debounce in src/ui.
  * [T] W2-2 (Claude proposal): food days signal yellow < 3 / red < 1 day, 400 ms filter debounce, rest badge < 10,
@@ -113,6 +115,21 @@ export interface ViewConfig {
     readonly unitMinRadiusPx: number;
   };
   /**
+   * PR-2.5B-1 in-game art thresholds / on-screen minimums (ART_PIPELINE v4.0 §3, master DB v4.0 B-01 / B-04h / B-07).
+   * `s` = projection.lengthToScreen(1) = screen CSS px per tile. Every other proportion is a ratio of `s` (or of
+   * min(width, height) of a footprint) inside the drawer.
+   */
+  readonly art: {
+    /** Terrain grass / pebble / rock-speck details are drawn only when s >= this (v3.0 완화 지형). */
+    readonly terrainDetailMinTilePx: number;
+    /** The zone lens dashed outer-edge border is drawn only when s >= this (B-07). */
+    readonly zoneBorderMinTilePx: number;
+    /** Detailed 1x1 shelter hatch: the 4 o'clock LED radius is max(this, s * 0.055) (B-04h). */
+    readonly hatchLedMinRadiusPx: number;
+    /** Simplified (strategic) shelter hatch: side of its square LED in px (B-04h Simple LOD). */
+    readonly simpleHatchLedPx: number;
+  };
+  /**
    * ARCH-16 static terrain cache (W2-0, 160x120 strategic zoom at 60fps): terrain + floors pre-drawn once on an
    * offscreen surface at `pxPerTile` cache px per tile and blitted with drawImage. The app uses it for the
    * simplified (strategic) LOD, where the whole map can be on screen; the detailed LOD draws visible tiles directly.
@@ -207,6 +224,12 @@ export const VIEW_CONFIG: ViewConfig = {
   lod: {
     simpleBelowZoom: 10,
     unitMinRadiusPx: 3,
+  },
+  art: {
+    terrainDetailMinTilePx: 16,
+    zoneBorderMinTilePx: 14,
+    hatchLedMinRadiusPx: 1.8,
+    simpleHatchLedPx: 2.5,
   },
   terrainCache: {
     pxPerTile: 8,

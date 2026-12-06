@@ -10,10 +10,10 @@ import {
   placeBuildingBlueprint,
   toIndex,
 } from '../sim/map';
-import type { MapState, TilePos } from '../sim/map/types';
+import type { BuildingInstance, BuildingKindId, MapState, TilePos } from '../sim/map/types';
 import { createWorld } from '../sim/world';
 import type { Job, WorldState } from '../sim/world/types';
-import { colonistActivity, colonistLooks } from './look';
+import { colonistActivity, colonistLooks, facilityLook } from './look';
 import { createCacheProjection } from './projection';
 import { renderFrame } from './renderer';
 import { createTerrainCache } from './terrainCache';
@@ -26,7 +26,10 @@ import type {
   RenderLayer,
   Viewport,
   VisualRegistry,
+  ZoneEdgeMask,
+  ZoneLensMark,
 } from './types';
+import type { FacilityLook } from './types';
 
 // ---------------------------------------------------------------------------
 // Test doubles: a fixed 10 px-per-tile projection, a no-op canvas, a recording registry
@@ -616,8 +619,8 @@ describe('W2-1 lens overlays (UX-04) and embedded-side markers (UX-07)', () => {
       lensFrame({
         kind: 'zone',
         tiles: [
-          { tile: idx(t1), kind: 'stockpile', priority: 'high', crop: null },
-          { tile: idx(t2), kind: 'growing', priority: null, crop: 'sweetPotato' },
+          { tile: idx(t1), zoneId: 1, kind: 'stockpile', priority: 'high', crop: null },
+          { tile: idx(t2), zoneId: 2, kind: 'growing', priority: null, crop: 'sweetPotato' },
         ],
       }),
     );
@@ -712,5 +715,114 @@ describe('ARCH-16 / MAP-16 orbital beam nodes: one draw per footprint', () => {
       { layer: 'floor', what: 'orbitalBeamNode', x: NX, y: NY, extra: { w: 1, h: 1 } },
     ]);
     expect(calls.filter((c) => (c.what === 'object' || c.what === 'shadowObject') && c.x === NX && c.y === NY)).toEqual([]);
+  });
+});
+
+describe('PR-2.5B-1 renderer wiring: facility look snapshot (B-01~B-03)', () => {
+  const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
+  const genCap = must(cfg.power.fuelGenerators.woodGenerator).fuelCapacity;
+  const batCap = must(cfg.power.batteries.battery).capacity;
+  const BUILDINGS: readonly BuildingInstance[] = [
+    { id: 901, kind: 'woodGenerator', anchorTile: idx(at(-9, 3)), rotation: 0, enabled: true, state: { fuel: genCap / 2, overdrive: true } },
+    { id: 902, kind: 'battery', anchorTile: idx(at(9, 3)), rotation: 1, enabled: true, state: { stored: batCap / 4 } },
+    { id: 903, kind: 'lamp', anchorTile: idx(at(9, -3)), rotation: 0, enabled: true, state: { powered: false, shed: true } },
+    { id: 904, kind: 'electricStove', anchorTile: idx(at(-9, -3)), rotation: 2, enabled: true, state: { powered: true } },
+  ];
+  const cook: Job = {
+    kind: 'cook',
+    reservedKey: 'stove:904',
+    buildingId: 904,
+    billId: 1,
+    recipe: 'simpleMeal',
+    ingredients: [],
+    fetched: 0,
+    stage: 'work',
+    workDone: 0,
+  };
+  const WORLD_B: WorldState = {
+    ...CURR,
+    map: { ...CURR.map, buildingsById: { ...CURR.map.buildingsById, ...Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) } },
+    jobById: { ...CURR.jobById, [C1]: cook },
+  };
+
+  function drawLooks(): Map<BuildingKindId, { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly look: FacilityLook }> {
+    const out = new Map<BuildingKindId, { x: number; y: number; w: number; h: number; look: FacilityLook }>();
+    const registry: VisualRegistry = {
+      ...recordingRegistry([]),
+      facility: (_e, x, y, w, h, kind, look) => {
+        out.set(kind, { x, y, w, h, look });
+      },
+    };
+    renderFrame(fakeCtx, frame({ prevWorld: WORLD_B, currWorld: WORLD_B }), registry, VIEW_CONFIG);
+    return out;
+  }
+
+  it('registry.facility receives facilityLook(currWorld, building, config) for every drawn building', () => {
+    const drawn = drawLooks();
+    for (const b of BUILDINGS) {
+      expect(drawn.get(b.kind)?.look, b.kind).toEqual(facilityLook(WORLD_B, b, cfg));
+    }
+  });
+
+  it('the snapshot carries rotation, fuel / charge ratio, overdrive, shed and the working cook', () => {
+    const drawn = drawLooks();
+    expect(drawn.get('woodGenerator')?.look).toMatchObject({ rotation: 0, fillRatio: 0.5, overdrive: true, broken: false, powered: true });
+    expect(drawn.get('battery')?.look).toMatchObject({ rotation: 1, fillRatio: 0.25, overdrive: false });
+    expect(drawn.get('battery')).toMatchObject({ w: 2, h: 1 });
+    expect(drawn.get('lamp')?.look).toMatchObject({ powered: false, shed: true, fillRatio: null });
+    expect(drawn.get('electricStove')?.look).toMatchObject({ rotation: 2, working: true, powered: true });
+  });
+});
+
+describe('PR-2.5B-1 renderer wiring: zone lens outer edges (B-07)', () => {
+  const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
+  const H = W0.map.height;
+  const A = at(3, 3);
+  const B = at(4, 3);
+  const C = at(3, 4);
+  const D = at(4, 4);
+  const E = at(5, 3);
+  const F: TilePos = { x: 0, y: Math.floor(H / 2) };
+  const G: TilePos = { x: WIDTH - 1, y: Math.floor(H / 2) - 1 };
+  const mark = (p: TilePos, zoneId: number): ZoneLensMark => ({ tile: idx(p), zoneId, kind: 'stockpile', priority: 'normal', crop: null });
+  const MARKS: readonly ZoneLensMark[] = [mark(A, 1), mark(B, 1), mark(C, 1), mark(D, 1), mark(E, 2), mark(F, 3), mark(G, 3)];
+  const edges = (top: boolean, right: boolean, bottom: boolean, left: boolean): ZoneEdgeMask => ({ top, right, bottom, left });
+  const ALL = edges(true, true, true, true);
+
+  function drawEdges(over: Partial<RenderFrame> = {}): Array<{ readonly x: number; readonly y: number; readonly edges: ZoneEdgeMask }> {
+    const out: Array<{ x: number; y: number; edges: ZoneEdgeMask }> = [];
+    const base = recordingRegistry([]);
+    const registry: VisualRegistry = {
+      ...base,
+      lens: { ...base.lens, zoneTile: (_e, x, y, _zone, _priority, _crop, e) => out.push({ x, y, edges: e }) },
+    };
+    const f = frame({ overlay: { preview: [], selectedColonistId: null, lens: { kind: 'zone', tiles: MARKS }, embedSides: null }, ...over });
+    renderFrame(fakeCtx, f, registry, VIEW_CONFIG);
+    return out;
+  }
+
+  it('fixture sanity: F and G are neighbours in index order only (row wrap), not on the map', () => {
+    expect(idx(F) - 1).toBe(idx(G));
+  });
+
+  it('a side is outer when its neighbour is off the map or not a tile of the same zone (another zone of the same kind included)', () => {
+    expect(drawEdges()).toEqual([
+      { x: A.x, y: A.y, edges: edges(true, false, false, true) },
+      { x: B.x, y: B.y, edges: edges(true, true, false, false) },
+      { x: C.x, y: C.y, edges: edges(false, false, true, true) },
+      { x: D.x, y: D.y, edges: edges(false, true, true, false) },
+      { x: E.x, y: E.y, edges: ALL },
+      { x: F.x, y: F.y, edges: ALL },
+      { x: G.x, y: G.y, edges: ALL },
+    ]);
+  });
+
+  it('culled neighbours still count: with only tile A on screen, A keeps its inner right / bottom sides', () => {
+    const projection: Projection = {
+      tileToScreen: (x, y) => ({ sx: (x - A.x) * PX, sy: (y - A.y) * PX }),
+      screenToTile: (sx, sy) => ({ x: sx / PX + A.x, y: sy / PX + A.y }),
+      lengthToScreen: (t) => t * PX,
+    };
+    expect(drawEdges({ projection, viewport: { width: PX, height: PX } })).toEqual([{ x: A.x, y: A.y, edges: edges(true, false, false, true) }]);
   });
 });

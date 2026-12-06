@@ -51,6 +51,9 @@ import { PRODUCTION_PAGE_IDS, RESEARCH_PAGE_IDS } from './types';
 import { CHIP_CAUSE_KEYS } from '../data/viewConfig';
 import { ALERT_TEXT_KEYS, BANNER_BUTTON_IDS } from './i18n/types';
 import type { IconId } from './types';
+import { START_LOCK_ICONS, TALENT_GLYPHS } from './icons';
+import { START_SETUP_BUTTON_IDS, START_SETUP_TEXT_KEYS } from './i18n/types';
+import { START_LOCK_STATES } from './types';
 
 /** Every key the runtime can look up (unions spelled out so a missing entry fails here, not on screen). */
 const COMMAND_REJECT_REASONS = [
@@ -193,6 +196,9 @@ const ICON_IDS: readonly IconId[] = [
   'injury',
   'death',
   'jump',
+  // W2-6 AI-37 start screen
+  'reroll',
+  'unlock',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
@@ -513,5 +519,42 @@ describe('W2-5 catalog (P1a-02 cause chips, WLD-119 death banner, ARCH-17): comp
     expect(KO.deathCauses.hypothermia).toBe(KO.illnesses.hypothermia);
     expect(KO.deathCauses.heatstroke).toBe(KO.illnesses.heatstroke);
     for (const cause of DEATH_CAUSES) expect(chars(KO.deathCauses[cause]), cause).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('W2-6 catalog (AI-37 start setup [해치 개방], ARCH-17): complete, short labels', () => {
+  /** Letters without spaces (the start-screen button rule, AI-37). */
+  const letters = (text: string): number => [...text.replace(/\s/g, '')].length;
+
+  it('start-setup buttons (label + tip) and texts are complete; the save page has [새 게임] + hint; age keeps {n}', () => {
+    expectStrings(KO.startSetup.texts, START_SETUP_TEXT_KEYS);
+    expect(Object.keys(KO.startSetup.buttons).sort()).toEqual([...START_SETUP_BUTTON_IDS].sort());
+    for (const id of START_SETUP_BUTTON_IDS) {
+      expect(nonEmpty(KO.startSetup.buttons[id].label), id).toBe(true);
+      expect(nonEmpty(KO.startSetup.buttons[id].tip), id).toBe(true);
+    }
+    expect(KO.startSetup.texts.age).toContain('{n}');
+    expect(nonEmpty(KO.save.newGame)).toBe(true);
+    expect(nonEmpty(KO.save.newGameHint)).toBe(true);
+  });
+
+  it('AI-37 CTA 해치 개방 and 다시 뽑기 (director wording, <= 4 letters without spaces); icon-only buttons <= 4 characters', () => {
+    expect(KO.startSetup.buttons.confirm.label).toBe('해치 개방');
+    expect(KO.startSetup.buttons.reroll.label).toBe('다시 뽑기');
+    for (const id of START_SETUP_BUTTON_IDS) {
+      expect(letters(KO.startSetup.buttons[id].label), id).toBeLessThanOrEqual(MAX);
+    }
+    for (const id of ['cancel', 'lock', 'unlock'] as const) {
+      expect(chars(KO.startSetup.buttons[id].label), id).toBeLessThanOrEqual(MAX);
+    }
+    expect(KO.save.newGame).toBe('새 게임');
+  });
+
+  it('AI-37 icons: lock toggle lock / unlock, reroll present; talent glyphs ★ passion / ✨ genius / none empty', () => {
+    expect(START_LOCK_STATES).toEqual(['locked', 'unlocked']);
+    expect(START_LOCK_ICONS).toEqual({ locked: 'lock', unlocked: 'unlock' });
+    for (const id of [...Object.values(START_LOCK_ICONS), 'reroll' as const]) expect(ICONS[id], id).toBeDefined();
+    expect(Object.keys(TALENT_GLYPHS).sort()).toEqual([...SKILL_TALENTS].sort());
+    expect(TALENT_GLYPHS).toEqual({ none: '', passion: '★', genius: '✨' });
   });
 });

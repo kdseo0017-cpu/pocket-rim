@@ -64,6 +64,16 @@
  *     game paused at 1x, chip long-press tooltip, [현장 점프] keeps the banner, food chip tap lights the zone lens, injury
  *     chip tap opens the colonist sheet, a horizontal swipe hides the mood chip, [확인] walks the queue (+2, +1, none)
  *     and the pause stays
+ *   - W2-6 P1a-07 / AI-36 / AI-37 start screen [해치 개방] (data-hud="setup", a full-screen overlay outside the 20% field
+ *     budget): states `setup` (fresh `?seed=1&setup=1`), `setup-locked` (slot 1 locked + one [다시 뽑기]) and
+ *     `setup-newgame` (`?seed=1` field -> ≡ › 시스템 › 저장 › [새 게임], [닫기] shown) are measured with their own rules —
+ *     every button hit box >= 44 px, buttons / cards / flaw badge inside the safe area (notch), no text overflow, no
+ *     vertical scroll, cards = colonistCount, the A-03 background loaded, no visible field HUD; interactions: `?seed=1`
+ *     still opens the field HUD directly, the first start screen ignores ESC / right click (no [닫기]), lock tap /
+ *     move / release (never two locks), [다시 뽑기] keeps the locked card and changes another, [해치 개방] = field HUD at
+ *     `Day 1 · 06:00`, unpaused, 1x, hatch on screen; [새 게임] -> [닫기] restores the pre-hub pause / speed (paused 3x)
+ *     with the same clock and the hub closed, ESC restores running 1x without the world running behind the overlay,
+ *     right click cancels too, [새 게임] on day 2 -> [해치 개방] = day 1 06:00 unpaused 1x
  * Prints one JSON report; exit code 1 when any check fails.
  */
 import { chromium } from 'playwright';
@@ -73,6 +83,12 @@ const BASE = process.argv[2] ?? 'http://localhost:4173';
 const APP_URL = (() => {
   const url = new URL(BASE);
   url.searchParams.set('seed', '1');
+  return url.toString();
+})();
+/** W2-6 AI-36: the deterministic start screen (`?seed=1&setup=1`); plain `?seed=1` keeps opening the field HUD. */
+const SETUP_URL = (() => {
+  const url = new URL(APP_URL);
+  url.searchParams.set('setup', '1');
   return url.toString();
 })();
 const SHOTS = process.argv[3] ?? null;
@@ -91,6 +107,10 @@ const HERO_LABELS = ['전투준비', '소집해제'];
 /** AI-43 / WLD-16: the top-left date-clock `Day N · HH:MM` is the one allowed lettered status token (W2-3). */
 const STATUS_DAY_CLOCK = String.raw`Day\s+\d+\s+·\s+\d{2}:\d{2}`;
 const LONG_PRESS_MS = 450;
+/** W2-6 AI-37: cards on the start screen = SIM_CONFIG.world.colonistCount (src/data/worldConfig.ts). */
+const COLONIST_COUNT = 3;
+/** AI-36 / WLD-16: the confirmed world starts at tick 0 = day 1 06:00 (startHour). */
+const DAY1_CLOCK = 'Day 1 · 06:00';
 const DOUBLE_TAP_MS = 300;
 
 // ---------------------------------------------------------------------------
@@ -297,7 +317,7 @@ async function newPage(browser, vp, options = {}) {
     isMobile: options.isMobile ?? false,
   });
   const page = await context.newPage();
-  await page.goto(APP_URL, { waitUntil: 'networkidle' });
+  await page.goto(options.url ?? APP_URL, { waitUntil: 'networkidle' });
   if (options.insets) {
     const i = options.insets;
     await page.addStyleTag({
@@ -1367,6 +1387,375 @@ async function rotateChecks(browser) {
 }
 
 // ---------------------------------------------------------------------------
+// W2-6 start screen [해치 개방] (docs/spec/ai.md AI-36 / AI-37, UX_V1 P1a-07)
+// ---------------------------------------------------------------------------
+
+const SETUP = {
+  root: '[data-hud="setup"]',
+  cards: '[data-hud="setup"] [data-setup-card]',
+  locked: '[data-hud="setup"] [data-setup-card][data-locked="true"]',
+  lock: (i) => `[data-hud="setup"] [data-setup-lock="${i}"]`,
+  reroll: '[data-hud="setup"] [data-setup-action="reroll"]',
+  confirm: '[data-hud="setup"] [data-setup-action="confirm"]',
+  cancel: '[data-hud="setup"] [data-setup-action="cancel"]',
+  header: '[data-hud="setup"] .start-setup-header',
+  newGame: '[data-sheet="hub"] [data-save-action="newGame"]',
+  dayClock: '.hud-top-left .status-item .status-value',
+};
+
+/**
+ * AI-37 in-page measurement of the start screen (not field HUD: no 20% budget, no top band, its buttons carry text):
+ * every button hit box >= minTarget, every button / card / flaw badge inside the safe area, no text overflow, no
+ * vertical scroll of the overlay, card / lock / cancel counts, the A-03 background loaded, no visible field HUD.
+ */
+function measureSetup(args) {
+  const { insets, minTarget } = args;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const visible = (el) => el.getClientRects().length > 0;
+  const root = document.querySelector('[data-hud="setup"]');
+  const fieldHud = [...document.querySelectorAll('[data-hud="field"]')].filter(visible).length;
+  if (root === null || !visible(root)) return { viewport: `${vw}x${vh}`, setupPresent: false, fieldHud };
+
+  const buttons = [...root.querySelectorAll('button')].filter(visible);
+  const sizes = buttons.map((b) => {
+    const r = b.getBoundingClientRect();
+    return {
+      name: b.getAttribute('data-setup-action') ?? `lock-${b.getAttribute('data-setup-lock')}`,
+      w: Math.round(r.width * 10) / 10,
+      h: Math.round(r.height * 10) / 10,
+    };
+  });
+  const tooSmall = sizes.filter((s) => s.w < minTarget || s.h < minTarget);
+
+  const safe = { left: insets.left, top: insets.top, right: vw - insets.right, bottom: vh - insets.bottom };
+  const inSafe = (r) =>
+    r.left >= safe.left - 0.5 && r.top >= safe.top - 0.5 && r.right <= safe.right + 0.5 && r.bottom <= safe.bottom + 0.5;
+  const outsideSafe = [];
+  for (const el of [...buttons, ...root.querySelectorAll('[data-setup-card], .start-card-flaw')]) {
+    if (!visible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (!inSafe(r)) outsideSafe.push({ el: el.className, box: [r.left, r.top, r.right, r.bottom].map(Math.round) });
+  }
+
+  const overflow = [];
+  const openTips = [...root.querySelectorAll('.tooltip')].filter((t) => t instanceof HTMLElement);
+  const tipDisplay = openTips.map((t) => t.style.display);
+  for (const t of openTips) t.style.display = 'none';
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (!(el instanceof HTMLElement) || !visible(el)) continue;
+    if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
+      overflow.push({ el: el.className || el.tagName, axis: 'x', text: el.innerText?.slice(0, 30) });
+    if (el.scrollHeight > el.clientHeight + 1 && el.clientHeight > 0)
+      overflow.push({ el: el.className || el.tagName, axis: 'y', text: el.innerText?.slice(0, 30) });
+  }
+  openTips.forEach((t, i) => {
+    t.style.display = tipDisplay[i] ?? '';
+  });
+  const rr = root.getBoundingClientRect();
+  if (rr.left < -0.5 || rr.top < -0.5 || rr.right > vw + 0.5 || rr.bottom > vh + 0.5)
+    overflow.push({ el: root.className, axis: 'viewport' });
+  const doc = document.scrollingElement ?? document.documentElement;
+  const noScroll = root.scrollHeight <= root.clientHeight && doc.scrollHeight <= window.innerHeight;
+  const bg = root.querySelector('img');
+
+  return {
+    viewport: `${vw}x${vh}`,
+    setupPresent: true,
+    fieldHud,
+    buttons: buttons.length,
+    minTarget: sizes.length ? `${Math.min(...sizes.map((s) => s.w))}x${Math.min(...sizes.map((s) => s.h))}` : '0x0',
+    tooSmall,
+    outsideSafe,
+    overflow,
+    noScroll,
+    cards: root.querySelectorAll('[data-setup-card]').length,
+    lockedCards: root.querySelectorAll('[data-setup-card][data-locked="true"]').length,
+    cancelButtons: root.querySelectorAll('[data-setup-action="cancel"]').length,
+    bgLoaded: bg instanceof HTMLImageElement && bg.complete && bg.naturalWidth > 0,
+  };
+}
+
+function judgeSetup(s) {
+  return (
+    s.setupPresent === true &&
+    s.fieldHud === 0 &&
+    s.tooSmall.length === 0 &&
+    s.outsideSafe.length === 0 &&
+    s.overflow.length === 0 &&
+    s.noScroll &&
+    s.cards === COLONIST_COUNT &&
+    s.lockedCards === s.expect.locked &&
+    s.cancelButtons === s.expect.cancel &&
+    s.bgLoaded
+  );
+}
+
+async function waitSetup(page) {
+  await page.waitForSelector(SETUP.root);
+  await page.waitForFunction(() => {
+    const img = document.querySelector('[data-hud="setup"] img');
+    return img instanceof HTMLImageElement && img.complete;
+  });
+  await page.waitForTimeout(200);
+}
+
+/** 시스템 › 저장 › [새 게임] from the field HUD (the hub remembers its page, so the tab / page are picked explicitly). */
+async function openNewGame(page) {
+  if ((await count(page, SEL.hubSheet)) === 0) {
+    await page.locator(SEL.hub).click();
+    await page.waitForSelector(SEL.hubSheet);
+  }
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.waitForTimeout(150);
+  await page.locator(`${SEL.hubSheet} [data-hub-page="save"]`).click();
+  await page.waitForTimeout(150);
+  await page.locator(SETUP.newGame).click();
+  await waitSetup(page);
+}
+
+const cardTexts = (page) => page.locator(SETUP.cards).evaluateAll((cards) => cards.map((c) => c.innerText));
+const lockedFlags = (page) =>
+  page.locator(SETUP.cards).evaluateAll((cards) => cards.map((c) => c.getAttribute('data-locked') === 'true'));
+const dayClock = async (page) => ((await page.locator(SETUP.dayClock).first().textContent()) ?? '').trim();
+/** `Day N · HH:MM` -> minutes since day 1 00:00 (null when unreadable). */
+const clockMinutes = (text) => {
+  const m = /^Day\s+(\d+)\s+·\s+(\d{2}):(\d{2})$/.exec(text);
+  return m === null ? null : (Number(m[1]) - 1) * 1440 + Number(m[2]) * 60 + Number(m[3]);
+};
+
+/** AI-37 measured states: `setup`, `setup-locked` (slot 1 locked + one reroll), `setup-newgame` ([닫기] shown). */
+async function setupStates(browser, vp, insets, scale) {
+  const tag = insets === null ? 'plain' : 'notch';
+  const zero = { top: 0, right: 0, bottom: 0, left: 0 };
+  const states = [];
+  const snap = async (page, name, expect) => {
+    if (scale === 1) {
+      const m = await page.evaluate(measureSetup, { insets: insets ?? zero, minTarget: MIN_TARGET });
+      states.push({ state: name, insets: tag, setup: true, expect, ...m });
+    }
+    if (SHOTS && scale === 2) await page.screenshot({ path: `${SHOTS}/${vp.width}x${vp.height}-${tag}-${name}.png` });
+  };
+  let { context, page } = await newPage(browser, vp, { insets, scale, url: SETUP_URL, waitHud: false });
+  await waitSetup(page);
+  await snap(page, 'setup', { locked: 0, cancel: 0 });
+  await page.locator(SETUP.lock(1)).click();
+  await page.locator(SETUP.reroll).click();
+  await page.waitForTimeout(200);
+  await snap(page, 'setup-locked', { locked: 1, cancel: 0 });
+  await context.close();
+  ({ context, page } = await newPage(browser, vp, { insets, scale }));
+  await openNewGame(page);
+  await snap(page, 'setup-newgame', { locked: 0, cancel: 1 });
+  await context.close();
+  return states;
+}
+
+/** AI-36 / AI-37 interaction checks (plain insets). */
+async function setupChecks(browser, vp) {
+  const out = {};
+
+  // Legacy entry: `?seed=1` opens the field HUD directly, no start screen (the 128 existing items rely on it).
+  let { context, page } = await newPage(browser, vp);
+  out.fieldDirect = { setup: await count(page, SETUP.root), field: await count(page, '[data-hud="field"]') };
+  out.fieldDirect.pass = out.fieldDirect.setup === 0 && out.fieldDirect.field > 0;
+  await context.close();
+
+  // `?seed=1&setup=1`: the first start screen cannot be cancelled (no [닫기], ESC / right click ignored).
+  ({ context, page } = await newPage(browser, vp, { url: SETUP_URL, waitHud: false }));
+  await waitSetup(page);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  const header = await page.locator(SETUP.header).boundingBox();
+  if (header !== null) await page.mouse.click(header.x + header.width - 10, header.y + header.height / 2, { button: 'right' });
+  await page.waitForTimeout(150);
+  out.initialNoCancel = {
+    setup: await count(page, SETUP.root),
+    cancelButtons: await count(page, SETUP.cancel),
+    field: await count(page, '[data-hud="field"]'),
+  };
+  out.initialNoCancel.pass =
+    out.initialNoCancel.setup === 1 && out.initialNoCancel.cancelButtons === 0 && out.initialNoCancel.field === 0;
+
+  // Lock: tap -> only that card; another card -> the lock moves; the same card again -> released (never 2 locks).
+  const flags = [];
+  for (const i of [0, 2, 2]) {
+    await page.locator(SETUP.lock(i)).click();
+    await page.waitForTimeout(100);
+    flags.push(await lockedFlags(page));
+  }
+  const ariaPressed0 = await page.locator(SETUP.lock(0)).getAttribute('aria-pressed');
+  out.lockToggle = { flags, ariaPressed0 };
+  out.lockToggle.pass =
+    JSON.stringify(flags) === JSON.stringify([[true, false, false], [false, false, true], [false, false, false]]) &&
+    ariaPressed0 === 'false';
+
+  // Reroll with slot 1 locked: its card text is unchanged, at least one other card changes; unlimited (5 more taps).
+  await page.locator(SETUP.lock(1)).click();
+  await page.waitForTimeout(100);
+  const before = await cardTexts(page);
+  await page.locator(SETUP.reroll).click();
+  await page.waitForTimeout(150);
+  const after = await cardTexts(page);
+  for (let k = 0; k < 5; k++) await page.locator(SETUP.reroll).click();
+  await page.waitForTimeout(150);
+  const afterMore = await cardTexts(page);
+  out.rerollKeepsLocked = {
+    lockedSame: before[1] === after[1] && before[1] === afterMore[1],
+    othersChanged: [0, 2].some((i) => before[i] !== after[i]),
+    flags: await lockedFlags(page),
+  };
+  out.rerollKeepsLocked.pass =
+    out.rerollKeepsLocked.lockedSame &&
+    out.rerollKeepsLocked.othersChanged &&
+    JSON.stringify(out.rerollKeepsLocked.flags) === JSON.stringify([false, true, false]);
+
+  // [해치 개방]: the overlay closes, field HUD shows day 1 06:00, unpaused, 1x, hatch on screen (no [기지 복귀]).
+  await page.locator(SETUP.confirm).click();
+  await page.waitForSelector('[data-hud="field"]');
+  await page.waitForTimeout(100);
+  out.confirm = {
+    setup: await count(page, SETUP.root),
+    clock: await dayClock(page),
+    paused: await pressed(page, SEL.pause),
+    speed: await label(page, SEL.speed),
+    baseReturn: await count(page, SEL.baseReturn),
+  };
+  out.confirm.pass =
+    out.confirm.setup === 0 &&
+    out.confirm.clock === DAY1_CLOCK &&
+    !out.confirm.paused &&
+    (out.confirm.speed ?? '').startsWith('현재 1×') &&
+    out.confirm.baseReturn === 0;
+  await context.close();
+
+  // 시스템 › 저장 › [새 게임] then [닫기]: paused at 3x before the hub -> exactly paused at 3x again, same clock, hub
+  // closed, field HUD back.
+  ({ context, page } = await newPage(browser, vp));
+  await page.locator(SEL.speed).click(); // 1 -> 3
+  await page.waitForTimeout(150);
+  await page.locator(SEL.pause).click();
+  await page.waitForTimeout(250);
+  const clockBefore = await dayClock(page);
+  await openNewGame(page);
+  const newGame = {
+    setup: await count(page, SETUP.root),
+    cancelButtons: await count(page, SETUP.cancel),
+    field: await count(page, '[data-hud="field"]'),
+    hub: await count(page, SEL.hubSheet),
+  };
+  await page.locator(SETUP.cancel).click();
+  await page.waitForSelector('[data-hud="field"]');
+  await page.waitForTimeout(150);
+  out.newGameClose = {
+    newGame,
+    setupAfter: await count(page, SETUP.root),
+    hubAfter: await count(page, SEL.hubSheet),
+    clockBefore,
+    clockAfter: await dayClock(page),
+    paused: await pressed(page, SEL.pause),
+    speed: await label(page, SEL.speed),
+  };
+  out.newGameClose.pass =
+    newGame.setup === 1 &&
+    newGame.cancelButtons === 1 &&
+    newGame.field === 0 &&
+    newGame.hub === 0 &&
+    out.newGameClose.setupAfter === 0 &&
+    out.newGameClose.hubAfter === 0 &&
+    out.newGameClose.clockAfter === clockBefore &&
+    out.newGameClose.paused &&
+    (out.newGameClose.speed ?? '').startsWith('현재 3×');
+
+  // Running at 1x: the start screen keeps the world paused (2.5 s there = 4 game minutes if it ran), ESC returns to
+  // running 1x. Clock read with the hub open (paused) vs right after ESC: at most 1 minute apart.
+  // Commands are queued and applied on the next frame: wait after every tap so a busy run never merges them.
+  for (let i = 0; i < 3; i++) {
+    await page.locator(SEL.speed).click(); // 3 -> 6 -> 12 -> 1
+    await page.waitForTimeout(150);
+  }
+  await page.locator(SEL.pause).click(); // running
+  await page.waitForTimeout(250);
+  const runningBeforeHub = !(await pressed(page, SEL.pause));
+  const speedBeforeHub = await label(page, SEL.speed);
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.waitForTimeout(150);
+  const hubClock = clockMinutes(await dayClock(page));
+  await openNewGame(page);
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-hud="field"]');
+  const escClock = clockMinutes(await dayClock(page));
+  out.newGameEsc = {
+    runningBeforeHub,
+    speedBeforeHub,
+    setupAfter: await count(page, SETUP.root),
+    hubAfter: await count(page, SEL.hubSheet),
+    hubClock,
+    escClock,
+    paused: await pressed(page, SEL.pause),
+    speed: await label(page, SEL.speed),
+  };
+  out.newGameEsc.pass =
+    runningBeforeHub &&
+    (speedBeforeHub ?? '').startsWith('현재 1×') &&
+    out.newGameEsc.setupAfter === 0 &&
+    out.newGameEsc.hubAfter === 0 &&
+    hubClock !== null &&
+    escClock !== null &&
+    escClock - hubClock >= 0 &&
+    escClock - hubClock <= 1 &&
+    !out.newGameEsc.paused &&
+    (out.newGameEsc.speed ?? '').startsWith('현재 1×');
+
+  // Right click cancels a [새 게임] start screen too.
+  await openNewGame(page);
+  const rc = await page.locator(SETUP.header).boundingBox();
+  if (rc !== null) await page.mouse.click(rc.x + rc.width - 10, rc.y + rc.height / 2, { button: 'right' });
+  await page.waitForTimeout(200);
+  out.newGameRightClick = { setupAfter: await count(page, SETUP.root), hubAfter: await count(page, SEL.hubSheet) };
+  out.newGameRightClick.pass = out.newGameRightClick.setupAfter === 0 && out.newGameRightClick.hubAfter === 0;
+
+  // [새 게임] on day 2 then [해치 개방]: a new world at day 1 06:00, unpaused, 1x.
+  await openDeveloperPage(page);
+  await skipDays(page, 1);
+  await page.waitForTimeout(150);
+  const dayBefore = await dayClock(page);
+  await openNewGame(page);
+  await page.locator(SETUP.confirm).click();
+  await page.waitForSelector('[data-hud="field"]');
+  await page.waitForTimeout(100);
+  out.newGameConfirm = {
+    dayBefore,
+    clock: await dayClock(page),
+    hub: await count(page, SEL.hubSheet),
+    paused: await pressed(page, SEL.pause),
+    speed: await label(page, SEL.speed),
+  };
+  out.newGameConfirm.pass =
+    dayBefore.startsWith('Day 2') &&
+    out.newGameConfirm.clock === DAY1_CLOCK &&
+    out.newGameConfirm.hub === 0 &&
+    !out.newGameConfirm.paused &&
+    (out.newGameConfirm.speed ?? '').startsWith('현재 1×');
+  await context.close();
+
+  out.pass = [
+    out.fieldDirect,
+    out.initialNoCancel,
+    out.lockToggle,
+    out.rerollKeepsLocked,
+    out.confirm,
+    out.newGameClose,
+    out.newGameEsc,
+    out.newGameRightClick,
+    out.newGameConfirm,
+  ].every((c) => c.pass);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -1377,6 +1766,7 @@ const objectSheets = [];
 const zoneFlows = [];
 const productionFlows = [];
 const alertFlows = [];
+const setupFlows = [];
 let failed = false;
 for (const vp of VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
@@ -1394,6 +1784,11 @@ for (const vp of VIEWPORTS) {
         if (!s.pass) failed = true;
         report.push(s);
       }
+      for (const s of await setupStates(browser, vp, insets, scale)) {
+        s.pass = judgeSetup(s);
+        if (!s.pass) failed = true;
+        report.push(s);
+      }
     }
   }
   const checks = await interactionChecks(browser, vp);
@@ -1402,6 +1797,9 @@ for (const vp of VIEWPORTS) {
   const alerts = await alertChecks(browser, vp);
   if (!alerts.pass) failed = true;
   alertFlows.push({ viewport: `${vp.width}x${vp.height}`, ...alerts });
+  const setup = await setupChecks(browser, vp);
+  if (!setup.pass) failed = true;
+  setupFlows.push({ viewport: `${vp.width}x${vp.height}`, ...setup });
 }
 const rotate = await rotateChecks(browser);
 if (!rotate.pass) failed = true;
@@ -1421,6 +1819,7 @@ console.log(
       zoneFlows,
       productionFlows,
       alertFlows,
+      setupFlows,
       interactions,
       rotate,
     },

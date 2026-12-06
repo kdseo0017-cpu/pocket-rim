@@ -49,6 +49,8 @@ import type {
   LabelTip,
   RosterBadgeTextKey,
   SaveTextKey,
+  StartSetupButtonId,
+  StartSetupTextKey,
   TemplateKey,
 } from './keys';
 import type {
@@ -171,4 +173,9 @@ export interface Catalog {
   };
   /** W2-5 WLD-119 death causes (HLT-17 / HLT-21 / HLT-28) shown by the emergency banner. */
   readonly deathCauses: Readonly<Record<DeathCause, string>>;
+  /** W2-6 AI-37 start screen [해치 개방] (colonist reroll). */
+  readonly startSetup: {
+    readonly buttons: Readonly<Record<StartSetupButtonId, LabelTip>>;
+    readonly texts: Readonly<Record<StartSetupTextKey, string>>;
+  };
 }

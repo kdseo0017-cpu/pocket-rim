@@ -62,7 +62,10 @@ export type SaveTextKey =
   | 'importApply'
   | 'saved'
   | 'loaded'
-  | 'persistHint';
+  | 'persistHint'
+  /** W2-6 AI-36 시스템 › 저장 [새 게임] -> the start screen. */
+  | 'newGame'
+  | 'newGameHint';
 export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
   'autoSlot',
   'manualSlot',
@@ -78,6 +81,8 @@ export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
   'saved',
   'loaded',
   'persistHint',
+  'newGame',
+  'newGameHint',
 ];
 
 /**
@@ -109,3 +114,14 @@ export const BANNER_BUTTON_IDS: readonly BannerButtonId[] = ['jump', 'confirm'];
  */
 export type AlertTextKey = 'chipTip' | 'deathTitle';
 export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'deathTitle'];
+
+/**
+ * W2-6 AI-37 start-screen buttons. reroll / confirm show their label (letters without spaces <= 4: 다시 뽑기 · 해치 개방,
+ * director-fixed wording); cancel / lock / unlock are icon-only (label = aria / tooltip head, <= 4).
+ */
+export type StartSetupButtonId = 'reroll' | 'confirm' | 'cancel' | 'lock' | 'unlock';
+export const START_SETUP_BUTTON_IDS: readonly StartSetupButtonId[] = ['reroll', 'confirm', 'cancel', 'lock', 'unlock'];
+
+/** W2-6 AI-37 start-screen texts: title + hint (header line), age template {n} (card head). */
+export type StartSetupTextKey = 'title' | 'hint' | 'age';
+export const START_SETUP_TEXT_KEYS: readonly StartSetupTextKey[] = ['title', 'hint', 'age'];

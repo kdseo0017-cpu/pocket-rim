@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `AI` ([`README.md`](README.md) §3 등록) |
-| 상태 | **W2-4 `1A` 교차 참조 (2026-12-05)** — `AI-33` 대상 작업에 `research`(→ [`research.md`](research.md) `RES-25`), `AI-40` 허브 탭 5개(`RES-30`), `AI-41` 활성 열에 `연구`(`RES-31`), `AI-34` 뒤 무드 갱신(`MOOD-24`)만 주석으로 더했다. 이 문서의 규칙 자체는 불변 / **초안 (2주차 W2-3 `1A`, 2026-12-04 · 구현 2026-12-05 #21)** — 디렉터 기획 확정안(`origin/w2-3-1a-prep` `59b0999`: `/grill-me` Q1~Q4·밸런스 시뮬레이션)을 Claude가 현행 코드(`src/sim/world/`·`src/sim/needs/`·`src/ui/hub/`)와 대조해 정식 명세로 옮겼다. 대조 중 찾은 경계 조건 3건은 디렉터가 결정했고(2026-12-04: 상한 레벨 XP **상한 버퍼** · 오락 슬롯 **이중 문턱 85/90** · 비상 위급 수면 탈출 **탈진 < 0.85 추가**), 나머지 보완은 `해석(W2-3)`으로 표시했다. 계약·설정·테스트는 `1B`(2026-12-05 완료 — §9 매핑), 구현은 2단계(2026-12-05 완료, #21 — §9 전 항목 ✅, `AI-35`만 예약) |
+| 상태 | **W2-6 구현 완료 (2026-12-06, #28)** — `AI-35` 예약 규약을 정식 규칙으로 확장: 시작 리롤 순수 모델(`AI-35`, `src/sim/world/start.ts` — `createWorld` 시그니처·결과 불변, Save v9·`stepWorld`·`SimCommand` 불변), 앱 진입·`[해치 개방]` 전환(`AI-36`), 시작 화면 UI·`A-02`/`A-03` 에셋·`viewport-audit` 규격(`AI-37`). 1단계 = 계약·i18n·아이콘·RED 테스트, 2단계 = 순수 모델·뷰 모델·시작 화면·세션 배선·`viewport-audit` `setup` 상태 확장(§9 `AI-35`~`37` ✅) / **W2-4 `1A` 교차 참조 (2026-12-05)** — `AI-33` 대상 작업에 `research`(→ [`research.md`](research.md) `RES-25`), `AI-40` 허브 탭 5개(`RES-30`), `AI-41` 활성 열에 `연구`(`RES-31`), `AI-34` 뒤 무드 갱신(`MOOD-24`)만 주석으로 더했다. 이 문서의 규칙 자체는 불변 / **초안 (2주차 W2-3 `1A`, 2026-12-04 · 구현 2026-12-05 #21)** — 디렉터 기획 확정안(`origin/w2-3-1a-prep` `59b0999`: `/grill-me` Q1~Q4·밸런스 시뮬레이션)을 Claude가 현행 코드(`src/sim/world/`·`src/sim/needs/`·`src/ui/hub/`)와 대조해 정식 명세로 옮겼다. 대조 중 찾은 경계 조건 3건은 디렉터가 결정했고(2026-12-04: 상한 레벨 XP **상한 버퍼** · 오락 슬롯 **이중 문턱 85/90** · 비상 위급 수면 탈출 **탈진 < 0.85 추가**), 나머지 보완은 `해석(W2-3)`으로 표시했다. 계약·설정·테스트는 `1B`(2026-12-05 완료 — §9 매핑), 구현은 2단계(2026-12-05 완료, #21 — §9 전 항목 ✅, `AI-35`만 예약) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-1(7대 스킬·열정), Block 2-5(작업 11종·우선순위 1~4·일과표 24시간), Block 5-10(관리 메뉴) |
 | 코드 | 신규 `src/sim/ai/` (계약 `types.ts`, 테스트 `ai.test.ts` — 일과 슬롯·욕구 계층 판정·직업/스킬/재능 생성·XP/감쇠 순수 함수), 설정 신규 `src/data/aiConfig.ts` + `src/data/workConfig.ts`(13칸 속도 표), 월드 연동 `src/sim/world/`(`create.ts`·`jobs.ts`·`actions.ts`·`commands.ts`·`step.ts`·`save.ts`), UI `src/ui/hub/`(`P1a-05`) |
 | 관련 미결 질문 | 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(2026-12-04 최종안 v3 + 상한 버퍼), [`OQ-105`](OPEN_QUESTIONS.md#oq-105)(`0..12` 13칸), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(소방 열 숨김), [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(4프리셋 시간 배치) / ⏳ 3주차: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(비상령 `ORD-10`의 정착민별 일과 연동) |
@@ -19,8 +19,9 @@
   - **스킬 `0..12` · 재능 3단(`none`·`passion ★`·`genius ✨`) · 8버킷 직업 생성 · 12칸 XP · 상한 버퍼 · 매시 감쇠 · 천재 단점 슬롯 예약**(`AI-30`~`35`).
   - 관리 허브 `P1a-05`(정착민 `[개인 · 작업 · 일과]` · 물자 `[재고]`), 좌상단 식량 지표 탭 `UX-02` 연결, `W2-2` 비차단 UI 정리 2건, 달력 표기 `Day N · HH:MM`(`AI-40`~`44`).
   - 세이브 v7(`WLD-87`, [`world.md`](world.md))과 `W2-2` v6 실세이브 회귀.
+- **포함 (`W2-6`):** 시작 정착민 리롤 화면 `[해치 개방]` — 순수 리롤 모델(`AI-35`), 앱 진입·확정 전환(`AI-36`), 화면 UI·`A-03` 배경·`A-02` PWA 아이콘·`viewport-audit` 규격(`AI-37`).
 - **제외:**
-  - **게임 시작 화면 리롤 UI**(`3명 일괄 리롤 + 최대 1명 잠금`): 별도 소형 UI PR(디렉터 2026-12-04). `W2-3`은 생성 파이프라인(`AI-31`·`32`)만 넣는다(`AI-35` 예약 규약).
+  - **게임 시작 화면 리롤 UI**(`3명 일괄 리롤 + 최대 1명 잠금`): 별도 소형 UI PR(디렉터 2026-12-04). `W2-3`은 생성 파이프라인(`AI-31`·`32`)만 넣는다(`AI-35` 예약 규약). → **W2-6에서 반영**(`AI-35`~`37`, §4-4-1).
   - **천재 단점 특성의 효과:** 특성 시스템 도입 전이라 `flawTraitId` 슬롯만 생성·저장·표시한다(디렉터 2026-12-04).
   - 작업 자동 최적화 · 오락 세부 활동/설비 · 몰입(Flow) · 정신 붕괴 · 24칸 개별 편집(4주차), 소방 실제 작업(`OQ-111`), 기초 연구·무드 합산·허브 연구/생산 탭(`W2-4`), 전투 징집(`0층` 징집)·환자/지혈(`1-1`)·비상령 `ORD-10` 월드 연동(3주차 `P1b`, `OQ-315`), 스킬 레벨업/하락 이벤트(필요해지는 연대기 PR에서).
 - **경계 입력/출력:**
@@ -65,6 +66,7 @@
 | `WorldState.workedSkillsById` | 직전 `needsMood` 버킷 이후 `work` 단계를 1틱 이상 진행한 스킬 목록(`SKILL_IDS` 순, 중복 없음). 감쇠 면제용, 버킷마다 비움 | `Record<ColonistId, readonly SkillId[]>` | 저장 (v7~) |
 | `SleepJob.emergency` | `emergencyWork` 프리셋의 `criticalSleep`(1-3)으로 시작한 수면 → 비수면 슬롯에서 `rest ≥ 25` AND 탈진 `< 0.85`면 깬다(`AI-21`) | `boolean` | 저장 (v7~, 없으면 `false`) |
 | `EatJob.resumeSleepEmergency` | 치명 식사로 깨운 수면이 `emergency`였는지 — 식사 뒤 다시 잘 때 그대로 물려준다 | `boolean` | 저장 (v7~, 없으면 `false`) |
+| `StartDraft` (W2-6) | 시작 화면 초안: `{ seed, colonists, lockedIndex, mapGen }` — 시드(`seed >>> 0`), 슬롯 순 `GeneratedColonist` `config.world.colonistCount`명, 팀 잠금 슬롯(최대 1, 없으면 `null`), 지금까지 뽑은 뒤의 `mapGen` 스트림 상태(`AI-35`) | 슬롯 `0..n−1` | **저장 안 함** (앱 세션 상태 — Save v9 불변) |
 
 ## 4. 규칙
 
@@ -215,8 +217,48 @@
   - 그다음 모든 정착민(`colonistIds`)의 `workedSkillsById[id]`를 `[]`로 비운다(이미 비어 있으면 같은 배열).
   - **W2-4:** 같은 버킷에서 이 감쇠(비우기 포함)가 끝난 **뒤** 무드 매시 갱신이 돈다([`mood.md`](mood.md) `MOOD-24`, [`world.md`](world.md) `WLD-116`). 무드의 작업 재능 요인은 `workedSkillsById`가 아니라 현재 작업에서 유도하므로 비우기 순서의 영향을 받지 않는다.
   - 출처: 디렉터 `OQ-104` 최종안(v3: −30/−60 XP/h, 초안 §1의 −15/−40은 구판 표기라 폐기), `해석(W2-3)`(⑤단계 위치·사망자 제외) · 상태: 구현 (W2-3 #21)
-- **`AI-35` 시작 리롤 (후속 소형 UI PR 예약 규약)** — `3명 일괄 리롤` + 팀 전체 최대 1명 잠금 + 횟수 무제한, 모든 재능(`★`·`✨`·`✨✨`)과 단점 슬롯을 시작 화면에 즉시 공개(숨김 각성 없음). 리롤은 `generateMap` 뒤 `mapGen` 스트림을 이어서 소비하므로 맵은 바뀌지 않는다.
-  - 출처: 디렉터 `OQ-104` 최종안 + 2026-12-04 분리 결정 · 상태: 예약 (후속 PR)
+
+### 4-4-1. 시작 정착민 리롤 화면 `[해치 개방]` (W2-6 · `AI-35`~`37`)
+
+> 원 규약(디렉터 `OQ-104` 최종안 + 2026-12-04 분리 결정): `3명 일괄 리롤` + 팀 전체 최대 1명 잠금 + 횟수 무제한, 모든 재능(`★`·`✨`·`✨✨`)과 단점 슬롯을 시작 화면에 즉시 공개(숨김 각성 없음). 리롤은 `generateMap` 뒤 `mapGen` 스트림을 이어서 소비하므로 맵은 바뀌지 않는다. 아래 3개 규칙은 이 규약을 W2-6 구현 단위로 풀어 쓴 것이다(디렉터 W2-6 지시, 2026-12-06).
+
+- **`AI-35` 시작 리롤 순수 모델** — `src/sim/world/start.ts`(계약 `src/sim/world/types/start.ts` `StartDraftApi`). 모두 순수·결정론(입력 불변, 난수는 `mapGen` 스트림만 — `ARCH-05`). `StartDraft`는 앱 세션 상태라 **저장하지 않는다**(Save v9 · `stepWorld` 틱 파이프라인 · `SimCommand` 불변).
+  1. **초안 생성 `createStartDraft(seed, config)`** — `streams = createRngStreams(seed)` → `generateMap(streams.mapGen, config.map)` → 맵 생성 뒤의 같은 스트림으로 `config.world.colonistCount` `[F 3]`명을 **슬롯 `0, 1, 2 …` 순서**로 `generateColonistProfile(stream, config.ai)`(`AI-31`·`32`), 스트림은 한 명에서 다음 명으로 이어 쓴다(`WLD-20`과 같은 소비 순서). 결과 `{ seed: seed >>> 0, colonists, lockedIndex: null, mapGen: 마지막 추첨 뒤 스트림 }`. → 같은 시드의 `createWorld`가 `c1, c2, c3`에 주는 프로필·스킬·재능, 그리고 `world.rng.mapGen`과 **같다**.
+  2. **리롤 `rerollStartDraft(draft, ai)`** — `draft.mapGen`에서 **이어서**, 잠기지 않은 슬롯만 **인덱스 오름차순**으로 `generateColonistProfile` 1회씩 호출해 그 슬롯을 바꾼다. 잠긴 슬롯은 **같은 객체**를 그대로 둔다. `seed`·`lockedIndex`는 바뀌지 않고 `mapGen` = 마지막 추첨 뒤 스트림. **횟수 제한 없음**(카운터·쿨다운 없음). 다시 뽑을 슬롯이 하나도 없으면(정착민 1명 + 그 슬롯 잠김) 입력 객체를 그대로 반환한다(난수 미소비).
+  3. **잠금 토글 `toggleStartLock(draft, index)`** — `index === lockedIndex`면 해제(`null`), 다른 유효 슬롯이면 그 슬롯으로 **잠금 이동**(팀 전체 최대 1명 불변식 — 두 슬롯이 동시에 잠기는 상태는 표현할 수 없다). 유효하지 않은 `index`(정수가 아니거나 `[0, colonists.length)` 밖)는 입력 객체를 그대로 반환. 난수 소비 없음, `colonists`·`mapGen`·`seed` 불변.
+  4. **확정 `confirmStartDraft(draft, config)`** — `createWorld(draft.seed, config)`와 **같은 절차**(`WLD-20`·`21`)로 월드를 만들되 ① 시작 정착민 = `draft.colonists`(슬롯 `i` → `c{i+1}`; 위치·건강·우선순위·욕구·무드·XP 0·일과 기본 등 나머지는 `WLD-20`·`21` 그대로), ② `rng.mapGen = draft.mapGen`(나머지 스트림 = `createRngStreams(seed)`). 맵은 같은 시드의 `generateMap`으로 다시 만들므로 **리롤 횟수·잠금 이력과 무관하게 맵·이동 그래프·전력망·기후·창고가 같다**. 리롤 0회 초안의 확정 결과는 `createWorld(seed, config)`와 `toEqual`(하위 호환 100%).
+  - **공개 원칙:** 7대 스킬 재능과 단점 슬롯(`flawTraitId`)은 초안에 이미 확정돼 있고 확정 때 그대로 옮긴다(숨김 각성·확정 시 재추첨 없음).
+  - **`createWorld` 불변:** 시그니처·반환값을 바꾸지 않는다(기존 테스트·`npm run sim:15d` 그대로). 구현은 `createWorld`·`confirmStartDraft`가 내부 헬퍼를 공유해도 되지만 `createWorld`의 `generateMap` 호출은 1회로 유지한다(테스트 전반의 비용 불변).
+  - 출처: 디렉터 `OQ-104` 최종안 + 2026-12-04 분리 결정 + W2-6 지시(2026-12-06), `해석(W2-6)`(초안에 맵을 보관하지 않음 — 직렬화 가능한 작은 상태, 확정 때 `generateMap` 재실행 ≈ 6 ms 실측 · 잠금 대상 무효 인덱스 = 무변경 · 리롤할 슬롯 0개 = 입력 그대로) · 상태: 구현 (W2-6 #28)
+- **`AI-36` 시작 화면 진입·전환 (앱)** — `src/app/seed.ts`(계약 `src/app/types.ts` `AppEntryApi`)·`src/app/hooks/`·`src/app/App.tsx`.
+  - **URL 진입 `appEntry(search, random)`:**
+
+    | URL 쿼리 | 결과 | 비고 |
+    |---|---|---|
+    | `seed` 없음 · 무효(`seedFromQuery = null`) | `{ kind: 'setup', seed: randomSeed(random) }` | 일반 진입: 시작 화면 |
+    | `?seed=<정수>` (`setup` 없음, 또는 값이 `1`이 아님) | `{ kind: 'field', seed }` | 기존 감사·개발 진입: 즉시 필드 HUD(`viewport-audit` 기존 항목 그대로) |
+    | `?seed=<정수>&setup=1` | `{ kind: 'setup', seed }` | 결정론 시작 화면(감사용) |
+
+    - `setupFromQuery(search)` = `setup` 매개변수 값이 **정확히 `'1'`**일 때만 `true`(`0`·빈 값·`true` 등은 없음과 같다). `random`은 시드가 없을 때만 1회 호출한다(`initialSeed`와 같은 규칙). 시드 형식은 `seedFromQuery`(PR-D D-6) 그대로.
+  - **초기 시작 화면:** 앱은 `draft = createStartDraft(seed, SIM_CONFIG)`로 시작 화면을 열고(`canCancel = false` — `[닫기]` 없음, ESC·우클릭 무시), 런타임은 리롤 0회 확정 월드(= `createWorld(seed)`)를 **`paused: true`**로 들고 있다(틱·자동저장 없음). 필드 HUD·캔버스 제스처는 오버레이가 막는다.
+  - **플레이 중 새 게임:** `시스템 › 저장` 페이지의 `[새 게임]` → 허브를 닫고(`UX-13` 복귀 규칙 그대로) 새 무작위 시드(`randomSeed(Math.random)`)의 초안으로 시작 화면을 연다(`canCancel = true`). 열 때 현재 `{ paused, speed }`를 기억하고 일시정지(`hubOpenCommands` 재사용), `[닫기]`·ESC·우클릭 = 기억한 상태로 복귀(`hubCloseCommands` 재사용) — 월드·선택·알림은 그대로. 개발자 페이지 `[새 맵]`·`[무작위 새 맵]`은 기존대로 **시드 직행**(시작 화면 없음).
+  - **`[해치 개방]` 확정:** `next = confirmStartDraft(draft, SIM_CONFIG)` → `runtime.replaceWorld(next)` → 알림 초기화(`resetAlerts`, `WLD-118`·`119`) → 선택·모드·시트 초기화(`resetInteraction`) → 카메라 해치 중앙 + 기지 줌(`resetCameraForWorld`) → 시작 화면 닫기. 결과 = **1일차 06:00(tick 0) · 일시정지 해제 · 1×(`speedOptions[0]`)** — 기억해 둔 복귀 상태는 버린다(확정 월드의 값이 이긴다).
+  - 초안·`canCancel`은 React 세션 상태다(새로고침하면 사라짐, 저장 안 함).
+  - 출처: W2-6 지시(2026-12-06), `해석(W2-6)`(`setup` 값 `'1'`만 인정 · 무효 시드 = 시드 없음 · 시작 화면 동안 `paused: true` 자리표시 월드 · 새 게임 취소 = 허브 복귀 규칙 재사용) · 상태: 구현 (W2-6 #28)
+- **`AI-37` 시작 화면 UI · 에셋 · 감사 규격** — 뷰 모델 `src/ui/startSetup.ts`(계약 `src/ui/types/startSetup.ts` `StartSetupUiApi`), 컴포넌트 `src/ui/setup/StartSetup.tsx`(2단계), 문구 `KO.startSetup`(`src/ui/i18n/ko/setup.ts`), 아이콘 `reroll`·`unlock` + `START_LOCK_ICONS`·`TALENT_GLYPHS`(`src/ui/icons.ts`).
+  - **오버레이:** 풀스크린 `data-hud="setup"`(필드 HUD가 아니므로 `UX-16` 20% 점유 예산 대상 아님 — 대신 아래 감사 규격). 안전 영역 변수(`--safe-*`)만큼 안쪽에 배치.
+  - **배경 (`A-03`):** `/assets/a03-reroll-bg.webp`를 `object-fit: cover; object-position: center 58%`로 화면 전체에 깔고, 카드 시인성용 딤드 스크림 `rgba(14, 18, 13, 0.28)` ~ `rgba(14, 18, 13, 0.52)`(그라데이션)를 덮는다.
+  - **구성 (세로 스크롤 없이 1화면):** ① 상단 헤더 1줄 — `KO.startSetup.texts.title` + 안내 `hint`. ② 중앙 카드 `n`열(슬롯 순, 같은 너비). ③ 하단 액션 바 — `[다시 뽑기]`(`reroll` 아이콘 + 라벨, 보조) + 메인 CTA **`[해치 개방]`**, `canCancel`이면 `[닫기]`(`close` 아이콘 버튼).
+  - **카드 (`startSetupModel` 1장):** 머리 행 = `colonist` 아이콘(색 `PALETTE.colonist[index % length]` — 확정 뒤 로스터 색과 같다) + 직업명(`KO.occupations[occupationKey]`) + 나이(`texts.age` `{n}세`) + **잠금 토글**(44×44 px, 아이콘 `START_LOCK_ICONS` 잠김 `lock` / 풀림 `unlock`, `aria-pressed`, aria-label = `buttons.lock`·`buttons.unlock` 라벨, 탭 = `toggleStartLock`). 단점 슬롯이 있으면 배지 `KO.colonyHub.flawPending`(길게 누르기 = `flawTip`). 스킬 7행(`SKILL_IDS` 순) = `KO.skills` + 레벨 숫자 + 재능 글리프 `TALENT_GLYPHS`(`★` 열정 · `✨` 천재, 일반 = 없음). 잠긴 카드는 테두리 강조.
+    - `✨✨`(원석형 이중 천재)는 두 스킬 행의 `✨` + 단점 배지로 드러난다(카드 단위 별도 배지 없음).
+  - **문구 길이:** 버튼 라벨은 **공백을 뺀 글자 4자 이하**(`해치 개방`·`다시 뽑기` — 디렉터 확정 문구, 시작 화면 전용 규칙). 잠금·닫기는 아이콘 전용(라벨 = aria/툴팁 머리).
+  - **데이터 속성 계약 (`viewport-audit`):** 오버레이 `data-hud="setup"`, 카드 `data-setup-card="<index>"` + `data-locked="true|false"`, 잠금 버튼 `data-setup-lock="<index>"`, 액션 `data-setup-action="reroll|confirm|cancel"`, 저장 페이지 `data-save-action="newGame"`.
+  - **`viewport-audit` 규격 (852×393 · 780×360 × plain/notch, 2단계에서 확장):**
+    - 상태 `setup`(새 페이지 `?seed=1&setup=1`), `setup-locked`(슬롯 1 잠금 + `[다시 뽑기]` 1회), `setup-newgame`(`?seed=1` 필드 → `≡ › 시스템 › 저장 › [새 게임]`, `[닫기]` 표시).
+    - 측정: `data-hud="setup"` 안 모든 버튼 판정 박스 ≥ 44×44 px · 노치 모드에서 모든 상호작용 요소가 안전 영역 안 · 텍스트 오버플로 0 · 오버레이 세로 스크롤 0(`scrollHeight ≤ clientHeight`) · 카드 수 = `colonistCount` · 배경 이미지 로드(`naturalWidth > 0`) · 시작 화면 동안 필드 HUD(`data-hud="field"`) 비표시.
+    - 상호작용: 기존 `?seed=1` = 시작 화면 없이 필드 HUD(128항목 회귀) · 잠금 탭 → 그 카드만 `data-locked="true"` · 다른 카드 탭 → 잠금 이동(항상 최대 1개) · 같은 카드 재탭 → 해제 · `[다시 뽑기]` → 잠긴 카드 문구 불변, 다른 카드 중 1장 이상 변경 · `[해치 개방]` → 오버레이 사라짐, 필드 HUD 표시, 일시 지표 `Day 1 · 06:00`, 일시정지 아님, 배속 1× · `setup-newgame`의 `[닫기]` → 월드 그대로(일시 지표 불변)·허브 닫힘.
+  - **PWA 아이콘 (`A-02`):** `public/manifest.webmanifest` = `icon-192.png`(192) · `icon-512.png`(512, 일반) · `icon-maskable-512.png`(512, `purpose: "maskable"`) 3종, 구 SVG 자리표시(`icons/icon.svg`)는 제거. `index.html` 파비콘·`apple-touch-icon` = `/icons/icon-192.png`. Workbox 프리캐시에 `webp` 포함(`vite.config.ts` — 오프라인에서도 배경 표시, `ART_PIPELINE.md` 래스터 가드: 단일 ≤ 250 KB).
+  - 출처: W2-6 지시(2026-12-06), `ARCH-15`·`ARCH-17`, `UX-16`, `해석(W2-6)`(버튼 라벨 공백 제외 4자 · `✨✨` 표시 방식 · 데이터 속성 이름 · 배경 경로 `public/assets/`(디렉터 배치) vs `ART_PIPELINE.md` §1 `public/art/` 표기 차이는 문서 측 후속) · 상태: 구현 (W2-6 #28 — 뷰 모델·화면 `src/ui/setup/StartSetup.tsx`·`viewport-audit` `setup`·`setup-locked`·`setup-newgame` 포함)
 
 ### 4-5. 관리 허브 · HUD (`P1a-05` · `UX-02` · `AI-40`~`44`)
 
@@ -251,6 +293,7 @@
 | 수면 기상·비상 탈출 (`AI-21`) | ④ 수면 진행 | 매 틱 |
 | 스킬 감쇠 `decaySkillHour` + `workedSkillsById` 비우기 (`AI-34`) | ⑤ 건강 평가 뒤 | `needsMood` 버킷(375틱, 오프셋 225) |
 | `generateColonistProfile` (`AI-31`·`32`) | 월드 생성(`WLD-20`) · (4주차) 합류 | 1회 |
+| `createStartDraft` · `rerollStartDraft` · `toggleStartLock` · `confirmStartDraft` (`AI-35`, W2-6) | **틱 밖** — 앱 시작 화면(`AI-36`), 확정 = 월드 생성 | 화면 열기 · 탭마다 · `[해치 개방]` 1회 |
 
 ### 4-7. 동시 조건 충돌·우선순위
 
@@ -345,8 +388,10 @@ firstTalentPick   ∝ L²                                                       
 | 나머지 스킬 레벨 | 0~3 / 0~2 | 가중 | 같은 스트림 | 스킬마다 1회(`SKILL_IDS` 순) | `AI-31` |
 | 동률 정리 (첫 재능 후보 · 원석형 둘째) | 동률 목록 | 정수 균등 | 같은 스트림 | 동률일 때만 | `AI-32` |
 | 첫 재능 선택 / 천재 판정 / 추가 열정 | — | `L²` 가중 / 베르누이 / 베르누이 | 같은 스트림 | 생성 시 (`level ≥ 2` 스킬만 추가 열정 추첨) | `AI-32` |
+| 시작 리롤 (W2-6) | 잠기지 않은 슬롯 | 위 표 그대로(정착민 1명 = `generateColonistProfile` 1회) | `mapGen` — 초안의 `mapGen`에서 이어서 | `[다시 뽑기]` 탭마다, 잠기지 않은 슬롯을 인덱스 오름차순으로 | `AI-35` |
 
 - 선점·일과·XP·감쇠는 난수를 쓰지 않는다. 시작 정착민 생성은 `generateMap`이 `mapGen`을 다 쓴 뒤에 소비하므로 같은 시드의 맵은 바뀌지 않지만, **시작 스킬은 W2-2 이전과 달라진다**(`WLD-20` 3~6 균등 → `AI-31`). 구 세이브의 스킬은 그대로다.
+- **W2-6 (`AI-35`):** 시작 리롤도 `mapGen`을 `generateMap` 뒤에서만 소비하므로 리롤 횟수와 무관하게 맵은 같다. 리롤한 게임의 `world.rng.mapGen`은 마지막 리롤 뒤 상태라 같은 시드의 리롤 없는 게임과 다를 수 있다(맵 생성 이후 `mapGen`을 읽는 틱 규칙은 현재 없음).
 
 ## 8. 엣지케이스
 
@@ -369,6 +414,11 @@ firstTalentPick   ∝ L²                                                       
 | `setSchedulePreset` 같은 값 · `setWorkPriority` 같은 값 | 같은 월드 객체(이벤트 없음) | `AI-10`·`11` | `commands.test.ts` › `AI-10 the same value again ...`, `AI-11 success always writes an entry ...` |
 | `setWorkPriority` 잠금 열(예: 연구) | 시뮬레이션은 받아들임(UI만 잠금) | `AI-10`, `AI-41` | `commands.test.ts` › `AI-10 every integer in priorityRange is accepted; locked columns ...` |
 | `firefighting` 우선순위 변경 | 받아들임(작업이 없어 효과 없음, UI 숨김) | `OQ-111` | `commands.test.ts` › `AI-10 every integer in priorityRange is accepted; ... firefighting ...` |
+| (W2-6) 리롤 0회로 `[해치 개방]` | `createWorld(seed, config)`와 `toEqual` | `AI-35` | `start.test.ts` › `AI-35 a draft with 0 rerolls confirms to exactly createWorld ...` |
+| (W2-6) 잠긴 슬롯을 다시 탭 / 다른 슬롯 탭 | 해제(`null`) / 잠금 이동 — 동시에 2명 잠금 불가 | `AI-35` | `start.test.ts` › `AI-35 toggle: lock, unlock the same slot, move the lock ...` |
+| (W2-6) 잠금 대상 인덱스가 범위 밖·정수 아님 | 입력 그대로(무변경) | `AI-35` | `start.test.ts` › `AI-35 toggle: an invalid index returns the input itself ...` |
+| (W2-6) 다시 뽑을 슬롯 0개 (정착민 1명 + 잠금) | 입력 그대로, 난수 미소비 | `AI-35` | `start.test.ts` › `AI-35 edge: nothing to redraw ...` |
+| (W2-6) `?seed=abc` · `?setup=1`만 · `?seed=7&setup=0` | 시작 화면(무작위 시드) · 시작 화면(무작위 시드) · 필드 직행(시드 7) | `AI-36` | `seed.test.ts` › `AI-36 appEntry ...` |
 
 ## 9. 수용 테스트 목록
 
@@ -397,7 +447,9 @@ firstTalentPick   ∝ L²                                                       
 | `AI-32` | `ai.test.ts` › `AI-31/32 generateColonistProfile` › `AI-32 edge: a prodigy whose other six skills are all 0 ...`, `AI-32 edge: a general colonist with a tie at the candidate boundary ...`, `AI-32 distribution matches the director reference (20,000 colonists, ±1.5 pp)` | ✅ 커버 (테스트 측 오라클은 참고 분포 재현 확인) |
 | `AI-33` | `ai.test.ts` › `AI-33 gainSkillXp` › 5건, `AI-30/33 caps and work XP` › `AI-33 getWorkTickXp ...`, `AI-33 addWorkedSkill` › 1건; `aiWorld.test.ts` › `AI-33 work XP in the world` › 3건 | ✅ 커버 |
 | `AI-34` | `ai.test.ts` › `AI-34 decaySkillHour` › 7건 (면제·연속 차감·하락 정지·`max(0, …)` 방어); `aiWorld.test.ts` › `AI-34 hourly skill decay at the needsMood bucket` › 4건 | ✅ 커버 |
-| `AI-35` | — | 예약 (후속 PR) |
+| `AI-35` | `start.test.ts` › `AI-35 createStartDraft` › 2건 (생성 규칙·`createWorld` 정착민/`rng.mapGen` 일치), `AI-35 rerollStartDraft` › 5건 (무잠금·잠금 1명·무제한 60회 오라클·입력 불변·다시 뽑을 슬롯 0개), `AI-35 toggleStartLock` › 2건 (잠금/해제/이동·무효 인덱스), `AI-35 confirmStartDraft` › 5건 (리롤 0회 = `createWorld` · 리롤 후 맵 불변 + 초안 정착민/`mapGen` · 1일차 06:00/1× · 재능·단점 공개 · 세이브 왕복) | ✅ 커버 (W2-6 #28) |
+| `AI-36` | `seed.test.ts` › `AI-36 app entry (start screen)` › 4건 (`setup=1` 판정·`?seed=` 필드 직행·`seed+setup=1` 시작 화면·시드 없음/무효 → 무작위 1회); 진입·확정·새 게임·취소 흐름은 2단계 `viewport-audit`(`AI-37` 규격) | ✅ 커버 (W2-6 #28) |
+| `AI-37` | `startSetup.test.ts` › `AI-37 start setup view model` › 4건 (카드 = 슬롯 순 프로필·스킬·재능 · 잠금 1장·`canCancel` · 단점 배지 · 순수성); `catalog.test.ts` › `W2-6 catalog (AI-37 start setup ...)` › 3건 (✅); `pwa.test.ts` › `AI-37 PWA icons and offline background (A-02 / A-03)` › 3건 (✅); 화면 측정·상호작용은 2단계 `viewport-audit` | ✅ 커버 (W2-6 #28 — 화면 측정·상호작용 = `viewport-audit` `setup`·`setup-locked`·`setup-newgame` + `setupFlows`) |
 | `AI-40` | `colonyHub.test.ts` › `AI-40 hub navigation (tabs 정착민 · 물자 · 시스템, session memory)` › 5건 (탭/페이지 ID는 ✅); `catalog.test.ts` › `W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17) ...` › `AI-40 hub labels ...` | ✅ 커버 |
 | `AI-41` | `colonyHub.test.ts` › `AI-41 정착민 › 개인` › 4건, `AI-41 정착민 › 작업 grid` › 5건; `catalog.test.ts` › `AI-41 work columns read 환자 · 치료 · ...` | ✅ 커버 |
 | `AI-42` | `colonyHub.test.ts` › `AI-42 정착민 › 일과` › 1건; `catalog.test.ts` › `AI-42 presets read 표준 · 야간 · 휴양 · 비상; ...` | ✅ 커버 |

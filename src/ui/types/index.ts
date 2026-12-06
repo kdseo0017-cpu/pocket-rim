@@ -6,3 +6,4 @@ export * from './needsFood';
 export * from './hub';
 export * from './researchMood';
 export * from './alerts';
+export * from './startSetup';

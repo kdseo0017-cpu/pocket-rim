@@ -1,5 +1,6 @@
 import type { ChipCauseKey } from '../data/viewConfig';
-import type { IconDef, IconId } from './types';
+import type { SkillTalent } from '../sim/ai/types';
+import type { IconDef, IconId, StartLockState } from './types';
 
 /**
  * SVG icon catalog (ARCH-17). Each icon is path data for a 24x24 viewBox.
@@ -414,6 +415,14 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0Z', 'M12 2V7', 'M12 17V22', 'M2 12H7', 'M17 12H22', 'M13 12a1 1 0 1 1-2 0a1 1 0 1 1 2 0Z'],
     filled: false,
   },
+  reroll: {
+    paths: ['M5 12A7 7 0 0 1 18.06 8.5', 'M18.06 4.5V8.5H14', 'M19 12A7 7 0 0 1 5.94 15.5', 'M5.94 19.5V15.5H10'],
+    filled: false,
+  },
+  unlock: {
+    paths: ['M7 11V8a5 5 0 0 1 9.9-1', 'M6 11H18V21H6Z', 'M12 15v3'],
+    filled: false,
+  },
 };
 
 /** W2-5 P1a-02 cause chip icons (UX-05: icon + count + 3 colours, no text). */
@@ -423,4 +432,20 @@ export const CAUSE_CHIP_ICONS: Readonly<Record<ChipCauseKey, IconId>> = {
   food: 'food',
   mood: 'mood',
   injury: 'injury',
+};
+
+/** W2-6 AI-37 start-screen card lock toggle: locked -> 'lock', unlocked -> 'unlock'. */
+export const START_LOCK_ICONS: Readonly<Record<StartLockState, IconId>> = {
+  locked: 'lock',
+  unlocked: 'unlock',
+};
+
+/**
+ * AI-30 talent glyphs shown after a skill level (hub 정착민 › 개인 and the W2-6 start screen): none = no glyph,
+ * passion ★, genius ✨. A prodigy's double genius (✨✨, AI-32) is two skill rows with ✨.
+ */
+export const TALENT_GLYPHS: Readonly<Record<SkillTalent, string>> = {
+  none: '',
+  passion: '★',
+  genius: '✨',
 };

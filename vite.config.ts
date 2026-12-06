@@ -16,9 +16,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'script',
       manifest: false,
-      includeAssets: ['manifest.webmanifest', 'icons/*.svg', 'icons/*.png'],
+      includeAssets: ['manifest.webmanifest', 'icons/*.png', 'assets/*.webp'],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // W2-6 AI-37: webp = the A-03 start-screen background (public/assets/), precached for offline play.
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,webmanifest}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },

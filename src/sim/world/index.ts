@@ -10,6 +10,7 @@ export * from './farmFood';
 export * from './researchWorld';
 export * from './moodWorld';
 export * from './create';
+export * from './start';
 export * from './speeds';
 export * from './save';
 export * from './step';

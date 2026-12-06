@@ -7,6 +7,7 @@ import { colonistProfileModel, defaultHubColonist, scheduleModel, workGridModel,
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
+import { TALENT_GLYPHS } from '../icons';
 import type { ColonistsPageId } from '../types';
 import type { GridWorkTypeId } from '../i18n/types';
 import type { ScheduleSlot } from '../../sim/ai/types';
@@ -22,8 +23,6 @@ function colonistName(world: WorldState, id: ColonistId): string {
 function livingColonists(world: WorldState): readonly ColonistId[] {
   return world.colonistIds.filter((id) => world.lifeById[id] !== 'dead');
 }
-
-const TALENT_GLYPHS = { none: '', passion: '★', genius: '✨' } as const;
 
 function PersonalTab(props: {
   readonly world: WorldState;

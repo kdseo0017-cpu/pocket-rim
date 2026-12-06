@@ -76,7 +76,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     shadow: {
       object: tile('shadow', 'shadowObject'),
       building: tile('shadow', 'shadowBuilding'),
-      colonist: (_e, p) => calls.push({ layer: 'shadow', what: 'shadowColonist', x: p.x, y: p.y }),
+      colonist: (_e, p, look) => calls.push({ layer: 'shadow', what: 'shadowColonist', x: p.x, y: p.y, extra: look }),
     },
     objects: {
       rockHill: tile('depth', 'object'),
@@ -548,11 +548,12 @@ describe('colonist look (work / haul state display)', () => {
       carryById: { ...WORLD.carryById, [C2]: { itemKind: 'steel', amount: 3, freshness: null } },
       lifeById: { ...WORLD.lifeById, [C2]: 'incapacitated' },
     };
-    const looks = colonistLooks(world, C2);
+    const looks = colonistLooks(world, C2, cfg);
     expect(looks.map((l) => l.id)).toEqual(world.colonistIds);
     expect(looks.map((l) => l.index)).toEqual(world.colonistIds.map((_, i) => i));
     const second = looks[1];
-    expect(second).toEqual({ id: C2, index: 1, activity: 'idle', carrying: 'steel', life: 'incapacitated', selected: true });
+    // PR-2.5B-2 extended the look (appearance / facing / onSoil / thermal / moodEmote / tool); the week-1 fields stay.
+    expect(second).toMatchObject({ id: C2, index: 1, activity: 'idle', carrying: 'steel', life: 'incapacitated', selected: true });
     expect(looks[0]?.selected).toBe(false);
   });
 });
@@ -824,5 +825,90 @@ describe('PR-2.5B-1 renderer wiring: zone lens outer edges (B-07)', () => {
       lengthToScreen: (t) => t * PX,
     };
     expect(drawEdges({ projection, viewport: { width: PX, height: PX } })).toEqual([{ x: A.x, y: A.y, edges: edges(true, false, false, true) }]);
+  });
+});
+
+describe('PR-2.5B-2 renderer wiring: colonist looks and their one shadow (B-05)', () => {
+  it('registry.colonist receives colonistLooks(currWorld, selectedId, config); shadow.colonist receives the same look', () => {
+    const calls = draw(frame({ overlay: { preview: [], selectedColonistId: C2, lens: null, embedSides: null } }));
+    const expected = colonistLooks(CURR, C2, cfg);
+    const drawn = calls.filter((c) => c.what === 'colonist').map((c) => c.extra);
+    const shadows = calls.filter((c) => c.what === 'shadowColonist').map((c) => c.extra);
+    expect(drawn).toEqual(expect.arrayContaining(expected));
+    expect(drawn).toHaveLength(expected.length);
+    expect(shadows).toEqual(expected);
+  });
+});
+
+describe('PR-2.5B-2 renderer: a colonist on a bed is drawn over it (y-sort fix, VIEW_CONFIG.art.underUnitFacilityKinds)', () => {
+  const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
+  const ANCHOR = at(-7, 5);
+  const OTHER = at(7, 5);
+  const ID1 = must(C1);
+
+  function scene(kind: BuildingKindId, rotation: BuildingInstance['rotation'], pos: { x: number; y: number }, anchor: TilePos = ANCHOR): WorldState {
+    const building: BuildingInstance = { id: 950, kind, anchorTile: idx(anchor), rotation, enabled: true, state: {} };
+    const sleep: Job = { kind: 'sleep', reservedKey: 'bed:950', bedId: 950, target: idx(anchor), stage: 'sleep', emergency: false };
+    return {
+      ...CURR,
+      map: { ...CURR.map, buildingsById: { ...CURR.map.buildingsById, 950: building } },
+      positionById: { ...CURR.positionById, [ID1]: pos },
+      movementById: { ...CURR.movementById, [ID1]: { path: [] } },
+      jobById: { ...CURR.jobById, [ID1]: kind === 'bed' ? sleep : null },
+    };
+  }
+
+  /** Index of the facility draw and of C1's colonist draw in the depth layer. */
+  function order(world: WorldState, view = VIEW_CONFIG): { readonly facility: number; readonly colonist: number } {
+    const calls: Call[] = [];
+    renderFrame(fakeCtx, frame({ prevWorld: world, currWorld: world }), recordingRegistry(calls), view);
+    const depth = calls.filter((c) => c.layer === 'depth');
+    return {
+      facility: depth.findIndex((c) => c.what === 'facility'),
+      colonist: depth.findIndex((c) => c.what === 'colonist' && (c.extra as { id: string }).id === ID1),
+    };
+  }
+
+  it('fixture: a vertical bed is 1 x 2 at rotation 0; the bed is listed as an under-unit facility', () => {
+    expect(cfg.build.buildings.bed.size).toEqual({ w: 1, h: 2 });
+    expect(VIEW_CONFIG.art.underUnitFacilityKinds).toContain('bed');
+    expect(VIEW_CONFIG.art.underUnitFacilityKinds).not.toContain('battery');
+  });
+
+  it('vertical bed (1 x 2): a colonist asleep on its anchor (top) tile is drawn AFTER the bed', () => {
+    const o = order(scene('bed', 0, { x: ANCHOR.x + 0.5, y: ANCHOR.y + 0.5 }));
+    expect(o.facility).toBeGreaterThanOrEqual(0);
+    expect(o.colonist).toBeGreaterThan(o.facility);
+  });
+
+  it('vertical bed: a colonist anywhere on it (top edge, bottom tile) is drawn after it', () => {
+    for (const y of [ANCHOR.y, ANCHOR.y + 0.01, ANCHOR.y + 1, ANCHOR.y + 1.5, ANCHOR.y + 1.99]) {
+      const o = order(scene('bed', 0, { x: ANCHOR.x + 0.5, y }));
+      expect(o.colonist, `y ${y}`).toBeGreaterThan(o.facility);
+    }
+  });
+
+  it('every bed rotation: a colonist on the anchor tile is drawn after the bed', () => {
+    for (const rotation of [0, 1, 2, 3] as const) {
+      const o = order(scene('bed', rotation, { x: ANCHOR.x + 0.5, y: ANCHOR.y + 0.5 }));
+      expect(o.colonist, `rotation ${rotation}`).toBeGreaterThan(o.facility);
+    }
+  });
+
+  it('a colonist north of the bed (above its top edge) is still drawn before it', () => {
+    const o = order(scene('bed', 0, { x: ANCHOR.x + 0.5, y: ANCHOR.y - 0.5 }));
+    expect(o.colonist).toBeLessThan(o.facility);
+  });
+
+  it('regression: other facilities keep the bottom-row depth (a 1 x 2 battery covers a colonist on its top tile)', () => {
+    expect(cfg.build.buildings.battery.size).toEqual({ w: 1, h: 2 });
+    const o = order(scene('battery', 0, { x: OTHER.x + 0.5, y: OTHER.y + 0.5 }, OTHER));
+    expect(o.colonist).toBeLessThan(o.facility);
+  });
+
+  it('ARCH-18: the rule follows the config list, not the kind id (an empty list restores the bottom-row depth for beds)', () => {
+    const noUnder = { ...VIEW_CONFIG, art: { ...VIEW_CONFIG.art, underUnitFacilityKinds: [] } };
+    const o = order(scene('bed', 0, { x: ANCHOR.x + 0.5, y: ANCHOR.y + 0.5 }), noUnder);
+    expect(o.colonist).toBeLessThan(o.facility);
   });
 });

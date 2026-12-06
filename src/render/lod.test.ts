@@ -8,6 +8,8 @@ import type { GrowingCropId, StockpilePriority, StructureKind, ZoneKind } from '
 import { VISUALS, VISUALS_BY_LOD, lodForZoom } from './visuals';
 import { presetZoom } from './camera';
 import {
+  appearanceFixture,
+  colonistLookFixture,
   expectArtInvariants,
   expectInsideBox,
   paintedShapes,
@@ -17,7 +19,7 @@ import {
   OFFSET_Y,
 } from './testHelpers';
 import type { FacilityLook, MapSize, Projection, Viewport, ColonistLook, DrawEnv, ZoneEdgeMask } from './types';
-import { GROUND_RESOURCE_GROUP_BY_ITEM, LOD_LEVELS, TILE_OBJECT_IDS } from './types';
+import { BODY_TYPE_IDS, BODY_TYPES, GROUND_RESOURCE_GROUP_BY_ITEM, HAT_HEADGEAR_IDS, HEADGEAR_IDS, LOD_LEVELS, TILE_OBJECT_IDS } from './types';
 import { zoneFill } from './visuals/lens';
 import {
   CROP_SIMPLE_COLOURS,
@@ -60,7 +62,7 @@ const projectionAt = (px: number): Projection => ({
   lengthToScreen: (t) => t * px,
 });
 
-const LOOK: ColonistLook = { id: 'c1', index: 0, activity: 'idle', carrying: null, life: 'active', selected: false };
+const LOOK: ColonistLook = colonistLookFixture();
 
 describe('ARCH-16 LOD: strategic overview uses the simplified visual registry', () => {
   it('lodForZoom: simple strictly below lod.simpleBelowZoom, detailed otherwise (presets included)', () => {
@@ -291,6 +293,89 @@ describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and 
         ]);
       }
     }
+  });
+
+  it('B-05 colonist (active): a shirt-coloured body circle at p of radius max(simpleR * s, unitMinRadiusPx) + a two-tone head inside it', () => {
+    for (const bodyType of BODY_TYPE_IDS) {
+      for (const headgear of HEADGEAR_IDS) {
+        for (const px of [4.5, 5, PX, 9.99]) {
+          const a = appearanceFixture({ bodyType, headgear });
+          const calls = record(px, (env) => simple.colonist(env, { x: X0 + 0.5, y: Y0 + 0.5 }, colonistLookFixture({ appearance: a })));
+          const label = `${bodyType}/${headgear} px${px}`;
+          expectArtInvariants(calls, label);
+          const R = Math.max(BODY_TYPES[bodyType].simpleR * px, view.lod.unitMinRadiusPx);
+          const cx = (X0 + 0.5) * px + OFFSET_X;
+          const cy = (Y0 + 0.5) * px + OFFSET_Y;
+          const shapes = paintedShapes(calls);
+          // The body: the first fill, one circle of the shirt colour.
+          expect(shapes[0]?.colour, label).toBe(a.shirtColour);
+          const body = shapes[0]?.prims[0];
+          expect(body?.kind, label).toBe('arc');
+          if (body?.kind === 'arc') {
+            expect(body.r, label).toBeCloseTo(R, 9);
+            expect(body.cx, label).toBeCloseTo(cx, 9);
+            expect(body.cy, label).toBeCloseTo(cy, 9);
+          }
+          // The two-tone head: skin + (hat colour for a hat, else hair colour), every part inside the body circle.
+          const top = HAT_HEADGEAR_IDS.includes(headgear) ? a.hatColour : a.hairColour;
+          const rest = shapes.slice(1);
+          expect(rest.some((sh) => sh.op === 'fill' && sh.colour === a.skinColour), `${label}: skin`).toBe(true);
+          expect(rest.some((sh) => sh.op === 'fill' && sh.colour === top), `${label}: hair / hat`).toBe(true);
+          for (const sh of rest) {
+            for (const prim of sh.prims) {
+              if (prim.kind !== 'arc') continue;
+              expect(Math.hypot(prim.cx - cx, prim.cy - cy) + prim.r, `${label}: head inside the body`).toBeLessThanOrEqual(R + 1e-6);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('B-05 colonist radii: bulky > standard = tall > slim = petite (above the minimum radius)', () => {
+    const radius = (bodyType: (typeof BODY_TYPE_IDS)[number]): number => {
+      const calls = record(9, (env) => simple.colonist(env, { x: 3.5, y: 3.5 }, colonistLookFixture({ appearance: appearanceFixture({ bodyType }) })));
+      const body = paintedShapes(calls)[0]?.prims[0];
+      return body?.kind === 'arc' ? body.r : NaN;
+    };
+    expect(radius('bulky')).toBeGreaterThan(radius('standard'));
+    expect(radius('standard')).toBeCloseTo(radius('tall'), 9);
+    expect(radius('standard')).toBeGreaterThan(radius('slim'));
+    expect(radius('slim')).toBeCloseTo(radius('petite'), 9);
+  });
+
+  it('B-05 colonist (incapacitated / dead): one circle of PALETTE.incapacitated (#8B8B8B) / PALETTE.dead, never the shirt colour', () => {
+    expect(PALETTE.incapacitated).toBe('#8B8B8B');
+    for (const bodyType of BODY_TYPE_IDS) {
+      for (const [life, colour] of [
+        ['incapacitated', PALETTE.incapacitated],
+        ['dead', PALETTE.dead],
+      ] as const) {
+        const a = appearanceFixture({ bodyType });
+        const calls = record(PX, (env) => simple.colonist(env, { x: X0 + 0.5, y: Y0 + 0.5 }, colonistLookFixture({ appearance: a, life })));
+        const R = Math.max(BODY_TYPES[bodyType].simpleR * PX, view.lod.unitMinRadiusPx);
+        expect(paintedShapes(calls), `${bodyType}/${life}`).toEqual([
+          { op: 'fill', colour, alpha: 1, dash: [], prims: [{ kind: 'arc', cx: (X0 + 0.5) * PX + OFFSET_X, cy: (Y0 + 0.5) * PX + OFFSET_Y, r: R }] },
+        ]);
+      }
+    }
+  });
+
+  it('B-05 colonist selected: the selection ring at twice the body radius', () => {
+    for (const bodyType of BODY_TYPE_IDS) {
+      const calls = record(PX, (env) =>
+        simple.colonist(env, { x: X0 + 0.5, y: Y0 + 0.5 }, colonistLookFixture({ appearance: appearanceFixture({ bodyType }), selected: true })),
+      );
+      const R = Math.max(BODY_TYPES[bodyType].simpleR * PX, view.lod.unitMinRadiusPx);
+      const ring = paintedShapes(calls).find((sh) => sh.op === 'stroke' && sh.colour === PALETTE.selection)?.prims[0];
+      expect(ring?.kind, bodyType).toBe('arc');
+      if (ring?.kind === 'arc') expect(ring.r, bodyType).toBeCloseTo(2 * R, 9);
+    }
+  });
+
+  it('B-05 the simplified registry draws no colonist shadow (Layer 3 is detailed-only)', () => {
+    const calls = record(PX, (env) => simple.shadow.colonist(env, { x: X0 + 0.5, y: Y0 + 0.5 }, colonistLookFixture()));
+    expect(calls).toEqual([]);
   });
 
   it('the detailed and simplified registries stay separate objects for every PR-2.5B-1 drawer', () => {

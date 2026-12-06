@@ -10,6 +10,7 @@
  */
 
 import type { ZoomPresetId } from '../data/viewConfig';
+import type { OccupationBucketId } from '../sim/ai/types';
 import type { ItemKindId } from '../sim/items/types';
 import type {
   BlueprintKind,
@@ -201,15 +202,344 @@ export const LOD_LEVELS: readonly LodLevel[] = ['detailed', 'simple'];
 /** What the colonist is doing, for its look (WLD job FSM -> visual state). */
 export type ColonistActivity = 'idle' | 'moving' | 'working' | 'hauling';
 
+// ---------------------------------------------------------------------------
+// PR-2.5B-2 (B-05 v3.4, art master DB v4.0) composite colonist: 5 body types x 16 shirt colours x 9 outfits x
+// 12 hair / hats + accessories / traits / job tools. Ids and the design tables below are the director-confirmed DB
+// values (2026-12-05); every colour lives in src/render/visuals/palette.ts.
+// ---------------------------------------------------------------------------
+
+/** B-05 five body types (덩치형 · 기본형 · 키큰형 · 마른형 · 아담형). */
+export type BodyTypeId = 'bulky' | 'standard' | 'tall' | 'slim' | 'petite';
+export const BODY_TYPE_IDS: readonly BodyTypeId[] = ['bulky', 'standard', 'tall', 'slim', 'petite'];
+
+/** B-05 nine outfits. */
+export type OutfitId = 'overalls' | 'vest' | 'workshirt' | 'crewneck' | 'henley' | 'pocket' | 'cardigan' | 'collar' | 'apron';
+export const OUTFIT_IDS: readonly OutfitId[] = [
+  'overalls',
+  'vest',
+  'workshirt',
+  'crewneck',
+  'henley',
+  'pocket',
+  'cardigan',
+  'collar',
+  'apron',
+];
+
+/** B-05 twelve hairstyles / hats / eyewear (one per colonist). */
+export type HeadgearId =
+  | 'beanie'
+  | 'cap'
+  | 'bandana'
+  | 'buzz'
+  | 'hardhat'
+  | 'goggles'
+  | 'ponytail'
+  | 'short'
+  | 'headset'
+  | 'bob'
+  | 'bun'
+  | 'glasses';
+export const HEADGEAR_IDS: readonly HeadgearId[] = [
+  'beanie',
+  'cap',
+  'bandana',
+  'buzz',
+  'hardhat',
+  'goggles',
+  'ponytail',
+  'short',
+  'headset',
+  'bob',
+  'bun',
+  'glasses',
+];
+
+/**
+ * B-05 headgear painted in the colonist's hat colour (DB: 모자색 8종 — beanie · cap · bandana · goggles · hardhat). The
+ * other seven are hairstyles / a headset / glasses over hair in the colonist's hair colour.
+ */
+export const HAT_HEADGEAR_IDS: readonly HeadgearId[] = ['beanie', 'cap', 'bandana', 'goggles', 'hardhat'];
+
+/** B-05 three accessories (null = none). */
+export type ColonistAccessoryId = 'toolbelt' | 'sling' | 'patch';
+export const COLONIST_ACCESSORY_IDS: readonly ColonistAccessoryId[] = ['toolbelt', 'sling', 'patch'];
+
+/** B-05 four personal traits (null = none). */
+export type ColonistTraitId = 'beard' | 'bandaid' | 'scarf' | 'freckles';
+export const COLONIST_TRAIT_IDS: readonly ColonistTraitId[] = ['beard', 'bandaid', 'scarf', 'freckles'];
+
+/** B-05 job tools shown while working (s >= ViewConfig.art.toolMinTilePx). */
+export type ColonistToolId = 'hammer' | 'pickaxe' | 'wrench' | 'watercan';
+export const COLONIST_TOOL_IDS: readonly ColonistToolId[] = ['hammer', 'pickaxe', 'wrench', 'watercan'];
+
+/** B-05 ROLE_RULES job groups: brawn (건설·기계) · scout (사냥·정찰) · brain (연구·의료) · farm (원예·조리). */
+export type ColonistRoleId = 'brawn' | 'scout' | 'brain' | 'farm';
+export const COLONIST_ROLE_IDS: readonly ColonistRoleId[] = ['brawn', 'scout', 'brain', 'farm'];
+
+/** B-05 four moods drawn as pure vector emotes (ARCH-15: never text). */
+export type MoodEmote = 'calm' | 'happy' | 'tired' | 'alert';
+export const MOOD_EMOTES: readonly MoodEmote[] = ['calm', 'happy', 'tired', 'alert'];
+
+/**
+ * B-05 body type proportions: every length is a multiple of the tile size s = projection.lengthToScreen(1), measured
+ * from the colonist position p = tileToScreen(pos) (x to the right, y down). DB Block 2 values (fixed).
+ * - head: circle of radius headR, centre (p.x, p.y + headY)
+ * - torso: width bodyW (centred on p.x), top at p.y + bodyTop, height bodyH
+ * - arms: armW x armH each, one on each side of the torso; legs: legW x legH each, legGap apart, below the torso
+ * - shadowRx: x radius of the Layer 3 colonist shadow ellipse (`VisualRegistry.shadow.colonist`)
+ * - simpleR: radius of the strategic-LOD body circle (`VISUALS_SIMPLE.colonist`, B-05 Simple LOD column:
+ *   bulky 0.5 / standard · tall 0.44 / slim · petite 0.37), floored at ViewConfig.lod.unitMinRadiusPx
+ * - outfits / headgear: what this body type may wear (DB Block 2 "허용 복장 / 헤어·모자")
+ */
+export interface BodyTypeSpec {
+  readonly headR: number;
+  readonly headY: number;
+  readonly bodyW: number;
+  readonly bodyH: number;
+  readonly bodyTop: number;
+  readonly armW: number;
+  readonly armH: number;
+  readonly legW: number;
+  readonly legH: number;
+  readonly legGap: number;
+  readonly shadowRx: number;
+  readonly simpleR: number;
+  readonly outfits: readonly OutfitId[];
+  readonly headgear: readonly HeadgearId[];
+}
+
+export const BODY_TYPES: Readonly<Record<BodyTypeId, BodyTypeSpec>> = {
+  bulky: {
+    headR: 0.21,
+    headY: -0.25,
+    bodyW: 0.52,
+    bodyH: 0.34,
+    bodyTop: -0.085,
+    armW: 0.132,
+    armH: 0.2,
+    legW: 0.165,
+    legH: 0.195,
+    legGap: 0.045,
+    shadowRx: 0.36,
+    simpleR: 0.5,
+    outfits: ['overalls', 'vest', 'workshirt'],
+    headgear: ['beanie', 'cap', 'bandana', 'buzz', 'hardhat'],
+  },
+  standard: {
+    headR: 0.215,
+    headY: -0.215,
+    bodyW: 0.4,
+    bodyH: 0.3,
+    bodyTop: -0.05,
+    armW: 0.105,
+    armH: 0.185,
+    legW: 0.135,
+    legH: 0.19,
+    legGap: 0.04,
+    shadowRx: 0.29,
+    simpleR: 0.44,
+    outfits: ['crewneck', 'henley', 'pocket'],
+    headgear: ['goggles', 'beanie', 'ponytail', 'cap', 'short', 'headset'],
+  },
+  tall: {
+    headR: 0.198,
+    headY: -0.285,
+    bodyW: 0.37,
+    bodyH: 0.33,
+    bodyTop: -0.115,
+    armW: 0.095,
+    armH: 0.21,
+    legW: 0.122,
+    legH: 0.23,
+    legGap: 0.038,
+    shadowRx: 0.27,
+    simpleR: 0.44,
+    outfits: ['henley', 'vest', 'workshirt', 'cardigan'],
+    headgear: ['cap', 'goggles', 'headset', 'short', 'ponytail', 'hardhat'],
+  },
+  slim: {
+    headR: 0.208,
+    headY: -0.215,
+    bodyW: 0.3,
+    bodyH: 0.29,
+    bodyTop: -0.045,
+    armW: 0.08,
+    armH: 0.175,
+    legW: 0.105,
+    legH: 0.195,
+    legGap: 0.036,
+    shadowRx: 0.23,
+    simpleR: 0.37,
+    outfits: ['cardigan', 'collar', 'apron'],
+    headgear: ['bob', 'bun', 'glasses', 'ponytail', 'goggles', 'headset'],
+  },
+  petite: {
+    headR: 0.212,
+    headY: -0.155,
+    bodyW: 0.34,
+    bodyH: 0.25,
+    bodyTop: 0.01,
+    armW: 0.088,
+    armH: 0.155,
+    legW: 0.115,
+    legH: 0.155,
+    legGap: 0.034,
+    shadowRx: 0.24,
+    simpleR: 0.37,
+    outfits: ['crewneck', 'apron', 'cardigan', 'overalls'],
+    headgear: ['bob', 'bun', 'beanie', 'ponytail', 'bandana'],
+  },
+};
+
+/** B-05 ROLE_RULES entry (DB Block 3): what a colonist of the job group may get. */
+export interface RoleRule {
+  readonly bodyTypes: readonly BodyTypeId[];
+  readonly outfits: readonly OutfitId[];
+  readonly tools: readonly ColonistToolId[];
+}
+
+export const ROLE_RULES: Readonly<Record<ColonistRoleId, RoleRule>> = {
+  brawn: {
+    bodyTypes: ['bulky', 'standard', 'tall'],
+    outfits: ['overalls', 'vest', 'workshirt', 'crewneck'],
+    tools: ['hammer', 'pickaxe', 'wrench'],
+  },
+  scout: {
+    bodyTypes: ['tall', 'standard', 'slim', 'petite'],
+    outfits: ['henley', 'pocket', 'vest', 'cardigan'],
+    tools: ['wrench', 'hammer'],
+  },
+  brain: {
+    bodyTypes: ['standard', 'slim', 'tall', 'petite'],
+    outfits: ['cardigan', 'collar', 'henley', 'pocket'],
+    tools: ['wrench'],
+  },
+  farm: {
+    bodyTypes: ['bulky', 'standard', 'slim', 'petite'],
+    outfits: ['apron', 'overalls', 'crewneck', 'collar'],
+    tools: ['watercan'],
+  },
+};
+
+/**
+ * PR-2.5B-2 interpretation (Claude, 1단계): the AI-31 occupation bucket -> ROLE_RULES group, by the bucket's MAIN skill
+ * (`AiConfig.generation.buckets[id].main`): construction / crafting -> brawn, research / medicine -> brain,
+ * shooting -> scout, cooking / plants -> farm. The prodigy bucket has no group (null = every body type / outfit / tool).
+ */
+export const ROLE_BY_OCCUPATION_BUCKET: Readonly<Record<OccupationBucketId, ColonistRoleId | null>> = {
+  constCraft: 'brawn',
+  craftRes: 'brawn',
+  resMed: 'brain',
+  medShoot: 'brain',
+  shootCook: 'scout',
+  cookPlant: 'farm',
+  plantConst: 'farm',
+  prodigy: null,
+};
+
+/** A two-step cell-shading tone pair of one palette colour: the lit face and the darker side. */
+export interface UnitTone {
+  readonly base: string;
+  readonly shade: string;
+}
+
+/**
+ * PR-2.5B-2 (B-05 v3.4) a colonist's fixed outfit, derived by `colonistAppearances` (src/render/look.ts). NEVER saved
+ * (Save v9 unchanged): a pure function of `world.seed`, the colonist id, `world.profileById[id]` and — for the shirt
+ * colour only — the order of `world.colonistIds`. Tick, position, job, needs, health and the world rng streams never
+ * change it (the rng state is never read or advanced).
+ *
+ * Derivation (each pick = a deterministic choice from the listed candidates by a pure 32-bit string hash of
+ * (world.seed, colonist id, field name) — e.g. FNV-1a + an fmix32 finalizer; no Math.random, no Date.now):
+ * - role = ROLE_BY_OCCUPATION_BUCKET[profile.bucketId]; null when the profile is null (old saves) or a prodigy.
+ * - bodyType from ROLE_RULES[role].bodyTypes (role null: BODY_TYPE_IDS).
+ * - outfit from ROLE_RULES[role].outfits ∩ BODY_TYPES[bodyType].outfits, in BODY_TYPES order (role null:
+ *   BODY_TYPES[bodyType].outfits). The intersection is never empty for an allowed body type.
+ * - headgear from BODY_TYPES[bodyType].headgear.
+ * - tool from ROLE_RULES[role].tools (role null: COLONIST_TOOL_IDS).
+ * - accessory from [null, ...COLONIST_ACCESSORY_IDS]; trait from [null, ...COLONIST_TRAIT_IDS].
+ * - pants / skin / hair / hat colours: one entry of PANTS_PALETTES / SKIN_PALETTES / HAIR_PALETTES / HAT_PALETTES
+ *   (base + shade of the same entry).
+ * - shirt colour (colour and job fully separate, DB Block 3): squad assignment over `world.colonistIds` in order — each
+ *   colonist takes the first SHIRT_PALETTES index not yet taken, scanning (wrapping) from its own hashed preferred
+ *   index; once all 16 are taken the taken set is cleared (the 17th colonist onward may repeat a colour). So a squad of
+ *   <= 16 never shares a shirt colour, and a colonist added at the end of colonistIds never changes the shirt of an
+ *   earlier colonist.
+ * - blinkPeriodMs: an integer in [art.blinkPeriodMs.min, art.blinkPeriodMs.max]; blinkOffsetMs: an integer in
+ *   [0, blinkPeriodMs). The detailed drawer closes the eyes while
+ *   ((timeMs + blinkOffsetMs) mod blinkPeriodMs) < art.blinkDurationMs.
+ */
+export interface ColonistAppearance {
+  readonly role: ColonistRoleId | null;
+  readonly bodyType: BodyTypeId;
+  readonly outfit: OutfitId;
+  readonly headgear: HeadgearId;
+  readonly accessory: ColonistAccessoryId | null;
+  readonly trait: ColonistTraitId | null;
+  /** The job tool held while working (see ColonistLook.tool). */
+  readonly tool: ColonistToolId;
+  /** SHIRT_PALETTES[i].base / .shade of one index i (the roster portrait colour, UX-03). */
+  readonly shirtColour: string;
+  readonly shirtShade: string;
+  readonly pantsColour: string;
+  readonly pantsShade: string;
+  readonly skinColour: string;
+  readonly skinShade: string;
+  readonly hairColour: string;
+  readonly hairShade: string;
+  /** Colour of a HAT_HEADGEAR_IDS headgear (and of the cold-weather scarf). */
+  readonly hatColour: string;
+  readonly hatShade: string;
+  readonly blinkPeriodMs: number;
+  readonly blinkOffsetMs: number;
+}
+
+/**
+ * Configs `colonistLooks` reads: the mood factors of a colonist come from the world query `getColonistMoodFactors`,
+ * which takes the full SimConfig (temp / weather / calendar for the felt temperature, needs / health / mood / ai).
+ */
+export type ColonistLookConfig = SimConfig;
+
 export interface ColonistLook {
   readonly id: ColonistId;
-  /** Index in world.colonistIds (stable colour). */
+  /** Index in world.colonistIds (spawn order). */
   readonly index: number;
   readonly activity: ColonistActivity;
   /** Resource carried right now, or null. */
   readonly carrying: ItemKindId | null;
   readonly life: LifeState;
   readonly selected: boolean;
+  /** PR-2.5B-2: colonistAppearances(world)[id]. */
+  readonly appearance: ColonistAppearance;
+  /**
+   * PR-2.5B-2 left / right mirror of the figure (drawn by the sign of x offsets — never ctx.scale): the sign of
+   * (centre x of the first tile of movementById[id].path whose centre x differs from positionById[id].x) - position x;
+   * 1 (facing right) when there is no such tile (no path, or a purely vertical path).
+   */
+  readonly facing: -1 | 1;
+  /**
+   * PR-2.5B-2: the colonist's tile (getColonistTile) has soil terrain and no completed floor. The detailed drawer adds
+   * foot dust while moving on it when s >= ViewConfig.art.footDustMinTilePx.
+   */
+  readonly onSoil: boolean;
+  /**
+   * PR-2.5B-2 felt temperature (MOOD-13 getTemperatureFeel of temperatureAt(colonist tile) — the same input as the mood
+   * factor): 'cold' / 'comfort' (comfortable, boundaries included) / 'hot'. Always 'comfort' for a dead colonist.
+   * Detailed drawer: cold = shiver + breath + blush + scarf, hot = sweat drops.
+   */
+  readonly thermal: TempBand;
+  /**
+   * PR-2.5B-2 mood emote, first match (life 'active' only; incapacitated / dead = 'calm'):
+   * 1. 'alert' — getMoodBand(moodById[id].mood) is 'critical', or getColonistMoodFactors has a factor in
+   *    ViewConfig.art.moodEmote.alertFactors;
+   * 2. 'tired' — a factor in ViewConfig.art.moodEmote.tiredFactors;
+   * 3. 'happy' — moodById[id].mood > config.mood.baseMood;
+   * 4. 'calm'.
+   */
+  readonly moodEmote: MoodEmote;
+  /** PR-2.5B-2: appearance.tool while life is 'active' and activity is 'working'; otherwise null. */
+  readonly tool: ColonistToolId | null;
 }
 
 /**
@@ -352,7 +682,13 @@ export interface VisualRegistry {
   readonly shadow: {
     readonly object: TileDrawer;
     readonly building: TileDrawer;
-    readonly colonist: (env: DrawEnv, pos: Vec2) => void;
+    /**
+     * PR-2.5B-2 (B-05): the ONE shadow of a colonist (the colonist drawer never draws its own — no double shadow),
+     * called for every look, any life state. Detailed: exactly one filled ellipse of PALETTE.shadow with x radius
+     * BODY_TYPES[look.appearance.bodyType].shadowRx * s and a smaller y radius (0 < ry < rx), under the feet.
+     * The simplified registry draws nothing.
+     */
+    readonly colonist: (env: DrawEnv, pos: Vec2, look: ColonistLook) => void;
   };
   /**
    * Layer 4 (depth sorted) — the per-tile natural / map objects (every MapObjectId but the orbital beam node).
@@ -379,6 +715,9 @@ export interface VisualRegistry {
    * six "고정" kinds (all square footprints) look the same for every rotation; `facilityVisualState(look)` selects the
    * four-signal state; never text (ARCH-15), never a shadow (Layer 3 draws it), only PALETTE colours.
    * The power panel is drawn here; outdoor wires (MAP-55) only through `wire` (B-01a / B-08).
+   * PR-2.5B-2 depth: a kind listed in ViewConfig.art.underUnitFacilityKinds (low furniture a colonist lies / stands on:
+   * the bed) is depth-sorted at its footprint's TOP edge (anchor y, rank 0) instead of its bottom row, so every colonist
+   * on it (y >= anchor y) is drawn after (over) it; every other kind keeps the bottom-row depth.
    */
   readonly facility: (
     env: DrawEnv,
@@ -391,7 +730,45 @@ export interface VisualRegistry {
   ) => void;
   /** Layer 4 (depth sorted) — ground item stack, drawn by its GROUND_RESOURCE_GROUP_BY_ITEM group (B-06). */
   readonly groundItem: (env: DrawEnv, x: number, y: number, itemKind: ItemKindId, amount: number) => void;
-  /** Layer 4 (depth sorted) — colonist at its interpolated position. */
+  /**
+   * Layer 4 (depth sorted) — colonist at its interpolated position.
+   *
+   * PR-2.5B-2 detailed (B-05 v3.4, ART_PIPELINE v4.0 §3 이원화 외곽선: units are the ONLY outlined art). With
+   * p = tileToScreen(pos), s = lengthToScreen(1), body = BODY_TYPES[look.appearance.bodyType]:
+   * - figure: head circle in appearance.skinColour of radius body.headR * s centred at (p.x + dx, p.y + body.headY * s),
+   *   torso (bodyW x bodyH from bodyTop) in shirtColour / shirtShade (two-step cell shading, the outfit drawn on it),
+   *   arms (armW x armH), legs (legW x legH, legGap apart) in pantsColour / pantsShade, headgear in hatColour (a
+   *   HAT_HEADGEAR_IDS entry) or hairColour, accessory and trait. dx = 0 except the cold shiver (thermal 'cold').
+   * - outline: PALETTE.unitOutline strokes, lineWidth in [art.unitOutlineMinPx, art.unitOutlineMaxPx].
+   * - eyes: dot eyes, no ears — two filled PALETTE.unitEye dots while open; while blinking
+   *   (((timeMs + blinkOffsetMs) mod blinkPeriodMs) < art.blinkDurationMs, life 'active') two short PALETTE.unitEye
+   *   strokes and no unitEye fill.
+   * - facing: look.facing mirrors every x offset about p.x (sign of the offsets, never ctx.scale / transforms).
+   * - life: 'incapacitated' paints the torso PALETTE.incapacitated (never shirtColour) + a '+' of two PALETTE.downMark
+   *   strokes; 'dead' paints the torso PALETTE.dead (never shirtColour) + an 'x' of two PALETTE.hazardBlack strokes.
+   *   Neither shows an emote, a tool or a thermal effect.
+   * - hauling: activity 'hauling' with carrying !== null -> a filled square of RESOURCE_COLOURS[carrying] wholly above
+   *   the top of the head (kept from week 1).
+   * - working: activity 'working' -> the spinning PALETTE.workingArc stroke arc (env.timeMs, kept from week 1); plus the
+   *   job tool look.tool when it is not null and s >= art.toolMinTilePx, painted only with the PALETTE.tool* tokens
+   *   (which nothing else uses).
+   * - foot dust: activity 'moving' && look.onSoil && s >= art.footDustMinTilePx -> PALETTE.unitDust puffs (env.timeMs).
+   * - thermal: 'cold' -> shiver (dx varies with env.timeMs), PALETTE.unitBreath breath, PALETTE.unitBlush cheeks and a
+   *   scarf in hatColour; 'hot' -> PALETTE.unitSweat drops; 'comfort' -> none of breath / blush / sweat and no shiver.
+   *   Breath / sweat may pulse with env.timeMs but show at least once in every 4000 ms.
+   * - mood emote (life 'active'): 'happy' / 'tired' / 'alert' -> a pure vector emote (optional PALETTE.emoteBubble
+   *   backing + PALETTE.emoteHappy / emoteTired / emoteAlert mark) above the head, at least once in every 4000 ms
+   *   (it may pulse); 'calm' -> no emote token at all.
+   * - never: text, images, gradients, canvas transforms, shadowBlur, PALETTE.shadow (Layer 3 draws the one shadow) or
+   *   the legacy PALETTE.colonist / colonistOutline / lifeMark tokens. Everything stays within
+   *   [p.x - 0.8s, p.x + 0.8s] x [p.y - 1.3s, p.y + 0.7s].
+   *
+   * Simplified (strategic LOD): life 'active' -> a body circle of appearance.shirtColour centred at p with radius
+   * max(body.simpleR * s, ViewConfig.lod.unitMinRadiusPx) + a two-tone head circle (appearance.skinColour + hatColour
+   * for a HAT_HEADGEAR_IDS headgear, else hairColour) inside it; 'incapacitated' -> one circle of PALETTE.incapacitated
+   * of the same radius; 'dead' -> one circle of PALETTE.dead of the same radius (the death mark kept from week 1);
+   * look.selected adds the selection ring (radius x 2).
+   */
   readonly colonist: (env: DrawEnv, pos: Vec2, look: ColonistLook) => void;
   /** Layer 5 — completed roof (drawn faintly over everything). */
   readonly roof: TileDrawer;

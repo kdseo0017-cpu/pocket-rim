@@ -5,13 +5,22 @@
  * v4.0 tokens (UPPER-case hex): ART_PIPELINE.md v4.0 + art master DB v4.0 (B-01~B-04, B-06~B-08, director-confirmed
  * 2026-12-05) — no-outline 2.5D (top light face + darker side + ground shadow), top-left light / bottom-right shadow.
  * Non-art tokens (lower-case hex): UI overlays (indoor tint, wire, roof, blueprint, designation, preview, selection, path,
- * lenses, zone fills) and the colonist / unit tokens of PR-2.5B-2. The pre-v4.0 prototype art tokens (old rock / vein /
- * ruin / tree / berry / crop / beam / hatch / wall / door / facility / crate colours) were removed in PR-2.5B-1 phase 2.
+ * lenses, zone fills). The pre-v4.0 prototype art tokens (old rock / vein / ruin / tree / berry / crop / beam / hatch /
+ * wall / door / facility / crate colours) were removed in PR-2.5B-1 phase 2.
+ *
+ * PR-2.5B-2 (B-05 v3.4 composite colonist, master DB v4.0 "유닛 공통" + Block 3): the unit tokens (units are the only
+ * outlined art: PALETTE.unitOutline) and the appearance palettes SHIRT / PANTS / SKIN / HAIR / HAT_PALETTES.
+ * Two-step cell shading: every appearance entry is a { base, shade } pair. [F] DB values: unit common tokens, the 16 shirt
+ * bases, the silver hair pair #96938C / #6E6B65 and the end points of the pants (#4C5144 ~ #3E473D) and skin
+ * (#E8C09B ~ #D4A57E) ranges. [T] Claude interpretation (1단계, director confirmation pending): shades = base x 0.73 per
+ * channel (the ratio of the DB silver pair; skin x 0.86 for a softer face), the 6 pants / 4 skin tones linearly
+ * interpolated between the DB end points, the other 7 hair colours, the 8 hat colours and the effect / emote / tool /
+ * gear tokens.
  */
 
 import type { BuildingKindId, GrowingCropId } from '../../sim/map/types';
 import type { ItemKindId } from '../../sim/items/types';
-import type { GroundResourceGroup, TileObjectId } from '../types';
+import type { GroundResourceGroup, TileObjectId, UnitTone } from '../types';
 
 export const PALETTE = {
   // ---------------------------------------------------------------------------------------------------------------
@@ -193,27 +202,138 @@ export const PALETTE = {
   lensLabelText: '#ffffff',
   lensLabelOutline: 'rgba(20, 20, 20, 0.85)',
 
-  colonistOutline: '#ffffff',
-  workingArc: '#f0912f',
-  incapacitated: '#8b8b8b',
+  // ---------------------------------------------------------------------------------------------------------------
+  // PR-2.5B-2 (B-05 v3.4) — unit common tokens (DB "유닛 공통": OUTLINE_COL / eye / workingArc / gunMetal / muzzleFlash /
+  // downMark). The 1.5~2 px outline is for units only (facilities / natural objects have none).
+  // ---------------------------------------------------------------------------------------------------------------
+  unitOutline: '#2A211C',
+  unitEye: '#241B16',
+  /** Spinning arc of a working colonist (kept from week 1, v3.4 colour). */
+  workingArc: '#F2982E',
+  /** Week 3 combat (C-02) weapon metal / muzzle flash; reserved here with the other DB unit tokens. */
+  gunMetal: '#2B2F33',
+  muzzleFlash: '#FFE680',
+  /** Incapacitated colonist '+' mark (replaces the week-1 lifeMark). */
+  downMark: '#E03838',
+  /** Incapacitated body (detailed torso / simplified circle, DB Simple LOD "쓰러짐 #8B8B8B"). */
+  incapacitated: '#8B8B8B',
+  /** Dead body (detailed torso / simplified circle); its 'x' mark is PALETTE.hazardBlack. */
   dead: '#4a4a4a',
+
+  // [T] liveliness effects (DB "생동감 연출"): foot dust (s >= art.footDustMinTilePx), cold breath / blush, hot sweat.
+  unitDust: 'rgba(176,156,116,0.55)',
+  unitBreath: 'rgba(236,244,248,0.82)',
+  unitBlush: 'rgba(226,120,110,0.55)',
+  unitSweat: '#7CC6EE',
+  // [T] gear: goggles / glasses lens, toolbelt / sling leather, shoulder patch, bandaid, freckles.
+  unitLens: '#9CC9D6',
+  unitLeather: '#6B4E36',
+  unitPatch: '#C2A04A',
+  unitBandaid: '#E8C9A0',
+  unitFreckle: 'rgba(150,92,62,0.55)',
+  // [T] four-mood vector emotes (never text): optional bubble backing + one mark colour per mood ('calm' draws none).
+  emoteBubble: '#F4EFE4',
+  emoteHappy: '#F2C94C',
+  emoteTired: '#8FA8C8',
+  emoteAlert: '#FF6A3D',
+  // [T] job tools (s >= art.toolMinTilePx): only the tool drawing uses these four tokens.
+  toolHandle: '#8A5A32',
+  toolMetal: '#8E979C',
+  toolMetalDark: '#4D555A',
+  toolCan: '#4F8A6E',
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Legacy week-1 colonist tokens. `colonist` stays for the start-setup cards (StartSetup.tsx, redesigned in week 4
+  // D-02); colonistOutline / lifeMark go once units.ts uses the v3.4 tokens (PR-2.5B-2 phase 2).
+  // ---------------------------------------------------------------------------------------------------------------
+  colonistOutline: '#ffffff',
   lifeMark: '#d63b3b',
 
   colonist: ['#e0b070', '#7fb3d5', '#c98f8f', '#9fc87f', '#b39ddb', '#e6c86e'],
 } as const;
 
-/** Per-item colour of a CARRIED resource (colonist hauling marker, units.ts — PR-2.5B-2 scope). */
+/**
+ * B-05 16 free shirt colours (DB Block 3 SHIRT_PALETTES order: 올리브 · 샌드 · 슬레이트 · 테라코타 · 머스타드 · 세이지 ·
+ * 인디고 · 오트밀 · 러스트 · 플럼브라운 · 포레스트 · 데님그레이 · 카키그린 · 더스티블루 · 코코아 · 페일민트). Colour and job are
+ * fully separate; a squad of <= 16 never shares one (ColonistAppearance).
+ */
+export const SHIRT_PALETTES: readonly UnitTone[] = [
+  { base: '#768F54', shade: '#56683D' },
+  { base: '#9D8262', shade: '#735F48' },
+  { base: '#5A7889', shade: '#425864' },
+  { base: '#A65E4A', shade: '#794536' },
+  { base: '#B89348', shade: '#866B35' },
+  { base: '#5E8A7A', shade: '#456559' },
+  { base: '#55648A', shade: '#3E4965' },
+  { base: '#B8AD98', shade: '#867E6F' },
+  { base: '#965232', shade: '#6E3C24' },
+  { base: '#805660', shade: '#5D3F46' },
+  { base: '#44664A', shade: '#324A36' },
+  { base: '#69737A', shade: '#4D5459' },
+  { base: '#7B7E5B', shade: '#5A5C42' },
+  { base: '#6E8599', shade: '#506170' },
+  { base: '#6E584B', shade: '#504037' },
+  { base: '#819C8A', shade: '#5E7265' },
+];
+
+/** B-05 six trouser tones: DB range #4C5144 ~ #3E473D, linearly interpolated [T]. */
+export const PANTS_PALETTES: readonly UnitTone[] = [
+  { base: '#4C5144', shade: '#373B32' },
+  { base: '#494F43', shade: '#353A31' },
+  { base: '#464D41', shade: '#33382F' },
+  { base: '#444B40', shade: '#32372F' },
+  { base: '#41493E', shade: '#2F352D' },
+  { base: '#3E473D', shade: '#2D342D' },
+];
+
+/** B-05 four skin tones: DB range #E8C09B ~ #D4A57E, linearly interpolated [T]; shade x 0.86 [T]. */
+export const SKIN_PALETTES: readonly UnitTone[] = [
+  { base: '#E8C09B', shade: '#C8A585' },
+  { base: '#E1B791', shade: '#C29D7D' },
+  { base: '#DBAE88', shade: '#BD9675' },
+  { base: '#D4A57E', shade: '#B68E6C' },
+];
+
+/** B-05 eight hair colours: the DB silver pair (last) + seven [T] natural tones. */
+export const HAIR_PALETTES: readonly UnitTone[] = [
+  { base: '#2E2622', shade: '#221C19' },
+  { base: '#4B3427', shade: '#37261C' },
+  { base: '#6E4C33', shade: '#503725' },
+  { base: '#8C4A2F', shade: '#663622' },
+  { base: '#B0673A', shade: '#804B2A' },
+  { base: '#9C7752', shade: '#72573C' },
+  { base: '#C9A86E', shade: '#937B50' },
+  { base: '#96938C', shade: '#6E6B65' },
+];
+
+/** B-05 eight hat colours (beanie · cap · bandana · goggles strap · hardhat, and the cold scarf) [T]. */
+export const HAT_PALETTES: readonly UnitTone[] = [
+  { base: '#C9A23F', shade: '#93762E' },
+  { base: '#D9772E', shade: '#9E5722' },
+  { base: '#A8483A', shade: '#7B352A' },
+  { base: '#4E6F8C', shade: '#395166' },
+  { base: '#5C7A4A', shade: '#435936' },
+  { base: '#7A5068', shade: '#593A4C' },
+  { base: '#D8D0BC', shade: '#9E9889' },
+  { base: '#45494C', shade: '#323537' },
+];
+
+/**
+ * Per-item colour of a CARRIED resource (the hauling marker above a colonist's head). PR-2.5B-2: aligned with the v4.0
+ * B-06 ground resource tokens (DB "RESOURCE_COLOURS (6그룹)"): wood / stone / steel = the stack body colours, parts = its
+ * brass bolt, raw food = the produce colour, meals = stew / tray / green of the meal group.
+ */
 export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
-  wood: '#9a6b3f',
-  stone: PALETTE.rockFloor,
-  steel: '#6f7f95',
-  parts: PALETTE.designationMine,
-  rice: '#e8dca8',
-  sweetPotato: '#b5652f',
-  wildBerry: '#a8334b',
-  simpleMeal: '#c9a35a',
-  fineMeal: '#e0b84e',
-  preservedMeal: '#7f9b62',
+  wood: PALETTE.resWood,
+  stone: PALETTE.resStone,
+  steel: PALETTE.resSteel,
+  parts: PALETTE.facRulerYellow,
+  rice: PALETTE.riceRipe,
+  sweetPotato: PALETTE.potatoSkin,
+  wildBerry: PALETTE.berryRed,
+  simpleMeal: PALETTE.facStewWarm,
+  fineMeal: '#E88A38',
+  preservedMeal: '#5CA650',
 };
 
 /** B-01~B-03 Simple LOD (s < ViewConfig.lod.simpleBelowZoom): one flat colour per facility kind over its footprint. */

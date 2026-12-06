@@ -6,7 +6,18 @@
 import { getPowerRole, readPowerSlots } from '../sim/power';
 import type { BuildingId, BuildingInstance } from '../sim/map/types';
 import type { ColonistId, Job, WorldState } from '../sim/world/types';
-import type { ColonistActivity, ColonistLook, FacilityLook, FacilityLookConfig, FacilityVisualState } from './types';
+import type {
+  ColonistActivity,
+  ColonistAppearance,
+  ColonistLook,
+  ColonistLookConfig,
+  FacilityLook,
+  FacilityLookConfig,
+  FacilityVisualState,
+} from './types';
+import { BODY_TYPES } from './types';
+import { HAIR_PALETTES, HAT_PALETTES, PANTS_PALETTES, SHIRT_PALETTES, SKIN_PALETTES } from './visuals/palette';
+import { VIEW_CONFIG } from '../data/viewConfig';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -55,8 +66,48 @@ export function colonistActivity(job: Job | null): ColonistActivity {
   }
 }
 
-/** One look per colonist, in spawn order. */
-export function colonistLooks(world: WorldState, selectedId: ColonistId | null): ColonistLook[] {
+// PR-2.5B-2 phase-1 compile stub (contract only, behaviour unchanged): every colonist gets the same fixed appearance and
+// the neutral look fields below. Phase 2 (worker) derives them as documented on ColonistAppearance / ColonistLook.
+const STUB_SHIRT = SHIRT_PALETTES[0] ?? { base: '', shade: '' };
+const STUB_PANTS = PANTS_PALETTES[0] ?? STUB_SHIRT;
+const STUB_SKIN = SKIN_PALETTES[0] ?? STUB_SHIRT;
+const STUB_HAIR = HAIR_PALETTES[0] ?? STUB_SHIRT;
+const STUB_HAT = HAT_PALETTES[0] ?? STUB_SHIRT;
+const STUB_APPEARANCE: ColonistAppearance = {
+  role: null,
+  bodyType: 'standard',
+  outfit: BODY_TYPES.standard.outfits[0] ?? 'crewneck',
+  headgear: BODY_TYPES.standard.headgear[0] ?? 'short',
+  accessory: null,
+  trait: null,
+  tool: 'wrench',
+  shirtColour: STUB_SHIRT.base,
+  shirtShade: STUB_SHIRT.shade,
+  pantsColour: STUB_PANTS.base,
+  pantsShade: STUB_PANTS.shade,
+  skinColour: STUB_SKIN.base,
+  skinShade: STUB_SKIN.shade,
+  hairColour: STUB_HAIR.base,
+  hairShade: STUB_HAIR.shade,
+  hatColour: STUB_HAT.base,
+  hatShade: STUB_HAT.shade,
+  blinkPeriodMs: VIEW_CONFIG.art.blinkPeriodMs.min,
+  blinkOffsetMs: 0,
+};
+
+/**
+ * PR-2.5B-2 (B-05 v3.4) the fixed appearance of every colonist in world.colonistIds (see ColonistAppearance for the
+ * derivation). Pure; never mutates `world`; reads only seed / colonistIds / profileById.
+ */
+export function colonistAppearances(world: WorldState): Readonly<Record<ColonistId, ColonistAppearance>> {
+  const out: Record<ColonistId, ColonistAppearance> = {};
+  for (const id of world.colonistIds) out[id] = STUB_APPEARANCE;
+  return out;
+}
+
+/** One look per colonist, in spawn order (see ColonistLook for every field). */
+export function colonistLooks(world: WorldState, selectedId: ColonistId | null, _config: ColonistLookConfig): ColonistLook[] {
+  const appearances = colonistAppearances(world);
   return world.colonistIds.map((id, index) => ({
     id,
     index,
@@ -64,6 +115,12 @@ export function colonistLooks(world: WorldState, selectedId: ColonistId | null):
     carrying: world.carryById[id]?.itemKind ?? null,
     life: world.lifeById[id] ?? 'active',
     selected: id === selectedId,
+    appearance: appearances[id] ?? STUB_APPEARANCE,
+    facing: 1,
+    onSoil: false,
+    thermal: 'comfort',
+    moodEmote: 'calm',
+    tool: null,
   }));
 }
 

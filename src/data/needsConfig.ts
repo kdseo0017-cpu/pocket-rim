@@ -1,4 +1,5 @@
 import type { DietTier, NeedsConfig } from '../sim/needs/types';
+import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
 
 /**
  * Needs values (NDS, W2-2). SSOT: `docs/spec/needs.md` §6.
@@ -35,6 +36,7 @@ const COOKED_FALLBACK: readonly DietTier[] = [
 ];
 
 export const NEEDS_CONFIG: NeedsConfig = {
+  boundarySnapEpsilon: BOUNDARY_SNAP_EPSILON,
   hunger: {
     hoursToEmpty: 16,
     tierMultiplier: { sleep: 0.45, rest: 0.7, light: 1, heavy: 1.35 },

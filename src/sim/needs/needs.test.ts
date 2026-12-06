@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { AI_CONFIG } from '../../data/aiConfig';
 import { ITEM_CONFIG } from '../../data/itemConfig';
 import { NEEDS_CONFIG } from '../../data/needsConfig';
+import { FOOD_CONFIG } from '../../data/foodConfig';
+import { HEALTH_CONFIG } from '../../data/healthConfig';
+import { BOUNDARY_SNAP_EPSILON } from '../../data/numericConfig';
+import { POWER_CONFIG } from '../../data/powerConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
 import type { FoodItemId } from '../items/types';
 import * as needsModule from './index';
@@ -567,3 +571,84 @@ describe('NDS-42/50 derived effects', () => {
   });
 });
 
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ⑥ IEEE 754 boundary snap (NeedsConfig.boundarySnapEpsilon). A test runtime with tph 1 makes every step a
+// decimal 0.1, whose repeated sum misses the boundary by ~1e-16 (premises check the raw residue). Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ⑥ NDS boundary snap (hunger / rest 0·100, malnutrition / exhaustion 0·1)', () => {
+  it('[F] every domain config carries the shared BOUNDARY_SNAP_EPSILON = 1e-9 (power / food / needs / health)', () => {
+    expect(BOUNDARY_SNAP_EPSILON).toBe(1e-9);
+    for (const c of [NEEDS_CONFIG, FOOD_CONFIG, POWER_CONFIG, HEALTH_CONFIG]) expect(c.boundarySnapEpsilon).toBe(BOUNDARY_SNAP_EPSILON);
+  });
+
+  /** Every per-tick step is exactly the double 0.1 (tph 1, hours chosen as 10 / 1000, no burn multipliers). */
+  const tenth: NeedsRuntimeConfig = {
+    ticksPerGameHour: 1,
+    needs: {
+      ...cfg,
+      hunger: { ...cfg.hunger, hoursToEmpty: 1000, tierMultiplier: { sleep: 1, rest: 1, light: 1, heavy: 1 } },
+      rest: { ...cfg.rest, hoursToEmpty: 1000, bedHoursToFull: 1000 },
+      malnutrition: { ...cfg.malnutrition, hoursToFull: 10, hoursToRecover: 10, recoveryBurnMultiplier: 1 },
+      exhaustion: { ...cfg.exhaustion, hoursToFull: 10, hoursToRecover: 10 },
+    },
+  };
+  const STEP = 0.1;
+  const runTenth = (state: NeedsState, sev: NeedsSeverities, activity: NeedsActivity, ticks: number, surface: SleepSurface | null = null) => {
+    let current = { needs: state, severities: sev };
+    for (let t = 0; t < ticks; t++) {
+      current = api.advanceNeedsTick(
+        { needs: current.needs, severities: current.severities, activity, sleepSurface: surface, tick: t },
+        tenth,
+      );
+    }
+    return current;
+  };
+  /** Premise oracle: the raw IEEE sum the naive arithmetic produces (start ± 0.1, n times). */
+  const raw = (start: number, delta: number, n: number): number => {
+    let v = start;
+    for (let i = 0; i < n; i++) v += delta;
+    return v;
+  };
+
+  it('hunger 1 burnt by 0.1 ten times is exactly 0, so malnutrition starts growing on the very next tick', () => {
+    expect(raw(1, -STEP, 10)).toBeGreaterThan(0); // premise: 1.3877787807814457e-16 without the snap
+    const ten = runTenth(needs({ hunger: 1 }), NONE, 'idle', 10);
+    expect(ten.needs.hunger).toBe(0);
+    const eleven = runTenth(needs({ hunger: 1 }), NONE, 'idle', 11);
+    expect(eleven.severities.malnutrition).toBe(STEP);
+  });
+
+  it('a bed sleep from rest 99 gaining 0.1 ten times reaches exactly 100 and wakes (NDS-11)', () => {
+    expect(raw(99, STEP, 10)).toBeLessThan(100); // premise: 99.99999999999994
+    const r = runTenth(needs({ rest: 99 }), NONE, 'sleep', 10, 'bed');
+    expect(r.needs.rest).toBe(100);
+    expect(api.shouldWake(r.needs, tenth.needs)).toBe(true);
+  });
+
+  it('rest 1 burnt by 0.1 ten times is exactly 0, so exhaustion starts growing on the next tick', () => {
+    expect(raw(1, -STEP, 10)).toBeGreaterThan(0);
+    expect(runTenth(needs({ rest: 1 }), NONE, 'idle', 10).needs.rest).toBe(0);
+    expect(runTenth(needs({ rest: 1 }), NONE, 'idle', 11).severities.exhaustion).toBe(STEP);
+  });
+
+  it('malnutrition / exhaustion 0.7 + 0.1 × 3 reach exactly 1; recovering 1 - 0.1 × 10 reaches exactly 0', () => {
+    expect(raw(0.7, STEP, 3)).toBeLessThan(1); // premise: 0.9999999999999999
+    const up = runTenth(needs({ hunger: 0, rest: 0 }), { malnutrition: 0.7, exhaustion: 0.7 }, 'idle', 3);
+    expect(up.severities).toEqual({ malnutrition: 1, exhaustion: 1 });
+    expect(api.getMalnutritionStage(up.severities.malnutrition, tenth.needs)).toBe('critical');
+
+    expect(raw(1, -STEP, 10)).toBeGreaterThan(0);
+    const down = runTenth(needs({ hunger: 100, rest: 100 }), { malnutrition: 1, exhaustion: 1 }, 'idle', 10);
+    expect(down.severities).toEqual({ malnutrition: 0, exhaustion: 0 });
+  });
+
+  it('values farther than epsilon from a boundary are left untouched (no rounding inside the range)', () => {
+    const eps = cfg.boundarySnapEpsilon;
+    const r = runTenth(needs({ hunger: STEP + 10 * eps, rest: 100 - STEP - 10 * eps }), NONE, 'sleep', 1, 'bed');
+    expect(r.needs.hunger).toBeCloseTo(10 * eps, 15);
+    expect(r.needs.hunger).toBeGreaterThan(0);
+    expect(r.needs.rest).toBeLessThan(100);
+  });
+});

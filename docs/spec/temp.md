@@ -86,7 +86,7 @@
 - **`TMP-23` 설비** — `TMP-22` 다음, 설비 id 오름차순. 앞/뒤 온도는 그 시점 값 그대로 읽고 쓴다(앞선 설비 반영됨):
   - 난방기(종류가 `heaters`에 있음)는 `runningDeviceIds`에 있을 때만 가동: 앵커 타일의 실내 방(없으면 효과 없음)에서 `T < target`이면 `T += min(output / tileCount, target − T)`.
   - 냉방기(종류가 `coolers`에 있음)는 `runningDeviceIds`에 있을 때만 가동: 앞/뒤 = `getEmbedSides(anchor, rotation)`. 앞이 실내 방 `F`에 있음: `T_F > target`이면 `removed = min(output / n_F, T_F − target)`, `T_F −= removed`, `Q = removed × n_F`. 앞이 실외(실내 아님): `outdoorTemp > target`이면 `Q = output`, 아니면 0. 그 다음 뒤가 실내 방 `Bk`에 있고(≠ `F`) `T_Bk += Q × exhaustRatio / n_Bk`, 아니면 열은 버려진다.
-  - 환풍기(종류가 `vents`에 있음)는 `enabled`이면 동작(전력 불요): 앞/뒤 방. 둘 다 실내 방 `A ≠ B`이면 `Δ = T_B − T_A`, `cap = |Δ| × n_A × n_B / (n_A + n_B)`, `q = sign(Δ) × min(conductance × |Δ|, cap)`, `T_A += q / n_A`, `T_B −= q / n_B`. 정확히 한쪽만 실내(`A`)이고 다른 쪽이 실외·비실내이면 `Δ = outdoorTemp − T_A`, `q = sign(Δ) × min(conductance × |Δ|, |Δ| × n_A)`, `T_A += q / n_A`. 그 외 효과 없음.
+  - 환풍기(종류가 `vents`에 있음)는 `enabled`이면 동작(전력 불요): 앞/뒤 방. 둘 다 실내 방 `A ≠ B`이면 `Δ = T_B − T_A`, `cap = |Δ| × n_A × n_B / (n_A + n_B)`, `q = sign(Δ) × min(conductance × |Δ|, cap)`, `T_A += q / n_A`, `T_B −= q / n_B`. 정확히 한쪽만 실내(`A`)이고 다른 쪽이 실외·비실내이면 `Δ = outdoorTemp − T_A`, `q = sign(Δ) × min(conductance × |Δ|, |Δ| × n_A)`, `T_A += q / n_A`. 그 외 효과 없음. **W2-4.5 ④:** 앞/뒤가 **같은 실내 방**이면 '그 외'(효과 없음)이며 실외 열교환 분기로 가지 않는다(구현 버그 수정 대상, 실내-실외·서로 다른 두 방 동작 불변).
   `target` = `TMP-31` `getDeviceTarget`.
   - 출처: `OQ-122`(2026-12-02 결정: 벽 삽입형 앞/뒤칸), `해석(W2-1)` · 상태: 구현 (`runTemperatureHour`)
 - **`TMP-24` 결과** — `runTemperatureHour`는 지도상의 실내 방마다 1항목씩만 새 객체로 반환한다(키 `String(id)`, 실내 아닌 방 없음). 입력은 바꾸지 않는다.
@@ -209,7 +209,7 @@ target          = normalizeTargetTemperature(v) = 비유한수 → null, 아니�
 | 비·이상기후 활성 중 버킷 | 추첨 없음 | `TMP-03/04` | ✅ 활성 중 무추첨 테스트 |
 | 새 방인데 이전 실내 타일 없음 | 실외 온도로 시작 (`roomFormed`) | `TMP-26`·`27` | ✅ 방 형성 테스트 |
 | 방 합병·분할 | 타일 가중평균 승계 | `TMP-26` | ✅ 합병·분할 승계 테스트 |
-| 앞/뒤가 같은 방인 환풍기 | 효과 없음 | `TMP-23` | ❌ 미커버 |
+| 앞/뒤가 같은 방인 환풍기 | 효과 없음 | `TMP-23` | 🔴 W2-4.5 ④ 1단계 테스트 (`temp.test.ts` › `W2-4.5 ④ TMP-23 vent with both sides in the same room`), 구현은 2단계 |
 | 꺼진 설비의 방 | 상태 계산에서 목표 비교를 건너뜀 | `TMP-40` | ✅ 실내 요약 테스트 |
 | 실내 아닌 방 id 조회 | `ok` | `TMP-40` | ✅ 실내 요약 테스트 |
 | 비·풍력·무드·전투 영향은 4주차 | W2-1 이상기후는 `debugSetWeather`로만 발동, 스토리텔러 추첨은 4주차 (`해석(W2-1)`) | `OQ-110` | ✅ 디버그 발동 테스트 |

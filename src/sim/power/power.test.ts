@@ -593,3 +593,60 @@ describe('PWR-40 HUD summary', () => {
     expect(getPowerSummary(hatchNetBase(), 0, TPH, custom, BUILD_CONFIG).supply).toBe(4);
   });
 });
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ⑥ IEEE 754 boundary snap (PowerConfig.boundarySnapEpsilon): fuel / battery stored reaching 0 after repeated
+// 0.1 steps (the raw sum leaves 1.3877787807814457e-16). Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ⑥ PWR boundary snap (fuel 0, battery stored 0)', () => {
+  const rawDown = (start: number, step: number, n: number): number => {
+    let v = start;
+    for (let i = 0; i < n; i++) v = Math.max(0, v - Math.min(v, step));
+    return v;
+  };
+
+  it('PWR-12 a generator burning 0.1 per hour from fuel 1 is exactly empty after hour 10 and reports it on hour 10', () => {
+    const tenth: PowerHourConfig = {
+      ...cfg,
+      power: { ...POWER_CONFIG, fuelGenerators: { ...POWER_CONFIG.fuelGenerators, woodGenerator: { ...gen, fuelPerHour: 0.1 } } },
+    };
+    expect(rawDown(1, 0.1, 10)).toBeGreaterThan(0); // premise
+    let m = withBuildings(blankMap(), [{ kind: 'woodGenerator', x: 2, y: 6, state: { fuel: 1 } }]);
+    const outOfFuel: number[] = [];
+    for (let h = 1; h <= 11; h++) {
+      const r = runPowerHour(input(m, { tick: h * TPH }), tenth);
+      if (kinds(r.events).includes('generatorOutOfFuel')) outOfFuel.push(h);
+      if (h === 10) expect(slots(m, r.buildingsById, 1).fuel).toBe(0);
+      m = { ...m, buildingsById: r.buildingsById };
+    }
+    expect(outOfFuel).toEqual([10]);
+  });
+
+  it('PWR-20 a battery feeding a 0.1 ⚡ load from stored 1 is exactly empty after hour 10', () => {
+    const lamp = BUILD_CONFIG.buildings.lamp;
+    const tenth: PowerHourConfig = {
+      ...cfg,
+      build: { ...BUILD_CONFIG, buildings: { ...BUILD_CONFIG.buildings, lamp: { ...lamp, powerDelta: -0.1 } } },
+    };
+    expect(rawDown(1, 0.1, 10)).toBeGreaterThan(0); // premise
+    let m = withBuildings(hatchNetBase(), [
+      { kind: 'battery', x: 2, y: 2, state: { stored: 1 } }, // 1
+      { kind: 'lamp', x: 6, y: 2 }, // 2
+    ]);
+    for (let h = 1; h <= 10; h++) {
+      const r = runPowerHour(input(m, { tick: SHELTER_GONE + h * TPH }), tenth);
+      m = { ...m, buildingsById: r.buildingsById };
+      expect(slots(m, r.buildingsById, 2).powered).toBe(true);
+    }
+    expect(slots(m, m.buildingsById, 1).stored).toBe(0);
+  });
+
+  it('stored / fuel farther than epsilon from 0 are left untouched', () => {
+    const eps = POWER_CONFIG.boundarySnapEpsilon;
+    const m = withBuildings(blankMap(), [{ kind: 'woodGenerator', x: 2, y: 6, state: { fuel: gen.fuelPerHour + 10 * eps } }]);
+    const r = runPowerHour(input(m), cfg);
+    expect(slots(m, r.buildingsById, 1).fuel).toBeGreaterThan(0);
+    expect(kinds(r.events)).not.toContain('generatorOutOfFuel');
+  });
+});

@@ -113,6 +113,9 @@
 | 같은 틱에 허기 0 도달 + 식사 완료 | 그 틱 영양실조는 `advanceNeedsTick` 입력(그 틱 소모 전) 허기로 판정 — 월드의 입력 시점은 4단계 끝(같은 틱 식사 반영 후, `WLD-111`) | `NDS-44` |
 | 포만 진행 중 다시 포만 조건 | 남은 시간을 새 14h로 **교체** (합산 아님) | `NDS-30` |
 
+- **W2-4.5 ⑥ IEEE 754 경계 스냅** — 누적·감소 한 단계 뒤 값 `v`가 보호 경계 `b`와 `|v − b| ≤ ε`(`ε = boundarySnapEpsilon [F 1e-9]`, 공용 상수 `src/data/numericConfig.ts` `BOUNDARY_SNAP_EPSILON`)이면 `b`로 쓴다(잔차 `1.39e-16`·`0.9999999999999999`가 `=== 0`·`>= 1`·`>= 100`·`<= 0` 판정을 1틱·1시간 밀지 않게). ε 밖의 값은 그대로(범위 안 반올림 없음). `advanceNeedsTick`의 `hunger`·`rest`(경계 0·100)와 `malnutrition`·`exhaustion`(경계 0·1)은 클램프 뒤 `NeedsConfig.boundarySnapEpsilon` 이내로 경계에 닿으면 경계값으로 쓴다 — 허기 0 도달 다음 틱부터 영양실조 누적(`NDS-40`), 휴식 100 = 기상(`NDS-11`)이 1틱 밀리지 않는다. 테스트: `needs.test.ts` › `W2-4.5 ⑥ NDS boundary snap (hunger / rest 0·100, malnutrition / exhaustion 0·1)`.
+  - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: W2-4.5 1단계 회귀 테스트, 구현은 2단계
+
 ## 5. 수식
 
 ```

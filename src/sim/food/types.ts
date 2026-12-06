@@ -111,6 +111,11 @@ export interface StoveSpec {
 }
 
 export interface FoodConfig {
+  /**
+   * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
+   * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: crop `growth` (1) — FOOD-11; item `freshness` (0) — FOOD-40 / WLD-112.
+   */
+  readonly boundarySnapEpsilon: number;
   readonly crops: Readonly<Record<GrowingCropId, CropSpec>>;
   readonly farming: {
     /** [T 4] units per mature tile before Y and frost: yield = floor(baseYield × Y × (1 - frost)). */

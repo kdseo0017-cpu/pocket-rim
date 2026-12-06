@@ -797,3 +797,46 @@ describe('HLT-28 starvation / exhaustion (W2-2)', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// W2-4.5 ⑥ IEEE 754 boundary snap (HealthConfig.boundarySnapEpsilon): bloodLoss reaching maxBloodLoss / 0 through
+// repeated 0.1 steps (the hours are chosen so rate × hours is the double 0.1). Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('W2-4.5 ⑥ HLT-15 bloodLoss boundary snap (0, maxBloodLoss)', () => {
+  const max = cfg.blood.maxBloodLoss;
+
+  it('untended bleeding adding 0.1 three times from max − 0.3 reaches exactly max and kills (HLT-15 inclusive)', () => {
+    const s = stateWith({ lost: { leg: 10 }, bloodLoss: max - 0.3 });
+    const rate = getBleedRatePerHour(s, cfg);
+    const hours = 0.1 / rate;
+    let raw = s.bloodLoss;
+    for (let i = 0; i < 3; i++) raw = Math.min(max, raw + rate * hours);
+    expect(raw).toBeLessThan(max); // premise: max − 2.27e-13 without the snap
+    expect(max - raw).toBeLessThanOrEqual(cfg.boundarySnapEpsilon);
+
+    let state = s;
+    for (let i = 0; i < 3; i++) state = advanceHealth(state, hours, NO_BED, cfg);
+    expect(state.bloodLoss).toBe(max);
+    expect(evaluateHealth(state, NO_TRAITS, IDLE, cfg).deathCauses).toContain('bloodLoss');
+  });
+
+  it('natural recovery removing 0.1 ten times from 1 reaches exactly 0', () => {
+    const s = stateWith({ bloodLoss: 1, bleedingTended: true });
+    const hours = 0.1 / cfg.blood.naturalRecoveryPerHour;
+    let raw = 1;
+    for (let i = 0; i < 10; i++) raw = Math.max(0, raw - cfg.blood.naturalRecoveryPerHour * hours);
+    expect(raw).toBeGreaterThan(0); // premise: 1.3877787807814457e-16
+
+    let state = s;
+    for (let i = 0; i < 10; i++) state = advanceHealth(state, hours, NO_BED, cfg);
+    expect(state.bloodLoss).toBe(0);
+  });
+
+  it('bloodLoss farther than epsilon from a boundary is left untouched', () => {
+    const eps = cfg.boundarySnapEpsilon;
+    const s = stateWith({ lost: { leg: 10 }, bloodLoss: max - 1 - 10 * eps });
+    const rate = getBleedRatePerHour(s, cfg);
+    expect(advanceHealth(s, 1 / rate, NO_BED, cfg).bloodLoss).toBeLessThan(max);
+  });
+});

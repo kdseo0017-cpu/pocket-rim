@@ -1,4 +1,5 @@
 import type { HealthConfig } from '../sim/health/types';
+import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
 
 /**
  * Health balance data (Block 2-4). SSOT: `docs/spec/health.md` §6.
@@ -25,6 +26,7 @@ import type { HealthConfig } from '../sim/health/types';
  * Machine damage stages (HLT-26, OQ-007) are added before week 4.
  */
 export const HEALTH_CONFIG: HealthConfig = {
+  boundarySnapEpsilon: BOUNDARY_SNAP_EPSILON,
   parts: {
     eye: {
       maxHp: 15,

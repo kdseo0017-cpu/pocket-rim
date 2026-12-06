@@ -168,6 +168,9 @@
 | 광전사 통증 무시 + 중등도 이상 통증 | `painPenalty = 0`, 통증 단계는 그대로 보고 | `HLT-19`, `HLT-25` |
 | 머리 최대 HP + 치명 피해 + 강인함 | 강인함 감소 후 판정 → 머리 1 HP, 초과분 몸통 전이(0 클램프) | `HLT-04`, `HLT-22` |
 
+- **W2-4.5 ⑥ IEEE 754 경계 스냅** — 누적·감소 한 단계 뒤 값 `v`가 보호 경계 `b`와 `|v − b| ≤ ε`(`ε = boundarySnapEpsilon [F 1e-9]`, 공용 상수 `src/data/numericConfig.ts` `BOUNDARY_SNAP_EPSILON`)이면 `b`로 쓴다(잔차 `1.39e-16`·`0.9999999999999999`가 `=== 0`·`>= 1`·`>= 100`·`<= 0` 판정을 1틱·1시간 밀지 않게). ε 밖의 값은 그대로(범위 안 반올림 없음). `advanceHealth`의 `bloodLoss`(경계 0·`blood.maxBloodLoss`)는 `HealthConfig.boundarySnapEpsilon` 이내로 경계에 닿으면 경계값으로 쓴다(최대 출혈 = 사망 판정이 잔차로 밀리지 않음). 테스트: `health.test.ts` › `W2-4.5 ⑥ HLT-15 bloodLoss boundary snap (0, maxBloodLoss)`.
+  - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: W2-4.5 1단계 회귀 테스트, 구현은 2단계
+
 ## 5. 수식
 
 ```

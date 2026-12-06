@@ -175,6 +175,11 @@ export interface BodyPartConfig {
 }
 
 export interface HealthConfig {
+  /**
+   * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
+   * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: `bloodLoss` (0, blood.maxBloodLoss) — HLT-15.
+   */
+  readonly boundarySnapEpsilon: number;
   readonly parts: Readonly<Record<BodyPartId, BodyPartConfig>>;
   readonly blood: {
     /** 100% blood loss = death. */

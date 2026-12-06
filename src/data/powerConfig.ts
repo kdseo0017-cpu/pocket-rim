@@ -1,4 +1,5 @@
 import type { PowerConfig } from '../sim/power/types';
+import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
 
 /**
  * Power balance values (PWR, W2-1). SSOT: `docs/spec/power.md` §6.
@@ -21,6 +22,7 @@ import type { PowerConfig } from '../sim/power/types';
  * - repair: 1 part, 150 work
  */
 export const POWER_CONFIG: PowerConfig = {
+  boundarySnapEpsilon: BOUNDARY_SNAP_EPSILON,
   shelterBattery: {
     output: 10,
     durationHours: 360,

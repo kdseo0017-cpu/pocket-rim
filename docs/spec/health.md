@@ -334,7 +334,9 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | OQ | 요약 | 영향 규칙 |
 |---|---|---|
 | [`OQ-101`](OPEN_QUESTIONS.md#oq-101) | 온도 질환 진행 규칙 (`TMP`) | `HLT-16` |
-| [`OQ-302`](OPEN_QUESTIONS.md#oq-302) | 명중·부위 판정: 시드 난수 vs 기대값 | `HLT-24` |
-| [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | 환자 판정·전투 활동 정의·같은 틱 피해→출혈 순서 | `HLT-19`, §4-3 |
-| [`OQ-313`](OPEN_QUESTIONS.md#oq-313) | 부위 HP 회복·치료 규칙 부재 | `HLT-15`, `HLT-27` |
+| [`OQ-302`](OPEN_QUESTIONS.md#oq-302) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 사격 1발마다 시드 추첨(부위 추첨은 순수 추첨) + 플레이어 측 명중 PRD([`assist.md`](assist.md) `AST-20`~`23`) | `HLT-24` |
+| [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 환자 = 행동불능 · `combat` = 징집 상태(전투 종료 = 징집 해제) · 같은 틱 출혈은 **피해 후 HP**로 계산 | `HLT-19`, §4-3 |
+| [`OQ-313`](OPEN_QUESTIONS.md#oq-313) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 부위 HP 회복을 **3주차로 승격**(기준안: 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`) | `HLT-15`, `HLT-27` |
+| [`OQ-318`](OPEN_QUESTIONS.md#oq-318) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — `applyDamage(..., kind)` 피해 종류 추가 — `burn`은 출혈 0 · 지혈 유지 | `HLT-03`, `HLT-11`, `HLT-14` |
+| [`OQ-322`](OPEN_QUESTIONS.md#oq-322) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 중장 혈액 축 — `scaleHealthConfig`가 `maxBloodLoss`도 ×k | `HLT-13`, `HLT-21` |
 | [`OQ-404`](OPEN_QUESTIONS.md#oq-404) | 보철·수술 일정·비용 | `HLT-06` |

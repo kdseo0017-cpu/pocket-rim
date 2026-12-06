@@ -1,7 +1,7 @@
 import { evaluateHealth } from '../health';
 import type { HealthContext, HealthState, HealthStatus } from '../health/types';
 import { isTilePassable, toIndex, toTilePos } from '../map';
-import type { MapState, TileIndex } from '../map/types';
+import type { GrowingCropId, MapState, TileIndex } from '../map/types';
 import type { ItemKindId } from '../items/types';
 import type { ColonistId, GroundItem, Job, SimConfig, TargetKey, Vec2, WorldState } from './types';
 
@@ -53,6 +53,15 @@ export function manhattan(width: number, a: TileIndex, b: TileIndex): number {
   const pa = toTilePos(width, a);
   const pb = toTilePos(width, b);
   return Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y);
+}
+
+/** WLD-108: `tile` is a tile of a growing zone whose crop is still `crop`. */
+export function isGrowingZoneTile(world: WorldState, tile: TileIndex, crop: GrowingCropId): boolean {
+  for (const zone of Object.values(world.map.zonesById)) {
+    if (zone.kind !== 'growing' || zone.crop !== crop) continue;
+    if (zone.tiles.includes(tile)) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------

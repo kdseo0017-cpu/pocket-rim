@@ -5,6 +5,7 @@ import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
 import { recordMoodMemory } from '../mood';
 import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
 import { findPathToAny } from '../pathfinding';
+import { readPowerSlots } from '../power';
 import { getColonistScheduleSlot } from './aiWorld';
 import { resolveCook } from './farmFood';
 import { startSleepJob } from './jobNeeds';
@@ -302,8 +303,11 @@ export function eatWork(
     result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
   } else {
     result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
+    // WLD-106 (W2-4.5): the W2-2 flow takes the next unit only while standing on the source tile (no remote eating).
+    const sourceTile = job.source.kind === 'storage' ? result.map.hatchIndex : result.items[job.source.itemId]?.tile;
+    const atSource = sourceTile !== undefined && tileOf(result, colonistId) === sourceTile;
     // WLD-106 / NDS-25: another unit follows while hungry and the same source still holds unclaimed food.
-    if (continueEating(eaten.needs, config.needs) && sourceHasFood(result, job.source, job.itemKind, config)) {
+    if (atSource && continueEating(eaten.needs, config.needs) && sourceHasFood(result, job.source, job.itemKind, config)) {
       const next = takeFoodUnit(result, job.source, job.itemKind);
       if (next !== null) {
         result = {
@@ -338,6 +342,10 @@ export function sleepWork(
   job: Extract<Job, { kind: 'sleep' }>,
   config: SimConfig,
 ): WorldState {
+  // WLD-107 (W2-4.5): a bed that vanished (direct map edit, no demolition) ends the sleep at once.
+  if (job.bedId !== null && world.map.buildingsById[job.bedId] === undefined) {
+    return cancelJob(world, colonistId);
+  }
   const needs = world.needsById[colonistId];
   if (needs === undefined) return cancelJob(world, colonistId);
   if (shouldWake(needs, config.needs)) {
@@ -389,6 +397,9 @@ export function cookWork(
   if (building === undefined || health === undefined || skills === undefined) {
     return cancelJob(world, colonistId);
   }
+  // WLD-109 (W2-4.5): a stove that is switched off / unpowered / broken cancels at once (no product, no failure roll).
+  const slots = readPowerSlots(building, config.power);
+  if (!building.enabled || !slots.powered || slots.broken) return cancelJob(world, colonistId);
 
   const speed = getWorkSpeedWithModifiers(
     skills[config.work.cooking.skill],

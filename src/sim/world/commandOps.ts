@@ -8,6 +8,7 @@ import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
 import { completeResearchNode, getResearchSelectRejection, setActiveResearchNode } from '../research';
 import { WEATHER_KINDS, getWeatherKind, normalizeTargetTemperature, setWeather } from '../temp';
 import { getJobWorkType } from './aiWorld';
+import { cancelStaleZoneJobs } from './commandMap';
 import { reject, withBuilding } from './commandUtils';
 import { cancelJob, withMap } from './jobPrimitives';
 import type { SimCommand, SimConfig, SimEventDraft, WorkPriorities, WorldState } from './types';
@@ -16,6 +17,7 @@ import { WORK_TYPE_IDS } from './types';
 export function applyZoneSettingsCommand(
   world: WorldState,
   command: Extract<SimCommand, { type: 'setZoneSettings' }>,
+  config: SimConfig,
   events: SimEventDraft[],
 ): WorldState {
   const zone = world.map.zonesById[command.zoneId];
@@ -27,7 +29,11 @@ export function applyZoneSettingsCommand(
     reject(world, command.type, 'invalidZoneSettings', events);
     return world;
   }
-  return withMap(world, setZoneSettings(world.map, command.zoneId, command.settings));
+  // W2-4.5 ②: a crop change (or null) cancels the sow jobs of the old crop at once.
+  return cancelStaleZoneJobs(
+    withMap(world, setZoneSettings(world.map, command.zoneId, command.settings)),
+    config,
+  );
 }
 
 export function applyFoodPolicyCommand(

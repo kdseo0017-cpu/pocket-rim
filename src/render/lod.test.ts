@@ -2,12 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { MAP_CONFIG } from '../data/mapConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import { BUILD_CONFIG } from '../data/buildConfig';
-import { STRUCTURE_KINDS } from '../sim/map/types';
-import type { StructureKind } from '../sim/map/types';
+import { ITEM_KIND_IDS } from '../sim/items/types';
+import { BUILDING_KIND_IDS, GROWING_CROP_IDS, ROTATIONS, STOCKPILE_PRIORITIES, STRUCTURE_KINDS } from '../sim/map/types';
+import type { GrowingCropId, StockpilePriority, StructureKind, ZoneKind } from '../sim/map/types';
 import { VISUALS, VISUALS_BY_LOD, lodForZoom } from './visuals';
 import { presetZoom } from './camera';
-import type { ColonistLook, DrawEnv, MapSize, Projection, Viewport } from './types';
-import { LOD_LEVELS, TILE_OBJECT_IDS } from './types';
+import {
+  expectArtInvariants,
+  expectInsideBox,
+  paintedShapes,
+  record,
+  screenBox,
+  OFFSET_X,
+  OFFSET_Y,
+} from './testHelpers';
+import type { FacilityLook, MapSize, Projection, Viewport, ColonistLook, DrawEnv, ZoneEdgeMask } from './types';
+import { GROUND_RESOURCE_GROUP_BY_ITEM, LOD_LEVELS, TILE_OBJECT_IDS } from './types';
+import { zoneFill } from './visuals/lens';
+import {
+  CROP_SIMPLE_COLOURS,
+  FACILITY_SIMPLE_COLOURS,
+  OBJECT_SIMPLE_COLOURS,
+  PALETTE,
+  RESOURCE_GROUP_SIMPLE_COLOURS,
+} from './visuals/palette';
 
 const view = VIEW_CONFIG;
 /** Building-layer structure kinds, read from the build registry (ARCH-18). */
@@ -110,88 +128,176 @@ describe('ARCH-16 LOD: strategic overview uses the simplified visual registry', 
   });
 });
 
-describe('ARCH-16 / MAP-16 orbital beam node visuals (placeholder until PR-2.5B art)', () => {
-  type Rec = { readonly fn: string; readonly args: readonly unknown[] };
-  /** Records method calls and property writes (`set:<prop>` with the written value). */
-  function recordingCtxWithSets(calls: Rec[]): CanvasRenderingContext2D {
-    return new Proxy({} as Record<string, unknown>, {
-      get: (_t, prop) =>
-        prop === 'canvas'
-          ? {}
-          : (...args: unknown[]) => {
-              calls.push({ fn: String(prop), args });
-            },
-      set: (_t, prop, value) => {
-        calls.push({ fn: `set:${String(prop)}`, args: [value] });
-        return true;
-      },
-    }) as unknown as CanvasRenderingContext2D;
-  }
-  const { w: W2, h: H2 } = MAP_CONFIG.orbitalBeamNodes.size;
-  const FORBIDDEN = ['fillText', 'strokeText', 'createLinearGradient', 'createRadialGradient', 'createConicGradient', 'createPattern', 'drawImage'];
-  const shadowBlurs = (calls: readonly Rec[]): unknown[] => calls.filter((c) => c.fn === 'set:shadowBlur').map((c) => c.args[0]);
+describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and colours (master DB "Simple LOD" column)', () => {
+  const simple = VISUALS_BY_LOD.simple;
+  const PX = 8;
+  const X0 = 10;
+  const Y0 = 20;
+  const ALL_EDGES: ZoneEdgeMask = { top: true, right: true, bottom: true, left: true };
 
-  /** Every point the drawing touches (path vertices, rect corners, arc extents) lies inside [x0, x1] x [y0, y1]. */
-  function expectInside(calls: readonly Rec[], x0: number, y0: number, x1: number, y1: number): void {
-    const eps = 1e-6;
-    const inside = (x: number, y: number): boolean => x >= x0 - eps && x <= x1 + eps && y >= y0 - eps && y <= y1 + eps;
-    for (const c of calls) {
-      const a = c.args as number[];
-      if (c.fn === 'moveTo' || c.fn === 'lineTo') expect(inside(a[0] ?? NaN, a[1] ?? NaN), `${c.fn}(${a})`).toBe(true);
-      if (c.fn === 'fillRect' || c.fn === 'strokeRect' || c.fn === 'rect') {
-        const [x, y, rw, rh] = a as [number, number, number, number];
-        expect(inside(x, y) && inside(x + rw, y + rh), `${c.fn}(${a})`).toBe(true);
-      }
-      if (c.fn === 'arc') {
-        const [cx, cy, r] = a as [number, number, number];
-        expect(inside(cx - r, cy - r) && inside(cx + r, cy + r), `arc(${a})`).toBe(true);
-      }
-    }
-  }
-
-  it('simple (strategic LOD): one flat block over the whole footprint + one centred core square, no text', () => {
-    const px = 6;
-    for (const [w, h] of [[W2, H2], [1, 1]] as const) {
-      const calls: Rec[] = [];
-      const env: DrawEnv = { ctx: recordingCtxWithSets(calls), projection: projectionAt(px), timeMs: 0 };
-      VISUALS_BY_LOD.simple.orbitalBeamNode(env, 10, 20, w, h);
-      const rects = calls.filter((c) => c.fn === 'fillRect').map((c) => c.args as number[]);
-      expect(rects).toHaveLength(2);
-      expect(rects[0]).toEqual([10 * px, 20 * px, w * px, h * px]);
-      const [cx, cy, cw, ch] = rects[1] as [number, number, number, number];
-      expect(cw).toBeGreaterThan(0);
-      expect(cw).toBeLessThan(w * px);
-      expect(ch).toBeLessThan(h * px);
-      expect(cx + cw / 2).toBeCloseTo((10 + w / 2) * px, 9);
-      expect(cy + ch / 2).toBeCloseTo((20 + h / 2) * px, 9);
-      const fills = calls.filter((c) => c.fn === 'set:fillStyle').map((c) => c.args[0]);
-      expect(new Set(fills).size).toBe(2);
-      expect(calls.some((c) => FORBIDDEN.includes(c.fn) || c.fn === 'arc')).toBe(false);
-      expect(shadowBlurs(calls).every((v) => v === 0)).toBe(true);
-    }
-  });
-
-  it('detailed: one octagonal pad + glowing core + converging ring drawn as a single piece inside the footprint (no text, shadowBlur or gradients)', () => {
-    const px = 32;
-    for (const [w, h] of [[W2, H2], [1, 1]] as const) {
-      for (const timeMs of [0, 777, 123_456]) {
-        const calls: Rec[] = [];
-        const env: DrawEnv = { ctx: recordingCtxWithSets(calls), projection: projectionAt(px), timeMs };
-        VISUALS.orbitalBeamNode(env, 10, 20, w, h);
-        expect(calls.length).toBeGreaterThan(0);
-        expect(calls.filter((c) => FORBIDDEN.includes(c.fn)), `w${w} t${timeMs}`).toEqual([]);
-        expect(shadowBlurs(calls).every((v) => v === 0)).toBe(true);
-        expectInside(calls, 10 * px, 20 * px, (10 + w) * px, (20 + h) * px);
-        // Octagonal pad: a path of at least 8 vertices.
-        expect(calls.filter((c) => c.fn === 'moveTo' || c.fn === 'lineTo').length).toBeGreaterThanOrEqual(8);
-        // Core / ring: arcs centred on the footprint centre (one piece, not one per tile).
-        const arcs = calls.filter((c) => c.fn === 'arc').map((c) => c.args as number[]);
-        expect(arcs.length).toBeGreaterThanOrEqual(2);
-        for (const [ax, ay] of arcs as [number, number][]) {
-          expect(ax).toBeCloseTo((10 + w / 2) * px, 6);
-          expect(ay).toBeCloseTo((20 + h / 2) * px, 6);
+  it('B-01~B-03 facilities: one flat block of the kind colour over the rotated footprint, whatever the state', () => {
+    const looks: readonly Partial<FacilityLook>[] = [{}, { enabled: false }, { overdrive: true }, { broken: true }, { working: true }];
+    for (const kind of BUILDING_KIND_IDS) {
+      for (const rotation of ROTATIONS) {
+        const size = BUILD_CONFIG.buildings[kind].size;
+        const w = rotation % 2 === 1 ? size.h : size.w;
+        const h = rotation % 2 === 1 ? size.w : size.h;
+        for (const over of looks) {
+          const look: FacilityLook = {
+            rotation,
+            enabled: true,
+            powered: true,
+            shed: false,
+            broken: false,
+            overdrive: false,
+            fillRatio: null,
+            working: false,
+            ...over,
+          };
+          const calls = record(PX, (env) => simple.facility(env, X0, Y0, w, h, kind, look));
+          const label = `${kind} r${rotation} ${JSON.stringify(over)}`;
+          expectArtInvariants(calls, label);
+          const box = screenBox(PX, X0, Y0, w, h);
+          expect(paintedShapes(calls), label).toEqual([
+            { op: 'fill', colour: FACILITY_SIMPLE_COLOURS[kind], alpha: 1, dash: [], prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: w * PX, h: h * PX }] },
+          ]);
         }
       }
     }
+  });
+
+  it('B-04a~e natural objects: one full-tile block of the object colour', () => {
+    for (const id of TILE_OBJECT_IDS) {
+      if (id === 'shelterHatch') continue;
+      const calls = record(PX, (env) => simple.objects[id](env, X0, Y0));
+      expectArtInvariants(calls, id);
+      const box = screenBox(PX, X0, Y0, 1, 1);
+      expect(paintedShapes(calls), id).toEqual([
+        { op: 'fill', colour: OBJECT_SIMPLE_COLOURS[id], alpha: 1, dash: [], prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: PX, h: PX }] },
+      ]);
+    }
+  });
+
+  it('B-04h shelter hatch: a centred circle (hatchTop) + a square amber LED of art.simpleHatchLedPx, inside the tile', () => {
+    for (const px of [5, PX]) {
+      const calls = record(px, (env) => simple.objects.shelterHatch(env, X0, Y0));
+      expectArtInvariants(calls, `hatch px${px}`);
+      expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), `hatch px${px}`);
+      const shapes = paintedShapes(calls);
+      const circle = shapes.find((s) => s.op === 'fill' && s.colour === PALETTE.hatchTop);
+      const arc = circle?.prims.find((p) => p.kind === 'arc');
+      expect(arc, `px${px} circle`).toBeDefined();
+      if (arc?.kind === 'arc') {
+        expect(arc.cx).toBeCloseTo((X0 + 0.5) * px + OFFSET_X, 9);
+        expect(arc.cy).toBeCloseTo((Y0 + 0.5) * px + OFFSET_Y, 9);
+        expect(arc.r).toBeGreaterThan(0);
+        expect(arc.r).toBeLessThanOrEqual(px / 2);
+      }
+      const led = shapes.find((s) => s.op === 'fill' && s.colour === PALETTE.amberGlow);
+      const square = led?.prims[0];
+      expect(square?.kind, `px${px} LED`).toBe('rect');
+      if (square?.kind === 'rect') {
+        expect(square.w).toBeCloseTo(VIEW_CONFIG.art.simpleHatchLedPx, 9);
+        expect(square.h).toBeCloseTo(VIEW_CONFIG.art.simpleHatchLedPx, 9);
+      }
+    }
+  });
+
+  it('B-04i orbital beam node: one square pad block over the footprint + one centred core circle, no text', () => {
+    const { w: W2, h: H2 } = MAP_CONFIG.orbitalBeamNodes.size;
+    for (const [w, h] of [[W2, H2], [1, 1]] as const) {
+      const calls = record(6, (env) => simple.orbitalBeamNode(env, X0, Y0, w, h));
+      const label = `node ${w}x${h}`;
+      expectArtInvariants(calls, label);
+      expectInsideBox(calls, screenBox(6, X0, Y0, w, h), label);
+      const shapes = paintedShapes(calls);
+      expect(shapes, label).toHaveLength(2);
+      const box = screenBox(6, X0, Y0, w, h);
+      expect(shapes[0], label).toMatchObject({
+        op: 'fill',
+        colour: PALETTE.beamSimplePad,
+        prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: w * 6, h: h * 6 }],
+      });
+      expect(shapes[1]?.colour, label).toBe(PALETTE.beamSimpleCore);
+      const core = shapes[1]?.prims[0];
+      expect(core?.kind, label).toBe('arc');
+      if (core?.kind === 'arc') {
+        expect(core.cx).toBeCloseTo((box.x0 + box.x1) / 2, 9);
+        expect(core.cy).toBeCloseTo((box.y0 + box.y1) / 2, 9);
+        expect(core.r).toBeGreaterThan(0);
+        expect(core.r).toBeLessThanOrEqual((Math.min(w, h) * 6) / 2);
+      }
+    }
+  });
+
+  it('B-04f/g ripe crops: a centred s/2 marker of the crop colour', () => {
+    for (const crop of GROWING_CROP_IDS) {
+      const calls = record(PX, (env) => simple.crop(env, X0, Y0, crop, 1, 0));
+      const box = screenBox(PX, X0, Y0, 1, 1);
+      const shapes = paintedShapes(calls);
+      expect(shapes[0], crop).toEqual({
+        op: 'fill',
+        colour: CROP_SIMPLE_COLOURS[crop],
+        alpha: 1,
+        dash: [],
+        prims: [{ kind: 'rect', x: box.x0 + PX / 4, y: box.y0 + PX / 4, w: PX / 2, h: PX / 2 }],
+      });
+    }
+  });
+
+  it('B-06 ground items: a centred s/2 square marker in the colour of the item group (6 groups)', () => {
+    for (const item of ITEM_KIND_IDS) {
+      const calls = record(PX, (env) => simple.groundItem(env, X0, Y0, item, 10));
+      expectArtInvariants(calls, item);
+      const box = screenBox(PX, X0, Y0, 1, 1);
+      expect(paintedShapes(calls), item).toEqual([
+        {
+          op: 'fill',
+          colour: RESOURCE_GROUP_SIMPLE_COLOURS[GROUND_RESOURCE_GROUP_BY_ITEM[item]],
+          alpha: 1,
+          dash: [],
+          prims: [{ kind: 'rect', x: box.x0 + PX / 4, y: box.y0 + PX / 4, w: PX / 2, h: PX / 2 }],
+        },
+      ]);
+    }
+  });
+
+  it('B-08 wall / door: one full-tile block of wallTop / doorTop', () => {
+    for (const [kind, colour] of [
+      ['wall', PALETTE.wallTop],
+      ['door', PALETTE.doorTop],
+    ] as const) {
+      const box = screenBox(PX, X0, Y0, 1, 1);
+      const calls = record(PX, (env) => must(simple.buildings[kind])(env, X0, Y0));
+      expect(paintedShapes(calls), kind).toEqual([
+        { op: 'fill', colour, alpha: 1, dash: [], prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: PX, h: PX }] },
+      ]);
+    }
+  });
+
+  it('B-07 zones: the low-saturation face fill only — never a border, at any zoom and with every edge outer', () => {
+    const cases: ReadonlyArray<readonly [ZoneKind, StockpilePriority | null, GrowingCropId | null]> = [
+      ...STOCKPILE_PRIORITIES.map((p) => ['stockpile', p, null] as const),
+      ['growing', null, 'rice'],
+      ['growing', null, 'sweetPotato'],
+      ['growing', null, null],
+    ];
+    for (const [zone, priority, crop] of cases) {
+      for (const px of [PX, 40]) {
+        const calls = record(px, (env) => simple.lens.zoneTile(env, X0, Y0, zone, priority, crop, ALL_EDGES));
+        const box = screenBox(px, X0, Y0, 1, 1);
+        expect(paintedShapes(calls), `${zone}/${priority}/${crop} px${px}`).toEqual([
+          { op: 'fill', colour: zoneFill(zone, priority, crop), alpha: 1, dash: [], prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: px, h: px }] },
+        ]);
+      }
+    }
+  });
+
+  it('the detailed and simplified registries stay separate objects for every PR-2.5B-1 drawer', () => {
+    expect(simple.facility).not.toBe(VISUALS.facility);
+    expect(simple.orbitalBeamNode).not.toBe(VISUALS.orbitalBeamNode);
+    expect(simple.objects.shelterHatch).not.toBe(VISUALS.objects.shelterHatch);
+    expect(simple.groundItem).not.toBe(VISUALS.groundItem);
+    expect(simple.lens.zoneTile).not.toBe(VISUALS.lens.zoneTile);
   });
 });

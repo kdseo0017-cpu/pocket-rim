@@ -8,15 +8,17 @@
 
 import { BUILD_CONFIG } from '../data/buildConfig';
 import { MAP_CONFIG } from '../data/mapConfig';
+import { POWER_CONFIG } from '../data/powerConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
-import type { BlueprintKind, BuildConfig, MapConfig } from '../sim/map/types';
+import type { BlueprintKind, BuildConfig, MapConfig, TileIndex, ZoneId } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
+import type { PowerConfig } from '../sim/power/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions } from './interpolate';
-import { colonistLooks } from './look';
+import { colonistLooks, facilityLook } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
-import type { DrawEnv, RenderFrame, TempBand, TerrainCache, TileBounds, VisualRegistry } from './types';
+import type { DrawEnv, RenderFrame, TempBand, TerrainCache, TileBounds, VisualRegistry, ZoneEdgeMask } from './types';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -60,6 +62,7 @@ export function renderFrame(
   build: BuildConfig = BUILD_CONFIG,
   terrainCache: TerrainCache | null = null,
   mapConfig: MapConfig = MAP_CONFIG,
+  power: PowerConfig = POWER_CONFIG,
 ): void {
   const { prevWorld, currWorld, projection, viewport } = frame;
   const map = currWorld.map;
@@ -200,12 +203,13 @@ export function renderFrame(
       anchorY + h - 1 >= bounds.minY &&
       anchorY <= bounds.maxY;
     if (!intersects) continue;
+    const look = facilityLook(currWorld, building, { power, build });
     entries.push({
       depth: anchorY + h - 1 + 0.5,
       rank: 0,
       x: anchorX,
       order: order++,
-      draw: () => registry.facility(env, anchorX, anchorY, w, h, building.kind),
+      draw: () => registry.facility(env, anchorX, anchorY, w, h, building.kind, look),
     });
   }
 
@@ -365,11 +369,25 @@ export function renderFrame(
         );
       }
     } else {
+      // B-07: the mask is computed from ALL listed tiles (culled / off-screen neighbours still count as inside);
+      // only the draw itself is culled.
+      const zoneByTile = new Map<TileIndex, ZoneId>();
+      for (const mark of lens.tiles) zoneByTile.set(mark.tile, mark.zoneId);
+      const isOuterSide = (nx: number, ny: number, zoneId: ZoneId): boolean => {
+        if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return true;
+        return zoneByTile.get(ny * map.width + nx) !== zoneId;
+      };
       for (const mark of lens.tiles) {
         const x = tileX(map.width, mark.tile);
         const y = tileY(map.width, mark.tile);
         if (!isVisible(bounds, x, y)) continue;
-        registry.lens.zoneTile(env, x, y, mark.kind, mark.priority, mark.crop);
+        const edges: ZoneEdgeMask = {
+          top: isOuterSide(x, y - 1, mark.zoneId),
+          right: isOuterSide(x + 1, y, mark.zoneId),
+          bottom: isOuterSide(x, y + 1, mark.zoneId),
+          left: isOuterSide(x - 1, y, mark.zoneId),
+        };
+        registry.lens.zoneTile(env, x, y, mark.kind, mark.priority, mark.crop, edges);
       }
     }
   }

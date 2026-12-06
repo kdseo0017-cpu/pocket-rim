@@ -22,3 +22,17 @@ export function initialSeed(search: string, random: () => number): number {
   if (queried !== null) return queried;
   return randomSeed(random);
 }
+
+import type { AppEntry } from './types';
+
+/** AI-36: the `setup` query parameter equals exactly `'1'` -> true; otherwise false. */
+export function setupFromQuery(search: string): boolean {
+  return new URLSearchParams(search).get('setup') === '1';
+}
+
+/** AI-36: resolve the start-screen entry (setup vs field) from the URL query. */
+export function appEntry(search: string, random: () => number): AppEntry {
+  const seed = seedFromQuery(search);
+  if (seed === null) return { kind: 'setup', seed: randomSeed(random) };
+  return setupFromQuery(search) ? { kind: 'setup', seed } : { kind: 'field', seed };
+}

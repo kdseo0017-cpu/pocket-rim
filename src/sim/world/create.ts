@@ -1,5 +1,6 @@
 import { generateColonistProfile } from '../ai';
-import type { SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
+import type { AiConfig, GeneratedColonist, SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
+import type { RngState } from '../rng/types';
 import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
 import { createMoodState } from '../mood';
@@ -41,16 +42,41 @@ function withoutKey<T>(record: Readonly<Record<ColonistId, T>>, colonistId: Colo
   return copy;
 }
 
-/** WLD-20. Deterministic for a seed; the mapGen stream also seeds the starting skills. */
-export function createWorld(seed: number, config: SimConfig): WorldState {
-  const streams = createRngStreams(seed);
-  const generated = generateMap(streams.mapGen, config.map);
-  let mapRng = generated.rng;
+/**
+ * AI-35 / WLD-20: draws `count` starting colonists from `rng` in slot order, continuing the stream from one colonist to
+ * the next. Shared by `createWorld` and the start-screen draft (`./start.ts`).
+ */
+export function drawStartingColonists(
+  rng: RngState,
+  count: number,
+  ai: AiConfig,
+): { readonly colonists: readonly GeneratedColonist[]; readonly rng: RngState } {
+  const colonists: GeneratedColonist[] = [];
+  let state = rng;
+  for (let i = 0; i < count; i++) {
+    const draw = generateColonistProfile(state, ai);
+    colonists.push(draw.value);
+    state = draw.rng;
+  }
+  return { colonists, rng: state };
+}
 
+/**
+ * WLD-20/21: assembles the starting world from an already generated map and colonist list. Shared by `createWorld` and
+ * `confirmStartDraft` (AI-35 ④); `mapGen` is the stream state after every starting colonist draw.
+ */
+export function assembleStartWorld(
+  seed: number,
+  config: SimConfig,
+  streams: ReturnType<typeof createRngStreams>,
+  generatedMap: ReturnType<typeof generateMap>['map'],
+  colonists: readonly GeneratedColonist[],
+  mapGen: RngState,
+): WorldState {
   const cleanFlags: DirtyFlags = { nav: false, room: false, power: false };
   const map: MapState = {
-    ...generated.map,
-    ...computeRooms(generated.map, config.map, config.build),
+    ...generatedMap,
+    ...computeRooms(generatedMap, config.map, config.build),
     dirtyFlags: cleanFlags,
   };
   const nav = buildNav(map, config);
@@ -71,7 +97,7 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     tick: 0,
     paused: false,
     speed: config.world.speedOptions[0] ?? 0,
-    rng: { ...streams, mapGen: mapRng },
+    rng: { ...streams, mapGen },
     map,
     nav,
     colonistIds: [],
@@ -113,26 +139,32 @@ export function createWorld(seed: number, config: SimConfig): WorldState {
     moodById: {},
   };
 
-  for (let index = 0; index < config.world.colonistCount; index++) {
-    // WLD-20 / AI-31/32: the same mapGen stream generates each starting colonist in order (c1, c2, c3); the stream
-    // continues from one colonist to the next.
-    const generated = generateColonistProfile(mapRng, config.ai);
-    mapRng = generated.rng;
+  for (const colonist of colonists) {
+    // WLD-20 / AI-31/32: the starting colonists arrive in slot order (c1, c2, c3); position / health / needs / mood
+    // are the spawn defaults, while skills / talents / profile come from the generated (or draft) colonist.
     const spawned = spawnColonist(
       world,
       {
         position: centerOfTile(map.width, map.hatchIndex),
-        skills: generated.value.skills,
+        skills: colonist.skills,
         health: createHealthState(config.health),
-        talents: generated.value.talents,
-        profile: generated.value.profile,
+        talents: colonist.talents,
+        profile: colonist.profile,
       },
       config,
     );
     world = spawned.world;
   }
 
-  return { ...world, rng: { ...world.rng, mapGen: mapRng } };
+  return world;
+}
+
+/** WLD-20. Deterministic for a seed; the mapGen stream also seeds the starting skills. */
+export function createWorld(seed: number, config: SimConfig): WorldState {
+  const streams = createRngStreams(seed);
+  const generated = generateMap(streams.mapGen, config.map);
+  const drawn = drawStartingColonists(generated.rng, config.world.colonistCount, config.ai);
+  return assembleStartWorld(seed, config, streams, generated.map, drawn.colonists, drawn.rng);
 }
 
 /** WLD-21. Adds the new colonist to every table with default priorities and no job / carry. */

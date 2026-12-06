@@ -98,3 +98,14 @@ export const ROSTER_BADGE_TEXT_KEYS: readonly RosterBadgeTextKey[] = ['hunger', 
 /** App-level texts (outside the field HUD). */
 export type AppTextKey = 'title' | 'rotateDevice' | 'close';
 export const APP_TEXT_KEYS: readonly AppTextKey[] = ['title', 'rotateDevice', 'close'];
+
+/** W2-5 WLD-119 emergency banner buttons: icon only on the field (ARCH-15) — label = aria / tooltip head (<= 4). */
+export type BannerButtonId = 'jump' | 'confirm';
+export const BANNER_BUTTON_IDS: readonly BannerButtonId[] = ['jump', 'confirm'];
+
+/**
+ * W2-5 alert texts (WLD-118 / 119): chipTip {cause} {n} {event} (chip long press: cause label, count, the target
+ * event's KO.events text); deathTitle {name} (banner head).
+ */
+export type AlertTextKey = 'chipTip' | 'deathTitle';
+export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'deathTitle'];

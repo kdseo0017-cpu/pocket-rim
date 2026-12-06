@@ -2,14 +2,14 @@
  * Full player-facing text Catalog interface (ARCH-17).
  */
 
-import type { FacilityCategoryId, LensId, StockpilePresetId, ZoomPresetId } from '../../../data/viewConfig';
+import type { ChipCauseKey, FacilityCategoryId, LensId, StockpilePresetId, ZoomPresetId } from '../../../data/viewConfig';
 import type { BillMode, RecipeId, StoveHygiene } from '../../../sim/food/types';
 import type { ItemCategory, ItemKindId } from '../../../sim/items/types';
 import type { MalnutritionStage } from '../../../sim/needs/types';
 import type { FoodPolicy } from '../../../sim/orders/types';
 import type { ColonistActivity, PowerLensState } from '../../../render/types';
 import type { IllnessKind, RoomTempStatus, WeatherKind } from '../../../sim/temp/types';
-import type { BodyPartId } from '../../../sim/health/types';
+import type { BodyPartId, DeathCause } from '../../../sim/health/types';
 import type { MoodBand, MoodFactorId } from '../../../sim/mood/types';
 import type {
   ResearchGroupId,
@@ -42,7 +42,9 @@ import type {
 } from '../../types';
 import type { OccupationKey, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent } from '../../../sim/ai/types';
 import type {
+  AlertTextKey,
   AppTextKey,
+  BannerButtonId,
   DebugTextKey,
   LabelTip,
   RosterBadgeTextKey,
@@ -161,4 +163,12 @@ export interface Catalog {
   /** W2-4 MOOD-22 band names (ring colour legend / accessibility). */
   readonly moodBands: Readonly<Record<MoodBand, string>>;
   readonly moodBlock: Readonly<Record<MoodBlockTextKey, string>>;
+  /** W2-5 P1a-02 / WLD-117~119 cause chips (label <= 4: aria / tooltip head — the chip itself shows no text) and banner. */
+  readonly alerts: {
+    readonly chips: Readonly<Record<ChipCauseKey, LabelTip>>;
+    readonly bannerButtons: Readonly<Record<BannerButtonId, LabelTip>>;
+    readonly texts: Readonly<Record<AlertTextKey, string>>;
+  };
+  /** W2-5 WLD-119 death causes (HLT-17 / HLT-21 / HLT-28) shown by the emergency banner. */
+  readonly deathCauses: Readonly<Record<DeathCause, string>>;
 }

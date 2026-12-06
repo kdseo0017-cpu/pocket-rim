@@ -48,6 +48,8 @@ import {
   RESEARCH_UPCOMING_UNLOCK_KEYS,
 } from '../sim/research/types';
 import { PRODUCTION_PAGE_IDS, RESEARCH_PAGE_IDS } from './types';
+import { CHIP_CAUSE_KEYS } from '../data/viewConfig';
+import { ALERT_TEXT_KEYS, BANNER_BUTTON_IDS } from './i18n/types';
 import type { IconId } from './types';
 
 /** Every key the runtime can look up (unions spelled out so a missing entry fails here, not on screen). */
@@ -186,6 +188,11 @@ const ICON_IDS: readonly IconId[] = [
   'hunger',
   'rest',
   'lock',
+  // W2-5 P1a-02 / WLD-117~119
+  'mood',
+  'injury',
+  'death',
+  'jump',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
@@ -472,5 +479,39 @@ describe('W2-4 catalog (RES-30/32/40/41, MOOD-40/41, ARCH-17): complete, labels 
       expect(nonEmpty(KO.commandRejected[r]), r).toBe(true);
     }
     expect(nonEmpty(KO.buildingRejected.researchLocked)).toBe(true);
+  });
+});
+
+describe('W2-5 catalog (P1a-02 cause chips, WLD-119 death banner, ARCH-17): complete, labels <= 4 characters', () => {
+  const DEATH_CAUSES = [
+    'headDestroyed',
+    'torsoDestroyed',
+    'bloodLoss',
+    'hypothermia',
+    'heatstroke',
+    'starvation',
+    'legDestroyed',
+    'painShock',
+    'exhaustion',
+  ] as const;
+
+  it('chip causes / banner buttons: label + tip; alert texts; every DeathCause has a name', () => {
+    expectLabelTips(KO.alerts.chips, CHIP_CAUSE_KEYS);
+    expectLabelTips(KO.alerts.bannerButtons, BANNER_BUTTON_IDS);
+    expectStrings(KO.alerts.texts, ALERT_TEXT_KEYS);
+    expectStrings(KO.deathCauses, DEATH_CAUSES);
+  });
+
+  it('chip labels 전력 · 온도 · 식량 · 무드 · 부상; banner buttons 현장 · 확인; templates keep their placeholders', () => {
+    expect(CHIP_CAUSE_KEYS.map((c) => KO.alerts.chips[c].label)).toEqual(['전력', '온도', '식량', '무드', '부상']);
+    expect(BANNER_BUTTON_IDS.map((b) => KO.alerts.bannerButtons[b].label)).toEqual(['현장', '확인']);
+    for (const key of ['{cause}', '{n}', '{event}']) expect(KO.alerts.texts.chipTip).toContain(key);
+    expect(KO.alerts.texts.deathTitle).toContain('{name}');
+  });
+
+  it('death cause names reuse the illness words (저체온 · 열사병) and stay short (<= 6 characters)', () => {
+    expect(KO.deathCauses.hypothermia).toBe(KO.illnesses.hypothermia);
+    expect(KO.deathCauses.heatstroke).toBe(KO.illnesses.heatstroke);
+    for (const cause of DEATH_CAUSES) expect(chars(KO.deathCauses[cause]), cause).toBeLessThanOrEqual(6);
   });
 });

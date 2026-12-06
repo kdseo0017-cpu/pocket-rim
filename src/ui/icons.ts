@@ -1,3 +1,4 @@
+import type { ChipCauseKey } from '../data/viewConfig';
 import type { IconDef, IconId } from './types';
 
 /**
@@ -397,4 +398,29 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M7 11V8a5 5 0 0 1 10 0v3', 'M6 11H18V21H6Z', 'M12 15v3'],
     filled: false,
   },
+  mood: {
+    paths: ['M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0Z', 'M8 15C10 17 14 17 16 15', 'M9 9.5V10', 'M15 9.5V10'],
+    filled: false,
+  },
+  injury: {
+    paths: ['M9 3H15V9H21V15H15V21H9V15H3V9H9Z'],
+    filled: false,
+  },
+  death: {
+    paths: ['M6 21V10a6 6 0 0 1 12 0V21Z', 'M4 21H20', 'M12 8V15', 'M9.5 10.5H14.5'],
+    filled: false,
+  },
+  jump: {
+    paths: ['M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0Z', 'M12 2V7', 'M12 17V22', 'M2 12H7', 'M17 12H22', 'M13 12a1 1 0 1 1-2 0a1 1 0 1 1 2 0Z'],
+    filled: false,
+  },
+};
+
+/** W2-5 P1a-02 cause chip icons (UX-05: icon + count + 3 colours, no text). */
+export const CAUSE_CHIP_ICONS: Readonly<Record<ChipCauseKey, IconId>> = {
+  power: 'bolt',
+  temp: 'thermometer',
+  food: 'food',
+  mood: 'mood',
+  injury: 'injury',
 };

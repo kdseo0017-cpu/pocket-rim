@@ -120,7 +120,12 @@ export type IconId =
   | 'hunger'
   | 'rest'
   /** W2-3 (AI-41) locked work-grid column. */
-  | 'lock';
+  | 'lock'
+  /** W2-5 (P1a-02 / WLD-117~119) mood and injury cause chips, the death banner head, the banner [현장 점프]. */
+  | 'mood'
+  | 'injury'
+  | 'death'
+  | 'jump';
 
 /**
  * One SVG icon: path data for a 24x24 viewBox. Rendered as

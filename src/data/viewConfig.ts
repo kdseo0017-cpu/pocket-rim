@@ -18,6 +18,10 @@
  * [T] W2-0 (Claude proposal 2026-12-02): static terrain cache at 8 cache px per tile (160x120 -> 1280x960 surface).
  * [F] PR-2.5B-1 (ART_PIPELINE v4.0 / art master DB v4.0, director-confirmed 2026-12-05): terrain details from 16 px per
  *     tile, zone outer-edge dashes from 14 px per tile, hatch LED radius >= 1.8 px, simplified hatch LED 2.5 px square.
+ * [F] PR-2.5B-2 (B-05 v3.4 / art master DB v4.0, director-confirmed 2026-12-05): unit outline 1.5~2 px, foot dust from 20 px
+ *     per tile, job tools from 18 px per tile, ID-hash blink period 3200~5599 ms lasting 125 ms.
+ * [T] PR-2.5B-2 (Claude proposal, 1단계): mood emote factor sets (alert: starving / pain, tired: tired / exhausted — the
+ *     critical mood band also alerts) and the under-unit facility list ['bed'] (bed y-sort fix).
  * [F] W2-2 (director 2026-12-03 / OQ-126): zone lens, [구역] category (stockpile / growing / erase, auto zone lens),
  *     stockpile presets [전체] [냉동고](조리식·식재료) [야적장](원자재) [주방](식재료·조리식), filter debounce in src/ui.
  * [T] W2-2 (Claude proposal): food days signal yellow < 3 / red < 1 day, 400 ms filter debounce, rest badge < 10,
@@ -34,6 +38,7 @@
 
 import type { ItemCategory } from '../sim/items/types';
 import type { BuildingKindId, GrowingCropId, StockpilePriority } from '../sim/map/types';
+import type { MoodFactorId } from '../sim/mood/types';
 import type { SimEventKind } from '../sim/world/types';
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
@@ -115,7 +120,8 @@ export interface ViewConfig {
     readonly unitMinRadiusPx: number;
   };
   /**
-   * PR-2.5B-1 in-game art thresholds / on-screen minimums (ART_PIPELINE v4.0 §3, master DB v4.0 B-01 / B-04h / B-07).
+   * PR-2.5B-1 / 2.5B-2 in-game art thresholds / on-screen minimums (ART_PIPELINE v4.0 §3, master DB v4.0 B-01 / B-04h /
+   * B-05 / B-07).
    * `s` = projection.lengthToScreen(1) = screen CSS px per tile. Every other proportion is a ratio of `s` (or of
    * min(width, height) of a footprint) inside the drawer.
    */
@@ -128,6 +134,31 @@ export interface ViewConfig {
     readonly hatchLedMinRadiusPx: number;
     /** Simplified (strategic) shelter hatch: side of its square LED in px (B-04h Simple LOD). */
     readonly simpleHatchLedPx: number;
+    /** PR-2.5B-2 (B-05): the detailed colonist outline (PALETTE.unitOutline) lineWidth stays within [min, max] px. */
+    readonly unitOutlineMinPx: number;
+    readonly unitOutlineMaxPx: number;
+    /** PR-2.5B-2 (B-05): foot dust of a colonist moving on soil only when s >= this. */
+    readonly footDustMinTilePx: number;
+    /** PR-2.5B-2 (B-05): the job tool of a working colonist only when s >= this. */
+    readonly toolMinTilePx: number;
+    /** PR-2.5B-2 (B-05): per-colonist blink period range in ms (inclusive integers; ColonistAppearance.blinkPeriodMs). */
+    readonly blinkPeriodMs: { readonly min: number; readonly max: number };
+    /** PR-2.5B-2 (B-05): how long the eyes stay closed per blink (ms). */
+    readonly blinkDurationMs: number;
+    /**
+     * PR-2.5B-2 (B-05) mood emote of an active colonist (ColonistLook.moodEmote): 'alert' when the mood band is critical
+     * or a MOOD-10 factor in alertFactors is active, else 'tired' when one in tiredFactors is, else 'happy' above the base
+     * mood, else 'calm'.
+     */
+    readonly moodEmote: {
+      readonly alertFactors: readonly MoodFactorId[];
+      readonly tiredFactors: readonly MoodFactorId[];
+    };
+    /**
+     * PR-2.5B-2 depth sort: facility kinds a colonist lies / stands ON (low furniture). They are depth-sorted at their
+     * footprint's top edge so a colonist on them is drawn over them (VisualRegistry.facility).
+     */
+    readonly underUnitFacilityKinds: readonly BuildingKindId[];
   };
   /**
    * ARCH-16 static terrain cache (W2-0, 160x120 strategic zoom at 60fps): terrain + floors pre-drawn once on an
@@ -230,6 +261,17 @@ export const VIEW_CONFIG: ViewConfig = {
     zoneBorderMinTilePx: 14,
     hatchLedMinRadiusPx: 1.8,
     simpleHatchLedPx: 2.5,
+    unitOutlineMinPx: 1.5,
+    unitOutlineMaxPx: 2,
+    footDustMinTilePx: 20,
+    toolMinTilePx: 18,
+    blinkPeriodMs: { min: 3200, max: 5599 },
+    blinkDurationMs: 125,
+    moodEmote: {
+      alertFactors: ['starving', 'pain'],
+      tiredFactors: ['tired', 'exhausted'],
+    },
+    underUnitFacilityKinds: ['bed'],
   },
   terrainCache: {
     pxPerTile: 8,

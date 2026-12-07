@@ -5,14 +5,19 @@
  */
 
 import { expect } from 'vitest';
-import type { DrawEnv, Projection } from './types';
+import type { ColonistAppearance, ColonistLook, DrawEnv, Projection, UnitTone } from './types';
 import {
   CROP_SIMPLE_COLOURS,
   FACILITY_SIMPLE_COLOURS,
+  HAIR_PALETTES,
+  HAT_PALETTES,
   OBJECT_SIMPLE_COLOURS,
   PALETTE,
+  PANTS_PALETTES,
   RESOURCE_COLOURS,
   RESOURCE_GROUP_SIMPLE_COLOURS,
+  SHIRT_PALETTES,
+  SKIN_PALETTES,
 } from './visuals/palette';
 
 // ---------------------------------------------------------------------------
@@ -126,6 +131,11 @@ export const PALETTE_COLOURS: ReadonlySet<string> = (() => {
     OBJECT_SIMPLE_COLOURS,
     CROP_SIMPLE_COLOURS,
     RESOURCE_GROUP_SIMPLE_COLOURS,
+    SHIRT_PALETTES,
+    PANTS_PALETTES,
+    SKIN_PALETTES,
+    HAIR_PALETTES,
+    HAT_PALETTES,
   ]) {
     collectStrings(source, out);
   }
@@ -429,4 +439,128 @@ export function relativeGeometrySignature(calls: readonly CtxCall[], ox: number,
     }
   };
   return JSON.stringify(calls.filter((c) => GEOMETRY_FNS.has(c.fn)).map(rel));
+}
+
+// ---------------------------------------------------------------------------
+// PR-2.5B-2 colonist fixtures
+// ---------------------------------------------------------------------------
+
+function tone(list: readonly UnitTone[], i: number): UnitTone {
+  const entry = list[i];
+  if (entry === undefined) throw new Error(`palette entry ${i} missing`);
+  return entry;
+}
+
+/**
+ * A valid ColonistAppearance (any drawer must accept every id combination, not only the derived ones). Its blink window
+ * is [2000, 2125) mod 4000 ms, so timeMs 0 has open eyes.
+ */
+export function appearanceFixture(over: Partial<ColonistAppearance> = {}): ColonistAppearance {
+  const shirt = tone(SHIRT_PALETTES, 3);
+  const pants = tone(PANTS_PALETTES, 0);
+  const skin = tone(SKIN_PALETTES, 1);
+  const hair = tone(HAIR_PALETTES, 2);
+  const hat = tone(HAT_PALETTES, 3);
+  return {
+    role: 'brawn',
+    bodyType: 'standard',
+    outfit: 'crewneck',
+    headgear: 'short',
+    accessory: null,
+    trait: null,
+    tool: 'hammer',
+    shirtColour: shirt.base,
+    shirtShade: shirt.shade,
+    pantsColour: pants.base,
+    pantsShade: pants.shade,
+    skinColour: skin.base,
+    skinShade: skin.shade,
+    hairColour: hair.base,
+    hairShade: hair.shade,
+    hatColour: hat.base,
+    hatShade: hat.shade,
+    blinkPeriodMs: 4000,
+    blinkOffsetMs: 2000,
+    ...over,
+  };
+}
+
+/** An active, idle, comfortable, calm colonist facing right (override any field). */
+export function colonistLookFixture(over: Partial<ColonistLook> = {}): ColonistLook {
+  return {
+    id: 'c1',
+    index: 0,
+    activity: 'idle',
+    carrying: null,
+    life: 'active',
+    selected: false,
+    appearance: appearanceFixture(),
+    facing: 1,
+    onSoil: false,
+    thermal: 'comfort',
+    moodEmote: 'calm',
+    tool: null,
+    ...over,
+  };
+}
+
+/** Screen extent of painted shapes (path vertices, rect corners, arc / ellipse extents, curve ends). */
+export function shapesExtent(shapes: readonly Shape[]): Box | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const add = (x: number, y: number): void => {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  };
+  for (const shape of shapes) {
+    for (const p of shape.prims) {
+      switch (p.kind) {
+        case 'line':
+          add(p.x0, p.y0);
+          add(p.x1, p.y1);
+          break;
+        case 'rect':
+          add(p.x, p.y);
+          add(p.x + p.w, p.y + p.h);
+          break;
+        case 'arc':
+          add(p.cx - p.r, p.cy - p.r);
+          add(p.cx + p.r, p.cy + p.r);
+          break;
+        case 'ellipse': {
+          const r = Math.max(p.rx, p.ry);
+          add(p.cx - r, p.cy - r);
+          add(p.cx + r, p.cy + r);
+          break;
+        }
+        case 'curve':
+          add(p.x, p.y);
+          break;
+      }
+    }
+  }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
+}
+
+/** lineWidth in effect at every stroke / strokeRect painted with `colour` (save / restore aware). */
+export function strokeWidthsOf(calls: readonly CtxCall[], colour: string): number[] {
+  interface S {
+    stroke: unknown;
+    width: number;
+  }
+  let state: S = { stroke: '#000000', width: 1 };
+  const stack: S[] = [];
+  const out: number[] = [];
+  for (const c of calls) {
+    if (c.fn === 'set:strokeStyle') state = { ...state, stroke: c.args[0] };
+    else if (c.fn === 'set:lineWidth') state = { ...state, width: num(c.args[0]) };
+    else if (c.fn === 'save') stack.push(state);
+    else if (c.fn === 'restore') state = stack.pop() ?? state;
+    else if ((c.fn === 'stroke' || c.fn === 'strokeRect') && state.stroke === colour) out.push(state.width);
+  }
+  return out;
 }

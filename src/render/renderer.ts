@@ -9,6 +9,7 @@
 import { BUILD_CONFIG } from '../data/buildConfig';
 import { MAP_CONFIG } from '../data/mapConfig';
 import { POWER_CONFIG } from '../data/powerConfig';
+import { SIM_CONFIG } from '../data/worldConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
 import type { BlueprintKind, BuildConfig, MapConfig, TileIndex, ZoneId } from '../sim/map/types';
@@ -18,7 +19,16 @@ import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions } from './interpolate';
 import { colonistLooks, facilityLook } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
-import type { DrawEnv, RenderFrame, TempBand, TerrainCache, TileBounds, VisualRegistry, ZoneEdgeMask } from './types';
+import type {
+  ColonistLookConfig,
+  DrawEnv,
+  RenderFrame,
+  TempBand,
+  TerrainCache,
+  TileBounds,
+  VisualRegistry,
+  ZoneEdgeMask,
+} from './types';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -63,6 +73,7 @@ export function renderFrame(
   terrainCache: TerrainCache | null = null,
   mapConfig: MapConfig = MAP_CONFIG,
   power: PowerConfig = POWER_CONFIG,
+  sim: ColonistLookConfig = SIM_CONFIG,
 ): void {
   const { prevWorld, currWorld, projection, viewport } = frame;
   const map = currWorld.map;
@@ -71,7 +82,7 @@ export function renderFrame(
   ctx.clearRect(0, 0, viewport.width, viewport.height);
 
   const positions = interpolateColonistPositions(prevWorld, currWorld, frame.alpha, view.snapDistanceTiles);
-  const looks = colonistLooks(currWorld, frame.overlay.selectedColonistId);
+  const looks = colonistLooks(currWorld, frame.overlay.selectedColonistId, sim);
   const bounds = visibleTileBounds(projection, viewport, map);
   const env: DrawEnv = { ctx, projection, timeMs: frame.timeMs };
 
@@ -149,7 +160,7 @@ export function renderFrame(
   }
   for (const look of looks) {
     const pos = positions[look.id];
-    if (pos !== undefined) registry.shadow.colonist(env, pos);
+    if (pos !== undefined) registry.shadow.colonist(env, pos, look);
   }
 
   // 4. depth (y-sorted) -------------------------------------------------------
@@ -204,8 +215,9 @@ export function renderFrame(
       anchorY <= bounds.maxY;
     if (!intersects) continue;
     const look = facilityLook(currWorld, building, { power, build });
+    const underUnit = view.art.underUnitFacilityKinds.includes(building.kind);
     entries.push({
-      depth: anchorY + h - 1 + 0.5,
+      depth: underUnit ? anchorY : anchorY + h - 1 + 0.5,
       rank: 0,
       x: anchorX,
       order: order++,

@@ -41,8 +41,14 @@ import {
   CROP_SIMPLE_COLOURS,
   FACILITY_SIMPLE_COLOURS,
   OBJECT_SIMPLE_COLOURS,
+  HAIR_PALETTES,
+  HAT_PALETTES,
   PALETTE,
+  PANTS_PALETTES,
+  RESOURCE_COLOURS,
   RESOURCE_GROUP_SIMPLE_COLOURS,
+  SHIRT_PALETTES,
+  SKIN_PALETTES,
 } from './visuals/palette';
 
 const ART = VIEW_CONFIG.art;
@@ -183,8 +189,9 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
     ];
     const keys = new Set(Object.keys(PALETTE));
     for (const key of removed) expect(keys.has(key), `PALETTE.${key}`).toBe(false);
-    // Tokens still used outside the v4.0 art (UI overlays, PR-2.5B-2 colonists) stay.
-    for (const key of ['indoorTint', 'wire', 'roofHatch', 'hazardBlack', 'colonist', 'colonistOutline', 'lifeMark']) {
+    // Tokens still used outside the v4.0 art (UI overlays, start-setup cards) stay. colonistOutline / lifeMark are
+    // retired by PR-2.5B-2 (see the B-05 v3.4 palette describe at the end of this file).
+    for (const key of ['indoorTint', 'wire', 'roofHatch', 'hazardBlack', 'colonist']) {
       expect(keys.has(key), `PALETTE.${key}`).toBe(true);
     }
   });
@@ -237,7 +244,9 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       preservedMeal: 'meal',
     });
     expect(GROUND_RESOURCE_GROUPS).toEqual(['wood', 'stone', 'steel', 'rawFood', 'meal', 'parts']);
-    expect(VIEW_CONFIG.art).toEqual({
+    // PR-2.5B-1 art thresholds; the PR-2.5B-2 unit keys of VIEW_CONFIG.art are pinned in look.test.ts.
+    const { terrainDetailMinTilePx, zoneBorderMinTilePx, hatchLedMinRadiusPx, simpleHatchLedPx } = VIEW_CONFIG.art;
+    expect({ terrainDetailMinTilePx, zoneBorderMinTilePx, hatchLedMinRadiusPx, simpleHatchLedPx }).toEqual({
       terrainDetailMinTilePx: 16,
       zoneBorderMinTilePx: 14,
       hatchLedMinRadiusPx: 1.8,
@@ -860,5 +869,97 @@ describe('PR-2.5B-1 static art is deterministic (same inputs, same picture)', ()
     for (const id of TILE_OBJECT_IDS) twice(() => record(PX, (env) => VISUALS.objects[id](env, X0, Y0), 500));
     for (const item of ITEM_KIND_IDS) twice(() => record(PX, (env) => VISUALS.groundItem(env, X0, Y0, item, 10), 500));
     for (const kind of BUILDING_KIND_IDS) twice(() => drawFacility(kind, {}, 500));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// PR-2.5B-2 (B-05 v3.4) — unit palette. Confirmed DB values are pinned here only; [T] tokens are checked for roles.
+// ---------------------------------------------------------------------------------------------------------------------
+
+function hexLuma(hex: string): number {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) throw new Error(`not a #RRGGBB colour: ${hex}`);
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(must(h), 16));
+  return 0.299 * must(r) + 0.587 * must(g) + 0.114 * must(b);
+}
+
+describe('PR-2.5B-2 B-05 v3.4 unit palette (art master DB v4.0 "유닛 공통" / Block 3)', () => {
+  it('unit common tokens (DB confirmed values)', () => {
+    expect(PALETTE.unitOutline).toBe('#2A211C');
+    expect(PALETTE.unitEye).toBe('#241B16');
+    expect(PALETTE.workingArc).toBe('#F2982E');
+    expect(PALETTE.gunMetal).toBe('#2B2F33');
+    expect(PALETTE.muzzleFlash).toBe('#FFE680');
+    expect(PALETTE.downMark).toBe('#E03838');
+    expect(PALETTE.incapacitated).toBe('#8B8B8B');
+  });
+
+  it('SHIRT_PALETTES: the 16 DB shirt bases in DB order, all distinct', () => {
+    expect(SHIRT_PALETTES.map((t) => t.base)).toEqual([
+      '#768F54', '#9D8262', '#5A7889', '#A65E4A', '#B89348', '#5E8A7A', '#55648A', '#B8AD98',
+      '#965232', '#805660', '#44664A', '#69737A', '#7B7E5B', '#6E8599', '#6E584B', '#819C8A',
+    ]);
+    expect(new Set(SHIRT_PALETTES.map((t) => t.base)).size).toBe(16);
+  });
+
+  it('pants / skin ranges keep the DB endpoints; hair ends with the DB silver pair; 6 / 4 / 8 / 8 tones', () => {
+    expect(PANTS_PALETTES).toHaveLength(6);
+    expect(PANTS_PALETTES[0]?.base).toBe('#4C5144');
+    expect(PANTS_PALETTES[5]?.base).toBe('#3E473D');
+    expect(SKIN_PALETTES).toHaveLength(4);
+    expect(SKIN_PALETTES[0]?.base).toBe('#E8C09B');
+    expect(SKIN_PALETTES[3]?.base).toBe('#D4A57E');
+    expect(HAIR_PALETTES).toHaveLength(8);
+    expect(HAIR_PALETTES[7]).toEqual({ base: '#96938C', shade: '#6E6B65' });
+    expect(HAT_PALETTES).toHaveLength(8);
+  });
+
+  it('every appearance tone: distinct bases within its palette, shade strictly darker than its base (2-step cell shading)', () => {
+    for (const [name, tones] of Object.entries({ SHIRT_PALETTES, PANTS_PALETTES, SKIN_PALETTES, HAIR_PALETTES, HAT_PALETTES })) {
+      expect(new Set(tones.map((t) => t.base)).size, name).toBe(tones.length);
+      for (const t of tones) expect(hexLuma(t.shade), `${name} ${t.base}`).toBeLessThan(hexLuma(t.base));
+    }
+  });
+
+  it('effect / gear / emote / tool tokens are distinct from each other and from every appearance tone', () => {
+    const roleTokens = [
+      'unitOutline', 'unitEye', 'workingArc', 'downMark', 'incapacitated',
+      'unitDust', 'unitBreath', 'unitBlush', 'unitSweat',
+      'unitLens', 'unitLeather', 'unitPatch', 'unitBandaid', 'unitFreckle',
+      'emoteBubble', 'emoteHappy', 'emoteTired', 'emoteAlert',
+      'toolHandle', 'toolMetal', 'toolMetalDark', 'toolCan',
+    ] as const;
+    const values = roleTokens.map((k) => PALETTE[k].toLowerCase());
+    expect(new Set(values).size).toBe(values.length);
+    const appearance = new Set(
+      [SHIRT_PALETTES, PANTS_PALETTES, SKIN_PALETTES, HAIR_PALETTES, HAT_PALETTES]
+        .flatMap((tones) => tones.flatMap((t) => [t.base, t.shade]))
+        .map((c) => c.toLowerCase()),
+    );
+    for (const k of roleTokens) expect(appearance.has(PALETTE[k].toLowerCase()), `PALETTE.${k}`).toBe(false);
+  });
+
+  it('RESOURCE_COLOURS (hauling marker) follow the v4.0 B-06 ground resource tokens', () => {
+    expect(RESOURCE_COLOURS).toEqual({
+      wood: PALETTE.resWood,
+      stone: PALETTE.resStone,
+      steel: PALETTE.resSteel,
+      parts: PALETTE.facRulerYellow,
+      rice: PALETTE.riceRipe,
+      sweetPotato: PALETTE.potatoSkin,
+      wildBerry: PALETTE.berryRed,
+      simpleMeal: PALETTE.facStewWarm,
+      fineMeal: '#E88A38',
+      preservedMeal: '#5CA650',
+    });
+    const meals = [RESOURCE_COLOURS.simpleMeal, RESOURCE_COLOURS.fineMeal, RESOURCE_COLOURS.preservedMeal];
+    expect(new Set(meals).size).toBe(3);
+  });
+
+  it('legacy week-1 colonist tokens colonistOutline / lifeMark are retired; `colonist` stays for StartSetup (D-02)', () => {
+    const keys = new Set(Object.keys(PALETTE));
+    expect(keys.has('colonistOutline')).toBe(false);
+    expect(keys.has('lifeMark')).toBe(false);
+    expect(keys.has('colonist')).toBe(true);
   });
 });

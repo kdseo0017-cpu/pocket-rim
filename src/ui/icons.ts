@@ -423,6 +423,10 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M7 11V8a5 5 0 0 1 9.9-1', 'M6 11H18V21H6Z', 'M12 15v3'],
     filled: false,
   },
+  bedrock: {
+    paths: ['M2 20L5 10L10 5L15 6L20 11L22 20Z', 'M5 15L10 13L15 14L20 13', 'M8 18L13 17L18 18'],
+    filled: false,
+  },
 };
 
 /** W2-5 P1a-02 cause chip icons (UX-05: icon + count + 3 colours, no text). */

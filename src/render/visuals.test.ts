@@ -218,6 +218,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       tree: '#446B36',
       berryBush: '#D93B3B',
       shelterHatch: '#969C8B',
+      // PR-W3-0 bedrock: [T] placeholder value until the Antigravity render is ported (pinned by key, not by hex).
+      bedrock: PALETTE.bedrockSimple,
     });
     expect(CROP_SIMPLE_COLOURS).toEqual({ rice: '#E8D27D', sweetPotato: '#A8386B' });
     expect(RESOURCE_GROUP_SIMPLE_COLOURS).toEqual({
@@ -534,6 +536,41 @@ describe('PR-2.5B-1 natural objects (B-04a~e) and crops (B-04f/g)', () => {
     const potato = paintedColours(drawCrop('sweetPotato', 1, 0));
     expect(potato.has(PALETTE.potatoSkin)).toBe(true);
     expect(potato.has(PALETTE.potatoLeaf)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// PR-W3-0 outer bedrock (MAP-03 / MAP-18 / MAP-19, OQ-316 ⑧)
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('PR-W3-0 outer bedrock (MAP-03 / MAP-18, OQ-316 ⑧): render contract', () => {
+  const drawBedrock = (px = PX): CtxCall[] => record(px, (env) => VISUALS.objects.bedrock(env, X0, Y0));
+
+  it('palette keys bedrockTop / bedrockSide / bedrockHi / bedrockSimple are opaque hex colours; the Simple LOD block uses bedrockSimple', () => {
+    for (const key of ['bedrockTop', 'bedrockSide', 'bedrockHi', 'bedrockSimple'] as const) {
+      expect(PALETTE[key], key).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    }
+    expect(OBJECT_SIMPLE_COLOURS.bedrock).toBe(PALETTE.bedrockSimple);
+    // Indestructible rock must not read as the mineable rock hill (both LODs).
+    expect(PALETTE.bedrockTop).not.toBe(PALETTE.rockBase);
+    expect(OBJECT_SIMPLE_COLOURS.bedrock).not.toBe(OBJECT_SIMPLE_COLOURS.rockHill);
+  });
+
+  it('detailed bedrock: no-outline 2.5D inside the tile — light top face (bedrockTop) + darker side tone (bedrockSide), palette only, no shadow of its own', () => {
+    for (const px of [20, PX]) {
+      const calls = drawBedrock(px);
+      expectArtInvariants(calls, `bedrock px${px}`);
+      expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), `bedrock px${px}`);
+      const colours = paintedColours(calls);
+      expect(colours.has(PALETTE.bedrockTop), `bedrock px${px} top face`).toBe(true);
+      expect(colours.has(PALETTE.bedrockSide), `bedrock px${px} side tone`).toBe(true);
+      expect(colours.has(PALETTE.shadow), `bedrock px${px} paints shadow`).toBe(false);
+    }
+  });
+
+  it('detailed bedrock differs from the mineable rock hill (same tile, same zoom)', () => {
+    const rock = record(PX, (env) => VISUALS.objects.rockHill(env, X0, Y0));
+    expect(fullSignature(drawBedrock())).not.toBe(fullSignature(rock));
   });
 });
 

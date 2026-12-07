@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { createRng } from '../rng';
 import {
   computeRooms,
+  generateMap,
   isTilePassable,
+  toIndex,
 } from './index';
-import type { MapState, StructureKind } from './types';
+import type { CanyonMeta, MapState, StructureKind } from './types';
 import {
   CLEAN,
   bcfg,
@@ -98,3 +101,66 @@ describe('MAP-40 room boundaries from buildings', () => {
   });
 });
 
+
+describe('MAP-40 canyon map (PR-W3-0)', () => {
+  it('MAP-40 canyon map: the outdoor flood enters from the canyon entrance; a sealed canyon makes one non-indoor room', () => {
+    // Hand-made canyon-like map: bedrock all around, a 2-row corridor open at the east edge (x = 11, rows 3..4).
+    //             012345678901
+    const rows = ['XXXXXXXXXXXX', // 0
+      'X..........X', //           1
+      'X..H....XXXX', //           2  corridor wall
+      'X...........', //           3  corridor (x0 = 8 .. x1 = 11)
+      'X...........', //           4
+      'X.......XXXX', //           5  corridor wall
+      'X..........X', //           6
+      'XXXXXXXXXXXX']; //          7
+    const width = 12;
+    const canyon: CanyonMeta = {
+      entry: 'east',
+      x0: 8,
+      x1: 11,
+      y0: 3,
+      y1: 4,
+      mouthTile: toIndex(width, 8, 3),
+      entranceTiles: [toIndex(width, 11, 3), toIndex(width, 11, 4)],
+    };
+    const map = makeMap(rows, { layout: 'mountainEast', canyon });
+    // Open canyon: everything flood-fills from the entrance -> outdoors, no room.
+    const open = computeRooms(map, mcfg, bcfg);
+    expect(open.rooms).toEqual([]);
+    expect([...open.roomIdByTile].every((id) => id === -1)).toBe(true);
+
+    // Wall + door across the corridor just inside the entrance (x = 10): the whole plain becomes one room, not indoor.
+    const sealed = withStructures(map, [
+      ['wall', 10, 3],
+      ['door', 10, 4],
+    ]);
+    const r = computeRooms(sealed, mcfg, bcfg);
+    const inside: number[] = [];
+    rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      // Everything but bedrock, minus the sealed corridor cells (x >= 10 on the corridor rows: wall, door, entrance).
+      if (ch !== 'X' && !(x >= 10 && y >= canyon.y0 && y <= canyon.y1)) inside.push(toIndex(width, x, y));
+    }));
+    expect(r.rooms).toEqual([{ id: 0, tileCount: inside.length, roofedCount: 0, indoor: false }]);
+    r.roomIdByTile.forEach((id, i) => expect(id, `tile ${i}`).toBe(inside.includes(i) ? 0 : -1));
+    for (const t of canyon.entranceTiles) expect(r.roomIdByTile[t]).toBe(-1);
+  });
+
+  it('MAP-40/13 generated canyon map: no room before building; walling the corridor next to the entrance makes the whole plain one non-indoor room', () => {
+    const { map } = generateMap(createRng(1), mcfg);
+    expect(map.canyon).not.toBeNull();
+    const c = map.canyon as CanyonMeta;
+    expect(computeRooms(map, mcfg, bcfg).rooms).toEqual([]);
+    const sealColumn = c.x1 - 1;
+    const walls: [StructureKind, number, number][] = [];
+    for (let y = c.y0; y <= c.y1; y++) walls.push(['wall', sealColumn, y]);
+    const sealed = withStructures(map, walls);
+    const entrance = new Set(c.entranceTiles);
+    let inside = 0;
+    for (let i = 0; i < map.width * map.height; i++) if (isTilePassable(sealed, i, mcfg, bcfg) && !entrance.has(i)) inside++;
+    const r = computeRooms(sealed, mcfg, bcfg);
+    expect(r.rooms).toEqual([{ id: 0, tileCount: inside, roofedCount: 0, indoor: false }]);
+    expect(r.roomIdByTile[map.hatchIndex]).toBe(0);
+    for (const t of c.entranceTiles) expect(r.roomIdByTile[t]).toBe(-1);
+  });
+});

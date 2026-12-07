@@ -27,6 +27,7 @@ export const KO_WORLD: Pick<
     berryBush: { label: '덤불', tip: '열매가 열리는 덤불이에요' },
     orbitalBeamNode: { label: '궤도 송전 지점', tip: '궤도에서 내려오는 전력 빔이 닿는 2×2 자리예요' },
     shelterHatch: { label: '해치', tip: '쉘터로 들어가는 입구예요' },
+    bedrock: { label: '기반암', tip: '캐거나 부술 수 없는 단단한 암반이에요' },
   },
   buildings: {
     powerPanel: { label: '배전반', tip: '전력망의 기준점이에요. 부하 차단 순서를 정해요' },

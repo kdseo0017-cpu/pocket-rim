@@ -714,6 +714,20 @@ function drawGroundItem(env: DrawEnv, x: number, y: number, itemKind: ItemKindId
 }
 
 // ---------------------------------------------------------------------------
+// PR-W3-0 outer bedrock (MAP-03 / MAP-18)
+// ---------------------------------------------------------------------------
+
+/**
+ * PR-W3-0 1B compile stub: one flat top-face block inside the tile so the registry compiles. The pre-reviewed organic
+ * bedrock render (Antigravity snippet, outer straight-bevel organic correction) replaces it in stage 2.
+ */
+function drawBedrock(env: DrawEnv, x: number, y: number): void {
+  const { sx, sy, s } = frame(env, x, y);
+  env.ctx.fillStyle = PALETTE.bedrockTop;
+  env.ctx.fillRect(sx, sy, s, s);
+}
+
+// ---------------------------------------------------------------------------
 // Layer 3 object shadow (unchanged contract)
 // ---------------------------------------------------------------------------
 
@@ -734,6 +748,7 @@ export const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   tree: drawTree,
   berryBush: drawBerryBush,
   shelterHatch: drawShelterHatch,
+  bedrock: drawBedrock,
 };
 
 export const orbitalBeamNode: FootprintDrawer = drawOrbitalBeamNode;

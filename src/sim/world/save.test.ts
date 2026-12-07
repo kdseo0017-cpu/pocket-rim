@@ -43,9 +43,10 @@ import {
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 
-describe('WLD-80~89 save schema v9', () => {
-  it('WLD-81/87/88/89 serializeWorld v9: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, the rest unchanged', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(9);
+describe('WLD-80~95 save schema v10', () => {
+  it('WLD-81/87/88/89/95 serializeWorld v10: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta as plain JSON, the rest unchanged', () => {
+    // PR-W3-0 WLD-95: v9 -> v10 (map layout meta).
+    expect(CURRENT_SCHEMA_VERSION).toBe(10);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -54,7 +55,11 @@ describe('WLD-80~89 save schema v9', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(9);
+    expect(save.schemaVersion).toBe(10);
+    // WLD-95: the map layout meta travels as it is (a new world is the canyon map, MAP-19 F / WLD-20).
+    expect(save.world.map.layout).toBe('mountainEast');
+    expect(save.world.map.canyon).toEqual(built.map.canyon);
+    expect(save.world.map.canyon).not.toBeNull();
     // WLD-88: the 2x2 node anchors and the 'orbitalBeamNode' object tiles are saved as they are.
     expect(save.world.map.orbitalBeamNodeAnchors).toEqual(built.map.orbitalBeamNodeAnchors);
     expect(save.world.map.objects.values).toContain('orbitalBeamNode');
@@ -161,7 +166,7 @@ describe('WLD-80~89 save schema v9', () => {
     expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
   });
 
-  it('WLD-82/85/86/87/88/89 v1, v2 and v3 saves migrate along v1 -> ... -> v9, recover the seed and load identically', () => {
+  it('WLD-82/85/86/87/88/89/95 v1, v2 and v3 saves migrate along v1 -> ... -> v10, recover the seed and load identically', () => {
     // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history (W2-1: only
     // milestone kinds are logged, so a debug weather change provides the logged `weatherChanged`; older saves have
     // neither the log nor the climate).

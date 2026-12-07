@@ -46,6 +46,8 @@ export interface WorldApi {
    * order (c1, c2, c3): each = generateColonistProfile(stream) -> spawnColonist with its skills / talents / profile
    * (the stream continues from one colonist to the next; world.rng.mapGen = the state after the last colonist).
    * schedulePresetById {} (everyone 'standard'), XP all 0, workedSkillsById [] per colonist.
+   * PR-W3-0 (WLD-20): the map is always the generateMap `mountainEast` canyon map (map.layout 'mountainEast',
+   * map.canyon = MAP-19 F meta); colonists start at the hatch, which now sits west of the centre (x ~ 0.41 W, MAP-05).
    */
   createWorld(seed: number, config: SimConfig): WorldState;
 
@@ -202,6 +204,11 @@ export interface WorldApi {
    *   deleted; every `map.objects.values` entry equal to the legacy object id becomes 'orbitalBeamNode' (`runs`
    *   unchanged). The footprint is NOT widened: only the stored tiles change, so neighbouring buildings / structures /
    *   objects are kept and MAP-16 reports such a node as 1x1. The legacy key / id strings are save.ts constants.
+   * - v8 -> v9 (WLD-89, W2-4): research / moodById defaults, a fresh mood per colonist, eat job table / plannedUnits.
+   * - v9 -> v10 (WLD-95, PR-W3-0): `world.map` must be a plain object (else invalidSave); then ONLY
+   *   fillSaveDefaults(map, { layout: 'legacy', canyon: null }) — terrain / objects / structures / buildings / zones /
+   *   ruins / hatch / orbital beam node anchors / size and every PRNG stream stay exactly as saved (no canyon, bedrock
+   *   or slope is generated retroactively). No new PRNG stream.
    * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
    * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
    * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
@@ -211,6 +218,10 @@ export interface WorldApi {
    * are not arrays of length width * height, a seed backfill without an integer `rng.combat.s` in [0, 2^32), an
    * invalid seed or a `world.rng` that is not a plain object after the chain, or (after the chain) a `world.climate`,
    * `climate.weather` or `climate.roomTemps` that is not a plain object.
+   * WLD-95 (after the chain): invalidSave when `map.layout` is neither 'mountainEast' nor 'legacy'; when 'legacy' and
+   * `map.canyon !== null`; when 'mountainEast' and `map.canyon` is not a plain object; or when a canyon object has
+   * `entry !== 'east'`, x0 / x1 / y0 / y1 not integers with 0 <= x0 <= x1 < map.width and 0 <= y0 <= y1 < map.height,
+   * `mouthTile` not an integer in [0, width * height) or `entranceTiles` not an array of such integers.
    */
   migrateSave(raw: unknown): SaveFile;
 

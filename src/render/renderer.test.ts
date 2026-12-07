@@ -85,6 +85,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       tree: tile('depth', 'object'),
       berryBush: tile('depth', 'object'),
       shelterHatch: tile('depth', 'object'),
+      bedrock: tile('depth', 'object'),
     },
     berryBushRegrowing: tile('depth', 'berryBushRegrowing'),
     buildings: { wall: tile('depth', 'building'), door: tile('depth', 'building') },
@@ -665,6 +666,31 @@ describe('W2-2 crops and berry bushes (FOOD-10~20)', () => {
     const ready: WorldState = { ...CURR, berryRegrowByTile: { [String(bush)]: CURR.tick } };
     expect(at0(ready, 'berryBushRegrowing')).toHaveLength(0);
     expect(at0(ready, 'object')).toHaveLength(1);
+  });
+
+  it('PR-W3-0 bedrock tiles (MAP-03 / MAP-18) are drawn per tile in the depth layer through registry.objects.bedrock (ARCH-18, no id checks)', () => {
+    // Two bedrock tiles in the (object-free) start clearing.
+    const tiles = [toIndex(WIDTH, at(-3, -3).x, at(-3, -3).y), toIndex(WIDTH, at(-2, -3).x, at(-2, -3).y)];
+    const objects = [...CURR.map.objects];
+    for (const t of tiles) objects[t] = 'bedrock';
+    const withBedrock: WorldState = { ...CURR, map: { ...CURR.map, objects } };
+    const calls: Call[] = [];
+    const registry = recordingRegistry(calls);
+    const bedrock = (_e: DrawEnv, x: number, y: number): void => {
+      calls.push({ layer: 'depth', what: 'bedrock', x, y });
+    };
+    renderFrame(
+      fakeCtx,
+      frame({ prevWorld: withBedrock, currWorld: withBedrock }),
+      { ...registry, objects: { ...registry.objects, bedrock } },
+      VIEW_CONFIG,
+    );
+    expect(calls.filter((c) => c.what === 'bedrock')).toEqual(
+      tiles.map((t) => ({ layer: 'depth', what: 'bedrock', x: t % WIDTH, y: Math.floor(t / WIDTH) })),
+    );
+    // Nothing else draws those tiles as another object.
+    const drawnAsObject = calls.filter((c) => c.what === 'object' && tiles.includes(toIndex(WIDTH, c.x, c.y)));
+    expect(drawnAsObject).toEqual([]);
   });
 });
 

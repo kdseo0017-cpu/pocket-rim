@@ -128,7 +128,10 @@ export interface MapApi {
   blueprintKey(layer: StructureLayer, index: TileIndex): BlueprintKey;
 
   /**
-   * MAP-04 ~ MAP-14. Deterministic: same rng + config => deeply equal result.
+   * MAP-04 ~ MAP-19. Deterministic: same rng + config => deeply equal result.
+   * PR-W3-0: always the `mountainEast` canyon map in the 13 fixed stages of MAP-04 (outer bedrock band -> east canyon ->
+   * slope -> hatch -> outpost ruins -> hills -> veins -> zone ruins -> orbital beam nodes -> rock floor spread ->
+   * vegetation -> ruin parts); `layout = 'mountainEast'`, `canyon` = the MAP-19 F meta.
    * The result has dirtyFlags all true (MAP-28), no blueprints / designations / buildings / zones,
    * lastPlacement [], nextBuildingSeq = nextZoneSeq = 1, every structure layer (wire included) all null,
    * buildingIdByTile and roomIdByTile Int32Arrays filled with -1 and rooms [] (the world computes rooms afterwards).

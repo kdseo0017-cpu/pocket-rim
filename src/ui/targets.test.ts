@@ -56,6 +56,15 @@ describe('P0-08 object sheet model (UX-10: tree / rock / ruin -> 1-tap designati
     expect(objectSheetModel(W0, WIDTH * W0.map.height, cfg)).toBeNull();
   });
 
+  it('PR-W3-0 bedrock (MAP-03: harvest null) opens no object sheet — read from config, no id check', () => {
+    expect(cfg.map.objects.bedrock.harvest).toBeNull();
+    const tile = W0.map.objects.findIndex((o) => o === null);
+    const objects = [...W0.map.objects];
+    objects[tile] = 'bedrock';
+    const world: WorldState = { ...W0, map: { ...W0.map, objects } };
+    expect(objectSheetModel(world, tile, cfg)).toBeNull();
+  });
+
   it('ruins carry their whole cluster and its undesignated tiles (ascending); other objects empty lists', () => {
     const m = objectSheetModel(W0, RUIN, cfg) as ObjectSheetModel;
     expect(m.clusterTiles).toEqual(CLUSTER);

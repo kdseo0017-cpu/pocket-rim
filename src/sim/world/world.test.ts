@@ -187,6 +187,24 @@ describe('WLD-20 world creation', () => {
     expect(W0.rng.social).toEqual(streams.social);
   });
 
+  it('WLD-20 (PR-W3-0) createWorld generates the mountainEast canyon map (layout, canyon meta, colonists at the hatch)', () => {
+    // MAP-04 / MAP-19 F: a new world is always the canyon map; the map is the plain generateMap result on mapGen.
+    expect(W0.map.layout).toBe('mountainEast');
+    expect(W0.map.canyon).not.toBeNull();
+    const gen = generateMap(createRngStreams(SEED).mapGen, cfg.map);
+    expect(W0.map.canyon).toEqual(gen.map.canyon);
+    const canyon = W0.map.canyon;
+    if (canyon === null) return;
+    expect(canyon.entry).toBe('east');
+    expect(canyon.x1).toBe(W0.map.width - 1);
+    expect(canyon.entranceTiles.length).toBe(cfg.map.canyon.width);
+    // The colonists start on the hatch tile (WLD-20), which lies on the plain west of the canyon.
+    for (const id of W0.colonistIds) expect(getColonistTile(W0, id)).toBe(W0.map.hatchIndex);
+    expect(toTilePos(W0.map.width, W0.map.hatchIndex).x).toBeLessThan(canyon.x0 - cfg.map.canyon.apron);
+    // Every entrance tile is passable in the nav cache (MAP-13 — the only way in from the edge).
+    for (const t of canyon.entranceTiles) expect(W0.nav.passable[t], `entrance ${t}`).toBeTruthy();
+  });
+
   it('WLD-20 the seed is stored uint32-normalized and recreates every unconsumed stream', () => {
     for (const seed of [0, 1, 7, -5, 2 ** 32 + 9, 0xffffffff]) {
       const w = createWorld(seed, cfg);

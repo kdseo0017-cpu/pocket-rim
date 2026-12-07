@@ -14,12 +14,54 @@ import type {
 import type { Zone, ZoneId } from './zones';
 
 // ---------------------------------------------------------------------------
+// Map layout meta (PR-W3-0, MAP-01 / MAP-19, Save v10 = WLD-95)
+// ---------------------------------------------------------------------------
+
+/**
+ * MAP-01. `mountainEast` = the PR-W3-0 canyon map (`mountain` x enemy entry `east`) — every new game.
+ * `legacy` = a flat map loaded from a v1~v9 save (WLD-95). Map functions never read it (ARCH-18); it is a record
+ * for the UI and the week-3 domains.
+ */
+export type MapLayout = 'mountainEast' | 'legacy';
+export const MAP_LAYOUTS: readonly MapLayout[] = ['mountainEast', 'legacy'];
+
+/** MAP-19 enemy entry direction of the canyon (PR-W3-0: east only). */
+export type CanyonEntry = 'east';
+
+/**
+ * MAP-19 F canyon meta (plain JSON: integers / integer arrays only, ARCH-13). Corridor = the inclusive rectangle
+ * x0 <= x <= x1, y0 <= y <= y1 with x0 = W - canyon.length, x1 = W - 1, y0 = yc - floor((canyon.width - 1) / 2),
+ * y1 = y0 + canyon.width - 1. Protrusions / walls are not stored (they are in `objects`).
+ */
+export interface CanyonMeta {
+  readonly entry: CanyonEntry;
+  readonly x0: number;
+  readonly x1: number;
+  readonly y0: number;
+  readonly y1: number;
+  /**
+   * Mouth reference tile index(x0, yc) where the canyon opens onto the plain. The outpost ruin cluster is centred
+   * floor(canyon.apron / 2) tiles further west, at (x0 - floor(apron / 2), yc) (MAP-19 D, 1B correction).
+   */
+  readonly mouthTile: TileIndex;
+  /**
+   * Corridor tiles of the map edge column x = W - 1 (y0..y1), ascending: the MAP-40 outdoor flood entry and the week-3
+   * enemy entry tiles.
+   */
+  readonly entranceTiles: readonly TileIndex[];
+}
+
+// ---------------------------------------------------------------------------
 // State (plain JSON, ARCH-13)
 // ---------------------------------------------------------------------------
 
 export interface MapState {
   readonly width: number;
   readonly height: number;
+  /** PR-W3-0 MAP-01: 'mountainEast' for every generated map, 'legacy' for maps migrated from v1~v9 saves. Saved (v10~). */
+  readonly layout: MapLayout;
+  /** PR-W3-0 MAP-19 F: canyon meta of a 'mountainEast' map; null for 'legacy'. Saved (v10~). */
+  readonly canyon: CanyonMeta | null;
   readonly terrain: readonly TerrainId[];
   readonly objects: readonly (MapObjectId | null)[];
   /** Completed structures per layer. building: wall/door, floor: floor, roof: roof, wire: wire (MAP-55). */

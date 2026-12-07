@@ -173,6 +173,8 @@ describe('pathfinding module surface', () => {
     expect(typeof api.findPath).toBe('function');
     expect(typeof api.findPathToAny).toBe('function');
     expect(typeof api.computeRegions).toBe('function');
+    // PR-W3-0 PTH-08 flow field (behaviour in flowField.test.ts).
+    expect(typeof api.computeFlowField).toBe('function');
   });
 });
 

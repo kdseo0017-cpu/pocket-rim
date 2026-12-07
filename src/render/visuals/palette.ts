@@ -70,6 +70,16 @@ export const PALETTE = {
   /** Simple LOD colours of B-04b / B-04c (the others reuse their detailed tokens). */
   steelVeinSimple: '#6D7B87',
   ruinSimple: '#8F897E',
+  /**
+   * PR-W3-0 outer bedrock (MAP-03 / MAP-18 / MAP-19, OQ-316 ⑧): indestructible host rock, darker and colder than the
+   * mineable rock hill so the band, the canyon walls and the east protrusion read as "cannot be mined". Keys fixed in
+   * 1B; the values are a [T] Claude placeholder until the Antigravity pre-reviewed bedrock render (outer straight-bevel
+   * organic correction) is ported in stage 2.
+   */
+  bedrockTop: '#5C615F',
+  bedrockSide: '#353937',
+  bedrockHi: '#7A807D',
+  bedrockSimple: '#4B504E',
 
   // ---------------------------------------------------------------------------------------------------------------
   // v4.0 — landmarks: 1x1 shelter hatch (B-04h) and 2x2 orbital beam node (B-04i)
@@ -360,6 +370,7 @@ export const OBJECT_SIMPLE_COLOURS: Readonly<Record<TileObjectId, string>> = {
   tree: PALETTE.treeCanopy,
   berryBush: PALETTE.berryRed,
   shelterHatch: PALETTE.hatchTop,
+  bedrock: PALETTE.bedrockSimple,
 };
 
 /** B-04f / B-04g Simple LOD colour of a ripe crop marker. */

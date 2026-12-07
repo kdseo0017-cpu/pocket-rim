@@ -121,6 +121,20 @@ describe('static architecture checks', () => {
     expect(bad).toEqual([]);
   });
 
+  it('ARCH-01 (PTH, PR-W3-0): src/sim/pathfinding modules import only ./types (flow field PTH-08 included); index.ts re-exports its own modules', () => {
+    const bad: string[] = [];
+    const files = filesUnder('sim/pathfinding');
+    for (const [path, text] of files) {
+      const isIndex = path.endsWith('/index.ts');
+      for (const spec of importsOf(text)) {
+        const ok = isIndex ? /^\.\/[\w-]+$/.test(spec) : spec === './types';
+        if (!ok) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(files.map(([path]) => path)).toContain('sim/pathfinding/flowField.ts');
+    expect(bad).toEqual([]);
+  });
+
   it('ARCH-01: src/data imports only data files and src/sim/**/types', () => {
     const bad: string[] = [];
     for (const [path, text] of filesUnder('data')) {

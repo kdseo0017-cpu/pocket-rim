@@ -41,6 +41,32 @@ export interface RockHillZoneSpec {
   readonly lobes: IntRange;
 }
 
+/**
+ * PR-W3-0 MAP-18 A value-noise FBM field (map.md §5): one value-noise lattice per octave o = 0 .. octaves - 1 with
+ * spacing cellSize / lacunarity^o, lattice values drawn from mapGen (nextFloat, row-major), smoothstep bilinear
+ * interpolation, octaves weighted gain^o and normalised by their sum (result in [0, 1)).
+ */
+export interface NoiseFieldSpec {
+  /** Lattice spacing of octave 0 (tiles, > 0). */
+  readonly cellSize: number;
+  /** Number of octaves (integer >= 1). */
+  readonly octaves: number;
+}
+
+/** MAP-18 A main thickness noise (domain-warped FBM). */
+export interface FbmSpec extends NoiseFieldSpec {
+  /** Spacing divisor per octave (> 1). Shared by the warp fields. */
+  readonly lacunarity: number;
+  /** Weight multiplier per octave (0 < gain < 1). Shared by the warp fields. */
+  readonly gain: number;
+}
+
+/** MAP-18 A domain warp: two FBM fields (warpX, warpY) that push the sample point by up to +-strength tiles. */
+export interface DomainWarpSpec extends NoiseFieldSpec {
+  /** Maximum displacement per axis (tiles): wx = clamp(x + strength * (2 qx - 1), 0, W - 1). */
+  readonly strength: number;
+}
+
 /** MAP-12 vegetation chances of one zone (outside ruin forests, see `ruins.forestTreeChance`). */
 export interface VegetationZoneSpec {
   readonly treeChance: number;
@@ -55,7 +81,12 @@ export interface MapConfig {
   /** Random placement attempts per feature / cluster / orbital beam node before giving up (MAP-06 ~ MAP-10). */
   readonly maxPlacementAttempts: number;
   readonly hatch: {
-    /** Chebyshev radius around the map centre tile (floor(W/2), floor(H/2)) (MAP-05). */
+    /**
+     * PR-W3-0 MAP-05 [F 0.41]: hatch reference x = round(centerXRatio * W) (160 wide -> 66); reference y = floor(H / 2)
+     * (a formula, no key). Replaces the map centre reference.
+     */
+    readonly centerXRatio: number;
+    /** Chebyshev radius around the hatch reference tile (round(centerXRatio * W), floor(H / 2)) (MAP-05). */
     readonly centerRadius: number;
     /** Chebyshev radius around the hatch with no other object and only soil (MAP-05, MAP-11). */
     readonly clearRadius: number;
@@ -116,6 +147,70 @@ export interface MapConfig {
   };
   /** MAP-12 per zone. */
   readonly vegetation: Readonly<Record<MapZoneId, VegetationZoneSpec>>;
+  /**
+   * PR-W3-0 MAP-18 A outer `bedrock` band: rounded-rectangle edge distance e(x, y) < T(x, y) =
+   * thickness.min + (thickness.max - thickness.min) * n(x, y), n = domain-warped FBM in [0, 1); then island removal and
+   * hole fill (map.md §5). Precondition (config test): cornerRadius > thickness.max.
+   */
+  readonly bedrock: {
+    /** [F 7~20] band thickness range (tiles). */
+    readonly thickness: IntRange;
+    /** [T 28] corner rounding radius of the edge distance (tiles). */
+    readonly cornerRadius: number;
+    /** [T 24 / 3 / 2 / 0.5] main thickness noise. */
+    readonly noise: FbmSpec;
+    /** [T 32 / 2 / 10] domain warp (lacunarity / gain shared with `noise`). */
+    readonly warp: DomainWarpSpec;
+  };
+  /** PR-W3-0 MAP-18 B mineable slope inside the band. */
+  readonly slope: {
+    /** [F 3] object-free tiles outside the canyon area C within this Chebyshev distance of any bedrock tile. */
+    readonly width: number;
+    /** Intermittent steel veins on the slope: `count` patches, each = slope tiles within Chebyshev `radius` of a drawn slope tile. */
+    readonly veins: {
+      /** [T 8 (6~10)] number of patches (fixed; the centre draw per patch is the only random draw). */
+      readonly count: number;
+      /** [T 1] Chebyshev patch radius. */
+      readonly radius: number;
+    };
+  };
+  /** PR-W3-0 MAP-19 east canyon. */
+  readonly canyon: {
+    /** Director [T 11 (9~13)] corridor width w (tiles). */
+    readonly width: number;
+    /** Director [T 38 (36~40)] corridor length L (tiles): x0 = W - L .. x1 = W - 1. */
+    readonly length: number;
+    /** [F 6] yc = floor(H / 2) + nextInt(-centerYJitter, centerYJitter). */
+    readonly centerYJitter: number;
+    /** [T 8 (6~10)] bedrock wall rows above and below the corridor (x0 <= x <= x1). */
+    readonly wallThickness: number;
+    /**
+     * MAP-19 C rock protrusions on opposite walls: protrusion k sits in the west (k = 0) / east (k = 1) half of the
+     * columns [x0 + margin, x1 - margin], `length` columns x `depth` rows against its wall, holding objects[k] on
+     * rock floor. Preconditions (config test): width - depth > minPassageWidth, each half >= length,
+     * objects.length = count, every object impassable.
+     */
+    readonly protrusions: {
+      /** [F 2]. */
+      readonly count: number;
+      /** [T 5 (4~6)] columns. */
+      readonly length: number;
+      /** [T 3 (2~4)] rows. */
+      readonly depth: number;
+      /** [T 6] columns kept at full width at the mouth and at the entrance. */
+      readonly margin: number;
+      /**
+       * Director [F] 1B correction (2026-12-07), asymmetric 1+1: object of protrusion k — ['rockHill', 'bedrock']
+       * (west / base side mineable, east / outer side indestructible).
+       */
+      readonly objects: readonly MapObjectId[];
+    };
+    /**
+     * [T 6] approach (apron) length west of the mouth: canyon area C = { x >= x0 - apron, y0 <= y <= y1 }. The outpost
+     * ruin cluster is centred at (x0 - floor(apron / 2), yc) (MAP-19 D, 1B correction).
+     */
+    readonly apron: number;
+  };
   readonly objects: Readonly<Record<MapObjectId, MapObjectSpec>>;
   readonly rooms: {
     /** [F 0.75] MAP-40. */

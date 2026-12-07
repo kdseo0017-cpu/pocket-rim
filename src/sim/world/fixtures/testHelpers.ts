@@ -289,6 +289,36 @@ export const withV9Defaults = (w: WorldState): WorldState => ({
   ),
 });
 
+// ---------------------------------------------------------------------------
+// PR-W3-0 Save v10 (WLD-95) — test-side oracles, independent of the implementation
+// ---------------------------------------------------------------------------
+
+/** WLD-95 the two map layout meta keys (absent from a v9 save). */
+export const V10_MAP_KEYS = ['layout', 'canyon'] as const;
+
+/**
+ * WLD-95 test-side oracle: the v10 form of a v9 saved world — map.layout 'legacy' and map.canyon null when absent
+ * (fillSaveDefaults: a present value, null included, is kept), nothing else (no canyon / bedrock is generated).
+ * The other downgrade helpers here (v8World ... legacyWorld) keep map.layout / map.canyon of the current world (a
+ * present value survives every migration step); only v9World strips them, and the real fixtures have none.
+ */
+export const v10WorldOracle = (w9: JsonRecord): JsonRecord => {
+  const map = { ...(w9.map as JsonRecord) };
+  if (map.layout === undefined) map.layout = 'legacy';
+  if (map.canyon === undefined) map.canyon = null;
+  return { ...w9, map };
+};
+
+/** The v9 form of a current world (test-side downgrade of the WLD-95 map keys). */
+export const v9World = (w: WorldState): JsonRecord & { map: JsonRecord } => {
+  const world = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(w).world);
+  for (const key of V10_MAP_KEYS) delete world.map[key];
+  return world;
+};
+
+/** The world as a v9 save restores it (WLD-95): the map becomes a legacy layout without canyon meta, nothing else. */
+export const withV10Defaults = (w: WorldState): WorldState => ({ ...w, map: { ...w.map, layout: 'legacy', canyon: null } });
+
 /** The v7 form of a (plain JSON) map: anchors under the legacy key, every node tile as the legacy id (array or RLE). */
 export const v7Map = (map: JsonRecord): JsonRecord => {
   const out: JsonRecord = { ...map, [LEGACY_V7_NODE_LIST_KEY]: map.orbitalBeamNodeAnchors };

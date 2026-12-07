@@ -198,6 +198,8 @@ const ICON_IDS: readonly IconId[] = [
   'jump',
   // W2-6 AI-37 start screen
   'reroll',
+  // PR-W3-0 MAP-03 / OQ-316 ⑧ outer bedrock
+  'bedrock',
   'unlock',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
@@ -240,6 +242,13 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectLabelTips(KO.buildings, BUILDING_KIND_IDS);
     expectLabelTips(KO.facilityCategories, FACILITY_CATEGORY_IDS);
     expectLabelTips(KO.lenses, LENS_IDS);
+  });
+
+  it('PR-W3-0 (MAP-03 / OQ-316 ⑧, ARCH-17): the outer bedrock has a sheet-title name, a tip and an icon under the key bedrock', () => {
+    expect(KO.objects.bedrock.label).toBe('기반암');
+    expect(chars(KO.objects.bedrock.label)).toBeLessThanOrEqual(MAX);
+    expect(nonEmpty(KO.objects.bedrock.tip)).toBe(true);
+    expect(ICONS.bedrock.paths.length).toBeGreaterThan(0);
   });
 
   it('UX-13 hub labels (ARCH-15 menu tiles / tabs): 시스템 · 저장 · 개발자', () => {

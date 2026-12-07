@@ -17,9 +17,11 @@ import type { WorldState } from './state';
  * the late-game fixed power sites as 2x2 orbital beam nodes (`map.orbitalBeamNodeAnchors`, object id
  * 'orbitalBeamNode' — WLD-88, MAP-10; the legacy v7 key / id strings live only in save.ts); v9 = v8 + W2-4 research
  * and mood (`research`, `moodById`, EatJob.table / plannedUnits / stage 'toTable', ResearchJob — WLD-89; mood factors,
- * target, band, node status and light / hygiene / temperature checks are derived and never saved).
+ * target, band, node status and light / hygiene / temperature checks are derived and never saved); v10 = v9 + the
+ * PR-W3-0 map layout meta (`map.layout` 'mountainEast' | 'legacy', `map.canyon` CanyonMeta | null — WLD-95; canyon
+ * tiles and `bedrock` live in the existing terrain / objects RLE; v1~v9 maps migrate as 'legacy' / null untouched).
  */
-export const CURRENT_SCHEMA_VERSION = 9;
+export const CURRENT_SCHEMA_VERSION = 10;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -48,7 +50,7 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v9: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
+/** WLD-81 v10: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
 export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid'> & { readonly map: SavedMap };
 
 export interface SaveFile {

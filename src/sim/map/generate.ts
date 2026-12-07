@@ -545,6 +545,10 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   const map: MapState = {
     width,
     height,
+    // PR-W3-0 1B compile stub: the canyon generator (MAP-18 / MAP-19, layout 'mountainEast' + CanyonMeta) is stage 2.
+    // Until then the unchanged flat generator reports itself honestly as a non-canyon map.
+    layout: 'legacy',
+    canyon: null,
     terrain,
     objects,
     structures: {

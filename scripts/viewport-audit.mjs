@@ -439,9 +439,13 @@ async function openZoneSheet(page, p) {
   return false;
 }
 
-/** W2-2 zone rectangles (canvas fractions): soil west of the hatch on seed 1, clear of the HUD at both viewports. */
+/**
+ * W2-2 zone rectangles (canvas fractions): soil next to the hatch on seed 1, clear of the HUD at both viewports.
+ * PR-W3-0: on the seed-1 canyon map an inner rock outcrop sits west of the hatch, so the stockpile moved south-west
+ * of the hatch room (the growing rectangle is still on soil).
+ */
 const ZONE_RECTS = {
-  stockpile: [0.22, 0.42, 0.32, 0.56],
+  stockpile: [0.36, 0.66, 0.44, 0.76],
   growing: [0.22, 0.62, 0.32, 0.74],
 };
 const rectPoints = (box, [x0, y0, x1, y1]) => [

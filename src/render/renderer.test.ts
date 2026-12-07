@@ -685,9 +685,14 @@ describe('W2-2 crops and berry bushes (FOOD-10~20)', () => {
       { ...registry, objects: { ...registry.objects, bedrock } },
       VIEW_CONFIG,
     );
-    expect(calls.filter((c) => c.what === 'bedrock')).toEqual(
+    const bedrockCalls = calls.filter((c) => c.what === 'bedrock');
+    // PR-W3-0 stage 2: the generated map is the canyon map, so its outer band is bedrock too — pick the two injected tiles.
+    expect(bedrockCalls.filter((c) => tiles.includes(toIndex(WIDTH, c.x, c.y)))).toEqual(
       tiles.map((t) => ({ layer: 'depth', what: 'bedrock', x: t % WIDTH, y: Math.floor(t / WIDTH) })),
     );
+    // Every bedrock draw is on a bedrock tile, once per tile (the band of the generated map included).
+    expect(bedrockCalls.every((c) => withBedrock.map.objects[toIndex(WIDTH, c.x, c.y)] === 'bedrock')).toBe(true);
+    expect(new Set(bedrockCalls.map((c) => toIndex(WIDTH, c.x, c.y))).size).toBe(bedrockCalls.length);
     // Nothing else draws those tiles as another object.
     const drawnAsObject = calls.filter((c) => c.what === 'object' && tiles.includes(toIndex(WIDTH, c.x, c.y)));
     expect(drawnAsObject).toEqual([]);

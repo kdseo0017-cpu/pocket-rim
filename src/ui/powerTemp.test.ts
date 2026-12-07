@@ -451,10 +451,14 @@ describe('UX-07 facility catalog + placement preview', () => {
   });
 
   it('wall-embedded devices show their front / back sides (cooler: blue front, red back)', () => {
-    const gap = at(6, 4);
+    // Gap in the top wall, front facing up (rotation 0): front / back stay inside the object-free start clearing
+    // (MAP-05) for any seed — PR-W3-0 moved the hatch, and a gap on the ring's edge column faced a zone ruin.
+    const gap = at(4, 2);
+    expect(Math.max(Math.abs(gap.x - HATCH.x), Math.abs(gap.y - 1 - HATCH.y))).toBeLessThanOrEqual(cfg.map.hatch.clearRadius);
     const walls = withStructures(W0, 'wall', RING.filter((t) => t.x !== gap.x || t.y !== gap.y));
-    const front = getEmbedSides(walls.map, idxOf(gap), 1);
-    const p = facilityPreview(walls, 'cooler', gap, 1, cfg);
+    const front = getEmbedSides(walls.map, idxOf(gap), 0);
+    expect(front.front).toBe(idxOf(at(4, 1)));
+    const p = facilityPreview(walls, 'cooler', gap, 0, cfg);
     expect(p.valid).toBe(true);
     expect(p.front).toEqual({ x: front.front % WIDTH, y: Math.floor(front.front / WIDTH) });
     expect(p.back).toEqual({ x: front.back % WIDTH, y: Math.floor(front.back / WIDTH) });

@@ -1,5 +1,5 @@
 /**
- * 4-direction pathfinding contract (headless). SSOT: `docs/spec/map.md` §11 (PTH-01~07), ARCH-09.
+ * 4-direction pathfinding contract (headless). SSOT: `docs/spec/map.md` §11 (PTH-01~08), ARCH-09.
  *
  * The grid is a minimal derived snapshot: it knows nothing about terrain, structures or colonists.
  * All functions are pure and deterministic and never mutate the grid.
@@ -27,6 +27,27 @@ export interface PathGrid {
   readonly minMoveCost?: number;
 }
 
+/**
+ * PTH-08 (PR-W3-0) multi-goal flow field: one Dijkstra field toward the nearest goal. Derived, never saved (ARCH-13).
+ * Both arrays have length width * height and are new on every call.
+ */
+export interface FlowField {
+  readonly width: number;
+  readonly height: number;
+  /**
+   * Least total entry cost (sum of moveCost of the tiles entered, the tile itself not charged — PTH-02) from tile i to
+   * the nearest valid goal; 0 on a goal; Infinity on impassable and unreachable tiles. Computed in double precision,
+   * stored as Float32.
+   */
+  readonly distance: Float32Array;
+  /**
+   * Next tile to step to from tile i: the 4-neighbour u (inside the grid, passable, reachable) minimising
+   * distance(u) + moveCost[u] in double precision, ties broken by the PTH-01 order up -> left -> right -> down
+   * (ARCH-09). -1 on goals, impassable and unreachable tiles.
+   */
+  readonly nextTile: Int32Array;
+}
+
 export interface PathfindingApi {
   /**
    * Least-cost 4-direction path (PTH-01~04).
@@ -52,4 +73,13 @@ export interface PathfindingApi {
    * of each component's first tile; impassable tiles get -1. Length = width * height. A new Int32Array (WLD-73).
    */
   computeRegions(grid: PathGrid): Int32Array;
+
+  /**
+   * PTH-08 (PR-W3-0). Multi-source Dijkstra from every valid goal (inside the grid, passable; duplicates count once;
+   * impassable / out-of-range goals ignored — no valid goal => every tile unreachable). Weight = moveCost of the tile
+   * entered; neighbours in the PTH-01 order. `grid.minMoveCost` is not used (no heuristic). Pure: never mutates the
+   * grid; same input => same output; boolean / number arrays and Uint8Array / Float32Array grids give the same field.
+   * The world cache, goal set and recompute timing (dirtyFlags.nav only) belong to week-3 CMB.
+   */
+  computeFlowField(grid: PathGrid, goals: readonly TileIndex[]): FlowField;
 }

@@ -1,6 +1,7 @@
 import { nextChance, nextFloat, nextInt } from '../rng';
 import type { RngState } from '../rng/types';
 import type {
+  CanyonMeta,
   MapConfig,
   MapGenResult,
   MapObjectId,
@@ -17,10 +18,23 @@ interface Lobe {
   readonly rk: number;
 }
 
+/** One value-noise lattice (§5): spacing `c`, column count and row-major values. */
+interface Lattice {
+  readonly c: number;
+  readonly cols: number;
+  readonly values: Float64Array;
+}
+
+/** One FBM field (§5): one lattice per octave, octave 0 first. */
+interface ValueField {
+  readonly lattices: readonly Lattice[];
+}
+
 /**
- * MAP-04 ~ MAP-14 deterministic generation. One `mapGen` stream, fixed step order:
- * soil grid → hatch → rock hills → steel veins → ruin clusters → orbital beam nodes → rock-floor spread →
- * vegetation → ruin parts. Pure: the input rng state is never mutated.
+ * MAP-04 ~ MAP-19 deterministic `mountainEast` canyon generation. One `mapGen` stream, fixed 13-step order:
+ * soil grid → outer bedrock band → east canyon → mining slope → hatch → outpost ruins → rock hills → steel veins →
+ * zone ruin clusters → orbital beam nodes → rock-floor spread → vegetation → ruin parts.
+ * Pure (ARCH-03 / ARCH-05): the input rng state is never mutated; every balance value comes from `config`.
  */
 export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   const width = config.width;
@@ -54,12 +68,354 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   const objects: (MapObjectId | null)[] = new Array<MapObjectId | null>(n).fill(null);
   /** MAP-09 buffer: true on every tile within Chebyshev `margin` of an already placed feature tile. */
   const buffer = new Array<boolean>(n).fill(false);
+  /** True on every `bedrock` tile (MAP-18 / MAP-19), used by the slope distance field. */
+  const isBedrockTile = new Array<boolean>(n).fill(false);
 
-  // ② Shelter hatch (MAP-05).
+  /** Mark every in-map tile within Chebyshev `margin` of `tiles`; returns the newly marked indices. */
+  const markBuffer = (tiles: readonly number[]): number[] => {
+    const added: number[] = [];
+    for (const i of tiles) {
+      const x = i % width;
+      const y = (i - x) / width;
+      const y0 = Math.max(0, y - margin);
+      const y1 = Math.min(height - 1, y + margin);
+      const x0 = Math.max(0, x - margin);
+      const x1 = Math.min(width - 1, x + margin);
+      for (let yy = y0; yy <= y1; yy++) {
+        for (let xx = x0; xx <= x1; xx++) {
+          const j = yy * width + xx;
+          if (buffer[j] !== true) {
+            buffer[j] = true;
+            added.push(j);
+          }
+        }
+      }
+    }
+    return added;
+  };
+
   const centreX = Math.floor(width / 2);
   const centreY = Math.floor(height / 2);
-  const hatchX = drawInt(centreX - config.hatch.centerRadius, centreX + config.hatch.centerRadius);
-  const hatchY = drawInt(centreY - config.hatch.centerRadius, centreY + config.hatch.centerRadius);
+  const centreIndex = centreY * width + centreX;
+
+  // ② Outer `bedrock` band (MAP-18 A): domain-warped FBM thickness field.
+  const band = config.bedrock;
+  const lacunarity = band.noise.lacunarity;
+  const gain = band.noise.gain;
+  const smoothStep = (t: number): number => t * t * (3 - 2 * t);
+
+  // Every lattice of every field is drawn first, in field order warpX → warpY → main, octaves ascending, row-major.
+  const buildField = (cellSize: number, octaves: number): ValueField => {
+    const lattices: Lattice[] = [];
+    for (let o = 0; o < octaves; o++) {
+      const c = cellSize / Math.pow(lacunarity, o);
+      const cols = Math.floor((width - 1) / c) + 2;
+      const rows = Math.floor((height - 1) / c) + 2;
+      const values = new Float64Array(cols * rows);
+      for (let k = 0; k < values.length; k++) values[k] = drawFloat();
+      lattices.push({ c, cols, values });
+    }
+    return { lattices };
+  };
+
+  const latticeValue = (lattice: Lattice, px: number, py: number): number => {
+    const gx = px / lattice.c;
+    const gy = py / lattice.c;
+    const i = Math.floor(gx);
+    const j = Math.floor(gy);
+    const fx = smoothStep(gx - i);
+    const fy = smoothStep(gy - j);
+    const base = j * lattice.cols + i;
+    const v00 = lattice.values[base] as number;
+    const v10 = lattice.values[base + 1] as number;
+    const v01 = lattice.values[base + lattice.cols] as number;
+    const v11 = lattice.values[base + lattice.cols + 1] as number;
+    const top = v00 + (v10 - v00) * fx;
+    const bottom = v01 + (v11 - v01) * fx;
+    return top + (bottom - top) * fy;
+  };
+
+  const fieldValue = (field: ValueField, px: number, py: number): number => {
+    let sum = 0;
+    let weight = 1;
+    let weightSum = 0;
+    for (const lattice of field.lattices) {
+      sum += weight * latticeValue(lattice, px, py);
+      weightSum += weight;
+      weight *= gain;
+    }
+    return sum / weightSum;
+  };
+
+  const warpXField = buildField(band.warp.cellSize, band.warp.octaves);
+  const warpYField = buildField(band.warp.cellSize, band.warp.octaves);
+  const mainField = buildField(band.noise.cellSize, band.noise.octaves);
+
+  const thickness = band.thickness;
+  const cornerRadius = band.cornerRadius;
+  const warpStrength = band.warp.strength;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = Math.min(x, width - 1 - x);
+      const dy = Math.min(y, height - 1 - y);
+      const e =
+        dx >= cornerRadius || dy >= cornerRadius
+          ? Math.min(dx, dy)
+          : cornerRadius - Math.sqrt((cornerRadius - dx) ** 2 + (cornerRadius - dy) ** 2);
+      const qx = fieldValue(warpXField, x, y);
+      const qy = fieldValue(warpYField, x, y);
+      const wx = Math.min(width - 1, Math.max(0, x + warpStrength * (2 * qx - 1)));
+      const wy = Math.min(height - 1, Math.max(0, y + warpStrength * (2 * qy - 1)));
+      const noise = fieldValue(mainField, wx, wy);
+      const t = thickness.min + (thickness.max - thickness.min) * noise;
+      if (e < t) {
+        const i = y * width + x;
+        isBedrockTile[i] = true;
+        objects[i] = 'bedrock';
+        terrain[i] = 'rockFloor';
+      }
+    }
+  }
+
+  // ⓐ Island removal: remove every bedrock tile not 4-connected to a map-edge bedrock tile (ARCH-10).
+  const keepBedrock = new Array<boolean>(n).fill(false);
+  const keepStack: number[] = [];
+  const keepSeed = (i: number): void => {
+    if (isBedrockTile[i] !== true || keepBedrock[i] === true) return;
+    keepBedrock[i] = true;
+    keepStack.push(i);
+  };
+  for (let x = 0; x < width; x++) {
+    keepSeed(x);
+    keepSeed((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y++) {
+    keepSeed(y * width);
+    keepSeed(y * width + width - 1);
+  }
+  while (keepStack.length > 0) {
+    const i = keepStack.pop() as number;
+    const x = i % width;
+    const y = (i - x) / width;
+    if (y > 0) keepSeed(i - width);
+    if (x > 0) keepSeed(i - 1);
+    if (x < width - 1) keepSeed(i + 1);
+    if (y < height - 1) keepSeed(i + width);
+  }
+  for (let i = 0; i < n; i++) {
+    if (isBedrockTile[i] === true && keepBedrock[i] !== true) {
+      isBedrockTile[i] = false;
+      objects[i] = null;
+      terrain[i] = 'soil';
+    }
+  }
+
+  // ⓑ Hole fill: every non-bedrock tile not 4-connected to the map centre becomes bedrock.
+  const openToCentre = new Array<boolean>(n).fill(false);
+  const openQueue: number[] = [];
+  const openSeed = (i: number): void => {
+    if (isBedrockTile[i] === true || openToCentre[i] === true) return;
+    openToCentre[i] = true;
+    openQueue.push(i);
+  };
+  openSeed(centreIndex);
+  for (let head = 0; head < openQueue.length; head++) {
+    const i = openQueue[head] as number;
+    const x = i % width;
+    const y = (i - x) / width;
+    if (y > 0) openSeed(i - width);
+    if (x > 0) openSeed(i - 1);
+    if (x < width - 1) openSeed(i + 1);
+    if (y < height - 1) openSeed(i + width);
+  }
+  for (let i = 0; i < n; i++) {
+    if (isBedrockTile[i] !== true && openToCentre[i] !== true) {
+      isBedrockTile[i] = true;
+      objects[i] = 'bedrock';
+      terrain[i] = 'rockFloor';
+    }
+  }
+
+  // ③ East canyon (MAP-19 A ~ C).
+  const canyonSpec = config.canyon;
+  const canyonWidth = canyonSpec.width;
+  const canyonLength = canyonSpec.length;
+  const yc = centreY + drawInt(-canyonSpec.centerYJitter, canyonSpec.centerYJitter);
+  const canyonX0 = width - canyonLength;
+  const canyonX1 = width - 1;
+  const canyonY0 = yc - Math.floor((canyonWidth - 1) / 2);
+  const canyonY1 = canyonY0 + canyonWidth - 1;
+  const wallThickness = canyonSpec.wallThickness;
+
+  const setBedrock = (i: number): void => {
+    isBedrockTile[i] = true;
+    objects[i] = 'bedrock';
+    terrain[i] = 'rockFloor';
+  };
+
+  // B. Walls above and below the corridor.
+  for (let x = canyonX0; x <= canyonX1; x++) {
+    for (let y = canyonY0 - wallThickness; y < canyonY0; y++) setBedrock(y * width + x);
+    for (let y = canyonY1 + 1; y <= canyonY1 + wallThickness; y++) setBedrock(y * width + x);
+  }
+  // B. The corridor cuts through the band to x = W - 1.
+  for (let x = canyonX0; x <= canyonX1; x++) {
+    for (let y = canyonY0; y <= canyonY1; y++) {
+      const i = y * width + x;
+      isBedrockTile[i] = false;
+      objects[i] = null;
+      terrain[i] = 'rockFloor';
+    }
+  }
+
+  // C. Two rock protrusions on opposite walls (west / east column halves).
+  const protrusions = canyonSpec.protrusions;
+  const protA = canyonX0 + protrusions.margin;
+  const protB = canyonX1 - protrusions.margin;
+  const protMid = Math.floor((protA + protB) / 2);
+  const firstWall = drawInt(0, 1);
+  for (let k = 0; k < protrusions.count; k++) {
+    const wall = k === 0 ? firstWall : 1 - firstWall;
+    const lo = k === 0 ? protA : protMid + 1;
+    const hi = (k === 0 ? protMid : protB) - protrusions.length + 1;
+    const startX = drawInt(lo, hi);
+    const objectId = protrusions.objects[k] as MapObjectId;
+    for (let dx = 0; dx < protrusions.length; dx++) {
+      for (let dy = 0; dy < protrusions.depth; dy++) {
+        const x = startX + dx;
+        const y = wall === 0 ? canyonY0 + dy : canyonY1 - dy;
+        const i = y * width + x;
+        objects[i] = objectId;
+        terrain[i] = 'rockFloor';
+        if (objectId === 'bedrock') isBedrockTile[i] = true;
+      }
+    }
+  }
+
+  // E. Canyon area C = corridor + approach apron.
+  const apron = canyonSpec.apron;
+  const canyonLeft = canyonX0 - apron;
+  const inCanyon = (x: number, y: number): boolean => x >= canyonLeft && y >= canyonY0 && y <= canyonY1;
+
+  // F. Canyon meta.
+  const mouthTile = yc * width + canyonX0;
+  const entranceTiles: number[] = [];
+  for (let y = canyonY0; y <= canyonY1; y++) entranceTiles.push(y * width + (width - 1));
+  const canyon: CanyonMeta = {
+    entry: 'east',
+    x0: canyonX0,
+    x1: canyonX1,
+    y0: canyonY0,
+    y1: canyonY1,
+    mouthTile,
+    entranceTiles,
+  };
+
+  // ④ Mining slope (MAP-18 B): Chebyshev distance field to the nearest bedrock tile (ARCH-10 style flood fill).
+  const bedrockDist = new Int32Array(n).fill(-1);
+  const distQueue: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (isBedrockTile[i] === true) {
+      bedrockDist[i] = 0;
+      distQueue.push(i);
+    }
+  }
+  for (let head = 0; head < distQueue.length; head++) {
+    const i = distQueue[head] as number;
+    const x = i % width;
+    const y = (i - x) / width;
+    const d = bedrockDist[i] as number;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const j = ny * width + nx;
+        if (bedrockDist[j] === -1) {
+          bedrockDist[j] = d + 1;
+          distQueue.push(j);
+        }
+      }
+    }
+  }
+
+  const slopeWidth = config.slope.width;
+  const slopeTiles: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (objects[i] !== null) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    if (inCanyon(x, y)) continue;
+    if ((bedrockDist[i] as number) <= slopeWidth) slopeTiles.push(i);
+  }
+  for (const i of slopeTiles) {
+    objects[i] = 'rockHill';
+    terrain[i] = 'rockFloor';
+  }
+
+  // Intermittent slope veins: one centre draw per patch from the fixed row-major slope list.
+  const slopeVeinRadius = config.slope.veins.radius;
+  for (let patch = 0; patch < config.slope.veins.count; patch++) {
+    const centre = slopeTiles[drawInt(0, slopeTiles.length - 1)] as number;
+    const ccx = centre % width;
+    const ccy = (centre - ccx) / width;
+    for (const i of slopeTiles) {
+      const x = i % width;
+      const y = (i - x) / width;
+      if (Math.max(Math.abs(x - ccx), Math.abs(y - ccy)) <= slopeVeinRadius) {
+        objects[i] = 'steelVein';
+        terrain[i] = 'rockFloor';
+      }
+    }
+  }
+
+  // Isolated pocket fill: object-free tiles not 4-connected to the map centre become rockHill.
+  const openAfterSlope = new Array<boolean>(n).fill(false);
+  const pocketQueue: number[] = [];
+  const pocketSeed = (i: number): void => {
+    if (objects[i] !== null || openAfterSlope[i] === true) return;
+    openAfterSlope[i] = true;
+    pocketQueue.push(i);
+  };
+  pocketSeed(centreIndex);
+  for (let head = 0; head < pocketQueue.length; head++) {
+    const i = pocketQueue[head] as number;
+    const x = i % width;
+    const y = (i - x) / width;
+    if (y > 0) pocketSeed(i - width);
+    if (x > 0) pocketSeed(i - 1);
+    if (x < width - 1) pocketSeed(i + 1);
+    if (y < height - 1) pocketSeed(i + width);
+  }
+  for (let i = 0; i < n; i++) {
+    if (objects[i] === null && openAfterSlope[i] !== true) {
+      objects[i] = 'rockHill';
+      terrain[i] = 'rockFloor';
+    }
+  }
+
+  // C. The playable plain P = every tile that is not outer rock at the end of step ④ (never changes afterwards).
+  const plain = new Array<boolean>(n).fill(false);
+  let plainCount = 0;
+  const outerRockTiles: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (objects[i] === null) {
+      plain[i] = true;
+      plainCount++;
+    } else {
+      outerRockTiles.push(i);
+    }
+  }
+  // MAP-09: the whole outer rock is ONE feature — buffer it before any later feature is placed.
+  markBuffer(outerRockTiles);
+
+  // ⑤ Shelter hatch (MAP-05): reference (round(centerXRatio * W), floor(H / 2)), x then y.
+  const hatchReferenceX = Math.round(config.hatch.centerXRatio * width);
+  const hatchReferenceY = Math.floor(height / 2);
+  const hatchX = drawInt(hatchReferenceX - config.hatch.centerRadius, hatchReferenceX + config.hatch.centerRadius);
+  const hatchY = drawInt(hatchReferenceY - config.hatch.centerRadius, hatchReferenceY + config.hatch.centerRadius);
   const hatchIndex = hatchY * width + hatchX;
   objects[hatchIndex] = 'shelterHatch';
 
@@ -103,29 +459,6 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
       if (buffer[i] === true) return false;
     }
     return true;
-  };
-
-  /** Mark every in-map tile within Chebyshev `margin` of `tiles`; returns the newly marked indices. */
-  const markBuffer = (tiles: readonly number[]): number[] => {
-    const added: number[] = [];
-    for (const i of tiles) {
-      const x = i % width;
-      const y = (i - x) / width;
-      const y0 = Math.max(0, y - margin);
-      const y1 = Math.min(height - 1, y + margin);
-      const x0 = Math.max(0, x - margin);
-      const x1 = Math.min(width - 1, x + margin);
-      for (let yy = y0; yy <= y1; yy++) {
-        for (let xx = x0; xx <= x1; xx++) {
-          const j = yy * width + xx;
-          if (buffer[j] !== true) {
-            buffer[j] = true;
-            added.push(j);
-          }
-        }
-      }
-    }
-    return added;
   };
 
   const writeTiles = (tiles: readonly number[], objectId: MapObjectId, terrainTo: TerrainId | null): void => {
@@ -214,7 +547,74 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     return tiles;
   };
 
-  // ③ Organic rock hills (MAP-06), zone order inner → middle → outer.
+  // ⑥ Outpost ruin cluster (MAP-19 D) at the fixed canyon-mouth centre, cluster id 0, C exception allowed.
+  const ruinsCfg = config.ruins;
+  const ruinClusterByTile: Record<string, number> = {};
+  const clusterCentres: { readonly x: number; readonly y: number }[] = [];
+  let nextClusterId = 0;
+  const clusterRadius = ruinsCfg.clusterRadius;
+  const piecesCfg = ruinsCfg.piecesPerCluster;
+
+  /** MAP-08 steps 2~3 for one fixed centre; returns the accepted tiles or null after a rollback. */
+  const placeClusterAt = (cx: number, cy: number, allowCanyon: boolean): number[] | null => {
+    const pieceCount = drawInt(piecesCfg.min, piecesCfg.max);
+    const tiles: number[] = [];
+    const marked: number[] = [];
+    let placed = 0;
+
+    for (let piece = 0; piece < pieceCount; piece++) {
+      for (let pieceAttempt = 0; pieceAttempt < ruinsCfg.pieceAttempts; pieceAttempt++) {
+        const pw = drawInt(ruinsCfg.pieceSize.min, ruinsCfg.pieceSize.max);
+        const ph = drawInt(ruinsCfg.pieceSize.min, ruinsCfg.pieceSize.max);
+        const px = cx + drawInt(-clusterRadius, clusterRadius);
+        const py = cy + drawInt(-clusterRadius, clusterRadius);
+
+        const cell: number[] = [];
+        let inMap = true;
+        let insideCanyon = false;
+        for (let y = py; y < py + ph && inMap; y++) {
+          for (let x = px; x < px + pw; x++) {
+            if (x < 0 || y < 0 || x >= width || y >= height) {
+              inMap = false;
+              break;
+            }
+            if (!allowCanyon && inCanyon(x, y)) insideCanyon = true;
+            cell.push(y * width + x);
+          }
+        }
+        if (!inMap || insideCanyon) continue;
+        if (!canPlace(cell)) continue;
+
+        for (const i of cell) objects[i] = 'ruin';
+        for (const i of markBuffer(cell)) marked.push(i);
+        for (const i of cell) tiles.push(i);
+        placed++;
+        break;
+      }
+    }
+
+    if (placed < piecesCfg.min) {
+      // Roll back this cluster attempt (objects + buffer marks).
+      for (const i of tiles) objects[i] = null;
+      for (const i of marked) buffer[i] = false;
+      return null;
+    }
+    return tiles;
+  };
+
+  const outpostCenter = { x: canyonX0 - Math.floor(apron / 2), y: yc };
+  let outpostPlaced = false;
+  for (let attempt = 0; attempt < config.maxPlacementAttempts && !outpostPlaced; attempt++) {
+    const tiles = placeClusterAt(outpostCenter.x, outpostCenter.y, true);
+    if (tiles === null) continue;
+    const id = nextClusterId;
+    nextClusterId++;
+    for (const i of tiles) ruinClusterByTile[String(i)] = id;
+    clusterCentres.push({ x: outpostCenter.x, y: outpostCenter.y });
+    outpostPlaced = true;
+  }
+
+  // ⑦ Organic rock hills (MAP-06), zone order inner → middle → outer; never inside C.
   const placeRockHills = (zone: MapZoneId): void => {
     const spec = config.rockHills[zone];
     const count = drawInt(spec.count.min, spec.count.max);
@@ -243,6 +643,10 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
         for (const i of tiles) {
           const x = i % width;
           const y = (i - x) / width;
+          if (inCanyon(x, y)) {
+            zoneOk = false;
+            break;
+          }
           const tileZone = zoneAt(x, y);
           const ok =
             zone === 'inner'
@@ -268,7 +672,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   placeRockHills('middle');
   placeRockHills('outer');
 
-  // ④ Steel veins (MAP-07).
+  // ⑧ Steel veins (MAP-07), outside the inner zone and C.
   const veinCount = drawInt(config.steelVeins.count.min, config.steelVeins.count.max);
   for (let vein = 0; vein < veinCount; vein++) {
     for (let attempt = 0; attempt < config.maxPlacementAttempts; attempt++) {
@@ -282,13 +686,15 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
 
       const tiles: number[] = [];
       let outsideInner = true;
+      let outsideCanyon = true;
       for (let y = y0; y < y0 + h; y++) {
         for (let x = x0; x < x0 + w; x++) {
           if (dist2(x, y) <= innerRadius2) outsideInner = false;
+          if (inCanyon(x, y)) outsideCanyon = false;
           tiles.push(y * width + x);
         }
       }
-      if (!outsideInner) continue;
+      if (!outsideInner || !outsideCanyon) continue;
       if (!canPlace(tiles)) continue;
 
       writeTiles(tiles, 'steelVein', 'rockFloor');
@@ -296,80 +702,35 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     }
   }
 
-  // ⑤ Ruin clusters (MAP-08), zone order inner → middle → outer.
-  const ruinClusterByTile: Record<string, number> = {};
-  const clusterCentres: { readonly x: number; readonly y: number }[] = [];
-  let nextClusterId = 0;
-  const clusterRadius = config.ruins.clusterRadius;
-  const pieces = config.ruins.piecesPerCluster;
-
+  // ⑨ Zone ruin clusters (MAP-08), zone order inner → middle → outer; never inside C.
   const placeRuinClusters = (zone: MapZoneId): void => {
-    const zoneSpec = config.ruins.clusters[zone];
+    const zoneSpec = ruinsCfg.clusters[zone];
     const count = drawInt(zoneSpec.min, zoneSpec.max);
     const candidates = zoneTiles[zone];
 
     for (let cluster = 0; cluster < count; cluster++) {
-      let accepted = false;
-      for (let attempt = 0; attempt < config.maxPlacementAttempts && !accepted; attempt++) {
+      for (let attempt = 0; attempt < config.maxPlacementAttempts; attempt++) {
         const centre = pickTile(candidates);
         const cx = centre % width;
         const cy = (centre - cx) / width;
 
         let spaced = true;
         for (const other of clusterCentres) {
-          if (Math.max(Math.abs(cx - other.x), Math.abs(cy - other.y)) < config.ruins.clusterSpacing) {
+          if (Math.max(Math.abs(cx - other.x), Math.abs(cy - other.y)) < ruinsCfg.clusterSpacing) {
             spaced = false;
             break;
           }
         }
         if (!spaced) continue;
 
-        const pieceCount = drawInt(pieces.min, pieces.max);
-        const tiles: number[] = [];
-        const marked: number[] = [];
-        let placed = 0;
-
-        for (let piece = 0; piece < pieceCount; piece++) {
-          for (let pieceAttempt = 0; pieceAttempt < config.ruins.pieceAttempts; pieceAttempt++) {
-            const w = drawInt(config.ruins.pieceSize.min, config.ruins.pieceSize.max);
-            const h = drawInt(config.ruins.pieceSize.min, config.ruins.pieceSize.max);
-            const x0 = cx + drawInt(-clusterRadius, clusterRadius);
-            const y0 = cy + drawInt(-clusterRadius, clusterRadius);
-
-            const cell: number[] = [];
-            let inMap = true;
-            for (let y = y0; y < y0 + h && inMap; y++) {
-              for (let x = x0; x < x0 + w; x++) {
-                if (x < 0 || y < 0 || x >= width || y >= height) {
-                  inMap = false;
-                  break;
-                }
-                cell.push(y * width + x);
-              }
-            }
-            if (!inMap) continue;
-            if (!canPlace(cell)) continue;
-
-            for (const i of cell) objects[i] = 'ruin';
-            for (const i of markBuffer(cell)) marked.push(i);
-            for (const i of cell) tiles.push(i);
-            placed++;
-            break;
-          }
-        }
-
-        if (placed < pieces.min) {
-          // Roll back this cluster attempt (objects + buffer marks).
-          for (const i of tiles) objects[i] = null;
-          for (const i of marked) buffer[i] = false;
-          continue;
-        }
+        const tiles = placeClusterAt(cx, cy, false);
+        if (tiles === null) continue;
 
         const id = nextClusterId;
         nextClusterId++;
         for (const i of tiles) ruinClusterByTile[String(i)] = id;
         clusterCentres.push({ x: cx, y: cy });
-        accepted = true;
+        break;
       }
     }
   };
@@ -378,7 +739,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   placeRuinClusters('middle');
   placeRuinClusters('outer');
 
-  // ⑥ Orbital beam nodes (MAP-10), bands near → mid → far.
+  // ⑩ Orbital beam nodes (MAP-10), bands near → mid → far; footprints never inside C.
   const orbitalBeamNodeAnchors: number[] = [];
   const beamNodes = config.orbitalBeamNodes;
   const beamW = beamNodes.size.w;
@@ -395,6 +756,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
         const fy = y + dy;
         if (objects[fy * width + fx] !== null) return false;
         if (inClearing(fx, fy)) return false;
+        if (inCanyon(fx, fy)) return false;
       }
     }
     const d2 = dist2(x, y);
@@ -452,11 +814,11 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     orbitalBeamNodeAnchors.push(chosen);
   }
 
-  // ⑦ Rock-floor spread, Eden growth from hill / vein footprints (MAP-11).
-  const target = Math.round(config.rockFloor.targetRatio * n);
+  // ⑪ Rock-floor spread, Eden growth from hill / vein / canyon footprints (MAP-11); only P tiles count.
+  const target = Math.round(config.rockFloor.targetRatio * plainCount);
   let rockFloorCount = 0;
   for (let i = 0; i < n; i++) {
-    if (terrain[i] === 'rockFloor') rockFloorCount++;
+    if (plain[i] === true && terrain[i] === 'rockFloor') rockFloorCount++;
   }
 
   const frontier: number[] = [];
@@ -508,7 +870,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     if (y < height - 1) pushFrontier(tile + width);
   }
 
-  // ⑧ Vegetation (MAP-12).
+  // ⑫ Vegetation (MAP-12); the forest centres include the outpost centre.
   const forestRadius2 = config.ruins.forestRadius ** 2;
   for (let i = 0; i < n; i++) {
     if (terrain[i] !== 'soil' || objects[i] !== null) continue;
@@ -534,7 +896,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     }
   }
 
-  // ⑨ Pre-rolled ruin parts (MAP-08).
+  // ⑬ Pre-rolled ruin parts (MAP-08), every ruin tile row-major (outpost ruins included).
   const ruinParts: Record<string, number> = {};
   for (let i = 0; i < n; i++) {
     if (objects[i] !== 'ruin') continue;
@@ -545,6 +907,8 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   const map: MapState = {
     width,
     height,
+    layout: 'mountainEast',
+    canyon,
     terrain,
     objects,
     structures: {

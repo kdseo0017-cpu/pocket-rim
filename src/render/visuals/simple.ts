@@ -69,6 +69,7 @@ const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   tree: block(OBJECT_SIMPLE_COLOURS.tree),
   berryBush: block(OBJECT_SIMPLE_COLOURS.berryBush),
   shelterHatch: simpleShelterHatch,
+  bedrock: block(OBJECT_SIMPLE_COLOURS.bedrock),
 };
 
 function simpleShelterHatch(env: DrawEnv, x: number, y: number): void {

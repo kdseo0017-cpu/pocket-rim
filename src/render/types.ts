@@ -640,6 +640,8 @@ export type TileDrawer = (env: DrawEnv, x: number, y: number) => void;
 /**
  * MAP-03 natural objects drawn per tile (layer 4). The 2x2 orbital beam node (MAP-10) is the one multi-tile object: it
  * is drawn once per footprint through `VisualRegistry.orbitalBeamNode` (MAP-16), never per tile.
+ * PR-W3-0: includes `bedrock` (outer band, canyon walls, east protrusion — MAP-18 / MAP-19), drawn per tile through
+ * `VisualRegistry.objects.bedrock` like every other tile object (with the object shadow, no id checks — ARCH-18).
  */
 export type TileObjectId = Exclude<MapObjectId, 'orbitalBeamNode'>;
 export const TILE_OBJECT_IDS: readonly TileObjectId[] = MAP_OBJECT_IDS.filter(

@@ -128,7 +128,9 @@ export type IconId =
   | 'jump'
   /** W2-6 (AI-37) start screen: [다시 뽑기] and the unlocked state of the colonist-card lock toggle. */
   | 'reroll'
-  | 'unlock';
+  | 'unlock'
+  /** PR-W3-0 (MAP-03 / OQ-316 ⑧) indestructible outer bedrock: catalog key for tile info / map legend (ARCH-17). */
+  | 'bedrock';
 
 /**
  * One SVG icon: path data for a 24x24 viewBox. Rendered as

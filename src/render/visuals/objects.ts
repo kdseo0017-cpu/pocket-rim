@@ -714,6 +714,207 @@ function drawGroundItem(env: DrawEnv, x: number, y: number, itemKind: ItemKindId
 }
 
 // ---------------------------------------------------------------------------
+// PR-W3-0 outer bedrock (MAP-03 / MAP-18)
+// ---------------------------------------------------------------------------
+
+function tileHash(gx: number, gy: number, salt = 0): number {
+  let h = (Math.imul(gx | 0, 374761393) + Math.imul(gy | 0, 668265263) + Math.imul(salt | 0, 2147483647)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
+const BEDROCK_STRIPE_MIN_PX = 16;
+const BEDROCK_FAULT_MIN_PX = 14;
+const BEDROCK_MINERAL_MIN_PX = 20;
+
+/** Clamp v into [lo, hi] so jittered vertices stay strictly inside the tile box. */
+function bedrockClamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/**
+ * PR-W3-0 outer bedrock: flat-topped, dark, cold basalt mass filling the tile (Antigravity pre-reviewed basalt,
+ * outer straight-bevel organic correction). Light from the top-left: pale top platform + light ridge face, dark cliff
+ * side along the bottom / right. No outline, no shadow of its own. All variation comes from tileHash(x, y, salt).
+ */
+function drawBedrock(env: DrawEnv, x: number, y: number): void {
+  const { sx, sy, s } = frame(env, x, y);
+  const ctx = env.ctx;
+  const h0 = tileHash(x, y, 0);
+  const h1 = tileHash(x, y, 1);
+  const h2 = tileHash(x, y, 2);
+  const h3 = tileHash(x, y, 3);
+  const h4 = tileHash(x, y, 4);
+  const h5 = tileHash(x, y, 5);
+  const px = (fx: number): number => bedrockClamp(sx + fx * s, sx, sx + s);
+  const py = (fy: number): number => bedrockClamp(sy + fy * s, sy, sy + s);
+  const j = (h: number, amt: number): number => (h - 0.5) * amt;
+
+  // Base fill: whole tile top platform.
+  ctx.fillStyle = PALETTE.bedrockTop;
+  ctx.fillRect(sx, sy, s, s);
+
+  // Organic polygonal basalt ridge / step on the upper-left.
+  const rj0 = j(h0, 0.07);
+  const rj1 = j(h1, 0.06);
+  const rj2 = j(h2, 0.06);
+  ctx.fillStyle = PALETTE.bedrockRidge;
+  ctx.beginPath();
+  ctx.moveTo(px(0.02), py(0.1 + rj0 * 0.5));
+  ctx.lineTo(px(0.3 + rj0), py(0.04));
+  ctx.lineTo(px(0.58 + rj1), py(0.1));
+  ctx.lineTo(px(0.66 + rj1), py(0.3));
+  ctx.lineTo(px(0.44 + rj2), py(0.46));
+  ctx.lineTo(px(0.08 + rj2 * 0.5), py(0.4));
+  ctx.closePath();
+  ctx.fill();
+
+  // Light face on the ridge (top-left light).
+  ctx.fillStyle = PALETTE.bedrockHi;
+  ctx.beginPath();
+  ctx.moveTo(px(0.1), py(0.12));
+  ctx.lineTo(px(0.3 + rj0 * 0.5), py(0.07));
+  ctx.lineTo(px(0.52 + rj1 * 0.5), py(0.12));
+  ctx.lineTo(px(0.56), py(0.22));
+  ctx.lineTo(px(0.14), py(0.24));
+  ctx.closePath();
+  ctx.fill();
+
+  // Pale crest highlight on the ridge peak.
+  ctx.fillStyle = PALETTE.bedrockRidgePeak;
+  ctx.beginPath();
+  ctx.moveTo(px(0.22), py(0.08));
+  ctx.lineTo(px(0.34 + rj0 * 0.3), py(0.06));
+  ctx.lineTo(px(0.3), py(0.14));
+  ctx.lineTo(px(0.2), py(0.13));
+  ctx.closePath();
+  ctx.fill();
+
+  // Stepped rock ledges across the top platform.
+  ctx.fillStyle = PALETTE.bedrockTopAlt;
+  ctx.beginPath();
+  ctx.moveTo(px(0.55), py(0.3));
+  ctx.lineTo(px(0.9 + rj1 * 0.5), py(0.28));
+  ctx.lineTo(px(0.92), py(0.38));
+  ctx.lineTo(px(0.58), py(0.4));
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = PALETTE.bedrockTopDeep;
+  ctx.beginPath();
+  ctx.moveTo(px(0.3), py(0.44));
+  ctx.lineTo(px(0.92 + rj2 * 0.5), py(0.4));
+  ctx.lineTo(px(0.95), py(0.52));
+  ctx.lineTo(px(0.34), py(0.56));
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = PALETTE.bedrockRidge;
+  ctx.beginPath();
+  ctx.moveTo(px(0.12), py(0.55));
+  ctx.lineTo(px(0.8 + rj0 * 0.5), py(0.52));
+  ctx.lineTo(px(0.82), py(0.63));
+  ctx.lineTo(px(0.14), py(0.66));
+  ctx.closePath();
+  ctx.fill();
+
+  // Dark cliff side along the bottom (jittered top edge, not a straight bevel).
+  const cj0 = j(h2, 0.06);
+  const cj1 = j(h3, 0.06);
+  ctx.fillStyle = PALETTE.bedrockSide;
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(0.68 + cj0));
+  ctx.lineTo(px(1), py(0.64 + cj1));
+  ctx.lineTo(px(1), py(1));
+  ctx.lineTo(px(0), py(1));
+  ctx.closePath();
+  ctx.fill();
+
+  // Darker cliff face along the right edge.
+  const ej = j(h1, 0.05);
+  ctx.fillStyle = PALETTE.bedrockSideEast;
+  ctx.beginPath();
+  ctx.moveTo(px(0.8 + ej), py(0.34));
+  ctx.lineTo(px(1), py(0.3));
+  ctx.lineTo(px(1), py(1));
+  ctx.lineTo(px(0.8 + ej), py(1));
+  ctx.closePath();
+  ctx.fill();
+
+  // Lowest cold band.
+  const dj = j(h0, 0.04);
+  ctx.fillStyle = PALETTE.bedrockSideDeep;
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(0.88 + dj));
+  ctx.lineTo(px(1), py(0.86 + dj));
+  ctx.lineTo(px(1), py(1));
+  ctx.lineTo(px(0), py(1));
+  ctx.closePath();
+  ctx.fill();
+
+  // Vertical basalt column stripes on the cliff side.
+  if (s >= BEDROCK_STRIPE_MIN_PX) {
+    const stripeCount = 2 + Math.floor(h2 * 2);
+    const stripeW = Math.max(1, s * 0.035);
+    ctx.fillStyle = PALETTE.bedrockSideDeep;
+    for (let i = 0; i < stripeCount; i++) {
+      const f = h3 + i * 0.37 + i * i * 0.11;
+      const frac = f - Math.floor(f);
+      const fx = 0.1 + 0.78 * frac;
+      const rx = bedrockClamp(sx + fx * s, sx, sx + s - stripeW);
+      const rw = Math.min(stripeW, sx + s - rx);
+      const sf = h4 + i * 0.13;
+      const sfrac = sf - Math.floor(sf);
+      const ry = py(0.7 + j(sfrac, 0.03));
+      const rBottom = sy + s;
+      ctx.fillRect(rx, ry, rw, Math.max(0, rBottom - ry));
+    }
+  }
+
+  // One deterministic fault crack with a highlight edge.
+  if (s >= BEDROCK_FAULT_MIN_PX) {
+    const fx0 = 0.32 + j(h4, 0.12);
+    const fx1 = 0.46 + j(h5, 0.12);
+    const fx2 = 0.58 + j(h0, 0.12);
+    ctx.strokeStyle = PALETTE.bedrockFault;
+    ctx.lineWidth = Math.max(1, s * 0.035);
+    ctx.beginPath();
+    ctx.moveTo(px(fx0), py(0.14));
+    ctx.lineTo(px(fx1), py(0.45));
+    ctx.lineTo(px(fx2), py(0.86));
+    ctx.stroke();
+    const shift = Math.max(1, s * 0.02);
+    const hx = (fx: number): number => bedrockClamp(sx + fx * s - shift, sx, sx + s);
+    ctx.strokeStyle = PALETTE.bedrockFaultHi;
+    ctx.lineWidth = Math.max(1, s * 0.014);
+    ctx.beginPath();
+    ctx.moveTo(hx(fx0), py(0.14));
+    ctx.lineTo(hx(fx1), py(0.45));
+    ctx.lineTo(hx(fx2), py(0.86));
+    ctx.stroke();
+  }
+
+  // Tiny mineral flecks on the top platform.
+  if (s >= BEDROCK_MINERAL_MIN_PX) {
+    const fleckCount = 1 + Math.floor(h5 * 3);
+    for (let i = 0; i < fleckCount; i++) {
+      const ff = h4 + i * 0.43 + i * i * 0.07;
+      const gf = h5 + i * 0.61;
+      const ffrac = ff - Math.floor(ff);
+      const gfrac = gf - Math.floor(gf);
+      const r = Math.max(s * 0.022, 0.7);
+      const mxx = bedrockClamp(sx + (0.15 + 0.7 * ffrac) * s, sx + r, sx + s - r);
+      const myy = bedrockClamp(sy + (0.12 + 0.4 * gfrac) * s, sy + r, sy + s - r);
+      ctx.fillStyle = i % 2 === 0 ? PALETTE.bedrockRidgePeak : PALETTE.bedrockFaultHi;
+      ctx.beginPath();
+      ctx.arc(mxx, myy, Math.min(r, s * 0.035), 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Layer 3 object shadow (unchanged contract)
 // ---------------------------------------------------------------------------
 
@@ -734,6 +935,7 @@ export const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   tree: drawTree,
   berryBush: drawBerryBush,
   shelterHatch: drawShelterHatch,
+  bedrock: drawBedrock,
 };
 
 export const orbitalBeamNode: FootprintDrawer = drawOrbitalBeamNode;

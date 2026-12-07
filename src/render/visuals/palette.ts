@@ -70,6 +70,22 @@ export const PALETTE = {
   /** Simple LOD colours of B-04b / B-04c (the others reuse their detailed tokens). */
   steelVeinSimple: '#6D7B87',
   ruinSimple: '#8F897E',
+  /**
+   * Antigravity pre-reviewed basalt palette (PR-W3-0 stage 2): indestructible host rock, darker and colder than the
+   * mineable rock hill so the band, the canyon walls and the east protrusion read as "cannot be mined".
+   */
+  bedrockTop: '#3A3F42',
+  bedrockSide: '#25292B',
+  bedrockHi: '#586064',
+  bedrockSimple: '#353A3D',
+  bedrockTopAlt: '#353A3D',
+  bedrockTopDeep: '#2E3336',
+  bedrockRidge: '#464D51',
+  bedrockRidgePeak: '#677075',
+  bedrockSideEast: '#2B3033',
+  bedrockSideDeep: '#1C1F21',
+  bedrockFault: '#202426',
+  bedrockFaultHi: '#4D5559',
 
   // ---------------------------------------------------------------------------------------------------------------
   // v4.0 — landmarks: 1x1 shelter hatch (B-04h) and 2x2 orbital beam node (B-04i)
@@ -360,6 +376,7 @@ export const OBJECT_SIMPLE_COLOURS: Readonly<Record<TileObjectId, string>> = {
   tree: PALETTE.treeCanopy,
   berryBush: PALETTE.berryRed,
   shelterHatch: PALETTE.hatchTop,
+  bedrock: PALETTE.bedrockSimple,
 };
 
 /** B-04f / B-04g Simple LOD colour of a ripe crop marker. */

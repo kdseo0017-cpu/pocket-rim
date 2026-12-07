@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { BENCH_CONFIG } from '../../data/benchConfig';
 import type { ColonistProfile } from '../ai/types';
 import { getOrbitalBeamNodeFootprints } from '../map';
 import { createRngStreams } from '../rng';
 import {
+  createWorld,
   decodeRle,
   deserializeSave,
   migrateSave,
@@ -39,7 +41,11 @@ import {
   v7WorldOracle,
   v8World,
   v8WorldOracle,
+  v10WorldOracle,
+  v9World,
   v9WorldOracle,
+  w4Base,
+  withV10Defaults,
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 /**
@@ -79,6 +85,16 @@ import WEEK2_3_V7_SAVE from './fixtures/week2_3-v7-save.json';
  * table / plannedUnits. Keep it byte-for-byte; never regenerate it with current code.
  */
 import WEEK2_4PRE_V8_SAVE from './fixtures/week2_4pre-v8-save.json';
+/**
+ * A real week-3-pre v9 save (PR-W3-0 regression, WLD-95): `JSON.stringify(serializeWorld(w))` written by the code of main
+ * at merge commit 3e3fc97 (schema v9, 160x120 flat map) for `createWorld(20261207)` driven headlessly like a player:
+ * +300 wood +300 stone +60 steel; a 5x5 wall ring with a door east of the hatch (77, 56), floor + roof inside, a bed
+ * and a lamp, a 6-tile stockpile and a 9-tile rice field; completed walls near the west edge (3~5, 56) and near the east
+ * edge (152~154, 53) and a floor at (156~157, 57) — tiles a canyon map covers with the bedrock band / the canyon; then 8
+ * trees designated for chopping and 4 more walls. Saved at tick 9,377 with c1 / c3 delivering and c2 sowing (4
+ * blueprints, 8 designations, 6 ground stacks). No map.layout / map.canyon. Keep it byte-for-byte; never regenerate it.
+ */
+import WEEK3PRE_V9_SAVE from './fixtures/week3pre-v9-save.json';
 import WEEK1_V1_SAVE from './fixtures/week1-v1-save.json';
 import WEEK1_5_V2_SAVE from './fixtures/week1_5-v2-save.json';
 import WEEK1_5_V3_SAVE from './fixtures/week1_5-v3-save.json';
@@ -105,7 +121,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week21V5Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world)))));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world))))));
     expect(save.world.storage.preservedMeal).toBeUndefined();
     for (const id of save.world.colonistIds) expect(save.world.needsById[id]).toEqual(FRESH_NEEDS);
     expect(save.world.rng.food).toEqual(createRngStreams(20261204).food);
@@ -138,7 +154,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.jobById.c3).toEqual({ ...refuel, source: { kind: 'storage' } });
     const deliver = Object.values(save.world.jobById).find((j) => j?.kind === 'deliver');
     expect(deliver).toMatchObject({ source: { kind: 'storage' } });
-    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5)))));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5))))));
 
     const keptNeeds = { hunger: 42, rest: 7, recreation: 3, wellFedUntilTick: null, lastMealStartTick: 12 };
     const present = migrateSave({
@@ -188,7 +204,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week22V6Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(raw.world))));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(raw.world)))));
     expect(save.world.schedulePresetById).toEqual({});
     for (const id of save.world.colonistIds) {
       expect(save.world.skillTalentsById[id]).toEqual(NONE_TALENTS);
@@ -237,7 +253,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.jobById.c2).toEqual({ ...sleep, emergency: false });
     // 2단계 보정: the chain continues to v9, which adds the WLD-113 eat-job fields (table null, 1 planned unit — WLD-89).
     expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false, table: null, plannedUnits: 1 });
-    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6))));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6)))));
 
     const passion = { ...NONE_TALENTS, plants: 'passion' };
     const profile: ColonistProfile = { bucketId: 'cookPlant', occupationKey: 'baker', age: 30, flawTraitId: null };
@@ -310,7 +326,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week23V7Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(raw.world)));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(raw.world))));
     expect(save.world.map.orbitalBeamNodeAnchors).toEqual(legacy);
     expect(LEGACY_V7_NODE_LIST_KEY in save.world.map).toBe(false);
     // Only the stored tiles change: the RLE runs are kept and no neighbour becomes a node (nothing widened).
@@ -366,7 +382,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
       anchors.length * size.w * size.h,
     );
     const save = migrateSave({ schemaVersion: 7, world: v7 });
-    expect(json(save.world)).toEqual(v9WorldOracle(v8WorldOracle(v7)));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7))));
     expect(save.world.map.objects.runs).toEqual((v7MapRecord.objects as JsonRecord).runs);
     expect(json(save)).toEqual(json(serializeWorld(base)));
     const loaded = deserializeSave({ schemaVersion: 7, world: v7 }, cfg);
@@ -416,7 +432,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week24V8Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v9WorldOracle(raw.world));
+    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(raw.world)));
     expect(save.world.research).toEqual(FRESH_RESEARCH);
     for (const id of save.world.colonistIds) expect(save.world.moodById[id]).toEqual(FRESH_MOOD);
     expect(save.world.jobById.c2).toMatchObject({ kind: 'eat', stage: 'travel', table: null, plannedUnits: 1 });
@@ -513,6 +529,190 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
       for (const job of Object.values(save.world.jobById)) {
         if (job?.kind === 'eat') expect([job.table, job.plannedUnits], name).toEqual([null, 1]);
       }
+      expect(JSON.stringify(save).length, name).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    }
+  });
+});
+
+
+describe('WLD-95 save v10 (PR-W3-0 canyon map layout meta)', () => {
+  type RawSave = { schemaVersion: number; world: JsonRecord & { map: JsonRecord } };
+  const week3preV9Save = (): RawSave => jsonRecord<RawSave>(WEEK3PRE_V9_SAVE);
+  /** Saved map fields a v9 -> v10 migration must keep byte-for-byte (no canyon / bedrock is generated). */
+  const KEPT_MAP_KEYS = [
+    'width',
+    'height',
+    'terrain',
+    'objects',
+    'structures',
+    'buildingsById',
+    'nextBuildingSeq',
+    'zonesById',
+    'blueprints',
+    'designations',
+    'ruinParts',
+    'ruinClusterByTile',
+    'hatchIndex',
+    'orbitalBeamNodeAnchors',
+  ] as const;
+  const tileKey = (width: number, x: number, y: number): string => String(y * width + x);
+
+  it('WLD-95 a real v9 save migrates to v10 losslessly (layout legacy, canyon null; terrain / objects / structures / buildings / hatch / nodes unchanged)', () => {
+    const raw = week3preV9Save();
+    // The fixture really is a v9 save of main 3e3fc97 with structures where a canyon map has bedrock / the canyon.
+    expect(raw.schemaVersion).toBe(9);
+    expect([raw.world.map.width, raw.world.map.height]).toEqual([160, 120]);
+    expect(raw.world.seed).toBe(20261207);
+    expect(raw.world.tick).toBe(9377);
+    expect('layout' in raw.world.map || 'canyon' in raw.world.map).toBe(false);
+    const building = (raw.world.map.structures as { building: Record<string, string> }).building;
+    const width = raw.world.map.width as number;
+    for (const [x, y] of [[3, 56], [5, 56], [152, 53], [154, 53]] as const) expect(building[tileKey(width, x, y)]).toBe('wall');
+    const rawJobs = raw.world.jobById as Record<string, JsonRecord | null>;
+    expect(Object.values(rawJobs).map((j) => j?.kind)).toEqual(['deliver', 'sow', 'deliver']);
+    expect(JSON.stringify(raw).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+
+    const save = migrateSave(raw);
+    expect(raw).toEqual(week3preV9Save()); // input not mutated
+    expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(json(save.world)).toEqual(v10WorldOracle(raw.world));
+    expect(save.world.map.layout).toBe('legacy');
+    expect(save.world.map.canyon).toBeNull();
+    const map = json(save.world.map) as unknown as JsonRecord;
+    for (const key of KEPT_MAP_KEYS) expect(map[key], key).toEqual(raw.world.map[key]);
+    const n = (raw.world.map.width as number) * (raw.world.map.height as number);
+    expect(decodeRle(save.world.map.objects, n)).not.toContain('bedrock');
+    expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+  });
+
+  it('WLD-83/95 round-trip and same progress after migration (the near-edge walls stay, work continues)', () => {
+    const w = deserializeSave(week3preV9Save(), cfg);
+    expect([w.map.layout, w.map.canyon]).toEqual(['legacy', null]);
+    expect(w.colonistIds.every((id) => w.jobById[id] !== null)).toBe(true);
+    const again = deserializeSave(json(serializeWorld(w)), cfg);
+    expect(again).toEqual(w);
+    const commands = [{ type: 'debugAddResource', resource: 'stone', amount: 50 }] as const;
+    const a = run(w, 600, commands);
+    const b = run(again, 600, commands);
+    expect(b.world).toEqual(a.world);
+    expect(b.events).toEqual(a.events);
+    for (const [x, y] of [[3, 56], [4, 56], [5, 56], [152, 53], [153, 53], [154, 53]] as const) {
+      expect(a.world.map.structures.building[y * a.world.map.width + x], `${x},${y}`).toBe('wall');
+    }
+    expect([a.world.map.layout, a.world.map.canyon]).toEqual(['legacy', null]);
+    expect(a.world.map.objects).not.toContain('bedrock');
+    expectReservationInvariant(a.world);
+  });
+
+  it('WLD-95 v9 -> v10 fills only layout / canyon (fillSaveDefaults); present values are kept; map functions never read the layout', () => {
+    const base = run(W0, 3, [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0)] }]).world;
+    const v9 = v9World(base);
+    expect('layout' in v9.map || 'canyon' in v9.map).toBe(false);
+    const save = migrateSave({ schemaVersion: 9, world: v9 });
+    expect(json(save.world)).toEqual(v10WorldOracle(v9));
+    expect(deserializeSave({ schemaVersion: 9, world: v9 }, cfg)).toEqual(withV10Defaults(base));
+    // A v9 world that already carries the meta keeps it (a present value, null included, is never overwritten).
+    const present = { ...v9, map: { ...v9.map, layout: base.map.layout, canyon: json(base.map.canyon) } };
+    expect(json(migrateSave({ schemaVersion: 9, world: present }))).toEqual(json(serializeWorld(base)));
+    // MAP-01 / WLD-95: the same commands give the same progress on the canyon world and on its legacy-labelled copy.
+    const commands = [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(4, 0), at(5, 0)] }] as const;
+    const a = run(base, 300, commands);
+    const b = run(withV10Defaults(base), 300, commands);
+    expect(b.world).toEqual(withV10Defaults(a.world));
+    expect(b.events).toEqual(a.events);
+  });
+
+  it('WLD-95 rejects a bad layout / canyon pair or out-of-grid canyon meta', () => {
+    const v10 = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(W0).world);
+    const width = v10.map.width as number;
+    const height = v10.map.height as number;
+    const n = width * height;
+    const x0 = width - cfg.map.canyon.length;
+    const y0 = Math.floor(height / 2) - 5;
+    const y1 = y0 + cfg.map.canyon.width - 1;
+    const meta = {
+      entry: 'east',
+      x0,
+      x1: width - 1,
+      y0,
+      y1,
+      mouthTile: (y0 + 5) * width + x0,
+      entranceTiles: Array.from({ length: y1 - y0 + 1 }, (_, k) => (y0 + k) * width + width - 1),
+    };
+    const withMeta = (layout: unknown, canyon: unknown): JsonRecord => ({ ...v10, map: { ...v10.map, layout, canyon } });
+    // Both valid pairs load and keep their values.
+    for (const [layout, canyon] of [['legacy', null], ['mountainEast', meta]] as const) {
+      const loaded = migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world: withMeta(layout, canyon) }).world.map;
+      expect([loaded.layout, json(loaded.canyon)]).toEqual([layout, canyon]);
+    }
+    const { layout: _l, ...noLayout } = v10.map;
+    const bad: readonly JsonRecord[] = [
+      { ...v10, map: noLayout },
+      withMeta('plain', null),
+      withMeta(null, null),
+      withMeta(3, null),
+      withMeta('legacy', meta),
+      withMeta('mountainEast', null),
+      withMeta('mountainEast', []),
+      withMeta('mountainEast', 'east'),
+      withMeta('mountainEast', { ...meta, entry: 'west' }),
+      withMeta('mountainEast', { ...meta, x0: -1 }),
+      withMeta('mountainEast', { ...meta, x1: width }),
+      withMeta('mountainEast', { ...meta, x0: 10, x1: 5 }),
+      withMeta('mountainEast', { ...meta, y0: 1.5 }),
+      withMeta('mountainEast', { ...meta, y1: height }),
+      withMeta('mountainEast', { ...meta, y0: y1, y1: y0 }),
+      withMeta('mountainEast', { ...meta, mouthTile: n }),
+      withMeta('mountainEast', { ...meta, mouthTile: -1 }),
+      withMeta('mountainEast', { ...meta, mouthTile: '5' }),
+      withMeta('mountainEast', { ...meta, entranceTiles: null }),
+      withMeta('mountainEast', { ...meta, entranceTiles: {} }),
+      withMeta('mountainEast', { ...meta, entranceTiles: [n] }),
+      withMeta('mountainEast', { ...meta, entranceTiles: [0.5] }),
+    ];
+    for (const world of bad) {
+      const label = JSON.stringify({ layout: (world.map as JsonRecord).layout, canyon: (world.map as JsonRecord).canyon }).slice(0, 120);
+      expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }), label).toThrow('invalidSave');
+      expect(() => deserializeSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }, cfg), label).toThrow('invalidSave');
+    }
+    // A v9 save carrying a present bad value keeps it through the fill and is rejected after the chain.
+    const { layout: _l9, canyon: _c9, ...v9Map } = v10.map;
+    expect(() => migrateSave({ schemaVersion: 9, world: { ...v10, map: { ...v9Map, layout: 'legacy', canyon: meta } } })).toThrow('invalidSave');
+    expect(() => migrateSave({ schemaVersion: 9, world: { ...v10, map: { ...v9Map, layout: 'mountainEast' } } })).toThrow('invalidSave');
+  });
+
+  it('WLD-81/95 PR-W3-0 worst base on the canyon map <= 200KB (W2-4 worst rebuilt on the canyon map, new canyon maps of the 7 bench seeds)', () => {
+    const w = w4Base();
+    expect(w.map.layout).toBe('mountainEast');
+    expect(w.map.canyon).not.toBeNull();
+    const text = JSON.stringify(serializeWorld(w));
+    expect(/^[\x20-\x7e]*$/.test(text)).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    expect(deserializeSave(JSON.parse(text), cfg)).toEqual(w);
+    for (const seed of BENCH_CONFIG.seeds) {
+      const fresh = createWorld(seed, cfg);
+      expect(fresh.map.layout, `seed ${seed}`).toBe('mountainEast');
+      expect(JSON.stringify(serializeWorld(fresh)).length, `seed ${seed}`).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
+    }
+  });
+
+  it('WLD-95 size table: every historical save (v1 ~ v9 fixtures) migrates to v10 as a legacy map without bedrock and stays within 200KB', () => {
+    const fixtures: readonly [string, unknown][] = [
+      ['week1-v1', WEEK1_V1_SAVE],
+      ['week1_5-v2', WEEK1_5_V2_SAVE],
+      ['week1_5-v3', WEEK1_5_V3_SAVE],
+      ['week2_0-v4', WEEK2_0_V4_SAVE],
+      ['week2_1-v5', WEEK2_1_V5_SAVE],
+      ['week2_2-v6', WEEK2_2_V6_SAVE],
+      ['week2_3-v7', WEEK2_3_V7_SAVE],
+      ['week2_4pre-v8', WEEK2_4PRE_V8_SAVE],
+      ['week3pre-v9', WEEK3PRE_V9_SAVE],
+    ];
+    for (const [name, fixture] of fixtures) {
+      const save = migrateSave(json(fixture));
+      expect(save.schemaVersion, name).toBe(CURRENT_SCHEMA_VERSION);
+      expect([save.world.map.layout, save.world.map.canyon], name).toEqual(['legacy', null]);
+      expect(decodeRle(save.world.map.objects, save.world.map.width * save.world.map.height), name).not.toContain('bedrock');
       expect(JSON.stringify(save).length, name).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
     }
   });

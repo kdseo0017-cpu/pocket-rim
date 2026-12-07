@@ -29,6 +29,9 @@ export const TERRAIN_IDS: readonly TerrainId[] = ['soil', 'rockFloor'];
 /**
  * MAP-03. Properties live in `MapConfig.objects` (ARCH-18). `orbitalBeamNode` is the only multi-tile object: every tile
  * of its 2x2 footprint holds the id (MAP-10); position / size come from `MapState.orbitalBeamNodeAnchors` (MAP-16).
+ * PR-W3-0: `bedrock` = the indestructible outer rock (MAP-18 band, MAP-19 canyon walls / east protrusion), always on
+ * `rockFloor`, `passable: false` / `harvest: null` — every rule (no passage, no designation, naturalObject for
+ * blueprints, impassable for zones, room boundary, save RLE value) follows from those properties, never from the id.
  */
 export type MapObjectId =
   | 'rockHill'
@@ -37,7 +40,8 @@ export type MapObjectId =
   | 'tree'
   | 'berryBush'
   | 'orbitalBeamNode'
-  | 'shelterHatch';
+  | 'shelterHatch'
+  | 'bedrock';
 export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
   'rockHill',
   'steelVein',
@@ -46,6 +50,7 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
   'berryBush',
   'orbitalBeamNode',
   'shelterHatch',
+  'bedrock',
 ];
 
 /** MAP-20. Properties live in `BuildConfig.structures` (ARCH-18). `wire` = outdoor power wire (MAP-55). */

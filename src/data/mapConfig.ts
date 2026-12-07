@@ -24,6 +24,16 @@ import type { MapConfig } from '../sim/map/types';
  *   spacing / forest, orbital beam node bands, per-zone vegetation, hatch radii, attempts
  * - harvest work / yields. Ruin steel per work must exceed vein steel per work (GDD §1).
  * - W2-2 berry bush [채집] (forage) work 100; its yield is FoodConfig.forage (wild berries, the bush stays, FOOD-20).
+ *
+ * PR-W3-0 (OQ-316 + director 2026-12-07 /grill-me, map.md MAP-18 / MAP-19) — every new game is the 160x120
+ * `mountain x east` canyon map:
+ * - director [F]: bedrock band thickness 7~20, slope width 3, canyon centre jitter +-6 (y = 60 +- 6), 2 protrusions,
+ *   hatch x ratio 0.41 (x = 66), `bedrock` passable false / harvest null; 1B correction (1A review 2026-12-07):
+ *   protrusion objects asymmetric 1+1 = west (base side) mineable rockHill / east (outer side) indestructible bedrock
+ * - director [T]: canyon width 11 (9~13), length 38 (36~40); far orbital beam node band 40~50 (was 44~56)
+ * - [T] Claude proposal (1A interpretation, confirmed in the 1A review; values tuned after the 10-seed tests and an
+ *   in-game look): noise 24 / 3 / 2 / 0.5, warp 32 / 2 / 10, corner radius 28, slope veins 8 x radius 1,
+ *   canyon walls 8, protrusion 5 x 3 with end margin 6, apron 6
  */
 export const MAP_CONFIG: MapConfig = {
   width: 160,
@@ -31,6 +41,7 @@ export const MAP_CONFIG: MapConfig = {
   minPassageWidth: 3,
   maxPlacementAttempts: 200,
   hatch: {
+    centerXRatio: 0.41,
     centerRadius: 4,
     clearRadius: 6,
   },
@@ -68,7 +79,7 @@ export const MAP_CONFIG: MapConfig = {
     bands: [
       { min: 16, max: 24 },
       { min: 28, max: 34 },
-      { min: 44, max: 56 },
+      { min: 40, max: 50 },
     ],
   },
   rockFloor: {
@@ -80,6 +91,30 @@ export const MAP_CONFIG: MapConfig = {
     middle: { treeChance: 0.08, berryChance: 0.01 },
     outer: { treeChance: 0.06, berryChance: 0.01 },
   },
+  bedrock: {
+    thickness: { min: 7, max: 20 },
+    cornerRadius: 28,
+    noise: { cellSize: 24, octaves: 3, lacunarity: 2, gain: 0.5 },
+    warp: { cellSize: 32, octaves: 2, strength: 10 },
+  },
+  slope: {
+    width: 3,
+    veins: { count: 8, radius: 1 },
+  },
+  canyon: {
+    width: 11,
+    length: 38,
+    centerYJitter: 6,
+    wallThickness: 8,
+    protrusions: {
+      count: 2,
+      length: 5,
+      depth: 3,
+      margin: 6,
+      objects: ['rockHill', 'bedrock'],
+    },
+    apron: 6,
+  },
   objects: {
     rockHill: { passable: false, harvest: { designation: 'mine', workTicks: 250, yield: { stone: 20 } } },
     steelVein: { passable: false, harvest: { designation: 'mine', workTicks: 300, yield: { steel: 20 } } },
@@ -88,6 +123,7 @@ export const MAP_CONFIG: MapConfig = {
     berryBush: { passable: true, harvest: { designation: 'forage', workTicks: 100, yield: {} } },
     orbitalBeamNode: { passable: true, harvest: null },
     shelterHatch: { passable: true, harvest: null },
+    bedrock: { passable: false, harvest: null },
   },
   rooms: {
     indoorRoofRatio: 0.75,

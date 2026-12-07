@@ -434,6 +434,21 @@ function migrateV8ToV9(raw: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/** WLD-95 v9 -> v10: fill the map layout meta only; every existing map field is kept byte-for-byte. */
+function migrateV9ToV10(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const map = world.map;
+  if (!isPlainObject(map)) throw new Error('invalidSave');
+
+  return {
+    ...raw,
+    schemaVersion: 10,
+    world: { ...world, map: fillSaveDefaults(map, { layout: 'legacy', canyon: null }) },
+  };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -444,12 +459,50 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   6: migrateV6ToV7,
   7: migrateV7ToV8,
   8: migrateV8ToV9,
+  9: migrateV9ToV10,
 };
 
-/** WLD-82/84. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables and fill missing streams. */
+/** WLD-95. Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */
+function isIndexBelow(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < max;
+}
+
+/** WLD-95. Post-chain map layout meta check (`layout` / `canyon`), also applied to saves already at v10. */
+function validateMapLayoutMeta(map: Record<string, unknown>): void {
+  const layout = map.layout;
+  if (layout !== 'mountainEast' && layout !== 'legacy') throw new Error('invalidSave');
+
+  const canyon = map.canyon;
+  if (layout === 'legacy') {
+    if (canyon !== null) throw new Error('invalidSave');
+    return;
+  }
+  if (!isPlainObject(canyon)) throw new Error('invalidSave');
+
+  const width = map.width;
+  const height = map.height;
+  if (typeof width !== 'number' || !Number.isInteger(width) || width < 1) throw new Error('invalidSave');
+  if (typeof height !== 'number' || !Number.isInteger(height) || height < 1) throw new Error('invalidSave');
+
+  const { entry, x0, x1, y0, y1, mouthTile, entranceTiles } = canyon;
+  if (entry !== 'east') throw new Error('invalidSave');
+  if (!isIndexBelow(x0, width) || !isIndexBelow(x1, width) || x0 > x1) throw new Error('invalidSave');
+  if (!isIndexBelow(y0, height) || !isIndexBelow(y1, height) || y0 > y1) throw new Error('invalidSave');
+
+  const tileCount = width * height;
+  if (!isIndexBelow(mouthTile, tileCount)) throw new Error('invalidSave');
+  if (!Array.isArray(entranceTiles) || !entranceTiles.every((tile) => isIndexBelow(tile, tileCount))) {
+    throw new Error('invalidSave');
+  }
+}
+
+/** WLD-82/84/95. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables / map layout meta and fill missing streams. */
 function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const map = world.map;
   if (!isPlainObject(map)) throw new Error('invalidSave');
+
+  // WLD-95: the map layout meta (also validated for saves already at v10).
+  validateMapLayoutMeta(map);
 
   const seed = world.seed;
   if (!isUint32(seed)) throw new Error('invalidSave');

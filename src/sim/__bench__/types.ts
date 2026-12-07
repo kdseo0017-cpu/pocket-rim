@@ -9,7 +9,7 @@
 
 import type { RecipeId } from '../food/types';
 import type { DeathCause } from '../health/types';
-import type { GrowingCropId } from '../map/types';
+import type { BuildingKindId, GrowingCropId } from '../map/types';
 import type { PowerSummary } from '../power/types';
 import type { ResearchNodeId } from '../research/types';
 import type { ColonistId, SimCommand, SimCommandType, SimConfig, WorldState } from '../world/types';
@@ -70,6 +70,8 @@ export interface Sim15dBenchConfig {
   /** [F 200,000] Save v9 budget in bytes (WLD-81). */
   readonly saveBudgetBytes: number;
   readonly policy: BasePolicyConfig;
+  /** BNC-02 (PR-W3-0.5) sample hours the `npm run sim:15d` CLI uses to summarize `Sim15dResult.powerSamples`. */
+  readonly powerWindow: PowerSampleWindow;
 }
 
 export interface Sim15dOptions {
@@ -108,6 +110,12 @@ export interface Sim15dResult {
   readonly foodDays: number | null;
   /** PWR-40 getPowerSummary(final map, final tick). */
   readonly power: PowerSummary;
+  /**
+   * BNC-01 (PR-W3-0.5) one sample per game hour, in order (days x hoursPerGameDay entries): taken right after the step
+   * that simulated tick t with t % ticksPerGameHour === 0 (the `power` bucket balance of that hour, WLD-17 offset 0),
+   * from getPowerSummary(map after that step, t). day / hour = getGameTime(t) (WLD-16).
+   */
+  readonly powerSamples: readonly PowerHourSample[];
   /** Mood (moodById[id].mood) of the colonists alive at the end: mean and minimum; null when alive = 0. */
   readonly mood: { readonly average: number; readonly min: number } | null;
   /** research.completed.length at the end. */
@@ -165,4 +173,157 @@ export interface Sim15dApi {
    * one line per run starting with its seed, then a last line starting with `PASS` or `FAIL`.
    */
   formatSim15dReport(runs: readonly Sim15dRun[], summary: Sim15dSummary): string;
+}
+
+// ---------------------------------------------------------------------------
+// PR-W3-0.5 layer-1 power stress bench (docs/BALANCE_BENCH.md BNC-01~14). Pure and deterministic like the 15-day
+// bench; every balance number comes from the injected SimConfig or the sweep config (src/data/benchConfig.ts).
+// ---------------------------------------------------------------------------
+
+/** BNC-01 one hourly power sample, right after the `power` bucket balance of that hour. */
+export interface PowerHourSample {
+  /** 1-based game day of the balanced hour. */
+  readonly day: number;
+  /** Calendar hour 0..23 of the balanced hour. */
+  readonly hour: number;
+  /** PowerSummary.stored after the balance (🔋 = ⚡·h, working batteries). */
+  readonly stored: number;
+  /** PowerSummary.capacity after the balance (🔋). */
+  readonly capacity: number;
+  /** PowerSummary.shedCount after the balance. */
+  readonly shedCount: number;
+}
+
+/** BNC-02 which samples count and how they are grouped. */
+export interface PowerSampleWindow {
+  /** [F 5] dawn sample hour (05:00 — the night low before sunrise). */
+  readonly dawnHour: number;
+  /** [F 18] evening sample hour (18:00 — after the solar day). */
+  readonly eveningHour: number;
+  /** [T 18] night = hour >= nightStartHour or hour < nightEndHour (nightStartHour > nightEndHour). */
+  readonly nightStartHour: number;
+  /** [T 6] */
+  readonly nightEndHour: number;
+  /** Samples with day <= warmupDays are ignored (start transient). Integer >= 0. */
+  readonly warmupDays: number;
+}
+
+/** BNC-03 min / mean / max of the stored 🔋 at one sample hour; count = samples taken. */
+export interface StoredStat {
+  readonly count: number;
+  readonly min: number;
+  readonly mean: number;
+  readonly max: number;
+}
+
+/** BNC-03 distribution of one run's samples (only samples with day > warmupDays). */
+export interface PowerDistributionStats {
+  /** Samples counted. */
+  readonly samples: number;
+  /** Counted samples whose hour is a night hour (BNC-02). */
+  readonly nightHours: number;
+  /** Night samples with shedCount > 0 (an outage hour). */
+  readonly nightOutageHours: number;
+  /** nightOutageHours / nightHours; null when nightHours = 0. */
+  readonly nightOutageRate: number | null;
+  /** Stored at the dawnHour samples; null when there is none. */
+  readonly dawn: StoredStat | null;
+  /** Stored at the eveningHour samples; null when there is none. */
+  readonly evening: StoredStat | null;
+  /** Max stored over the counted samples (0 when none). */
+  readonly peakStored: number;
+  /** Max capacity over the counted samples (0 when none). */
+  readonly peakCapacity: number;
+}
+
+/** BNC-10 one consumer load of the synthetic sweep net. */
+export interface PowerSweepLoad {
+  /** A consumer kind (buildConfig powerDelta < 0). */
+  readonly kind: BuildingKindId;
+  /** Buildings of this kind (integer >= 1). */
+  readonly count: number;
+  /**
+   * Switched on for the balances whose calendar hour h is in [fromHour, toHour); fromHour > toHour wraps past midnight
+   * (h >= fromHour or h < toHour); fromHour === toHour = all day. Off (enabled false) otherwise.
+   */
+  readonly fromHour: number;
+  readonly toHour: number;
+}
+
+/** BNC-11 the swept axes (3 physics axes + battery count — BALANCE_BENCH guard rail ②, at most 4 axes). */
+export interface PowerSweepAxes {
+  /** BatterySpec.efficiency η values. */
+  readonly efficiency: readonly number[];
+  /** BatterySpec.selfDischargePerHour k values. */
+  readonly selfDischargePerHour: readonly number[];
+  /** Solar daytime peak ⚡ values (replace buildConfig.buildings[solarKind].powerDelta). */
+  readonly solarPeak: readonly number[];
+  /** [F 1, 2, 4] battery counts (integers >= 0). */
+  readonly batteryCount: readonly number[];
+}
+
+/** BNC-11 one combination of the axes. */
+export interface PowerSweepCell {
+  readonly efficiency: number;
+  readonly selfDischargePerHour: number;
+  readonly solarPeak: number;
+  readonly batteryCount: number;
+}
+
+/** BNC-12 raid-warning preparation: overdrive every generator and switch the 절전 kinds off for `hours` balances. */
+export interface PowerPrepScenario {
+  /** 1-based day of the warning. */
+  readonly day: number;
+  /** Calendar hour of the first prepared balance. */
+  readonly startHour: number;
+  /** [F 8] prepared balances (the warning lead time). */
+  readonly hours: number;
+  /** Load kinds switched off during the prepared hours (절전 — never the protected heater / cooler by default). */
+  readonly shedKinds: readonly BuildingKindId[];
+}
+
+/** BNC-10 the synthetic layer-1 net and the sweep (values in src/data/benchConfig.ts POWER_SWEEP_CONFIG). */
+export interface PowerSweepConfig {
+  /** [T] balances = days x 24, balance i at calendar day floor(i / 24) + 1, hour i % 24, tick i x ticksPerGameHour. */
+  readonly days: number;
+  readonly sampling: PowerSampleWindow;
+  /** Kinds used by the synthetic net (ARCH-18: data, never hard-coded in the runner). */
+  readonly batteryKind: BuildingKindId;
+  readonly solarKind: BuildingKindId;
+  readonly generatorKind: BuildingKindId;
+  /** [T] solar panels / fuel generators of the net (integers >= 0). */
+  readonly solarPanels: number;
+  readonly generators: number;
+  readonly loads: readonly PowerSweepLoad[];
+  readonly prep: PowerPrepScenario;
+  readonly axes: PowerSweepAxes;
+}
+
+/** BNC-13 result of one cell. */
+export interface PowerSweepCellResult {
+  readonly cell: PowerSweepCell;
+  /** batteryCount x the battery kind's capacity (🔋). */
+  readonly capacity: number;
+  /** summarizePowerSamples(baseline run samples, sweep.sampling). */
+  readonly stats: PowerDistributionStats;
+  /** Σ over the baseline balances of Σ over the batteries of stored-before-the-balance x k (🔋, BNC-13). */
+  readonly selfDischargeLoss: number;
+  /** Stored right after the last prepared balance: baseline run (no prep) vs prep run (🔋). */
+  readonly prep: { readonly baselineStored: number; readonly preppedStored: number };
+}
+
+export interface PowerBenchApi {
+  /** BNC-03 pure aggregation of one run's samples. */
+  summarizePowerSamples(samples: readonly PowerHourSample[], sampling: PowerSampleWindow): PowerDistributionStats;
+  /**
+   * BNC-11 cartesian product of the axes, nested in this order (last axis fastest): efficiency → selfDischargePerHour
+   * → solarPeak → batteryCount. Length = product of the axis lengths; values in their given order.
+   */
+  listPowerSweepCells(axes: PowerSweepAxes): readonly PowerSweepCell[];
+  /** BNC-10/12/13 one cell (baseline run + prep run). Pure: config and sweep are never mutated. */
+  runPowerSweepCell(cell: PowerSweepCell, sweep: PowerSweepConfig, config: SimConfig): PowerSweepCellResult;
+  /** listPowerSweepCells(sweep.axes).map((cell) => runPowerSweepCell(cell, sweep, config)). */
+  runPowerSweep(sweep: PowerSweepConfig, config: SimConfig): readonly PowerSweepCellResult[];
+  /** BNC-14 ASCII table (ARCH-17): one header line, then one line per result in order. */
+  formatPowerSweepReport(results: readonly PowerSweepCellResult[]): string;
 }

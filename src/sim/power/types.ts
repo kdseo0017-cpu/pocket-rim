@@ -65,7 +65,7 @@ export interface PowerSlots {
   readonly autoRefuel: boolean;
   /** Fuel generator: heat stress 0..1 (default 0). */
   readonly heat: number;
-  /** Battery: stored energy in ⚡·game hours (default 0). */
+  /** Battery: stored energy in 🔋 = ⚡·game hours (default 0). */
   readonly stored: number;
   /** Durability 0..1 (default 1). Rain shorts damage it (PWR-30); repair restores it to 1 (PWR-31). */
   readonly durability: number;
@@ -159,14 +159,28 @@ export interface SolarSpec {
   readonly sunsetHour: number;
 }
 
-/** PWR-16 battery (OQ-108). */
+/**
+ * PWR-16 battery (OQ-108, revised 2026-12-07 — PR-W3-0.5). Energy unit 🔋 = ⚡·game hour (1 🔋 = 1 ⚡·h).
+ * Natural equilibrium ceiling under a steady surplus S ⚡: E_eq = efficiency × S / selfDischargePerHour (PWR-16).
+ */
 export interface BatterySpec {
-  /** [T 120] ⚡·game hours. */
+  /** [T 120] 🔋 (⚡·game hours). */
   readonly capacity: number;
-  /** [T 1] charge efficiency (stored += energy * efficiency). Discharge is lossless. */
+  /** [T 0.80] charge efficiency η (stored += energy × efficiency). Discharge is lossless. */
   readonly efficiency: number;
+  /**
+   * [T 0.015] self-discharge ('누전') k per game hour: at every hourly balance, before charge / discharge, every
+   * battery of the kind (on, off or broken) keeps `stored × (1 − k)`, snapped to [0, capacity] (PWR-16 / PWR-20 c).
+   * An empty battery loses nothing.
+   */
+  readonly selfDischargePerHour: number;
   /** [T 0.2] net battery ratio at or below which `batteryLow` fires (on crossing). */
   readonly lowWarnRatio: number;
+  /**
+   * [F 0.20] PWR-35 base-support reserve: a combat `[기지 지원]` discharge never takes a working battery below
+   * `capacity × supportReserveRatio` (battery 120 → at most 96 🔋 per battery for combat).
+   */
+  readonly supportReserveRatio: number;
 }
 
 export interface PowerConfig {
@@ -249,6 +263,36 @@ export interface PowerHourResult {
   readonly events: readonly PowerEventDraft[];
 }
 
+// ---------------------------------------------------------------------------
+// Base support discharge (PWR-35, PR-W3-0.5 — the combat `[기지 지원]` draws fixed 🔋 from the batteries)
+// ---------------------------------------------------------------------------
+
+/** PWR-35 rejection keys (ARCH-17: keys only). */
+export type SupportDischargeRejectReason =
+  /** `amount` is not a finite number > 0. */
+  | 'invalidAmount'
+  /** `amount` > getSupportAvailableEnergy (no partial discharge). */
+  | 'insufficientEnergy';
+
+export type SupportDischargeResult =
+  | {
+      readonly ok: true;
+      /** `map.buildingsById` with the discharged batteries replaced (unchanged buildings keep their object). */
+      readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+      /** === the requested amount (🔋). */
+      readonly spent: number;
+      /** getSupportAvailableEnergy of the map after the discharge (🔋). */
+      readonly remainingAvailable: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: SupportDischargeRejectReason;
+      /** `map.buildingsById` itself (=== — nothing discharged). */
+      readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+      /** getSupportAvailableEnergy of the (unchanged) map (🔋). */
+      readonly available: number;
+    };
+
 /** PWR-40 HUD summary (UX-02 `⚡ 사용/총`), derived from the last balance — never saved. */
 export interface PowerSummary {
   /** ⚡ produced at the last balance: shelter battery (when time is left) + every producer's `output`. */
@@ -323,6 +367,26 @@ export interface PowerApi {
 
   /** PWR-20 one hourly balance of every net (see docs/spec/power.md §4). */
   runPowerHour(input: PowerHourInput, config: PowerHourConfig): PowerHourResult;
+
+  /**
+   * PWR-35: over every working battery of the map (role battery, enabled, not broken — any net):
+   * max(0, Σ stored − Σ capacity × supportReserveRatio) in 🔋. Pure.
+   */
+  getSupportAvailableEnergy(map: MapState, config: PowerConfig, buildConfig: BuildConfig): number;
+
+  /**
+   * PWR-35: spend exactly `amount` 🔋 from the working batteries, or nothing. `amount` not finite or <= 0 →
+   * `invalidAmount`; `amount` > getSupportAvailableEnergy → `insufficientEnergy` (both: buildingsById === map's).
+   * Otherwise water-filling over each working battery's givable energy g = max(0, stored − capacity ×
+   * supportReserveRatio): ascending g (ties id ascending), the k-th of n gives min(g, remaining / (n − k)); stored is
+   * snapped to [0, capacity] (boundarySnapEpsilon). Pure: the input map is never mutated.
+   */
+  dischargeBatteriesForSupport(
+    map: MapState,
+    amount: number,
+    config: PowerConfig,
+    buildConfig: BuildConfig,
+  ): SupportDischargeResult;
 
   /** PWR-40. */
   getPowerSummary(

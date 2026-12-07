@@ -24,6 +24,8 @@ import type { BuildConfig } from '../sim/map/types';
  *   wire: steel 1, work 20
  * - building sizes (director W2-0 list), passability, rotatable, costs and work below; skill hurdle 0 for all
  * - demolish: work x0.5 of the built structures / building, refund 50% (floored)
+ * - battery cost parts 2 → [T 3] (range 3~4, director 2026-12-07 PR-W3-0.5: first economic brake on act-1
+ *   battery spam, together with the PWR-16 self-discharge)
  */
 export const BUILD_CONFIG: BuildConfig = {
   structures: {
@@ -124,7 +126,7 @@ export const BUILD_CONFIG: BuildConfig = {
       wallEmbedded: false,
       conductsPower: true,
       powerDelta: 0,
-      cost: { steel: 30, parts: 2 },
+      cost: { steel: 30, parts: 3 },
       workTicks: 300,
       skillHurdle: 0,
       requiredResearch: 'solarPower',

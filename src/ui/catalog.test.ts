@@ -244,6 +244,12 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectLabelTips(KO.lenses, LENS_IDS);
   });
 
+  it('PR-W3-0.5 (PWR-16, ARCH-17): the battery tip states its self-discharge in one plain line (누전), no formula', () => {
+    const tip = KO.buildings.battery.tip;
+    expect(tip).toContain('누전');
+    expect(tip).not.toMatch(/[\n%=×]|\d/);
+  });
+
   it('PR-W3-0 (MAP-03 / OQ-316 ⑧, ARCH-17): the outer bedrock has a sheet-title name, a tip and an icon under the key bedrock', () => {
     expect(KO.objects.bedrock.label).toBe('기반암');
     expect(chars(KO.objects.bedrock.label)).toBeLessThanOrEqual(MAX);

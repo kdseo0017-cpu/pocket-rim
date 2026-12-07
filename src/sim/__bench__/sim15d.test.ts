@@ -8,13 +8,16 @@ import { SIM_CONFIG } from '../../data/worldConfig';
 import { GROWING_CROP_IDS } from '../map/types';
 import { getPowerSummary } from '../power';
 import { RESEARCH_NODE_IDS } from '../research/types';
-import { createWorld, serializeWorld, stepWorld } from '../world';
+import { createWorld, getGameTime, serializeWorld, stepWorld } from '../world';
 import type { ColonistId, SimCommand, SimCommandType, WorldState } from '../world/types';
+import * as powerBenchModule from './powerBench';
 import * as benchModule from './sim15d';
-import type { Sim15dApi, Sim15dPolicy, Sim15dResult, Sim15dRun } from './types';
+import type { PowerBenchApi, PowerHourSample, Sim15dApi, Sim15dPolicy, Sim15dResult, Sim15dRun } from './types';
 
 /** W2-5 phase-1 contract: ./sim15d.ts is a placeholder until phase 2. */
 const bench = benchModule as unknown as Sim15dApi;
+/** PR-W3-0.5 phase-1 contract: ./powerBench.ts is a placeholder until phase 2. */
+const powerBench = powerBenchModule as unknown as PowerBenchApi;
 const cfg = SIM_CONFIG;
 const B = BENCH_CONFIG;
 const tph = cfg.world.ticksPerGameHour;
@@ -199,6 +202,39 @@ describe('WLD-121 base W2 policy (smoke): deterministic, pure, standard commands
     expect(second).toEqual(first);
     expect(first.length).toBeGreaterThan(0);
     expect(JSON.stringify(serializeWorld(world))).toBe(frozen);
+  });
+});
+
+describe('BNC-01 (PR-W3-0.5) hourly power samples of the 15-day bench (smoke) — red until phase 2', () => {
+  it('one sample per game hour, right after the step of tick h x 375 (its power balance), day / hour from the calendar', () => {
+    const out = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: noop }, cfg);
+    const samples = out.result.powerSamples;
+    expect(samples).toHaveLength(DAYS * hpd);
+
+    // The same run by hand: sample getPowerSummary after every step that simulated an hour-boundary tick.
+    let world: WorldState = { ...createWorld(SMOKE_SEED, cfg), paused: false };
+    const expected: PowerHourSample[] = [];
+    for (let step = 0; step < ticksOf(DAYS); step++) {
+      const t = world.tick;
+      world = stepWorld(world, [], cfg).world;
+      if (t % tph === 0) {
+        const sum = getPowerSummary(world.map, t, tph, cfg.power, cfg.build);
+        const time = getGameTime(t, cfg.world);
+        expected.push({ day: time.day, hour: time.hour, stored: sum.stored, capacity: sum.capacity, shedCount: sum.shedCount });
+      }
+    }
+    expect(samples).toEqual(expected);
+    expect(samples[0]).toMatchObject({ day: 1, hour: cfg.world.startHour });
+  });
+
+  it('the CLI summary over the samples (BENCH_CONFIG.powerWindow, warmup 0) counts every hour and every night hour', () => {
+    const samples = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: noop }, cfg).result.powerSamples;
+    const w = B.powerWindow;
+    const isNight = (h: number): boolean => h >= w.nightStartHour || h < w.nightEndHour;
+    const stats = powerBench.summarizePowerSamples(samples, w);
+    expect(stats.samples).toBe(samples.length);
+    expect(stats.nightHours).toBe(samples.filter((x) => isNight(x.hour)).length);
+    expect(stats.nightOutageHours).toBe(samples.filter((x) => isNight(x.hour) && x.shedCount > 0).length);
   });
 });
 

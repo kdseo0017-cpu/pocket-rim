@@ -19,7 +19,7 @@
 | [`orders.md`](orders.md) | 사령관 프로토콜 `ORD` (GDD Block 2-6) | 확정 (v0.9 코드 동기화 완료, PR #7) |
 | [`map.md`](map.md) | 맵 생성·지형·오브젝트·건설 `MAP` + 4방향 경로탐색 `PTH` (GDD Block 1, 3-2, 6-4) | 초안 (1주차, 2026-11-30) |
 | [`world.md`](world.md) | 월드 틱·시드 PRNG·이동·작업 예약·세이브 `WLD` (GDD Block 6-3, 6-4, 2-5) | 초안 (1주차, 2026-11-30 · W2-4 `1A` 개정 — 연구·무드·식탁·Save v9) |
-| [`power.md`](power.md) | 전력 `PWR` (GDD Block 1) | 초안 (W2-1) |
+| [`power.md`](power.md) | 전력 `PWR` (GDD Block 1) | 초안 (W2-1) · `PR-W3-0.5` 1단계 개정(누전·`[기지 지원]` 방전 `PWR-35`) |
 | [`temp.md`](temp.md) | 온도·단열·기후 `TMP` (GDD Block 1, 4-3-2) | 초안 (W2-1) |
 | [`needs.md`](needs.md) | 욕구(허기·수면·오락)·배급 정책·영양실조/탈진 `NDS` (GDD Block 2-3, 3-4) | 초안 (W2-2, 2026-12-03) |
 | [`food.md`](food.md) | 작물·채집·조리·부패 `FOOD` (GDD Block 3-4, 3-5) | 초안 (W2-2, 2026-12-03) |
@@ -59,7 +59,7 @@
 | `MAP` | 맵 생성·지형·오브젝트·건설 구조물·청사진·지정·방 판정 | Block 1, 3-2 | `src/sim/map` (1주차) |
 | `PTH` | 4방향 경로탐색(A*)·연결 영역 | Block 6-4 | `src/sim/pathfinding` (1주차, 명세는 [`map.md`](map.md) §11) |
 | `WLD` | 월드 틱 파이프라인·시드 PRNG 스트림·정착민 이동·작업 예약·운반·세이브 스키마 | Block 6-3, 6-4, 2-5 | `src/sim/world`, `src/sim/rng` (1주차) |
-| `PWR` | 전력 (⚡·발전기·축전기·전력망·차단 순서) | Block 1 | [`power.md`](power.md) 초안 (W2-1) |
+| `PWR` | 전력 (⚡·🔋·발전기·축전기·전력망·차단 순서·`[기지 지원]` 방전) | Block 1 | [`power.md`](power.md) 초안 (W2-1, `PR-W3-0.5` 개정) |
 | `TMP` | 온도·단열·기후 (방 온도, 이상기후 온도) | Block 1, 4-3-2 | [`temp.md`](temp.md) 초안 (W2-1) |
 | `FOOD` | 식량 (작물·채집·조리·부패) | Block 3-4, 3-5 | [`food.md`](food.md) 초안 (W2-2), `src/sim/food` |
 | `NDS` | 욕구 게이지(허기·수면·오락)·배급 정책·영양실조/탈진 누적 | Block 2-3, 3-4 | [`needs.md`](needs.md) 초안 (W2-2), `src/sim/needs` |

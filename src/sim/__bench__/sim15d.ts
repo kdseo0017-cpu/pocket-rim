@@ -123,6 +123,8 @@ function simulate(options: Sim15dOptions, config: SimConfig, now: (() => number)
     foodNutrition,
     foodDays,
     power: getPowerSummary(world.map, world.tick, ticksPerGameHour, config.power, config.build),
+    // PR-W3-0.5 phase-1 compile stub (BNC-01): hourly samples are collected by the phase-2 worker.
+    powerSamples: [],
     mood,
     researchCompleted: world.research.completed.length,
     saveBytes: JSON.stringify(serializeWorld(world)).length,

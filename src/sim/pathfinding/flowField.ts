@@ -1,18 +1,203 @@
 /**
  * PTH-08 multi-goal flow field (PR-W3-0). SSOT: `docs/spec/map.md` §11 PTH-08.
  *
- * PR-W3-0 1B compile stub: returns a field with every tile unreachable (distance Infinity, nextTile -1) so the contract
- * compiles; the Dijkstra implementation is stage 2 (flowField.test.ts is RED until then).
+ * One multi-source Dijkstra over the reverse edges: entering tile `t` costs `moveCost[t]` (PTH-02), so settling `u`
+ * offers its passable neighbours `distance(u) + moveCost[u]`. Distances and the next-tile comparison stay in double
+ * precision; only the returned `distance` is widened/narrowed to `Float32Array` (PTH-08 4). Pure and deterministic:
+ * the grid is only read and ties are broken by the fixed PTH-01 neighbour order (ARCH-09).
  */
 
 import type { FlowField, PathGrid, TileIndex } from './types';
 
-export function computeFlowField(grid: PathGrid, _goals: readonly TileIndex[]): FlowField {
-  const n = grid.width * grid.height;
+/** Fixed neighbour order (PTH-01): up, left, right, down. No diagonals. */
+const NEIGHBOUR_DX = [0, -1, 1, 0] as const;
+const NEIGHBOUR_DY = [-1, 0, 0, 1] as const;
+
+/** Deterministic binary min-heap: `distance` ascending, then tile index ascending. Stale entries are skipped lazily. */
+interface MinHeap {
+  readonly tiles: number[];
+  readonly distances: number[];
+}
+
+function heapLess(distanceA: number, tileA: number, distanceB: number, tileB: number): boolean {
+  if (distanceA !== distanceB) {
+    return distanceA < distanceB;
+  }
+  return tileA < tileB;
+}
+
+function heapPush(heap: MinHeap, tile: number, distance: number): void {
+  const tiles = heap.tiles;
+  const distances = heap.distances;
+  let index = tiles.length;
+  tiles.push(tile);
+  distances.push(distance);
+  while (index > 0) {
+    const parentIndex = (index - 1) >> 1;
+    const parentTile = tiles[parentIndex] ?? 0;
+    const parentDistance = distances[parentIndex] ?? 0;
+    if (!heapLess(distance, tile, parentDistance, parentTile)) {
+      break;
+    }
+    tiles[index] = parentTile;
+    distances[index] = parentDistance;
+    index = parentIndex;
+  }
+  tiles[index] = tile;
+  distances[index] = distance;
+}
+
+/** Removes and returns the smallest tile, or -1 when the heap is empty. */
+function heapPop(heap: MinHeap): number {
+  const tiles = heap.tiles;
+  const distances = heap.distances;
+  const topTile = tiles[0];
+  const lastIndex = tiles.length - 1;
+  const lastTile = tiles[lastIndex];
+  const lastDistance = distances[lastIndex];
+  tiles.pop();
+  distances.pop();
+  if (topTile === undefined) {
+    return -1;
+  }
+  if (lastIndex === 0 || lastTile === undefined || lastDistance === undefined) {
+    return topTile;
+  }
+
+  const size = tiles.length;
+  let index = 0;
+  for (;;) {
+    const leftIndex = index * 2 + 1;
+    if (leftIndex >= size) {
+      break;
+    }
+    let childIndex = leftIndex;
+    const rightIndex = leftIndex + 1;
+    if (rightIndex < size) {
+      const leftTile = tiles[leftIndex] ?? 0;
+      const leftDistance = distances[leftIndex] ?? 0;
+      const rightTile = tiles[rightIndex] ?? 0;
+      const rightDistance = distances[rightIndex] ?? 0;
+      if (heapLess(rightDistance, rightTile, leftDistance, leftTile)) {
+        childIndex = rightIndex;
+      }
+    }
+    const childTile = tiles[childIndex] ?? 0;
+    const childDistance = distances[childIndex] ?? 0;
+    if (!heapLess(childDistance, childTile, lastDistance, lastTile)) {
+      break;
+    }
+    tiles[index] = childTile;
+    distances[index] = childDistance;
+    index = childIndex;
+  }
+  tiles[index] = lastTile;
+  distances[index] = lastDistance;
+  return topTile;
+}
+
+export function computeFlowField(grid: PathGrid, goals: readonly TileIndex[]): FlowField {
+  const width = grid.width;
+  const height = grid.height;
+  const size = width * height;
+
+  // PTH-08 1: valid goals are inside the grid and passable; duplicates collapse to one entry.
+  const isGoal = new Uint8Array(size);
+  const heap: MinHeap = { tiles: [], distances: [] };
+  // PTH-08 4: the working distance field stays in double precision.
+  const distance = new Float64Array(size).fill(Number.POSITIVE_INFINITY);
+
+  for (const goal of goals) {
+    if (!Number.isInteger(goal) || goal < 0 || goal >= size) {
+      continue;
+    }
+    if (!grid.passable[goal] || isGoal[goal] === 1) {
+      continue;
+    }
+    isGoal[goal] = 1;
+    distance[goal] = 0;
+    heapPush(heap, goal, 0);
+  }
+
+  // PTH-08 2: multi-source Dijkstra. Settling u (distance d) relaxes each passable neighbour v to d + moveCost[u].
+  const closed = new Uint8Array(size);
+  for (;;) {
+    const tile = heapPop(heap);
+    if (tile < 0) {
+      break;
+    }
+    if (closed[tile] === 1) {
+      continue;
+    }
+    closed[tile] = 1;
+    const baseDistance = distance[tile] ?? Number.POSITIVE_INFINITY;
+    const entryCost = grid.moveCost[tile] ?? Number.POSITIVE_INFINITY;
+    const candidate = baseDistance + entryCost;
+    const x = tile % width;
+    const y = (tile - x) / width;
+    for (let k = 0; k < NEIGHBOUR_DX.length; k++) {
+      const nx = x + (NEIGHBOUR_DX[k] ?? 0);
+      if (nx < 0 || nx >= width) {
+        continue;
+      }
+      const ny = y + (NEIGHBOUR_DY[k] ?? 0);
+      if (ny < 0 || ny >= height) {
+        continue;
+      }
+      const neighbour = ny * width + nx;
+      if (!grid.passable[neighbour]) {
+        continue;
+      }
+      if (candidate < (distance[neighbour] ?? Number.POSITIVE_INFINITY)) {
+        distance[neighbour] = candidate;
+        heapPush(heap, neighbour, candidate);
+      }
+    }
+  }
+
+  // PTH-08 3: next tile = the neighbour minimising distance(u) + moveCost[u], first in PTH-01 order on exact ties.
+  const nextTile = new Int32Array(size).fill(-1);
+  const storedDistance = new Float32Array(size);
+  for (let tile = 0; tile < size; tile++) {
+    const d = distance[tile] ?? Number.POSITIVE_INFINITY;
+    storedDistance[tile] = d;
+    if (isGoal[tile] === 1 || !grid.passable[tile] || !Number.isFinite(d)) {
+      continue;
+    }
+    const x = tile % width;
+    const y = (tile - x) / width;
+    let best = -1;
+    let bestValue = Number.POSITIVE_INFINITY;
+    for (let k = 0; k < NEIGHBOUR_DX.length; k++) {
+      const nx = x + (NEIGHBOUR_DX[k] ?? 0);
+      if (nx < 0 || nx >= width) {
+        continue;
+      }
+      const ny = y + (NEIGHBOUR_DY[k] ?? 0);
+      if (ny < 0 || ny >= height) {
+        continue;
+      }
+      const neighbour = ny * width + nx;
+      if (!grid.passable[neighbour]) {
+        continue;
+      }
+      const neighbourDistance = distance[neighbour] ?? Number.POSITIVE_INFINITY;
+      if (!Number.isFinite(neighbourDistance)) {
+        continue;
+      }
+      const value = neighbourDistance + (grid.moveCost[neighbour] ?? Number.POSITIVE_INFINITY);
+      if (value < bestValue) {
+        best = neighbour;
+        bestValue = value;
+      }
+    }
+    nextTile[tile] = best;
+  }
+
   return {
-    width: grid.width,
-    height: grid.height,
-    distance: new Float32Array(n).fill(Number.POSITIVE_INFINITY),
-    nextTile: new Int32Array(n).fill(-1),
+    width,
+    height,
+    distance: storedDistance,
+    nextTile,
   };
 }

@@ -71,15 +71,21 @@ export const PALETTE = {
   steelVeinSimple: '#6D7B87',
   ruinSimple: '#8F897E',
   /**
-   * PR-W3-0 outer bedrock (MAP-03 / MAP-18 / MAP-19, OQ-316 ⑧): indestructible host rock, darker and colder than the
-   * mineable rock hill so the band, the canyon walls and the east protrusion read as "cannot be mined". Keys fixed in
-   * 1B; the values are a [T] Claude placeholder until the Antigravity pre-reviewed bedrock render (outer straight-bevel
-   * organic correction) is ported in stage 2.
+   * Antigravity pre-reviewed basalt palette (PR-W3-0 stage 2): indestructible host rock, darker and colder than the
+   * mineable rock hill so the band, the canyon walls and the east protrusion read as "cannot be mined".
    */
-  bedrockTop: '#5C615F',
-  bedrockSide: '#353937',
-  bedrockHi: '#7A807D',
-  bedrockSimple: '#4B504E',
+  bedrockTop: '#3A3F42',
+  bedrockSide: '#25292B',
+  bedrockHi: '#586064',
+  bedrockSimple: '#353A3D',
+  bedrockTopAlt: '#353A3D',
+  bedrockTopDeep: '#2E3336',
+  bedrockRidge: '#464D51',
+  bedrockRidgePeak: '#677075',
+  bedrockSideEast: '#2B3033',
+  bedrockSideDeep: '#1C1F21',
+  bedrockFault: '#202426',
+  bedrockFaultHi: '#4D5559',
 
   // ---------------------------------------------------------------------------------------------------------------
   // v4.0 — landmarks: 1x1 shelter hatch (B-04h) and 2x2 orbital beam node (B-04i)

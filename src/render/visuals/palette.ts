@@ -78,6 +78,8 @@ export const PALETTE = {
   bedrockSide: '#25292B',
   bedrockHi: '#586064',
   bedrockSimple: '#353A3D',
+  /** PR-W3-1 [T] placeholder Simple-LOD colour of the 2x2 combat locker until its art (PR-W3-3 / D-02). */
+  combatLockerSimple: '#6B7A5E',
   bedrockTopAlt: '#353A3D',
   bedrockTopDeep: '#2E3336',
   bedrockRidge: '#464D51',
@@ -363,6 +365,7 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   table: '#A8794B',
   electricStove: '#747C82',
   researchBench: '#9E8560',
+  combatLocker: PALETTE.combatLockerSimple,
 };
 
 /**

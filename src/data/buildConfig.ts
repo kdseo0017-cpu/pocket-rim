@@ -244,6 +244,22 @@ export const BUILD_CONFIG: BuildConfig = {
       requiredResearch: null,
       maxPerBase: null,
     },
+    // PR-W3-1: shared large combat locker 2x2 (ORD-36, director 2026-12-08 — was 1x1). Unlocked by basicCrafting
+    // (research.md RES-05). Cost / work [T] 1B candidates (OQ-333); gear swap itself is PR-W3-2.
+    combatLocker: {
+      size: { w: 2, h: 2 },
+      rotatable: false,
+      passable: false,
+      roomBoundary: false,
+      wallEmbedded: false,
+      conductsPower: false,
+      powerDelta: 0,
+      cost: { steel: 40 },
+      workTicks: 300,
+      skillHurdle: 0,
+      requiredResearch: 'basicCrafting',
+      maxPerBase: null,
+    },
   },
   demolish: {
     workRatio: 0.5,

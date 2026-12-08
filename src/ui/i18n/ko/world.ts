@@ -42,6 +42,7 @@ export const KO_WORLD: Pick<
     lamp: { label: '조명', tip: '방을 밝혀요' },
     bed: { label: '침대', tip: '잠을 자는 곳이에요' },
     table: { label: '탁자', tip: '식사하는 곳이에요' },
+    combatLocker: { label: '사물함', tip: '전투 대형 소집 때 여기서 전투복으로 갈아입어요' },
   },
   illnesses: {
     hypothermia: '저체온',

@@ -261,6 +261,11 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M4 8H20V11H4Z', 'M6 11V20 M18 11V20', 'M4 8L7 4H21L20 8'],
     filled: false,
   },
+  // PR-W3-1 compile-stub icon (two-door locker); final icon with the D-02 art pass (PR-W3-3).
+  combatLocker: {
+    paths: ['M5 3H19V21H5Z', 'M12 3V21', 'M9.5 11V13 M14.5 11V13'],
+    filled: false,
+  },
   lensPower: {
     paths: ['M12 3L20 7V17L12 21L4 17V7Z', 'M13 7L9 13H12L11 17L15 11H12Z'],
     filled: false,

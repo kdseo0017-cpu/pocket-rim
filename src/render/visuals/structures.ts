@@ -93,6 +93,8 @@ const FACILITY_ART: Readonly<Record<BuildingKindId, FacilityArt>> = {
   ...POWER_FACILITY_ART,
   ...LIVING_FACILITY_ART,
   ...PRODUCTION_FACILITY_ART,
+  // PHASE-1 COMPILE STUB (PR-W3-1): the 2x2 combat locker borrows the 2x2 table body until its own art (PR-W3-3 / D-02).
+  combatLocker: LIVING_FACILITY_ART.table,
 };
 
 /** ART_PIPELINE v4.0 §3.5 four-signal overlay, drawn over the body inside `f.box` (screen-fixed). */

@@ -163,7 +163,7 @@ export interface MusterCandidate {
 
 /** Base-wide gear input for a muster, supplied by the caller (equipment is not imported). */
 export interface MusterGear {
-  /** At least one combat locker (1x1) exists (ORD-36). */
+  /** At least one shared combat locker (2x2 `combatLocker`, director 2026-12-08; was 1x1) exists (ORD-36). */
   readonly hasCombatLocker: boolean;
 }
 

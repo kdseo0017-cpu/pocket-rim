@@ -1,0 +1,159 @@
+/**
+ * CMB config spec (PR-W3-1 1B) — the ONLY place the combat.md §6 values are pinned. Every other combat test derives its
+ * numbers from COMBAT_CONFIG. GREEN before phase 2 (config only).
+ */
+import { describe, expect, it } from 'vitest';
+import { POWER_CONFIG } from '../../data/powerConfig';
+import { BODY_PART_IDS } from '../health/types';
+import { AMMO_KIND_IDS, ARMOR_IDS, BASE_SUPPORT_KINDS, ENEMY_KIND_IDS, WEAPON_IDS } from './types';
+import type { WeaponId } from './types';
+import { cfg } from './testHelpers';
+
+describe('[F]/[T] combat.md §6 values', () => {
+  it('point blank, skill, smoke, PRD, damage constants', () => {
+    expect(cfg.pointBlankMaxTiles).toBe(2);
+    expect(cfg.accuracy).toEqual({ skillBaselineLevel: 5, skillAccuracyPerLevel: 0.02 });
+    expect(cfg.smoke).toEqual({ intoSmokeAccuracyPenalty: 0.5, fromSmokeAccuracyPenalty: 0.15 });
+    expect(cfg.prd).toEqual({ solveIterations: 64 });
+    expect(cfg.damage).toEqual({ armorConstant: 100, penetrationCap: 0.6 });
+  });
+
+  it('CMB-12 cover table', () => {
+    expect(cfg.cover).toEqual({
+      sandbag: 0.45,
+      barricade: 0.6,
+      platform: 0.25,
+      platformAccuracyBonus: 0.15,
+      debris: 0.4,
+      furniture: 0.25,
+      tree: 0.3,
+      ruin: 0.45,
+    });
+  });
+
+  it('CMB-24 week-3 weapons', () => {
+    const row = (w: WeaponId) => {
+      const s = cfg.weapons[w];
+      return [s.damage, s.shotsPerCycle, s.cycleTicks, s.rangeTiles, s.penetration, s.ammoPerShot, s.accuracy, s.usesShootingSkill, s.coverIgnore, s.giantMultiplier];
+    };
+    expect(row('pistol')).toEqual([10, 1, 14, 12, 0, 1, { pointBlank: 0.85, near: 0.85, nearTiles: 5, far: 0.7 }, true, 0, 1]);
+    expect(row('carbine')).toEqual([9, 3, 22, 18, 0, 1, { pointBlank: 0.9, near: 0.9, nearTiles: 5, far: 0.7 }, true, 0, 1]);
+    expect(row('huntingRifle')).toEqual([32, 1, 40, 30, 0.35, 2, { pointBlank: 0.375, near: 0.75, nearTiles: 6, far: 0.75 }, true, 0.5, 2]);
+    expect(row('smg')).toEqual([6, 3, 15, 8, 0, 1, { pointBlank: 0.85, near: 0.75, nearTiles: 4, far: 0.45 }, true, 0, 1]);
+    expect(row('emergencyStrike')).toEqual([5, 1, 15, 1.5, 0, 0, { pointBlank: 0.85, near: 0.85, nearTiles: 1.5, far: 0.85 }, false, 0, 1]);
+    // Week 3: every weapon is physical (thermal / EMP weapons are 4th week / act 2 — CMB-23).
+    for (const w of WEAPON_IDS) expect(cfg.weapons[w].damageKind, w).toBe('physical');
+  });
+
+  it('CMB-25 ammo and CMB-26 armour', () => {
+    expect(cfg.ammo).toEqual({
+      standard: { penetrationBonus: 0, damageMultiplier: 1 },
+      armorPiercing: { penetrationBonus: 0.2, damageMultiplier: 1 },
+    });
+    expect(cfg.armor).toEqual({
+      workwear: { covers: ['torso', 'arm', 'leg'], defense: { physical: 0, heat: 0 } },
+      lightArmor: { covers: ['torso', 'arm', 'leg'], defense: { physical: 25, heat: 10 } },
+      lightHelmet: { covers: ['head', 'eye'], defense: { physical: 25, heat: 10 } },
+    });
+  });
+
+  it('CMB-30 act-1 roster', () => {
+    const rows = Object.fromEntries(
+      ENEMY_KIND_IDS.map((k) => {
+        const e = cfg.enemies[k];
+        return [k, [e.line, e.weapon, e.shootingLevel, e.threatRank, e.retreat, e.commander]];
+      }),
+    );
+    expect(rows).toEqual({
+      vagrantRaider: ['shooter', 'pistol', 2, 1, 'vagrantIndividual', false],
+      raiderAssault: ['assault', 'smg', 4, 4, 'wave', false],
+      raiderShooter: ['shooter', 'carbine', 4, 3, 'wave', false],
+      raiderSupport: ['support', 'pistol', 3, 1, 'wave', false],
+      raiderCommander: ['support', 'pistol', 4, 2, 'wave', true],
+    });
+    for (const k of ENEMY_KIND_IDS) {
+      const e = cfg.enemies[k];
+      expect([e.ammo, e.armor, e.baseEhp, e.healthScale, e.tags, e.giant], k).toEqual(['standard', ['workwear'], 95, 1, ['bio'], false]);
+    }
+  });
+
+  it('morale / pressure / breach / repair lock / support / personal smoke / gate', () => {
+    expect(cfg.morale).toEqual({ colonistBaseEhp: 95, retreatMoraleLoss: 0.6, commanderKillMoraleLoss: 0.2, mopUpPowerRatio: 0.3 });
+    expect(cfg.pressure).toEqual({ noTargetTicks: 60, advanceTiles: 2 });
+    expect(cfg.breach).toEqual({ minPassageWidth: 3, detonationWidth: 3 });
+    expect(cfg.repairLock).toEqual({ ticks: 40 });
+    expect(cfg.support).toEqual({
+      pulses: {
+        weakPulse: { cost: 25, radius: 3, cooldownTicks: 150 },
+        strongPulse: { cost: 70, radius: 6, cooldownTicks: 450 },
+      },
+      disruption: { accuracyPenalty: 0.3, durationTicks: 30 },
+    });
+    expect(cfg.personalSmoke).toEqual({ radius: 2.5, durationTicks: 60 });
+    expect(cfg.gate).toEqual({ halfDiscRadius: 9 });
+  });
+});
+
+describe('config invariants (CMB-02 data-driven registries)', () => {
+  it('registry keys = the id lists', () => {
+    expect(Object.keys(cfg.weapons).sort()).toEqual([...WEAPON_IDS].sort());
+    expect(Object.keys(cfg.ammo).sort()).toEqual([...AMMO_KIND_IDS].sort());
+    expect(Object.keys(cfg.armor).sort()).toEqual([...ARMOR_IDS].sort());
+    expect(Object.keys(cfg.enemies).sort()).toEqual([...ENEMY_KIND_IDS].sort());
+    expect(Object.keys(cfg.support.pulses).sort()).toEqual([...BASE_SUPPORT_KINDS].sort());
+  });
+
+  it('CMB-13 anchors: probabilities in [0, 1] and D0 < nearTiles < range for every weapon that reaches past D0', () => {
+    const d0 = cfg.pointBlankMaxTiles;
+    for (const w of WEAPON_IDS) {
+      const s = cfg.weapons[w];
+      for (const v of [s.accuracy.pointBlank, s.accuracy.near, s.accuracy.far]) {
+        expect(v, w).toBeGreaterThanOrEqual(0);
+        expect(v, w).toBeLessThanOrEqual(1);
+      }
+      if (s.rangeTiles > d0) {
+        expect(s.accuracy.nearTiles, w).toBeGreaterThan(d0);
+        expect(s.accuracy.nearTiles, w).toBeLessThan(s.rangeTiles);
+      }
+      expect(s.shotsPerCycle, w).toBeGreaterThanOrEqual(1);
+      expect(s.cycleTicks, w).toBeGreaterThan(0);
+      expect(s.coverIgnore, w).toBeGreaterThanOrEqual(0);
+      expect(s.coverIgnore, w).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('CMB-24 the emergency strike: no ammo, no skill, 8-neighbour reach; every other weapon uses ammo', () => {
+    const e = cfg.weapons.emergencyStrike;
+    expect(e.ammoPerShot).toBe(0);
+    expect(e.usesShootingSkill).toBe(false);
+    expect(e.rangeTiles).toBeGreaterThanOrEqual(Math.SQRT2);
+    expect(e.rangeTiles).toBeLessThan(2);
+    for (const w of WEAPON_IDS) if (w !== 'emergencyStrike') expect(cfg.weapons[w].ammoPerShot, w).toBeGreaterThan(0);
+  });
+
+  it('CMB-21 armour covers real body parts; body armour and helmet split the five parts', () => {
+    for (const a of ARMOR_IDS) for (const p of cfg.armor[a].covers) expect(BODY_PART_IDS).toContain(p);
+    expect([...cfg.armor.lightArmor.covers, ...cfg.armor.lightHelmet.covers].sort()).toEqual([...BODY_PART_IDS].sort());
+  });
+
+  it('CMB-30 roster: exactly one commander kind, only the vagrant retreats individually, enemy weapons exist', () => {
+    expect(ENEMY_KIND_IDS.filter((k) => cfg.enemies[k].commander)).toEqual(['raiderCommander']);
+    expect(ENEMY_KIND_IDS.filter((k) => cfg.enemies[k].retreat === 'vagrantIndividual')).toEqual(['vagrantRaider']);
+    for (const k of ENEMY_KIND_IDS) {
+      expect(WEAPON_IDS, k).toContain(cfg.enemies[k].weapon);
+      expect(cfg.enemies[k].baseEhp, k).toBeGreaterThan(0);
+    }
+  });
+
+  it('CMB-40 / 42 odd widths; CMB-50 strong pulse costs more, reaches farther, cools longer and fits one battery', () => {
+    expect(cfg.breach.minPassageWidth % 2).toBe(1);
+    expect(cfg.breach.detonationWidth % 2).toBe(1);
+    const { weakPulse: weak, strongPulse: strong } = cfg.support.pulses;
+    expect(strong.cost).toBeGreaterThan(weak.cost);
+    expect(strong.radius).toBeGreaterThan(weak.radius);
+    expect(strong.cooldownTicks).toBeGreaterThan(weak.cooldownTicks);
+    // OQ-320: one full battery (above its 20% reserve) can pay for a strong pulse.
+    const b = POWER_CONFIG.batteries.battery!;
+    expect(strong.cost).toBeLessThanOrEqual(b.capacity * (1 - b.supportReserveRatio));
+  });
+});

@@ -135,6 +135,22 @@ describe('static architecture checks', () => {
     expect(bad).toEqual([]);
   });
 
+  it('ARCH-01 (CMB, PR-W3-1): src/sim/combat imports only its own modules and map / pathfinding / power / health / assist / rng (never world, data or another domain)', () => {
+    const bad: string[] = [];
+    const files = filesUnder('sim/combat');
+    for (const [path, text] of files) {
+      // Test-only fixtures (never imported by production code) may read src/data like the *.test.ts files do.
+      if (path === 'sim/combat/testHelpers.ts') continue;
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec) && !/^\.\.\/(map|pathfinding|power|health|assist|rng)(\/types)?$/.test(spec)) {
+          bad.push(`${path} -> ${spec}`);
+        }
+      }
+    }
+    expect(files.map(([path]) => path)).toContain('sim/combat/types.ts');
+    expect(bad).toEqual([]);
+  });
+
   it('ARCH-01: src/data imports only data files and src/sim/**/types', () => {
     const bad: string[] = [];
     for (const [path, text] of filesUnder('data')) {

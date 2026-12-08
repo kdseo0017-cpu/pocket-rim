@@ -108,7 +108,7 @@
   - **정착민, PRD OFF(`AST-07`):** `f < p`, `m = 0` 유지.
   - **적:** `f < p`(`AST-23`), 카운터 없음.
   - `p = 0` → 항상 빗나감, `p = 1` → 항상 명중 — 어느 쪽이든 난수 1회 소비.
-  - 출처: `OQ-302`, [`assist.md`](assist.md) `AST-20`~`23`(구현 위치 = `src/sim/combat/prd.ts` — `해석(PR-W3-1)`: `src/sim/assist` 신설은 자석 조준과 함께 `PR-W3-3`) · 상태: 미구현 (`solvePrdConstant`·`rollHit`)
+  - 출처: `OQ-302`, [`assist.md`](assist.md) `AST-20`~`23`(구현 위치 = `src/sim/combat/prd.ts` — `해석(PR-W3-1)`: `src/sim/assist` 신설은 자석 조준과 함께 `PR-W3-3`) · 상태: 미구현 (`solvePrdConstant`·`rollHitOutcome`)
 - **`CMB-16` 부위 추첨** — 명중하면 `combat` 스트림에서 `nextWeighted` 1회로 부위를 뽑는다. 가중치 = `healthConfig.parts[부위].hitWeight`의 **`exposed` 열(유효 엄폐율 `c = 0`) / `covered` 열(`c > 0`)**, 순서 `BODY_PART_IDS`(눈·머리·몸통·팔·다리). 양 진영 모두 순수 추첨(PRD 없음). 유효 엄폐 시 치명 부위 완화(머리 10% → 4%, 눈 5% → 1%)는 이 열 전환으로 나온다.
   - 출처: `OQ-006`·`HLT-24`(비율 `healthConfig`, 추첨 `CMB`, 재추첨 없음), `AST-20` · 상태: 미구현 (`rollHitPart`)
 - **`CMB-17` 사격 1발 해석 `resolveShot`** — 순서: ① 거리·사거리·사선 → 사격 불가면 `{ fired: false }`, 난수 소비 0, PRD 카운터 불변 ② 유효 엄폐(`CMB-11`) ③ `p`(`CMB-13`) ④ 명중 판정(`CMB-15`) ⑤ 명중 시 부위(`CMB-16`) ⑥ 피해(`CMB-20`). 결과에 `shotResolved` 초안(`CMB-70`)을 담는다. 같은 입력·같은 `RngState`면 같은 결과(결정론), 입력 불변.
@@ -170,12 +170,12 @@
   - 출처: `OQ-317`(실제 경로 차단 또는 3칸 미만 협소화일 때만), `OQ-306`·PR #3 열림 연산 후보, `해석(PR-W3-1)`(침식 = `w × w` 전부 통행 · 격자 밖 = 통행 · 웨이브 단위 판정) · 상태: 미구현 (`wideRouteExists`)
 - **`CMB-41` 1칸 미끼 기둥** — 폭파 가능 칸 `W`의 8방향 이웃이 **모두 격자 안이고 통행 가능**하면 미끼 기둥이다(돌아갈 수 있는 홀로 선 1칸). 미끼 기둥은 접촉해도 폭파하지 않는다.
   - 출처: `OQ-317`(1칸 미끼 기둥 무시), `해석(PR-W3-1)`(정의 = 8이웃 전부 통행) · 상태: 미구현 (`isBaitPillar`)
-- **`CMB-42` 접촉식 3칸 동시 폭파** — `planContactBreach`: 적 칸 `E`와 **4방향 인접**한 칸 `W`가 `breachable`이고, `breachRequired`이며, `W`가 미끼 기둥이 아니면 폭파 칸 = `W`와 접근 방향에 **수직인 축**의 양옆 칸(`E`가 위·아래면 `(x−1, y)·(x, y)·(x+1, y)`, 좌·우면 `(x, y−1)·(x, y)·(x, y+1)`) 중 격자 안이고 `breachable`인 칸(최대 `breach.detonationWidth [F 3]`칸, row-major 오름차순). 조건 불충족이면 `[]`. 결과가 비지 않으면 `breachDetonated` 초안. 쿨다운은 두지 않는다(폭파된 칸은 사라짐).
+- **`CMB-42` 접촉식 3칸 동시 폭파** — `planContactBreach`: 적 칸 `E`와 **4방향 인접**한 칸 `W`가 `breachable`이고, `breachRequired`이며, `W`가 미끼 기둥이 아니면 폭파 칸 = `W`를 중심으로 접근 방향에 **수직인 축**의 `breach.detonationWidth [F 3]`칸(`W ± (w − 1) / 2` — `w = 3`이면 `E`가 위·아래일 때 `(x−1, y)·(x, y)·(x+1, y)`, 좌·우일 때 `(x, y−1)·(x, y)·(x, y+1)`) 중 격자 안이고 `breachable`인 칸(row-major 오름차순). 조건 불충족이면 `[]`. 결과가 비지 않으면 `breachDetonated` 초안. 쿨다운은 두지 않는다(폭파된 칸은 사라짐).
   - 출처: `OQ-317`(접촉식 3칸 폭파), `해석(PR-W3-1)`(수직 축 3칸 · `breachable`만 · 폭파 담당 = 모든 적 · 쿨다운 없음) · 상태: 미구현 (`planContactBreach`)
 - **`CMB-43` 전투 잔해** — 전투(폭파·피해)로 파괴된 플레이어 구조물 칸은 **전투 잔해**가 된다(폭파 결과의 `debrisTiles` = 폭파 칸). 잔해 엄폐 = `cover.debris`(`CMB-12`), **아군 해체 불가**. 잔해의 통행·소멸·지도 표현은 `MAP` 1B(`PR-W3-2`).
   - 출처: `OQ-317` · 상태: 미구현(폭파 결과 필드만)
 - **`CMB-44` 피격 수리 잠금** — 구조물이 마지막으로 피격된 틱 `h`가 있으면 `tick − h < repairLock.ticks [T 40 (30~50)]`(3~5 실시간초) 동안 수리할 수 없다(`h`가 없으면 잠금 없음). 막힌 수리 시도는 `repairBlockedByCombat` 초안(`unlockAtTick = h + ticks`).
-  - 출처: `OQ-317`(3~5초), `BALANCE_BENCH` §5 · 상태: 미구현 (`isRepairLockedByCombat`·`repairBlockedEvent`)
+  - 출처: `OQ-317`(3~5초), `BALANCE_BENCH` §5 · 상태: 미구현 (`isRepairLockedByCombat`·`createRepairBlockedEvent`)
 
 #### `[기지 지원]` · 개인 휴대품 (`CMB-50`~`53`)
 

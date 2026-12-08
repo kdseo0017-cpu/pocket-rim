@@ -1,0 +1,855 @@
+/**
+ * Combat core contract (headless, PR-W3-1). SSOT: `docs/spec/combat.md` (CMB-01~71) and `docs/spec/assist.md`
+ * AST-20~23 (player-side PRD lives in ./prd.ts).
+ *
+ * Pure functions over minimal snapshots (ARCH-02): the combat domain never sees the world. Inputs are never mutated
+ * (ARCH-03), every number comes from `CombatConfig` (src/data/combatConfig.ts), the only randomness is the injected
+ * `combat` stream (ARCH-05) and every event is a key-only `{ kind, payload }` draft (ARCH-12 / ARCH-17) that the world
+ * lifts with causeKey 'combat' (PR-W3-2).
+ *
+ * Units: tiles (Euclidean distance between tile centres, CMB-01), ticks (1 real second at 1x = 10 ticks), 🔋.
+ */
+
+import type { BodyPartId, HealthConfig, HealthState } from '../health/types';
+import type { BuildConfig, BuildingId, BuildingInstance, MapState } from '../map/types';
+import type { FlowField, TileIndex } from '../pathfinding/types';
+import type { PowerConfig, SupportDischargeRejectReason } from '../power/types';
+import type { RngState } from '../rng/types';
+
+export type { TileIndex };
+
+/** Colonist ids are the world's `ColonistId` (string); enemies use their own unique strings. */
+export type CombatantId = string;
+export type CombatFaction = 'colonist' | 'enemy';
+
+// ---------------------------------------------------------------------------
+// Grid snapshot (CMB-10~12, CMB-40~42) — built by the world on Dirty (PR-W3-2), never saved
+// ---------------------------------------------------------------------------
+
+export interface CombatGrid {
+  readonly width: number;
+  readonly height: number;
+  /** Truthy = a combatant can stand on / walk through the tile (CMB-40 wide-route test, CMB-41 bait pillar). */
+  readonly passable: ArrayLike<boolean | number>;
+  /** Truthy = blocks line of sight when the tile lies strictly between shooter and target (CMB-10). */
+  readonly blocksSight: ArrayLike<boolean | number>;
+  /** Cover ratio (0..1) this tile gives to a target standing right behind it (the "front" tile, CMB-11). */
+  readonly cover: ArrayLike<number>;
+  /** Cover ratio (0..1) of someone standing ON this tile — e.g. a shooting platform (CMB-11). */
+  readonly standCover: ArrayLike<number>;
+  /** Accuracy bonus (≥ 0, applied as × (1 + bonus)) of a shooter standing on this tile — platform +0.15 (CMB-13). */
+  readonly standAccuracyBonus: ArrayLike<number>;
+  /** Truthy = a player-built structure that a contact breach may destroy; natural objects never (CMB-03 / CMB-42). */
+  readonly breachable: ArrayLike<boolean | number>;
+}
+
+/** CMB-14 / CMB-53 smoke: covers tiles with distance(center, tile) <= radius while tick < expiresAtTick. */
+export interface SmokeArea {
+  readonly center: TileIndex;
+  /** Tiles (Euclidean). */
+  readonly radius: number;
+  /** First tick at which the smoke is gone (exclusive end). */
+  readonly expiresAtTick: number;
+}
+
+// ---------------------------------------------------------------------------
+// Registries (CMB-02 data-driven — values in src/data/combatConfig.ts)
+// ---------------------------------------------------------------------------
+
+/** CMB-22 three damage attributes. */
+export type DamageKind = 'physical' | 'thermal' | 'emp';
+/** CMB-21 two defence tracks: physical armour / heat shielding. */
+export type DefenseTrack = 'physical' | 'heat';
+/** CMB-22 / OQ-318 damage kind handed to the health domain (`burn` = no bleeding, keeps bleedingTended). */
+export type HealthDamageKind = 'physical' | 'burn';
+/** CMB-22 EMP target tags. Week 3 targets are all 'bio'; the others are 2nd-act hooks. */
+export type EmpTargetTag = 'bio' | 'machine' | 'shield' | 'empShield';
+/** CMB-22 EMP outcome, by tag precedence empShield > shield > machine > bio. */
+export type EmpEffect = 'immune' | 'shieldDamage' | 'machineDamage' | 'disrupt';
+
+/** CMB-24 week-3 weapons (all physical). `smg` is enemy-only; `emergencyStrike` replaces melee weapons (OQ-310). */
+export type WeaponId = 'pistol' | 'carbine' | 'huntingRifle' | 'smg' | 'emergencyStrike';
+export const WEAPON_IDS: readonly WeaponId[] = ['pistol', 'carbine', 'huntingRifle', 'smg', 'emergencyStrike'];
+
+/** CMB-13 three-band accuracy anchors (0..1). */
+export interface AccuracyAnchors {
+  /** Hit chance at distance <= CombatConfig.pointBlankMaxTiles. */
+  readonly pointBlank: number;
+  /** Hit chance at `nearTiles`. */
+  readonly near: number;
+  /** Anchor distance of `near` (tiles). Must satisfy pointBlankMaxTiles < nearTiles < rangeTiles when rangeTiles > pointBlankMaxTiles. */
+  readonly nearTiles: number;
+  /** Hit chance at the end of the range (`rangeTiles`). */
+  readonly far: number;
+}
+
+export interface WeaponSpec {
+  /** Base damage per shot. */
+  readonly damage: number;
+  /** Shots per firing cycle (carbine burst 3). Each shot is resolved on its own (CMB-17). */
+  readonly shotsPerCycle: number;
+  /** Ticks per firing cycle. */
+  readonly cycleTicks: number;
+  /** Max distance (tiles, inclusive). */
+  readonly rangeTiles: number;
+  /** Armour penetration 0..1 (added to the ammo bonus, capped by damage.penetrationCap). */
+  readonly penetration: number;
+  readonly damageKind: DamageKind;
+  /** Ammo units per shot; 0 = no ammo (emergency strike — ammo kind ignored, CMB-20). */
+  readonly ammoPerShot: number;
+  readonly accuracy: AccuracyAnchors;
+  /** false = fixed stats, the shooting-skill term is not applied (emergency strike, OQ-310). */
+  readonly usesShootingSkill: boolean;
+  /** 0..1 share of the effective cover ignored by the damage reduction (hunting rifle 0.5). */
+  readonly coverIgnore: number;
+  /** Damage multiplier against giant targets (hunting rifle ×2). */
+  readonly giantMultiplier: number;
+}
+
+/** CMB-25 shared ammo kinds (superalloy is 2nd act). */
+export type AmmoKindId = 'standard' | 'armorPiercing';
+export const AMMO_KIND_IDS: readonly AmmoKindId[] = ['standard', 'armorPiercing'];
+
+export interface AmmoSpec {
+  /** Added to the weapon penetration (%p, 0..1). */
+  readonly penetrationBonus: number;
+  /** Damage multiplier (×). */
+  readonly damageMultiplier: number;
+}
+
+/** CMB-26 week-3 armour. */
+export type ArmorId = 'workwear' | 'lightArmor' | 'lightHelmet';
+export const ARMOR_IDS: readonly ArmorId[] = ['workwear', 'lightArmor', 'lightHelmet'];
+
+export interface ArmorSpec {
+  /** Body parts this piece protects. */
+  readonly covers: readonly BodyPartId[];
+  readonly defense: Readonly<Record<DefenseTrack, number>>;
+}
+
+/** CMB-21 per-part defence by track (sum over the pieces covering the part). */
+export type ArmorByPart = Readonly<Record<BodyPartId, Readonly<Record<DefenseTrack, number>>>>;
+
+/** CMB-30 act-1 enemy roster. */
+export type EnemyKindId = 'vagrantRaider' | 'raiderAssault' | 'raiderShooter' | 'raiderSupport' | 'raiderCommander';
+export const ENEMY_KIND_IDS: readonly EnemyKindId[] = [
+  'vagrantRaider',
+  'raiderAssault',
+  'raiderShooter',
+  'raiderSupport',
+  'raiderCommander',
+];
+/** CMB-30 humanoid lines (assault · shooter · support). */
+export type EnemyLine = 'assault' | 'shooter' | 'support';
+/** CMB-32: 'wave' = retreats with the wave morale; 'vagrantIndividual' = HLT-21 vagrant 60% rule (as well). */
+export type EnemyRetreatRule = 'wave' | 'vagrantIndividual';
+
+export interface EnemyRosterSpec {
+  readonly line: EnemyLine;
+  readonly weapon: WeaponId;
+  readonly ammo: AmmoKindId;
+  readonly armor: readonly ArmorId[];
+  readonly shootingLevel: number;
+  /** Base eHP (combat power of a full-health member, CMB-31). */
+  readonly baseEhp: number;
+  /** HLT-21 health multiplier (scaleHealthConfig); 1 = normal human. */
+  readonly healthScale: number;
+  readonly tags: readonly EmpTargetTag[];
+  /** Giant targets take the weapon giantMultiplier (CMB-20). */
+  readonly giant: boolean;
+  readonly retreat: EnemyRetreatRule;
+  /** Support-variant commander (OQ-330): killing it lowers the wave morale (CMB-33). */
+  readonly commander: boolean;
+  /** AST-16 threat rank (higher = more threatening). */
+  readonly threatRank: number;
+}
+
+/** CMB-50 base-support discharge pulses. */
+export type BaseSupportKind = 'weakPulse' | 'strongPulse';
+export const BASE_SUPPORT_KINDS: readonly BaseSupportKind[] = ['weakPulse', 'strongPulse'];
+
+export interface PulseSpec {
+  /** 🔋 drawn through PWR-35 dischargeBatteriesForSupport. */
+  readonly cost: number;
+  /** Tiles (Euclidean, inclusive). */
+  readonly radius: number;
+  /** Own cooldown after use (ticks). */
+  readonly cooldownTicks: number;
+}
+
+/** CMB-12 cover table (the world fills CombatGrid from it, PR-W3-2). Ratios 0..1. */
+export interface CoverTable {
+  readonly sandbag: number;
+  readonly barricade: number;
+  /** standCover of a shooting platform. */
+  readonly platform: number;
+  /** standAccuracyBonus of a shooting platform (× (1 + bonus)). */
+  readonly platformAccuracyBonus: number;
+  /** Combat debris (CMB-43). */
+  readonly debris: number;
+  readonly furniture: number;
+  readonly tree: number;
+  readonly ruin: number;
+}
+
+export interface CombatConfig {
+  /** [T 2] point-blank band upper bound (tiles, inclusive): cover 0, `pointBlank` accuracy (CMB-11 / CMB-13). */
+  readonly pointBlankMaxTiles: number;
+  readonly accuracy: {
+    /** [F 5] shooting level with no skill term (OQ-301). */
+    readonly skillBaselineLevel: number;
+    /** [T 0.02] %p per shooting level above / below the baseline. */
+    readonly skillAccuracyPerLevel: number;
+  };
+  readonly smoke: {
+    /** [T 0.50] shooter outside, target inside. */
+    readonly intoSmokeAccuracyPenalty: number;
+    /** [T 0.15] shooter inside. */
+    readonly fromSmokeAccuracyPenalty: number;
+  };
+  readonly cover: CoverTable;
+  readonly prd: {
+    /** [F 64] bisection steps for C(p) on [0, p] (AST-21 — mathematical constant). */
+    readonly solveIterations: number;
+  };
+  readonly damage: {
+    /** [T 100] K in K / (K + defence × (1 − pen)). */
+    readonly armorConstant: number;
+    /** [T 0.60] cap of weapon + ammo penetration. */
+    readonly penetrationCap: number;
+  };
+  readonly weapons: Readonly<Record<WeaponId, WeaponSpec>>;
+  readonly ammo: Readonly<Record<AmmoKindId, AmmoSpec>>;
+  readonly armor: Readonly<Record<ArmorId, ArmorSpec>>;
+  readonly enemies: Readonly<Record<EnemyKindId, EnemyRosterSpec>>;
+  readonly morale: {
+    /** [T 95] eHP of one actionable colonist (CMB-31 ally power). */
+    readonly colonistBaseEhp: number;
+    /** [F 0.60] wave retreats when morale loss >= this (OQ-305). */
+    readonly retreatMoraleLoss: number;
+    /** [T 0.20 (0.20~0.25)] %p morale loss per killed commander (OQ-330). */
+    readonly commanderKillMoraleLoss: number;
+    /** [F 0.30] auto mop-up when enemy power < ally power × this (UX-12). */
+    readonly mopUpPowerRatio: number;
+  };
+  readonly pressure: {
+    /** [F 60] ticks without a shootable target before an advance (OQ-328, 6 s). */
+    readonly noTargetTicks: number;
+    /** [F 2] flow-field steps per advance. */
+    readonly advanceTiles: number;
+  };
+  readonly breach: {
+    /** [F 3] minimum passage width (odd) of the wide-route test (CMB-40). */
+    readonly minPassageWidth: number;
+    /** [F 3] tiles destroyed by one contact breach (CMB-42). */
+    readonly detonationWidth: number;
+  };
+  readonly repairLock: {
+    /** [T 40 (30~50)] ticks a hit structure cannot be repaired (CMB-44). */
+    readonly ticks: number;
+  };
+  readonly support: {
+    readonly pulses: Readonly<Record<BaseSupportKind, PulseSpec>>;
+    readonly disruption: {
+      /** [T 0.30] accuracy × (1 − penalty) while disrupted (CMB-52). */
+      readonly accuracyPenalty: number;
+      /** [T 30] ticks (3 s). */
+      readonly durationTicks: number;
+    };
+  };
+  readonly personalSmoke: {
+    /** [F 2.5] tiles. */
+    readonly radius: number;
+    /** [F 60] ticks (6 s). */
+    readonly durationTicks: number;
+  };
+  readonly gate: {
+    /** [F 9] tiles (Euclidean, inclusive — OQ-306). */
+    readonly halfDiscRadius: number;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Shot snapshots and results (CMB-13~17, CMB-20~22)
+// ---------------------------------------------------------------------------
+
+export interface ShooterSnapshot {
+  readonly id: CombatantId;
+  readonly faction: CombatFaction;
+  readonly tile: TileIndex;
+  readonly weapon: WeaponId;
+  readonly ammo: AmmoKindId;
+  /** AI-30 shooting level (0..12). Ignored when the weapon has usesShootingSkill false. */
+  readonly shootingLevel: number;
+  /** HealthStatus.painPenalty.accuracy (0 or the HLT-25 moderate penalty). */
+  readonly painAccuracyPenalty: number;
+  /** true while tick < disruptedUntilTick (CMB-52), computed by the caller. */
+  readonly disrupted: boolean;
+  /** AST-22 consecutive misses `m` (colonists). Ignored for enemies. */
+  readonly prdStreak: number;
+}
+
+export interface ShotTarget {
+  readonly id: CombatantId;
+  readonly tile: TileIndex;
+  readonly tags: readonly EmpTargetTag[];
+  readonly armorByPart: ArmorByPart;
+  readonly giant: boolean;
+}
+
+export interface HitChanceInput {
+  readonly shooter: ShooterSnapshot;
+  readonly targetTile: TileIndex;
+  readonly grid: CombatGrid;
+  readonly smokeAreas: readonly SmokeArea[];
+  readonly tick: number;
+}
+
+export interface ShotInput {
+  readonly shooter: ShooterSnapshot;
+  readonly target: ShotTarget;
+  readonly grid: CombatGrid;
+  readonly smokeAreas: readonly SmokeArea[];
+  readonly tick: number;
+  /** AST-07 PRD setting (colonists only; enemies always roll purely). */
+  readonly prdEnabled: boolean;
+}
+
+/** CMB-17 reasons a shot is not fired (no random draw). */
+export type ShotBlocker = 'outOfRange' | 'noLineOfSight';
+
+export interface HitRollInput {
+  /** Nominal hit chance 0..1 (CMB-13). */
+  readonly p: number;
+  readonly faction: CombatFaction;
+  readonly prdEnabled: boolean;
+  /** AST-22 `m` before this shot. */
+  readonly prdStreak: number;
+}
+
+export interface HitRollResult {
+  readonly hit: boolean;
+  /** AST-22 `m` after this shot (colonist PRD ON: 0 on hit, m + 1 on miss; colonist PRD OFF: 0; enemy: input unchanged). */
+  readonly prdStreak: number;
+  readonly rng: RngState;
+}
+
+export interface PartRollResult {
+  readonly part: BodyPartId;
+  readonly rng: RngState;
+}
+
+export interface ShotDamage {
+  readonly part: BodyPartId;
+  /** Damage to apply to that part (≥ 0). */
+  readonly amount: number;
+  readonly damageKind: DamageKind;
+  /** null for 'emp' (CMB-22). */
+  readonly healthKind: HealthDamageKind | null;
+}
+
+export type ShotResolution =
+  | {
+      readonly fired: false;
+      readonly blocker: ShotBlocker;
+      /** === the input RngState (nothing drawn). */
+      readonly rng: RngState;
+      /** === the shooter's prdStreak. */
+      readonly prdStreak: number;
+    }
+  | {
+      readonly fired: true;
+      readonly distance: number;
+      readonly effectiveCover: number;
+      readonly p: number;
+      readonly hit: boolean;
+      /** null on a miss. */
+      readonly part: BodyPartId | null;
+      /** null on a miss. */
+      readonly damage: ShotDamage | null;
+      readonly prdStreak: number;
+      readonly rng: RngState;
+      /** CMB-70 shotResolved draft. */
+      readonly event: CombatEventDraft;
+    };
+
+export interface HitDamageInput {
+  readonly weapon: WeaponId;
+  readonly ammo: AmmoKindId;
+  /** CMB-11 effective cover of this shot. */
+  readonly effectiveCover: number;
+  readonly part: BodyPartId;
+  readonly target: ShotTarget;
+}
+
+// ---------------------------------------------------------------------------
+// Morale / power / outcome (CMB-31~35)
+// ---------------------------------------------------------------------------
+
+export interface WaveMoraleState {
+  readonly raidId: number;
+  /** Σ baseEhp of the wave members at raid start (CMB-32). */
+  readonly initialPower: number;
+  /** Ids of killed commanders, in kill order, each at most once (CMB-33). */
+  readonly commanderKillIds: readonly CombatantId[];
+  /** true once a retreat was triggered (CMB-35). */
+  readonly retreatTriggered: boolean;
+}
+
+export interface MoraleEvaluation {
+  /** Input morale with retreatTriggered = old || shouldRetreat. */
+  readonly morale: WaveMoraleState;
+  /** 1 − currentPower / initialPower (0 when initialPower is 0). */
+  readonly casualtyLoss: number;
+  /** commanderKillIds.length × commanderKillMoraleLoss. */
+  readonly commanderLoss: number;
+  /** min(1, casualtyLoss + commanderLoss). */
+  readonly moraleLoss: number;
+  /** moraleLoss >= retreatMoraleLoss. */
+  readonly shouldRetreat: boolean;
+}
+
+export type RaidOutcome = 'repelled' | 'retreated' | 'moppedUp';
+
+// ---------------------------------------------------------------------------
+// Pressure (CMB-36)
+// ---------------------------------------------------------------------------
+
+export interface EnemyPressureState {
+  /** Consecutive ticks without a shootable target. */
+  readonly noTargetTicks: number;
+}
+
+export interface PressureStep {
+  readonly state: EnemyPressureState;
+  /** true on the tick the advance fires. */
+  readonly advance: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Anti-cheese B (CMB-40~44)
+// ---------------------------------------------------------------------------
+
+export interface ContactBreachInput {
+  readonly grid: CombatGrid;
+  readonly enemyId: CombatantId;
+  readonly enemyTile: TileIndex;
+  readonly contactTile: TileIndex;
+  /** !wideRouteExists(entrance → gate front) — computed on Dirty by the caller (CMB-40). */
+  readonly breachRequired: boolean;
+}
+
+export interface ContactBreachResult {
+  /** Destroyed tiles, row-major ascending ([] = no breach). */
+  readonly tiles: readonly TileIndex[];
+  /** CMB-43: every destroyed tile becomes combat debris (=== tiles). */
+  readonly debrisTiles: readonly TileIndex[];
+  /** breachDetonated draft, null when tiles is empty. */
+  readonly event: CombatEventDraft | null;
+}
+
+// ---------------------------------------------------------------------------
+// Base support / personal smoke (CMB-50~53)
+// ---------------------------------------------------------------------------
+
+/** First tick each pulse kind can be used again (0 = ready from the start). */
+export type SupportCooldowns = Readonly<Record<BaseSupportKind, number>>;
+
+export interface PulseTarget {
+  readonly id: CombatantId;
+  readonly faction: CombatFaction;
+  readonly alive: boolean;
+  readonly tile: TileIndex;
+  readonly tags: readonly EmpTargetTag[];
+  readonly disruptedUntilTick: number;
+}
+
+export interface PulseActivationInput {
+  readonly map: MapState;
+  readonly width: number;
+  readonly kind: BaseSupportKind;
+  /** AimResolution centre tile from the Command (AST-03 / AST-11). */
+  readonly centerTile: TileIndex;
+  readonly cooldowns: SupportCooldowns;
+  readonly targets: readonly PulseTarget[];
+  readonly tick: number;
+}
+
+export interface CombatPowerDeps {
+  readonly config: CombatConfig;
+  readonly powerConfig: PowerConfig;
+  readonly buildConfig: BuildConfig;
+}
+
+export type PulseRejectReason = 'coolingDown' | SupportDischargeRejectReason;
+
+export type PulseActivationResult =
+  | {
+      readonly ok: true;
+      readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+      readonly cooldowns: SupportCooldowns;
+      /** Disrupted targets in input order with their new disruptedUntilTick (CMB-52). */
+      readonly disrupted: readonly { readonly id: CombatantId; readonly disruptedUntilTick: number }[];
+      readonly spent: number;
+      readonly remainingAvailable: number;
+      /** baseSupportUsed draft. */
+      readonly event: CombatEventDraft;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: PulseRejectReason;
+      /** === input map.buildingsById. */
+      readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+      /** === input cooldowns. */
+      readonly cooldowns: SupportCooldowns;
+    };
+
+export interface AutoSmokeInput {
+  /** The colonist was hit (a resolved shot hit it) this tick. */
+  readonly hitThisTick: boolean;
+  readonly incapacitated: boolean;
+  readonly smokeCharges: number;
+  /** AST-07 auto-reflex setting. */
+  readonly autoReflexEnabled: boolean;
+  readonly tile: TileIndex;
+  readonly width: number;
+  readonly smokeAreas: readonly SmokeArea[];
+  readonly tick: number;
+}
+
+// ---------------------------------------------------------------------------
+// Gate (CMB-60)
+// ---------------------------------------------------------------------------
+
+/** Outward side of the gate (the side connected to the map edge). */
+export type GateOutward = 'up' | 'left' | 'right' | 'down';
+
+// ---------------------------------------------------------------------------
+// Measurement-hook events (CMB-70)
+// ---------------------------------------------------------------------------
+
+export type CombatEventDraft =
+  | {
+      readonly kind: 'raidStarted';
+      readonly payload: { readonly raidId: number; readonly enemyKinds: readonly EnemyKindId[] };
+    }
+  | { readonly kind: 'raidEnded'; readonly payload: { readonly raidId: number; readonly outcome: RaidOutcome } }
+  | {
+      readonly kind: 'commanderKilled';
+      readonly payload: { readonly raidId: number; readonly enemyId: CombatantId; readonly moraleLossAdded: number };
+    }
+  | {
+      readonly kind: 'baseSupportUsed';
+      readonly payload: {
+        readonly supportKind: BaseSupportKind;
+        readonly spent: number;
+        readonly remainingAvailable: number;
+        readonly centerTile: TileIndex;
+        readonly affectedIds: readonly CombatantId[];
+      };
+    }
+  | {
+      readonly kind: 'breachDetonated';
+      readonly payload: { readonly enemyId: CombatantId; readonly tiles: readonly TileIndex[] };
+    }
+  | {
+      readonly kind: 'shotResolved';
+      readonly payload: {
+        readonly shooterId: CombatantId;
+        readonly targetId: CombatantId;
+        readonly weapon: WeaponId;
+        readonly p: number;
+        readonly hit: boolean;
+        readonly part: BodyPartId | null;
+        /** Damage amount (0 on a miss). */
+        readonly damage: number;
+        /** `m` used for this shot (colonists), null for enemies. */
+        readonly prdStreak: number | null;
+      };
+    }
+  | {
+      readonly kind: 'repairBlockedByCombat';
+      readonly payload: {
+        readonly tile: TileIndex;
+        /** null for a structure (wall / door). */
+        readonly buildingId: BuildingId | null;
+        readonly unlockAtTick: number;
+      };
+    };
+
+export type CombatEventKind = CombatEventDraft['kind'];
+export const COMBAT_EVENT_KINDS: readonly CombatEventKind[] = [
+  'raidStarted',
+  'raidEnded',
+  'commanderKilled',
+  'baseSupportUsed',
+  'breachDetonated',
+  'shotResolved',
+  'repairBlockedByCombat',
+];
+
+// ---------------------------------------------------------------------------
+// 2nd-layer combat arena (CMB-71, BALANCE_BENCH §5)
+// ---------------------------------------------------------------------------
+
+export interface DefenderPreset {
+  readonly id: CombatantId;
+  readonly tile: TileIndex;
+  readonly weapon: WeaponId;
+  readonly ammo: AmmoKindId;
+  readonly armor: readonly ArmorId[];
+  readonly shootingLevel: number;
+  readonly smokeCharges: number;
+}
+
+export interface WaveMember {
+  readonly id: CombatantId;
+  readonly kind: EnemyKindId;
+  readonly tile: TileIndex;
+}
+
+export interface CombatArenaSetup {
+  readonly seed: number;
+  readonly raidId: number;
+  /** Map holding the batteries (PWR-35). */
+  readonly map: MapState;
+  readonly grid: CombatGrid;
+  /** Starting 🔋 written into the working batteries, id ascending (CMB-71 2). */
+  readonly startingEnergy: number;
+  readonly loadout: readonly DefenderPreset[];
+  readonly wave: readonly WaveMember[];
+}
+
+export interface ArenaCombatant {
+  readonly id: CombatantId;
+  readonly faction: CombatFaction;
+  /** null for colonists. */
+  readonly kind: EnemyKindId | null;
+  readonly tile: TileIndex;
+  readonly weapon: WeaponId;
+  readonly ammo: AmmoKindId;
+  readonly armor: readonly ArmorId[];
+  readonly shootingLevel: number;
+  /** 1 for colonists; roster healthScale for enemies. */
+  readonly healthScale: number;
+  readonly health: HealthState;
+  readonly prdStreak: number;
+  readonly smokeCharges: number;
+  readonly disruptedUntilTick: number;
+  readonly pressure: EnemyPressureState;
+}
+
+export interface CombatArenaWorld {
+  readonly tick: number;
+  readonly raidId: number;
+  /** createRngStreams(seed).combat. */
+  readonly rng: RngState;
+  readonly map: MapState;
+  readonly grid: CombatGrid;
+  /** Colonists (loadout order) then enemies (wave order). */
+  readonly combatants: readonly ArenaCombatant[];
+  readonly morale: WaveMoraleState;
+  readonly supportReadyAtTick: SupportCooldowns;
+  readonly smokeAreas: readonly SmokeArea[];
+  readonly events: readonly CombatEventDraft[];
+}
+
+export interface CombatArenaDeps extends CombatPowerDeps {
+  readonly healthConfig: HealthConfig;
+}
+
+// ---------------------------------------------------------------------------
+// Public API contract (implemented in ./*.ts, re-exported from ./index.ts)
+// ---------------------------------------------------------------------------
+
+export interface CombatApi {
+  // --- sight / cover / smoke (CMB-01, 10, 11, 14) ---
+
+  /** CMB-01 Euclidean distance between the centres of tiles a and b (row-major, grid width `width`). */
+  tileDistance(width: number, a: TileIndex, b: TileIndex): number;
+
+  /** CMB-10 all-octant integer Bresenham line from `from` to `to`, both ends included, in walking order. */
+  traceSightLine(width: number, from: TileIndex, to: TileIndex): readonly TileIndex[];
+
+  /** CMB-10 true unless a tile of traceSightLine strictly between the ends is blocksSight. */
+  hasLineOfSight(grid: CombatGrid, from: TileIndex, to: TileIndex): boolean;
+
+  /**
+   * CMB-11 effective cover of `target` against `shooter`: 0 when distance <= pointBlankMaxTiles, else
+   * max(cover[front], standCover[target]) with front = the traceSightLine tile right before the target (only when it
+   * is not the shooter tile).
+   */
+  getEffectiveCover(grid: CombatGrid, shooter: TileIndex, target: TileIndex, config: CombatConfig): number;
+
+  /** CMB-14 tick < expiresAtTick and distance(center, tile) <= radius for some area. */
+  isTileInSmoke(width: number, tile: TileIndex, areas: readonly SmokeArea[], tick: number): boolean;
+
+  /** CMB-14 shooter in smoke → 1 − fromSmoke; else target in smoke → 1 − intoSmoke; else 1. */
+  getSmokeAccuracyMultiplier(
+    width: number,
+    shooter: TileIndex,
+    target: TileIndex,
+    areas: readonly SmokeArea[],
+    tick: number,
+    config: CombatConfig,
+  ): number;
+
+  // --- accuracy (CMB-13) ---
+
+  /** CMB-13 1: three-band piecewise-linear base(d) of `weapon` at `distance` (no range check, no clamp). */
+  getBaseHitChance(weapon: WeaponId, distance: number, config: CombatConfig): number;
+
+  /** CMB-17 1: 'outOfRange' when distance > rangeTiles, else 'noLineOfSight' when hasLineOfSight is false, else null. */
+  getShotBlocker(grid: CombatGrid, shooter: TileIndex, target: TileIndex, weapon: WeaponId, config: CombatConfig): ShotBlocker | null;
+
+  /**
+   * CMB-13 nominal hit chance p: 0 when getShotBlocker is not null; else
+   * clamp01((base(d) + skill) × (1 + standAccuracyBonus[shooter]) × smoke × (1 − painAccuracyPenalty) × (disrupted ? 1 − disruption.accuracyPenalty : 1)).
+   */
+  computeHitChance(input: HitChanceInput, config: CombatConfig): number;
+
+  // --- PRD / rolls (CMB-15, 16 — AST-20~23) ---
+
+  /**
+   * AST-21 C(p): the C in [0, p] whose PRD mean hit rate 1 / E(C) equals p, by `prd.solveIterations` bisection steps
+   * on [0, p] (p <= 0 → 0, p >= 1 → 1).
+   */
+  solvePrdConstant(p: number, config: CombatConfig): number;
+
+  /** CMB-15 exactly one nextFloat draw: colonist + PRD → f < min(1, C(p)(m + 1)); otherwise f < p. */
+  rollHitOutcome(input: HitRollInput, rng: RngState, config: CombatConfig): HitRollResult;
+
+  /** CMB-16 one nextWeighted draw over BODY_PART_IDS with hitWeight.exposed (cover 0) or .covered (cover > 0). */
+  rollHitPart(effectiveCover: number, rng: RngState, healthConfig: HealthConfig): PartRollResult;
+
+  // --- damage (CMB-20~22, 24) ---
+
+  /** CMB-21 per-part defence: Σ over the pieces whose `covers` include the part, per track. */
+  computeArmorByPart(armor: readonly ArmorId[], config: CombatConfig): ArmorByPart;
+
+  /** CMB-21 physical → 'physical', thermal → 'heat', emp → null. */
+  getDefenseTrack(kind: DamageKind): DefenseTrack | null;
+
+  /** CMB-22 physical → 'physical', thermal → 'burn', emp → null. */
+  getHealthDamageKind(kind: DamageKind): HealthDamageKind | null;
+
+  /** CMB-22 empShield → 'immune' > shield → 'shieldDamage' > machine → 'machineDamage' > bio → 'disrupt'; no tag → null. */
+  resolveEmpEffect(tags: readonly EmpTargetTag[]): EmpEffect | null;
+
+  /** CMB-20 damage of one hit (emp → 0 in week 3). */
+  computeHitDamage(input: HitDamageInput, config: CombatConfig): number;
+
+  /** CMB-24 'emergencyStrike' when the weapon uses ammo and ammoStock < ammoPerShot, else the weapon. */
+  selectAttackWeapon(weapon: WeaponId, ammoStock: number, config: CombatConfig): WeaponId;
+
+  /** CMB-17 one shot: blocker → no draw; else cover → p → hit roll → part roll (hit only) → damage + shotResolved draft. */
+  resolveShot(input: ShotInput, rng: RngState, config: CombatConfig, healthConfig: HealthConfig): ShotResolution;
+
+  // --- morale / power / outcome (CMB-31~35) ---
+
+  /** CMB-31 alive ? baseEhp × max(0, 1 − getPainPoints(health) / pain.thresholds.extreme) : 0. */
+  getRemainingEhp(health: HealthState, alive: boolean, baseEhp: number, healthConfig: HealthConfig): number;
+
+  /** CMB-32 initialPower = Σ enemies[kind].baseEhp, no kills, retreatTriggered false. */
+  createWaveMorale(raidId: number, kinds: readonly EnemyKindId[], config: CombatConfig): WaveMoraleState;
+
+  /** CMB-32 morale loss and retreat for the current wave power. */
+  evaluateWaveMorale(morale: WaveMoraleState, currentPower: number, config: CombatConfig): MoraleEvaluation;
+
+  /** CMB-33 record a dead commander once (non-commander kinds and already recorded ids: unchanged, event null). */
+  recordCommanderKill(
+    morale: WaveMoraleState,
+    enemyId: CombatantId,
+    kind: EnemyKindId,
+    config: CombatConfig,
+  ): { readonly morale: WaveMoraleState; readonly event: CombatEventDraft | null };
+
+  /** CMB-34 actionable > 0 and enemyPower < actionable × colonistBaseEhp × mopUpPowerRatio. */
+  shouldAutoMopUp(enemyPower: number, actionableColonists: number, config: CombatConfig): boolean;
+
+  /** CMB-35 retreated > moppedUp > repelled, with its raidEnded draft. */
+  decideRaidOutcome(
+    morale: WaveMoraleState,
+    mopUpTriggered: boolean,
+  ): { readonly outcome: RaidOutcome; readonly event: CombatEventDraft };
+
+  // --- pressure (CMB-36) ---
+
+  /** CMB-36 true when some target tile has getShotBlocker(...) === null for this shooter tile and weapon. */
+  hasShootableTarget(
+    grid: CombatGrid,
+    shooter: TileIndex,
+    weapon: WeaponId,
+    targets: readonly TileIndex[],
+    config: CombatConfig,
+  ): boolean;
+
+  /** CMB-36 target → reset, no advance; else +1 and at noTargetTicks → advance + reset. */
+  stepEnemyPressure(state: EnemyPressureState, hasTarget: boolean, config: CombatConfig): PressureStep;
+
+  /** CMB-36 follow field.nextTile from `from` up to pressure.advanceTiles times (stop at -1). */
+  planPressureAdvance(field: FlowField, from: TileIndex, config: CombatConfig): readonly TileIndex[];
+
+  // --- anti-cheese B (CMB-40~44) ---
+
+  /** CMB-40 1 = the minPassageWidth square centred on the tile is all passable (out of bounds counts as passable). */
+  computeWideTiles(grid: CombatGrid, config: CombatConfig): Uint8Array;
+
+  /** CMB-40 4-neighbour BFS over wide tiles from the wide sources to any wide goal. */
+  wideRouteExists(
+    grid: CombatGrid,
+    sources: readonly TileIndex[],
+    goals: readonly TileIndex[],
+    config: CombatConfig,
+  ): boolean;
+
+  /** CMB-41 every 8-neighbour of `tile` is inside the grid and passable. */
+  isBaitPillar(grid: CombatGrid, tile: TileIndex): boolean;
+
+  /** CMB-42 contact breach tiles (perpendicular 3, breachable only) or []. */
+  planContactBreach(input: ContactBreachInput, config: CombatConfig): ContactBreachResult;
+
+  /** CMB-44 lastHitTick !== null and tick − lastHitTick < repairLock.ticks. */
+  isRepairLockedByCombat(lastHitTick: number | null, tick: number, config: CombatConfig): boolean;
+
+  /** CMB-44 repairBlockedByCombat draft with unlockAtTick = lastHitTick + repairLock.ticks. */
+  createRepairBlockedEvent(
+    tile: TileIndex,
+    buildingId: BuildingId | null,
+    lastHitTick: number,
+    config: CombatConfig,
+  ): CombatEventDraft;
+
+  // --- base support / personal smoke (CMB-50~53) ---
+
+  /** CMB-51 cooldown → PWR-35 discharge → disruption of enemies in range. */
+  activateDischargePulse(input: PulseActivationInput, deps: CombatPowerDeps): PulseActivationResult;
+
+  /** CMB-52 max(disruptedUntilTick, tick + disruption.durationTicks). */
+  applyDisruption(disruptedUntilTick: number, tick: number, config: CombatConfig): number;
+
+  /** CMB-53 all conditions of the personal smoke auto-reflex. */
+  shouldAutoDeploySmoke(input: AutoSmokeInput): boolean;
+
+  /** CMB-53 { center, radius: personalSmoke.radius, expiresAtTick: tick + personalSmoke.durationTicks }. */
+  createSmokeArea(center: TileIndex, tick: number, config: CombatConfig): SmokeArea;
+
+  // --- gate (CMB-60) ---
+
+  /** CMB-60 distance(gate, tile) <= halfDiscRadius and (tile − gate) · outward > 0. */
+  isInGateHalfDisc(width: number, gate: TileIndex, outward: GateOutward, tile: TileIndex, config: CombatConfig): boolean;
+
+  /** CMB-60 in-grid half-disc tiles, row-major ascending. */
+  listGateHalfDiscTiles(
+    width: number,
+    height: number,
+    gate: TileIndex,
+    outward: GateOutward,
+    config: CombatConfig,
+  ): readonly TileIndex[];
+
+  // --- arena (CMB-71) ---
+
+  /** CMB-71 2nd-layer arena entry point (throws RangeError on bad energy / duplicate ids). */
+  createCombatArenaWorld(setup: CombatArenaSetup, deps: CombatArenaDeps): CombatArenaWorld;
+}

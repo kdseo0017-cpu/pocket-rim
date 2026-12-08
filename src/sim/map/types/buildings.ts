@@ -13,7 +13,9 @@ export type BuildingKindId =
   | 'researchBench'
   | 'lamp'
   | 'bed'
-  | 'table';
+  | 'table'
+  /** PR-W3-1 shared 2x2 combat locker (ORD-36, director 2026-12-08). Gear-swap behaviour arrives with PR-W3-2. */
+  | 'combatLocker';
 export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'powerPanel',
   'woodGenerator',
@@ -27,6 +29,7 @@ export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'lamp',
   'bed',
   'table',
+  'combatLocker',
 ];
 
 /** Anything a blueprint can become: a structure (one tile) or a building (its footprint, MAP-51). */

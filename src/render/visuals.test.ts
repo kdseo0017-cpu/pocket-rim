@@ -210,6 +210,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       table: '#A8794B',
       electricStove: '#747C82',
       researchBench: '#9E8560',
+      // PR-W3-1 combat locker 2x2: [T] placeholder until its art (PR-W3-3 / D-02) — pinned by key, not by hex.
+      combatLocker: PALETTE.combatLockerSimple,
     });
     expect(OBJECT_SIMPLE_COLOURS).toEqual({
       rockHill: '#7C8280',
@@ -359,10 +361,16 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
   });
 
   it('the 12 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
-    const byKind = new Map(BUILDING_KIND_IDS.map((kind) => [kind, drawFacility(kind)] as const));
-    expect(new Set([...byKind.values()].map(fullSignature)).size).toBe(BUILDING_KIND_IDS.length);
-    for (const a of BUILDING_KIND_IDS) {
-      for (const b of BUILDING_KIND_IDS) {
+    // PR-W3-1: the 2x2 combat locker borrows the table body until its own art (PR-W3-3 / D-02). It is the ONLY
+    // placeholder-art kind; remove it from this list together with the stub in render/visuals/structures.ts.
+    const PLACEHOLDER_ART_KINDS: readonly BuildingKindId[] = ['combatLocker'];
+    expect(PLACEHOLDER_ART_KINDS).toEqual(['combatLocker']);
+    const artKinds = BUILDING_KIND_IDS.filter((kind) => !PLACEHOLDER_ART_KINDS.includes(kind));
+    expect(artKinds).toHaveLength(12);
+    const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
+    expect(new Set([...byKind.values()].map(fullSignature)).size).toBe(artKinds.length);
+    for (const a of artKinds) {
+      for (const b of artKinds) {
         if (a >= b) continue;
         const fa = footprint(a, 0);
         const fb = footprint(b, 0);

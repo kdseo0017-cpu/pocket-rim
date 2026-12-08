@@ -293,7 +293,7 @@ export const VIEW_CONFIG: ViewConfig = {
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
     livingTemp: { kinds: ['heater', 'cooler', 'vent', 'lamp', 'bed', 'table'], lens: 'temp' },
-    production: { kinds: ['electricStove', 'researchBench'], lens: null },
+    production: { kinds: ['electricStove', 'researchBench', 'combatLocker'], lens: null },
   },
   signals: {
     resource: { yellowBelow: 10, redBelow: 1 },

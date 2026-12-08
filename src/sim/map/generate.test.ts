@@ -336,6 +336,8 @@ describe('config spec values', () => {
       lamp: [1, 1],
       bed: [1, 2],
       table: [2, 2],
+      // PR-W3-1: shared large combat locker 2x2 (ORD-36, director 2026-12-08 — was 1x1).
+      combatLocker: [2, 2],
     });
     expect(b.powerPanel.maxPerBase).toBe(1);
     for (const id of ['cooler', 'vent'] as const) {
@@ -361,10 +363,13 @@ describe('config spec values', () => {
       lamp: -1,
       bed: 0,
       table: 0,
+      combatLocker: 0,
     });
     // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
     expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire']);
-    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'table']);
+    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'table', 'combatLocker']);
+    // PR-W3-1: the combat locker unlocks with basicCrafting (research.md RES-05 기초 제작 → 전투 사물함).
+    expect(b.combatLocker.requiredResearch).toBe('basicCrafting');
     // Tier 0 (no research) per GDD: power panel, research bench, lamp, bed, table. Battery unlocks with solar (OQ-125).
     expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual([
       'powerPanel',

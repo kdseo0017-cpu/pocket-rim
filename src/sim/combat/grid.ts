@@ -20,9 +20,9 @@ export function buildCombatGrid(
     height: map.height,
     passable: new Uint8Array(size),
     blocksSight: new Uint8Array(size),
-    cover: new Float32Array(size),
-    standCover: new Float32Array(size),
-    standAccuracyBonus: new Float32Array(size),
+    cover: new Float64Array(size),
+    standCover: new Float64Array(size),
+    standAccuracyBonus: new Float64Array(size),
     breachable: new Uint8Array(size),
   };
 }

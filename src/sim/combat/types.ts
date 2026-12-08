@@ -864,6 +864,8 @@ export interface CombatArenaRunOptions {
   readonly exitTiles: readonly TileIndex[];
   /** Enemy movement speed on every arena tile (tiles per tick). */
   readonly tilesPerTick: number;
+  /** WLD-16 ticks per game hour: bleeding advances h = 1 / ticksPerGameHour game hours per tick (CMB-72 5). */
+  readonly ticksPerGameHour: number;
 }
 
 /** CMB-72 arena-only timeline marks (deaths / downs / exits are not CombatEventDraft kinds). */

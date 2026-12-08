@@ -250,7 +250,7 @@
   2. 폭파로 격자가 바뀌었으면 격자·`breachRequired`·흐름장 재계산(`CMB-05`·`40`).
   3. 적 FSM(`CMB-37`) — 이동·압박·폭파. **아레나 정착민은 자기 칸에 고정**(이동·의료 없음 — 사격·연막만).
   4. 사격(`CMB-18`, 표적 정책 `options.targetPolicy`) → 연막 자동 반사(`CMB-53`, 이번 틱 명중 피격자).
-  5. 출혈(`advanceHealth`, `h = 1/ticksPerGameHour`) → 건강 평가 → 사기·지휘병·소탕(`CMB-32`~`34`) → 종료 판정.
+  5. 출혈(`advanceHealth`, `h = 1 / options.ticksPerGameHour` — 아레나 옵션으로 받는다, `1B` 보정) → 건강 평가 → 사기·지휘병·소탕(`CMB-32`~`34`) → 종료 판정.
   6. 이벤트 초안을 타임라인 `{ tick, event }`에 덧붙이고 `tick + 1`. 아레나 전용 표식 `CombatArenaMark`(전투 이벤트 종류가 아님)도 같은 타임라인에 넣는다: `combatantDown { id, faction, dead }`(이 틱에 행동불능·사망으로 바뀐 전투원 — `CMB-73` 처치·쓰러짐·TTK의 입력) · `enemyExited { id }`(퇴각 중 `options.exitTiles`에 닿아 판에서 빠진 적). `1B` 보정(계약 `CombatArenaTimelineEntry`).
   - **종료:** 적이 모두 사망·이탈 → `decideRaidOutcome`(`CMB-35`), 정착민이 모두 행동불능·사망 → `'defeated'`, `tick ≥ options.maxTicks` → `'timeout'`. 결과 타입 `CombatArenaOutcome = RaidOutcome | 'defeated' | 'timeout'`. `runCombatArena(setup, options, deps)` = 생성 후 종료까지 반복 → `CombatArenaRun { final, timeline, outcome, ticks }`.
   - 출처: `BALANCE_BENCH` §1 ③(2층 전투 아레나 독립 진행), 디렉터 `PR-W3-2A` 지시(`createCombatArenaWorld` 위 `stepCombatArena`·`runCombatArena`), `해석(PR-W3-2A 1A)`(정착민 고정 · 펄스 스크립트 · 종료 3종 · 실행 상태 분리) · 상태: 계약 (`1B` RED — `arenaRun.test.ts`)

@@ -1,8 +1,8 @@
 /** CMB-60 — gate 9-tile half-disc: Euclidean <= radius on the outward open half-plane (PR-W3-1 1B RED). */
 import { describe, expect, it } from 'vitest';
-import { isInGateHalfDisc, listGateHalfDiscTiles } from './index';
-import type { CombatConfig, GateOutward } from './types';
-import { cfg, tileAt } from './testHelpers';
+import { evaluateGate, isInGateHalfDisc, listGateHalfDiscTiles } from './index';
+import type { CombatConfig, CombatGrid, GateOutward } from './types';
+import { cfg, gridFingerprint, makeGrid, openGrid, tileAt } from './testHelpers';
 
 const W = 25;
 const H = 25;
@@ -64,5 +64,106 @@ describe('CMB-60 listGateHalfDiscTiles', () => {
 
   it('a gate on the edge facing out of the map has no tiles inside the grid', () => {
     expect(listGateHalfDiscTiles(W, H, at(12, 0), 'up', cfg)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CMB-61 gate open-ratio validation (PR-W3-2A, OQ-306) — 1B RED
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('CMB-61 evaluateGate', () => {
+  it('[F] thresholds 40% · 45 tiles (config spec)', () => {
+    expect(cfg.gate.minOpenRatio).toBe(0.4);
+    expect(cfg.gate.minOpenTiles).toBe(45);
+  });
+
+  /** Radius 3 half-disc 'up' of (12, 12) = rows 9..11: 5 + 5 + 1 = 11 tiles (geometry from CMB-60). */
+  const small: CombatConfig = { ...cfg, gate: { halfDiscRadius: 3, minOpenRatio: 0.4, minOpenTiles: 5 } };
+  const gate = { tile: at(12, 12), outward: 'up' as const };
+  const disc = listGateHalfDiscTiles(W, H, gate.tile, 'up', small);
+  const rows = (patch: Readonly<Record<number, string>>): string[] =>
+    Array.from({ length: H }, (_, y) => patch[y] ?? '.'.repeat(W));
+  const full = (ch: string): string => ch.repeat(W);
+
+  it('open field: every half-disc tile is open (ratio 1, valid)', () => {
+    expect(disc).toHaveLength(11);
+    expect(evaluateGate(openGrid(W, H), gate, small)).toEqual({
+      valid: true,
+      openTiles: 11,
+      eligibleTiles: 11,
+      openRatio: 1,
+      reason: null,
+    });
+  });
+
+  it('the real config on an open field: the whole radius-9 half-disc is open', () => {
+    const n = listGateHalfDiscTiles(W, H, gate.tile, 'up', cfg).length;
+    expect(n).toBeGreaterThanOrEqual(cfg.gate.minOpenTiles);
+    expect(evaluateGate(openGrid(W, H), gate, cfg)).toEqual({ valid: true, openTiles: n, eligibleTiles: n, openRatio: 1, reason: null });
+  });
+
+  it("gate tile impassable or outside the grid → 'gateBlocked'", () => {
+    const blocked = makeGrid(rows({ 12: '.'.repeat(12) + 'W' + '.'.repeat(12) }));
+    expect(evaluateGate(blocked, gate, small)).toMatchObject({ valid: false, reason: 'gateBlocked' });
+    expect(evaluateGate(openGrid(W, H), { tile: W * H, outward: 'up' }, small)).toMatchObject({ valid: false, reason: 'gateBlocked' });
+    expect(evaluateGate(openGrid(W, H), { tile: -1, outward: 'up' }, small)).toMatchObject({ valid: false, reason: 'gateBlocked' });
+  });
+
+  it('natural rock (impassable, not breachable) leaves the denominator; player walls stay in it', () => {
+    const rock = evaluateGate(makeGrid(rows({ 10: full('#') })), gate, small);
+    expect(rock.eligibleTiles).toBe(6);
+    expect(rock.openTiles).toBe(6);
+    expect(rock.valid).toBe(true);
+    const walls = evaluateGate(makeGrid(rows({ 10: full('W') })), gate, small);
+    expect(walls.eligibleTiles).toBe(11);
+    expect(walls.openTiles).toBe(6);
+    expect(walls.openRatio).toBeCloseTo(6 / 11, 12);
+    expect(walls.valid).toBe(true);
+  });
+
+  it("reason order: 'lowOpenRatio' before 'fewOpenTiles'", () => {
+    const low = evaluateGate(makeGrid(rows({ 10: full('W'), 11: full('W') })), gate, small);
+    expect(low).toMatchObject({ valid: false, openTiles: 1, eligibleTiles: 11, reason: 'lowOpenRatio' });
+    const strict: CombatConfig = { ...small, gate: { ...small.gate, minOpenTiles: 7 } };
+    expect(evaluateGate(makeGrid(rows({ 10: full('W') })), gate, strict)).toMatchObject({
+      valid: false,
+      openTiles: 6,
+      reason: 'fewOpenTiles',
+    });
+  });
+
+  it('opening rule: a courtyard reached only through a 2-wide gap has no open tiles; a 3-wide gap opens it', () => {
+    // courtyard rows 5..11 sealed by walls (row 4 with a gap, row 12 with only the gate, side columns 0 / 24)
+    const side = 'W' + '.'.repeat(W - 2) + 'W';
+    const courtyard = (gapFrom: number, gapWidth: number): CombatGrid =>
+      makeGrid(
+        rows({
+          4: 'W'.repeat(gapFrom) + '.'.repeat(gapWidth) + 'W'.repeat(W - gapFrom - gapWidth),
+          5: side,
+          6: side,
+          7: side,
+          8: side,
+          9: side,
+          10: side,
+          11: side,
+          12: 'W'.repeat(12) + '.' + 'W'.repeat(12),
+        }),
+      );
+    const narrow = evaluateGate(courtyard(11, 2), gate, small);
+    expect(narrow).toMatchObject({ valid: false, openTiles: 0, eligibleTiles: 11, openRatio: 0, reason: 'lowOpenRatio' });
+    const wide = evaluateGate(courtyard(11, 3), gate, small);
+    expect(wide).toMatchObject({ valid: true, openTiles: 11, eligibleTiles: 11, reason: null });
+  });
+
+  it('no eligible tile → openRatio 0 (no division by zero)', () => {
+    const got = evaluateGate(openGrid(W, H), { tile: at(12, 0), outward: 'up' }, small);
+    expect(got).toMatchObject({ valid: false, eligibleTiles: 0, openTiles: 0, openRatio: 0, reason: 'lowOpenRatio' });
+  });
+
+  it('does not mutate the grid', () => {
+    const grid = makeGrid(rows({ 10: full('W') }));
+    const before = gridFingerprint(grid);
+    evaluateGate(grid, gate, small);
+    expect(gridFingerprint(grid)).toBe(before);
   });
 });

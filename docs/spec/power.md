@@ -3,16 +3,19 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `PWR` (README §3 표에 등록된 코드) |
-| 상태 | 초안 (2주차 W2-1, 2026-12-03) |
+| 상태 | 초안 (2주차 W2-1, 2026-12-03) · **개정 `PR-W3-0.5` 1단계 (2026-12-07 디렉터 확정)** — 축전기 효율 `[T 0.80]`·자연 방전(누전) `[T 1.5%/h]`(`PWR-16`·`20`), 전투 `[기지 지원]` 고정 🔋 방전(`PWR-35` 신설). 계약·설정·테스트 반영(RED) → **`PR-W3-0.5` 2단계 구현 (2026-12-08)** — `PWR-16`·`20` c/d/f·`35` 구현, `power.test.ts` 41/41 GREEN, 1층 전력 스윕(`BALANCE_BENCH` `BNC-10`~`14`) 실측으로 `[T]` 값 유지 확인 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 1 (전력 · 발전 · 축전 · 전력망 · 차단) |
 | 코드 | `src/sim/power/` (계약 `types.ts`, 구현 `grid.ts`·`slots.ts`·`balance.ts`, 테스트 `power.test.ts`), 설정 `src/data/powerConfig.ts` (+ 참조 `src/data/buildConfig.ts` 전력 등록, `src/data/weatherConfig.ts` 강수 전력 효과) |
-| 관련 미결 질문 | [`OQ-108`](OPEN_QUESTIONS.md#oq-108), [`OQ-110`](OPEN_QUESTIONS.md#oq-110), [`OQ-120`](OPEN_QUESTIONS.md#oq-120), [`OQ-121`](OPEN_QUESTIONS.md#oq-121) |
+| 관련 미결 질문 | [`OQ-108`](OPEN_QUESTIONS.md#oq-108), [`OQ-110`](OPEN_QUESTIONS.md#oq-110), [`OQ-120`](OPEN_QUESTIONS.md#oq-120), [`OQ-121`](OPEN_QUESTIONS.md#oq-121), [`OQ-320`](OPEN_QUESTIONS.md#oq-320)(`[기지 지원]` 🔋 단일 축) |
+| 밸런스 벤치 | [`../BALANCE_BENCH.md`](../BALANCE_BENCH.md) 1층 전력 스트레스 스윕(`BNC-10`~`14`) — 효율 × 자연 방전 × 태양광 최대 3축 + 축전기 1→2→4대 |
+
+> **에너지 단위 표기 (2026-12-07 디렉터 확정):** 순간 출력 = `⚡`, 축적·지원 에너지 = `🔋`, **`1 🔋 = 1 ⚡·게임시간`**. 이 명세의 '⚡·게임시간'은 모두 `🔋`와 같은 단위다.
 
 ---
 
 ## 1. 범위
 
-- **포함:** 타일 전도 판정, 전도 타일의 연결 성분(전력망) 계산, 설비 역할 판정(연료 발전기·태양광·축전기·소비자), 설비별 전력 슬롯(연료·과출력·충전량·내구도·고장·차단 상태), 매시 전력 수지(발전 → 수요 → 충방전 → 차단 순서), 부하 차단 순서와 재가동 쿨타임, 빗물 합선, 수리, HUD 전력 요약.
+- **포함:** 타일 전도 판정, 전도 타일의 연결 성분(전력망) 계산, 설비 역할 판정(연료 발전기·태양광·축전기·소비자), 설비별 전력 슬롯(연료·과출력·충전량·내구도·고장·차단 상태), 매시 전력 수지(발전 → 수요 → 자연 방전 → 차단 → 충방전 순서), 축전기 충전 효율·자연 방전(누전), 부하 차단 순서와 재가동 쿨타임, 빗물 합선, 수리, HUD 전력 요약, **전투 `[기지 지원]`의 축전기 고정 🔋 방전 계약(`PWR-35` — 호출 시점·펄스 종류·효과는 `CMB` 소관)**.
 - **제외 (다른 도메인 소관):** 누가 언제 급유·수리하는가(작업 할당·예약·운반 경로) → `WLD` ([`world.md`](world.md) `WLD-55`·`WLD-56`). 방 온도·날씨 **계산** → `TMP` ([`temp.md`](temp.md)). 방 판정· dirty 깃발 → `MAP` ([`map.md`](map.md)).
 - **경계 입력:** `MapState`(설비·구조물·지붕·해치), `PowerGrid`, 시뮬레이션 틱, 달력 시간, 강수 여부.
 - **경계 출력:** 바뀐 설비의 슬롯(`map.buildingsById` 부분 갱신) + 이번 시간 `SimEvent` 초안, `PowerSummary` 파생 요약.
@@ -44,7 +47,7 @@
 | `PowerSlots.overdrive` | 연료 발전기 비상 과출력 켜짐 여부 | 불리언 | 저장 (설비 `state`, 기본값 `false`) |
 | `PowerSlots.autoRefuel` | 연료 발전기 자동 급유 켜짐 여부 | 불리언 | 저장 (설비 `state`, 기본값 `config.autoRefuelDefault`) |
 | `PowerSlots.heat` | 연료 발전기 열 스트레스 | 비율 `0~1` | 저장 (설비 `state`, 기본값 0) |
-| `PowerSlots.stored` | 축전기에 저장된 에너지 | ⚡·게임시간, `[0, capacity]` | 저장 (설비 `state`, 기본값 0) |
+| `PowerSlots.stored` | 축전기에 저장된 에너지 | 🔋(= ⚡·게임시간), `[0, capacity]` | 저장 (설비 `state`, 기본값 0) |
 | `PowerSlots.durability` | 설비 내구도 (빗물 합선으로 감소, 수리로 복구) | 비율 `0~1` | 저장 (설비 `state`, 기본값 1) |
 | `PowerSlots.broken` | 보호 차단 고장 (과열·합선 — 수리 필요) | 불리언 | 저장 (설비 `state`, 기본값 `false`) |
 | `PowerSlots.repairRequested` | 수리 지정됨 여부 | 불리언 | 저장 (설비 `state`, 기본값 `false`) |
@@ -83,20 +86,23 @@
   - 출처: 디렉터 W2-1 지시 → `해석(W2-1)` · 상태: 구현 (`runPowerHour`)
 - **`PWR-13` 태양광** — `solarFactor(h) = sin(π × (h − sunriseHour) / (sunsetHour − sunriseHour))`(`sunriseHour ≤ h ≤ sunsetHour`), 그 외 0(`h` = 달력 시간, 정수). 켜져 있고 고장이 아닐 때 출력 = `powerDelta × solarFactor(h) × (비가 오면 rain.solarMultiplier, 아니면 1)`, 그 외 0.
   - 출처: 디렉터 W2-1 지시 → `해석(W2-1)` · 상태: 구현 (`solarFactor`, `runPowerHour`)
-- **`PWR-16` 축전기 (`OQ-108`)** — 동작 = 켜져 있고 고장 아님. 단위 ⚡·게임시간. 충전: `stored += 에너지 × efficiency`, 상한 `capacity`. 방전 무손실. 자연 방전 없음. 해체하면 저장 에너지가 소멸한다(설비 슬롯에 살아 있음).
-  - 출처: `OQ-108`(2026-11-30 결정) · 상태: 구현 (`runPowerHour`)
+- **`PWR-16` 축전기 (`OQ-108`, 2026-12-07 개정)** — 동작 = 켜져 있고 고장 아님. 단위 🔋(= ⚡·게임시간). 해체하면 저장 에너지가 소멸한다(설비 슬롯에 살아 있음).
+  - **충전 효율 `η`(`efficiency`) `[T 0.80]`:** 충전 `stored += 입력 × η`, 상한 `capacity`(`PWR-20` e 워터필링 공식 그대로). **방전은 무손실.**
+  - **자연 방전(누전) `k`(`selfDischargePerHour`) `[T 0.015]`:** 매시 수지마다 **충·방전 직전**(`PWR-20` c)에 **그 그물의 모든 축전기(켜짐·꺼짐·고장 무관)**에 `stored ← snapToBounds(stored × (1 − k), 0, capacity, ε)`. 빈 축전기는 손실 0이며, 값이 바뀌지 않으면 쓰지 않는다(설비 객체 유지 — `PWR-20` 4).
+  - **자연 평형 천장:** 매시 일정한 잉여 `S` ⚡가 들어오면 `stored`는 `E_eq = η × S / k`로 수렴한다(빈 상태에서 `n`시간 뒤 `η·S·(1 − (1 − k)^n) / k`). 손실이 저장량에 비례하므로 빈 축전기는 유지비가 없고 **만충 도배에만 유지비가 집중**된다.
+  - 출처: `OQ-108`(2026-11-30 결정 → **2026-12-07 디렉터 개정**: 효율 1.0 → `[T 0.80]`, 자연 방전 없음 → `[T 0.015]`/h), `해석(PR-W3-0.5)`(적용 시점 = 충·방전 직전 — 디렉터 수식 `E_eq = ηS/k`와 정확히 일치하는 순서 / 꺼짐·고장 축전기도 누전 — 끄고 보관하는 우회 차단) · 상태: **구현 (`PR-W3-0.5` 2단계 — `runPowerHour` c단계)**
 - **`PWR-20` 매시 수지 (`power` 버킷, 오프셋 0, 375틱마다)** — `runPowerHour(input, config)`:
   1. 쉘터 이벤트 (`PWR-10`).
   2. 빗물 합선 (`PWR-30`), 축전기 id 오름차순.
   3. 그물을 id 순으로 돌며:
      a. 발전량 `G`: 쉘터 출력(`hasHatch`이고 잔여 시간 > 0) + 그물 안 생산자(id 오름차순 — 연료 발전기 `PWR-12`·`14`(그 순서대로 이벤트), 태양광 `PWR-13`). 각 생산자의 `output`을 기록한다.
      b. 소비자(역할 `consumer`) 중: 꺼져 있으면 `powered false`, `shed false`(`restartTick` 유지). 켜져 있고 `shed === true`이면서 `restartTick > tick`이면 잠금 — 계속 `shed`, `powered false`, 후보에서 제외. 나머지 켜진 소비자가 후보. `D` = 후보의 (−`powerDelta`) 합.
-     c. 축전지: 그물 안 동작(켜짐·미고장) 축전지. `E` = `stored` 합, `C` = `capacity` 합.
-     d. `D > G + E`이면 `getShedOrder(후보, net.referenceTile)` 순으로 `D' ≤ G + E`가 될 때까지 1기씩 차단한다. 차단된 후보는 `powered false`, `shed true`이며, 이전에 차단되지 않았으면 `restartTick = tick + restartCooldownHours × tph` + `powerShed` 이벤트(차단 순서대로). 남은 후보는 `powered true`, `shed false`이며, 이전에 차단됐던 설비는 `powerRestored`(id 오름차순, 차단 이벤트 다음에 배출).
-     e. `delta = G − D'`. `delta > 0`: 동작 축전지를 워터필링으로 충전 — 빈자리(`capacity − stored`) 오름차순(동률 id 오름차순)으로 `k`번째(0부터, 총 `n`기)는 `입력 = min(빈자리 / efficiency, 남은량 / (n − k))`, `stored += 입력 × efficiency`. `delta < 0`: `|delta|`를 워터필링으로 방전 — `stored` 오름차순(동률 id 오름차순)으로 `k`번째는 `min(stored, 남은량 / (n − k))`를 뺀다. `stored`를 `[0, capacity]`로 클램프한다.
-     f. `C > 0`이고 `E / C > lowWarnRatio`인데 `E' / C ≤ lowWarnRatio`이면 `batteryLow { buildingId: 동작 축전지 중 id 최소, x, y, stored: E', capacity: C }`.
+     c. 축전지: 그물 안 동작(켜짐·미고장) 축전지의 **자연 방전 전** `stored` 합 `E₀`, `capacity` 합 `C`. 그 다음 **자연 방전(`PWR-16`)**을 그물 안 **모든** 축전기(id 오름차순, 켜짐·꺼짐·고장 무관)에 적용하고, `E` = 동작 축전지의 **자연 방전 후** `stored` 합.
+     d. (`E`는 자연 방전 후 값) `D > G + E`이면 `getShedOrder(후보, net.referenceTile)` 순으로 `D' ≤ G + E`가 될 때까지 1기씩 차단한다. 차단된 후보는 `powered false`, `shed true`이며, 이전에 차단되지 않았으면 `restartTick = tick + restartCooldownHours × tph` + `powerShed` 이벤트(차단 순서대로). 남은 후보는 `powered true`, `shed false`이며, 이전에 차단됐던 설비는 `powerRestored`(id 오름차순, 차단 이벤트 다음에 배출).
+     e. `delta = G − D'`. `delta > 0`: 동작 축전지를 워터필링으로 충전 — (자연 방전 후) 빈자리(`capacity − stored`) 오름차순(동률 id 오름차순)으로 `k`번째(0부터, 총 `n`기)는 `입력 = min(빈자리 / efficiency, 남은량 / (n − k))`, `stored += 입력 × efficiency`. `delta < 0`: `|delta|`를 워터필링으로 방전 — `stored` 오름차순(동률 id 오름차순)으로 `k`번째는 `min(stored, 남은량 / (n − k))`를 뺀다. `stored`를 `[0, capacity]`로 클램프한다.
+     f. `C > 0`이고 **`E₀ / C > lowWarnRatio`**(자연 방전 **전**)인데 `E' / C ≤ lowWarnRatio`(충·방전 후)이면 `batteryLow { buildingId: 동작 축전지 중 id 최소, x, y, stored: E', capacity: C }` — **누전만으로 문턱을 넘어도 1회 경보**한다.
   4. 바뀐 설비가 없으면 `buildingsById`는 같은 객체를, 바뀌지 않은 설비는 같은 객체를 반환한다. 이벤트의 `x, y` = 설비 앵커 타일 좌표.
-  - 출처: 디렉터 W2-1 지시 → `해석(W2-1)` · 상태: 구현 (`runPowerHour`)
+  - 출처: 디렉터 W2-1 지시 → `해석(W2-1)`, c·f 개정 = 디렉터 2026-12-07 지시(적용 시점·경보 교차 순서 명시) → `해석(PR-W3-0.5)` · 상태: 구현 (`runPowerHour`) — **c 자연 방전·d 누전 후 `E`·f `E₀` 기준 구현 (`PR-W3-0.5` 2단계)**
 - **`PWR-22` 부하 차단 순서 (`OQ-120`)** — `referenceTile`에서 설비 앵커 타일까지의 맨해튼 거리 내림차순으로 정렬한다. 동률은 `loadShed.protectedKinds`에 없는 종류 먼저(냉·난방기 나중), 그 다음 앵커 타일 인덱스가 큰 것 먼저(row-major 역순: `y`가 크면 먼저, `y`가 같으면 `x`가 큰 것). `referenceTile` = 그물의 `powerPanel` 앵커(여러 기면 id 최소 — `maxPerBase` 1이라 보통 1기), 없으면 그물에 해치가 있을 때 해치 타일, 아니면 그물 `firstTile`.
   - 출처: `OQ-120`(2026-12-02 결정) · 상태: 구현 (`getShedOrder`)
 - **`PWR-23` 재가동 쿨타임 (`OQ-108`)** — 틱 `t`에 차단된 소비자는 `t + restartCooldownHours × tph` 전에는 복전하지 않는다(깜빡임 방지).
@@ -105,6 +111,14 @@
   - 출처: `OQ-110`(2026-11-30 결정) · 상태: 구현 (`runPowerHour`)
 - **`PWR-31` 수리** — (월드) `designateRepair` 명령이 `repairRequested`를 켠다. 정착민 수리 작업이 쉘터 창고에서 `repair.cost`를 쓰고 `repair.workTicks` 건설 작업을 마치면 `broken false`, `repairRequested false`, `durability 1`, `heat 0`으로 되돌리고 `buildingRepaired`를 낸다.
   - 출처: 디렉터 W2-1 지시 → `해석(W2-1)` · 상태: 구현 (`runPowerHour` 슬롯 복구 — 작업 자체는 `WLD-56`)
+- **`PWR-35` 전투 `[기지 지원]` 고정 🔋 방전 (`OQ-320` 개정, 2026-12-07)** — 순수 함수 2개. 모든 `[기지 지원]`은 축전기 비축량 🔋 **단일 축**에서 고정 에너지 단위로 소비한다(펄스 종류·양·효과·쿨타임은 `CMB` 소관 — `OQ-320`).
+  - **가용량** `getSupportAvailableEnergy(map, config, buildConfig)` = **맵 전체**(그물 무관)의 동작(켜짐·미고장, 역할 `battery`) 축전기에 대해 `max(0, Σ stored − Σ capacity × supportReserveRatio)` 🔋. 예약 하한 `supportReserveRatio` `[F 0.20]` = 기지 비상 예약(축전기 1기 만충 기준 최대 `96 🔋`).
+  - **방전** `dischargeBatteriesForSupport(map, amount, config, buildConfig)`:
+    1. `amount`가 유한수가 아니거나 `≤ 0`이면 `{ ok: false, reason: 'invalidAmount', buildingsById: map.buildingsById, available }`.
+    2. `amount > 가용량`이면 `{ ok: false, reason: 'insufficientEnergy', buildingsById: map.buildingsById, available }` — **부분 방전 금지**(`buildingsById` 동일 객체).
+    3. 그 외: 동작 축전기마다 **줄 수 있는 양** `g = max(0, stored − capacity × supportReserveRatio)`를 상한으로 워터필링 — `g` 오름차순(동률 id 오름차순)으로 `k`번째(0부터, 총 `n`기)는 `min(g, 남은량 / (n − k))`를 뺀다(`PWR-20` e 방전 규약과 같은 형태, 상한만 `stored` → `g`). `stored`는 `snapToBounds(…, 0, capacity, ε)`. 결과 `{ ok: true, buildingsById, spent: amount, remainingAvailable }`(`remainingAvailable` = 방전 후 맵의 가용량). 바뀌지 않은 설비는 같은 객체.
+    4. 입력 불변·결정론(`ARCH-03`·`05`). 꺼짐·고장 축전기는 쓰지 않는다.
+  - 출처: 디렉터 2026-12-07 지시(가용량 공식·거부·부분 방전 금지·결정론·입력 불변) → `해석(PR-W3-0.5)`(**축전기별 예약 하한** — 각 축전기가 자기 용량의 20% 아래로 내려가지 않음. 합계 하한도 자동 보장 / **맵 전체** 대상 / `invalidAmount` 거부 키 / 실패 결과에도 `buildingsById`·`available` 동봉) · 상태: **구현 (`PR-W3-0.5` 2단계 — `src/sim/power/support.ts`; 호출하는 전투 Command는 `PR-W3-1`)**
 - **`PWR-40` HUD 요약** — 공급 = 쉘터 출력(잔여 시간 > 0) + 모든 설비 `output` 합, 수요 = `powered` 소비자의 (−`powerDelta`) 합, 저장량·용량 = 동작 축전지의 `stored`·`capacity` 합, 차단 수 = `shed` 소비자 수, 고장 수 = `broken` 설비 수, 쉘터 잔여 시간 = `PWR-10`.
   - 출처: `해석(W2-1)` · 상태: 구현 (`getPowerSummary`)
 
@@ -116,6 +130,8 @@
 | `runPowerHour` | 2 | 375틱마다 `power` 버킷 (`hourlyOffsets.power` = 0) |
 | `getShedOrder` · `shelterBatteryHoursLeft` · `solarFactor` | — | 위 두 함수 안 조회 |
 | `getPowerSummary` | — | 조회 (HUD, 저장 안 함) |
+| `getSupportAvailableEnergy` | — | 조회 (전투 HUD 🔋 바·발동 가능 판정 — `PR-W3-1`) |
+| `dischargeBatteriesForSupport` | 1 | Command 시 (전투 `[기지 지원]` 발동 — `PR-W3-1`에서 월드 Command가 호출) |
 
 ### 4-3. 동시 조건 충돌·우선순위
 
@@ -128,6 +144,11 @@
 | 비 오는 시간 합선 vs 수지 | 합선(축전기 id 순) 먼저, 그 다음 그물 수지 | `PWR-20` 2 → 3 |
 | 과열 차단 시간의 출력 | 그 시간 출력은 유효, 다음 시간부터 0 | `PWR-14` |
 | 쉘터 출력 + 발전기 출력 | 합산(`G`) | `PWR-20` c |
+| 자연 방전 vs 충·방전 (`PR-W3-0.5`) | 자연 방전 먼저(충·방전 직전) — 평형 천장이 정확히 `η·S/k` | `PWR-16`·`PWR-20` c |
+| 자연 방전 vs 부하 차단 판정 | 차단 판정의 `E`는 자연 방전 **후** 값 | `PWR-20` c·d |
+| 자연 방전 vs `batteryLow` | 경보 기준 이전 값은 자연 방전 **전** `E₀` — 누전만으로 문턱을 넘어도 1회 경보 | `PWR-20` f |
+| 꺼진·고장 축전기 | 충·방전·차단 판정·`[기지 지원]` 제외, **자연 방전은 적용** | `PWR-16`·`PWR-35` |
+| `[기지 지원]` 요청 > 가용량 | 거부, 아무것도 방전하지 않음 | `PWR-35` |
 
 - **W2-4.5 ⑥ IEEE 754 경계 스냅** — 누적·감소 한 단계 뒤 값 `v`가 보호 경계 `b`와 `|v − b| ≤ ε`(`ε = boundarySnapEpsilon [F 1e-9]`, 공용 상수 `src/data/numericConfig.ts` `BOUNDARY_SNAP_EPSILON`)이면 `b`로 쓴다(잔차 `1.39e-16`·`0.9999999999999999`가 `=== 0`·`>= 1`·`>= 100`·`<= 0` 판정을 1틱·1시간 밀지 않게). ε 밖의 값은 그대로(범위 안 반올림 없음). 배터리 `stored`(경계 0·`capacity`)·발전기 `fuel`(경계 0) — 시간당 갱신(`PWR-12`·`PWR-20`) 결과가 `PowerConfig.boundarySnapEpsilon` 이내로 경계에 닿으면 경계값으로 쓴다(예: 연료 1에서 0.1씩 10시간 → 정확히 0, `generatorOutOfFuel`은 10시간째). 테스트: `power.test.ts` › `W2-4.5 ⑥ PWR boundary snap (fuel 0, battery stored 0)`.
   - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: 구현 (W2-4.5 2단계, `runPowerHour`)
@@ -143,9 +164,14 @@ frac              = need > 0 ? burned / need : 0
 output            = powerDelta × (overdrive ? outputMultiplier : 1) × frac   (⚡)
 heat'             = min(1, heat + overdrive.heatPerHour)   (과출력 가동 시)
 heat'             = max(0, heat − heatRecoveryPerHour)     (그 외)
+stored'           = snapToBounds(stored × (1 − k), 0, capacity, ε)          (🔋, 매시 충·방전 직전, 모든 축전기)
+E_eq              = η × S / k        (일정 잉여 S ⚡에서의 자연 평형 천장, 🔋)
+stored_n          = η·S·(1 − (1 − k)^n) / k                                  (빈 상태에서 n시간 뒤, 클램프 전)
 delta             = G − D'                                                   (⚡)
-charge_k          = min(headroom_k / efficiency, remaining / (n − k))        (⚡·게임시간)
-discharge_k       = min(stored_k, remaining / (n − k))                        (⚡·게임시간)
+charge_k          = min(headroom_k / efficiency, remaining / (n − k))        (⚡·게임시간 입력, 저장은 × efficiency)
+discharge_k       = min(stored_k, remaining / (n − k))                        (🔋)
+available         = max(0, Σ stored − Σ capacity × supportReserveRatio)      (🔋, 동작 축전기, PWR-35)
+give_k            = min(g_k, remaining / (n − k)),  g_k = max(0, stored_k − capacity_k × supportReserveRatio)  (🔋, PWR-35)
 supply            = shelter(잔여 > 0) + Σ output                              (⚡)
 demand            = Σ (−powerDelta) (powered 소비자)                          (⚡)
 ```
@@ -170,8 +196,11 @@ demand            = Σ (−powerDelta) (powered 소비자)                      
 | 시간당 열 회복 | `[T 0.05]` | 0.05 | 열/게임시간 | `powerConfig.fuelGenerators.woodGenerator.heatRecoveryPerHour` | 해석(W2-1) |
 | 과열 경고 비율 | `[T 0.8]` | 0.8 | 비율 (이상 경고, 1 = 차단) | `powerConfig.fuelGenerators.woodGenerator.heatWarnRatio` | 디렉터 W2-1 지시 |
 | 태양광 낮 시작·끝 | `[T 6]` / `[T 18]` | 6 / 18 | 달력 시간 | `powerConfig.solarPanels.solarPanel.sunriseHour/sunsetHour` | 해석(W2-1, 정오 최대) |
-| 축전기 용량 | `[T 120]` | 120 | ⚡·게임시간 | `powerConfig.batteries.battery.capacity` | `OQ-108` |
-| 축전기 충전 효율 | `[T 1]` | 1 | 비율 (방전 무손실) | `powerConfig.batteries.battery.efficiency` | `OQ-108` |
+| 축전기 용량 | `[T 120]` | 120 | 🔋 (⚡·게임시간) | `powerConfig.batteries.battery.capacity` | `OQ-108` |
+| 축전기 충전 효율 `η` | `[T 0.80]` | 0.8 | 비율 (방전 무손실) | `powerConfig.batteries.battery.efficiency` | `OQ-108` 2026-12-07 개정 (1.0 → 0.80) |
+| 축전기 자연 방전 `k` | `[T 0.015]` | 0.015 | 비율/게임시간 (`stored × (1 − k)`) | `powerConfig.batteries.battery.selfDischargePerHour` | `OQ-108` 2026-12-07 신설 (누전 — 평형 천장 `η·S/k`) |
+| 축전기 `[기지 지원]` 예약 하한 | `[F 0.20]` | 0.2 | 비율 (1기 최대 전투 가용 96 🔋) | `powerConfig.batteries.battery.supportReserveRatio` | `OQ-320` 2026-12-07 개정 (`PWR-35`) |
+| 축전기 건설비 | `[T 3~4]` | 강철 30 · 부품 **3** | 개 | `buildConfig.buildings.battery.cost` (참조 — SSOT는 `MAP-50`) | 2026-12-07 디렉터 (부품 2 → 3, 1막 도배 1차 경제 브레이크) |
 | 축전기 저수위 경고 비율 | `[T 0.2]` | 0.2 | 비율 (하향 통과 시 1회) | `powerConfig.batteries.battery.lowWarnRatio` | `OQ-108` 축전기 20% 경고 |
 | 차단 재가동 쿨타임 | `[T 1]` | 1 | 게임시간 | `powerConfig.loadShed.restartCooldownHours` | `OQ-108` 깜빡임 완화 |
 | 차단 보호 종류 | 디렉터 확정 | `cooler`, `heater` | 설비 종류 | `powerConfig.loadShed.protectedKinds` | `OQ-120` 냉·난방기 마지막 |
@@ -211,6 +240,12 @@ demand            = Σ (−powerDelta) (powered 소비자)                      
 | 수리 비용은 배정 시점에 필요, 완료 시점에 소모 (없으면 작업 취소) | `해석(W2-1)` | `WLD-56` | ✅ `PWR-31`/`WLD-56` 수리 테스트 |
 | 과출력 아니면 열 회복 (꺼짐·고장 포함) | `해석(W2-1)` | `PWR-14` | ✅ `PWR-20` 부분 연료 테스트 |
 | `batteryLow` 비율 기준 | 동작 축전지 중 id 최소 설비의 `lowWarnRatio` (`해석(W2-1)`) | `PWR-20` f | ✅ `PWR-20` 저수위 테스트 |
+| 빈 축전기의 자연 방전 | 손실 0, 슬롯을 쓰지 않아 설비 객체 유지 (`해석(PR-W3-0.5)`) | `PWR-16` | ✅ `PWR-16` 누전 테스트 |
+| 꺼진·고장 축전기 | 자연 방전은 적용 (끄고 보관하는 우회 차단 — `해석(PR-W3-0.5)`) | `PWR-16` | ✅ `PWR-16` 누전 테스트 |
+| 누전만으로 20% 문턱 통과 | `batteryLow` 1회 (`E₀` 기준) | `PWR-20` f | ✅ `PWR-16` 경보 테스트 |
+| 누전 전에는 충분, 누전 후에는 부족 | 차단 (`E`는 누전 후) | `PWR-20` c·d | ✅ `PWR-16` 차단 테스트 |
+| 예약 하한 아래에 있는 축전기 | `[기지 지원]`이 건드리지 않음 (같은 객체) | `PWR-35` | ✅ `PWR-35` 하한 테스트 |
+| `[기지 지원]` 요청이 0·음수·`NaN`·`Infinity` | `invalidAmount` 거부 (`해석(PR-W3-0.5)`) | `PWR-35` | ✅ `PWR-35` 거부 테스트 |
 | 바람·무드·전투 영향은 4주차 | W2-1 비 효과는 합선·태양광 ×0.8·실외 이동 ×0.9만 (`해석(W2-1)`) | `OQ-110` | ✅ 빗물·이동 테스트 |
 
 ## 9. 수용 테스트 목록
@@ -241,6 +276,11 @@ demand            = Σ (−powerDelta) (powered 소비자)                      
 | `PWR-13` | `power.test.ts` › `PWR-20 hourly balance` › `solar output follows the daylight curve, x0.8 in rain, 0 at night or when switched off` | ✅ 커버 |
 | `PWR-30` | `power.test.ts` › `PWR-20 hourly balance` › `rain shorts a battery with an unroofed footprint tile: stored 0, durability -30%, broken (OQ-110 ①)` | ✅ 커버 |
 | `PWR-20` | `power.test.ts` › `PWR-20 hourly balance` › `is pure: inputs untouched, nothing to change keeps the same buildingsById object` | ✅ 커버 |
+| `PWR` §6 | `power.test.ts` › `PWR config spec (fixed values live only here)` › `PR-W3-0.5 battery physics (director 2026-12-07, OQ-108 revised): η 0.80, self-discharge 1.5%/h, support reserve 20%` | ✅ 커버 |
+| `MAP-50` | `generate.test.ts` › `[T] PR-W3-0.5 (director 2026-12-07): the battery costs steel 30 + parts 3 (range 3~4, act-1 battery-spam brake)` | ✅ 커버 |
+| `PWR-16` | `power.test.ts` › `PWR-16 battery physics (PR-W3-0.5) …` › `η: an empty battery charged for one hour stores exactly η × S` · `k is applied before the charge …` · `converges to the natural ceiling E_eq = η × S / k …` · `uses only config values …` · `every battery leaks — on, off or broken …` | ✅ 커버 (`PR-W3-0.5` 2단계 구현) |
+| `PWR-20` c·d·f | `power.test.ts` › `PWR-16 battery physics (PR-W3-0.5) …` › `batteryLow compares the stored energy before the leak …` · `load shedding sees the stored energy after the leak (PWR-20 c before d)` (+ 기존 `PWR-20` 충방전·저수위·합선 테스트를 효율·누전 유도식으로 갱신) | ✅ 커버 (`PR-W3-0.5` 2단계 구현) |
+| `PWR-35` | `power.test.ts` › `PWR-35 base support discharge (PR-W3-0.5) …` › `available = …` · `spends exactly the amount by water-filling …` · `never takes a battery below its own reserve …` · `rejects with nothing discharged …` · `snaps stored to its 0 / capacity boundaries` | ✅ 커버 (`PR-W3-0.5` 2단계 구현) |
 | `PWR-40` | `power.test.ts` › `PWR-40 HUD summary` › `sums the last balance: supply, demand, storage, shed / broken counts, shelter hours` | ✅ 커버 |
 | `PWR-40` | `power.test.ts` › `PWR-40 HUD summary` › `uses only config values (a custom config changes the result)` | ✅ 커버 |
 
@@ -248,7 +288,8 @@ demand            = Σ (−powerDelta) (powered 소비자)                      
 
 | OQ | 요약 | 영향 규칙 |
 |---|---|---|
-| [`OQ-108`](OPEN_QUESTIONS.md#oq-108) | 쿨타임 `[T 1]`h·효율 `[T 100%]`·자연 방전 없음 — 2주차 시뮬레이터 튜닝 대상 | `PWR-16`·`PWR-23` |
+| [`OQ-108`](OPEN_QUESTIONS.md#oq-108) | 쿨타임 `[T 1]`h · **2026-12-07 개정: 효율 `[T 0.80]` · 자연 방전 `[T 0.015]`/h · 건설비 부품 `[T 3]`** — `PR-W3-0.5` 2단계 1층 전력 스윕(`BALANCE_BENCH` `BNC-10`~`14`) 실측 완료(2026-12-08): 기준 셀 야간 정전 0 · 새벽 최저 31.9 🔋 · 최약 셀 정전 8.3% · ⚡16에서 2→4대 +3.8 🔋 천장 수렴 — `[T]` 값 유지 (`BALANCE_BENCH` §3-3) | `PWR-16`·`PWR-20`·`PWR-23` |
+| [`OQ-320`](OPEN_QUESTIONS.md#oq-320) | 2026-12-07 개정: `[기지 지원]` = 🔋 단일 축 고정 에너지(약 `[T 25 🔋]` / 강 `[T 70 🔋]`), 예약 하한 `[F 20%]` — 방전 계약 `PWR-35`, 펄스·효과·쿨타임은 `CMB`(`PR-W3-1`) | `PWR-35` |
 | [`OQ-110`](OPEN_QUESTIONS.md#oq-110) | 비 ② 풍력·⑤ 무드·⑥ 전투 영향은 4주차로 이관 (W2-1은 ①③④만) | `PWR-13`·`PWR-30` |
 | [`OQ-120`](OPEN_QUESTIONS.md#oq-120) | 전도·차단 순서 결정 완료 (2026-12-02) | `PWR-01`·`PWR-02`·`PWR-22` |
 | [`OQ-121`](OPEN_QUESTIONS.md#oq-121) | 쉘터 배터리 15일 고정·재충전 불가 결정 완료 (2026-12-02) | `PWR-10` |

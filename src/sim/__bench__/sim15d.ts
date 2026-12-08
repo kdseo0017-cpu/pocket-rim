@@ -7,9 +7,10 @@
  */
 
 import { getPowerSummary } from '../power';
-import { createWorld, serializeWorld, stepWorld } from '../world';
+import { createWorld, getGameTime, serializeWorld, stepWorld } from '../world';
 import type { ColonistId, SimCommand, SimCommandType, SimConfig, WorldState } from '../world/types';
 import type {
+  PowerHourSample,
   Sim15dBenchConfig,
   Sim15dDeath,
   Sim15dOptions,
@@ -44,6 +45,7 @@ function simulate(options: Sim15dOptions, config: SimConfig, now: (() => number)
   let world: WorldState = { ...created, paused: false };
 
   const deaths: Sim15dDeath[] = [];
+  const powerSamples: PowerHourSample[] = [];
   let commandsIssued = 0;
   const commandsByType: Partial<Record<SimCommandType, number>> = {};
   let commandsRejected = 0;
@@ -51,6 +53,7 @@ function simulate(options: Sim15dOptions, config: SimConfig, now: (() => number)
   const startedAt = now === null ? 0 : now();
 
   for (let step = 0; step < ticks; step++) {
+    const t = world.tick;
     const commands = world.tick % ticksPerGameHour === 0 ? policy(world, config) : NO_COMMANDS;
     if (commands.length > 0) {
       for (const command of commands) {
@@ -61,6 +64,19 @@ function simulate(options: Sim15dOptions, config: SimConfig, now: (() => number)
 
     const stepped = stepWorld(world, commands, config);
     world = stepped.world;
+
+    // BNC-01: one sample per game hour, taken right after the step that simulated tick t.
+    if (t % ticksPerGameHour === 0) {
+      const time = getGameTime(t, config.world);
+      const summary = getPowerSummary(world.map, t, ticksPerGameHour, config.power, config.build);
+      powerSamples.push({
+        day: time.day,
+        hour: time.hour,
+        stored: summary.stored,
+        capacity: summary.capacity,
+        shedCount: summary.shedCount,
+      });
+    }
 
     for (const event of stepped.events) {
       if (event.kind === 'colonistDied') {
@@ -123,6 +139,7 @@ function simulate(options: Sim15dOptions, config: SimConfig, now: (() => number)
     foodNutrition,
     foodDays,
     power: getPowerSummary(world.map, world.tick, ticksPerGameHour, config.power, config.build),
+    powerSamples,
     mood,
     researchCompleted: world.research.completed.length,
     saveBytes: JSON.stringify(serializeWorld(world)).length,

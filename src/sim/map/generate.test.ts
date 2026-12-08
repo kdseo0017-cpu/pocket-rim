@@ -378,6 +378,10 @@ describe('config spec values', () => {
     expect(b.vent.requiredResearch).toBe(b.heater.requiredResearch);
   });
 
+  it('[T] PR-W3-0.5 (director 2026-12-07): the battery costs steel 30 + parts 3 (range 3~4, act-1 battery-spam brake)', () => {
+    expect(bcfg.buildings.battery.cost).toEqual({ steel: 30, parts: 3 });
+  });
+
   it('[T] W2-0 initial values (Claude proposal 2026-12-02): wire cost / work, building passability and rotation', () => {
     expect(bcfg.structures.wire).toMatchObject({ cost: { steel: 1 }, workTicks: 20, skillHurdle: 0 });
     const b = bcfg.buildings;

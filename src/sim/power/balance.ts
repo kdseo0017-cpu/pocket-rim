@@ -7,6 +7,7 @@ import type {
   TileIndex,
 } from '../map/types';
 import { getPowerRole, readPowerSlots, writePowerSlots } from './slots';
+import { snapToBound, snapToBounds } from './snap';
 import type {
   PowerConfig,
   PowerEventDraft,
@@ -20,16 +21,6 @@ import type {
 
 type ApplySlots = (building: BuildingInstance, patch: Partial<PowerSlots>) => BuildingInstance;
 type Coords = (building: BuildingInstance) => { readonly x: number; readonly y: number };
-
-/** W2-4.5 ⑥: write `value` as `boundary` exactly when within ε (IEEE 754 residue), else leave it unchanged. */
-function snapToBound(value: number, boundary: number, eps: number): number {
-  return Math.abs(value - boundary) <= eps ? boundary : value;
-}
-
-/** W2-4.5 ⑥: snap to either guarded boundary (`lo` / `hi`). */
-function snapToBounds(value: number, lo: number, hi: number, eps: number): number {
-  return snapToBound(snapToBound(value, lo, eps), hi, eps);
-}
 
 /** PWR-10. Whole game hours elapsed since `tick` 0, clamped at 0. */
 export function shelterBatteryHoursLeft(
@@ -271,7 +262,7 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
     let remainingDemand = 0;
     for (const id of candidates) remainingDemand += demandOf(id);
 
-    // c. Working batteries: energy and capacity.
+    // c. Working batteries: energy and capacity (E₀ = pre-leak energy, C = capacity).
     const workingBatteries: BuildingId[] = [];
     let storedBefore = 0;
     let capacity = 0;
@@ -289,12 +280,38 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
       capacity += spec.capacity;
     }
 
+    // c. Self-discharge (PWR-16 / PWR-20 c): every battery of the net (on, off or broken) leaks before the
+    //    balance. An empty battery loses nothing and is not written (keeps its object).
+    for (const id of net.buildingIds) {
+      const building = buildings[id];
+      if (building === undefined) continue;
+      if (getPowerRole(building.kind, power, buildConfig) !== 'battery') continue;
+      const spec = power.batteries[building.kind];
+      if (spec === undefined) continue;
+      const slots = readPowerSlots(building, power);
+      const next = snapToBounds(
+        slots.stored * (1 - spec.selfDischargePerHour),
+        0,
+        spec.capacity,
+        power.boundarySnapEpsilon,
+      );
+      if (next !== slots.stored) apply(building, { stored: next });
+    }
+
+    // c. E = post-leak stored energy of the working batteries (PWR-20 d uses this).
+    let storedAfterLeak = 0;
+    for (const id of workingBatteries) {
+      const building = buildings[id];
+      if (building === undefined) continue;
+      storedAfterLeak += readPowerSlots(building, power).stored;
+    }
+
     // d. Load shedding.
     const shedThisHour: BuildingId[] = [];
-    if (remainingDemand > generation + storedBefore) {
+    if (remainingDemand > generation + storedAfterLeak) {
       const order = getShedOrder(candidates, net.referenceTile, map, power);
       for (const id of order) {
-        if (remainingDemand <= generation + storedBefore) break;
+        if (remainingDemand <= generation + storedAfterLeak) break;
         const building = buildings[id];
         if (building === undefined) continue;
         const slots = readPowerSlots(building, power);

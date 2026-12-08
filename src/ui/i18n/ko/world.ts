@@ -33,7 +33,7 @@ export const KO_WORLD: Pick<
     powerPanel: { label: '배전반', tip: '전력망의 기준점이에요. 부하 차단 순서를 정해요' },
     woodGenerator: { label: '발전기', tip: '목재를 태워 전력을 만들어요' },
     solarPanel: { label: '태양광', tip: '낮에만 전력을 만들어요' },
-    battery: { label: '배터리', tip: '남는 전력을 저장해요' },
+    battery: { label: '배터리', tip: '남는 전력을 저장해요. 가만히 둬도 조금씩 누전돼요' },
     cooler: { label: '냉각기', tip: '벽에 설치해 앞쪽 방을 식혀요' },
     heater: { label: '난방기', tip: '방을 데워요' },
     vent: { label: '환풍구', tip: '양쪽 공간의 공기를 섞어요' },

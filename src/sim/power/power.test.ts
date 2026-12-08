@@ -17,7 +17,9 @@ import type {
 import {
   computePowerGrid,
   conductsAt,
+  dischargeBatteriesForSupport,
   getPowerRole,
+  getSupportAvailableEnergy,
   getPowerSummary,
   getShedOrder,
   readPowerSlots,
@@ -42,6 +44,11 @@ const solar = POWER_CONFIG.solarPanels.solarPanel!;
 const bat = POWER_CONFIG.batteries.battery!;
 const delta = (kind: BuildingKindId): number => BUILD_CONFIG.buildings[kind].powerDelta;
 const SHELTER_GONE = POWER_CONFIG.shelterBattery.durationHours * TPH;
+/** PWR-16 (PR-W3-0.5): charge efficiency η and self-discharge k of the battery kind. */
+const ETA = bat.efficiency;
+const K = bat.selfDischargePerHour;
+/** PWR-16: one hour of self-discharge ('누전'), applied before the hour's charge / discharge. */
+const leak = (stored: number): number => stored * (1 - K);
 
 function blankMap(): MapState {
   const n = W * H;
@@ -148,13 +155,22 @@ describe('PWR config spec (fixed values live only here)', () => {
     expect(gen.heatWarnRatio).toBe(0.8);
     expect(gen.fuelItem).toBe('wood');
     expect(bat.capacity).toBe(120);
-    expect(bat.efficiency).toBe(1);
     expect(bat.lowWarnRatio).toBe(0.2);
     expect(POWER_CONFIG.loadShed.restartCooldownHours).toBe(1);
     expect(POWER_CONFIG.loadShed.protectedKinds).toEqual(['cooler', 'heater']);
     expect(POWER_CONFIG.loadShed.referenceKinds).toEqual(['powerPanel']);
     expect(WEATHER_CONFIG.rain.solarMultiplier).toBe(0.8);
     expect(WEATHER_CONFIG.rain.batteryShortDamage).toBe(0.3);
+  });
+
+  it('PR-W3-0.5 battery physics (director 2026-12-07, OQ-108 revised): η 0.80, self-discharge 1.5%/h, support reserve 20%', () => {
+    expect(bat.efficiency).toBe(0.8);
+    expect(bat.selfDischargePerHour).toBe(0.015);
+    expect(bat.supportReserveRatio).toBe(0.2);
+    // OQ-320 revised: at most 96 🔋 of one full battery is usable by the combat [기지 지원].
+    expect(bat.capacity * (1 - bat.supportReserveRatio)).toBeCloseTo(96, 9);
+    // Natural ceiling E_eq = η × S / k: a steady 1 ⚡ surplus settles near 53.3 🔋 (below one battery's capacity).
+    expect((bat.efficiency * 1) / bat.selfDischargePerHour).toBeCloseTo(160 / 3, 9);
   });
 });
 
@@ -413,8 +429,12 @@ describe('PWR-20 hourly balance', () => {
       { kind: 'battery', x: 4, y: 2, state: { stored: 0 } }, // 2 (4,2)-(4,3)
     ]);
     const charge = runPowerHour(input(base), cfg);
+    // PWR-20 c: both leak first (the empty one loses nothing); then the 10 ⚡ surplus is water-filled with η.
+    const out = POWER_CONFIG.shelterBattery.output;
+    const room1 = bat.capacity - leak(bat.capacity - 2);
+    expect(room1 / ETA).toBeLessThan(out / 2); // premise: battery 1 fills before the even share runs out
     expect(slots(base, charge.buildingsById, 1).stored).toBeCloseTo(bat.capacity, 9);
-    expect(slots(base, charge.buildingsById, 2).stored).toBeCloseTo(POWER_CONFIG.shelterBattery.output - 2, 9);
+    expect(slots(base, charge.buildingsById, 2).stored).toBeCloseTo((out - room1 / ETA) * ETA, 9);
 
     const draining = withBuildings(
       withBuildings(hatchNetBase(), [
@@ -428,8 +448,9 @@ describe('PWR-20 hourly balance', () => {
     );
     const need = -delta('heater') - delta('lamp');
     const r = runPowerHour(input(draining, { tick: SHELTER_GONE + TPH }), cfg);
+    // Leak first, then the deficit is water-filled from the lower battery up (discharge is lossless).
     expect(slots(draining, r.buildingsById, 1).stored).toBeCloseTo(0, 9);
-    expect(slots(draining, r.buildingsById, 2).stored).toBeCloseTo(80 - (need - 1), 9);
+    expect(slots(draining, r.buildingsById, 2).stored).toBeCloseTo(leak(80) - (need - leak(1)), 9);
     expect(slots(draining, r.buildingsById, 3).powered).toBe(true);
     expect(slots(draining, r.buildingsById, 4).powered).toBe(true);
     expect(kinds(r.events)).toEqual([]);
@@ -446,7 +467,11 @@ describe('PWR-20 hourly balance', () => {
     ]);
     const need = -3 * delta('heater') - delta('lamp');
     const r = runPowerHour(input(m, { tick: SHELTER_GONE + TPH }), cfg);
-    expect(r.events).toEqual([{ kind: 'batteryLow', payload: { buildingId: 1, x: 2, y: 2, stored: start - need, capacity: bat.capacity } }]);
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0]?.kind).toBe('batteryLow');
+    const payload = r.events[0]?.payload as { buildingId: number; x: number; y: number; stored: number; capacity: number };
+    expect(payload).toMatchObject({ buildingId: 1, x: 2, y: 2, capacity: bat.capacity });
+    expect(payload.stored).toBeCloseTo(leak(start) - need, 9);
     const again: MapState = { ...m, buildingsById: r.buildingsById };
     const r2 = runPowerHour(input(again, { tick: SHELTER_GONE + 2 * TPH }), cfg);
     expect(kinds(r2.events)).not.toContain('batteryLow');
@@ -538,7 +563,7 @@ describe('PWR-20 hourly balance', () => {
     const roofed = withStructures(half, 'roof', 'roof', [[2, 3]]);
     const safe = runPowerHour(input(roofed, { raining: true }), cfg);
     expect(kinds(safe.events)).not.toContain('batteryShorted');
-    expect(slots(roofed, safe.buildingsById, 1).stored).toBeCloseTo(80 + POWER_CONFIG.shelterBattery.output, 9);
+    expect(slots(roofed, safe.buildingsById, 1).stored).toBeCloseTo(leak(80) + POWER_CONFIG.shelterBattery.output * ETA, 9);
     expect(kinds(runPowerHour(input(m), cfg).events)).not.toContain('batteryShorted');
 
     // A broken battery is not shorted again and takes no charge.
@@ -562,6 +587,248 @@ describe('PWR-20 hourly balance', () => {
     expect(runPowerHour(input(s), cfg)).toEqual(a);
     // Unchanged buildings keep their object.
     expect(a.buildingsById[1]).toBe(s.buildingsById[1]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PR-W3-0.5 PWR-16 battery physics (director 2026-12-07, OQ-108 revised). Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('PWR-16 battery physics (PR-W3-0.5): efficiency η, self-discharge k before the balance, ceiling η·S/k', () => {
+  /** Hatch net with one battery (id 1) and three heaters: a steady surplus S = shelter output − 3 heaters. */
+  const steadyNet = (stored: number): MapState =>
+    withBuildings(hatchNetBase(), [
+      { kind: 'battery', x: 2, y: 2, state: { stored } }, // 1
+      { kind: 'heater', x: 5, y: 2 },
+      { kind: 'heater', x: 6, y: 2 },
+      { kind: 'heater', x: 7, y: 2 },
+    ]);
+  const S = POWER_CONFIG.shelterBattery.output + 3 * delta('heater');
+  const E_EQ = (ETA * S) / K;
+
+  /** Stored of battery 1 after each of `hours` balances (tick 0 every hour: the shelter pack keeps S constant). */
+  const runHours = (start: MapState, hours: number, config: PowerHourConfig = cfg): number[] => {
+    let m = start;
+    const trace: number[] = [];
+    for (let h = 0; h < hours; h++) {
+      const r = runPowerHour(input(m), config);
+      m = { ...m, buildingsById: r.buildingsById };
+      trace.push(slots(m, m.buildingsById, 1).stored);
+    }
+    return trace;
+  };
+
+  it('premise: a small steady surplus whose ceiling fits one battery', () => {
+    expect(S).toBeGreaterThan(0);
+    expect(E_EQ).toBeLessThan(bat.capacity);
+  });
+
+  it('η: an empty battery charged for one hour stores exactly η × S (an empty battery leaks nothing)', () => {
+    expect(runHours(steadyNet(0), 1)[0]).toBeCloseTo(ETA * S, 12);
+  });
+
+  it('k is applied before the charge: from empty, stored after n hours = η·S·(1 − (1 − k)^n) / k', () => {
+    const trace = runHours(steadyNet(0), 48);
+    for (const n of [1, 2, 12, 24, 48]) {
+      expect(trace[n - 1], `hour ${n}`).toBeCloseTo((ETA * S * (1 - (1 - K) ** n)) / K, 9);
+    }
+  });
+
+  it('converges to the natural ceiling E_eq = η × S / k from empty (never past it) and from full (only downwards)', () => {
+    const hours = Math.ceil(Math.log(1e-6 / bat.capacity) / Math.log(1 - K));
+    const up = runHours(steadyNet(0), hours);
+    expect(up[up.length - 1]).toBeCloseTo(E_EQ, 4);
+    expect(Math.max(...up)).toBeLessThanOrEqual(E_EQ + 1e-9);
+    const down = runHours(steadyNet(bat.capacity), hours);
+    expect(down[down.length - 1]).toBeCloseTo(E_EQ, 4);
+    for (let i = 1; i < down.length; i++) expect(down[i]!).toBeLessThanOrEqual(down[i - 1]! + 1e-12);
+  });
+
+  it('uses only config values: η 1 and k 0 give the old lossless battery (n hours of S store n × S)', () => {
+    const lossless: PowerHourConfig = {
+      ...cfg,
+      power: { ...POWER_CONFIG, batteries: { ...POWER_CONFIG.batteries, battery: { ...bat, efficiency: 1, selfDischargePerHour: 0 } } },
+    };
+    const trace = runHours(steadyNet(0), 10, lossless);
+    for (let n = 1; n <= 10; n++) expect(trace[n - 1]).toBeCloseTo(n * S, 9);
+  });
+
+  it('every battery leaks — on, off or broken; an empty battery keeps its object; nets without supply only leak', () => {
+    const m = withBuildings(blankMap(), [
+      { kind: 'battery', x: 4, y: 5, state: { stored: bat.capacity } }, // 1 working, full, own net
+      { kind: 'battery', x: 6, y: 5, enabled: false, state: { stored: bat.capacity } }, // 2 switched off
+      { kind: 'battery', x: 8, y: 5, state: { stored: 50, broken: true } }, // 3 broken (state set by hand)
+      { kind: 'battery', x: 10, y: 5 }, // 4 empty, default slots
+    ]);
+    const r = runPowerHour(input(m), cfg);
+    expect(slots(m, r.buildingsById, 1).stored).toBeCloseTo(leak(bat.capacity), 12);
+    expect(slots(m, r.buildingsById, 2).stored).toBeCloseTo(leak(bat.capacity), 12);
+    expect(slots(m, r.buildingsById, 3).stored).toBeCloseTo(leak(50), 12);
+    expect(r.buildingsById[4]).toBe(m.buildingsById[4]);
+    expect(r.events).toEqual([]);
+
+    const empty = withBuildings(blankMap(), [{ kind: 'battery', x: 4, y: 5 }]);
+    expect(runPowerHour(input(empty), cfg).buildingsById).toBe(empty.buildingsById);
+  });
+
+  it('batteryLow compares the stored energy before the leak with the one after the balance (a leak alone can cross)', () => {
+    const before = (bat.capacity * bat.lowWarnRatio) / (1 - K / 2);
+    expect(before / bat.capacity).toBeGreaterThan(bat.lowWarnRatio); // premise
+    expect(leak(before) / bat.capacity).toBeLessThanOrEqual(bat.lowWarnRatio); // premise
+    const m = withBuildings(blankMap(), [{ kind: 'battery', x: 4, y: 5, state: { stored: before } }]);
+    const r = runPowerHour(input(m), cfg);
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0]).toMatchObject({ kind: 'batteryLow', payload: { buildingId: 1, x: 4, y: 5, capacity: bat.capacity } });
+    expect((r.events[0]!.payload as { stored: number }).stored).toBeCloseTo(leak(before), 12);
+    // Next hour: already under the threshold before the leak — no second warning.
+    const again: MapState = { ...m, buildingsById: r.buildingsById };
+    expect(kinds(runPowerHour(input(again, { tick: TPH }), cfg).events)).toEqual([]);
+  });
+
+  it('load shedding sees the stored energy after the leak (PWR-20 c before d)', () => {
+    const need = -delta('lamp');
+    const before = need / (1 - K / 2); // >= need before the leak, < need after it
+    expect(before).toBeGreaterThanOrEqual(need); // premise
+    expect(leak(before)).toBeLessThan(need); // premise
+    const m = withBuildings(hatchNetBase(), [
+      { kind: 'battery', x: 2, y: 2, state: { stored: before } }, // 1
+      { kind: 'lamp', x: 6, y: 2 }, // 2
+    ]);
+    const r = runPowerHour(input(m, { tick: SHELTER_GONE + TPH }), cfg);
+    expect(kinds(r.events)).toEqual(['powerShed']);
+    expect(slots(m, r.buildingsById, 2).shed).toBe(true);
+    expect(slots(m, r.buildingsById, 1).stored).toBeCloseTo(leak(before), 12);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PR-W3-0.5 PWR-35 base support discharge (OQ-320 revised 2026-12-07). Red until phase 2.
+// ---------------------------------------------------------------------------
+
+describe('PWR-35 base support discharge (PR-W3-0.5): fixed 🔋 from working batteries, 20% reserve, all or nothing', () => {
+  const R = bat.capacity * bat.supportReserveRatio;
+  const avail = (m: MapState, power: PowerConfig = POWER_CONFIG): number => getSupportAvailableEnergy(m, power, BUILD_CONFIG);
+  const discharge = (m: MapState, amount: number, power: PowerConfig = POWER_CONFIG) =>
+    dischargeBatteriesForSupport(m, amount, power, BUILD_CONFIG);
+  const storedIn = (buildingsById: Readonly<Record<number, BuildingInstance>>, id: number): number =>
+    readPowerSlots(buildingsById[id]!, POWER_CONFIG).stored;
+  const bank = (specs: readonly Spec[]): MapState => withBuildings(hatchNetBase(), specs);
+
+  it('available = max(0, Σ stored − Σ capacity × reserve) over the working batteries of every net', () => {
+    expect(avail(hatchNetBase())).toBe(0);
+    const one = bank([{ kind: 'battery', x: 2, y: 2, state: { stored: bat.capacity } }]);
+    expect(avail(one)).toBeCloseTo(bat.capacity - R, 9);
+    const two = bank([
+      { kind: 'battery', x: 2, y: 2, state: { stored: 70 } },
+      { kind: 'battery', x: 8, y: 6, state: { stored: 40 } }, // another net: support is map-wide
+    ]);
+    expect(avail(two)).toBeCloseTo(70 + 40 - 2 * R, 9);
+    expect(avail(bank([{ kind: 'battery', x: 2, y: 2, state: { stored: R / 2 } }]))).toBe(0);
+    // Off / broken batteries count neither their energy nor their capacity.
+    const mixed = bank([
+      { kind: 'battery', x: 2, y: 2, state: { stored: bat.capacity } },
+      { kind: 'battery', x: 4, y: 2, enabled: false, state: { stored: bat.capacity } },
+      { kind: 'battery', x: 6, y: 2, state: { stored: bat.capacity, broken: true } },
+    ]);
+    expect(avail(mixed)).toBeCloseTo(bat.capacity - R, 9);
+    // The reserve ratio is read from the config.
+    const half: PowerConfig = {
+      ...POWER_CONFIG,
+      batteries: { ...POWER_CONFIG.batteries, battery: { ...bat, supportReserveRatio: 0.5 } },
+    };
+    expect(avail(one, half)).toBeCloseTo(bat.capacity * 0.5, 9);
+  });
+
+  it('spends exactly the amount by water-filling each battery’s givable energy (stored − reserve); pure', () => {
+    const m = bank([
+      { kind: 'battery', x: 2, y: 2, state: { stored: bat.capacity } }, // 1
+      { kind: 'battery', x: 4, y: 2, state: { stored: bat.capacity / 2 } }, // 2
+      { kind: 'lamp', x: 6, y: 2 }, // 3
+    ]);
+    const g2 = bat.capacity / 2 - R;
+    const before = avail(m);
+    const snapshot = JSON.stringify(m.buildingsById);
+
+    // Even split while both batteries can give half.
+    const r1 = discharge(m, g2);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(r1.spent).toBe(g2);
+    expect(storedIn(r1.buildingsById, 1)).toBeCloseTo(bat.capacity - g2 / 2, 9);
+    expect(storedIn(r1.buildingsById, 2)).toBeCloseTo(bat.capacity / 2 - g2 / 2, 9);
+    expect(r1.remainingAvailable).toBeCloseTo(before - g2, 9);
+    expect(r1.buildingsById[3]).toBe(m.buildingsById[3]);
+    expect(JSON.stringify(m.buildingsById)).toBe(snapshot);
+
+    // A larger amount: battery 2 stops at its own reserve, battery 1 gives the rest.
+    const a3 = (before + 2 * g2) / 2;
+    const r3 = discharge(m, a3);
+    expect(r3.ok).toBe(true);
+    if (!r3.ok) return;
+    expect(storedIn(r3.buildingsById, 2)).toBeCloseTo(R, 9);
+    expect(storedIn(r3.buildingsById, 1)).toBeCloseTo(bat.capacity - (a3 - g2), 9);
+
+    // Everything available: both end on their reserve.
+    const all = discharge(m, before);
+    expect(all.ok).toBe(true);
+    if (!all.ok) return;
+    expect(storedIn(all.buildingsById, 1)).toBeCloseTo(R, 9);
+    expect(storedIn(all.buildingsById, 2)).toBeCloseTo(R, 9);
+    expect(all.remainingAvailable).toBeCloseTo(0, 9);
+    expect(discharge(m, before)).toEqual(all); // deterministic
+    expect(JSON.stringify(m.buildingsById)).toBe(snapshot);
+  });
+
+  it('never takes a battery below its own reserve: one already under it is left untouched', () => {
+    const m = bank([
+      { kind: 'battery', x: 2, y: 2, state: { stored: R / 2 } }, // 1 under the reserve
+      { kind: 'battery', x: 4, y: 2, state: { stored: bat.capacity } }, // 2
+    ]);
+    const a = avail(m);
+    expect(a).toBeCloseTo(R / 2 + bat.capacity - 2 * R, 9);
+    const r = discharge(m, a);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.buildingsById[1]).toBe(m.buildingsById[1]);
+    expect(storedIn(r.buildingsById, 2)).toBeCloseTo(bat.capacity - a, 9);
+    expect(storedIn(r.buildingsById, 2)).toBeGreaterThanOrEqual(R - 1e-9);
+    expect(r.remainingAvailable).toBeCloseTo(0, 9);
+  });
+
+  it('rejects with nothing discharged: more than available (no partial discharge) or an invalid amount', () => {
+    const m = bank([
+      { kind: 'battery', x: 2, y: 2, state: { stored: bat.capacity } }, // 1
+      { kind: 'battery', x: 4, y: 2, state: { stored: bat.capacity / 2 } }, // 2
+      { kind: 'battery', x: 6, y: 2, enabled: false, state: { stored: bat.capacity } }, // 3 off: never used
+    ]);
+    const a = avail(m);
+    const over = discharge(m, a + 1);
+    expect(over).toEqual({ ok: false, reason: 'insufficientEnergy', buildingsById: m.buildingsById, available: a });
+    expect(over.buildingsById).toBe(m.buildingsById);
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const r = discharge(m, bad);
+      expect(r, String(bad)).toEqual({ ok: false, reason: 'invalidAmount', buildingsById: m.buildingsById, available: a });
+      expect(r.buildingsById).toBe(m.buildingsById);
+    }
+    const empty = discharge(hatchNetBase(), 1);
+    expect(empty).toMatchObject({ ok: false, reason: 'insufficientEnergy', available: 0 });
+    // The switched-off battery keeps its object even when everything available is spent.
+    const all = discharge(m, a);
+    expect(all.ok).toBe(true);
+    expect(all.buildingsById[3]).toBe(m.buildingsById[3]);
+  });
+
+  it('snaps stored to its 0 / capacity boundaries (boundarySnapEpsilon)', () => {
+    const noReserve: PowerConfig = {
+      ...POWER_CONFIG,
+      batteries: { ...POWER_CONFIG.batteries, battery: { ...bat, supportReserveRatio: 0 } },
+    };
+    const m = bank([{ kind: 'battery', x: 2, y: 2, state: { stored: 0.1 + 0.2 } }]);
+    expect(0.1 + 0.2 - 0.3).toBeGreaterThan(0); // premise: the raw difference leaves a residue
+    const r = discharge(m, 0.3, noReserve);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(readPowerSlots(r.buildingsById[1]!, noReserve).stored).toBe(0);
   });
 });
 
@@ -627,8 +894,10 @@ describe('W2-4.5 ⑥ PWR boundary snap (fuel 0, battery stored 0)', () => {
 
   it('PWR-20 a battery feeding a 0.1 ⚡ load from stored 1 is exactly empty after hour 10', () => {
     const lamp = BUILD_CONFIG.buildings.lamp;
+    // PR-W3-0.5: self-discharge off here — this test isolates the discharge snap (PWR-16 leak is tested below).
     const tenth: PowerHourConfig = {
       ...cfg,
+      power: { ...POWER_CONFIG, batteries: { ...POWER_CONFIG.batteries, battery: { ...bat, selfDischargePerHour: 0 } } },
       build: { ...BUILD_CONFIG, buildings: { ...BUILD_CONFIG.buildings, lamp: { ...lamp, powerDelta: -0.1 } } },
     };
     expect(rawDown(1, 0.1, 10)).toBeGreaterThan(0); // premise

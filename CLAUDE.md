@@ -7,25 +7,31 @@
   - Actions를 쓸 수 없는 경우(예: 비공개 저장소 월간 무료 시간 소진으로 러너 미배정)에는 CI 실패를 무시하고 로컬 검증 결과로 판단하되, 보고에 그 사실을 명시한다.
 - **해석 명시 규칙:** 스펙에 없는 세부 해석을 내린 항목(계약·테스트에서 Claude가 정한 것)은 PR 본문에 목록으로 명시한다.
 
-## 역할 분담 & 2단 워커 라우팅
+## 역할 분담 & 네이티브 서브에이전트 파이프라인
 
-- **Claude (Opus) = 오케스트레이터.** 아키텍처, 타입 계약(`types.ts`), 설정 데이터(`src/data/`), 핵심 테스트(`*.test.ts`), 최종 검수·복잡한 디버깅만 맡아 Claude Pro 할당량을 최대한 절약한다.
-- **Claude는 `src/` 구현 코드(테스트·타입·데이터 제외)를 직접 작성하지 않는다.** 워커 100만 토큰으로 Claude 10만 토큰을 아낄 수 있으면(재작업 손해가 없는 선에서) **적극적으로 워커에 위임·병렬 실행**한다.
-- **워커 2단 진입 규칙 (`WORKER_MODEL` — `kimi-k3.1-pro`는 자동 파이프라인 제외):**
-  - **기본 진입 — DeepSeek (`opencode-go/deepseek-v4.1-flash`, 기본값):** 게임 코어 로직(`src/sim/**`), 신규 기능, 다중 파일 구현, 일반 버그 수정.
-  - **선택 진입 — Muse Spark (`opencode-go/muse-spark-1.3-contributor`):** ① UI·레이아웃·CSS 배치 ② 파일 탐색·코드 요약·문서/스펙 정리 ③ 상위 모델이 파일·로직을 줄 단위로 확정한 단순 이행 작업.
-- **에스컬레이션 (최대 2단계 후 상위 직행):**
-  - DeepSeek이 테스트 우회/사고 루프로 2회 연속 실패 → 수정 범위를 좁혀 Muse에게 1회 교차 시도(단, 원인 불명 복잡한 런타임 디버깅은 Muse 생략 후 Claude 직접 해결).
-  - Muse가 대충 구현하거나 버그를 못 잡음 → DeepSeek에게 1회 교차 시도 후 미해결 시 Claude 직접 개입.
+- **기본 워크플로 = 메인 Opus 5.5 + `explorer` + `implementer` + `scripts/guard-check.sh`.** (Claude Code 네이티브 서브에이전트, 정의: `.claude/agents/`)
+- **메인 Claude (Opus 5.5) = 오케스트레이터.** Effort는 `xhigh`/`medium` 2단으로 운용하며, 사용자 프롬프트의 **`[권장 Effort: ...]` 태그를 따른다.**
+  - **`xhigh`:** 아키텍처, 명세 대조, 타입 계약(`types.ts`), 설정 데이터(`src/data/`), 핵심 테스트(`*.test.ts`), 최종 검수, 복잡한 디버깅, **그래픽·비주얼 작업, 복잡한 UI·멀티파일 상태머신 구현**.
+  - **`medium`:** 문서 정리, 1~2파일 잔수정, 설정·스크립트 정비 등 정형 작업.
+- **그래픽·비주얼 및 복잡한 UI/상태머신은 메인 Opus `xhigh` 전담이다. DeepSeek·Muse·Sonnet(`implementer`) 어디에도 위임하지 않는다.** 1~2파일 잔수정도 위임 오버헤드가 더 크므로 메인이 직접 처리한다.
+- **`explorer` 서브에이전트 (`haiku`, effort `medium`, 도구 `Read, Grep, Glob`) — 코드 위치 색인(사서) 전용.**
+  - 파일·심볼·참조 위치와 시그니처 원문(`경로:라인` + 원문 인용)만 반환한다.
+  - `docs/spec/`·`OPEN_QUESTIONS.md` 규칙 대조, 아키텍처 해석, 설계 추측은 **금지**한다. 문서 대조는 메인 Opus 전담이다.
+- **`implementer` 서브에이전트 (`sonnet`, effort `medium`, 도구 `Read, Edit, Write, Bash`) — 계약 고정 순수 로직 구현 전용.**
+  - 1단계에서 계약(`types.ts`)·설정(`src/data/`)·RED 테스트가 **100% 고정·커밋된** 독립 순수 도메인 덩어리의 2단계 본문 구현에만 투입한다.
+  - 보호 파일(`docs/**`, `**/types.ts`, `**/types/**`, `**/*.test.ts`, `src/data/**`, `package.json`, `tsconfig*.json`, `scripts/**`, `.claude/**`) 수정 금지.
+  - **`git commit`·`checkout`·`reset`·`add`·`stash` 등 git 상태 변경 명령 전면 금지** (`guard-check.sh`의 HEAD 기준선 우회 차단). 커밋은 메인 Opus만 한다.
+  - 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 투입하지 않는다.
 - **실행 및 병렬 위임 절차:**
-  1. `TASK="$(./scripts/worker.sh --new-task)"`로 고유 지시서 경로를 발급해 작성한다.
-  2. `./scripts/worker.sh "$TASK"`를 실행한다 (`WORKER_MODEL=...`로 모델 전환). 로그는 지시서 옆 `<task>.log`, `<task>.verify.log`, `<task>.protected.diff`에 남는다.
-  3. **서로 다른 폴더를 다루는 독립 태스크는 병렬 실행(`&` + `wait`)한다.** 단, 병렬 실행 시 서로의 미완성 테스트에 걸리지 않게 각 워커에 `WORKER_VERIFY_CMD="npx vitest run <해당 도메인 test>"`를 주고, `wait` 직후 Claude가 전체 `npm test && npm run typecheck`를 1회 실행한다.
-  4. **종료코드 0 + 검수 규칙 통과**해야 완료다. 실패 시 실패 핵심만 지시서에 반영해 재위임한다.
+  1. 위임 전에 1단계 산출물(계약·설정·RED 테스트)과 메인의 문서 변경을 **커밋해 HEAD 기준선을 고정**한다.
+  2. `Agent` 도구로 `implementer`에 위임한다. 프롬프트에는 아래 "서브에이전트 지시서 필수 항목"을 모두 담는다. **서로 다른 폴더를 다루는 독립 덩어리는 병렬 위임**하고, 각자에게 해당 도메인 검증 명령(`npx vitest run <도메인 test>`)만 쓰게 한다.
+  3. 모든 서브에이전트가 끝나면 메인이 `scripts/guard-check.sh`(전체 `npm test` + `npm run typecheck`)를 실행한다. HEAD 대비 변경·신규 파일 중 보호 경로가 1건이라도 있으면 exit 3으로 차단된다.
+  4. **guard-check exit 0 + 검수 규칙 통과**해야 완료다. 실패 시 실패 핵심만 담아 재위임한다.
+- **비상 폴백 (Standby) — `scripts/worker.sh` (OpenCode: DeepSeek `opencode-go/deepseek-v4.1-flash` / Muse `opencode-go/muse-spark-1.3-contributor`):** 기본 경로에서 제외한다. 네이티브 서브에이전트를 쓸 수 없을 때(할당량 소진·장애 등)에만 사용자 승인 후 사용하며, 스크립트는 삭제하지 않고 보존한다. 사용법은 아래 "비상 폴백" 절을 따른다.
 - **단계 분할 `/clear` 규칙 (400k 자동 압축 기준 · 5시간 할당량 절감):** 세션은 컨텍스트 약 **400k 토큰**에서 자동 압축된다. 압축은 세부 결정·해석을 잃게 하므로 PR 규모에 맞춰 **압축 전에** 단계 경계 커밋을 남기고 `/clear`한다.
   - **일반 PR — 2단계:**
     - **1단계:** 명세(`docs/spec/`), 타입 계약(`types.ts`·`types/`), 설정(`src/data/`), 테스트(`*.test.ts`·`testHelpers.ts`)를 작성·커밋한 뒤 사용자에게 `/clear`를 안내한다.
-    - **2단계:** 새 세션에서 같은 브랜치를 이어받아 워커 병렬 실행·검수·브라우저 감사(`viewport-audit`)·PR 생성을 완료한다.
+    - **2단계:** 새 세션에서 같은 브랜치를 이어받아 `implementer` 병렬 위임·`guard-check.sh`·검수·브라우저 감사(`viewport-audit`)·PR 생성을 완료한다.
   - **대형 PR — 3단계** (변경 예상 **12파일 이상** 또는 **신규 도메인 2개 이상**): `1A 명세 선행 커밋 → /clear → 1B 계약·설정·테스트 커밋 → /clear → 2단계`.
     - **1A:** `docs/spec/` 명세·`OPEN_QUESTIONS` 정리만 커밋한다.
     - **1B:** 1A 명세를 근거로 타입 계약·설정·테스트를 커밋한다. typecheck 0건 유지를 위한 **최소 컴파일 스텁**(동작을 바꾸지 않는 기본값·`return null` 분기 등)은 허용하되, **커밋 메시지에 스텁 파일과 이유를 명시**한다.
@@ -35,14 +41,13 @@
 
 ## 실패의 정의와 직접 개입 규칙
 
-다음은 모두 **워커 실패 1회**로 센다.
+다음은 모두 **워커(`implementer` 또는 폴백 워커) 실패 1회**로 센다.
 
 | 실패 유형 | 판정 근거 |
 |---|---|
-| 타임아웃 | `worker.sh` exit 124 |
-| 워커 자체 오류 | `worker.sh` exit 1, 127 등 |
-| 보호 파일 가드 위반 | `worker.sh` exit 3 (보호 파일은 자동 복원됨) |
-| 검증 실패 (테스트/타입) | `worker.sh` exit 4 |
+| 서브에이전트 오류·중단 | `implementer`가 완료 보고 없이 종료 (폴백 시 `worker.sh` exit 1, 124, 127 등) |
+| 보호 파일 가드 위반 | `guard-check.sh` exit 3 (폴백 시 `worker.sh` exit 3) |
+| 검증 실패 (테스트/타입) | `guard-check.sh` exit 4 (폴백 시 `worker.sh` exit 4) |
 | **검수에서 잡힌 스펙 위반** | exit 0이지만 Claude 검수에서 스펙 외 로직·하드코딩 수치·계약 위반 발견 |
 
 - **같은 원인으로 2회 연속 실패**했을 때만 Claude가 직접 최소 수정한다.
@@ -51,9 +56,9 @@
 - 직접 개입한 경우 개입 사실, 실패 2회의 원인, 수정 범위를 커밋 메시지와 보고에 남긴다.
 - **단, 원인이 Claude 쪽(잘못된 테스트·계약·지시서)이면 워커 실패로 세지 않는다.** Claude가 테스트/계약을 고친 뒤 재위임한다.
 
-## 검수 규칙 (exit 0 이후 반드시 수행)
+## 검수 규칙 (`guard-check.sh` exit 0 이후 반드시 수행)
 
-`worker.sh`가 통과해도 테스트 통과만으로 완료 처리하지 않는다. 워커가 출력한 `diff --stat`의 파일을 직접 읽고 확인한다.
+`guard-check.sh`(폴백 시 `worker.sh`)가 통과해도 테스트 통과만으로 완료 처리하지 않는다. `git diff --stat HEAD`와 신규 파일을 직접 읽고 확인한다.
 
 - [ ] **스펙에 없는 분기/조건/예외 규칙이 추가되지 않았는가.** (워커는 잘못된 테스트를 맞추기 위해 규칙을 지어낼 수 있다)
 - [ ] 숫자 리터럴이 밸런스 수치가 아닌가 (`0`, `1`, 클램프 경계 외 수치는 `src/data/`에서 와야 함).
@@ -77,7 +82,7 @@
 
 - UI 작업(`src/ui`, `src/app`, `src/render`의 입력·오버레이, `scripts/viewport-audit.mjs`) 시작 전 [`docs/UX_V1.md`](docs/UX_V1.md) §B에서 현재 단계와 다음 항목을 확인한다.
 - UI를 바꾼 PR은 작업을 끝내며 같은 PR 안에서 `docs/UX_V1.md` §B 상태를 갱신한다 (`REV-08`).
-- 워커 지시서에 관련 UX 규칙 ID(`UX-xx`)와 본문 발췌를 직접 첨부한다.
+- UI 작업은 메인 Opus가 직접 수행하며, 관련 UX 규칙 ID(`UX-xx`)와 본문을 작업 전 확인·커밋/PR 본문에 인용한다.
 
 ## 디렉터리
 
@@ -88,9 +93,11 @@ docs/UX_V1.md        UX v1 확정 IA(§A)·주차별 반영 계획 상태표(§B
 docs/spec/           도메인별 구현 명세 SSOT (보호)
 docs/spec/archive/   완료 OQ 상세 기록 아카이브(OPEN_QUESTIONS_RESOLVED.md, 보호)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
-src/sim/<domain>/    types.ts·types/ (Claude, 보호), *.test.ts·testHelpers.ts (Claude, 보호), 구현 (워커)
+src/sim/<domain>/    types.ts·types/ (Claude, 보호), *.test.ts·testHelpers.ts (Claude, 보호), 구현 (`implementer`/메인 Opus)
 src/app/hooks/       App.tsx 상태·핸들러 커스텀 훅(세션·선택·세이브 슬롯)
-scripts/worker.sh    DeepSeek 워커 실행기 (보호)
+.claude/agents/      네이티브 서브에이전트 정의 explorer·implementer (보호)
+scripts/guard-check.sh  보호 파일 가드(HEAD 기준)+테스트·타입 검증 (보호)
+scripts/worker.sh    OpenCode 워커 실행기 — 비상 폴백 Standby (보호)
 .github/workflows/   CI (보호)
 ```
 
@@ -99,11 +106,36 @@ scripts/worker.sh    DeepSeek 워커 실행기 (보호)
 ```bash
 npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict)
-TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
-./scripts/worker.sh "$TASK"
+scripts/guard-check.sh                     # 보호 가드(HEAD 대비 변경+untracked) → npm test → typecheck
+scripts/guard-check.sh npx vitest run src/sim/combat   # 테스트 명령 교체
+scripts/guard-check.sh --allow 'src/sim/foo/types.ts' # 명시적 화이트리스트
 ```
 
-### `worker.sh` 종료코드
+### `guard-check.sh` 종료코드
+
+| 코드 | 의미 | 다음 행동 |
+|---|---|---|
+| 0 | 가드 OK + 테스트·typecheck 통과 | 검수 규칙 수행 |
+| 2 | 사용법 오류·git 저장소 아님 | 인자 확인 |
+| 3 | 보호 파일 변경·신규 (목록 출력) | 위반 파일 되돌림(`git checkout HEAD -- <파일>` 또는 신규 삭제) → 금지 명시 강화 후 재위임 |
+| 4 | 테스트 또는 typecheck 실패 | 실패 핵심만 담아 재위임 |
+
+- 기준선이 `HEAD`이므로 메인의 의도된 보호 파일 변경(문서·계약)은 **위임 전에 커밋**하거나 `--allow`로 명시한다.
+
+## 비상 폴백 (Standby) — `scripts/worker.sh`
+
+기본 경로가 아니다. 네이티브 서브에이전트를 쓸 수 없을 때만 사용자 승인 후 사용한다.
+
+```bash
+TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
+./scripts/worker.sh "$TASK"                # WORKER_MODEL=... 로 모델 전환 (kimi-k3.1-pro는 자동 파이프라인 제외)
+```
+
+- 진입: DeepSeek(기본, 코어 로직·다중 파일·버그 수정) / Muse Spark(상위 모델이 줄 단위로 확정한 단순 이행). 그래픽·비주얼·복잡한 UI/상태머신은 폴백에서도 위임 금지.
+- 에스컬레이션: 같은 원인 2회 연속 실패 시 다른 모델 1회 교차 시도 후 미해결이면 메인 Opus 직접 개입.
+- 병렬 실행 시 각 워커에 `WORKER_VERIFY_CMD="npx vitest run <해당 도메인 test>"`를 주고 `wait` 직후 전체 `scripts/guard-check.sh`를 1회 실행한다.
+
+### `worker.sh` 종료코드 (폴백)
 
 | 코드 | 의미 | 다음 행동 |
 |---|---|---|
@@ -114,21 +146,22 @@ TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
 | 124 | 타임아웃 | 태스크 분할 또는 `WORKER_TIMEOUT` 상향 |
 | 127 | `opencode` 없음 | 환경 점검 |
 
-### 주요 환경변수
+### `worker.sh` 주요 환경변수 (폴백)
 
 - `WORKER_TIMEOUT` (기본 240초): 소요 시간이 타임아웃의 **75% 이상**이면 경고가 출력된다. 경고가 나오면 다음 태스크는 **파일 단위/함수 그룹 단위로 분할**한다.
 - `WORKER_VERIFY_CMD` (기본 `npm test && npm run typecheck`), `WORKER_PROTECTED` (보호 pathspec 목록 교체), `WORKER_MODEL`, `WORKER_START_STAGGER` (병렬 워커 기동 시차, 기본 2초).
 
-## 워커 지시서 필수 항목
+## 서브에이전트 지시서 필수 항목 (`implementer` 프롬프트 · 폴백 워커 지시서 공통)
 
-워커는 저장소 맥락을 거의 모른다. 필요한 타입 정의와 스펙 요약을 지시서 안에 직접 적는다.
+서브에이전트는 저장소 맥락을 거의 모른다. 필요한 타입 정의와 스펙 요약을 프롬프트 안에 직접 적는다.
 
 1. 생성·수정할 **정확한 파일 경로**
 2. 지켜야 할 **인터페이스/시그니처** (`types.ts`·`types/`의 어떤 타입을 쓰는지) 및 관련 `docs/ARCHITECTURE.md` 규약(`ARCH-xx`)
 3. **관련 명세:** 관련 `docs/spec/<domain>.md`의 **규칙 ID와 본문 발췌**를 첨부한다 (워커는 `docs/`를 읽지 않는다고 가정하고 지시서에 직접 붙인다). `⚠ 미결`(`OPEN_QUESTIONS`) 규칙은 구현 대상에 넣지 않는다.
 4. **수정 금지 파일**: "테스트 파일(`*.test.ts`, `testHelpers.ts`), `types.ts`·`types/`, `src/data/`, `docs/`, 설정 파일은 절대 수정하지 말 것" (가드가 있어도 항상 명시)
-5. **검증 명령**: `npm test && npm run typecheck`
-6. **아래 문장을 그대로 포함한다:**
+5. **검증 명령**: `npm test && npm run typecheck` (병렬 시 `npx vitest run <도메인 test>`)
+6. **git 상태 변경 명령(`commit`·`checkout`·`reset`·`add`·`stash` 등) 금지** 재명시
+7. **아래 문장을 그대로 포함한다:**
    > If a test looks inconsistent with the spec in this task or in `types.ts`, do NOT add rules, special cases, or conditions to make it pass. Stop and report which test and why in your final message.
    > 테스트가 스펙과 모순돼 보이면 테스트를 통과시키기 위한 규칙·예외·조건을 추가하지 말고, 멈추고 어떤 테스트가 왜 모순인지 최종 메시지로 보고할 것.
 

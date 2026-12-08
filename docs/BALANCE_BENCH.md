@@ -52,7 +52,7 @@
 ## §2. 1층 시간별 전력 샘플 (`BNC-01`~`03`)
 
 - **`BNC-01` 시간별 샘플** — `Sim15dResult.powerSamples`(`WLD-120` 추가): 틱 `t`(`t % ticksPerGameHour === 0`)를 시뮬레이션한 스텝 **직후**(그 시간의 `power` 버킷 수지 직후, `WLD-17` 오프셋 0)마다 `getPowerSummary(지도, t)`의 `stored`·`capacity`·`shedCount`와 `getGameTime(t)`의 `day`(1부터)·`hour`를 1개 기록한다. 길이 = `days × hoursPerGameDay`.
-  - 출처: 디렉터 2026-12-07 지시(1층 `🔋` 분포 실측) → `해석(PR-W3-0.5)`(샘플 시점 = 수지 직후) · 상태: 미구현 (2단계 — `sim15d.test.ts` RED 스모크)
+  - 출처: 디렉터 2026-12-07 지시(1층 `🔋` 분포 실측) → `해석(PR-W3-0.5)`(샘플 시점 = 수지 직후) · 상태: **구현 (`PR-W3-0.5` 2단계 — `src/sim/__bench__/sim15d.ts`, `sim15d.test.ts` BNC-01 스모크 GREEN; CLI `npm run sim:15d` 전력 샘플 요약 절)**
 - **`BNC-02` 샘플 창 `PowerSampleWindow`** — `dawnHour [F 5]`(새벽 05:00 — 해 뜨기 전 최저점), `eveningHour [F 18]`(저녁 18:00 — 태양광 하루 끝), 밤 = `hour ≥ nightStartHour [T 18]` 또는 `hour < nightEndHour [T 6]`, `day ≤ warmupDays`인 샘플은 제외(시작 과도 구간). `sim:15d`는 `warmupDays 0`(`BENCH_CONFIG.powerWindow`), 전력 스윕은 `[T 3]`(`POWER_SWEEP_CONFIG.sampling`).
 - **`BNC-03` 분포 집계 `summarizePowerSamples(samples, sampling)`** — 제외되지 않은 샘플만 센다:
   - `samples` = 센 샘플 수, `nightHours` = 그중 밤 샘플 수, `nightOutageHours` = 밤 샘플 중 `shedCount > 0`, `nightOutageRate` = `nightOutageHours / nightHours`(밤 샘플 0이면 `null`).
@@ -74,7 +74,7 @@
 - **`BNC-12` 예고 대비(과출력 + 절전)** — 기준 실행과 똑같이 돌리다가 수지 `p₀ = (prep.day − 1) × 24 + prep.startHour`부터 `prep.hours [F 8]`회 동안 **모든 발전기 `overdrive = true`** + **`prep.shedKinds` 부하 `enabled = false`**(절전). 비교값 = 마지막 대비 수지(`p₀ + hours − 1`) 직후의 `stored`: 기준 실행 `baselineStored` vs 대비 실행 `preppedStored`.
 - **`BNC-13` 셀 결과** — `capacity` = `batteryCount × capacity`, `stats` = 기준 실행 샘플의 `summarizePowerSamples(…, sweep.sampling)`, `selfDischargeLoss` = 기준 실행의 매 수지마다 Σ(축전기의 수지 **직전** `stored` × `k`)(`PWR-16` 누전량 — 유지비 지표), `prep` = `BNC-12`. 순수·결정론.
 - **`BNC-14` 리포트·CLI** — `formatPowerSweepReport(results)` = ASCII 표: 머리 1줄 + 셀마다 1줄, 각 줄의 첫 4열 = `η · k · solarPeak · batteryCount`(그 뒤 용량 · 야간 정전율 · 새벽 최저 · 저녁 평균 · 최대 · 누전 손실 · 예고 기준 · 예고 대비). CLI `npm run sim:power` → `scripts/sim-power-sweep.mjs`(`sim-15d.mjs`처럼 Vite `ssrLoadModule`) — **측정 도구이며 합격/불합격 판정은 없다**(오류 시에만 종료코드 1).
-  - 출처: 디렉터 2026-12-07 지시(3축 · 야간 정전율 · 05:00 vs 18:00 vs 예고 8h 후 · 1→2→4대 천장 수렴) → `해석(PR-W3-0.5)`(합성 그물 구성 · 급유 상시 · 해치 제외 · 맑음 · 누전 손실 정의 · 대비 실행 분리) · 상태: 미구현 (2단계 — `powerBench.test.ts` RED)
+  - 출처: 디렉터 2026-12-07 지시(3축 · 야간 정전율 · 05:00 vs 18:00 vs 예고 8h 후 · 1→2→4대 천장 수렴) → `해석(PR-W3-0.5)`(합성 그물 구성 · 급유 상시 · 해치 제외 · 맑음 · 누전 손실 정의 · 대비 실행 분리 / 2단계: 합성 그물 배치 = 축전기 → 발전기 → 태양광 → 부하(설정 순서) 한 줄 + 위쪽 전선 1줄, 부하는 `loads` 엔트리마다 개별 건물·자기 시간표) · 상태: **구현 (`PR-W3-0.5` 2단계 — `src/sim/__bench__/powerBench.ts`, `scripts/sim-power-sweep.mjs`, `powerBench.test.ts` GREEN)**
 
 ### 3-2. 설정 (`src/data/benchConfig.ts` `POWER_SWEEP_CONFIG`)
 

@@ -26,7 +26,7 @@
 | 층 | 실행기 | 보는 것 | 도입 |
 |---|---|---|---|
 | **1층 — 생존 내정** | `npm run sim:15d` (`WLD-120`~`122` + `BNC-01`~`03`) · `npm run sim:power` (`BNC-10`~`14`) | 0사망 · 식량 · 무드 · Save 크기 · **`🔋` 분포**(새벽 05:00 최저 / 저녁 18:00 / 예고 8h 후) · 야간 정전율 | 3주차 (`PR-W3-0.5`) |
-| **2층 — 전투 아레나** | `npm run sim:combat` (예정 — `PR-W3-1` 측정 훅 위에 구축) | 템포 · 지휘병(지원 변형) Δ · `🔋` 지원 Δ · 약/강 펄스 균형 · 꼼수 방지 B안 Δ | 3주차 최소판 → 4주차 확장 |
+| **2층 — 전투 아레나** | `npm run sim:combat` (`PR-W3-2A` 계약 `BNC-20`~`24` — `PR-W3-1` 측정 훅 위에 구축) | 템포 · 지휘병(지원 변형) Δ · `🔋` 지원 Δ · 약/강 펄스 균형 · 꼼수 방지 B안 Δ | 3주차 최소판 → 4주차 확장 |
 
 - **두 층을 하나의 거대 시뮬로 합치지 않는다.** 결정론·실행 속도·원인 분리(어느 층의 수치가 흔들렸는지)를 지키기 위해서다.
 - **경량 도미노 브릿지 (층 사이를 잇는 최소 입력 3종):**
@@ -58,6 +58,8 @@
   - `samples` = 센 샘플 수, `nightHours` = 그중 밤 샘플 수, `nightOutageHours` = 밤 샘플 중 `shedCount > 0`, `nightOutageRate` = `nightOutageHours / nightHours`(밤 샘플 0이면 `null`).
   - `dawn` / `evening` = 해당 시각 샘플의 `stored` `{ count, min, mean, max }`(없으면 `null`).
   - `peakStored` / `peakCapacity` = 센 샘플의 최댓값(없으면 0). 순수 함수.
+- **`BNC-04` 1층은 습격을 끈다 (`PR-W3-2A`)** — `runSim15d`·전력 스윕은 받은 설정의 `storyteller.raids.enabled`를 **`false`로 덮어쓴 설정**으로 돈다(스토리텔러 `STY-02` — 예약·조성·개시 없음, 전력 표본만). 습격은 2층(§4-1)에서만 잰다(가드레일 ① 두 층 분리). 결과: `PR-W3-2A` 뒤에도 1층 지표(0사망 · 식량 · `🔋` 분포)는 같은 시드면 `PR-W3-2A` 전과 같다(습격 외 규칙 변경 — 직물·연막 시작 재고 · 구조물 연구 가드 — 은 1층 정책이 쓰지 않는 범위).
+  - 출처: 가드레일 ①, 디렉터 `PR-W3-2A` 지시(2층 아레나 러너 분리), `해석(PR-W3-2A 1A)`(설정 덮어쓰기 위치 = 러너 내부) · 상태: 계약 (`1B` RED — `sim15d.test.ts`)
 
 ---
 
@@ -131,6 +133,32 @@
 | **꼼수 방지 B안 Δ** | 벽 미로·입구 봉쇄 시도 vs 정석 배치(엄폐·사계)의 결과 차 | 꼼수가 정석보다 **유리하지 않음**(Δ ≤ 0) | [`OQ-317`](spec/OPEN_QUESTIONS.md#oq-317) | 3주차 |
 | **초보/표준 격차** | 초보 프리셋 vs 표준 프리셋 플레이 결과 차 | `[T ?]` | 디렉터 2026-12-07 | 4주차 |
 | **`Post-Raid 3일`** | 습격 후 3게임일 1층 복귀: 0사망 · 식량 · `🔋` 회복 | 0사망 + `🔋` 회복 `[T ?]` | 브릿지 ③ | 4주차 |
+
+### §4-1. 2층 아레나 러너 · KPI 집계 (`BNC-20`~`24`, `PR-W3-2A` 3주차 최소판)
+
+- **`BNC-20` 기준 아레나 `buildCombatBenchArena(seed, variant, config)`** — `CombatArenaSetup`(`CMB-71`)을 만든다: 지도 = 같은 시드의 새 월드 지도(`createWorld` — 기준선 맵 `160×120` `mountain × east`, `OQ-311`)에 축전기 `arena.batteries [T 2]`기를 해치 옆에 완공으로 놓고, 정착민 `arena.defenders [T 4]`명을 협곡 초입 서쪽 앞마당의 고정 진형 칸(`arena.formationOffsets` — `mouthTile` 기준 오프셋 표)에 둔다(장비 = 권총·표준탄·작업복, 연막 1). 웨이브 = `composeRaid`(`STY-41`·`42`)를 예산 `arena.waveBudget [T 600]`으로 돌린 구성(변형이 지휘병을 요구하면 `STY-42` 교체를 강제), 스폰 = 협곡 입구 칸. 변형(`variant`)이 바꾸는 것만 다르다:
+  | 변형 | 바꾸는 것 | KPI |
+  |---|---|---|
+  | `baseline` | 없음(펄스 없음 · 표적 `nearest`) | 템포 |
+  | `commanderKill` / `commanderIgnore` | 지휘병 포함 강제 · 표적 `prioritizeCommander` / `ignoreCommander` | 지휘병 Δ |
+  | `energyLow` / `energyMid` / `energyHigh` | 시작 `🔋` = 브릿지 ① 시나리오 `arena.energy.{low,mid,high} [T]`(1층 `BNC-03` 새벽 최저 · 저녁 · 예고 8h 후 실측으로 갱신), 첫 교전 틱에 강펄스 1회 + 냉각마다 약펄스 | `🔋` Δ |
+  | `pulseWeakOnly` / `pulseStrongOnly` | 같은 시작 `🔋`(`energyHigh`), 약펄스만 / 강펄스만 냉각마다 적 밀집 칸에 | 약/강 펄스 균형 |
+  | `cheese` / `standard` | 초입에 강화 방호벽으로 1칸 폭 미로(`arena.cheeseLayout`) / 진형 앞 토낭 1줄(`arena.standardLayout`) | 꼼수 방지 B안 Δ |
+  - 출처: §1 ①·③, §4, `해석(PR-W3-2A 1A)`(기준 아레나 구성 · 변형 표 · 초기값 — [`OQ-334`](spec/OPEN_QUESTIONS.md#oq-334)) · 상태: 계약 (`1B` RED)
+- **`BNC-21` KPI 5종 집계 `computeCombatKpis(runs, config)`** — 시드별 `summarizeCombatArenaRun`(`CMB-73`) 결과를 변형별로 평균해 순수 집계한다:
+  1. **템포** = `baseline`의 평균 교전 틱·평균 TTK. `kpi.tempoBaseline [T ?]`(첫 실측값을 기록해 고정)이 있으면 `|측정 / 기준 − 1| ≤ 0.15`이면 `pass`, 없으면 `unset`.
+  2. **지휘병 Δ** = `(아군 피해(kill) − 아군 피해(ignore)) / 아군 피해(ignore)`(교전 틱도 같은 식). `−0.25 ≤ Δ ≤ −0.10`이면 `pass`.
+  3. **`🔋` Δ** = 저/중/고의 아군 피해·쓰러짐·결과 — 판정 `taste`(카드 §6).
+  4. **약/강 펄스 균형** = 펄스 효율(교란 적 수 × 지속 / `🔋`) 약 ÷ 강 — 판정 `taste`(목표 비율 `[T ?]`).
+  5. **꼼수 방지 B안 Δ** = `(아군 피해(standard) − 아군 피해(cheese)) / 아군 피해(standard)` — 꼼수의 이득. `Δ ≤ 0`이면 `pass`.
+  - 분모가 0이면 그 KPI는 `invalid`(0 나눗셈 금지). 순수 함수(입력 불변).
+  - 출처: §4 KPI 표, `해석(PR-W3-2A 1A)`(지표 식 · 판정 3종 `pass`·`fail`·`taste`·`unset`·`invalid`) · 상태: 계약 (`1B` RED)
+- **`BNC-22` 표적 정책** — 아레나 전용 `targetPolicy` 3종(`CMB-38`): `nearest` · `prioritizeCommander` · `ignoreCommander`. 월드는 `nearest`만.
+  - 출처: §4 지휘병 Δ · 상태: 계약
+- **`BNC-23` 실행기 `runCombatBench(options, config)` · 보고서 `formatCombatBenchReport(result)`** — 시드 `combatBench.seeds [T 7]` × 변형 10종을 `runCombatArena`(`CMB-72`, `maxTicks [T 3000]` = 5분)로 돌려 `{ runs, kpis, elapsedMs }`(경과 시간만 비결정 — 결과 비교에서 제외). 보고서 = 마크다운 KPI 표 + 변형별 요약 표(문자열 생성은 벤치 계층만, `ARCH-14`).
+  - 출처: §1 ③, `ARCH-14` · 상태: 계약 (`1B` RED)
+- **`BNC-24` CLI `npm run sim:combat`** — `package.json` `"sim:combat": "node scripts/sim-combat.mjs"`. `sim:15d`와 같은 방식으로 벤치를 실행하고 보고서를 표준 출력에 낸다. KPI 중 `fail`이 있으면 종료 코드 1(`taste`·`unset`은 0).
+  - 출처: §1 ①(`npm run sim:combat`), `해석(PR-W3-2A 1A)`(종료 코드) · 상태: 계약 (`1B` 스텁 — 2단계 구현)
 
 ---
 

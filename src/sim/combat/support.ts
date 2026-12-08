@@ -1,36 +1,95 @@
 /**
  * CMB-50~53 base-support discharge pulses (PWR-35) and the personal smoke auto-reflex (PR-W3-1).
  *
- * PHASE-1 COMPILE STUB (PR-W3-1 1단계): placeholder bodies so that `npm run typecheck` stays at 0 errors while the RED
- * tests describe the contract (`docs/spec/combat.md`). The phase-2 worker replaces every body.
+ * Pure functions over the PWR-35 discharge: inputs are never mutated, every number comes from the injected
+ * `CombatConfig` / `PowerConfig` and `docs/spec/combat.md` is the SSOT.
  */
 
+import { dischargeBatteriesForSupport } from '../power';
+import { resolveEmpEffect } from './damage';
+import { isTileInSmoke, tileDistance } from './sight';
 import type {
   AutoSmokeInput,
+  CombatantId,
   CombatConfig,
   CombatPowerDeps,
   PulseActivationInput,
   PulseActivationResult,
   SmokeArea,
+  SupportCooldowns,
   TileIndex,
 } from './types';
 
-/** CMB-51 (stub: always rejects as 'coolingDown', nothing discharged). */
-export function activateDischargePulse(input: PulseActivationInput, _deps: CombatPowerDeps): PulseActivationResult {
-  return { ok: false, reason: 'coolingDown', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
+/** CMB-51 cooldown → PWR-35 discharge → disruption of alive enemies in range (input order). */
+export function activateDischargePulse(input: PulseActivationInput, deps: CombatPowerDeps): PulseActivationResult {
+  const spec = deps.config.support.pulses[input.kind];
+
+  if (input.tick < input.cooldowns[input.kind]) {
+    return { ok: false, reason: 'coolingDown', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
+  }
+
+  const discharge = dischargeBatteriesForSupport(input.map, spec.cost, deps.powerConfig, deps.buildConfig);
+  if (!discharge.ok) {
+    return { ok: false, reason: discharge.reason, buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
+  }
+
+  const affectedIds: CombatantId[] = [];
+  const disrupted: { id: CombatantId; disruptedUntilTick: number }[] = [];
+  for (const target of input.targets) {
+    if (target.faction !== 'enemy' || !target.alive) continue;
+    if (tileDistance(input.width, input.centerTile, target.tile) > spec.radius) continue;
+    affectedIds.push(target.id);
+    if (resolveEmpEffect(target.tags) === 'disrupt') {
+      disrupted.push({
+        id: target.id,
+        disruptedUntilTick: applyDisruption(target.disruptedUntilTick, input.tick, deps.config),
+      });
+    }
+  }
+
+  const cooldowns: SupportCooldowns = { ...input.cooldowns, [input.kind]: input.tick + spec.cooldownTicks };
+
+  return {
+    ok: true,
+    buildingsById: discharge.buildingsById,
+    cooldowns,
+    disrupted,
+    spent: discharge.spent,
+    remainingAvailable: discharge.remainingAvailable,
+    event: {
+      kind: 'baseSupportUsed',
+      payload: {
+        supportKind: input.kind,
+        spent: discharge.spent,
+        remainingAvailable: discharge.remainingAvailable,
+        centerTile: input.centerTile,
+        affectedIds,
+      },
+    },
+  };
 }
 
-/** CMB-52 (stub: unchanged). */
-export function applyDisruption(disruptedUntilTick: number, _tick: number, _config: CombatConfig): number {
-  return disruptedUntilTick;
+/** CMB-52 refreshed, never stacked: max(disruptedUntilTick, tick + disruption.durationTicks). */
+export function applyDisruption(disruptedUntilTick: number, tick: number, config: CombatConfig): number {
+  return Math.max(disruptedUntilTick, tick + config.support.disruption.durationTicks);
 }
 
-/** CMB-53 (stub: false). */
-export function shouldAutoDeploySmoke(_input: AutoSmokeInput): boolean {
-  return false;
+/** CMB-53 personal smoke auto-reflex: hit, able, stocked, enabled and not already in active smoke. */
+export function shouldAutoDeploySmoke(input: AutoSmokeInput): boolean {
+  return (
+    input.hitThisTick &&
+    !input.incapacitated &&
+    input.smokeCharges >= 1 &&
+    input.autoReflexEnabled &&
+    !isTileInSmoke(input.width, input.tile, input.smokeAreas, input.tick)
+  );
 }
 
-/** CMB-53 (stub: radius 0, already expired). */
-export function createSmokeArea(center: TileIndex, tick: number, _config: CombatConfig): SmokeArea {
-  return { center, radius: 0, expiresAtTick: tick };
+/** CMB-53 personal smoke area centred on the tile with the config radius and duration. */
+export function createSmokeArea(center: TileIndex, tick: number, config: CombatConfig): SmokeArea {
+  return {
+    center,
+    radius: config.personalSmoke.radius,
+    expiresAtTick: tick + config.personalSmoke.durationTicks,
+  };
 }

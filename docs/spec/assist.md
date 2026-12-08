@@ -5,7 +5,7 @@
 | 도메인 코드 | `AST` ([`README.md`](README.md) §3 등록) |
 | 상태 | **초안 (3주차 `1A`, 2026-12-06 디렉터 스톱 게이트)** — 디렉터 확정 사항([`OQ-326`](OPEN_QUESTIONS.md#oq-326) 보정층, [`OQ-302`](OPEN_QUESTIONS.md#oq-302) 1발 시드 추첨 + 플레이어 PRD)을 규칙 ID로 옮겼다. 튜닝 수치는 전부 `[T]`(초기값 미정 항목은 `[T ?]` — 1B 전 디렉터 확인), 계약·설정·테스트는 `1B`, 구현은 2단계 |
 | GDD 근거 | 상위 기획서 본문 근거 없음 — **디렉터 스톱 게이트 결정(2026-12-06)**. GDD 동기화 요청은 [`UX_V1.md`](../UX_V1.md) §E. 연관 GDD: Block 4-1(명중), 4-2(전투), 5-2(전투 HUD), 5-3(조작) |
-| 코드 | 미착수 — 예정(위치·이름은 1B 계약에서 확정): 순수 보정 함수 `src/sim/assist/`(계약 `types.ts`, 테스트 `assist.test.ts`), 설정 `src/data/assistConfig.ts`. 자석 조준 해석은 UI가 `SimCommand`를 만들기 **직전**에 호출하고, PRD 판정은 `CMB` 사격 판정이 호출한다 |
+| 코드 | **PRD(`AST-20`~`23`) = `src/sim/combat/prd.ts`**(`PR-W3-1` 1B 확정 — [`combat.md`](combat.md) `CMB-15`; 사격 판정과 같은 모듈에 둔다). 나머지 미착수 — 예정(위치·이름은 1B 계약에서 확정): 순수 보정 함수 `src/sim/assist/`(계약 `types.ts`, 테스트 `assist.test.ts`), 설정 `src/data/assistConfig.ts`. 자석 조준 해석은 UI가 `SimCommand`를 만들기 **직전**에 호출하고, PRD 판정은 `CMB` 사격 판정이 호출한다 |
 | 관련 미결 질문 | 결정: [`OQ-326`](OPEN_QUESTIONS.md#oq-326)(보정층 `AST-01`~`07`), [`OQ-302`](OPEN_QUESTIONS.md#oq-302)(1발 시드 추첨 + 플레이어 PRD) / 연관: [`OQ-301`](OPEN_QUESTIONS.md#oq-301)(명목 명중률), [`OQ-317`](OPEN_QUESTIONS.md#oq-317)(입구 봉쇄 경고 팁), [`OQ-319`](OPEN_QUESTIONS.md#oq-319)(냉각수 × 열연화 경고), [`OQ-320`](OPEN_QUESTIONS.md#oq-320)(`[기지 지원]`·개인 휴대품), [`OQ-321`](OPEN_QUESTIONS.md#oq-321)(전투 HUD), [`OQ-331`](OPEN_QUESTIONS.md#oq-331)(관통 계보) |
 
 > **개발 설계 기준 3줄 (디렉터 확정 2026-12-07 — 구 한 줄 슬로건 대체, 원문 [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md) §2):**

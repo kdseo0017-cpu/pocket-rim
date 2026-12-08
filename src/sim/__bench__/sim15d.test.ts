@@ -229,6 +229,7 @@ describe('BNC-01 (PR-W3-0.5) hourly power samples of the 15-day bench (smoke) â€
 
   it('the CLI summary over the samples (BENCH_CONFIG.powerWindow, warmup 0) counts every hour and every night hour', () => {
     const samples = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: noop }, cfg).result.powerSamples;
+    expect(samples.length).toBeGreaterThan(0); // regression: an empty sample list must not pass this test vacuously
     const w = B.powerWindow;
     const isNight = (h: number): boolean => h >= w.nightStartHour || h < w.nightEndHour;
     const stats = powerBench.summarizePowerSamples(samples, w);

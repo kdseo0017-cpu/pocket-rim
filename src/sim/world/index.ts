@@ -9,6 +9,7 @@ export * from './aiWorld';
 export * from './farmFood';
 export * from './researchWorld';
 export * from './moodWorld';
+export * from './combatWorld';
 export * from './create';
 export * from './start';
 export * from './speeds';

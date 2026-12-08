@@ -19,9 +19,12 @@ import type { WorldState } from './state';
  * and mood (`research`, `moodById`, EatJob.table / plannedUnits / stage 'toTable', ResearchJob — WLD-89; mood factors,
  * target, band, node status and light / hygiene / temperature checks are derived and never saved); v10 = v9 + the
  * PR-W3-0 map layout meta (`map.layout` 'mountainEast' | 'legacy', `map.canyon` CanyonMeta | null — WLD-95; canyon
- * tiles and `bedrock` live in the existing terrain / objects RLE; v1~v9 maps migrate as 'legacy' / null untouched).
+ * tiles and `bedrock` live in the existing terrain / objects RLE; v1~v9 maps migrate as 'legacy' / null untouched);
+ * v11 = v10 + the PR-W3-2A combat world (`storyteller`, `battleFormation`, `shelter`, `shelterLinkedToMuster`,
+ * `combat` — WLD-130; object id 'debris'; storage `textile`; HealthState `burnLoss?` — WLD-96; `combatNav` is derived
+ * and never saved).
  */
-export const CURRENT_SCHEMA_VERSION = 10;
+export const CURRENT_SCHEMA_VERSION = 11;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -50,8 +53,8 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v10: the world without its derived caches (`nav`, `powerGrid`, the map's caches), map compacted. */
-export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid'> & { readonly map: SavedMap };
+/** WLD-81 v11: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
+export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid' | 'combatNav'> & { readonly map: SavedMap };
 
 export interface SaveFile {
   readonly schemaVersion: typeof CURRENT_SCHEMA_VERSION;

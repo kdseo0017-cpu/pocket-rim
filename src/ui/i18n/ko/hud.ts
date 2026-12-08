@@ -73,6 +73,7 @@ export const KO_HUD: Pick<
     stone: { label: '석재', tip: '바위에서 얻어 건축에 써요' },
     steel: { label: '강철', tip: '광맥에서 얻어 건축에 써요' },
     parts: { label: '부품', tip: '폐허에서 얻어 건축에 써요' },
+    textile: { label: '직물', tip: '폐허와 비상 키트에서 얻어 토낭에 써요' },
   },
   status: {
     dayTime: { label: '일시', tip: '정착 일차와 오늘의 시각이에요' },

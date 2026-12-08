@@ -28,6 +28,7 @@ export const KO_WORLD: Pick<
     orbitalBeamNode: { label: '궤도 송전 지점', tip: '궤도에서 내려오는 전력 빔이 닿는 2×2 자리예요' },
     shelterHatch: { label: '해치', tip: '쉘터로 들어가는 입구예요' },
     bedrock: { label: '기반암', tip: '캐거나 부술 수 없는 단단한 암반이에요' },
+    debris: { label: '잔해', tip: '전투로 무너진 잔해예요. 습격이 끝나면 치워져요' },
   },
   buildings: {
     powerPanel: { label: '배전반', tip: '전력망의 기준점이에요. 부하 차단 순서를 정해요' },
@@ -43,6 +44,7 @@ export const KO_WORLD: Pick<
     bed: { label: '침대', tip: '잠을 자는 곳이에요' },
     table: { label: '탁자', tip: '식사하는 곳이에요' },
     combatLocker: { label: '사물함', tip: '전투 대형 소집 때 여기서 전투복으로 갈아입어요' },
+    alarmRadar: { label: '레이더', tip: '전력이 들어오면 습격을 몇 시간 앞서 알려줘요' },
   },
   illnesses: {
     hypothermia: '저체온',
@@ -118,6 +120,15 @@ export const KO_WORLD: Pick<
     alreadyResearched: '이미 완료한 연구예요',
     lockedByMilestone: '아직 열리지 않은 연구예요',
     prerequisitesMissing: '먼저 선행 연구를 마쳐야 해요',
+    // PR-W3-2A (WLD-133~135) — placeholder copy until the PR-W3-3 combat UI pass.
+    invalidGate: '정문 앞이 충분히 열려 있지 않아요',
+    invalidTile: '지정할 수 없는 칸이에요',
+    invalidOutfit: '정착민이 쓸 수 없는 장비예요',
+    researchLocked: '먼저 연구해야 해요',
+    invalidAmmo: '알 수 없는 탄종이에요',
+    coolingDown: '아직 다시 쓸 수 없어요',
+    insufficientEnergy: '축전기 비축이 모자라요',
+    invalidAmount: '잘못된 양이에요',
   },
   placementRejected: {
     outOfBounds: '맵 밖이에요',
@@ -168,5 +179,16 @@ export const KO_WORLD: Pick<
     foodSpoiled: '음식이 상해 버렸어요',
     researchCompleted: '연구를 완료했어요',
     moodCritical: '정착민의 기분이 위험해요',
+    // PR-W3-2A (WLD-131 / 136 / 138) — placeholder copy until the PR-W3-3 combat UI pass.
+    raidWarning: '습격이 다가오고 있어요',
+    enemyKilled: '적을 쓰러뜨렸어요',
+    enemyEscaped: '적이 달아났어요',
+    raidStarted: '습격이 시작됐어요',
+    raidEnded: '습격이 끝났어요',
+    commanderKilled: '적 지휘관을 쓰러뜨렸어요',
+    baseSupportUsed: '기지 지원을 썼어요',
+    breachDetonated: '적이 벽을 폭파했어요',
+    shotResolved: '사격',
+    repairBlockedByCombat: '교전 중이라 아직 수리할 수 없어요',
   },
 };

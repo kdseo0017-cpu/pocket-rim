@@ -1,4 +1,5 @@
 import type { SchedulePresetId } from '../../ai/types';
+import type { AmmoKindId, BaseSupportKind, GateOutward, PulseRejectReason } from '../../combat/types';
 import type { BillMode, RecipeId } from '../../food/types';
 import type { BodyPartId } from '../../health/types';
 import type { FoodPolicy, RationOverrideMode } from '../../orders/types';
@@ -15,6 +16,7 @@ import type {
 import type { ResearchNodeId, ResearchSelectRejectReason } from '../../research/types';
 import type { WeatherKind } from '../../temp/types';
 import type { ColonistId, WorkTypeId } from './entities';
+import type { CombatOutfit } from './state';
 
 // ---------------------------------------------------------------------------
 // Commands (ARCH-12, WLD-12)
@@ -114,7 +116,27 @@ export type SimCommand =
    * OQ-127 / RES-41 (W2-4 1B): move a bill inside its stove's list to `toIndex` (clamped to 0 .. length - 1; the other
    * bills keep their relative order). List order = cooking priority (WLD-109). Save schema unchanged.
    */
-  | { readonly type: 'moveBill'; readonly buildingId: BuildingId; readonly billId: number; readonly toIndex: number };
+  | { readonly type: 'moveBill'; readonly buildingId: BuildingId; readonly billId: number; readonly toIndex: number }
+  // --- PR-W3-2A combat world (WLD-133~135) ---
+  /** WLD-133 gate: evaluateGate (CMB-61) valid → combat.gate; else rejected 'invalidGate'. */
+  | { readonly type: 'setGate'; readonly tile: TilePos; readonly outward: GateOutward }
+  | { readonly type: 'clearGate' }
+  /** WLD-133 / ORD-30 formation slot editing. */
+  | { readonly type: 'assignFormationSlot'; readonly colonistId: ColonistId; readonly tile: TilePos }
+  | { readonly type: 'clearFormationSlot'; readonly colonistId: ColonistId }
+  /** WLD-134 / ORD-36 / 37 / 49 muster (UI defaults: skipGearSwap false, evacuateNonCombatants true). */
+  | { readonly type: 'musterBattleFormation'; readonly skipGearSwap: boolean; readonly evacuateNonCombatants: boolean }
+  | { readonly type: 'dismissBattleFormation' }
+  | { readonly type: 'setColonistDrafted'; readonly colonistId: ColonistId; readonly drafted: boolean }
+  | { readonly type: 'repositionDeployedColonist'; readonly colonistId: ColonistId; readonly tile: TilePos }
+  /** WLD-134 / ORD-47 / 49 shelter order on / off (a manual toggle clears shelterLinkedToMuster). */
+  | { readonly type: 'setShelterActive'; readonly active: boolean }
+  /** WLD-134 outfit to change into at a locker (null = none). */
+  | { readonly type: 'setCombatOutfit'; readonly colonistId: ColonistId; readonly outfit: CombatOutfit | null }
+  /** WLD-135 / CMB-51 base-support discharge pulse. */
+  | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
+  /** WLD-135 / CMB-25 shared colonist ammo kind. */
+  | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -155,6 +177,17 @@ export type SimCommandType = SimCommand['type'];
  * W2-4 1B (OQ-127; a result equal to the current list = the same world object, no event):
  *   setBillMode: unknownBuilding -> unknownBill -> invalidBill (isValidBill(kind, bill.recipe, mode, target) false).
  *   moveBill: unknownBuilding -> unknownBill -> invalidBill (toIndex is not an integer; integers are clamped).
+ * PR-W3-2A (WLD-133~135; an unchanged result = the same world object, no event):
+ *   setGate: outOfBounds (tile outside the map) -> invalidGate (evaluateGate not valid). clearGate: never rejected.
+ *   assignFormationSlot: unknownColonist -> invalidTile (outside the map or impassable). clearFormationSlot:
+ *     unknownColonist.
+ *   setColonistDrafted / repositionDeployedColonist: unknownColonist -> colonistUnavailable (dead or incapacitated);
+ *     repositionDeployedColonist then invalidTile.
+ *   setCombatOutfit: unknownColonist -> invalidOutfit (a kind missing from combatWorld.outfitResearch) ->
+ *     researchLocked (its node not completed).
+ *   activateBaseSupport: outOfBounds -> the CMB-51 reason ('coolingDown' | 'insufficientEnergy' | 'invalidAmount').
+ *   setAmmoKind: invalidAmmo (not in AMMO_KIND_IDS).
+ *   musterBattleFormation / dismissBattleFormation / setShelterActive: never rejected (ORD-33 / 34 no-ops).
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -180,4 +213,11 @@ export type CommandRejectReason =
   | 'invalidPriority'
   | 'invalidSchedulePreset'
   /** W2-4 RES-12/13. */
-  | ResearchSelectRejectReason;
+  | ResearchSelectRejectReason
+  /** PR-W3-2A WLD-133~135. */
+  | 'invalidGate'
+  | 'invalidTile'
+  | 'invalidOutfit'
+  | 'researchLocked'
+  | 'invalidAmmo'
+  | PulseRejectReason;

@@ -690,3 +690,105 @@ export const w4Base = (): WorldState => {
     jobById,
   };
 };
+
+// ---------------------------------------------------------------------------
+// PR-W3-2A Save v11 (WLD-96) — test-side oracles, independent of the implementation
+// ---------------------------------------------------------------------------
+
+/** WLD-130 the five combat-world keys added by v11 (absent from a v10 save). */
+export const V11_WORLD_KEYS = ['storyteller', 'battleFormation', 'shelter', 'shelterLinkedToMuster', 'combat'] as const;
+
+/** WLD-130 / WLD-96 default ColonistCombatState (combatWorld.colonistLoadout [F] pistol + workwear). */
+export const V11_DEFAULT_COLONIST_COMBAT = {
+  weapon: 'pistol',
+  armor: ['workwear'],
+  combatOutfit: null,
+  smokeCharges: 0,
+  prdStreak: 0,
+  nextShotTick: 0,
+  gearSwapTicksLeft: null,
+} as const;
+
+/** WLD-96 default combat block for the given colonists (STY-01 / ORD / WLD-130 literals). */
+export const v11DefaultCombat = (colonistIds: readonly string[]): JsonRecord => ({
+  raid: null,
+  enemies: [],
+  nextEnemySeq: 1,
+  smokeAreas: [],
+  supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
+  lastHitTickByTile: {},
+  ammoKind: 'standard',
+  gate: null,
+  colonistById: Object.fromEntries(colonistIds.map((id) => [id, jsonRecord(V11_DEFAULT_COLONIST_COMBAT)])),
+});
+
+const PRE_V11_ALL_CATEGORIES = ['material', 'rawFood', 'cookedMeal', 'preservedFood'];
+
+/**
+ * WLD-96 test-side oracle: the v11 form of a v10 saved world — ② the five combat-world keys when absent (a present
+ * value is kept), ③ storage.textile 0 when absent (no kit retroactively), ④ 'equipment' appended to stockpiles that
+ * allowed all four pre-v11 categories. Nothing else.
+ */
+export const v11WorldOracle = (w10: JsonRecord): JsonRecord => {
+  const out: JsonRecord = { ...w10 };
+  const colonistIds = Array.isArray(w10.colonistIds) ? (w10.colonistIds as string[]) : [];
+  const defaults: JsonRecord = {
+    storyteller: { nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] },
+    battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
+    shelter: { active: false, mode: 'auto', safeZone: [] },
+    shelterLinkedToMuster: false,
+    combat: v11DefaultCombat(colonistIds),
+  };
+  for (const key of V11_WORLD_KEYS) if (out[key] === undefined) out[key] = defaults[key];
+  const storage = w10.storage as JsonRecord | undefined;
+  if (storage !== undefined && storage.textile === undefined) out.storage = { ...storage, textile: 0 };
+  const map = w10.map as JsonRecord | undefined;
+  const zones = map?.zonesById as Record<string, JsonRecord> | undefined;
+  if (map !== undefined && zones !== undefined) {
+    out.map = {
+      ...map,
+      zonesById: Object.fromEntries(
+        Object.entries(zones).map(([id, z]) => {
+          const allowed = z.allowedCategories as string[] | undefined;
+          const wasAll = z.kind === 'stockpile' && allowed !== undefined && PRE_V11_ALL_CATEGORIES.every((c) => allowed.includes(c));
+          return [id, wasAll && !allowed.includes('equipment') ? { ...z, allowedCategories: [...allowed, 'equipment'] } : z];
+        }),
+      ),
+    };
+  }
+  return out;
+};
+
+/** The v10 form of a current world (test-side downgrade of the WLD-96 keys: the five keys and storage.textile). */
+export const v10World = (w: WorldState): JsonRecord & { map: JsonRecord } => {
+  const world = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(w).world);
+  for (const key of V11_WORLD_KEYS) delete world[key];
+  const storage = { ...(world.storage as JsonRecord) };
+  delete storage.textile;
+  world.storage = storage;
+  return world;
+};
+
+/**
+ * The world as a v10 save restores it (WLD-96): default combat world (one default ColonistCombatState per colonist),
+ * storage.textile 0 and the pre-v11 'all' stockpiles widened to 'equipment'.
+ */
+export const withV11Defaults = (w: WorldState): WorldState => {
+  const zonesById = Object.fromEntries(
+    Object.entries(w.map.zonesById).map(([id, z]) => {
+      if (z.kind !== 'stockpile') return [id, z];
+      const wasAll = PRE_V11_ALL_CATEGORIES.every((c) => (z.allowedCategories as readonly string[]).includes(c));
+      return [id, wasAll && !z.allowedCategories.includes('equipment') ? { ...z, allowedCategories: [...z.allowedCategories, 'equipment' as const] } : z];
+    }),
+  );
+  return {
+    ...w,
+    storyteller: { nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] },
+    battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
+    shelter: { active: false, mode: 'auto', safeZone: [] },
+    shelterLinkedToMuster: false,
+    combat: v11DefaultCombat(w.colonistIds) as unknown as WorldState['combat'],
+    storage: { ...w.storage, textile: 0 },
+    map: { ...w.map, zonesById },
+  };
+};

@@ -50,7 +50,8 @@ function withBuilding(w: WorldState, kind: BuildingKindId, pos: TilePos): { worl
 const STOCK: StockpileSettings = {
   kind: 'stockpile',
   priority: 'normal',
-  allowedCategories: ['material', 'rawFood', 'cookedMeal', 'preservedFood'],
+  // = the 'all' preset (PR-W3-2A adds the equipment category).
+  allowedCategories: ['material', 'rawFood', 'cookedMeal', 'preservedFood', 'equipment'],
   deniedItems: [],
 };
 

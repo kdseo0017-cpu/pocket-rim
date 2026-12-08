@@ -5,11 +5,13 @@ import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
 import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
+import { createOrdersState } from '../orders';
 import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid } from '../power';
 import { createResearchState } from '../research';
 import { createRngStreams } from '../rng';
+import { createStorytellerState } from '../storyteller';
 import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
 import type {
   ColonistId,
@@ -137,6 +139,23 @@ export function assembleStartWorld(
     // W2-4 research / mood state (RES-10, MOOD-01): spawnColonist fills moodById (WLD-21/116).
     research: createResearchState(),
     moodById: {},
+    // PHASE-1 COMPILE STUB (PR-W3-2A 1B): WLD-130 defaults; spawnColonist does not add combat.colonistById entries yet
+    // (stage 2: every colonist gets combatWorld.colonistLoadout, outfit null, smoke 0, prdStreak 0).
+    storyteller: createStorytellerState(),
+    battleFormation: createOrdersState().battleFormation,
+    shelter: createOrdersState().shelter,
+    shelterLinkedToMuster: false,
+    combat: {
+      raid: null,
+      enemies: [],
+      nextEnemySeq: 1,
+      smokeAreas: [],
+      supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
+      lastHitTickByTile: {},
+      ammoKind: 'standard',
+      gate: null,
+      colonistById: {},
+    },
   };
 
   for (const colonist of colonists) {

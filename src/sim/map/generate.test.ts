@@ -336,15 +336,19 @@ describe('config spec values', () => {
       lamp: [1, 1],
       bed: [1, 2],
       table: [2, 2],
-      // PR-W3-1: shared large combat locker 2x2 (ORD-36, director 2026-12-08 — was 1x1).
-      combatLocker: [2, 2],
+      // Shared large combat locker (ORD-36): PR-W3-2A 2x4 rotatable (director 2026-12-08 — was 2x2, 1x1).
+      combatLocker: [2, 4],
+      // PR-W3-2A MAP-58 alarm radar.
+      alarmRadar: [1, 1],
     });
     expect(b.powerPanel.maxPerBase).toBe(1);
     for (const id of ['cooler', 'vent'] as const) {
       expect(b[id]).toMatchObject({ wallEmbedded: true, roomBoundary: true, rotatable: true, conductsPower: true });
     }
     expect(BUILDING_KIND_IDS.filter((id) => b[id].wallEmbedded)).toEqual(['cooler', 'vent']);
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel']);
+    // PR-W3-2A MAP-58: one alarm radar per base [T 1].
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel', 'alarmRadar']);
+    expect(b.alarmRadar.maxPerBase).toBe(1);
   });
 
   it('GDD Block 1 power table / OQ-120 / OQ-125: power deltas, conduction, research unlocks', () => {
@@ -364,12 +368,17 @@ describe('config spec values', () => {
       bed: 0,
       table: 0,
       combatLocker: 0,
+      // PR-W3-2A MAP-58 [T -2 (-2~-3)] (OQ-307).
+      alarmRadar: -2,
     });
     // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
+    // PR-W3-2A MAP-56: the defence structures do not conduct.
     expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire']);
     expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'table', 'combatLocker']);
     // PR-W3-1: the combat locker unlocks with basicCrafting (research.md RES-05 기초 제작 → 전투 사물함).
     expect(b.combatLocker.requiredResearch).toBe('basicCrafting');
+    // PR-W3-2A MAP-58: the alarm radar unlocks with warningRadar (research.md RES-05 경보 레이더).
+    expect(b.alarmRadar.requiredResearch).toBe('warningRadar');
     // Tier 0 (no research) per GDD: power panel, research bench, lamp, bed, table. Battery unlocks with solar (OQ-125).
     expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual([
       'powerPanel',
@@ -398,6 +407,8 @@ describe('config spec values', () => {
       'electricStove',
       'researchBench',
       'bed',
+      // PR-W3-2A ORD-36: the 2x4 combat locker rotates (director 2026-12-08).
+      'combatLocker',
     ]);
     expect(BUILDING_KIND_IDS.every((id) => b[id].skillHurdle === 0)).toBe(true);
   });

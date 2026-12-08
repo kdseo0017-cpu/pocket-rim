@@ -13,6 +13,7 @@ import type {
   DeployedColonist,
   MusterCandidate,
   MusterGear,
+  MusterOptions,
   TilePos,
 } from './types';
 
@@ -56,10 +57,12 @@ export function clearFormationSlot(
   };
 }
 
+// PHASE-1 COMPILE STUB (PR-W3-2A 1B): `_options` (ORD-37 skipGearSwap) is accepted but not used yet — stage 2.
 export function musterBattleFormation(
   state: BattleFormationState,
   colonists: readonly MusterCandidate[],
   gear: MusterGear,
+  _options: MusterOptions = {},
 ): BattleFormationState {
   if (state.active) {
     return state;

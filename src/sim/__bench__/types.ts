@@ -7,6 +7,14 @@
  * `formatSim15dReport`; `npm test` only runs a short smoke (`BENCH_CONFIG.smokeDays`).
  */
 
+import type {
+  AmmoKindId,
+  ArmorId,
+  CombatArenaRunOptions,
+  CombatArenaSetup,
+  CombatArenaSummary,
+  WeaponId,
+} from '../combat/types';
 import type { RecipeId } from '../food/types';
 import type { DeathCause } from '../health/types';
 import type { BuildingKindId, GrowingCropId } from '../map/types';
@@ -326,4 +334,132 @@ export interface PowerBenchApi {
   runPowerSweep(sweep: PowerSweepConfig, config: SimConfig): readonly PowerSweepCellResult[];
   /** BNC-14 ASCII table (ARCH-17): one header line, then one line per result in order. */
   formatPowerSweepReport(results: readonly PowerSweepCellResult[]): string;
+}
+
+// ---------------------------------------------------------------------------
+// PR-W3-2A layer-2 combat arena bench (docs/BALANCE_BENCH.md §4-1 BNC-20~24). Pure and deterministic (the wall
+// clock is injected — ARCH-14); every number comes from the SimConfig or CombatBenchConfig (src/data/combatBenchConfig.ts).
+// ---------------------------------------------------------------------------
+
+/** BNC-20 the ten arena variants (BALANCE_BENCH §4-1 table, this order). */
+export type CombatBenchVariant =
+  | 'baseline'
+  | 'commanderKill'
+  | 'commanderIgnore'
+  | 'energyLow'
+  | 'energyMid'
+  | 'energyHigh'
+  | 'pulseWeakOnly'
+  | 'pulseStrongOnly'
+  | 'cheese'
+  | 'standard';
+export const COMBAT_BENCH_VARIANTS: readonly CombatBenchVariant[] = [
+  'baseline',
+  'commanderKill',
+  'commanderIgnore',
+  'energyLow',
+  'energyMid',
+  'energyHigh',
+  'pulseWeakOnly',
+  'pulseStrongOnly',
+  'cheese',
+  'standard',
+];
+
+/** A tile offset from the canyon mouth tile (CanyonMeta.mouthTile). */
+export interface TileOffset {
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/** BNC-20 the bench settings. */
+export interface CombatBenchConfig {
+  /** [T 7] distinct uint32 seeds. */
+  readonly seeds: readonly number[];
+  /** [T 3000] ticks per arena run (5 real minutes at 1x) — 'timeout' after. */
+  readonly maxTicks: number;
+  readonly arena: {
+    /** [T 2] completed batteries placed next to the hatch (PWR-35 discharge source). */
+    readonly batteries: number;
+    /** [T 4] defenders, placed on formationOffsets[0..defenders). */
+    readonly defenders: number;
+    /** Fixed formation tiles relative to the mouth tile (west front yard). */
+    readonly formationOffsets: readonly TileOffset[];
+    /** Defender gear (pistol · standard ammo · workwear · smoke 1 · shooting level). */
+    readonly defenderLoadout: {
+      readonly weapon: WeaponId;
+      readonly ammo: AmmoKindId;
+      readonly armor: readonly ArmorId[];
+      readonly shootingLevel: number;
+      readonly smokeCharges: number;
+    };
+    /** [T 600] eHP budget fed to composeWaveKinds (STY-41). */
+    readonly waveBudget: number;
+    /** [T] starting 🔋 per energy variant (bridge ① — replaced by the BNC-03 measurements). */
+    readonly energy: { readonly low: number; readonly mid: number; readonly high: number };
+    /** 'cheese' layout: barricade tiles (a 1-wide maze at the mouth). */
+    readonly cheeseLayout: readonly TileOffset[];
+    /** 'standard' layout: a sandbag row in front of the formation. */
+    readonly standardLayout: readonly TileOffset[];
+  };
+  readonly kpi: {
+    /** [T ?] first measured baseline (null = 'unset' until recorded). */
+    readonly tempoBaseline: { readonly engagementTicks: number; readonly meanTtkTicks: number } | null;
+    /** [F 0.15] |measured / baseline − 1| <= this → pass. */
+    readonly tempoTolerance: number;
+    /** [F −0.25 ~ −0.10] commander Δ pass band (inclusive). */
+    readonly commanderDelta: { readonly min: number; readonly max: number };
+    /** [T ?] weak / strong pulse efficiency ratio target (taste card reference; null = none). */
+    readonly pulseBalanceTarget: number | null;
+  };
+}
+
+/** BNC-20 one runnable arena (options.tilesPerTick = SimConfig.movement.baseTilesPerTick). */
+export interface CombatBenchArena {
+  readonly setup: CombatArenaSetup;
+  readonly options: CombatArenaRunOptions;
+}
+
+export interface CombatBenchRunRecord {
+  readonly seed: number;
+  readonly variant: CombatBenchVariant;
+  readonly summary: CombatArenaSummary;
+}
+
+/** BNC-21 verdicts. 'invalid' = a zero denominator. */
+export type CombatKpiVerdict = 'pass' | 'fail' | 'taste' | 'unset' | 'invalid';
+
+export type CombatKpiId = 'tempo' | 'commanderDelta' | 'energyDelta' | 'pulseBalance' | 'antiCheeseDelta';
+export const COMBAT_KPI_IDS: readonly CombatKpiId[] = ['tempo', 'commanderDelta', 'energyDelta', 'pulseBalance', 'antiCheeseDelta'];
+
+export interface CombatKpi {
+  readonly id: CombatKpiId;
+  readonly verdict: CombatKpiVerdict;
+  /** Named measured values (null = not computable). */
+  readonly values: Readonly<Record<string, number | null>>;
+}
+
+export interface CombatBenchOptions {
+  /** Default bench.seeds. */
+  readonly seeds?: readonly number[];
+  /** Default COMBAT_BENCH_VARIANTS. */
+  readonly variants?: readonly CombatBenchVariant[];
+}
+
+export interface CombatBenchResult {
+  readonly runs: readonly CombatBenchRunRecord[];
+  readonly kpis: readonly CombatKpi[];
+  /** Wall-clock (the only non-deterministic value — excluded from result comparisons). */
+  readonly elapsedMs: number;
+}
+
+export interface CombatBenchApi {
+  /** BNC-20 the arena of one seed and variant. */
+  buildCombatBenchArena(seed: number, variant: CombatBenchVariant, config: SimConfig, bench: CombatBenchConfig): CombatBenchArena;
+  /** BNC-21 the five KPIs (variant means over seeds). Pure. */
+  computeCombatKpis(runs: readonly CombatBenchRunRecord[], bench: CombatBenchConfig): readonly CombatKpi[];
+  /** BNC-23 seeds × variants through runCombatArena + summarizeCombatArenaRun; `now` called exactly twice. */
+  runCombatBench(options: CombatBenchOptions, config: SimConfig, bench: CombatBenchConfig, now: () => number): CombatBenchResult;
+  /** BNC-23 markdown KPI table + per-variant summary table (ASCII keys only — ARCH-17). */
+  formatCombatBenchReport(result: CombatBenchResult): string;
 }

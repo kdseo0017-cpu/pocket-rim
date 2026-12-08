@@ -1,6 +1,8 @@
 import type { SimConfig, WorldConfig } from '../sim/world/types';
 import { AI_CONFIG } from './aiConfig';
 import { BUILD_CONFIG } from './buildConfig';
+import { COMBAT_CONFIG } from './combatConfig';
+import { COMBAT_WORLD_CONFIG } from './combatWorldConfig';
 import { FOOD_CONFIG } from './foodConfig';
 import { HEALTH_CONFIG } from './healthConfig';
 import { ITEM_CONFIG } from './itemConfig';
@@ -10,6 +12,7 @@ import { MOOD_CONFIG } from './moodConfig';
 import { NEEDS_CONFIG } from './needsConfig';
 import { POWER_CONFIG } from './powerConfig';
 import { RESEARCH_CONFIG } from './researchConfig';
+import { STORYTELLER_CONFIG } from './storytellerConfig';
 import { TEMP_CONFIG } from './tempConfig';
 import { WEATHER_CONFIG } from './weatherConfig';
 import { WORK_CONFIG } from './workConfig';
@@ -42,7 +45,8 @@ export const WORLD_CONFIG: WorldConfig = {
   ticksPerRealSecond1x: 10,
   colonistCount: 3,
   speedOptions: [1, 3, 6, 12],
-  startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4, preservedMeal: 15 },
+  // PR-W3-2A WLD-90 (OQ-325): shelter emergency kit = textile [T 20] + emergency personal smoke [F 3].
+  startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4, textile: 20, preservedMeal: 15, emergencySmoke: 3 },
   storage: {
     priorityRank: { low: 1, normal: 2, high: 3 },
     hatchPriority: 'low',
@@ -69,4 +73,8 @@ export const SIM_CONFIG: SimConfig = {
   ai: AI_CONFIG,
   research: RESEARCH_CONFIG,
   mood: MOOD_CONFIG,
+  // PR-W3-2A WLD-139.
+  combat: COMBAT_CONFIG,
+  storyteller: STORYTELLER_CONFIG,
+  combatWorld: COMBAT_WORLD_CONFIG,
 };

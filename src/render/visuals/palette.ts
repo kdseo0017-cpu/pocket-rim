@@ -343,12 +343,15 @@ export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
   stone: PALETTE.resStone,
   steel: PALETTE.resSteel,
   parts: PALETTE.facRulerYellow,
+  // PHASE-1 COMPILE STUB (PR-W3-2A): placeholder colours until the visual pass.
+  textile: PALETTE.facRulerYellow,
   rice: PALETTE.riceRipe,
   sweetPotato: PALETTE.potatoSkin,
   wildBerry: PALETTE.berryRed,
   simpleMeal: PALETTE.facStewWarm,
   fineMeal: '#E88A38',
   preservedMeal: '#5CA650',
+  emergencySmoke: PALETTE.facRulerYellow,
 };
 
 /** B-01~B-03 Simple LOD (s < ViewConfig.lod.simpleBelowZoom): one flat colour per facility kind over its footprint. */
@@ -366,6 +369,8 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   electricStove: '#747C82',
   researchBench: '#9E8560',
   combatLocker: PALETTE.combatLockerSimple,
+  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-58): placeholder colour until the visual pass.
+  alarmRadar: PALETTE.combatLockerSimple,
 };
 
 /**
@@ -380,6 +385,8 @@ export const OBJECT_SIMPLE_COLOURS: Readonly<Record<TileObjectId, string>> = {
   berryBush: PALETTE.berryRed,
   shelterHatch: PALETTE.hatchTop,
   bedrock: PALETTE.bedrockSimple,
+  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-57): debris = the ruin colour until the visual pass.
+  debris: PALETTE.ruinSimple,
 };
 
 /** B-04f / B-04g Simple LOD colour of a ripe crop marker. */

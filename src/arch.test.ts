@@ -151,6 +151,20 @@ describe('static architecture checks', () => {
     expect(bad).toEqual([]);
   });
 
+  it('ARCH-01 (STY, PR-W3-2A): src/sim/storyteller imports only its own modules, the types of map / combat / rng and the rng entry point', () => {
+    const bad: string[] = [];
+    const files = filesUnder('sim/storyteller');
+    for (const [path, text] of files) {
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec) && !/^\.\.\/(map|combat|rng)\/types$/.test(spec) && spec !== '../rng') {
+          bad.push(`${path} -> ${spec}`);
+        }
+      }
+    }
+    expect(files.map(([path]) => path)).toContain('sim/storyteller/types.ts');
+    expect(bad).toEqual([]);
+  });
+
   it('ARCH-01: src/data imports only data files and src/sim/**/types', () => {
     const bad: string[] = [];
     for (const [path, text] of filesUnder('data')) {

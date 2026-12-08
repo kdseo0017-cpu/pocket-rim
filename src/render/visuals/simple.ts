@@ -70,6 +70,7 @@ const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   berryBush: block(OBJECT_SIMPLE_COLOURS.berryBush),
   shelterHatch: simpleShelterHatch,
   bedrock: block(OBJECT_SIMPLE_COLOURS.bedrock),
+  debris: block(OBJECT_SIMPLE_COLOURS.debris),
 };
 
 function simpleShelterHatch(env: DrawEnv, x: number, y: number): void {
@@ -101,9 +102,13 @@ const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
   env.ctx.fill();
 };
 
-const buildings: Readonly<Record<'wall' | 'door', TileDrawer>> = {
+// PR-W3-2A placeholder (director 2026-12-08): defence structures reuse the wall / door blocks until the visual pass.
+const buildings: Readonly<Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform', TileDrawer>> = {
   wall: block(PALETTE.wallTop),
   door: block(PALETTE.doorTop),
+  sandbag: block(PALETTE.doorTop),
+  barricade: block(PALETTE.wallTop),
+  firingPlatform: block(PALETTE.doorTop),
 };
 
 const floor: TileDrawer = (env, x, y) => {

@@ -1,3 +1,4 @@
+import type { CombatEventDraft, EnemyKindId } from '../../combat/types';
 import type { RecipeId } from '../../food/types';
 import type { DeathCause, IncapacitationCause } from '../../health/types';
 import type { FoodItemId, ItemKindId } from '../../items/types';
@@ -190,6 +191,30 @@ export type SimEvent =
    * recovers to resetAtOrAbove). `mood` = the mood after the hourly update. Milestone (kept in the log).
    */
   | EventBase<'moodCritical', 'mood', { readonly colonistId: ColonistId; readonly mood: number }>
+  /**
+   * STY-21 / WLD-136 (PR-W3-2A): the raid `raidId` arrives at `arrivalTick`; source 'radar' only while an alarm radar
+   * operates. Milestone.
+   */
+  | EventBase<
+      'raidWarning',
+      'combat',
+      {
+        readonly raidId: number;
+        readonly source: RaidWarningSource;
+        readonly arrivalTick: number;
+        readonly enemyCount: number;
+      }
+    >
+  /** WLD-131 (PR-W3-2A): an enemy died at (x, y) (loot dropped there). Milestone. */
+  | EventBase<
+      'enemyKilled',
+      'combat',
+      { readonly raidId: number; readonly enemyId: string; readonly kind: EnemyKindId; readonly x: number; readonly y: number }
+    >
+  /** WLD-131 (PR-W3-2A): a retreating enemy left the map. Milestone. */
+  | EventBase<'enemyEscaped', 'combat', { readonly raidId: number; readonly enemyId: string; readonly kind: EnemyKindId }>
+  /** CMB-70 measurement hooks (CombatEventDraft, 7 kinds), causeKey 'combat' (WLD-138). */
+  | DraftEvent<CombatEventDraft, 'combat'>
   /** PWR-xx hourly power events (PowerEventDraft), causeKey 'power'. */
   | DraftEvent<PowerEventDraft, 'power'>
   /** TMP-03 / TMP-32 weather and temperature illness events (TempEventDraft), causeKey 'temp'. */
@@ -221,7 +246,12 @@ export const EVENT_LOG_EXCLUDED_KINDS: readonly SimEventKind[] = [
   'cropSown',
   'cropHarvested',
   'mealCooked',
+  // PR-W3-2A WLD-138: one per shot — returned by stepWorld, never logged (keeps the milestone log readable).
+  'shotResolved',
 ];
+
+/** STY-21 warning sources. */
+export type RaidWarningSource = 'detector' | 'radar';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

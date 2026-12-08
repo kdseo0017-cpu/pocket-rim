@@ -17,7 +17,7 @@ export interface TilePos {
  * order.
  */
 export type ResourceId = MaterialItemId;
-export const RESOURCE_IDS: readonly ResourceId[] = ['wood', 'stone', 'steel', 'parts'];
+export const RESOURCE_IDS: readonly ResourceId[] = ['wood', 'stone', 'steel', 'parts', 'textile'];
 
 /** Resource counts. A missing key means 0. Values are non-negative integers. */
 export type ResourceAmounts = Readonly<Partial<Record<ResourceId, number>>>;
@@ -32,6 +32,8 @@ export const TERRAIN_IDS: readonly TerrainId[] = ['soil', 'rockFloor'];
  * PR-W3-0: `bedrock` = the indestructible outer rock (MAP-18 band, MAP-19 canyon walls / east protrusion), always on
  * `rockFloor`, `passable: false` / `harvest: null` — every rule (no passage, no designation, naturalObject for
  * blueprints, impassable for zones, room boundary, save RLE value) follows from those properties, never from the id.
+ * PR-W3-2A: `debris` = combat debris (MAP-57, CMB-43) — never generated; placed by a contact breach and removed when the
+ * raid ends (WLD-131). `passable: true` / `harvest: null` -> walkable, no designation (allies cannot clear it).
  */
 export type MapObjectId =
   | 'rockHill'
@@ -41,7 +43,8 @@ export type MapObjectId =
   | 'berryBush'
   | 'orbitalBeamNode'
   | 'shelterHatch'
-  | 'bedrock';
+  | 'bedrock'
+  | 'debris';
 export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
   'rockHill',
   'steelVein',
@@ -51,11 +54,25 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
   'orbitalBeamNode',
   'shelterHatch',
   'bedrock',
+  'debris',
 ];
 
-/** MAP-20. Properties live in `BuildConfig.structures` (ARCH-18). `wire` = outdoor power wire (MAP-55). */
-export type StructureKind = 'wall' | 'door' | 'floor' | 'roof' | 'wire';
-export const STRUCTURE_KINDS: readonly StructureKind[] = ['wall', 'door', 'floor', 'roof', 'wire'];
+/**
+ * MAP-20. Properties live in `BuildConfig.structures` (ARCH-18). `wire` = outdoor power wire (MAP-55).
+ * PR-W3-2A MAP-56 defence structures on the `building` layer: `sandbag` 방호 토낭 (passable cover),
+ * `barricade` 강화 방호벽 (impassable cover, breachable), `firingPlatform` 사격 단상 (passable stand cover).
+ */
+export type StructureKind = 'wall' | 'door' | 'floor' | 'roof' | 'wire' | 'sandbag' | 'barricade' | 'firingPlatform';
+export const STRUCTURE_KINDS: readonly StructureKind[] = [
+  'wall',
+  'door',
+  'floor',
+  'roof',
+  'wire',
+  'sandbag',
+  'barricade',
+  'firingPlatform',
+];
 
 /**
  * Structure layers. The order is the fixed reporting / tie-break order (MAP-22, WLD-42).

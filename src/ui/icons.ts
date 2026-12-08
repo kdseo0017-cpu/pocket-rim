@@ -266,6 +266,15 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M5 3H19V21H5Z', 'M12 3V21', 'M9.5 11V13 M14.5 11V13'],
     filled: false,
   },
+  // PR-W3-2A compile-stub icons (radar dish / folded cloth); final icons with the visual pass.
+  alarmRadar: {
+    paths: ['M5 19L12 12', 'M4 12a8 8 0 0 0 8 8', 'M12 4a8 8 0 0 1 8 8', 'M9 21H15'],
+    filled: false,
+  },
+  textile: {
+    paths: ['M4 7H20V17H4Z', 'M4 12H20'],
+    filled: false,
+  },
   lensPower: {
     paths: ['M12 3L20 7V17L12 21L4 17V7Z', 'M13 7L9 13H12L11 17L15 11H12Z'],
     filled: false,

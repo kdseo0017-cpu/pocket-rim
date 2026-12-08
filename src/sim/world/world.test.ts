@@ -94,7 +94,16 @@ describe('config spec values', () => {
 
   it('[T] initial values (Claude proposal, 2026-11-30)', () => {
     // W2-2 [F] (director 2026-12-03): + 15 preserved meals (NDS-23 emergency food).
-    expect(WORLD_CONFIG.startingStorage).toEqual({ wood: 20, stone: 20, steel: 20, parts: 4, preservedMeal: 15 });
+    // PR-W3-2A WLD-90 (OQ-325): shelter emergency kit = textile [T 20] + emergency personal smoke [F 3].
+    expect(WORLD_CONFIG.startingStorage).toEqual({
+      wood: 20,
+      stone: 20,
+      steel: 20,
+      parts: 4,
+      textile: 20,
+      preservedMeal: 15,
+      emergencySmoke: 3,
+    });
     expect(WORK_CONFIG.defaultPriority).toBe(3);
     expect(WORK_CONFIG.carryCapacity).toBe(75);
     expect(WORK_CONFIG.minWorkSpeed).toBe(0.1);

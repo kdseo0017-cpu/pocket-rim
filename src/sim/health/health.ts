@@ -6,6 +6,7 @@
  */
 
 import type {
+  HealthDamageKind,
   BodyPartId,
   Capacities,
   CapacityId,
@@ -116,12 +117,14 @@ export function createHealthState(config: HealthConfig): HealthState {
   };
 }
 
+// PHASE-1 COMPILE STUB (PR-W3-2A 1B): `_kind` (HLT-03 / HLT-29 burn) is accepted but not used yet — stage 2.
 export function applyDamage(
   state: HealthState,
   part: BodyPartId,
   amount: number,
   traits: readonly HealthTrait[],
   config: HealthConfig,
+  _kind: HealthDamageKind = 'physical',
 ): HealthState {
   if (amount <= 0) {
     return state;

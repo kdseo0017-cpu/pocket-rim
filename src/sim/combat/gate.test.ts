@@ -35,7 +35,7 @@ describe('CMB-60 isInGateHalfDisc', () => {
   });
 
   it('radius from the config', () => {
-    const small: CombatConfig = { ...cfg, gate: { halfDiscRadius: 3 } };
+    const small: CombatConfig = { ...cfg, gate: { ...cfg.gate, halfDiscRadius: 3 } };
     expect(isInGateHalfDisc(W, gate, 'up', at(12, 8), small)).toBe(false);
     expect(isInGateHalfDisc(W, gate, 'up', at(12, 9), small)).toBe(true);
   });

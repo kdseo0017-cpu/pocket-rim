@@ -3,7 +3,7 @@
  */
 
 import { tileDistance } from './sight';
-import type { CombatConfig, GateOutward, TileIndex } from './types';
+import type { CombatConfig, CombatGrid, GateEvaluation, GateOutward, GateSpec, TileIndex } from './types';
 
 /** Outward unit vectors per side (y grows downward). */
 const OUTWARD_VECTORS: Readonly<Record<GateOutward, readonly [number, number]>> = {
@@ -47,4 +47,9 @@ export function listGateHalfDiscTiles(
     }
   }
   return tiles;
+}
+
+// PHASE-1 COMPILE STUB (PR-W3-2A 1B): CMB-61 evaluateGate always reports an invalid gate with 0 tiles — stage 2.
+export function evaluateGate(_grid: CombatGrid, _gate: GateSpec, _config: CombatConfig): GateEvaluation {
+  return { valid: false, openTiles: 0, eligibleTiles: 0, openRatio: 0, reason: 'gateBlocked' };
 }

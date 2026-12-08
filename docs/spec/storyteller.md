@@ -155,7 +155,7 @@
 | 예산 기본값 · A · B · C · D | `[T]` | 150 · 40 · 8 · 0.08 · 3 | eHP · eHP/명 · eHP/일 · eHP/자산 · eHP/⚡ | `storyteller.budget.*` | `OQ-303` → 1B 후보 (`OQ-334`) |
 | 예산 변동 폭 | `[T 0.12 (0.10~0.15)]` | 0.12 | 비율 | `storyteller.budget.variance` | `OQ-303` |
 | 전력 표본 창 | `[F 72]` | 72 | 게임시간 | `storyteller.budget.powerWindowHours` | `GDD §4-3` 최근 3일 |
-| 자원 가중치 (목재·석재·강철·부품) | `[T]` | 1 · 1 · 2 · 10 | 자산/개 | `storyteller.budget.assetValuePerResource` | 1B 후보 (`OQ-334`) |
+| 자원 가중치 (목재·석재·강철·부품·직물) | `[T]` | 1 · 1 · 2 · 10 · 1 | 자산/개 | `storyteller.budget.assetValuePerResource` | 1B 후보 (`OQ-334`) — 직물 1은 `1B` 해석(토낭 비용 `ResourceId` 추가에 따른 표 완결성) |
 | 유닛 코스트 | `[T 1]` | 1 | eHP당 | `storyteller.composition.unitCostPerEhp` | `OQ-303` |
 | 계열 비율 (사격·돌격·지원) | `[T]` | 0.60 · 0.25 · 0.15 | 비율 | `storyteller.composition.lineShares` | `GDD §4-3` 1막 대응 |
 | 최소 · 최대 인원 | `[F 1]` · `[T 12]` | 1 · 12 | 명 | `storyteller.composition.minUnits` / `.maxUnits` | 해석 |

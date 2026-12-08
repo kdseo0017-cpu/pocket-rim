@@ -105,8 +105,8 @@ describe('PR-2.5B-1 facilityLook: read-only state snapshot of a completed buildi
     expect(BATTERIES.length).toBeGreaterThan(0);
     expect(NON_CONSUMERS.length).toBeGreaterThan(0);
     expect(NO_FILL.length).toBeGreaterThan(0);
-    // 12 week-2 kinds + the PR-W3-1 combat locker (director 2026-12-08).
-    expect(BUILDING_KIND_IDS).toHaveLength(13);
+    // 12 week-2 kinds + the PR-W3-1 combat locker (director 2026-12-08) + the PR-W3-2A alarm radar (MAP-58).
+    expect(BUILDING_KIND_IDS).toHaveLength(14);
   });
 
   it('rotation and enabled are copied from the instance for all 12 kinds', () => {

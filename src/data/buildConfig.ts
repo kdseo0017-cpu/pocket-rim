@@ -74,6 +74,42 @@ export const BUILD_CONFIG: BuildConfig = {
       roomBoundary: false,
       conductsPower: true,
     },
+    // PR-W3-2A MAP-56 defence structures (building layer, row placement like walls). Cover values live in
+    // combatConfig (CMB-12); the combat grid table maps these kinds to them (CMB-05). Cost / work [T] 1B candidates
+    // (OQ-334). sandbag = tier 0, costs textile (OQ-325 textile use); barricade / firingPlatform = baseDefense.
+    sandbag: {
+      layer: 'building',
+      cost: { textile: 2 },
+      workTicks: 120,
+      skillHurdle: 0,
+      passable: true,
+      roomBoundary: false,
+      conductsPower: false,
+      requiredResearch: null,
+      defense: true,
+    },
+    barricade: {
+      layer: 'building',
+      cost: { stone: 10, steel: 5 },
+      workTicks: 300,
+      skillHurdle: 0,
+      passable: false,
+      roomBoundary: false,
+      conductsPower: false,
+      requiredResearch: 'baseDefense',
+      defense: true,
+    },
+    firingPlatform: {
+      layer: 'building',
+      cost: { wood: 15 },
+      workTicks: 200,
+      skillHurdle: 0,
+      passable: true,
+      roomBoundary: false,
+      conductsPower: false,
+      requiredResearch: 'baseDefense',
+      defense: true,
+    },
   },
   buildings: {
     powerPanel: {
@@ -244,11 +280,12 @@ export const BUILD_CONFIG: BuildConfig = {
       requiredResearch: null,
       maxPerBase: null,
     },
-    // PR-W3-1: shared large combat locker 2x2 (ORD-36, director 2026-12-08 — was 1x1). Unlocked by basicCrafting
-    // (research.md RES-05). Cost / work [T] 1B candidates (OQ-333); gear swap itself is PR-W3-2.
+    // Shared large combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2
+    // turns; was 2x2, 1x1). Unlocked by basicCrafting (research.md RES-05). Cost / work [T] 1B candidates (OQ-333);
+    // gear swap = WLD-134.
     combatLocker: {
-      size: { w: 2, h: 2 },
-      rotatable: false,
+      size: { w: 2, h: 4 },
+      rotatable: true,
       passable: false,
       roomBoundary: false,
       wallEmbedded: false,
@@ -259,6 +296,22 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'basicCrafting',
       maxPerBase: null,
+    },
+    // PR-W3-2A MAP-58 alarm radar: ⚡[T -2 (-2~-3)] (OQ-307), 1x1, powered consumer (conducts), unlocked by
+    // warningRadar. Cost / work / one per base [T] 1B candidates (OQ-334).
+    alarmRadar: {
+      size: { w: 1, h: 1 },
+      rotatable: false,
+      passable: false,
+      roomBoundary: false,
+      wallEmbedded: false,
+      conductsPower: true,
+      powerDelta: -2,
+      cost: { steel: 30, parts: 3 },
+      workTicks: 300,
+      skillHurdle: 0,
+      requiredResearch: 'warningRadar',
+      maxPerBase: 1,
     },
   },
   demolish: {

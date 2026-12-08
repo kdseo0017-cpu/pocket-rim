@@ -14,8 +14,13 @@ export type BuildingKindId =
   | 'lamp'
   | 'bed'
   | 'table'
-  /** PR-W3-1 shared 2x2 combat locker (ORD-36, director 2026-12-08). Gear-swap behaviour arrives with PR-W3-2. */
-  | 'combatLocker';
+  /**
+   * Shared combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2 turns).
+   * Gear swap = WLD-134.
+   */
+  | 'combatLocker'
+  /** PR-W3-2A MAP-58 alarm radar ⚡[T 2] (OQ-307): raid warning 6~8 game hours ahead while operating (STY-21). */
+  | 'alarmRadar';
 export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'powerPanel',
   'woodGenerator',
@@ -30,6 +35,7 @@ export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'bed',
   'table',
   'combatLocker',
+  'alarmRadar',
 ];
 
 /** Anything a blueprint can become: a structure (one tile) or a building (its footprint, MAP-51). */

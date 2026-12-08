@@ -86,6 +86,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       berryBush: tile('depth', 'object'),
       shelterHatch: tile('depth', 'object'),
       bedrock: tile('depth', 'object'),
+      debris: tile('depth', 'object'),
     },
     berryBushRegrowing: tile('depth', 'berryBushRegrowing'),
     buildings: { wall: tile('depth', 'building'), door: tile('depth', 'building') },

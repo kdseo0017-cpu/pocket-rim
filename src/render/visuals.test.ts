@@ -212,6 +212,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       researchBench: '#9E8560',
       // PR-W3-1 combat locker 2x2: [T] placeholder until its art (PR-W3-3 / D-02) — pinned by key, not by hex.
       combatLocker: PALETTE.combatLockerSimple,
+      // PR-W3-2A alarm radar (MAP-58): placeholder until the visual pass (director 2026-12-08) — pinned by key.
+      alarmRadar: PALETTE.combatLockerSimple,
     });
     expect(OBJECT_SIMPLE_COLOURS).toEqual({
       rockHill: '#7C8280',
@@ -222,6 +224,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       shelterHatch: '#969C8B',
       // PR-W3-0 bedrock: [T] placeholder value until the Antigravity render is ported (pinned by key, not by hex).
       bedrock: PALETTE.bedrockSimple,
+      // PR-W3-2A debris (MAP-57): the ruin colour until the visual pass — pinned by key.
+      debris: PALETTE.ruinSimple,
     });
     expect(CROP_SIMPLE_COLOURS).toEqual({ rice: '#E8D27D', sweetPotato: '#A8386B' });
     expect(RESOURCE_GROUP_SIMPLE_COLOURS).toEqual({
@@ -240,12 +244,15 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       stone: 'stone',
       steel: 'steel',
       parts: 'parts',
+      // PR-W3-2A (OQ-325): textile / emergency smoke borrow the parts stack until the visual pass (placeholder).
+      textile: 'parts',
       rice: 'rawFood',
       sweetPotato: 'rawFood',
       wildBerry: 'rawFood',
       simpleMeal: 'meal',
       fineMeal: 'meal',
       preservedMeal: 'meal',
+      emergencySmoke: 'parts',
     });
     expect(GROUND_RESOURCE_GROUPS).toEqual(['wood', 'stone', 'steel', 'rawFood', 'meal', 'parts']);
     // PR-2.5B-1 art thresholds; the PR-2.5B-2 unit keys of VIEW_CONFIG.art are pinned in look.test.ts.
@@ -265,7 +272,14 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
 
 /** Master DB "크기·회전": the six kinds marked 회전 face their rotation; the other six are 고정. */
 const ROTATING_KINDS: readonly BuildingKindId[] = ['battery', 'cooler', 'vent', 'bed', 'electricStove', 'researchBench'];
-const FIXED_KINDS: readonly BuildingKindId[] = BUILDING_KIND_IDS.filter((k) => !ROTATING_KINDS.includes(k));
+// PR-W3-1: the combat locker borrows the table body until its own art (PR-W3-3 / D-02). PR-W3-2A: the alarm radar
+// borrows the lamp body (director 2026-12-08 — no graphics work in PR-W3-2A; the visual pass owns the real art).
+// These are the ONLY placeholder-art kinds; remove each from this list together with its stub in
+// render/visuals/structures.ts. They are left out of the art-shape / rotation pins below.
+const PLACEHOLDER_ART_KINDS: readonly BuildingKindId[] = ['combatLocker', 'alarmRadar'];
+const FIXED_KINDS: readonly BuildingKindId[] = BUILDING_KIND_IDS.filter(
+  (k) => !ROTATING_KINDS.includes(k) && !PLACEHOLDER_ART_KINDS.includes(k),
+);
 
 /** Master DB B-01~B-03 "확정 규격 요약": tokens each kind's running drawing must paint. */
 const KEY_TOKENS: Readonly<Partial<Record<BuildingKindId, readonly string[]>>> = {
@@ -361,10 +375,7 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
   });
 
   it('the 12 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
-    // PR-W3-1: the 2x2 combat locker borrows the table body until its own art (PR-W3-3 / D-02). It is the ONLY
-    // placeholder-art kind; remove it from this list together with the stub in render/visuals/structures.ts.
-    const PLACEHOLDER_ART_KINDS: readonly BuildingKindId[] = ['combatLocker'];
-    expect(PLACEHOLDER_ART_KINDS).toEqual(['combatLocker']);
+    expect(PLACEHOLDER_ART_KINDS).toEqual(['combatLocker', 'alarmRadar']);
     const artKinds = BUILDING_KIND_IDS.filter((kind) => !PLACEHOLDER_ART_KINDS.includes(kind));
     expect(artKinds).toHaveLength(12);
     const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
@@ -413,11 +424,16 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
       const pictures = ROTATIONS.map((rotation) => fullSignature(drawFacility(kind, { rotation })));
       expect(new Set(pictures).size, kind).toBe(4);
     }
+    expect(FIXED_KINDS).toHaveLength(6);
     for (const kind of FIXED_KINDS) {
       const size = BUILD_CONFIG.buildings[kind].size;
       expect(size.w, `${kind} is square`).toBe(size.h);
       const pictures = ROTATIONS.map((rotation) => fullSignature(drawFacility(kind, { rotation })));
       expect(new Set(pictures).size, kind).toBe(1);
+    }
+    // Placeholder kinds only have to draw for every rotation (their real facings come with the visual pass).
+    for (const kind of PLACEHOLDER_ART_KINDS) {
+      for (const rotation of ROTATIONS) expect(drawFacility(kind, { rotation }).length, kind).toBeGreaterThan(0);
     }
   });
 
@@ -471,6 +487,21 @@ describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
         for (const token of expected[kind]) expect(colours.has(token), `${kind} paints ${token}`).toBe(true);
         expect(colours.has(PALETTE.shadow), `${kind} paints shadow`).toBe(false);
       }
+    }
+  });
+
+  // PR-W3-2A: the three defence structures (MAP-56) borrow the door / wall drawers until the visual pass (director
+  // 2026-12-08 — no graphics work in PR-W3-2A). These are the ONLY placeholder structure kinds; remove each from this
+  // table together with its stub in render/visuals/structures.ts when its real art lands.
+  const PLACEHOLDER_STRUCTURE_ART_KINDS = { sandbag: 'door', barricade: 'wall', firingPlatform: 'door' } as const;
+
+  it('PR-W3-2A placeholder structures draw exactly the borrowed wall / door picture', () => {
+    for (const [kind, borrowed] of Object.entries(PLACEHOLDER_STRUCTURE_ART_KINDS) as [
+      keyof typeof PLACEHOLDER_STRUCTURE_ART_KINDS,
+      'wall' | 'door',
+    ][]) {
+      const calls = record(PX, (env) => must(VISUALS.buildings[kind])(env, X0, Y0));
+      expect(fullSignature(calls), kind).toBe(fullSignature(draw(borrowed)));
     }
   });
 });
@@ -990,12 +1021,15 @@ describe('PR-2.5B-2 B-05 v3.4 unit palette (art master DB v4.0 "유닛 공통" /
       stone: PALETTE.resStone,
       steel: PALETTE.resSteel,
       parts: PALETTE.facRulerYellow,
+      // PR-W3-2A placeholders (OQ-325) until the visual pass.
+      textile: PALETTE.facRulerYellow,
       rice: PALETTE.riceRipe,
       sweetPotato: PALETTE.potatoSkin,
       wildBerry: PALETTE.berryRed,
       simpleMeal: PALETTE.facStewWarm,
       fineMeal: '#E88A38',
       preservedMeal: '#5CA650',
+      emergencySmoke: PALETTE.facRulerYellow,
     });
     const meals = [RESOURCE_COLOURS.simpleMeal, RESOURCE_COLOURS.fineMeal, RESOURCE_COLOURS.preservedMeal];
     expect(new Set(meals).size).toBe(3);

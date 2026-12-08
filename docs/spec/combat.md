@@ -80,10 +80,11 @@
 - **`CMB-03` 자연 지형 불파괴** — 전투(폭파·피해)는 **플레이어가 지은 구조물만** 대상으로 한다. `bedrock`을 포함한 자연 오브젝트(`MAP-03`)는 `CombatGrid.breachable`에 오르지 않으며 폭파·피해로 사라지지 않는다.
   - 출처: `OQ-316` 해석 15(전투 파괴 불가 전제는 `CMB`에 둔다) · 상태: ✅ 구현 (`PR-W3-1` 2단계 — `CMB-42`가 `breachable`만 고름) · `breachable` 생성은 `PR-W3-2`
 
-- **`CMB-05` 전투 격자 파생 `buildCombatGrid(map, config)` (`PR-W3-2A`)** — `CombatGrid`를 지도에서 만든다(입력 불변, 결정론). 칸마다 그 칸을 차지한 **지물 1개**를 고른다: `building` 레이어 구조물 → 그 칸을 덮은 완공 설비 → 오브젝트 순(맵 규칙상 셋은 공존하지 않는다 — `MAP-21`·`53`). 그 지물 종류의 행을 `combatConfig.grid.structures` / `.buildings` / `.objects` 표(`Partial<Record<종류, CombatTileTraits>>`, 없는 행 = 빈 칸)에서 읽는다(`ARCH-18` — 종류 id 분기 금지):
+- **`CMB-05` 전투 격자 파생 `buildCombatGrid(map, mapConfig, buildConfig, config)` (`PR-W3-2A`)** — `CombatGrid`를 지도에서 만든다(입력 불변, 결정론). 칸마다 그 칸을 차지한 **지물 1개**를 고른다: `building` 레이어 구조물 → 그 칸을 덮은 완공 설비 → 오브젝트 순(맵 규칙상 셋은 공존하지 않는다 — `MAP-21`·`53`). 그 지물 종류의 행을 `combatConfig.grid.structures` / `.buildings` / `.objects` 표(`Partial<Record<종류, CombatTileTraits>>`, 없는 행 = 빈 칸)에서 읽는다(`ARCH-18` — 종류 id 분기 금지):
   - `CombatTileTraits = { blocksSight, cover, standPlatform, breachable }` — `cover`는 `CoverTable` 키(`sandbag`·`barricade`·`debris`·`furniture`·`tree`·`ruin`) 또는 `null`.
   - `passable[i]` = `isTilePassable(map, i)`(`MAP-30`), `blocksSight[i]` = 행의 `blocksSight`, `cover[i]` = `cover` 키의 수치(없으면 0), `standCover[i]` / `standAccuracyBonus[i]` = `standPlatform`이면 `cover.platform` / `cover.platformAccuracyBonus`(아니면 0), `breachable[i]` = 행의 `breachable`.
-  - 표 초기값(1B): 시야 차단 = 벽·문·벽 삽입형 설비·통행 불가 자연물(`rockHill`·`steelVein`·`bedrock`·`orbitalBeamNode`·`shelterHatch`) / 엄폐 = 토낭 `sandbag`·강화 방호벽 `barricade`·전투 잔해 `debris`·나무 `tree`·폐허 `ruin`·통행 불가 가구 설비(`furniture`) / 서는 단상 = 사격 단상 / 폭파 가능 = 벽·문·강화 방호벽·통행 불가 플레이어 설비. 자연물은 폭파 불가(`CMB-03`).
+  - 표 초기값(1B): 시야 차단 = 벽·문·벽 삽입형 설비·통행 불가 자연물(`rockHill`·`steelVein`·`bedrock` — `orbitalBeamNode`·`shelterHatch`는 통행 가능 오브젝트라 빈 칸, `1B` 보정) / 엄폐 = 토낭 `sandbag`·강화 방호벽 `barricade`·전투 잔해 `debris`·나무 `tree`·폐허 `ruin`·통행 불가 가구 설비(`furniture`) / 서는 단상 = 사격 단상 / 폭파 가능 = 벽·문·강화 방호벽·통행 불가 플레이어 설비. 자연물은 폭파 불가(`CMB-03`).
+  - **설비 발자국:** 완공 설비가 덮는 칸은 `mapConfig`(종류 → 발자국)·`buildConfig`(회전)로 구한다(`MAP-51` — 시그니처에 두 설정을 받는 이유, `1B` 보정). 통행 불가 설비 중 벽 삽입형(`cooler`·`vent`)은 시야 차단·폭파 가능, 나머지는 `furniture` 엄폐·폭파 가능(`1B` 해석). 침대 등 통행 가능 설비는 행 없음.
   - **갱신:** `world`는 `dirtyFlags.nav`가 켜진 틱의 2단계에서 다시 만든다(흐름장과 같은 시점 — `WLD-132`). 파생 캐시이며 세이브하지 않는다(로드 후 첫 틱에 재생성).
   - 출처: `CMB-12`(world가 이 표로 격자를 채운다), 디렉터 `PR-W3-2A` 지시(지도 파생 · Dirty 갱신), `해석(PR-W3-2A 1A)`(지물 우선순위 · 표 구조 · 시야 차단·폭파 가능 분류) · 상태: 계약 (`1B` RED — `grid.test.ts`)
 
@@ -183,7 +184,7 @@
   - **퇴각:** 출구 흐름장(목표 = 협곡 입구 `canyon.entranceTiles`, 없는 지도는 동쪽 가장자리 통행 가능 칸)을 따라 이동하고, 출구 칸에 닿으면 지도에서 **이탈**(제거, 사망 아님). 퇴각 중에도 사격하지 않는다.
   - **행동불능·사망:** 적은 행동불능 = 사망(`HLT-21`)이므로 즉시 제거하고 시신 대신 전리품을 떨군다(`WLD-131`).
   - 출처: `ARCH-07`(FSM + Utility · 판별 유니온 · 순수 함수), `CMB-32`·`36`·`40`~`42`, 디렉터 `PR-W3-2A` 지시(흐름장 접근 · 사격 · 압박 6초 → 2타일 · 접촉식 3칸 폭파 · 사기 60%·지휘병 처치 퇴각), `해석(PR-W3-2A 1A)`(4상태 · 판정 순서 · 퇴각 중 사격 없음 · 이탈 = 제거 · 폭파 흐름장) · 상태: 계약 (`1B` RED — `fsm.test.ts`)
-- **`CMB-38` 표적 선택 (Utility, `PR-W3-2A`)** — `selectTarget(shooter, candidates, grid, smoke, config, policy = 'nearest')`: 후보 = 적대 진영 · 생존 · 행동불능 아님 · 사격 가능(`d ≤ rangeTiles`, `CMB-10` 사선 열림). `nearest` = 거리 `d` 최소, 동률이면 입력 순서 앞. 아레나 벤치 정책(`BNC-22`) `prioritizeCommander` = 후보에 지휘병이 있으면 지휘병 중 최근접, `ignoreCommander` = 지휘병을 후보에서 뺌. 월드 정착민·적은 `nearest`(자석 조준 `AST-16`은 UI 포커스 — `PR-W3-3`).
+- **`CMB-38` 표적 선택 (Utility, `PR-W3-2A`)** — `selectTarget(shooter, candidates, grid, config, policy = 'nearest')`(연막은 명중률만 깎고 사선을 막지 않으므로 인자에서 뺀다 — `CMB-14`, `1B` 보정): 후보 = 적대 진영 · 생존 · 행동불능 아님 · 사격 가능(`d ≤ rangeTiles`, `CMB-10` 사선 열림). `nearest` = 거리 `d` 최소, 동률이면 입력 순서 앞. 아레나 벤치 정책(`BNC-22`) `prioritizeCommander` = 후보에 지휘병이 있으면 지휘병 중 최근접, `ignoreCommander` = 지휘병을 후보에서 뺌. 월드 정착민·적은 `nearest`(자석 조준 `AST-16`은 UI 포커스 — `PR-W3-3`).
   - 출처: `ARCH-07`(Utility 점수 = 순수 함수), `BALANCE_BENCH` §4(지휘병 Δ), `해석(PR-W3-2A 1A)`(최근접 · 입력 순서 동률 · 벤치 정책 3종) · 상태: 계약 (`1B` RED — `fsm.test.ts`)
 
 #### 꼼수 방지 B안 (`CMB-40`~`44`)
@@ -244,16 +245,16 @@
   4. `morale = { raidId, initialPower: Σ 적 baseEhp, commanderKillIds: [], retreatTriggered: false }`, `supportReadyAtTick` = 펄스 종류마다 0, `smokeAreas = []`, `tick = 0`, `events = [raidStarted]`.
   - 입력 불변·결정론. 틱 진행(`stepCombatArena`)·KPI 집계·CLI `sim:combat`은 `PR-W3-2` 이후(`BALANCE_BENCH` §1 ③).
   - 출처: `BALANCE_BENCH` §1 ①(시작 `🔋` 브릿지)·§5, `해석(PR-W3-1)`(축전기 id 순 채우기 · 전투원 순서 · 범위 밖 `RangeError`) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `createCombatArenaWorld`) · 틱 진행·KPI·`sim:combat`은 `PR-W3-2A`(`CMB-72`·`73`, `BNC-20`~`24`)
-- **`CMB-72` 아레나 틱 진행 `stepCombatArena(world, options, deps)` (`PR-W3-2A`)** — 1틱을 진행하고 새 아레나 상태를 돌려준다(입력 불변). 아레나 전투원은 실행 상태 `ArenaCombatantRuntime`(`aiState` · `nextShotTick` · `advancePath` · `moveProgress` · `exited`)을 추가로 가진다(`createCombatArenaWorld` 결과에 덧붙이는 `CombatArenaRunState` — `CMB-71` 계약 불변). 순서(월드 전투 파이프라인 `WLD-132`와 같은 의미):
+- **`CMB-72` 아레나 틱 진행 `stepCombatArena(state, options, deps)` (`PR-W3-2A`)** — 1틱을 진행하고 `{ state, timeline }`(새 실행 상태 · 이 틱의 타임라인 항목)을 돌려준다(입력 불변). 실행 상태는 `createCombatArenaRunState(world, options, deps)`로 만든다(적 `aiState = 'approach'`, 정착민 `null`, `nextShotTick = 0`). 아레나 전투원은 실행 상태 `ArenaCombatantRuntime`(`aiState` · `nextShotTick` · `advancePath` · `moveProgress` · `exited`)을 추가로 가진다(`createCombatArenaWorld` 결과에 덧붙이는 `CombatArenaRunState` — `CMB-71` 계약 불변). 순서(월드 전투 파이프라인 `WLD-132`와 같은 의미):
   1. 펄스 계획(`options.pulsePlan`의 `{ tick, kind, center }`)이 이 틱이면 `activateDischargePulse`(`CMB-51`).
   2. 폭파로 격자가 바뀌었으면 격자·`breachRequired`·흐름장 재계산(`CMB-05`·`40`).
   3. 적 FSM(`CMB-37`) — 이동·압박·폭파. **아레나 정착민은 자기 칸에 고정**(이동·의료 없음 — 사격·연막만).
   4. 사격(`CMB-18`, 표적 정책 `options.targetPolicy`) → 연막 자동 반사(`CMB-53`, 이번 틱 명중 피격자).
   5. 출혈(`advanceHealth`, `h = 1/ticksPerGameHour`) → 건강 평가 → 사기·지휘병·소탕(`CMB-32`~`34`) → 종료 판정.
-  6. 이벤트 초안을 타임라인 `{ tick, event }`에 덧붙이고 `tick + 1`.
+  6. 이벤트 초안을 타임라인 `{ tick, event }`에 덧붙이고 `tick + 1`. 아레나 전용 표식 `CombatArenaMark`(전투 이벤트 종류가 아님)도 같은 타임라인에 넣는다: `combatantDown { id, faction, dead }`(이 틱에 행동불능·사망으로 바뀐 전투원 — `CMB-73` 처치·쓰러짐·TTK의 입력) · `enemyExited { id }`(퇴각 중 `options.exitTiles`에 닿아 판에서 빠진 적). `1B` 보정(계약 `CombatArenaTimelineEntry`).
   - **종료:** 적이 모두 사망·이탈 → `decideRaidOutcome`(`CMB-35`), 정착민이 모두 행동불능·사망 → `'defeated'`, `tick ≥ options.maxTicks` → `'timeout'`. 결과 타입 `CombatArenaOutcome = RaidOutcome | 'defeated' | 'timeout'`. `runCombatArena(setup, options, deps)` = 생성 후 종료까지 반복 → `CombatArenaRun { final, timeline, outcome, ticks }`.
   - 출처: `BALANCE_BENCH` §1 ③(2층 전투 아레나 독립 진행), 디렉터 `PR-W3-2A` 지시(`createCombatArenaWorld` 위 `stepCombatArena`·`runCombatArena`), `해석(PR-W3-2A 1A)`(정착민 고정 · 펄스 스크립트 · 종료 3종 · 실행 상태 분리) · 상태: 계약 (`1B` RED — `arenaRun.test.ts`)
-- **`CMB-73` 아레나 실행 요약 `summarizeCombatArenaRun(run, deps)` (`PR-W3-2A`)** — 타임라인만 읽는 순수 집계: 교전 틱(첫 `shotResolved` ~ 종료) · 평균 TTK(적 사망 틱 − 그 적이 처음 피격된 틱의 평균) · 아군 총 피해 · 쓰러짐 수 · 처치 수 · 이탈 수 · `🔋` 소비(`baseSupportUsed.spent` 합) · 펄스 효율(교란한 적 수 × `disruption.durationTicks` / `🔋`, 펄스 종류별) · 폭파 수 · 결과. `BNC-21` KPI의 입력이다.
+- **`CMB-73` 아레나 실행 요약 `summarizeCombatArenaRun(run, config)` (`PR-W3-2A`)** — 타임라인만 읽는 순수 집계: 교전 틱(첫 `shotResolved` ~ 종료) · 평균 TTK(적 사망 틱 − 그 적이 처음 피격된 틱의 평균) · 아군 총 피해 · 쓰러짐 수 · 처치 수 · 이탈 수 · `🔋` 소비(`baseSupportUsed.spent` 합) · 펄스 효율(교란한 적 수 × `disruption.durationTicks` / `🔋`, 펄스 종류별) · 폭파 수 · 결과. `BNC-21` KPI의 입력이다.
   - 출처: `BALANCE_BENCH` §4·§5(측정 훅 → KPI), `해석(PR-W3-2A 1A)`(지표 정의) · 상태: 계약 (`1B` RED — `arenaRun.test.ts`)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)

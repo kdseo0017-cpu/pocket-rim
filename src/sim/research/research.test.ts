@@ -3,7 +3,7 @@ import { BUILD_CONFIG } from '../../data/buildConfig';
 import { RESEARCH_CONFIG } from '../../data/researchConfig';
 import { WORK_CONFIG } from '../../data/workConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
-import { BUILDING_KIND_IDS } from '../map/types';
+import { BUILDING_KIND_IDS, STRUCTURE_KINDS } from '../map/types';
 import type { BuildingKindId } from '../map/types';
 import * as researchModule from './index';
 import {
@@ -199,8 +199,22 @@ describe('RES data invariants', () => {
     expect(unlocks('solarPower')).toEqual(['solarPanel', 'battery']);
     expect(unlocks('climateControl')).toEqual(['cooler', 'heater', 'vent']);
     expect(unlocks('electricCooking')).toEqual(['electricStove']);
-    // Structures are all tier 0 (GDD §3-6-2): StructureSpec has no requiredResearch field at all.
-    for (const spec of Object.values(BUILD_CONFIG.structures)) expect('requiredResearch' in spec).toBe(false);
+    expect(unlocks('warningRadar')).toEqual(['alarmRadar']);
+    // Structures: the week-2 five stay tier 0 with no requiredResearch field (GDD §3-6-2); PR-W3-2A MAP-56 adds the
+    // defence structures — sandbag tier 0 (null), barricade / firing platform unlocked by baseDefense.
+    const structureReq = Object.fromEntries(
+      STRUCTURE_KINDS.map((k) => [k, 'requiredResearch' in BUILD_CONFIG.structures[k] ? BUILD_CONFIG.structures[k].requiredResearch : 'absent']),
+    );
+    expect(structureReq).toEqual({
+      floor: 'absent',
+      wall: 'absent',
+      door: 'absent',
+      roof: 'absent',
+      wire: 'absent',
+      sandbag: null,
+      barricade: 'baseDefense',
+      firingPlatform: 'baseDefense',
+    });
     // The research config never duplicates the building list (ARCH-18).
     for (const id of RESEARCH_NODE_IDS) expect(Object.keys(cfg.nodes[id]).sort()).toEqual(
       ['cost', 'group', 'milestoneLocked', 'prerequisites', 'upcomingUnlockKeys', 'upcomingUnlockWeek'],

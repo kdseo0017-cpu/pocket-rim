@@ -335,14 +335,17 @@ describe('AI-43 물자 › 재고', () => {
     return { ...w, items: { ...w.items, [id]: { id, seq: w.nextItemSeq, itemKind, amount, tile, freshness } }, nextItemSeq: w.nextItemSeq + 1 };
   }
 
-  it('AI-43 categories in ITEM_CATEGORIES order; the four materials always shown; empty food kinds and categories hidden', () => {
+  it('AI-43 categories in ITEM_CATEGORIES order; every material always shown; empty food kinds and categories hidden', () => {
     const m = ui.inventoryModel(stocked({ wood: 20, preservedMeal: 15 }), cfg, view);
+    // The empty PR-W3-2A equipment category (emergency smoke 0) is hidden like an empty food category.
     expect(m.categories.map((c) => c.category)).toEqual(['material', 'preservedFood']);
     expect(must(m.categories[0]).rows.map((r) => [r.itemKind, r.total])).toEqual([
       ['wood', 20],
       ['stone', 0],
       ['steel', 0],
       ['parts', 0],
+      // PR-W3-2A (OQ-325): textile is the fifth material.
+      ['textile', 0],
     ]);
     expect(must(m.categories[1]).rows).toEqual([{ itemKind: 'preservedMeal', total: 15, storage: 15, ground: 0, freshnessPct: null }]);
     // Row order inside a category follows ITEM_KIND_IDS.

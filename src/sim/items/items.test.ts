@@ -35,12 +35,15 @@ describe('WLD-91 item registry (config spec values)', () => {
       stone: 'material',
       steel: 'material',
       parts: 'material',
+      textile: 'material',
       rice: 'rawFood',
       sweetPotato: 'rawFood',
       wildBerry: 'rawFood',
       simpleMeal: 'cookedMeal',
       fineMeal: 'cookedMeal',
       preservedMeal: 'preservedFood',
+      // PR-W3-2A (OQ-325): the emergency personal smoke is the first carried-equipment item.
+      emergencySmoke: 'equipment',
     });
     // short = 3 days (cooked meals), long = 20 days (crops / berries), none = never (materials, preserved meal).
     expect(by('spoilageGroup')).toEqual({
@@ -48,12 +51,14 @@ describe('WLD-91 item registry (config spec values)', () => {
       stone: 'none',
       steel: 'none',
       parts: 'none',
+      textile: 'none',
       rice: 'long',
       sweetPotato: 'long',
       wildBerry: 'long',
       simpleMeal: 'short',
       fineMeal: 'short',
       preservedMeal: 'none',
+      emergencySmoke: 'none',
     });
   });
 
@@ -64,12 +69,15 @@ describe('WLD-91 item registry (config spec values)', () => {
       stone: 75,
       steel: 75,
       parts: 75,
+      textile: 75,
       rice: 75,
       sweetPotato: 75,
       wildBerry: 75,
       simpleMeal: 10,
       fineMeal: 10,
       preservedMeal: 20,
+      // PR-W3-2A [T 10] (OQ-325 kit item).
+      emergencySmoke: 10,
     });
     // W2-2 regression: the preserved meal stacks to 20 (was 10 before OQ-126).
     expect(cfg.items.preservedMeal.maxStack).toBe(20);

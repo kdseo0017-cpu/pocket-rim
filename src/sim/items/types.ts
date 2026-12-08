@@ -11,30 +11,45 @@
 // Identifiers
 // ---------------------------------------------------------------------------
 
-/** Week-1 raw materials (GDD §3-1). Also the map's `ResourceId` (harvest yields, construction costs). */
-export type MaterialItemId = 'wood' | 'stone' | 'steel' | 'parts';
+/**
+ * Week-1 raw materials (GDD §3-1). Also the map's `ResourceId` (harvest yields, construction costs).
+ * PR-W3-2A (OQ-325): `textile` 직물 — shelter emergency kit (WLD-90), ruin deconstruction (MAP-26), sandbag cost
+ * (MAP-56). Materials always have a storage key (WLD-90).
+ */
+export type MaterialItemId = 'wood' | 'stone' | 'steel' | 'parts' | 'textile';
 
 /** WLD-91. Week-2 foods: raw crops / wild berries, cooked meals and the preserved meal (OQ-123). */
 export type FoodItemId = 'rice' | 'sweetPotato' | 'wildBerry' | 'simpleMeal' | 'fineMeal' | 'preservedMeal';
 
+/**
+ * PR-W3-2A (OQ-325, WLD-90 / WLD-134): personal carry items. `emergencySmoke` = 비상 개인 연막 — equipped from storage
+ * into a drafted colonist's support slot on muster (CMB-53 / AST-06).
+ */
+export type EquipmentItemId = 'emergencySmoke';
+
 /** WLD-91 item kinds. The order is the fixed registry / reporting order. */
-export type ItemKindId = MaterialItemId | FoodItemId;
+export type ItemKindId = MaterialItemId | FoodItemId | EquipmentItemId;
 export const ITEM_KIND_IDS: readonly ItemKindId[] = [
   'wood',
   'stone',
   'steel',
   'parts',
+  'textile',
   'rice',
   'sweetPotato',
   'wildBerry',
   'simpleMeal',
   'fineMeal',
   'preservedMeal',
+  'emergencySmoke',
 ];
 
-/** WLD-91 item categories (stockpile filters use them, MAP-60). The order is the fixed canonical order. */
-export type ItemCategory = 'material' | 'rawFood' | 'cookedMeal' | 'preservedFood';
-export const ITEM_CATEGORIES: readonly ItemCategory[] = ['material', 'rawFood', 'cookedMeal', 'preservedFood'];
+/**
+ * WLD-91 item categories (stockpile filters use them, MAP-60). The order is the fixed canonical order.
+ * PR-W3-2A: `equipment` (personal carry items).
+ */
+export type ItemCategory = 'material' | 'rawFood' | 'cookedMeal' | 'preservedFood' | 'equipment';
+export const ITEM_CATEGORIES: readonly ItemCategory[] = ['material', 'rawFood', 'cookedMeal', 'preservedFood', 'equipment'];
 
 /**
  * WLD-91 room-temperature shelf-life group (GDD §3 조각 ④): `none` = never spoils (materials, preserved meal),

@@ -146,4 +146,13 @@ export interface GameRuntime {
   onEvents(listener: (events: readonly SimEvent[]) => void): () => void;
   /** Called with the current world when a frame crosses an autosave boundary (calendar.ts). */
   onAutosave(listener: (world: WorldState) => void): () => void;
+  /**
+   * PR-W3-3A combat hitstop: freezes the simulation clock for `durationMs` (clamped to HostConfig.hitStop.maxMs) from
+   * the last frame time. The frozen frame time is dropped (`hitStopFrameDelta`): no step runs, alpha stays, queued
+   * commands wait, and the clock owes no backlog afterwards (no catch-up burst, no speed-guard downshift). Overlapping
+   * requests keep the later end. No-op while the loop is not running. Never changes a WorldState.
+   */
+  hitStop(durationMs: number): void;
+  /** True while a hitstop freezes the clock (as of the last frame). */
+  isHitStopped(): boolean;
 }

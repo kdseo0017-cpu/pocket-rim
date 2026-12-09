@@ -1,4 +1,5 @@
 import { autosaveDue } from './calendar';
+import { hitStopFrameDelta } from './clock';
 import { createHostState, advanceHost } from './host';
 import { createSpeedGuard, updateSpeedGuard } from './speedGuard';
 import type {
@@ -28,6 +29,8 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
   let handle = 0;
   let lastFrameTimeMs: number | null = null;
   let guardState: SpeedGuardState = createSpeedGuard();
+  /** PR-W3-3A hitstop end (rAF time, ms); null = none. */
+  let hitStopUntilMs: number | null = null;
 
   let hud: HudSnapshot = { world: options.world, fps: 0, pendingCommands: 0 };
   let fps = 0;
@@ -48,8 +51,9 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
   function frame(timeMs: number): void {
     if (!running) return;
 
-    const delta = lastFrameTimeMs === null ? 0 : timeMs - lastFrameTimeMs;
+    const delta = lastFrameTimeMs === null ? 0 : hitStopFrameDelta(lastFrameTimeMs, timeMs, hitStopUntilMs);
     lastFrameTimeMs = timeMs;
+    if (hitStopUntilMs !== null && timeMs >= hitStopUntilMs) hitStopUntilMs = null;
 
     const prevTick = host.currWorld.tick;
     const before = host.currWorld;
@@ -136,6 +140,7 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
         scheduler.cancel(handle);
         running = false;
         lastFrameTimeMs = null;
+        hitStopUntilMs = null;
       }
     },
     isRunning(): boolean {
@@ -149,6 +154,7 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
       host = createHostState(world);
       queue = [];
       guardState = createSpeedGuard();
+      hitStopUntilMs = null;
       publishHud();
     },
     getFrame,
@@ -166,6 +172,14 @@ export function createGameRuntime(options: RuntimeOptions): GameRuntime {
     },
     onAutosave(listener: (world: WorldState) => void): () => void {
       return addListener(autosaveListeners, listener);
+    },
+    hitStop(durationMs: number): void {
+      if (!running || lastFrameTimeMs === null || !(durationMs > 0)) return;
+      const until = lastFrameTimeMs + Math.min(durationMs, hostConfig.hitStop.maxMs);
+      hitStopUntilMs = hitStopUntilMs === null ? until : Math.max(hitStopUntilMs, until);
+    },
+    isHitStopped(): boolean {
+      return hitStopUntilMs !== null;
     },
   };
 }

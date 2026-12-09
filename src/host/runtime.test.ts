@@ -186,3 +186,110 @@ describe('ARCH-04/12 game runtime (rAF loop)', () => {
     expect(saved).toEqual([day]);
   });
 });
+
+describe('PR-W3-3A host hitstop (dt dropped: no catch-up burst, no speed-guard downshift)', () => {
+  /** A step that costs `costMs` of the injected monotonic clock (the speed guard measures it). */
+  function timedSetup(world: WorldState, costMs: number) {
+    const scheduler = new FakeScheduler();
+    const calls: Array<readonly SimCommand[]> = [];
+    let clockMs = 0;
+    const inner = countingStep(calls);
+    const runtime = createGameRuntime({
+      world,
+      simConfig: SIM_CONFIG,
+      hostConfig: HOST_CONFIG,
+      scheduler,
+      now: () => clockMs,
+      step: (w, commands, config) => {
+        clockMs += costMs;
+        return inner(w, commands, config);
+      },
+    });
+    return { scheduler, calls, runtime };
+  }
+
+  it('frames inside the hitstop run no step, keep alpha and keep the queued commands', () => {
+    const { scheduler, calls, runtime } = setup();
+    runtime.start();
+    scheduler.frame(1000);
+    scheduler.frame(1150); // 1 step, alpha 0.5
+    expect(calls).toHaveLength(1);
+    const alpha = runtime.getFrame().alpha;
+    runtime.hitStop(100); // frozen until 1250
+    expect(runtime.isHitStopped()).toBe(true);
+    runtime.dispatch(ADD);
+    scheduler.frame(1200);
+    scheduler.frame(1250);
+    expect(calls).toHaveLength(1);
+    expect(runtime.getFrame().alpha).toBe(alpha);
+    expect(runtime.getHud().pendingCommands).toBe(1);
+    expect(runtime.isHitStopped()).toBe(false);
+    scheduler.frame(1300); // 50 ms after release: 0.5 + 0.5 = one step, with the queued command
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual([ADD]);
+    expect(runtime.getHud().pendingCommands).toBe(0);
+  });
+
+  it('the release frame runs only the steps owed after the hitstop end (the frozen time is not made up)', () => {
+    const { scheduler, calls, runtime } = setup({ ...W0, speed: 12 });
+    runtime.start();
+    scheduler.frame(0);
+    scheduler.frame(25); // 25 ms × 12x = 3 steps
+    expect(calls).toHaveLength(3);
+    runtime.hitStop(100);
+    scheduler.frame(125); // entirely frozen
+    expect(calls).toHaveLength(3);
+    scheduler.frame(150); // 25 ms after release -> 3 steps, not 15
+    expect(calls).toHaveLength(6);
+  });
+
+  it('a request is clamped to hostConfig.hitStop.maxMs; overlapping requests keep the later end', () => {
+    const { scheduler, calls, runtime } = setup();
+    runtime.start();
+    scheduler.frame(0);
+    runtime.hitStop(HOST_CONFIG.hitStop.maxMs * 10);
+    runtime.hitStop(10);
+    scheduler.frame(HOST_CONFIG.hitStop.maxMs);
+    expect(calls).toHaveLength(0);
+    expect(runtime.isHitStopped()).toBe(false);
+    scheduler.frame(HOST_CONFIG.hitStop.maxMs + 100); // 100 ms after release at 1x = 1 step
+    expect(calls).toHaveLength(1);
+  });
+
+  it('is a no-op while the loop is stopped; stop / replaceWorld clear it', () => {
+    const { scheduler, calls, runtime } = setup();
+    runtime.hitStop(100);
+    expect(runtime.isHitStopped()).toBe(false);
+    runtime.start();
+    scheduler.frame(0);
+    runtime.hitStop(100);
+    runtime.replaceWorld(W0);
+    expect(runtime.isHitStopped()).toBe(false);
+    scheduler.frame(100);
+    expect(calls).toHaveLength(1);
+    runtime.hitStop(100);
+    runtime.stop();
+    expect(runtime.isHitStopped()).toBe(false);
+  });
+
+  it('repeated hitstops at 12x never trigger a speed-guard downshift (no over-budget burst frames)', () => {
+    // 16 ms frames at 12x owe ~1.9 steps; 3 ms per step stays under the 8 ms budget unless a burst happens.
+    const costMs = 3;
+    expect(costMs * 2).toBeLessThanOrEqual(HOST_CONFIG.speedGuard.frameBudgetMs);
+    const { scheduler, calls, runtime } = timedSetup({ ...W0, speed: 12 }, costMs);
+    runtime.start();
+    let t = 0;
+    scheduler.frame(t);
+    let maxStepsPerFrame = 0;
+    for (let i = 0; i < 120; i++) {
+      if (i % 10 === 0) runtime.hitStop(HOST_CONFIG.hitStop.maxMs);
+      const before = calls.length;
+      t += 16;
+      scheduler.frame(t);
+      maxStepsPerFrame = Math.max(maxStepsPerFrame, calls.length - before);
+    }
+    expect(maxStepsPerFrame).toBeLessThanOrEqual(2);
+    expect(calls.flat().some((c) => c.type === 'setSpeed')).toBe(false);
+    expect(runtime.getHud().pendingCommands).toBe(0);
+  });
+});

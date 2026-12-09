@@ -5,7 +5,7 @@ import { SIM_CONFIG, WORLD_CONFIG } from '../data/worldConfig';
 import { createWorld, getGameTime as simGetGameTime, stepWorld, ticksPerGameDay as simTicksPerGameDay } from '../sim/world';
 import type { SimCommand, StepResult, WorldState } from '../sim/world/types';
 import { autosaveDue, getGameTime, ticksPerGameDay } from './calendar';
-import { advanceClock, createClock } from './clock';
+import { advanceClock, createClock, hitStopFrameDelta } from './clock';
 import { advanceHost, createHostState } from './host';
 import type { StepFn } from './types';
 
@@ -238,5 +238,39 @@ describe('game calendar & autosave boundary (reuses the WLD-16 simulation calend
       expect(autosaveDue(firstMidnight, firstMidnight + 1, host)).toBe(false);
       expect(autosaveDue(firstMidnight - 5, firstMidnight + day + 5, host)).toBe(true);
     }
+  });
+});
+
+describe('PR-W3-3A hitstop frame delta (the frozen time is dropped, never accumulated)', () => {
+  it('no hitstop: the plain frame interval', () => {
+    expect(hitStopFrameDelta(1000, 1016, null)).toBe(16);
+  });
+
+  it('a frame entirely inside the hitstop contributes 0 ms', () => {
+    expect(hitStopFrameDelta(1000, 1016, 1080)).toBe(0);
+    expect(hitStopFrameDelta(1064, 1080, 1080)).toBe(0);
+  });
+
+  it('the release frame contributes only the time after the hitstop end', () => {
+    expect(hitStopFrameDelta(1064, 1096, 1080)).toBe(16);
+  });
+
+  it('an already-passed hitstop end changes nothing', () => {
+    expect(hitStopFrameDelta(1100, 1116, 1080)).toBe(16);
+  });
+
+  it('a 100 ms hitstop over 16 ms frames owes exactly the unfrozen time (no backlog)', () => {
+    let clock = createClock();
+    let steps = 0;
+    let prev = 0;
+    for (let t = 25; t <= 500; t += 25) {
+      // the hitstop is requested at t = 100 (frames before it never see it)
+      const r = advanceClock(clock, hitStopFrameDelta(prev, t, t > 100 ? 200 : null), 1, false, host);
+      clock = r.clock;
+      steps += r.steps;
+      prev = t;
+    }
+    // 500 ms of frames, 100 ms frozen (100..200) -> 400 ms at 1x
+    expect(steps).toBe(Math.floor((400 * TPS) / 1000));
   });
 });

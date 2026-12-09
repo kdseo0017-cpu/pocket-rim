@@ -28,7 +28,7 @@ export const KO_WORLD: Pick<
     orbitalBeamNode: { label: '궤도 송전 지점', tip: '궤도에서 내려오는 전력 빔이 닿는 2×2 자리예요' },
     shelterHatch: { label: '해치', tip: '쉘터로 들어가는 입구예요' },
     bedrock: { label: '기반암', tip: '캐거나 부술 수 없는 단단한 암반이에요' },
-    debris: { label: '잔해', tip: '전투로 무너진 잔해예요. 습격이 끝나면 치워져요' },
+    debris: { label: '잔해', tip: '전투로 무너진 잔해예요. 습격이 끝난 뒤 해체 지정으로 치울 수 있어요(환급 없음)' },
   },
   buildings: {
     powerPanel: { label: '배전반', tip: '전력망의 기준점이에요. 부하 차단 순서를 정해요' },

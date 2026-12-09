@@ -237,6 +237,18 @@ describe('WLD-130 createWorld combat-world defaults', () => {
   });
 });
 
+describe('WLD-131 loot config spec (director 2026-12-09 — the only place these values are pinned)', () => {
+  it('textile circulates back through raids, graded by enemy tier', () => {
+    expect(cfg.combatWorld.loot).toEqual({
+      vagrantRaider: { steel: 2, textile: 1 },
+      raiderAssault: { steel: 3, textile: 1 },
+      raiderShooter: { steel: 3, textile: 1 },
+      raiderSupport: { steel: 3, textile: 1 },
+      raiderCommander: { steel: 4, textile: 2, parts: 1 },
+    });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // CombatWorldApi helpers (WLD-131 / 132 / 134, STY-21)
 // ---------------------------------------------------------------------------
@@ -703,7 +715,7 @@ describe('WLD-131 raid launch', () => {
 
 
 describe('WLD-131 enemy death / escape and raid end', () => {
-  it('a dead enemy is removed: enemyKilled + loot ground stacks; the last one ends the raid (raidEnded, debris cleared, next interval)', () => {
+  it('a dead enemy is removed: enemyKilled + loot ground stacks; the last one ends the raid (raidEnded, debris stays, next interval)', () => {
     const t = idxOf(freeTile(B, [6, 7, 8, 9], [4, 5, 6]));
     const debrisTile = idxOf(freeTile(B, [-8, -9, -10], [4, 5, 6]));
     const foe = enemy('e1', 'raiderCommander', t, { health: deadHealth() });
@@ -726,7 +738,8 @@ describe('WLD-131 enemy death / escape and raid end', () => {
     expect(ended.map((e) => e.payload.raidId)).toEqual([1]);
     expect(r.world.combat.raid).toBeNull();
     expect(r.world.combat.smokeAreas).toEqual([]);
-    expect(r.world.map.objects[debrisTile]).toBeNull();
+    // Director 2026-12-09 (OQ-317): combat debris is not cleared when the raid ends — colonists clear it by hand later.
+    expect(r.world.map.objects[debrisTile]).toBe('debris');
     expect(r.world.combatNav ?? null).toBeNull();
     expect(r.world.storyteller.lastRaidEndedTick).toBe(B.tick);
     const { minRestDays, mtbDays } = cfg.storyteller.trackB;
@@ -756,6 +769,44 @@ describe('WLD-131 enemy death / escape and raid end', () => {
     expect(eventsOf(r.events, 'enemyEscaped').map((e) => e.payload)).toEqual([{ raidId: 1, enemyId: 'e1', kind: 'raiderShooter' }]);
     expect(eventsOf(r.events, 'enemyKilled')).toEqual([]);
     expect(eventsOf(r.events, 'raidEnded')).toHaveLength(1);
+  });
+});
+
+describe('MAP-57 / WLD-131 debris manual clearing (director 2026-12-09, OQ-317)', () => {
+  const itemsOnTile = (w: WorldState, tile: TileIndex) =>
+    Object.values(w.items)
+      .filter((i) => i.tile === tile)
+      .map((i) => `${i.itemKind}:${i.amount}`)
+      .sort();
+
+  it('no raid: a deconstruct designation on debris is accepted and colonists clear it — no refund (no item, storage unchanged)', () => {
+    const tile = idxOf(freeTile(B, [3, 4, 5], [3, 4, 5]));
+    const w0 = withObjects(B, [{ tile, object: 'debris' }]);
+    const pos = toTilePos(WIDTH, tile);
+    const d = step(w0, [{ type: 'designateHarvest', designation: 'deconstruct', tiles: [pos] }]);
+    expect(eventsOf(d.events, 'designationRejected')).toEqual([]);
+    expect(d.world.map.designations[String(tile)]?.kind).toBe('deconstruct');
+    const cleared = runUntil(d.world, (x) => x.map.objects[tile] === null, 3000).world;
+    expect(cleared.map.objects[tile]).toBeNull();
+    // No refund: harvest yield {} drops nothing on the tile (MAP-25 yields land on the harvested tile).
+    expect(itemsOnTile(cleared, tile)).toEqual(itemsOnTile(w0, tile));
+  });
+
+  it('raid active: the designation is kept but never worked — the debris stays until the raid ends', () => {
+    const tile = idxOf(freeTile(B, [3, 4, 5], [3, 4, 5]));
+    // A sealed enemy (bedrock ring, out of sight and path) keeps the raid active without fighting.
+    const cell = freeTile(B, [-14, -15, -16], [-10, -11, -12]);
+    const ring: TileIndex[] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx !== 0 || dy !== 0) ring.push(toIndex(WIDTH, cell.x + dx, cell.y + dy));
+    let w = withObjects(B, [{ tile, object: 'debris' }, ...ring.map((t) => ({ tile: t, object: 'bedrock' as const }))]);
+    w = withRaid(w, [enemy('e1', 'raiderShooter', idxOf(cell), { nextShotTick: Number.MAX_SAFE_INTEGER })]);
+    const d = step(w, [{ type: 'designateHarvest', designation: 'deconstruct', tiles: [toTilePos(WIDTH, tile)] }]);
+    expect(eventsOf(d.events, 'designationRejected')).toEqual([]);
+    const after = run(d.world, 1500).world;
+    expect(after.combat.raid).not.toBeNull();
+    expect(after.map.objects[tile]).toBe('debris');
+    expect(after.map.designations[String(tile)]?.kind).toBe('deconstruct');
+    for (const id of after.colonistIds) expect(after.reservations['designation:' + tile] ?? null).not.toBe(id);
   });
 });
 

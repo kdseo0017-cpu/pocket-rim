@@ -337,10 +337,11 @@
   - 출처: 디렉터 `PR-W3-2A` 지시(활성 습격 · 적 엔티티 · 연막 · 정착민별 PRD · `[기지 지원]` 쿨타임 · 구조물 피격 틱 · 스토리텔러), `해석(PR-W3-2A 1A)`(필드 묶음 · 적 id 형식 · 파생 캐시 범위) · 상태: 계약 (`1B` RED)
 - **`WLD-131` 습격 수명주기** — 5단계 끝(`WLD-136` 스토리텔러 단계)에서:
   - **개시:** `launchPlannedRaid`(`STY-50`)가 습격을 내주면 `enemyKinds` 순서대로 적을 만든다 — 스폰 칸 = 협곡 입구 `map.canyon.entranceTiles`(오름차순, `k`번째 적 → `k mod n`번째 칸, 같은 칸 겹침 허용), 협곡 메타가 없는 구 지도(`legacy`)는 동쪽 가장자리(`x = W − 1`)의 통행 가능 칸, 그것도 없으면 가장자리 전체의 통행 가능 칸(row-major). 스폰 칸이 하나도 없으면 습격을 건너뛰고(적 0명, 이벤트 없음) 곧바로 다음 간격을 뽑는다(`STY-11`). 적 건강 = 로스터 `healthScale ≠ 1`이면 `scaleHealthConfig` 적용 설정으로 만건강(`CMB-71`과 같음), `aiState 'approach'`, `nextShotTick = tick`. `raid = { raidId, startedAtTick: tick, morale: { raidId, initialPower: Σ baseEhp, commanderKillIds: [], retreatTriggered: false }, mopUpTriggered: false }`, 이벤트 `raidStarted`.
-  - **적 사망:** 5단계 건강 평가에서 적(`HLT-21` 진영 `enemy`)이 사망이면 제거하고 `recordCommanderKill`(`CMB-33`), 이벤트 `enemyKilled { raidId, enemyId, kind, x, y }`, 그 칸에 전리품 `combatWorld.loot[kind]`(`[T]` 후보: 강철 3, 지휘병은 + 부품 1)을 일반 바닥 묶음으로 떨군다 — **QoL #2 Allow Tool:** 바닥 아이템에는 금지 상태가 없으므로(`WLD-91`) 전리품은 떨어진 즉시 운반 대상이다.
+  - **적 사망:** 5단계 건강 평가에서 적(`HLT-21` 진영 `enemy`)이 사망이면 제거하고 `recordCommanderKill`(`CMB-33`), 이벤트 `enemyKilled { raidId, enemyId, kind, x, y }`, 그 칸에 전리품 `combatWorld.loot[kind]`(**디렉터 2026-12-09 직물 순환·차등:** 부랑자 강철 2·직물 1 / 돌격·사수·지원 강철 3·직물 1 / 지휘병 강철 4·직물 2·부품 1 — 원안 `[T]` 강철 3·지휘병 + 부품 1)을 일반 바닥 묶음으로 떨군다 — **QoL #2 Allow Tool:** 바닥 아이템에는 금지 상태가 없으므로(`WLD-91`) 전리품은 떨어진 즉시 운반 대상이다.
   - **이탈:** 퇴각 적이 출구 칸에 닿으면 제거하고 이벤트 `enemyEscaped { raidId, enemyId, kind }`.
-  - **종료:** `raid ≠ null`이고 적이 0명이 된 틱에 `decideRaidOutcome(morale, mopUpTriggered)`(`CMB-35`) → 이벤트 `raidEnded` → 지도의 모든 `debris` 제거(`CMB-43`·`MAP-57`, 있으면 `nav`·`room` 깃발) → `scheduleNextRaid(tick)`(`STY-11`) → `raid = null`, `smokeAreas = []`, `combatNav = null`.
-  - 출처: `STY-50`·`11`, `CMB-30`~`35`·`43`·`71`, 디렉터 `PR-W3-2A` 지시(QoL #2 — 전투 전리품은 처음부터 허용 상태), `해석(PR-W3-2A 1A)`(스폰 칸 규칙 · 이탈 이벤트 · 전리품 초기값 · 종료 시 정리 순서) · 상태: 계약 (`1B` RED)
+  - **종료:** `raid ≠ null`이고 적이 0명이 된 틱에 `decideRaidOutcome(morale, mopUpTriggered)`(`CMB-35`) → 이벤트 `raidEnded` → `scheduleNextRaid(tick)`(`STY-11`) → `raid = null`, `smokeAreas = []`, `combatNav = null`. **잔해(`debris`)는 지우지 않는다**(디렉터 2026-12-09 `OQ-317` 개정 — 해석 #29 변경).
+  - **잔해 수동 철거 (디렉터 2026-12-09):** 잔해 칸의 해체 지정(`designateHarvest { designation: 'deconstruct' }`)은 언제나 받는다(`MAP-57`). 단 `raid ≠ null`인 동안 잔해(`debris`) 칸의 `designation` 작업은 **후보에서 빠지고, 진행 중이면 진척하지 않는다**(전투 중 철거 금지 — 피격 수리 잠금 `WLD-138`과 같은 방식). 습격이 끝나면 다음 틱부터 평소 해체 작업으로 철거한다(환급 없음 — 수확량 `{}`).
+  - 출처: `STY-50`·`11`, `CMB-30`~`35`·`43`·`71`, 디렉터 `PR-W3-2A` 지시(QoL #2 — 전투 전리품은 처음부터 허용 상태), 디렉터 `/grill-me` 2026-12-09(전리품 직물 차등 · 잔해 유지·수동 철거), `해석(PR-W3-2A 1A)`(스폰 칸 규칙 · 이탈 이벤트 · 전리품 초기값 · 종료 시 정리 순서) · 상태: 계약 (`1B` RED)
 - **`WLD-132` 전투 틱 파이프라인** — `WLD-11` 6단계 안의 위치(습격이 없으면 전부 건너뛴다 — 기존 틱과 같은 결과):
   - ① 전투 Command(`WLD-133`~`135`) 적용.
   - ② `dirtyFlags.nav` 재계산 직후 습격 중이면 `combatNav` 재생성: `buildCombatGrid`(`CMB-05`) → `breachRequired = !wideRouteExists(grid, 스폰 칸, 목표 칸)`(`CMB-40`) → 흐름장 3장(`PTH-08`): 접근 = `nav` 격자 · 목표 칸, 폭파 = 폭파 가능 칸을 통행 가능으로 본 격자 · 목표 칸, 출구 = `nav` 격자 · 스폰 칸. **목표 칸** = 정문이 있으면 정문 칸, 없으면 쉘터 해치의 4방향 통행 가능 이웃.
@@ -778,8 +779,8 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `causeId` 생산자 | W2-0은 필드만 — 원인 사슬을 붙이는 첫 도메인은 `W2-1`(정전 → 설비 정지) | `WLD-18` |
 | PR-W3-0 시나리오 회귀 | 새 월드 = 협곡 맵 — 시드 기반 시나리오(`scenario.test.ts`)·스모크 벤치의 위치·완료 시점 기대값이 바뀔 수 있다. 2단계에서 근거를 PR에 기록 | `WLD-20`, `WLD-121`, [`map.md`](map.md) `MAP-04` |
 | Save v10 예산 | 협곡 맵의 RLE run 증가(추정 +10KB) 실측 — 200KB 초과 시 디렉터 결정 | `WLD-95`, `WLD-81` |
-| `PR-W3-2A` 해석 확인 | 잔해 습격 종료 일괄 소멸 · 쉘터 키트 소급 없음 · 정문 지정 시점 검증 · 복장 = 연구 해금 장비(아이템 아님) · 자기 지혈 없음 · `shotResolved` 기록장 제외 — 디렉터 확인 대기 | `WLD-96`·`131`·`133`·`134`·`137`·`138` |
-| `PR-W3-2A` `[T]` 초기값 | 쉘터 키트 직물 20 · 환복 20틱 · 지혈 30틱 · 연막 칸 1 · 전리품 — [`OQ-334`](OPEN_QUESTIONS.md#oq-334) | `WLD-90`·`131`·`134`·`137` |
+| `PR-W3-2A` 해석 확인 | ~~잔해 습격 종료 일괄 소멸~~(✅ 디렉터 2026-12-09: 잔해 유지 · 비전투 수동 철거) · 쉘터 키트 소급 없음 · 정문 지정 시점 검증 · 복장 = 연구 해금 장비(아이템 아님) · 자기 지혈 없음 · `shotResolved` 기록장 제외 — 디렉터 확인 대기 | `WLD-96`·`131`·`133`·`134`·`137`·`138` |
+| `PR-W3-2A` `[T]` 초기값 | 쉘터 키트 직물 20 · 환복 20틱 · 지혈 30틱(✅ 디렉터 2026-12-09 현행 유지) · 연막 칸 1 · ~~전리품~~(✅ 디렉터 2026-12-09 직물 차등) — [`OQ-334`](OPEN_QUESTIONS.md#oq-334) | `WLD-90`·`131`·`134`·`137` |
 | `PR-W3-2A` 시나리오 회귀 | 습격(2~3일차 첫 습격)이 기존 장시간 시나리오(`scenario.test.ts`)에 끼어들 수 있다 — 기존 시나리오 테스트는 `raids.enabled = false` 설정으로 고정할지 2단계에서 실측 후 결정, 기대값 변경 시 근거 기록 | `WLD-136`, `STY-02` |
 | ~~작업 우선순위 변경 명령~~ | ✅ W2-3 `setWorkPriority`(`AI-10`)로 반영. 작업 자동 최적화는 4주차(2026-12-02 2주차 절단선) | `WLD-12`, `WLD-42` |
 | ~~[`OQ-127`](OPEN_QUESTIONS.md#oq-127)~~ (W2-4) | ✅ 결정(W2-4 `1B`) — `WLD-12`에 `setBillMode`·`moveBill` 추가(Save 불변) | `WLD-12`, [`research.md`](research.md) `RES-41` |

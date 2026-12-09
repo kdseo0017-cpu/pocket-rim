@@ -245,7 +245,9 @@ export const COMBAT_CONFIG: CombatConfig = {
     structures: {
       wall: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
       door: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
-      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: false },
+      // Director 2026-12-09 (CMB-05 / CMB-42): sandbags stay walkable but are breachable — a wall / barricade blast
+      // whose 3 tiles cross a sandbag destroys it too (it becomes debris). Being passable it is never a contact tile.
+      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: true },
       barricade: { blocksSight: false, cover: 'barricade', standPlatform: false, breachable: true },
       firingPlatform: { blocksSight: false, cover: null, standPlatform: true, breachable: false },
     },

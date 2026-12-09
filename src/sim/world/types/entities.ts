@@ -1,5 +1,6 @@
 import type { ItemKindId } from '../../items/types';
 import type { SkillId } from '../../ai/types';
+import type { ArmorId, WeaponId } from '../../combat/types';
 import type { TileIndex } from '../../map/types';
 
 // ---------------------------------------------------------------------------
@@ -95,4 +96,13 @@ export interface GroundItem {
   readonly tile: TileIndex;
   /** null for a non-perishable kind, otherwise [0, 1] (WLD-93). */
   readonly freshness: number | null;
+}
+
+/**
+ * WLD-134 a combat outfit (week 3: equipment is not an item). Lives here (not in `./state`) so `./commands` does not
+ * import `./state` — keeps the world type modules acyclic (commands -> state -> events -> commands).
+ */
+export interface CombatOutfit {
+  readonly weapon: WeaponId;
+  readonly armor: readonly ArmorId[];
 }

@@ -83,7 +83,7 @@
 - **`CMB-05` 전투 격자 파생 `buildCombatGrid(map, mapConfig, buildConfig, config)` (`PR-W3-2A`)** — `CombatGrid`를 지도에서 만든다(입력 불변, 결정론). 칸마다 그 칸을 차지한 **지물 1개**를 고른다: `building` 레이어 구조물 → 그 칸을 덮은 완공 설비 → 오브젝트 순(맵 규칙상 셋은 공존하지 않는다 — `MAP-21`·`53`). 그 지물 종류의 행을 `combatConfig.grid.structures` / `.buildings` / `.objects` 표(`Partial<Record<종류, CombatTileTraits>>`, 없는 행 = 빈 칸)에서 읽는다(`ARCH-18` — 종류 id 분기 금지):
   - `CombatTileTraits = { blocksSight, cover, standPlatform, breachable }` — `cover`는 `CoverTable` 키(`sandbag`·`barricade`·`debris`·`furniture`·`tree`·`ruin`) 또는 `null`.
   - `passable[i]` = `isTilePassable(map, i)`(`MAP-30`), `blocksSight[i]` = 행의 `blocksSight`, `cover[i]` = `cover` 키의 수치(없으면 0), `standCover[i]` / `standAccuracyBonus[i]` = `standPlatform`이면 `cover.platform` / `cover.platformAccuracyBonus`(아니면 0), `breachable[i]` = 행의 `breachable`.
-  - 표 초기값(1B): 시야 차단 = 벽·문·벽 삽입형 설비·통행 불가 자연물(`rockHill`·`steelVein`·`bedrock` — `orbitalBeamNode`·`shelterHatch`는 통행 가능 오브젝트라 빈 칸, `1B` 보정) / 엄폐 = 토낭 `sandbag`·강화 방호벽 `barricade`·전투 잔해 `debris`·나무 `tree`·폐허 `ruin`·통행 불가 가구 설비(`furniture`) / 서는 단상 = 사격 단상 / 폭파 가능 = 벽·문·강화 방호벽·통행 불가 플레이어 설비. 자연물은 폭파 불가(`CMB-03`).
+  - 표 초기값(1B): 시야 차단 = 벽·문·벽 삽입형 설비·통행 불가 자연물(`rockHill`·`steelVein`·`bedrock` — `orbitalBeamNode`·`shelterHatch`는 통행 가능 오브젝트라 빈 칸, `1B` 보정) / 엄폐 = 토낭 `sandbag`·강화 방호벽 `barricade`·전투 잔해 `debris`·나무 `tree`·폐허 `ruin`·통행 불가 가구 설비(`furniture`) / 서는 단상 = 사격 단상 / 폭파 가능 = 벽·문·강화 방호벽·통행 불가 플레이어 설비 · **방호 토낭(통행 가능 — 디렉터 2026-12-09, 해석 #10 수정: 벽·방호벽 폭파 3칸에 걸리면 함께 파괴)**. 자연물은 폭파 불가(`CMB-03`).
   - **설비 발자국:** 완공 설비가 덮는 칸은 `mapConfig`(종류 → 발자국)·`buildConfig`(회전)로 구한다(`MAP-51` — 시그니처에 두 설정을 받는 이유, `1B` 보정). 통행 불가 설비 중 벽 삽입형(`cooler`·`vent`)은 시야 차단·폭파 가능, 나머지는 `furniture` 엄폐·폭파 가능(`1B` 해석). 침대 등 통행 가능 설비는 행 없음.
   - **갱신:** `world`는 `dirtyFlags.nav`가 켜진 틱의 2단계에서 다시 만든다(흐름장과 같은 시점 — `WLD-132`). 파생 캐시이며 세이브하지 않는다(로드 후 첫 틱에 재생성).
   - 출처: `CMB-12`(world가 이 표로 격자를 채운다), 디렉터 `PR-W3-2A` 지시(지도 파생 · Dirty 갱신), `해석(PR-W3-2A 1A)`(지물 우선순위 · 표 구조 · 시야 차단·폭파 가능 분류) · 상태: 계약 (`1B` RED — `grid.test.ts`)
@@ -180,7 +180,7 @@
   3. `assault`이고 남은 전진 경로가 있음 → `assault`(경로 1칸씩 이동).
   4. `approach` → `approach`(흐름장 이동).
   5. 그 밖(`skirmish`·경로가 끝난 `assault`) → `stepEnemyPressure`(`CMB-36`): 발동하면 `planPressureAdvance`로 최대 2칸 경로를 얻어 `assault`, 아니면 `skirmish`(제자리).
-  - **이동:** 정착민과 같은 이동 규칙(`movement.baseTilesPerTick` × 타일 이동 배율, `WLD-30`)으로 흐름장(`PTH-08`) 다음 칸으로 간다. 목표 = 정문 기준 칸(`WLD-133`, 없으면 쉘터 해치). `breachRequired`(`CMB-40`)이면 **폭파 흐름장**(폭파 가능 칸을 통행 가능으로 본 격자의 흐름장)을 따르고, 다음 칸이 폭파 가능 칸이면 그 칸에 4방향 인접한 상태에서 `planContactBreach`(`CMB-42`)를 시도한다.
+  - **이동:** 정착민과 같은 이동 규칙(`movement.baseTilesPerTick` × 타일 이동 배율, `WLD-30`)으로 흐름장(`PTH-08`) 다음 칸으로 간다. 목표 = 정문 기준 칸(`WLD-133`, 없으면 쉘터 해치). `breachRequired`(`CMB-40`)이면 **폭파 흐름장**(폭파 가능 칸을 통행 가능으로 본 격자의 흐름장)을 따르고, 다음 칸이 **통행 불가** 폭파 가능 칸이면 그 칸에 4방향 인접한 상태에서 `planContactBreach`(`CMB-42`)를 시도한다(통행 가능한 폭파 가능 칸 = 토낭은 그냥 넘어간다 — `CMB-42` 접촉 칸 조건).
   - **퇴각:** 출구 흐름장(목표 = 협곡 입구 `canyon.entranceTiles`, 없는 지도는 동쪽 가장자리 통행 가능 칸)을 따라 이동하고, 출구 칸에 닿으면 지도에서 **이탈**(제거, 사망 아님). 퇴각 중에도 사격하지 않는다.
   - **행동불능·사망:** 적은 행동불능 = 사망(`HLT-21`)이므로 즉시 제거하고 시신 대신 전리품을 떨군다(`WLD-131`).
   - 출처: `ARCH-07`(FSM + Utility · 판별 유니온 · 순수 함수), `CMB-32`·`36`·`40`~`42`, 디렉터 `PR-W3-2A` 지시(흐름장 접근 · 사격 · 압박 6초 → 2타일 · 접촉식 3칸 폭파 · 사기 60%·지휘병 처치 퇴각), `해석(PR-W3-2A 1A)`(4상태 · 판정 순서 · 퇴각 중 사격 없음 · 이탈 = 제거 · 폭파 흐름장) · 상태: 계약 (`1B` RED — `fsm.test.ts`)
@@ -194,10 +194,10 @@
   - 출처: `OQ-317`(실제 경로 차단 또는 3칸 미만 협소화일 때만), `OQ-306`·PR #3 열림 연산 후보, `해석(PR-W3-1)`(침식 = `w × w` 전부 통행 · 격자 밖 = 통행 · 웨이브 단위 판정) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `wideRouteExists`)
 - **`CMB-41` 1칸 미끼 기둥** — 폭파 가능 칸 `W`의 8방향 이웃이 **모두 격자 안이고 통행 가능**하면 미끼 기둥이다(돌아갈 수 있는 홀로 선 1칸). 미끼 기둥은 접촉해도 폭파하지 않는다.
   - 출처: `OQ-317`(1칸 미끼 기둥 무시), `해석(PR-W3-1)`(정의 = 8이웃 전부 통행) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `isBaitPillar`)
-- **`CMB-42` 접촉식 3칸 동시 폭파** — `planContactBreach`: 적 칸 `E`와 **4방향 인접**한 칸 `W`가 `breachable`이고, `breachRequired`이며, `W`가 미끼 기둥이 아니면 폭파 칸 = `W`를 중심으로 접근 방향에 **수직인 축**의 `breach.detonationWidth [F 3]`칸(`W ± (w − 1) / 2` — `w = 3`이면 `E`가 위·아래일 때 `(x−1, y)·(x, y)·(x+1, y)`, 좌·우일 때 `(x, y−1)·(x, y)·(x, y+1)`) 중 격자 안이고 `breachable`인 칸(row-major 오름차순). 조건 불충족이면 `[]`. 결과가 비지 않으면 `breachDetonated` 초안. 쿨다운은 두지 않는다(폭파된 칸은 사라짐).
-  - 출처: `OQ-317`(접촉식 3칸 폭파), `해석(PR-W3-1)`(수직 축 3칸 · `breachable`만 · 폭파 담당 = 모든 적 · 쿨다운 없음) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `planContactBreach`)
-- **`CMB-43` 전투 잔해** — 전투(폭파·피해)로 파괴된 플레이어 구조물 칸은 **전투 잔해**가 된다(폭파 결과의 `debrisTiles` = 폭파 칸). 잔해 엄폐 = `cover.debris`(`CMB-12`), **아군 해체 불가**. **`PR-W3-2A`:** 지도 표현 = 자연 오브젝트 `debris`(`MAP-57` — 통행 가능 · `harvest: null`이라 어떤 지정도 거부). 폭파 칸의 플레이어 구조물(`building` 레이어)·설비는 환급 없이 사라지고 그 칸에 `debris`가 놓인다(바닥·지붕·전선 레이어는 유지). **소멸:** 그 습격이 끝나는 틱(`WLD-131`)에 지도의 모든 `debris`를 지운다(전투 중에만 엄폐로 존재 — 재건축 동선 확보).
-  - 출처: `OQ-317` · 상태: ✅ 구현 (`PR-W3-1` 2단계, 폭파 결과 `debrisTiles`) · 지도 반영·소멸은 `PR-W3-2A` 계약(`MAP-57`·`WLD-131`), `해석(PR-W3-2A 1A)`(통행 가능 · 습격 종료 일괄 소멸 · 환급 없음 · 아래 레이어 유지)
+- **`CMB-42` 접촉식 3칸 동시 폭파** — `planContactBreach`: 적 칸 `E`와 **4방향 인접**한 칸 `W`가 `breachable`이고 **통행 불가**(`passable[W] = 0` — `PR-W3-2A` 2단계 보정: 통행 가능한 토낭은 접촉 대상이 아니다)이며, `breachRequired`이며, `W`가 미끼 기둥이 아니면 폭파 칸 = `W`를 중심으로 접근 방향에 **수직인 축**의 `breach.detonationWidth [F 3]`칸(`W ± (w − 1) / 2` — `w = 3`이면 `E`가 위·아래일 때 `(x−1, y)·(x, y)·(x+1, y)`, 좌·우일 때 `(x, y−1)·(x, y)·(x, y+1)`) 중 격자 안이고 `breachable`인 칸(row-major 오름차순 — **통행 가능한 토낭도 포함**되어 함께 파괴된다, 디렉터 2026-12-09). 조건 불충족이면 `[]`. 결과가 비지 않으면 `breachDetonated` 초안. 쿨다운은 두지 않는다(폭파된 칸은 사라짐).
+  - 출처: `OQ-317`(접촉식 3칸 폭파 · 2026-12-09 토낭 폭파 포함 개정), `해석(PR-W3-1)`(수직 축 3칸 · `breachable`만 · 폭파 담당 = 모든 적 · 쿨다운 없음), `해석(PR-W3-2A 2단계)`(접촉 칸 = 통행 불가 — 토낭 폭파 포함의 귀결) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `planContactBreach`) · 접촉 칸 통행 불가 조건은 `PR-W3-2A` 2단계 보정 (`grid.test.ts` › sandbag in a breach)
+- **`CMB-43` 전투 잔해** — 전투(폭파·피해)로 파괴된 플레이어 구조물 칸은 **전투 잔해**가 된다(폭파 결과의 `debrisTiles` = 폭파 칸). 잔해 엄폐 = `cover.debris`(`CMB-12`). **`PR-W3-2A`:** 지도 표현 = 자연 오브젝트 `debris`(`MAP-57` — 통행 가능). 폭파 칸의 플레이어 구조물(`building` 레이어)·설비는 환급 없이 사라지고 그 칸에 `debris`가 놓인다(바닥·지붕·전선 레이어는 유지). **유지·철거 (디렉터 2026-12-09, `OQ-317` 개정 — 해석 #29 변경):** 잔해는 습격이 끝나도 **자동 소멸하지 않고 남는다**(다음 습격에도 양쪽에 엄폐). 습격 진행 중에는 철거하지 않고(전투 중 철거 금지 유지), **비전투 시 정착민이 해체 지정(`deconstruct`)으로 수동 철거**한다 — **환급 없음**(`MAP-57`, `WLD-131`).
+  - 출처: `OQ-317`(2026-12-09 개정 — 유지 · 수동 철거), 디렉터 `/grill-me` 2026-12-09 · 상태: ✅ 구현 (`PR-W3-1` 2단계, 폭파 결과 `debrisTiles`) · 지도 반영·유지·수동 철거는 `PR-W3-2A`(`MAP-57`·`WLD-131`), `해석(PR-W3-2A 1A)`(통행 가능 · 환급 없음 · 아래 레이어 유지)
 - **`CMB-44` 피격 수리 잠금** — 구조물이 마지막으로 피격된 틱 `h`가 있으면 `tick − h < repairLock.ticks [T 40 (30~50)]`(3~5 실시간초) 동안 수리할 수 없다(`h`가 없으면 잠금 없음). 막힌 수리 시도는 `repairBlockedByCombat` 초안(`unlockAtTick = h + ticks`).
   - 출처: `OQ-317`(3~5초), `BALANCE_BENCH` §5 · 상태: ✅ 구현 (`PR-W3-1` 2단계, `isRepairLockedByCombat`·`createRepairBlockedEvent`)
 
@@ -404,7 +404,7 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 |---|---|---|
 | [`OQ-332`](OPEN_QUESTIONS.md#oq-332) (신규) | 지원 계열(지휘병 아닌 기본형)의 '지원' 효과 — 3주차 계약은 무기만, 효과 없음 | `CMB-30` |
 | [`OQ-333`](OPEN_QUESTIONS.md#oq-333) (신규) | `PR-W3-1` 1B 초기값 후보 일괄 확인 — 스킬 `%p`/레벨, 기관단총·비상 타격 스탯, 적 사격 레벨·위협 순위, 펄스 냉각 150·450틱 | §6 |
-| [`OQ-317`](OPEN_QUESTIONS.md#oq-317) | ~~잔해 통행·소멸·지도 표현~~(`PR-W3-2A` `CMB-43`·`MAP-57` 해석 반영 — 디렉터 확인 대기), '입구' 집합 = 협곡 입구 → 정문 반원(`WLD-133`) | `CMB-40`·`43` |
+| [`OQ-317`](OPEN_QUESTIONS.md#oq-317) | ~~잔해 통행·소멸·지도 표현~~(`PR-W3-2A` `CMB-43`·`MAP-57` — **✅ 디렉터 2026-12-09: 잔해 유지 · 비전투 수동 철거 · 토낭 폭파 포함**), '입구' 집합 = 협곡 입구 → 정문 반원(`WLD-133`) | `CMB-40`·`42`·`43` |
 | [`OQ-306`](OPEN_QUESTIONS.md#oq-306) | 정문 잔여 세부(정면 10칸 · 3걸음 · 우회 비율) — `CMB-61`은 개방률·칸 수·폭 3칸만 | `CMB-61` |
 | [`OQ-334`](OPEN_QUESTIONS.md#oq-334) (신규) | `PR-W3-2A` 1B 초기값 후보 — 격자 표 분류, 전리품 등 | `CMB-05` |
 | [`OQ-320`](OPEN_QUESTIONS.md#oq-320) | 약/강 입력 구분(`AST-15`), 냉각수·궤도 빔·중계기 — 3주차 밖 | `CMB-50`·`51` |

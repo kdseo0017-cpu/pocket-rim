@@ -71,7 +71,7 @@
 
 - **`STY-10` 첫 습격 시각** — `raidsLaunched = 0`, `nextRaidTick = null`, `plannedRaid = null`이고 지금 틱의 달력 일차(`WLD-16` `getGameTime(tick).day`)가 `firstRaid.fromDay [F 2]` 이상이면: `end = max(firstRaid.toDay [F 3]일차가 끝나는 틱(= toDay + 1일차 00:00의 틱), tick + ticksPerGameDay)`, `nextRaidTick = tick + ⌊f × (end − tick)⌋`(`f` = `storyteller` `nextFloat` 1회). 하한 `tick + ticksPerGameDay`는 3일차가 이미 지난 구 세이브(v10 → v11, `WLD-96`)에만 걸린다 — 첫 습격이 앞으로 1게임일 안. 귀결: 첫 습격은 2일차 00:00 이후 첫 버킷(2일차 00:48)부터 3일차 끝 직전 사이의 틱에 균등하게 놓인다. 1일차에는 난수를 쓰지 않는다(기존 1일차 날씨 순서 보존).
   - 출처: `GDD Block 0`(첫 습격 2~3일차), `OQ-304`(균등 분포), `해석(PR-W3-2A 1A)`(2일차 첫 버킷에 예약 · 남은 2일 구간 균등 · 지난 세이브 1게임일 하한 · `[F]` 표기 — 디렉터 지시 수치) · 상태: 계약
-- **`STY-11` 다음 습격 간격 (트랙 B, 1막)** — 습격이 끝난 틱 `T`(`WLD-131`)에 1회: `days = minRestDays + f × (2 × mtbDays − 2 × minRestDays)`(`f` = `nextFloat` 1회 — `[R minRest ~ 2×MTB − minRest · 균등 · storyteller · 직전 습격 종료 시 1회]`), `nextRaidTick = T + ⌊days × ticksPerGameDay⌋`, `lastRaidEndedTick = T`. `mtbDays [T 10 (9~11)]`, `minRestDays [T 6]` → 6~14일, 평균 10일.
+- **`STY-11` 다음 습격 간격 (트랙 B, 1막)** — 습격이 끝난 틱 `T`(`WLD-131`)에 1회: `days = minRestDays + f × (2 × mtbDays − 2 × minRestDays)`(`f` = `nextFloat` 1회 — `[R minRest ~ 2×MTB − minRest · 균등 · storyteller · 직전 습격 종료 시 1회]`), `nextRaidTick = T + ⌊days × ticksPerGameDay⌋`, `lastRaidEndedTick = T`. `mtbDays` **`6`**, `minRestDays` **`3`** → 3~9일, 평균 6일(**디렉터 2026-12-09 템포 압축** — 원안 `[T 10 (9~11)]` / `[T 6]`, GDD 1막 MTB 9~11 · 최소 6보다 빠르게).
   - 출처: `OQ-304`(`최소 휴식 ~ 2×MTB − 최소 휴식` 균등 · 직전 이벤트 종료 시 1회), `GDD Block 0`(트랙 B 1막 MTB 9~11 · 최소 6) · 상태: 계약
 - **`STY-12` 조성 시점** — `nextRaidTick ≠ null`, `plannedRaid = null`이고 `tick ≥ nextRaidTick − compose.leadHours [T 8] × ticksPerGameHour`인 버킷에서 `composeRaid`(`STY-40`~`42` + `STY-20`)로 `plannedRaid`를 만들고 `nextRaidTick = null`. 조성은 습격 1건당 1회다(기지 자산·정착민 수는 이 시점 값). 조성 리드 시간은 레이더 최대 예고(`radarLeadHours.max [F 8]`)보다 짧지 않아야 한다(설정 전제, config 스펙 테스트).
   - 출처: `OQ-303`(변동 = 습격 예약 시 1회), `해석(PR-W3-2A 1A)`("습격 예약" = 조성 시점 · 리드 8게임시간 ≥ 레이더 예고) · 상태: 계약
@@ -103,7 +103,7 @@
   - 출처: 디렉터 `PR-W3-2A` 지시(첫 습격 2~3일차 부랑 약탈자 1~2명), `CMB-30` · 상태: 계약
 - **`STY-41` 웨이브 구성 (2회차부터)** — 유닛 코스트 `cost(kind) = combatConfig.enemies[kind].baseEhp × composition.unitCostPerEhp [T 1]`. 남은 예산 `B`에서 한 명씩 더한다: 이미 뽑힌 계열별 수 `count[l]`, 다음 순번 `k = Σcount + 1`에 대해 계열마다 부족분 `lineShares[l] × k − count[l]`이 가장 큰 계열(동률 = `ENEMY_LINE_ORDER` `shooter → assault → support` 순)을 고르고, 그 계열의 적 `lineKinds[l]`를 추가(`B −= cost`). `B < cost(그 종류)`이거나 인원이 `maxUnits [T 12]`에 닿으면 멈춘다. 결과가 0명이면 `minUnits [F 1]`명을 같은 규칙으로 강제로 채운다(예산 부족이어도 습격은 1명 이상). 계열 비율 `lineShares` = 사격 `[T 0.60]` · 돌격 `[T 0.25]` · 지원 `[T 0.15]`.
   - 출처: `GDD §4-3`(웨이브 비율 견제 55~65% / 돌격 20~30% / 공성 10~15%), `OQ-303`(유닛 코스트 = 기준 eHP 비례), 디렉터 `PR-W3-2A` 지시(부랑 + 돌격·사격·지원), `해석(PR-W3-2A 1A)`(1막 대응 — 견제 → 사격 계열, 돌격 → 돌격, 공성 몫 → 지원 · 최대 부족분 탐욕 배정 · 최소 1명) · 상태: 계약
-- **`STY-42` 지원 변형 지휘병** — `STY-41` 결과가 `commander.minWaveSize [T 3]`명 이상이면 `nextChance(commander.waveChance [T 0.35])` 1회. 성공하면 웨이브의 **첫 지원 계열 적**(없으면 마지막 적)을 `commander.kind`(`raiderCommander`)로 바꾼다(인원 수 불변, 예산 재계산 없음). 웨이브당 지휘병은 최대 1명. `minWaveSize` 미만이면 난수를 쓰지 않는다.
+- **`STY-42` 지원 변형 지휘병** — `STY-41` 결과가 `commander.minWaveSize [T 3]`명 이상이면 `nextChance(commander.waveChance` **`0.5`**`)` 1회(**디렉터 2026-12-09 지휘병 빈도 상향** — 원안 `[T 0.35]`). 성공하면 웨이브의 **첫 지원 계열 적**(없으면 마지막 적)을 `commander.kind`(`raiderCommander`)로 바꾼다(인원 수 불변, 예산 재계산 없음). 웨이브당 지휘병은 최대 1명. `minWaveSize` 미만이면 난수를 쓰지 않는다.
   - 출처: `OQ-330` 개정(일부 1막 웨이브에만 섞이는 지원 변형 1종), `BALANCE_BENCH` §4(지휘병 Δ), `해석(PR-W3-2A 1A)`(섞이는 확률 · 최소 인원 · 교체 대상) · 상태: 계약
 
 #### 개시 · 종료 (`STY-50`)
@@ -148,7 +148,7 @@
 | 습격 활성 | `[F]` | `true` | — | `storyteller.raids.enabled` | `STY-02` (1층 벤치는 `false`) |
 | 첫 습격 일차 | `[F 2~3]` | 2 ~ 3 | 게임일 | `storyteller.firstRaid.fromDay` / `.toDay` | 디렉터 지시 |
 | 첫 습격 인원 | `[F 1~2]` | 1 ~ 2 | 명 | `storyteller.firstRaid.count` | 디렉터 지시 |
-| 트랙 B MTB / 최소 휴식 (1막) | `[T 10 (9~11)]` / `[T 6]` | 10 / 6 | 게임일 | `storyteller.trackB.*` | `GDD Block 0`, `OQ-304` |
+| 트랙 B MTB / 최소 휴식 (1막) | 디렉터 확정 (2026-12-09 템포 압축, 원안 `[T 10 (9~11)]` / `[T 6]`) | 6 / 3 | 게임일 | `storyteller.trackB.*` | `GDD Block 0`, `OQ-304`, 디렉터 `/grill-me` |
 | 조성 리드 | `[T 8]` | 8 | 게임시간 | `storyteller.compose.leadHours` | 해석 (≥ 레이더 최대 예고) |
 | 감지기 예고 | `[R 30~60]` | 30 ~ 60 | 실시간초(1×) | `storyteller.warnings.detectorLeadRealSeconds` | `OQ-308` |
 | 레이더 예고 | `[R 6~8]` | 6 ~ 8 | 게임시간 | `storyteller.warnings.radarLeadHours` | `GDD §4-3` |
@@ -159,7 +159,7 @@
 | 유닛 코스트 | `[T 1]` | 1 | eHP당 | `storyteller.composition.unitCostPerEhp` | `OQ-303` |
 | 계열 비율 (사격·돌격·지원) | `[T]` | 0.60 · 0.25 · 0.15 | 비율 | `storyteller.composition.lineShares` | `GDD §4-3` 1막 대응 |
 | 최소 · 최대 인원 | `[F 1]` · `[T 12]` | 1 · 12 | 명 | `storyteller.composition.minUnits` / `.maxUnits` | 해석 |
-| 지휘병 확률 / 최소 웨이브 | `[T 0.35]` / `[T 3]` | 0.35 / 3 | 확률 / 명 | `storyteller.composition.commander.*` | `OQ-330` → 1B 후보 |
+| 지휘병 확률 / 최소 웨이브 | 디렉터 확정 (2026-12-09, 원안 `[T 0.35]`) / `[T 3]` | 0.5 / 3 | 확률 / 명 | `storyteller.composition.commander.*` | `OQ-330` → 1B 후보, 디렉터 `/grill-me` |
 
 ## 7. 난수 사용처 (`ARCH-05`)
 

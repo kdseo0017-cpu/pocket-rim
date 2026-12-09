@@ -138,7 +138,7 @@
 - **`HLT-27` 부위 HP 회복 (3주차 승격, `PR-W3-2A`)** — `recoverPartHp(state, hours, env, config)`(별도 함수 — `advanceHealth`는 바꾸지 않는다). 조건: 살아 있음(`evaluateHealth`의 사망 아님) · `hours > 0` · 출혈 속도(`HLT-11`) `= 0`(지혈됨, 또는 출혈하지 않는 상처뿐). 조건이 맞으면 `0 < HP < 최대 HP`인 부위마다
   `HP = min(최대 HP, HP + 최대 HP × recovery.partHpRatioPerHour × (inBed ? recovery.bedRestMultiplier : 1) × (env.recoveryMultiplier ?? 1) × hours)`.
   **HP 0 부위(파괴·영구 결손 `HLT-05`·`06`)는 회복하지 않는다.** 회복한 만큼 화상 손실(`HLT-29`)은 `min(화상 손실, 새 손실 HP)`로 줄인다(일반 손실부터 아문다 — 지혈된 상태에서만 회복하므로 출혈 재개 없음). 결과는 경계 스냅(`boundarySnapEpsilon`)으로 최대 HP에 붙인다. 배율: 기본 `[T 0.02 (범위 미정)]`/게임시간(최대 HP 대비, 50게임시간에 완치), 침대 `[T 2 (범위 미정)]` — 혈액 회복(`HLT-15`)과 같은 축. 포만 버프(`recoveryMultiplier`)가 곱으로 쌓인다(GDD §3-4 "부상(HP·혈액) 회복 +25%"). 의학 스킬·치료 3단계(맨손→약초→의약품)는 4주차(약품 아이템) — 3주차는 지혈(`HLT-14`)만 의료 행위다. 월드는 매 틱 `h = 1/375`로 호출한다(`WLD-60`·`WLD-137`).
-  - 출처: `GDD §2-1`, `§3-1`, `§3-4`, `OQ-313`(2026-12-06 — 3주차 승격 · 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`), `해석(PR-W3-2A 1A)`(최대 HP 비례 공식 · 초기값 0.02/2 · 화상 손실 차감 순서 · 별도 함수) · 상태: 계약 (`1B` RED)
+  - 출처: `GDD §2-1`, `§3-1`, `§3-4`, `OQ-313`(2026-12-06 — 3주차 승격 · 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`), `해석(PR-W3-2A 1A)`(최대 HP 비례 공식 · 초기값 0.02/2 · 화상 손실 차감 순서 · 별도 함수), **디렉터 2026-12-09 `/grill-me`**(3주차 임시 회복 속도 하향 `0.02 → 0.015` · 침대 ×2 유지 = 3%/h) · 상태: 계약 (`1B` RED)
 
 #### 욕구 연동 (W2-2)
 
@@ -253,7 +253,7 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 굶주림 행동불능 / 사망 (W2-2) | `[F]` (디렉터 W2-2) | 영양실조 85% / 100% | 0.85 / 1 | 비율 | `needs.starvationIncapacitation` / `needs.starvationLethal` |
 | 탈진 행동불능 (W2-2) | `[F]` (디렉터 W2-2) | 탈진 100% (사망 없음) | 1 | 비율 | `needs.exhaustionIncapacitation` |
 | 포만 혈액 회복 배율 (W2-2) | `[F]` (디렉터 W2-2) | ×1.25 | `needsConfig.wellFed.bloodRecoveryMultiplier` | 배율 | 환경 `recoveryMultiplier` |
-| 부위 HP 회복 비율 (`PR-W3-2A`) | `[T 0.02 (범위 미정)]` (`OQ-313`) | 최대 HP의 2%/게임시간 | 0.02 | 비율/게임시간 | `recovery.partHpRatioPerHour` |
+| 부위 HP 회복 비율 (`PR-W3-2A`) | 디렉터 3주차 임시값 (2026-12-09, 원안 `[T 0.02]`) (`OQ-313`) | 최대 HP의 1.5%/게임시간 (침대 ×2 = 3%) | 0.015 | 비율/게임시간 | `recovery.partHpRatioPerHour` |
 | 부위 HP 침대 배율 (`PR-W3-2A`) | `[T 2 (범위 미정)]` (`OQ-313`) | ×2 | 2 | 배율 | `recovery.bedRestMultiplier` |
 | 출혈사 임박 임계 (`PR-W3-2A`) | `[T 4 (범위 미정)]` (QoL #6) | 남은 출혈사 시간 ≤ 4게임시간 | 4 | 게임시간 | `stabilize.imminentBleedOutHours` |
 

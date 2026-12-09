@@ -125,8 +125,10 @@ export const MAP_CONFIG: MapConfig = {
     orbitalBeamNode: { passable: true, harvest: null },
     shelterHatch: { passable: true, harvest: null },
     bedrock: { passable: false, harvest: null },
-    // PR-W3-2A MAP-57: combat debris — walkable cover, no designation (allies cannot clear it), never generated.
-    debris: { passable: true, harvest: null },
+    // PR-W3-2A MAP-57: combat debris — walkable cover, never generated. Director 2026-12-09 (OQ-317): it stays after
+    // the raid and colonists clear it by hand with a deconstruct designation — no refund (yield {}), work [T 100];
+    // never worked while a raid is active (WLD-131).
+    debris: { passable: true, harvest: { designation: 'deconstruct', workTicks: 100, yield: {} } },
   },
   rooms: {
     indoorRoofRatio: 0.75,

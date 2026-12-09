@@ -38,8 +38,8 @@ const deepFreeze = <T>(o: T): T => {
 const perHour = (part: BodyPartId): number => max(part) * cfg.recovery.partHpRatioPerHour;
 
 describe('PR-W3-2A health config (OQ-334 [T] candidates) — the only place these values are pinned', () => {
-  it('recovery 2% of max HP per game hour, bed x2; bleed-out imminent within 4 game hours', () => {
-    expect(cfg.recovery).toEqual({ partHpRatioPerHour: 0.02, bedRestMultiplier: 2 });
+  it('recovery 1.5% of max HP per game hour (director 2026-12-09 week-3 interim), bed x2 = 3%; bleed-out imminent within 4 game hours', () => {
+    expect(cfg.recovery).toEqual({ partHpRatioPerHour: 0.015, bedRestMultiplier: 2 });
     expect(cfg.stabilize).toEqual({ imminentBleedOutHours: 4 });
   });
 

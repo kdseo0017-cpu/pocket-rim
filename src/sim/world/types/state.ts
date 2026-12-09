@@ -28,6 +28,7 @@ import type { ClimateState } from '../../temp/types';
 import type {
   CarriedStack,
   ColonistId,
+  CombatOutfit,
   GroundItem,
   ItemId,
   LifeState,
@@ -89,12 +90,6 @@ export interface WorldEnemy {
   readonly moveProgress: number;
   readonly nextShotTick: number;
   readonly disruptedUntilTick: number;
-}
-
-/** WLD-134 a combat outfit (week 3: equipment is not an item). */
-export interface CombatOutfit {
-  readonly weapon: WeaponId;
-  readonly armor: readonly ArmorId[];
 }
 
 /** WLD-130 per-colonist combat state (every colonist in colonistIds has one). */

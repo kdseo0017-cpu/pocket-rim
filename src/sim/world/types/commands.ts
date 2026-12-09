@@ -15,8 +15,7 @@ import type {
 } from '../../map/types';
 import type { ResearchNodeId, ResearchSelectRejectReason } from '../../research/types';
 import type { WeatherKind } from '../../temp/types';
-import type { ColonistId, WorkTypeId } from './entities';
-import type { CombatOutfit } from './state';
+import type { ColonistId, CombatOutfit, WorkTypeId } from './entities';
 
 // ---------------------------------------------------------------------------
 // Commands (ARCH-12, WLD-12)

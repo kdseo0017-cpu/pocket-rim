@@ -113,9 +113,10 @@ export const HEALTH_CONFIG: HealthConfig = {
   enemyRetreat: {
     vagrancyThresholdRatio: 0.6,
   },
-  // PR-W3-2A HLT-27 (OQ-313): part HP recovery [T 0.02 / h of maxHp, bed x2 (range open)] — 1B candidates (OQ-334).
+  // PR-W3-2A HLT-27 (OQ-313): part HP recovery — director 2026-12-09 week-3 interim 0.015 / h of maxHp (was [T 0.02]),
+  // bed x2 = 3% / h.
   recovery: {
-    partHpRatioPerHour: 0.02,
+    partHpRatioPerHour: 0.015,
     bedRestMultiplier: 2,
   },
   // PR-W3-2A HLT-30 (QoL #6 Stabilize Here): imminent bleed-out [T 4 game hours (range open)].

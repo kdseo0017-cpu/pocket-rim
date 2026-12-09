@@ -11,7 +11,7 @@ import { blankRows, deepFreeze, makeMap, withBuilding, withStructures } from '..
 import { getBuildingFootprint, isTilePassable } from '../map';
 import { BUILDING_KIND_IDS } from '../map/types';
 import type { BuildingKindId, MapObjectId, MapState, StructureKind } from '../map/types';
-import { buildCombatGrid } from './index';
+import { buildCombatGrid, planContactBreach } from './index';
 import { COVER_KINDS } from './types';
 import type { CombatGrid, CombatTileTraits } from './types';
 import { cfg, gridFingerprint, tileAt } from './testHelpers';
@@ -78,7 +78,8 @@ describe('CMB-05 grid table (config spec — interpretation PR-W3-2A 1A/1B)', ()
     expect(cfg.grid.structures).toEqual({
       wall: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
       door: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
-      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: false },
+      // Director 2026-12-09: sandbags are breachable (destroyed with an adjacent wall / barricade blast).
+      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: true },
       barricade: { blocksSight: false, cover: 'barricade', standPlatform: false, breachable: true },
       firingPlatform: { blocksSight: false, cover: null, standPlatform: true, breachable: false },
     });
@@ -152,8 +153,8 @@ describe('CMB-05 buildCombatGrid', () => {
     const at = (x: number, y: number): number => tileAt(W, x, y);
     // wall: impassable, sight block, breachable
     expect([grid.passable[at(1, 3)], grid.blocksSight[at(1, 3)], grid.breachable[at(1, 3)]]).toEqual([0, 1, 1]);
-    // sandbag: walkable cover, not breachable
-    expect([grid.passable[at(3, 3)], grid.cover[at(3, 3)], grid.breachable[at(3, 3)]]).toEqual([1, cfg.cover.sandbag, 0]);
+    // sandbag: walkable cover, breachable (director 2026-12-09)
+    expect([grid.passable[at(3, 3)], grid.cover[at(3, 3)], grid.breachable[at(3, 3)]]).toEqual([1, cfg.cover.sandbag, 1]);
     // barricade: impassable, see-through cover, breachable
     expect([grid.passable[at(4, 3)], grid.blocksSight[at(4, 3)], grid.cover[at(4, 3)], grid.breachable[at(4, 3)]]).toEqual([
       0,
@@ -211,5 +212,30 @@ describe('CMB-05 buildCombatGrid', () => {
     expect(empty.blocksSight.every((v) => v === 0)).toBe(true);
     expect(empty.cover.every((v) => v === 0)).toBe(true);
     expect(empty.breachable.every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe('CMB-05 × CMB-42 sandbag in a breach (director 2026-12-09)', () => {
+  // y = 2: wall wall sandbag at x = 2, 3, 4 (the rest open).
+  const W = 7;
+  const map = deepFreeze(
+    withStructures(makeMap(blankRows(W, 5)), [
+      ['wall', 2, 2],
+      ['wall', 3, 2],
+      ['sandbag', 4, 2],
+    ]),
+  );
+  const grid = build(map);
+  const t = (x: number, y: number): number => tileAt(W, x, y);
+
+  it('a wall blast whose perpendicular 3 tiles cross a sandbag destroys the sandbag too (it becomes debris)', () => {
+    const r = planContactBreach({ grid, enemyId: 'e1', enemyTile: t(3, 1), contactTile: t(3, 2), breachRequired: true }, cfg);
+    expect(r.tiles).toEqual([t(2, 2), t(3, 2), t(4, 2)]);
+    expect(r.debrisTiles).toEqual(r.tiles);
+  });
+
+  it('a passable breachable tile (sandbag) is never the contact tile — the enemy walks over it instead', () => {
+    const r = planContactBreach({ grid, enemyId: 'e1', enemyTile: t(4, 1), contactTile: t(4, 2), breachRequired: true }, cfg);
+    expect(r).toEqual({ tiles: [], debrisTiles: [], event: null });
   });
 });

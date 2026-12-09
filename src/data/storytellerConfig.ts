@@ -12,9 +12,10 @@ export const STORYTELLER_CONFIG: StorytellerConfig = {
     count: { min: 1, max: 2 },
     kind: 'vagrantRaider',
   },
+  // Director 2026-12-09: raid tempo compressed (was mtb 10 / rest 6).
   trackB: {
-    mtbDays: 10,
-    minRestDays: 6,
+    mtbDays: 6,
+    minRestDays: 3,
   },
   compose: {
     leadHours: 8,
@@ -42,7 +43,8 @@ export const STORYTELLER_CONFIG: StorytellerConfig = {
     maxUnits: 12,
     commander: {
       minWaveSize: 3,
-      waveChance: 0.35,
+      // Director 2026-12-09: commander more frequent (was 0.35).
+      waveChance: 0.5,
       kind: 'raiderCommander',
     },
   },

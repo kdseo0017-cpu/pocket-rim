@@ -32,8 +32,9 @@ export const TERRAIN_IDS: readonly TerrainId[] = ['soil', 'rockFloor'];
  * PR-W3-0: `bedrock` = the indestructible outer rock (MAP-18 band, MAP-19 canyon walls / east protrusion), always on
  * `rockFloor`, `passable: false` / `harvest: null` — every rule (no passage, no designation, naturalObject for
  * blueprints, impassable for zones, room boundary, save RLE value) follows from those properties, never from the id.
- * PR-W3-2A: `debris` = combat debris (MAP-57, CMB-43) — never generated; placed by a contact breach and removed when the
- * raid ends (WLD-131). `passable: true` / `harvest: null` -> walkable, no designation (allies cannot clear it).
+ * PR-W3-2A: `debris` = combat debris (MAP-57, CMB-43) — never generated; placed by a contact breach. Director 2026-12-09
+ * (OQ-317): it stays after the raid; `passable: true` / `harvest: deconstruct, yield {}` -> walkable, cleared by hand
+ * with no refund, and the world never works it while a raid is active (WLD-131).
  */
 export type MapObjectId =
   | 'rockHill'

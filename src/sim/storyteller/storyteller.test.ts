@@ -85,7 +85,7 @@ describe('STY §6 config spec (the only place these values are pinned)', () => {
     expect(cfg).toEqual({
       raids: { enabled: true },
       firstRaid: { fromDay: 2, toDay: 3, count: { min: 1, max: 2 }, kind: 'vagrantRaider' },
-      trackB: { mtbDays: 10, minRestDays: 6 },
+      trackB: { mtbDays: 6, minRestDays: 3 },
       compose: { leadHours: 8 },
       warnings: { detectorLeadRealSeconds: { min: 30, max: 60 }, radarLeadHours: { min: 6, max: 8 } },
       budget: {
@@ -104,7 +104,7 @@ describe('STY §6 config spec (the only place these values are pinned)', () => {
         lineKinds: { shooter: 'raiderShooter', assault: 'raiderAssault', support: 'raiderSupport' },
         minUnits: 1,
         maxUnits: 12,
-        commander: { minWaveSize: 3, waveChance: 0.35, kind: 'raiderCommander' },
+        commander: { minWaveSize: 3, waveChance: 0.5, kind: 'raiderCommander' },
       },
     });
   });

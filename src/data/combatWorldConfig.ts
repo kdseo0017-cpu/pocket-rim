@@ -7,13 +7,15 @@ import type { CombatWorldConfig } from '../sim/world/types';
 export const COMBAT_WORLD_CONFIG: CombatWorldConfig = {
   // [F] every colonist starts with a pistol and workwear (CMB-24 / CMB-21 tier-0 gear).
   colonistLoadout: { weapon: 'pistol', armor: ['workwear'] },
-  // [T] WLD-131 loot: steel 3 per raider, the commander adds parts 1 (QoL #2 — haulable at once).
+  // WLD-131 loot (director 2026-12-09 — textile circulates back through raids, graded by enemy tier; QoL #2 — haulable
+  // at once): vagrant steel 2 · textile 1, the three raider lines steel 3 · textile 1, commander steel 4 · textile 2 ·
+  // parts 1.
   loot: {
-    vagrantRaider: { steel: 3 },
-    raiderAssault: { steel: 3 },
-    raiderShooter: { steel: 3 },
-    raiderSupport: { steel: 3 },
-    raiderCommander: { steel: 3, parts: 1 },
+    vagrantRaider: { steel: 2, textile: 1 },
+    raiderAssault: { steel: 3, textile: 1 },
+    raiderShooter: { steel: 3, textile: 1 },
+    raiderSupport: { steel: 3, textile: 1 },
+    raiderCommander: { steel: 4, textile: 2, parts: 1 },
   },
   // [T 20] ticks (2 real seconds at 1x) at a locker — 8 colonists on a 2x4 locker change in 1~2 turns (ORD-36).
   gearSwapTicks: 20,

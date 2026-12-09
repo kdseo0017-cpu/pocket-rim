@@ -79,7 +79,6 @@ export const PALETTE = {
   bedrockHi: '#586064',
   bedrockSimple: '#353A3D',
   /** PR-W3-1 [T] placeholder Simple-LOD colour of the 2x2 combat locker until its art (PR-W3-3 / D-02). */
-  combatLockerSimple: '#6B7A5E',
   bedrockTopAlt: '#353A3D',
   bedrockTopDeep: '#2E3336',
   bedrockRidge: '#464D51',
@@ -261,6 +260,110 @@ export const PALETTE = {
   toolCan: '#4F8A6E',
 
   // ---------------------------------------------------------------------------------------------------------------
+  // PR-W3-3A combat visuals [T] (Claude, ART_PIPELINE v4.0 style — director confirmation pending): raiders are units
+  // (outlined with unitOutline, two-step cell shading, dot eyes); defence structures / locker / radar / debris are
+  // no-outline 2.5D (top face + darker side). Juice / smoke / blood / overlay tokens are effects (non-art).
+  // ---------------------------------------------------------------------------------------------------------------
+  /** Raider balaclava + the skin strip of the eyes (the dot eyes are unitEye). */
+  raiderMask: '#3B3532',
+  raiderMaskShade: '#2A2522',
+  raiderEyeBand: '#C9A27E',
+  /** Hostile identification armband (every raider line). */
+  raiderBand: '#C2342B',
+  raiderPants: '#3A3631',
+  raiderPantsShade: '#2A2723',
+  raiderShooterCoat: '#7D6A48',
+  raiderShooterShade: '#5B4D34',
+  raiderAssaultPlate: '#5A6067',
+  raiderAssaultShade: '#41464B',
+  raiderAssaultVisor: '#F08A24',
+  raiderSupportCoat: '#4F6B66',
+  raiderSupportShade: '#3A4E4A',
+  raiderPack: '#6B5A44',
+  raiderPackShade: '#4C3F30',
+  raiderVagrantCoat: '#7A5A3E',
+  raiderVagrantShade: '#59412D',
+  raiderCommanderCoat: '#6B2E2E',
+  raiderCommanderShade: '#4E2121',
+  raiderBeret: '#2E2A28',
+  raiderAntenna: '#9AA0A6',
+  /** Commander red beacon (blinking with env.timeMs). */
+  raiderBeacon: '#FF3B30',
+  raiderBeaconGlow: 'rgba(255,59,48,0.35)',
+  /** Enemy HP bar: dark back plate + hostile red fill; the commander's bar has the gold rim. */
+  enemyHpBack: 'rgba(20,16,14,0.78)',
+  enemyHpFill: '#E0533C',
+  enemyHpRim: '#F2C94C',
+  /** EMP disruption crackle (CMB-22 disrupt, tick < disruptedUntilTick). */
+  empSpark: '#7FF3FF',
+  empSparkCore: '#E8FDFF',
+  /** Simple LOD raider body / commander body. */
+  enemySimple: '#C2493A',
+  enemyCommanderSimple: '#8E2C2C',
+  /** MAP-56 sandbag (passable cover): burlap bags. */
+  sandbagTop: '#B59E73',
+  sandbagSide: '#7E6B4A',
+  sandbagSeam: '#6A5A3E',
+  /** MAP-56 barricade (impassable, breachable): steel-faced block with a hazard band. */
+  barricadeTop: '#7D8379',
+  barricadeSide: '#4A4F48',
+  barricadeRivet: '#A8ADA4',
+  barricadeStripe: '#E8B23A',
+  barricadeStripeDark: '#2B2A27',
+  /** MAP-56 firing platform (passable stand): raised plank deck on posts. */
+  platformDeck: '#9A7148',
+  platformDeckSide: '#5E4229',
+  platformPlank: '#7C5A38',
+  platformPost: '#4A3421',
+  sandbagSimple: '#A08A62',
+  barricadeSimple: '#62685F',
+  platformSimple: '#8A6642',
+  /** MAP-58 2x4 combat locker: olive steel cabinets + an ammo crate. */
+  lockerTop: '#6B7A5E',
+  lockerSide: '#46513D',
+  lockerDoor: '#5C6A50',
+  lockerVent: '#2F3629',
+  lockerCrate: '#5A4A2E',
+  lockerStencil: '#D9C27A',
+  /** MAP-58 alarm radar: mast + rotating dish + warning lamp. */
+  radarMast: '#8C9289',
+  radarDish: '#D9DDD6',
+  radarDishShade: '#9EA39B',
+  radarLamp: '#FF3B30',
+  radarSweep: 'rgba(120,240,150,0.5)',
+  radarSimple: '#9AA59A',
+  /** MAP-57 combat debris: broken concrete + rebar + ash. */
+  debrisChunk: '#7E796F',
+  debrisChunkDark: '#4C4943',
+  debrisRebar: '#8F4D2F',
+  debrisAsh: 'rgba(40,36,32,0.45)',
+  debrisSimple: '#6E6A62',
+  /** CMB-53 smoke cloud puffs. */
+  smokePuff: 'rgba(204,208,204,0.40)',
+  smokePuffDark: 'rgba(136,142,138,0.34)',
+  /** Small blood dots under a bleeding colonist (HLT bleed rate > 0). */
+  blood: '#8E1F1F',
+  bloodFresh: '#B52A2A',
+  /** ORD-30 formation slot marker. */
+  formationSlot: 'rgba(242,201,76,0.92)',
+  formationSlotFill: 'rgba(242,201,76,0.16)',
+  /** CMB-51 base-support aim circle (cyan = discharge, red = cannot fire). */
+  aimRing: 'rgba(90,230,255,0.92)',
+  aimFill: 'rgba(90,230,255,0.14)',
+  aimInvalid: 'rgba(224,83,60,0.9)',
+  /** Juice: tracers (colonist / raider), white hit flash, impact sparks, EMP shockwave, breach burst, kill pop. */
+  tracerColonist: '#FFE680',
+  tracerEnemy: '#FF7A4D',
+  hitFlash: 'rgba(255,255,255,0.88)',
+  impactSpark: '#FFD27A',
+  missDust: 'rgba(176,156,116,0.6)',
+  empRing: 'rgba(90,230,255,0.9)',
+  empRingFill: 'rgba(90,230,255,0.12)',
+  breachFlash: '#FFB347',
+  breachSmoke: 'rgba(70,64,58,0.55)',
+  killPop: '#F2EDE1',
+
+  // ---------------------------------------------------------------------------------------------------------------
   // Legacy week-1 colonist tokens. `colonist` stays for the start-setup cards (StartSetup.tsx, D-02);
   // colonistOutline / lifeMark were retired in PR-2.5B-2 phase 2.
   // ---------------------------------------------------------------------------------------------------------------
@@ -368,9 +471,8 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   table: '#A8794B',
   electricStove: '#747C82',
   researchBench: '#9E8560',
-  combatLocker: PALETTE.combatLockerSimple,
-  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-58): placeholder colour until the visual pass.
-  alarmRadar: PALETTE.combatLockerSimple,
+  combatLocker: PALETTE.lockerTop,
+  alarmRadar: PALETTE.radarSimple,
 };
 
 /**
@@ -385,8 +487,7 @@ export const OBJECT_SIMPLE_COLOURS: Readonly<Record<TileObjectId, string>> = {
   berryBush: PALETTE.berryRed,
   shelterHatch: PALETTE.hatchTop,
   bedrock: PALETTE.bedrockSimple,
-  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-57): debris = the ruin colour until the visual pass.
-  debris: PALETTE.ruinSimple,
+  debris: PALETTE.debrisSimple,
 };
 
 /** B-04f / B-04g Simple LOD colour of a ripe crop marker. */

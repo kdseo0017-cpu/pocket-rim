@@ -210,10 +210,9 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       table: '#A8794B',
       electricStove: '#747C82',
       researchBench: '#9E8560',
-      // PR-W3-1 combat locker 2x2: [T] placeholder until its art (PR-W3-3 / D-02) — pinned by key, not by hex.
-      combatLocker: PALETTE.combatLockerSimple,
-      // PR-W3-2A alarm radar (MAP-58): placeholder until the visual pass (director 2026-12-08) — pinned by key.
-      alarmRadar: PALETTE.combatLockerSimple,
+      // PR-W3-3A combat art (MAP-58): the locker's olive top and the radar's steel mast colour — pinned by key.
+      combatLocker: PALETTE.lockerTop,
+      alarmRadar: PALETTE.radarSimple,
     });
     expect(OBJECT_SIMPLE_COLOURS).toEqual({
       rockHill: '#7C8280',
@@ -224,8 +223,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       shelterHatch: '#969C8B',
       // PR-W3-0 bedrock: [T] placeholder value until the Antigravity render is ported (pinned by key, not by hex).
       bedrock: PALETTE.bedrockSimple,
-      // PR-W3-2A debris (MAP-57): the ruin colour until the visual pass — pinned by key.
-      debris: PALETTE.ruinSimple,
+      // PR-W3-3A debris (MAP-57): its own rubble colour — pinned by key.
+      debris: PALETTE.debrisSimple,
     });
     expect(CROP_SIMPLE_COLOURS).toEqual({ rice: '#E8D27D', sweetPotato: '#A8386B' });
     expect(RESOURCE_GROUP_SIMPLE_COLOURS).toEqual({
@@ -272,13 +271,12 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
 
 /** Master DB "크기·회전": the six kinds marked 회전 face their rotation; the other six are 고정. */
 const ROTATING_KINDS: readonly BuildingKindId[] = ['battery', 'cooler', 'vent', 'bed', 'electricStove', 'researchBench'];
-// PR-W3-1: the combat locker borrows the table body until its own art (PR-W3-3 / D-02). PR-W3-2A: the alarm radar
-// borrows the lamp body (director 2026-12-08 — no graphics work in PR-W3-2A; the visual pass owns the real art).
-// These are the ONLY placeholder-art kinds; remove each from this list together with its stub in
-// render/visuals/structures.ts. They are left out of the art-shape / rotation pins below.
-const PLACEHOLDER_ART_KINDS: readonly BuildingKindId[] = ['combatLocker', 'alarmRadar'];
+// PR-W3-3A (MAP-58): the 2x4 combat locker rotates (its footprint is not square); the 1x1 alarm radar is fixed. No
+// placeholder-art kind is left: every building kind has its own drawer.
+const COMBAT_ROTATING_KINDS: readonly BuildingKindId[] = ['combatLocker'];
+const COMBAT_FIXED_KINDS: readonly BuildingKindId[] = ['alarmRadar'];
 const FIXED_KINDS: readonly BuildingKindId[] = BUILDING_KIND_IDS.filter(
-  (k) => !ROTATING_KINDS.includes(k) && !PLACEHOLDER_ART_KINDS.includes(k),
+  (k) => !ROTATING_KINDS.includes(k) && !COMBAT_ROTATING_KINDS.includes(k),
 );
 
 /** Master DB B-01~B-03 "확정 규격 요약": tokens each kind's running drawing must paint. */
@@ -294,6 +292,8 @@ const KEY_TOKENS: Readonly<Partial<Record<BuildingKindId, readonly string[]>>> =
   table: [PALETTE.facWoodTop], // B-02f warm wooden top
   electricStove: [PALETTE.facStoveTop, PALETTE.facStewWarm], // B-03a burner + stew pot
   researchBench: [PALETTE.facBoardLight, PALETTE.facPaperCream, PALETTE.facMeterNeedle], // B-03b
+  combatLocker: [PALETTE.lockerTop, PALETTE.lockerDoor, PALETTE.lockerCrate], // MAP-58 olive lockers + ammo crate
+  alarmRadar: [PALETTE.radarMast, PALETTE.radarDish, PALETTE.radarSweep], // MAP-58 mast + turning dish + sweep
 };
 
 const STATE_TOKENS: readonly string[] = [PALETTE.facOffTint, PALETTE.facWarn, PALETTE.facBroken];
@@ -374,10 +374,9 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
     }
   });
 
-  it('the 12 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
-    expect(PLACEHOLDER_ART_KINDS).toEqual(['combatLocker', 'alarmRadar']);
-    const artKinds = BUILDING_KIND_IDS.filter((kind) => !PLACEHOLDER_ART_KINDS.includes(kind));
-    expect(artKinds).toHaveLength(12);
+  it('the 14 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
+    const artKinds = BUILDING_KIND_IDS;
+    expect(artKinds).toHaveLength(14);
     const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
     expect(new Set([...byKind.values()].map(fullSignature)).size).toBe(artKinds.length);
     for (const a of artKinds) {
@@ -418,22 +417,19 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
     expect(new Set(pictures).size).toBeGreaterThan(1);
   });
 
-  it('rotation: the six 회전 kinds draw four different facings; the six 고정 kinds (square footprints) look the same for every rotation', () => {
+  it('rotation: the 회전 kinds draw four different facings; the 고정 kinds (square footprints) look the same for every rotation', () => {
     expect(ROTATING_KINDS.every((k) => BUILDING_KIND_IDS.includes(k))).toBe(true);
-    for (const kind of ROTATING_KINDS) {
+    for (const kind of [...ROTATING_KINDS, ...COMBAT_ROTATING_KINDS]) {
       const pictures = ROTATIONS.map((rotation) => fullSignature(drawFacility(kind, { rotation })));
       expect(new Set(pictures).size, kind).toBe(4);
     }
-    expect(FIXED_KINDS).toHaveLength(6);
+    expect(FIXED_KINDS).toHaveLength(7);
+    expect(COMBAT_FIXED_KINDS.every((k) => FIXED_KINDS.includes(k))).toBe(true);
     for (const kind of FIXED_KINDS) {
       const size = BUILD_CONFIG.buildings[kind].size;
       expect(size.w, `${kind} is square`).toBe(size.h);
       const pictures = ROTATIONS.map((rotation) => fullSignature(drawFacility(kind, { rotation })));
       expect(new Set(pictures).size, kind).toBe(1);
-    }
-    // Placeholder kinds only have to draw for every rotation (their real facings come with the visual pass).
-    for (const kind of PLACEHOLDER_ART_KINDS) {
-      for (const rotation of ROTATIONS) expect(drawFacility(kind, { rotation }).length, kind).toBeGreaterThan(0);
     }
   });
 
@@ -490,19 +486,31 @@ describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
     }
   });
 
-  // PR-W3-2A: the three defence structures (MAP-56) borrow the door / wall drawers until the visual pass (director
-  // 2026-12-08 — no graphics work in PR-W3-2A). These are the ONLY placeholder structure kinds; remove each from this
-  // table together with its stub in render/visuals/structures.ts when its real art lands.
-  const PLACEHOLDER_STRUCTURE_ART_KINDS = { sandbag: 'door', barricade: 'wall', firingPlatform: 'door' } as const;
+  // PR-W3-3A: the three defence structures (MAP-56) have their own 2.5D drawers (no longer the borrowed wall / door).
+  const DEFENCE_KINDS = ['sandbag', 'barricade', 'firingPlatform'] as const;
+  const DEFENCE_TOKENS: Readonly<Record<(typeof DEFENCE_KINDS)[number], readonly string[]>> = {
+    sandbag: [PALETTE.sandbagTop, PALETTE.sandbagSide],
+    barricade: [PALETTE.barricadeTop, PALETTE.barricadeSide, PALETTE.barricadeStripe],
+    firingPlatform: [PALETTE.platformDeck, PALETTE.platformDeckSide],
+  };
 
-  it('PR-W3-2A placeholder structures draw exactly the borrowed wall / door picture', () => {
-    for (const [kind, borrowed] of Object.entries(PLACEHOLDER_STRUCTURE_ART_KINDS) as [
-      keyof typeof PLACEHOLDER_STRUCTURE_ART_KINDS,
-      'wall' | 'door',
-    ][]) {
-      const calls = record(PX, (env) => must(VISUALS.buildings[kind])(env, X0, Y0));
-      expect(fullSignature(calls), kind).toBe(fullSignature(draw(borrowed)));
+  it('PR-W3-3A defence structures: inside the tile, palette only, their own tokens, no shadow, distinct from wall / door', () => {
+    const borrowed = new Set([fullSignature(draw('wall')), fullSignature(draw('door'))]);
+    const pictures = new Set<string>();
+    for (const kind of DEFENCE_KINDS) {
+      for (const px of [12, PX]) {
+        const calls = record(px, (env) => must(VISUALS.buildings[kind])(env, X0, Y0));
+        expectArtInvariants(calls, `${kind} px${px}`);
+        expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), `${kind} px${px}`);
+        const colours = paintedColours(calls);
+        for (const token of DEFENCE_TOKENS[kind]) expect(colours.has(token), `${kind} paints ${token}`).toBe(true);
+        expect(colours.has(PALETTE.shadow), `${kind} paints shadow`).toBe(false);
+      }
+      const signature = fullSignature(record(PX, (env) => must(VISUALS.buildings[kind])(env, X0, Y0)));
+      expect(borrowed.has(signature), `${kind} borrows a wall / door picture`).toBe(false);
+      pictures.add(signature);
     }
+    expect(pictures.size).toBe(DEFENCE_KINDS.length);
   });
 });
 

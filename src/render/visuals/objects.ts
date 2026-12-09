@@ -11,6 +11,7 @@ import type { ItemKindId } from '../../sim/items/types';
 import type { GrowingCropId } from '../../sim/map/types';
 import { GROUND_RESOURCE_GROUP_BY_ITEM } from '../types';
 import type { DrawEnv, FootprintDrawer, TileDrawer, TileObjectId } from '../types';
+import { drawDebris } from './defense';
 import { PALETTE } from './palette';
 
 const TAU = Math.PI * 2;
@@ -936,8 +937,8 @@ export const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   berryBush: drawBerryBush,
   shelterHatch: drawShelterHatch,
   bedrock: drawBedrock,
-  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-57): combat debris borrows the ruin art until the visual pass.
-  debris: drawRuin,
+  // PR-W3-3A MAP-57: combat debris art (visuals/defense.ts).
+  debris: drawDebris,
 };
 
 export const orbitalBeamNode: FootprintDrawer = drawOrbitalBeamNode;

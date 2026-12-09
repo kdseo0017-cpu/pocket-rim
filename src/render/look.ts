@@ -5,12 +5,17 @@
 
 import { getPowerRole, readPowerSlots } from '../sim/power';
 import type { BuildingId, BuildingInstance } from '../sim/map/types';
-import type { ColonistId, Job, WorldState } from '../sim/world/types';
+import type { ColonistId, Job, WorldEnemy, WorldState } from '../sim/world/types';
+import { getRemainingEhp } from '../sim/combat';
+import { getBleedRatePerHour, scaleHealthConfig } from '../sim/health';
+import type { TileIndex } from '../sim/map/types';
 import type {
   ColonistActivity,
   ColonistAppearance,
   ColonistLook,
   ColonistLookConfig,
+  EnemyLook,
+  EnemyLookConfig,
   FacilityLook,
   FacilityLookConfig,
   FacilityVisualState,
@@ -303,4 +308,66 @@ export function facilityVisualState(look: FacilityLook): FacilityVisualState {
   if (!look.enabled || !look.powered || look.shed) return 'off';
   if (look.overdrive) return 'overdrive';
   return 'running';
+}
+
+// ---------------------------------------------------------------------------
+// PR-W3-3A raiders and bleeding colonists
+// ---------------------------------------------------------------------------
+
+/**
+ * The tile a raider is moving into this tick (the WLD-132 ③ movement rule): assault -> advancePath[0]; approach ->
+ * the combat nav approach (or breach) flow; retreat -> the exit flow; skirmish (or no nav) -> none. Null = standing.
+ */
+export function enemyNextTile(world: WorldState, enemy: WorldEnemy): TileIndex | null {
+  if (enemy.aiState === 'assault') return enemy.advancePath[0] ?? null;
+  const nav = world.combatNav ?? null;
+  if (nav === null) return null;
+  const flow =
+    enemy.aiState === 'retreat' ? nav.exitFlow : enemy.aiState === 'approach' ? (nav.breachRequired ? nav.breachFlow : nav.approachFlow) : null;
+  if (flow === null) return null;
+  const next = flow.nextTile[enemy.tile] ?? -1;
+  return next >= 0 ? next : null;
+}
+
+/** Read-only snapshot per raider, in world.combat.enemies order. */
+export function enemyLooks(world: WorldState, config: EnemyLookConfig): EnemyLook[] {
+  const width = world.map.width;
+  return world.combat.enemies.map((enemy) => {
+    const roster = config.combat.enemies[enemy.kind];
+    const healthConfig = scaleHealthConfig(config.health, roster.healthScale);
+    const hp = roster.baseEhp > 0 ? getRemainingEhp(enemy.health, true, roster.baseEhp, healthConfig) / roster.baseEhp : 0;
+    const next = enemyNextTile(world, enemy);
+    const dx = next === null ? 0 : (next % width) - (enemy.tile % width);
+    return {
+      id: enemy.id,
+      kind: enemy.kind,
+      line: roster.line,
+      commander: roster.commander,
+      hpRatio: clamp01(hp),
+      disrupted: world.tick < enemy.disruptedUntilTick,
+      retreating: enemy.aiState === 'retreat',
+      moving: next !== null && enemy.moveProgress > 0,
+      facing: dx > 0 ? 1 : -1,
+    };
+  });
+}
+
+/**
+ * Colonists bleeding right now (HLT bleed rate > 0, life not 'dead'), with an intensity in (0, 1] = rate / refRate
+ * (clamped). `refRatePerHour` is the render scale of a heavy bleed (ViewConfig).
+ */
+export function bleedingColonists(
+  world: WorldState,
+  config: Pick<ColonistLookConfig, 'health'>,
+  refRatePerHour: number,
+): readonly { readonly id: ColonistId; readonly intensity: number }[] {
+  const out: { id: ColonistId; intensity: number }[] = [];
+  for (const id of world.colonistIds) {
+    if ((world.lifeById[id] ?? 'active') === 'dead') continue;
+    const health = world.healthById[id];
+    if (health === undefined) continue;
+    const rate = getBleedRatePerHour(health, config.health);
+    if (rate > 0) out.push({ id, intensity: Math.min(1, Math.max(rate / refRatePerHour, 0.05)) });
+  }
+  return out;
 }

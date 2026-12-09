@@ -11,6 +11,8 @@ import { makeFacilityFrame, pulse } from './facilities/common';
 import { LIVING_FACILITY_ART } from './facilities/living';
 import { POWER_FACILITY_ART } from './facilities/power';
 import { PRODUCTION_FACILITY_ART } from './facilities/production';
+import { COMBAT_FACILITY_ART } from './facilities/combat';
+import { drawBarricade, drawFiringPlatform, drawSandbag } from './defense';
 import { PALETTE } from './palette';
 
 const TAU = Math.PI * 2;
@@ -93,10 +95,7 @@ const FACILITY_ART: Readonly<Record<BuildingKindId, FacilityArt>> = {
   ...POWER_FACILITY_ART,
   ...LIVING_FACILITY_ART,
   ...PRODUCTION_FACILITY_ART,
-  // PHASE-1 COMPILE STUB (PR-W3-1): the 2x2 combat locker borrows the 2x2 table body until its own art (PR-W3-3 / D-02).
-  combatLocker: LIVING_FACILITY_ART.table,
-  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-58): the 1x1 alarm radar borrows the 1x1 lamp body until its own art.
-  alarmRadar: LIVING_FACILITY_ART.lamp,
+  ...COMBAT_FACILITY_ART,
 };
 
 /** ART_PIPELINE v4.0 §3.5 four-signal overlay, drawn over the body inside `f.box` (screen-fixed). */
@@ -231,14 +230,13 @@ function drawBuildingShadow(env: DrawEnv, x: number, y: number): void {
   ctx.fill();
 }
 
-// PR-W3-2A placeholder art (director 2026-12-08 — no graphics work in PR-W3-2A): the defence structures (MAP-56)
-// borrow the door / wall bodies until the visual pass draws them. Tracked by visuals.test PLACEHOLDER_STRUCTURE_ART_KINDS.
+// PR-W3-3A: the defence structures (MAP-56) have their own art (visuals/defense.ts).
 export const buildings: Readonly<Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform', TileDrawer>> = {
   wall: drawWall,
   door: drawDoor,
-  sandbag: drawDoor,
-  barricade: drawWall,
-  firingPlatform: drawDoor,
+  sandbag: drawSandbag,
+  barricade: drawBarricade,
+  firingPlatform: drawFiringPlatform,
 };
 
 export const roof: TileDrawer = drawRoof;

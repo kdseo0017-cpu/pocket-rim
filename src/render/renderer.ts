@@ -10,14 +10,16 @@ import { BUILD_CONFIG } from '../data/buildConfig';
 import { MAP_CONFIG } from '../data/mapConfig';
 import { POWER_CONFIG } from '../data/powerConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
+import { JUICE_CONFIG } from '../data/juiceConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
 import type { BlueprintKind, BuildConfig, MapConfig, TileIndex, ZoneId } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { PowerConfig } from '../sim/power/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
-import { interpolateColonistPositions } from './interpolate';
-import { colonistLooks, facilityLook } from './look';
+import { interpolateColonistPositions, interpolateEnemyPositions } from './interpolate';
+import { drawJuice } from './juice';
+import { bleedingColonists, colonistLooks, enemyLooks, facilityLook } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
 import type {
   ColonistLookConfig,
@@ -83,6 +85,9 @@ export function renderFrame(
 
   const positions = interpolateColonistPositions(prevWorld, currWorld, frame.alpha, view.snapDistanceTiles);
   const looks = colonistLooks(currWorld, frame.overlay.selectedColonistId, sim);
+  // PR-W3-3A raiders: interpolated positions + read-only looks (combat.enemies order).
+  const enemyPos = interpolateEnemyPositions(prevWorld, currWorld, frame.alpha, view.snapDistanceTiles);
+  const enemies = enemyLooks(currWorld, sim);
   const bounds = visibleTileBounds(projection, viewport, map);
   const env: DrawEnv = { ctx, projection, timeMs: frame.timeMs };
 
@@ -161,6 +166,15 @@ export function renderFrame(
   for (const look of looks) {
     const pos = positions[look.id];
     if (pos !== undefined) registry.shadow.colonist(env, pos, look);
+  }
+  for (const look of enemies) {
+    const pos = enemyPos[look.id];
+    if (pos !== undefined) registry.shadow.enemy(env, pos, look);
+  }
+  // PR-W3-3A blood dots under bleeding colonists (seeded by the colonist index — stable dots).
+  for (const bleeding of bleedingColonists(currWorld, sim, JUICE_CONFIG.bleedRefRatePerHour)) {
+    const pos = positions[bleeding.id];
+    if (pos !== undefined) registry.bleed(env, pos, bleeding.intensity, currWorld.colonistIds.indexOf(bleeding.id) + 1);
   }
 
   // 4. depth (y-sorted) -------------------------------------------------------
@@ -250,6 +264,18 @@ export function renderFrame(
     });
   }
 
+  for (const look of enemies) {
+    const pos = enemyPos[look.id];
+    if (pos === undefined) continue;
+    entries.push({
+      depth: pos.y,
+      rank: 2,
+      x: pos.x,
+      order: order++,
+      draw: () => registry.enemy(env, pos, look),
+    });
+  }
+
   entries.sort((a, b) => a.depth - b.depth || a.rank - b.rank || a.x - b.x || a.order - b.order);
   for (const entry of entries) entry.draw();
 
@@ -261,6 +287,14 @@ export function renderFrame(
         if (roof !== null && roof !== undefined) registry.roof(env, x, y);
       }
     }
+  }
+
+  // 5a. PR-W3-3A smoke clouds (CMB-53), over the roofs, fading out over the last JUICE_CONFIG.smokeFadeTicks ticks.
+  for (const area of currWorld.combat.smokeAreas) {
+    const left = area.expiresAtTick - currWorld.tick;
+    if (left <= 0) continue;
+    const centre = { x: tileX(map.width, area.center) + 0.5, y: tileY(map.width, area.center) + 0.5 };
+    registry.smoke(env, centre, area.radius, clamp01(left / JUICE_CONFIG.smokeFadeTicks));
   }
 
   const blueprints: BlueprintEntry[] = [];
@@ -325,6 +359,17 @@ export function renderFrame(
       }
       registry.selection(env, pos);
     }
+  }
+
+  // 5a'. PR-W3-3A formation slots, base-support aim and the combat juice (render-only effects).
+  for (const slot of frame.overlay.formationSlots ?? []) {
+    if (isVisible(bounds, slot.x, slot.y)) registry.formationSlot(env, slot.x, slot.y, slot.occupied);
+  }
+  const aim = frame.overlay.supportAim ?? null;
+  if (aim !== null) registry.supportAim(env, aim.center, aim.radius, aim.kind, aim.valid);
+  const juice = frame.juice ?? null;
+  if (juice !== null && juice.effects.length > 0) {
+    drawJuice(env, juice, registry, { ...positions, ...enemyPos }, JUICE_CONFIG);
   }
 
   // 5b. lens overlays (UX-04), drawn after preview / selection / path -----------------

@@ -82,7 +82,8 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
     expect(CB.arena.waveBudget).toBe(600);
     expect(CB.arena.energy).toEqual({ low: 60, mid: 140, high: 220 });
     expect(CB.arena.defenderLoadout).toEqual({ weapon: 'pistol', ammo: 'standard', armor: ['workwear'], shootingLevel: 5, smokeCharges: 1 });
-    expect(CB.kpi.tempoBaseline).toBeNull();
+    // PR-W3-2A stage 4: the first sim:combat measurement (7-seed baseline means) is the fixed tempo reference.
+    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1280 / 7, meanTtkTicks: 460 / 7 });
     expect(CB.kpi.pulseBalanceTarget).toBeNull();
   });
 
@@ -284,10 +285,13 @@ function runsWith(patches: Partial<Record<CombatBenchVariant, readonly [Partial<
 const kpiOf = (kpis: readonly CombatKpi[], id: CombatKpiId): CombatKpi => must(kpis.find((k) => k.id === id));
 
 describe('BNC-21 computeCombatKpis', () => {
+  /** PR-W3-2A stage 4: the shipped config now records a tempo baseline — 'unset' cases use this copy. */
+  const NO_BASELINE: CombatBenchConfig = { ...CB, kpi: { ...CB.kpi, tempoBaseline: null } };
+
   it('five KPIs in COMBAT_KPI_IDS order; input not mutated; tempo unset without a baseline (null TTK seeds skipped)', () => {
     const runs = runsWith({ baseline: [{ engagementTicks: 500, meanTtkTicks: 90 }, { engagementTicks: 700, meanTtkTicks: null }] });
     const before = JSON.stringify(runs);
-    const kpis = bench.computeCombatKpis(runs, CB);
+    const kpis = bench.computeCombatKpis(runs, NO_BASELINE);
     expect(JSON.stringify(runs)).toBe(before);
     expect(kpis.map((k) => k.id)).toEqual(COMBAT_KPI_IDS);
     const tempo = kpiOf(kpis, 'tempo');
@@ -366,7 +370,7 @@ describe('BNC-21 computeCombatKpis', () => {
   });
 
   it('a KPI whose variants have no run is invalid (baseline-only runs: tempo still computed)', () => {
-    const kpis = bench.computeCombatKpis([rec(11, 'baseline')], CB);
+    const kpis = bench.computeCombatKpis([rec(11, 'baseline')], NO_BASELINE);
     expect(kpis.map((k) => k.id)).toEqual(COMBAT_KPI_IDS);
     expect(kpiOf(kpis, 'tempo').verdict).toBe('unset');
     for (const id of ['commanderDelta', 'pulseBalance', 'antiCheeseDelta'] as const) expect(kpiOf(kpis, id).verdict, id).toBe('invalid');

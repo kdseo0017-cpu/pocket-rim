@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `STY` ([`README.md`](README.md) §3) |
-| 상태 | **초안 (`PR-W3-2A` `1A`, 2026-12-08)** — 3주차 스톱 게이트 결정 [`OQ-303`](OPEN_QUESTIONS.md#oq-303)(예산 · 기지 자산에서 방어 구조물·무기 제외) · [`OQ-304`](OPEN_QUESTIONS.md#oq-304)(MTB 균등 분포) · [`OQ-307`](OPEN_QUESTIONS.md#oq-307)(경보 레이더 ⚡) · [`OQ-308`](OPEN_QUESTIONS.md#oq-308)(감지기 1× 실시간 30~60초) · [`OQ-330`](OPEN_QUESTIONS.md#oq-330)(지원 변형 지휘병 일부 웨이브)을 규칙 ID로 옮겼다. 계약·설정·RED 테스트는 같은 1단계(`1B`), 구현은 Antigravity 선행 검수 뒤 2단계(워커) |
+| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `STY-01`~`50` 구현, 월드 연결 [`world.md`](world.md) `WLD-136`(5단계 끝 시간 버킷 · 예고 레이더→탐지기 · 도착 개시). `[T]` 후보는 [`OQ-334`](OPEN_QUESTIONS.md#oq-334) 실측 보고 / **초안 (`PR-W3-2A` `1A`, 2026-12-08)** — 3주차 스톱 게이트 결정 [`OQ-303`](OPEN_QUESTIONS.md#oq-303)(예산 · 기지 자산에서 방어 구조물·무기 제외) · [`OQ-304`](OPEN_QUESTIONS.md#oq-304)(MTB 균등 분포) · [`OQ-307`](OPEN_QUESTIONS.md#oq-307)(경보 레이더 ⚡) · [`OQ-308`](OPEN_QUESTIONS.md#oq-308)(감지기 1× 실시간 30~60초) · [`OQ-330`](OPEN_QUESTIONS.md#oq-330)(지원 변형 지휘병 일부 웨이브)을 규칙 ID로 옮겼다. 계약·설정·RED 테스트는 같은 1단계(`1B`), 구현은 Antigravity 선행 검수 뒤 2단계(워커) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 0(3트랙 스토리텔러 · 첫 습격 2~3일차), 4-3(습격 예산 공식 · 웨이브 비율 · 경보 레이더 6~8시간 · 근거리 감지기 30~60초), 1(전력 소비표 — 경보 레이더 ⚡2) |
 | 코드 | `src/sim/storyteller/` (계약 `types.ts`, 진입 `index.ts`, 구현 `schedule.ts`·`budget.ts`·`compose.ts`, 테스트 `storyteller.test.ts`), 설정 `src/data/storytellerConfig.ts` / 월드 연결은 [`world.md`](world.md) `WLD-130`~`139` |
 | 범위 밖 (후속 PR) | 트랙 A(기후 이벤트 — 현행 `TMP-06` 날씨는 유지) · 트랙 C(합류·상단, [`OQ-403`](OPEN_QUESTIONS.md#oq-403)) · 2막 막 보정 `×1.25`·공성 비율 · 엔딩 러시 · 적응 계수 · 위협 예보 4단계([`OQ-329`](OPEN_QUESTIONS.md#oq-329), 4주차) · 프롤로그([`OQ-324`](OPEN_QUESTIONS.md#oq-324), 4주차) · 야생동물 사냥(`PR-W3-2B`) |
@@ -61,7 +61,7 @@
 #### 상태 · 활성 (`STY-01`~`03`)
 
 - **`STY-01` 초기 상태** — `createStorytellerState()` = `{ nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] }`. 새 월드(`WLD-20`)와 v10 → v11 이관(`WLD-96`) 모두 이 값으로 시작한다.
-  - 출처: `해석(PR-W3-2A 1A)`(필드 구성) · 상태: 계약 (`1B`)
+  - 출처: `해석(PR-W3-2A 1A)`(필드 구성) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`STY-02` 습격 활성 플래그** — `storytellerConfig.raids.enabled [F true]`이 `false`면 `STY-10`~`12`·`50`을 전부 건너뛴다(상태 불변, 난수 소비 0). 전력 표본(`STY-31`)은 플래그와 무관하게 쌓는다. **1층 벤치(`sim:15d`)는 이 플래그를 끈 설정으로 돈다**([`BALANCE_BENCH.md`](../BALANCE_BENCH.md) `BNC-04` — 두 층 분리).
   - 출처: [`BALANCE_BENCH.md`](../BALANCE_BENCH.md) §1 ①(두 층을 하나의 거대 시뮬로 합치지 않는다), `해석(PR-W3-2A 1A)`(설정 플래그 · 표본은 계속) · 상태: 계약
 - **`STY-03` 매시 처리 순서** — `storyteller` 버킷(`WLD-17` 오프셋 `300`) 틱의 5단계 끝에서 `runStorytellerHour`가 순서대로: ① 전력 공급 표본 추가(`STY-31`) ② 첫 습격 시각 예약(`STY-10`, 조건 성립 시) ③ 조성(`STY-12`, 조건 성립 시). 습격 종료 뒤 간격 추첨(`STY-11`)은 버킷이 아니라 **습격이 끝난 틱**에 1회 한다.
@@ -192,12 +192,12 @@
 | 규칙 ID | 테스트 파일 | 상태 |
 |---|---|---|
 | `STY-02`·§6 `[F]` | `storyteller.test.ts` › config spec | 1B (설정 — GREEN) |
-| `STY-01`·`10`~`12` | `storyteller.test.ts` › schedule | 1B RED |
-| `STY-20` | `storyteller.test.ts` › warnings | 1B RED |
-| `STY-30`~`32` | `storyteller.test.ts` › assets · budget | 1B RED |
-| `STY-40`~`42` | `storyteller.test.ts` › composition | 1B RED |
-| `STY-50` | `storyteller.test.ts` › launch | 1B RED |
-| `STY-21`·월드 연결 | `src/sim/world/combatWorld.test.ts` | 1B RED |
+| `STY-01`·`10`~`12` | `storyteller.test.ts` › schedule | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `STY-20` | `storyteller.test.ts` › warnings | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `STY-30`~`32` | `storyteller.test.ts` › assets · budget | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `STY-40`~`42` | `storyteller.test.ts` › composition | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `STY-50` | `storyteller.test.ts` › launch | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `STY-21`·월드 연결 | `src/sim/world/combatWorld.test.ts` | ✅ GREEN (`PR-W3-2A` 2단계) |
 | `ARCH-01` `STY` 경계 | `src/arch.test.ts` | ✅ (스텁 파일로 1B GREEN) |
 
 ## 10. 미결 사항

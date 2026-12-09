@@ -1,4 +1,5 @@
 /** New-game seed helpers (app layer; the random source is injected). */
+import type { SimConfig } from '../sim/world/types';
 import type { AppEntry } from './types';
 
 /** `seed` parameter of a location.search string when it is a plain decimal integer within the safe-integer
@@ -34,4 +35,18 @@ export function appEntry(search: string, random: () => number): AppEntry {
   const seed = seedFromQuery(search);
   if (seed === null) return { kind: 'setup', seed: randomSeed(random) };
   return setupFromQuery(search) ? { kind: 'setup', seed } : { kind: 'field', seed };
+}
+
+/**
+ * PR-W3-2A (world.md §10 scenario regression): the `raids` query parameter equals exactly `'0'` -> true. A dev /
+ * audit entry for raid-free deterministic scenarios (viewport-audit `?seed=1&raids=0`); players never set it.
+ */
+export function raidsOffFromQuery(search: string): boolean {
+  return new URLSearchParams(search).get('raids') === '0';
+}
+
+/** The session SimConfig: `base` itself, or a copy with `storyteller.raids.enabled = false` (STY-02) for `raids=0`. */
+export function sessionSimConfig(search: string, base: SimConfig): SimConfig {
+  if (!raidsOffFromQuery(search)) return base;
+  return { ...base, storyteller: { ...base.storyteller, raids: { enabled: false } } };
 }

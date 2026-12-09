@@ -52,7 +52,9 @@ export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
     standardLayout: STANDARD_LAYOUT,
   },
   kpi: {
-    tempoBaseline: null,
+    // [T] PR-W3-2A stage 4 first measurement (npm run sim:combat, 7 seeds, `baseline` means — BNC-21 ①):
+    // engagement 182.857… ticks, mean TTK 65.714… ticks. Fixed as the tempo reference (exact 7-seed sums / 7).
+    tempoBaseline: { engagementTicks: 1280 / 7, meanTtkTicks: 460 / 7 },
     tempoTolerance: 0.15,
     commanderDelta: { min: -0.25, max: -0.1 },
     pulseBalanceTarget: null,

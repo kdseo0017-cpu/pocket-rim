@@ -35,7 +35,7 @@ import type {
 } from '../../ui/types/alerts';
 import type { CanvasApi } from '../GameCanvas';
 import type { AppEntry } from '../types';
-import { appEntry, randomSeed } from '../seed';
+import { appEntry, randomSeed, sessionSimConfig } from '../seed';
 
 interface Session {
   readonly runtime: GameRuntime;
@@ -119,11 +119,13 @@ export function useGameSession(): GameSession {
       now: () => Date.now(),
     });
     const entry = appEntry(window.location.search, Math.random);
-    const startWorld = createWorld(entry.seed, SIM_CONFIG);
+    // PR-W3-2A: `?raids=0` (dev / viewport-audit) steps this session with raids off; otherwise SIM_CONFIG itself.
+    const simConfig = sessionSimConfig(window.location.search, SIM_CONFIG);
+    const startWorld = createWorld(entry.seed, simConfig);
     const runtime = createGameRuntime({
       // AI-36: behind the start screen the runtime holds the 0-reroll world (= createWorld(seed)) paused.
       world: entry.kind === 'setup' ? { ...startWorld, paused: true } : startWorld,
-      simConfig: SIM_CONFIG,
+      simConfig,
       hostConfig: HOST_CONFIG,
       scheduler: {
         request: (cb) => requestAnimationFrame(cb),

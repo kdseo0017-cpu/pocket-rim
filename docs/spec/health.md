@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `HLT` |
-| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30)** + **W2-2 개정 (2026-12-03)**: 굶주림·탈진(`HLT-28`, 디렉터 W2-2 지시 `[F]`)·포만 혈액 회복 배율(`HLT-15`) 추가 — 1단계 계약·테스트, 구현은 2단계 — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `404`) + **`PR-W3-2A` `1A` 개정 (2026-12-08)**: 피해 종류 `physical`/`burn`(`HLT-03`·`11`·`14`·`29`, `OQ-318`) · 부위 HP 회복(`HLT-27`, `OQ-313` 3주차 승격) · 출혈사 임박 판정(`HLT-30`, QoL #6 Stabilize Here) · 같은 틱 피격+출혈 순서(§4-3, `OQ-312`) — `1B` 계약·RED 테스트, 구현은 2단계 |
+| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `HLT-03`·`11`·`14`·`27`·`29`·`30` 구현(health 테스트 GREEN). 월드 연결: 부위 HP 회복은 출혈 직후 매 틱 같은 환경, 침대 칸에 누운 행동불능 정착민 `inBed = true`([`world.md`](world.md) `WLD-132`·`137`) / **확정 · v0.9 코드 동기화 완료 (2026-11-30)** + **W2-2 개정 (2026-12-03)**: 굶주림·탈진(`HLT-28`, 디렉터 W2-2 지시 `[F]`)·포만 혈액 회복 배율(`HLT-15`) 추가 — 1단계 계약·테스트, 구현은 2단계 — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `404`) + **`PR-W3-2A` `1A` 개정 (2026-12-08)**: 피해 종류 `physical`/`burn`(`HLT-03`·`11`·`14`·`29`, `OQ-318`) · 부위 HP 회복(`HLT-27`, `OQ-313` 3주차 승격) · 출혈사 임박 판정(`HLT-30`, QoL #6 Stabilize Here) · 같은 틱 피격+출혈 순서(§4-3, `OQ-312`) — `1B` 계약·RED 테스트, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-4 (건강), 2-2 (특성: 강인함·광전사), 4-2-5 (단일 피해 공식), 1 (패배 조건) |
 | 코드 | `src/sim/health/` (`types.ts` 계약, `health.ts` 구현, `health.test.ts` 44개), 설정 `src/data/healthConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-001`](OPEN_QUESTIONS.md#oq-001)~[`OQ-009`](OPEN_QUESTIONS.md#oq-009), [`OQ-013`](OPEN_QUESTIONS.md#oq-013)~[`OQ-015`](OPEN_QUESTIONS.md#oq-015), [`OQ-019`](OPEN_QUESTIONS.md#oq-019) / `PR-W3-2A` 반영: [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-313`](OPEN_QUESTIONS.md#oq-313), [`OQ-318`](OPEN_QUESTIONS.md#oq-318) / 잔여: [`OQ-101`](OPEN_QUESTIONS.md#oq-101), [`OQ-302`](OPEN_QUESTIONS.md#oq-302), [`OQ-334`](OPEN_QUESTIONS.md#oq-334)(1B 초기값 후보), [`OQ-404`](OPEN_QUESTIONS.md#oq-404) |
@@ -138,7 +138,7 @@
 - **`HLT-27` 부위 HP 회복 (3주차 승격, `PR-W3-2A`)** — `recoverPartHp(state, hours, env, config)`(별도 함수 — `advanceHealth`는 바꾸지 않는다). 조건: 살아 있음(`evaluateHealth`의 사망 아님) · `hours > 0` · 출혈 속도(`HLT-11`) `= 0`(지혈됨, 또는 출혈하지 않는 상처뿐). 조건이 맞으면 `0 < HP < 최대 HP`인 부위마다
   `HP = min(최대 HP, HP + 최대 HP × recovery.partHpRatioPerHour × (inBed ? recovery.bedRestMultiplier : 1) × (env.recoveryMultiplier ?? 1) × hours)`.
   **HP 0 부위(파괴·영구 결손 `HLT-05`·`06`)는 회복하지 않는다.** 회복한 만큼 화상 손실(`HLT-29`)은 `min(화상 손실, 새 손실 HP)`로 줄인다(일반 손실부터 아문다 — 지혈된 상태에서만 회복하므로 출혈 재개 없음). 결과는 경계 스냅(`boundarySnapEpsilon`)으로 최대 HP에 붙인다. 배율: 기본 `[T 0.02 (범위 미정)]`/게임시간(최대 HP 대비, 50게임시간에 완치), 침대 `[T 2 (범위 미정)]` — 혈액 회복(`HLT-15`)과 같은 축. 포만 버프(`recoveryMultiplier`)가 곱으로 쌓인다(GDD §3-4 "부상(HP·혈액) 회복 +25%"). 의학 스킬·치료 3단계(맨손→약초→의약품)는 4주차(약품 아이템) — 3주차는 지혈(`HLT-14`)만 의료 행위다. 월드는 매 틱 `h = 1/375`로 호출한다(`WLD-60`·`WLD-137`).
-  - 출처: `GDD §2-1`, `§3-1`, `§3-4`, `OQ-313`(2026-12-06 — 3주차 승격 · 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`), `해석(PR-W3-2A 1A)`(최대 HP 비례 공식 · 초기값 0.02/2 · 화상 손실 차감 순서 · 별도 함수), **디렉터 2026-12-09 `/grill-me`**(3주차 임시 회복 속도 하향 `0.02 → 0.015` · 침대 ×2 유지 = 3%/h) · 상태: 계약 (`1B` RED)
+  - 출처: `GDD §2-1`, `§3-1`, `§3-4`, `OQ-313`(2026-12-06 — 3주차 승격 · 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`), `해석(PR-W3-2A 1A)`(최대 HP 비례 공식 · 초기값 0.02/2 · 화상 손실 차감 순서 · 별도 함수), **디렉터 2026-12-09 `/grill-me`**(3주차 임시 회복 속도 하향 `0.02 → 0.015` · 침대 ×2 유지 = 3%/h) · ✅ 구현 (`PR-W3-2A` 2단계)
 
 #### 욕구 연동 (W2-2)
 
@@ -148,9 +148,9 @@
 #### 피해 종류 · 응급 (`PR-W3-2A`)
 
 - **`HLT-29` 피해 종류와 화상 손실** — `HealthDamageKind`(`'physical' | 'burn'`)는 건강 계약(`src/sim/health/types.ts`)이 소유하고 `CMB`가 재수출한다(`ARCH-01` — 하위 도메인이 상위를 import하지 않음). 건강 상태는 희소 선택 필드 `burnLoss?: Partial<Record<BodyPartId, number>>`(부위별 화상으로 잃은 HP 누적)를 갖는다. `createHealthState`는 이 필드를 **넣지 않는다**(기존 상태 비교 보존 · 세이브 v10 이관 시 기본값 = 없음). `burn` 피해의 **실제 HP 감소분**(0 클램프 · 머리 2타 보장의 몸통 전이분은 몸통 화상으로)만 누적한다. 화상 손실은 그 부위 손실 HP를 넘지 않는다. 통증(`HLT-08`)은 피해 종류와 무관하게 전체 손실 HP 기준이다. 3주차 `burn` 발생원은 소이 효과가 없으므로 **테스트·후속 무기용 계약**이다(`CMB` 3주차 사격은 전부 `physical`).
-  - 출처: `OQ-318`(2026-12-06 — `burn`은 출혈 0 · 지혈 유지), `해석(PR-W3-2A 1A)`(희소 필드 · 실제 감소분 누적 · 통증 전체 손실 기준) · 상태: 계약 (`1B` RED)
+  - 출처: `OQ-318`(2026-12-06 — `burn`은 출혈 0 · 지혈 유지), `해석(PR-W3-2A 1A)`(희소 필드 · 실제 감소분 누적 · 통증 전체 손실 기준) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`HLT-30` 출혈사 임박 판정 (QoL #6 Stabilize Here)** — `getHoursUntilBleedOut(state, config)` = 출혈 속도(`HLT-11`) `> 0`이면 `(blood.maxBloodLoss − bloodLoss) / 출혈 속도`(게임시간), 아니면 `null`. `isBleedOutImminent(state, config)` = 그 값이 `null`이 아니고 `≤ stabilize.imminentBleedOutHours [T 4 (범위 미정)]`. 혈액 자연 회복(`HLT-15`)은 출혈 중에는 0이므로 고려하지 않는다. 월드(`WLD-137`)는 의료 담당자가 임박 환자를 **병상 이송 전에 현장에서 먼저 지혈**하도록 우선순위를 준다 — 판정만 건강, 작업 순서는 월드.
-  - 출처: 디렉터 `PR-W3-2A` 지시(QoL #6 — 치명 출혈 임박 아군을 의료 담당자가 병상 이송 전 현장 응급 지혈), `해석(PR-W3-2A 1A)`(임박 = 남은 출혈사 시간 임계 · `[T 4]` — 몸통 50 손실 150/h 기준 10게임시간, 몸통 120 손실 360/h 기준 약 4.2게임시간) · 상태: 계약 (`1B` RED)
+  - 출처: 디렉터 `PR-W3-2A` 지시(QoL #6 — 치명 출혈 임박 아군을 의료 담당자가 병상 이송 전 현장 응급 지혈), `해석(PR-W3-2A 1A)`(임박 = 남은 출혈사 시간 임계 · `[T 4]` — 몸통 50 손실 150/h 기준 10게임시간, 몸통 120 손실 360/h 기준 약 4.2게임시간) · ✅ 구현 (`PR-W3-2A` 2단계)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -341,9 +341,9 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › 영양실조 행동불능 경계 · 사망 순서 · 탈진 행동불능 · 적 확장 · 시간 불변 (5건) | ✅ 커버 (W2-2) |
 | `HLT-15` | `HLT-28 starvation / exhaustion (W2-2)` › `HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks` | ✅ 커버 (W2-2) |
 | `HLT-26` | — | ❌ 미구현 (확정됨 · 4주차 전 구현) |
-| `HLT-27` | `HLT-27 part HP recovery (PR-W3-2A)` › 지혈 조건 · 0 HP 제외 · 침대·포만 배율 · 화상 손실 차감 · 불변 | `1B` RED |
-| `HLT-03`·`11`·`14`·`29` | `HLT-29 damage kind (PR-W3-2A)` › `physical` 기본값 하위 호환 · `burn` 지혈 유지 · 출혈 0 · 통증 전체 손실 · 강인함 | `1B` RED |
-| `HLT-30` | `HLT-30 bleed-out imminent (PR-W3-2A)` › 남은 시간 공식 · 지혈 시 `null` · 임계 경계 | `1B` RED |
+| `HLT-27` | `HLT-27 part HP recovery (PR-W3-2A)` › 지혈 조건 · 0 HP 제외 · 침대·포만 배율 · 화상 손실 차감 · 불변 | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `HLT-03`·`11`·`14`·`29` | `HLT-29 damage kind (PR-W3-2A)` › `physical` 기본값 하위 호환 · `burn` 지혈 유지 · 출혈 0 · 통증 전체 손실 · 강인함 | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `HLT-30` | `HLT-30 bleed-out imminent (PR-W3-2A)` › 남은 시간 공식 · 지혈 시 `null` · 임계 경계 | ✅ GREEN (`PR-W3-2A` 2단계) |
 | §6 `PR-W3-2A` `[T]` | `contract & config` › `[T] PR-W3-2A recovery / stabilize initial values` | `1B` (설정 — GREEN) |
 
 ## 10. 잔여 미결 사항 (타 도메인 연동)

@@ -79,10 +79,15 @@
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://localhost:4173';
-/** Deterministic map for every run (the app reads `?seed=<integer>`, otherwise it picks a random seed). */
+/**
+ * Deterministic map for every run (the app reads `?seed=<integer>`, otherwise it picks a random seed).
+ * PR-W3-2A: `raids=0` keeps the audited sessions raid-free (STY-02 switch, world.md §10) — the W2-5 alert scenario
+ * skips 8 game days to starve a colonist, and the first raids (day 2~3) would otherwise wipe the undefended colony.
+ */
 const APP_URL = (() => {
   const url = new URL(BASE);
   url.searchParams.set('seed', '1');
+  url.searchParams.set('raids', '0');
   return url.toString();
 })();
 /** W2-6 AI-36: the deterministic start screen (`?seed=1&setup=1`); plain `?seed=1` keeps opening the field HUD. */

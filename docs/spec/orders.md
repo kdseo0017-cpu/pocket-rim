@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `ORD` |
-| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동) · W2-2 개정(2026-12-03): 개인 정책 소유 `NDS`, 절식 값 `ration`·`RATION_OVERRIDE_POLICY`(`ORD-51`) · `PR-W3-2A` `1A` 개정(2026-12-08): 사물함 2×4 회전(`ORD-36`) · `skipGearSwap` 계약(`ORD-37`) · 소집 대피 동시 발령(`ORD-49`, `OQ-314`) · 대피 실행(`ORD-48` → `WLD-137`)** |
+| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `ORD-37` 옵션 인자 · `ORD-48` 대피 실행 · `ORD-49` 소집 대피 연동을 월드(`WLD-134`·`137`)에서 실행 / **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동) · W2-2 개정(2026-12-03): 개인 정책 소유 `NDS`, 절식 값 `ration`·`RATION_OVERRIDE_POLICY`(`ORD-51`) · `PR-W3-2A` `1A` 개정(2026-12-08): 사물함 2×4 회전(`ORD-36`) · `skipGearSwap` 계약(`ORD-37`) · 소집 대피 동시 발령(`ORD-49`, `OQ-314`) · 대피 실행(`ORD-48` → `WLD-137`)** |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-6 (사령관 프로토콜), 2-5 (일과표·작업 순서), 3-4 조각 ⑤ (배급 정책), 3-5 (전투 사물함 환복), 4-2-1 (정문), 4-2-6 (진형 스탬프), 5-2 · 5-8 (패널·개별 징집 토글) |
 | 코드 | `src/sim/orders/` (`types.ts` 계약, `state.ts`·`emergencyWork.ts`·`powerSaving.ts`·`battleFormation.ts`·`shelter.ts`·`rationOverride.ts` 구현, `orders.test.ts` 53개), 설정 `src/data/ordersConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012)(2026-12-01 개정), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(W2-3 `AI-01`) / `PR-W3-2A` 반영: [`OQ-312`](OPEN_QUESTIONS.md#oq-312)(환자 = 행동불능), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) / 잔여: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(정착민별 일과와의 연동, 3주차) |
@@ -117,7 +117,7 @@
   - 출처: `GDD §2-6`, `§3-5`, `OQ-012`(2026-11-30 확정, 2026-12-01 개정), 디렉터 `PR-W3-2A` 지시(2×4 회전) · 상태: 구현 (`needsGearSwap = hasCombatLocker && hasCombatOutfit`, `repositionDeployedColonist`가 환복 캔슬). 월드 실행(사물함 경유 이동 · 환복 소요)은 `WLD-134`
 - **`ORD-37` 긴급 소집 (환복 생략 — 공식 복원)** — 평시·전시 모두 `[전투 준비 시트]`를 경유하도록 통일되면서(`UX-08`), 시트 하단에 `[긴급 소집(환복 생략)]` 버튼을 복원한다. 긴급 소집 선택 시(`skipGearSwap = true`) 전투 사물함 경유 환복을 생략(`needsGearSwap = false`)하고 즉시 지정 위치로 배치한다.
   - **계약 (`PR-W3-2A`):** `musterBattleFormation(state, colonists, gear, options?)` — `options: MusterOptions = { skipGearSwap?: boolean }`(생략·`false` = 기존 동작, 하위 호환). `skipGearSwap = true`면 모든 배치의 `needsGearSwap = false`. 이미 활성이면 불변(`ORD-33` — 옵션 무시). 월드 Command `musterBattleFormation { skipGearSwap, evacuateNonCombatants }`(`WLD-134`).
-  - 출처: `GDD §2-6`, `OQ-012`(2026-12-01 공식 복원), `UX-08`, 디렉터 `PR-W3-2A` 지시 · 상태: 계약 (`1B` RED — `battleFormation.ts` 옵션 인자)
+  - 출처: `GDD §2-6`, `OQ-012`(2026-12-01 공식 복원), `UX-08`, 디렉터 `PR-W3-2A` 지시 · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `battleFormation.ts` 옵션 인자)
 - **`ORD-38` 개별 징집/해제 토글** — 정착민 선택 시트에 `[개별 징집 / 해제]` 토글 1개를 둔다. 징집 상태는 정착민별 **단일 플래그**로 통합한다(`전투 대형 소집` = 배정 비환자 전원 ON, `개별 토글` = 1명 ON/OFF, `소집 해제` = 전원 OFF).
   - 출처: `GDD §2-6`, `§5-2`, `OQ-012`(2026-11-30 확정) · 상태: 구현 `setColonistDrafted` (명시 설정형 ON/OFF, 해제 시 배치에서도 제거, 소집 비활성이어도 동작)
 - **`ORD-39` 정문 연동 (상위 계층 위임)** — `sim/orders`는 정문·맵을 모른 채 유지한다(`ARCH-02`). 폐쇄 기지 정문 미지정 시 소집 차단·안내 및 소집 시 외곽 문 봉쇄는 상위 월드/전투 계층이 소집 Command 처리 전에 수행한다. 진형 스탬프는 `assignFormationSlot`으로 프리셋을 채워 주는 생성기로 구현한다.
@@ -142,9 +142,9 @@
 - **`ORD-47` 활성·해제** — 활성화 시 `auto`면 구역을 다시 계산하고 `manual`이면 유지한다. 해제 시 구역과 모드는 유지한다. 이미 활성인데 활성화하거나 비활성인데 해제하면 불변.
   - 출처: `해석(PR #2)` · 상태: 구현 `activateShelter`, `deactivateShelter`
 - **`ORD-48` 활동 반경 제한의 실행** — 대피령 활성 중 정착민의 활동 반경을 안전 구역 내부로 제한한다. 이미 구역 밖에 있는 정착민·구역 밖 작업의 처리는 `AI` 소관. **`OQ-314` 결정:** **징집자는 제한에서 제외**한다. 그 외 정착민은 구역 밖 작업을 후보에서 빼고(진행 중이면 취소·예약 해제), 구역 밖에 있으면 가장 가까운(경로 길이, 동률 row-major) 안전 구역 타일로 이동한다. 안전 구역이 비어 있으면 제한 없음. 실행은 월드(`WLD-137`).
-  - 출처: `GDD §2-6`, `OQ-314`(2026-12-06) · 상태: orders 범위 밖 — 월드 실행 계약 (`1B` RED)
+  - 출처: `GDD §2-6`, `OQ-314`(2026-12-06) · 상태: orders 범위 밖 — ✅ 월드 실행 구현 (`PR-W3-2A` 2단계, `WLD-137`)
 - **`ORD-49` 소집 시 대피 동시 발령 (`PR-W3-2A`)** — `[전투 준비 시트]`의 소집(`ORD-36` 기본 · `ORD-37` 긴급 모두)에 **'대피 동시 발령' 토글(기본 ON)**을 둔다. ON으로 소집하면 같은 Command 안에서 대피령을 활성화한다(`ORD-47`). **연동 표시:** 소집이 **비활성이던 대피령을 켰을 때만** 월드 플래그 `shelterLinkedToMuster = true`. 이후 소집 해제(`ORD-34`) 시 플래그가 `true`면 대피령도 해제하고 플래그를 `false`로 돌린다. 대피령이 이미 켜져 있었거나 사용자가 대피령을 직접 켜고 끄면(활성·해제 Command) 플래그는 `false` — 소집 해제가 사용자가 켠 대피령을 끄지 않는다. 소집이 이미 활성이면(`ORD-33`) 대피 옵션도 무시한다.
-  - 출처: `OQ-314`(2026-12-06 — 소집에 '대피 동시 발령' 기본 ON), `해석(PR-W3-2A 1A)`(연동 플래그 · 해제 연동 범위 · 수동 조작 시 연동 끊김) · 상태: 계약 (`1B` RED — 월드 `WLD-134`, `orders` 순수 함수는 불변)
+  - 출처: `OQ-314`(2026-12-06 — 소집에 '대피 동시 발령' 기본 ON), `해석(PR-W3-2A 1A)`(연동 플래그 · 해제 연동 범위 · 수동 조작 시 연동 끊김) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — 월드 `WLD-134`, `orders` 순수 함수는 불변)
 
 #### 배급령 오버라이드 (식량)
 
@@ -293,9 +293,9 @@ row-major 인덱스 = y × width + x
 | `ORD-50`, `ORD-51`, `ORD-52` | `5. ration override (food)` › `read-time override: feast / survival win over every personal policy; none returns the personal one` | ✅ |
 | `ORD-52` | `5. ration override (food)` › `releasing returns everyone to their untouched personal policy at once` | ✅ |
 | `ARCH-03` | `5. ration override (food)` › `does not mutate inputs` | ✅ |
-| `ORD-37` | `3. battle formation muster (combat)` › `emergency muster (skipGearSwap) deploys without a gear swap even with a locker and an outfit (ORD-37, PR-W3-2A)` | `1B` RED |
-| `ORD-37`, `ORD-33` | `3. battle formation muster (combat)` › `muster options default to the gear swap and are ignored while already active (PR-W3-2A)` | `1B` RED |
-| `ORD-48`, `ORD-49` | `src/sim/world/combatWorld.test.ts` › 소집 대피 동시 발령 · 연동 해제 · 징집자 제외 · 구역 밖 이동 | `1B` RED |
+| `ORD-37` | `3. battle formation muster (combat)` › `emergency muster (skipGearSwap) deploys without a gear swap even with a locker and an outfit (ORD-37, PR-W3-2A)` | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `ORD-37`, `ORD-33` | `3. battle formation muster (combat)` › `muster options default to the gear swap and are ignored while already active (PR-W3-2A)` | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `ORD-48`, `ORD-49` | `src/sim/world/combatWorld.test.ts` › 소집 대피 동시 발령 · 연동 해제 · 징집자 제외 · 구역 밖 이동 | ✅ GREEN (`PR-W3-2A` 2단계) |
 | `ORD-22`, `ORD-39` | — (실행·연동은 `AI`·상위 계층 통합 테스트 대상) | ❌ 미커버 |
 
 ## 10. 잔여 미결 사항 (타 도메인 연동)

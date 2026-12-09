@@ -1,7 +1,7 @@
 /**
  * PR-W3-2A layer-2 combat arena bench (docs/BALANCE_BENCH.md §4-1 BNC-20~24).
  *
- * Arena builder over createWorld + composeWaveKinds, the KPI aggregate and the markdown report. Pure and
+ * Arena builder over the createWorld start map + composeWaveKinds, the KPI aggregate and the markdown report. Pure and
  * deterministic: the clock only enters through the injected `now` (ARCH-01 / ARCH-14).
  */
 import { buildCombatGrid, runCombatArena, summarizeCombatArenaRun } from '../combat';
@@ -14,10 +14,10 @@ import type {
   TargetPolicy,
   WaveMember,
 } from '../combat/types';
-import { completeBlueprint, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
+import { completeBlueprint, computeRooms, generateMap, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
 import type { MapState, StructureKind, TileIndex } from '../map';
+import { createRngStreams } from '../rng';
 import { composeWaveKinds } from '../storyteller';
-import { createWorld } from '../world';
 import type { SimConfig } from '../world/types';
 import type {
   CombatBenchArena,
@@ -128,13 +128,22 @@ function buildPulsePlan(
   return plan;
 }
 
+/**
+ * The map of createWorld(seed, config) without the colonists / nav / power grid: the same mapGen stream, the same
+ * computeRooms pass and clean dirty flags (WLD-20 assembleStartWorld — spawning colonists never touches the map).
+ */
+function startMap(seed: number, config: SimConfig): MapState {
+  const generated = generateMap(createRngStreams(seed).mapGen, config.map).map;
+  return { ...generated, ...computeRooms(generated, config.map, config.build), dirtyFlags: { nav: false, room: false, power: false } };
+}
+
 export function buildCombatBenchArena(
   seed: number,
   variant: CombatBenchVariant,
   config: SimConfig,
   bench: CombatBenchConfig,
 ): CombatBenchArena {
-  const fresh = createWorld(seed, config).map;
+  const fresh = startMap(seed, config);
   const canyon = fresh.canyon;
   if (canyon === null) throw new Error('buildCombatBenchArena: the world map has no canyon');
   const a = bench.arena;

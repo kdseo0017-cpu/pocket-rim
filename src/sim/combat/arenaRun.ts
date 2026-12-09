@@ -105,13 +105,42 @@ function applyDebris(grid: CombatGrid, tiles: readonly TileIndex[], config: Comb
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * Run-local flow-field memo (never module state — ARCH-03). Both fields depend only on the grid (replaced by a new
+ * object on every contact breach, never mutated), `breachRequired` and the run's fixed goal / exit tiles.
+ */
+interface ArenaFlowCache {
+  readonly grid: CombatGrid;
+  readonly breachRequired: boolean;
+  readonly approachField: FlowField;
+  readonly exitField: FlowField;
+}
+
+interface ArenaStepResult {
+  readonly state: CombatArenaRunState;
+  readonly timeline: readonly CombatArenaTimelineEntry[];
+  readonly flowCache: ArenaFlowCache | null;
+}
+
 /** CMB-72 one tick (pulse → grid → FSM → shots → smoke → bleed → morale → end). Unchanged once outcome is set. */
 export function stepCombatArena(
   state: CombatArenaRunState,
   options: CombatArenaRunOptions,
   deps: CombatArenaDeps,
 ): { readonly state: CombatArenaRunState; readonly timeline: readonly CombatArenaTimelineEntry[] } {
-  if (state.outcome !== null) return { state, timeline: [] };
+  const step = stepCombatArenaInternal(state, options, deps, null);
+  return { state: step.state, timeline: step.timeline };
+}
+
+/** stepCombatArena body; `flowCache` (valid for the same options) is reused while grid and breachRequired match. */
+function stepCombatArenaInternal(
+  state: CombatArenaRunState,
+  options: CombatArenaRunOptions,
+  deps: CombatArenaDeps,
+  flowCache: ArenaFlowCache | null,
+): ArenaStepResult {
+  if (state.outcome !== null) return { state, timeline: [], flowCache };
+  let nextFlowCache = flowCache;
 
   const config = deps.config;
   const world = state.world;
@@ -197,9 +226,17 @@ export function stepCombatArena(
   });
 
   if (liveEnemies.length > 0) {
-    const approachMask: ArrayLike<boolean | number> = breachRequired ? breachMask(grid) : grid.passable;
-    const approachField: FlowField = computeFlowField(toPathGrid(grid, approachMask), options.goalTiles);
-    const exitField: FlowField = computeFlowField(toPathGrid(grid, grid.passable), options.exitTiles);
+    if (nextFlowCache === null || nextFlowCache.grid !== grid || nextFlowCache.breachRequired !== breachRequired) {
+      const approachMask: ArrayLike<boolean | number> = breachRequired ? breachMask(grid) : grid.passable;
+      nextFlowCache = {
+        grid,
+        breachRequired,
+        approachField: computeFlowField(toPathGrid(grid, approachMask), options.goalTiles),
+        exitField: computeFlowField(toPathGrid(grid, grid.passable), options.exitTiles),
+      };
+    }
+    const approachField: FlowField = nextFlowCache.approachField;
+    const exitField: FlowField = nextFlowCache.exitField;
     const exitSet = new Set<TileIndex>(options.exitTiles);
 
     const hostileTiles = (): TileIndex[] => {
@@ -484,6 +521,7 @@ export function stepCombatArena(
   return {
     state: { world: nextWorld, runtime, breachRequired, mopUpTriggered, outcome },
     timeline,
+    flowCache: nextFlowCache,
   };
 }
 
@@ -495,9 +533,11 @@ export function runCombatArena(
 ): CombatArenaRun {
   let state = createCombatArenaRunState(createCombatArenaWorld(setup, deps), options, deps);
   const timeline: CombatArenaTimelineEntry[] = [];
+  let flowCache: ArenaFlowCache | null = null;
   while (state.outcome === null) {
-    const step = stepCombatArena(state, options, deps);
+    const step = stepCombatArenaInternal(state, options, deps, flowCache);
     state = step.state;
+    flowCache = step.flowCache;
     timeline.push(...step.timeline);
   }
   return { final: state, timeline, outcome: state.outcome, ticks: state.world.tick };

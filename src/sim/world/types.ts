@@ -21,3 +21,4 @@ export * from './types/state';
 export * from './types/save';
 export * from './types/api';
 export * from './types/start';
+export * from './types/preset';

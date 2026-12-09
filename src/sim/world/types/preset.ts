@@ -1,0 +1,71 @@
+import type { EnemyKindId } from '../../combat/types';
+import type { ItemKindId } from '../../items/types';
+import type { BuildingKindId, ResourceId } from '../../map/types';
+import type { ResearchNodeId } from '../../research/types';
+import type { CombatOutfit } from './entities';
+
+// ---------------------------------------------------------------------------
+// PR-W3-3A WLD-140 "습격 직전 완성 기지" playtest preset (docs/spec/world.md WLD-140)
+// ---------------------------------------------------------------------------
+
+/** A tile offset (dx, dy) from an anchor tile (the shelter hatch or the canyon mouth). */
+export interface PresetOffset {
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/** One completed building of the preset: anchor = hatch + (dx, dy), MAP-51 rotation 0..3. */
+export interface PresetBuildingSpec extends PresetOffset {
+  readonly kind: BuildingKindId;
+  readonly rotation: number;
+}
+
+/**
+ * WLD-140 preset settings (values: src/data/raidPresetConfig.ts). Every number is a playtest-scene value, never a
+ * simulation balance value — the preset only ASSEMBLES a legal Save v11 WorldState and never changes a rule.
+ */
+export interface RaidPresetConfig {
+  /** [F 1] world seed (the seed-1 canyon map, MAP-18 / MAP-19). */
+  readonly seed: number;
+  /** [F 4] colonists drawn by the WLD-20 / AI-31 pipeline (createWorld with this colonistCount). */
+  readonly colonistCount: number;
+  /** [F 5] calendar day of the preset tick (WLD-16). */
+  readonly day: number;
+  /** [T 9] clock hour of the preset tick (WLD-16). */
+  readonly hour: number;
+  /** [T 40] real seconds at 1x until the wave arrives (director: 30~45 s). */
+  readonly arrivalRealSeconds: number;
+  /** [T 30] real seconds at 1x before arrival of the shelter detector warning (STY-20 range 30~60 s). */
+  readonly detectorLeadRealSeconds: number;
+  /** [F] wave in spawn order (director: 5~6 regular raiders incl. one commander). */
+  readonly enemyKinds: readonly EnemyKindId[];
+  /** [F] completed research in completion order (the director's five nodes + their prerequisites + the placed kinds'). */
+  readonly research: readonly ResearchNodeId[];
+  /** [T 105] 🔋 stored in each battery (2 × 105 = 210, director 200~220). */
+  readonly batteryStored: number;
+  /** [T] shelter storage (materials + food + emergency smoke). Missing materials = 0. */
+  readonly storage: Readonly<Partial<Record<ResourceId | ItemKindId, number>>>;
+  /** [F] every colonist's combat outfit (carbine + light armour / helmet, WLD-134 — swapped at the locker on muster). */
+  readonly outfit: CombatOutfit;
+  readonly base: {
+    /** Interior rectangle (inclusive) from the hatch; the wall ring is one tile outside it. Floor + roof inside. */
+    readonly interior: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+    /** Door tiles on the wall ring (from the hatch). */
+    readonly doors: readonly PresetOffset[];
+    /** Completed buildings (inside and outside the room). */
+    readonly buildings: readonly PresetBuildingSpec[];
+    /** Colonist start tiles (from the hatch), in colonistIds order. */
+    readonly colonistTiles: readonly PresetOffset[];
+  };
+  /** Defence line from the canyon mouth `map.canyon.mouthTile` (MAP-19). */
+  readonly defense: {
+    readonly sandbags: readonly PresetOffset[];
+    readonly barricades: readonly PresetOffset[];
+    readonly firingPlatforms: readonly PresetOffset[];
+    /** ORD-30 formation slot per colonist (colonistIds order). */
+    readonly formationSlots: readonly PresetOffset[];
+  };
+}
+
+/** WLD-140 why the preset cannot be assembled (a map without canyon meta, or a blocked tile). */
+export type RaidPresetError = 'noCanyon' | 'blockedTile' | 'buildingRejected';

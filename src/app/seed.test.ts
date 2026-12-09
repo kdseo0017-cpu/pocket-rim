@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as seedModule from './seed';
 import { SIM_CONFIG } from '../data/worldConfig';
-import { initialSeed, raidsOffFromQuery, randomSeed, seedFromQuery, sessionSimConfig } from './seed';
+import { appEntry, initialSeed, raidPresetFromQuery, raidsOffFromQuery, randomSeed, seedFromQuery, sessionSimConfig } from './seed';
+import { RAID_PRESET_CONFIG } from '../data/raidPresetConfig';
 import type { AppEntryApi } from './types';
 
 /** W2-6 phase-1 contract: setupFromQuery / appEntry are implemented in src/app/seed.ts in phase 2. */
@@ -134,5 +135,32 @@ describe('PR-W3-2A session raids flag', () => {
     expect({ ...off.storyteller, raids: SIM_CONFIG.storyteller.raids }).toEqual(SIM_CONFIG.storyteller);
     expect(JSON.stringify(SIM_CONFIG.storyteller)).toBe(before);
     expect(SIM_CONFIG.storyteller.raids.enabled).toBe(true);
+  });
+});
+
+/** PR-W3-3A playtest entry: `preset=raid` opens the WLD-140 raid preset; plain entries are unchanged. */
+describe('PR-W3-3A ?preset=raid entry', () => {
+  it('raidPresetFromQuery is true only for preset=raid', () => {
+    for (const search of ['?preset=raid', 'preset=raid', '?seed=1&preset=raid', '?preset=raid&setup=1']) {
+      expect(raidPresetFromQuery(search), search).toBe(true);
+    }
+    for (const search of ['', '?seed=1', '?preset=', '?preset=Raid', '?preset=raids', '?Preset=raid']) {
+      expect(raidPresetFromQuery(search), search).toBe(false);
+    }
+  });
+
+  it('appEntry: preset=raid wins (seed / setup ignored, random never called); the audit entries keep their result', () => {
+    let draws = 0;
+    const random = (): number => {
+      draws += 1;
+      return 0.5;
+    };
+    for (const search of ['?preset=raid', '?seed=9&preset=raid', '?preset=raid&setup=1', '?preset=raid&raids=0']) {
+      expect(appEntry(search, random), search).toEqual({ kind: 'raid', seed: RAID_PRESET_CONFIG.seed });
+    }
+    expect(draws).toBe(0);
+    expect(appEntry('?seed=1&raids=0', random)).toEqual({ kind: 'field', seed: 1 });
+    expect(appEntry('?seed=1&setup=1', random)).toEqual({ kind: 'setup', seed: 1 });
+    expect(draws).toBe(0);
   });
 });

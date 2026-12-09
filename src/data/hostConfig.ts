@@ -52,6 +52,21 @@ export interface HostConfig {
     /** Longest freeze (ms) one request can ask for; longer requests are clamped. */
     readonly maxMs: number;
   };
+  /**
+   * PR-W3-3A Android haptics (src/platform WebHapticAdapter, `navigator.vibrate` where it exists — iOS Safari has none):
+   * one vibration pattern (ms on / off / on ...) per HapticPatternId. [T] Claude proposal.
+   */
+  readonly haptics: {
+    readonly patternsMs: {
+      readonly tap: readonly number[];
+      readonly confirm: readonly number[];
+      readonly reject: readonly number[];
+      readonly impactLight: readonly number[];
+      readonly impactHeavy: readonly number[];
+      readonly success: readonly number[];
+      readonly warning: readonly number[];
+    };
+  };
   readonly debug: {
     /** Shows the developer page (debug tools) in the management hub (UX-13: dev / preview builds only). */
     readonly devTools: boolean;
@@ -82,6 +97,17 @@ export const HOST_CONFIG: HostConfig = {
   },
   hitStop: {
     maxMs: 150,
+  },
+  haptics: {
+    patternsMs: {
+      tap: [8],
+      confirm: [15],
+      reject: [30, 40, 30],
+      impactLight: [12],
+      impactHeavy: [40],
+      success: [20, 60, 20],
+      warning: [60, 80, 60],
+    },
   },
   debug: {
     devTools: true,

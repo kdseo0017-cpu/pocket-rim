@@ -130,7 +130,32 @@ export type IconId =
   | 'reroll'
   | 'unlock'
   /** PR-W3-0 (MAP-03 / OQ-316 ⑧) indestructible outer bedrock: catalog key for tile info / map legend (ARCH-17). */
-  | 'bedrock';
+  | 'bedrock'
+  /**
+   * PR-W3-3A combat HUD: raid banner (siren / raider / commander alive · down), [기지 지원] and its two pulses, the
+   * shared ammo toggle, the colonist draft toggle.
+   */
+  | 'raid'
+  | 'enemy'
+  | 'commander'
+  | 'commanderDown'
+  | 'support'
+  | 'weakPulse'
+  | 'strongPulse'
+  | 'ammo'
+  | 'draft';
+/** PR-W3-3A combat HUD icon ids (catalog completeness, ARCH-17). */
+export const COMBAT_ICON_IDS: readonly IconId[] = [
+  'raid',
+  'enemy',
+  'commander',
+  'commanderDown',
+  'support',
+  'weakPulse',
+  'strongPulse',
+  'ammo',
+  'draft',
+];
 
 /**
  * One SVG icon: path data for a 24x24 viewBox. Rendered as

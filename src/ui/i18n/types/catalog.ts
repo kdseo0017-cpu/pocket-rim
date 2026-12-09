@@ -27,6 +27,8 @@ import type {
 } from '../../../sim/map/types';
 import type { CommandRejectReason, LifeState, SimEventKind, WorldBuildingRejectReason } from '../../../sim/world/types';
 import type { SaveErrorKey } from '../../../save/types';
+import type { AmmoKindId, BaseSupportKind } from '../../../sim/combat/types';
+import type { HeroAction } from '../../types/combat';
 import type {
   BuildingHeaderStatus,
   ColonistsPageId,
@@ -45,6 +47,8 @@ import type {
   AlertTextKey,
   AppTextKey,
   BannerButtonId,
+  CombatButtonId,
+  CombatTextKey,
   DebugTextKey,
   LabelTip,
   RosterBadgeTextKey,
@@ -173,6 +177,17 @@ export interface Catalog {
   };
   /** W2-5 WLD-119 death causes (HLT-17 / HLT-21 / HLT-28) shown by the emergency banner. */
   readonly deathCauses: Readonly<Record<DeathCause, string>>;
+  /**
+   * PR-W3-3A minimal combat HUD: icon buttons, the UX-08 hero labels (전투준비 / 소집해제, OQ-118), pulse / ammo names
+   * and the popup / banner texts.
+   */
+  readonly combat: {
+    readonly buttons: Readonly<Record<CombatButtonId, LabelTip>>;
+    readonly hero: Readonly<Record<HeroAction, LabelTip>>;
+    readonly pulses: Readonly<Record<BaseSupportKind, LabelTip>>;
+    readonly ammo: Readonly<Record<AmmoKindId, LabelTip>>;
+    readonly texts: Readonly<Record<CombatTextKey, string>>;
+  };
   /** W2-6 AI-37 start screen [해치 개방] (colonist reroll). */
   readonly startSetup: {
     readonly buttons: Readonly<Record<StartSetupButtonId, LabelTip>>;

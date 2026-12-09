@@ -38,3 +38,5 @@
 .start-card-lock { background: transparent; }
 .start-card-lock[aria-pressed='true'] { background: rgba(242, 201, 76, 0.25); color: #f2c94c; }
 .start-setup-primary { padding: 0 22px; background: #f2c94c; color: #1a1d10; }
+/* PR-W3-3A [전투 테스트 바로 시작]: the raid preset playtest entry. */
+.start-setup-quick { padding: 0 12px; font-size: 13px; background: rgba(235, 87, 87, 0.24); color: #ffd9d9; }

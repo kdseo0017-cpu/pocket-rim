@@ -10,7 +10,9 @@
  */
 export type AppEntry =
   | { readonly kind: 'setup'; readonly seed: number }
-  | { readonly kind: 'field'; readonly seed: number };
+  | { readonly kind: 'field'; readonly seed: number }
+  /** PR-W3-3A `?preset=raid`: the WLD-140 raid-imminent complete base (seed = the preset's own seed). */
+  | { readonly kind: 'raid'; readonly seed: number };
 
 export interface AppEntryApi {
   /** AI-36 the `setup` parameter of a location.search string is exactly `'1'` (`0`, empty, `true`, missing -> false). */

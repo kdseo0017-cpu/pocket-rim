@@ -15,6 +15,8 @@ export interface StartSetupProps {
   readonly onLock: (index: number) => void;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
+  /** PR-W3-3A [전투 테스트 바로 시작]: the raid-imminent complete base preset (WLD-140). */
+  readonly onQuickRaid?: () => void;
 }
 
 function StartCard(props: {
@@ -135,6 +137,18 @@ export function StartSetup(props: StartSetupProps): React.JSX.Element {
               onClick={props.onCancel}
             >
               <Icon id="close" size={22} />
+            </button>
+          ) : null}
+          {props.onQuickRaid !== undefined ? (
+            <button
+              type="button"
+              className="start-setup-button start-setup-quick"
+              data-setup-action="quickRaid"
+              title={KO.combat.texts.quickStartTip}
+              onClick={props.onQuickRaid}
+            >
+              <Icon id="raid" size={18} />
+              <span>{KO.combat.texts.quickStart}</span>
             </button>
           ) : null}
           <span className="start-setup-spacer" />

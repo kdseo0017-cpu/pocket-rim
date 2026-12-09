@@ -441,6 +441,43 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M2 20L5 10L10 5L15 6L20 11L22 20Z', 'M5 15L10 13L15 14L20 13', 'M8 18L13 17L18 18'],
     filled: false,
   },
+  // PR-W3-3A combat HUD.
+  raid: {
+    paths: ['M6 18V12a6 6 0 0 1 12 0V18Z', 'M4 21H20', 'M12 2V4', 'M4.2 5.2L5.6 6.6', 'M19.8 5.2L18.4 6.6'],
+    filled: false,
+  },
+  enemy: {
+    paths: ['M4 13a8 7 0 0 1 16 0V15H4Z', 'M7 15V19H17V15', 'M8.5 11.5H10.5', 'M13.5 11.5H15.5'],
+    filled: false,
+  },
+  commander: {
+    paths: ['M12 3L14.6 8.6L20.5 9.3L16.1 13.3L17.3 19.2L12 16.2L6.7 19.2L7.9 13.3L3.5 9.3L9.4 8.6Z'],
+    filled: false,
+  },
+  commanderDown: {
+    paths: ['M12 3L14.6 8.6L20.5 9.3L16.1 13.3L17.3 19.2L12 16.2L6.7 19.2L7.9 13.3L3.5 9.3L9.4 8.6Z', 'M4 20L20 4'],
+    filled: false,
+  },
+  support: {
+    paths: ['M13 3L7 13H12L11 21L17 11H12Z', 'M4.5 7.5a9 9 0 0 0 0 9', 'M19.5 7.5a9 9 0 0 1 0 9'],
+    filled: false,
+  },
+  weakPulse: {
+    paths: ['M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0Z', 'M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0Z'],
+    filled: false,
+  },
+  strongPulse: {
+    paths: ['M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0Z', 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z', 'M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0Z'],
+    filled: false,
+  },
+  ammo: {
+    paths: ['M9 21V10C9 6.5 10.3 4 12 2.5C13.7 4 15 6.5 15 10V21Z', 'M9 17H15'],
+    filled: false,
+  },
+  draft: {
+    paths: ['M6 9L12 5L18 9', 'M6 14L12 10L18 14', 'M6 19L12 15L18 19'],
+    filled: false,
+  },
 };
 
 /** W2-5 P1a-02 cause chip icons (UX-05: icon + count + 3 colours, no text). */

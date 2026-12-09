@@ -17,6 +17,8 @@ export function DeveloperPanel(props: {
   readonly onNewMap: (seed: number) => void;
   readonly onRandomMap: () => void;
   readonly onCommand: (c: SimCommand) => void;
+  /** PR-W3-3A [전투 테스트 바로 시작]: replace the world with the raid preset (WLD-140). */
+  readonly onQuickRaid?: () => void;
 }): React.JSX.Element {
   const [seed, setSeed] = useState(props.world.seed);
   const [colonist, setColonist] = useState<string>(props.world.colonistIds[0] ?? '');
@@ -68,6 +70,17 @@ export function DeveloperPanel(props: {
         <button type="button" className="sheet-button" onClick={() => props.onRandomMap()}>
           {KO.debug.randomMap}
         </button>
+        {props.onQuickRaid !== undefined ? (
+          <button
+            type="button"
+            className="sheet-button"
+            data-dev-action="quickRaid"
+            title={KO.combat.texts.quickStartTip}
+            onClick={props.onQuickRaid}
+          >
+            {KO.combat.texts.quickStart}
+          </button>
+        ) : null}
       </section>
       <section className="sheet-section">
         <h2 className="sheet-section-title">{KO.debug.timeSkip}</h2>

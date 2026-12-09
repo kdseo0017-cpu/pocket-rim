@@ -54,6 +54,9 @@ import type { IconId } from './types';
 import { START_LOCK_ICONS, TALENT_GLYPHS } from './icons';
 import { START_SETUP_BUTTON_IDS, START_SETUP_TEXT_KEYS } from './i18n/types';
 import { START_LOCK_STATES } from './types';
+import { COMBAT_ICON_IDS, HERO_ACTIONS } from './types';
+import { COMBAT_BUTTON_IDS, COMBAT_TEXT_KEYS } from './i18n/types';
+import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
 
 /** Every key the runtime can look up (unions spelled out so a missing entry fails here, not on screen). */
 const COMMAND_REJECT_REASONS = [
@@ -220,6 +223,7 @@ const ICON_IDS: readonly IconId[] = [
   'reroll',
   // PR-W3-0 MAP-03 / OQ-316 ⑧ outer bedrock
   'bedrock',
+  ...COMBAT_ICON_IDS,
   'unlock',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
@@ -591,5 +595,40 @@ describe('W2-6 catalog (AI-37 start setup [해치 개방], ARCH-17): complete, s
     for (const id of [...Object.values(START_LOCK_ICONS), 'reroll' as const]) expect(ICONS[id], id).toBeDefined();
     expect(Object.keys(TALENT_GLYPHS).sort()).toEqual([...SKILL_TALENTS].sort());
     expect(TALENT_GLYPHS).toEqual({ none: '', passion: '★', genius: '✨' });
+  });
+});
+
+describe('PR-W3-3A combat catalog (UX-08 hero / UX-12 / ARCH-17): complete, short labels', () => {
+  it('buttons / pulses / ammo: label + tip; texts cover every key', () => {
+    expectLabelTips(KO.combat.buttons, COMBAT_BUTTON_IDS, 5);
+    expectLabelTips(KO.combat.pulses, BASE_SUPPORT_KINDS);
+    expectLabelTips(KO.combat.ammo, AMMO_KIND_IDS);
+    expectLabelTips(KO.combat.hero, HERO_ACTIONS);
+    expectStrings(KO.combat.texts, COMBAT_TEXT_KEYS);
+  });
+
+  it('UX-08 / OQ-118 hero labels are exactly 전투준비 / 소집해제 (the one field text exception, <= 4 characters)', () => {
+    expect(KO.combat.hero.muster.label).toBe('전투준비');
+    expect(KO.combat.hero.dismiss.label).toBe('소집해제');
+    for (const id of HERO_ACTIONS) expect(chars(KO.combat.hero[id].label)).toBeLessThanOrEqual(MAX);
+  });
+
+  it('templates keep their placeholders; the director result line wording', () => {
+    const t = KO.combat.texts;
+    for (const key of ['{available}', '{stored}', '{capacity}']) expect(t.battery).toContain(key);
+    expect(t.reserve).toContain('{pct}');
+    expect(t.pulseCost).toContain('{cost}');
+    expect(t.coolingDown).toContain('{s}');
+    expect(t.aimHint).toContain('{pulse}');
+    for (const key of ['resultRepelled', 'resultRetreated', 'resultMoppedUp'] as const) {
+      for (const p of ['{killed}', '{injured}', '{spent}']) expect(t[key], key).toContain(p);
+    }
+    expect(t.resultWiped).toContain('{killed}');
+    expect(t.resultRepelled.startsWith('습격 격퇴!')).toBe(true);
+    expect(t.quickStart).toBe('전투 테스트 바로 시작');
+  });
+
+  it('every combat icon exists', () => {
+    for (const id of COMBAT_ICON_IDS) expect(ICONS[id].paths.length, id).toBeGreaterThan(0);
   });
 });

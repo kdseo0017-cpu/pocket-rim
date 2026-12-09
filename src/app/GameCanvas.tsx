@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import type * as React from 'react';
+import { JUICE_CONFIG } from '../data/juiceConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import type { ZoomPresetId } from '../data/viewConfig';
 import type { GameRuntime } from '../host/types';
 import {
   VISUALS_BY_LOD,
+  cameraShake,
   cancelGesture,
   centerOn,
   clampCamera,
@@ -20,6 +22,7 @@ import {
   pointerDown,
   pointerMove,
   pointerUp,
+  pruneJuice,
   renderFrame,
   screenToTilePos,
   setZoomPreset,
@@ -33,6 +36,7 @@ import type {
   DragMode,
   GestureEvent,
   GestureState,
+  JuiceState,
   MapSize,
   OverlayState,
   PointerButton,
@@ -71,6 +75,10 @@ export interface GameCanvasProps {
   readonly onUserPan: () => void;
   /** Called only when "the hatch centre is on screen" changes (and once initially). */
   readonly onHatchVisibility: (visible: boolean) => void;
+  /** PR-W3-3A combat juice (pruned here every frame; its trauma shakes the drawn camera only). */
+  readonly juiceRef?: React.MutableRefObject<JuiceState>;
+  /** PR-W3-3A formation slots / support aim, merged over overlayRef every frame. */
+  readonly combatOverlayRef?: React.MutableRefObject<Pick<OverlayState, 'formationSlots' | 'supportAim'>>;
 }
 
 function localPoint(target: HTMLCanvasElement, clientX: number, clientY: number): ScreenPoint {
@@ -268,6 +276,19 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
         propsRef.current.onHatchVisibility(visible);
       }
 
+      // PR-W3-3A combat juice: drop finished effects, then shake a copy of the camera for this draw only (the stored
+      // camera, taps and gestures never see the offset).
+      const juiceRef = propsRef.current.juiceRef;
+      let juice: JuiceState | null = null;
+      if (juiceRef !== undefined) {
+        juice = pruneJuice(juiceRef.current, timeMs, JUICE_CONFIG);
+        juiceRef.current = juice;
+      }
+      const shake = juice === null ? { dx: 0, dy: 0 } : cameraShake(juice, timeMs, JUICE_CONFIG);
+      const drawCamera =
+        shake.dx === 0 && shake.dy === 0 ? next : panByScreen(next, shake.dx, shake.dy, mapSize, viewport, VIEW_CONFIG);
+      const combatOverlay = propsRef.current.combatOverlayRef?.current;
+
       const lod = lodForZoom(next.zoom, VIEW_CONFIG);
       renderFrame(
         ctx,
@@ -275,11 +296,12 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
           prevWorld: frame.prevWorld,
           currWorld: frame.currWorld,
           alpha: frame.alpha,
-          projection: createTopDownProjection(next, viewport),
+          projection: createTopDownProjection(drawCamera, viewport),
           viewport,
           dpr: window.devicePixelRatio,
-          overlay: overlayRef.current,
+          overlay: combatOverlay === undefined ? overlayRef.current : { ...overlayRef.current, ...combatOverlay },
           timeMs,
+          juice,
         },
         VISUALS_BY_LOD[lod],
         VIEW_CONFIG,

@@ -57,12 +57,11 @@ export function clearFormationSlot(
   };
 }
 
-// PHASE-1 COMPILE STUB (PR-W3-2A 1B): `_options` (ORD-37 skipGearSwap) is accepted but not used yet — stage 2.
 export function musterBattleFormation(
   state: BattleFormationState,
   colonists: readonly MusterCandidate[],
   gear: MusterGear,
-  _options: MusterOptions = {},
+  options: MusterOptions = {},
 ): BattleFormationState {
   if (state.active) {
     return state;
@@ -85,7 +84,8 @@ export function musterBattleFormation(
     deployment.push({
       colonistId: candidate.id,
       tile: copyTile(tile),
-      needsGearSwap: gear.hasCombatLocker && candidate.hasCombatOutfit,
+      needsGearSwap:
+        options.skipGearSwap !== true && gear.hasCombatLocker && candidate.hasCombatOutfit,
     });
   }
 

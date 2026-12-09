@@ -1,28 +1,65 @@
 /**
  * CMB-05 combat grid derived from the map (PR-W3-2A). SSOT: docs/spec/combat.md.
  *
- * PHASE-1 COMPILE STUB (PR-W3-2A 1B): returns an all-empty grid of the map size (every tile impassable, no sight
- * block, no cover). Implemented in stage 2 (worker).
+ * Per tile the single occupying feature is picked (building-layer structure → completed building footprint → object)
+ * and its row is read from `config.grid` (ARCH-18 — no feature-kind branches). Pure: the map is never mutated.
  */
 
+import { getBuildingFootprint, isTilePassable, toTilePos } from '../map';
 import type { BuildConfig, MapConfig, MapState } from '../map/types';
-import type { CombatConfig, CombatGrid } from './types';
+import type { CombatConfig, CombatGrid, CombatTileTraits } from './types';
 
 export function buildCombatGrid(
   map: MapState,
-  _mapConfig: MapConfig,
-  _buildConfig: BuildConfig,
-  _config: CombatConfig,
+  mapConfig: MapConfig,
+  buildConfig: BuildConfig,
+  config: CombatConfig,
 ): CombatGrid {
   const size = map.width * map.height;
-  return {
-    width: map.width,
-    height: map.height,
-    passable: new Uint8Array(size),
-    blocksSight: new Uint8Array(size),
-    cover: new Float64Array(size),
-    standCover: new Float64Array(size),
-    standAccuracyBonus: new Float64Array(size),
-    breachable: new Uint8Array(size),
-  };
+  const passable = new Uint8Array(size);
+  const blocksSight = new Uint8Array(size);
+  const cover = new Float64Array(size);
+  const standCover = new Float64Array(size);
+  const standAccuracyBonus = new Float64Array(size);
+  const breachable = new Uint8Array(size);
+
+  // Completed buildings: footprint (position + rotation, MAP-51) → building kind, id ascending.
+  const buildingKindByTile = new Map<number, (typeof map.buildingsById)[number]['kind']>();
+  const buildings = Object.values(map.buildingsById).sort((a, b) => a.id - b.id);
+  for (const building of buildings) {
+    const footprint = getBuildingFootprint(
+      map,
+      building.kind,
+      toTilePos(map.width, building.anchorTile),
+      building.rotation,
+      buildConfig,
+    );
+    if (footprint === null) continue;
+    for (const tile of footprint) {
+      if (!buildingKindByTile.has(tile)) buildingKindByTile.set(tile, building.kind);
+    }
+  }
+
+  for (let i = 0; i < size; i++) {
+    passable[i] = isTilePassable(map, i, mapConfig, buildConfig) ? 1 : 0;
+
+    let row: CombatTileTraits | undefined;
+    const structure = map.structures.building[i] ?? null;
+    const buildingKind = buildingKindByTile.get(i);
+    const object = map.objects[i] ?? null;
+    if (structure !== null) row = config.grid.structures[structure];
+    else if (buildingKind !== undefined) row = config.grid.buildings[buildingKind];
+    else if (object !== null) row = config.grid.objects[object];
+    if (row === undefined) continue;
+
+    blocksSight[i] = row.blocksSight ? 1 : 0;
+    cover[i] = row.cover !== null ? config.cover[row.cover] : 0;
+    if (row.standPlatform) {
+      standCover[i] = config.cover.platform;
+      standAccuracyBonus[i] = config.cover.platformAccuracyBonus;
+    }
+    breachable[i] = row.breachable ? 1 : 0;
+  }
+
+  return { width: map.width, height: map.height, passable, blocksSight, cover, standCover, standAccuracyBonus, breachable };
 }

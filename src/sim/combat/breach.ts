@@ -126,6 +126,8 @@ export function planContactBreach(input: ContactBreachInput, config: CombatConfi
   const dy = ey - wy;
   if (Math.abs(dx) + Math.abs(dy) !== 1) return none;
   if (!Boolean(grid.breachable[contactTile])) return none;
+  // CMB-42 (PR-W3-2A): a passable breachable tile (sandbag) is walked over, never a contact target.
+  if (Boolean(grid.passable[contactTile])) return none;
   if (isBaitPillar(grid, contactTile)) return none;
 
   const half = (config.breach.detonationWidth - 1) / 2;

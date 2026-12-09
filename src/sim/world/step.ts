@@ -1,5 +1,5 @@
-import { advanceHealth, getBleedRatePerHour } from '../health';
-import type { HealthState } from '../health/types';
+import { advanceHealth, getBleedRatePerHour, recoverPartHp } from '../health';
+import type { HealthConfig, HealthState } from '../health/types';
 import { computeRooms } from '../map';
 import type { MapState } from '../map/types';
 import { toTilePos } from '../map';
@@ -14,6 +14,15 @@ import {
   runTemperatureHour,
 } from '../temp';
 import { runColonistActions } from './actions';
+import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
+import { withoutCombatNav } from './combatWorld';
+import {
+  advanceEnemyBleeding,
+  refreshCombatNav,
+  resolveCombatOutcomes,
+  runEnemyPhase,
+  runShotPhase,
+} from './combatStep';
 import { getGameTime } from './calendar';
 import { applyCommands } from './commands';
 import { buildNav, getColonistTile } from './create';
@@ -22,6 +31,7 @@ import { isHourlyDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import { advanceMoodWorldHour, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
 import { advanceNeedsWorld, getColonistNeedsEffects } from './needsWorld';
+import { isPatientOnBed, syncCarriedPatients } from './medicine';
 import { decaySkillsHour } from './skillsWorld';
 import { runFoodBucket } from './farmFood';
 import type {
@@ -40,6 +50,14 @@ interface SimulatedTick {
   readonly events: readonly SimEventDraft[];
 }
 
+/** HLT-27: a part with 0 < HP < max HP (the only case recoverPartHp changes). */
+function hasRecoverablePart(health: HealthState, config: HealthConfig): boolean {
+  for (const [part, hp] of Object.entries(health.partHp) as Array<[keyof HealthState['partHp'], number]>) {
+    if (hp > 0 && hp < config.parts[part].maxHp) return true;
+  }
+  return false;
+}
+
 /** WLD-60: bleed / recover per game tick; untouched health objects keep their reference. */
 function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
   const hours = 1 / config.world.ticksPerGameHour;
@@ -48,19 +66,22 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
   for (const colonistId of world.colonistIds) {
     const health = world.healthById[colonistId];
     if (health === undefined) continue;
-    if (getBleedRatePerHour(health, config.health) === 0 && health.bloodLoss === 0) continue;
+    const bleeding = getBleedRatePerHour(health, config.health) > 0 || health.bloodLoss > 0;
+    const recovering = hasRecoverablePart(health, config.health);
+    if (!bleeding && !recovering) continue;
 
     // HLT-15 / WLD-107: a bed sleeper recovers faster; the well-fed buff (NDS-30) multiplies the recovery.
+    // WLD-137: an incapacitated colonist lying on a bed is in bed too.
     const job = world.jobById[colonistId] ?? null;
-    const inBed = job !== null && job.kind === 'sleep' && job.stage === 'sleep' && job.bedId !== null;
+    const inBed =
+      (job !== null && job.kind === 'sleep' && job.stage === 'sleep' && job.bedId !== null) ||
+      isPatientOnBed(world, colonistId, config);
     const recoveryMultiplier =
       getColonistNeedsEffects(world, colonistId, config)?.bloodRecoveryMultiplier ?? 1;
-    const advanced = advanceHealth(
-      health,
-      hours,
-      { inBed, recoveryMultiplier },
-      config.health,
-    );
+    const env = { inBed, recoveryMultiplier };
+    let advanced = bleeding ? advanceHealth(health, hours, env, config.health) : health;
+    // HLT-27 (PR-W3-2A): part HP recovery right after the bleeding, same environment.
+    if (hasRecoverablePart(advanced, config.health)) advanced = recoverPartHp(advanced, hours, env, config.health);
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
 
@@ -175,7 +196,9 @@ function rebuildDerivedCaches(
   if (flags.nav) nav = buildNav(map, config);
   if (flags.power) powerGrid = computePowerGrid(map, config.build, config.power);
 
-  return { ...world, map, nav, powerGrid, climate };
+  // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
+  const rebuilt = { ...world, map, nav, powerGrid, climate };
+  return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }
 
 /** WLD-17 power bucket: one hourly balance on the current map / grid. */
@@ -290,8 +313,16 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   // Stage 2d (WLD-17 / WLD-112): hourly crops / berry regrowth / spoilage.
   if (isHourlyDue(tick, 'food', config.world)) result = runFoodBucket(result, config, tick, events);
 
-  // Stage 3 (WLD-41~43).
+  // Stage 2 (WLD-132 ②): the derived combat nav while a raid is active.
+  result = refreshCombatNav(result, config);
+
+  // Stage 3 (WLD-132 ③): enemy FSM, then colonist combat movement (gear swap / slot / evacuation).
+  const enemyPhase = runEnemyPhase(result, config, tick, events);
+  result = runColonistCombatMoves(enemyPhase.world, config);
+
+  // Stage 3 (WLD-41~43); WLD-137: an evacuating colonist never heads out of the safe zone.
   result = assignJobs(result, config);
+  result = enforceEvacuation(result, config, false);
 
   // Stage 4 (WLD-30~33, 45~50).
   for (const colonistId of result.colonistIds) {
@@ -300,15 +331,24 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
     if (!isColonistAble(result, colonistId, config)) continue;
     result = runColonistActions(result, colonistId, config, tick, events);
   }
+  // WLD-137: a carried patient follows the carrier.
+  result = syncCarriedPatients(result);
 
-  // Stage 4 (WLD-60): bleeding for every colonist.
+  // Stage 4 (WLD-132 ④): shots (CMB-18) and the smoke reflex before the bleeding.
+  result = runShotPhase(result, config, tick, events);
+
+  // Stage 4 (WLD-60): bleeding for every colonist, then every enemy (no part recovery).
   result = advanceBleeding(result, config);
+  result = advanceEnemyBleeding(result, config);
 
   // Stage 4 end (WLD-111): needs for every living colonist (the stage-5 HLT-28 check reads the severities).
   result = advanceNeedsWorld(result, config);
 
   // Stage 5 (WLD-61).
   result = refreshLifeStates(result, config, tick, events);
+
+  // Stage 5 (WLD-132 ⑤): enemy deaths / escapes, morale, raid end, storyteller (WLD-136), smoke expiry.
+  result = resolveCombatOutcomes(result, enemyPhase.escaped, config, tick, events);
 
   // Stage 5 (AI-34 / WLD-17): hourly skill decay on the needsMood bucket, then clear the worked-skill lists.
   if (isHourlyDue(tick, 'needsMood', config.world)) result = decaySkillsHour(result, config);

@@ -25,6 +25,8 @@ export const COMBAT_WORLD_CONFIG: CombatWorldConfig = {
   smokeSlotCapacity: 1,
   // MAP-58 the alarm radar (STY-21 radar warning source).
   alarmRadarKinds: ['alarmRadar'],
+  // ORD-36 the shared 2x4 combat locker (WLD-134 gear swap at its access tiles).
+  lockerKinds: ['combatLocker'],
   // WLD-134: wearable gear and its unlock node (research.md RES-05 upcoming keys: t2LightArms = carbine / hunting
   // rifle, t2BasicArmor = light body armour / helmet). smg (enemy-only) and emergencyStrike (CMB-24 fallback) are
   // not wearable.

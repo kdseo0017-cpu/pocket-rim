@@ -107,7 +107,8 @@ export function serializeWorld(world: WorldState): SaveFile {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     world: {
-      ...omit(world, ['nav', 'powerGrid']),
+      // WLD-80 / WLD-130: derived caches are never saved (combatNav is rebuilt during a raid).
+      ...omit(world, ['nav', 'powerGrid', 'combatNav']),
       map: {
         ...omit(world.map, [
           'roomIdByTile',

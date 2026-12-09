@@ -187,6 +187,11 @@ export interface CombatWorldConfig {
   /** STY-21 / MAP-58 building kinds that give the radar warning while operating (ARCH-18). */
   readonly alarmRadarKinds: readonly BuildingKindId[];
   /**
+   * WLD-134 / ORD-36 shared combat locker kinds (ARCH-18): a completed one means hasCombatLocker, and its MAP-54 access
+   * tiles are where a colonist changes outfit (PR-W3-2A stage 3 — the contract named the locker in prose only).
+   */
+  readonly lockerKinds: readonly BuildingKindId[];
+  /**
    * WLD-134 outfit research: an equippable weapon / armour maps to the node that unlocks it (null = tier 0). A kind
    * missing here cannot be worn by colonists (setCombatOutfit -> invalidOutfit).
    */

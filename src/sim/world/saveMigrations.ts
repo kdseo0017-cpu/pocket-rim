@@ -14,6 +14,7 @@ import {
   isUint32,
   omit,
 } from './saveCodec';
+import { validateCombatWorldSave } from './saveValidateCombat';
 import type { SaveFile, SavedWorld, SimEventKind } from './types';
 import { CURRENT_SCHEMA_VERSION, EVENT_LOG_EXCLUDED_KINDS, SKILL_IDS } from './types';
 
@@ -459,8 +460,7 @@ const PRE_V11_ALL_CATEGORIES = ['material', 'rawFood', 'cookedMeal', 'preservedF
  * WLD-96 v10 -> v11 (PR-W3-2A): default fill only — ② the combat world fields (STY-01 / ORD defaults, an empty combat
  * block with one default ColonistCombatState per saved colonist), ③ storage.textile 0 (the shelter kit is not granted
  * retroactively), ④ 'equipment' appended to stockpiles that allowed all four pre-v11 categories. Nothing else changes.
- * PHASE-1 STUB NOTE (PR-W3-2A 1B): written with the contract so the existing v1~v10 chain tests keep loading; the
- * post-chain checks (WLD-96 체인 이후 검사) are stage 2.
+ * The post-chain checks (WLD-96 체인 이후 검사) run for every save in normalizeSavedWorld (saveValidateCombat.ts).
  */
 function migrateV10ToV11(raw: Record<string, unknown>): Record<string, unknown> {
   const world = raw.world;
@@ -566,7 +566,7 @@ function validateMapLayoutMeta(map: Record<string, unknown>): void {
   }
 }
 
-/** WLD-82/84/95. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables / map layout meta and fill missing streams. */
+/** WLD-82/84/95/96. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables / map layout meta / combat-world fields and fill missing streams. */
 function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const map = world.map;
   if (!isPlainObject(map)) throw new Error('invalidSave');
@@ -592,6 +592,9 @@ function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
     throw new Error('invalidSave');
   }
   if (!isPlainObject(world.moodById)) throw new Error('invalidSave');
+
+  // WLD-96 (PR-W3-2A): the combat-world fields (also validated for saves already at v11).
+  validateCombatWorldSave(world, map);
 
   return { ...world, rng: normalizedRng } as unknown as SavedWorld;
 }

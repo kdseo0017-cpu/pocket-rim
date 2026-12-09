@@ -413,10 +413,15 @@ describe('WLD-30~33/52 movement', () => {
 describe('WLD-60 bleeding', () => {
   it('WLD-60 untended torso wound bleeds weight x lost HP per game hour (375 ticks)', () => {
     const part: BodyPartId = 'torso';
-    let w = step(W0, [{ type: 'debugDamageColonist', colonistId: 'c1', part, amount: 10 }]).world;
+    // PR-W3-2A WLD-137: nobody tends the wound here (doctor work off) — the untended bleeding is under test.
+    const noDoctors = withPriorities(W0, { doctor: 0 });
+    let w = step(noDoctors, [{ type: 'debugDamageColonist', colonistId: 'c1', part, amount: 10 }]).world;
     w = run(w, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(w.healthById.c1?.bloodLoss).toBeCloseTo(10 * cfg.health.parts.torso.bleedWeight, 6);
     expect(w.healthById.c2).toBe(W0.healthById.c2);
+    // Regression (WLD-137): with doctor work on, another colonist tends the wound and the bleeding stops.
+    const tended = run(step(W0, [{ type: 'debugDamageColonist', colonistId: 'c1', part, amount: 10 }]).world, WORLD_CONFIG.ticksPerGameHour - 1).world;
+    expect(tended.healthById.c1?.bleedingTended).toBe(true);
   });
 });
 

@@ -7,7 +7,8 @@
  * with code 1 when any KPI verdict is 'fail' ('taste' / 'unset' / 'invalid' exit 0). The wall clock
  * (performance.now) is injected here — src/sim never reads a clock (ARCH-01).
  *
- * 1B: the bench module is a compile stub (stage 2 implements it); this script is already wired.
+ * PR-W3-2A stage 2: the bench is implemented (BNC-20~23); the report goes to stdout, the run count / wall time to stderr.
+ * Developer option (tuning only; the verdict is the default full run): --seeds 1,42 runs only these seeds.
  */
 import { dirname, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -15,6 +16,11 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function readOption(name) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
 
 const server = await createServer({
   root: ROOT,
@@ -31,7 +37,13 @@ try {
   const { COMBAT_BENCH_CONFIG } = await server.ssrLoadModule('/src/data/combatBenchConfig.ts');
   const { SIM_CONFIG } = await server.ssrLoadModule('/src/data/worldConfig.ts');
 
-  const result = bench.runCombatBench({}, SIM_CONFIG, COMBAT_BENCH_CONFIG, () => performance.now());
+  const seedsOption = readOption('seeds');
+  const seeds = seedsOption === undefined ? undefined : seedsOption.split(',').map((s) => Number(s.trim()));
+  if (seeds !== undefined && seeds.some((s) => !Number.isInteger(s) || s < 0)) {
+    throw new Error(`invalid --seeds: ${String(seedsOption)}`);
+  }
+  const options = seeds === undefined ? {} : { seeds };
+  const result = bench.runCombatBench(options, SIM_CONFIG, COMBAT_BENCH_CONFIG, () => performance.now());
   process.stdout.write(bench.formatCombatBenchReport(result));
   process.stderr.write(`${result.runs.length} arena runs in ${(result.elapsedMs / 1000).toFixed(1)} s\n`);
   exitCode = result.kpis.some((kpi) => kpi.verdict === 'fail') ? 1 : 0;

@@ -1,7 +1,7 @@
 import type { RecipeId } from '../../food/types';
 import type { FoodItemId, ItemKindId } from '../../items/types';
 import type { BlueprintKey, BuildingId, GrowingCropId, ResourceId, TileIndex } from '../../map/types';
-import type { ItemId, TargetKey } from './entities';
+import type { ColonistId, ItemId, TargetKey } from './entities';
 
 /**
  * WLD-100 (W2-2, OQ-126 보완): where a supply (construction / refuel delivery, cooking ingredient, food) is taken
@@ -279,6 +279,35 @@ export interface ResearchJob {
   readonly sessionTicks: number;
 }
 
+/**
+ * WLD-137 (PR-W3-2A stage 3 — the 1B contract named the doctor tasks in prose only) emergency tend. Work type
+ * 'doctor'. travel (to the patient tile or a 4-neighbour) -> work: `workDone` + 1 per tick until
+ * combatWorld.tendWorkTicks, then tendWounds (HLT-14). Ends early when the patient is dead, tended or no longer
+ * bleeding.
+ */
+export interface TendJob {
+  readonly kind: 'tend';
+  /** `patient:<colonistId>` (one doctor per patient). */
+  readonly reservedKey: TargetKey;
+  readonly patientId: ColonistId;
+  readonly stage: 'travel' | 'work';
+  readonly workDone: number;
+}
+
+/**
+ * WLD-137 (PR-W3-2A stage 3) rescue of an incapacitated colonist to the nearest free bed. Work type 'doctor'.
+ * toPatient (to the patient tile) -> toBed (the patient is carried: its position follows the doctor) -> laid on the
+ * bed's anchor tile. Holds `bed:<bedId>` as well (released with the job).
+ */
+export interface RescueJob {
+  readonly kind: 'rescue';
+  /** `patient:<colonistId>`. */
+  readonly reservedKey: TargetKey;
+  readonly patientId: ColonistId;
+  readonly bedId: BuildingId;
+  readonly stage: 'toPatient' | 'toBed';
+}
+
 export type Job =
   | HarvestJob
   | BuildJob
@@ -293,5 +322,7 @@ export type Job =
   | SowJob
   | HarvestCropJob
   | CookJob
-  | ResearchJob;
+  | ResearchJob
+  | TendJob
+  | RescueJob;
 export type JobKind = Job['kind'];

@@ -104,6 +104,11 @@ export function applyBlueprintCommand(
   events: SimEventDraft[],
 ): WorldState {
   if (command.type === 'placeBlueprints') {
+    // WLD-139 (PR-W3-2A): a structure with an unfinished requiredResearch (MAP-20) rejects the whole command.
+    if (!isBuildingUnlocked(world.research, config.build.structures[command.structure].requiredResearch ?? null)) {
+      reject(world, command.type, 'researchLocked', events);
+      return world;
+    }
     const placed = placeBlueprints(world.map, command.structure, command.tiles, config.map, config.build);
     let result = withMap(world, placed.map);
     for (const key of placed.placed) {

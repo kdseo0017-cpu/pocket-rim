@@ -126,13 +126,15 @@ export function runUntil(
 
 /**
  * Reservation keys a job holds: `reservedKey` plus, for a haul job, its WLD-104 `slotKey` (W2-2: a haul toward a
- * stockpile slot holds `item:<id>` until pick-up and `slot:<tile>` until drop-off).
+ * stockpile slot holds `item:<id>` until pick-up and `slot:<tile>` until drop-off), and for a WLD-137 rescue
+ * (PR-W3-2A) its target bed `bed:<id>` next to `patient:<id>`.
  */
 export function jobKeys(job: Job | null | undefined): TargetKey[] {
   if (job === null || job === undefined) return [];
   const keys: TargetKey[] = [];
   if (job.reservedKey !== null) keys.push(job.reservedKey);
   if (job.kind === 'haul' && job.slotKey !== null) keys.push(job.slotKey);
+  if (job.kind === 'rescue') keys.push('bed:' + job.bedId);
   return keys;
 }
 
@@ -308,6 +310,15 @@ export function withStorage(w: WorldState, patch: Readonly<Partial<Record<ItemKi
 export function withoutWork(w: WorldState, ids: readonly ColonistId[]): WorldState {
   const none = Object.fromEntries(WORK_TYPE_IDS.map((t) => [t, 0])) as WorkPriorities;
   return withPriorities(w, none, ids);
+}
+
+/**
+ * PR-W3-2A (world.md §10 scenario regression): a calm storyteller — the first raid counts as launched and nothing
+ * is pending, so no raid is ever scheduled (STY-10 draws the first raid only while raidsLaunched === 0; later ones
+ * follow a raid end). For long non-combat tests stepped with the shared `cfg` (raids enabled).
+ */
+export function withoutRaids(w: WorldState): WorldState {
+  return { ...w, storyteller: { ...w.storyteller, raidsLaunched: 1, nextRaidTick: null, plannedRaid: null } };
 }
 
 

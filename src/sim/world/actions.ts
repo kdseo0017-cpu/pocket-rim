@@ -2,7 +2,9 @@ import { arriveCook, arriveEat, cookWork, eatWork, sleepWork } from './actionLif
 import { arriveDeliver, arriveHaul, arriveRefuel, arriveUnload } from './actionLogistics';
 import { isTravelStage, moveAlong } from './actionMove';
 import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowWork } from './actionWorkLabor';
+import { isWorkBlockedByCombat } from './combatGating';
 import { setJob } from './jobPrimitives';
+import { arriveRescue, arriveTend, tendWork } from './medicine';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 
 /** WLD-45 arrival handling. */
@@ -48,6 +50,11 @@ function arrive(
     case 'research':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
+    case 'tend':
+      if (job.stage !== 'travel') return world;
+      return arriveTend(world, colonistId, job, config);
+    case 'rescue':
+      return arriveRescue(world, colonistId, job, config);
   }
 }
 
@@ -61,6 +68,8 @@ function work(
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
+  // WLD-138 / OQ-317: a repair-locked build / repair target or raid-time debris makes no progress.
+  if (isWorkBlockedByCombat(world, job, config)) return world;
   if (job.kind === 'harvest') return harvestWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'build') return buildWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'repair') return repairWork(world, colonistId, job, config, tick, events);
@@ -70,6 +79,7 @@ function work(
   if (job.kind === 'harvestCrop') return harvestCropWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'cook') return cookWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'research') return researchWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'tend') return tendWork(world, colonistId, job, config);
   return world;
 }
 

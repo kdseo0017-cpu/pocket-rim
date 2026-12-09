@@ -23,6 +23,7 @@ import {
 } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
 import { startEatingAt } from './actionLifeCook';
+import { rescueGoals, tendGoals } from './medicine';
 import { applyPercentModifier, getMoveSpeed } from './speeds';
 import type { ColonistId, GroundItem, ItemId, Job, SimConfig, WorldState } from './types';
 
@@ -152,6 +153,10 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       if (footprint === null) return null;
       return getAccessTiles(world.map, footprint, config.map, config.build);
     }
+    case 'tend':
+      return job.stage === 'work' ? [] : tendGoals(world, job.patientId, config);
+    case 'rescue':
+      return rescueGoals(world, job);
   }
 }
 
@@ -179,6 +184,10 @@ export function isTravelStage(job: Job): boolean {
       return job.stage !== 'work';
     case 'research':
       return job.stage === 'travel';
+    case 'tend':
+      return job.stage === 'travel';
+    case 'rescue':
+      return true;
   }
 }
 

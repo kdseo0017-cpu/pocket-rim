@@ -14,6 +14,7 @@ import { createRngStreams } from '../rng';
 import { createStorytellerState } from '../storyteller';
 import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
 import type {
+  ColonistCombatState,
   ColonistId,
   ColonistSpawnSpec,
   NavCache,
@@ -139,8 +140,7 @@ export function assembleStartWorld(
     // W2-4 research / mood state (RES-10, MOOD-01): spawnColonist fills moodById (WLD-21/116).
     research: createResearchState(),
     moodById: {},
-    // PHASE-1 COMPILE STUB (PR-W3-2A 1B): WLD-130 defaults; spawnColonist does not add combat.colonistById entries yet
-    // (stage 2: every colonist gets combatWorld.colonistLoadout, outfit null, smoke 0, prdStreak 0).
+    // WLD-130 defaults (PR-W3-2A): spawnColonist adds one combat.colonistById entry per colonist.
     storyteller: createStorytellerState(),
     battleFormation: createOrdersState().battleFormation,
     shelter: createOrdersState().shelter,
@@ -217,7 +217,25 @@ export function spawnColonist(
       profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
       workedSkillsById: { ...world.workedSkillsById, [colonistId]: [] },
       moodById: { ...world.moodById, [colonistId]: createMoodState(config.mood) },
+      // WLD-130: every colonist starts with the combatWorld loadout, no outfit, no smoke, PRD streak 0.
+      combat: {
+        ...world.combat,
+        colonistById: { ...world.combat.colonistById, [colonistId]: createColonistCombatState(config) },
+      },
     },
+  };
+}
+
+/** WLD-130 per-colonist combat defaults (also the v10 -> v11 migration default). */
+export function createColonistCombatState(config: SimConfig): ColonistCombatState {
+  return {
+    weapon: config.combatWorld.colonistLoadout.weapon,
+    armor: [...config.combatWorld.colonistLoadout.armor],
+    combatOutfit: null,
+    smokeCharges: 0,
+    prdStreak: 0,
+    nextShotTick: 0,
+    gearSwapTicksLeft: null,
   };
 }
 
@@ -244,6 +262,7 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     profileById: withoutKey(released.profileById, colonistId),
     workedSkillsById: withoutKey(released.workedSkillsById, colonistId),
     moodById: withoutKey(released.moodById, colonistId),
+    combat: { ...released.combat, colonistById: withoutKey(released.combat.colonistById, colonistId) },
   };
 }
 

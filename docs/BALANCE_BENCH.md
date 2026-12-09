@@ -136,7 +136,7 @@
 
 ### §4-1. 2층 아레나 러너 · KPI 집계 (`BNC-20`~`24`, `PR-W3-2A` 3주차 최소판)
 
-- **`BNC-20` 기준 아레나 `buildCombatBenchArena(seed, variant, config, bench)`**(`config` = `SimConfig`, `bench` = `CombatBenchConfig` — `src/data/combatBenchConfig.ts`; 적 이동 속도 = `config.movement.baseTilesPerTick`, `1B` 보정) — `CombatArenaSetup`(`CMB-71`)을 만든다: 지도 = 같은 시드의 새 월드 지도(`createWorld` — 기준선 맵 `160×120` `mountain × east`, `OQ-311`)에 축전기 `arena.batteries [T 2]`기를 해치 옆에 완공으로 놓고, 정착민 `arena.defenders [T 4]`명을 협곡 초입 서쪽 앞마당의 고정 진형 칸(`arena.formationOffsets` — `mouthTile` 기준 오프셋 표)에 둔다(장비 = 권총·표준탄·작업복, 연막 1). 웨이브 = `composeRaid`(`STY-41`·`42`)를 예산 `arena.waveBudget [T 600]`으로 돌린 구성(변형이 지휘병을 요구하면 `STY-42` 교체를 강제), 스폰 = 협곡 입구 칸. 변형(`variant`)이 바꾸는 것만 다르다:
+- **`BNC-20` 기준 아레나 `buildCombatBenchArena(seed, variant, config, bench)`**(`config` = `SimConfig`, `bench` = `CombatBenchConfig` — `src/data/combatBenchConfig.ts`; 적 이동 속도 = `config.movement.baseTilesPerTick`, `1B` 보정) — `CombatArenaSetup`(`CMB-71`)을 만든다: 지도 = 같은 시드의 새 월드 지도(`createWorld` — 기준선 맵 `160×120` `mountain × east`, `OQ-311`)에 축전기 2기(`arena.batteryOffsets [T]` — 해치 기준 오프셋, `1B` 보정)를 해치 근처에 완공으로 놓고, 정착민 `arena.defenders [T 4]`명을 협곡 초입 서쪽 앞마당의 고정 진형 칸(`arena.formationOffsets` — `mouthTile` 기준 오프셋 표)에 둔다(장비 = 권총·표준탄·작업복, 연막 1). 웨이브 = `composeRaid`(`STY-41`·`42`)를 예산 `arena.waveBudget [T 600]`으로 돌린 구성(변형이 지휘병을 요구하면 `STY-42` 교체를 강제), 스폰 = 협곡 입구 칸. 변형(`variant`)이 바꾸는 것만 다르다:
   | 변형 | 바꾸는 것 | KPI |
   |---|---|---|
   | `baseline` | 없음(펄스 없음 · 표적 `nearest`) | 템포 |
@@ -144,6 +144,7 @@
   | `energyLow` / `energyMid` / `energyHigh` | 시작 `🔋` = 브릿지 ① 시나리오 `arena.energy.{low,mid,high} [T]`(1층 `BNC-03` 새벽 최저 · 저녁 · 예고 8h 후 실측으로 갱신), 첫 교전 틱에 강펄스 1회 + 냉각마다 약펄스 | `🔋` Δ |
   | `pulseWeakOnly` / `pulseStrongOnly` | 같은 시작 `🔋`(`energyHigh`), 약펄스만 / 강펄스만 냉각마다 적 밀집 칸에 | 약/강 펄스 균형 |
   | `cheese` / `standard` | 초입에 강화 방호벽으로 1칸 폭 미로(`arena.cheeseLayout`) / 진형 앞 토낭 1줄(`arena.standardLayout`) | 꼼수 방지 B안 Δ |
+  - **세부 (`1B` 보정):** `raidId = 1`. **고정 아레나:** 모든 변형에서 진형 칸·`cheese`·`standard` 배치 칸의 자연물(나무·폐허 등 — 시드마다 다른 전초기지 폐허 군집 `MAP-19` D)을 비운다(`null`, 지형 불변) — 모든 시드에 같은 아레나를 두기 위해. 축전기 오프셋은 해치 정리 반경 안·목표 칸 3×3 밖이다(목표 칸이 넓은 칸으로 남게). 웨이브 종류 = `composeWaveKinds(arena.waveBudget)`(`STY-41` 탐욕 — 지휘병 추첨 없음, 난수 0) — 지휘병 변형 2종만 `STY-42` 교체를 추첨 없이 적용(첫 지원 계열 적, 없으면 마지막 적 → `commander.kind`). 그래서 지휘병 2종끼리, 나머지 8종끼리 웨이브가 같다(Δ 비교의 공정성). 적 `k`번째 스폰 = 정렬된 입구 칸의 `k mod n`번째(`WLD-131`과 같음). `options`: `goalTiles` = 해치의 4방향 통행 가능 이웃(오름차순 — `WLD-132`와 같음), `entranceTiles` = `exitTiles` = 정렬된 `canyon.entranceTiles`, `prdEnabled`·`autoSmokeEnabled` = `true`(3주차 항상 ON — `WLD-132`), `tilesPerTick` = `config.movement.baseTilesPerTick`, `ticksPerGameHour` = `config.world.ticksPerGameHour`, `maxTicks` = `bench.maxTicks`. 펄스 계획: `baseline`·지휘병·`cheese`·`standard` = 없음 / `energy*` 3종 = 같은 계획(첫 주문 강펄스, 이후 약펄스 — 같은 종류 주문 간격 ≥ 그 종류 냉각) / `pulseWeakOnly`·`pulseStrongOnly` = 그 종류만(간격 ≥ 냉각). 계획의 틱은 비감소.
   - 출처: §1 ①·③, §4, `해석(PR-W3-2A 1A)`(기준 아레나 구성 · 변형 표 · 초기값 — [`OQ-334`](spec/OPEN_QUESTIONS.md#oq-334)) · 상태: 계약 (`1B` RED)
 - **`BNC-21` KPI 5종 집계 `computeCombatKpis(runs, bench)`** — 시드별 `summarizeCombatArenaRun`(`CMB-73`) 결과를 변형별로 평균해 순수 집계한다:
   1. **템포** = `baseline`의 평균 교전 틱·평균 TTK. `kpi.tempoBaseline [T ?]`(첫 실측값을 기록해 고정)이 있으면 `|측정 / 기준 − 1| ≤ 0.15`이면 `pass`, 없으면 `unset`.
@@ -152,10 +153,11 @@
   4. **약/강 펄스 균형** = 펄스 효율(교란 적 수 × 지속 / `🔋`) 약 ÷ 강 — 판정 `taste`(목표 비율 `[T ?]`).
   5. **꼼수 방지 B안 Δ** = `(아군 피해(standard) − 아군 피해(cheese)) / 아군 피해(standard)` — 꼼수의 이득. `Δ ≤ 0`이면 `pass`.
   - 분모가 0이면 그 KPI는 `invalid`(0 나눗셈 금지). 순수 함수(입력 불변).
+  - **`values` 키 · 평균 (`1B` 보정):** 시드 평균(값이 `null`인 시드 제외, 전부 `null`이면 `null`). 템포 `engagementTicks`·`meanTtkTicks` / 지휘병 Δ `allyDamageDelta`(판정)·`engagementDelta` / `🔋` Δ `{low,mid,high}AllyDamage`·`{low,mid,high}AlliesDowned` / 펄스 균형 `weakEfficiency`(`pulseWeakOnly`의 약펄스 효율)·`strongEfficiency`(`pulseStrongOnly`의 강펄스 효율)·`ratio` / 꼼수 방지 `standardAllyDamage`·`cheeseAllyDamage`·`delta`(판정). 필요한 변형의 실행이 없거나 판정 입력이 `null`이면 `invalid`. KPI 순서 = `COMBAT_KPI_IDS`.
   - 출처: §4 KPI 표, `해석(PR-W3-2A 1A)`(지표 식 · 판정 3종 `pass`·`fail`·`taste`·`unset`·`invalid`) · 상태: 계약 (`1B` RED)
 - **`BNC-22` 표적 정책** — 아레나 전용 `targetPolicy` 3종(`CMB-38`): `nearest` · `prioritizeCommander` · `ignoreCommander`. 월드는 `nearest`만.
   - 출처: §4 지휘병 Δ · 상태: 계약
-- **`BNC-23` 실행기 `runCombatBench(options, config, bench, now)` · 보고서 `formatCombatBenchReport(result)`**(`now` 주입 — 정확히 2회 호출, `ARCH-14`) — 시드 `combatBench.seeds [T 7]` × 변형 10종을 `runCombatArena`(`CMB-72`, `maxTicks [T 3000]` = 5분)로 돌려 `{ runs, kpis, elapsedMs }`(경과 시간만 비결정 — 결과 비교에서 제외). 보고서 = 마크다운 KPI 표 + 변형별 요약 표(문자열 생성은 벤치 계층만, `ARCH-14`).
+- **`BNC-23` 실행기 `runCombatBench(options, config, bench, now)` · 보고서 `formatCombatBenchReport(result)`**(`now` 주입 — 정확히 2회 호출, `ARCH-14`) — 시드 `combatBench.seeds [T 7]` × 변형 10종을 `runCombatArena`(`CMB-72`, `maxTicks [T 3000]` = 5분)로 돌려(시드 우선 순서 — 시드마다 변형 순서대로, `1B` 보정) `{ runs, kpis, elapsedMs }`(경과 시간만 비결정 — 결과 비교에서 제외). 보고서 = 마크다운 KPI 표 + 변형별 요약 표(문자열 생성은 벤치 계층만, `ARCH-14`).
   - 출처: §1 ③, `ARCH-14` · 상태: 계약 (`1B` RED)
 - **`BNC-24` CLI `npm run sim:combat`** — `package.json` `"sim:combat": "node scripts/sim-combat.mjs"`. `sim:15d`와 같은 방식으로 벤치를 실행하고 보고서를 표준 출력에 낸다. KPI 중 `fail`이 있으면 종료 코드 1(`taste`·`unset`은 0).
   - 출처: §1 ①(`npm run sim:combat`), `해석(PR-W3-2A 1A)`(종료 코드) · 상태: 계약 (`1B` 스텁 — 2단계 구현)

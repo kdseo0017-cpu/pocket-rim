@@ -366,7 +366,7 @@ export const COMBAT_BENCH_VARIANTS: readonly CombatBenchVariant[] = [
   'standard',
 ];
 
-/** A tile offset from the canyon mouth tile (CanyonMeta.mouthTile). */
+/** A tile offset (dx, dy) from a reference tile (the canyon mouth tile, or the hatch for batteryOffsets). */
 export interface TileOffset {
   readonly dx: number;
   readonly dy: number;
@@ -379,11 +379,17 @@ export interface CombatBenchConfig {
   /** [T 3000] ticks per arena run (5 real minutes at 1x) — 'timeout' after. */
   readonly maxTicks: number;
   readonly arena: {
-    /** [T 2] completed batteries placed next to the hatch (PWR-35 discharge source). */
-    readonly batteries: number;
+    /**
+     * [T 2 batteries] completed batteries at these offsets from the hatch (PWR-35 discharge source) — inside the
+     * hatch clear radius and off the 3x3 squares of the hatch neighbours (the enemy goal tiles stay wide, CMB-40).
+     */
+    readonly batteryOffsets: readonly TileOffset[];
     /** [T 4] defenders, placed on formationOffsets[0..defenders). */
     readonly defenders: number;
-    /** Fixed formation tiles relative to the mouth tile (west front yard). */
+    /**
+     * Fixed formation tiles relative to the mouth tile (west front yard). The builder clears the natural object of
+     * every formation / cheese / standard tile in every variant (the same arena on every seed — BNC-20 1B).
+     */
     readonly formationOffsets: readonly TileOffset[];
     /** Defender gear (pistol · standard ammo · workwear · smoke 1 · shooting level). */
     readonly defenderLoadout: {
@@ -432,6 +438,17 @@ export type CombatKpiVerdict = 'pass' | 'fail' | 'taste' | 'unset' | 'invalid';
 export type CombatKpiId = 'tempo' | 'commanderDelta' | 'energyDelta' | 'pulseBalance' | 'antiCheeseDelta';
 export const COMBAT_KPI_IDS: readonly CombatKpiId[] = ['tempo', 'commanderDelta', 'energyDelta', 'pulseBalance', 'antiCheeseDelta'];
 
+/**
+ * BNC-21 one KPI. `values` keys (1B contract; each a mean over the seeds of the named variant's runs, null = not
+ * computable — no run of a needed variant, or every value null):
+ * - tempo: engagementTicks, meanTtkTicks ('baseline').
+ * - commanderDelta: allyDamageDelta (verdict), engagementDelta — (kill − ignore) / ignore.
+ * - energyDelta: lowAllyDamage, midAllyDamage, highAllyDamage, lowAlliesDowned, midAlliesDowned, highAlliesDowned.
+ * - pulseBalance: weakEfficiency ('pulseWeakOnly' pulseEfficiency.weakPulse), strongEfficiency ('pulseStrongOnly'
+ *   pulseEfficiency.strongPulse), ratio = weak / strong.
+ * - antiCheeseDelta: standardAllyDamage, cheeseAllyDamage, delta = (standard − cheese) / standard (verdict).
+ * A zero denominator or a null input of the verdict value → 'invalid' (the delta / ratio is then null).
+ */
 export interface CombatKpi {
   readonly id: CombatKpiId;
   readonly verdict: CombatKpiVerdict;
@@ -447,7 +464,9 @@ export interface CombatBenchOptions {
 }
 
 export interface CombatBenchResult {
+  /** Seed-major: for each seed (options order) every variant (options order). */
   readonly runs: readonly CombatBenchRunRecord[];
+  /** COMBAT_KPI_IDS order (computeCombatKpis(runs, bench)). */
   readonly kpis: readonly CombatKpi[];
   /** Wall-clock (the only non-deterministic value — excluded from result comparisons). */
   readonly elapsedMs: number;

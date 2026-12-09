@@ -51,8 +51,9 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     ...withBuildings,
     ...computeRooms(withBuildings, config.map, config.build),
   };
+  // WLD-80 / WLD-130: the derived combatNav is never loaded — the key is absent after load (rebuilt in a raid).
   return {
-    ...saved,
+    ...(omit(saved as unknown as Record<string, unknown>, ['combatNav']) as unknown as typeof saved),
     map,
     nav: buildNav(map, config),
     powerGrid: computePowerGrid(map, config.build, config.power),

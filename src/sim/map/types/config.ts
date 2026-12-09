@@ -230,6 +230,13 @@ export interface StructureSpec {
   readonly roomBoundary: boolean;
   /** OQ-120: walls, floors, doors and wires conduct power to their 4 neighbours; roofs do not (read by W2-1). */
   readonly conductsPower: boolean;
+  /**
+   * PR-W3-2A MAP-20: research node id that unlocks this structure; missing / null = tier 0. The map never reads it —
+   * the world command front checks it (WLD-115 / WLD-139 `researchLocked`).
+   */
+  readonly requiredResearch?: string | null;
+  /** PR-W3-2A MAP-20 / OQ-303: true = defence structure, excluded from the storyteller base assets (STY-30). */
+  readonly defense?: boolean;
 }
 
 /** MAP-50 building registry entry (ARCH-18: logic reads these properties, never the id). */
@@ -260,6 +267,8 @@ export interface BuildingSpec {
   readonly requiredResearch: string | null;
   /** Built + blueprinted instances allowed per base (null = unlimited), MAP-53 maxPerBase. */
   readonly maxPerBase: number | null;
+  /** PR-W3-2A MAP-50 / OQ-303: true = defence building, excluded from the storyteller base assets (STY-30). */
+  readonly defense?: boolean;
 }
 
 export interface BuildConfig {

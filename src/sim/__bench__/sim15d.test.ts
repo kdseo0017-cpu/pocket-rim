@@ -294,3 +294,31 @@ describe('WLD-120 / 122 timing, verdict, report', () => {
     }
   });
 });
+
+describe('BNC-04 (PR-W3-2A) layer 1 runs with raids off (two-layer split) — red until phase 2', () => {
+  /** A copy whose first-raid window opens on day 1: with raids on, the first storyteller bucket schedules a raid. */
+  const earlyRaid = {
+    ...cfg,
+    storyteller: { ...cfg.storyteller, firstRaid: { ...cfg.storyteller.firstRaid, fromDay: 1 } },
+  };
+
+  it('control: with raids on, stepWorld schedules the first raid at the first storyteller bucket of day 1 (STY-10)', () => {
+    let world: WorldState = { ...createWorld(SMOKE_SEED, earlyRaid), paused: false };
+    for (let t = 0; t <= cfg.world.hourlyOffsets.storyteller; t++) world = stepWorld(world, [], earlyRaid).world;
+    expect(world.storyteller.nextRaidTick).not.toBeNull();
+  });
+
+  it('runSim15d overrides raids.enabled with false: no schedule / compose / launch, power samples still collected (STY-02 / 31)', () => {
+    expect(earlyRaid.storyteller.raids.enabled).toBe(true);
+    const out = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: noop }, earlyRaid);
+    const st = out.world.storyteller;
+    expect(st.nextRaidTick).toBeNull();
+    expect(st.plannedRaid).toBeNull();
+    expect(st.raidsLaunched).toBe(0);
+    expect(out.world.combat.raid).toBeNull();
+    expect(out.world.combat.enemies).toEqual([]);
+    expect(out.world.eventLog.some((e) => e.kind === 'raidWarning' || e.kind === 'raidStarted')).toBe(false);
+    expect(st.supplySamples).toHaveLength(Math.min(DAYS * hpd, cfg.storyteller.budget.powerWindowHours));
+    expect(out.result.zeroDeaths).toBe(true);
+  });
+});

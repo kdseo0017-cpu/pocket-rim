@@ -16,11 +16,14 @@ export const ITEM_CONFIG: ItemConfig = {
     stone: { category: 'material', maxStack: 75, spoilageGroup: 'none' },
     steel: { category: 'material', maxStack: 75, spoilageGroup: 'none' },
     parts: { category: 'material', maxStack: 75, spoilageGroup: 'none' },
+    // PR-W3-2A (OQ-325): textile = material; emergency personal smoke = equipment [T maxStack 10].
+    textile: { category: 'material', maxStack: 75, spoilageGroup: 'none' },
     rice: { category: 'rawFood', maxStack: 75, spoilageGroup: 'long' },
     sweetPotato: { category: 'rawFood', maxStack: 75, spoilageGroup: 'long' },
     wildBerry: { category: 'rawFood', maxStack: 75, spoilageGroup: 'long' },
     simpleMeal: { category: 'cookedMeal', maxStack: 10, spoilageGroup: 'short' },
     fineMeal: { category: 'cookedMeal', maxStack: 10, spoilageGroup: 'short' },
     preservedMeal: { category: 'preservedFood', maxStack: 20, spoilageGroup: 'none' },
+    emergencySmoke: { category: 'equipment', maxStack: 10, spoilageGroup: 'none' },
   },
 };

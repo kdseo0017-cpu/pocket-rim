@@ -1,0 +1,276 @@
+/**
+ * CMB-72 arena tick progression (createCombatArenaRunState / stepCombatArena / runCombatArena) and CMB-73 run summary
+ * (summarizeCombatArenaRun) — PR-W3-2A 1B RED. The summary is pinned on a hand-made timeline; the tick runner is pinned
+ * through contract invariants (purity, determinism, termination, outcome ↔ final state, timeline marks).
+ */
+import { describe, expect, it } from 'vitest';
+import { WORLD_CONFIG } from '../../data/worldConfig';
+import { evaluateHealth, scaleHealthConfig } from '../health';
+import type { HealthContext } from '../health/types';
+import {
+  createCombatArenaRunState,
+  createCombatArenaWorld,
+  runCombatArena,
+  stepCombatArena,
+  summarizeCombatArenaRun,
+  wideRouteExists,
+} from './index';
+import { BASE_SUPPORT_KINDS } from './types';
+import type {
+  ArenaCombatant,
+  CombatArenaRun,
+  CombatArenaRunOptions,
+  CombatArenaRunState,
+  CombatArenaSetup,
+  CombatArenaTimelineEntry,
+  DefenderPreset,
+  WaveMember,
+} from './types';
+import { arenaDeps, blankMap, cfg, hcfg, makeGrid, openGrid, tileAt, withBatteries } from './testHelpers';
+
+const W = 24;
+const H = 9;
+const at = (x: number, y: number): number => tileAt(W, x, y);
+const column = (x: number): number[] => Array.from({ length: H }, (_, y) => at(x, y));
+
+const loadout: readonly DefenderPreset[] = [
+  { id: 'c1', tile: at(3, 3), weapon: 'carbine', ammo: 'standard', armor: ['workwear'], shootingLevel: 6, smokeCharges: 1 },
+  { id: 'c2', tile: at(3, 5), weapon: 'carbine', ammo: 'standard', armor: ['workwear'], shootingLevel: 6, smokeCharges: 1 },
+  { id: 'c3', tile: at(2, 4), weapon: 'huntingRifle', ammo: 'standard', armor: ['workwear'], shootingLevel: 6, smokeCharges: 0 },
+];
+const wave: readonly WaveMember[] = [
+  { id: 'e1', kind: 'raiderShooter', tile: at(20, 3) },
+  { id: 'e2', kind: 'raiderAssault', tile: at(21, 5) },
+];
+
+const setup = (patch: Partial<CombatArenaSetup> = {}): CombatArenaSetup => ({
+  seed: 20261208,
+  raidId: 1,
+  map: withBatteries(blankMap(W, H), [{ x: 0, y: 0 }]),
+  grid: openGrid(W, H),
+  startingEnergy: 100,
+  loadout,
+  wave,
+  ...patch,
+});
+
+const options = (patch: Partial<CombatArenaRunOptions> = {}): CombatArenaRunOptions => ({
+  maxTicks: 3000,
+  targetPolicy: 'nearest',
+  prdEnabled: true,
+  autoSmokeEnabled: true,
+  pulsePlan: [],
+  goalTiles: [at(4, 4)],
+  entranceTiles: column(W - 1),
+  exitTiles: column(W - 1),
+  tilesPerTick: 0.25,
+  ticksPerGameHour: WORLD_CONFIG.ticksPerGameHour,
+  ...patch,
+});
+
+const contextOf = (c: ArenaCombatant): HealthContext => ({ faction: c.faction, activity: 'combat', hoursSinceCombatEnded: null });
+const statusOf = (c: ArenaCombatant) =>
+  evaluateHealth(c.health, [], contextOf(c), c.healthScale === 1 ? hcfg : scaleHealthConfig(hcfg, c.healthScale));
+const isDown = (c: ArenaCombatant): boolean => {
+  const s = statusOf(c);
+  return !s.alive || s.incapacitated;
+};
+/** JSON snapshot with typed arrays expanded (purity checks — sim tsconfig has no structuredClone). */
+const snapshot = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) => (ArrayBuffer.isView(v) ? Array.from(v as unknown as ArrayLike<number>) : v));
+const fresh = (s = setup(), o = options()): CombatArenaRunState => createCombatArenaRunState(createCombatArenaWorld(s, arenaDeps), o, arenaDeps);
+
+describe('CMB-72 createCombatArenaRunState', () => {
+  it('runtime per combatant (same order): enemies approach, colonists null, nextShotTick 0, no path, not exited', () => {
+    const state = fresh();
+    expect(state.outcome).toBeNull();
+    expect(state.mopUpTriggered).toBe(false);
+    expect(state.runtime.map((r) => r.id)).toEqual(state.world.combatants.map((c) => c.id));
+    state.world.combatants.forEach((c, i) => {
+      expect(state.runtime[i]).toEqual({
+        id: c.id,
+        aiState: c.faction === 'enemy' ? 'approach' : null,
+        nextShotTick: 0,
+        advancePath: [],
+        moveProgress: 0,
+        exited: false,
+      });
+    });
+  });
+
+  it('breachRequired = !wideRouteExists(entranceTiles → goalTiles) on the setup grid', () => {
+    expect(fresh().breachRequired).toBe(false);
+    const walled = makeGrid(Array.from({ length: H }, () => '.'.repeat(12) + 'W' + '.'.repeat(W - 13)));
+    expect(wideRouteExists(walled, column(W - 1), [at(4, 4)], cfg)).toBe(false);
+    expect(fresh(setup({ grid: walled })).breachRequired).toBe(true);
+  });
+});
+
+describe('CMB-72 stepCombatArena / runCombatArena', () => {
+  it('one step: tick + 1, timeline entries carry the stepped tick, input untouched', () => {
+    const state = fresh();
+    const before = snapshot(state);
+    const step = stepCombatArena(state, options(), arenaDeps);
+    expect(snapshot(state)).toBe(before);
+    expect(step.state.world.tick).toBe(state.world.tick + 1);
+    for (const entry of step.timeline) expect(entry.tick).toBe(state.world.tick);
+  });
+
+  it('timeout: no contact within maxTicks → outcome timeout after exactly maxTicks steps', () => {
+    // a sight-blocking wall column between the sides: nobody can shoot
+    const walled = makeGrid(Array.from({ length: H }, () => '.'.repeat(12) + 'W' + '.'.repeat(W - 13)));
+    const run = runCombatArena(setup({ grid: walled }), options({ maxTicks: 5 }), arenaDeps);
+    expect(run.outcome).toBe('timeout');
+    expect(run.ticks).toBe(5);
+    expect(run.final.world.tick).toBe(5);
+    expect(run.timeline.some((e) => e.event.kind === 'shotResolved')).toBe(false);
+  });
+
+  it('a finished run state is a fixed point (no tick, empty timeline)', () => {
+    const run = runCombatArena(setup(), options({ maxTicks: 5 }), arenaDeps);
+    const again = stepCombatArena(run.final, options({ maxTicks: 5 }), arenaDeps);
+    expect(again.state).toEqual(run.final);
+    expect(again.timeline).toEqual([]);
+  });
+
+  it('deterministic: same setup and options → the same run', () => {
+    expect(runCombatArena(setup(), options(), arenaDeps)).toEqual(runCombatArena(setup(), options(), arenaDeps));
+  });
+
+  it('a real fight ends before maxTicks and its outcome matches the final state', () => {
+    for (const seed of [1, 2, 3, 20261208]) {
+      const run = runCombatArena(setup({ seed }), options(), arenaDeps);
+      const { world, runtime } = run.final;
+      expect(run.outcome, `seed ${seed}`).not.toBe('timeout');
+      expect(run.final.outcome).toBe(run.outcome);
+      expect(run.ticks).toBe(world.tick);
+      expect(run.ticks).toBeLessThanOrEqual(options().maxTicks);
+      const enemies = world.combatants.map((c, i) => [c, runtime[i]!] as const).filter(([c]) => c.faction === 'enemy');
+      const colonists = world.combatants.filter((c) => c.faction === 'colonist');
+      if (run.outcome === 'defeated') {
+        expect(colonists.every(isDown)).toBe(true);
+      } else {
+        expect(enemies.every(([c, r]) => r.exited || !statusOf(c).alive), `seed ${seed} enemies gone`).toBe(true);
+      }
+      // colonists hold their tiles (CMB-72 3)
+      for (const preset of loadout) expect(world.combatants.find((c) => c.id === preset.id)!.tile).toBe(preset.tile);
+    }
+  });
+
+  it('timeline: ordered by tick, marks consistent with the final state, shots only between hostile factions', () => {
+    const run = runCombatArena(setup(), options(), arenaDeps);
+    const { world, runtime } = run.final;
+    const byId = new Map(world.combatants.map((c) => [c.id, c] as const));
+    let last = -1;
+    const downs = new Set<string>();
+    const exits = new Set<string>();
+    for (const { tick, event } of run.timeline) {
+      expect(tick).toBeGreaterThanOrEqual(last);
+      expect(tick).toBeLessThan(run.ticks);
+      last = tick;
+      if (event.kind === 'combatantDown') {
+        expect(downs.has(event.payload.id)).toBe(false);
+        downs.add(event.payload.id);
+        const c = byId.get(event.payload.id)!;
+        expect(c.faction).toBe(event.payload.faction);
+        expect(isDown(c)).toBe(true);
+      } else if (event.kind === 'enemyExited') {
+        exits.add(event.payload.id);
+      } else if (event.kind === 'shotResolved') {
+        const shooter = byId.get(event.payload.shooterId)!;
+        const target = byId.get(event.payload.targetId)!;
+        expect(shooter.faction).not.toBe(target.faction);
+      }
+    }
+    expect(run.timeline.filter((e) => e.event.kind === 'shotResolved').length).toBeGreaterThan(0);
+    for (const r of runtime) expect(exits.has(r.id), r.id).toBe(r.exited);
+    for (const c of world.combatants) if (c.faction === 'enemy' && !statusOf(c).alive) expect(downs.has(c.id), c.id).toBe(true);
+  });
+
+  it('pulse plan: a scripted pulse fires on its tick (baseSupportUsed); without energy it is skipped', () => {
+    const plan = [{ tick: 0, kind: 'weakPulse' as const, center: at(20, 4) }];
+    const fired = stepCombatArena(fresh(setup(), options({ pulsePlan: plan })), options({ pulsePlan: plan }), arenaDeps);
+    const used = fired.timeline.filter((e) => e.event.kind === 'baseSupportUsed');
+    expect(used).toHaveLength(1);
+    expect(used[0]!.tick).toBe(0);
+    expect(used[0]!.event).toMatchObject({ kind: 'baseSupportUsed', payload: { supportKind: 'weakPulse', centerTile: at(20, 4) } });
+    const empty = stepCombatArena(fresh(setup({ startingEnergy: 0 }), options({ pulsePlan: plan })), options({ pulsePlan: plan }), arenaDeps);
+    expect(empty.timeline.some((e) => e.event.kind === 'baseSupportUsed')).toBe(false);
+  });
+});
+
+describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
+  const world = createCombatArenaWorld(setup({ wave: [...wave, { id: 'e3', kind: 'raiderShooter', tile: at(22, 7) }] }), arenaDeps);
+  const final: CombatArenaRunState = { world, runtime: [], breachRequired: false, mopUpTriggered: false, outcome: 'repelled' };
+  const shot = (tick: number, shooterId: string, targetId: string, hit: boolean, damage: number): CombatArenaTimelineEntry => ({
+    tick,
+    event: {
+      kind: 'shotResolved',
+      payload: { shooterId, targetId, weapon: 'carbine', p: 0.5, hit, part: hit ? 'torso' : null, damage, prdStreak: null },
+    },
+  });
+  const down = (tick: number, id: string, faction: 'colonist' | 'enemy', dead: boolean): CombatArenaTimelineEntry => ({
+    tick,
+    event: { kind: 'combatantDown', payload: { id, faction, dead } },
+  });
+  const pulse = (tick: number, supportKind: 'weakPulse' | 'strongPulse', spent: number, affectedIds: string[]): CombatArenaTimelineEntry => ({
+    tick,
+    event: { kind: 'baseSupportUsed', payload: { supportKind, spent, remainingAvailable: 0, centerTile: 0, affectedIds } },
+  });
+  const timeline: CombatArenaTimelineEntry[] = [
+    shot(10, 'c1', 'e1', true, 9),
+    shot(12, 'e3', 'c1', true, 6),
+    shot(15, 'c1', 'e1', false, 0),
+    shot(20, 'c3', 'e1', true, 32),
+    down(20, 'e1', 'enemy', true),
+    pulse(25, 'weakPulse', 25, ['e2', 'e3']),
+    pulse(30, 'strongPulse', 70, ['e2']),
+    shot(40, 'c3', 'e2', true, 40),
+    down(44, 'e2', 'enemy', true),
+    { tick: 50, event: { kind: 'breachDetonated', payload: { enemyId: 'e3', tiles: [5, 6, 7] } } },
+    shot(55, 'e3', 'c2', true, 7),
+    down(60, 'c2', 'colonist', false),
+    { tick: 70, event: { kind: 'enemyExited', payload: { id: 'e3' } } },
+  ];
+  const run: CombatArenaRun = { final, timeline, outcome: 'repelled', ticks: 80 };
+  const D = cfg.support.disruption.durationTicks;
+
+  it('aggregates every metric from the timeline', () => {
+    expect(summarizeCombatArenaRun(run, cfg)).toEqual({
+      outcome: 'repelled',
+      ticks: 80,
+      engagementTicks: 80 - 10,
+      meanTtkTicks: ((20 - 10) + (44 - 40)) / 2,
+      allyDamageTaken: 6 + 7,
+      alliesDowned: 1,
+      enemiesKilled: 2,
+      enemiesExited: 1,
+      energySpent: 25 + 70,
+      pulseEfficiency: { weakPulse: (2 * D) / 25, strongPulse: (1 * D) / 70 },
+      breaches: 1,
+    });
+  });
+
+  it('an empty timeline: zeros, null TTK and null pulse efficiencies', () => {
+    const quiet: CombatArenaRun = { final: { ...final, outcome: 'timeout' }, timeline: [], outcome: 'timeout', ticks: 3000 };
+    expect(summarizeCombatArenaRun(quiet, cfg)).toEqual({
+      outcome: 'timeout',
+      ticks: 3000,
+      engagementTicks: 0,
+      meanTtkTicks: null,
+      allyDamageTaken: 0,
+      alliesDowned: 0,
+      enemiesKilled: 0,
+      enemiesExited: 0,
+      energySpent: 0,
+      pulseEfficiency: Object.fromEntries(BASE_SUPPORT_KINDS.map((k) => [k, null])),
+      breaches: 0,
+    });
+  });
+
+  it('does not mutate the run', () => {
+    const before = snapshot(run);
+    summarizeCombatArenaRun(run, cfg);
+    expect(snapshot(run)).toBe(before);
+  });
+});

@@ -5,13 +5,16 @@ import { createHealthState } from '../health';
 import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
 import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
+import { createOrdersState } from '../orders';
 import type { DirtyFlags, MapState } from '../map/types';
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid } from '../power';
 import { createResearchState } from '../research';
 import { createRngStreams } from '../rng';
+import { createStorytellerState } from '../storyteller';
 import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
 import type {
+  ColonistCombatState,
   ColonistId,
   ColonistSpawnSpec,
   NavCache,
@@ -137,6 +140,22 @@ export function assembleStartWorld(
     // W2-4 research / mood state (RES-10, MOOD-01): spawnColonist fills moodById (WLD-21/116).
     research: createResearchState(),
     moodById: {},
+    // WLD-130 defaults (PR-W3-2A): spawnColonist adds one combat.colonistById entry per colonist.
+    storyteller: createStorytellerState(),
+    battleFormation: createOrdersState().battleFormation,
+    shelter: createOrdersState().shelter,
+    shelterLinkedToMuster: false,
+    combat: {
+      raid: null,
+      enemies: [],
+      nextEnemySeq: 1,
+      smokeAreas: [],
+      supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
+      lastHitTickByTile: {},
+      ammoKind: 'standard',
+      gate: null,
+      colonistById: {},
+    },
   };
 
   for (const colonist of colonists) {
@@ -198,7 +217,25 @@ export function spawnColonist(
       profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
       workedSkillsById: { ...world.workedSkillsById, [colonistId]: [] },
       moodById: { ...world.moodById, [colonistId]: createMoodState(config.mood) },
+      // WLD-130: every colonist starts with the combatWorld loadout, no outfit, no smoke, PRD streak 0.
+      combat: {
+        ...world.combat,
+        colonistById: { ...world.combat.colonistById, [colonistId]: createColonistCombatState(config) },
+      },
     },
+  };
+}
+
+/** WLD-130 per-colonist combat defaults (also the v10 -> v11 migration default). */
+export function createColonistCombatState(config: SimConfig): ColonistCombatState {
+  return {
+    weapon: config.combatWorld.colonistLoadout.weapon,
+    armor: [...config.combatWorld.colonistLoadout.armor],
+    combatOutfit: null,
+    smokeCharges: 0,
+    prdStreak: 0,
+    nextShotTick: 0,
+    gearSwapTicksLeft: null,
   };
 }
 
@@ -225,6 +262,7 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     profileById: withoutKey(released.profileById, colonistId),
     workedSkillsById: withoutKey(released.workedSkillsById, colonistId),
     moodById: withoutKey(released.moodById, colonistId),
+    combat: { ...released.combat, colonistById: withoutKey(released.combat.colonistById, colonistId) },
   };
 }
 

@@ -3,10 +3,10 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `HLT` |
-| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30)** + **W2-2 개정 (2026-12-03)**: 굶주림·탈진(`HLT-28`, 디렉터 W2-2 지시 `[F]`)·포만 혈액 회복 배율(`HLT-15`) 추가 — 1단계 계약·테스트, 구현은 2단계 — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `312`, `313`, `404`) |
+| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `HLT-03`·`11`·`14`·`27`·`29`·`30` 구현(health 테스트 GREEN). 월드 연결: 부위 HP 회복은 출혈 직후 매 틱 같은 환경, 침대 칸에 누운 행동불능 정착민 `inBed = true`([`world.md`](world.md) `WLD-132`·`137`) / **확정 · v0.9 코드 동기화 완료 (2026-11-30)** + **W2-2 개정 (2026-12-03)**: 굶주림·탈진(`HLT-28`, 디렉터 W2-2 지시 `[F]`)·포만 혈액 회복 배율(`HLT-15`) 추가 — 1단계 계약·테스트, 구현은 2단계 — 남은 미구현은 `HLT-26` 기계 손상(4주차 전), 남은 미결은 타 도메인 연동(`OQ-101`, `302`, `404`) + **`PR-W3-2A` `1A` 개정 (2026-12-08)**: 피해 종류 `physical`/`burn`(`HLT-03`·`11`·`14`·`29`, `OQ-318`) · 부위 HP 회복(`HLT-27`, `OQ-313` 3주차 승격) · 출혈사 임박 판정(`HLT-30`, QoL #6 Stabilize Here) · 같은 틱 피격+출혈 순서(§4-3, `OQ-312`) — `1B` 계약·RED 테스트, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-4 (건강), 2-2 (특성: 강인함·광전사), 4-2-5 (단일 피해 공식), 1 (패배 조건) |
 | 코드 | `src/sim/health/` (`types.ts` 계약, `health.ts` 구현, `health.test.ts` 44개), 설정 `src/data/healthConfig.ts` |
-| 관련 미결 질문 | 결정 완료: [`OQ-001`](OPEN_QUESTIONS.md#oq-001)~[`OQ-009`](OPEN_QUESTIONS.md#oq-009), [`OQ-013`](OPEN_QUESTIONS.md#oq-013)~[`OQ-015`](OPEN_QUESTIONS.md#oq-015), [`OQ-019`](OPEN_QUESTIONS.md#oq-019) / 잔여: [`OQ-101`](OPEN_QUESTIONS.md#oq-101), [`OQ-302`](OPEN_QUESTIONS.md#oq-302), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-313`](OPEN_QUESTIONS.md#oq-313), [`OQ-404`](OPEN_QUESTIONS.md#oq-404) |
+| 관련 미결 질문 | 결정 완료: [`OQ-001`](OPEN_QUESTIONS.md#oq-001)~[`OQ-009`](OPEN_QUESTIONS.md#oq-009), [`OQ-013`](OPEN_QUESTIONS.md#oq-013)~[`OQ-015`](OPEN_QUESTIONS.md#oq-015), [`OQ-019`](OPEN_QUESTIONS.md#oq-019) / `PR-W3-2A` 반영: [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-313`](OPEN_QUESTIONS.md#oq-313), [`OQ-318`](OPEN_QUESTIONS.md#oq-318) / 잔여: [`OQ-101`](OPEN_QUESTIONS.md#oq-101), [`OQ-302`](OPEN_QUESTIONS.md#oq-302), [`OQ-334`](OPEN_QUESTIONS.md#oq-334)(1B 초기값 후보), [`OQ-404`](OPEN_QUESTIONS.md#oq-404) |
 
 > **동기화 완료 (2026-11-30):** 즉시 결정 항목(`OQ-001`~`OQ-006`, `OQ-009`, `OQ-013`, `OQ-014`)이 코드(`src/sim/health`, `healthConfig.ts`)와 테스트에 반영되었다. `HLT-26`(기계 손상, `OQ-007`)만 4주차 전 구현으로 남는다.
 
@@ -67,7 +67,7 @@
   - 출처: `GDD §2-4`, `OQ-001`(2026-11-30 확정) · 상태: 구현 (`parts.<p>.maxHp`)
 - **`HLT-02` 초기 상태** — 모든 부위 최대 HP, 혈액 손실 0, 저체온증·열사병 0, `bleedingTended = false`.
   - 출처: `해석(PR #1)` · 상태: 구현 `createHealthState`
-- **`HLT-03` 피해 적용** — 지정 부위 HP에서 피해를 뺀다. 피해 `≤ 0`이면 상태 불변. HP는 0 아래로 내려가지 않는다(초과 피해 소멸 — 단, 머리 2타 보장 `HLT-22` 예외). 유효 피해 `> 0`이면 `bleedingTended = false`(지혈이 풀린다).
+- **`HLT-03` 피해 적용** — 지정 부위 HP에서 피해를 뺀다. 피해 `≤ 0`이면 상태 불변. HP는 0 아래로 내려가지 않는다(초과 피해 소멸 — 단, 머리 2타 보장 `HLT-22` 예외). 유효 피해 `> 0`이면 `bleedingTended = false`(지혈이 풀린다). **`PR-W3-2A` 개정 (`OQ-318`):** `applyDamage(state, part, amount, traits, config, kind = 'physical')` — 피해 종류 `HealthDamageKind = 'physical' | 'burn'`(기본 `physical` — 기존 호출과 같은 결과). `burn`은 HP 감소(강인함 `HLT-04`·머리 2타 보장 `HLT-22` 포함)가 `physical`과 같지만 **지혈 상태를 바꾸지 않고** 줄어든 HP를 화상 손실로 기록한다(`HLT-29`).
   - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-004`(2026-11-30 확정) · 상태: 구현 `applyDamage` (머리 2타 보장 `HLT-22` 포함)
 - **`HLT-04` 강인함** — `tough` 특성은 받는 모든 피해를 **25% 감소**시킨다: `유효 피해 = 피해 × (1 − 0.25)`. 머리 2타 보장(`HLT-22`)은 강인함 감소 **후** 판정한다.
   - 출처: `GDD §2-2`, `OQ-004`(2026-11-30 확정) · 상태: 구현
@@ -95,13 +95,13 @@
 
 #### 출혈과 혈액
 
-- **`HLT-11` 출혈 속도** — 지혈 전: `출혈 속도 = Σ(부위 손실 HP × 부위 출혈 가중)` (혈액/게임시간). 지혈 후(`bleedingTended`): 0. 별도 전역 배율 없이 예시 기준(몸통 50 손실 → 150/게임시간, 쓰러짐 후 골든타임 112.5실시간초(1×) ≥ 1:1 TTK×3)을 공식 기준으로 확정한다.
+- **`HLT-11` 출혈 속도** — 지혈 전: `출혈 속도 = Σ(부위 출혈 손실 HP × 부위 출혈 가중)` (혈액/게임시간), `출혈 손실 HP = max(0, 손실 HP − 화상 손실 HP)`(`HLT-29` — 화상만 입은 부위는 출혈 0, `PR-W3-2A`). 지혈 후(`bleedingTended`): 0. 별도 전역 배율 없이 예시 기준(몸통 50 손실 → 150/게임시간, 쓰러짐 후 골든타임 112.5실시간초(1×) ≥ 1:1 TTK×3)을 공식 기준으로 확정한다.
   - 출처: `GDD §2-4`, `OQ-008`(2026-11-30 확정) · 상태: 구현 `getBleedRatePerHour`
 - **`HLT-12` 출혈 누적** — 시간 `h`게임시간 진행 시 출혈 속도 `> 0`이면 `혈액 손실 += 출혈 속도 × h`, 최대 혈액 손실에서 클램프.
   - 출처: `GDD §2-4` · 상태: 구현 `advanceHealth`
 - **`HLT-13` 혈액 임계** — 혈액 손실이 최대치의 **70%(1,050) 이상이면 행동불능**(원인 `bloodLoss`), **100%(1,500) 이상이면 사망**(원인 `bloodLoss`).
   - 출처: `GDD §2-4` · 상태: 구현
-- **`HLT-14` 지혈** — 지혈하면 `bleedingTended = true`, 출혈 속도 0. 이후 유효 피해가 들어오면 다시 출혈한다(`HLT-03`).
+- **`HLT-14` 지혈** — 지혈하면 `bleedingTended = true`, 출혈 속도 0. 이후 유효 **물리** 피해가 들어오면 다시 출혈한다(`HLT-03`). 화상 피해는 지혈을 풀지 않는다(`PR-W3-2A`, `OQ-318`).
   - 출처: `GDD §2-4`, `해석(PR #1)` · 상태: 구현 `tendWounds`. 지혈에 걸리는 시간·지혈팩(1.5실시간초(1×))은 `AI`·`CMB` 소관
 - **`HLT-15` 혈액 자연 회복** — 출혈 속도가 0이면(지혈됨 또는 상처 없음) `혈액 손실 −= 자연 회복량 × (침대면 침대 배율) × h`, 0에서 클램프. `[T 50 (범위 미정)]`, 침대 `[T 2 (범위 미정)]` 유지. **W2-2:** 환경 `recoveryMultiplier`(없으면 1)를 곱한다 — 포만(well-fed) 버프 `[F ×1.25]`(`NDS-30`, 월드가 `getNeedsEffects().bloodRecoveryMultiplier`를 넘김). 침대 배율과 곱으로 쌓인다. 월드는 침대에서 자는 동안 `inBed = true`(`WLD-107`).
   - 출처: `GDD §2-4`, `해석(PR #1)`, `OQ-015`(2026-11-30 확정) · 상태: 구현
@@ -135,13 +135,22 @@
   - 출처: `GDD §2-4`, `§4-1`, `OQ-006`(2026-11-30 확정) · 상태: 데이터 구현 (`parts.<p>.hitWeight.exposed/covered`, 0~1 분수, 열 합 1). 추첨 롤 vs 기대값은 `OQ-302`
 - **`HLT-26` 비인간 기계 2단계 누적 손상** — 정화 기계는 5부위·출혈·통증·온도 질환·무드 없이 별도 최소 계약(단일 내구도)으로 처리한다. 내구도 ≤ 50% 이동 속도 −20%, ≤ 25% 이동 속도 −20% + 명중 −20%(단계 누적), 내구도 ≤ 0 파괴. 수치는 `healthConfig.machine`.
   - 출처: `GDD §2-4`, `OQ-007`(2026-11-30 확정) · 상태: **확정 (4주차 전 구현)**
-- **`HLT-27` 부위 HP 회복·치료** — GDD는 의학 스킬·치료 3단계(맨손→약초→의약품)·특식 회복 +25%를 언급하지만 부위 HP 회복 규칙 자체가 없다.
-  - 출처: `GDD §2-1`, `§3-1`, `§3-4` · `⚠ 미결 → OQ-313`
+- **`HLT-27` 부위 HP 회복 (3주차 승격, `PR-W3-2A`)** — `recoverPartHp(state, hours, env, config)`(별도 함수 — `advanceHealth`는 바꾸지 않는다). 조건: 살아 있음(`evaluateHealth`의 사망 아님) · `hours > 0` · 출혈 속도(`HLT-11`) `= 0`(지혈됨, 또는 출혈하지 않는 상처뿐). 조건이 맞으면 `0 < HP < 최대 HP`인 부위마다
+  `HP = min(최대 HP, HP + 최대 HP × recovery.partHpRatioPerHour × (inBed ? recovery.bedRestMultiplier : 1) × (env.recoveryMultiplier ?? 1) × hours)`.
+  **HP 0 부위(파괴·영구 결손 `HLT-05`·`06`)는 회복하지 않는다.** 회복한 만큼 화상 손실(`HLT-29`)은 `min(화상 손실, 새 손실 HP)`로 줄인다(일반 손실부터 아문다 — 지혈된 상태에서만 회복하므로 출혈 재개 없음). 결과는 경계 스냅(`boundarySnapEpsilon`)으로 최대 HP에 붙인다. 배율: 기본 `[T 0.02 (범위 미정)]`/게임시간(최대 HP 대비, 50게임시간에 완치), 침대 `[T 2 (범위 미정)]` — 혈액 회복(`HLT-15`)과 같은 축. 포만 버프(`recoveryMultiplier`)가 곱으로 쌓인다(GDD §3-4 "부상(HP·혈액) 회복 +25%"). 의학 스킬·치료 3단계(맨손→약초→의약품)는 4주차(약품 아이템) — 3주차는 지혈(`HLT-14`)만 의료 행위다. 월드는 매 틱 `h = 1/375`로 호출한다(`WLD-60`·`WLD-137`).
+  - 출처: `GDD §2-1`, `§3-1`, `§3-4`, `OQ-313`(2026-12-06 — 3주차 승격 · 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`), `해석(PR-W3-2A 1A)`(최대 HP 비례 공식 · 초기값 0.02/2 · 화상 손실 차감 순서 · 별도 함수), **디렉터 2026-12-09 `/grill-me`**(3주차 임시 회복 속도 하향 `0.02 → 0.015` · 침대 ×2 유지 = 3%/h) · ✅ 구현 (`PR-W3-2A` 2단계)
 
 #### 욕구 연동 (W2-2)
 
 - **`HLT-28` 굶주림 · 탈진** — 건강 상태에 욕구 진행도 2개를 둔다: `malnutrition`(영양실조)·`exhaustion`(탈진), 각 `0..1`, 생성 시 0. 누적·회복은 욕구 도메인(`NDS-40`~`43`)이 계산하고 월드가 매 틱 기록한다(`WLD-111`) — 건강은 **판정만** 한다(도메인 분리). 판정(경계 포함): 영양실조 `≥ 0.85` → 행동불능 `starvation`, `≥ 1` → 사망 `starvation` / 탈진 `≥ 1` → 행동불능 `exhaustion`(**정착민은 탈진으로 죽지 않는다**). 원인 보고 순서: 사망 = `HLT-17` 순서 뒤에 `starvation`, 행동불능 = `legDestroyed · bloodLoss · painShock · starvation · exhaustion`. 적(`HLT-21`)은 행동불능 조건이 곧 사망이므로 `starvation`·`exhaustion`이 사망 원인 목록에 같은 순서로 덧붙는다. 월드 이벤트 원인 키: 굶주림 쓰러짐·사망 = `food`, 탈진 쓰러짐 = `injury`(`WLD-13`).
   - 출처: 디렉터 W2-2 지시(영양실조 85% 쓰러짐·100% 사망, 탈진 12h → 행동불능), `해석(W2-2)`(원인 순서·적 규칙 확장·원인 키) · 상태: 구현 (`evaluateHealth`, `createHealthState`)
+
+#### 피해 종류 · 응급 (`PR-W3-2A`)
+
+- **`HLT-29` 피해 종류와 화상 손실** — `HealthDamageKind`(`'physical' | 'burn'`)는 건강 계약(`src/sim/health/types.ts`)이 소유하고 `CMB`가 재수출한다(`ARCH-01` — 하위 도메인이 상위를 import하지 않음). 건강 상태는 희소 선택 필드 `burnLoss?: Partial<Record<BodyPartId, number>>`(부위별 화상으로 잃은 HP 누적)를 갖는다. `createHealthState`는 이 필드를 **넣지 않는다**(기존 상태 비교 보존 · 세이브 v10 이관 시 기본값 = 없음). `burn` 피해의 **실제 HP 감소분**(0 클램프 · 머리 2타 보장의 몸통 전이분은 몸통 화상으로)만 누적한다. 화상 손실은 그 부위 손실 HP를 넘지 않는다. 통증(`HLT-08`)은 피해 종류와 무관하게 전체 손실 HP 기준이다. 3주차 `burn` 발생원은 소이 효과가 없으므로 **테스트·후속 무기용 계약**이다(`CMB` 3주차 사격은 전부 `physical`).
+  - 출처: `OQ-318`(2026-12-06 — `burn`은 출혈 0 · 지혈 유지), `해석(PR-W3-2A 1A)`(희소 필드 · 실제 감소분 누적 · 통증 전체 손실 기준) · ✅ 구현 (`PR-W3-2A` 2단계)
+- **`HLT-30` 출혈사 임박 판정 (QoL #6 Stabilize Here)** — `getHoursUntilBleedOut(state, config)` = 출혈 속도(`HLT-11`) `> 0`이면 `(blood.maxBloodLoss − bloodLoss) / 출혈 속도`(게임시간), 아니면 `null`. `isBleedOutImminent(state, config)` = 그 값이 `null`이 아니고 `≤ stabilize.imminentBleedOutHours [T 4 (범위 미정)]`. 혈액 자연 회복(`HLT-15`)은 출혈 중에는 0이므로 고려하지 않는다. 월드(`WLD-137`)는 의료 담당자가 임박 환자를 **병상 이송 전에 현장에서 먼저 지혈**하도록 우선순위를 준다 — 판정만 건강, 작업 순서는 월드.
+  - 출처: 디렉터 `PR-W3-2A` 지시(QoL #6 — 치명 출혈 임박 아군을 의료 담당자가 병상 이송 전 현장 응급 지혈), `해석(PR-W3-2A 1A)`(임박 = 남은 출혈사 시간 임계 · `[T 4]` — 몸통 50 손실 150/h 기준 10게임시간, 몸통 120 손실 360/h 기준 약 4.2게임시간) · ✅ 구현 (`PR-W3-2A` 2단계)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -149,6 +158,8 @@
 |---|---|---|---|
 | `applyDamage` | 4 (사격/피해) | 피격 1회마다 | 피해량은 `CMB`가 계산한 최종 피해 |
 | `advanceHealth` | 4 (출혈 적용) | 매 틱, `h = 1/375` 게임시간 | `ARCH-04`·`ARCH-06`이 출혈을 4단계 매 틱 처리로 규정. 호출은 통합 계층(`src/sim/world` 등) 소관 |
+| `recoverPartHp` (`HLT-27`) | 4 (출혈 적용 직후) | 매 틱, `h = 1/375` 게임시간 | `PR-W3-2A` — `advanceHealth` 다음, 같은 환경(`inBed`·`recoveryMultiplier`) |
+| `isBleedOutImminent` (`HLT-30`) | 3 (작업 선택) | 의료 작업 후보 평가 시 | 읽기 전용 |
 | `tendWounds` | 4 (작업 진척) | 지혈 작업이 끝난 틱 | 지혈 작업 자체는 `AI` |
 | `evaluateHealth` | 5 (건강 평가) | 매 틱 | 결과를 `AI`(작업 해제·예약 해제 `ARCH-08`)·`MOOD`·`CMB`가 읽는다 |
 
@@ -163,7 +174,9 @@
 | 광전사: 사냥 중 + 전투 종료 유예 시간 안 | 억제하지 않음 (사냥 우선) | `HLT-19` |
 | 광전사: `activity = combat` + `hoursSinceCombatEnded` 값 있음 | 경과 시간 무시, 억제 | `HLT-19`, 계약 |
 | 같은 틱의 피격과 지혈 작업 완료 | 4단계 순서상 피해(사격) → 지혈(작업 진척) → 그 틱 종료 시 **지혈됨** | `ARCH-06` 4단계 순서 |
-| 같은 틱의 피격과 출혈 누적 | 그 틱 출혈이 피격 전 HP 기준인지 후 기준인지 GDD·`ARCH-06` 모두 명시 없음 | `⚠ 미결 → OQ-312` |
+| 같은 틱의 피격과 출혈 누적 | 4단계 순서상 사격 피해 → 출혈 적용이므로 그 틱 출혈은 **피해 후 HP** 기준 | `OQ-312`(2026-12-06 결정, `PR-W3-2A` 반영) |
+| 같은 틱의 화상 피해와 지혈 | 화상은 지혈을 풀지 않음 — 지혈 유지 | `HLT-14`·`29` |
+| 부위 HP 회복 + 출혈 중 | 회복 없음(출혈 속도 `> 0`) | `HLT-27` |
 | 적(`enemy`): 사망 원인 + 행동불능 조건 | 모두 사망 원인. 순서: `HLT-17` 원인 → 아직 없는 행동불능 조건(`legDestroyed → bloodLoss → painShock`). `incapacitated = false` | `HLT-21` |
 | 광전사 통증 무시 + 중등도 이상 통증 | `painPenalty = 0`, 통증 단계는 그대로 보고 | `HLT-19`, `HLT-25` |
 | 머리 최대 HP + 치명 피해 + 강인함 | 강인함 감소 후 판정 → 머리 1 HP, 초과분 몸통 전이(0 클램프) | `HLT-04`, `HLT-22` |
@@ -240,6 +253,9 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | 굶주림 행동불능 / 사망 (W2-2) | `[F]` (디렉터 W2-2) | 영양실조 85% / 100% | 0.85 / 1 | 비율 | `needs.starvationIncapacitation` / `needs.starvationLethal` |
 | 탈진 행동불능 (W2-2) | `[F]` (디렉터 W2-2) | 탈진 100% (사망 없음) | 1 | 비율 | `needs.exhaustionIncapacitation` |
 | 포만 혈액 회복 배율 (W2-2) | `[F]` (디렉터 W2-2) | ×1.25 | `needsConfig.wellFed.bloodRecoveryMultiplier` | 배율 | 환경 `recoveryMultiplier` |
+| 부위 HP 회복 비율 (`PR-W3-2A`) | 디렉터 3주차 임시값 (2026-12-09, 원안 `[T 0.02]`) (`OQ-313`) | 최대 HP의 1.5%/게임시간 (침대 ×2 = 3%) | 0.015 | 비율/게임시간 | `recovery.partHpRatioPerHour` |
+| 부위 HP 침대 배율 (`PR-W3-2A`) | `[T 2 (범위 미정)]` (`OQ-313`) | ×2 | 2 | 배율 | `recovery.bedRestMultiplier` |
+| 출혈사 임박 임계 (`PR-W3-2A`) | `[T 4 (범위 미정)]` (QoL #6) | 남은 출혈사 시간 ≤ 4게임시간 | 4 | 게임시간 | `stabilize.imminentBleedOutHours` |
 
 구조 값(수치 아님, `[F]`): 부위 파괴 효과(머리·몸통 사망 / 눈·팔·다리 영구 결손 / 다리 행동불능), 기능 연결(눈→시야, 머리→의식, 팔→조작, 다리→이동). config 스펙 테스트에서 고정됨.
 
@@ -325,7 +341,10 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 | `HLT-28` | `HLT-28 starvation / exhaustion (W2-2)` › 영양실조 행동불능 경계 · 사망 순서 · 탈진 행동불능 · 적 확장 · 시간 불변 (5건) | ✅ 커버 (W2-2) |
 | `HLT-15` | `HLT-28 starvation / exhaustion (W2-2)` › `HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks` | ✅ 커버 (W2-2) |
 | `HLT-26` | — | ❌ 미구현 (확정됨 · 4주차 전 구현) |
-| `HLT-27` | — | ⚠ 미결 (`OQ-313`, 결정 전 테스트 보류) |
+| `HLT-27` | `HLT-27 part HP recovery (PR-W3-2A)` › 지혈 조건 · 0 HP 제외 · 침대·포만 배율 · 화상 손실 차감 · 불변 | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `HLT-03`·`11`·`14`·`29` | `HLT-29 damage kind (PR-W3-2A)` › `physical` 기본값 하위 호환 · `burn` 지혈 유지 · 출혈 0 · 통증 전체 손실 · 강인함 | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `HLT-30` | `HLT-30 bleed-out imminent (PR-W3-2A)` › 남은 시간 공식 · 지혈 시 `null` · 임계 경계 | ✅ GREEN (`PR-W3-2A` 2단계) |
+| §6 `PR-W3-2A` `[T]` | `contract & config` › `[T] PR-W3-2A recovery / stabilize initial values` | `1B` (설정 — GREEN) |
 
 ## 10. 잔여 미결 사항 (타 도메인 연동)
 
@@ -335,8 +354,9 @@ GDD §2-4의 "엄폐 기준 원시 피해 약 95(eHP 95)에서 쓰러짐이 몸�
 |---|---|---|
 | [`OQ-101`](OPEN_QUESTIONS.md#oq-101) | 온도 질환 진행 규칙 (`TMP`) | `HLT-16` |
 | [`OQ-302`](OPEN_QUESTIONS.md#oq-302) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 사격 1발마다 시드 추첨(부위 추첨은 순수 추첨) + 플레이어 측 명중 PRD([`assist.md`](assist.md) `AST-20`~`23`) | `HLT-24` |
-| [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 환자 = 행동불능 · `combat` = 징집 상태(전투 종료 = 징집 해제) · 같은 틱 출혈은 **피해 후 HP**로 계산 | `HLT-19`, §4-3 |
-| [`OQ-313`](OPEN_QUESTIONS.md#oq-313) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 부위 HP 회복을 **3주차로 승격**(기준안: 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`) | `HLT-15`, `HLT-27` |
-| [`OQ-318`](OPEN_QUESTIONS.md#oq-318) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — `applyDamage(..., kind)` 피해 종류 추가 — `burn`은 출혈 0 · 지혈 유지 | `HLT-03`, `HLT-11`, `HLT-14` |
+| [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | ✅ 스톱 게이트 결정(2026-12-06) · **§4-3 반영 (`PR-W3-2A`)** — 환자 = 행동불능 · `combat` = 징집 상태(전투 종료 = 징집 해제) · 같은 틱 출혈은 **피해 후 HP**로 계산 | `HLT-19`, §4-3 |
+| [`OQ-313`](OPEN_QUESTIONS.md#oq-313) | ✅ 스톱 게이트 결정(2026-12-06) · **`HLT-27` 반영 (`PR-W3-2A`)** — 부위 HP 회복을 **3주차로 승격**(기준안: 지혈 상태에서만 · 영구 결손 제외 · 회복량 `[T ?]`) | `HLT-15`, `HLT-27` |
+| [`OQ-318`](OPEN_QUESTIONS.md#oq-318) | ✅ 스톱 게이트 결정(2026-12-06) · **`HLT-03`·`11`·`14`·`29` 반영 (`PR-W3-2A`)** — `applyDamage(..., kind)` 피해 종류 추가 — `burn`은 출혈 0 · 지혈 유지 | `HLT-03`, `HLT-11`, `HLT-14` |
 | [`OQ-322`](OPEN_QUESTIONS.md#oq-322) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 중장 혈액 축 — `scaleHealthConfig`가 `maxBloodLoss`도 ×k | `HLT-13`, `HLT-21` |
 | [`OQ-404`](OPEN_QUESTIONS.md#oq-404) | 보철·수술 일정·비용 | `HLT-06` |
+| [`OQ-334`](OPEN_QUESTIONS.md#oq-334) (신규) | `PR-W3-2A` 1B 초기값 후보 — 부위 HP 회복 비율·침대 배율·출혈사 임박 임계 | `HLT-27`, `HLT-30` |

@@ -462,6 +462,24 @@ describe('3. battle formation muster (combat)', () => {
     expect(bare.drafted).toEqual(['a', 'b']);
   });
 
+  it('PR-W3-2A ORD-37 emergency muster: skipGearSwap = true deploys everyone without the gear swap', () => {
+    const s = presetOf(PRESET);
+    const emergency = musterBattleFormation(s, [fit('a'), plain('b')], LOCKER, { skipGearSwap: true });
+    expect(emergency.deployment).toEqual([dep('a', p(1, 1), false), dep('b', p(2, 1), false)]);
+    expect(emergency.drafted).toEqual(['a', 'b']);
+    expect(emergency.active).toBe(true);
+    // absent / false options = the ORD-36 default (swap through the locker)
+    const normal = musterBattleFormation(s, [fit('a'), plain('b')], LOCKER);
+    expect(musterBattleFormation(s, [fit('a'), plain('b')], LOCKER, {})).toEqual(normal);
+    expect(musterBattleFormation(s, [fit('a'), plain('b')], LOCKER, { skipGearSwap: false })).toEqual(normal);
+    expect(normal.deployment).toEqual([dep('a', p(1, 1), true), dep('b', p(2, 1), false)]);
+  });
+
+  it('PR-W3-2A ORD-37 options are ignored while already mustered (ORD-33 no-op)', () => {
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER);
+    expect(musterBattleFormation(m, [fit('a')], LOCKER, { skipGearSwap: true })).toEqual(m);
+  });
+
   it('after muster a deployed colonist can be moved by hand, which cancels its gear swap; the preset stays fixed', () => {
     const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('d')], LOCKER);
     const moved = repositionDeployedColonist(m, 'a', p(9, 9));

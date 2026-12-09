@@ -134,6 +134,8 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
     if (job.reservedKey !== null) result = releaseReservation(result, job.reservedKey);
     // WLD-104: a haul toward a stockpile slot also holds `slot:<tile>`.
     if (job.kind === 'haul' && job.slotKey !== null) result = releaseReservation(result, job.slotKey);
+    // WLD-137: a rescue also holds the target bed (`bed:<id>`, shared with WLD-107 sleep).
+    if (job.kind === 'rescue') result = releaseReservation(result, 'bed:' + job.bedId);
     result = setJob(result, colonistId, null);
   }
   const movement = result.movementById[colonistId];

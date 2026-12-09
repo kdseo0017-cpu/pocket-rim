@@ -11,6 +11,7 @@ import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
 import { getColonistSchedulePreset, getColonistScheduleSlot } from './aiWorld';
+import { isDrafted } from './combatGating';
 import { cancelJob, isColonistAble, tileOf } from './jobPrimitives';
 import {
   getColonistFoodPolicy,
@@ -214,6 +215,8 @@ export function preemptForNeeds(
 
   for (const colonistId of world.colonistIds) {
     if (!isColonistAble(result, colonistId, config)) continue;
+    // WLD-134: a drafted colonist is off needs pre-emption.
+    if (isDrafted(result, colonistId)) continue;
     const job = result.jobById[colonistId] ?? null;
     // AI-25 step 2: a running meal and a player move order are never pre-empted.
     if (job !== null && (job.kind === 'eat' || job.kind === 'move')) continue;

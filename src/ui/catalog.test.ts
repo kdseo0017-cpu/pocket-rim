@@ -84,6 +84,15 @@ const COMMAND_REJECT_REASONS = [
   'alreadyResearched',
   'lockedByMilestone',
   'prerequisitesMissing',
+  // PR-W3-2A WLD-133~135 (combat commands) + CMB-51 PulseRejectReason
+  'invalidGate',
+  'invalidTile',
+  'invalidOutfit',
+  'researchLocked',
+  'invalidAmmo',
+  'coolingDown',
+  'insufficientEnergy',
+  'invalidAmount',
 ] as const;
 const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
@@ -137,6 +146,17 @@ const EVENT_KINDS = [
   // W2-4 RES-24 / MOOD-23
   'researchCompleted',
   'moodCritical',
+  // PR-W3-2A WLD-136 world combat events (raidWarning / enemyKilled / enemyEscaped) + CMB-70 combat drafts
+  'raidWarning',
+  'enemyKilled',
+  'enemyEscaped',
+  'raidStarted',
+  'raidEnded',
+  'commanderKilled',
+  'baseSupportUsed',
+  'breachDetonated',
+  'shotResolved',
+  'repairBlockedByCombat',
 ] as const;
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,

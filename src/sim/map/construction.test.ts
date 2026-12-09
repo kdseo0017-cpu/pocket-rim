@@ -370,6 +370,10 @@ describe('MAP-28 change flags', () => {
       wire: { nav: false, room: false, power: true },
       wall: ALL_DIRTY,
       door: ALL_DIRTY,
+      // PR-W3-2A MAP-56 defence structures live on the building layer (same flags as wall / door).
+      sandbag: ALL_DIRTY,
+      barricade: ALL_DIRTY,
+      firingPlatform: ALL_DIRTY,
     };
     for (const kind of STRUCTURE_KINDS) {
       const m = placeBlueprints(W2, kind, [{ x: 3, y: 3 }], mcfg, bcfg).map;

@@ -1,0 +1,690 @@
+/**
+ * PR-W3-2A combat tick pipeline (WLD-131 / 132 / 136 / 138). SSOT: docs/spec/world.md §4-14.
+ *
+ * Stage hooks called from step.ts (no raid → every enemy hook is a no-op, the tick equals the pre-combat one):
+ * - ② refreshCombatNav: (re)build the derived combat nav while a raid is active.
+ * - ③ runEnemyPhase: enemy FSM in id order (CMB-37 — movement, pressure advance, contact breach CMB-42).
+ * - ④ runShotPhase (+ personal smoke reflex CMB-53, structure hit ticks CMB-44) and advanceEnemyBleeding.
+ * - ⑤ resolveCombatOutcomes: enemy death / escape (loot), morale · retreat · mop-up, raid end, storyteller hour,
+ *   raid warnings and launch (WLD-136), expired smoke removal.
+ * Every draft carries causeKey 'combat' (WLD-138); numbering happens in stage 6 (flushEvents).
+ */
+
+import {
+  computeArmorByPart,
+  createRepairBlockedEvent,
+  createSmokeArea,
+  createWaveMorale,
+  decideEnemyState,
+  decideRaidOutcome,
+  evaluateWaveMorale,
+  getEffectiveCover,
+  getRemainingEhp,
+  hasShootableTarget,
+  planContactBreach,
+  recordCommanderKill,
+  resolveShotCycle,
+  selectTarget,
+  shouldAutoDeploySmoke,
+  shouldAutoMopUp,
+  traceSightLine,
+} from '../combat';
+import type {
+  AmmoKindId,
+  CombatEventDraft,
+  CombatFaction,
+  EmpTargetTag,
+  EnemyKindId,
+  TargetCandidate,
+  WeaponId,
+} from '../combat/types';
+import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
+import type { HealthConfig, HealthContext, HealthState } from '../health/types';
+import { getBuildingFootprint, getTileSpeed, isTilePassable, toTilePos } from '../map';
+import type { BuildingInstance, MapObjectId, MapState, TileIndex } from '../map/types';
+import { getPowerSummary } from '../power';
+import type { RngState } from '../rng/types';
+import { launchPlannedRaid, runStorytellerHour, scheduleNextRaid } from '../storyteller';
+import type { PlannedRaid, StorytellerDeps } from '../storyteller/types';
+import { isDrafted } from './combatGating';
+import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, withoutCombatNav } from './combatWorld';
+import { isHourlyDue } from './hourly';
+import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
+
+/** MAP-57 / CMB-43: the walkable combat-debris object a contact breach leaves behind (spec-named object id). */
+export const COMBAT_DEBRIS_OBJECT: MapObjectId = 'debris';
+
+/** CMB-22: every week-3 target is a 'bio' human — colonists included (spec constant, not a balance number). */
+const COLONIST_TAGS: readonly EmpTargetTag[] = ['bio'];
+
+const ENEMY_CONTEXT: HealthContext = { faction: 'enemy', activity: 'combat', hoursSinceCombatEnded: null };
+const COLONIST_COMBAT_CONTEXT: HealthContext = { faction: 'colonist', activity: 'combat', hoursSinceCombatEnded: null };
+
+function combatDraft(tick: number, draft: CombatEventDraft): SimEventDraft {
+  return { tick, ...draft, causeKey: 'combat' } as SimEventDraft;
+}
+
+/** CMB-71 rule: a roster healthScale !== 1 plays with scaleHealthConfig (memoised per call site). */
+function enemyHealthConfigs(config: SimConfig): (kind: EnemyKindId) => HealthConfig {
+  const cache = new Map<number, HealthConfig>();
+  return (kind) => {
+    const scale = config.combat.enemies[kind].healthScale;
+    if (scale === 1) return config.health;
+    let scaled = cache.get(scale);
+    if (scaled === undefined) {
+      scaled = scaleHealthConfig(config.health, scale);
+      cache.set(scale, scaled);
+    }
+    return scaled;
+  };
+}
+
+function storytellerDeps(config: SimConfig): StorytellerDeps {
+  return {
+    config: config.storyteller,
+    combatConfig: config.combat,
+    buildConfig: config.build,
+    calendar: {
+      ticksPerGameHour: config.world.ticksPerGameHour,
+      hoursPerGameDay: config.world.hoursPerGameDay,
+      startHour: config.world.startHour,
+      ticksPerRealSecond1x: config.world.ticksPerRealSecond1x,
+    },
+  };
+}
+
+function withStorytellerRng(world: WorldState, rng: RngState): WorldState['rng'] {
+  return rng === world.rng.storyteller ? world.rng : { ...world.rng, storyteller: rng };
+}
+
+/** Living, non-incapacitated colonists and their tiles (colonistIds order). */
+function ableColonists(world: WorldState, config: SimConfig): { readonly id: ColonistId; readonly tile: TileIndex }[] {
+  const out: { id: ColonistId; tile: TileIndex }[] = [];
+  for (const id of world.colonistIds) {
+    const health = world.healthById[id];
+    if (health === undefined) continue;
+    const status = colonistStatus(health, config);
+    if (!status.alive || status.incapacitated) continue;
+    const tile = tileOf(world, id);
+    if (tile >= 0) out.push({ id, tile });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// ② combat nav
+// ---------------------------------------------------------------------------
+
+/** WLD-132 ②: while a raid is active, a missing (load / raid start / nav change) combat nav is rebuilt. */
+export function refreshCombatNav(world: WorldState, config: SimConfig): WorldState {
+  if (world.combat.raid === null) return world;
+  if (world.combatNav !== undefined && world.combatNav !== null) return world;
+  return { ...world, combatNav: buildCombatNav(world, config) };
+}
+
+// ---------------------------------------------------------------------------
+// ③ enemy FSM
+// ---------------------------------------------------------------------------
+
+/** CMB-42 / CMB-43 the breached tiles lose their player structure / building and become combat debris. */
+function applyBreach(world: WorldState, tiles: readonly TileIndex[], config: SimConfig): WorldState {
+  const hit = new Set(tiles);
+  const building = [...world.map.structures.building];
+  const objects = [...world.map.objects];
+  for (const tile of tiles) {
+    building[tile] = null;
+    objects[tile] = COMBAT_DEBRIS_OBJECT;
+  }
+  const buildingsById: Record<number, BuildingInstance> = {};
+  let removed = false;
+  for (const b of Object.values(world.map.buildingsById)) {
+    const footprint = getBuildingFootprint(
+      world.map,
+      b.kind,
+      toTilePos(world.map.width, b.anchorTile),
+      b.rotation,
+      config.build,
+    );
+    if (footprint !== null && footprint.some((t) => hit.has(t))) {
+      removed = true;
+      continue;
+    }
+    buildingsById[b.id] = b;
+  }
+  const map: MapState = {
+    ...world.map,
+    structures: { ...world.map.structures, building },
+    objects,
+    buildingsById: removed ? buildingsById : world.map.buildingsById,
+    dirtyFlags: { nav: true, room: true, power: world.map.dirtyFlags.power || removed },
+  };
+  return { ...world, map };
+}
+
+/** WLD-132 ③ enemy FSM in id order (CMB-37): decide, move (flow field / advance path / exit), contact breach. */
+export function runEnemyPhase(
+  world: WorldState,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): { readonly world: WorldState; readonly escaped: ReadonlySet<string> } {
+  const escaped = new Set<string>();
+  const nav = world.combatNav ?? null;
+  const raid = world.combat.raid;
+  if (raid === null || nav === null || world.combat.enemies.length === 0) return { world, escaped };
+
+  const healthConfigOf = enemyHealthConfigs(config);
+  const grid = nav.grid;
+  const field = nav.breachRequired ? nav.breachFlow : nav.approachFlow;
+  const exitTiles = new Set(nav.spawnTiles);
+  const hostileTiles = ableColonists(world, config).map((c) => c.tile);
+  let result = world;
+  const enemies: WorldEnemy[] = [];
+
+  for (const enemy of world.combat.enemies) {
+    const roster = config.combat.enemies[enemy.kind];
+    const shouldRetreat =
+      raid.morale.retreatTriggered ||
+      (roster.retreat === 'vagrantIndividual' && shouldVagrantRetreat(enemy.health, healthConfigOf(enemy.kind)));
+    const decision = decideEnemyState(
+      {
+        state: enemy.aiState,
+        hasShootableTarget: hasShootableTarget(grid, enemy.tile, roster.weapon, hostileTiles, config.combat),
+        pressure: enemy.pressure,
+        shouldRetreat,
+        advancePath: enemy.advancePath,
+        tile: enemy.tile,
+        field,
+      },
+      config.combat,
+    );
+
+    let tile = enemy.tile;
+    let path = decision.advancePath;
+    let progress = enemy.moveProgress;
+    if (decision.state === 'retreat' || decision.state === 'approach' || decision.state === 'assault') {
+      const flow = decision.state === 'retreat' ? nav.exitFlow : field;
+      while (!(decision.state === 'retreat' && exitTiles.has(tile))) {
+        const next = decision.state === 'assault' ? path[0] : flow.nextTile[tile];
+        if (next === undefined || next < 0) {
+          if (decision.state === 'assault') path = [];
+          progress = 0;
+          break;
+        }
+        if (!isTilePassable(result.map, next, config.map, config.build)) {
+          // CMB-37: an impassable breachable next tile is blown from the 4-adjacent tile (CMB-42).
+          const breach = planContactBreach(
+            { grid, enemyId: enemy.id, enemyTile: tile, contactTile: next, breachRequired: nav.breachRequired },
+            config.combat,
+          );
+          if (breach.tiles.length > 0) {
+            result = applyBreach(result, breach.debrisTiles, config);
+            if (breach.event !== null) events.push(combatDraft(tick, breach.event));
+          }
+          if (decision.state === 'assault') path = [];
+          progress = 0;
+          break;
+        }
+        // WLD-30 movement rule: baseTilesPerTick × the tile speed of the tile being entered.
+        progress += config.movement.baseTilesPerTick * getTileSpeed(result.map, next, config.movement);
+        if (progress < 1) break;
+        progress -= 1;
+        tile = next;
+        if (decision.state === 'assault') path = path.slice(1);
+      }
+      if (decision.state === 'retreat' && exitTiles.has(tile)) escaped.add(enemy.id);
+    } else {
+      progress = 0;
+    }
+
+    enemies.push({
+      ...enemy,
+      tile,
+      aiState: decision.state,
+      pressure: decision.pressure,
+      advancePath: path,
+      moveProgress: progress,
+    });
+  }
+
+  return { world: { ...result, combat: { ...result.combat, enemies } }, escaped };
+}
+
+// ---------------------------------------------------------------------------
+// ④ shots · smoke reflex · structure hits · enemy bleeding
+// ---------------------------------------------------------------------------
+
+/** CMB-44 the front tile (CMB-11) of a covered target holds a player structure / building → record the hit tick. */
+function recordStructureHit(
+  world: WorldState,
+  shooterTile: TileIndex,
+  targetTile: TileIndex,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+  blockedTiles: Set<TileIndex>,
+): WorldState {
+  const grid = world.combatNav?.grid;
+  if (grid === undefined) return world;
+  if (!(getEffectiveCover(grid, shooterTile, targetTile, config.combat) > 0)) return world;
+  const line = traceSightLine(world.map.width, shooterTile, targetTile);
+  const front = line.length >= 2 ? line[line.length - 2] : undefined;
+  if (front === undefined || front === shooterTile) return world;
+  const buildingId = world.map.buildingIdByTile[front] ?? -1;
+  const hasStructure = (world.map.structures.building[front] ?? null) !== null;
+  if (!hasStructure && buildingId < 0) return world;
+
+  // WLD-138: one repairBlockedByCombat per tile per tick while a build / repair job targets the hit tile.
+  if (!blockedTiles.has(front) && isBuildOrRepairTarget(world, front, config)) {
+    blockedTiles.add(front);
+    events.push(combatDraft(tick, createRepairBlockedEvent(front, buildingId >= 0 ? buildingId : null, tick, config.combat)));
+  }
+  return {
+    ...world,
+    combat: { ...world.combat, lastHitTickByTile: { ...world.combat.lastHitTickByTile, [String(front)]: tick } },
+  };
+}
+
+/** A colonist's build job on the tile's blueprint, or repair job on the building covering the tile. */
+function isBuildOrRepairTarget(world: WorldState, tile: TileIndex, config: SimConfig): boolean {
+  for (const id of world.colonistIds) {
+    const job = world.jobById[id] ?? null;
+    if (job === null) continue;
+    if (job.kind === 'build' && world.map.blueprints[job.blueprintKey]?.tile === tile) return true;
+    if (job.kind === 'repair' && tileCoveredByBuilding(world, job.buildingId, tile, config)) return true;
+  }
+  return false;
+}
+
+function tileCoveredByBuilding(world: WorldState, buildingId: number, tile: TileIndex, config: SimConfig): boolean {
+  const b = world.map.buildingsById[buildingId];
+  if (b === undefined) return false;
+  const footprint = getBuildingFootprint(world.map, b.kind, toTilePos(world.map.width, b.anchorTile), b.rotation, config.build);
+  return footprint !== null && footprint.includes(tile);
+}
+
+/**
+ * WLD-132 ④ shots (CMB-18): drafted able colonists (colonistIds order), then skirmishing enemies (id order), target
+ * `nearest` (CMB-38), damage applied at once; then the personal smoke reflex of colonists hit this tick (CMB-53).
+ */
+export function runShotPhase(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
+  const nav = world.combatNav ?? null;
+  if (world.combat.raid === null || nav === null || world.combat.enemies.length === 0) return world;
+  const grid = nav.grid;
+  const healthConfigOf = enemyHealthConfigs(config);
+  let result = world;
+  let rng = world.rng.combat;
+  const hitColonists = new Set<ColonistId>();
+  const blockedTiles = new Set<TileIndex>();
+
+  const enemyAlive = (e: WorldEnemy): boolean => evaluateHealth(e.health, [], ENEMY_CONTEXT, healthConfigOf(e.kind)).alive;
+  const candidates = (): TargetCandidate[] => {
+    const list: TargetCandidate[] = [];
+    for (const id of result.colonistIds) {
+      const health = result.healthById[id];
+      if (health === undefined) continue;
+      const status = colonistStatus(health, config);
+      list.push({ id, faction: 'colonist', tile: tileOf(result, id), alive: status.alive, incapacitated: status.incapacitated, commander: false });
+    }
+    for (const e of result.combat.enemies) {
+      list.push({ id: e.id, faction: 'enemy', tile: e.tile, alive: enemyAlive(e), incapacitated: false, commander: config.combat.enemies[e.kind].commander });
+    }
+    return list;
+  };
+
+  const fire = (
+    faction: CombatFaction,
+    shooterId: string,
+    shooterTile: TileIndex,
+    snapshot: {
+      readonly weapon: WeaponId;
+      readonly ammo: AmmoKindId;
+      readonly shootingLevel: number;
+      readonly painAccuracyPenalty: number;
+      readonly disrupted: boolean;
+      readonly prdStreak: number;
+      readonly nextShotTick: number;
+    },
+  ): { readonly nextShotTick: number; readonly prdStreak: number } | null => {
+    const picked = selectTarget({ faction, tile: shooterTile, weapon: snapshot.weapon }, candidates(), grid, config.combat);
+    if (picked === null) return null;
+    const isColonistTarget = picked.faction === 'colonist';
+    const enemyTarget = isColonistTarget ? undefined : result.combat.enemies.find((e) => e.id === picked.id);
+    const targetHealth: HealthState | undefined = isColonistTarget ? result.healthById[picked.id] : enemyTarget?.health;
+    if (targetHealth === undefined) return null;
+    const targetHealthConfig = enemyTarget === undefined ? config.health : healthConfigOf(enemyTarget.kind);
+    const armor = isColonistTarget
+      ? (result.combat.colonistById[picked.id]?.armor ?? [])
+      : config.combat.enemies[(enemyTarget as WorldEnemy).kind].armor;
+    const shot = resolveShotCycle(
+      {
+        tick,
+        nextShotTick: snapshot.nextShotTick,
+        shot: {
+          shooter: {
+            id: shooterId,
+            faction,
+            tile: shooterTile,
+            weapon: snapshot.weapon,
+            ammo: snapshot.ammo,
+            shootingLevel: snapshot.shootingLevel,
+            painAccuracyPenalty: snapshot.painAccuracyPenalty,
+            disrupted: snapshot.disrupted,
+            prdStreak: snapshot.prdStreak,
+          },
+          grid,
+          smokeAreas: result.combat.smokeAreas,
+          tick,
+          prdEnabled: true,
+        },
+        target: {
+          target: {
+            id: picked.id,
+            tile: picked.tile,
+            tags: isColonistTarget ? COLONIST_TAGS : config.combat.enemies[(enemyTarget as WorldEnemy).kind].tags,
+            armorByPart: computeArmorByPart(armor, config.combat),
+            giant: !isColonistTarget && config.combat.enemies[(enemyTarget as WorldEnemy).kind].giant,
+          },
+          health: targetHealth,
+          healthConfig: targetHealthConfig,
+          traits: [],
+          context: isColonistTarget ? COLONIST_COMBAT_CONTEXT : ENEMY_CONTEXT,
+        },
+      },
+      rng,
+      config.combat,
+    );
+    rng = shot.rng;
+    for (const draft of shot.events) {
+      events.push(combatDraft(tick, draft));
+      result = recordStructureHit(result, shooterTile, picked.tile, config, tick, events, blockedTiles);
+    }
+    if (shot.targetHealth !== targetHealth) {
+      if (isColonistTarget) {
+        result = { ...result, healthById: { ...result.healthById, [picked.id]: shot.targetHealth } };
+      } else {
+        result = {
+          ...result,
+          combat: {
+            ...result.combat,
+            enemies: result.combat.enemies.map((e) => (e.id === picked.id ? { ...e, health: shot.targetHealth } : e)),
+          },
+        };
+      }
+    }
+    if (shot.targetHit && isColonistTarget) hitColonists.add(picked.id);
+    return { nextShotTick: shot.nextShotTick, prdStreak: shot.prdStreak };
+  };
+
+  // Colonists: drafted and able (CMB-18), shared ammo kind (CMB-25).
+  for (const id of result.colonistIds) {
+    if (!isDrafted(result, id)) continue;
+    const health = result.healthById[id];
+    const combat = result.combat.colonistById[id];
+    if (health === undefined || combat === undefined) continue;
+    const status = colonistStatus(health, config);
+    if (!status.alive || status.incapacitated) continue;
+    const fired = fire('colonist', id, tileOf(result, id), {
+      weapon: combat.weapon,
+      ammo: result.combat.ammoKind,
+      shootingLevel: result.skillsById[id]?.shooting ?? 0,
+      painAccuracyPenalty: status.painPenalty.accuracy,
+      disrupted: false,
+      prdStreak: combat.prdStreak,
+      nextShotTick: combat.nextShotTick,
+    });
+    if (fired === null) continue;
+    const current = result.combat.colonistById[id] ?? combat;
+    if (current.nextShotTick === fired.nextShotTick && current.prdStreak === fired.prdStreak) continue;
+    result = {
+      ...result,
+      combat: {
+        ...result.combat,
+        colonistById: { ...result.combat.colonistById, [id]: { ...current, nextShotTick: fired.nextShotTick, prdStreak: fired.prdStreak } },
+      },
+    };
+  }
+
+  // Enemies: skirmishing (CMB-37) and alive, roster weapon / ammo.
+  for (const enemy of [...result.combat.enemies]) {
+    const current = result.combat.enemies.find((e) => e.id === enemy.id);
+    if (current === undefined || current.aiState !== 'skirmish') continue;
+    const status = evaluateHealth(current.health, [], ENEMY_CONTEXT, healthConfigOf(current.kind));
+    if (!status.alive) continue;
+    const roster = config.combat.enemies[current.kind];
+    const fired = fire('enemy', current.id, current.tile, {
+      weapon: roster.weapon,
+      ammo: roster.ammo,
+      shootingLevel: roster.shootingLevel,
+      painAccuracyPenalty: status.painPenalty.accuracy,
+      disrupted: tick < current.disruptedUntilTick,
+      prdStreak: 0,
+      nextShotTick: current.nextShotTick,
+    });
+    if (fired === null || fired.nextShotTick === current.nextShotTick) continue;
+    result = {
+      ...result,
+      combat: {
+        ...result.combat,
+        enemies: result.combat.enemies.map((e) => (e.id === current.id ? { ...e, nextShotTick: fired.nextShotTick } : e)),
+      },
+    };
+  }
+
+  // CMB-53 personal smoke auto-reflex (always ON in week 3) of the colonists hit this tick, colonistIds order.
+  for (const id of result.colonistIds) {
+    if (!hitColonists.has(id)) continue;
+    const combat = result.combat.colonistById[id];
+    const health = result.healthById[id];
+    if (combat === undefined || health === undefined) continue;
+    const tile = tileOf(result, id);
+    const deploy = shouldAutoDeploySmoke({
+      hitThisTick: true,
+      incapacitated: colonistStatus(health, config).incapacitated,
+      smokeCharges: combat.smokeCharges,
+      autoReflexEnabled: true,
+      tile,
+      width: result.map.width,
+      smokeAreas: result.combat.smokeAreas,
+      tick,
+    });
+    if (!deploy) continue;
+    result = {
+      ...result,
+      combat: {
+        ...result.combat,
+        smokeAreas: [...result.combat.smokeAreas, createSmokeArea(tile, tick, config.combat)],
+        colonistById: { ...result.combat.colonistById, [id]: { ...combat, smokeCharges: combat.smokeCharges - 1 } },
+      },
+    };
+  }
+
+  return rng === world.rng.combat ? result : { ...result, rng: { ...result.rng, combat: rng } };
+}
+
+/** WLD-132 ④ enemy bleeding: the same advanceHealth (no part recovery), h = 1 / ticksPerGameHour. */
+export function advanceEnemyBleeding(world: WorldState, config: SimConfig): WorldState {
+  if (world.combat.enemies.length === 0) return world;
+  const healthConfigOf = enemyHealthConfigs(config);
+  const hours = 1 / config.world.ticksPerGameHour;
+  let changed = false;
+  const enemies = world.combat.enemies.map((e) => {
+    const health = advanceHealth(e.health, hours, { inBed: false }, healthConfigOf(e.kind));
+    if (health === e.health) return e;
+    changed = true;
+    return { ...e, health };
+  });
+  return changed ? { ...world, combat: { ...world.combat, enemies } } : world;
+}
+
+// ---------------------------------------------------------------------------
+// ⑤ deaths · escapes · morale · raid end · storyteller · launch · smoke expiry
+// ---------------------------------------------------------------------------
+
+/** WLD-131 loot of a dead enemy as ground stacks on its tile (QoL #2 — haulable at once). */
+function dropLoot(world: WorldState, enemy: WorldEnemy, config: SimConfig): WorldState {
+  let result = world;
+  const loot = config.combatWorld.loot[enemy.kind];
+  for (const [resource, amount] of Object.entries(loot)) {
+    if (amount === undefined || !(amount > 0)) continue;
+    const kind = resource as keyof typeof config.item.items;
+    const maxStack = config.item.items[kind].maxStack;
+    for (let left = amount; left > 0; left -= maxStack) {
+      result = dropItem(result, kind, Math.min(left, maxStack), enemy.tile, null);
+    }
+  }
+  return result;
+}
+
+/** WLD-131 launch: enemies on the spawn tiles (k mod n), raid + morale, raidStarted; no spawn tile → skip + next draw. */
+function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
+  const spawns = listRaidSpawnTiles(world.map, config);
+  if (spawns.length === 0) {
+    const next = scheduleNextRaid(world.storyteller, tick, world.rng.storyteller, storytellerDeps(config));
+    return { ...world, storyteller: next.state, rng: withStorytellerRng(world, next.rng) };
+  }
+  const healthConfigOf = enemyHealthConfigs(config);
+  const enemies: WorldEnemy[] = [...world.combat.enemies];
+  let seq = world.combat.nextEnemySeq;
+  plan.enemyKinds.forEach((kind, k) => {
+    enemies.push({
+      id: 'e' + seq,
+      kind,
+      raidId: plan.raidId,
+      tile: spawns[k % spawns.length] as TileIndex,
+      health: createHealthState(healthConfigOf(kind)),
+      aiState: 'approach',
+      pressure: { noTargetTicks: 0 },
+      advancePath: [],
+      moveProgress: 0,
+      nextShotTick: tick,
+      disruptedUntilTick: 0,
+    });
+    seq += 1;
+  });
+  events.push(combatDraft(tick, { kind: 'raidStarted', payload: { raidId: plan.raidId, enemyKinds: [...plan.enemyKinds] } }));
+  return withoutCombatNav({
+    ...world,
+    combat: {
+      ...world.combat,
+      raid: {
+        raidId: plan.raidId,
+        startedAtTick: tick,
+        morale: createWaveMorale(plan.raidId, plan.enemyKinds, config.combat),
+        mopUpTriggered: false,
+      },
+      enemies,
+      nextEnemySeq: seq,
+    },
+  });
+}
+
+/** WLD-136 storyteller stage: hourly bucket, warnings (radar then detector), arrival / launch. */
+function runStorytellerStage(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
+  let result = world;
+  const deps = storytellerDeps(config);
+  if (isHourlyDue(tick, 'storyteller', config.world)) {
+    const living = result.colonistIds.filter((id) => (result.lifeById[id] ?? 'active') !== 'dead').length;
+    const supply = getPowerSummary(result.map, tick, config.world.ticksPerGameHour, config.power, config.build).supply;
+    const step = runStorytellerHour(
+      result.storyteller,
+      { tick, supply, colonists: living, map: result.map },
+      result.rng.storyteller,
+      deps,
+    );
+    result = { ...result, storyteller: step.state, rng: withStorytellerRng(result, step.rng) };
+  }
+  if (!config.storyteller.raids.enabled) return result;
+
+  const plan = result.storyteller.plannedRaid;
+  if (plan !== null) {
+    const payload = { raidId: plan.raidId, arrivalTick: plan.arrivalTick, enemyCount: plan.enemyKinds.length };
+    if (plan.radarWarningTick === tick && isAlarmRadarOperating(result, config)) {
+      events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source: 'radar' } });
+    }
+    if (plan.detectorWarningTick === tick) {
+      events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source: 'detector' } });
+    }
+  }
+
+  const launch = launchPlannedRaid(result.storyteller, tick, result.combat.raid !== null);
+  result = launch.state === result.storyteller ? result : { ...result, storyteller: launch.state };
+  if (launch.raid !== null) result = launchRaid(result, launch.raid, config, tick, events);
+  return result;
+}
+
+/**
+ * WLD-132 ⑤ after the colonist health evaluation: enemy deaths (loot, commander kills) and escapes, morale / retreat
+ * (CMB-32), auto mop-up (CMB-34), raid end (WLD-131 — debris stays), storyteller (WLD-136), expired smoke removal.
+ */
+export function resolveCombatOutcomes(
+  world: WorldState,
+  escaped: ReadonlySet<string>,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): WorldState {
+  let result = world;
+  const raid = result.combat.raid;
+  if (raid !== null) {
+    const healthConfigOf = enemyHealthConfigs(config);
+    let morale = raid.morale;
+    const remaining: WorldEnemy[] = [];
+    for (const enemy of result.combat.enemies) {
+      const status = evaluateHealth(enemy.health, [], ENEMY_CONTEXT, healthConfigOf(enemy.kind));
+      if (!status.alive) {
+        const kill = recordCommanderKill(morale, enemy.id, enemy.kind, config.combat);
+        morale = kill.morale;
+        if (kill.event !== null) events.push(combatDraft(tick, kill.event));
+        const pos = toTilePos(result.map.width, enemy.tile);
+        events.push({
+          tick,
+          kind: 'enemyKilled',
+          causeKey: 'combat',
+          payload: { raidId: enemy.raidId, enemyId: enemy.id, kind: enemy.kind, x: pos.x, y: pos.y },
+        });
+        result = dropLoot(result, enemy, config);
+        continue;
+      }
+      if (escaped.has(enemy.id)) {
+        events.push({ tick, kind: 'enemyEscaped', causeKey: 'combat', payload: { raidId: enemy.raidId, enemyId: enemy.id, kind: enemy.kind } });
+        continue;
+      }
+      remaining.push(enemy);
+    }
+
+    const enemyPower = remaining.reduce(
+      (sum, e) => sum + getRemainingEhp(e.health, true, config.combat.enemies[e.kind].baseEhp, healthConfigOf(e.kind)),
+      0,
+    );
+    morale = evaluateWaveMorale(morale, enemyPower, config.combat).morale;
+    const actionable = ableColonists(result, config).length;
+    const mopUpTriggered = raid.mopUpTriggered || (remaining.length > 0 && shouldAutoMopUp(enemyPower, actionable, config.combat));
+    result = {
+      ...result,
+      combat: { ...result.combat, enemies: remaining, raid: { ...raid, morale, mopUpTriggered } },
+    };
+
+    if (remaining.length === 0) {
+      // WLD-131 raid end: outcome → raidEnded → next interval (STY-11) → raid / smoke / nav cleared; debris stays.
+      const outcome = decideRaidOutcome(morale, mopUpTriggered);
+      events.push(combatDraft(tick, outcome.event));
+      const next = scheduleNextRaid(result.storyteller, tick, result.rng.storyteller, storytellerDeps(config));
+      result = withoutCombatNav({
+        ...result,
+        storyteller: next.state,
+        rng: withStorytellerRng(result, next.rng),
+        combat: { ...result.combat, raid: null, smokeAreas: [] },
+      });
+    }
+  }
+
+  result = runStorytellerStage(result, config, tick, events);
+
+  const smoke = result.combat.smokeAreas;
+  if (smoke.some((area) => tick >= area.expiresAtTick)) {
+    result = { ...result, combat: { ...result.combat, smokeAreas: smoke.filter((area) => tick < area.expiresAtTick) } };
+  }
+  return result;
+}

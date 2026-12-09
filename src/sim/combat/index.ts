@@ -10,3 +10,6 @@ export * from './breach';
 export * from './support';
 export * from './gate';
 export * from './arena';
+export * from './grid';
+export * from './fsm';
+export * from './arenaRun';

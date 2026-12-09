@@ -118,12 +118,17 @@ export const MAP_CONFIG: MapConfig = {
   objects: {
     rockHill: { passable: false, harvest: { designation: 'mine', workTicks: 250, yield: { stone: 20 } } },
     steelVein: { passable: false, harvest: { designation: 'mine', workTicks: 300, yield: { steel: 20 } } },
-    ruin: { passable: false, harvest: { designation: 'deconstruct', workTicks: 300, yield: { steel: 30 } } },
+    // PR-W3-2A MAP-26 (OQ-325): ruins also yield textile [T 2] (fixed — no roll).
+    ruin: { passable: false, harvest: { designation: 'deconstruct', workTicks: 300, yield: { steel: 30, textile: 2 } } },
     tree: { passable: true, harvest: { designation: 'chop', workTicks: 150, yield: { wood: 25 } } },
     berryBush: { passable: true, harvest: { designation: 'forage', workTicks: 100, yield: {} } },
     orbitalBeamNode: { passable: true, harvest: null },
     shelterHatch: { passable: true, harvest: null },
     bedrock: { passable: false, harvest: null },
+    // PR-W3-2A MAP-57: combat debris — walkable cover, never generated. Director 2026-12-09 (OQ-317): it stays after
+    // the raid and colonists clear it by hand with a deconstruct designation — no refund (yield {}), work [T 100];
+    // never worked while a raid is active (WLD-131).
+    debris: { passable: true, harvest: { designation: 'deconstruct', workTicks: 100, yield: {} } },
   },
   rooms: {
     indoorRoofRatio: 0.75,

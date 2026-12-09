@@ -654,6 +654,9 @@ function evaluate(world: WorldState, config: SimConfig, policy: BasePolicyConfig
     floor: new Set(),
     roof: new Set(),
     wire: new Set(),
+    sandbag: new Set(),
+    barricade: new Set(),
+    firingPlatform: new Set(),
   };
   if (site !== null) planStructures(world, config, policy, designations, plannedStructures, site);
 

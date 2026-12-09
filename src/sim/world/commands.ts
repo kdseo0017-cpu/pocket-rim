@@ -7,6 +7,7 @@ import {
   applyPlaceBuilding,
   applyZoneCommand,
 } from './commandMap';
+import { applyCombatCommand } from './commandCombat';
 import {
   applyBillCommand,
   applyBuildingCommand,
@@ -93,6 +94,21 @@ export function applyCommands(
       case 'setActiveResearch':
       case 'debugCompleteResearch':
         result = applyResearchCommand(result, command, config, events);
+        break;
+      // PR-W3-2A WLD-133~135 combat Commands.
+      case 'setGate':
+      case 'clearGate':
+      case 'assignFormationSlot':
+      case 'clearFormationSlot':
+      case 'musterBattleFormation':
+      case 'dismissBattleFormation':
+      case 'setColonistDrafted':
+      case 'repositionDeployedColonist':
+      case 'setShelterActive':
+      case 'setCombatOutfit':
+      case 'activateBaseSupport':
+      case 'setAmmoKind':
+        result = applyCombatCommand(result, command, config, events);
         break;
       case 'setSpeed':
         if (config.world.speedOptions.includes(command.speed)) {

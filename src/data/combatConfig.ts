@@ -1,4 +1,4 @@
-import type { CombatConfig } from '../sim/combat/types';
+import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
 
 /**
  * Combat core values (CMB, PR-W3-1). SSOT: `docs/spec/combat.md` §6.
@@ -19,6 +19,11 @@ import type { CombatConfig } from '../sim/combat/types';
  * - commander kill −20%p (OQ-330 0.20~0.25); repair lock 40 ticks (OQ-317 3~5 s)
  * - pulses: weak 25 🔋 r3 cooldown 150 ticks, strong 70 🔋 r6 cooldown 450 ticks (OQ-320); disruption −30% for 3 s
  */
+/** CMB-05 shared rows (PR-W3-2A): impassable player furniture / wall-embedded building / impassable natural object. */
+const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false, breachable: true };
+const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: true };
+const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: false };
+
 export const COMBAT_CONFIG: CombatConfig = {
   pointBlankMaxTiles: 2,
   accuracy: {
@@ -227,5 +232,47 @@ export const COMBAT_CONFIG: CombatConfig = {
   },
   gate: {
     halfDiscRadius: 9,
+    // PR-W3-2A CMB-61 (OQ-306): open ratio >= 40% and >= 45 open tiles of the eligible half disc.
+    minOpenRatio: 0.4,
+    minOpenTiles: 45,
+  },
+  // PR-W3-2A CMB-05 grid table (1B classification — OQ-334). Rows absent = empty tile.
+  // - sight: walls, doors, wall-embedded buildings (cooler / vent), impassable natural objects (rock, steel vein,
+  //   bedrock). Passable objects (orbital beam node, hatch) and ruins do not block sight.
+  // - cover: sandbag / barricade / debris / tree / ruin; impassable non-embedded buildings = furniture.
+  // - platform: firing platform. breachable: player-built impassable features (walls, doors, barricade, buildings).
+  grid: {
+    structures: {
+      wall: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
+      door: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
+      // Director 2026-12-09 (CMB-05 / CMB-42): sandbags stay walkable but are breachable — a wall / barricade blast
+      // whose 3 tiles cross a sandbag destroys it too (it becomes debris). Being passable it is never a contact tile.
+      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: true },
+      barricade: { blocksSight: false, cover: 'barricade', standPlatform: false, breachable: true },
+      firingPlatform: { blocksSight: false, cover: null, standPlatform: true, breachable: false },
+    },
+    buildings: {
+      powerPanel: FURNITURE,
+      woodGenerator: FURNITURE,
+      solarPanel: FURNITURE,
+      battery: FURNITURE,
+      cooler: WALL_EMBEDDED,
+      heater: FURNITURE,
+      vent: WALL_EMBEDDED,
+      electricStove: FURNITURE,
+      researchBench: FURNITURE,
+      lamp: FURNITURE,
+      table: FURNITURE,
+      combatLocker: FURNITURE,
+      alarmRadar: FURNITURE,
+    },
+    objects: {
+      rockHill: NATURAL_SIGHT_BLOCK,
+      steelVein: NATURAL_SIGHT_BLOCK,
+      bedrock: NATURAL_SIGHT_BLOCK,
+      tree: { blocksSight: false, cover: 'tree', standPlatform: false, breachable: false },
+      ruin: { blocksSight: false, cover: 'ruin', standPlatform: false, breachable: false },
+      debris: { blocksSight: false, cover: 'debris', standPlatform: false, breachable: false },
+    },
   },
 };

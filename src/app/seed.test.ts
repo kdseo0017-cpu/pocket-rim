@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as seedModule from './seed';
-import { initialSeed, randomSeed, seedFromQuery } from './seed';
+import { SIM_CONFIG } from '../data/worldConfig';
+import { initialSeed, raidsOffFromQuery, randomSeed, seedFromQuery, sessionSimConfig } from './seed';
 import type { AppEntryApi } from './types';
 
 /** W2-6 phase-1 contract: setupFromQuery / appEntry are implemented in src/app/seed.ts in phase 2. */
@@ -107,5 +108,31 @@ describe('AI-36 app entry (start screen)', () => {
       expect(entryApi.appEntry(search, r.random), search).toEqual({ kind: 'setup', seed: randomSeed(() => 0.5) });
       expect(r.draws(), search).toBe(1);
     }
+  });
+});
+
+/**
+ * PR-W3-2A (world.md §10 scenario regression) dev / audit entry: `raids=0` runs the session with raids off (STY-02);
+ * any other value or no parameter keeps the given config (same reference).
+ */
+describe('PR-W3-2A session raids flag', () => {
+  it('raidsOffFromQuery is true only for raids=0', () => {
+    for (const search of ['?raids=0', 'raids=0', '?seed=1&raids=0', '?raids=0&seed=1']) {
+      expect(raidsOffFromQuery(search), search).toBe(true);
+    }
+    for (const search of ['', '?seed=1', '?raids=1', '?raids=', '?raids=false', '?raids=00', '?Raids=0']) {
+      expect(raidsOffFromQuery(search), search).toBe(false);
+    }
+  });
+
+  it('sessionSimConfig: base itself without the flag; a raids-off copy with it (base not mutated)', () => {
+    expect(sessionSimConfig('?seed=1', SIM_CONFIG)).toBe(SIM_CONFIG);
+    const before = JSON.stringify(SIM_CONFIG.storyteller);
+    const off = sessionSimConfig('?seed=1&raids=0', SIM_CONFIG);
+    expect(off.storyteller.raids.enabled).toBe(false);
+    expect({ ...off, storyteller: SIM_CONFIG.storyteller }).toEqual(SIM_CONFIG);
+    expect({ ...off.storyteller, raids: SIM_CONFIG.storyteller.raids }).toEqual(SIM_CONFIG.storyteller);
+    expect(JSON.stringify(SIM_CONFIG.storyteller)).toBe(before);
+    expect(SIM_CONFIG.storyteller.raids.enabled).toBe(true);
   });
 });

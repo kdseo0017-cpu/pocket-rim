@@ -3,10 +3,10 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `ORD` |
-| 상태 | **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동) · W2-2 개정(2026-12-03): 개인 정책 소유 `NDS`, 절식 값 `ration`·`RATION_OVERRIDE_POLICY`(`ORD-51`)** |
+| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `ORD-37` 옵션 인자 · `ORD-48` 대피 실행 · `ORD-49` 소집 대피 연동을 월드(`WLD-134`·`137`)에서 실행 / **확정 · v0.9 코드 동기화 완료 (2026-11-30) · UX v2 개정(2026-12-01: `ORD-01`·`ORD-37` 복원, 코드 `skipGearSwap`은 3주차 연동) · W2-2 개정(2026-12-03): 개인 정책 소유 `NDS`, 절식 값 `ration`·`RATION_OVERRIDE_POLICY`(`ORD-51`) · `PR-W3-2A` `1A` 개정(2026-12-08): 사물함 2×4 회전(`ORD-36`) · `skipGearSwap` 계약(`ORD-37`) · 소집 대피 동시 발령(`ORD-49`, `OQ-314`) · 대피 실행(`ORD-48` → `WLD-137`)** |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 2-6 (사령관 프로토콜), 2-5 (일과표·작업 순서), 3-4 조각 ⑤ (배급 정책), 3-5 (전투 사물함 환복), 4-2-1 (정문), 4-2-6 (진형 스탬프), 5-2 · 5-8 (패널·개별 징집 토글) |
 | 코드 | `src/sim/orders/` (`types.ts` 계약, `state.ts`·`emergencyWork.ts`·`powerSaving.ts`·`battleFormation.ts`·`shelter.ts`·`rationOverride.ts` 구현, `orders.test.ts` 53개), 설정 `src/data/ordersConfig.ts` |
-| 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012)(2026-12-01 개정), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(W2-3 `AI-01`) / 잔여: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(정착민별 일과와의 연동, 3주차), [`OQ-312`](OPEN_QUESTIONS.md#oq-312), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) |
+| 관련 미결 질문 | 결정 완료: [`OQ-010`](OPEN_QUESTIONS.md#oq-010)~[`OQ-012`](OPEN_QUESTIONS.md#oq-012)(2026-12-01 개정), [`OQ-016`](OPEN_QUESTIONS.md#oq-016)~[`OQ-018`](OPEN_QUESTIONS.md#oq-018) , [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(W2-3 `AI-01`) / `PR-W3-2A` 반영: [`OQ-312`](OPEN_QUESTIONS.md#oq-312)(환자 = 행동불능), [`OQ-314`](OPEN_QUESTIONS.md#oq-314) / 잔여: [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(정착민별 일과와의 연동, 3주차) |
 
 ---
 
@@ -104,7 +104,7 @@
 - **`ORD-30` 단일 고정 프리셋** — 프리셋은 1개뿐이다. 평시에 정착민별 킬존 방어 타일을 지정한다. 정착민당 슬롯은 최대 1개이며, 재지정하면 목록 위치를 유지한 채 타일만 바뀐다. 슬롯 삭제 가능. 프리셋 편집은 소집 상태·배치를 바꾸지 않는다.
   - 출처: `GDD §2-6`, `해석(PR #2)` · 상태: 구현 `assignFormationSlot`, `clearFormationSlot`
 - **`ORD-31` 소집** — 원터치로 전원 징집해 지정 위치에 배치한다. **제외:** 환자(중상자), 미배정 신규 인원(= 프리셋에 슬롯이 없는 정착민). 후보 입력 순서대로 배치하며, 프리셋에 있지만 후보 목록에 없는 정착민은 무시한다.
-  - 출처: `GDD §2-6`, `해석(PR #2, 사용자 승인)` · 상태: 구현 `musterBattleFormation`. 환자 판정 기준은 `OQ-312`
+  - 출처: `GDD §2-6`, `해석(PR #2, 사용자 승인)` · 상태: 구현 `musterBattleFormation`. 환자 판정 기준 = **행동불능**(`OQ-312` 결정 — 월드가 `evaluateHealth().incapacitated`로 `MusterCandidate.isPatient`를 채운다, `WLD-134`)
 - **`ORD-32` 소집 후 개별 미세 조정** — 소집 중 배치된 정착민의 타일을 손으로 바꿀 수 있다. 프리셋은 바뀌지 않는다. 비활성이거나 배치되지 않은 정착민이면 불변.
   - 출처: `GDD §2-6` · 상태: 구현 `repositionDeployedColonist`
 - **`ORD-33` 소집 중 재소집** — 이미 활성이면 불변 (수동 조정 위치 유지).
@@ -113,10 +113,11 @@
   - 출처: `해석(PR #2)`, `OQ-012`(2026-11-30 확정) · 상태: 구현 `dismissBattleFormation` (`drafted` 전원 OFF, 개별 징집 포함)
 - **`ORD-35` 소집 중 프리셋 편집** — 이미 배치된 정착민의 위치는 움직이지 않는다.
   - 출처: `해석(PR #2)` · 상태: 구현
-- **`ORD-36` 전투복장 자동 환복 (기본 소집)** — `[전투 준비 시트]`의 기본 `[전투 대형 소집]`은 **공용 대형 전투 사물함(2×2 — 디렉터 확정 2026-12-08, `buildConfig.combatLocker`; 구 1×1) 경유 자동 환복 → 지정 위치 배치**를 기본으로 한다. 사물함이나 전투복장 프리셋이 없을 때만 환복을 자동 생략한다. 환복 도중 급할 때는 사용자가 개별 이동 명령으로 환복을 캔슬한다. 환복 실행 자체는 장비·작업 도메인 소관이며 `orders`는 환복 필요 플래그만 전달한다.
-  - 출처: `GDD §2-6`, `§3-5`, `OQ-012`(2026-11-30 확정, 2026-12-01 개정) · 상태: 구현 (`needsGearSwap = hasCombatLocker && hasCombatOutfit`, `repositionDeployedColonist`가 환복 캔슬)
+- **`ORD-36` 전투복장 자동 환복 (기본 소집)** — `[전투 준비 시트]`의 기본 `[전투 대형 소집]`은 **공용 대형 전투 사물함(**2×4 · 회전 가능** — 디렉터 확정 2026-12-08 `PR-W3-2A`: 8명이 1~2턴에 동시 환복, `buildConfig.combatLocker`; 구 2×2 · 1×1) 경유 자동 환복 → 지정 위치 배치**를 기본으로 한다. 사물함이나 전투복장 프리셋이 없을 때만 환복을 자동 생략한다. 환복 도중 급할 때는 사용자가 개별 이동 명령으로 환복을 캔슬한다. 환복 실행 자체는 장비·작업 도메인 소관이며 `orders`는 환복 필요 플래그만 전달한다.
+  - 출처: `GDD §2-6`, `§3-5`, `OQ-012`(2026-11-30 확정, 2026-12-01 개정), 디렉터 `PR-W3-2A` 지시(2×4 회전) · 상태: 구현 (`needsGearSwap = hasCombatLocker && hasCombatOutfit`, `repositionDeployedColonist`가 환복 캔슬). 월드 실행(사물함 경유 이동 · 환복 소요)은 `WLD-134`
 - **`ORD-37` 긴급 소집 (환복 생략 — 공식 복원)** — 평시·전시 모두 `[전투 준비 시트]`를 경유하도록 통일되면서(`UX-08`), 시트 하단에 `[긴급 소집(환복 생략)]` 버튼을 복원한다. 긴급 소집 선택 시(`skipGearSwap = true`) 전투 사물함 경유 환복을 생략(`needsGearSwap = false`)하고 즉시 지정 위치로 배치한다.
-  - 출처: `GDD §2-6`, `OQ-012`(2026-12-01 공식 복원), `UX-08` · 상태: **명세 확정 (3주차 전투 연동 시 `src/sim/orders/battleFormation.ts`에 `skipGearSwap` 옵션 동기화 예정)**
+  - **계약 (`PR-W3-2A`):** `musterBattleFormation(state, colonists, gear, options?)` — `options: MusterOptions = { skipGearSwap?: boolean }`(생략·`false` = 기존 동작, 하위 호환). `skipGearSwap = true`면 모든 배치의 `needsGearSwap = false`. 이미 활성이면 불변(`ORD-33` — 옵션 무시). 월드 Command `musterBattleFormation { skipGearSwap, evacuateNonCombatants }`(`WLD-134`).
+  - 출처: `GDD §2-6`, `OQ-012`(2026-12-01 공식 복원), `UX-08`, 디렉터 `PR-W3-2A` 지시 · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `battleFormation.ts` 옵션 인자)
 - **`ORD-38` 개별 징집/해제 토글** — 정착민 선택 시트에 `[개별 징집 / 해제]` 토글 1개를 둔다. 징집 상태는 정착민별 **단일 플래그**로 통합한다(`전투 대형 소집` = 배정 비환자 전원 ON, `개별 토글` = 1명 ON/OFF, `소집 해제` = 전원 OFF).
   - 출처: `GDD §2-6`, `§5-2`, `OQ-012`(2026-11-30 확정) · 상태: 구현 `setColonistDrafted` (명시 설정형 ON/OFF, 해제 시 배치에서도 제거, 소집 비활성이어도 동작)
 - **`ORD-39` 정문 연동 (상위 계층 위임)** — `sim/orders`는 정문·맵을 모른 채 유지한다(`ARCH-02`). 폐쇄 기지 정문 미지정 시 소집 차단·안내 및 소집 시 외곽 문 봉쇄는 상위 월드/전투 계층이 소집 Command 처리 전에 수행한다. 진형 스탬프는 `assignFormationSlot`으로 프리셋을 채워 주는 생성기로 구현한다.
@@ -140,8 +141,10 @@
   - 출처: `GDD §2-6`, `해석(PR #2)` · 상태: 구현 `addSafeZoneTiles`, `removeSafeZoneTiles`
 - **`ORD-47` 활성·해제** — 활성화 시 `auto`면 구역을 다시 계산하고 `manual`이면 유지한다. 해제 시 구역과 모드는 유지한다. 이미 활성인데 활성화하거나 비활성인데 해제하면 불변.
   - 출처: `해석(PR #2)` · 상태: 구현 `activateShelter`, `deactivateShelter`
-- **`ORD-48` 활동 반경 제한의 실행** — 대피령 활성 중 정착민의 활동 반경을 안전 구역 내부로 제한한다. 이미 구역 밖에 있는 정착민·구역 밖 작업의 처리는 `AI` 소관.
-  - 출처: `GDD §2-6` · 상태: orders 범위 밖(`AI`), 세부 → `OQ-314`
+- **`ORD-48` 활동 반경 제한의 실행** — 대피령 활성 중 정착민의 활동 반경을 안전 구역 내부로 제한한다. 이미 구역 밖에 있는 정착민·구역 밖 작업의 처리는 `AI` 소관. **`OQ-314` 결정:** **징집자는 제한에서 제외**한다. 그 외 정착민은 구역 밖 작업을 후보에서 빼고(진행 중이면 취소·예약 해제), 구역 밖에 있으면 가장 가까운(경로 길이, 동률 row-major) 안전 구역 타일로 이동한다. 안전 구역이 비어 있으면 제한 없음. 실행은 월드(`WLD-137`).
+  - 출처: `GDD §2-6`, `OQ-314`(2026-12-06) · 상태: orders 범위 밖 — ✅ 월드 실행 구현 (`PR-W3-2A` 2단계, `WLD-137`)
+- **`ORD-49` 소집 시 대피 동시 발령 (`PR-W3-2A`)** — `[전투 준비 시트]`의 소집(`ORD-36` 기본 · `ORD-37` 긴급 모두)에 **'대피 동시 발령' 토글(기본 ON)**을 둔다. ON으로 소집하면 같은 Command 안에서 대피령을 활성화한다(`ORD-47`). **연동 표시:** 소집이 **비활성이던 대피령을 켰을 때만** 월드 플래그 `shelterLinkedToMuster = true`. 이후 소집 해제(`ORD-34`) 시 플래그가 `true`면 대피령도 해제하고 플래그를 `false`로 돌린다. 대피령이 이미 켜져 있었거나 사용자가 대피령을 직접 켜고 끄면(활성·해제 Command) 플래그는 `false` — 소집 해제가 사용자가 켠 대피령을 끄지 않는다. 소집이 이미 활성이면(`ORD-33`) 대피 옵션도 무시한다.
+  - 출처: `OQ-314`(2026-12-06 — 소집에 '대피 동시 발령' 기본 ON), `해석(PR-W3-2A 1A)`(연동 플래그 · 해제 연동 범위 · 수동 조작 시 연동 끊김) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — 월드 `WLD-134`, `orders` 순수 함수는 불변)
 
 #### 배급령 오버라이드 (식량)
 
@@ -175,6 +178,10 @@
 | 개별 징집 해제 + 소집 배치됨 | 징집 플래그와 배치에서 함께 제거, 소집 비상령은 활성 유지 | `ORD-38` |
 | 소집 + 이미 개별 징집된 정착민 | 기존 징집 유지, 배치 인원을 뒤에 덧붙임 | `ORD-31`, `ORD-38` |
 | 환복 이동 중 + 개별 이동 명령 | 타일 변경 + `needsGearSwap = false` (환복 캔슬) | `ORD-32`, `ORD-36` |
+| 긴급 소집(`skipGearSwap`) + 사물함·전투복장 있음 | 환복 생략 — `needsGearSwap = false` | `ORD-37` |
+| 소집(대피 동시 발령 ON) + 대피령 이미 활성 | 대피령 유지, 연동 플래그 `false` → 소집 해제가 대피령을 끄지 않음 | `ORD-49` |
+| 연동된 대피령 + 사용자가 대피령 직접 조작 | 연동 끊김(`false`) | `ORD-49` |
+| 대피령 활성 + 징집된 정착민 | 활동 반경 제한 제외 | `ORD-48` |
 | 절전령 활성 중 새 설비 추가 | 현재 OFF 요구 목록에는 포함, 해제 시 ON 복구 대상은 아님 (`cutOffDeviceIds`는 활성화 시점 고정) | `ORD-20`, `ORD-26` |
 
 ## 5. 수식
@@ -286,7 +293,10 @@ row-major 인덱스 = y × width + x
 | `ORD-50`, `ORD-51`, `ORD-52` | `5. ration override (food)` › `read-time override: feast / survival win over every personal policy; none returns the personal one` | ✅ |
 | `ORD-52` | `5. ration override (food)` › `releasing returns everyone to their untouched personal policy at once` | ✅ |
 | `ARCH-03` | `5. ration override (food)` › `does not mutate inputs` | ✅ |
-| `ORD-22`, `ORD-39`, `ORD-48` | — (실행·연동은 `AI`·상위 계층 통합 테스트 대상) | ❌ 미커버 |
+| `ORD-37` | `3. battle formation muster (combat)` › `emergency muster (skipGearSwap) deploys without a gear swap even with a locker and an outfit (ORD-37, PR-W3-2A)` | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `ORD-37`, `ORD-33` | `3. battle formation muster (combat)` › `muster options default to the gear swap and are ignored while already active (PR-W3-2A)` | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `ORD-48`, `ORD-49` | `src/sim/world/combatWorld.test.ts` › 소집 대피 동시 발령 · 연동 해제 · 징집자 제외 · 구역 밖 이동 | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `ORD-22`, `ORD-39` | — (실행·연동은 `AI`·상위 계층 통합 테스트 대상) | ❌ 미커버 |
 
 ## 10. 잔여 미결 사항 (타 도메인 연동)
 
@@ -296,7 +306,7 @@ row-major 인덱스 = y × width + x
 |---|---|---|
 | ~~[`OQ-113`](OPEN_QUESTIONS.md#oq-113)~~ | ✅ W2-3 결정 — 4프리셋 24칸 배치([`ai.md`](ai.md) `AI-01`) | `ORD-10` |
 | [`OQ-315`](OPEN_QUESTIONS.md#oq-315) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 권장안 채택: 비상령은 정착민별 일과의 **읽기 오버라이드**(실효 프리셋 = `emergencyWork`, 개인 프리셋 저장값 유지) | `ORD-10`~`12`, `AI-02` |
-| [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 환자(`isPatient`) = `HealthStatus.incapacitated`(행동불능)만 | `ORD-31` |
-| [`OQ-314`](OPEN_QUESTIONS.md#oq-314) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — `[전투 준비 시트]` 소집에 **'대피 동시 발령' 기본 ON**, 징집자는 대피 제한 제외 · 그 외는 구역 밖 작업 취소 후 가장 가까운 안전 구역 타일로 이동 | `ORD-36`, `ORD-37`, `ORD-48` |
+| [`OQ-312`](OPEN_QUESTIONS.md#oq-312) | ✅ 스톱 게이트 결정(2026-12-06) · **`ORD-31` 반영 (`PR-W3-2A`)** — 환자(`isPatient`) = `HealthStatus.incapacitated`(행동불능)만 | `ORD-31` |
+| [`OQ-314`](OPEN_QUESTIONS.md#oq-314) | ✅ 스톱 게이트 결정(2026-12-06) · **`ORD-48`·`49` 반영 (`PR-W3-2A`)** — `[전투 준비 시트]` 소집에 **'대피 동시 발령' 기본 ON**, 징집자는 대피 제한 제외 · 그 외는 구역 밖 작업 취소 후 가장 가까운 안전 구역 타일로 이동 | `ORD-36`, `ORD-37`, `ORD-48` |
 | [`OQ-317`](OPEN_QUESTIONS.md#oq-317) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 꼼수 방지 B안(벽 건설 자유 · 접촉식 3칸 폭파 · 전투 잔해 엄폐 · 피격 수리 잠금 · 가구 저엄폐 · **입구 봉쇄 노란 경고 팁 1줄**) — 소집 시 외곽 문 봉쇄(상위 계층)와 정합 확인 | `ORD-39` |
 | [`OQ-323`](OPEN_QUESTIONS.md#oq-323) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 절전령 시트의 **수동 ON 예약 기본 체크에 경보 레이더 포함**(절전령 중에도 레이더 기본 유지) | `ORD-20`, `ORD-23`, `ORD-25` |

@@ -1,8 +1,11 @@
+import { COMBAT_WORLD_CONFIG } from '../../data/combatWorldConfig';
 import { MOOD_CONFIG } from '../../data/moodConfig';
 import type { MapObjectId, StructureKind, StructureLayer, TerrainId } from '../map/types';
 import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
+import { createOrdersState } from '../orders';
 import { createRngStreams } from '../rng';
+import { createStorytellerState } from '../storyteller';
 import {
   encodeRle,
   encodeStructureLayers,
@@ -11,6 +14,7 @@ import {
   isUint32,
   omit,
 } from './saveCodec';
+import { validateCombatWorldSave } from './saveValidateCombat';
 import type { SaveFile, SavedWorld, SimEventKind } from './types';
 import { CURRENT_SCHEMA_VERSION, EVENT_LOG_EXCLUDED_KINDS, SKILL_IDS } from './types';
 
@@ -449,6 +453,71 @@ function migrateV9ToV10(raw: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/** WLD-96 the four categories of the pre-v11 'all' stockpile preset (v11 appends 'equipment'). */
+const PRE_V11_ALL_CATEGORIES = ['material', 'rawFood', 'cookedMeal', 'preservedFood'] as const;
+
+/**
+ * WLD-96 v10 -> v11 (PR-W3-2A): default fill only — ② the combat world fields (STY-01 / ORD defaults, an empty combat
+ * block with one default ColonistCombatState per saved colonist), ③ storage.textile 0 (the shelter kit is not granted
+ * retroactively), ④ 'equipment' appended to stockpiles that allowed all four pre-v11 categories. Nothing else changes.
+ * The post-chain checks (WLD-96 체인 이후 검사) run for every save in normalizeSavedWorld (saveValidateCombat.ts).
+ */
+function migrateV10ToV11(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  const colonistIds = Array.isArray(world.colonistIds) ? world.colonistIds.filter((id) => typeof id === 'string') : [];
+  const loadout = COMBAT_WORLD_CONFIG.colonistLoadout;
+  const colonistById = Object.fromEntries(
+    colonistIds.map((id) => [
+      id,
+      {
+        weapon: loadout.weapon,
+        armor: [...loadout.armor],
+        combatOutfit: null,
+        smokeCharges: 0,
+        prdStreak: 0,
+        nextShotTick: 0,
+        gearSwapTicksLeft: null,
+      },
+    ]),
+  );
+  const orders = createOrdersState();
+  const filled = fillSaveDefaults(world, {
+    storyteller: createStorytellerState(),
+    battleFormation: orders.battleFormation,
+    shelter: orders.shelter,
+    shelterLinkedToMuster: false,
+    combat: {
+      raid: null,
+      enemies: [],
+      nextEnemySeq: 1,
+      smokeAreas: [],
+      supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
+      lastHitTickByTile: {},
+      ammoKind: 'standard',
+      gate: null,
+      colonistById,
+    },
+  });
+  const storage = isPlainObject(world.storage) ? fillSaveDefaults(world.storage, { textile: 0 }) : world.storage;
+
+  let map = world.map;
+  if (isPlainObject(map) && isPlainObject(map.zonesById)) {
+    const zonesById = Object.fromEntries(
+      Object.entries(map.zonesById).map(([id, zone]) => {
+        if (!isPlainObject(zone) || zone.kind !== 'stockpile' || !Array.isArray(zone.allowedCategories)) return [id, zone];
+        const allowed = zone.allowedCategories as readonly unknown[];
+        const wasAll = PRE_V11_ALL_CATEGORIES.every((c) => allowed.includes(c));
+        return [id, wasAll && !allowed.includes('equipment') ? { ...zone, allowedCategories: [...allowed, 'equipment'] } : zone];
+      }),
+    );
+    map = { ...map, zonesById };
+  }
+
+  return { ...raw, schemaVersion: 11, world: { ...filled, storage, map } };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -460,6 +529,7 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   7: migrateV7ToV8,
   8: migrateV8ToV9,
   9: migrateV9ToV10,
+  10: migrateV10ToV11,
 };
 
 /** WLD-95. Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */
@@ -496,7 +566,7 @@ function validateMapLayoutMeta(map: Record<string, unknown>): void {
   }
 }
 
-/** WLD-82/84/95. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables / map layout meta and fill missing streams. */
+/** WLD-82/84/95/96. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables / map layout meta / combat-world fields and fill missing streams. */
 function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const map = world.map;
   if (!isPlainObject(map)) throw new Error('invalidSave');
@@ -522,6 +592,9 @@ function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
     throw new Error('invalidSave');
   }
   if (!isPlainObject(world.moodById)) throw new Error('invalidSave');
+
+  // WLD-96 (PR-W3-2A): the combat-world fields (also validated for saves already at v11).
+  validateCombatWorldSave(world, map);
 
   return { ...world, rng: normalizedRng } as unknown as SavedWorld;
 }

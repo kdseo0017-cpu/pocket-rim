@@ -51,6 +51,10 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
       return config.work.cooking.workType;
     case 'research':
       return config.work.research.workType;
+    // WLD-137 (PR-W3-2A): emergency tend / rescue are 'doctor' work.
+    case 'tend':
+    case 'rescue':
+      return 'doctor';
     case 'eat':
     case 'sleep':
     case 'move':
@@ -75,6 +79,9 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
       return config.work.cooking.skill;
     case 'research':
       return config.work.research.skill;
+    // WLD-137: the emergency tend / rescue train no skill (fixed tendWorkTicks).
+    case 'tend':
+    case 'rescue':
     case 'deliver':
     case 'haul':
     case 'unload':

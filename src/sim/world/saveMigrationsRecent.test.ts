@@ -42,6 +42,8 @@ import {
   v8World,
   v8WorldOracle,
   v10WorldOracle,
+  v11WorldOracle,
+  V11_WORLD_KEYS,
   v9World,
   v9WorldOracle,
   w4Base,
@@ -121,7 +123,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week21V5Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world))))));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world)))))));
     expect(save.world.storage.preservedMeal).toBeUndefined();
     for (const id of save.world.colonistIds) expect(save.world.needsById[id]).toEqual(FRESH_NEEDS);
     expect(save.world.rng.food).toEqual(createRngStreams(20261204).food);
@@ -154,7 +156,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.jobById.c3).toEqual({ ...refuel, source: { kind: 'storage' } });
     const deliver = Object.values(save.world.jobById).find((j) => j?.kind === 'deliver');
     expect(deliver).toMatchObject({ source: { kind: 'storage' } });
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5))))));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5)))))));
 
     const keptNeeds = { hunger: 42, rest: 7, recreation: 3, wellFedUntilTick: null, lastMealStartTick: 12 };
     const present = migrateSave({
@@ -204,7 +206,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week22V6Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(raw.world)))));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(raw.world))))));
     expect(save.world.schedulePresetById).toEqual({});
     for (const id of save.world.colonistIds) {
       expect(save.world.skillTalentsById[id]).toEqual(NONE_TALENTS);
@@ -253,7 +255,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.jobById.c2).toEqual({ ...sleep, emergency: false });
     // 2단계 보정: the chain continues to v9, which adds the WLD-113 eat-job fields (table null, 1 planned unit — WLD-89).
     expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false, table: null, plannedUnits: 1 });
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6)))));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6))))));
 
     const passion = { ...NONE_TALENTS, plants: 'passion' };
     const profile: ColonistProfile = { bucketId: 'cookPlant', occupationKey: 'baker', age: 30, flawTraitId: null };
@@ -326,7 +328,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week23V7Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(raw.world))));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(raw.world)))));
     expect(save.world.map.orbitalBeamNodeAnchors).toEqual(legacy);
     expect(LEGACY_V7_NODE_LIST_KEY in save.world.map).toBe(false);
     // Only the stored tiles change: the RLE runs are kept and no neighbour becomes a node (nothing widened).
@@ -338,7 +340,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.map.terrain).toEqual(raw.world.map.terrain);
     // No PRNG stream is added; the only new world fields are the W2-4 v9 tables (2단계 보정: WLD-89 adds V9_KEYS).
     expect(Object.keys(save.world.rng).sort()).toEqual(Object.keys(raw.world.rng as JsonRecord).sort());
-    expect(Object.keys(save.world).sort()).toEqual([...Object.keys(raw.world), ...V9_KEYS].sort());
+    expect(Object.keys(save.world).sort()).toEqual([...Object.keys(raw.world), ...V9_KEYS, ...V11_WORLD_KEYS].sort());
     expect(JSON.stringify(save).length).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
   });
 
@@ -382,7 +384,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
       anchors.length * size.w * size.h,
     );
     const save = migrateSave({ schemaVersion: 7, world: v7 });
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7))));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7)))));
     expect(save.world.map.objects.runs).toEqual((v7MapRecord.objects as JsonRecord).runs);
     expect(json(save)).toEqual(json(serializeWorld(base)));
     const loaded = deserializeSave({ schemaVersion: 7, world: v7 }, cfg);
@@ -432,7 +434,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week24V8Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v10WorldOracle(v9WorldOracle(raw.world)));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(raw.world))));
     expect(save.world.research).toEqual(FRESH_RESEARCH);
     for (const id of save.world.colonistIds) expect(save.world.moodById[id]).toEqual(FRESH_MOOD);
     expect(save.world.jobById.c2).toMatchObject({ kind: 'eat', stage: 'travel', table: null, plannedUnits: 1 });
@@ -575,7 +577,7 @@ describe('WLD-95 save v10 (PR-W3-0 canyon map layout meta)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week3preV9Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v10WorldOracle(raw.world));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(raw.world)));
     expect(save.world.map.layout).toBe('legacy');
     expect(save.world.map.canyon).toBeNull();
     const map = json(save.world.map) as unknown as JsonRecord;
@@ -609,7 +611,7 @@ describe('WLD-95 save v10 (PR-W3-0 canyon map layout meta)', () => {
     const v9 = v9World(base);
     expect('layout' in v9.map || 'canyon' in v9.map).toBe(false);
     const save = migrateSave({ schemaVersion: 9, world: v9 });
-    expect(json(save.world)).toEqual(v10WorldOracle(v9));
+    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9)));
     expect(deserializeSave({ schemaVersion: 9, world: v9 }, cfg)).toEqual(withV10Defaults(base));
     // A v9 world that already carries the meta keeps it (a present value, null included, is never overwritten).
     const present = { ...v9, map: { ...v9.map, layout: base.map.layout, canyon: json(base.map.canyon) } };

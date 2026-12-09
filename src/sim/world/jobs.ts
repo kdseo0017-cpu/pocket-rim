@@ -1,3 +1,4 @@
+import { isDrafted } from './combatGating';
 import { assignOne } from './jobCandidates';
 import { preemptForNeeds } from './jobNeeds';
 import { isColonistAble } from './jobPrimitives';
@@ -28,6 +29,8 @@ export function assignJobs(world: WorldState, config: SimConfig): WorldState {
   for (const colonistId of world.colonistIds) {
     // AI-25 step 6: a colonist resting this tick gets no work assignment.
     if (preempted.resting.has(colonistId)) continue;
+    // WLD-134: a drafted colonist is off work assignment.
+    if (isDrafted(result, colonistId)) continue;
     if ((result.jobById[colonistId] ?? null) !== null) continue;
     if (!isColonistAble(result, colonistId, config)) continue;
     result = assignOne(result, colonistId, config);

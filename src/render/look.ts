@@ -72,6 +72,11 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return job.stage === 'work' ? 'working' : 'moving';
     case 'research':
       return job.stage === 'travel' ? 'moving' : 'working';
+    // PR-W3-2A WLD-137 (sim contract completeness only — the visual pass is PR-W3-3).
+    case 'tend':
+      return job.stage === 'travel' ? 'moving' : 'working';
+    case 'rescue':
+      return 'moving';
     default: {
       const exhaustive: never = job;
       return exhaustive;

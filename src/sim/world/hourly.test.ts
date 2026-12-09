@@ -164,6 +164,8 @@ describe('WLD-18/19 event ids and the event log', () => {
       'cropSown',
       'cropHarvested',
       'mealCooked',
+      // PR-W3-2A WLD-138: one shotResolved per shot is returned by stepWorld but never logged.
+      'shotResolved',
     ]);
   });
 

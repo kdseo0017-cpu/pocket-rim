@@ -113,6 +113,10 @@ export function getColonistActivity(
       return { activity: 'idle', sleepSurface: null };
     case 'research':
       return { activity: 'research', sleepSurface: null };
+    // WLD-137 (PR-W3-2A): emergency medicine is the 'doctor' activity.
+    case 'tend':
+    case 'rescue':
+      return { activity: 'doctor', sleepSurface: null };
   }
 }
 

@@ -603,12 +603,15 @@ export const GROUND_RESOURCE_GROUP_BY_ITEM: Readonly<Record<ItemKindId, GroundRe
   stone: 'stone',
   steel: 'steel',
   parts: 'parts',
+  // PHASE-1 COMPILE STUB (PR-W3-2A): textile / emergency smoke borrow the parts stack until their own art (visual pass).
+  textile: 'parts',
   rice: 'rawFood',
   sweetPotato: 'rawFood',
   wildBerry: 'rawFood',
   simpleMeal: 'meal',
   fineMeal: 'meal',
   preservedMeal: 'meal',
+  emergencySmoke: 'parts',
 };
 
 /**

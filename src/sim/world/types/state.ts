@@ -1,19 +1,34 @@
 import type { ColonistProfile, SchedulePresetId, SkillId, SkillTalents, SkillXp } from '../../ai/types';
+import type {
+  AmmoKindId,
+  ArmorId,
+  CombatGrid,
+  EnemyAiState,
+  EnemyKindId,
+  EnemyPressureState,
+  GateSpec,
+  SmokeArea,
+  SupportCooldowns,
+  WaveMoraleState,
+  WeaponId,
+} from '../../combat/types';
 import type { Bill, CropState } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { MapState, ResourceId } from '../../map/types';
 import type { MoodState } from '../../mood/types';
 import type { NeedsState } from '../../needs/types';
-import type { FoodPolicy, RationOverrideState } from '../../orders/types';
-import type { PathGrid } from '../../pathfinding/types';
+import type { BattleFormationState, FoodPolicy, RationOverrideState, ShelterState } from '../../orders/types';
+import type { FlowField, PathGrid, TileIndex } from '../../pathfinding/types';
 import type { PowerGrid } from '../../power/types';
 import type { ResearchState } from '../../research/types';
 import type { RngStreams } from '../../rng/types';
+import type { StorytellerState } from '../../storyteller/types';
 import type { ClimateState } from '../../temp/types';
 import type {
   CarriedStack,
   ColonistId,
+  CombatOutfit,
   GroundItem,
   ItemId,
   LifeState,
@@ -41,6 +56,88 @@ export interface NavCache extends PathGrid {
    * Derived like the arrays — never saved.
    */
   readonly minMoveCost?: number;
+}
+
+// ---------------------------------------------------------------------------
+// PR-W3-2A combat world state (WLD-130, save v11)
+// ---------------------------------------------------------------------------
+
+/** WLD-130 the raid in progress (one at a time). */
+export interface ActiveRaid {
+  readonly raidId: number;
+  readonly startedAtTick: number;
+  readonly morale: WaveMoraleState;
+  /** CMB-34 auto mop-up fired (stays true until the raid ends). */
+  readonly mopUpTriggered: boolean;
+}
+
+/** WLD-130 enemy id = "e" + nextEnemySeq (from 1, never reused). */
+export type EnemyId = string;
+
+/** WLD-130 one enemy on the map (id ascending in WorldCombatState.enemies). */
+export interface WorldEnemy {
+  readonly id: EnemyId;
+  readonly kind: EnemyKindId;
+  readonly raidId: number;
+  readonly tile: TileIndex;
+  /** Full health of the roster healthScale config at spawn (CMB-71 rule). */
+  readonly health: HealthState;
+  readonly aiState: EnemyAiState;
+  readonly pressure: EnemyPressureState;
+  /** CMB-36 remaining pressure-advance path, next tile first. */
+  readonly advancePath: readonly TileIndex[];
+  /** Fraction (0..1) of the way to the next tile (WLD-30 movement rule). */
+  readonly moveProgress: number;
+  readonly nextShotTick: number;
+  readonly disruptedUntilTick: number;
+}
+
+/** WLD-130 per-colonist combat state (every colonist in colonistIds has one). */
+export interface ColonistCombatState {
+  readonly weapon: WeaponId;
+  readonly armor: readonly ArmorId[];
+  /** WLD-134 outfit to change into at a locker; null = none. */
+  readonly combatOutfit: CombatOutfit | null;
+  /** CMB-53 personal smoke carried (<= combatWorld.smokeSlotCapacity). */
+  readonly smokeCharges: number;
+  /** AST-22 PRD consecutive misses `m`. */
+  readonly prdStreak: number;
+  readonly nextShotTick: number;
+  /** WLD-134 ticks left of the gear swap stay at a locker; null = not swapping. */
+  readonly gearSwapTicksLeft: number | null;
+}
+
+/** WLD-130 combat block of the world (saved). */
+export interface WorldCombatState {
+  readonly raid: ActiveRaid | null;
+  readonly enemies: readonly WorldEnemy[];
+  readonly nextEnemySeq: number;
+  /** Expired areas are removed at the end of stage 5. */
+  readonly smokeAreas: readonly SmokeArea[];
+  /** CMB-51 first tick each pulse kind is ready again. */
+  readonly supportReadyAtTick: SupportCooldowns;
+  /** CMB-44 sparse: tile index string -> last tick a player structure / building on it was hit. */
+  readonly lastHitTickByTile: Readonly<Record<string, number>>;
+  /** CMB-25 shared colonist ammo kind ('standard' by default). */
+  readonly ammoKind: AmmoKindId;
+  /** WLD-133 validated gate; null = none. */
+  readonly gate: GateSpec | null;
+  readonly colonistById: Readonly<Record<ColonistId, ColonistCombatState>>;
+}
+
+/** WLD-130 / WLD-132 derived combat navigation (never saved; built while a raid is active, rebuilt on dirtyFlags.nav). */
+export interface CombatNavCache {
+  readonly grid: CombatGrid;
+  /** CMB-40 !wideRouteExists(spawnTiles -> goalTiles). */
+  readonly breachRequired: boolean;
+  /** WLD-131 spawn tiles (also the exit goals). */
+  readonly spawnTiles: readonly TileIndex[];
+  /** WLD-132 gate tile, else the passable 4-neighbours of the shelter hatch. */
+  readonly goalTiles: readonly TileIndex[];
+  readonly approachFlow: FlowField;
+  /** Flow field over the grid with breachable tiles counted as passable. */
+  readonly breachFlow: FlowField;
+  readonly exitFlow: FlowField;
 }
 
 export interface WorldState {
@@ -159,4 +256,16 @@ export interface WorldState {
    * removeColonist deletes it — WLD-21/116). Factors / target / band are derived, never saved. Saved (v9).
    */
   readonly moodById: Readonly<Record<ColonistId, MoodState>>;
+  /** STY-01 (PR-W3-2A) storyteller state (createStorytellerState). Saved (v11). */
+  readonly storyteller: StorytellerState;
+  /** ORD-30~38 (PR-W3-2A) battle formation (createBattleFormationState). Saved (v11). */
+  readonly battleFormation: BattleFormationState;
+  /** ORD-40~48 (PR-W3-2A) shelter-in-place order (createShelterState). Saved (v11). */
+  readonly shelter: ShelterState;
+  /** ORD-49 (PR-W3-2A) the active shelter order was switched on by a muster. Saved (v11). */
+  readonly shelterLinkedToMuster: boolean;
+  /** WLD-130 (PR-W3-2A) combat block. Saved (v11). */
+  readonly combat: WorldCombatState;
+  /** WLD-130 (PR-W3-2A) derived combat navigation; absent / null outside raids and after a load. Never saved. */
+  readonly combatNav?: CombatNavCache | null;
 }

@@ -936,6 +936,8 @@ export const objects: Readonly<Record<TileObjectId, TileDrawer>> = {
   berryBush: drawBerryBush,
   shelterHatch: drawShelterHatch,
   bedrock: drawBedrock,
+  // PHASE-1 COMPILE STUB (PR-W3-2A MAP-57): combat debris borrows the ruin art until the visual pass.
+  debris: drawRuin,
 };
 
 export const orbitalBeamNode: FootprintDrawer = drawOrbitalBeamNode;

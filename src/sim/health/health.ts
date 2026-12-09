@@ -6,6 +6,7 @@
  */
 
 import type {
+  HealthDamageKind,
   BodyPartId,
   Capacities,
   CapacityId,
@@ -42,7 +43,7 @@ function snapToBounds(value: number, lo: number, hi: number, eps: number): numbe
 }
 
 /** Death causes in the fixed reporting order documented on `DeathCause`. */
-function computeDeathCauses(state: HealthState, config: HealthConfig): DeathCause[] {
+export function computeDeathCauses(state: HealthState, config: HealthConfig): DeathCause[] {
   const causes: DeathCause[] = [];
 
   if (state.partHp.head <= 0 && config.parts.head.destroyedEffect === 'death') {
@@ -116,12 +117,31 @@ export function createHealthState(config: HealthConfig): HealthState {
   };
 }
 
+/** HLT-29: add the actual HP decrease of each part (prev -> next) to burnLoss, capped at that part's lost HP. */
+function accumulateBurnLoss(
+  prev: HealthState,
+  nextPartHp: Readonly<Record<BodyPartId, number>>,
+  config: HealthConfig,
+): HealthState['burnLoss'] {
+  const burnLoss: Partial<Record<BodyPartId, number>> = { ...prev.burnLoss };
+  for (const part of BODY_PART_IDS) {
+    const decrease = prev.partHp[part] - nextPartHp[part];
+    if (decrease > 0) {
+      const lost = config.parts[part].maxHp - nextPartHp[part];
+      burnLoss[part] = Math.min(lost, (burnLoss[part] ?? 0) + decrease);
+    }
+  }
+  return burnLoss;
+}
+
+/** HLT-03 / HLT-14 / HLT-29: burn keeps the tended state and records burnLoss; physical reopens bleeding. */
 export function applyDamage(
   state: HealthState,
   part: BodyPartId,
   amount: number,
   traits: readonly HealthTrait[],
   config: HealthConfig,
+  kind: HealthDamageKind = 'physical',
 ): HealthState {
   if (amount <= 0) {
     return state;
@@ -135,33 +155,36 @@ export function applyDamage(
     return state;
   }
 
+  const isBurn = kind === 'burn';
+  const bleedingTended = isBurn ? state.bleedingTended : false;
+
   const headMaxHp = config.parts.head.maxHp;
+  let nextPartHp: Record<BodyPartId, number>;
   if (
     part === 'head' &&
     state.partHp.head >= headMaxHp &&
     reduced >= state.partHp.head
   ) {
-    return {
-      ...state,
-      partHp: {
-        ...state.partHp,
-        head: 1,
-        torso: Math.max(0, state.partHp.torso - (reduced - (headMaxHp - 1))),
-      },
-      bleedingTended: false,
+    nextPartHp = {
+      ...state.partHp,
+      head: 1,
+      torso: Math.max(0, state.partHp.torso - (reduced - (headMaxHp - 1))),
+    };
+  } else {
+    nextPartHp = {
+      ...state.partHp,
+      [part]: Math.max(0, state.partHp[part] - reduced),
     };
   }
 
-  const currentHp = state.partHp[part];
-  const nextHp = Math.max(0, currentHp - reduced);
-
+  if (!isBurn) {
+    return { ...state, partHp: nextPartHp, bleedingTended };
+  }
   return {
     ...state,
-    partHp: {
-      ...state.partHp,
-      [part]: nextHp,
-    },
-    bleedingTended: false,
+    partHp: nextPartHp,
+    bleedingTended,
+    burnLoss: accumulateBurnLoss(state, nextPartHp, config),
   };
 }
 
@@ -179,7 +202,8 @@ export function getBleedRatePerHour(state: HealthState, config: HealthConfig): n
 
   let rate = 0;
   for (const part of BODY_PART_IDS) {
-    rate += lostHp(state, part, config) * config.parts[part].bleedWeight;
+    const bleedingLoss = Math.max(0, lostHp(state, part, config) - (state.burnLoss?.[part] ?? 0));
+    rate += bleedingLoss * config.parts[part].bleedWeight;
   }
   return rate;
 }

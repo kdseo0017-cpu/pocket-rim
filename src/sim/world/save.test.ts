@@ -44,9 +44,9 @@ import {
 import type { JsonRecord } from './fixtures/testHelpers';
 
 describe('WLD-80~95 save schema v10', () => {
-  it('WLD-81/87/88/89/95 serializeWorld v10: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta as plain JSON, the rest unchanged', () => {
-    // PR-W3-0 WLD-95: v9 -> v10 (map layout meta).
-    expect(CURRENT_SCHEMA_VERSION).toBe(10);
+  it('WLD-81/87/88/89/95/96 serializeWorld v11: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta and the combat world as plain JSON, the rest unchanged', () => {
+    // PR-W3-0 WLD-95: v9 -> v10 (map layout meta). PR-W3-2A WLD-96: v10 -> v11 (combat world).
+    expect(CURRENT_SCHEMA_VERSION).toBe(11);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -55,7 +55,11 @@ describe('WLD-80~95 save schema v10', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(10);
+    expect(save.schemaVersion).toBe(11);
+    // WLD-96: the PR-W3-2A combat world travels as plain JSON.
+    for (const key of ['storyteller', 'battleFormation', 'shelter', 'shelterLinkedToMuster', 'combat'] as const) {
+      expect(save.world[key]).toEqual(built[key]);
+    }
     // WLD-95: the map layout meta travels as it is (a new world is the canyon map, MAP-19 F / WLD-20).
     expect(save.world.map.layout).toBe('mountainEast');
     expect(save.world.map.canyon).toEqual(built.map.canyon);

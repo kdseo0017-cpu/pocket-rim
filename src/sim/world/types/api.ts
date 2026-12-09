@@ -5,14 +5,14 @@ import type { ItemKindId } from '../../items/types';
 import type { BuildingId, MapState, MovementConfig, TileIndex } from '../../map/types';
 import type { MoodFactor, MoodFactorInput } from '../../mood/types';
 import type { NeedsActivity, SleepSurface } from '../../needs/types';
-import type { FoodPolicy } from '../../orders/types';
+import type { FoodPolicy, OrdersGrid } from '../../orders/types';
 import type { SimCommand } from './commands';
 import type { CalendarConfig, GameTime, HourlyBucketId, HourlyConfig, SimConfig, WorkConfig, WorldConfig } from './config';
 import type { ColonistId, ItemId, Skills, Vec2, WorkTypeId } from './entities';
 import type { SimEvent } from './events';
 import type { Job } from './jobs';
 import type { RleLayer, SaveFile } from './save';
-import type { NavCache, WorldState } from './state';
+import type { CombatNavCache, NavCache, WorldState } from './state';
 
 // ---------------------------------------------------------------------------
 // Public API contract (implemented under ./, re-exported from ./index.ts)
@@ -389,4 +389,36 @@ export interface ResearchMoodWorldApi {
 
   /** MOOD-41 getMoodTarget(getColonistMoodFactors) — null for an unknown or dead colonist. */
   getColonistMoodTarget(world: WorldState, colonistId: ColonistId, config: SimConfig): number | null;
+}
+
+/**
+ * PR-W3-2A combat world helpers (WLD-131~137). Implemented in ./combatWorld.ts, re-exported from ./index.ts. Every
+ * function is pure (inputs unchanged) and reads numbers from `config` only.
+ */
+export interface CombatWorldApi {
+  /**
+   * WLD-131 raid spawn tiles, ascending: map.canyon.entranceTiles when the canyon meta exists; else the passable tiles
+   * of the east edge (x = width − 1); else every passable edge tile (row-major). [] = no spawn (the raid is skipped).
+   */
+  listRaidSpawnTiles(map: MapState, config: SimConfig): readonly TileIndex[];
+
+  /**
+   * WLD-132 ② combat navigation of the current map: buildCombatGrid (CMB-05) → breachRequired = !wideRouteExists(
+   * spawn, goal) (CMB-40) → three PTH-08 flow fields (approach = world.nav + goal tiles, breach = world.nav with every
+   * breachable tile passable (its moveCost = 1) + goal tiles, exit = world.nav + spawn tiles). Goal tiles = the gate
+   * tile when combat.gate is set, else the passable 4-neighbours of the shelter hatch (ascending).
+   */
+  buildCombatNav(world: WorldState, config: SimConfig): CombatNavCache;
+
+  /**
+   * WLD-134 shelter grid (ORD-40~45 input): per tile, the building-layer structure or completed building spec decides —
+   * roomBoundary && !passable → 'wall', roomBoundary && passable → 'door', otherwise (and empty tiles) 'open'.
+   */
+  buildOrdersGrid(map: MapState, config: SimConfig): OrdersGrid;
+
+  /**
+   * STY-21 an alarm radar operates at world.tick: some completed building whose kind is in combatWorld.alarmRadarKinds
+   * (ARCH-18) is enabled, not broken and powered (PWR-05 slots — the PWR consumer `powered` flag).
+   */
+  isAlarmRadarOperating(world: WorldState, config: SimConfig): boolean;
 }

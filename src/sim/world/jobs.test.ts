@@ -346,7 +346,14 @@ describe('WLD-51 reservation release invariant', () => {
   it('WLD-51/61 incapacitation releases reservations and drops the carried stack', () => {
     expect(carrying.reservations).toEqual({ [key]: 'c1' });
     const legHp = cfg.health.parts.leg.maxHp;
-    const r = step(carrying, [{ type: 'debugDamageColonist', colonistId: 'c1', part: 'leg', amount: legHp }]);
+    const damage: SimCommand = { type: 'debugDamageColonist', colonistId: 'c1', part: 'leg', amount: legHp };
+    // Regression (PR-W3-2A WLD-137): with doctor work on, the only new reservation is a doctor's `patient:c1` —
+    // never one held by the incapacitated colonist.
+    const doctored = step(carrying, [damage]).world;
+    expect(Object.values(doctored.reservations)).not.toContain('c1');
+    expect(Object.keys(doctored.reservations)).toEqual(['patient:c1']);
+    // Doctor work off isolates the WLD-51 release itself.
+    const r = step(withPriorities(carrying, { doctor: 0 }), [damage]);
     expect(r.world.lifeById.c1).toBe('incapacitated');
     expect(r.world.jobById.c1).toBeNull();
     expect(r.world.carryById.c1).toBeNull();

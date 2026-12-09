@@ -13,6 +13,7 @@ import type {
   DeployedColonist,
   MusterCandidate,
   MusterGear,
+  MusterOptions,
   TilePos,
 } from './types';
 
@@ -60,6 +61,7 @@ export function musterBattleFormation(
   state: BattleFormationState,
   colonists: readonly MusterCandidate[],
   gear: MusterGear,
+  options: MusterOptions = {},
 ): BattleFormationState {
   if (state.active) {
     return state;
@@ -82,7 +84,8 @@ export function musterBattleFormation(
     deployment.push({
       colonistId: candidate.id,
       tile: copyTile(tile),
-      needsGearSwap: gear.hasCombatLocker && candidate.hasCombatOutfit,
+      needsGearSwap:
+        options.skipGearSwap !== true && gear.hasCombatLocker && candidate.hasCombatOutfit,
     });
   }
 

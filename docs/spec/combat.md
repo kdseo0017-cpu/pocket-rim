@@ -3,10 +3,10 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `CMB` ([`README.md`](README.md) §3) |
-| 상태 | **구현 완료 (`PR-W3-1` 2단계, 2026-12-08)** — `CMB-01`~`71` 전 규칙 구현(`CMB-23`은 예약), §9 수용 테스트 combat 131/131 GREEN. 이력: 1단계 `1A` 명세 · `1B` 계약·설정·RED 테스트 → Antigravity 선행 검수 PASS → 2단계 OpenCode 워커 5트랙 구현. 3주차 스톱 게이트 결정(`OQ-301`·`302`·`305`·`306`·`309`·`310`·`317`·`318`·`319`·`320`·`322`·`327`·`328`·`330`·`331`)과 [`assist.md`](assist.md) `AST-06`·`20`~`23`, [`BALANCE_BENCH.md`](../BALANCE_BENCH.md) §4~5를 규칙 ID로 옮겼다. 계약·설정·RED 테스트는 같은 1단계(`1B`), 구현은 Antigravity 선행 검수 뒤 2단계(워커) |
+| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `CMB-05`·`18`·`37`·`38`·`43`·`61`·`72`·`73` 구현, combat 테스트 전부 GREEN, 월드 연결은 [`world.md`](world.md) `WLD-132`(적 FSM · 사격 · 접촉 폭파 → 잔해) / **구현 완료 (`PR-W3-1` 2단계, 2026-12-08)** — `CMB-01`~`71` 전 규칙 구현(`CMB-23`은 예약), §9 수용 테스트 combat 131/131 GREEN. 이력: 1단계 `1A` 명세 · `1B` 계약·설정·RED 테스트 → Antigravity 선행 검수 PASS → 2단계 OpenCode 워커 5트랙 구현. 3주차 스톱 게이트 결정(`OQ-301`·`302`·`305`·`306`·`309`·`310`·`317`·`318`·`319`·`320`·`322`·`327`·`328`·`330`·`331`)과 [`assist.md`](assist.md) `AST-06`·`20`~`23`, [`BALANCE_BENCH.md`](../BALANCE_BENCH.md) §4~5를 규칙 ID로 옮겼다. 계약·설정·RED 테스트는 같은 1단계(`1B`), 구현은 Antigravity 선행 검수 뒤 2단계(워커) / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 전투 격자 파생(`CMB-05`) · 사격 사이클(`CMB-18`) · 적 FSM(`CMB-37`) · 표적 선택(`CMB-38`) · 정문 개방률 검증(`CMB-61`, `OQ-306`) · 2층 아레나 틱 진행·실행 요약(`CMB-72`·`73`) · 잔해 통행·소멸(`CMB-43`, `OQ-317`) 신설 — `1B` 계약·RED 테스트, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 4-1(명중·피해), 4-2(전투·적 AI·사계), 3-5(무기·탄약·방어구), 2-4(부위). **GDD 원문 수치의 저장소 내 사본은 GDD v0.6 기준 미머지 PR #3 `data/combat_constants.json`뿐이다**(`OQ-019`) — 이 명세의 `[T]` 초기값 다수가 그 표에서 왔고, 출처 열에 `v0.6 표`로 적는다 |
 | 코드 | `src/sim/combat/` (계약 `types.ts`, 진입 `index.ts`, 구현 `sight.ts`·`accuracy.ts`·`prd.ts`·`shot.ts`·`damage.ts`·`morale.ts`·`pressure.ts`·`breach.ts`·`support.ts`·`gate.ts`·`arena.ts`, 테스트 `*.test.ts`·`testHelpers.ts`), 설정 `src/data/combatConfig.ts` |
-| 범위 밖 (후속 PR) | `world` 틱 통합·Command·세이브 필드·스토리텔러(웨이브 예산·구성)·야생동물 → `PR-W3-2` / 전투 렌더·HUD·자석 조준 UI → `PR-W3-3` / 2층 벤치 CLI `sim:combat` → `PR-W3-2` 이후 |
+| 범위 밖 (후속 PR) | ~~`world` 틱 통합·Command·세이브 필드·스토리텔러~~ → **`PR-W3-2A`**([`world.md`](world.md) `WLD-130`~`139`, [`storyteller.md`](storyteller.md)) / 야생동물 사냥 → `PR-W3-2B` / 전투 렌더·HUD·자석 조준 UI·PRD·자동 반사 설정 Command → `PR-W3-3` / 2층 벤치 CLI `sim:combat` → `PR-W3-2A` 계약([`BALANCE_BENCH.md`](../BALANCE_BENCH.md) `BNC-20`~`24`) |
 | 관련 미결 질문 | 결정: 위 OQ 목록 / 신규 미결: §10 |
 
 > **개발 설계 기준 ② (디렉터 확정 2026-12-07):** 억지 단일 기믹·1칸 미로 꼼수 배제, 1막(엄폐·사거리·전의 싸움) → 2막(퇴각 없는 장갑·방어막·2×2 거인 해체전) 구조 변화 + 3속성 상성 + 기지 전력 비축(`🔋`) 지원. 이 명세는 **1막(3주차)** 범위만 규칙으로 정하고 2막·4주차 요소는 **훅 자리만** 예약한다(`CMB-23`).
@@ -80,6 +80,14 @@
 - **`CMB-03` 자연 지형 불파괴** — 전투(폭파·피해)는 **플레이어가 지은 구조물만** 대상으로 한다. `bedrock`을 포함한 자연 오브젝트(`MAP-03`)는 `CombatGrid.breachable`에 오르지 않으며 폭파·피해로 사라지지 않는다.
   - 출처: `OQ-316` 해석 15(전투 파괴 불가 전제는 `CMB`에 둔다) · 상태: ✅ 구현 (`PR-W3-1` 2단계 — `CMB-42`가 `breachable`만 고름) · `breachable` 생성은 `PR-W3-2`
 
+- **`CMB-05` 전투 격자 파생 `buildCombatGrid(map, mapConfig, buildConfig, config)` (`PR-W3-2A`)** — `CombatGrid`를 지도에서 만든다(입력 불변, 결정론). 칸마다 그 칸을 차지한 **지물 1개**를 고른다: `building` 레이어 구조물 → 그 칸을 덮은 완공 설비 → 오브젝트 순(맵 규칙상 셋은 공존하지 않는다 — `MAP-21`·`53`). 그 지물 종류의 행을 `combatConfig.grid.structures` / `.buildings` / `.objects` 표(`Partial<Record<종류, CombatTileTraits>>`, 없는 행 = 빈 칸)에서 읽는다(`ARCH-18` — 종류 id 분기 금지):
+  - `CombatTileTraits = { blocksSight, cover, standPlatform, breachable }` — `cover`는 `CoverTable` 키(`sandbag`·`barricade`·`debris`·`furniture`·`tree`·`ruin`) 또는 `null`.
+  - `passable[i]` = `isTilePassable(map, i)`(`MAP-30`), `blocksSight[i]` = 행의 `blocksSight`, `cover[i]` = `cover` 키의 수치(없으면 0), `standCover[i]` / `standAccuracyBonus[i]` = `standPlatform`이면 `cover.platform` / `cover.platformAccuracyBonus`(아니면 0), `breachable[i]` = 행의 `breachable`.
+  - 표 초기값(1B): 시야 차단 = 벽·문·벽 삽입형 설비·통행 불가 자연물(`rockHill`·`steelVein`·`bedrock` — `orbitalBeamNode`·`shelterHatch`는 통행 가능 오브젝트라 빈 칸, `1B` 보정) / 엄폐 = 토낭 `sandbag`·강화 방호벽 `barricade`·전투 잔해 `debris`·나무 `tree`·폐허 `ruin`·통행 불가 가구 설비(`furniture`) / 서는 단상 = 사격 단상 / 폭파 가능 = 벽·문·강화 방호벽·통행 불가 플레이어 설비 · **방호 토낭(통행 가능 — 디렉터 2026-12-09, 해석 #10 수정: 벽·방호벽 폭파 3칸에 걸리면 함께 파괴)**. 자연물은 폭파 불가(`CMB-03`).
+  - **설비 발자국:** 완공 설비가 덮는 칸은 `mapConfig`(종류 → 발자국)·`buildConfig`(회전)로 구한다(`MAP-51` — 시그니처에 두 설정을 받는 이유, `1B` 보정). 통행 불가 설비 중 벽 삽입형(`cooler`·`vent`)은 시야 차단·폭파 가능, 나머지는 `furniture` 엄폐·폭파 가능(`1B` 해석). 침대 등 통행 가능 설비는 행 없음.
+  - **갱신:** `world`는 `dirtyFlags.nav`가 켜진 틱의 2단계에서 다시 만든다(흐름장과 같은 시점 — `WLD-132`). 파생 캐시이며 세이브하지 않는다(로드 후 첫 틱에 재생성).
+  - 출처: `CMB-12`(world가 이 표로 격자를 채운다), 디렉터 `PR-W3-2A` 지시(지도 파생 · Dirty 갱신), `해석(PR-W3-2A 1A)`(지물 우선순위 · 표 구조 · 시야 차단·폭파 가능 분류) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `grid.test.ts` GREEN)
+
 #### 사선·엄폐·명중 (`CMB-10`~`17`)
 
 - **`CMB-10` 사선(LOS)** — 사격자 타일 `S`에서 대상 타일 `T`로 그은 **정수 Bresenham 직선**(전 팔분면 표준형: `dx = |x₁ − x₀|`, `dy = −|y₁ − y₀|`, `err = dx + dy`, `e2 = 2·err`, `e2 ≥ dy`면 `x` 이동, `e2 ≤ dx`면 `y` 이동 — 같은 단계에 둘 다면 대각 이동) 위의 **양 끝을 뺀 칸** 중 하나라도 `blocksSight`이면 사선이 막힌다. `S = T`이거나 인접 칸이면 중간 칸이 없어 항상 열린다. 직선은 `S → T` 방향으로만 정의한다(역방향과 다를 수 있음 — 사격자 기준).
@@ -113,6 +121,9 @@
   - 출처: `OQ-006`·`HLT-24`(비율 `healthConfig`, 추첨 `CMB`, 재추첨 없음), `AST-20` · 상태: ✅ 구현 (`PR-W3-1` 2단계, `rollHitPart`)
 - **`CMB-17` 사격 1발 해석 `resolveShot`** — 순서: ① 거리·사거리·사선 → 사격 불가면 `{ fired: false }`, 난수 소비 0, PRD 카운터 불변 ② 유효 엄폐(`CMB-11`) ③ `p`(`CMB-13`) ④ 명중 판정(`CMB-15`) ⑤ 명중 시 부위(`CMB-16`) ⑥ 피해(`CMB-20`). 결과에 `shotResolved` 초안(`CMB-70`)을 담는다. 같은 입력·같은 `RngState`면 같은 결과(결정론), 입력 불변.
   - 출처: `OQ-302`(1발 = 명중 1회 · 부위 1회), `ARCH-05`·`12`, `해석(PR-W3-1)`(사격 불가 시 난수 미소비) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `resolveShot`)
+
+- **`CMB-18` 사격 사이클 (월드·아레나 공통, `PR-W3-2A`)** — 전투원마다 `nextShotTick`(생성 시 0). 사격 가능한 전투원(정착민 = 징집 · 행동 가능 / 적 = `CMB-37` 사격 상태)이 `tick ≥ nextShotTick`이고 `CMB-38` 표적이 있으면 그 틱에 무기 `shotsPerCycle`발을 **연속으로** `resolveShot`(`CMB-17`)한다 — 발마다 사거리·사선·엄폐를 다시 보고, 표적이 죽거나 행동불능이 되면 남은 발은 쏘지 않는다(난수 소비 없음). 1발 이상 쐈으면 `nextShotTick = tick + cycleTicks`. 표적이 없으면 `nextShotTick`은 그대로(다음 표적이 생긴 틱에 바로 쏜다). 같은 틱의 사격 순서 = 정착민(`colonistIds` 순) → 적(id 순). 피해는 쏜 즉시 적용한다(같은 틱 뒤 사격자는 갱신된 상태를 본다). 탄약 소비는 3주차에 없다(무제한 — `CMB-20` 탄종 배율만).
+  - 출처: `CMB-17`·`24`(사이클 · 연사), 디렉터 `PR-W3-2A` 지시(사격 CMB-17), `해석(PR-W3-2A 1A)`(사이클 시작 틱 연사 · 표적 사망 시 중단 · 사격 순서 · 탄약 무제한) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN)
 
 #### 피해·방어·3속성·무기 (`CMB-20`~`26`)
 
@@ -163,6 +174,19 @@
 - **`CMB-36` 적 압박** — 적마다 `noTargetTicks`. 매 틱: 사거리 안에 사선이 열린 적대 대상(`CMB-10`·`13` 사격 가능)이 있으면 `0`으로 리셋하고 전진하지 않는다. 없으면 `+1`, `≥ pressure.noTargetTicks [F 60]`(6 실시간초)이 되면 그 틱에 **전진 1회 발동**하고 `0`으로 리셋. 전진 경로 = 흐름장(`PTH-08`) `nextTile`을 최대 `pressure.advanceTiles [F 2]`번 따라간 칸들(목표·도달 불가 `-1`에서 멈춤). 전진 중 사격 가능 대상이 생기면 남은 전진을 버리고 사격한다(`world` FSM — `PR-W3-2`).
   - 출처: `OQ-328`(6초 → 2타일, 6초 = 60틱, 2타일 = 흐름장 2칸), `해석(PR-W3-1)`(리셋 = 대상 확보 또는 전진 발동 · 전진 중 대상 생기면 정지·사격) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `stepEnemyPressure`·`planPressureAdvance`·`hasShootableTarget`)
 
+- **`CMB-37` 적 FSM (`ARCH-07`, `PR-W3-2A`)** — 적 상태 `EnemyAiState` = `approach`(접근) · `skirmish`(교전) · `assault`(압박 전진) · `retreat`(퇴각, 종결). 2막 `siege`는 예약. 전이는 순수 함수 `decideEnemyState(input, config)`가 정한다(입력: 현재 상태 · 사격 가능 표적 유무 `CMB-36` · 압박 상태 · 퇴각 여부 · 남은 전진 경로). 판정 순서(먼저 맞는 것):
+  1. 퇴각 조건(웨이브 퇴각 `CMB-32` 발동 + 그 적의 `retreat = 'wave'`, 또는 개별 퇴각 `HLT-21` 부랑 60%) → `retreat`.
+  2. 사격 가능 표적 있음 → `skirmish`(사격 `CMB-18`, 압박 리셋 `CMB-36`).
+  3. `assault`이고 남은 전진 경로가 있음 → `assault`(경로 1칸씩 이동).
+  4. `approach` → `approach`(흐름장 이동).
+  5. 그 밖(`skirmish`·경로가 끝난 `assault`) → `stepEnemyPressure`(`CMB-36`): 발동하면 `planPressureAdvance`로 최대 2칸 경로를 얻어 `assault`, 아니면 `skirmish`(제자리).
+  - **이동:** 정착민과 같은 이동 규칙(`movement.baseTilesPerTick` × 타일 이동 배율, `WLD-30`)으로 흐름장(`PTH-08`) 다음 칸으로 간다. 목표 = 정문 기준 칸(`WLD-133`, 없으면 쉘터 해치). `breachRequired`(`CMB-40`)이면 **폭파 흐름장**(폭파 가능 칸을 통행 가능으로 본 격자의 흐름장)을 따르고, 다음 칸이 **통행 불가** 폭파 가능 칸이면 그 칸에 4방향 인접한 상태에서 `planContactBreach`(`CMB-42`)를 시도한다(통행 가능한 폭파 가능 칸 = 토낭은 그냥 넘어간다 — `CMB-42` 접촉 칸 조건).
+  - **퇴각:** 출구 흐름장(목표 = 협곡 입구 `canyon.entranceTiles`, 없는 지도는 동쪽 가장자리 통행 가능 칸)을 따라 이동하고, 출구 칸에 닿으면 지도에서 **이탈**(제거, 사망 아님). 퇴각 중에도 사격하지 않는다.
+  - **행동불능·사망:** 적은 행동불능 = 사망(`HLT-21`)이므로 즉시 제거하고 시신 대신 전리품을 떨군다(`WLD-131`).
+  - 출처: `ARCH-07`(FSM + Utility · 판별 유니온 · 순수 함수), `CMB-32`·`36`·`40`~`42`, 디렉터 `PR-W3-2A` 지시(흐름장 접근 · 사격 · 압박 6초 → 2타일 · 접촉식 3칸 폭파 · 사기 60%·지휘병 처치 퇴각), `해석(PR-W3-2A 1A)`(4상태 · 판정 순서 · 퇴각 중 사격 없음 · 이탈 = 제거 · 폭파 흐름장) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN)
+- **`CMB-38` 표적 선택 (Utility, `PR-W3-2A`)** — `selectTarget(shooter, candidates, grid, config, policy = 'nearest')`(연막은 명중률만 깎고 사선을 막지 않으므로 인자에서 뺀다 — `CMB-14`, `1B` 보정): 후보 = 적대 진영 · 생존 · 행동불능 아님 · 사격 가능(`d ≤ rangeTiles`, `CMB-10` 사선 열림). `nearest` = 거리 `d` 최소, 동률이면 입력 순서 앞. 아레나 벤치 정책(`BNC-22`) `prioritizeCommander` = 후보에 지휘병이 있으면 지휘병 중 최근접, `ignoreCommander` = 지휘병을 후보에서 뺌. 월드 정착민·적은 `nearest`(자석 조준 `AST-16`은 UI 포커스 — `PR-W3-3`).
+  - 출처: `ARCH-07`(Utility 점수 = 순수 함수), `BALANCE_BENCH` §4(지휘병 Δ), `해석(PR-W3-2A 1A)`(최근접 · 입력 순서 동률 · 벤치 정책 3종) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN)
+
 #### 꼼수 방지 B안 (`CMB-40`~`44`)
 
 - **`CMB-40` 폭 3칸 경로 판정** — `wideRouteExists(grid, sources, goals, config)`: 칸 `i`가 **넓은 칸** ⟺ `i`를 중심으로 한 `w × w`(`w = breach.minPassageWidth [F 3]`, 홀수) 정사각형의 모든 칸이 통행 가능(격자 밖 칸은 통행 가능으로 본다 — 적은 맵 밖에서 들어온다). 넓은 칸만 4방향(`상 → 좌 → 우 → 하`)으로 이어, 넓은 출발 칸(`sources` 중 넓은 칸)에서 넓은 목표 칸(`goals` 중 넓은 칸)에 닿으면 `true`. 출발·목표 중 넓은 칸이 하나도 없으면 `false`.
@@ -170,10 +194,10 @@
   - 출처: `OQ-317`(실제 경로 차단 또는 3칸 미만 협소화일 때만), `OQ-306`·PR #3 열림 연산 후보, `해석(PR-W3-1)`(침식 = `w × w` 전부 통행 · 격자 밖 = 통행 · 웨이브 단위 판정) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `wideRouteExists`)
 - **`CMB-41` 1칸 미끼 기둥** — 폭파 가능 칸 `W`의 8방향 이웃이 **모두 격자 안이고 통행 가능**하면 미끼 기둥이다(돌아갈 수 있는 홀로 선 1칸). 미끼 기둥은 접촉해도 폭파하지 않는다.
   - 출처: `OQ-317`(1칸 미끼 기둥 무시), `해석(PR-W3-1)`(정의 = 8이웃 전부 통행) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `isBaitPillar`)
-- **`CMB-42` 접촉식 3칸 동시 폭파** — `planContactBreach`: 적 칸 `E`와 **4방향 인접**한 칸 `W`가 `breachable`이고, `breachRequired`이며, `W`가 미끼 기둥이 아니면 폭파 칸 = `W`를 중심으로 접근 방향에 **수직인 축**의 `breach.detonationWidth [F 3]`칸(`W ± (w − 1) / 2` — `w = 3`이면 `E`가 위·아래일 때 `(x−1, y)·(x, y)·(x+1, y)`, 좌·우일 때 `(x, y−1)·(x, y)·(x, y+1)`) 중 격자 안이고 `breachable`인 칸(row-major 오름차순). 조건 불충족이면 `[]`. 결과가 비지 않으면 `breachDetonated` 초안. 쿨다운은 두지 않는다(폭파된 칸은 사라짐).
-  - 출처: `OQ-317`(접촉식 3칸 폭파), `해석(PR-W3-1)`(수직 축 3칸 · `breachable`만 · 폭파 담당 = 모든 적 · 쿨다운 없음) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `planContactBreach`)
-- **`CMB-43` 전투 잔해** — 전투(폭파·피해)로 파괴된 플레이어 구조물 칸은 **전투 잔해**가 된다(폭파 결과의 `debrisTiles` = 폭파 칸). 잔해 엄폐 = `cover.debris`(`CMB-12`), **아군 해체 불가**. 잔해의 통행·소멸·지도 표현은 `MAP` 1B(`PR-W3-2`).
-  - 출처: `OQ-317` · 상태: ✅ 구현 (`PR-W3-1` 2단계, 폭파 결과 `debrisTiles`) · 잔해 통행·소멸·지도 표현은 `PR-W3-2`
+- **`CMB-42` 접촉식 3칸 동시 폭파** — `planContactBreach`: 적 칸 `E`와 **4방향 인접**한 칸 `W`가 `breachable`이고 **통행 불가**(`passable[W] = 0` — `PR-W3-2A` 2단계 보정: 통행 가능한 토낭은 접촉 대상이 아니다)이며, `breachRequired`이며, `W`가 미끼 기둥이 아니면 폭파 칸 = `W`를 중심으로 접근 방향에 **수직인 축**의 `breach.detonationWidth [F 3]`칸(`W ± (w − 1) / 2` — `w = 3`이면 `E`가 위·아래일 때 `(x−1, y)·(x, y)·(x+1, y)`, 좌·우일 때 `(x, y−1)·(x, y)·(x, y+1)`) 중 격자 안이고 `breachable`인 칸(row-major 오름차순 — **통행 가능한 토낭도 포함**되어 함께 파괴된다, 디렉터 2026-12-09). 조건 불충족이면 `[]`. 결과가 비지 않으면 `breachDetonated` 초안. 쿨다운은 두지 않는다(폭파된 칸은 사라짐).
+  - 출처: `OQ-317`(접촉식 3칸 폭파 · 2026-12-09 토낭 폭파 포함 개정), `해석(PR-W3-1)`(수직 축 3칸 · `breachable`만 · 폭파 담당 = 모든 적 · 쿨다운 없음), `해석(PR-W3-2A 2단계)`(접촉 칸 = 통행 불가 — 토낭 폭파 포함의 귀결) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `planContactBreach`) · 접촉 칸 통행 불가 조건은 `PR-W3-2A` 2단계 보정 (`grid.test.ts` › sandbag in a breach)
+- **`CMB-43` 전투 잔해** — 전투(폭파·피해)로 파괴된 플레이어 구조물 칸은 **전투 잔해**가 된다(폭파 결과의 `debrisTiles` = 폭파 칸). 잔해 엄폐 = `cover.debris`(`CMB-12`). **`PR-W3-2A`:** 지도 표현 = 자연 오브젝트 `debris`(`MAP-57` — 통행 가능). 폭파 칸의 플레이어 구조물(`building` 레이어)·설비는 환급 없이 사라지고 그 칸에 `debris`가 놓인다(바닥·지붕·전선 레이어는 유지). **유지·철거 (디렉터 2026-12-09, `OQ-317` 개정 — 해석 #29 변경):** 잔해는 습격이 끝나도 **자동 소멸하지 않고 남는다**(다음 습격에도 양쪽에 엄폐). 습격 진행 중에는 철거하지 않고(전투 중 철거 금지 유지), **비전투 시 정착민이 해체 지정(`deconstruct`)으로 수동 철거**한다 — **환급 없음**(`MAP-57`, `WLD-131`).
+  - 출처: `OQ-317`(2026-12-09 개정 — 유지 · 수동 철거), 디렉터 `/grill-me` 2026-12-09 · 상태: ✅ 구현 (`PR-W3-1` 2단계, 폭파 결과 `debrisTiles`) · 지도 반영·유지·수동 철거는 `PR-W3-2A`(`MAP-57`·`WLD-131`), `해석(PR-W3-2A 1A)`(통행 가능 · 환급 없음 · 아래 레이어 유지)
 - **`CMB-44` 피격 수리 잠금** — 구조물이 마지막으로 피격된 틱 `h`가 있으면 `tick − h < repairLock.ticks [T 40 (30~50)]`(3~5 실시간초) 동안 수리할 수 없다(`h`가 없으면 잠금 없음). 막힌 수리 시도는 `repairBlockedByCombat` 초안(`unlockAtTick = h + ticks`).
   - 출처: `OQ-317`(3~5초), `BALANCE_BENCH` §5 · 상태: ✅ 구현 (`PR-W3-1` 2단계, `isRepairLockedByCombat`·`createRepairBlockedEvent`)
 
@@ -192,6 +216,14 @@
 
 - **`CMB-60` 정문 9타일 반원** — 정문 기준 칸 `G`(개구부 중앙 타일)와 바깥 방향 `outward ∈ { up, left, right, down }`(맵 가장자리와 이어진 쪽 — 판정은 정문 1B)에 대해, 칸 `t`가 반원 안 ⟺ `d(G, t) ≤ gate.halfDiscRadius [F 9]` **그리고** `(t − G) · outward > 0`(바깥 반평면, 개구부 줄 자체는 제외). `listGateHalfDiscTiles`는 격자 안 칸만 row-major 오름차순. 개방률 40%·45칸·폭 3칸 통로·3걸음·우회 비율 검증은 정문 1B(`PR-W3-2`)에서 이 함수와 `CMB-40`을 조합한다.
   - 출처: `OQ-306`(유클리드 ≤ 9 · 바깥 반평면 · 중앙 타일 기준), `해석(PR-W3-1)`(경계 반평면 제외) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `isInGateHalfDisc`·`listGateHalfDiscTiles`)
+
+- **`CMB-61` 정문 개방률 검증 (`PR-W3-2A`, `OQ-306`)** — `evaluateGate(grid, gate, config)` → `{ valid, openTiles, eligibleTiles, openRatio, reason }`. 정문 `gate = { tile, outward }`.
+  1. 정문 칸이 격자 밖이거나 통행 불가면 `valid = false`, `reason = 'gateBlocked'`.
+  2. **개방 칸(열림 연산):** 넓은 칸(`CMB-40` — `w × w` 전부 통행, 격자 밖 = 통행) 중 **맵 가장자리의 통행 가능 칸에서 넓은 칸으로만 4방향 연결된 성분**을 구하고, 그 성분을 `w × w`로 팽창(성분 칸마다 중심 `w × w` 정사각형의 격자 안 칸)한 집합 중 통행 가능한 칸. 즉 바깥에서 폭 `w` 이상의 길로 닿는 칸이다.
+  3. 반원(`CMB-60` `listGateHalfDiscTiles`) 중 **대상 칸** = 반원 칸 − (통행 불가 ∧ 폭파 불가) 칸(자연 지형은 플레이어 책임이 아니다). `eligibleTiles` = 대상 칸 수, `openTiles` = 대상 칸 ∩ 개방 칸 수, `openRatio = openTiles / eligibleTiles`(대상 0칸이면 0).
+  4. `valid` ⟺ `openRatio ≥ gate.minOpenRatio [F 0.40]` 그리고 `openTiles ≥ gate.minOpenTiles [F 45]`. 실패 사유 순서: `'gateBlocked'` → `'lowOpenRatio'` → `'fewOpenTiles'`. 성공이면 `reason = null`.
+  - 폭 3칸 통로는 2(열림 연산)로 강제된다 — 바깥에서 폭 3칸 길이 없으면 개방 칸 0. GDD의 정면 10칸·3걸음·우회 비율 세부는 이 판정에 넣지 않는다([`OQ-306`](OPEN_QUESTIONS.md#oq-306) 잔여).
+  - 출처: `OQ-306`(반원 개방률 40% · 45칸 · 폭 3칸 통로 · PR #3 열림 연산), 디렉터 `PR-W3-2A` 지시(정문 9타일 검증 완성), `해석(PR-W3-2A 1A)`(가장자리 출발 연결 성분 · 분모에서 자연 장애물 제외 · 사유 순서) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `gate.test.ts` GREEN)
 
 #### 측정 훅 · 2층 아레나 (`CMB-70`·`71`)
 
@@ -212,7 +244,18 @@
   3. 전투원 = 정착민(`loadout` 순서) 다음 적(`wave` 순서). 정착민: 진영 `colonist`, 만건강 `createHealthState(healthConfig)`, `prdStreak 0`. 적: 로스터(`CMB-30`)의 무기·탄종·방어구·레벨, 건강 = `healthScale ≠ 1`이면 `scaleHealthConfig` 적용 설정으로 만건강. 공통: `disruptedUntilTick 0`, `noTargetTicks 0`. id 중복이면 `RangeError`.
   4. `morale = { raidId, initialPower: Σ 적 baseEhp, commanderKillIds: [], retreatTriggered: false }`, `supportReadyAtTick` = 펄스 종류마다 0, `smokeAreas = []`, `tick = 0`, `events = [raidStarted]`.
   - 입력 불변·결정론. 틱 진행(`stepCombatArena`)·KPI 집계·CLI `sim:combat`은 `PR-W3-2` 이후(`BALANCE_BENCH` §1 ③).
-  - 출처: `BALANCE_BENCH` §1 ①(시작 `🔋` 브릿지)·§5, `해석(PR-W3-1)`(축전기 id 순 채우기 · 전투원 순서 · 범위 밖 `RangeError`) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `createCombatArenaWorld`) · 틱 진행·KPI·`sim:combat`은 `PR-W3-2` 이후
+  - 출처: `BALANCE_BENCH` §1 ①(시작 `🔋` 브릿지)·§5, `해석(PR-W3-1)`(축전기 id 순 채우기 · 전투원 순서 · 범위 밖 `RangeError`) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `createCombatArenaWorld`) · 틱 진행·KPI·`sim:combat`은 `PR-W3-2A`(`CMB-72`·`73`, `BNC-20`~`24`)
+- **`CMB-72` 아레나 틱 진행 `stepCombatArena(state, options, deps)` (`PR-W3-2A`)** — 1틱을 진행하고 `{ state, timeline }`(새 실행 상태 · 이 틱의 타임라인 항목)을 돌려준다(입력 불변). 실행 상태는 `createCombatArenaRunState(world, options, deps)`로 만든다(적 `aiState = 'approach'`, 정착민 `null`, `nextShotTick = 0`). 아레나 전투원은 실행 상태 `ArenaCombatantRuntime`(`aiState` · `nextShotTick` · `advancePath` · `moveProgress` · `exited`)을 추가로 가진다(`createCombatArenaWorld` 결과에 덧붙이는 `CombatArenaRunState` — `CMB-71` 계약 불변). 순서(월드 전투 파이프라인 `WLD-132`와 같은 의미):
+  1. 펄스 계획(`options.pulsePlan`의 `{ tick, kind, center }`)이 이 틱이면 `activateDischargePulse`(`CMB-51`).
+  2. 폭파로 격자가 바뀌었으면 격자·`breachRequired`·흐름장 재계산(`CMB-05`·`40`).
+  3. 적 FSM(`CMB-37`) — 이동·압박·폭파. **아레나 정착민은 자기 칸에 고정**(이동·의료 없음 — 사격·연막만).
+  4. 사격(`CMB-18`, 표적 정책 `options.targetPolicy`) → 연막 자동 반사(`CMB-53`, 이번 틱 명중 피격자).
+  5. 출혈(`advanceHealth`, `h = 1 / options.ticksPerGameHour` — 아레나 옵션으로 받는다, `1B` 보정) → 건강 평가 → 사기·지휘병·소탕(`CMB-32`~`34`) → 종료 판정.
+  6. 이벤트 초안을 타임라인 `{ tick, event }`에 덧붙이고 `tick + 1`. 아레나 전용 표식 `CombatArenaMark`(전투 이벤트 종류가 아님)도 같은 타임라인에 넣는다: `combatantDown { id, faction, dead }`(이 틱에 행동불능·사망으로 바뀐 전투원 — `CMB-73` 처치·쓰러짐·TTK의 입력) · `enemyExited { id }`(퇴각 중 `options.exitTiles`에 닿아 판에서 빠진 적). `1B` 보정(계약 `CombatArenaTimelineEntry`).
+  - **종료:** 적이 모두 사망·이탈 → `decideRaidOutcome`(`CMB-35`), 정착민이 모두 행동불능·사망 → `'defeated'`, `tick ≥ options.maxTicks` → `'timeout'`. 결과 타입 `CombatArenaOutcome = RaidOutcome | 'defeated' | 'timeout'`. `runCombatArena(setup, options, deps)` = 생성 후 종료까지 반복 → `CombatArenaRun { final, timeline, outcome, ticks }`.
+  - 출처: `BALANCE_BENCH` §1 ③(2층 전투 아레나 독립 진행), 디렉터 `PR-W3-2A` 지시(`createCombatArenaWorld` 위 `stepCombatArena`·`runCombatArena`), `해석(PR-W3-2A 1A)`(정착민 고정 · 펄스 스크립트 · 종료 3종 · 실행 상태 분리) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `arenaRun.test.ts` GREEN)
+- **`CMB-73` 아레나 실행 요약 `summarizeCombatArenaRun(run, config)` (`PR-W3-2A`)** — 타임라인만 읽는 순수 집계: 교전 틱(첫 `shotResolved` ~ 종료) · 평균 TTK(적 사망 틱 − 그 적이 처음 피격된 틱의 평균) · 아군 총 피해 · 쓰러짐 수 · 처치 수 · 이탈 수 · `🔋` 소비(`baseSupportUsed.spent` 합) · 펄스 효율(교란한 적 수 × `disruption.durationTicks` / `🔋`, 펄스 종류별) · 폭파 수 · 결과. `BNC-21` KPI의 입력이다.
+  - 출처: `BALANCE_BENCH` §4·§5(측정 훅 → KPI), `해석(PR-W3-2A 1A)`(지표 정의) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `arenaRun.test.ts` GREEN)
 
 ### 4-2. 틱 파이프라인 위치 (`ARCH-06`)
 
@@ -227,6 +270,10 @@
 | `recordCommanderKill`·`evaluateWaveMorale`·`shouldAutoMopUp` (`CMB-32`~`34`) | 5 | 매 틱 (건강 평가 뒤) | 사망 판정 후 |
 | `decideRaidOutcome` (`CMB-35`) | 5 | 습격 종료 시 | |
 | `CombatEventDraft` 승격 | 6 | 매 틱 | `world` |
+| `buildCombatGrid` (`CMB-05`) | 2 | Dirty(`nav`) 시 | `PR-W3-2A` — 흐름장보다 먼저 |
+| `decideEnemyState`·`selectTarget` (`CMB-37`·`38`) | 3 | 매 틱(적마다) | `PR-W3-2A` |
+| 사격 사이클 (`CMB-18`) | 4 | 매 틱 | `PR-W3-2A` — 정착민 → 적 순 |
+| `evaluateGate` (`CMB-61`) | 1 | 정문 지정 Command 시 | `PR-W3-2A` — 실패면 거부 |
 
 ### 4-3. 동시 조건 충돌·우선순위
 
@@ -293,6 +340,8 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 | 장비 교란 | `[T 0.30]` · `[T 30]` | −30% · 30틱 | 명중 감소 · 틱 | `combat.support.disruption.*` | `OQ-320` 3초 |
 | 개인 연막 | `[F 2.5]` · `[F 60]` | 반경 2.5 · 60틱 | 타일 · 틱 | `combat.personalSmoke.*` | 디렉터 `PR-W3-1` 6초 · 2.5 |
 | 정문 반원 반경 | `[F 9]` | 9 | 타일 | `combat.gate.halfDiscRadius` | `OQ-306` |
+| 정문 최소 개방률 / 최소 개방 칸 (`PR-W3-2A`) | `[F 0.40]` / `[F 45]` | 0.40 / 45 | 비율 / 칸 | `combat.gate.minOpenRatio` / `.minOpenTiles` | `OQ-306` · `CMB-61` |
+| 전투 격자 표 (`PR-W3-2A`) | 구조 | 지물 종류 → `{ blocksSight, cover, standPlatform, breachable }` | — | `combat.grid.structures` / `.buildings` / `.objects` | `CMB-05` |
 
 ## 7. 난수 사용처 (`ARCH-05`)
 
@@ -343,6 +392,10 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 | `CMB-50`~`53` | `support.test.ts` | ✅ GREEN (2단계) |
 | `CMB-60` | `gate.test.ts` | ✅ GREEN (2단계) |
 | `CMB-70`·`71` | `arena.test.ts` (+ 각 파일의 이벤트 초안 assertion) | ✅ GREEN (2단계) |
+| `CMB-05` | `grid.test.ts` (`PR-W3-2A`) | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `CMB-18`·`37`·`38` | `fsm.test.ts` (`PR-W3-2A`) | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `CMB-61` | `gate.test.ts` › `CMB-61 evaluateGate` (`PR-W3-2A`) | ✅ GREEN (`PR-W3-2A` 2단계) |
+| `CMB-72`·`73` | `arenaRun.test.ts` (`PR-W3-2A`) | ✅ GREEN (`PR-W3-2A` 2단계) |
 | `ARCH-01` `CMB` 경계 | `src/arch.test.ts` | ✅ |
 
 ## 10. 미결 사항
@@ -351,6 +404,8 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 |---|---|---|
 | [`OQ-332`](OPEN_QUESTIONS.md#oq-332) (신규) | 지원 계열(지휘병 아닌 기본형)의 '지원' 효과 — 3주차 계약은 무기만, 효과 없음 | `CMB-30` |
 | [`OQ-333`](OPEN_QUESTIONS.md#oq-333) (신규) | `PR-W3-1` 1B 초기값 후보 일괄 확인 — 스킬 `%p`/레벨, 기관단총·비상 타격 스탯, 적 사격 레벨·위협 순위, 펄스 냉각 150·450틱 | §6 |
-| [`OQ-317`](OPEN_QUESTIONS.md#oq-317) | 잔해 통행·소멸·지도 표현, '입구' 집합(진입 칸 → 정문 반원) 확정 | `CMB-40`·`43` |
+| [`OQ-317`](OPEN_QUESTIONS.md#oq-317) | ~~잔해 통행·소멸·지도 표현~~(`PR-W3-2A` `CMB-43`·`MAP-57` — **✅ 디렉터 2026-12-09: 잔해 유지 · 비전투 수동 철거 · 토낭 폭파 포함**), '입구' 집합 = 협곡 입구 → 정문 반원(`WLD-133`) | `CMB-40`·`42`·`43` |
+| [`OQ-306`](OPEN_QUESTIONS.md#oq-306) | 정문 잔여 세부(정면 10칸 · 3걸음 · 우회 비율) — `CMB-61`은 개방률·칸 수·폭 3칸만 | `CMB-61` |
+| [`OQ-334`](OPEN_QUESTIONS.md#oq-334) (신규) | `PR-W3-2A` 1B 초기값 후보 — 격자 표 분류, 전리품 등 | `CMB-05` |
 | [`OQ-320`](OPEN_QUESTIONS.md#oq-320) | 약/강 입력 구분(`AST-15`), 냉각수·궤도 빔·중계기 — 3주차 밖 | `CMB-50`·`51` |
-| [`OQ-318`](OPEN_QUESTIONS.md#oq-318) | `applyDamage(…, kind)` 계약 개정 — `PR-W3-2` `HLT` 1B | `CMB-22` |
+| ~~[`OQ-318`](OPEN_QUESTIONS.md#oq-318)~~ | ✅ `PR-W3-2A` `HLT-03`·`29` 반영 — `HealthDamageKind`는 건강 계약 소유, `combat`이 재수출 | `CMB-22` |

@@ -1,4 +1,5 @@
 import type { AiConfig } from '../../ai/types';
+import type { ArmorId, CombatConfig, EnemyKindId, WeaponId } from '../../combat/types';
 import type { FoodConfig } from '../../food/types';
 import type { HealthConfig } from '../../health/types';
 import type { ItemConfig, ItemKindId } from '../../items/types';
@@ -15,7 +16,8 @@ import type {
 import type { MoodConfig } from '../../mood/types';
 import type { NeedsActivity, NeedsConfig } from '../../needs/types';
 import type { PowerConfig } from '../../power/types';
-import type { ResearchConfig } from '../../research/types';
+import type { ResearchConfig, ResearchNodeId } from '../../research/types';
+import type { StorytellerConfig } from '../../storyteller/types';
 import type { TempConfig, WeatherConfig } from '../../temp/types';
 import type { SkillId, WorkTypeId } from './entities';
 
@@ -170,6 +172,35 @@ export interface MoodWorldConfig {
 export type MoodSimConfig = MoodConfig & MoodWorldConfig;
 
 /** Every config the world needs, injected as an argument (ARCH-03). */
+/** WLD-139 (PR-W3-2A) combat world settings (src/data/combatWorldConfig.ts). */
+export interface CombatWorldConfig {
+  /** [F] starting loadout of every colonist (WLD-20 / WLD-130): pistol + workwear. */
+  readonly colonistLoadout: { readonly weapon: WeaponId; readonly armor: readonly ArmorId[] };
+  /** [T] WLD-131 loot dropped where an enemy dies (QoL #2: ground stacks, haulable at once). */
+  readonly loot: Readonly<Record<EnemyKindId, Readonly<Partial<Record<ResourceId, number>>>>>;
+  /** [T 20] WLD-134 ticks spent at a locker changing outfit. */
+  readonly gearSwapTicks: number;
+  /** [T 30] WLD-137 ticks of an emergency tend. */
+  readonly tendWorkTicks: number;
+  /** [T 1] WLD-134 personal smoke slots per colonist. */
+  readonly smokeSlotCapacity: number;
+  /** STY-21 / MAP-58 building kinds that give the radar warning while operating (ARCH-18). */
+  readonly alarmRadarKinds: readonly BuildingKindId[];
+  /**
+   * WLD-134 / ORD-36 shared combat locker kinds (ARCH-18): a completed one means hasCombatLocker, and its MAP-54 access
+   * tiles are where a colonist changes outfit (PR-W3-2A stage 3 — the contract named the locker in prose only).
+   */
+  readonly lockerKinds: readonly BuildingKindId[];
+  /**
+   * WLD-134 outfit research: an equippable weapon / armour maps to the node that unlocks it (null = tier 0). A kind
+   * missing here cannot be worn by colonists (setCombatOutfit -> invalidOutfit).
+   */
+  readonly outfitResearch: {
+    readonly weapons: Readonly<Partial<Record<WeaponId, ResearchNodeId | null>>>;
+    readonly armor: Readonly<Partial<Record<ArmorId, ResearchNodeId | null>>>;
+  };
+}
+
 export interface SimConfig {
   readonly world: WorldConfig;
   readonly map: MapConfig;
@@ -195,4 +226,10 @@ export interface SimConfig {
   readonly research: ResearchSimConfig;
   /** MOOD (src/data/moodConfig.ts, W2-4): factors, convergence, bands, memories, dining tables. */
   readonly mood: MoodSimConfig;
+  /** CMB (src/data/combatConfig.ts, PR-W3-2A WLD-139). */
+  readonly combat: CombatConfig;
+  /** STY (src/data/storytellerConfig.ts, PR-W3-2A WLD-139); the 1st-layer bench turns raids off (BNC-04). */
+  readonly storyteller: StorytellerConfig;
+  /** WLD-130~137 (src/data/combatWorldConfig.ts, PR-W3-2A). */
+  readonly combatWorld: CombatWorldConfig;
 }

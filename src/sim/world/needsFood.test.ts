@@ -655,7 +655,8 @@ describe('FOOD-40~42 spoilage (food bucket)', () => {
     // food bucket, where it spoils (freshness 1e-9). Without the cancel the haul kept slot:<tile> and walked on empty-handed.
     const FAR = at(-40, 0);
     const slot = `slot:${idxOf(FAR)}`;
-    const empty = withStorage(W0, { wood: 0, stone: 0, steel: 0, parts: 0, preservedMeal: 0 });
+    // PR-W3-2A: the shelter kit's textile / emergency smoke are emptied too (WLD-90) so no unload job competes.
+    const empty = withStorage(W0, { wood: 0, stone: 0, steel: 0, parts: 0, textile: 0, emergencySmoke: 0, preservedMeal: 0 });
     const { world: zoned } = withStockpile(withoutWork(empty, others(empty)), [FAR]);
     const before = until(withItem(zoned, 'rice', 10, idxOf(at(1, 1)), 1e-9), foodOffset).world;
     // Premise: mid-haul toward the slot with the rice in hand when the bucket runs.

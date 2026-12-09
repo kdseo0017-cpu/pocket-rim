@@ -293,7 +293,9 @@ export const VIEW_CONFIG: ViewConfig = {
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
     livingTemp: { kinds: ['heater', 'cooler', 'vent', 'lamp', 'bed', 'table'], lens: 'temp' },
-    production: { kinds: ['electricStove', 'researchBench', 'combatLocker'], lens: null },
+    // PR-W3-2A: the alarm radar (MAP-58) sits in 생산 as a warningRadar-locked tile until the 방어 section (UX_V1 §A,
+    // PR-W3-3 P1b) exists — compile-pass placement only (director 2026-12-08: no UI work in PR-W3-2A).
+    production: { kinds: ['electricStove', 'researchBench', 'combatLocker', 'alarmRadar'], lens: null },
   },
   signals: {
     resource: { yellowBelow: 10, redBelow: 1 },
@@ -301,7 +303,8 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   zoneTools: { lens: 'zone' },
   stockpilePresets: {
-    all: { categories: ['material', 'rawFood', 'cookedMeal', 'preservedFood'], priority: null },
+    // PR-W3-2A: 'all' = every ITEM_CATEGORIES entry, incl. the new equipment category (emergency smoke, OQ-325).
+    all: { categories: ['material', 'rawFood', 'cookedMeal', 'preservedFood', 'equipment'], priority: null },
     freezer: { categories: ['rawFood', 'cookedMeal'], priority: 'high' },
     yard: { categories: ['material'], priority: null },
     kitchen: { categories: ['rawFood', 'cookedMeal'], priority: 'normal' },

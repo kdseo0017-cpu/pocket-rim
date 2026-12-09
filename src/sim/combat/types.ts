@@ -10,8 +10,24 @@
  * Units: tiles (Euclidean distance between tile centres, CMB-01), ticks (1 real second at 1x = 10 ticks), 🔋.
  */
 
-import type { BodyPartId, HealthConfig, HealthState } from '../health/types';
-import type { BuildConfig, BuildingId, BuildingInstance, MapState } from '../map/types';
+import type {
+  BodyPartId,
+  HealthConfig,
+  HealthContext,
+  HealthDamageKind,
+  HealthState,
+  HealthTrait,
+} from '../health/types';
+import type {
+  BuildConfig,
+  BuildingId,
+  BuildingInstance,
+  BuildingKindId,
+  MapConfig,
+  MapState,
+  MapObjectId,
+  StructureKind,
+} from '../map/types';
 import type { FlowField, TileIndex } from '../pathfinding/types';
 import type { PowerConfig, SupportDischargeRejectReason } from '../power/types';
 import type { RngState } from '../rng/types';
@@ -60,8 +76,11 @@ export interface SmokeArea {
 export type DamageKind = 'physical' | 'thermal' | 'emp';
 /** CMB-21 two defence tracks: physical armour / heat shielding. */
 export type DefenseTrack = 'physical' | 'heat';
-/** CMB-22 / OQ-318 damage kind handed to the health domain (`burn` = no bleeding, keeps bleedingTended). */
-export type HealthDamageKind = 'physical' | 'burn';
+/**
+ * CMB-22 / OQ-318 damage kind handed to the health domain (`burn` = no bleeding, keeps bleedingTended). PR-W3-2A
+ * HLT-29: owned by the health contract, re-exported here (ARCH-01).
+ */
+export type { HealthDamageKind } from '../health/types';
 /** CMB-22 EMP target tags. Week 3 targets are all 'bio'; the others are 2nd-act hooks. */
 export type EmpTargetTag = 'bio' | 'machine' | 'shield' | 'empShield';
 /** CMB-22 EMP outcome, by tag precedence empShield > shield > machine > bio. */
@@ -192,6 +211,30 @@ export interface CoverTable {
   readonly ruin: number;
 }
 
+/** CMB-05 (PR-W3-2A) cover classes of the grid table = the ratio keys of CoverTable (platform keys excluded). */
+export type CoverKind = 'sandbag' | 'barricade' | 'debris' | 'furniture' | 'tree' | 'ruin';
+export const COVER_KINDS: readonly CoverKind[] = ['sandbag', 'barricade', 'debris', 'furniture', 'tree', 'ruin'];
+
+/** CMB-05 (PR-W3-2A) combat traits of one map feature kind (one row of the grid table). */
+export interface CombatTileTraits {
+  readonly blocksSight: boolean;
+  /** cover[i] = config.cover[cover] (null = 0). */
+  readonly cover: CoverKind | null;
+  /** true = standCover / standAccuracyBonus of a shooting platform (cover.platform / cover.platformAccuracyBonus). */
+  readonly standPlatform: boolean;
+  readonly breachable: boolean;
+}
+
+/**
+ * CMB-05 (PR-W3-2A) grid table: feature kind -> traits (ARCH-18 — no kind id branches). A missing row = an empty
+ * tile (no sight block, no cover, no platform, not breachable). `structures` is read for the building layer only.
+ */
+export interface CombatGridTable {
+  readonly structures: Readonly<Partial<Record<StructureKind, CombatTileTraits>>>;
+  readonly buildings: Readonly<Partial<Record<BuildingKindId, CombatTileTraits>>>;
+  readonly objects: Readonly<Partial<Record<MapObjectId, CombatTileTraits>>>;
+}
+
 export interface CombatConfig {
   /** [T 2] point-blank band upper bound (tiles, inclusive): cover 0, `pointBlank` accuracy (CMB-11 / CMB-13). */
   readonly pointBlankMaxTiles: number;
@@ -266,7 +309,13 @@ export interface CombatConfig {
   readonly gate: {
     /** [F 9] tiles (Euclidean, inclusive — OQ-306). */
     readonly halfDiscRadius: number;
+    /** [F 0.40] CMB-61 (PR-W3-2A): minimum open ratio of the eligible half-disc tiles (inclusive). */
+    readonly minOpenRatio: number;
+    /** [F 45] CMB-61 (PR-W3-2A): minimum open half-disc tiles (inclusive). */
+    readonly minOpenTiles: number;
   };
+  /** CMB-05 (PR-W3-2A) feature kind -> combat traits. */
+  readonly grid: CombatGridTable;
 }
 
 // ---------------------------------------------------------------------------
@@ -659,6 +708,210 @@ export interface CombatArenaDeps extends CombatPowerDeps {
 }
 
 // ---------------------------------------------------------------------------
+// Enemy FSM · target selection · shot cycle (CMB-18, CMB-37, CMB-38 — PR-W3-2A)
+// ---------------------------------------------------------------------------
+
+/** CMB-37 enemy AI states (ARCH-07). 'retreat' is terminal. The 2nd-act 'siege' is reserved (not in this union). */
+export type EnemyAiState = 'approach' | 'skirmish' | 'assault' | 'retreat';
+export const ENEMY_AI_STATES: readonly EnemyAiState[] = ['approach', 'skirmish', 'assault', 'retreat'];
+
+export interface EnemyDecisionInput {
+  readonly state: EnemyAiState;
+  /** CMB-36 hasShootableTarget for this enemy this tick. */
+  readonly hasShootableTarget: boolean;
+  readonly pressure: EnemyPressureState;
+  /** CMB-32 wave retreat triggered and this enemy's retreat rule is 'wave', or HLT-21 vagrant 60% individually. */
+  readonly shouldRetreat: boolean;
+  /** Remaining pressure-advance path (CMB-36), next tile first; [] = none. */
+  readonly advancePath: readonly TileIndex[];
+  /** Enemy tile and the approach flow field (for planPressureAdvance). */
+  readonly tile: TileIndex;
+  readonly field: FlowField;
+}
+
+export interface EnemyDecision {
+  readonly state: EnemyAiState;
+  readonly pressure: EnemyPressureState;
+  /** Path to follow while 'assault' ([] in every other state). */
+  readonly advancePath: readonly TileIndex[];
+}
+
+/** CMB-38 / BNC-22 target policy. The world always uses 'nearest'; the other two are arena bench policies. */
+export type TargetPolicy = 'nearest' | 'prioritizeCommander' | 'ignoreCommander';
+export const TARGET_POLICIES: readonly TargetPolicy[] = ['nearest', 'prioritizeCommander', 'ignoreCommander'];
+
+export interface TargetShooter {
+  readonly faction: CombatFaction;
+  readonly tile: TileIndex;
+  readonly weapon: WeaponId;
+}
+
+export interface TargetCandidate {
+  readonly id: CombatantId;
+  readonly faction: CombatFaction;
+  readonly tile: TileIndex;
+  readonly alive: boolean;
+  readonly incapacitated: boolean;
+  /** Roster `commander` (OQ-330); false for colonists. */
+  readonly commander: boolean;
+}
+
+/** CMB-18 the target of one shot cycle with what is needed to apply and judge the damage. */
+export interface ShotCycleTarget {
+  readonly target: ShotTarget;
+  readonly health: HealthState;
+  /** The target's health config (scaleHealthConfig for enemies with healthScale !== 1). */
+  readonly healthConfig: HealthConfig;
+  readonly traits: readonly HealthTrait[];
+  /** evaluateHealth context; the cycle stops once the target is dead or incapacitated. */
+  readonly context: HealthContext;
+}
+
+export interface ShotCycleInput {
+  readonly tick: number;
+  readonly nextShotTick: number;
+  /** resolveShot input without the target (shooter, grid, smokeAreas, tick, prdEnabled). */
+  readonly shot: Omit<ShotInput, 'target'>;
+  readonly target: ShotCycleTarget;
+}
+
+export interface ShotCycleResult {
+  /** Shots resolved with fired: true (0 = cycle not started or first shot blocked). */
+  readonly shotsFired: number;
+  /** tick + cycleTicks when shotsFired >= 1, else the input nextShotTick. */
+  readonly nextShotTick: number;
+  readonly prdStreak: number;
+  readonly targetHealth: HealthState;
+  /** At least one shot of the cycle hit. */
+  readonly targetHit: boolean;
+  readonly rng: RngState;
+  /** shotResolved drafts in firing order. */
+  readonly events: readonly CombatEventDraft[];
+}
+
+// ---------------------------------------------------------------------------
+// Gate validation (CMB-61 — PR-W3-2A)
+// ---------------------------------------------------------------------------
+
+export interface GateSpec {
+  readonly tile: TileIndex;
+  readonly outward: GateOutward;
+}
+
+export type GateRejectReason = 'gateBlocked' | 'lowOpenRatio' | 'fewOpenTiles';
+
+export interface GateEvaluation {
+  readonly valid: boolean;
+  readonly openTiles: number;
+  readonly eligibleTiles: number;
+  /** openTiles / eligibleTiles (0 when eligibleTiles is 0). */
+  readonly openRatio: number;
+  /** null when valid. */
+  readonly reason: GateRejectReason | null;
+}
+
+// ---------------------------------------------------------------------------
+// 2nd-layer arena run (CMB-72 · CMB-73 — PR-W3-2A)
+// ---------------------------------------------------------------------------
+
+/** CMB-72 per-combatant run state kept beside CombatArenaWorld (the CMB-71 contract is unchanged). */
+export interface ArenaCombatantRuntime {
+  readonly id: CombatantId;
+  /** null for colonists (they hold their tile). */
+  readonly aiState: EnemyAiState | null;
+  readonly nextShotTick: number;
+  readonly advancePath: readonly TileIndex[];
+  /** Fraction (0..1) of the way to the next tile. */
+  readonly moveProgress: number;
+  /** Left the map while retreating (removed from play, not dead). */
+  readonly exited: boolean;
+}
+
+export type CombatArenaOutcome = RaidOutcome | 'defeated' | 'timeout';
+
+export interface CombatArenaRunState {
+  readonly world: CombatArenaWorld;
+  /** Same order as world.combatants. */
+  readonly runtime: readonly ArenaCombatantRuntime[];
+  /** CMB-40 !wideRouteExists(entranceTiles -> goalTiles) on the current grid. */
+  readonly breachRequired: boolean;
+  readonly mopUpTriggered: boolean;
+  /** null while running. */
+  readonly outcome: CombatArenaOutcome | null;
+}
+
+export interface ArenaPulseOrder {
+  readonly tick: number;
+  readonly kind: BaseSupportKind;
+  readonly center: TileIndex;
+}
+
+export interface CombatArenaRunOptions {
+  /** 'timeout' once tick >= maxTicks. */
+  readonly maxTicks: number;
+  readonly targetPolicy: TargetPolicy;
+  /** AST-07 colonist PRD. */
+  readonly prdEnabled: boolean;
+  /** AST-07 personal smoke auto-reflex. */
+  readonly autoSmokeEnabled: boolean;
+  /** Scripted base-support pulses (CMB-51); a rejected order is skipped. */
+  readonly pulsePlan: readonly ArenaPulseOrder[];
+  /** Enemy approach goals (flow field, uniform cost 1). */
+  readonly goalTiles: readonly TileIndex[];
+  /** Wave entrance (CMB-40 sources). */
+  readonly entranceTiles: readonly TileIndex[];
+  /** Retreat exits: an enemy on one of these tiles exits. */
+  readonly exitTiles: readonly TileIndex[];
+  /** Enemy movement speed on every arena tile (tiles per tick). */
+  readonly tilesPerTick: number;
+  /** WLD-16 ticks per game hour: bleeding advances h = 1 / ticksPerGameHour game hours per tick (CMB-72 5). */
+  readonly ticksPerGameHour: number;
+}
+
+/** CMB-72 arena-only timeline marks (deaths / downs / exits are not CombatEventDraft kinds). */
+export type CombatArenaMark =
+  | {
+      readonly kind: 'combatantDown';
+      readonly payload: { readonly id: CombatantId; readonly faction: CombatFaction; readonly dead: boolean };
+    }
+  | { readonly kind: 'enemyExited'; readonly payload: { readonly id: CombatantId } };
+
+export interface CombatArenaTimelineEntry {
+  readonly tick: number;
+  readonly event: CombatEventDraft | CombatArenaMark;
+}
+
+export interface CombatArenaRun {
+  readonly final: CombatArenaRunState;
+  readonly timeline: readonly CombatArenaTimelineEntry[];
+  readonly outcome: CombatArenaOutcome;
+  /** Ticks stepped. */
+  readonly ticks: number;
+}
+
+/** CMB-73 timeline aggregate (the BNC-21 KPI input). */
+export interface CombatArenaSummary {
+  readonly outcome: CombatArenaOutcome;
+  readonly ticks: number;
+  /** End tick − first shotResolved tick (0 when nobody fired). */
+  readonly engagementTicks: number;
+  /** Mean of (death tick − first hit tick) over killed enemies; null when none died. */
+  readonly meanTtkTicks: number | null;
+  /** Σ shotResolved.damage whose target is a colonist. */
+  readonly allyDamageTaken: number;
+  /** combatantDown marks of colonists. */
+  readonly alliesDowned: number;
+  readonly enemiesKilled: number;
+  readonly enemiesExited: number;
+  /** Σ baseSupportUsed.spent. */
+  readonly energySpent: number;
+  /** Per pulse kind: Σ affectedIds × disruption.durationTicks / Σ spent; null when the kind was never used. */
+  readonly pulseEfficiency: Readonly<Record<BaseSupportKind, number | null>>;
+  /** breachDetonated count. */
+  readonly breaches: number;
+}
+
+// ---------------------------------------------------------------------------
 // Public API contract (implemented in ./*.ts, re-exported from ./index.ts)
 // ---------------------------------------------------------------------------
 
@@ -852,4 +1105,54 @@ export interface CombatApi {
 
   /** CMB-71 2nd-layer arena entry point (throws RangeError on bad energy / duplicate ids). */
   createCombatArenaWorld(setup: CombatArenaSetup, deps: CombatArenaDeps): CombatArenaWorld;
+
+  // --- PR-W3-2A: grid · FSM · target · shot cycle · gate · arena run ---
+
+  /**
+   * CMB-05 derive the combat grid from the map (input unchanged, deterministic). Per tile the single feature is the
+   * building-layer structure, else the completed building covering it, else the object; its row of config.grid gives
+   * blocksSight / cover / standCover / standAccuracyBonus / breachable. passable[i] = isTilePassable (MAP-30).
+   */
+  buildCombatGrid(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig, config: CombatConfig): CombatGrid;
+
+  /** CMB-37 FSM step: retreat (terminal) > skirmish (target) > assault (path left) > approach > pressure. */
+  decideEnemyState(input: EnemyDecisionInput, config: CombatConfig): EnemyDecision;
+
+  /**
+   * CMB-38 hostile · alive · not incapacitated · getShotBlocker null; 'nearest' = min tileDistance, ties = input order;
+   * 'prioritizeCommander' = nearest commander when one qualifies; 'ignoreCommander' drops commanders. null = none.
+   */
+  selectTarget(
+    shooter: TargetShooter,
+    candidates: readonly TargetCandidate[],
+    grid: CombatGrid,
+    config: CombatConfig,
+    policy?: TargetPolicy,
+  ): TargetCandidate | null;
+
+  /**
+   * CMB-18 one shooter's cycle: tick < nextShotTick => nothing. Else up to shotsPerCycle resolveShot calls on the same
+   * target, applying each hit at once (applyDamage with the shot's healthKind; emp = no damage) and stopping before a
+   * shot when the target is dead or incapacitated, or when a shot is blocked (no draw).
+   */
+  resolveShotCycle(input: ShotCycleInput, rng: RngState, config: CombatConfig): ShotCycleResult;
+
+  /** CMB-61 gate open-ratio validation (opening over wide tiles reached from the map edge). */
+  evaluateGate(grid: CombatGrid, gate: GateSpec, config: CombatConfig): GateEvaluation;
+
+  /** CMB-72 run state of a fresh arena (enemies 'approach', colonists null, nextShotTick 0, outcome null). */
+  createCombatArenaRunState(world: CombatArenaWorld, options: CombatArenaRunOptions, deps: CombatArenaDeps): CombatArenaRunState;
+
+  /** CMB-72 one tick (pulse → grid → FSM → shots → smoke → bleed → morale → end). Unchanged once outcome is set. */
+  stepCombatArena(
+    state: CombatArenaRunState,
+    options: CombatArenaRunOptions,
+    deps: CombatArenaDeps,
+  ): { readonly state: CombatArenaRunState; readonly timeline: readonly CombatArenaTimelineEntry[] };
+
+  /** CMB-72 create + step until an outcome. */
+  runCombatArena(setup: CombatArenaSetup, options: CombatArenaRunOptions, deps: CombatArenaDeps): CombatArenaRun;
+
+  /** CMB-73 pure timeline aggregate. */
+  summarizeCombatArenaRun(run: CombatArenaRun, config: CombatConfig): CombatArenaSummary;
 }

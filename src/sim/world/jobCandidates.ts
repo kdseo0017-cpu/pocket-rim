@@ -16,7 +16,15 @@ import type { ItemKindId } from '../items/types';
 import type { RecipeId } from '../food/types';
 import { findPathToAny } from '../pathfinding';
 import { getPowerRole, readPowerSlots } from '../power';
+import {
+  getEvacuationZone,
+  isBlueprintRepairLocked,
+  isBuildingRepairLocked,
+  isDebrisFrozen,
+  isDrafted,
+} from './combatGating';
 import { collectFarmCandidates } from './farmFood';
+import { DOCTOR_WORK_TYPE, findDoctorTask } from './medicine';
 import { manhattan, tileOf } from './jobPrimitives';
 import {
   findHaulDestination,
@@ -57,7 +65,9 @@ type CandidateKind =
   | 'sow'
   | 'harvestCrop'
   | 'cook'
-  | 'research';
+  | 'research'
+  | 'tend'
+  | 'rescue';
 
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvest: 0,
@@ -71,6 +81,8 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvestCrop: 8,
   cook: 9,
   research: 10,
+  tend: 11,
+  rescue: 12,
 };
 
 interface JobCandidate {
@@ -102,6 +114,41 @@ interface JobCandidate {
   readonly billId?: number;
   readonly recipe?: RecipeId;
   readonly ingredients?: readonly CookIngredient[];
+  /** WLD-137 doctor task: patient, rescue bed and the path already found. */
+  readonly patientId?: ColonistId;
+  readonly path?: readonly TileIndex[];
+}
+
+/**
+ * WLD-138 / OQ-317 combat gates on candidates: repair-locked build / repair targets and raid-time debris are skipped.
+ */
+function isCandidateCombatBlocked(world: WorldState, candidate: JobCandidate, config: SimConfig): boolean {
+  switch (candidate.kind) {
+    case 'harvest':
+      return isDebrisFrozen(world, candidate.target);
+    case 'build':
+      return candidate.blueprintKey !== null && isBlueprintRepairLocked(world, candidate.blueprintKey, config);
+    case 'repair':
+      return candidate.buildingId !== null && isBuildingRepairLocked(world, candidate.buildingId, config);
+    default:
+      return false;
+  }
+}
+
+/**
+ * WLD-137 / ORD-48 tiles a candidate sends the colonist to: the target, the supply source and the haul destination
+ * (storage = the hatch). An evacuating colonist only takes candidates whose tiles all lie in the safe zone.
+ */
+function candidateTiles(world: WorldState, candidate: JobCandidate): TileIndex[] {
+  const tiles: TileIndex[] = [candidate.target];
+  if (candidate.source !== undefined) {
+    tiles.push(candidate.source.kind === 'storage' ? world.map.hatchIndex : (candidate.sourceTile ?? candidate.target));
+  }
+  if (candidate.destination !== undefined) {
+    tiles.push(candidate.destination.kind === 'slot' ? candidate.destination.tile : world.map.hatchIndex);
+  }
+  if (candidate.kind === 'unload') tiles.push(world.map.hatchIndex);
+  return tiles;
 }
 
 /** WLD-105: the global / same-kind cooldown for stockpile -> stockpile haul assignments. */
@@ -591,6 +638,27 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   refuelCandidates(world, colonistId, region, priorities, claims, distanceTo, config, candidates);
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
   researchCandidates(world, region, priorities, distanceTo, config, candidates);
+  const doctor = findDoctorTask(world, colonistId, config);
+  if (doctor !== null) {
+    candidates.push({
+      kind: doctor.kind,
+      workType: DOCTOR_WORK_TYPE,
+      priority: priorities[DOCTOR_WORK_TYPE],
+      target: doctor.patientTile,
+      reservationKey: doctor.reservationKey,
+      blueprintKey: null,
+      resource: null,
+      amount: 0,
+      itemId: null,
+      buildingId: doctor.bedId,
+      layerIndex: 0,
+      itemSeq: 0,
+      distance: distanceTo(doctor.patientTile),
+      slotKey: doctor.bedReservationKey,
+      patientId: doctor.patientId,
+      path: doctor.path,
+    });
+  }
   for (const farm of collectFarmCandidates(world, region, priorities, colonistTile, config)) {
     candidates.push({
       kind: farm.kind,
@@ -613,7 +681,13 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
     });
   }
 
-  const best = sortCandidates(candidates, config.work.workTypeOrder)[0];
+  const zone = isDrafted(world, colonistId) ? null : getEvacuationZone(world);
+  const allowed = candidates.filter(
+    (candidate) =>
+      !isCandidateCombatBlocked(world, candidate, config) &&
+      (zone === null || candidateTiles(world, candidate).every((tile) => zone.has(tile))),
+  );
+  const best = sortCandidates(allowed, config.work.workTypeOrder)[0];
   if (best === undefined) return world;
 
   switch (best.kind) {
@@ -839,6 +913,28 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         sessionTicks: 0,
       };
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
+    }
+    case 'tend': {
+      if (best.patientId === undefined) return world;
+      const job: Job = {
+        kind: 'tend',
+        reservedKey: best.reservationKey,
+        patientId: best.patientId,
+        stage: 'travel',
+        workDone: 0,
+      };
+      return applyAssignment(world, colonistId, best, job, best.path ?? []);
+    }
+    case 'rescue': {
+      if (best.patientId === undefined || best.buildingId === null) return world;
+      const job: Job = {
+        kind: 'rescue',
+        reservedKey: best.reservationKey,
+        patientId: best.patientId,
+        bedId: best.buildingId,
+        stage: 'toPatient',
+      };
+      return applyAssignment(world, colonistId, best, job, best.path ?? []);
     }
   }
 }

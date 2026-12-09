@@ -59,6 +59,13 @@ export type DeathCause =
 /** Fixed reporting order: legDestroyed, bloodLoss, painShock, starvation, exhaustion (W2-2 HLT-28 appended). */
 export type IncapacitationCause = 'legDestroyed' | 'bloodLoss' | 'painShock' | 'starvation' | 'exhaustion';
 
+/**
+ * HLT-29 (PR-W3-2A, OQ-318) damage kind handed to applyDamage. Owned here; the combat domain re-exports it (ARCH-01).
+ * 'physical' = the pre-PR-W3-2A behaviour; 'burn' = same HP loss, keeps bleedingTended and records burnLoss.
+ */
+export type HealthDamageKind = 'physical' | 'burn';
+export const HEALTH_DAMAGE_KINDS: readonly HealthDamageKind[] = ['physical', 'burn'];
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
@@ -78,6 +85,11 @@ export interface HealthState {
   readonly malnutrition: number;
   /** HLT-28 (W2-2) sleep exhaustion severity, 0..1. Driven by the needs domain (NDS-43). */
   readonly exhaustion: number;
+  /**
+   * HLT-29 (PR-W3-2A) sparse per-part HP lost to burns (never bleeds). Absent / missing part = 0. createHealthState
+   * does not write it (old states and saves compare equal). Invariant: burnLoss[p] <= maxHp[p] − partHp[p].
+   */
+  readonly burnLoss?: Readonly<Partial<Record<BodyPartId, number>>>;
 }
 
 /** Situational input for evaluation (supplied by the caller each tick). */
@@ -232,6 +244,18 @@ export interface HealthConfig {
     /** Vagrant variant retreats at this fraction of the incapacitation thresholds (HLT-21). */
     readonly vagrancyThresholdRatio: number;
   };
+  /** HLT-27 (PR-W3-2A, OQ-313) part HP recovery while bleeding has stopped. */
+  readonly recovery: {
+    /** [T 0.02] fraction of the part's maxHp recovered per game hour. */
+    readonly partHpRatioPerHour: number;
+    /** [T 2] multiplier while resting in bed (same axis as blood.bedRestRecoveryMultiplier). */
+    readonly bedRestMultiplier: number;
+  };
+  /** HLT-30 (PR-W3-2A, QoL #6 Stabilize Here). */
+  readonly stabilize: {
+    /** [T 4] bleed-out is imminent when the hours left until bloodLoss reaches maxBloodLoss are <= this. */
+    readonly imminentBleedOutHours: number;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +274,9 @@ export interface HealthApi {
    *    head = 1 and torso = max(0, torso - (effective - (parts.head.maxHp - 1))).
    * 3. Otherwise the part's HP = max(0, hp - effective).
    * Any effective damage > 0 sets bleedingTended=false.
+   * PR-W3-2A HLT-03 / HLT-29 (OQ-318): `kind` defaults to 'physical' (the behaviour above). 'burn' applies the same
+   * HP loss but keeps bleedingTended unchanged and adds the actual HP decrease of every part it lowered (the
+   * two-hit-guarantee spill-over counts as torso burn) to burnLoss, capped at that part's lost HP.
    */
   applyDamage(
     state: HealthState,
@@ -257,12 +284,16 @@ export interface HealthApi {
     amount: number,
     traits: readonly HealthTrait[],
     config: HealthConfig,
+    kind?: HealthDamageKind,
   ): HealthState;
 
   /** Stops bleeding (bleedingTended=true). */
   tendWounds(state: HealthState): HealthState;
 
-  /** sum((maxHp - hp) * bleedWeight); 0 if bleedingTended. */
+  /**
+   * sum((maxHp - hp) * bleedWeight); 0 if bleedingTended.
+   * PR-W3-2A HLT-11: the bleeding loss of a part is max(0, (maxHp − hp) − burnLoss[part]).
+   */
   getBleedRatePerHour(state: HealthState, config: HealthConfig): number;
 
   /** sum((maxHp - hp) * painPerLostHp) across all parts (stacking). */
@@ -323,4 +354,20 @@ export interface HealthApi {
    * activity and alive/dead are not considered.
    */
   shouldVagrantRetreat(state: HealthState, config: HealthConfig): boolean;
+
+  /**
+   * HLT-27 (PR-W3-2A) part HP recovery, separate from advanceHealth. Unchanged unless hours > 0, the creature is not
+   * dead by an HLT-17 / HLT-28 cause and getBleedRatePerHour === 0. Then every part with 0 < hp < maxHp:
+   *   hp = min(maxHp, hp + maxHp × recovery.partHpRatioPerHour × (inBed ? recovery.bedRestMultiplier : 1)
+   *        × (env.recoveryMultiplier ?? 1) × hours), snapped to maxHp within boundarySnapEpsilon.
+   * Parts at 0 HP never recover. burnLoss[p] = min(burnLoss[p], maxHp − newHp) (normal loss heals first); a part whose
+   * burn loss reaches 0 is dropped from burnLoss and an empty burnLoss is removed.
+   */
+  recoverPartHp(state: HealthState, hours: number, env: HealthEnvironment, config: HealthConfig): HealthState;
+
+  /** HLT-30 rate = getBleedRatePerHour > 0 ? (blood.maxBloodLoss − bloodLoss) / rate : null (game hours). */
+  getHoursUntilBleedOut(state: HealthState, config: HealthConfig): number | null;
+
+  /** HLT-30 getHoursUntilBleedOut !== null and <= stabilize.imminentBleedOutHours (inclusive). */
+  isBleedOutImminent(state: HealthState, config: HealthConfig): boolean;
 }

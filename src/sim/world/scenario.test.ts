@@ -12,7 +12,12 @@ import type { TilePos } from '../map';
 import { createWorld, deserializeSave, serializeWorld, stepWorld } from './index';
 import type { ColonistId, SimCommand, SimEvent, WorldState } from './types';
 
-const cfg = SIM_CONFIG;
+/**
+ * PR-W3-2A (world.md §10 scenario regression, WLD-139 / BNC-04 2-layer split): the week-1 scenario runs with
+ * raids off — the first raid (day 2~3, STY-10) would otherwise interrupt the build. Raids are covered by
+ * combatWorld.test.ts and the layer-2 bench.
+ */
+const cfg = { ...SIM_CONFIG, storyteller: { ...SIM_CONFIG.storyteller, raids: { enabled: false } } };
 const MAX_TICKS = 40_000;
 
 function must<T>(value: T | null | undefined): T {

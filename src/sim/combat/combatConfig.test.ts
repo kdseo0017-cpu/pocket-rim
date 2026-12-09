@@ -90,7 +90,7 @@ describe('[F]/[T] combat.md §6 values', () => {
       disruption: { accuracyPenalty: 0.3, durationTicks: 30 },
     });
     expect(cfg.personalSmoke).toEqual({ radius: 2.5, durationTicks: 60 });
-    expect(cfg.gate).toEqual({ halfDiscRadius: 9 });
+    expect(cfg.gate).toEqual({ halfDiscRadius: 9, minOpenRatio: 0.4, minOpenTiles: 45 });
   });
 });
 

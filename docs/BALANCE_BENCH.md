@@ -26,7 +26,7 @@
 | 층 | 실행기 | 보는 것 | 도입 |
 |---|---|---|---|
 | **1층 — 생존 내정** | `npm run sim:15d` (`WLD-120`~`122` + `BNC-01`~`03`) · `npm run sim:power` (`BNC-10`~`14`) | 0사망 · 식량 · 무드 · Save 크기 · **`🔋` 분포**(새벽 05:00 최저 / 저녁 18:00 / 예고 8h 후) · 야간 정전율 | 3주차 (`PR-W3-0.5`) |
-| **2층 — 전투 아레나** | `npm run sim:combat` (예정 — `PR-W3-1` 측정 훅 위에 구축) | 템포 · 지휘병(지원 변형) Δ · `🔋` 지원 Δ · 약/강 펄스 균형 · 꼼수 방지 B안 Δ | 3주차 최소판 → 4주차 확장 |
+| **2층 — 전투 아레나** | `npm run sim:combat` (`PR-W3-2A` 계약 `BNC-20`~`24` — `PR-W3-1` 측정 훅 위에 구축) | 템포 · 지휘병(지원 변형) Δ · `🔋` 지원 Δ · 약/강 펄스 균형 · 꼼수 방지 B안 Δ | 3주차 최소판 → 4주차 확장 |
 
 - **두 층을 하나의 거대 시뮬로 합치지 않는다.** 결정론·실행 속도·원인 분리(어느 층의 수치가 흔들렸는지)를 지키기 위해서다.
 - **경량 도미노 브릿지 (층 사이를 잇는 최소 입력 3종):**
@@ -58,6 +58,8 @@
   - `samples` = 센 샘플 수, `nightHours` = 그중 밤 샘플 수, `nightOutageHours` = 밤 샘플 중 `shedCount > 0`, `nightOutageRate` = `nightOutageHours / nightHours`(밤 샘플 0이면 `null`).
   - `dawn` / `evening` = 해당 시각 샘플의 `stored` `{ count, min, mean, max }`(없으면 `null`).
   - `peakStored` / `peakCapacity` = 센 샘플의 최댓값(없으면 0). 순수 함수.
+- **`BNC-04` 1층은 습격을 끈다 (`PR-W3-2A`)** — `runSim15d`·전력 스윕은 받은 설정의 `storyteller.raids.enabled`를 **`false`로 덮어쓴 설정**으로 돈다(스토리텔러 `STY-02` — 예약·조성·개시 없음, 전력 표본만). 습격은 2층(§4-1)에서만 잰다(가드레일 ① 두 층 분리). 결과: 1층 판정 게이트(0사망 · 세이브 `≤ 200KB`)는 그대로이고, 지표(식량 · `🔋` 분포)는 `PR-W3-2A` 뒤에 **다시 잰다** — 습격이 없어도 시작 재고(직물·연막)·쉘터 비상 키트 운반·적치 범주 `equipment`·전투 상태 직렬화가 1층 실행을 바꿀 수 있어 "같은 시드면 전과 같다"는 보장하지 않는다(`1B` 보정 — `1A` 문구 정정).
+  - 출처: 가드레일 ①, 디렉터 `PR-W3-2A` 지시(2층 아레나 러너 분리), `해석(PR-W3-2A 1A)`(설정 덮어쓰기 위치 = 러너 내부) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `sim15d.test.ts` GREEN)
 
 ---
 
@@ -131,6 +133,78 @@
 | **꼼수 방지 B안 Δ** | 벽 미로·입구 봉쇄 시도 vs 정석 배치(엄폐·사계)의 결과 차 | 꼼수가 정석보다 **유리하지 않음**(Δ ≤ 0) | [`OQ-317`](spec/OPEN_QUESTIONS.md#oq-317) | 3주차 |
 | **초보/표준 격차** | 초보 프리셋 vs 표준 프리셋 플레이 결과 차 | `[T ?]` | 디렉터 2026-12-07 | 4주차 |
 | **`Post-Raid 3일`** | 습격 후 3게임일 1층 복귀: 0사망 · 식량 · `🔋` 회복 | 0사망 + `🔋` 회복 `[T ?]` | 브릿지 ③ | 4주차 |
+
+### §4-1. 2층 아레나 러너 · KPI 집계 (`BNC-20`~`24`, `PR-W3-2A` 3주차 최소판)
+
+- **`BNC-20` 기준 아레나 `buildCombatBenchArena(seed, variant, config, bench)`**(`config` = `SimConfig`, `bench` = `CombatBenchConfig` — `src/data/combatBenchConfig.ts`; 적 이동 속도 = `config.movement.baseTilesPerTick`, `1B` 보정) — `CombatArenaSetup`(`CMB-71`)을 만든다: 지도 = 같은 시드의 새 월드 지도(`createWorld` — 기준선 맵 `160×120` `mountain × east`, `OQ-311`)에 축전기 2기(`arena.batteryOffsets [T]` — 해치 기준 오프셋, `1B` 보정)를 해치 근처에 완공으로 놓고, 정착민 `arena.defenders [T 4]`명을 협곡 초입 서쪽 앞마당의 고정 진형 칸(`arena.formationOffsets` — `mouthTile` 기준 오프셋 표)에 둔다(장비 = 권총·표준탄·작업복, 연막 1). 웨이브 = `composeRaid`(`STY-41`·`42`)를 예산 `arena.waveBudget [T 600]`으로 돌린 구성(변형이 지휘병을 요구하면 `STY-42` 교체를 강제), 스폰 = 협곡 입구 칸. 변형(`variant`)이 바꾸는 것만 다르다:
+  | 변형 | 바꾸는 것 | KPI |
+  |---|---|---|
+  | `baseline` | 없음(펄스 없음 · 표적 `nearest`) | 템포 |
+  | `commanderKill` / `commanderIgnore` | 지휘병 포함 강제 · 표적 `prioritizeCommander` / `ignoreCommander` | 지휘병 Δ |
+  | `energyLow` / `energyMid` / `energyHigh` | 시작 `🔋` = 브릿지 ① 시나리오 `arena.energy.{low,mid,high} [T]`(1층 `BNC-03` 새벽 최저 · 저녁 · 예고 8h 후 실측으로 갱신), 첫 교전 틱에 강펄스 1회 + 냉각마다 약펄스 | `🔋` Δ |
+  | `pulseWeakOnly` / `pulseStrongOnly` | 같은 시작 `🔋`(`energyHigh`), 약펄스만 / 강펄스만 냉각마다 적 밀집 칸에 | 약/강 펄스 균형 |
+  | `cheese` / `standard` | 초입에 강화 방호벽으로 1칸 폭 미로(`arena.cheeseLayout`) / 진형 앞 토낭 1줄(`arena.standardLayout`) | 꼼수 방지 B안 Δ |
+  - **세부 (`1B` 보정):** `raidId = 1`. **고정 아레나:** 모든 변형에서 진형 칸·`cheese`·`standard` 배치 칸의 자연물(나무·폐허 등 — 시드마다 다른 전초기지 폐허 군집 `MAP-19` D)을 비운다(`null`, 지형 불변) — 모든 시드에 같은 아레나를 두기 위해. 축전기 오프셋은 해치 정리 반경 안·목표 칸 3×3 밖이다(목표 칸이 넓은 칸으로 남게). 웨이브 종류 = `composeWaveKinds(arena.waveBudget)`(`STY-41` 탐욕 — 지휘병 추첨 없음, 난수 0) — 지휘병 변형 2종만 `STY-42` 교체를 추첨 없이 적용(첫 지원 계열 적, 없으면 마지막 적 → `commander.kind`). 그래서 지휘병 2종끼리, 나머지 8종끼리 웨이브가 같다(Δ 비교의 공정성). 적 `k`번째 스폰 = 정렬된 입구 칸의 `k mod n`번째(`WLD-131`과 같음). `options`: `goalTiles` = 해치의 4방향 통행 가능 이웃(오름차순 — `WLD-132`와 같음), `entranceTiles` = `exitTiles` = 정렬된 `canyon.entranceTiles`, `prdEnabled`·`autoSmokeEnabled` = `true`(3주차 항상 ON — `WLD-132`), `tilesPerTick` = `config.movement.baseTilesPerTick`, `ticksPerGameHour` = `config.world.ticksPerGameHour`, `maxTicks` = `bench.maxTicks`. 펄스 계획: `baseline`·지휘병·`cheese`·`standard` = 없음 / `energy*` 3종 = 같은 계획(첫 주문 강펄스, 이후 약펄스 — 같은 종류 주문 간격 ≥ 그 종류 냉각) / `pulseWeakOnly`·`pulseStrongOnly` = 그 종류만(간격 ≥ 냉각). 계획의 틱은 비감소.
+  - 출처: §1 ①·③, §4, `해석(PR-W3-2A 1A)`(기준 아레나 구성 · 변형 표 · 초기값 — [`OQ-334`](spec/OPEN_QUESTIONS.md#oq-334)) · ✅ 구현 (`PR-W3-2A` 2단계)
+- **`BNC-21` KPI 5종 집계 `computeCombatKpis(runs, bench)`** — 시드별 `summarizeCombatArenaRun`(`CMB-73`) 결과를 변형별로 평균해 순수 집계한다:
+  1. **템포** = `baseline`의 평균 교전 틱·평균 TTK. `kpi.tempoBaseline [T ?]`(첫 실측값을 기록해 고정)이 있으면 `|측정 / 기준 − 1| ≤ 0.15`이면 `pass`, 없으면 `unset`.
+  2. **지휘병 Δ** = `(아군 피해(kill) − 아군 피해(ignore)) / 아군 피해(ignore)`(교전 틱도 같은 식). `−0.25 ≤ Δ ≤ −0.10`이면 `pass`.
+  3. **`🔋` Δ** = 저/중/고의 아군 피해·쓰러짐·결과 — 판정 `taste`(카드 §6).
+  4. **약/강 펄스 균형** = 펄스 효율(교란 적 수 × 지속 / `🔋`) 약 ÷ 강 — 판정 `taste`(목표 비율 `[T ?]`).
+  5. **꼼수 방지 B안 Δ** = `(아군 피해(standard) − 아군 피해(cheese)) / 아군 피해(standard)` — 꼼수의 이득. `Δ ≤ 0`이면 `pass`.
+  - 분모가 0이면 그 KPI는 `invalid`(0 나눗셈 금지). 순수 함수(입력 불변).
+  - **`values` 키 · 평균 (`1B` 보정):** 시드 평균(값이 `null`인 시드 제외, 전부 `null`이면 `null`). 템포 `engagementTicks`·`meanTtkTicks` / 지휘병 Δ `allyDamageDelta`(판정)·`engagementDelta` / `🔋` Δ `{low,mid,high}AllyDamage`·`{low,mid,high}AlliesDowned` / 펄스 균형 `weakEfficiency`(`pulseWeakOnly`의 약펄스 효율)·`strongEfficiency`(`pulseStrongOnly`의 강펄스 효율)·`ratio` / 꼼수 방지 `standardAllyDamage`·`cheeseAllyDamage`·`delta`(판정). 필요한 변형의 실행이 없거나 판정 입력이 `null`이면 `invalid`. KPI 순서 = `COMBAT_KPI_IDS`.
+  - 출처: §4 KPI 표, `해석(PR-W3-2A 1A)`(지표 식 · 판정 3종 `pass`·`fail`·`taste`·`unset`·`invalid`) · ✅ 구현 (`PR-W3-2A` 2단계)
+- **`BNC-22` 표적 정책** — 아레나 전용 `targetPolicy` 3종(`CMB-38`): `nearest` · `prioritizeCommander` · `ignoreCommander`. 월드는 `nearest`만.
+  - 출처: §4 지휘병 Δ · 상태: ✅ 구현 (`PR-W3-2A` 2단계)
+- **`BNC-23` 실행기 `runCombatBench(options, config, bench, now)` · 보고서 `formatCombatBenchReport(result)`**(`now` 주입 — 정확히 2회 호출, `ARCH-14`) — 시드 `combatBench.seeds [T 7]` × 변형 10종을 `runCombatArena`(`CMB-72`, `maxTicks [T 3000]` = 5분)로 돌려(시드 우선 순서 — 시드마다 변형 순서대로, `1B` 보정) `{ runs, kpis, elapsedMs }`(경과 시간만 비결정 — 결과 비교에서 제외). 보고서 = 마크다운 KPI 표 + 변형별 요약 표(문자열 생성은 벤치 계층만, `ARCH-14`).
+  - 출처: §1 ③, `ARCH-14` · ✅ 구현 (`PR-W3-2A` 2단계)
+- **`BNC-24` CLI `npm run sim:combat`** — `package.json` `"sim:combat": "node scripts/sim-combat.mjs"`. `sim:15d`와 같은 방식으로 벤치를 실행하고 보고서를 표준 출력에 낸다. KPI 중 `fail`이 있으면 종료 코드 1(`taste`·`unset`은 0).
+  - 출처: §1 ①(`npm run sim:combat`), `해석(PR-W3-2A 1A)`(종료 코드) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `scripts/sim-combat.mjs`, 개발용 `--seeds`)
+
+#### 2단계 실측 (2026-12-09, `PR-W3-2A` #37 — 첫 2층 측정)
+
+`npm run sim:combat` 7시드 × 10변형 = 70판 약 60초. `[T]` 값은 **`kpi.tempoBaseline`만 첫 실측값으로 고정**(아래 ①)하고 나머지는 바꾸지 않았다 — 판정 `fail` 2건은 디렉터 판단 항목으로 [`OQ-334`](spec/OPEN_QUESTIONS.md#oq-334)에 넘긴다(종료 코드 1).
+
+**① KPI (공식 설정, `tempoBaseline` 고정 뒤 재실행)**
+
+| KPI | 판정 | 값 (7시드 평균) |
+|---|---|---|
+| 템포 | `pass` | 교전 182.86틱 · 평균 TTK 65.71틱 = **고정 기준선** `{ engagementTicks: 1280/7, meanTtkTicks: 460/7 }` |
+| 지휘병 Δ | `fail` | 아군 피해 Δ −0.048 (목표 −0.25 ~ −0.10) · 교전 Δ −0.090 |
+| `🔋` Δ | `taste` | 아군 피해 저 368.4 / 중 367.3 / 고 367.3 · 쓰러짐 4 / 4 / 4 |
+| 약/강 펄스 균형 | `taste` | 약 0.343 · 강 0.429 · 비율 0.80 |
+| 꼼수 방지 B안 Δ | `fail` | 정석 392.2 · 꼼수 370.9 · Δ +0.054 (목표 ≤ 0) |
+
+**② 변형별 요약 (7시드 평균)**
+
+| 변형 | 틱 | 교전 틱 | 아군 피해 | 아군 쓰러짐 | 적 처치 | 적 이탈 |
+|---|---|---|---|---|---|---|
+| `baseline` | 298.9 | 182.9 | 368.4 | 4 | 1 | 0 |
+| `commanderKill` | 294.3 | 178.3 | 365.1 | 4 | 1 | 0 |
+| `commanderIgnore` | 312.0 | 196.0 | 383.7 | 4 | 1 | 0 |
+| `energyLow` | 298.9 | 182.9 | 368.4 | 4 | 1 | 0 |
+| `energyMid` | 304.0 | 188.0 | 367.3 | 4 | 1 | 0 |
+| `energyHigh` | 304.0 | 188.0 | 367.3 | 4 | 1 | 0 |
+| `pulseWeakOnly` | 302.9 | 186.9 | 368.1 | 4 | 1 | 0 |
+| `pulseStrongOnly` | 304.0 | 188.0 | 367.3 | 4 | 1 | 0 |
+| `cheese` | 297.7 | 181.7 | 370.9 | 4 | 1 | 0 |
+| `standard` | 445.0 | 329.0 | 392.2 | 4 | 1.43 | 0 |
+
+**③ 발견 — 사거리 비대칭이 2층 KPI를 지배한다.** 모든 변형에서 방어 4명이 전원 쓰러지고 적은 약 1명만 처치된다. 시드 1 `baseline`(예산 200, 적 2명)을 풀어 보면 방어(권총 4정)는 약 780틱 동안 **12발**, 적은 **90발**을 쐈다 — 카빈 사수(`raiderShooter`)가 권총 사거리 밖 교전 거리에서 멈춰(`CMB-37` 교전 조건 = 자기 무기로 쏠 대상 있음) 고정 진형을 일방적으로 쏜다. 러너 버그가 아니라 `[T]` 방어 무장(`defenderLoadout.weapon = 'pistol'` — 3주차 기본 장비 `WLD-130`)과 적 로스터 무기의 사거리 차이다. 그래서 지휘병 Δ·꼼수 Δ·`🔋` Δ는 "전원 쓰러짐" 바닥에 붙어 차이가 잡히지 않는다.
+
+**④ 탐색 스윕 (설정 불변 — 판단 자료, 7시드 평균)**
+
+| 조건 | `baseline` 쓰러짐 / 처치 | 지휘병 Δ (피해) | 꼼수 Δ | 비고 |
+|---|---|---|---|---|
+| 예산 200 · 권총 | 4.00 / 1.00 | −0.70 `fail` | +0.036 `fail` | 소규모 웨이브도 전멸 |
+| 예산 300 · 권총 | 4.00 / 1.00 | −0.65 `fail` | +0.021 `fail` | |
+| 예산 400 · 권총 | 4.00 / 1.29 | −0.38 `fail` | +0.028 `fail` | |
+| **예산 600 · 카빈** | **2.43 / 3.00** | −0.51 `fail` (과다) | **−1.09 `pass`** | 정석 토낭 줄이 아군 피해를 절반 이하로 — KPI가 살아난다 |
+
+→ **제안(디렉터 결정 대기, `OQ-334`):** 2층 기준 아레나의 방어 무장을 카빈(연구 해금 장비, 3주차 도달 가능)으로 올리거나 적 사수 무기·교전 거리를 조정한 뒤 웨이브 예산·지휘병 효과를 다시 잰다. 이 PR에서는 `[T]` 무장·예산을 바꾸지 않았다(디렉터 지시 범위 = 템포 기준선 고정).
+
+**⑤ 1층 `sim:15d` (`BNC-04` 습격 끔)** — 7시드 × 15일 **PASS: 0사망 · 거절 0 · 최대 Save 67,310 B(≤ 200,000)** · 최악 0.443 ms/tick. 직전 실측(`PR-W3-0.5`, 65,417 B) 대비 +1,893 B(그 사이 Save v10·v11 필드 추가 — 원인별 분해는 하지 않았다).
 
 ---
 

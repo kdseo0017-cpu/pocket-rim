@@ -25,6 +25,7 @@ import {
   withSchedule,
   withSkill,
   withStorage,
+  withoutRaids,
   withoutWork,
 } from './testHelpers';
 
@@ -194,7 +195,8 @@ describe('AI-03/04/21 sleep and the schedule', () => {
   });
 
   it('AI-21 a sleeper keeps sleeping into the work slot until rest 100 (full-rest lock)', () => {
-    const w = withNeeds(atHour(solo(W0), 5), { rest: 50 }, ['c1']);
+    // PR-W3-2A: 05:00 is day 2 — the first-raid window (STY-10); a calm storyteller keeps the sleep test raid-free.
+    const w = withNeeds(atHour(solo(withoutRaids(W0)), 5), { rest: 50 }, ['c1']);
     const asleep = runUntil(w, (x) => isAsleep(x), 50).world;
     const workHour = run(asleep, 3 * tph).world; // 08:xx, work slot
     expect(api.getColonistScheduleSlot(workHour, 'c1', cfg)).toBe('work');

@@ -163,8 +163,14 @@ export interface MusterCandidate {
 
 /** Base-wide gear input for a muster, supplied by the caller (equipment is not imported). */
 export interface MusterGear {
-  /** At least one shared combat locker (2x2 `combatLocker`, director 2026-12-08; was 1x1) exists (ORD-36). */
+  /** At least one shared combat locker (2x4 rotatable `combatLocker`, director 2026-12-08 PR-W3-2A; was 2x2, 1x1) exists (ORD-36). */
   readonly hasCombatLocker: boolean;
+}
+
+/** ORD-37 (PR-W3-2A) muster options. Absent / false fields = the ORD-36 default muster. */
+export interface MusterOptions {
+  /** ORD-37 emergency muster: every deployment gets needsGearSwap = false. */
+  readonly skipGearSwap?: boolean;
 }
 
 /** A mustered colonist: current tile + whether it should change outfit at a combat locker first. */
@@ -377,11 +383,14 @@ export interface OrdersApi {
    *              { colonistId, tile: <preset tile>, needsGearSwap: gear.hasCombatLocker && candidate.hasCombatOutfit }.
    *              drafted = previous drafted, then each deployed colonistId not already drafted (deployment order).
    *              Preset slots of colonists missing from `colonists` are ignored. Preset unchanged.
+   * PR-W3-2A ORD-37: options.skipGearSwap === true => every deployment's needsGearSwap = false (absent = default).
+   * Options are ignored while already active (ORD-33).
    */
   musterBattleFormation(
     state: BattleFormationState,
     colonists: readonly MusterCandidate[],
     gear: MusterGear,
+    options?: MusterOptions,
   ): BattleFormationState;
 
   /**

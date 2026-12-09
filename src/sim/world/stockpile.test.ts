@@ -47,7 +47,8 @@ const onTiles = (w: WorldState, kind: ItemKindId, tiles: readonly TilePos[]): nu
 const slotKeys = (w: WorldState): string[] => Object.keys(w.reservations).filter((k) => k.startsWith('slot:'));
 
 /** Shelter storage without materials. */
-const NO_MATERIALS = { wood: 0, stone: 0, steel: 0, parts: 0 } as const;
+// PR-W3-2A: the shelter emergency kit adds textile (a material) and emergency personal smoke (WLD-90, OQ-325).
+const NO_MATERIALS = { wood: 0, stone: 0, steel: 0, parts: 0, textile: 0, emergencySmoke: 0 } as const;
 /** An empty shelter (nothing a stockpile would unload out of the hatch, WLD-105). */
 const EMPTY = withStorage(W0, { ...NO_MATERIALS, preservedMeal: 0 });
 
@@ -128,11 +129,12 @@ describe('WLD-102 effective priority / hatch virtual slots', () => {
   });
 
   it('getHatchSlotsUsed: Σ ceil(count / maxStack) over kinds with count > 0', () => {
-    // start: wood 20, stone 20, steel 20, parts 4, preservedMeal 15 -> 5 slots
-    expect(api.getHatchSlotsUsed(W0, cfg)).toBe(5);
-    expect(api.getHatchSlotsUsed(withStorage(W0, { wood: maxStack('wood') + 1 }), cfg)).toBe(6);
+    // start: wood 20, stone 20, steel 20, parts 4, textile 20, preservedMeal 15, emergencySmoke 3 -> 7 slots
+    // (PR-W3-2A WLD-90 shelter emergency kit: + textile, + emergencySmoke)
+    expect(api.getHatchSlotsUsed(W0, cfg)).toBe(7);
+    expect(api.getHatchSlotsUsed(withStorage(W0, { wood: maxStack('wood') + 1 }), cfg)).toBe(8);
     expect(api.getHatchSlotsUsed(withStorage(W0, { ...NO_MATERIALS, preservedMeal: 0 }), cfg)).toBe(0);
-    expect(api.getHatchSlotsUsed(withStorage(W0, { preservedMeal: maxStack('preservedMeal') * 2 }), cfg)).toBe(6);
+    expect(api.getHatchSlotsUsed(withStorage(W0, { preservedMeal: maxStack('preservedMeal') * 2 }), cfg)).toBe(8);
   });
 });
 
@@ -323,6 +325,8 @@ describe('WLD-103/104 haul destinations (OQ-126 보완 ①③④)', () => {
       stone: maxStack('stone') * 2,
       steel: maxStack('steel') * 2,
       parts: maxStack('parts') * 2,
+      textile: 0,
+      emergencySmoke: 0,
       preservedMeal: 0,
     });
     expect(api.getHatchSlotsUsed(full, cfg)).toBe(rules.hatchVirtualSlots);
@@ -338,6 +342,8 @@ describe('WLD-103/104 haul destinations (OQ-126 보완 ①③④)', () => {
       stone: maxStack('stone') * 2,
       steel: maxStack('steel') * 2,
       parts: maxStack('parts'),
+      textile: 0,
+      emergencySmoke: 0,
       preservedMeal: 0,
     });
     expect(api.getHatchSlotsUsed(seven, cfg)).toBe(rules.hatchVirtualSlots - 1);

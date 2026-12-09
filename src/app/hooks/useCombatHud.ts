@@ -57,6 +57,8 @@ export interface CombatHud {
   readonly handleAmmo: (ammo: AmmoKindId) => void;
   /** A map tap while aiming fires the pulse there (true = the tap was used). */
   readonly handleAimTap: (tile: TilePos | null) => boolean;
+  /** Mouse hover while aiming: the preview circle follows the hovered tile (no re-render — overlay ref only). */
+  readonly handleAimHover: (tile: TilePos) => void;
   readonly handleAimCancel: () => void;
   readonly handleResultClose: () => void;
   /** World replaced (new game / load / preset): drop the tally, banners, aim and effects. */
@@ -81,6 +83,8 @@ export function useCombatHud(args: {
   const tallyRef = useRef<RaidTally | null>(null);
   const beforeRef = useRef<TimeControls | null>(null);
   const overlayRef = useRef<CombatOverlay>({ formationSlots: [], supportAim: null });
+  /** Hovered aim centre (tile centre), null until the mouse moves over the map while aiming. */
+  const hoverRef = useRef<Vec2 | null>(null);
 
   const phase = combatPhase(world);
   const banner = raidBannerModel(world, SIM_CONFIG);
@@ -96,7 +100,7 @@ export function useCombatHud(args: {
     supportAim:
       aim === null || aimOption === null
         ? null
-        : { center: aim.preview, radius: aimOption.radius, kind: aim.kind, valid: aimOption.available },
+        : { center: hoverRef.current ?? aim.preview, radius: aimOption.radius, kind: aim.kind, valid: aimOption.available },
   };
 
   useEffect(
@@ -157,6 +161,7 @@ export function useCombatHud(args: {
 
   const handlePickPulse = (kind: BaseSupportKind): void => {
     setSupportOpen(false);
+    hoverRef.current = null;
     setAim({ kind, preview: combatFocus(runtime.getFrame().currWorld) });
   };
 
@@ -171,6 +176,16 @@ export function useCombatHud(args: {
     setAim(null);
     restoreTime();
     return true;
+  };
+
+  const handleAimHover = (tile: TilePos): void => {
+    if (aim === null) return;
+    const centre = { x: tile.x + 0.5, y: tile.y + 0.5 };
+    hoverRef.current = centre;
+    const current = overlayRef.current.supportAim;
+    if (current !== null && current !== undefined) {
+      overlayRef.current = { ...overlayRef.current, supportAim: { ...current, center: centre } };
+    }
   };
 
   const handleAimCancel = (): void => {
@@ -192,6 +207,7 @@ export function useCombatHud(args: {
     tallyRef.current = null;
     juiceRef.current = createJuiceState();
     beforeRef.current = null;
+    hoverRef.current = null;
     setResult(null);
     setAim(null);
     setSupportOpen(false);
@@ -235,6 +251,7 @@ export function useCombatHud(args: {
     handlePickPulse,
     handleAmmo,
     handleAimTap,
+    handleAimHover,
     handleAimCancel,
     handleResultClose,
     reset,

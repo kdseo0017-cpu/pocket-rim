@@ -131,6 +131,22 @@ export function zoomAt(
 }
 
 /** True when the continuous tile point projects inside the viewport rectangle (edges included). */
+/**
+ * PR-W3-3A draw-only pixel snap: moves the centre by less than one device pixel so the screen position of tile (0, 0)
+ * lands on the device-pixel grid. With an integer `zoom × dpr` (the 32 / 20 px presets) every tile edge then sits on a
+ * device pixel and adjacent terrain rects stop leaving anti-aliased seams (a visible grid on a fractional camera — e.g.
+ * after a jump to a raider centroid or during the combat shake). The interactive camera itself is never snapped.
+ */
+export function snapCameraToPixels(camera: CameraState, viewport: Viewport, dpr: number): CameraState {
+  if (!(dpr > 0) || !(camera.zoom > 0)) return camera;
+  const snapAxis = (center: number, viewportPx: number): number => {
+    const origin = viewportPx / 2 - center * camera.zoom;
+    const snapped = Math.round(origin * dpr) / dpr;
+    return (viewportPx / 2 - snapped) / camera.zoom;
+  };
+  return { ...camera, centerX: snapAxis(camera.centerX, viewport.width), centerY: snapAxis(camera.centerY, viewport.height) };
+}
+
 export function isPointOnScreen(camera: CameraState, viewport: Viewport, point: Vec2): boolean {
   const p = createTopDownProjection(camera, viewport).tileToScreen(point.x, point.y);
   // Edges count as on-screen; the epsilon absorbs projection rounding at exactly the edge.

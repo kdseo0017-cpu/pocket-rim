@@ -28,6 +28,13 @@ function tileCentre(width: number, tile: number): Vec2 {
   return { x: (tile % width) + 0.5, y: Math.floor(tile / width) + 0.5 };
 }
 
+/** Tick the warning of `raidId` was first issued: its earliest raidWarning in eventLog, else the detector tick. */
+export function raidWarnedAtTick(world: WorldState, raidId: number, detectorWarningTick: number): number {
+  let first = detectorWarningTick;
+  for (const e of world.eventLog) if (e.kind === 'raidWarning' && e.payload.raidId === raidId && e.tick < first) first = e.tick;
+  return first;
+}
+
 /** STY-21 warning of `raidId` issued: its raidWarning event is in eventLog, or the detector tick (always issued) passed. */
 export function raidWarningIssued(world: WorldState, raidId: number): boolean {
   const planned = world.storyteller.plannedRaid;
@@ -90,10 +97,12 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     const planned = world.storyteller.plannedRaid;
     if (planned === null) return null;
     const ticksLeft = Math.max(0, planned.arrivalTick - world.tick);
+    const lead = planned.arrivalTick - raidWarnedAtTick(world, planned.raidId, planned.detectorWarningTick);
     return {
       phase,
       raidId: planned.raidId,
       secondsLeft: Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x),
+      warningLeft: lead > 0 ? Math.min(1, ticksLeft / lead) : 0,
       enemies: planned.enemyKinds.length,
       commanderAlive: null,
       at: mouth,
@@ -107,6 +116,7 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     phase,
     raidId: raid?.raidId ?? enemies[0]?.raidId ?? 0,
     secondsLeft: null,
+    warningLeft: null,
     enemies: enemies.length,
     commanderAlive: commanderOnMap ? true : commanderKilled ? false : null,
     at: enemyCentroid(world) ?? mouth,

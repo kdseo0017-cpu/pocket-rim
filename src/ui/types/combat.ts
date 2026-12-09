@@ -23,6 +23,11 @@ export interface RaidBannerModel {
   readonly raidId: number;
   /** warning: whole real seconds at 1× until the arrival tick (ceil, >= 0); combat: null. */
   readonly secondsLeft: number | null;
+  /**
+   * warning: share of the warning lead still left (UX-04 "남은 시간 링"), 0..1 — the lead runs from the first issued
+   * warning of the raid (earliest raidWarning in eventLog, else the detector tick) to the arrival tick; combat: null.
+   */
+  readonly warningLeft: number | null;
   /** warning: planned wave size; combat: raiders on the map. */
   readonly enemies: number;
   /** combat: whether a commander (CMB-33) is still on the map; null when the wave has none / during the warning. */

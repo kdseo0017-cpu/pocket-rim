@@ -9,15 +9,10 @@ import { HudButton } from './HudButton';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
 
-/** `m:ss` (digits and a colon only — ARCH-15 field status text). */
-export function formatCountdown(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
 /**
  * UX-04 raid banner (top of the top-right stack, under [렌즈][≡]): icons + numbers only (ARCH-15).
- * Warning: siren + m:ss to the arrival + raider count. Combat: raiders left + commander alive / down.
+ * Warning: siren inside the remaining-time ring + whole seconds to the arrival (digits only — a `m:ss` colon would be
+ * a lettered button glyph, UX-16 audit) + raider count. Combat: raiders left + commander alive / down.
  * Tap = camera jump (canyon mouth / raiders); long press = tooltip (UX-15).
  */
 export function RaidBanner(props: {
@@ -55,9 +50,15 @@ export function RaidBanner(props: {
       >
         {warning ? (
           <>
-            <Icon id="raid" size={20} />
+            <span
+              data-raid-ring={Math.round((model.warningLeft ?? 0) * 100)}
+              className="raid-banner-ring"
+              style={{ '--raid-ring': `${(model.warningLeft ?? 0) * 360}deg` } as React.CSSProperties}
+            >
+              <Icon id="raid" size={18} />
+            </span>
             <span data-raid-seconds className="raid-banner-number">
-              {formatCountdown(model.secondsLeft ?? 0)}
+              {model.secondsLeft ?? 0}
             </span>
           </>
         ) : null}
@@ -128,28 +129,29 @@ export function CombatControls(props: {
     <div data-hud="field" data-combat-controls="true" className="hud-panel hud-combat">
       {props.aiming || model.support ? (
         <div className="hud-combat-row">
-      {props.aiming ? (
-        <HudButton
-          icon="close"
-          tip={KO.combat.buttons.aimCancel.tip}
-          onPress={props.onAimCancel}
-          tone="danger"
-          tooltipSide="top"
-          longPressMs={props.longPressMs}
-        />
-      ) : null}
-      {model.support ? (
-        <HudButton
-          icon="support"
-          tip={KO.combat.buttons.support.tip}
-          onPress={props.onSupport}
-          active={props.aiming}
-          tone={model.supportReady ? 'confirm' : 'default'}
-          tooltipSide="top"
-          longPressMs={props.longPressMs}
-          className="hud-support"
-        />
-      ) : null}
+          {props.aiming ? (
+            <HudButton
+              icon="close"
+              tip={KO.combat.buttons.aimCancel.tip}
+              onPress={props.onAimCancel}
+              tone="danger"
+              tooltipSide="top"
+              longPressMs={props.longPressMs}
+              className="hud-aim-cancel"
+            />
+          ) : null}
+          {model.support ? (
+            <HudButton
+              icon="support"
+              tip={KO.combat.buttons.support.tip}
+              onPress={props.onSupport}
+              active={props.aiming}
+              tone={model.supportReady ? 'confirm' : 'default'}
+              tooltipSide="top"
+              longPressMs={props.longPressMs}
+              className="hud-support"
+            />
+          ) : null}
         </div>
       ) : null}
       {model.hero !== null ? (

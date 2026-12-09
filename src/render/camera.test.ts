@@ -10,6 +10,7 @@ import {
   panByScreen,
   presetZoom,
   setZoomPreset,
+  snapCameraToPixels,
   stepInertia,
   zoomAt,
 } from './camera';
@@ -290,5 +291,44 @@ describe('ARCH-16 camera inertia (stepInertia)', () => {
     stepInertia(cam, v, 16, BIG, VP, view);
     expect(JSON.stringify(cam)).toBe(fc);
     expect(JSON.stringify(v)).toBe(fv);
+  });
+});
+
+describe('PR-W3-3A snapCameraToPixels (draw-only pixel snap)', () => {
+  const zooms = [view.zoomPresets.base, view.zoomPresets.tactical].filter((z): z is number => typeof z === 'number');
+
+  it('puts every tile edge on the device-pixel grid at the integer presets, moving the centre by < 1 device px', () => {
+    expect(zooms.length).toBeGreaterThan(0);
+    for (const zoom of zooms) {
+      for (const dpr of [1, 2, 3]) {
+        const camera: CameraState = { centerX: 17.37, centerY: 9.913, zoom, preset: null };
+        const snapped = snapCameraToPixels(camera, VP, dpr);
+        const projection = createTopDownProjection(snapped, VP);
+        for (const [x, y] of [
+          [0, 0],
+          [5, 7],
+          [23, 11],
+        ] as const) {
+          const p = projection.tileToScreen(x, y);
+          expect(Math.abs(p.sx * dpr - Math.round(p.sx * dpr))).toBeLessThan(1e-6);
+          expect(Math.abs(p.sy * dpr - Math.round(p.sy * dpr))).toBeLessThan(1e-6);
+        }
+        const original = createTopDownProjection(camera, VP).tileToScreen(0, 0);
+        const moved = projection.tileToScreen(0, 0);
+        expect(Math.abs(moved.sx - original.sx)).toBeLessThanOrEqual(0.5 / dpr + 1e-9);
+        expect(Math.abs(moved.sy - original.sy)).toBeLessThanOrEqual(0.5 / dpr + 1e-9);
+        expect({ zoom: snapped.zoom, preset: snapped.preset }).toEqual({ zoom: camera.zoom, preset: camera.preset });
+      }
+    }
+  });
+
+  it('is idempotent, pure, and leaves a degenerate dpr / zoom alone', () => {
+    const camera: CameraState = { centerX: 3.21, centerY: 4.56, zoom: zooms[0] ?? 20, preset: 'base' };
+    const frozen = { ...camera };
+    const once = snapCameraToPixels(camera, VP, 2);
+    expect(snapCameraToPixels(once, VP, 2)).toEqual(once);
+    expect(camera).toEqual(frozen);
+    expect(snapCameraToPixels(camera, VP, 0)).toBe(camera);
+    expect(snapCameraToPixels({ ...camera, zoom: 0 }, VP, 2)).toEqual({ ...camera, zoom: 0 });
   });
 });

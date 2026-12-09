@@ -129,6 +129,7 @@ export function App(): React.JSX.Element {
         onSecondaryTap={() => {
           if (!combatSecondaryTap(combat)) sel.runEscape();
         }}
+        onHoverTile={combat.aim !== null ? combat.handleAimHover : undefined}
         onSelectStart={sel.handleSelectStart}
         onSelectMove={sel.handleSelectMove}
         onSelectEnd={sel.handleSelectEnd}

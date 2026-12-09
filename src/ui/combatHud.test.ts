@@ -20,6 +20,7 @@ import {
   nextAmmoKind,
   raidBannerModel,
   raidSpeedCommands,
+  raidWarnedAtTick,
   reduceRaidTally,
   supportCommand,
   supportPopupModel,
@@ -82,6 +83,7 @@ describe('PR-W3-3A UX-04 raid banner', () => {
       phase: 'warning',
       raidId: planned.raidId,
       secondsLeft: Math.ceil((planned.arrivalTick - WARNING.tick) / tps),
+      warningLeft: (planned.arrivalTick - WARNING.tick) / (planned.arrivalTick - planned.radarWarningTick),
       enemies: planned.enemyKinds.length,
       commanderAlive: null,
       at: canyonMouthCentre(WARNING),
@@ -89,10 +91,26 @@ describe('PR-W3-3A UX-04 raid banner', () => {
     expect(banner?.enemies).toBe(RAID_PRESET_CONFIG.enemyKinds.length);
   });
 
+  it('warning ring: the lead runs from the first issued warning (radar here) to the arrival; without a logged warning the detector tick starts it', () => {
+    const planned = WARNING.storyteller.plannedRaid;
+    expect(planned).not.toBeNull();
+    if (planned === null) return;
+    const radar = WARNING.eventLog.find((e) => e.kind === 'raidWarning');
+    expect(radar?.tick).toBe(planned.radarWarningTick);
+    expect(raidBannerModel({ ...WARNING, tick: planned.radarWarningTick }, cfg)?.warningLeft).toBe(1);
+    expect(raidBannerModel({ ...WARNING, tick: planned.arrivalTick - 1 }, cfg)?.warningLeft).toBeCloseTo(
+      1 / (planned.arrivalTick - planned.radarWarningTick),
+    );
+    const unlogged: WorldState = { ...PRESET, tick: planned.detectorWarningTick };
+    expect(raidWarnedAtTick(unlogged, planned.raidId, planned.detectorWarningTick)).toBe(planned.detectorWarningTick);
+    expect(raidBannerModel(unlogged, cfg)?.warningLeft).toBe(1);
+  });
+
   it('combat: raiders left, commander alive while one is on the map, centred on the raiders', () => {
     const banner = raidBannerModel(COMBAT, cfg);
     expect(banner?.phase).toBe('combat');
     expect(banner?.secondsLeft).toBeNull();
+    expect(banner?.warningLeft).toBeNull();
     expect(banner?.enemies).toBe(COMBAT.combat.enemies.length);
     expect(banner?.at).toEqual(enemyCentroid(COMBAT));
     const commanderOnMap = COMBAT.combat.enemies.some((e) => cfg.combat.enemies[e.kind].commander);

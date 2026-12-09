@@ -35,7 +35,12 @@ interface SimulationOutcome {
  * The single hot loop shared by `runSim15d` / `timeSim15d`. `now` is null when no timing is requested; when given it is
  * called exactly twice (right before the first step, right after the last one).
  */
-function simulate(options: Sim15dOptions, config: SimConfig, now: (() => number) | null): SimulationOutcome {
+function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() => number) | null): SimulationOutcome {
+  // BNC-04: layer 1 runs with raids off (STY-02 — no reservation / composition / start); the input config is not mutated.
+  const config: SimConfig = {
+    ...receivedConfig,
+    storyteller: { ...receivedConfig.storyteller, raids: { ...receivedConfig.storyteller.raids, enabled: false } },
+  };
   const { seed, days, policy } = options;
   const { ticksPerGameHour, hoursPerGameDay } = config.world;
   const ticks = days * hoursPerGameDay * ticksPerGameHour;

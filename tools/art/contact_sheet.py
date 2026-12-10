@@ -156,6 +156,13 @@ def passes_sheet() -> Image.Image:
     return stack(blocks, f'Pass breakdown  ({cols})')
 
 
+def save_sheet(sheet: Image.Image, path: str) -> None:
+    """Overview sheets are committed as 256-colour dithered PNGs (~5x smaller, visually equal at sheet scale).
+    The in-game-size mockups (mockup.py) stay lossless: they are the angle-decision material."""
+    sheet.convert('RGB').quantize(colors=256, method=Image.Quantize.FASTOCTREE,
+                                  dither=Image.Dither.FLOYDSTEINBERG).save(path, optimize=True)
+
+
 def main() -> int:
     os.makedirs(PREVIEW, exist_ok=True)
     for a in config.ANGLES:
@@ -165,16 +172,16 @@ def main() -> int:
                       f'Units  (env theta = {a} deg, unit portrait camera {cam:.0f} deg, {config.PPT} px/tile, '
                       f'display outline {config.UNIT_OUTLINE_CSS_PX} CSS px)')
         p = os.path.join(PREVIEW, f'contact_units_{a}.png')
-        sheet.save(p, optimize=True)
+        save_sheet(sheet, p)
         print('wrote', p, sheet.size, os.path.getsize(p) // 1024, 'KiB', flush=True)
         sheet = stack(kit_blocks(bank, float(a)), f'Environment  (oblique square grid, theta = {a} deg, '
                                                     f'{config.PPT} px/tile, baked outline)')
         p = os.path.join(PREVIEW, f'contact_env_{a}.png')
-        sheet.save(p, optimize=True)
+        save_sheet(sheet, p)
         print('wrote', p, sheet.size, os.path.getsize(p) // 1024, 'KiB', flush=True)
     sheet = passes_sheet()
     p = os.path.join(PREVIEW, 'passes.png')
-    sheet.save(p, optimize=True)
+    save_sheet(sheet, p)
     print('wrote', p, sheet.size, os.path.getsize(p) // 1024, 'KiB', flush=True)
     return 0
 

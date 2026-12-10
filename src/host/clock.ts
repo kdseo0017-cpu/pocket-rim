@@ -35,3 +35,14 @@ export function advanceClock(
 
   return { clock: { accumulatorTicks: rest }, steps, alpha: clamp(rest, 0, 1) };
 }
+
+/**
+ * PR-W3-3A host hitstop: the part of the real frame interval (prevTimeMs, timeMs] that lies after the hitstop end.
+ * While a hitstop runs this is 0 — the frame time is DROPPED, not accumulated — so the clock owes no backlog of
+ * ticks when the hitstop ends (no catch-up burst) and the frozen frames measure ~0 ms of simulation (the speed guard
+ * never sees an over-budget streak caused by the hitstop). `hitStopUntilMs` null = no hitstop.
+ */
+export function hitStopFrameDelta(prevTimeMs: number, timeMs: number, hitStopUntilMs: number | null): number {
+  if (hitStopUntilMs === null) return timeMs - prevTimeMs;
+  return Math.max(0, timeMs - Math.max(prevTimeMs, hitStopUntilMs));
+}

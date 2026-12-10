@@ -16,6 +16,8 @@ import { WORLD_CONFIG } from './worldConfig';
  * - speed guard: 3 consecutive over-budget frames before one downshift (a single GC / tab spike never
  *   downshifts) (Claude proposal 2026-12-02)
  * - developer tools (≡ › 시스템 › 개발자) shown in every build until a release build flag exists
+ * - PR-W3-3A hitstop cap 150 ms: one hitstop request never freezes the simulation clock longer than this (the combat
+ *   juice asks for 80~100 ms; the cap keeps a bad request from stalling the game) (Claude proposal 2026-12-09)
  */
 export interface HostConfig {
   /** Ticks per real second at 1x (= WorldConfig.ticksPerRealSecond1x). */
@@ -45,6 +47,26 @@ export interface HostConfig {
     /** Consecutive over-budget frames that trigger one downshift. */
     readonly overBudgetFrames: number;
   };
+  /** PR-W3-3A combat hitstop (src/host/runtime.ts `hitStop`): render-only freeze, the frame time is dropped. */
+  readonly hitStop: {
+    /** Longest freeze (ms) one request can ask for; longer requests are clamped. */
+    readonly maxMs: number;
+  };
+  /**
+   * PR-W3-3A Android haptics (src/platform WebHapticAdapter, `navigator.vibrate` where it exists — iOS Safari has none):
+   * one vibration pattern (ms on / off / on ...) per HapticPatternId. [T] Claude proposal.
+   */
+  readonly haptics: {
+    readonly patternsMs: {
+      readonly tap: readonly number[];
+      readonly confirm: readonly number[];
+      readonly reject: readonly number[];
+      readonly impactLight: readonly number[];
+      readonly impactHeavy: readonly number[];
+      readonly success: readonly number[];
+      readonly warning: readonly number[];
+    };
+  };
   readonly debug: {
     /** Shows the developer page (debug tools) in the management hub (UX-13: dev / preview builds only). */
     readonly devTools: boolean;
@@ -72,6 +94,20 @@ export const HOST_CONFIG: HostConfig = {
   speedGuard: {
     frameBudgetMs: 8,
     overBudgetFrames: 3,
+  },
+  hitStop: {
+    maxMs: 150,
+  },
+  haptics: {
+    patternsMs: {
+      tap: [8],
+      confirm: [15],
+      reject: [30, 40, 30],
+      impactLight: [12],
+      impactHeavy: [40],
+      success: [20, 60, 20],
+      warning: [60, 80, 60],
+    },
   },
   debug: {
     devTools: true,

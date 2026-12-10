@@ -31,7 +31,8 @@ import type {
 } from '../sim/map/types';
 import { MAP_OBJECT_IDS } from '../sim/map/types';
 import type { RoomTempStatus } from '../sim/temp/types';
-import type { ColonistId, LifeState, SimConfig, Vec2, WorldState } from '../sim/world/types';
+import type { BaseSupportKind, EnemyKindId } from '../sim/combat/types';
+import type { ColonistId, EnemyId, LifeState, SimConfig, Vec2, WorldState } from '../sim/world/types';
 
 // ---------------------------------------------------------------------------
 // Geometry
@@ -592,6 +593,35 @@ export type FacilityVisualState = 'running' | 'off' | 'overdrive' | 'broken';
 export const FACILITY_VISUAL_STATES: readonly FacilityVisualState[] = ['running', 'off', 'overdrive', 'broken'];
 
 /**
+ * PR-W3-3A read-only snapshot of one raider (WLD-130 WorldEnemy), derived by `enemyLooks` (src/render/look.ts). The
+ * drawer reads only this: it never reads WorldState, health or configs itself (ARCH-16). Draw ids, never kinds' logic.
+ */
+export interface EnemyLook {
+  readonly id: EnemyId;
+  readonly kind: EnemyKindId;
+  /** CMB-30 roster line (the body silhouette: assault plate, shooter long gun, support pack). */
+  readonly line: 'assault' | 'shooter' | 'support';
+  /** CMB-33 support-variant commander (antenna + blinking red beacon, the HP bar's gold rim). */
+  readonly commander: boolean;
+  /** CMB-31 remaining eHP / baseEhp, clamped to [0, 1] (the HP bar fill). */
+  readonly hpRatio: number;
+  /** CMB-22 EMP disruption: world.tick < disruptedUntilTick (cyan crackle). */
+  readonly disrupted: boolean;
+  /** CMB-32 retreating (aiState 'retreat'). */
+  readonly retreating: boolean;
+  /** Moving between tiles this tick (moveProgress > 0 or a next tile is being entered). */
+  readonly moving: boolean;
+  /**
+   * Left / right mirror (sign of x offsets, never ctx.scale): sign of (next tile centre x − tile centre x) when they
+   * differ; otherwise -1 (raiders come from the east and face west, toward the base).
+   */
+  readonly facing: -1 | 1;
+}
+
+/** Configs `enemyLooks` reads (minimal contract: a full SimConfig fits). */
+export type EnemyLookConfig = Pick<SimConfig, 'combat' | 'health'>;
+
+/**
  * B-06 ground resource visual groups: the 10 ItemKindIds are drawn as 6 stack shapes (wood logs x3, stone pile,
  * steel bars, rawFood basket, meal tray, parts gears / coil). Simplified LOD: one s/2 square marker per group colour.
  */
@@ -694,7 +724,14 @@ export interface VisualRegistry {
      * The simplified registry draws nothing.
      */
     readonly colonist: (env: DrawEnv, pos: Vec2, look: ColonistLook) => void;
+    /** PR-W3-3A: the one shadow of a raider (same rule as `colonist`; the simplified registry draws nothing). */
+    readonly enemy: (env: DrawEnv, pos: Vec2, look: EnemyLook) => void;
   };
+  /**
+   * PR-W3-3A Layer 3 (after the shadows) — small blood dots under a bleeding colonist (health bleed rate > 0).
+   * `intensity` in (0, 1] grows with the bleed rate; dots are placed by a hash of `seed` (deterministic, no animation).
+   */
+  readonly bleed: (env: DrawEnv, pos: Vec2, intensity: number, seed: number) => void;
   /**
    * Layer 4 (depth sorted) — the per-tile natural / map objects (every MapObjectId but the orbital beam node).
    * PR-2.5B-1 (B-04a~e, B-04h): no-outline 2.5D inside the tile; the 1x1 shelter hatch = 4 concentric circles + a
@@ -775,6 +812,15 @@ export interface VisualRegistry {
    * look.selected adds the selection ring (radius x 2).
    */
   readonly colonist: (env: DrawEnv, pos: Vec2, look: ColonistLook) => void;
+  /**
+   * PR-W3-3A Layer 4 (depth sorted, rank 2 like colonists) — one raider at its interpolated position. Detailed: a unit
+   * (PALETTE.unitOutline outline, two-step cell shading, dot eyes in a balaclava eye band, the hostile armband) whose
+   * silhouette follows `look.line` (assault plate + visor, shooter long gun, support backpack), the commander adds an
+   * antenna and a red beacon blinking with env.timeMs; a small HP bar above the head (gold rim for the commander);
+   * `disrupted` adds the cyan EMP crackle (env.timeMs). Mirrored by `look.facing` (never transforms), never text.
+   * Simplified: one body circle (enemySimple / enemyCommanderSimple) + the HP bar.
+   */
+  readonly enemy: (env: DrawEnv, pos: Vec2, look: EnemyLook) => void;
   /** Layer 5 — completed roof (drawn faintly over everything). */
   readonly roof: TileDrawer;
   /**
@@ -790,6 +836,28 @@ export interface VisualRegistry {
   readonly selection: (env: DrawEnv, pos: Vec2) => void;
   /** Layer 5 — remaining path of the selected colonist (first point = its interpolated position). */
   readonly path: (env: DrawEnv, points: readonly Vec2[]) => void;
+  /**
+   * PR-W3-3A Layer 5 (after roofs) — one CMB-53 smoke area: soft puffs inside `radius` tiles around the continuous
+   * centre, drifting with env.timeMs; `fade` in [0, 1] = 1 while fresh, falling to 0 at expiry.
+   */
+  readonly smoke: (env: DrawEnv, center: Vec2, radius: number, fade: number) => void;
+  /** PR-W3-3A Layer 5 — an ORD-30 formation slot marker on tile (x, y); `occupied` = its colonist stands there. */
+  readonly formationSlot: (env: DrawEnv, x: number, y: number, occupied: boolean) => void;
+  /** PR-W3-3A Layer 5 — the CMB-51 base-support aim circle (radius in tiles); `valid` false = cannot fire now. */
+  readonly supportAim: (env: DrawEnv, center: Vec2, radius: number, kind: BaseSupportKind, valid: boolean) => void;
+  /**
+   * PR-W3-3A combat juice (render-only, never a simulation input): drawn after the overlays of Layer 5, before the
+   * lens. `t` = age / duration in [0, 1). Both registries share these drawers.
+   */
+  readonly juice: {
+    readonly tracer: (env: DrawEnv, from: Vec2, to: Vec2, side: 'colonist' | 'enemy', t: number) => void;
+    readonly muzzleFlash: (env: DrawEnv, at: Vec2, toward: Vec2, t: number) => void;
+    readonly impact: (env: DrawEnv, at: Vec2, hit: boolean, seed: number, t: number) => void;
+    /** White hit flash over a unit (ARCH-16 effects: drawn over the unit's body box). */
+    readonly hitFlash: (env: DrawEnv, at: Vec2, t: number) => void;
+    readonly empRing: (env: DrawEnv, center: Vec2, radius: number, strong: boolean, t: number) => void;
+    readonly burst: (env: DrawEnv, at: Vec2, kind: 'breach' | 'kill' | 'commander', seed: number, t: number) => void;
+  };
   /**
    * Layer 5 — W2-1 lens overlays (UX-04) and facility placement sides (UX-07), drawn after `preview` / `selection` /
    * `path`. The simplified (strategic) registry draws colour only: its `roomLabel` draws nothing.
@@ -909,7 +977,73 @@ export interface OverlayState {
   readonly lens: LensOverlay | null;
   /** Wall-embedded facility placement (UX-07): front side (blue arrow) / back side (red arrow); null = none. */
   readonly embedSides: { readonly front: TilePos | null; readonly back: TilePos | null } | null;
+  /** PR-W3-3A ORD-30 formation slot markers (muster / raid preset); absent or empty = none. */
+  readonly formationSlots?: readonly FormationSlotMark[];
+  /** PR-W3-3A CMB-51 base-support aim preview; absent or null = none. */
+  readonly supportAim?: SupportAimMark | null;
 }
+
+/** PR-W3-3A one formation slot marker. */
+export interface FormationSlotMark {
+  readonly x: number;
+  readonly y: number;
+  readonly occupied: boolean;
+}
+
+/** PR-W3-3A base-support aim preview (continuous tile centre, radius in tiles). */
+export interface SupportAimMark {
+  readonly center: Vec2;
+  readonly radius: number;
+  readonly kind: BaseSupportKind;
+  readonly valid: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// PR-W3-3A combat juice (src/render/juice.ts) — render / host only, never a simulation input
+// ---------------------------------------------------------------------------
+
+/** One live effect. Positions are continuous tile points captured when its SimEvent arrived. */
+export type JuiceEffect =
+  | {
+      readonly kind: 'shot';
+      readonly startMs: number;
+      readonly from: Vec2;
+      readonly to: Vec2;
+      readonly side: 'colonist' | 'enemy';
+      readonly hit: boolean;
+      readonly seed: number;
+    }
+  | { readonly kind: 'hitFlash'; readonly startMs: number; readonly targetId: string }
+  | { readonly kind: 'empRing'; readonly startMs: number; readonly center: Vec2; readonly radius: number; readonly strong: boolean }
+  | {
+      readonly kind: 'burst';
+      readonly startMs: number;
+      readonly at: Vec2;
+      readonly burst: 'breach' | 'kill' | 'commander';
+      readonly seed: number;
+    };
+
+/**
+ * Juice state (immutable): live effects (oldest first, capped) + camera trauma in [0, 1] at `traumaAtMs` (it decays
+ * linearly from there). Pure functions in src/render/juice.ts advance it from SimEvents and the frame clock.
+ */
+export interface JuiceState {
+  readonly effects: readonly JuiceEffect[];
+  readonly trauma: number;
+  readonly traumaAtMs: number;
+}
+
+/** What one batch of SimEvents asks the host / platform for (src/render/juice.ts `applyJuiceEvents`). */
+export interface JuiceReaction {
+  readonly state: JuiceState;
+  /** Longest hitstop asked for by the batch (ms, 0 = none) — handed to GameRuntime.hitStop. */
+  readonly hitStopMs: number;
+  /** Haptic cues of the batch, strongest first, no duplicates. */
+  readonly haptics: readonly JuiceHaptic[];
+}
+
+/** Haptic cue ids (mapped to platform HapticPatternId by the app). */
+export type JuiceHaptic = 'impactHeavy' | 'impactLight' | 'success' | 'warning';
 
 export interface RenderFrame {
   readonly prevWorld: WorldState;
@@ -922,6 +1056,8 @@ export interface RenderFrame {
   readonly dpr: number;
   readonly overlay: OverlayState;
   readonly timeMs: number;
+  /** PR-W3-3A combat juice to draw this frame; absent / null = none. */
+  readonly juice?: JuiceState | null;
 }
 
 // ---------------------------------------------------------------------------

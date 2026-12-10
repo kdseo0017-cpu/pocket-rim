@@ -11,9 +11,13 @@ import {
   toIndex,
 } from '../sim/map';
 import type { BuildingInstance, BuildingKindId, MapState, TilePos } from '../sim/map/types';
-import { createWorld } from '../sim/world';
+import { createRaidPresetWorld, createWorld, stepWorld } from '../sim/world';
 import type { Job, WorldState } from '../sim/world/types';
-import { colonistActivity, colonistLooks, facilityLook } from './look';
+import { colonistActivity, colonistLooks, enemyLooks, facilityLook } from './look';
+import { RAID_PRESET_CONFIG } from '../data/raidPresetConfig';
+import { JUICE_CONFIG } from '../data/juiceConfig';
+import { interpolateEnemyPositions } from './interpolate';
+import { applyJuiceEvents, createJuiceState } from './juice';
 import { createCacheProjection } from './projection';
 import { renderFrame } from './renderer';
 import { createTerrainCache } from './terrainCache';
@@ -77,7 +81,9 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       object: tile('shadow', 'shadowObject'),
       building: tile('shadow', 'shadowBuilding'),
       colonist: (_e, p, look) => calls.push({ layer: 'shadow', what: 'shadowColonist', x: p.x, y: p.y, extra: look }),
+      enemy: (_e, p, look) => calls.push({ layer: 'shadow', what: 'shadowEnemy', x: p.x, y: p.y, extra: look }),
     },
+    bleed: (_e, p, intensity) => calls.push({ layer: 'shadow', what: 'bleed', x: p.x, y: p.y, extra: intensity }),
     objects: {
       rockHill: tile('depth', 'object'),
       steelVein: tile('depth', 'object'),
@@ -94,6 +100,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     groundItem: (_e, x, y, itemKind, amount) =>
       calls.push({ layer: 'depth', what: 'item', x, y, extra: { itemKind, amount } }),
     colonist: (_e, p, look) => calls.push({ layer: 'depth', what: 'colonist', x: p.x, y: p.y, extra: look }),
+    enemy: (_e, p, look) => calls.push({ layer: 'depth', what: 'enemy', x: p.x, y: p.y, extra: look }),
     roof: tile('overlay', 'roof'),
     blueprint: (_e, x, y, kind, progress) =>
       calls.push({ layer: 'overlay', what: 'blueprint', x, y, extra: { kind, progress } }),
@@ -107,6 +114,18 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     preview: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'preview', x, y, extra: valid }),
     selection: (_e, p) => calls.push({ layer: 'overlay', what: 'selection', x: p.x, y: p.y }),
     path: (_e, points) => calls.push({ layer: 'overlay', what: 'path', x: 0, y: 0, extra: points }),
+    smoke: (_e, c, radius, fade) => calls.push({ layer: 'overlay', what: 'smoke', x: c.x, y: c.y, extra: { radius, fade } }),
+    formationSlot: (_e, x, y, occupied) => calls.push({ layer: 'overlay', what: 'formationSlot', x, y, extra: occupied }),
+    supportAim: (_e, c, radius, kind, valid) =>
+      calls.push({ layer: 'overlay', what: 'supportAim', x: c.x, y: c.y, extra: { radius, kind, valid } }),
+    juice: {
+      tracer: (_e, from, to, side) => calls.push({ layer: 'overlay', what: 'tracer', x: from.x, y: from.y, extra: { to, side } }),
+      muzzleFlash: (_e, at) => calls.push({ layer: 'overlay', what: 'muzzleFlash', x: at.x, y: at.y }),
+      impact: (_e, at, hit) => calls.push({ layer: 'overlay', what: 'impact', x: at.x, y: at.y, extra: hit }),
+      hitFlash: (_e, at) => calls.push({ layer: 'overlay', what: 'hitFlash', x: at.x, y: at.y }),
+      empRing: (_e, c, radius, strong) => calls.push({ layer: 'overlay', what: 'empRing', x: c.x, y: c.y, extra: { radius, strong } }),
+      burst: (_e, at, kind) => calls.push({ layer: 'overlay', what: 'burst', x: at.x, y: at.y, extra: kind }),
+    },
     lens: {
       netTile: (_e, x, y, status) => calls.push({ layer: 'overlay', what: 'netTile', x, y, extra: status }),
       building: (_e, x, y, w, h, state) => calls.push({ layer: 'overlay', what: 'lensBuilding', x, y, extra: { w, h, state } }),
@@ -942,5 +961,120 @@ describe('PR-2.5B-2 renderer: a colonist on a bed is drawn over it (y-sort fix, 
     const noUnder = { ...VIEW_CONFIG, art: { ...VIEW_CONFIG.art, underUnitFacilityKinds: [] } };
     const o = order(scene('bed', 0, { x: ANCHOR.x + 0.5, y: ANCHOR.y + 0.5 }), noUnder);
     expect(o.colonist).toBeLessThan(o.facility);
+  });
+});
+
+describe('PR-W3-3A renderer wiring: raiders, smoke, formation slots, support aim and the combat juice', () => {
+  const RAID: { prev: WorldState; curr: WorldState } = (() => {
+    let world = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+    for (let i = 0; i < 2000 && world.combat.enemies.length === 0; i++) world = stepWorld(world, [], cfg).world;
+    const prev = world;
+    for (let i = 0; i < 2; i++) world = stepWorld(world, [], cfg).world;
+    return { prev, curr: world };
+  })();
+  const raidFrame = (over: Partial<RenderFrame> = {}): RenderFrame =>
+    frame({
+      prevWorld: RAID.prev,
+      currWorld: RAID.curr,
+      viewport: { width: RAID.curr.map.width * PX, height: RAID.curr.map.height * PX },
+      ...over,
+    });
+
+  it('every raider: one shadow in the shadow layer and one enemy drawer call in the depth layer with its look, at the interpolated position', () => {
+    expect(RAID.curr.combat.enemies.length).toBeGreaterThan(0);
+    const calls = draw(raidFrame());
+    const looks = enemyLooks(RAID.curr, cfg);
+    const pos = interpolateEnemyPositions(RAID.prev, RAID.curr, 0.5, VIEW_CONFIG.snapDistanceTiles);
+    const enemies = calls.filter((c) => c.what === 'enemy');
+    expect(enemies.map((c) => c.extra)).toEqual(expect.arrayContaining(looks));
+    expect(enemies).toHaveLength(looks.length);
+    for (const c of enemies) {
+      const look = c.extra as (typeof looks)[number];
+      expect(c.layer).toBe('depth');
+      expect({ x: c.x, y: c.y }).toEqual(pos[look.id]);
+    }
+    expect(calls.filter((c) => c.what === 'shadowEnemy')).toHaveLength(looks.length);
+    // Layer order holds with raiders: every shadow before the first depth entry.
+    const firstDepth = calls.findIndex((c) => c.layer === 'depth');
+    const lastShadow = calls.map((c) => c.layer).lastIndexOf('shadow');
+    expect(lastShadow).toBeLessThan(firstDepth);
+  });
+
+  it('smoke: one cloud per live area over the roofs, fading over the last smokeFadeTicks; expired areas draw none', () => {
+    const w = RAID.curr;
+    const centre = w.map.hatchIndex;
+    const left = Math.floor(JUICE_CONFIG.smokeFadeTicks / 2);
+    const withSmoke: WorldState = {
+      ...w,
+      combat: {
+        ...w.combat,
+        smokeAreas: [
+          { center: centre, radius: 2.5, expiresAtTick: w.tick + JUICE_CONFIG.smokeFadeTicks * 3 },
+          { center: centre + 1, radius: 1.5, expiresAtTick: w.tick + left },
+          { center: centre + 2, radius: 1.5, expiresAtTick: w.tick },
+        ],
+      },
+    };
+    const calls = draw(raidFrame({ prevWorld: withSmoke, currWorld: withSmoke }));
+    const smoke = calls.filter((c) => c.what === 'smoke');
+    expect(smoke.map((c) => c.extra)).toEqual([
+      { radius: 2.5, fade: 1 },
+      { radius: 1.5, fade: left / JUICE_CONFIG.smokeFadeTicks },
+    ]);
+    expect(smoke[0]).toMatchObject({ x: (centre % w.map.width) + 0.5, y: Math.floor(centre / w.map.width) + 0.5 });
+    const lastRoof = calls.map((c) => c.what).lastIndexOf('roof');
+    expect(calls.indexOf(must(smoke[0]))).toBeGreaterThan(lastRoof);
+  });
+
+  it('overlay: formation slots and the support aim are drawn only when the overlay lists them', () => {
+    expect(draw(raidFrame()).filter((c) => c.what === 'formationSlot' || c.what === 'supportAim')).toEqual([]);
+    const calls = draw(
+      raidFrame({
+        overlay: {
+          preview: [],
+          selectedColonistId: null,
+          lens: null,
+          embedSides: null,
+          formationSlots: [
+            { x: 3, y: 4, occupied: true },
+            { x: 5, y: 4, occupied: false },
+          ],
+          supportAim: { center: { x: 10.5, y: 8.5 }, radius: 3, kind: 'strongPulse', valid: false },
+        },
+      }),
+    );
+    expect(calls.filter((c) => c.what === 'formationSlot').map((c) => [c.x, c.y, c.extra])).toEqual([
+      [3, 4, true],
+      [5, 4, false],
+    ]);
+    expect(calls.filter((c) => c.what === 'supportAim')).toEqual([
+      { layer: 'overlay', what: 'supportAim', x: 10.5, y: 8.5, extra: { radius: 3, kind: 'strongPulse', valid: false } },
+    ]);
+  });
+
+  it('juice: frame.juice effects are drawn through registry.juice after everything else; none without juice', () => {
+    expect(draw(raidFrame()).some((c) => c.what === 'tracer')).toBe(false);
+    const enemy = must(RAID.curr.combat.enemies[0]);
+    const colonist = must(RAID.curr.colonistIds[0]);
+    const event = {
+      id: 1,
+      tick: RAID.curr.tick,
+      kind: 'shotResolved',
+      causeKey: 'combat',
+      payload: { shooterId: colonist, targetId: enemy.id, weapon: 'carbine', p: 0.5, hit: true, part: 'torso', damage: 3, prdStreak: 0 },
+    } as const;
+    const juice = applyJuiceEvents(createJuiceState(), [event], {
+      prev: RAID.prev,
+      curr: RAID.curr,
+      timeMs: 0,
+      combat: cfg.combat,
+      config: JUICE_CONFIG,
+    }).state;
+    const calls = draw(raidFrame({ juice, timeMs: 0 }));
+    const kinds = calls.filter((c) => ['tracer', 'muzzleFlash', 'hitFlash'].includes(c.what)).map((c) => c.what);
+    expect(kinds).toEqual(['tracer', 'muzzleFlash', 'hitFlash']);
+    const firstJuice = calls.findIndex((c) => c.what === 'tracer');
+    expect(calls.slice(0, firstJuice).every((c) => c.what !== 'tracer')).toBe(true);
+    expect(calls.findIndex((c) => c.layer === 'depth' && c.what === 'enemy')).toBeLessThan(firstJuice);
   });
 });

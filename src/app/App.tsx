@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { HOST_CONFIG } from '../data/hostConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
@@ -6,6 +7,7 @@ import { KO } from '../ui/i18n/ko';
 import { causeChipTap } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
+import { CombatControls, RaidBanner, RaidResultBanner, SupportAimHint } from '../ui/hud/CombatHud';
 import { DeathBanner } from '../ui/hud/DeathBanner';
 import { ModeButtons } from '../ui/hud/ModeButtons';
 import { ResourceBar } from '../ui/hud/ResourceBar';
@@ -19,10 +21,12 @@ import { Hub } from '../ui/hub/Hub';
 import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
 import { FacilitySheet } from '../ui/sheets/FacilitySheet';
+import { SupportPopup } from '../ui/sheets/SupportPopup';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
 import { StartSetup } from '../ui/setup/StartSetup';
 import type { CauseChipModel } from '../ui/types/alerts';
 import { GameCanvas } from './GameCanvas';
+import { combatSecondaryTap, useCombatHud } from './hooks/useCombatHud';
 import { useGameSession } from './hooks/useGameSession';
 import { useSaveSlots } from './hooks/useSaveSlots';
 import { useSelection } from './hooks/useSelection';
@@ -41,6 +45,11 @@ export function App(): React.JSX.Element {
     setupOpen: session.setupModel !== null,
     apiRef: session.apiRef,
   });
+  const combat = useCombatHud({ runtime: session.runtime, world: session.world, haptic: session.haptic });
+  const resetAlerts = (): void => {
+    session.resetAlerts();
+    combat.reset();
+  };
   const save = useSaveSlots({
     runtime: session.runtime,
     slots: session.slots,
@@ -49,8 +58,32 @@ export function App(): React.JSX.Element {
     resetInteraction: sel.resetInteraction,
     keepHubPaused: session.keepHubPaused,
     resetCameraForWorld: session.resetCameraForWorld,
-    resetAlerts: session.resetAlerts,
+    resetAlerts,
   });
+
+  // UX-14: combat hides [건설][명령] and ends a build / command mode (its pending selection is not kept — PR-W3-3A).
+  const inCombat = combat.phase === 'combat';
+  useEffect(() => {
+    if (inCombat && sel.mode !== 'select') sel.handleMode(sel.mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inCombat]);
+
+  const jumpTo = (at: { readonly x: number; readonly y: number }): void => {
+    if (session.jumpCameraTo(at)) sel.setFollowId(null);
+  };
+
+  const handleHero = (action: 'muster' | 'dismiss'): void => {
+    if (action === 'muster' && sel.mode !== 'select') sel.handleMode(sel.mode);
+    const focus = combat.handleHero(action);
+    if (focus !== null) jumpTo(focus);
+  };
+
+  /** PR-W3-3A [전투 테스트 바로 시작] (start screen / developer page). */
+  const handleQuickRaid = (): void => {
+    session.startRaidPreset();
+    combat.reset();
+    sel.resetInteraction();
+  };
 
   const handleBaseReturn = (): void => {
     if (session.centerCameraOnHatch()) sel.setFollowId(null);
@@ -74,7 +107,7 @@ export function App(): React.JSX.Element {
     if (draft === null) return;
     const next = confirmStartDraft(draft, SIM_CONFIG);
     session.runtime.replaceWorld(next);
-    session.resetAlerts();
+    resetAlerts();
     sel.resetInteraction();
     session.resetCameraForWorld(next);
     session.finishSetup();
@@ -90,8 +123,13 @@ export function App(): React.JSX.Element {
         followRef={sel.followRef}
         apiRef={session.apiRef}
         dragMode={sel.dragMode}
-        onTap={sel.handleTap}
-        onSecondaryTap={sel.runEscape}
+        onTap={(point, tile) => {
+          if (!combat.handleAimTap(tile)) sel.handleTap(point, tile);
+        }}
+        onSecondaryTap={() => {
+          if (!combatSecondaryTap(combat)) sel.runEscape();
+        }}
+        onHoverTile={combat.aim !== null ? combat.handleAimHover : undefined}
         onSelectStart={sel.handleSelectStart}
         onSelectMove={sel.handleSelectMove}
         onSelectEnd={sel.handleSelectEnd}
@@ -99,6 +137,8 @@ export function App(): React.JSX.Element {
         onCameraPreset={session.handleCameraPreset}
         onUserPan={() => sel.setFollowId(null)}
         onHatchVisibility={session.setHatchVisible}
+        juiceRef={combat.juiceRef}
+        combatOverlayRef={combat.overlayRef}
       />
       {session.setupModel === null ? (
         <>
@@ -139,9 +179,16 @@ export function App(): React.JSX.Element {
             onHub={session.handleOpenHub}
             longPressMs={VIEW_CONFIG.longPressMs}
           />
+          <RaidBanner
+            model={combat.banner}
+            lensBarOpen={session.lensOpen}
+            onJump={jumpTo}
+            longPressMs={VIEW_CONFIG.longPressMs}
+          />
           <CauseChips
             chips={session.causeChips}
             lensBarOpen={session.lensOpen}
+            belowRaidBanner={combat.banner !== null}
             onTap={handleChipTap}
             onDismiss={session.handleChipDismiss}
             longPressMs={VIEW_CONFIG.longPressMs}
@@ -155,11 +202,21 @@ export function App(): React.JSX.Element {
             onSpeed={session.handleSpeed}
             longPressMs={VIEW_CONFIG.longPressMs}
           />
-          <ModeButtons
-            mode={sel.mode}
-            onMode={sel.handleMode}
-            showBaseReturn={!session.hatchVisible}
-            onBaseReturn={handleBaseReturn}
+          {inCombat ? null : (
+            <ModeButtons
+              mode={sel.mode}
+              onMode={sel.handleMode}
+              showBaseReturn={!session.hatchVisible}
+              onBaseReturn={handleBaseReturn}
+              longPressMs={VIEW_CONFIG.longPressMs}
+            />
+          )}
+          <CombatControls
+            model={combat.controls}
+            aiming={combat.aim !== null}
+            onSupport={combat.handleOpenSupport}
+            onAimCancel={combat.handleAimCancel}
+            onHero={handleHero}
             longPressMs={VIEW_CONFIG.longPressMs}
           />
           <ToolTray
@@ -183,6 +240,21 @@ export function App(): React.JSX.Element {
             onConfirm={session.handleBannerConfirm}
             longPressMs={VIEW_CONFIG.longPressMs}
           />
+          <RaidResultBanner
+            model={combat.result}
+            stacked={session.deathBannerModel !== null}
+            onClose={combat.handleResultClose}
+            longPressMs={VIEW_CONFIG.longPressMs}
+          />
+          <SupportAimHint kind={combat.aim?.kind ?? null} />
+          {combat.supportOpen && combat.support !== null ? (
+            <SupportPopup
+              model={combat.support}
+              onPulse={combat.handlePickPulse}
+              onAmmo={combat.handleAmmo}
+              onClose={combat.handleCloseSupport}
+            />
+          ) : null}
           {sel.mode === 'build' && sel.facilitySheetOpen ? (
             <FacilitySheet
               view={VIEW_CONFIG}
@@ -246,6 +318,7 @@ export function App(): React.JSX.Element {
                   onNewMap={save.handleNewMap}
                   onRandomMap={save.handleRandomMap}
                   onCommand={session.handleCommand}
+                  onQuickRaid={handleQuickRaid}
                 />
               }
             />
@@ -259,6 +332,7 @@ export function App(): React.JSX.Element {
           onLock={session.handleSetupLock}
           onConfirm={handleSetupConfirm}
           onCancel={session.handleSetupCancel}
+          onQuickRaid={handleQuickRaid}
         />
       )}
       {session.portrait ? (

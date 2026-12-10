@@ -3,6 +3,7 @@ export * from './projection';
 export * from './camera';
 export * from './gestures';
 export * from './interpolate';
+export * from './juice';
 export * from './look';
 export * from './renderer';
 export * from './terrainCache';

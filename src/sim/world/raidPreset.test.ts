@@ -1,0 +1,235 @@
+/**
+ * PR-W3-3A WLD-140 "습격 직전 완성 기지" preset (docs/spec/world.md WLD-140). Values are read from RAID_PRESET_CONFIG /
+ * SIM_CONFIG; the director's ranges (day 5~6, 🔋 200~220, arrival 30~45 s, 5~6 raiders incl. a commander, the five
+ * research nodes) are fixed here once as the scene spec.
+ */
+import { describe, expect, it } from 'vitest';
+import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
+import { SIM_CONFIG } from '../../data/worldConfig';
+import { getBuildingFootprint, isTilePassable, toIndex, toTilePos } from '../map';
+import { readPowerSlots } from '../power';
+import {
+  createRaidPresetWorld,
+  createWorld,
+  deserializeSave,
+  getGameTime,
+  isAlarmRadarOperating,
+  serializeWorld,
+  stepWorld,
+} from './index';
+import type { RaidPresetConfig, SimEvent, WorldState } from './types';
+
+const cfg = SIM_CONFIG;
+const P = RAID_PRESET_CONFIG;
+const W = createRaidPresetWorld(cfg, P);
+const width = W.map.width;
+const hatch = toTilePos(width, W.map.hatchIndex);
+const mouth = toTilePos(width, W.map.canyon?.mouthTile ?? 0);
+const fromHatch = (dx: number, dy: number): number => toIndex(width, hatch.x + dx, hatch.y + dy);
+const fromMouth = (dx: number, dy: number): number => toIndex(width, mouth.x + dx, mouth.y + dy);
+const tps = cfg.world.ticksPerRealSecond1x;
+
+function run(world: WorldState, ticks: number): { world: WorldState; events: SimEvent[] } {
+  let current = world;
+  const events: SimEvent[] = [];
+  for (let i = 0; i < ticks; i++) {
+    const r = stepWorld(current, [], cfg);
+    events.push(...r.events);
+    current = r.world;
+  }
+  return { world: current, events };
+}
+
+describe('WLD-140 raid preset config (director scene spec)', () => {
+  it('seed 1, four colonists, day 5~6, the five director research nodes, 5~6 raiders incl. one commander', () => {
+    expect(P.seed).toBe(1);
+    expect(P.colonistCount).toBe(4);
+    expect(P.day).toBeGreaterThanOrEqual(5);
+    expect(P.day).toBeLessThanOrEqual(6);
+    for (const node of ['basicCrafting', 'baseDefense', 'warningRadar', 't2LightArms', 't2BasicArmor'] as const) {
+      expect(P.research).toContain(node);
+    }
+    expect(P.enemyKinds.length).toBeGreaterThanOrEqual(5);
+    expect(P.enemyKinds.length).toBeLessThanOrEqual(6);
+    expect(P.enemyKinds.filter((k) => k === 'raiderCommander')).toHaveLength(1);
+    expect(P.arrivalRealSeconds).toBeGreaterThanOrEqual(30);
+    expect(P.arrivalRealSeconds).toBeLessThanOrEqual(45);
+    expect(P.outfit).toEqual({ weapon: 'carbine', armor: ['lightArmor', 'lightHelmet'] });
+    expect(P.base.colonistTiles).toHaveLength(P.colonistCount);
+    expect(P.defense.formationSlots).toHaveLength(P.colonistCount);
+  });
+
+  it('every research node comes after its prerequisites; every placed kind and the outfit are unlocked', () => {
+    P.research.forEach((node, i) => {
+      for (const pre of cfg.research.nodes[node].prerequisites) expect(P.research.slice(0, i)).toContain(pre);
+    });
+    const unlocked = new Set<string>(P.research);
+    for (const b of P.base.buildings) {
+      const need = cfg.build.buildings[b.kind].requiredResearch;
+      if (need !== null) expect(unlocked.has(need)).toBe(true);
+    }
+    for (const kind of ['sandbag', 'barricade', 'firingPlatform', 'wall', 'door', 'floor', 'roof'] as const) {
+      const need = cfg.build.structures[kind].requiredResearch ?? null;
+      if (need !== null) expect(unlocked.has(need)).toBe(true);
+    }
+    const weaponNode = cfg.combatWorld.outfitResearch.weapons[P.outfit.weapon];
+    expect(weaponNode).not.toBeUndefined();
+    if (weaponNode) expect(unlocked.has(weaponNode)).toBe(true);
+    for (const armor of P.outfit.armor) {
+      const node = cfg.combatWorld.outfitResearch.armor[armor];
+      expect(node).not.toBeUndefined();
+      if (node) expect(unlocked.has(node)).toBe(true);
+    }
+  });
+});
+
+describe('WLD-140 createRaidPresetWorld', () => {
+  it('is deterministic and never mutates its inputs', () => {
+    const presetCopy = JSON.parse(JSON.stringify(P)) as RaidPresetConfig;
+    const again = createRaidPresetWorld(cfg, P);
+    expect(serializeWorld(again)).toEqual(serializeWorld(W));
+    expect(P).toEqual(presetCopy);
+  });
+
+  it('leaves the normal start world of the seed unchanged (normal entry / audit path)', () => {
+    const before = serializeWorld(createWorld(P.seed, cfg));
+    createRaidPresetWorld(cfg, P);
+    expect(serializeWorld(createWorld(P.seed, cfg))).toEqual(before);
+    expect(createWorld(P.seed, cfg).colonistIds).toHaveLength(cfg.world.colonistCount);
+  });
+
+  it('is a valid Save v11 world (serialize -> deserialize round trip is identical)', () => {
+    const raw = JSON.parse(JSON.stringify(serializeWorld(W))) as unknown;
+    const back = deserializeSave(raw, cfg);
+    expect(serializeWorld(back)).toEqual(serializeWorld(W));
+  });
+
+  it('starts at the preset day / hour, unpaused at the first speed', () => {
+    const time = getGameTime(W.tick, cfg.world);
+    expect(time.day).toBe(P.day);
+    expect(time.hour).toBe(P.hour);
+    expect(time.minute).toBe(0);
+    expect(W.paused).toBe(false);
+  });
+
+  it('builds one closed indoor room around the hatch with floor + roof inside and the door on the ring', () => {
+    const roomId = W.map.roomIdByTile[W.map.hatchIndex] ?? -1;
+    expect(roomId).toBeGreaterThanOrEqual(0);
+    expect(W.map.rooms[roomId]?.indoor).toBe(true);
+    const { x0, y0, x1, y1 } = P.base.interior;
+    expect(W.map.rooms[roomId]?.tileCount).toBe((x1 - x0 + 1) * (y1 - y0 + 1));
+    for (const door of P.base.doors) expect(W.map.structures.building[fromHatch(door.dx, door.dy)]).toBe('door');
+    expect(W.map.structures.building[fromHatch(x0 - 1, y0 - 1)]).toBe('wall');
+    expect(W.map.structures.building[fromHatch(x1 + 1, y1 + 1)]).toBe('wall');
+    expect(W.map.structures.floor[fromHatch(x0, y0)]).toBe('floor');
+    expect(W.map.structures.roof[fromHatch(x1, y1)]).toBe('roof');
+    expect(W.map.objects[W.map.hatchIndex]).toBe('shelterHatch');
+    expect(W.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
+    expect(W.map.blueprints).toEqual({});
+  });
+
+  it('places every preset building at its anchor, on one power net, with the locker and the radar', () => {
+    const buildings = Object.values(W.map.buildingsById);
+    expect(buildings).toHaveLength(P.base.buildings.length);
+    P.base.buildings.forEach((spec, i) => {
+      const b = buildings[i];
+      expect(b?.kind).toBe(spec.kind);
+      expect(b?.anchorTile).toBe(fromHatch(spec.dx, spec.dy));
+      expect(b?.enabled).toBe(true);
+    });
+    const nets = new Set(buildings.map((b) => W.powerGrid.netByTile[b.anchorTile]));
+    expect(nets.size).toBe(1);
+    expect([...nets][0]).toBeGreaterThanOrEqual(0);
+    const locker = buildings.find((b) => cfg.combatWorld.lockerKinds.includes(b.kind));
+    expect(locker).toBeDefined();
+    if (locker) {
+      const size = cfg.build.buildings[locker.kind].size;
+      expect(getBuildingFootprint(W.map, locker.kind, toTilePos(width, locker.anchorTile), 0, cfg.build)).toHaveLength(size.w * size.h);
+    }
+    expect(buildings.filter((b) => b.kind === 'bed')).toHaveLength(4);
+    expect(buildings.filter((b) => b.kind === 'solarPanel')).toHaveLength(2);
+    expect(buildings.filter((b) => b.kind === 'battery')).toHaveLength(2);
+  });
+
+  it('charges the batteries to 200~220 🔋 in total and the alarm radar is operating', () => {
+    const batteries = Object.values(W.map.buildingsById).filter((b) => b.kind === 'battery');
+    const total = batteries.reduce((sum, b) => sum + readPowerSlots(b, cfg.power).stored, 0);
+    expect(total).toBe(P.batteryStored * batteries.length);
+    expect(total).toBeGreaterThanOrEqual(200);
+    expect(total).toBeLessThanOrEqual(220);
+    for (const b of batteries) expect(readPowerSlots(b, cfg.power).stored).toBeLessThanOrEqual(cfg.power.batteries.battery?.capacity ?? 0);
+    expect(isAlarmRadarOperating(W, cfg)).toBe(true);
+  });
+
+  it('builds the defence line at the canyon mouth and leaves a passable gap (no forced breach)', () => {
+    for (const o of P.defense.sandbags) expect(W.map.structures.building[fromMouth(o.dx, o.dy)]).toBe('sandbag');
+    for (const o of P.defense.barricades) expect(W.map.structures.building[fromMouth(o.dx, o.dy)]).toBe('barricade');
+    for (const o of P.defense.firingPlatforms) expect(W.map.structures.building[fromMouth(o.dx, o.dy)]).toBe('firingPlatform');
+    expect(isTilePassable(W.map, fromMouth(-4, 0), cfg.map, cfg.build)).toBe(true);
+  });
+
+  it('completes the research list in order with nothing active', () => {
+    expect(W.research).toEqual({ completed: [...P.research], progressById: {}, activeId: null });
+  });
+
+  it('spawns the colonists inside the room with the combat outfit set and one formation slot each', () => {
+    expect(W.colonistIds).toHaveLength(P.colonistCount);
+    const roomId = W.map.roomIdByTile[W.map.hatchIndex];
+    W.colonistIds.forEach((id, i) => {
+      const p = W.positionById[id];
+      expect(p).toBeDefined();
+      if (!p) return;
+      const tile = toIndex(width, Math.floor(p.x), Math.floor(p.y));
+      expect(W.map.roomIdByTile[tile]).toBe(roomId);
+      expect(isTilePassable(W.map, tile, cfg.map, cfg.build)).toBe(true);
+      expect(W.combat.colonistById[id]?.combatOutfit).toEqual(P.outfit);
+      const slot = W.battleFormation.preset.find((s) => s.colonistId === id);
+      const o = P.defense.formationSlots[i];
+      expect(slot).toBeDefined();
+      if (slot && o) {
+        expect(slot.tile).toEqual({ x: mouth.x + o.dx, y: mouth.y + o.dy });
+        expect(isTilePassable(W.map, toIndex(width, slot.tile.x, slot.tile.y), cfg.map, cfg.build)).toBe(true);
+      }
+    });
+    expect(W.battleFormation.active).toBe(false);
+    expect(W.battleFormation.drafted).toEqual([]);
+  });
+
+  it('stocks the storage, including one emergency smoke per colonist', () => {
+    for (const [kind, n] of Object.entries(P.storage)) expect(W.storage[kind as keyof typeof W.storage]).toBe(n);
+    expect(W.storage.emergencySmoke ?? 0).toBeGreaterThanOrEqual(P.colonistCount);
+    expect(W.storageFreshness.simpleMeal).toBe(1);
+    expect(W.storageFreshness.preservedMeal).toBeUndefined();
+  });
+
+  it('plans the raid: radar warning now, detector warning, arrival 30~45 s later, then the normal raid starts', () => {
+    const plan = W.storyteller.plannedRaid;
+    expect(plan).not.toBeNull();
+    if (!plan) return;
+    expect(plan.arrivalTick - W.tick).toBe(P.arrivalRealSeconds * tps);
+    expect(plan.arrivalTick - plan.detectorWarningTick).toBe(P.detectorLeadRealSeconds * tps);
+    expect(plan.radarWarningTick).toBe(W.tick);
+    expect(plan.enemyKinds).toEqual(P.enemyKinds);
+    expect(plan.raidId).toBe(W.storyteller.raidsLaunched + 1);
+    expect(W.combat.raid).toBeNull();
+
+    const first = run(W, 1);
+    const warnings = first.events.filter((e) => e.kind === 'raidWarning');
+    expect(warnings.map((e) => (e.kind === 'raidWarning' ? e.payload.source : null))).toEqual(['radar']);
+
+    const toArrival = run(first.world, plan.arrivalTick - W.tick);
+    const detector = toArrival.events.filter((e) => e.kind === 'raidWarning');
+    expect(detector).toHaveLength(1);
+    expect(detector[0]?.tick).toBe(plan.detectorWarningTick);
+    const started = toArrival.events.filter((e) => e.kind === 'raidStarted');
+    expect(started).toHaveLength(1);
+    expect(started[0]?.tick).toBe(plan.arrivalTick);
+    expect(toArrival.world.combat.enemies).toHaveLength(P.enemyKinds.length);
+  });
+
+  it('throws blockedTile when the layout needs a tile that cannot be cleared (the hatch)', () => {
+    expect(() =>
+      createRaidPresetWorld(cfg, { ...P, base: { ...P.base, buildings: [{ kind: 'lamp', dx: 0, dy: 0, rotation: 0 }] } }),
+    ).toThrow('blockedTile');
+  });
+});

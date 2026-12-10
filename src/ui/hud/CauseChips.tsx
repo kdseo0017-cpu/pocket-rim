@@ -10,6 +10,8 @@ import { useLongPress } from './useLongPress';
 export function CauseChips(props: {
   readonly chips: readonly CauseChipModel[];
   readonly lensBarOpen: boolean;
+  /** PR-W3-3A: the raid banner sits on top of the stack (UX-04), the chips go one row lower. */
+  readonly belowRaidBanner?: boolean;
   readonly onTap: (chip: CauseChipModel) => void;
   readonly onDismiss: (chip: CauseChipModel) => void;
   readonly longPressMs: number;
@@ -20,7 +22,7 @@ export function CauseChips(props: {
     <div
       data-hud="field"
       data-hud-chips="true"
-      className={`hud-panel hud-chips${props.lensBarOpen ? ' below-lens-bar' : ''}`}
+      className={`hud-panel hud-chips${props.lensBarOpen ? ' below-lens-bar' : ''}${props.belowRaidBanner === true ? ' below-raid-banner' : ''}`}
     >
       {props.chips.map((chip) => (
         <CauseChipButton

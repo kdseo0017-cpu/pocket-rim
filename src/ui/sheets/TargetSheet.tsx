@@ -13,6 +13,7 @@ import {
 } from '../needsFood';
 import { buildingSheetModel, roomSheetModel } from '../powerTemp';
 import { objectSheetModel } from '../targets';
+import { combatControlsModel, draftCommand, draftToggleModel } from '../combatHud';
 import type {
   BuildingHeaderStatus,
   BuildingSheetAction,
@@ -300,6 +301,35 @@ function RoomSheet(props: {
   );
 }
 
+/**
+ * PR-W3-3A ORD-38 individual draft toggle in the colonist sheet header. Shown with the combat hero (a formation preset,
+ * a draft, a warning or combat — the peacetime sheet without any formation stays unchanged), living colonists only.
+ */
+function draftButton(
+  world: WorldState,
+  id: ColonistId,
+  config: SimConfig,
+  onCommands: (commands: readonly SimCommand[]) => void,
+): React.JSX.Element | null {
+  const toggle = draftToggleModel(world, id);
+  if (!toggle.enabled) return null;
+  if (!toggle.drafted && combatControlsModel(world, config).hero === null) return null;
+  const entry = toggle.drafted ? KO.combat.buttons.undraft : KO.combat.buttons.draft;
+  return (
+    <button
+      type="button"
+      className={`target-sheet-draft${toggle.drafted ? ' active' : ''}`}
+      data-draft-toggle={toggle.drafted ? 'drafted' : 'free'}
+      aria-pressed={toggle.drafted}
+      title={entry.tip}
+      onClick={() => onCommands([draftCommand(world, id)])}
+    >
+      <Icon id="draft" size={18} />
+      <span>{entry.label}</span>
+    </button>
+  );
+}
+
 export function TargetSheet(props: {
   readonly world: WorldState;
   readonly target: TargetRef;
@@ -356,6 +386,7 @@ export function TargetSheet(props: {
           <span className="target-sheet-title">{formatTemplate(KO.templates.colonistName, { n: index + 1 })}</span>
           <span className="target-sheet-state">{stateText}</span>
           {props.followId === id ? <span className="target-sheet-tag">{KO.colonistSheet.following}</span> : null}
+          {draftButton(props.world, id, props.config, props.onCommands)}
           {toggle}
           {close}
         </div>

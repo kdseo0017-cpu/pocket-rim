@@ -923,3 +923,194 @@
   flex: none;
   margin-left: 0;
 }
+
+/* PR-W3-3A [기지 지원] popup (auto-pause while open) and the colonist draft toggle (ORD-38). */
+.support-popup-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--safe-top, 0px) var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.support-popup {
+  width: min(380px, calc(100vw - 2 * (max(var(--safe-left, 0px), var(--safe-right, 0px)) + 16px)));
+  max-height: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 12px 12px;
+  border-radius: 14px;
+  background: rgba(20, 24, 29, 0.96);
+  color: #e8edf2;
+}
+
+.support-popup-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: #5fd3e6;
+}
+
+.support-popup-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e8edf2;
+}
+
+.support-popup-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #e8edf2;
+  cursor: pointer;
+}
+
+.support-battery-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(232, 237, 242, 0.12);
+}
+
+.support-battery-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 7px;
+  background: #4caf50;
+}
+
+.support-battery-reserve {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #f2c94c;
+}
+
+.support-battery-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.support-battery-reserve-label {
+  color: #f2c94c;
+  white-space: nowrap;
+}
+
+.support-pulses {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.support-pulse {
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border: 1px solid rgba(95, 211, 230, 0.6);
+  border-radius: 12px;
+  background: rgba(95, 211, 230, 0.14);
+  color: #e8edf2;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.support-pulse.pulse-strongPulse {
+  border-color: rgba(95, 211, 230, 0.95);
+  background: rgba(95, 211, 230, 0.24);
+}
+
+.support-pulse:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.support-pulse-label {
+  font-weight: 600;
+}
+
+.support-pulse-cost {
+  font-variant-numeric: tabular-nums;
+}
+
+.support-pulse-reason {
+  font-size: 11px;
+  color: #f2c94c;
+}
+
+.support-ammo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-ammo-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.support-ammo-option {
+  min-width: 72px;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(232, 237, 242, 0.12);
+  color: #e8edf2;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.support-ammo-option.active {
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+}
+
+.target-sheet-draft {
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(232, 237, 242, 0.12);
+  color: #e8edf2;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.target-sheet-draft.active {
+  background: rgba(235, 87, 87, 0.25);
+  color: #eb5757;
+}

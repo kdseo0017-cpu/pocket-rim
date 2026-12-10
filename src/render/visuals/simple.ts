@@ -30,6 +30,8 @@ import {
   RESOURCE_GROUP_SIMPLE_COLOURS,
 } from './palette';
 import { zoneFill } from './lens';
+import { formationSlot, juice, smoke, supportAim } from './combat';
+import { enemySimple } from './enemies';
 
 const TAU = Math.PI * 2;
 
@@ -102,13 +104,13 @@ const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
   env.ctx.fill();
 };
 
-// PR-W3-2A placeholder (director 2026-12-08): defence structures reuse the wall / door blocks until the visual pass.
+// PR-W3-3A: the defence structures (MAP-56) have their own flat colours.
 const buildings: Readonly<Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform', TileDrawer>> = {
   wall: block(PALETTE.wallTop),
   door: block(PALETTE.doorTop),
-  sandbag: block(PALETTE.doorTop),
-  barricade: block(PALETTE.wallTop),
-  firingPlatform: block(PALETTE.doorTop),
+  sandbag: block(PALETTE.sandbagSimple),
+  barricade: block(PALETTE.barricadeSimple),
+  firingPlatform: block(PALETTE.platformSimple),
 };
 
 const floor: TileDrawer = (env, x, y) => {
@@ -363,6 +365,10 @@ function lensZoneTile(
   env.ctx.fillRect(p.sx, p.sy, s, s);
 }
 
+/** PR-W3-3A: no raider shadow / blood dots in the strategic overview. */
+const noopEnemy = (_env: DrawEnv, _pos: Vec2): void => {};
+const noopBleed = (_env: DrawEnv, _pos: Vec2): void => {};
+
 export const VISUALS_SIMPLE: VisualRegistry = {
   terrain,
   floor,
@@ -374,19 +380,26 @@ export const VISUALS_SIMPLE: VisualRegistry = {
     object: noopTile,
     building: noopTile,
     colonist: noopColonist,
+    enemy: noopEnemy,
   },
+  bleed: noopBleed,
   objects,
   berryBushRegrowing,
   buildings,
   facility,
   groundItem,
   colonist,
+  enemy: enemySimple,
   roof,
   blueprint,
   designation,
   preview,
   selection,
   path,
+  smoke,
+  formationSlot,
+  supportAim,
+  juice,
   lens: {
     netTile: lensNetTile,
     building: lensBuilding,

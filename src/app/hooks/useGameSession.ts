@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HOST_CONFIG } from '../../data/hostConfig';
+import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { LensId, ZoomPresetId } from '../../data/viewConfig';
 import { createGameRuntime } from '../../host/runtime';
 import type { GameRuntime, HudSnapshot } from '../../host/types';
 import { createWebPorts, requestPersistentStorage } from '../../platform';
+import type { HapticPort } from '../../platform';
 import { centerOn, createCamera, setZoomPreset as applyZoomPreset } from '../../render';
 import type { CameraState, LensOverlay, Viewport } from '../../render';
 import { createSaveSlots } from '../../save';
 import type { SaveSlots } from '../../save';
-import { createStartDraft, createWorld, rerollStartDraft, toggleStartLock } from '../../sim/world';
-import type { SimCommand, StartDraft, Vec2, WorldState } from '../../sim/world/types';
+import { createRaidPresetWorld, createStartDraft, createWorld, rerollStartDraft, toggleStartLock } from '../../sim/world';
+import type { SimCommand, SimConfig, StartDraft, Vec2, WorldState } from '../../sim/world/types';
+import { defenseFocus } from '../../ui/combatHud';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
 import {
   causeChips,
@@ -41,6 +44,8 @@ interface Session {
   readonly runtime: GameRuntime;
   readonly slots: SaveSlots;
   readonly entry: AppEntry;
+  readonly simConfig: SimConfig;
+  readonly haptic: HapticPort;
 }
 
 function hatchCentre(world: WorldState): Vec2 {
@@ -56,6 +61,7 @@ function computePortrait(): boolean {
 export interface GameSession {
   readonly runtime: GameRuntime;
   readonly slots: SaveSlots;
+  readonly haptic: HapticPort;
   readonly hud: HudSnapshot;
   readonly world: WorldState;
   readonly cameraRef: React.RefObject<CameraState | null>;
@@ -105,6 +111,8 @@ export interface GameSession {
   readonly handleNewGame: () => void;
   readonly handleSetupCancel: () => void;
   readonly finishSetup: () => void;
+  /** PR-W3-3A [전투 테스트 바로 시작]: replace the world with the WLD-140 raid preset (camera on the defence line). */
+  readonly startRaidPreset: () => WorldState;
 }
 
 export function useGameSession(): GameSession {
@@ -121,7 +129,9 @@ export function useGameSession(): GameSession {
     const entry = appEntry(window.location.search, Math.random);
     // PR-W3-2A: `?raids=0` (dev / viewport-audit) steps this session with raids off; otherwise SIM_CONFIG itself.
     const simConfig = sessionSimConfig(window.location.search, SIM_CONFIG);
-    const startWorld = createWorld(entry.seed, simConfig);
+    // PR-W3-3A `?preset=raid`: the raid-imminent complete base (a Save v11 world from the pure preset builder).
+    const startWorld =
+      entry.kind === 'raid' ? createRaidPresetWorld(simConfig, RAID_PRESET_CONFIG) : createWorld(entry.seed, simConfig);
     const runtime = createGameRuntime({
       // AI-36: behind the start screen the runtime holds the 0-reroll world (= createWorld(seed)) paused.
       world: entry.kind === 'setup' ? { ...startWorld, paused: true } : startWorld,
@@ -132,9 +142,9 @@ export function useGameSession(): GameSession {
         cancel: (h) => cancelAnimationFrame(h),
       },
     });
-    sessionRef.current = { runtime, slots, entry };
+    sessionRef.current = { runtime, slots, entry, simConfig, haptic: ports.haptic };
   }
-  const { runtime, slots, entry } = sessionRef.current;
+  const { runtime, slots, entry, simConfig, haptic } = sessionRef.current;
 
   useEffect(() => {
     const unsubscribe = runtime.onAutosave((w) => {
@@ -396,6 +406,31 @@ export function useGameSession(): GameSession {
     runtime.dispatch(command);
   };
 
+  /** Camera on the preset's defence line (formation slots), base zoom. */
+  const focusDefense = (next: WorldState): void => {
+    resetCameraForWorld(next);
+    jumpCameraTo(defenseFocus(next));
+  };
+
+  const startRaidPreset = (): WorldState => {
+    const next = createRaidPresetWorld(simConfig, RAID_PRESET_CONFIG);
+    runtime.replaceWorld(next);
+    hubBeforeRef.current = null;
+    setHubOpen(false);
+    setLensOpen(false);
+    resetAlerts();
+    focusDefense(next);
+    setupReturnRef.current = null;
+    setSetup(null);
+    return next;
+  };
+
+  // `?preset=raid`: start on the defence line (GameCanvas created the camera in its own mount effect).
+  useEffect(() => {
+    if (entry.kind === 'raid') focusDefense(runtime.getFrame().currWorld);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     const media = window.matchMedia('(pointer: coarse)');
     const update = (): void => setPortrait(computePortrait());
@@ -410,6 +445,7 @@ export function useGameSession(): GameSession {
   return {
     runtime,
     slots,
+    haptic,
     hud,
     world,
     cameraRef,
@@ -459,5 +495,6 @@ export function useGameSession(): GameSession {
     handleNewGame,
     handleSetupCancel,
     finishSetup,
+    startRaidPreset,
   };
 }

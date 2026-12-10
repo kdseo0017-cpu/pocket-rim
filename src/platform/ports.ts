@@ -23,7 +23,17 @@ export interface AudioPort {
   setMuted(muted: boolean): void;
 }
 
-export type HapticPatternId = 'tap' | 'confirm' | 'reject';
+/** PR-W3-3A adds the combat juice cues (render/juice.ts JuiceHaptic): light / heavy impact, raid end, raid warning. */
+export type HapticPatternId = 'tap' | 'confirm' | 'reject' | 'impactLight' | 'impactHeavy' | 'success' | 'warning';
+export const HAPTIC_PATTERN_IDS: readonly HapticPatternId[] = [
+  'tap',
+  'confirm',
+  'reject',
+  'impactLight',
+  'impactHeavy',
+  'success',
+  'warning',
+];
 
 export interface HapticPort {
   pulse(pattern: HapticPatternId): void;

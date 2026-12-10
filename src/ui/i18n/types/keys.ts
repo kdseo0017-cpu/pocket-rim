@@ -125,3 +125,55 @@ export const START_SETUP_BUTTON_IDS: readonly StartSetupButtonId[] = ['reroll', 
 /** W2-6 AI-37 start-screen texts: title + hint (header line), age template {n} (card head). */
 export type StartSetupTextKey = 'title' | 'hint' | 'age';
 export const START_SETUP_TEXT_KEYS: readonly StartSetupTextKey[] = ['title', 'hint', 'age'];
+
+/**
+ * PR-W3-3A combat HUD buttons. Field buttons are icon only (ARCH-15: label = aria / tooltip head, <= 4 characters);
+ * draft / undraft and the ammo kinds are sheet / popup buttons that show their label.
+ */
+export type CombatButtonId = 'support' | 'aimCancel' | 'raidWarning' | 'raidCombat' | 'draft' | 'undraft' | 'resultClose';
+export const COMBAT_BUTTON_IDS: readonly CombatButtonId[] = [
+  'support',
+  'aimCancel',
+  'raidWarning',
+  'raidCombat',
+  'draft',
+  'undraft',
+  'resultClose',
+];
+
+/**
+ * PR-W3-3A combat texts: popup title / battery line {available} {stored} {capacity} / reserve line {pct} / pulse cost
+ * {cost} / block reasons (cooldown {s}) / ammo row title / aim hint {pulse} / result banners {killed} {injured} {spent}
+ * / the quick raid test start (start screen + developer page).
+ */
+export type CombatTextKey =
+  | 'supportTitle'
+  | 'battery'
+  | 'reserve'
+  | 'pulseCost'
+  | 'coolingDown'
+  | 'insufficientEnergy'
+  | 'ammoTitle'
+  | 'aimHint'
+  | 'resultRepelled'
+  | 'resultRetreated'
+  | 'resultMoppedUp'
+  | 'resultWiped'
+  | 'quickStart'
+  | 'quickStartTip';
+export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
+  'supportTitle',
+  'battery',
+  'reserve',
+  'pulseCost',
+  'coolingDown',
+  'insufficientEnergy',
+  'ammoTitle',
+  'aimHint',
+  'resultRepelled',
+  'resultRetreated',
+  'resultMoppedUp',
+  'resultWiped',
+  'quickStart',
+  'quickStartTip',
+];

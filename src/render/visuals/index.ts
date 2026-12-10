@@ -12,6 +12,8 @@ import { VISUALS_SIMPLE } from './simple';
 import { blueprint, buildings, facility, roof, shadowBuilding, wire } from './structures';
 import { floor, indoorRoom, terrain } from './terrain';
 import { colonist, path, selection, shadowColonist } from './units';
+import { bleed, formationSlot, juice, smoke, supportAim } from './combat';
+import { enemy, shadowEnemy } from './enemies';
 
 export const VISUALS: VisualRegistry = {
   terrain,
@@ -24,19 +26,26 @@ export const VISUALS: VisualRegistry = {
     object: shadowObject,
     building: shadowBuilding,
     colonist: shadowColonist,
+    enemy: shadowEnemy,
   },
+  bleed,
   objects,
   berryBushRegrowing,
   buildings,
   facility,
   groundItem,
   colonist,
+  enemy,
   roof,
   blueprint,
   designation,
   preview,
   selection,
   path,
+  smoke,
+  formationSlot,
+  supportAim,
+  juice,
   lens,
 };
 

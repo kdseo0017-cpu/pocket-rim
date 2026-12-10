@@ -1,4 +1,5 @@
 /** New-game seed helpers (app layer; the random source is injected). */
+import { RAID_PRESET_CONFIG } from '../data/raidPresetConfig';
 import type { SimConfig } from '../sim/world/types';
 import type { AppEntry } from './types';
 
@@ -30,8 +31,17 @@ export function setupFromQuery(search: string): boolean {
   return new URLSearchParams(search).get('setup') === '1';
 }
 
-/** AI-36: resolve the start-screen entry (setup vs field) from the URL query. */
+/** PR-W3-3A: the `preset` query parameter equals exactly `'raid'` -> true (playtest entry; players never set it). */
+export function raidPresetFromQuery(search: string): boolean {
+  return new URLSearchParams(search).get('preset') === 'raid';
+}
+
+/**
+ * AI-36: resolve the start-screen entry (setup vs field) from the URL query. PR-W3-3A: `preset=raid` wins over every
+ * other parameter and opens the raid preset (random is not called).
+ */
 export function appEntry(search: string, random: () => number): AppEntry {
+  if (raidPresetFromQuery(search)) return { kind: 'raid', seed: RAID_PRESET_CONFIG.seed };
   const seed = seedFromQuery(search);
   if (seed === null) return { kind: 'setup', seed: randomSeed(random) };
   return setupFromQuery(search) ? { kind: 'setup', seed } : { kind: 'field', seed };

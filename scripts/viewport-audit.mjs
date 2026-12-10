@@ -74,6 +74,15 @@
  *     `Day 1 · 06:00`, unpaused, 1x, hatch on screen; [새 게임] -> [닫기] restores the pre-hub pause / speed (paused 3x)
  *     with the same clock and the hub closed, ESC restores running 1x without the world running behind the overlay,
  *     right click cancels too, [새 게임] on day 2 -> [해치 개방] = day 1 06:00 unpaused 1x
+ *   - PR-W3-3A minimal combat HUD (UX-04 / UX-06 / UX-08 / UX-12 / UX-14, P1b-01~03 subset) on its own entry
+ *     `?preset=raid` (WLD-140 raid-imminent base; the `?seed=1&raids=0` path above is unchanged): states `raid-warning`
+ *     (raid banner + urgent [전투준비] + [기지 지원]), `raid-support` ([기지 지원] popup, a sheet), `raid-aim` (pulse picked:
+ *     aim hint alert + [취소]), `raid-sheet` (colonist sheet with [징집]), `raid-combat` (mustered, raiders on the map,
+ *     reached at 12×) and `raid-result` (one-line result banner, an alert) are measured like every other state — the
+ *     banner / controls are field HUD inside the 20% budget with the hero label as the only lettered button;
+ *     interactions: `?seed=1&raids=0` shows no combat HUD, the preset opens in warning with the urgent hero,
+ *     [기지 지원] pauses and ESC closes it and resumes, a picked pulse aims and ESC cancels, the hero musters /
+ *     dismisses, the raid start drops 12× to 1× (UX-06), and the start screen [전투 테스트 바로 시작] enters the preset
  * Prints one JSON report; exit code 1 when any check fails.
  */
 import { chromium } from 'playwright';
@@ -94,6 +103,15 @@ const APP_URL = (() => {
 const SETUP_URL = (() => {
   const url = new URL(APP_URL);
   url.searchParams.set('setup', '1');
+  return url.toString();
+})();
+/**
+ * PR-W3-3A WLD-140: the raid playtest preset (`?preset=raid`, seed-1 canyon map, raid 40 s out). Its own entry: the
+ * `?seed=1&raids=0` APP_URL audit path above is unchanged.
+ */
+const RAID_URL = (() => {
+  const url = new URL(BASE);
+  url.searchParams.set('preset', 'raid');
   return url.toString();
 })();
 const SHOTS = process.argv[3] ?? null;
@@ -1396,6 +1414,166 @@ async function rotateChecks(browser) {
 }
 
 // ---------------------------------------------------------------------------
+// PR-W3-3A minimal combat HUD (UX-04 / UX-06 / UX-08 / UX-12 / UX-14, P1b-01~03 subset) on `?preset=raid`
+// ---------------------------------------------------------------------------
+
+const RAID = {
+  banner: '[data-raid-banner]',
+  combatBanner: '[data-raid-banner="combat"]',
+  bannerButton: '[data-raid-banner] .raid-banner-button',
+  controls: '[data-combat-controls]',
+  hero: '[data-hud-label="hero"]',
+  support: '[data-combat-controls] .hud-support',
+  aimCancel: '[data-combat-controls] .hud-aim-cancel',
+  popup: '[data-sheet="support"]',
+  popupClose: '[data-sheet="support"] .support-popup-close',
+  pulse: (kind) => `[data-sheet="support"] [data-support-pulse="${kind}"]`,
+  ammo: (kind) => `[data-sheet="support"] [data-support-ammo="${kind}"]`,
+  aimHint: '[data-aim-hint]',
+  result: '[data-raid-result]',
+  draft: '[data-sheet="target"] [data-draft-toggle]',
+  quickSetup: '[data-hud="setup"] [data-setup-action="quickRaid"]',
+};
+/** Real-time budget for the raid to arrive / end while the audit keeps the speed at 12× (preset: arrival 40 s at 1×). */
+const RAID_WAIT_MS = 30000;
+
+/** Keeps the top gear (UX-06 drops to 1× on the raid warning and the raid start) until `done()` or the time budget. */
+async function fastUntil(page, done) {
+  const until = Date.now() + RAID_WAIT_MS;
+  while (Date.now() < until) {
+    if (await done()) return true;
+    // A colonist death pauses at 1× (WLD-119); the audit resumes so the raid can play out.
+    if (await pressed(page, SEL.pause)) await page.locator(SEL.pause).click();
+    const speed = (await label(page, SEL.speed)) ?? '';
+    if (!speed.startsWith('현재 12×')) await page.locator(SEL.speed).click();
+    await page.waitForTimeout(150);
+  }
+  return done();
+}
+
+/**
+ * PR-W3-3A measured states on a fresh `?preset=raid` page: `raid-warning` (banner + urgent [전투준비] + [기지 지원]),
+ * `raid-support` (popup), `raid-aim` (pulse picked: aim hint + [취소]), `raid-sheet` (colonist sheet with [징집]),
+ * `raid-combat` (mustered, raiders on the map) and `raid-result` (one-line result banner). The banner / controls are
+ * field HUD (20% budget, no letters but the hero label); the popup is a sheet; the aim hint / result banner are alerts.
+ */
+async function raidStates(browser, vp, insets, scale) {
+  const { context, page } = await newPage(browser, vp, { insets, scale, url: RAID_URL });
+  const tag = insets === null ? 'plain' : 'notch';
+  const zero = { top: 0, right: 0, bottom: 0, left: 0 };
+  const states = [];
+  const snap = async (name, present) => {
+    if (scale === 1) {
+      const m = await page.evaluate(measure, {
+        insets: insets ?? zero,
+        heroLabels: HERO_LABELS,
+        statusDayClock: STATUS_DAY_CLOCK,
+        topBandMax: TOP_BAND_MAX,
+        minTarget: MIN_TARGET,
+        rosterMinWidth: ROSTER_MIN_WIDTH,
+      });
+      states.push({ state: name, insets: tag, field: true, alertPresent: present, ...m });
+    }
+    if (SHOTS && scale === 2) await page.screenshot({ path: `${SHOTS}/${vp.width}x${vp.height}-${tag}-${name}.png` });
+  };
+  await page.waitForSelector(RAID.banner);
+  await snap('raid-warning', (await count(page, '[data-raid-banner="warning"]')) === 1 && (await count(page, RAID.support)) === 1);
+  await page.locator(RAID.support).click();
+  await page.waitForTimeout(250);
+  await snap('raid-support', (await count(page, RAID.popup)) === 1);
+  await page.locator(RAID.pulse('strongPulse')).click();
+  await page.waitForTimeout(250);
+  await snap('raid-aim', (await count(page, RAID.aimHint)) === 1 && (await count(page, RAID.aimCancel)) === 1);
+  await page.locator(RAID.aimCancel).click();
+  await page.locator(SEL.portraits).first().click();
+  await page.waitForTimeout(250);
+  await snap('raid-sheet', (await count(page, RAID.draft)) === 1);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.locator(RAID.hero).click();
+  const combat = await fastUntil(page, async () => (await count(page, RAID.combatBanner)) === 1);
+  await page.waitForTimeout(300);
+  await snap('raid-combat', combat);
+  const ended = await fastUntil(page, async () => (await count(page, RAID.result)) === 1);
+  await snap('raid-result', ended);
+  await context.close();
+  return states;
+}
+
+/**
+ * PR-W3-3A interaction checks (plain insets): `?seed=1&raids=0` shows no combat HUD (unchanged audit path); the preset
+ * opens in warning with the urgent hero; [기지 지원] pauses and ESC restores; a picked pulse aims, ESC cancels; the hero
+ * musters / dismisses; the raid start drops 12× to 1× (UX-06); the start screen [전투 테스트 바로 시작] enters the preset.
+ */
+async function raidChecks(browser, vp) {
+  const out = {};
+  let { context, page } = await newPage(browser, vp);
+  out.peace = { banner: await count(page, RAID.banner), controls: await count(page, RAID.controls) };
+  out.peace.pass = out.peace.banner === 0 && out.peace.controls === 0;
+  await context.close();
+
+  ({ context, page } = await newPage(browser, vp, { url: RAID_URL }));
+  await page.waitForSelector(RAID.banner);
+  const heroClass = (await page.locator(RAID.hero).getAttribute('class')) ?? '';
+  out.entry = {
+    phase: await page.locator(RAID.banner).getAttribute('data-raid-banner'),
+    hero: (await page.locator(RAID.hero).innerText()).trim(),
+    urgent: heroClass.includes('urgent'),
+    support: await count(page, RAID.support),
+  };
+  out.entry.pass = out.entry.phase === 'warning' && out.entry.hero === '전투준비' && out.entry.urgent && out.entry.support === 1;
+
+  await page.locator(RAID.support).click();
+  await page.waitForTimeout(200);
+  const pausedOpen = await pressed(page, SEL.pause);
+  const pulses = await page.locator('[data-sheet="support"] [data-support-pulse]').count();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  out.supportPause = { pausedOpen, pulses, popupAfterEsc: await count(page, RAID.popup), pausedAfter: await pressed(page, SEL.pause) };
+  out.supportPause.pass = pausedOpen && pulses === 2 && out.supportPause.popupAfterEsc === 0 && !out.supportPause.pausedAfter;
+
+  await page.locator(RAID.support).click();
+  await page.locator(RAID.pulse('weakPulse')).click();
+  await page.waitForTimeout(150);
+  const hint = await count(page, RAID.aimHint);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  out.aimCancel = { hint, hintAfterEsc: await count(page, RAID.aimHint), paused: await pressed(page, SEL.pause) };
+  out.aimCancel.pass = hint === 1 && out.aimCancel.hintAfterEsc === 0 && !out.aimCancel.paused;
+
+  await page.locator(RAID.hero).click();
+  await page.waitForTimeout(250);
+  const mustered = (await page.locator(RAID.hero).innerText()).trim();
+  await page.locator(RAID.hero).click();
+  await page.waitForTimeout(250);
+  const dismissed = (await page.locator(RAID.hero).innerText()).trim();
+  await page.locator(RAID.hero).click();
+  out.hero = { mustered, dismissed };
+  out.hero.pass = mustered === '소집해제' && dismissed === '전투준비';
+
+  const combat = await fastUntil(page, async () => (await count(page, RAID.combatBanner)) === 1);
+  await page.waitForTimeout(200);
+  out.raidStartSpeed = { combat, speed: await label(page, SEL.speed) };
+  out.raidStartSpeed.pass = combat && (out.raidStartSpeed.speed ?? '').startsWith('현재 1×');
+  await context.close();
+
+  // Raids on here (`?seed=1&setup=1` without `raids=0`): the preset's raid must run after the quick start.
+  const raidsOnSetup = new URL(BASE);
+  raidsOnSetup.searchParams.set('seed', '1');
+  raidsOnSetup.searchParams.set('setup', '1');
+  ({ context, page } = await newPage(browser, vp, { url: raidsOnSetup.toString(), waitHud: false }));
+  await waitSetup(page);
+  await page.locator(RAID.quickSetup).click();
+  await page.waitForSelector(RAID.banner, { timeout: 5000 }).catch(() => null);
+  out.quickStart = { setup: await count(page, SETUP.root), banner: await count(page, RAID.banner) };
+  out.quickStart.pass = out.quickStart.setup === 0 && out.quickStart.banner === 1;
+  await context.close();
+
+  out.pass = Object.values(out).every((v) => v.pass === true);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // W2-6 start screen [해치 개방] (docs/spec/ai.md AI-36 / AI-37, UX_V1 P1a-07)
 // ---------------------------------------------------------------------------
 
@@ -1696,6 +1874,9 @@ async function setupChecks(browser, vp) {
   await page.keyboard.press('Escape');
   await page.waitForSelector('[data-hud="field"]');
   const escClock = clockMinutes(await dayClock(page));
+  // PR-W3-3A: the restore commands apply on the next frame — read the time controls after it (the clock above is read
+  // at once). Reading them in the same instant raced the frame (reproduced on main: 2 of 6 runs read `paused`).
+  await page.waitForTimeout(150);
   out.newGameEsc = {
     runningBeforeHub,
     speedBeforeHub,
@@ -1776,6 +1957,7 @@ const zoneFlows = [];
 const productionFlows = [];
 const alertFlows = [];
 const setupFlows = [];
+const raidFlows = [];
 let failed = false;
 for (const vp of VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
@@ -1788,7 +1970,11 @@ for (const vp of VIEWPORTS) {
         productionFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...production });
         if (!production.pass) failed = true;
       }
-      for (const s of [...states, ...(await alertStates(browser, vp, insets, scale))]) {
+      for (const s of [
+        ...states,
+        ...(await alertStates(browser, vp, insets, scale)),
+        ...(await raidStates(browser, vp, insets, scale)),
+      ]) {
         s.pass = judge(s);
         if (!s.pass) failed = true;
         report.push(s);
@@ -1806,6 +1992,9 @@ for (const vp of VIEWPORTS) {
   const alerts = await alertChecks(browser, vp);
   if (!alerts.pass) failed = true;
   alertFlows.push({ viewport: `${vp.width}x${vp.height}`, ...alerts });
+  const raid = await raidChecks(browser, vp);
+  if (!raid.pass) failed = true;
+  raidFlows.push({ viewport: `${vp.width}x${vp.height}`, ...raid });
   const setup = await setupChecks(browser, vp);
   if (!setup.pass) failed = true;
   setupFlows.push({ viewport: `${vp.width}x${vp.height}`, ...setup });
@@ -1817,6 +2006,7 @@ console.log(
   JSON.stringify(
     {
       appUrl: APP_URL,
+      raidUrl: RAID_URL,
       minTarget: MIN_TARGET,
       rosterMinWidth: ROSTER_MIN_WIDTH,
       maxRatioPct: MAX_RATIO * 100,
@@ -1829,6 +2019,7 @@ console.log(
       productionFlows,
       alertFlows,
       setupFlows,
+      raidFlows,
       interactions,
       rotate,
     },

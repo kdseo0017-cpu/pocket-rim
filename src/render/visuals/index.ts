@@ -10,13 +10,14 @@ import { designation, preview } from './overlays';
 import { lens } from './lens';
 import { VISUALS_SIMPLE } from './simple';
 import { blueprint, buildings, facility, roof, shadowBuilding, wire } from './structures';
-import { floor, indoorRoom, terrain } from './terrain';
+import { floor, indoorRoom, terrain, terrainOverlay } from './terrain';
 import { colonist, path, selection, shadowColonist } from './units';
 import { bleed, formationSlot, juice, smoke, supportAim } from './combat';
 import { enemy, shadowEnemy } from './enemies';
 
 export const VISUALS: VisualRegistry = {
   terrain,
+  terrainOverlay,
   floor,
   wire,
   indoorRoom,

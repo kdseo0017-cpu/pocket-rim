@@ -106,7 +106,7 @@ function withFormation(world: WorldState, next: WorldState['battleFormation']): 
 }
 
 /** WLD-134 muster candidates: living colonists in colonistIds order. */
-function musterCandidates(world: WorldState, config: SimConfig): MusterCandidate[] {
+export function musterCandidates(world: WorldState, config: SimConfig): MusterCandidate[] {
   const candidates: MusterCandidate[] = [];
   for (const id of world.colonistIds) {
     const health = world.healthById[id];
@@ -124,7 +124,7 @@ function musterCandidates(world: WorldState, config: SimConfig): MusterCandidate
   return candidates;
 }
 
-function hasCombatLocker(world: WorldState, config: SimConfig): boolean {
+export function hasCombatLocker(world: WorldState, config: SimConfig): boolean {
   return Object.values(world.map.buildingsById).some((b) => config.combatWorld.lockerKinds.includes(b.kind));
 }
 

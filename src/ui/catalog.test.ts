@@ -639,4 +639,39 @@ describe('PR-W3-3A combat catalog (UX-08 hero / UX-12 / ARCH-17): complete, shor
   it('every combat icon exists', () => {
     for (const id of COMBAT_ICON_IDS) expect(ICONS[id].paths.length, id).toBeGreaterThan(0);
   });
+
+  it('PR-W3-3B sheet / confirm / tooltip / result card templates keep their placeholders; the director wording', () => {
+    const t = KO.combat.texts;
+    const has: readonly [string, readonly string[]][] = [
+      [t.musterEta, ['{s}']],
+      [t.musterWaveWarning, ['{n}', '{s}']],
+      [t.musterWaveCombat, ['{n}']],
+      [t.ammoStock, ['{n}']],
+      [t.tipMusterStandard, ['{swap}', '{s}']],
+      [t.tipMusterEmergency, ['{s}']],
+      [t.tipPulse, ['{cost}', '{r}', '{cd}']],
+      [t.tipDisrupt, ['{d}', '{pct}']],
+      [t.tipAmmo, ['{mult}', '{pen}']],
+      [t.tipAmmoStock, ['{n}']],
+      [t.resultLootItem, ['{item}', '{n}']],
+    ];
+    for (const [text, keys] of has) for (const key of keys) expect(text, text).toContain(key);
+    expect(t.dismissConfirm).toBe('정말 소집을 해제할까요?');
+    expect(t.musterStandard).toBe('환복 후 배치');
+    expect(t.musterEmergency).toBe('비상 즉시 배치');
+    expect(t.tipMore).toBe('자세히');
+    expect([KO.combat.ammo.standard.label, KO.combat.ammo.armorPiercing.label, KO.combat.ammo.emp.label]).toEqual([
+      '표준탄',
+      '철갑탄',
+      'EMP탄',
+    ]);
+    // Layer 1 is natural language: no digits in the one-line tips of the tooltip owners.
+    for (const tip of [
+      KO.combat.hero.muster.tip,
+      ...Object.values(KO.combat.pulses).map((e) => e.tip),
+      ...Object.values(KO.combat.ammo).map((e) => e.tip),
+    ]) {
+      expect(tip, tip).not.toMatch(/[0-9]/);
+    }
+  });
 });

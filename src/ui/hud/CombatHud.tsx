@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Vec2 } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { formatTemplate } from '../hudModel';
@@ -7,6 +7,7 @@ import type { CombatControlsModel, RaidBannerModel, RaidResultModel } from '../t
 import type { BaseSupportKind } from '../../sim/combat/types';
 import { HudButton } from './HudButton';
 import { Tooltip } from './Tooltip';
+import { TwoLayerTip, useStickyTip } from './TwoLayerTip';
 import { useLongPress } from './useLongPress';
 
 /**
@@ -77,37 +78,46 @@ export function RaidBanner(props: {
   );
 }
 
-/** UX-08 hero label button (the one field text exception: 전투준비 / 소집해제). */
+/**
+ * UX-08 hero label button (the one field text exception: 전투준비 / 소집해제). PR-W3-3B: long press on 전투준비 =
+ * two-layer tooltip (one line + [자세히] with the gear swap / deploy estimates, computed when it opens).
+ */
 function HeroButton(props: {
   readonly action: 'muster' | 'dismiss';
   readonly urgent: boolean;
   readonly onPress: () => void;
+  readonly tipLines: () => readonly string[];
   readonly longPressMs: number;
 }): React.JSX.Element {
-  const [showTip, setShowTip] = useState(false);
-  const { consumeLongPress, ...press } = useLongPress(
-    props.longPressMs,
-    () => setShowTip(true),
-    () => setShowTip(false),
-  );
+  const sticky = useStickyTip(props.longPressMs);
   const entry = KO.combat.hero[props.action];
+  const { tipLines } = props;
+  const details = useMemo(() => (sticky.open ? tipLines() : []), [sticky.open, tipLines]);
   return (
-    <button
-      type="button"
-      data-hud-button="true"
-      data-hud-label="hero"
-      data-hero={props.action}
-      aria-label={entry.tip}
-      className={`hud-hero hero-${props.action}${props.urgent ? ' urgent' : ''}`}
-      onClick={() => {
-        if (consumeLongPress()) return;
-        props.onPress();
-      }}
-      {...press}
-    >
-      {entry.label}
-      {showTip ? <Tooltip text={entry.tip} anchor="top" /> : null}
-    </button>
+    <span className="hero-wrap" ref={sticky.wrapperRef}>
+      <button
+        type="button"
+        data-hud-button="true"
+        data-hud-label="hero"
+        data-hero={props.action}
+        aria-label={entry.tip}
+        className={`hud-hero hero-${props.action}${props.urgent ? ' urgent' : ''}`}
+        onClick={() => {
+          if (sticky.consumeLongPress()) return;
+          props.onPress();
+        }}
+        {...sticky.press}
+      >
+        {entry.label}
+      </button>
+      {sticky.open ? (
+        props.action === 'muster' ? (
+          <TwoLayerTip line={entry.tip} details={details} anchor="top-end" />
+        ) : (
+          <Tooltip text={entry.tip} anchor="top-end" />
+        )
+      ) : null}
+    </span>
   );
 }
 
@@ -121,6 +131,8 @@ export function CombatControls(props: {
   readonly onSupport: () => void;
   readonly onAimCancel: () => void;
   readonly onHero: (action: 'muster' | 'dismiss') => void;
+  /** PR-W3-3B layer-2 lines of the 전투준비 tooltip (called only when it opens). */
+  readonly heroTipLines: () => readonly string[];
   readonly longPressMs: number;
 }): React.JSX.Element | null {
   const { model } = props;
@@ -162,6 +174,7 @@ export function CombatControls(props: {
             onPress={() => {
               if (model.hero !== null) props.onHero(model.hero);
             }}
+            tipLines={props.heroTipLines}
             longPressMs={props.longPressMs}
           />
         </div>
@@ -182,45 +195,90 @@ export function SupportAimHint(props: { readonly kind: BaseSupportKind | null })
 }
 
 const RESULT_TEXT = {
-  repelled: 'resultRepelled',
-  retreated: 'resultRetreated',
-  moppedUp: 'resultMoppedUp',
-  wiped: 'resultWiped',
+  repelled: { line: 'resultRepelled', title: 'resultTitleRepelled' },
+  retreated: { line: 'resultRetreated', title: 'resultTitleRetreated' },
+  moppedUp: { line: 'resultMoppedUp', title: 'resultTitleMoppedUp' },
+  wiped: { line: 'resultWiped', title: 'resultTitleWiped' },
 } as const;
 
-/** One-line raid result banner (raidEnded / ally wipe); any tap closes it. */
-export function RaidResultBanner(props: {
+/**
+ * PR-W3-3B UX-14 battle result card (raidEnded / ally wipe; an alert overlay, the game keeps running): outcome title,
+ * kills, allies hit, 🔋 spent, the loot summary (WLD-131 drops of the killed raiders) and [확인] — the only way to
+ * close it, so a stray map tap does not skip the summary.
+ */
+export function RaidResultCard(props: {
   readonly model: RaidResultModel | null;
-  /** A death banner is up: sit one row below it. */
+  /** A death banner is up: sit below it. */
   readonly stacked?: boolean;
   readonly onClose: () => void;
-  readonly longPressMs: number;
 }): React.JSX.Element | null {
   const model = props.model;
   if (model === null) return null;
-  const text = formatTemplate(KO.combat.texts[RESULT_TEXT[model.kind]], {
+  const texts = KO.combat.texts;
+  const keys = RESULT_TEXT[model.kind];
+  const summary = formatTemplate(texts[keys.line], {
     killed: model.killed,
     injured: model.injured,
     spent: Math.round(model.energySpent),
   });
+  const loot =
+    model.loot.length === 0
+      ? texts.resultLootNone
+      : model.loot
+          .map((entry) => formatTemplate(texts.resultLootItem, { item: KO.resources[entry.resource].label, n: entry.amount }))
+          .join(' · ');
+  const rows: readonly { readonly key: string; readonly label: string; readonly value: string }[] = [
+    { key: 'kills', label: texts.resultKills, value: String(model.killed) },
+    { key: 'injured', label: texts.resultInjured, value: String(model.injured) },
+    { key: 'energy', label: texts.resultEnergy, value: String(Math.round(model.energySpent)) },
+    { key: 'loot', label: texts.resultLoot, value: loot },
+  ];
   return (
     <div
       data-hud="alert"
       data-raid-result={model.kind}
-      role="alert"
-      className={`raid-result-banner result-${model.kind}${props.stacked === true ? ' stacked' : ''}`}
-      onClick={props.onClose}
+      role="alertdialog"
+      aria-label={summary}
+      className={`raid-result-card result-${model.kind}${props.stacked === true ? ' stacked' : ''}`}
     >
-      <Icon id={model.kind === 'wiped' ? 'death' : 'commander'} size={22} />
-      <span data-raid-result-text>{text}</span>
-      <HudButton
-        icon="confirm"
-        tip={KO.combat.buttons.resultClose.tip}
-        onPress={props.onClose}
-        tone="confirm"
-        tooltipSide="bottom"
-        longPressMs={props.longPressMs}
-      />
+      <div className="raid-result-title">
+        <Icon id={model.kind === 'wiped' ? 'death' : 'commander'} size={22} />
+        <span data-raid-result-title>{texts[keys.title]}</span>
+      </div>
+      <dl className="raid-result-rows">
+        {rows.map((row) => (
+          <div key={row.key} className="raid-result-row" data-raid-result-row={row.key}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" className="raid-result-confirm" data-raid-result-confirm="true" onClick={props.onClose}>
+        {texts.resultConfirm}
+      </button>
+    </div>
+  );
+}
+
+/** PR-W3-3B UX-08 [소집해제] confirm bubble (an alert overlay above the bottom-right group). */
+export function DismissConfirm(props: {
+  readonly open: boolean;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
+}): React.JSX.Element | null {
+  if (!props.open) return null;
+  const texts = KO.combat.texts;
+  return (
+    <div data-hud="alert" data-dismiss-confirm="true" role="alertdialog" aria-label={texts.dismissConfirm} className="dismiss-confirm">
+      <span className="dismiss-confirm-text">{texts.dismissConfirm}</span>
+      <div className="dismiss-confirm-actions">
+        <button type="button" className="dismiss-confirm-no" data-dismiss-action="cancel" onClick={props.onCancel}>
+          {texts.dismissNo}
+        </button>
+        <button type="button" className="dismiss-confirm-yes" data-dismiss-action="confirm" onClick={props.onConfirm}>
+          {texts.dismissYes}
+        </button>
+      </div>
     </div>
   );
 }

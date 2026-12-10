@@ -1,4 +1,5 @@
 import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
+import type { ResourceId } from '../../sim/map/types';
 import type { ColonistId, Vec2 } from '../../sim/world/types';
 
 // ---------------------------------------------------------------------------
@@ -78,10 +79,89 @@ export interface SupportPopupModel {
   /** getSupportAvailableEnergy (stored above the reserve). */
   readonly available: number;
   readonly pulses: readonly SupportPulseOption[];
-  /** CMB-25 shared colonist ammo kind and the toggle cycle (AMMO_KIND_IDS order). */
+  /** CMB-25 shared colonist ammo kind and its options (AMMO_KIND_IDS order, PR-W3-3B with the CMB-27 stock). */
   readonly ammo: AmmoKindId;
-  readonly ammoOptions: readonly AmmoKindId[];
+  readonly ammoOptions: readonly AmmoOptionModel[];
 }
+
+/** PR-W3-3B one shared-ammo choice (support popup and the muster sheet). */
+export interface AmmoOptionModel {
+  readonly kind: AmmoKindId;
+  /** Rounds in the shared stock (readAmmoStock) for a stocked kind (CMB-27); null = unlimited. */
+  readonly stock: number | null;
+  /** Selectable: unlimited, or at least 1 round in stock (setAmmoKind rejects `ammoOutOfStock` otherwise). */
+  readonly enabled: boolean;
+}
+
+/** UX-08 / PR-W3-3B [전투 준비 시트] deploy choices: change at the combat locker first (ORD-36) or skip it (ORD-37). */
+export type MusterMode = 'standard' | 'emergency';
+export const MUSTER_MODES: readonly MusterMode[] = ['standard', 'emergency'];
+
+export interface MusterOptionModel {
+  readonly mode: MusterMode;
+  /**
+   * Whole real seconds at 1× until the slowest deployed colonist stands on its slot (estimateMusterTicks, ceil);
+   * null = no estimate (nobody would deploy / reach a slot).
+   */
+  readonly seconds: number | null;
+}
+
+/** UX-08 wave summary on top of the sheet during a warning / combat. */
+export interface MusterWaveModel {
+  readonly enemies: number;
+  /** The wave has a commander (warning: in the planned kinds; combat: still on the map). */
+  readonly commander: boolean;
+  /** Warning: seconds to the arrival; combat: null. */
+  readonly secondsLeft: number | null;
+}
+
+/**
+ * UX-08 / PR-W3-3B [전투 준비 시트] (opened by the [전투준비] hero; the app pauses while it is open): the wave summary,
+ * the two deploy choices with their estimates, and the shared ammo choice with the stock.
+ */
+export interface MusterSheetModel {
+  /** null in peace. */
+  readonly wave: MusterWaveModel | null;
+  readonly options: readonly MusterOptionModel[];
+  readonly ammo: AmmoKindId;
+  readonly ammoOptions: readonly AmmoOptionModel[];
+}
+
+/** PR-W3-3B layer-2 numbers of the popup / sheet choices (cheap; the muster estimate is computed on demand). */
+export interface CombatTipsModel {
+  readonly pulses: Readonly<Record<BaseSupportKind, CombatTipDetail>>;
+  readonly ammo: Readonly<Record<AmmoKindId, CombatTipDetail>>;
+}
+
+/**
+ * PR-W3-3B two-layer tooltip detail numbers (layer 2 `[자세히]`; layer 1 = the catalog tip line). All from config:
+ * - muster: gear swap seconds (combatWorld.gearSwapTicks), standard / emergency estimates (null = none)
+ * - pulse: 🔋 cost, radius tiles, cooldown seconds, disruption seconds and accuracy penalty % (CMB-51 / 52)
+ * - ammo: damage ×, penetration bonus %, on-hit disruption seconds (0 = none), stock (null = unlimited)
+ */
+export type CombatTipDetail =
+  | {
+      readonly kind: 'muster';
+      readonly swapSeconds: number;
+      readonly standardSeconds: number | null;
+      readonly emergencySeconds: number | null;
+    }
+  | {
+      readonly kind: 'pulse';
+      readonly cost: number;
+      readonly radius: number;
+      readonly cooldownSeconds: number;
+      readonly disruptSeconds: number;
+      readonly accuracyPenaltyPct: number;
+    }
+  | {
+      readonly kind: 'ammo';
+      readonly damageMultiplier: number;
+      readonly penetrationPct: number;
+      readonly disruptSeconds: number;
+      readonly accuracyPenaltyPct: number;
+      readonly stock: number | null;
+    };
 
 /** Base-support aim mode: the pulse picked in the popup, waiting for one map tap. */
 export interface SupportAimState {
@@ -99,19 +179,23 @@ export interface RaidTally {
   readonly injuredIds: readonly ColonistId[];
   /** Σ baseSupportUsed.spent since the raid started. */
   readonly energySpent: number;
+  /** PR-W3-3B Σ WLD-131 loot (combatWorld.loot[kind]) of this raid's enemyKilled events — what dropLoot left. */
+  readonly loot: Readonly<Partial<Record<ResourceId, number>>>;
 }
 
 /** The raid outcome (RaidOutcome) or an ally wipe (every colonist incapacitated / dead while the raid runs). */
 export type RaidResultKind = 'repelled' | 'retreated' | 'moppedUp' | 'wiped';
 export const RAID_RESULT_KINDS: readonly RaidResultKind[] = ['repelled', 'retreated', 'moppedUp', 'wiped'];
 
-/** One-line result banner (tap closes). */
+/** PR-W3-3B UX-14 result card ([확인] closes): outcome, kills, allies hit, 🔋 spent, loot summary. */
 export interface RaidResultModel {
   readonly raidId: number;
   readonly kind: RaidResultKind;
   readonly killed: number;
   readonly injured: number;
   readonly energySpent: number;
+  /** Loot of the tally, resource kinds in RESOURCE order with an amount > 0. */
+  readonly loot: readonly { readonly resource: ResourceId; readonly amount: number }[];
 }
 
 /** reduceRaidTally output: the next tally (null between raids) and a result banner when a raid closed. */

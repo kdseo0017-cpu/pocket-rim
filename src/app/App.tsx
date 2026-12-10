@@ -7,7 +7,7 @@ import { KO } from '../ui/i18n/ko';
 import { causeChipTap } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
-import { CombatControls, RaidBanner, RaidResultBanner, SupportAimHint } from '../ui/hud/CombatHud';
+import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
 import { DeathBanner } from '../ui/hud/DeathBanner';
 import { ModeButtons } from '../ui/hud/ModeButtons';
 import { ResourceBar } from '../ui/hud/ResourceBar';
@@ -22,10 +22,12 @@ import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
 import { SettingsPanel } from '../ui/hub/SettingsPanel';
 import { FacilitySheet } from '../ui/sheets/FacilitySheet';
+import { MusterSheet } from '../ui/sheets/MusterSheet';
 import { SupportPopup } from '../ui/sheets/SupportPopup';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
 import { StartSetup } from '../ui/setup/StartSetup';
 import type { CauseChipModel } from '../ui/types/alerts';
+import type { MusterMode } from '../ui/types/combat';
 import { GameCanvas } from './GameCanvas';
 import { combatSecondaryTap, useCombatHud } from './hooks/useCombatHud';
 import { useGameSession } from './hooks/useGameSession';
@@ -78,10 +80,10 @@ export function App(): React.JSX.Element {
     if (session.jumpCameraTo(at)) sel.setFollowId(null);
   };
 
-  const handleHero = (action: 'muster' | 'dismiss'): void => {
-    if (action === 'muster' && sel.mode !== 'select') sel.handleMode(sel.mode);
-    const focus = combat.handleHero(action);
-    if (focus !== null) jumpTo(focus);
+  /** UX-08 [전투 준비 시트] choice: leave a build / command mode, muster, camera to the defence line. */
+  const handleMusterPick = (mode: MusterMode): void => {
+    if (sel.mode !== 'select') sel.handleMode(sel.mode);
+    jumpTo(combat.handleMuster(mode));
   };
 
   /** PR-W3-3A [전투 테스트 바로 시작] (start screen / developer page). */
@@ -222,7 +224,8 @@ export function App(): React.JSX.Element {
             aiming={combat.aim !== null}
             onSupport={combat.handleOpenSupport}
             onAimCancel={combat.handleAimCancel}
-            onHero={handleHero}
+            onHero={combat.handleHero}
+            heroTipLines={combat.heroTipLines}
             longPressMs={VIEW_CONFIG.longPressMs}
           />
           <ToolTray
@@ -246,19 +249,35 @@ export function App(): React.JSX.Element {
             onConfirm={session.handleBannerConfirm}
             longPressMs={VIEW_CONFIG.longPressMs}
           />
-          <RaidResultBanner
+          <RaidResultCard
             model={combat.result}
             stacked={session.deathBannerModel !== null}
             onClose={combat.handleResultClose}
-            longPressMs={VIEW_CONFIG.longPressMs}
+          />
+          <DismissConfirm
+            open={combat.dismissConfirm}
+            onConfirm={combat.handleDismissConfirm}
+            onCancel={combat.handleDismissCancel}
           />
           <SupportAimHint kind={combat.aim?.kind ?? null} />
-          {combat.supportOpen && combat.support !== null ? (
+          {combat.supportOpen && combat.support !== null && combat.tips !== null ? (
             <SupportPopup
               model={combat.support}
               onPulse={combat.handlePickPulse}
               onAmmo={combat.handleAmmo}
               onClose={combat.handleCloseSupport}
+              tips={combat.tips}
+              longPressMs={VIEW_CONFIG.longPressMs}
+            />
+          ) : null}
+          {combat.muster !== null && combat.tips !== null ? (
+            <MusterSheet
+              model={combat.muster}
+              ammoTips={combat.tips.ammo}
+              onMuster={handleMusterPick}
+              onAmmo={combat.handleAmmo}
+              onClose={combat.handleMusterClose}
+              longPressMs={VIEW_CONFIG.longPressMs}
             />
           ) : null}
           {sel.mode === 'build' && sel.facilitySheetOpen ? (

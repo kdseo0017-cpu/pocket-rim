@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JUICE_CONFIG } from '../../data/juiceConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import type { GameRuntime } from '../../host/types';
@@ -13,19 +13,27 @@ import {
   combatControlsModel,
   combatFocus,
   combatPhase,
+  combatTipsModel,
   defenseFocus,
   formationSlotMarks,
   heroCommand,
+  musterCommand,
+  musterSheetModel,
+  musterTipDetail,
   raidBannerModel,
   raidSpeedCommands,
   reduceRaidTally,
   supportCommand,
   supportPopupModel,
 } from '../../ui/combatHud';
+import { combatTipLines } from '../../ui/hud/combatTips';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
 import type {
   CombatControlsModel,
   CombatPhase,
+  CombatTipsModel,
+  MusterMode,
+  MusterSheetModel,
   RaidBannerModel,
   RaidResultModel,
   RaidTally,
@@ -51,7 +59,21 @@ export interface CombatHud {
   readonly result: RaidResultModel | null;
   readonly juiceRef: React.RefObject<JuiceState>;
   readonly overlayRef: React.RefObject<CombatOverlay>;
-  readonly handleHero: (action: 'muster' | 'dismiss') => Vec2 | null;
+  /** UX-08 hero: 전투준비 opens the [전투 준비 시트] (pauses), 소집해제 asks for confirmation (PR-W3-3B). */
+  readonly handleHero: (action: 'muster' | 'dismiss') => void;
+  /** PR-W3-3B [전투 준비 시트] (null when closed). */
+  readonly muster: MusterSheetModel | null;
+  /** Sheet choice: muster, close the sheet, restore the time; returns the defence line to jump the camera to. */
+  readonly handleMuster: (mode: MusterMode) => Vec2;
+  readonly handleMusterClose: () => void;
+  /** PR-W3-3B [소집해제] confirm bubble shown. */
+  readonly dismissConfirm: boolean;
+  readonly handleDismissConfirm: () => void;
+  readonly handleDismissCancel: () => void;
+  /** PR-W3-3B layer-2 tooltip numbers of the pulses / ammo kinds (while the popup or the sheet is open). */
+  readonly tips: CombatTipsModel | null;
+  /** PR-W3-3B layer-2 lines of the 전투준비 tooltip (computed on demand — the estimate runs pathfinding). */
+  readonly heroTipLines: () => readonly string[];
   readonly handleOpenSupport: () => void;
   readonly handleCloseSupport: () => void;
   readonly handlePickPulse: (kind: BaseSupportKind) => void;
@@ -80,6 +102,8 @@ export function useCombatHud(args: {
 }): CombatHud {
   const { runtime, world, haptic, audio } = args;
   const [supportOpen, setSupportOpen] = useState(false);
+  const [musterOpen, setMusterOpen] = useState(false);
+  const [dismissAsked, setDismissAsked] = useState(false);
   const [aim, setAim] = useState<SupportAimState | null>(null);
   const [result, setResult] = useState<RaidResultModel | null>(null);
   const juiceRef = useRef<JuiceState>(createJuiceState());
@@ -95,6 +119,17 @@ export function useCombatHud(args: {
   const support = useMemo(
     () => (supportOpen || aim !== null ? supportPopupModel(world, SIM_CONFIG) : null),
     [world, supportOpen, aim],
+  );
+
+  // A sheet / bubble whose hero state is gone (mustered elsewhere, auto-dismissed at the raid end) is not shown.
+  const musterShown = musterOpen && controls.hero === 'muster';
+  const dismissConfirm = dismissAsked && controls.hero === 'dismiss';
+  const muster = useMemo(() => (musterShown ? musterSheetModel(world, SIM_CONFIG) : null), [world, musterShown]);
+  const tipsNeeded = supportOpen || musterShown;
+  const tips = useMemo(() => (tipsNeeded ? combatTipsModel(world, SIM_CONFIG) : null), [world, tipsNeeded]);
+  const heroTipLines = useCallback(
+    () => combatTipLines(musterTipDetail(runtime.getFrame().currWorld, SIM_CONFIG)),
+    [runtime],
   );
 
   const aimOption = aim === null ? null : (support?.pulses.find((p) => p.kind === aim.kind) ?? null);
@@ -123,7 +158,7 @@ export function useCombatHud(args: {
         for (const cue of reaction.haptics) haptic.pulse(cue);
         for (const cue of audioCuesForEvents(events, frame.currWorld)) audio.play(cue);
 
-        const step = reduceRaidTally(tallyRef.current, events, frame.currWorld);
+        const step = reduceRaidTally(tallyRef.current, events, frame.currWorld, SIM_CONFIG);
         tallyRef.current = step.tally;
         if (step.result !== null) setResult(step.result);
 
@@ -197,10 +232,35 @@ export function useCombatHud(args: {
     restoreTime();
   };
 
-  const handleHero = (action: 'muster' | 'dismiss'): Vec2 | null => {
-    runtime.dispatch(heroCommand(action));
-    if (action !== 'muster') return null;
+  const handleHero = (action: 'muster' | 'dismiss'): void => {
+    if (action === 'dismiss') {
+      setDismissAsked(true);
+      return;
+    }
+    if (aim !== null) setAim(null);
+    pauseForSupport();
+    setMusterOpen(true);
+  };
+
+  const handleMuster = (mode: MusterMode): Vec2 => {
+    runtime.dispatch(musterCommand(mode));
+    setMusterOpen(false);
+    restoreTime();
     return defenseFocus(runtime.getFrame().currWorld);
+  };
+
+  const handleMusterClose = (): void => {
+    setMusterOpen(false);
+    restoreTime();
+  };
+
+  const handleDismissConfirm = (): void => {
+    runtime.dispatch(heroCommand('dismiss'));
+    setDismissAsked(false);
+  };
+
+  const handleDismissCancel = (): void => {
+    setDismissAsked(false);
   };
 
   const handleResultClose = (): void => {
@@ -215,6 +275,8 @@ export function useCombatHud(args: {
     setResult(null);
     setAim(null);
     setSupportOpen(false);
+    setMusterOpen(false);
+    setDismissAsked(false);
   };
 
   // ESC / right click while the popup or the aim is up closes them first (capture: before the selection cascade).
@@ -226,6 +288,14 @@ export function useCombatHud(args: {
     }
     if (supportOpen) {
       handleCloseSupport();
+      return true;
+    }
+    if (musterShown) {
+      handleMusterClose();
+      return true;
+    }
+    if (dismissConfirm) {
+      handleDismissCancel();
       return true;
     }
     return false;
@@ -250,6 +320,14 @@ export function useCombatHud(args: {
     juiceRef,
     overlayRef,
     handleHero,
+    muster,
+    handleMuster,
+    handleMusterClose,
+    dismissConfirm,
+    handleDismissConfirm,
+    handleDismissCancel,
+    tips,
+    heroTipLines,
     handleOpenSupport,
     handleCloseSupport,
     handlePickPulse,
@@ -262,7 +340,7 @@ export function useCombatHud(args: {
   };
 }
 
-/** Right click while aiming / with the popup open: the same as ESC (true = handled). */
+/** Right click while aiming / with the popup, the muster sheet or the dismiss bubble open: the same as ESC. */
 export function combatSecondaryTap(hud: CombatHud): boolean {
   if (hud.aim !== null) {
     hud.handleAimCancel();
@@ -270,6 +348,14 @@ export function combatSecondaryTap(hud: CombatHud): boolean {
   }
   if (hud.supportOpen) {
     hud.handleCloseSupport();
+    return true;
+  }
+  if (hud.muster !== null) {
+    hud.handleMusterClose();
+    return true;
+  }
+  if (hud.dismissConfirm) {
+    hud.handleDismissCancel();
     return true;
   }
   return false;

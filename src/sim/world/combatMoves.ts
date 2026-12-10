@@ -28,7 +28,7 @@ function moveToward(
 }
 
 /** WLD-134 access tiles (MAP-54) of every completed combat locker (`combatWorld.lockerKinds`). */
-function lockerAccessTiles(world: WorldState, config: SimConfig): readonly TileIndex[] {
+export function lockerAccessTiles(world: WorldState, config: SimConfig): readonly TileIndex[] {
   const tiles = new Set<TileIndex>();
   const lockers = Object.values(world.map.buildingsById)
     .filter((b) => config.combatWorld.lockerKinds.includes(b.kind))

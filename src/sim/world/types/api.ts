@@ -430,4 +430,18 @@ export interface CombatWorldApi {
    * kinds as unlimited and never call this for them.
    */
   readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind: AmmoKindId): number;
+
+  /**
+   * UX-08 / PR-W3-3B [전투 준비 시트] estimate (read-only, pure): game ticks until the slowest colonist of a muster
+   * issued now stands on its formation slot.
+   * - Plan = the ORD-36 / 37 muster of the current state (the same candidates, locker check and `skipGearSwap` option
+   *   `musterBattleFormation` gets): every deployment (colonist with a preset slot, not a patient).
+   * - Per deployment: when it needs a gear swap and a locker access tile is reachable (WLD-134): path to the nearest
+   *   access tile + `combatWorld.gearSwapTicks` + path from that tile to the slot; otherwise the path to the slot.
+   *   Paths = findPathToAny over `world.nav`; path time = Σ over entered tiles of 1 / (movement.baseTilesPerTick ×
+   *   tile speed) (pain / capacity slowdowns ignored), rounded up per deployment.
+   * - Deployments whose slot is unreachable are left out. null = a muster is already active, or nothing would deploy
+   *   and reach its slot.
+   */
+  estimateMusterTicks(world: WorldState, config: SimConfig, skipGearSwap: boolean): number | null;
 }

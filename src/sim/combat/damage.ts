@@ -7,6 +7,7 @@
 
 import type { BodyPartId } from '../health/types';
 import type {
+  AmmoKindId,
   ArmorByPart,
   ArmorId,
   CombatConfig,
@@ -101,6 +102,20 @@ export function computeHitDamage(input: HitDamageInput, config: CombatConfig): n
   const giant = input.target.giant ? weapon.giantMultiplier : 1;
 
   return weapon.damage * ammoMult * coverFactor * armorFactor * giant;
+}
+
+/**
+ * CMB-27 (PR-W3-3B) on-hit disruption ticks of (weapon, ammo) against a target with `tags`: the ammo's disruptTicks when
+ * the weapon uses ammo and the CMB-22 outcome is 'disrupt', else 0.
+ */
+export function getAmmoHitDisruptTicks(
+  weapon: WeaponId,
+  ammo: AmmoKindId,
+  tags: readonly EmpTargetTag[],
+  config: CombatConfig,
+): number {
+  if (config.weapons[weapon].ammoPerShot <= 0) return 0;
+  return resolveEmpEffect(tags) === 'disrupt' ? config.ammo[ammo].disruptTicks : 0;
 }
 
 /** CMB-24 'emergencyStrike' when the weapon needs ammo and the stock is too low, else the weapon. */

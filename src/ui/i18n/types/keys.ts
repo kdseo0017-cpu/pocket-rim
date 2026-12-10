@@ -47,6 +47,10 @@ export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
   'completeResearch',
 ];
 
+/** PR-W3-3B ≡ › 시스템 › 설정 page texts (sound toggle). */
+export type SettingsTextKey = 'sound' | 'soundOn' | 'soundOff' | 'soundHint';
+export const SETTINGS_TEXT_KEYS: readonly SettingsTextKey[] = ['sound', 'soundOn', 'soundOff', 'soundHint'];
+
 /** Texts inside the opened save sheet. */
 export type SaveTextKey =
   | 'autoSlot'
@@ -160,7 +164,47 @@ export type CombatTextKey =
   | 'resultMoppedUp'
   | 'resultWiped'
   | 'quickStart'
-  | 'quickStartTip';
+  | 'quickStartTip'
+  /**
+   * PR-W3-3B UX-08 [전투 준비 시트] {s} {n} / [소집해제] confirm / two-layer tooltip numbers {swap} {s} {cost} {r} {cd}
+   * {d} {pct} {mult} {pen} {n} / result card (UX-14) {item} {n}.
+   */
+  | 'musterTitle'
+  | 'musterStandard'
+  | 'musterStandardHint'
+  | 'musterEmergency'
+  | 'musterEmergencyHint'
+  | 'musterEta'
+  | 'musterEtaNone'
+  | 'musterWaveWarning'
+  | 'musterWaveCombat'
+  | 'musterCommander'
+  | 'ammoStock'
+  | 'ammoUnlimited'
+  | 'dismissConfirm'
+  | 'dismissYes'
+  | 'dismissNo'
+  | 'tipMore'
+  | 'tipMusterStandard'
+  | 'tipMusterEmergency'
+  | 'tipMusterEvacuate'
+  | 'tipMusterNone'
+  | 'tipPulse'
+  | 'tipDisrupt'
+  | 'tipAmmo'
+  | 'tipAmmoStock'
+  | 'tipAmmoUnlimited'
+  | 'resultTitleRepelled'
+  | 'resultTitleRetreated'
+  | 'resultTitleMoppedUp'
+  | 'resultTitleWiped'
+  | 'resultKills'
+  | 'resultInjured'
+  | 'resultEnergy'
+  | 'resultLoot'
+  | 'resultLootNone'
+  | 'resultLootItem'
+  | 'resultConfirm';
 export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'supportTitle',
   'battery',
@@ -176,4 +220,40 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'resultWiped',
   'quickStart',
   'quickStartTip',
+  'musterTitle',
+  'musterStandard',
+  'musterStandardHint',
+  'musterEmergency',
+  'musterEmergencyHint',
+  'musterEta',
+  'musterEtaNone',
+  'musterWaveWarning',
+  'musterWaveCombat',
+  'musterCommander',
+  'ammoStock',
+  'ammoUnlimited',
+  'dismissConfirm',
+  'dismissYes',
+  'dismissNo',
+  'tipMore',
+  'tipMusterStandard',
+  'tipMusterEmergency',
+  'tipMusterEvacuate',
+  'tipMusterNone',
+  'tipPulse',
+  'tipDisrupt',
+  'tipAmmo',
+  'tipAmmoStock',
+  'tipAmmoUnlimited',
+  'resultTitleRepelled',
+  'resultTitleRetreated',
+  'resultTitleMoppedUp',
+  'resultTitleWiped',
+  'resultKills',
+  'resultInjured',
+  'resultEnergy',
+  'resultLoot',
+  'resultLootNone',
+  'resultLootItem',
+  'resultConfirm',
 ];

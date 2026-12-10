@@ -119,8 +119,12 @@ export const COMBAT_CONFIG: CombatConfig = {
     },
   },
   ammo: {
-    standard: { penetrationBonus: 0, damageMultiplier: 1 },
-    armorPiercing: { penetrationBonus: 0.2, damageMultiplier: 1 },
+    standard: { penetrationBonus: 0, damageMultiplier: 1, disruptTicks: 0, stocked: false },
+    armorPiercing: { penetrationBonus: 0.2, damageMultiplier: 1, disruptTicks: 0, stocked: false },
+    // PR-W3-3B CMB-27 EMP round (director option A, 2026-12-10): damage x0.55, no penetration bonus, a hit disrupts a
+    // bio target's gear for 1.5 real seconds = Math.round(1.5 x ticksPerRealSecond1x 10) = 15 ticks (pinned against
+    // SIM_CONFIG in combatConfig.test.ts — this file cannot import worldConfig). Drawn from the shared stock.
+    emp: { penetrationBonus: 0, damageMultiplier: 0.55, disruptTicks: 15, stocked: true },
   },
   armor: {
     workwear: { covers: ['torso', 'arm', 'leg'], defense: { physical: 0, heat: 0 } },
@@ -184,14 +188,16 @@ export const COMBAT_CONFIG: CombatConfig = {
       commander: false,
       threatRank: 1,
     },
+    // PR-W3-3B OQ-334 1st tuning (sim:combat with carbine defenders): light armour + helmet and 1.6x health put the
+    // commander-kill benefit at Δ ≈ −0.19 (BNC-21 band −0.25 ~ −0.10; workwear x1 gave −0.49 — focusing him won alone).
     raiderCommander: {
       line: 'support',
       weapon: 'pistol',
       ammo: 'standard',
-      armor: ['workwear'],
+      armor: ['lightArmor', 'lightHelmet'],
       shootingLevel: 4,
       baseEhp: 95,
-      healthScale: 1,
+      healthScale: 1.6,
       tags: ['bio'],
       giant: false,
       retreat: 'wave',

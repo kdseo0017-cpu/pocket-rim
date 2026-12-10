@@ -16,11 +16,50 @@ export interface StoragePort {
   listKeys(prefix: string): Promise<readonly string[]>;
 }
 
-export type AudioCueId = 'tap' | 'confirm' | 'reject' | 'alert';
+/**
+ * UI cues (tap / confirm / reject / alert) and PR-W3-3B combat cues: ally / enemy shot, hit impact, enemy down,
+ * contact breach, weak / strong EMP pulse, raid alarm, victory (raid repelled). Recipes: HostConfig.audio.cues.
+ */
+export type AudioCueId =
+  | 'tap'
+  | 'confirm'
+  | 'reject'
+  | 'alert'
+  | 'allyShot'
+  | 'enemyShot'
+  | 'impact'
+  | 'kill'
+  | 'breach'
+  | 'empWeak'
+  | 'empStrong'
+  | 'raidAlarm'
+  | 'victory';
+export const AUDIO_CUE_IDS: readonly AudioCueId[] = [
+  'tap',
+  'confirm',
+  'reject',
+  'alert',
+  'allyShot',
+  'enemyShot',
+  'impact',
+  'kill',
+  'breach',
+  'empWeak',
+  'empStrong',
+  'raidAlarm',
+  'victory',
+];
 
 export interface AudioPort {
+  /** Plays the cue (best effort): nothing before `unlock`, while muted, or when the output is unavailable. */
   play(cue: AudioCueId): void;
   setMuted(muted: boolean): void;
+  isMuted(): boolean;
+  /**
+   * Call from inside a user gesture handler (pointerdown / keydown): creates or resumes the audio output — browsers
+   * (iOS Safari, Chrome autoplay policy) only allow sound to start from a gesture. Repeated calls are cheap.
+   */
+  unlock(): void;
 }
 
 /** PR-W3-3A adds the combat juice cues (render/juice.ts JuiceHaptic): light / heavy impact, raid end, raid warning. */

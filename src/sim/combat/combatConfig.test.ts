@@ -3,7 +3,9 @@
  * numbers from COMBAT_CONFIG. GREEN before phase 2 (config only).
  */
 import { describe, expect, it } from 'vitest';
+import { COMBAT_WORLD_CONFIG } from '../../data/combatWorldConfig';
 import { POWER_CONFIG } from '../../data/powerConfig';
+import { WORLD_CONFIG } from '../../data/worldConfig';
 import { BODY_PART_IDS } from '../health/types';
 import { AMMO_KIND_IDS, ARMOR_IDS, BASE_SUPPORT_KINDS, ENEMY_KIND_IDS, WEAPON_IDS } from './types';
 import type { WeaponId } from './types';
@@ -47,8 +49,10 @@ describe('[F]/[T] combat.md §6 values', () => {
 
   it('CMB-25 ammo and CMB-26 armour', () => {
     expect(cfg.ammo).toEqual({
-      standard: { penetrationBonus: 0, damageMultiplier: 1 },
-      armorPiercing: { penetrationBonus: 0.2, damageMultiplier: 1 },
+      standard: { penetrationBonus: 0, damageMultiplier: 1, disruptTicks: 0, stocked: false },
+      armorPiercing: { penetrationBonus: 0.2, damageMultiplier: 1, disruptTicks: 0, stocked: false },
+      // PR-W3-3B CMB-27 EMP round (director option A, 2026-12-10).
+      emp: { penetrationBonus: 0, damageMultiplier: 0.55, disruptTicks: 15, stocked: true },
     });
     expect(cfg.armor).toEqual({
       workwear: { covers: ['torso', 'arm', 'leg'], defense: { physical: 0, heat: 0 } },
@@ -72,9 +76,20 @@ describe('[F]/[T] combat.md §6 values', () => {
       raiderCommander: ['support', 'pistol', 4, 2, 'wave', true],
     });
     for (const k of ENEMY_KIND_IDS) {
+      if (k === 'raiderCommander') continue;
       const e = cfg.enemies[k];
       expect([e.ammo, e.armor, e.baseEhp, e.healthScale, e.tags, e.giant], k).toEqual(['standard', ['workwear'], 95, 1, ['bio'], false]);
     }
+    // PR-W3-3B OQ-334 1st tuning: the commander wears light armour + helmet and is 1.6x as tough (commander Δ KPI band).
+    const c = cfg.enemies.raiderCommander;
+    expect([c.ammo, c.armor, c.baseEhp, c.healthScale, c.tags, c.giant]).toEqual([
+      'standard',
+      ['lightArmor', 'lightHelmet'],
+      95,
+      1.6,
+      ['bio'],
+      false,
+    ]);
   });
 
   it('morale / pressure / breach / repair lock / support / personal smoke / gate', () => {
@@ -91,6 +106,16 @@ describe('[F]/[T] combat.md §6 values', () => {
     });
     expect(cfg.personalSmoke).toEqual({ radius: 2.5, durationTicks: 60 });
     expect(cfg.gate).toEqual({ halfDiscRadius: 9, minOpenRatio: 0.4, minOpenTiles: 45 });
+  });
+});
+
+describe('PR-W3-3B CMB-27 EMP round invariants', () => {
+  it('disruptTicks = 1.5 real seconds at 1x; only EMP is stocked; the world fallback is an unstocked kind', () => {
+    expect(cfg.ammo.emp.disruptTicks).toBe(Math.round(1.5 * WORLD_CONFIG.ticksPerRealSecond1x));
+    expect(AMMO_KIND_IDS).toEqual(['standard', 'armorPiercing', 'emp']);
+    expect(AMMO_KIND_IDS.filter((k) => cfg.ammo[k].stocked)).toEqual(['emp']);
+    expect(COMBAT_WORLD_CONFIG.fallbackAmmo).toBe('standard');
+    expect(cfg.ammo[COMBAT_WORLD_CONFIG.fallbackAmmo].stocked).toBe(false);
   });
 });
 

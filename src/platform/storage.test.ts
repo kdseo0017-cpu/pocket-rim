@@ -1,6 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import { createWebPorts, requestPersistentStorage } from './index';
+import { WebAudioAdapter } from './webAudio';
 import { WebHapticAdapter } from './webHaptic';
 import { IndexedDbStorageAdapter } from './indexedDbStorage';
 import { MemoryStorageAdapter } from './memoryStorage';
@@ -109,7 +110,8 @@ describe('ARCH-18 platform ports', () => {
     expect(withIdb.storage).toBeInstanceOf(IndexedDbStorageAdapter);
     const without = createWebPorts({});
     expect(without.storage).toBeInstanceOf(MemoryStorageAdapter);
-    expect(without.audio).toBeInstanceOf(NoopAudioAdapter);
+    // PR-W3-3B: procedural Web Audio SFX (silent until the app unlocks it from a user gesture).
+    expect(without.audio).toBeInstanceOf(WebAudioAdapter);
     // PR-W3-3A: the web haptic port is navigator.vibrate-backed (a no-op where the browser has none).
     expect(without.haptic).toBeInstanceOf(WebHapticAdapter);
   });

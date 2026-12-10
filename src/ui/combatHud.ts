@@ -6,15 +6,24 @@
 
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
 import type { AmmoKindId, BaseSupportKind } from '../sim/combat/types';
-import type { TilePos } from '../sim/map/types';
+import { RESOURCE_IDS } from '../sim/map/types';
+import type { ResourceId, TilePos } from '../sim/map/types';
 import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
+import { estimateMusterTicks, readAmmoStock } from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, Vec2, WorldState } from '../sim/world/types';
 import type { FormationSlotMark } from '../render/types';
+import { MUSTER_MODES } from './types/combat';
 import type {
+  AmmoOptionModel,
   CombatControlsModel,
   CombatPhase,
+  CombatTipDetail,
+  CombatTipsModel,
+  MusterMode,
+  MusterSheetModel,
   DraftToggleModel,
   RaidBannerModel,
+  RaidResultModel,
   RaidTally,
   RaidTallyStep,
   SupportBlockReason,
@@ -194,7 +203,109 @@ export function supportPopupModel(world: WorldState, config: CombatHudConfig): S
     available,
     pulses,
     ammo: world.combat.ammoKind,
-    ammoOptions: AMMO_KIND_IDS,
+    ammoOptions: ammoOptionsModel(world, config),
+  };
+}
+
+/** PR-W3-3B shared ammo choices (AMMO_KIND_IDS order) with the CMB-27 stock of the stocked kinds. */
+export function ammoOptionsModel(world: WorldState, config: Pick<SimConfig, 'combat'>): AmmoOptionModel[] {
+  return AMMO_KIND_IDS.map((kind) => {
+    const stock = config.combat.ammo[kind].stocked ? readAmmoStock(world.combat, kind) : null;
+    return { kind, stock, enabled: stock === null || stock >= 1 };
+  });
+}
+
+/** Whole real seconds at 1× (ceil) of a tick estimate; null stays null. */
+function realSeconds(ticks: number | null, config: Pick<SimConfig, 'world'>): number | null {
+  return ticks === null ? null : Math.ceil(ticks / config.world.ticksPerRealSecond1x);
+}
+
+/**
+ * UX-08 / PR-W3-3B [전투 준비 시트]: wave summary (warning: planned size / commander in the kinds / seconds left;
+ * combat: raiders on the map / commander alive), the standard (gear swap) and emergency estimates, the ammo choices.
+ */
+export function musterSheetModel(world: WorldState, config: SimConfig): MusterSheetModel {
+  const banner = raidBannerModel(world, config);
+  let wave: MusterSheetModel['wave'] = null;
+  if (banner !== null) {
+    const planned = world.storyteller.plannedRaid;
+    const commander =
+      banner.phase === 'warning'
+        ? (planned?.enemyKinds ?? []).some((kind) => config.combat.enemies[kind].commander)
+        : banner.commanderAlive === true;
+    wave = { enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
+  }
+  return {
+    wave,
+    options: MUSTER_MODES.map((mode) => ({
+      mode,
+      seconds: realSeconds(estimateMusterTicks(world, config, mode === 'emergency'), config),
+    })),
+    ammo: world.combat.ammoKind,
+    ammoOptions: ammoOptionsModel(world, config),
+  };
+}
+
+/** UX-08 sheet choice: ORD-36 muster with the gear swap, or ORD-37 emergency muster (skipGearSwap); both evacuate. */
+export function musterCommand(mode: MusterMode): SimCommand {
+  return { type: 'musterBattleFormation', skipGearSwap: mode === 'emergency', evacuateNonCombatants: true };
+}
+
+/** PR-W3-3B layer-2 numbers of the [전투준비] hero tooltip. */
+export function musterTipDetail(world: WorldState, config: SimConfig): CombatTipDetail {
+  const sheet = musterSheetModel(world, config);
+  const seconds = (mode: MusterMode): number | null => sheet.options.find((o) => o.mode === mode)?.seconds ?? null;
+  return {
+    kind: 'muster',
+    swapSeconds: config.combatWorld.gearSwapTicks / config.world.ticksPerRealSecond1x,
+    standardSeconds: seconds('standard'),
+    emergencySeconds: seconds('emergency'),
+  };
+}
+
+/** PR-W3-3B layer-2 numbers of a pulse (CMB-51 cost / radius / cooldown, CMB-52 disruption). */
+export function pulseTipDetail(kind: BaseSupportKind, config: Pick<SimConfig, 'world' | 'combat'>): CombatTipDetail {
+  const spec = config.combat.support.pulses[kind];
+  const disruption = config.combat.support.disruption;
+  const tps = config.world.ticksPerRealSecond1x;
+  return {
+    kind: 'pulse',
+    cost: spec.cost,
+    radius: spec.radius,
+    cooldownSeconds: spec.cooldownTicks / tps,
+    disruptSeconds: disruption.durationTicks / tps,
+    accuracyPenaltyPct: Math.round(disruption.accuracyPenalty * 100),
+  };
+}
+
+/** PR-W3-3B layer-2 numbers of both pulses and every ammo kind. */
+export function combatTipsModel(world: WorldState, config: Pick<SimConfig, 'world' | 'combat'>): CombatTipsModel {
+  return {
+    pulses: Object.fromEntries(BASE_SUPPORT_KINDS.map((kind) => [kind, pulseTipDetail(kind, config)])) as Record<
+      BaseSupportKind,
+      CombatTipDetail
+    >,
+    ammo: Object.fromEntries(AMMO_KIND_IDS.map((kind) => [kind, ammoTipDetail(kind, world, config)])) as Record<
+      AmmoKindId,
+      CombatTipDetail
+    >,
+  };
+}
+
+/** PR-W3-3B layer-2 numbers of an ammo kind (CMB-20 multipliers, CMB-27 on-hit disruption and stock). */
+export function ammoTipDetail(
+  kind: AmmoKindId,
+  world: WorldState,
+  config: Pick<SimConfig, 'world' | 'combat'>,
+): CombatTipDetail {
+  const spec = config.combat.ammo[kind];
+  return {
+    kind: 'ammo',
+    damageMultiplier: spec.damageMultiplier,
+    penetrationPct: Math.round(spec.penetrationBonus * 100),
+    disruptSeconds: spec.disruptTicks / config.world.ticksPerRealSecond1x,
+    accuracyPenaltyPct: Math.round(config.combat.support.disruption.accuracyPenalty * 100),
+    stock: spec.stocked ? readAmmoStock(world.combat, kind) : null,
   };
 }
 
@@ -243,21 +354,49 @@ export function alliesWiped(world: WorldState): boolean {
   return world.colonistIds.length > 0 && world.colonistIds.every((id) => (world.lifeById[id] ?? 'active') !== 'active');
 }
 
+function resultOf(tally: RaidTally, kind: RaidResultModel['kind']): RaidResultModel {
+  const loot: { resource: ResourceId; amount: number }[] = [];
+  for (const resource of RESOURCE_IDS) {
+    const amount = tally.loot[resource] ?? 0;
+    if (amount > 0) loot.push({ resource, amount });
+  }
+  return {
+    raidId: tally.raidId,
+    kind,
+    killed: tally.killed,
+    injured: tally.injuredIds.length,
+    energySpent: tally.energySpent,
+    loot,
+  };
+}
+
 /**
- * Raid tally reducer (session UI state): raidStarted opens a tally; enemyKilled / colonist hits / pulse spending add
- * to it; raidEnded closes it with its outcome; an ally wipe while a tally is open closes it as 'wiped'. Pure.
+ * Raid tally reducer (session UI state): raidStarted opens a tally; enemyKilled (+ its WLD-131 loot, PR-W3-3B) /
+ * colonist hits / pulse spending add to it; raidEnded closes it with its outcome; an ally wipe while a tally is open
+ * closes it as 'wiped'. Pure.
  */
-export function reduceRaidTally(tally: RaidTally | null, events: readonly SimEvent[], world: WorldState): RaidTallyStep {
+export function reduceRaidTally(
+  tally: RaidTally | null,
+  events: readonly SimEvent[],
+  world: WorldState,
+  config: Pick<SimConfig, 'combatWorld'>,
+): RaidTallyStep {
   let current = tally;
   let result: RaidTallyStep['result'] = null;
   const colonists = new Set(world.colonistIds);
   for (const event of events) {
     switch (event.kind) {
       case 'raidStarted':
-        current = { raidId: event.payload.raidId, killed: 0, injuredIds: [], energySpent: 0 };
+        current = { raidId: event.payload.raidId, killed: 0, injuredIds: [], energySpent: 0, loot: {} };
         break;
       case 'enemyKilled':
-        if (current !== null && event.payload.raidId === current.raidId) current = { ...current, killed: current.killed + 1 };
+        if (current !== null && event.payload.raidId === current.raidId) {
+          const loot: Partial<Record<ResourceId, number>> = { ...current.loot };
+          for (const [resource, amount] of Object.entries(config.combatWorld.loot[event.payload.kind])) {
+            if (amount !== undefined && amount > 0) loot[resource as ResourceId] = (loot[resource as ResourceId] ?? 0) + amount;
+          }
+          current = { ...current, killed: current.killed + 1, loot };
+        }
         break;
       case 'shotResolved': {
         const target = event.payload.targetId;
@@ -271,13 +410,7 @@ export function reduceRaidTally(tally: RaidTally | null, events: readonly SimEve
         break;
       case 'raidEnded':
         if (current !== null && event.payload.raidId === current.raidId) {
-          result = {
-            raidId: current.raidId,
-            kind: event.payload.outcome,
-            killed: current.killed,
-            injured: current.injuredIds.length,
-            energySpent: current.energySpent,
-          };
+          result = resultOf(current, event.payload.outcome);
           current = null;
         }
         break;
@@ -286,13 +419,7 @@ export function reduceRaidTally(tally: RaidTally | null, events: readonly SimEve
     }
   }
   if (current !== null && alliesWiped(world)) {
-    result = {
-      raidId: current.raidId,
-      kind: 'wiped',
-      killed: current.killed,
-      injured: current.injuredIds.length,
-      energySpent: current.energySpent,
-    };
+    result = resultOf(current, 'wiped');
     current = null;
   }
   return { tally: current, result };

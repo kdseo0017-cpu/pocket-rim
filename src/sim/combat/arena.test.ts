@@ -138,7 +138,8 @@ describe('CMB-71 createCombatArenaWorld', () => {
       armor: commander.armor,
       shootingLevel: commander.shootingLevel,
       healthScale: commander.healthScale,
-      health: full,
+      // PR-W3-3B: the commander row is no longer x1 (OQ-334 1st tuning) — full health of the scaled config (HLT-21).
+      health: createHealthState(commander.healthScale === 1 ? hcfg : scaleHealthConfig(hcfg, commander.healthScale)),
       prdStreak: 0,
       smokeCharges: 0,
       disruptedUntilTick: 0,

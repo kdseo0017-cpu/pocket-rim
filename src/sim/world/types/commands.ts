@@ -185,7 +185,8 @@ export type SimCommandType = SimCommand['type'];
  *   setCombatOutfit: unknownColonist -> invalidOutfit (a kind missing from combatWorld.outfitResearch) ->
  *     researchLocked (its node not completed).
  *   activateBaseSupport: outOfBounds -> the CMB-51 reason ('coolingDown' | 'insufficientEnergy' | 'invalidAmount').
- *   setAmmoKind: invalidAmmo (not in AMMO_KIND_IDS).
+ *   setAmmoKind: invalidAmmo (not in AMMO_KIND_IDS) -> ammoOutOfStock (PR-W3-3B CMB-27: a stocked kind with less than 1
+ *     round in readAmmoStock — an unstocked kind is never out of stock).
  *   musterBattleFormation / dismissBattleFormation / setShelterActive: never rejected (ORD-33 / 34 no-ops).
  */
 export type CommandRejectReason =
@@ -219,4 +220,6 @@ export type CommandRejectReason =
   | 'invalidOutfit'
   | 'researchLocked'
   | 'invalidAmmo'
+  /** PR-W3-3B WLD-135 / CMB-27. */
+  | 'ammoOutOfStock'
   | PulseRejectReason;

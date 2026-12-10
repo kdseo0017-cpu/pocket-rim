@@ -122,7 +122,7 @@ describe('CMB-20 computeHitDamage', () => {
   it('penetration is capped; ammo multiplier applies; giant multiplier only from the weapon', () => {
     const ammoHeavy: CombatConfig = {
       ...cfg,
-      ammo: { ...cfg.ammo, armorPiercing: { penetrationBonus: 0.9, damageMultiplier: 1.5 } },
+      ammo: { ...cfg.ammo, armorPiercing: { penetrationBonus: 0.9, damageMultiplier: 1.5, disruptTicks: 0, stocked: false } },
     };
     const def = 50;
     const p = cfg.weapons.pistol;
@@ -136,7 +136,7 @@ describe('CMB-20 computeHitDamage', () => {
   it('weapons without ammo (emergency strike) ignore the ammo kind', () => {
     const ammoHeavy: CombatConfig = {
       ...cfg,
-      ammo: { ...cfg.ammo, armorPiercing: { penetrationBonus: 0.5, damageMultiplier: 3 } },
+      ammo: { ...cfg.ammo, armorPiercing: { penetrationBonus: 0.5, damageMultiplier: 3, disruptTicks: 0, stocked: false } },
     };
     const def = 25;
     const strike = (ammo: 'standard' | 'armorPiercing') =>

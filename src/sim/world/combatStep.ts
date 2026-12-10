@@ -18,6 +18,8 @@ import {
   decideEnemyState,
   decideRaidOutcome,
   evaluateWaveMorale,
+  extendDisruption,
+  getAmmoHitDisruptTicks,
   getEffectiveCover,
   getRemainingEhp,
   hasShootableTarget,
@@ -47,7 +49,7 @@ import type { RngState } from '../rng/types';
 import { launchPlannedRaid, runStorytellerHour, scheduleNextRaid } from '../storyteller';
 import type { PlannedRaid, StorytellerDeps } from '../storyteller/types';
 import { isDrafted } from './combatGating';
-import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, withoutCombatNav } from './combatWorld';
+import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
@@ -346,7 +348,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       readonly prdStreak: number;
       readonly nextShotTick: number;
     },
-  ): { readonly nextShotTick: number; readonly prdStreak: number } | null => {
+  ): { readonly nextShotTick: number; readonly prdStreak: number; readonly shotsFired: number } | null => {
     const picked = selectTarget({ faction, tile: shooterTile, weapon: snapshot.weapon }, candidates(), grid, config.combat);
     if (picked === null) return null;
     const isColonistTarget = picked.faction === 'colonist';
@@ -413,8 +415,26 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
         };
       }
     }
+    if (shot.targetHit && enemyTarget !== undefined) {
+      const d = getAmmoHitDisruptTicks(snapshot.weapon, snapshot.ammo, config.combat.enemies[enemyTarget.kind].tags, config.combat);
+      if (d > 0) {
+        const currentEnemy = result.combat.enemies.find((e) => e.id === picked.id);
+        if (currentEnemy !== undefined) {
+          const until = extendDisruption(currentEnemy.disruptedUntilTick, tick, d);
+          if (until !== currentEnemy.disruptedUntilTick) {
+            result = {
+              ...result,
+              combat: {
+                ...result.combat,
+                enemies: result.combat.enemies.map((e) => (e.id === picked.id ? { ...e, disruptedUntilTick: until } : e)),
+              },
+            };
+          }
+        }
+      }
+    }
     if (shot.targetHit && isColonistTarget) hitColonists.add(picked.id);
-    return { nextShotTick: shot.nextShotTick, prdStreak: shot.prdStreak };
+    return { nextShotTick: shot.nextShotTick, prdStreak: shot.prdStreak, shotsFired: shot.shotsFired };
   };
 
   // Colonists: drafted and able (CMB-18), shared ammo kind (CMB-25).
@@ -425,9 +445,13 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     if (health === undefined || combat === undefined) continue;
     const status = colonistStatus(health, config);
     if (!status.alive || status.incapacitated) continue;
+    const kind = result.combat.ammoKind;
+    const perShot = config.combat.weapons[combat.weapon].ammoPerShot;
+    const stocked = config.combat.ammo[kind].stocked;
+    const usesFallback = stocked && readAmmoStock(result.combat, kind) < perShot;
     const fired = fire('colonist', id, tileOf(result, id), {
       weapon: combat.weapon,
-      ammo: result.combat.ammoKind,
+      ammo: usesFallback ? config.combatWorld.fallbackAmmo : kind,
       shootingLevel: result.skillsById[id]?.shooting ?? 0,
       painAccuracyPenalty: status.painPenalty.accuracy,
       disrupted: false,
@@ -435,6 +459,13 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       nextShotTick: combat.nextShotTick,
     });
     if (fired === null) continue;
+    if (stocked && !usesFallback && fired.shotsFired > 0 && perShot > 0) {
+      const stock = readAmmoStock(result.combat, kind);
+      const next = Math.max(0, stock - fired.shotsFired * perShot);
+      if (next !== result.combat.ammoStock?.[kind]) {
+        result = { ...result, combat: { ...result.combat, ammoStock: { ...(result.combat.ammoStock ?? {}), [kind]: next } } };
+      }
+    }
     const current = result.combat.colonistById[id] ?? combat;
     if (current.nextShotTick === fired.nextShotTick && current.prdStreak === fired.prdStreak) continue;
     result = {
@@ -444,6 +475,11 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
         colonistById: { ...result.combat.colonistById, [id]: { ...current, nextShotTick: fired.nextShotTick, prdStreak: fired.prdStreak } },
       },
     };
+  }
+
+  // CMB-27: an emptied stocked kind reverts to the fallback kind (no event).
+  if (config.combat.ammo[result.combat.ammoKind].stocked && readAmmoStock(result.combat, result.combat.ammoKind) === 0) {
+    result = { ...result, combat: { ...result.combat, ammoKind: config.combatWorld.fallbackAmmo } };
   }
 
   // Enemies: skirmishing (CMB-37) and alive, roster weapon / ammo.

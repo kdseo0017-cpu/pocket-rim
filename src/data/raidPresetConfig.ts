@@ -47,6 +47,8 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
     emergencySmoke: 4,
   },
   outfit: { weapon: 'carbine', armor: ['lightArmor', 'lightHelmet'] },
+  // [T] PR-W3-3B: EMP rounds for the ammo swap (CMB-27). 4 carbines fire 12 rounds a volley: ~2.5 volleys of EMP.
+  ammoStock: { emp: 30 },
   base: {
     interior: { x0: -5, y0: -4, x1: 6, y1: 3 },
     doors: [{ dx: 7, dy: 0 }],

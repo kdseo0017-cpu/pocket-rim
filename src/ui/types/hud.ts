@@ -143,7 +143,11 @@ export type IconId =
   | 'weakPulse'
   | 'strongPulse'
   | 'ammo'
-  | 'draft';
+  | 'draft'
+  /** PR-W3-3B ≡ › 시스템 › 설정 page and its sound toggle (on / muted). */
+  | 'settings'
+  | 'soundOn'
+  | 'soundOff';
 /** PR-W3-3A combat HUD icon ids (catalog completeness, ARCH-17). */
 export const COMBAT_ICON_IDS: readonly IconId[] = [
   'raid',

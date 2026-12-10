@@ -126,6 +126,7 @@ export const KO_WORLD: Pick<
     invalidOutfit: '정착민이 쓸 수 없는 장비예요',
     researchLocked: '먼저 연구해야 해요',
     invalidAmmo: '알 수 없는 탄종이에요',
+    ammoOutOfStock: '그 탄약이 다 떨어졌어요',
     coolingDown: '아직 다시 쓸 수 없어요',
     insufficientEnergy: '축전기 비축이 모자라요',
     invalidAmount: '잘못된 양이에요',

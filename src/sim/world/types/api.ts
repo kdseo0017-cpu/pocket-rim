@@ -1,3 +1,4 @@
+import type { AmmoKindId } from '../../combat/types';
 import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
 import type { FoodExposure } from '../../food/types';
 import type { Capacities, HealthState, PainPenalty } from '../../health/types';
@@ -12,7 +13,7 @@ import type { ColonistId, ItemId, Skills, Vec2, WorkTypeId } from './entities';
 import type { SimEvent } from './events';
 import type { Job } from './jobs';
 import type { RleLayer, SaveFile } from './save';
-import type { CombatNavCache, NavCache, WorldState } from './state';
+import type { CombatNavCache, NavCache, WorldCombatState, WorldState } from './state';
 
 // ---------------------------------------------------------------------------
 // Public API contract (implemented under ./, re-exported from ./index.ts)
@@ -421,4 +422,26 @@ export interface CombatWorldApi {
    * (ARCH-18) is enabled, not broken and powered (PWR-05 slots — the PWR consumer `powered` flag).
    */
   isAlarmRadarOperating(world: WorldState, config: SimConfig): boolean;
+
+  /**
+   * WLD-135 / CMB-27 (PR-W3-3B) rounds of `kind` in the shared stock: `combat.ammoStock?.[kind]` when it is a finite
+   * number (floored, clamped at >= 0), else 0 — a Save v11 file without the field / key reads 0 (never throws). The
+   * stock of an unstocked kind (`config.combat.ammo[kind].stocked === false`) is not tracked: callers treat those
+   * kinds as unlimited and never call this for them.
+   */
+  readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind: AmmoKindId): number;
+
+  /**
+   * UX-08 / PR-W3-3B [전투 준비 시트] estimate (read-only, pure): game ticks until the slowest colonist of a muster
+   * issued now stands on its formation slot.
+   * - Plan = the ORD-36 / 37 muster of the current state (the same candidates, locker check and `skipGearSwap` option
+   *   `musterBattleFormation` gets): every deployment (colonist with a preset slot, not a patient).
+   * - Per deployment: when it needs a gear swap and a locker access tile is reachable (WLD-134): path to the nearest
+   *   access tile + `combatWorld.gearSwapTicks` + path from that tile to the slot; otherwise the path to the slot.
+   *   Paths = findPathToAny over `world.nav`; path time = Σ over entered tiles of 1 / (movement.baseTilesPerTick ×
+   *   tile speed) (pain / capacity slowdowns ignored), rounded up per deployment.
+   * - Deployments whose slot is unreachable are left out. null = a muster is already active, or nothing would deploy
+   *   and reach its slot.
+   */
+  estimateMusterTicks(world: WorldState, config: SimConfig, skipGearSwap: boolean): number | null;
 }

@@ -81,9 +81,16 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
     expect(CB.arena.defenders).toBe(4);
     expect(CB.arena.waveBudget).toBe(600);
     expect(CB.arena.energy).toEqual({ low: 60, mid: 140, high: 220 });
-    expect(CB.arena.defenderLoadout).toEqual({ weapon: 'pistol', ammo: 'standard', armor: ['workwear'], shootingLevel: 5, smokeCharges: 1 });
-    // PR-W3-2A stage 4: the first sim:combat measurement (7-seed baseline means) is the fixed tempo reference.
-    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1280 / 7, meanTtkTicks: 460 / 7 });
+    // PR-W3-3B OQ-334 1st tuning: the researched week-3 kit (carbine + light armour / helmet = the WLD-140 outfit).
+    expect(CB.arena.defenderLoadout).toEqual({
+      weapon: 'carbine',
+      ammo: 'standard',
+      armor: ['lightArmor', 'lightHelmet'],
+      shootingLevel: 5,
+      smokeCharges: 1,
+    });
+    // PR-W3-3B: the tempo reference re-fixed on the tuned arena (7-seed baseline means; PR-W3-2A was 1280/7 · 460/7).
+    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1917 / 7, meanTtkTicks: 296 / 7 });
     expect(CB.kpi.pulseBalanceTarget).toBeNull();
   });
 

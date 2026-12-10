@@ -18,6 +18,7 @@ export const KO_HUD: Pick<
   | 'templates'
   | 'debug'
   | 'save'
+  | 'settings'
   | 'saveErrors'
   | 'app'
 > = {
@@ -107,6 +108,7 @@ export const KO_HUD: Pick<
     },
     systemPages: {
       save: { label: '저장', tip: '슬롯에 저장하고 불러와요' },
+      settings: { label: '설정', tip: '효과음 등 이 기기의 설정' },
       developer: { label: '개발자', tip: '테스트 도구를 모아뒀어요' },
     },
   },
@@ -165,6 +167,12 @@ export const KO_HUD: Pick<
     persistHint: '홈 화면에 추가하면 저장이 더 오래 보존돼요',
     newGame: '새 게임',
     newGameHint: '정착민을 고르는 동안 지금 게임은 그대로예요',
+  },
+  settings: {
+    sound: '효과음',
+    soundOn: '켜짐',
+    soundOff: '꺼짐',
+    soundHint: '전투 효과음을 켜고 꺼요 · 이 기기에 기억돼요',
   },
   saveErrors: {
     invalidSave: '깨진 저장 파일이에요',

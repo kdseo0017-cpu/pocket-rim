@@ -55,7 +55,10 @@ export interface JuiceConfig {
   readonly maxEffects: number;
   /** [T 0.6] tiles a miss lands beside its target (deterministic direction from the event id). */
   readonly missOffsetTiles: number;
-  /** [T 2] bleed rate (HP / game hour) drawn at full blood-dot intensity. */
+  /**
+   * [T 150] bleed rate (blood / game hour — `getBleedRatePerHour`, HLT max blood loss 1500) drawn at full blood-dot
+   * intensity. PR-W3-3B fix: the PR-W3-3A value 2 read the rate as HP / h, so any bleed saturated at intensity 1.
+   */
   readonly bleedRefRatePerHour: number;
   /** [T 40] a smoke cloud fades out over its last this many ticks (render only; CMB-53 keeps the area to expiry). */
   readonly smokeFadeTicks: number;
@@ -90,6 +93,6 @@ export const JUICE_CONFIG: JuiceConfig = {
   },
   maxEffects: 160,
   missOffsetTiles: 0.6,
-  bleedRefRatePerHour: 2,
+  bleedRefRatePerHour: 150,
   smokeFadeTicks: 40,
 };

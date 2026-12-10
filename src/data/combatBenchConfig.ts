@@ -45,16 +45,20 @@ export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
     ],
     defenders: 4,
     formationOffsets: FORMATION_OFFSETS,
-    defenderLoadout: { weapon: 'pistol', ammo: 'standard', armor: ['workwear'], shootingLevel: 5, smokeCharges: 1 },
+    // PR-W3-3B OQ-334 1st tuning (director proposal ①): the 3rd-week researched kit — carbine (t2LightArms) + light
+    // armour / helmet (t2BasicArmor), the WLD-140 preset outfit. The pistol line was out-ranged by raider carbines
+    // (12 vs 18 tiles: every defender down in every variant, so the commander / anti-cheese deltas sat on the floor).
+    defenderLoadout: { weapon: 'carbine', ammo: 'standard', armor: ['lightArmor', 'lightHelmet'], shootingLevel: 5, smokeCharges: 1 },
     waveBudget: 600,
     energy: { low: 60, mid: 140, high: 220 },
     cheeseLayout: CHEESE_LAYOUT,
     standardLayout: STANDARD_LAYOUT,
   },
   kpi: {
-    // [T] PR-W3-2A stage 4 first measurement (npm run sim:combat, 7 seeds, `baseline` means — BNC-21 ①):
-    // engagement 182.857… ticks, mean TTK 65.714… ticks. Fixed as the tempo reference (exact 7-seed sums / 7).
-    tempoBaseline: { engagementTicks: 1280 / 7, meanTtkTicks: 460 / 7 },
+    // [T] PR-W3-3B re-fixed after the OQ-334 1st tuning changed the arena (carbine + light armour defenders, armoured
+    // x1.6 commander): `baseline` 7-seed means engagement 273.857… ticks (27.4 s at 1x — inside the director's 25~50 s
+    // engagement window) and mean TTK 42.285… ticks (exact sums / 7). Previous (PR-W3-2A, pistol line): 1280/7 · 460/7.
+    tempoBaseline: { engagementTicks: 1917 / 7, meanTtkTicks: 296 / 7 },
     tempoTolerance: 0.15,
     commanderDelta: { min: -0.25, max: -0.1 },
     pulseBalanceTarget: null,

@@ -3,11 +3,17 @@ import { SIM_CONFIG } from '../data/worldConfig';
 import { RAID_PRESET_CONFIG } from '../data/raidPresetConfig';
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
 import { writePowerSlots } from '../sim/power';
-import { createRaidPresetWorld, createWorld, stepWorld } from '../sim/world';
+import type { EnemyKindId } from '../sim/combat/types';
+import { RESOURCE_IDS } from '../sim/map/types';
+import type { ResourceId } from '../sim/map/types';
+import { createRaidPresetWorld, createWorld, estimateMusterTicks, readAmmoStock, stepWorld } from '../sim/world';
 import type { SimEvent, WorldState } from '../sim/world/types';
 import {
   alliesWiped,
+  ammoOptionsModel,
+  ammoTipDetail,
   canyonMouthCentre,
+  combatTipsModel,
   combatControlsModel,
   combatFocus,
   combatPhase,
@@ -17,7 +23,11 @@ import {
   enemyCentroid,
   formationSlotMarks,
   heroCommand,
+  musterCommand,
+  musterSheetModel,
+  musterTipDetail,
   nextAmmoKind,
+  pulseTipDetail,
   raidBannerModel,
   raidSpeedCommands,
   raidWarnedAtTick,
@@ -41,6 +51,18 @@ const COMBAT: WorldState = (() => {
 
 const ev = (event: Omit<SimEvent, 'id' | 'tick' | 'causeKey'> & { causeKey?: string }): SimEvent =>
   ({ id: 0, tick: 0, causeKey: 'combat', ...event }) as SimEvent;
+
+/** WLD-131 loot of the killed kinds, summed (the config table is the oracle). */
+function lootSum(kinds: readonly EnemyKindId[]): Partial<Record<ResourceId, number>> {
+  const out: Partial<Record<ResourceId, number>> = {};
+  for (const kind of kinds) {
+    for (const [r, n] of Object.entries(cfg.combatWorld.loot[kind])) out[r as ResourceId] = (out[r as ResourceId] ?? 0) + (n ?? 0);
+  }
+  return out;
+}
+
+const lootList = (loot: Partial<Record<ResourceId, number>>): { resource: ResourceId; amount: number }[] =>
+  RESOURCE_IDS.filter((r) => (loot[r] ?? 0) > 0).map((r) => ({ resource: r, amount: loot[r] ?? 0 }));
 
 function withBatteries(world: WorldState, stored: number): WorldState {
   const buildingsById = { ...world.map.buildingsById };
@@ -210,7 +232,9 @@ describe('PR-W3-3A [기지 지원] popup model', () => {
       expect(p.available).toBe(p.cost <= model.available);
     }
     expect(model.ammo).toBe(WARNING.combat.ammoKind);
-    expect(model.ammoOptions).toEqual(AMMO_KIND_IDS);
+    // PR-W3-3B: one option per kind with the CMB-27 stock (null = unlimited) — the preset carries EMP rounds.
+    expect(model.ammoOptions.map((o) => o.kind)).toEqual([...AMMO_KIND_IDS]);
+    expect(model.ammoOptions).toEqual(ammoOptionsModel(WARNING, cfg));
   });
 
   it('empty batteries block every pulse with insufficientEnergy', () => {
@@ -303,8 +327,11 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
         payload: { supportKind: 'weakPulse', spent: 25, remainingAvailable: 0, centerTile: 0, affectedIds: [] },
       } as never),
     ];
-    const open = reduceRaidTally(null, events, WARNING);
-    expect(open).toEqual({ tally: { raidId: 7, killed: 1, injuredIds: [a], energySpent: 25 }, result: null });
+    const open = reduceRaidTally(null, events, WARNING, cfg);
+    expect(open).toEqual({
+      tally: { raidId: 7, killed: 1, injuredIds: [a], energySpent: 25, loot: lootSum(['raiderShooter']) },
+      result: null,
+    });
     const closed = reduceRaidTally(
       open.tally,
       [
@@ -312,17 +339,28 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
         ev({ kind: 'raidEnded', payload: { raidId: 7, outcome: 'repelled' } } as never),
       ],
       WARNING,
+      cfg,
     );
-    expect(closed).toEqual({ tally: null, result: { raidId: 7, kind: 'repelled', killed: 2, injured: 1, energySpent: 25 } });
+    expect(closed).toEqual({
+      tally: null,
+      result: {
+        raidId: 7,
+        kind: 'repelled',
+        killed: 2,
+        injured: 1,
+        energySpent: 25,
+        loot: lootList(lootSum(['raiderShooter', 'raiderShooter'])),
+      },
+    });
   });
 
   it('a raidEnded of another raid leaves the tally open; events without a tally change nothing', () => {
-    const tally = { raidId: 7, killed: 0, injuredIds: [], energySpent: 0 };
-    expect(reduceRaidTally(tally, [ev({ kind: 'raidEnded', payload: { raidId: 3, outcome: 'retreated' } } as never)], WARNING)).toEqual({
+    const tally = { raidId: 7, killed: 0, injuredIds: [], energySpent: 0, loot: {} };
+    expect(reduceRaidTally(tally, [ev({ kind: 'raidEnded', payload: { raidId: 3, outcome: 'retreated' } } as never)], WARNING, cfg)).toEqual({
       tally,
       result: null,
     });
-    expect(reduceRaidTally(null, [shot(a, true), ev({ kind: 'raidEnded', payload: { raidId: 7, outcome: 'moppedUp' } } as never)], WARNING)).toEqual({
+    expect(reduceRaidTally(null, [shot(a, true), ev({ kind: 'raidEnded', payload: { raidId: 7, outcome: 'moppedUp' } } as never)], WARNING, cfg)).toEqual({
       tally: null,
       result: null,
     });
@@ -333,12 +371,19 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
     const wiped: WorldState = { ...WARNING, lifeById };
     expect(alliesWiped(wiped)).toBe(true);
     expect(alliesWiped(WARNING)).toBe(false);
-    const tally = { raidId: 7, killed: 3, injuredIds: [a, b], energySpent: 70 };
-    expect(reduceRaidTally(tally, [], wiped)).toEqual({
+    const tally = { raidId: 7, killed: 3, injuredIds: [a, b], energySpent: 70, loot: lootSum(['raiderCommander']) };
+    expect(reduceRaidTally(tally, [], wiped, cfg)).toEqual({
       tally: null,
-      result: { raidId: 7, kind: 'wiped', killed: 3, injured: 2, energySpent: 70 },
+      result: {
+        raidId: 7,
+        kind: 'wiped',
+        killed: 3,
+        injured: 2,
+        energySpent: 70,
+        loot: lootList(lootSum(['raiderCommander'])),
+      },
     });
-    expect(reduceRaidTally(null, [], wiped)).toEqual({ tally: null, result: null });
+    expect(reduceRaidTally(null, [], wiped, cfg)).toEqual({ tally: null, result: null });
   });
 });
 
@@ -359,5 +404,100 @@ describe('PR-W3-3A UX-06 raid speed drop', () => {
   it('nothing at the first gear already, or without a raid event', () => {
     expect(raidSpeedCommands([warning], { ...WARNING, speed: first }, options)).toEqual([]);
     expect(raidSpeedCommands([], { ...WARNING, speed: fast }, options)).toEqual([]);
+  });
+});
+
+describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip numbers', () => {
+  it('ammo options: unstocked kinds unlimited and selectable; EMP shows its stock and is blocked at 0', () => {
+    const options = ammoOptionsModel(PRESET, cfg);
+    for (const o of options) {
+      if (cfg.combat.ammo[o.kind].stocked) {
+        expect(o.stock).toBe(readAmmoStock(PRESET.combat, o.kind));
+        expect(o.enabled).toBe((o.stock ?? 0) >= 1);
+      } else {
+        expect(o).toEqual({ kind: o.kind, stock: null, enabled: true });
+      }
+    }
+    expect(options.find((o) => o.kind === 'emp')).toEqual({ kind: 'emp', stock: RAID_PRESET_CONFIG.ammoStock.emp, enabled: true });
+    const empty: WorldState = { ...PRESET, combat: { ...PRESET.combat, ammoStock: { emp: 0 } } };
+    expect(ammoOptionsModel(empty, cfg).find((o) => o.kind === 'emp')).toEqual({ kind: 'emp', stock: 0, enabled: false });
+    const legacy: WorldState = { ...PRESET, combat: { ...PRESET.combat, ammoStock: undefined } };
+    expect(ammoOptionsModel(legacy, cfg).find((o) => o.kind === 'emp')?.enabled).toBe(false);
+  });
+
+  it('sheet: warning wave summary (planned size, commander in the kinds, seconds left) + both estimates in real seconds', () => {
+    const sheet = musterSheetModel(WARNING, cfg);
+    const banner = raidBannerModel(WARNING, cfg);
+    const planned = WARNING.storyteller.plannedRaid;
+    expect(banner).not.toBeNull();
+    expect(sheet.wave).toEqual({
+      enemies: banner?.enemies,
+      commander: (planned?.enemyKinds ?? []).some((k) => cfg.combat.enemies[k].commander),
+      secondsLeft: banner?.secondsLeft,
+    });
+    const secs = (skip: boolean): number | null => {
+      const t = estimateMusterTicks(WARNING, cfg, skip);
+      return t === null ? null : Math.ceil(t / tps);
+    };
+    expect(sheet.options).toEqual([
+      { mode: 'standard', seconds: secs(false) },
+      { mode: 'emergency', seconds: secs(true) },
+    ]);
+    expect(sheet.ammo).toBe(WARNING.combat.ammoKind);
+    expect(sheet.ammoOptions).toEqual(ammoOptionsModel(WARNING, cfg));
+  });
+
+  it('sheet: no wave in peace; combat wave = raiders on the map with the commander still alive', () => {
+    expect(musterSheetModel(PEACE, cfg).wave).toBeNull();
+    const banner = raidBannerModel(COMBAT, cfg);
+    expect(musterSheetModel(COMBAT, cfg).wave).toEqual({
+      enemies: banner?.enemies,
+      commander: banner?.commanderAlive === true,
+      secondsLeft: null,
+    });
+  });
+
+  it('sheet choices: standard = ORD-36 with the gear swap, emergency = ORD-37 skipGearSwap; both evacuate', () => {
+    expect(musterCommand('standard')).toEqual({ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true });
+    expect(musterCommand('emergency')).toEqual({ type: 'musterBattleFormation', skipGearSwap: true, evacuateNonCombatants: true });
+    const after = stepWorld(WARNING, [musterCommand('emergency')], cfg).world;
+    expect(after.battleFormation.active).toBe(true);
+    expect(after.battleFormation.deployment.every((d) => !d.needsGearSwap)).toBe(true);
+  });
+
+  it('tooltip numbers come from config: pulse cost / radius / cooldown / disruption, ammo multipliers / disruption / stock', () => {
+    const d = cfg.combat.support.disruption;
+    for (const kind of BASE_SUPPORT_KINDS) {
+      const spec = cfg.combat.support.pulses[kind];
+      expect(pulseTipDetail(kind, cfg)).toEqual({
+        kind: 'pulse',
+        cost: spec.cost,
+        radius: spec.radius,
+        cooldownSeconds: spec.cooldownTicks / tps,
+        disruptSeconds: d.durationTicks / tps,
+        accuracyPenaltyPct: Math.round(d.accuracyPenalty * 100),
+      });
+    }
+    for (const kind of AMMO_KIND_IDS) {
+      const spec = cfg.combat.ammo[kind];
+      expect(ammoTipDetail(kind, PRESET, cfg)).toEqual({
+        kind: 'ammo',
+        damageMultiplier: spec.damageMultiplier,
+        penetrationPct: Math.round(spec.penetrationBonus * 100),
+        disruptSeconds: spec.disruptTicks / tps,
+        accuracyPenaltyPct: Math.round(d.accuracyPenalty * 100),
+        stock: spec.stocked ? readAmmoStock(PRESET.combat, kind) : null,
+      });
+    }
+    const tips = combatTipsModel(PRESET, cfg);
+    expect(Object.keys(tips.pulses).sort()).toEqual([...BASE_SUPPORT_KINDS].sort());
+    expect(Object.keys(tips.ammo).sort()).toEqual([...AMMO_KIND_IDS].sort());
+    const sheet = musterSheetModel(WARNING, cfg);
+    expect(musterTipDetail(WARNING, cfg)).toEqual({
+      kind: 'muster',
+      swapSeconds: cfg.combatWorld.gearSwapTicks / tps,
+      standardSeconds: sheet.options[0]?.seconds ?? null,
+      emergencySeconds: sheet.options[1]?.seconds ?? null,
+    });
   });
 });

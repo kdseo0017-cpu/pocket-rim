@@ -7,7 +7,7 @@ import type { LensId, ZoomPresetId } from '../../data/viewConfig';
 import { createGameRuntime } from '../../host/runtime';
 import type { GameRuntime, HudSnapshot } from '../../host/types';
 import { createWebPorts, requestPersistentStorage } from '../../platform';
-import type { HapticPort } from '../../platform';
+import type { AudioPort, HapticPort, StoragePort } from '../../platform';
 import { centerOn, createCamera, setZoomPreset as applyZoomPreset } from '../../render';
 import type { CameraState, LensOverlay, Viewport } from '../../render';
 import { createSaveSlots } from '../../save';
@@ -46,7 +46,12 @@ interface Session {
   readonly entry: AppEntry;
   readonly simConfig: SimConfig;
   readonly haptic: HapticPort;
+  readonly audio: AudioPort;
+  readonly storage: StoragePort;
 }
+
+/** PR-W3-3B device preference (outside the save — ARCH-18 storage port): '1' = sound muted. */
+const AUDIO_MUTED_KEY = 'pref:audioMuted';
 
 function hatchCentre(world: WorldState): Vec2 {
   const width = world.map.width;
@@ -62,6 +67,11 @@ export interface GameSession {
   readonly runtime: GameRuntime;
   readonly slots: SaveSlots;
   readonly haptic: HapticPort;
+  /** PR-W3-3B procedural SFX port (unlocked on every pointerdown / keydown — the autoplay policy needs a gesture). */
+  readonly audio: AudioPort;
+  /** PR-W3-3B ≡ › 시스템 › 설정 sound toggle (remembered on this device). */
+  readonly muted: boolean;
+  readonly toggleMuted: () => void;
   readonly hud: HudSnapshot;
   readonly world: WorldState;
   readonly cameraRef: React.RefObject<CameraState | null>;
@@ -142,9 +152,47 @@ export function useGameSession(): GameSession {
         cancel: (h) => cancelAnimationFrame(h),
       },
     });
-    sessionRef.current = { runtime, slots, entry, simConfig, haptic: ports.haptic };
+    sessionRef.current = {
+      runtime,
+      slots,
+      entry,
+      simConfig,
+      haptic: ports.haptic,
+      audio: ports.audio,
+      storage: ports.storage,
+    };
   }
-  const { runtime, slots, entry, simConfig, haptic } = sessionRef.current;
+  const { runtime, slots, entry, simConfig, haptic, audio, storage } = sessionRef.current;
+  const [muted, setMuted] = useState(() => audio.isMuted());
+
+  useEffect(() => {
+    let alive = true;
+    storage
+      .getItem(AUDIO_MUTED_KEY)
+      .then((value) => {
+        if (!alive || value === null) return;
+        audio.setMuted(value === '1');
+        setMuted(value === '1');
+      })
+      .catch(() => undefined);
+    // Autoplay policy (iOS Safari / Chrome): audio may only start inside a gesture; unlock is cheap once running and
+    // also recovers a context the OS suspended (call, other app).
+    const unlock = (): void => audio.unlock();
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true });
+    return () => {
+      alive = false;
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+    };
+  }, [audio, storage]);
+
+  const toggleMuted = (): void => {
+    const next = !audio.isMuted();
+    audio.setMuted(next);
+    setMuted(next);
+    void storage.setItem(AUDIO_MUTED_KEY, next ? '1' : '0').catch(() => undefined);
+  };
 
   useEffect(() => {
     const unsubscribe = runtime.onAutosave((w) => {
@@ -446,6 +494,9 @@ export function useGameSession(): GameSession {
     runtime,
     slots,
     haptic,
+    audio,
+    muted,
+    toggleMuted,
     hud,
     world,
     cameraRef,

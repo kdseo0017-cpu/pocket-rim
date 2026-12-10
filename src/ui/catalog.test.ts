@@ -22,6 +22,7 @@ import {
   OBJECT_SHEET_TEXT_KEYS,
   ROOM_SHEET_TEXT_KEYS,
   SAVE_TEXT_KEYS,
+  SETTINGS_TEXT_KEYS,
   TEMPLATE_KEYS,
 } from './i18n/types';
 import type { LabelTip } from './i18n/types';
@@ -93,6 +94,7 @@ const COMMAND_REJECT_REASONS = [
   'invalidOutfit',
   'researchLocked',
   'invalidAmmo',
+  'ammoOutOfStock',
   'coolingDown',
   'insufficientEnergy',
   'invalidAmount',
@@ -225,6 +227,10 @@ const ICON_IDS: readonly IconId[] = [
   'bedrock',
   ...COMBAT_ICON_IDS,
   'unlock',
+  // PR-W3-3B 시스템 › 설정 · sound toggle
+  'settings',
+  'soundOn',
+  'soundOff',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
@@ -281,9 +287,10 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expect(ICONS.bedrock.paths.length).toBeGreaterThan(0);
   });
 
-  it('UX-13 hub labels (ARCH-15 menu tiles / tabs): 시스템 · 저장 · 개발자', () => {
+  it('UX-13 hub labels (ARCH-15 menu tiles / tabs): 시스템 · 저장 · 설정 · 개발자', () => {
     expect(KO.hub.tabs.system.label).toBe('시스템');
     expect(KO.hub.systemPages.save.label).toBe('저장');
+    expect(KO.hub.systemPages.settings.label).toBe('설정');
     expect(KO.hub.systemPages.developer.label).toBe('개발자');
   });
 
@@ -332,6 +339,7 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectStrings(KO.bodyParts, BODY_PART_IDS);
     expectStrings(KO.debug, DEBUG_TEXT_KEYS);
     expectStrings(KO.save, SAVE_TEXT_KEYS);
+    expectStrings(KO.settings, SETTINGS_TEXT_KEYS);
     expectStrings(KO.saveErrors, SAVE_ERROR_KEYS);
     expectStrings(KO.commandRejected, COMMAND_REJECT_REASONS);
     expectStrings(KO.placementRejected, PLACEMENT_REJECT_REASONS);
@@ -630,5 +638,40 @@ describe('PR-W3-3A combat catalog (UX-08 hero / UX-12 / ARCH-17): complete, shor
 
   it('every combat icon exists', () => {
     for (const id of COMBAT_ICON_IDS) expect(ICONS[id].paths.length, id).toBeGreaterThan(0);
+  });
+
+  it('PR-W3-3B sheet / confirm / tooltip / result card templates keep their placeholders; the director wording', () => {
+    const t = KO.combat.texts;
+    const has: readonly [string, readonly string[]][] = [
+      [t.musterEta, ['{s}']],
+      [t.musterWaveWarning, ['{n}', '{s}']],
+      [t.musterWaveCombat, ['{n}']],
+      [t.ammoStock, ['{n}']],
+      [t.tipMusterStandard, ['{swap}', '{s}']],
+      [t.tipMusterEmergency, ['{s}']],
+      [t.tipPulse, ['{cost}', '{r}', '{cd}']],
+      [t.tipDisrupt, ['{d}', '{pct}']],
+      [t.tipAmmo, ['{mult}', '{pen}']],
+      [t.tipAmmoStock, ['{n}']],
+      [t.resultLootItem, ['{item}', '{n}']],
+    ];
+    for (const [text, keys] of has) for (const key of keys) expect(text, text).toContain(key);
+    expect(t.dismissConfirm).toBe('정말 소집을 해제할까요?');
+    expect(t.musterStandard).toBe('환복 후 배치');
+    expect(t.musterEmergency).toBe('비상 즉시 배치');
+    expect(t.tipMore).toBe('자세히');
+    expect([KO.combat.ammo.standard.label, KO.combat.ammo.armorPiercing.label, KO.combat.ammo.emp.label]).toEqual([
+      '표준탄',
+      '철갑탄',
+      'EMP탄',
+    ]);
+    // Layer 1 is natural language: no digits in the one-line tips of the tooltip owners.
+    for (const tip of [
+      KO.combat.hero.muster.tip,
+      ...Object.values(KO.combat.pulses).map((e) => e.tip),
+      ...Object.values(KO.combat.ammo).map((e) => e.tip),
+    ]) {
+      expect(tip, tip).not.toMatch(/[0-9]/);
+    }
   });
 });

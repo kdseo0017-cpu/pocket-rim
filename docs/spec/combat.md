@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `CMB` ([`README.md`](README.md) §3) |
-| 상태 | **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `CMB-05`·`18`·`37`·`38`·`43`·`61`·`72`·`73` 구현, combat 테스트 전부 GREEN, 월드 연결은 [`world.md`](world.md) `WLD-132`(적 FSM · 사격 · 접촉 폭파 → 잔해) / **구현 완료 (`PR-W3-1` 2단계, 2026-12-08)** — `CMB-01`~`71` 전 규칙 구현(`CMB-23`은 예약), §9 수용 테스트 combat 131/131 GREEN. 이력: 1단계 `1A` 명세 · `1B` 계약·설정·RED 테스트 → Antigravity 선행 검수 PASS → 2단계 OpenCode 워커 5트랙 구현. 3주차 스톱 게이트 결정(`OQ-301`·`302`·`305`·`306`·`309`·`310`·`317`·`318`·`319`·`320`·`322`·`327`·`328`·`330`·`331`)과 [`assist.md`](assist.md) `AST-06`·`20`~`23`, [`BALANCE_BENCH.md`](../BALANCE_BENCH.md) §4~5를 규칙 ID로 옮겼다. 계약·설정·RED 테스트는 같은 1단계(`1B`), 구현은 Antigravity 선행 검수 뒤 2단계(워커) / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 전투 격자 파생(`CMB-05`) · 사격 사이클(`CMB-18`) · 적 FSM(`CMB-37`) · 표적 선택(`CMB-38`) · 정문 개방률 검증(`CMB-61`, `OQ-306`) · 2층 아레나 틱 진행·실행 요약(`CMB-72`·`73`) · 잔해 통행·소멸(`CMB-43`, `OQ-317`) 신설 — `1B` 계약·RED 테스트, 구현은 2단계 |
+| 상태 | **`PR-W3-3B` (2026-12-10)** — `CMB-27` EMP탄 신설(탄종 표 `disruptTicks`·`stocked` · 명중 교란 `getAmmoHitDisruptTicks`·`extendDisruption`), `CMB-18`·`25` 재고 탄종 예외, `CMB-30` 지휘병 장갑 ×1.6(`OQ-334` 1차 튜닝) / **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `CMB-05`·`18`·`37`·`38`·`43`·`61`·`72`·`73` 구현, combat 테스트 전부 GREEN, 월드 연결은 [`world.md`](world.md) `WLD-132`(적 FSM · 사격 · 접촉 폭파 → 잔해) / **구현 완료 (`PR-W3-1` 2단계, 2026-12-08)** — `CMB-01`~`71` 전 규칙 구현(`CMB-23`은 예약), §9 수용 테스트 combat 131/131 GREEN. 이력: 1단계 `1A` 명세 · `1B` 계약·설정·RED 테스트 → Antigravity 선행 검수 PASS → 2단계 OpenCode 워커 5트랙 구현. 3주차 스톱 게이트 결정(`OQ-301`·`302`·`305`·`306`·`309`·`310`·`317`·`318`·`319`·`320`·`322`·`327`·`328`·`330`·`331`)과 [`assist.md`](assist.md) `AST-06`·`20`~`23`, [`BALANCE_BENCH.md`](../BALANCE_BENCH.md) §4~5를 규칙 ID로 옮겼다. 계약·설정·RED 테스트는 같은 1단계(`1B`), 구현은 Antigravity 선행 검수 뒤 2단계(워커) / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 전투 격자 파생(`CMB-05`) · 사격 사이클(`CMB-18`) · 적 FSM(`CMB-37`) · 표적 선택(`CMB-38`) · 정문 개방률 검증(`CMB-61`, `OQ-306`) · 2층 아레나 틱 진행·실행 요약(`CMB-72`·`73`) · 잔해 통행·소멸(`CMB-43`, `OQ-317`) 신설 — `1B` 계약·RED 테스트, 구현은 2단계 |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 4-1(명중·피해), 4-2(전투·적 AI·사계), 3-5(무기·탄약·방어구), 2-4(부위). **GDD 원문 수치의 저장소 내 사본은 GDD v0.6 기준 미머지 PR #3 `data/combat_constants.json`뿐이다**(`OQ-019`) — 이 명세의 `[T]` 초기값 다수가 그 표에서 왔고, 출처 열에 `v0.6 표`로 적는다 |
 | 코드 | `src/sim/combat/` (계약 `types.ts`, 진입 `index.ts`, 구현 `sight.ts`·`accuracy.ts`·`prd.ts`·`shot.ts`·`damage.ts`·`morale.ts`·`pressure.ts`·`breach.ts`·`support.ts`·`gate.ts`·`arena.ts`, 테스트 `*.test.ts`·`testHelpers.ts`), 설정 `src/data/combatConfig.ts` |
 | 범위 밖 (후속 PR) | ~~`world` 틱 통합·Command·세이브 필드·스토리텔러~~ → **`PR-W3-2A`**([`world.md`](world.md) `WLD-130`~`139`, [`storyteller.md`](storyteller.md)) / 야생동물 사냥 → `PR-W3-2B` / 전투 렌더·HUD·자석 조준 UI·PRD·자동 반사 설정 Command → `PR-W3-3` / 2층 벤치 CLI `sim:combat` → `PR-W3-2A` 계약([`BALANCE_BENCH.md`](../BALANCE_BENCH.md) `BNC-20`~`24`) |
@@ -19,7 +19,7 @@
   - 사선(LOS)·방향성 유효 엄폐율·초근접 엄폐 무효(`CMB-10`~`12`).
   - 무기별 3구간 거리 앵커 명목 명중률 + 사격 스킬·단상·연막·통증·장비 교란 수정자 파이프라인(`CMB-13`·`14`).
   - 명중 판정: **플레이어 측 PRD / 적 순수 추첨**(`CMB-15`, `AST-20`~`23` 구현 위치), 부위 추첨(`CMB-16`), 사격 1발 해석(`CMB-17`).
-  - 피해 공식·방어 2트랙·3속성·EMP 태그 판정·3주차 무기/탄종/방어구 레지스트리(`CMB-20`~`26`).
+  - 피해 공식·방어 2트랙·3속성·EMP 태그 판정·3주차 무기/탄종/방어구 레지스트리(`CMB-20`~`26`) · EMP탄(`CMB-27`, `PR-W3-3B`).
   - 1막 적 로스터·잔여 eHP·웨이브 사기·지휘병·자동 소탕·습격 결과·적 압박(`CMB-30`~`36`).
   - 꼼수 방지 B안: 폭 3칸 경로 판정·미끼 기둥·접촉식 3칸 폭파·전투 잔해·수리 잠금(`CMB-40`~`44`).
   - `[기지 지원]` 축전기 방전 펄스(약/강) — `PWR-35` 직접 호출, 장비 교란, 개인 휴대품 연막 자동 반사(`CMB-50`~`53`).
@@ -122,10 +122,10 @@
 - **`CMB-17` 사격 1발 해석 `resolveShot`** — 순서: ① 거리·사거리·사선 → 사격 불가면 `{ fired: false }`, 난수 소비 0, PRD 카운터 불변 ② 유효 엄폐(`CMB-11`) ③ `p`(`CMB-13`) ④ 명중 판정(`CMB-15`) ⑤ 명중 시 부위(`CMB-16`) ⑥ 피해(`CMB-20`). 결과에 `shotResolved` 초안(`CMB-70`)을 담는다. 같은 입력·같은 `RngState`면 같은 결과(결정론), 입력 불변.
   - 출처: `OQ-302`(1발 = 명중 1회 · 부위 1회), `ARCH-05`·`12`, `해석(PR-W3-1)`(사격 불가 시 난수 미소비) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `resolveShot`)
 
-- **`CMB-18` 사격 사이클 (월드·아레나 공통, `PR-W3-2A`)** — 전투원마다 `nextShotTick`(생성 시 0). 사격 가능한 전투원(정착민 = 징집 · 행동 가능 / 적 = `CMB-37` 사격 상태)이 `tick ≥ nextShotTick`이고 `CMB-38` 표적이 있으면 그 틱에 무기 `shotsPerCycle`발을 **연속으로** `resolveShot`(`CMB-17`)한다 — 발마다 사거리·사선·엄폐를 다시 보고, 표적이 죽거나 행동불능이 되면 남은 발은 쏘지 않는다(난수 소비 없음). 1발 이상 쐈으면 `nextShotTick = tick + cycleTicks`. 표적이 없으면 `nextShotTick`은 그대로(다음 표적이 생긴 틱에 바로 쏜다). 같은 틱의 사격 순서 = 정착민(`colonistIds` 순) → 적(id 순). 피해는 쏜 즉시 적용한다(같은 틱 뒤 사격자는 갱신된 상태를 본다). 탄약 소비는 3주차에 없다(무제한 — `CMB-20` 탄종 배율만).
+- **`CMB-18` 사격 사이클 (월드·아레나 공통, `PR-W3-2A`)** — 전투원마다 `nextShotTick`(생성 시 0). 사격 가능한 전투원(정착민 = 징집 · 행동 가능 / 적 = `CMB-37` 사격 상태)이 `tick ≥ nextShotTick`이고 `CMB-38` 표적이 있으면 그 틱에 무기 `shotsPerCycle`발을 **연속으로** `resolveShot`(`CMB-17`)한다 — 발마다 사거리·사선·엄폐를 다시 보고, 표적이 죽거나 행동불능이 되면 남은 발은 쏘지 않는다(난수 소비 없음). 1발 이상 쐈으면 `nextShotTick = tick + cycleTicks`. 표적이 없으면 `nextShotTick`은 그대로(다음 표적이 생긴 틱에 바로 쏜다). 같은 틱의 사격 순서 = 정착민(`colonistIds` 순) → 적(id 순). 피해는 쏜 즉시 적용한다(같은 틱 뒤 사격자는 갱신된 상태를 본다). 탄약 소비는 3주차에 없다(무제한 — `CMB-20` 탄종 배율만). **예외: 재고 탄종**(`stocked`, `PR-W3-3B` EMP탄 — `CMB-27`)은 월드 공용 재고에서 쏜 만큼 빠진다(`world.md` `WLD-135`).
   - 출처: `CMB-17`·`24`(사이클 · 연사), 디렉터 `PR-W3-2A` 지시(사격 CMB-17), `해석(PR-W3-2A 1A)`(사이클 시작 틱 연사 · 표적 사망 시 중단 · 사격 순서 · 탄약 무제한) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN)
 
-#### 피해·방어·3속성·무기 (`CMB-20`~`26`)
+#### 피해·방어·3속성·무기 (`CMB-20`~`27`)
 
 - **`CMB-20` 피해 공식 (명중 1발)** —
   `피해 = 기본 피해 × 탄종 피해 배율 × (1 − c × (1 − 무기 엄폐 무시)) × K / (K + max(0, 방어 × (1 − 관통))) × 거인 배율`
@@ -144,10 +144,17 @@
 - **`CMB-24` 3주차 무기 레지스트리 · 비상 타격** — `combatConfig.weapons`(모두 물리): 호신용 권총 `pistol` · 표준 카빈 `carbine` · 수렵용 소총 `huntingRifle` · 적 전용 기관단총 `smg`(돌격 계열 초근접 — `OQ-327`) · 비상 타격 `emergencyStrike`(근접무기 대체 — `OQ-310`). 수치는 §6.
   - **비상 타격 선택 `selectAttackWeapon(weapon, ammoStock)`:** 무기의 `ammoPerShot > 0`이고 탄약 재고 `< ammoPerShot`이면 `emergencyStrike`, 아니면 그 무기. 비상 타격 = 사거리 `[T 1.5]`타일(8방향 인접), 고정 스탯(스킬 무관), 광란 붕괴의 아군 공격도 같은 스탯(`OQ-310`).
   - 출처: `OQ-310`(권총 = 돌격 열 · 물리 · 관통 0 · 탄약 1/발, 비상 타격 1타일 물리 고정), `OQ-327`(돌격 초근접 = 산탄총/기관단총), 디렉터 `PR-W3-1` 지시(근접무기 삭제) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `selectAttackWeapon` · 레지스트리 `combatConfig.weapons`)
-- **`CMB-25` 공용 탄종 스왑** — `combatConfig.ammo`: 표준탄 `standard`(관통 +0, 피해 ×1.0) · 철갑탄 `armorPiercing`(관통 **+0.20 `%p`**, 피해 ×1.0). 탄종은 사격자 스냅샷의 `ammo`로 고르며(수동 스왑 Command는 `PR-W3-2`), 자동 사용 정책(`OQ-401`)은 4주차, 초합금탄은 2막.
+- **`CMB-25` 공용 탄종 스왑** — `combatConfig.ammo`: 표준탄 `standard`(관통 +0, 피해 ×1.0) · 철갑탄 `armorPiercing`(관통 **+0.20 `%p`**, 피해 ×1.0) · EMP탄 `emp`(`PR-W3-3B` — `CMB-27`). 탄종은 사격자 스냅샷의 `ammo`로 고르며(수동 스왑 Command는 `PR-W3-2`), 자동 사용 정책(`OQ-401`)은 4주차, 초합금탄은 2막.
   - 출처: v0.6 표(`ammo`), 디렉터 `PR-W3-1` 지시(표준·철갑, 초합금 2막) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `computeHitDamage` 탄종 보정) · 수동 스왑 Command는 `PR-W3-2`
 - **`CMB-26` 3주차 방어구 레지스트리** — `combatConfig.armor`: 작업복 `workwear`(T1, 0/0) · 경량 방어구 `lightArmor`(T2, 물리 `[T 25]`/열 `[T 10]`) · 경량 헬멧 `lightHelmet`(T2, `[T 25]`/`[T 10]`). 무게 디버프(작업·이동)는 `world` 수정자(`PR-W3-2`).
   - 출처: v0.6 표, `research.md`(`t2BasicArmor` 경량 방어구·헬멧) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `combatConfig.armor` → `computeArmorByPart`) · 무게 디버프는 `PR-W3-2`
+- **`CMB-27` EMP탄 (`PR-W3-3B`)** — 세 번째 공용 탄종 `emp`: 피해 배율 `[T 0.55]` · 관통 보너스 `[T 0]` · **명중 시 교란** · **재고 탄종**.
+  - **탄종 표 필드 (모든 탄종):** `disruptTicks`(명중 1발의 교란 틱, 0 = 없음) · `stocked`(`true` = 월드 공용 재고에서 쏜다, `false` = 무제한). 표준탄·철갑탄 = `0`·`false`.
+  - **명중 교란 `getAmmoHitDisruptTicks(weapon, ammo, tags, config)`:** 무기가 탄약을 쓰고(`ammoPerShot > 0` — 비상 타격 제외, `CMB-20`과 같은 기준) 대상 태그 판정(`CMB-22`)이 `'disrupt'`(3주차 = `bio` 전부)이면 탄종 `disruptTicks`, 아니면 0.
+  - **적용:** 명중한 발마다(`CMB-18`, 월드·아레나 공통) 대상 적의 `disruptedUntilTick = extendDisruption(기존, tick, d)` = `max(기존, tick + d)`(`d ≤ 0`이면 그대로) — 펄스 교란(`CMB-52`)과 같은 필드·같은 비중첩 갱신이고, 명중 감소는 `CMB-52`의 `accuracyPenalty`를 그대로 쓴다. `applyDisruption`(`CMB-52`)은 `extendDisruption(…, disruption.durationTicks)`와 같다.
+  - **교란 시간:** `disruptTicks [T 15]` = `Math.round(1.5 실시간초 × ticksPerRealSecond1x 10)`(`combatConfig.test.ts`가 `SIM_CONFIG`로 고정 — `src/data` 설정 간 import 금지 때문).
+  - **재고:** 재고·폴백·자동 복귀·거부 사유는 월드 규칙(`world.md` `WLD-135`) — 전투 코어는 탄종 표만 읽는다.
+  - 출처: 디렉터 `PR-W3-3B` 지시 C(「EMP탄 `damageMultiplier` 0.55 · `penetrationBonus` 0 · 명중 시 생체 대상 `Math.round(1.5 × ticksPerSecond)`틱 교란 · `resolveEmpEffect`·`disruptedUntilTick` 재사용」), `CMB-22`·`52`, `해석(PR-W3-3B)`(탄종 표에 `disruptTicks`·`stocked` 필드 · 탄약 쓰는 무기만 · 펄스 교란과 같은 필드·명중 감소 공유) · 상태: ✅ 구현 (`PR-W3-3B`)
 
 #### 1막 적 로스터 · 사기 · 압박 (`CMB-30`~`36`)
 
@@ -158,8 +165,8 @@
   | `raiderAssault` | 돌격 | 기관단총 | 웨이브 | — | 돌격병 |
   | `raiderShooter` | 사격 | 카빈 | 웨이브 | — | 약탈 소총수 |
   | `raiderSupport` | 지원 | 권총 | 웨이브 | — | 지원 효과는 ⚠ 미결(`OQ-332`) |
-  | `raiderCommander` | 지원 | 권총 | 웨이브 | ✅ | 지원 변형 지휘병 — 일부 웨이브 한정(`STY`) |
-  - 각 행: `line`·`weapon`·`ammo`·`armor`·`shootingLevel`·`baseEhp [T 95]`·`healthScale`(3주차 전부 1 — 중장 약탈자 `[T 2.5]`는 1막 후반 로스터에서)·`tags`·`retreat`·`commander`·`threatRank`(`AST-16`, 클수록 위협 높음).
+  | `raiderCommander` | 지원 | 권총 | 웨이브 | ✅ | 지원 변형 지휘병 — 일부 웨이브 한정(`STY`) · **경량 방어구·헬멧 · `healthScale` 1.6**(`PR-W3-3B` `OQ-334` 1차 튜닝) |
+  - 각 행: `line`·`weapon`·`ammo`·`armor`·`shootingLevel`·`baseEhp [T 95]`·`healthScale`(3주차 1 — 지휘병만 `[T 1.6]`(`PR-W3-3B` `OQ-334` — 지휘병 Δ 목표 띠), 중장 약탈자 `[T 2.5]`는 1막 후반 로스터에서)·`tags`·`retreat`·`commander`·`threatRank`(`AST-16`, 클수록 위협 높음).
   - 출처: 디렉터 `PR-W3-1` 지시(부랑 + 돌격·사격·지원 3계열 + 지원 변형 지휘병), `OQ-309`·`327`·`330`, `HLT-21`, `해석(PR-W3-1)`(계열별 무기·레벨·위협 순위 초기값 — §6) · 상태: ✅ 설정 (`combatConfig.enemies`) · 아레나 전투원 생성에서 사용(`CMB-71`)
 - **`CMB-31` 잔여 eHP · 전투력** — 적 1명 잔여 eHP = 살아 있으면 `baseEhp × max(0, 1 − 통증 점수 / 극심 통증 임계)`, 죽었으면 0. 통증 점수·임계는 그 적의 (배율 적용) `HealthConfig` 기준(`HLT-08`). 웨이브 전투력 = 생존 적 잔여 eHP 합. 아군 전투력 = 행동 가능 정착민 수 × `colonistBaseEhp [T 95]`.
   - 출처: `OQ-305`(전투력 = 잔여 eHP 합 · 아군 = 행동 가능 수 × 기준 eHP), v0.6 근거(eHP 95 = 극심 통증 / 엄폐 가중 통증), `해석(PR-W3-1)`(잔여 eHP = 통증 진행도 — 1B 기준안) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `getRemainingEhp`)
@@ -325,6 +332,8 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 | 기관단총(적) | `[T]` | 6 × 3발 · 15틱 · 8 · 0 · 1 · 0.85 / 0.75 @4 / 0.45 | — | `combat.weapons.smg` | 1B 후보 |
 | 비상 타격 | `[T]` | 5 × 1발 · 15틱 · 1.5 · 0 · 탄 0 · 0.85 고정 · 스킬 무관 | — | `combat.weapons.emergencyStrike` | `OQ-310` `[T ?]` → 1B 후보 |
 | 철갑탄 관통 보너스 | `[T 0.20]` | +0.20 | `%p` | `combat.ammo.armorPiercing.penetrationBonus` | v0.6 표 |
+| EMP탄 | `[T]` | 피해 ×0.55 · 관통 +0 · 명중 교란 15틱 · 재고 탄종 | 배율 · `%p` · 틱 | `combat.ammo.emp` | 디렉터 `PR-W3-3B` 지시 C (`CMB-27`) |
+| 지휘병 장갑 · 체력 배율 | `[T]` | 경량 방어구 + 경량 헬멧 · ×1.6 | — | `combat.enemies.raiderCommander.armor`·`healthScale` | `PR-W3-3B` `OQ-334` 1차 튜닝 (작업복 · ×1에서) |
 | 경량 방어구·헬멧 | `[T]` | 물리 25 · 열 10 | 방어 | `combat.armor.*` | v0.6 표 |
 | 적 기준 eHP / 정착민 기준 eHP | `[T 95]` | 95 | eHP | `combat.enemies.*.baseEhp` / `combat.morale.colonistBaseEhp` | `GDD §2-4` |
 | 적 사격 레벨 (부랑·돌격·사격·지원·지휘) | `[T]` | 2 · 4 · 4 · 3 · 4 | 레벨 | `combat.enemies.*.shootingLevel` | 1B 후보 |

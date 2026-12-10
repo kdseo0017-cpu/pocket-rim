@@ -4,7 +4,7 @@ import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/wo
 import { currentHubPage } from '../colonyHub';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
-import type { HubNav, HubPageId, HubTabId, IconId } from '../types';
+import type { HubNav, HubPageId, HubTabId, IconId, SystemPageId } from '../types';
 import { HUB_PAGES_BY_TAB, HUB_TAB_IDS } from '../types';
 import '../panels.css';
 import { ColonistsPanel } from './ColonistsPanel';
@@ -19,6 +19,8 @@ const TAB_ICONS: Readonly<Record<HubTabId, IconId>> = {
   stock: 'stockpile',
   system: 'system',
 };
+
+const SYSTEM_PAGE_ICONS: Readonly<Record<SystemPageId, IconId>> = { save: 'save', settings: 'settings', developer: 'debug' };
 
 function pageLabel(tab: HubTabId, page: HubPageId): string {
   if (tab === 'colonists') return KO.hub.colonistsPages[page as keyof typeof KO.hub.colonistsPages].label;
@@ -48,6 +50,8 @@ export function Hub(props: {
   readonly selectedColonist: ColonistId | null;
   readonly onCommands: (commands: readonly SimCommand[]) => void;
   readonly savePanel: ReactNode;
+  /** PR-W3-3B 시스템 › 설정. */
+  readonly settingsPanel: ReactNode;
   readonly developerPanel: ReactNode;
 }): React.JSX.Element {
   const allPages = HUB_PAGES_BY_TAB[props.nav.tab];
@@ -76,6 +80,8 @@ export function Hub(props: {
       <ProductionPanel world={props.world} config={props.config} onCommands={props.onCommands} />
     ) : effectivePage === 'developer' ? (
       props.developerPanel
+    ) : effectivePage === 'settings' ? (
+      props.settingsPanel
     ) : (
       props.savePanel
     );
@@ -113,7 +119,7 @@ export function Hub(props: {
                   onClick={() => props.onPage(p)}
                 >
                   {props.nav.tab === 'system' ? (
-                    <Icon id={p === 'save' ? 'save' : 'debug'} size={20} />
+                    <Icon id={SYSTEM_PAGE_ICONS[p as SystemPageId]} size={20} />
                   ) : null}
                   <span className="hub-page-label">{pageLabel(props.nav.tab, p)}</span>
                 </button>

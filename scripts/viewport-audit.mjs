@@ -77,12 +77,16 @@
  *   - PR-W3-3A minimal combat HUD (UX-04 / UX-06 / UX-08 / UX-12 / UX-14, P1b-01~03 subset) on its own entry
  *     `?preset=raid` (WLD-140 raid-imminent base; the `?seed=1&raids=0` path above is unchanged): states `raid-warning`
  *     (raid banner + urgent [전투준비] + [기지 지원]), `raid-support` ([기지 지원] popup, a sheet), `raid-aim` (pulse picked:
- *     aim hint alert + [취소]), `raid-sheet` (colonist sheet with [징집]), `raid-combat` (mustered, raiders on the map,
- *     reached at 12×) and `raid-result` (one-line result banner, an alert) are measured like every other state — the
+ *     aim hint alert + [취소]), `raid-sheet` (colonist sheet with [징집]), PR-W3-3B `raid-muster` ([전투 준비 시트], a
+ *     sheet), `raid-combat` (mustered, raiders on the map, reached at 12×), PR-W3-3B `raid-dismiss` ([소집해제] confirm
+ *     bubble, an alert) and `raid-result` (PR-W3-3B result card, an alert) are measured like every other state — the
  *     banner / controls are field HUD inside the 20% budget with the hero label as the only lettered button;
  *     interactions: `?seed=1&raids=0` shows no combat HUD, the preset opens in warning with the urgent hero,
- *     [기지 지원] pauses and ESC closes it and resumes, a picked pulse aims and ESC cancels, the hero musters /
- *     dismisses, the raid start drops 12× to 1× (UX-06), and the start screen [전투 테스트 바로 시작] enters the preset
+ *     [기지 지원] pauses and ESC closes it and resumes, a pulse long press shows the two-layer tooltip ([자세히] → number
+ *     lines, inside the viewport, an outside tap closes it), a picked pulse aims and ESC cancels, the hero opens the
+ *     paused sheet (two estimates, ESC closes and resumes), a sheet choice musters, [소집해제] asks first (cancel keeps,
+ *     confirm dismisses), the raid start drops 12× to 1× (UX-06), and the start screen [전투 테스트 바로 시작] enters
+ *     the preset
  * Prints one JSON report; exit code 1 when any check fails.
  */
 import { chromium } from 'playwright';
@@ -649,6 +653,10 @@ async function measureStates(browser, vp, insets, scale) {
   await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
   await page.waitForTimeout(300);
   await snap('hub-save', false);
+  // PR-W3-3B 시스템 › 설정 (sound toggle).
+  await page.locator(`${SEL.hubSheet} [data-hub-page="settings"]`).click();
+  await page.waitForTimeout(300);
+  await snap('hub-settings', false);
   const devTab = page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`);
   if ((await devTab.count()) > 0) {
     await devTab.click();
@@ -1431,6 +1439,14 @@ const RAID = {
   ammo: (kind) => `[data-sheet="support"] [data-support-ammo="${kind}"]`,
   aimHint: '[data-aim-hint]',
   result: '[data-raid-result]',
+  resultConfirm: '[data-raid-result] [data-raid-result-confirm]',
+  // PR-W3-3B UX-08 [전투 준비 시트] / [소집해제] confirm / two-layer tooltip
+  muster: '[data-sheet="muster"]',
+  musterMode: (mode) => `[data-sheet="muster"] [data-muster-mode="${mode}"]`,
+  dismissConfirm: '[data-dismiss-confirm]',
+  dismissAction: (action) => `[data-dismiss-confirm] [data-dismiss-action="${action}"]`,
+  tip: '[data-two-layer-tip]',
+  tipMore: '[data-two-layer-tip] [data-tip-more]',
   draft: '[data-sheet="target"] [data-draft-toggle]',
   quickSetup: '[data-hud="setup"] [data-setup-action="quickRaid"]',
 };
@@ -1454,7 +1470,8 @@ async function fastUntil(page, done) {
 /**
  * PR-W3-3A measured states on a fresh `?preset=raid` page: `raid-warning` (banner + urgent [전투준비] + [기지 지원]),
  * `raid-support` (popup), `raid-aim` (pulse picked: aim hint + [취소]), `raid-sheet` (colonist sheet with [징집]),
- * `raid-combat` (mustered, raiders on the map) and `raid-result` (one-line result banner). The banner / controls are
+ * `raid-muster` (PR-W3-3B [전투 준비 시트]), `raid-combat` (mustered, raiders on the map), `raid-dismiss` ([소집해제]
+ * confirm bubble) and `raid-result` (PR-W3-3B result card). The banner / controls are
  * field HUD (20% budget, no letters but the hero label); the popup is a sheet; the aim hint / result banner are alerts.
  */
 async function raidStates(browser, vp, insets, scale) {
@@ -1490,12 +1507,21 @@ async function raidStates(browser, vp, insets, scale) {
   await snap('raid-sheet', (await count(page, RAID.draft)) === 1);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
+  // PR-W3-3B: [전투준비] opens the sheet (paused); the standard choice musters.
   await page.locator(RAID.hero).click();
+  await page.waitForTimeout(250);
+  await snap('raid-muster', (await count(page, RAID.muster)) === 1 && (await count(page, RAID.musterMode('emergency'))) === 1);
+  await page.locator(RAID.musterMode('standard')).click();
   const combat = await fastUntil(page, async () => (await count(page, RAID.combatBanner)) === 1);
   await page.waitForTimeout(300);
   await snap('raid-combat', combat);
+  // [소집해제] asks first (the bubble is an alert overlay); cancel keeps the muster.
+  await page.locator(RAID.hero).click();
+  await page.waitForTimeout(200);
+  await snap('raid-dismiss', (await count(page, RAID.dismissConfirm)) === 1);
+  await page.locator(RAID.dismissAction('cancel')).click();
   const ended = await fastUntil(page, async () => (await count(page, RAID.result)) === 1);
-  await snap('raid-result', ended);
+  await snap('raid-result', ended && (await count(page, RAID.resultConfirm)) === 1);
   await context.close();
   return states;
 }
@@ -1532,6 +1558,36 @@ async function raidChecks(browser, vp) {
   out.supportPause = { pausedOpen, pulses, popupAfterEsc: await count(page, RAID.popup), pausedAfter: await pressed(page, SEL.pause) };
   out.supportPause.pass = pausedOpen && pulses === 2 && out.supportPause.popupAfterEsc === 0 && !out.supportPause.pausedAfter;
 
+  // PR-W3-3B two-layer tooltip: long press a pulse → one line + [자세히]; [자세히] → number lines; it stays inside the
+  // viewport; a tap outside closes it (the popup stays open).
+  await page.locator(RAID.support).click();
+  await page.waitForTimeout(200);
+  const pulseBox = await page.locator(RAID.pulse('strongPulse')).boundingBox();
+  let twoLayer = { shown: 0, more: 0, details: 0, inside: false, closed: false };
+  if (pulseBox !== null) {
+    await page.mouse.move(pulseBox.x + pulseBox.width / 2, pulseBox.y + pulseBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    const shown = await count(page, RAID.tip);
+    const more = await count(page, RAID.tipMore);
+    if (more === 1) await page.locator(RAID.tipMore).click();
+    await page.waitForTimeout(100);
+    const details = await page.locator(`${RAID.tip} .tip-detail`).count();
+    const box = await page.locator(RAID.tip).boundingBox();
+    const inside = box !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height;
+    await page.locator('[data-sheet="support"] .support-popup-title').click();
+    await page.waitForTimeout(150);
+    twoLayer = { shown, more, details, inside, closed: (await count(page, RAID.tip)) === 0 };
+  }
+  const popupKept = await count(page, RAID.popup);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  out.twoLayerTip = { ...twoLayer, popupKept };
+  out.twoLayerTip.pass =
+    twoLayer.shown === 1 && twoLayer.more === 1 && twoLayer.details >= 2 && twoLayer.inside && twoLayer.closed && popupKept === 1;
+
   await page.locator(RAID.support).click();
   await page.locator(RAID.pulse('weakPulse')).click();
   await page.waitForTimeout(150);
@@ -1541,15 +1597,61 @@ async function raidChecks(browser, vp) {
   out.aimCancel = { hint, hintAfterEsc: await count(page, RAID.aimHint), paused: await pressed(page, SEL.pause) };
   out.aimCancel.pass = hint === 1 && out.aimCancel.hintAfterEsc === 0 && !out.aimCancel.paused;
 
+  // PR-W3-3B UX-08: [전투준비] opens the sheet (paused, nothing mustered yet), ESC closes it and restores the time;
+  // a choice musters; [소집해제] asks first — cancel keeps, confirm dismisses.
   await page.locator(RAID.hero).click();
+  await page.waitForTimeout(250);
+  const sheetOpen = await count(page, RAID.muster);
+  const sheetPaused = await pressed(page, SEL.pause);
+  const sheetHero = (await page.locator(RAID.hero).innerText()).trim();
+  const etas = await page.locator(`${RAID.muster} [data-muster-eta]`).count();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  const sheetAfterEsc = await count(page, RAID.muster);
+  const pausedAfterEsc = await pressed(page, SEL.pause);
+  await page.locator(RAID.hero).click();
+  await page.locator(RAID.musterMode('standard')).click();
   await page.waitForTimeout(250);
   const mustered = (await page.locator(RAID.hero).innerText()).trim();
   await page.locator(RAID.hero).click();
+  await page.waitForTimeout(200);
+  const bubble = await count(page, RAID.dismissConfirm);
+  await page.locator(RAID.dismissAction('cancel')).click();
+  await page.waitForTimeout(200);
+  const kept = (await page.locator(RAID.hero).innerText()).trim();
+  await page.locator(RAID.hero).click();
+  await page.locator(RAID.dismissAction('confirm')).click();
   await page.waitForTimeout(250);
   const dismissed = (await page.locator(RAID.hero).innerText()).trim();
   await page.locator(RAID.hero).click();
-  out.hero = { mustered, dismissed };
-  out.hero.pass = mustered === '소집해제' && dismissed === '전투준비';
+  await page.locator(RAID.musterMode('emergency')).click();
+  await page.waitForTimeout(200);
+  const emergency = (await page.locator(RAID.hero).innerText()).trim();
+  out.hero = {
+    sheetOpen,
+    sheetPaused,
+    sheetHero,
+    etas,
+    sheetAfterEsc,
+    pausedAfterEsc,
+    mustered,
+    bubble,
+    kept,
+    dismissed,
+    emergency,
+  };
+  out.hero.pass =
+    sheetOpen === 1 &&
+    sheetPaused &&
+    sheetHero === '전투준비' &&
+    etas === 2 &&
+    sheetAfterEsc === 0 &&
+    !pausedAfterEsc &&
+    mustered === '소집해제' &&
+    bubble === 1 &&
+    kept === '소집해제' &&
+    dismissed === '전투준비' &&
+    emergency === '소집해제';
 
   const combat = await fastUntil(page, async () => (await count(page, RAID.combatBanner)) === 1);
   await page.waitForTimeout(200);

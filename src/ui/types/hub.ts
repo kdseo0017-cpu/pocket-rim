@@ -32,8 +32,9 @@ export type StockPageId = 'inventory';
 export const STOCK_PAGE_IDS: readonly StockPageId[] = ['inventory'];
 
 /** Pages of the 시스템 tab. P0: 저장 · 개발자 (설정 · 지원 later). 개발자 only when HostConfig.debug.devTools. */
-export type SystemPageId = 'save' | 'developer';
-export const SYSTEM_PAGE_IDS: readonly SystemPageId[] = ['save', 'developer'];
+/** PR-W3-3B: 설정 (UX_V1 §A 시스템 = 저장 · 설정 · 지원 · 개발자; first setting = sound). */
+export type SystemPageId = 'save' | 'settings' | 'developer';
+export const SYSTEM_PAGE_IDS: readonly SystemPageId[] = ['save', 'settings', 'developer'];
 
 export type HubPageId = ColonistsPageId | ResearchPageId | ProductionPageId | StockPageId | SystemPageId;
 

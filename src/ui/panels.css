@@ -1114,3 +1114,17 @@
   background: rgba(235, 87, 87, 0.25);
   color: #eb5757;
 }
+
+/* PR-W3-3B ≡ › 시스템 › 설정: one row per setting (icon · name · state on the right). */
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.settings-toggle .settings-state {
+  margin-left: auto;
+  font-weight: 600;
+}

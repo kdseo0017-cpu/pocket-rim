@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { JUICE_CONFIG } from '../../data/juiceConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import type { GameRuntime } from '../../host/types';
-import type { HapticPort } from '../../platform';
+import type { AudioPort, HapticPort } from '../../platform';
 import { applyJuiceEvents, createJuiceState, pruneJuice } from '../../render';
 import type { JuiceState, OverlayState } from '../../render';
 import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
 import type { TilePos } from '../../sim/map/types';
 import type { Vec2, WorldState } from '../../sim/world/types';
+import { audioCuesForEvents } from '../audioCues';
 import {
   combatControlsModel,
   combatFocus,
@@ -67,15 +68,17 @@ export interface CombatHud {
 
 /**
  * PR-W3-3A combat HUD session state (app layer). Reads the world snapshot, dispatches commands, and reacts to the
- * runtime's SimEvents: combat juice (render/juice.ts) with its hitstop (runtime.hitStop) and haptics (platform port),
+ * runtime's SimEvents: combat juice (render/juice.ts) with its hitstop (runtime.hitStop), haptics and PR-W3-3B
+ * procedural SFX (platform ports),
  * the raid tally / result banner, and the UX-06 drop to 1× on a raid warning / start.
  */
 export function useCombatHud(args: {
   readonly runtime: GameRuntime;
   readonly world: WorldState;
   readonly haptic: HapticPort;
+  readonly audio: AudioPort;
 }): CombatHud {
-  const { runtime, world, haptic } = args;
+  const { runtime, world, haptic, audio } = args;
   const [supportOpen, setSupportOpen] = useState(false);
   const [aim, setAim] = useState<SupportAimState | null>(null);
   const [result, setResult] = useState<RaidResultModel | null>(null);
@@ -118,6 +121,7 @@ export function useCombatHud(args: {
         juiceRef.current = reaction.state;
         if (reaction.hitStopMs > 0) runtime.hitStop(reaction.hitStopMs);
         for (const cue of reaction.haptics) haptic.pulse(cue);
+        for (const cue of audioCuesForEvents(events, frame.currWorld)) audio.play(cue);
 
         const step = reduceRaidTally(tallyRef.current, events, frame.currWorld);
         tallyRef.current = step.tally;
@@ -127,7 +131,7 @@ export function useCombatHud(args: {
           runtime.dispatch(command);
         }
       }),
-    [runtime, haptic],
+    [runtime, haptic, audio],
   );
 
   const pauseForSupport = (): void => {

@@ -47,6 +47,10 @@ export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
   'completeResearch',
 ];
 
+/** PR-W3-3B ≡ › 시스템 › 설정 page texts (sound toggle). */
+export type SettingsTextKey = 'sound' | 'soundOn' | 'soundOff' | 'soundHint';
+export const SETTINGS_TEXT_KEYS: readonly SettingsTextKey[] = ['sound', 'soundOn', 'soundOff', 'soundHint'];
+
 /** Texts inside the opened save sheet. */
 export type SaveTextKey =
   | 'autoSlot'

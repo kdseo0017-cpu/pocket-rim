@@ -53,6 +53,7 @@ import type {
   LabelTip,
   RosterBadgeTextKey,
   SaveTextKey,
+  SettingsTextKey,
   StartSetupButtonId,
   StartSetupTextKey,
   TemplateKey,
@@ -118,6 +119,8 @@ export interface Catalog {
   readonly bodyParts: Readonly<Record<BodyPartId, string>>;
   readonly debug: Readonly<Record<DebugTextKey, string>>;
   readonly save: Readonly<Record<SaveTextKey, string>>;
+  /** PR-W3-3B ≡ › 시스템 › 설정. */
+  readonly settings: Readonly<Record<SettingsTextKey, string>>;
   readonly saveErrors: Readonly<Record<SaveErrorKey, string>>;
   readonly commandRejected: Readonly<Record<CommandRejectReason, string>>;
   readonly placementRejected: Readonly<Record<PlacementRejectReason, string>>;

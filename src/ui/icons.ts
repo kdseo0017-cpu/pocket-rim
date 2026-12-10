@@ -478,6 +478,21 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M6 9L12 5L18 9', 'M6 14L12 10L18 14', 'M6 19L12 15L18 19'],
     filled: false,
   },
+  settings: {
+    paths: [
+      'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z',
+      'M12 3V5.5 M12 18.5V21 M3 12H5.5 M18.5 12H21 M5.6 5.6L7.4 7.4 M16.6 16.6L18.4 18.4 M5.6 18.4L7.4 16.6 M16.6 7.4L18.4 5.6',
+    ],
+    filled: false,
+  },
+  soundOn: {
+    paths: ['M4 9.5H8L13 5.5V18.5L8 14.5H4Z', 'M16 9a4 4 0 0 1 0 6 M18.5 6.5a7.5 7.5 0 0 1 0 11'],
+    filled: false,
+  },
+  soundOff: {
+    paths: ['M4 9.5H8L13 5.5V18.5L8 14.5H4Z', 'M16.5 9.5L21 14 M21 9.5L16.5 14'],
+    filled: false,
+  },
 };
 
 /** W2-5 P1a-02 cause chip icons (UX-05: icon + count + 3 colours, no text). */

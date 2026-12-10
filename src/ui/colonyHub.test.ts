@@ -84,7 +84,8 @@ describe('AI-40 hub navigation (tabs 정착민 · 연구 · 생산 · 물자 · 
     expect(RESEARCH_PAGE_IDS).toEqual(['researchTree']);
     expect(PRODUCTION_PAGE_IDS).toEqual(['productionBills']);
     expect(STOCK_PAGE_IDS).toEqual(['inventory']);
-    expect(SYSTEM_PAGE_IDS).toEqual(['save', 'developer']);
+    // PR-W3-3B: 설정 between 저장 and 개발자 (UX_V1 §A 시스템 = 저장 · 설정 · 지원 · 개발자).
+    expect(SYSTEM_PAGE_IDS).toEqual(['save', 'settings', 'developer']);
     expect(HUB_PAGES_BY_TAB).toEqual({
       colonists: COLONISTS_PAGE_IDS,
       research: RESEARCH_PAGE_IDS,

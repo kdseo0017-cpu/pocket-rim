@@ -20,6 +20,7 @@ import { DeveloperPanel } from '../ui/hub/DeveloperPanel';
 import { Hub } from '../ui/hub/Hub';
 import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
+import { SettingsPanel } from '../ui/hub/SettingsPanel';
 import { FacilitySheet } from '../ui/sheets/FacilitySheet';
 import { SupportPopup } from '../ui/sheets/SupportPopup';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
@@ -45,7 +46,12 @@ export function App(): React.JSX.Element {
     setupOpen: session.setupModel !== null,
     apiRef: session.apiRef,
   });
-  const combat = useCombatHud({ runtime: session.runtime, world: session.world, haptic: session.haptic });
+  const combat = useCombatHud({
+    runtime: session.runtime,
+    world: session.world,
+    haptic: session.haptic,
+    audio: session.audio,
+  });
   const resetAlerts = (): void => {
     session.resetAlerts();
     combat.reset();
@@ -310,6 +316,7 @@ export function App(): React.JSX.Element {
                   onImportFile={save.handleImportFile}
                 />
               }
+              settingsPanel={<SettingsPanel muted={session.muted} onToggleMuted={session.toggleMuted} />}
               developerPanel={
                 <DeveloperPanel
                   world={session.world}

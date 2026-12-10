@@ -649,6 +649,10 @@ async function measureStates(browser, vp, insets, scale) {
   await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
   await page.waitForTimeout(300);
   await snap('hub-save', false);
+  // PR-W3-3B 시스템 › 설정 (sound toggle).
+  await page.locator(`${SEL.hubSheet} [data-hub-page="settings"]`).click();
+  await page.waitForTimeout(300);
+  await snap('hub-settings', false);
   const devTab = page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`);
   if ((await devTab.count()) > 0) {
     await devTab.click();

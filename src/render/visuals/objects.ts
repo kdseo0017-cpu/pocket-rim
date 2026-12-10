@@ -734,184 +734,261 @@ function bedrockClamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+const BEDROCK_BIT_N = 1;
+const BEDROCK_BIT_E = 2;
+const BEDROCK_BIT_S = 4;
+const BEDROCK_BIT_W = 8;
+
+function fillBedrockQuad(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+  colour: string,
+): void {
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineTo(x3, y3);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Smooth 2D macro noise over a `cellSize`-tile grid (0..1, deterministic) for sweeping mountain ridges. */
+function bedrockMacro(x: number, y: number, cellSize: number, salt: number): number {
+  const gx = Math.floor(x / cellSize);
+  const gy = Math.floor(y / cellSize);
+  const fx = (x - gx * cellSize) / cellSize;
+  const fy = (y - gy * cellSize) / cellSize;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const n00 = tileHash(gx, gy, salt);
+  const n10 = tileHash(gx + 1, gy, salt);
+  const n01 = tileHash(gx, gy + 1, salt);
+  const n11 = tileHash(gx + 1, gy + 1, salt);
+  const nx0 = n00 + (n10 - n00) * ux;
+  const nx1 = n01 + (n11 - n01) * ux;
+  return nx0 + (nx1 - nx0) * uy;
+}
+
 /**
- * PR-W3-0 outer bedrock: flat-topped, dark, cold basalt mass filling the tile (Antigravity pre-reviewed basalt,
- * outer straight-bevel organic correction). Light from the top-left: pale top platform + light ridge face, dark cliff
- * side along the bottom / right. No outline, no shadow of its own. All variation comes from tileHash(x, y, salt).
+ * PR-W3-3V outer bedrock (C-02c Drive art port, refined): 4-way neighbor-masked dark basalt mountain massif.
+ * Connected interior tiles merge into sweeping macro-scale basalt elevation bands & sparse fractured rock
+ * ledges (zero per-tile grid/waffle pattern); exposed N/W edges catch top-left sunlight while exposed S/E
+ * edges drop into deep striated cliff faces. Standalone calls (`mask = 0`) render an isolated basalt pillar
+ * with both bedrockTop and bedrockSide strictly inside the tile box.
  */
-function drawBedrock(env: DrawEnv, x: number, y: number): void {
+function drawBedrock(env: DrawEnv, x: number, y: number, mask = 0): void {
   const { sx, sy, s } = frame(env, x, y);
   const ctx = env.ctx;
-  const h0 = tileHash(x, y, 0);
-  const h1 = tileHash(x, y, 1);
-  const h2 = tileHash(x, y, 2);
-  const h3 = tileHash(x, y, 3);
-  const h4 = tileHash(x, y, 4);
-  const h5 = tileHash(x, y, 5);
-  const px = (fx: number): number => bedrockClamp(sx + fx * s, sx, sx + s);
-  const py = (fy: number): number => bedrockClamp(sy + fy * s, sy, sy + s);
-  const j = (h: number, amt: number): number => (h - 0.5) * amt;
+  const maxX = sx + s;
+  const maxY = sy + s;
+  const m = mask & 15;
+  const hasN = (m & BEDROCK_BIT_N) !== 0;
+  const hasE = (m & BEDROCK_BIT_E) !== 0;
+  const hasS = (m & BEDROCK_BIT_S) !== 0;
+  const hasW = (m & BEDROCK_BIT_W) !== 0;
 
-  // Base fill: whole tile top platform.
-  ctx.fillStyle = PALETTE.bedrockTop;
+  const h0 = tileHash(x, y, 1);
+  const h1 = tileHash(x, y, 2);
+  const h2 = tileHash(x, y, 3);
+  const h3 = tileHash(x, y, 4);
+
+  const clampedRect = (rx: number, ry: number, rw: number, rh: number): void => {
+    const x0 = bedrockClamp(rx, sx, maxX);
+    const y0 = bedrockClamp(ry, sy, maxY);
+    const x1 = bedrockClamp(rx + rw, sx, maxX);
+    const y1 = bedrockClamp(ry + rh, sy, maxY);
+    if (x1 > x0 && y1 > y0) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  };
+
+  // 1. Macro-scale dark basalt massif base (sweeping elevation bands across 4x4 tile swaths).
+  const elev = bedrockMacro(x, y, 4, 61);
+  if (m === 0) {
+    ctx.fillStyle = PALETTE.bedrockTop;
+  } else if (elev > 0.66) {
+    ctx.fillStyle = PALETTE.bedrockRidge;
+  } else if (elev < 0.34) {
+    ctx.fillStyle = PALETTE.bedrockTopDeep;
+  } else {
+    ctx.fillStyle = h0 < 0.45 ? PALETTE.bedrockTopAlt : PALETTE.bedrockTop;
+  }
   ctx.fillRect(sx, sy, s, s);
 
-  // Organic polygonal basalt ridge / step on the upper-left.
-  const rj0 = j(h0, 0.07);
-  const rj1 = j(h1, 0.06);
-  const rj2 = j(h2, 0.06);
-  ctx.fillStyle = PALETTE.bedrockRidge;
-  ctx.beginPath();
-  ctx.moveTo(px(0.02), py(0.1 + rj0 * 0.5));
-  ctx.lineTo(px(0.3 + rj0), py(0.04));
-  ctx.lineTo(px(0.58 + rj1), py(0.1));
-  ctx.lineTo(px(0.66 + rj1), py(0.3));
-  ctx.lineTo(px(0.44 + rj2), py(0.46));
-  ctx.lineTo(px(0.08 + rj2 * 0.5), py(0.4));
-  ctx.closePath();
-  ctx.fill();
+  const topInset = hasN ? 0 : s * 0.14;
+  const leftInset = hasW ? 0 : s * 0.12;
+  const bottomInset = hasS ? 0 : s * 0.26;
+  const rightInset = hasE ? 0 : s * 0.18;
 
-  // Light face on the ridge (top-left light).
-  ctx.fillStyle = PALETTE.bedrockHi;
-  ctx.beginPath();
-  ctx.moveTo(px(0.1), py(0.12));
-  ctx.lineTo(px(0.3 + rj0 * 0.5), py(0.07));
-  ctx.lineTo(px(0.52 + rj1 * 0.5), py(0.12));
-  ctx.lineTo(px(0.56), py(0.22));
-  ctx.lineTo(px(0.14), py(0.24));
-  ctx.closePath();
-  ctx.fill();
+  const pLeft = sx + leftInset;
+  const pTop = sy + topInset;
+  const pRight = maxX - rightInset;
+  const pBottom = maxY - bottomInset;
+  const pW = Math.max(0, pRight - pLeft);
+  const pH = Math.max(0, pBottom - pTop);
+  const lip = Math.max(1, s * 0.032);
 
-  // Pale crest highlight on the ridge peak.
-  ctx.fillStyle = PALETTE.bedrockRidgePeak;
-  ctx.beginPath();
-  ctx.moveTo(px(0.22), py(0.08));
-  ctx.lineTo(px(0.34 + rj0 * 0.3), py(0.06));
-  ctx.lineTo(px(0.3), py(0.14));
-  ctx.lineTo(px(0.2), py(0.13));
-  ctx.closePath();
-  ctx.fill();
+  // 2. Organic stepped basalt outcrops (standalone crown for mask === 0; sparse natural ridge shelves inside).
+  if (m === 0) {
+    const crownX = pLeft + pW * 0.18;
+    const crownY = pTop + pH * 0.18;
+    const crownW = pW * 0.64;
+    const crownH = pH * 0.6;
+    ctx.fillStyle = PALETTE.bedrockTopDeep;
+    clampedRect(crownX + lip, crownY + lip, crownW, crownH);
+    ctx.fillStyle = PALETTE.bedrockRidge;
+    clampedRect(crownX, crownY, crownW, crownH);
+    ctx.fillStyle = PALETTE.bedrockHi;
+    clampedRect(crownX, crownY, crownW, lip);
+    clampedRect(crownX, crownY, lip, crownH);
+  } else if (pW > 6 && pH > 6) {
+    // Organic elevation contour rim where a high ridge meets a lower neighbor (top-left sunlight).
+    const elevN = bedrockMacro(x, y - 1, 4, 61);
+    const elevW = bedrockMacro(x - 1, y, 4, 61);
+    const elevS = bedrockMacro(x, y + 1, 4, 61);
+    if (elev > 0.62 && elevN <= 0.62 && hasN) {
+      ctx.fillStyle = PALETTE.bedrockHi;
+      clampedRect(pLeft, pTop, pW, Math.max(1.2, s * 0.08));
+    }
+    if (elev > 0.62 && elevW <= 0.62 && hasW) {
+      ctx.fillStyle = PALETTE.bedrockHi;
+      clampedRect(pLeft, pTop, Math.max(1.2, s * 0.07), pH);
+    }
+    if (elev > 0.62 && elevS <= 0.62 && hasS) {
+      ctx.fillStyle = PALETTE.bedrockTopDeep;
+      clampedRect(pLeft, pBottom - Math.max(1.4, s * 0.1), pW, Math.max(1.4, s * 0.1));
+    }
 
-  // Stepped rock ledges across the top platform.
-  ctx.fillStyle = PALETTE.bedrockTopAlt;
-  ctx.beginPath();
-  ctx.moveTo(px(0.55), py(0.3));
-  ctx.lineTo(px(0.9 + rj1 * 0.5), py(0.28));
-  ctx.lineTo(px(0.92), py(0.38));
-  ctx.lineTo(px(0.58), py(0.4));
-  ctx.closePath();
-  ctx.fill();
+    // Sparse angled polygonal basalt shelf (~30% of tiles — organic massif texture, zero grid repetition).
+    if (h0 > 0.7) {
+      const lx0 = pLeft + pW * (0.1 + h1 * 0.25);
+      const ly0 = pTop + pH * (0.14 + h2 * 0.25);
+      const lw = pW * (0.36 + h3 * 0.24);
+      const lh = pH * (0.24 + h1 * 0.2);
+      const skew = (h2 - 0.5) * s * 0.14;
+      fillBedrockQuad(
+        ctx,
+        bedrockClamp(lx0 + lip, sx, maxX),
+        bedrockClamp(ly0 + lip, sy, maxY),
+        bedrockClamp(lx0 + lw + skew + lip, sx, maxX),
+        bedrockClamp(ly0 + lip, sy, maxY),
+        bedrockClamp(lx0 + lw + lip, sx, maxX),
+        bedrockClamp(ly0 + lh + lip, sy, maxY),
+        bedrockClamp(lx0 - skew * 0.5 + lip, sx, maxX),
+        bedrockClamp(ly0 + lh + lip, sy, maxY),
+        PALETTE.bedrockTopDeep,
+      );
+      fillBedrockQuad(
+        ctx,
+        bedrockClamp(lx0, sx, maxX),
+        bedrockClamp(ly0, sy, maxY),
+        bedrockClamp(lx0 + lw + skew, sx, maxX),
+        bedrockClamp(ly0, sy, maxY),
+        bedrockClamp(lx0 + lw, sx, maxX),
+        bedrockClamp(ly0 + lh, sy, maxY),
+        bedrockClamp(lx0 - skew * 0.5, sx, maxX),
+        bedrockClamp(ly0 + lh, sy, maxY),
+        elev > 0.58 ? PALETTE.bedrockHi : PALETTE.bedrockRidge,
+      );
+    }
+  }
 
-  ctx.fillStyle = PALETTE.bedrockTopDeep;
-  ctx.beginPath();
-  ctx.moveTo(px(0.3), py(0.44));
-  ctx.lineTo(px(0.92 + rj2 * 0.5), py(0.4));
-  ctx.lineTo(px(0.95), py(0.52));
-  ctx.lineTo(px(0.34), py(0.56));
-  ctx.closePath();
-  ctx.fill();
+  // 3. Exposed 2.5D cliff bevels and deep striated rock drop faces (NO-OUTLINE).
+  const peakEdge = Math.max(1, s * 0.045);
 
-  ctx.fillStyle = PALETTE.bedrockRidge;
-  ctx.beginPath();
-  ctx.moveTo(px(0.12), py(0.55));
-  ctx.lineTo(px(0.8 + rj0 * 0.5), py(0.52));
-  ctx.lineTo(px(0.82), py(0.63));
-  ctx.lineTo(px(0.14), py(0.66));
-  ctx.closePath();
-  ctx.fill();
+  if (!hasN) {
+    fillBedrockQuad(ctx, sx, sy, maxX, sy, pRight, pTop, pLeft, pTop, PALETTE.bedrockHi);
+    ctx.fillStyle = PALETTE.bedrockRidgePeak;
+    clampedRect(sx, sy, s - (hasE ? 0 : rightInset * 0.35), peakEdge);
+  }
 
-  // Dark cliff side along the bottom (jittered top edge, not a straight bevel).
-  const cj0 = j(h2, 0.06);
-  const cj1 = j(h3, 0.06);
-  ctx.fillStyle = PALETTE.bedrockSide;
-  ctx.beginPath();
-  ctx.moveTo(px(0), py(0.68 + cj0));
-  ctx.lineTo(px(1), py(0.64 + cj1));
-  ctx.lineTo(px(1), py(1));
-  ctx.lineTo(px(0), py(1));
-  ctx.closePath();
-  ctx.fill();
+  if (!hasW) {
+    fillBedrockQuad(ctx, sx, sy, pLeft, pTop, pLeft, pBottom, sx, maxY, PALETTE.bedrockHi);
+    ctx.fillStyle = PALETTE.bedrockRidgePeak;
+    clampedRect(sx, sy, peakEdge, s - (hasS ? 0 : bottomInset * 0.45));
+  }
 
-  // Darker cliff face along the right edge.
-  const ej = j(h1, 0.05);
-  ctx.fillStyle = PALETTE.bedrockSideEast;
-  ctx.beginPath();
-  ctx.moveTo(px(0.8 + ej), py(0.34));
-  ctx.lineTo(px(1), py(0.3));
-  ctx.lineTo(px(1), py(1));
-  ctx.lineTo(px(0.8 + ej), py(1));
-  ctx.closePath();
-  ctx.fill();
+  if (!hasE) {
+    fillBedrockQuad(ctx, pRight, pTop, maxX, sy, maxX, maxY, pRight, pBottom, PALETTE.bedrockSideEast);
+    const eastRim = Math.max(1, s * 0.055);
+    ctx.fillStyle = PALETTE.bedrockSide;
+    clampedRect(maxX - eastRim, sy + (hasN ? 0 : topInset * 0.5), eastRim, s - (hasN ? 0 : topInset * 0.5));
+  }
 
-  // Lowest cold band.
-  const dj = j(h0, 0.04);
-  ctx.fillStyle = PALETTE.bedrockSideDeep;
-  ctx.beginPath();
-  ctx.moveTo(px(0), py(0.88 + dj));
-  ctx.lineTo(px(1), py(0.86 + dj));
-  ctx.lineTo(px(1), py(1));
-  ctx.lineTo(px(0), py(1));
-  ctx.closePath();
-  ctx.fill();
-
-  // Vertical basalt column stripes on the cliff side.
-  if (s >= BEDROCK_STRIPE_MIN_PX) {
-    const stripeCount = 2 + Math.floor(h2 * 2);
-    const stripeW = Math.max(1, s * 0.035);
+  if (!hasS) {
+    fillBedrockQuad(ctx, pLeft, pBottom, pRight, pBottom, maxX, maxY, sx, maxY, PALETTE.bedrockSide);
+    // Heavy dark cliff base band separating the canyon wall from the floor.
+    const baseBand = Math.max(1.5, s * 0.09);
     ctx.fillStyle = PALETTE.bedrockSideDeep;
-    for (let i = 0; i < stripeCount; i++) {
-      const f = h3 + i * 0.37 + i * i * 0.11;
-      const frac = f - Math.floor(f);
-      const fx = 0.1 + 0.78 * frac;
-      const rx = bedrockClamp(sx + fx * s, sx, sx + s - stripeW);
-      const rw = Math.min(stripeW, sx + s - rx);
-      const sf = h4 + i * 0.13;
-      const sfrac = sf - Math.floor(sf);
-      const ry = py(0.7 + j(sfrac, 0.03));
-      const rBottom = sy + s;
-      ctx.fillRect(rx, ry, rw, Math.max(0, rBottom - ry));
+    clampedRect(sx, maxY - baseBand, s, baseBand);
+
+    // Vertical basalt striations on the exposed south cliff.
+    if (s >= BEDROCK_STRIPE_MIN_PX) {
+      const striationCount = h1 > 0.5 ? 3 : 2;
+      const sw = Math.max(1, s * 0.035);
+      ctx.fillStyle = PALETTE.bedrockSideDeep;
+      for (let i = 0; i < striationCount; i++) {
+        const t = (i + 0.5 + (tileHash(x, y, 30 + i) - 0.5) * 0.35) / striationCount;
+        const stripeX = sx + s * (0.14 + t * 0.72);
+        clampedRect(stripeX, pBottom + s * 0.03, sw, bottomInset * 0.65);
+      }
     }
   }
 
-  // One deterministic fault crack with a highlight edge.
-  if (s >= BEDROCK_FAULT_MIN_PX) {
-    const fx0 = 0.32 + j(h4, 0.12);
-    const fx1 = 0.46 + j(h5, 0.12);
-    const fx2 = 0.58 + j(h0, 0.12);
-    ctx.strokeStyle = PALETTE.bedrockFault;
-    ctx.lineWidth = Math.max(1, s * 0.035);
-    ctx.beginPath();
-    ctx.moveTo(px(fx0), py(0.14));
-    ctx.lineTo(px(fx1), py(0.45));
-    ctx.lineTo(px(fx2), py(0.86));
-    ctx.stroke();
-    const shift = Math.max(1, s * 0.02);
-    const hx = (fx: number): number => bedrockClamp(sx + fx * s - shift, sx, sx + s);
-    ctx.strokeStyle = PALETTE.bedrockFaultHi;
-    ctx.lineWidth = Math.max(1, s * 0.014);
-    ctx.beginPath();
-    ctx.moveTo(hx(fx0), py(0.14));
-    ctx.lineTo(hx(fx1), py(0.45));
-    ctx.lineTo(hx(fx2), py(0.86));
-    ctx.stroke();
-  }
+  // 4. Sparse deterministic geological fault cracks (~22% of tiles, varied angles).
+  if (s >= BEDROCK_FAULT_MIN_PX && pW > 6 && pH > 6) {
+    const hFault = tileHash(x, y, 11);
+    if (hFault < 0.22) {
+      const flip = tileHash(x, y, 27) > 0.5;
+      const a0 = 0.14 + tileHash(x, y, 12) * 0.24;
+      const a1 = 0.42 + tileHash(x, y, 14) * 0.2;
+      const a2 = 0.64 + tileHash(x, y, 16) * 0.22;
+      const f0x = bedrockClamp(pLeft + pW * (flip ? 1 - a0 : a0), sx, maxX);
+      const f0y = bedrockClamp(pTop + pH * (0.16 + tileHash(x, y, 13) * 0.26), sy, maxY);
+      const f1x = bedrockClamp(pLeft + pW * (flip ? 1 - a1 : a1), sx, maxX);
+      const f1y = bedrockClamp(pTop + pH * (0.44 + tileHash(x, y, 15) * 0.18), sy, maxY);
+      const f2x = bedrockClamp(pLeft + pW * (flip ? 1 - a2 : a2), sx, maxX);
+      const f2y = bedrockClamp(pTop + pH * (0.64 + tileHash(x, y, 17) * 0.22), sy, maxY);
 
-  // Tiny mineral flecks on the top platform.
-  if (s >= BEDROCK_MINERAL_MIN_PX) {
-    const fleckCount = 1 + Math.floor(h5 * 3);
-    for (let i = 0; i < fleckCount; i++) {
-      const ff = h4 + i * 0.43 + i * i * 0.07;
-      const gf = h5 + i * 0.61;
-      const ffrac = ff - Math.floor(ff);
-      const gfrac = gf - Math.floor(gf);
-      const r = Math.max(s * 0.022, 0.7);
-      const mxx = bedrockClamp(sx + (0.15 + 0.7 * ffrac) * s, sx + r, sx + s - r);
-      const myy = bedrockClamp(sy + (0.12 + 0.4 * gfrac) * s, sy + r, sy + s - r);
-      ctx.fillStyle = i % 2 === 0 ? PALETTE.bedrockRidgePeak : PALETTE.bedrockFaultHi;
+      const crackW = Math.max(1, s * 0.028);
+      const shift = crackW * 0.65;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.strokeStyle = PALETTE.bedrockFaultHi;
+      ctx.lineWidth = crackW;
       ctx.beginPath();
-      ctx.arc(mxx, myy, Math.min(r, s * 0.035), 0, TAU);
-      ctx.fill();
+      ctx.moveTo(bedrockClamp(f0x + shift, sx, maxX), bedrockClamp(f0y + shift, sy, maxY));
+      ctx.lineTo(bedrockClamp(f1x + shift, sx, maxX), bedrockClamp(f1y + shift, sy, maxY));
+      ctx.lineTo(bedrockClamp(f2x + shift, sx, maxX), bedrockClamp(f2y + shift, sy, maxY));
+      ctx.stroke();
+
+      ctx.strokeStyle = PALETTE.bedrockFault;
+      ctx.lineWidth = crackW;
+      ctx.beginPath();
+      ctx.moveTo(f0x, f0y);
+      ctx.lineTo(f1x, f1y);
+      ctx.lineTo(f2x, f2y);
+      ctx.stroke();
     }
+  }
+
+  // 5. Subtle mineral flecks on ~45% of large tiles.
+  if (s >= BEDROCK_MINERAL_MIN_PX && pW > 8 && pH > 8 && h2 > 0.55) {
+    const fleck = Math.max(1, s * 0.036);
+    const fx = bedrockClamp(pLeft + pW * (0.2 + tileHash(x, y, 19) * 0.6), sx + fleck, maxX - fleck);
+    const fy = bedrockClamp(pTop + pH * (0.2 + tileHash(x, y, 20) * 0.6), sy + fleck, maxY - fleck);
+    ctx.fillStyle = PALETTE.bedrockSideDeep;
+    clampedRect(fx, fy, fleck, fleck);
+    ctx.fillStyle = PALETTE.bedrockHi;
+    clampedRect(fx - fleck * 0.5, fy - fleck * 0.5, fleck * 0.6, fleck * 0.6);
   }
 }
 

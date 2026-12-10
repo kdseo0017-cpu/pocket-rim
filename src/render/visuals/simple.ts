@@ -368,9 +368,11 @@ function lensZoneTile(
 /** PR-W3-3A: no raider shadow / blood dots in the strategic overview. */
 const noopEnemy = (_env: DrawEnv, _pos: Vec2): void => {};
 const noopBleed = (_env: DrawEnv, _pos: Vec2): void => {};
+const noopTerrainOverlay = (): void => {};
 
 export const VISUALS_SIMPLE: VisualRegistry = {
   terrain,
+  terrainOverlay: noopTerrainOverlay,
   floor,
   wire,
   indoorRoom,

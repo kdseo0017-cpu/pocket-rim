@@ -12,8 +12,9 @@ import { POWER_CONFIG } from '../data/powerConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { JUICE_CONFIG } from '../data/juiceConfig';
 import type { ViewConfig } from '../data/viewConfig';
+import { isRepairLockedByCombat } from '../sim/combat';
 import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
-import type { BlueprintKind, BuildConfig, MapConfig, TileIndex, ZoneId } from '../sim/map/types';
+import type { BlueprintKind, BuildConfig, MapConfig, MapState, TileIndex, ZoneId } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { PowerConfig } from '../sim/power/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
@@ -47,6 +48,36 @@ function tileX(width: number, index: number): number {
 
 function tileY(width: number, index: number): number {
   return Math.floor(index / width);
+}
+
+/** 4-way neighbor bitmask (N=1, E=2, S=4, W=8) for contiguous tile arrays. */
+function sameNeighborMask<T>(
+  cells: readonly T[],
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  value: T,
+  edgeMatches: boolean,
+): number {
+  let mask = 0;
+  if (y === 0 ? edgeMatches : cells[(y - 1) * width + x] === value) mask |= 1;
+  if (x === width - 1 ? edgeMatches : cells[y * width + (x + 1)] === value) mask |= 2;
+  if (y === height - 1 ? edgeMatches : cells[(y + 1) * width + x] === value) mask |= 4;
+  if (x === 0 ? edgeMatches : cells[y * width + (x - 1)] === value) mask |= 8;
+  return mask;
+}
+
+/** Smooth proximity [0, 1] to the eastern canyon approach centerline for subtle trail dusting. */
+function canyonTrailFactor(map: MapState, x: number, y: number): number {
+  const canyon = map.canyon;
+  if (canyon === null) return 0;
+  if (x < canyon.x0 - 3 || y < canyon.y0 || y > canyon.y1) return 0;
+  const midY = (canyon.y0 + canyon.y1) * 0.5;
+  const dist = Math.abs(y - midY);
+  if (dist > 2.2) return 0;
+  const edgeFade = x < canyon.x0 ? (x - (canyon.x0 - 4)) / 4 : 1;
+  return clamp01((1 - dist / 2.4) * edgeFade);
 }
 
 interface DepthEntry {
@@ -106,10 +137,27 @@ export function renderFrame(
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(surface.image, src.sx, src.sy, sw, sh, dst.sx, dst.sy, dw, dh);
     } else {
-      for (let y = bounds.minY; y <= bounds.maxY; y++) {
-        for (let x = bounds.minX; x <= bounds.maxX; x++) {
-          const terrain = map.terrain[y * map.width + x];
-          if (terrain !== undefined) registry.terrain[terrain](env, x, y);
+      const overlay = registry.terrainOverlay;
+      for (let y: number = bounds.minY; y <= bounds.maxY; y++) {
+        for (let x: number = bounds.minX; x <= bounds.maxX; x++) {
+          const i = y * map.width + x;
+          const terrain = map.terrain[i];
+          if (terrain !== undefined) {
+            registry.terrain[terrain](env, x, y);
+            if (overlay !== undefined && map.objects[i] !== 'bedrock') {
+              const soilEdgeMask =
+                terrain === 'rockFloor'
+                  ? sameNeighborMask(map.terrain, map.width, map.height, x, y, 'soil', false)
+                  : 0;
+              let cliffMask = 0;
+              if (y > 0 && map.objects[(y - 1) * map.width + x] === 'bedrock') cliffMask |= 1;
+              if (x > 0 && map.objects[y * map.width + (x - 1)] === 'bedrock') cliffMask |= 8;
+              const trail = terrain === 'rockFloor' ? canyonTrailFactor(map, x, y) : 0;
+              if (soilEdgeMask !== 0 || cliffMask !== 0 || trail > 0) {
+                overlay(env, x, y, soilEdgeMask, cliffMask, trail);
+              }
+            }
+          }
         }
       }
     }
@@ -189,24 +237,30 @@ export function renderFrame(
         if (object !== null && object !== undefined && object !== 'orbitalBeamNode') {
           const regrow = currWorld.berryRegrowByTile[String(i)];
           const regrowing = object === 'berryBush' && regrow !== undefined && regrow > currWorld.tick;
+          const objectMask = sameNeighborMask(map.objects, map.width, map.height, x, y, object, true);
           entries.push({
             depth: y + 0.5,
             rank: 0,
             x,
             order: order++,
-            draw: regrowing ? () => registry.berryBushRegrowing(env, x, y) : () => registry.objects[object](env, x, y),
+            draw: regrowing
+              ? () => registry.berryBushRegrowing(env, x, y)
+              : () => registry.objects[object](env, x, y, objectMask),
           });
         }
         const building = map.structures.building[i];
         if (building !== null && building !== undefined) {
           const drawer = registry.buildings[building];
           if (drawer !== undefined) {
+            const buildingMask = sameNeighborMask(map.structures.building, map.width, map.height, x, y, building, false);
+            const lastHit = currWorld.combat.lastHitTickByTile[String(i)] ?? null;
+            const flags = isRepairLockedByCombat(lastHit, currWorld.tick, sim.combat) ? 1 : 0;
             entries.push({
               depth: y + 0.5,
               rank: 0,
               x,
               order: order++,
-              draw: () => drawer(env, x, y),
+              draw: () => drawer(env, x, y, buildingMask, flags),
             });
           }
         }

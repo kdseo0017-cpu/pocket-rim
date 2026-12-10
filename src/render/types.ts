@@ -667,8 +667,12 @@ export interface DrawEnv {
   readonly timeMs: number;
 }
 
-/** Draws something that occupies tile (x, y). */
-export type TileDrawer = (env: DrawEnv, x: number, y: number) => void;
+/**
+ * Draws something that occupies tile (x, y). Optional trailing parameters supply a 4-way neighbor bitmask
+ * (N=1, E=2, S=4, W=8) and per-tile state flags (e.g. bit 0 = combat repair-locked) when called by renderer.ts;
+ * drawers and tests that omit them default to 0.
+ */
+export type TileDrawer = (env: DrawEnv, x: number, y: number, mask?: number, flags?: number) => void;
 
 /**
  * MAP-03 natural objects drawn per tile (layer 4). The 2x2 orbital beam node (MAP-10) is the one multi-tile object: it
@@ -695,6 +699,18 @@ export interface VisualRegistry {
    * specks) — same tile, same drawing, at any time; no Math.random.
    */
   readonly terrain: Readonly<Record<TerrainId, TileDrawer>>;
+  /**
+   * Optional Layer 1 detail pass (PR-W3-3V, detailed LOD only): organic soil-to-rock biome edge transitions,
+   * bedrock cliff ambient occlusion shadows, and canyon approach trail weathering.
+   */
+  readonly terrainOverlay?: (
+    env: DrawEnv,
+    x: number,
+    y: number,
+    soilEdgeMask: number,
+    cliffMask: number,
+    trailFactor: number,
+  ) => void;
   /** Layer 2 — completed floor structure. */
   readonly floor: TileDrawer;
   /** Layer 2 — completed power wire (MAP-55), drawn over floors. */

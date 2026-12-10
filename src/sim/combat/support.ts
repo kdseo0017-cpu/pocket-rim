@@ -71,7 +71,13 @@ export function activateDischargePulse(input: PulseActivationInput, deps: Combat
 
 /** CMB-52 refreshed, never stacked: max(disruptedUntilTick, tick + disruption.durationTicks). */
 export function applyDisruption(disruptedUntilTick: number, tick: number, config: CombatConfig): number {
-  return Math.max(disruptedUntilTick, tick + config.support.disruption.durationTicks);
+  return extendDisruption(disruptedUntilTick, tick, config.support.disruption.durationTicks);
+}
+
+/** CMB-52 / CMB-27 (PR-W3-3B) max(disruptedUntilTick, tick + durationTicks); a non-positive duration changes nothing. */
+export function extendDisruption(disruptedUntilTick: number, tick: number, durationTicks: number): number {
+  if (durationTicks <= 0) return disruptedUntilTick;
+  return Math.max(disruptedUntilTick, tick + durationTicks);
 }
 
 /** CMB-53 personal smoke auto-reflex: hit, able, stocked, enabled and not already in active smoke. */

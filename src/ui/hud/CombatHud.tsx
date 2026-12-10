@@ -155,14 +155,16 @@ export function CombatControls(props: {
         </div>
       ) : null}
       {model.hero !== null ? (
-        <HeroButton
-          action={model.hero}
-          urgent={model.heroUrgent}
-          onPress={() => {
-            if (model.hero !== null) props.onHero(model.hero);
-          }}
-          longPressMs={props.longPressMs}
-        />
+        <div className="hud-combat-hero">
+          <HeroButton
+            action={model.hero}
+            urgent={model.heroUrgent}
+            onPress={() => {
+              if (model.hero !== null) props.onHero(model.hero);
+            }}
+            longPressMs={props.longPressMs}
+          />
+        </div>
       ) : null}
     </div>
   );

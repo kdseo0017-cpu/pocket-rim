@@ -24,8 +24,9 @@ export const KO_COMBAT: Pick<Catalog, 'combat'> = {
       strongPulse: { label: '강 펄스', tip: '넓은 범위의 적을 잠시 교란해요' },
     },
     ammo: {
-      standard: { label: '일반탄', tip: '기본 탄약' },
-      armorPiercing: { label: '철갑탄', tip: '방어구를 뚫는 탄약' },
+      standard: { label: '표준탄', tip: '기본 탄약 · 무제한' },
+      armorPiercing: { label: '철갑탄', tip: '방어구를 더 잘 뚫어요 · 무제한' },
+      emp: { label: 'EMP탄', tip: '피해는 약하지만 맞은 적의 장비를 잠시 교란해요 · 재고 소모' },
     },
     texts: {
       supportTitle: '기지 지원',

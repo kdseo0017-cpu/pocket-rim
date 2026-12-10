@@ -1,3 +1,4 @@
+import type { AmmoKindId } from '../../combat/types';
 import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
 import type { FoodExposure } from '../../food/types';
 import type { Capacities, HealthState, PainPenalty } from '../../health/types';
@@ -12,7 +13,7 @@ import type { ColonistId, ItemId, Skills, Vec2, WorkTypeId } from './entities';
 import type { SimEvent } from './events';
 import type { Job } from './jobs';
 import type { RleLayer, SaveFile } from './save';
-import type { CombatNavCache, NavCache, WorldState } from './state';
+import type { CombatNavCache, NavCache, WorldCombatState, WorldState } from './state';
 
 // ---------------------------------------------------------------------------
 // Public API contract (implemented under ./, re-exported from ./index.ts)
@@ -421,4 +422,12 @@ export interface CombatWorldApi {
    * (ARCH-18) is enabled, not broken and powered (PWR-05 slots — the PWR consumer `powered` flag).
    */
   isAlarmRadarOperating(world: WorldState, config: SimConfig): boolean;
+
+  /**
+   * WLD-135 / CMB-27 (PR-W3-3B) rounds of `kind` in the shared stock: `combat.ammoStock?.[kind]` when it is a finite
+   * number (floored, clamped at >= 0), else 0 — a Save v11 file without the field / key reads 0 (never throws). The
+   * stock of an unstocked kind (`config.combat.ammo[kind].stocked === false`) is not tracked: callers treat those
+   * kinds as unlimited and never call this for them.
+   */
+  readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind: AmmoKindId): number;
 }

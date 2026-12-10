@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { activateDischargePulse, buildCombatGrid, evaluateGate, wideRouteExists } from '../combat';
 import type { CombatGrid, EnemyKindId, GateOutward } from '../combat/types';
-import { applyDamage, createHealthState, evaluateHealth, isBleedOutImminent } from '../health';
+import { applyDamage, createHealthState, evaluateHealth, isBleedOutImminent, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
 import { getBuildingFootprint, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
 import type { BuildingId, BuildingKindId, MapObjectId, MapState, TileIndex, TilePos } from '../map';
@@ -661,7 +661,9 @@ describe('WLD-131 raid launch', () => {
     expect(enemies.map((e) => e.tile)).toEqual(kinds.map((_, k) => spawns[k % spawns.length]));
     for (const e of enemies) {
       expect(e).toMatchObject({ raidId: 1, aiState: 'approach', nextShotTick: B.tick, advancePath: [], moveProgress: 0 });
-      expect(e.health).toEqual(createHealthState(cfg.health));
+      // PR-W3-3B: full health of the roster-scaled config (the commander row is x1.6 since the OQ-334 1st tuning).
+      const scale = cfg.combat.enemies[e.kind].healthScale;
+      expect(e.health).toEqual(createHealthState(scale === 1 ? cfg.health : scaleHealthConfig(cfg.health, scale)));
     }
     expect(r.world.combat.nextEnemySeq).toBe(kinds.length + 1);
     expect(r.world.combat.raid).toEqual({

@@ -125,15 +125,26 @@ export interface WeaponSpec {
   readonly giantMultiplier: number;
 }
 
-/** CMB-25 shared ammo kinds (superalloy is 2nd act). */
-export type AmmoKindId = 'standard' | 'armorPiercing';
-export const AMMO_KIND_IDS: readonly AmmoKindId[] = ['standard', 'armorPiercing'];
+/** CMB-25 shared ammo kinds (superalloy is 2nd act). PR-W3-3B: the 1st-act EMP round `emp` (CMB-27). */
+export type AmmoKindId = 'standard' | 'armorPiercing' | 'emp';
+export const AMMO_KIND_IDS: readonly AmmoKindId[] = ['standard', 'armorPiercing', 'emp'];
 
 export interface AmmoSpec {
   /** Added to the weapon penetration (%p, 0..1). */
   readonly penetrationBonus: number;
   /** Damage multiplier (×). */
   readonly damageMultiplier: number;
+  /**
+   * CMB-27 (PR-W3-3B) on-hit equipment disruption in ticks: a hit of this ammo extends the target's
+   * `disruptedUntilTick` to `max(current, tick + disruptTicks)` when the target's CMB-22 outcome is 'disrupt'
+   * (`resolveEmpEffect(tags)`). 0 = no on-hit effect. Ammo-less weapons (emergency strike) never apply it (CMB-20).
+   */
+  readonly disruptTicks: number;
+  /**
+   * CMB-27 (PR-W3-3B) true = colonist shots of this kind draw from the shared stock (world `combat.ammoStock`,
+   * WLD-135); false = unlimited in week 3 (CMB-18 — standard / armour-piercing).
+   */
+  readonly stocked: boolean;
 }
 
 /** CMB-26 week-3 armour. */
@@ -995,6 +1006,13 @@ export interface CombatApi {
   /** CMB-24 'emergencyStrike' when the weapon uses ammo and ammoStock < ammoPerShot, else the weapon. */
   selectAttackWeapon(weapon: WeaponId, ammoStock: number, config: CombatConfig): WeaponId;
 
+  /**
+   * CMB-27 (PR-W3-3B) disruption ticks one hit of `weapon` loaded with `ammo` puts on a target with `tags`:
+   * `config.ammo[ammo].disruptTicks` when the weapon uses ammo (ammoPerShot > 0) and `resolveEmpEffect(tags)` is
+   * 'disrupt'; otherwise 0 (immune / shield / machine outcomes have no week-3 effect, CMB-22).
+   */
+  getAmmoHitDisruptTicks(weapon: WeaponId, ammo: AmmoKindId, tags: readonly EmpTargetTag[], config: CombatConfig): number;
+
   /** CMB-17 one shot: blocker → no draw; else cover → p → hit roll → part roll (hit only) → damage + shotResolved draft. */
   resolveShot(input: ShotInput, rng: RngState, config: CombatConfig, healthConfig: HealthConfig): ShotResolution;
 
@@ -1080,6 +1098,12 @@ export interface CombatApi {
 
   /** CMB-52 max(disruptedUntilTick, tick + disruption.durationTicks). */
   applyDisruption(disruptedUntilTick: number, tick: number, config: CombatConfig): number;
+
+  /**
+   * CMB-52 / CMB-27 (PR-W3-3B) max(disruptedUntilTick, tick + durationTicks); durationTicks <= 0 returns
+   * disruptedUntilTick unchanged. applyDisruption = extendDisruption(…, config.support.disruption.durationTicks).
+   */
+  extendDisruption(disruptedUntilTick: number, tick: number, durationTicks: number): number;
 
   /** CMB-53 all conditions of the personal smoke auto-reflex. */
   shouldAutoDeploySmoke(input: AutoSmokeInput): boolean;

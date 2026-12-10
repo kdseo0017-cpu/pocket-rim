@@ -120,6 +120,13 @@ export interface WorldCombatState {
   readonly lastHitTickByTile: Readonly<Record<string, number>>;
   /** CMB-25 shared colonist ammo kind ('standard' by default). */
   readonly ammoKind: AmmoKindId;
+  /**
+   * WLD-135 / CMB-27 (PR-W3-3B) shared stock of the stocked ammo kinds (`combatConfig.ammo[kind].stocked`), in rounds.
+   * Optional and sparse: a missing field or key reads as 0 (`readAmmoStock`) — Save v11 files written before PR-W3-3B
+   * have no field and load unchanged (no schema / version change, no migration). Unstocked kinds are unlimited and
+   * never stored here. createWorld leaves it out; the WLD-140 preset fills it.
+   */
+  readonly ammoStock?: Readonly<Partial<Record<AmmoKindId, number>>>;
   /** WLD-133 validated gate; null = none. */
   readonly gate: GateSpec | null;
   readonly colonistById: Readonly<Record<ColonistId, ColonistCombatState>>;

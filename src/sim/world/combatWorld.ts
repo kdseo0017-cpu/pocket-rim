@@ -7,14 +7,14 @@
  */
 
 import { buildCombatGrid, wideRouteExists } from '../combat';
-import type { CombatGrid } from '../combat/types';
+import type { AmmoKindId, CombatGrid } from '../combat/types';
 import { isTilePassable, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map/types';
 import type { GridTileKind, OrdersGrid } from '../orders/types';
 import { computeFlowField } from '../pathfinding';
 import type { PathGrid } from '../pathfinding/types';
 import { readPowerSlots } from '../power';
-import type { CombatNavCache, SimConfig, WorldState } from './types';
+import type { CombatNavCache, SimConfig, WorldCombatState, WorldState } from './types';
 
 /**
  * WLD-131 spawn (and exit) tiles: the canyon entrance tiles (ascending); a legacy map without canyon meta uses the
@@ -125,4 +125,9 @@ export function isAlarmRadarOperating(world: WorldState, config: SimConfig): boo
     if (slots.powered && !slots.broken) return true;
   }
   return false;
+}
+
+/** WLD-135 / CMB-27 (PR-W3-3B) rounds of a stocked kind in the shared stock (missing field / key = 0). STUB (1B). */
+export function readAmmoStock(_combat: Pick<WorldCombatState, 'ammoStock'>, _kind: AmmoKindId): number {
+  return 0;
 }

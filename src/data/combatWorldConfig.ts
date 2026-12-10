@@ -34,4 +34,6 @@ export const COMBAT_WORLD_CONFIG: CombatWorldConfig = {
     weapons: { pistol: null, carbine: 't2LightArms', huntingRifle: 't2LightArms' },
     armor: { workwear: null, lightArmor: 't2BasicArmor', lightHelmet: 't2BasicArmor' },
   },
+  // [F] WLD-135 / CMB-27 (PR-W3-3B): an empty EMP stock falls back to / reverts the shared ammo to standard rounds.
+  fallbackAmmo: 'standard',
 };

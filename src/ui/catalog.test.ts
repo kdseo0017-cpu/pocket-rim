@@ -93,6 +93,7 @@ const COMMAND_REJECT_REASONS = [
   'invalidOutfit',
   'researchLocked',
   'invalidAmmo',
+  'ammoOutOfStock',
   'coolingDown',
   'insufficientEnergy',
   'invalidAmount',

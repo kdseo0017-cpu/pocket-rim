@@ -1,4 +1,4 @@
-import type { EnemyKindId } from '../../combat/types';
+import type { AmmoKindId, EnemyKindId } from '../../combat/types';
 import type { ItemKindId } from '../../items/types';
 import type { BuildingKindId, ResourceId } from '../../map/types';
 import type { ResearchNodeId } from '../../research/types';
@@ -47,6 +47,11 @@ export interface RaidPresetConfig {
   readonly storage: Readonly<Partial<Record<ResourceId | ItemKindId, number>>>;
   /** [F] every colonist's combat outfit (carbine + light armour / helmet, WLD-134 — swapped at the locker on muster). */
   readonly outfit: CombatOutfit;
+  /**
+   * [T] PR-W3-3B shared stock of the stocked ammo kinds (CMB-27 — `combat.ammoStock`): EMP rounds so the playtest can
+   * swap ammo at once. Unstocked kinds (standard / armour-piercing) are unlimited and must not appear here.
+   */
+  readonly ammoStock: Readonly<Partial<Record<AmmoKindId, number>>>;
   readonly base: {
     /** Interior rectangle (inclusive) from the hatch; the wall ring is one tile outside it. Floor + roof inside. */
     readonly interior: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };

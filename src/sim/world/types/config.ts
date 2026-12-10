@@ -1,5 +1,5 @@
 import type { AiConfig } from '../../ai/types';
-import type { ArmorId, CombatConfig, EnemyKindId, WeaponId } from '../../combat/types';
+import type { AmmoKindId, ArmorId, CombatConfig, EnemyKindId, WeaponId } from '../../combat/types';
 import type { FoodConfig } from '../../food/types';
 import type { HealthConfig } from '../../health/types';
 import type { ItemConfig, ItemKindId } from '../../items/types';
@@ -199,6 +199,12 @@ export interface CombatWorldConfig {
     readonly weapons: Readonly<Partial<Record<WeaponId, ResearchNodeId | null>>>;
     readonly armor: Readonly<Partial<Record<ArmorId, ResearchNodeId | null>>>;
   };
+  /**
+   * [F 'standard'] WLD-135 (PR-W3-3B, CMB-27) the shared ammo a colonist cycle falls back to when the selected stocked
+   * kind has less than one shot (ammoPerShot) left, and what the shared ammo reverts to when that stock reaches 0.
+   * Must be an unstocked kind (combatConfig.test.ts).
+   */
+  readonly fallbackAmmo: AmmoKindId;
 }
 
 export interface SimConfig {

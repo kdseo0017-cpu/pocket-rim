@@ -804,13 +804,19 @@ textarea {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  padding: 2px;
+  padding: 0;
+  /* PR-W3-3B: the column itself paints nothing — each row hugs its own backing (no dark gap left of [기지 지원]). */
+  background: transparent;
 }
 
-.hud-combat-row {
+.hud-combat-row,
+.hud-combat-hero {
   display: flex;
   flex-direction: row;
   gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  background: rgba(20, 24, 29, 0.72);
 }
 
 .hud-hero {

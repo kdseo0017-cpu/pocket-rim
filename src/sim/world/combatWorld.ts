@@ -127,7 +127,8 @@ export function isAlarmRadarOperating(world: WorldState, config: SimConfig): boo
   return false;
 }
 
-/** WLD-135 / CMB-27 (PR-W3-3B) rounds of a stocked kind in the shared stock (missing field / key = 0). STUB (1B). */
-export function readAmmoStock(_combat: Pick<WorldCombatState, 'ammoStock'>, _kind: AmmoKindId): number {
-  return 0;
+/** WLD-135 / CMB-27 (PR-W3-3B) rounds of a stocked kind in the shared stock (missing field / key = 0). */
+export function readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind: AmmoKindId): number {
+  const value = combat.ammoStock?.[kind];
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }

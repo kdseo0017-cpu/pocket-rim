@@ -202,6 +202,6 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
     research: { completed: [...preset.research], progressById: {}, activeId: null },
     battleFormation,
     storyteller,
-    combat: { ...start.combat, colonistById },
+    combat: { ...start.combat, colonistById, ammoStock: { ...preset.ammoStock } },
   };
 }

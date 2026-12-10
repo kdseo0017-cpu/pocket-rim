@@ -13,11 +13,11 @@ import type { FlowField } from '../pathfinding/types';
 import type { RngState } from '../rng/types';
 import { createCombatArenaWorld } from './arena';
 import { planContactBreach, wideRouteExists } from './breach';
-import { computeArmorByPart } from './damage';
+import { computeArmorByPart, getAmmoHitDisruptTicks } from './damage';
 import { decideEnemyState, resolveShotCycle, selectTarget } from './fsm';
 import { decideRaidOutcome, evaluateWaveMorale, getRemainingEhp, recordCommanderKill, shouldAutoMopUp } from './morale';
 import { hasShootableTarget } from './pressure';
-import { activateDischargePulse, createSmokeArea, shouldAutoDeploySmoke } from './support';
+import { activateDischargePulse, createSmokeArea, extendDisruption, shouldAutoDeploySmoke } from './support';
 import { BASE_SUPPORT_KINDS } from './types';
 import type {
   ArenaCombatant,
@@ -435,7 +435,15 @@ function stepCombatArenaInternal(
     for (const event of result.events) push(event);
     combatants[i] = { ...shooter, prdStreak: result.prdStreak };
     runtime[i] = { ...shooterRuntime, nextShotTick: result.nextShotTick };
-    combatants[targetIndex] = { ...(combatants[targetIndex] as ArenaCombatant), health: result.targetHealth };
+    {
+      const hitTarget = combatants[targetIndex] as ArenaCombatant;
+      const d = result.targetHit ? getAmmoHitDisruptTicks(shooter.weapon, shooter.ammo, tagsOf(target), config) : 0;
+      const until = d > 0 ? extendDisruption(hitTarget.disruptedUntilTick, tick, d) : hitTarget.disruptedUntilTick;
+      combatants[targetIndex] =
+        until === hitTarget.disruptedUntilTick
+          ? { ...hitTarget, health: result.targetHealth }
+          : { ...hitTarget, health: result.targetHealth, disruptedUntilTick: until };
+    }
     if (result.targetHit && target.faction === 'colonist') hitColonists.add(targetIndex);
   }
 

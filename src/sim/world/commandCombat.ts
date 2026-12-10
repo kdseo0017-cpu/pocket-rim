@@ -22,7 +22,7 @@ import {
   setColonistDrafted,
 } from '../orders';
 import type { MusterCandidate } from '../orders/types';
-import { buildOrdersGrid, withoutCombatNav } from './combatWorld';
+import { buildOrdersGrid, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { reject } from './commandUtils';
 import { cancelJob, colonistStatus, isColonistAble } from './jobPrimitives';
 import type {
@@ -337,6 +337,10 @@ export function applyCombatCommand(
     case 'setAmmoKind':
       if (!AMMO_KIND_IDS.includes(command.ammo)) {
         reject(world, command.type, 'invalidAmmo', events);
+        return world;
+      }
+      if (config.combat.ammo[command.ammo].stocked && readAmmoStock(world.combat, command.ammo) < 1) {
+        reject(world, command.type, 'ammoOutOfStock', events);
         return world;
       }
       if (world.combat.ammoKind === command.ammo) return world;

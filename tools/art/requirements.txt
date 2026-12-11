@@ -1,0 +1,5 @@
+# Photo studio (Blender as a Python module). bpy 4.5 LTS wheels exist for CPython 3.11 only.
+bpy==4.5.17
+numpy==1.26.4
+scipy==1.17.1
+pillow==13.0.0

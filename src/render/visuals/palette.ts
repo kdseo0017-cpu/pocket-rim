@@ -589,3 +589,49 @@ export const RESOURCE_GROUP_SIMPLE_COLOURS: Readonly<Record<GroundResourceGroup,
   meal: '#E88A38',
   parts: '#D4A53B',
 };
+
+/**
+ * Day-2 `?renderer=gl` spike (plan 4-A) colour tokens of the WebGL2 world layer, '#RRGGBB' only (parsed to linear-free
+ * 0..1 floats by src/render/gl). Ground / rock tokens follow the bake palette (tools/art/studio/palette.py: dirt, rock,
+ * floor, glow) so the shader-drawn ground meets the baked sprites; effect tokens reuse the PALETTE combat colours.
+ * [T] Claude proposal (spike): the olive soil set, the light tones, the bake ground-shadow tint (compose.shade_ground
+ * (0.56, 0.47, 0.53)) and the void colour outside the map.
+ */
+export const GL_PALETTE = {
+  void: '#1B1614',
+  dirt: '#A8694B',
+  dirtDark: '#8E553F',
+  dirtLight: '#BD7C59',
+  dirtPebble: '#6F4A3A',
+  dirtGrass: '#8F7F4E',
+  soil: '#7D6A45',
+  soilDark: '#665634',
+  soilLight: '#8F7D52',
+  soilGrass: '#7F8A48',
+  rock: '#5B4C46',
+  rockDark: '#3C3330',
+  rockLight: '#7A675D',
+  steelVein: '#7F8C96',
+  floorTile: '#BCB9B1',
+  floorSeam: '#A5A29A',
+  shadowTint: '#8F7887',
+  outline: PALETTE.unitOutline,
+  glowCyan: '#52E4FF',
+  glowCore: '#B4F6FF',
+  lightWarm: '#FFC873',
+  lightCool: '#8FD8FF',
+  lightHazard: '#FF8A3D',
+  lightAlarm: '#FF4A3A',
+  muzzle: PALETTE.muzzleFlash,
+  tracerColonist: PALETTE.tracerColonist,
+  tracerEnemy: PALETTE.tracerEnemy,
+  emp: PALETTE.empSpark,
+  empCore: PALETTE.empSparkCore,
+  hpBack: '#18120F',
+  hpFill: PALETTE.enemyHpFill,
+  hpRim: PALETTE.enemyHpRim,
+  blood: PALETTE.blood,
+  hitFlash: '#FFFFFF',
+} as const;
+
+export type GlPaletteToken = keyof typeof GL_PALETTE;

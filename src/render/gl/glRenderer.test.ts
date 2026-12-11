@@ -1,0 +1,677 @@
+/**
+ * Day-2 `?renderer=gl` spike (render-only, ARCH-16): the pure parts of the WebGL2 world layer.
+ * - atlas manifest integrity + sprite id resolution (kit junctions, battery fill variants, unit fallbacks, roster);
+ * - kit connection masks by family, the ground shader's terrain data texture, frame pacing, the fallback shelf;
+ * - the overlay registry handed to the unchanged 2D renderer (GL-owned world drawers muted, the rest untouched);
+ * - buildWorldDrawList on the raid preset world (warning + combat): kits / battery from the atlas, shader rock never
+ *   as sprites, tile depth order, units + HP bars, facility lights, tracer / muzzle / EMP / hit flash juice, bounds,
+ *   determinism and no input mutation.
+ * Values come from GL_RENDERER_CONFIG / JUICE_CONFIG / the generated manifest; nothing is pinned twice.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { BUILD_CONFIG } from '../../data/buildConfig';
+import { GL_RENDERER_CONFIG } from '../../data/glRendererConfig';
+import { JUICE_CONFIG } from '../../data/juiceConfig';
+import { MAP_CONFIG } from '../../data/mapConfig';
+import { POWER_CONFIG } from '../../data/powerConfig';
+import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
+import { VIEW_CONFIG } from '../../data/viewConfig';
+import { SIM_CONFIG } from '../../data/worldConfig';
+import { ENEMY_KIND_IDS } from '../../sim/combat/types';
+import type { MapState, StructureKind } from '../../sim/map/types';
+import { createRaidPresetWorld, stepWorld } from '../../sim/world';
+import type { Vec2, WorldState } from '../../sim/world/types';
+import { interpolateColonistPositions, interpolateEnemyPositions } from '../interpolate';
+import { colonistLooks, enemyLooks, facilityLook, facilityVisualState } from '../look';
+import { visibleTileBounds } from '../projection';
+import { projectionAt, record } from '../testHelpers';
+import type { JuiceEffect, JuiceState, RenderFrame, TileBounds, Viewport, VisualRegistry } from '../types';
+import { VISUALS } from '../visuals';
+import { GL_PALETTE } from '../visuals/palette';
+import { ATLAS_60 } from './atlas/manifest60';
+import type { AtlasLayer, AtlasRect } from './atlasTypes';
+import { atlasQuad, buildWorldDrawList, hash01, isWorldAnimating, kitConnections } from './drawList';
+import type { DrawListConfigs } from './drawList';
+import type { AtlasQuad, FallbackSprite, Prim, SpriteItem, WorldDrawList } from './drawTypes';
+import { hexToRgba } from './glColor';
+import { GL_OWNED_DRAWERS, overlayRegistryFor } from './overlayRegistry';
+import { INITIAL_PACING, framePacing } from './pacing';
+import { createShelfAllocator } from './shelf';
+import {
+  buildingSpriteId,
+  colonistIndividual,
+  enemyIndividual,
+  hasKit,
+  kitSpriteId,
+  unitFrameCount,
+  unitSpriteId,
+} from './spriteIds';
+import { TERRAIN_VEIN, buildTerrainData, isShaderRock } from './terrainData';
+
+const A = ATLAS_60;
+const G = GL_RENDERER_CONFIG;
+const J = JUICE_CONFIG;
+const cfg = SIM_CONFIG;
+const CONFIGS: DrawListConfigs = {
+  gl: G,
+  view: VIEW_CONFIG,
+  build: BUILD_CONFIG,
+  mapConfig: MAP_CONFIG,
+  power: POWER_CONFIG,
+  sim: cfg,
+  juice: J,
+};
+const EPS = 1e-9;
+
+function must<T>(value: T | undefined | null): T {
+  if (value === undefined || value === null) throw new Error('missing value');
+  return value;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Raid preset (warning: no raid / raiders yet) and the first frame with raiders on the map (stepWorld is test-only). */
+const { WARNING, COMBAT } = (() => {
+  const preset = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+  const warning = stepWorld(preset, [], cfg).world;
+  let world = warning;
+  for (let i = 0; i < 4000 && world.combat.enemies.length === 0; i++) world = stepWorld(world, [], cfg).world;
+  return { WARNING: warning, COMBAT: world };
+})();
+
+const PX = 16;
+const fullViewport = (world: WorldState): Viewport => ({ width: world.map.width * PX, height: world.map.height * PX });
+
+function frameOf(world: WorldState, over: Partial<RenderFrame> = {}): RenderFrame {
+  return {
+    prevWorld: world,
+    currWorld: world,
+    alpha: 1,
+    projection: projectionAt(PX),
+    viewport: fullViewport(world),
+    dpr: 1,
+    overlay: { preview: [], selectedColonistId: null, lens: null, embedSides: null },
+    timeMs: 5000,
+    ...over,
+  };
+}
+
+const juiceOf = (...effects: JuiceEffect[]): JuiceState => ({ effects, trauma: 0, traumaAtMs: 0 });
+const draw = (world: WorldState, over: Partial<RenderFrame> = {}): WorldDrawList =>
+  buildWorldDrawList(frameOf(world, over), A, CONFIGS);
+
+const isAtlas = (item: SpriteItem): item is AtlasQuad => item.kind === 'atlas';
+const isFallback = (item: SpriteItem): item is FallbackSprite => item.kind === 'fallback';
+const unitQuads = (list: WorldDrawList): AtlasQuad[] => list.sprites.filter(isAtlas).filter((q) => q.outline);
+const rectKey = (layer: AtlasLayer, page: number, px: number, py: number): string => `${layer}|${page}|${px}|${py}`;
+const quadKey = (q: AtlasQuad): string => rectKey(q.layer, q.page, q.px, q.py);
+const sameRect = (q: AtlasQuad, layer: AtlasLayer, rect: AtlasRect): boolean => quadKey(q) === rectKey(layer, rect[0], rect[1], rect[2]);
+
+/** Colour rect -> sprite id (to name what a quad shows). */
+const COLOR_ID = new Map(Object.entries(A.sprites).map(([id, s]) => [rectKey('color', s.c[0], s.c[1], s.c[2]), id]));
+const idOf = (q: AtlasQuad): string => must(COLOR_ID.get(quadKey(q)));
+
+const rgbaEq = (p: Prim, hex: string, alpha: number): boolean => {
+  const want = hexToRgba(hex, alpha);
+  return p.rgba.every((v, k) => Math.abs(v - (want[k] as number)) < 1e-6);
+};
+
+const tilesOf = (map: MapState, pick: (i: number) => boolean): { x: number; y: number }[] => {
+  const out: { x: number; y: number }[] = [];
+  for (let i = 0; i < map.width * map.height; i++) if (pick(i)) out.push({ x: i % map.width, y: Math.floor(i / map.width) });
+  return out;
+};
+
+/** A minimal map exposing only the fields the GL helpers read. */
+function tinyMap(
+  width: number,
+  height: number,
+  cells: { building?: (StructureKind | null)[]; objects?: (string | null)[]; terrain?: string[]; floor?: (string | null)[] },
+): MapState {
+  const n = width * height;
+  return {
+    width,
+    height,
+    terrain: cells.terrain ?? Array<string>(n).fill('soil'),
+    objects: cells.objects ?? Array<null>(n).fill(null),
+    structures: {
+      building: cells.building ?? Array<null>(n).fill(null),
+      floor: cells.floor ?? Array<null>(n).fill(null),
+    },
+  } as unknown as MapState;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Atlas manifest + sprite ids
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('GL atlas manifest (60 deg, generated by tools/art/pack.py)', () => {
+  it('every rect lies inside an existing page of its layer, kit / building sprites name their kind (regression: battery)', () => {
+    const check = (layer: AtlasLayer, rect: AtlasRect, id: string): void => {
+      const [page, x, y, w, h] = rect;
+      expect(page, id).toBeLessThan(A.pages[layer].length);
+      expect(x >= 0 && y >= 0 && w > 0 && h > 0, id).toBe(true);
+      expect(x + w, id).toBeLessThanOrEqual(A.pageSize[layer]);
+      expect(y + h, id).toBeLessThanOrEqual(A.pageSize[layer]);
+    };
+    for (const [id, s] of Object.entries(A.sprites)) {
+      if (s.cat === 'kit' || s.cat === 'building') expect(s.kind, id).toBe(id.split('/')[1]);
+      check('color', s.c, id);
+      check('shadow', s.s, id);
+      if (s.f !== undefined) check('fx', s.f, id);
+    }
+    expect(A.shadowPpt).toBeLessThan(A.ppt);
+    expect(A.fxPpt).toBeLessThan(A.ppt);
+    expect(A.theta).toBe(60);
+  });
+
+  it('the roster covers every raider kind and every colonist slot, and every roster individual has both idle facings', () => {
+    for (const kind of ENEMY_KIND_IDS) expect(A.roster.enemies[kind], kind).toBeDefined();
+    const individuals = new Set([
+      ...A.roster.colonists,
+      ...Object.values(A.roster.casual),
+      ...Object.values(A.roster.enemies),
+      A.roster.commander,
+    ]);
+    expect(A.roster.colonists.length).toBeGreaterThan(0);
+    for (const ind of individuals) {
+      expect(A.individuals[ind], ind).toBeDefined();
+      expect(A.sprites[`unit/${ind}/idle0_l`], ind).toBeDefined();
+      expect(A.sprites[`unit/${ind}/idle0_r`], ind).toBeDefined();
+    }
+  });
+});
+
+describe('GL sprite ids', () => {
+  it('kit: a baked junction wins, an unbaked cross falls back to the plain mask, an unbaked mask / kind is null', () => {
+    const junction = must(Object.entries(A.sprites).find(([, s]) => s.cat === 'kit' && s.nb !== undefined));
+    const [id, sprite] = junction;
+    const kind = must(sprite.kind);
+    const mask = must(sprite.mask);
+    expect(kitSpriteId(A, kind, mask, must(sprite.nb))).toBe(id);
+    const plain = `kit/${kind}/m${String(mask).padStart(2, '0')}`;
+    expect(A.sprites[plain]).toBeDefined();
+    expect(kitSpriteId(A, kind, mask, {})).toBe(plain);
+    expect(kitSpriteId(A, kind, mask, { N: 'noSuchKind' })).toBe(plain);
+    expect(kitSpriteId(A, 'noSuchKind', 0, {})).toBeNull();
+    expect(hasKit(A, kind)).toBe(true);
+    expect(hasKit(A, 'door')).toBe(false);
+  });
+
+  it('building: the nearest baked fill, the fullest for a null fill, rotations without variants keep their one fill', () => {
+    const fills = Object.values(A.sprites)
+      .filter((s) => s.cat === 'building' && s.kind === 'battery' && s.rotation === 0)
+      .map((s) => must(s.fill))
+      .sort((p, q) => p - q);
+    expect(fills.length).toBeGreaterThan(2);
+    const id = (f: number): string => `building/battery/r0_f${String(Math.round(f * 100)).padStart(3, '0')}`;
+    const lo = fills[0] as number;
+    const hi = fills[fills.length - 1] as number;
+    const mid = fills[1] as number;
+    expect(buildingSpriteId(A, 'battery', 0, null)).toBe(id(hi));
+    expect(buildingSpriteId(A, 'battery', 0, lo)).toBe(id(lo));
+    expect(buildingSpriteId(A, 'battery', 0, mid + (fills[2] as number - mid) * 0.4)).toBe(id(mid));
+    expect(buildingSpriteId(A, 'battery', 0, hi + 1)).toBe(id(hi));
+    for (const id2 of [buildingSpriteId(A, 'battery', 1, 0), buildingSpriteId(A, 'battery', 1, null)]) {
+      expect(id2 === null ? null : A.sprites[id2]?.rotation).toBe(1);
+    }
+    expect(buildingSpriteId(A, 'noSuchKind', 0, null)).toBeNull();
+  });
+
+  it('unit: exact frame -> frame 0 -> idle0 -> null, with frame counts read from the manifest', () => {
+    const base = must(A.roster.colonists[0]);
+    const walk = unitFrameCount(A, base, 'walk');
+    expect(walk).toBeGreaterThan(1);
+    expect(unitSpriteId(A, base, 'walk', walk - 1, 'r')).toBe(`unit/${base}/walk${walk - 1}_r`);
+    expect(unitSpriteId(A, base, 'walk', walk + 5, 'l')).toBe(`unit/${base}/walk0_l`);
+    const casual = must(A.roster.casual[base]);
+    expect(unitFrameCount(A, casual, 'aim')).toBe(0);
+    expect(unitSpriteId(A, casual, 'aim', 0, 'r')).toBe(`unit/${casual}/idle0_r`);
+    expect(unitSpriteId(A, 'noSuchIndividual', 'idle', 0, 'r')).toBeNull();
+  });
+
+  it('roster: colonist i wraps over the list, the casual look only off duty; raiders by kind, the commander its own', () => {
+    const list = A.roster.colonists;
+    for (let i = -1; i < list.length * 2; i++) {
+      const base = list[((i % list.length) + list.length) % list.length] as string;
+      expect(colonistIndividual(A, i, true)).toBe(base);
+      expect(colonistIndividual(A, i, false)).toBe(A.roster.casual[base] ?? base);
+    }
+    for (const kind of ENEMY_KIND_IDS) {
+      expect(enemyIndividual(A, kind, false)).toBe(A.roster.enemies[kind]);
+      expect(enemyIndividual(A, kind, true)).toBe(A.roster.commander);
+    }
+    expect(enemyIndividual(A, 'noSuchKind', false)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('GL kit connections', () => {
+  it('connects within a family (sandbag <-> barricade, wall <-> door), names the other kind, ignores other families and the map edge', () => {
+    const fam = G.kitFamily;
+    expect(fam.sandbag).toBe(fam.barricade);
+    expect(fam.wall).toBe(fam.door);
+    expect(fam.firingPlatform).not.toBe(fam.sandbag);
+    //  . B .
+    //  W S F
+    //  . S .
+    const map = tinyMap(3, 3, {
+      building: [null, 'barricade', null, 'wall', 'sandbag', 'firingPlatform', null, 'sandbag', null],
+    });
+    expect(kitConnections(map, 1, 1, 'sandbag', fam)).toEqual({ mask: 1 | 4, cross: { N: 'barricade' } });
+    expect(kitConnections(map, 1, 0, 'barricade', fam)).toEqual({ mask: 4, cross: { S: 'sandbag' } });
+    expect(kitConnections(map, 2, 1, 'firingPlatform', fam)).toEqual({ mask: 0, cross: {} });
+    const walls = tinyMap(2, 1, { building: ['wall', 'door'] });
+    expect(kitConnections(walls, 0, 0, 'wall', fam)).toEqual({ mask: 2, cross: { E: 'door' } });
+  });
+
+  it('atlasQuad places the rect anchor on the tile point and scales by the layer ppt', () => {
+    const rect: AtlasRect = [1, 40, 80, 128, 192, 64, 160];
+    const q = atlasQuad('color', rect, 128, 3.5, 7.5, { outline: true, gain: 2 });
+    expect(q).toMatchObject({ layer: 'color', page: 1, px: 40, py: 80, pw: 128, ph: 192, outline: true, gain: 2, rot: 0, flash: 0 });
+    expect(q.x).toBeCloseTo(3.5 - 64 / 128, 12);
+    expect(q.y).toBeCloseTo(7.5 - 160 / 128, 12);
+    expect(q.w).toBeCloseTo(1, 12);
+    expect(q.h).toBeCloseTo(1.5, 12);
+    expect([q.pivotX, q.pivotY]).toEqual([3.5, 7.5]);
+  });
+
+  it('hash01 is deterministic and stays in [0, 1)', () => {
+    for (let x = -5; x < 40; x += 3) {
+      for (let y = -5; y < 40; y += 7) {
+        const h = hash01(x, y, 3);
+        expect(h).toBe(hash01(x, y, 3));
+        expect(h >= 0 && h < 1).toBe(true);
+      }
+    }
+  });
+});
+
+describe('GL terrain data texture', () => {
+  it('R soil, G shader rock, B floor (or steel vein), A rock height relative to bedrock', () => {
+    const map = tinyMap(5, 1, {
+      terrain: ['soil', 'rockFloor', 'rockFloor', 'rockFloor', 'soil'],
+      objects: ['bedrock', 'rockHill', 'steelVein', 'tree', null],
+      floor: [null, null, null, null, 'concrete'],
+    });
+    const data = buildTerrainData(map, G.rock);
+    const hill = Math.round((255 * G.rock.hillHeightTiles) / G.rock.bedrockHeightTiles);
+    expect(Array.from(data)).toEqual([
+      255, 255, 0, 255,
+      0, 255, 0, hill,
+      0, 255, TERRAIN_VEIN, hill,
+      0, 0, 0, 0,
+      255, 0, 255, 0,
+    ]);
+    expect(['bedrock', 'rockHill', 'steelVein'].every(isShaderRock)).toBe(true);
+    expect([null, undefined, 'tree', 'ruin'].some(isShaderRock)).toBe(false);
+  });
+});
+
+describe('GL frame pacing', () => {
+  const idle = 1000 / G.idleFps - G.pacingSlackMs;
+  const combat = 1000 / G.combatFps - G.pacingSlackMs;
+  const at = (timeMs: number, animating: boolean, viewKey = 'v', dirty = false) => ({ timeMs, viewKey, animating, dirty });
+
+  it('draws the first frame, then idle frames at idleFps and combat frames at combatFps', () => {
+    const first = framePacing(INITIAL_PACING, at(0, false), G);
+    expect(first.draw).toBe(true);
+    const s = first.state;
+    expect(framePacing(s, at(idle - 0.5, false), G).draw).toBe(false);
+    expect(framePacing(s, at(idle, false), G).draw).toBe(true);
+    expect(framePacing(s, at(combat - 0.5, true), G).draw).toBe(false);
+    expect(framePacing(s, at(combat, true), G).draw).toBe(true);
+    expect(combat).toBeLessThan(idle);
+  });
+
+  it('a skipped frame keeps the same state; a view change, a dirty flag or a clock going back forces a frame', () => {
+    const s = framePacing(INITIAL_PACING, at(1000, false), G).state;
+    const skipped = framePacing(s, at(1001, false), G);
+    expect(skipped.draw).toBe(false);
+    expect(skipped.state).toBe(s);
+    expect(framePacing(s, at(1001, false, 'moved'), G)).toEqual({ draw: true, state: { lastDrawMs: 1001, viewKey: 'moved' } });
+    expect(framePacing(s, at(1001, false, 'v', true), G).draw).toBe(true);
+    expect(framePacing(s, at(10, false), G).draw).toBe(true);
+  });
+});
+
+describe('GL fallback shelf allocator', () => {
+  it('fills shelves left to right, opens a new shelf under the tallest cell, refuses when full, resets', () => {
+    const shelf = createShelfAllocator(100, 2);
+    expect(shelf.alloc(40, 30)).toEqual({ x: 0, y: 0, w: 40, h: 30 });
+    expect(shelf.alloc(40, 10)).toEqual({ x: 42, y: 0, w: 40, h: 10 });
+    expect(shelf.alloc(40, 20)).toEqual({ x: 0, y: 32, w: 40, h: 20 });
+    expect(shelf.count()).toBe(3);
+    expect(shelf.alloc(101, 5)).toBeNull();
+    expect(shelf.alloc(60, 50)).toBeNull();
+  });
+
+  it('returns null once the page is full and starts over after reset', () => {
+    const shelf = createShelfAllocator(64, 0);
+    expect(shelf.alloc(64, 40)).not.toBeNull();
+    expect(shelf.alloc(64, 40)).toBeNull();
+    shelf.reset();
+    expect(shelf.count()).toBe(0);
+    expect(shelf.alloc(64, 40)).toEqual({ x: 0, y: 0, w: 64, h: 40 });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Overlay registry
+// ---------------------------------------------------------------------------------------------------------------------
+
+function drawersAt(registry: VisualRegistry, path: string): ((...args: unknown[]) => unknown)[] {
+  let value: unknown = registry;
+  for (const part of path.split('.')) value = (value as Record<string, unknown>)[part];
+  if (typeof value === 'function') return [value as (...args: unknown[]) => unknown];
+  return Object.values(value as Record<string, unknown>).filter((v): v is (...args: unknown[]) => unknown => typeof v === 'function');
+}
+
+describe('GL overlay registry (the 2D canvas in front of the GL world)', () => {
+  const overlay = overlayRegistryFor(VISUALS);
+
+  it('mutes every GL-owned world drawer (no canvas call at all)', () => {
+    for (const path of GL_OWNED_DRAWERS) {
+      const drawers = drawersAt(overlay, path);
+      expect(drawers.length, path).toBeGreaterThan(0);
+      expect(drawersAt(VISUALS, path).length, path).toBe(drawers.length);
+      for (const fn of drawers) {
+        const calls = record(PX, (env) => fn(env, 1, 1, 1, 1, 1, 1));
+        expect(calls, path).toEqual([]);
+      }
+    }
+  });
+
+  it('keeps every other drawer as the very same function (wires, roofs, smoke, previews, lenses, impact / burst juice)', () => {
+    const owned = new Set(GL_OWNED_DRAWERS.filter((p) => !p.includes('.')));
+    const keys = Object.keys(VISUALS) as (keyof VisualRegistry)[];
+    for (const key of keys) {
+      if (owned.has(key) || key === 'juice') continue;
+      expect(overlay[key], key).toBe(VISUALS[key]);
+    }
+    expect(overlay.wire).toBe(VISUALS.wire);
+    expect(overlay.juice.impact).toBe(VISUALS.juice.impact);
+    expect(overlay.juice.burst).toBe(VISUALS.juice.burst);
+    expect(VISUALS.colonist).not.toBe(overlay.colonist);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// buildWorldDrawList on the raid preset
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('GL draw list: raid preset world', () => {
+  const warning = draw(WARNING);
+  const combat = draw(COMBAT);
+  const map = COMBAT.map;
+
+  it('the fixtures: warning = no raid / raiders, combat = raid running with raiders on the map', () => {
+    expect(WARNING.combat.raid).toBeNull();
+    expect(WARNING.combat.enemies).toEqual([]);
+    expect(COMBAT.combat.raid).not.toBeNull();
+    expect(COMBAT.combat.enemies.length).toBeGreaterThan(0);
+    expect(warning.animating).toBe(false);
+    expect(combat.animating).toBe(true);
+    expect(isWorldAnimating(WARNING, juiceOf({ kind: 'hitFlash', startMs: 0, targetId: 'x' }))).toBe(true);
+  });
+
+  it('every kit structure is one atlas colour quad (junction-aware) + one shadow quad on its tile; others fall back to 2D', () => {
+    const kitTiles = tilesOf(map, (i) => {
+      const s = map.structures.building[i];
+      return s !== null && s !== undefined && hasKit(A, s);
+    });
+    expect(kitTiles.length).toBeGreaterThan(0);
+    const quads = combat.sprites.filter(isAtlas).filter((q) => !q.outline);
+    for (const { x, y } of kitTiles) {
+      const kind = must(map.structures.building[y * map.width + x]);
+      const { mask, cross } = kitConnections(map, x, y, kind, G.kitFamily);
+      const sprite = must(A.sprites[must(kitSpriteId(A, kind, mask, cross))]);
+      const at = quads.filter((q) => Math.abs(q.pivotX - (x + 0.5)) < EPS && Math.abs(q.pivotY - (y + 0.5)) < EPS);
+      expect(at.length, `${kind}@${x},${y}`).toBe(1);
+      expect(sameRect(must(at[0]), 'color', sprite.c), `${kind}@${x},${y}`).toBe(true);
+      const shadows = combat.shadowQuads.filter((q) => sameRect(q, 'shadow', sprite.s) && Math.abs(q.pivotX - (x + 0.5)) < EPS);
+      expect(shadows.some((q) => Math.abs(q.pivotY - (y + 0.5)) < EPS), `${kind}@${x},${y}`).toBe(true);
+    }
+    const otherStructures = tilesOf(map, (i) => {
+      const s = map.structures.building[i];
+      return s !== null && s !== undefined && !hasKit(A, s);
+    });
+    for (const { x, y } of otherStructures) {
+      const fb = combat.sprites.filter(isFallback).filter((f) => f.draw.kind === 'structure' && f.x === x && f.y === y);
+      expect(fb.length).toBe(1);
+    }
+  });
+
+  it('bedrock / rock hills / steel veins are never sprites (the ground shader draws them); other objects fall back once per tile', () => {
+    const objects = combat.sprites.filter(isFallback).filter((f) => f.draw.kind === 'object');
+    for (const f of objects) {
+      const draw = f.draw;
+      if (draw.kind !== 'object') continue;
+      expect(isShaderRock(draw.object)).toBe(false);
+      expect(draw.object).not.toBe('orbitalBeamNode');
+    }
+    const expected = tilesOf(map, (i) => {
+      const o = map.objects[i];
+      return o !== null && o !== undefined && !isShaderRock(o) && o !== 'orbitalBeamNode';
+    });
+    expect(objects.length).toBe(expected.length);
+    expect(combat.decals.filter(isFallback).some((f) => f.draw.kind === 'beamNode')).toBe(true);
+  });
+
+  it('tile sprites come out in depth order (row by row), fallback variants stay in [0, variants)', () => {
+    const tileRows: number[] = [];
+    for (const item of combat.sprites) {
+      if (isFallback(item) && (item.draw.kind === 'object' || item.draw.kind === 'structure' || item.draw.kind === 'item')) {
+        tileRows.push(item.y);
+        expect(item.variant >= 0 && item.variant < G.fallback.variants).toBe(true);
+      } else if (isAtlas(item) && !item.outline && A.sprites[idOf(item)]?.cat === 'kit') {
+        tileRows.push(item.pivotY - 0.5);
+      }
+    }
+    expect(tileRows.length).toBeGreaterThan(0);
+    for (let k = 1; k < tileRows.length; k++) expect(tileRows[k] as number).toBeGreaterThanOrEqual(tileRows[k - 1] as number);
+  });
+
+  it('batteries come from the atlas at their charge variant with a running / idle emissive gain; other facilities fall back', () => {
+    const buildings = Object.values(map.buildingsById);
+    let fromAtlas = 0;
+    for (const building of buildings) {
+      const ax = building.anchorTile % map.width;
+      const ay = Math.floor(building.anchorTile / map.width);
+      const look = facilityLook(COMBAT, building, { power: POWER_CONFIG, build: BUILD_CONFIG });
+      const id = buildingSpriteId(A, building.kind, building.rotation, look.fillRatio);
+      if (id === null) {
+        const fb = combat.sprites.filter(isFallback).filter((f) => f.draw.kind === 'facility' && f.x === ax && f.y === ay);
+        expect(fb.length, building.kind).toBe(1);
+        continue;
+      }
+      expect(building.kind).toBe('battery');
+      fromAtlas += 1;
+      const sprite = must(A.sprites[id]);
+      const quad = combat.sprites.filter(isAtlas).find((q) => sameRect(q, 'color', sprite.c) && q.pivotX === ax + 0.5 && q.pivotY === ay + 0.5);
+      expect(quad, id).toBeDefined();
+      if (sprite.f !== undefined) {
+        const state = facilityVisualState(look);
+        const lit = state === 'running' || state === 'overdrive' ? 1 : 0.35;
+        const glow = combat.glowQuads.find((q) => sameRect(q, 'fx', must(sprite.f)) && q.pivotX === ax + 0.5 && q.pivotY === ay + 0.5);
+        expect(must(glow).gain).toBeCloseTo(A.fxGain * lit, 12);
+      }
+    }
+    expect(fromAtlas).toBe(buildings.filter((b) => b.kind === 'battery').length);
+    expect(fromAtlas).toBeGreaterThan(0);
+  });
+
+  it('a light glow per running lit facility (config radius / lift / tone), none for the others', () => {
+    let lit = 0;
+    for (const building of Object.values(map.buildingsById)) {
+      const light = G.lights[building.kind];
+      if (light === undefined) continue;
+      const ax = building.anchorTile % map.width;
+      const ay = Math.floor(building.anchorTile / map.width);
+      const size = BUILD_CONFIG.buildings[building.kind].size;
+      const odd = building.rotation % 2 === 1;
+      const w = odd ? size.h : size.w;
+      const h = odd ? size.w : size.h;
+      const state = facilityVisualState(facilityLook(COMBAT, building, { power: POWER_CONFIG, build: BUILD_CONFIG }));
+      const glows = combat.glowPrims.filter(
+        (p) =>
+          p.kind === 'blob' &&
+          Math.abs(p.x - (ax + w / 2)) < EPS &&
+          Math.abs(p.y - (ay + h / 2 - light.liftTiles)) < EPS &&
+          p.rx === light.radiusTiles,
+      );
+      const running = state === 'running' || state === 'overdrive';
+      expect(glows.length, `${building.kind} ${state}`).toBe(running ? 1 : 0);
+      if (running) lit += 1;
+    }
+    expect(lit).toBeGreaterThan(0);
+  });
+
+  it('one outlined unit quad per colonist and raider; colonists casual off duty, on duty in a raid; raiders by roster', () => {
+    const casualIds = new Set(Object.values(A.roster.casual));
+    const individualOf = (q: AtlasQuad): string => must(A.sprites[idOf(q)]?.individual);
+
+    const calm = unitQuads(warning).map(individualOf);
+    expect(calm.length).toBe(WARNING.colonistIds.length);
+    for (const look of colonistLooks(WARNING, null, cfg)) {
+      expect(calm).toContain(must(colonistIndividual(A, look.index, false)));
+    }
+    expect(calm.some((ind) => casualIds.has(ind))).toBe(true);
+
+    const fight = unitQuads(combat).map(individualOf);
+    expect(fight.length).toBe(COMBAT.colonistIds.length + COMBAT.combat.enemies.length);
+    expect(fight.some((ind) => casualIds.has(ind))).toBe(false);
+    for (const look of enemyLooks(COMBAT, cfg)) {
+      expect(fight).toContain(must(enemyIndividual(A, look.kind, look.commander)));
+    }
+    expect(combat.shadowQuads.length).toBeGreaterThanOrEqual(fight.length);
+  });
+
+  it('raider HP bars: back + fill per raider (fill = width x hp ratio), a rim only around the commander', () => {
+    const looks = enemyLooks(COMBAT, cfg);
+    const u = G.units;
+    const bars = combat.overPrims.filter((p): p is Extract<Prim, { kind: 'bar' }> => p.kind === 'bar');
+    const backs = bars.filter((p) => rgbaEq(p, GL_PALETTE.hpBack, 0.85));
+    const fills = bars.filter((p) => rgbaEq(p, GL_PALETTE.hpFill, 1));
+    const rims = bars.filter((p) => rgbaEq(p, GL_PALETTE.hpRim, 1));
+    expect(backs.length).toBe(looks.length);
+    expect(fills.length).toBe(looks.length);
+    expect(rims.length).toBe(looks.filter((l) => l.commander).length);
+    for (const back of backs) expect(back.w).toBeCloseTo(u.hpBarWidthTiles, 12);
+    const ratios = fills.map((f) => f.w / u.hpBarWidthTiles).sort();
+    expect(ratios).toEqual(looks.map((l) => Math.min(Math.max(l.hpRatio, 0), 1)).sort());
+    expect(draw(WARNING).overPrims).toEqual([]);
+  });
+
+  it('a shot: tracer core + glow beam while the tracer lives, muzzle glow while the flash lives, shooter recoil on aim1', () => {
+    const t0 = 5000;
+    const pos = interpolateColonistPositions(COMBAT, COMBAT, 1, VIEW_CONFIG.snapDistanceTiles);
+    const enemyPos = interpolateEnemyPositions(COMBAT, COMBAT, 1, VIEW_CONFIG.snapDistanceTiles);
+    const shooter = must(
+      colonistLooks(COMBAT, null, cfg).find((l) => l.life === 'active' && l.activity !== 'moving' && l.activity !== 'hauling'),
+    );
+    const from: Vec2 = must(pos[shooter.id]);
+    const to: Vec2 = must(enemyPos[must(COMBAT.combat.enemies[0]).id]);
+    const shot: JuiceEffect = { kind: 'shot', startMs: t0, from, to, side: 'colonist', hit: true, seed: 1 };
+    const beams = (list: WorldDrawList, layer: 'overPrims' | 'glowPrims'): Prim[] => list[layer].filter((p) => p.kind === 'beam');
+
+    const live = draw(COMBAT, { timeMs: t0 + 1, juice: juiceOf(shot) });
+    expect(beams(live, 'overPrims').map((p) => (p.kind === 'beam' ? p.width : 0))).toEqual([G.juice.tracerWidthTiles]);
+    expect(beams(live, 'glowPrims').map((p) => (p.kind === 'beam' ? p.width : 0))).toEqual([G.juice.tracerGlowTiles]);
+    expect(rgbaEq(must(beams(live, 'overPrims')[0]), GL_PALETTE.tracerColonist, must(beams(live, 'overPrims')[0]).rgba[3])).toBe(true);
+    const muzzle = live.glowPrims.filter((p) => p.kind === 'blob' && p.x === from.x && p.y === from.y - G.units.muzzleLiftTiles);
+    expect(muzzle.length).toBe(1);
+
+    const aim1 = unitQuads(live).filter((q) => /\/aim1_[lr]$/.test(idOf(q)));
+    expect(aim1.length).toBe(1);
+    expect(Math.abs(must(aim1[0]).pivotX - from.x)).toBeCloseTo(G.units.recoilTiles * (1 - 1 / G.units.recoilMs), 9);
+
+    const afterFlash = draw(COMBAT, { timeMs: t0 + J.durationsMs.muzzleFlash, juice: juiceOf(shot) });
+    expect(afterFlash.glowPrims.filter((p) => p.kind === 'blob' && p.x === from.x && p.y === from.y - G.units.muzzleLiftTiles)).toEqual([]);
+    const gone = draw(COMBAT, { timeMs: t0 + Math.max(J.durationsMs.tracer, J.durationsMs.muzzleFlash, G.units.recoilMs), juice: juiceOf(shot) });
+    expect(beams(gone, 'overPrims')).toEqual([]);
+    expect(beams(gone, 'glowPrims')).toEqual([]);
+    expect(unitQuads(gone).filter((q) => /\/aim1_[lr]$/.test(idOf(q)))).toEqual([]);
+    const early = draw(COMBAT, { timeMs: t0 - 1, juice: juiceOf(shot) });
+    expect(beams(early, 'overPrims')).toEqual([]);
+  });
+
+  it('an EMP ring: core ring over the world, a wider glow ring + an early flash blob, gone after its duration', () => {
+    const t0 = 5000;
+    const center: Vec2 = { x: 40.5, y: 30.5 };
+    const ring: JuiceEffect = { kind: 'empRing', startMs: t0, center, radius: 4, strong: true };
+    const live = draw(COMBAT, { timeMs: t0 + 1, juice: juiceOf(ring) });
+    const core = live.overPrims.filter((p) => p.kind === 'ring');
+    const glow = live.glowPrims.filter((p) => p.kind === 'ring');
+    expect(core.length).toBe(1);
+    expect(glow.length).toBe(1);
+    const c = must(core[0]);
+    const g = must(glow[0]);
+    if (c.kind !== 'ring' || g.kind !== 'ring') throw new Error('ring expected');
+    expect(c.r).toBeGreaterThan(0);
+    expect(c.r).toBeLessThan(ring.radius);
+    expect(g.width).toBeCloseTo(c.width * 4, 12);
+    expect(live.glowPrims.some((p) => p.kind === 'blob' && p.x === center.x && p.y === center.y)).toBe(true);
+    const late = draw(COMBAT, { timeMs: t0 + J.durationsMs.empRing * 0.5, juice: juiceOf(ring) });
+    expect(late.glowPrims.some((p) => p.kind === 'blob' && p.x === center.x && p.y === center.y)).toBe(false);
+    const gone = draw(COMBAT, { timeMs: t0 + J.durationsMs.empRing, juice: juiceOf(ring) });
+    expect(gone.overPrims.filter((p) => p.kind === 'ring')).toEqual([]);
+    expect(gone.glowPrims.filter((p) => p.kind === 'ring')).toEqual([]);
+  });
+
+  it('a hit flash whitens only the hit unit, only while it lasts', () => {
+    const t0 = 5000;
+    const target = must(COMBAT.combat.enemies[0]).id;
+    const flash: JuiceEffect = { kind: 'hitFlash', startMs: t0, targetId: target };
+    const live = unitQuads(draw(COMBAT, { timeMs: t0, juice: juiceOf(flash) }));
+    expect(live.filter((q) => q.flash > 0).length).toBe(1);
+    expect(must(live.find((q) => q.flash > 0)).flash).toBeCloseTo(1, 12);
+    const gone = unitQuads(draw(COMBAT, { timeMs: t0 + J.durationsMs.hitFlash, juice: juiceOf(flash) }));
+    expect(gone.filter((q) => q.flash > 0)).toEqual([]);
+  });
+
+  it('a partial view only emits tile sprites / units inside the grown bounds; an off-map view emits nothing', () => {
+    const viewport: Viewport = { width: 20 * PX, height: 12 * PX };
+    const projection = projectionAt(PX, -30 * PX, -40 * PX);
+    const list = draw(COMBAT, { projection, viewport });
+    const v = must(visibleTileBounds(projection, viewport, map));
+    const b: TileBounds = { minX: v.minX - 1, minY: v.minY - 1, maxX: v.maxX + 1, maxY: v.maxY + 2 };
+    const inside = (x: number, y: number): boolean => x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY;
+    expect(list.sprites.length).toBeGreaterThan(0);
+    expect(list.sprites.length).toBeLessThan(combat.sprites.length);
+    for (const item of [...list.sprites, ...list.decals]) {
+      if (isFallback(item)) {
+        if (item.draw.kind === 'facility' || item.draw.kind === 'beamNode') {
+          expect(item.x + item.w - 1 >= b.minX && item.x <= b.maxX && item.y + item.h - 1 >= b.minY && item.y <= b.maxY).toBe(true);
+        } else {
+          expect(inside(item.x, item.y), item.key).toBe(true);
+        }
+      }
+    }
+    const units = [
+      ...Object.values(interpolateColonistPositions(COMBAT, COMBAT, 1, VIEW_CONFIG.snapDistanceTiles)),
+      ...Object.values(interpolateEnemyPositions(COMBAT, COMBAT, 1, VIEW_CONFIG.snapDistanceTiles)),
+    ].filter((p) => inside(Math.floor(p.x), Math.floor(p.y)));
+    expect(unitQuads(list).length).toBe(units.length);
+    const away = draw(COMBAT, { projection: projectionAt(PX, 10 * map.width * PX, 0) });
+    expect(away.sprites).toEqual([]);
+    expect(away.decals).toEqual([]);
+    expect(away.animating).toBe(true);
+  });
+
+  it('is deterministic and leaves its inputs untouched', () => {
+    const before = JSON.stringify(COMBAT);
+    const juice = juiceOf({ kind: 'empRing', startMs: 5000, center: { x: 10, y: 10 }, radius: 3, strong: false });
+    const a = draw(COMBAT, { juice, timeMs: 5050 });
+    const b = draw(COMBAT, { juice, timeMs: 5050 });
+    expect(a).toEqual(b);
+    expect(JSON.stringify(COMBAT)).toBe(before);
+    expect(juice.effects.length).toBe(1);
+  });
+});

@@ -119,4 +119,4 @@ def build(st: Studio, rotation: int, fill: float) -> dict:
     for s in (-1, 1):
         b.tube([(s * 0.18, by + 0.28, 0.2), (s * 0.2, by + 0.46, 0.12), (s * 0.2, cy - 0.38, 0.1),
                 (s * 0.16, cy - 0.3, 0.12)], 0.028, st.pmat('gunDark'))
-    return {'rotation': rotation, 'fill': fill, 'footprint': list(footprint(rotation))}
+    return {'kind': 'battery', 'rotation': rotation, 'fill': fill, 'footprint': list(footprint(rotation))}

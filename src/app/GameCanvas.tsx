@@ -1,7 +1,12 @@
 import { useEffect, useRef } from 'react';
 import type * as React from 'react';
+import { BUILD_CONFIG } from '../data/buildConfig';
+import { GL_RENDERER_CONFIG } from '../data/glRendererConfig';
 import { JUICE_CONFIG } from '../data/juiceConfig';
+import { MAP_CONFIG } from '../data/mapConfig';
+import { POWER_CONFIG } from '../data/powerConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
+import { SIM_CONFIG } from '../data/worldConfig';
 import type { ZoomPresetId } from '../data/viewConfig';
 import type { GameRuntime } from '../host/types';
 import {
@@ -41,10 +46,14 @@ import type {
   MapSize,
   OverlayState,
   PointerButton,
+  RenderFrame,
   ScreenPoint,
   TerrainCache,
   Viewport,
+  VisualRegistry,
 } from '../render/types';
+import type * as GlModule from '../render/gl';
+import { rendererFromQuery } from './rendererMode';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, Vec2 } from '../sim/world/types';
 
@@ -112,10 +121,33 @@ function createCanvasSurface(widthPx: number, heightPx: number): CacheSurface {
   return { ctx, image: canvas, widthPx, heightPx };
 }
 
+/** Day-2 `?renderer=gl`: one atlas page image (public base URL + manifest path), decoded before upload. */
+async function loadAtlasImage(file: string): Promise<GlModule.LoadedImage> {
+  const image = new Image();
+  image.decoding = 'async';
+  image.src = `${import.meta.env.BASE_URL}${file}`;
+  await image.decode();
+  return { source: image, width: image.naturalWidth, height: image.naturalHeight };
+}
+
+/** Live GL world layer (lazy-loaded module + its world, the overlay registry and the frame pacing state). */
+interface GlLayer {
+  readonly mod: typeof GlModule;
+  readonly world: GlModule.GlWorld;
+  readonly overlay: VisualRegistry;
+  pacing: GlModule.PacingState;
+}
+
 export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
   const { runtime, cameraRef, viewportRef, overlayRef, followRef, apiRef } = props;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Day-2 `?renderer=gl` spike: WebGL2 world canvas behind the 2D canvas (which keeps input + overlays). Off by default.
+  const glModeRef = useRef<boolean | null>(null);
+  if (glModeRef.current === null) glModeRef.current = rendererFromQuery(window.location.search) === 'gl';
+  const glMode = glModeRef.current;
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glLayerRef = useRef<GlLayer | null>(null);
   const gestureRef = useRef<GestureState>(createGestureState());
   const inertiaRef = useRef<CameraInertia | null>(null);
   const spaceHeldRef = useRef(false);
@@ -138,9 +170,14 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
       if (width === 0 || height === 0) return;
       const viewport: Viewport = { width, height };
       viewportRef.current = viewport;
-      const dpr = window.devicePixelRatio;
+      const dpr = glMode ? Math.min(window.devicePixelRatio, GL_RENDERER_CONFIG.dprCap) : window.devicePixelRatio;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
+      const glCanvas = glCanvasRef.current;
+      if (glCanvas !== null) {
+        glCanvas.width = Math.round(width * dpr);
+        glCanvas.height = Math.round(height * dpr);
+      }
       const map = runtime.getFrame().currWorld.map;
       const mapSize: MapSize = { width: map.width, height: map.height };
       const camera = cameraRef.current;
@@ -156,7 +193,60 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
     const observer = new ResizeObserver(update);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [runtime, cameraRef, viewportRef]);
+  }, [runtime, cameraRef, viewportRef, glMode]);
+
+  // Day-2 `?renderer=gl`: lazy-load the GL module, create the WebGL2 world and wire context loss / restore. Without
+  // WebGL2 (or before the atlas pages are uploaded) every frame keeps drawing the full 2D renderer.
+  useEffect(() => {
+    const glCanvas = glCanvasRef.current;
+    if (!glMode || glCanvas === null) return;
+    let cancelled = false;
+    let detach = (): void => {};
+    void import('../render/gl').then((mod) => {
+      if (cancelled) return;
+      const gl = glCanvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: false,
+        powerPreference: 'high-performance',
+      });
+      if (gl === null) return;
+      const world = mod.createGlWorld({
+        gl,
+        atlas: mod.ATLAS_60,
+        config: GL_RENDERER_CONFIG,
+        registry: VISUALS_BY_LOD.detailed,
+        surfaces: createCanvasSurface,
+        loadImage: loadAtlasImage,
+      });
+      const onLost = (e: Event): void => {
+        e.preventDefault();
+        world.contextLost();
+      };
+      const onRestored = (): void => world.contextRestored();
+      glCanvas.addEventListener('webglcontextlost', onLost);
+      glCanvas.addEventListener('webglcontextrestored', onRestored);
+      glLayerRef.current = {
+        mod,
+        world,
+        overlay: mod.overlayRegistryFor(VISUALS_BY_LOD.detailed),
+        pacing: mod.INITIAL_PACING,
+      };
+      detach = () => {
+        glCanvas.removeEventListener('webglcontextlost', onLost);
+        glCanvas.removeEventListener('webglcontextrestored', onRestored);
+        world.dispose();
+        glLayerRef.current = null;
+      };
+    });
+    return () => {
+      cancelled = true;
+      detach();
+    };
+  }, [glMode]);
 
   const applyGestureEvents = (events: readonly GestureEvent[]): void => {
     for (const event of events) {
@@ -291,30 +381,66 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
       const shaken =
         shake.dx === 0 && shake.dy === 0 ? next : panByScreen(next, shake.dx, shake.dy, mapSize, viewport, VIEW_CONFIG);
       // Drawn on the device-pixel grid (the shake and fractional camera jumps otherwise leave terrain seams).
-      const drawCamera = snapCameraToPixels(shaken, viewport, window.devicePixelRatio);
+      const dpr = glMode ? Math.min(window.devicePixelRatio, GL_RENDERER_CONFIG.dprCap) : window.devicePixelRatio;
+      const drawCamera = snapCameraToPixels(shaken, viewport, dpr);
       const combatOverlay = propsRef.current.combatOverlayRef?.current;
 
       const lod = lodForZoom(next.zoom, VIEW_CONFIG);
+      const renderData: RenderFrame = {
+        prevWorld: frame.prevWorld,
+        currWorld: frame.currWorld,
+        alpha: frame.alpha,
+        projection: createTopDownProjection(drawCamera, viewport),
+        viewport,
+        dpr,
+        overlay: combatOverlay === undefined ? overlayRef.current : { ...overlayRef.current, ...combatOverlay },
+        timeMs,
+        juice,
+      };
+
+      // Day-2 `?renderer=gl` (detailed LOD only): the GL world + the 2D overlay registry, paced idle 30 / combat 60 fps.
+      const glLayer = glMode ? glLayerRef.current : null;
+      const glCanvas = glCanvasRef.current;
+      if (glLayer !== null && glCanvas !== null && lod === 'detailed' && glLayer.world.ready()) {
+        const { mod, world } = glLayer;
+        const pace = mod.framePacing(
+          glLayer.pacing,
+          {
+            timeMs,
+            viewKey: `${drawCamera.centerX}|${drawCamera.centerY}|${drawCamera.zoom}|${viewport.width}|${viewport.height}|${dpr}`,
+            animating: mod.isWorldAnimating(frame.currWorld, juice),
+            dirty: world.takeDirty(),
+          },
+          GL_RENDERER_CONFIG,
+        );
+        glLayer.pacing = pace.state;
+        if (!pace.draw) return;
+        const list = mod.buildWorldDrawList(renderData, mod.ATLAS_60, {
+          gl: GL_RENDERER_CONFIG,
+          view: VIEW_CONFIG,
+          build: BUILD_CONFIG,
+          mapConfig: MAP_CONFIG,
+          power: POWER_CONFIG,
+          sim: SIM_CONFIG,
+          juice: JUICE_CONFIG,
+        });
+        if (world.render(list, { projection: renderData.projection, viewport, map, dpr })) {
+          glCanvas.style.visibility = 'visible';
+          renderFrame(ctx, renderData, glLayer.overlay, VIEW_CONFIG);
+          return;
+        }
+      }
+      if (glCanvas !== null) glCanvas.style.visibility = 'hidden';
       renderFrame(
         ctx,
-        {
-          prevWorld: frame.prevWorld,
-          currWorld: frame.currWorld,
-          alpha: frame.alpha,
-          projection: createTopDownProjection(drawCamera, viewport),
-          viewport,
-          dpr: window.devicePixelRatio,
-          overlay: combatOverlay === undefined ? overlayRef.current : { ...overlayRef.current, ...combatOverlay },
-          timeMs,
-          juice,
-        },
+        renderData,
         VISUALS_BY_LOD[lod],
         VIEW_CONFIG,
         undefined,
         lod === 'simple' ? terrainCacheRef.current : null,
       );
     });
-  }, [runtime, cameraRef, viewportRef, overlayRef, followRef]);
+  }, [runtime, cameraRef, viewportRef, overlayRef, followRef, glMode]);
 
   // Space + left drag / middle drag desktop panning.
   useEffect(() => {
@@ -440,10 +566,29 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
 
   return (
     <div ref={containerRef} className="canvas-container">
+      {glMode ? (
+        <canvas
+          ref={glCanvasRef}
+          className="game-canvas-gl"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            display: 'block',
+            pointerEvents: 'none',
+            visibility: 'hidden',
+          }}
+        />
+      ) : null}
       <canvas
         ref={canvasRef}
         className="game-canvas"
-        style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
+        style={
+          glMode
+            ? { position: 'relative', width: '100%', height: '100%', display: 'block', touchAction: 'none' }
+            : { width: '100%', height: '100%', display: 'block', touchAction: 'none' }
+        }
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

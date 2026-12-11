@@ -201,6 +201,9 @@ def main() -> int:
                     'facing', 'variant'):
             if key in m and m[key] is not None:
                 entry[key] = m[key]
+        if m['category'] in ('kit', 'building') and 'kind' not in entry:
+            # older bakes left `kind` out of the building extras: the id is <category>/<kind>/...
+            entry['kind'] = sid.split('/')[1]
         if m.get('neighbours'):
             entry['nb'] = {str(b): k for b, k in sorted(m['neighbours'].items())}
         if m.get('sockets'):

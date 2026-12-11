@@ -1,0 +1,227 @@
+/**
+ * Day-2 `?renderer=gl` spike (plan 4-A, PR #41): settings of the lightweight WebGL2 world renderer. View-only
+ * presentation values (ARCH-16), never a simulation input. Self-contained types (ARCH-01: src/data imports no render /
+ * ui code).
+ *
+ * [F] director (PR #41 independent review, 2026-12-11): 60 deg oblique bake confirmed; GL spike = seamless ground
+ *     splat, 60 deg atlas instancing, 1/4 light map + battery glow + bloom + EMP, DPR cap 2, idle 30 fps / combat 60 fps,
+ *     context-loss recovery; units 0.9 CSS px display outline; procedural hop / tilt / firing recoil for cut-out
+ *     characters (B plan).
+ * [T] Claude proposal (spike, director confirmation pending): every other number below.
+ */
+
+import type { BuildingKindId, StructureKind } from '../sim/map/types';
+
+/** Glow colour tone of a light (mapped to a GL palette token by the renderer). */
+export type GlLightTone = 'warm' | 'cool' | 'hazard' | 'alarm';
+
+export interface GlLightSpec {
+  readonly tone: GlLightTone;
+  /** Glow radius in tiles (light map). */
+  readonly radiusTiles: number;
+  /** Peak additive intensity (0..1 per channel before bloom). */
+  readonly intensity: number;
+  /** Lift of the glow centre above the footprint centre, in tiles of screen height. */
+  readonly liftTiles: number;
+}
+
+export interface GlRendererConfig {
+  /** [F 2] backing-store scale cap (device px per CSS px) of BOTH canvases in GL mode. */
+  readonly dprCap: number;
+  /** [F 30] frames per second while no raid is active and nothing animates on the GL layer. */
+  readonly idleFps: number;
+  /** [F 60] frames per second during a raid / live combat juice. */
+  readonly combatFps: number;
+  /** A frame is due once (fps interval - slack) ms passed (absorbs vsync jitter). */
+  readonly pacingSlackMs: number;
+  /** [F 1/2] sprite shadow buffer resolution (of the drawing buffer). */
+  readonly shadowScale: number;
+  /** [F 1/4] light map / bloom resolution (of the drawing buffer). */
+  readonly lightScale: number;
+  readonly bloom: {
+    /** Additive gain of the blurred light map. */
+    readonly gain: number;
+    /** Additive gain of the sharp light map (the glow core). */
+    readonly coreGain: number;
+    /** Blur tap spacing in light-map texels. */
+    readonly spreadTexels: number;
+  };
+  /** Ground ("splat") shader. */
+  readonly ground: {
+    /** Base noise frequency per tile (fbm octave 0). */
+    readonly noisePerTile: number;
+    /** Soil / dirt boundary noise warp (tiles). */
+    readonly edgeWarpTiles: number;
+    /** Pebble density threshold (0..1, higher = fewer). */
+    readonly pebbleThreshold: number;
+    /** Grass tuft density threshold on soil (0..1, higher = fewer). */
+    readonly grassThreshold: number;
+    /** Floor plate seam width (tiles). */
+    readonly floorSeamTiles: number;
+    /** Ground darkening by the sprite contact-AO channel (compose.shade_ground: 0.38). */
+    readonly contactDarken: number;
+    /** Sun-shadow strength on the ground (compose.shade_ground: 0.88). */
+    readonly shadowStrength: number;
+  };
+  /** Bedrock / rock hill heightfield (oblique ray march in the ground shader). */
+  readonly rock: {
+    readonly bedrockHeightTiles: number;
+    readonly hillHeightTiles: number;
+    /** Occupancy smoothstep edges of the bilinear rock mask (0.5 = tile edge). */
+    readonly edgeLo: number;
+    readonly edgeHi: number;
+    /** Top-surface noise bumps (tiles). */
+    readonly bumpTiles: number;
+    /** Ray march steps (+ 4 bisection refinements). */
+    readonly marchSteps: number;
+    /** Sun-shadow taps cast by rocks onto the ground. */
+    readonly shadowTaps: number;
+    /** Silhouette / crease line darkening (develop.py lineDarken). */
+    readonly lineDarken: number;
+  };
+  /** Toon bands (tools/art/studio/config.py DEVELOP). */
+  readonly toon: {
+    readonly band1: number;
+    readonly band2: number;
+    readonly bandSoft: number;
+    readonly midLevel: number;
+    /** Painted cool shadow / warm light multipliers (RGB). */
+    readonly shadowMul: readonly [number, number, number];
+    readonly litMul: readonly [number, number, number];
+  };
+  /** Sun (tools/art/studio/config.py): azimuth from east toward north, elevation. */
+  readonly sun: { readonly azimuthDeg: number; readonly elevationDeg: number };
+  /** Kit families that connect (tools/art/studio/kit_layout.py FAMILY + walls meet doors). */
+  readonly kitFamily: Readonly<Partial<Record<StructureKind, string>>>;
+  /** Unit sprites (60 deg atlas or B-plan cut-outs). */
+  readonly units: {
+    readonly walkFrameMs: number;
+    /** Recoil (aim frame 1 + push back) window after a shot leaves this unit. */
+    readonly recoilMs: number;
+    readonly recoilTiles: number;
+    /** Distance (tiles) within which a shot's `from` belongs to a unit. */
+    readonly shooterMatchTiles: number;
+    readonly deadTiltRad: number;
+    readonly downTiltRad: number;
+    /** Procedural ('procedural' individuals) walk hop and sway. */
+    readonly hopTiles: number;
+    readonly hopPeriodMs: number;
+    readonly swayRad: number;
+    /** Gun height (tracer start) and body height (tracer end / hit flash) above the foot, in tiles of screen height. */
+    readonly muzzleLiftTiles: number;
+    readonly bodyLiftTiles: number;
+    /** HP bar above raiders. */
+    readonly hpBarWidthTiles: number;
+    readonly hpBarHeightTiles: number;
+    readonly hpBarGapTiles: number;
+  };
+  /** Sprites drawn through the 2D registry into a GL texture cache (everything the atlas does not cover yet). */
+  readonly fallback: {
+    readonly pageSize: number;
+    /** Device px per tile buckets of the cached drawings. */
+    readonly pptBuckets: readonly number[];
+    /** Cell margin around the footprint (tiles) and extra room above it (tiles). */
+    readonly marginTiles: number;
+    readonly topTiles: number;
+    /** Tile-hash variants per kind (canonical draw positions keep the per-tile details varied). */
+    readonly variants: number;
+    readonly maxRendersPerFrame: number;
+    /** Blob shadow under fallback sprites: offset (tiles, toward the shadow side) and strength. */
+    readonly blobOffsetX: number;
+    readonly blobOffsetY: number;
+    readonly blobStrength: number;
+  };
+  /** Building lights on the light map (running facilities only). */
+  readonly lights: Readonly<Partial<Record<BuildingKindId, GlLightSpec>>>;
+  /** Combat juice on the GL layer. */
+  readonly juice: {
+    readonly tracerWidthTiles: number;
+    readonly tracerGlowTiles: number;
+    readonly muzzleGlowTiles: number;
+    readonly empRingWidthTiles: number;
+    readonly hitFlashGain: number;
+  };
+  /** Blood decals under bleeding colonists. */
+  readonly bleed: { readonly dots: number; readonly spreadTiles: number; readonly dotTiles: number };
+}
+
+export const GL_RENDERER_CONFIG: GlRendererConfig = {
+  dprCap: 2,
+  idleFps: 30,
+  combatFps: 60,
+  pacingSlackMs: 4,
+  shadowScale: 0.5,
+  lightScale: 0.25,
+  bloom: { gain: 0.9, coreGain: 0.35, spreadTexels: 1.6 },
+  ground: {
+    noisePerTile: 0.55,
+    edgeWarpTiles: 0.45,
+    pebbleThreshold: 0.86,
+    grassThreshold: 0.78,
+    floorSeamTiles: 0.035,
+    contactDarken: 0.38,
+    shadowStrength: 0.88,
+  },
+  rock: {
+    bedrockHeightTiles: 1.0,
+    hillHeightTiles: 0.55,
+    edgeLo: 0.32,
+    edgeHi: 0.62,
+    bumpTiles: 0.08,
+    marchSteps: 14,
+    shadowTaps: 3,
+    lineDarken: 0.34,
+  },
+  toon: {
+    band1: 0.1,
+    band2: 0.42,
+    bandSoft: 0.06,
+    midLevel: 0.58,
+    shadowMul: [0.62, 0.61, 0.73],
+    litMul: [1.06, 1.01, 0.95],
+  },
+  sun: { azimuthDeg: 22, elevationDeg: 56 },
+  kitFamily: { wall: 'wall', door: 'wall', sandbag: 'defence', barricade: 'defence', firingPlatform: 'platform' },
+  units: {
+    walkFrameMs: 110,
+    recoilMs: 90,
+    recoilTiles: 0.05,
+    shooterMatchTiles: 0.6,
+    deadTiltRad: 1.45,
+    downTiltRad: 1.1,
+    hopTiles: 0.06,
+    hopPeriodMs: 300,
+    swayRad: 0.06,
+    muzzleLiftTiles: 0.55,
+    bodyLiftTiles: 0.45,
+    hpBarWidthTiles: 0.62,
+    hpBarHeightTiles: 0.075,
+    hpBarGapTiles: 0.1,
+  },
+  fallback: {
+    pageSize: 2048,
+    pptBuckets: [24, 32, 48, 64, 96, 128],
+    marginTiles: 0.5,
+    topTiles: 1.0,
+    variants: 4,
+    maxRendersPerFrame: 16,
+    blobOffsetX: -0.14,
+    blobOffsetY: 0.1,
+    blobStrength: 0.55,
+  },
+  lights: {
+    lamp: { tone: 'warm', radiusTiles: 2.6, intensity: 0.55, liftTiles: 0.5 },
+    heater: { tone: 'hazard', radiusTiles: 1.3, intensity: 0.4, liftTiles: 0.3 },
+    electricStove: { tone: 'hazard', radiusTiles: 1.0, intensity: 0.3, liftTiles: 0.3 },
+    alarmRadar: { tone: 'alarm', radiusTiles: 0.9, intensity: 0.45, liftTiles: 0.8 },
+    solarPanel: { tone: 'cool', radiusTiles: 0.8, intensity: 0.12, liftTiles: 0.2 },
+  },
+  juice: {
+    tracerWidthTiles: 0.045,
+    tracerGlowTiles: 0.28,
+    muzzleGlowTiles: 0.7,
+    empRingWidthTiles: 0.14,
+    hitFlashGain: 0.85,
+  },
+  bleed: { dots: 5, spreadTiles: 0.28, dotTiles: 0.07 },
+};

@@ -8,12 +8,30 @@
  *     context-loss recovery; units 0.9 CSS px display outline; procedural hop / tilt / firing recoil for cut-out
  *     characters (B plan).
  * [T] Claude proposal (spike, director confirmation pending): every other number below.
+ * W0 (graphics track, 2026-12-11 brief; Claude technical lead): `ambient` (day / night light + light-map day gains),
+ * `vein` (steel vein readability), `cliff` (basalt columnar jointing), `fallbackTone` (temporary split toning of the
+ * 2D-drawn fallback sprites) are [T] Claude proposals, tuned against captures, director confirmation pending.
  */
 
 import type { BuildingKindId, StructureKind } from '../sim/map/types';
 
 /** Glow colour tone of a light (mapped to a GL palette token by the renderer). */
 export type GlLightTone = 'warm' | 'cool' | 'hazard' | 'alarm';
+
+/**
+ * One keyframe of the time-of-day ambient curve (src/render/gl/lighting.ts `ambientAt`). Between two keys every value
+ * eases with smoothstep; the curve wraps from the last key to the first one of the next day.
+ */
+export interface GlAmbientKey {
+  /** Game hour in [0, 24) (hourOfDay of the interpolated world tick). */
+  readonly hour: number;
+  /** Multiplier (RGB, sRGB-encoded channels) of every lit GL world surface: ground, rock, decals, sprites. */
+  readonly tint: readonly [number, number, number];
+  /** 0 = full day .. 1 = deepest night: drives the building light / emissive light-map gains. */
+  readonly darkness: number;
+  /** Multiplier of the ground sun-shadow strength (1 = the full day shadow, ground.shadowStrength). */
+  readonly sunShadow: number;
+}
 
 export interface GlLightSpec {
   readonly tone: GlLightTone;
@@ -78,6 +96,76 @@ export interface GlRendererConfig {
     readonly shadowTaps: number;
     /** Silhouette / crease line darkening (develop.py lineDarken). */
     readonly lineDarken: number;
+  };
+  /**
+   * W0 steel veins inside the rock heightfield (terrain data B = TERRAIN_VEIN, fetched per tile). Three scales so a vein
+   * tile reads at 10 / 32 / 64 CSS px per tile: a whole-tile tint (zoom 10, where the streaks are sub-pixel), ore
+   * streaks with a rust halo (zoom 32+), and sparse glints (deterministic: WorldDrawList.glintPhase, no randomness).
+   */
+  readonly vein: {
+    /** Whole-tile mix toward GL_PALETTE.steelVein (0..1) on every rock surface of a vein tile. */
+    readonly tileTint: number;
+    /** Ore streaks: bands per tile, band width as a share of one band (0..1), domain warp (tiles). */
+    readonly streaksPerTile: number;
+    readonly streakWidth: number;
+    readonly warpTiles: number;
+    /** Rust halo (GL_PALETTE.veinOxide) mix at the streak edges (0..1). */
+    readonly oxide: number;
+    /** Glints: cells per tile, share of cells that glint (0..1), period, peak additive gain, pulse sharpness exponent. */
+    readonly glintCellsPerTile: number;
+    readonly glintShare: number;
+    readonly glintPeriodMs: number;
+    readonly glintGain: number;
+    readonly glintSharpness: number;
+  };
+  /**
+   * W0 basalt columnar jointing on the camera-facing (south) cliff faces of the rock heightfield. The top-surface tone
+   * is unchanged; no texture file (procedural noise only).
+   */
+  readonly cliff: {
+    /** Column width (tiles). */
+    readonly columnTiles: number;
+    /** Joint line width as a share of one column (0..1) and its darkening (0..1). */
+    readonly jointWidth: number;
+    readonly jointDarken: number;
+    /** Per-column tone jitter (share of the rockDark .. rockLight span). */
+    readonly columnJitter: number;
+    /** Sideways wobble of the columns along the height (tiles), so the joints are not ruled lines. */
+    readonly wobbleTiles: number;
+    /** Weak layering across the columns: bands per tile of height, tone amplitude (0..1). */
+    readonly layersPerTile: number;
+    readonly layerAmp: number;
+    /** Column pattern share = smoothstep(southLo, southHi, south component of the surface normal). */
+    readonly southLo: number;
+    readonly southHi: number;
+  };
+  /**
+   * W0 time-of-day light. Lit surfaces (ground, rock, decals, blood, depth sprites) = colour x (tint + light map x
+   * lightPickup); the light map, its bloom, HP bars, tracer cores / EMP rings (over prims) and the 2D overlay canvas
+   * are never multiplied by the tint.
+   */
+  readonly ambient: {
+    /** Keyframes, hours strictly ascending in [0, 24). */
+    readonly keys: readonly GlAmbientKey[];
+    /** Mobile readability floor: the Rec.709 luma of the tint never drops below this (tint scaled up, hue kept). */
+    readonly minLuma: number;
+    /** How strongly the light map lights the lit surfaces (see above). */
+    readonly lightPickup: number;
+    /** Building lights (`lights` glow blobs) gain at darkness 0; 1 at darkness 1, linear between. */
+    readonly buildingLightDayGain: number;
+    /** Baked emissive parts (atlas fx quads: battery / unit glow) gain at darkness 0; 1 at darkness 1, linear between. */
+    readonly emissiveDayGain: number;
+  };
+  /**
+   * W0 temporary split toning of the 2D-drawn fallback sprites (until their bake): darker texels lean toward the
+   * DEVELOP cool shadow hue, brighter ones toward the warm light hue (toon.shadowMul / toon.litMul normalised to luma
+   * 1, lighting.ts `fallbackToneHues`). multiplier = mix(1, mix(cool, warm, smoothstep(pivot - width, pivot + width,
+   * luma)), strength).
+   */
+  readonly fallbackTone: {
+    readonly strength: number;
+    readonly pivot: number;
+    readonly width: number;
   };
   /** Toon bands (tools/art/studio/config.py DEVELOP). */
   readonly toon: {
@@ -172,6 +260,44 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     shadowTaps: 3,
     lineDarken: 0.34,
   },
+  vein: {
+    tileTint: 0.38,
+    streaksPerTile: 2.2,
+    streakWidth: 0.24,
+    warpTiles: 0.35,
+    oxide: 0.35,
+    glintCellsPerTile: 3,
+    glintShare: 0.18,
+    glintPeriodMs: 2400,
+    glintGain: 0.85,
+    glintSharpness: 12,
+  },
+  cliff: {
+    columnTiles: 0.22,
+    jointWidth: 0.12,
+    jointDarken: 0.35,
+    columnJitter: 0.3,
+    wobbleTiles: 0.03,
+    layersPerTile: 3.5,
+    layerAmp: 0.08,
+    southLo: 0.15,
+    southHi: 0.55,
+  },
+  ambient: {
+    keys: [
+      { hour: 4.5, tint: [0.5, 0.57, 0.8], darkness: 1, sunShadow: 0.25 },
+      { hour: 6, tint: [1, 0.86, 0.74], darkness: 0.35, sunShadow: 0.6 },
+      { hour: 7.5, tint: [1, 1, 1], darkness: 0, sunShadow: 1 },
+      { hour: 16.5, tint: [1, 1, 1], darkness: 0, sunShadow: 1 },
+      { hour: 18, tint: [1, 0.8, 0.66], darkness: 0.45, sunShadow: 0.6 },
+      { hour: 19.5, tint: [0.5, 0.57, 0.8], darkness: 1, sunShadow: 0.25 },
+    ],
+    minLuma: 0.55,
+    lightPickup: 0.9,
+    buildingLightDayGain: 0.15,
+    emissiveDayGain: 0.55,
+  },
+  fallbackTone: { strength: 0.6, pivot: 0.45, width: 0.3 },
   toon: {
     band1: 0.1,
     band2: 0.42,

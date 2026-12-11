@@ -25,6 +25,7 @@ import type { GlPaletteToken } from '../visuals/palette';
 import type { AtlasDir, AtlasLayer, AtlasManifest, AtlasRect, AtlasSprite } from './atlasTypes';
 import type { AtlasQuad, FallbackDraw, FallbackSprite, Prim, Rgba, SpriteItem, WorldDrawList } from './drawTypes';
 import { hexToRgba } from './glColor';
+import { ambientAt, frameHour, glintPhase } from './lighting';
 import {
   KIT_DIRS,
   buildingSpriteId,
@@ -212,6 +213,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
   const effects = juice?.effects ?? [];
   const raidActive = currWorld.combat.raid !== null;
   const animating = isWorldAnimating(currWorld, juice);
+  // W0 time-of-day light (STAGE-1 STUB: wired, the light gains are not applied below yet).
+  const ambient = ambientAt(frameHour(prevWorld.tick, currWorld.tick, frame.alpha, cfg.sim.world), gl.ambient);
 
   const decals: SpriteItem[] = [];
   const decalPrims: Prim[] = [];
@@ -237,6 +240,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     glowPrims,
     overPrims,
     animating,
+    ambient,
+    glintPhase: glintPhase(now, gl.vein.glintPeriodMs),
   };
   if (visible === null) return empty;
   const b = grownBounds(visible, map);

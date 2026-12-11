@@ -19,10 +19,10 @@ import type { MapState } from '../../sim/map/types';
 import { createCacheProjection } from '../projection';
 import type { CacheSurface, CacheSurfaceFactory, DrawEnv, Projection, Viewport, VisualRegistry } from '../types';
 import { GL_PALETTE } from '../visuals/palette';
-import type { GlPaletteToken } from '../visuals/palette';
 import type { AtlasLayer, AtlasManifest } from './atlasTypes';
 import type { AtlasQuad, FallbackSprite, Prim, SpriteItem, WorldDrawList } from './drawTypes';
 import { hexToRgb } from './glColor';
+import { GROUND_COLOURS } from './groundPalette';
 import { BLUR_FS, COMPOSITE_FS, FULLSCREEN_VS, GROUND_FS, PRIM_FS, PRIM_VS, SPRITE_FS, SPRITE_VS } from './shaders';
 import { createShelfAllocator } from './shelf';
 import { buildTerrainData } from './terrainData';
@@ -68,9 +68,18 @@ export interface GlWorld {
   render(list: WorldDrawList, view: GlView): boolean;
   /** One more frame was asked for since the last call (upload finished, fallback cells pending, context restored). */
   takeDirty(): boolean;
+  /** The context is gone: its GL objects died with it (never deleted again); render() = false until restored. */
   contextLost(): void;
+  /** Rebuilds every GL object on the restored context (unless disposed). */
   contextRestored(): void;
   stats(): GlWorldStats;
+  /**
+   * W0 (PR #41 handover fix 1): deletes every GL object of the live context — shaders, programs, buffers, VAOs, the
+   * terrain / fallback textures, the atlas texture arrays, the render-target textures and framebuffers — each exactly
+   * once; a setup that fails part way deletes what it had made the same way. Afterwards render() = false without any GL
+   * call, ready() = false, and dispose / contextRestored / late atlas pages create or delete nothing.
+   * STAGE-1: not implemented yet (glWorld.test.ts RED); only the disposed flag is set.
+   */
   dispose(): void;
 }
 
@@ -157,25 +166,6 @@ function must<T>(value: T | null, what: string): T {
 }
 
 const CAMERA_UNIFORMS = ['uOrigin', 'uTilePx', 'uViewport'] as const;
-const GROUND_COLOURS: ReadonlyArray<readonly [string, GlPaletteToken]> = [
-  ['cVoid', 'void'],
-  ['cDirt', 'dirt'],
-  ['cDirtDark', 'dirtDark'],
-  ['cDirtLight', 'dirtLight'],
-  ['cPebble', 'dirtPebble'],
-  ['cDirtGrass', 'dirtGrass'],
-  ['cSoil', 'soil'],
-  ['cSoilDark', 'soilDark'],
-  ['cSoilLight', 'soilLight'],
-  ['cSoilGrass', 'soilGrass'],
-  ['cRock', 'rock'],
-  ['cRockDark', 'rockDark'],
-  ['cRockLight', 'rockLight'],
-  ['cVein', 'steelVein'],
-  ['cFloor', 'floorTile'],
-  ['cSeam', 'floorSeam'],
-  ['cShadowTint', 'shadowTint'],
-];
 
 export function createGlWorld(deps: GlWorldDeps): GlWorld {
   const { gl, atlas, config, registry } = deps;

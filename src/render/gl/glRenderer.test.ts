@@ -5,7 +5,10 @@
  * - the overlay registry handed to the unchanged 2D renderer (GL-owned world drawers muted, the rest untouched);
  * - buildWorldDrawList on the raid preset world (warning + combat): kits / battery from the atlas, shader rock never
  *   as sprites, tile depth order, units + HP bars, facility lights, tracer / muzzle / EMP / hit flash juice, bounds,
- *   determinism and no input mutation.
+ *   determinism and no input mutation;
+ * - W0: the frame's time-of-day light (ambient of the interpolated clock, building light / emissive gains, combat
+ *   effects and HP bars untouched, the glint clock) and the ground palette (rockFloor unified with the 2D floor, steel
+ *   veins from the 2D vein materials, every ground colour uniform declared by GROUND_FS).
  * Values come from GL_RENDERER_CONFIG / JUICE_CONFIG / the generated manifest; nothing is pinned twice.
  */
 
@@ -28,15 +31,18 @@ import { visibleTileBounds } from '../projection';
 import { projectionAt, record } from '../testHelpers';
 import type { JuiceEffect, JuiceState, RenderFrame, TileBounds, Viewport, VisualRegistry } from '../types';
 import { VISUALS } from '../visuals';
-import { GL_PALETTE } from '../visuals/palette';
+import { GL_PALETTE, PALETTE } from '../visuals/palette';
 import { ATLAS_60 } from './atlas/manifest60';
 import type { AtlasLayer, AtlasRect } from './atlasTypes';
 import { atlasQuad, buildWorldDrawList, hash01, isWorldAnimating, kitConnections } from './drawList';
 import type { DrawListConfigs } from './drawList';
 import type { AtlasQuad, FallbackSprite, Prim, SpriteItem, WorldDrawList } from './drawTypes';
 import { hexToRgba } from './glColor';
+import { GROUND_COLOURS } from './groundPalette';
+import { ambientAt, frameHour, glintPhase } from './lighting';
 import { GL_OWNED_DRAWERS, overlayRegistryFor } from './overlayRegistry';
 import { INITIAL_PACING, framePacing } from './pacing';
+import { GROUND_FS } from './shaders';
 import { createShelfAllocator } from './shelf';
 import {
   buildingSpriteId,
@@ -500,7 +506,7 @@ describe('GL draw list: raid preset world', () => {
         const state = facilityVisualState(look);
         const lit = state === 'running' || state === 'overdrive' ? 1 : 0.35;
         const glow = combat.glowQuads.find((q) => sameRect(q, 'fx', must(sprite.f)) && q.pivotX === ax + 0.5 && q.pivotY === ay + 0.5);
-        expect(must(glow).gain).toBeCloseTo(A.fxGain * lit, 12);
+        expect(must(glow).gain).toBeCloseTo(A.fxGain * lit * combat.ambient.emissiveGain, 12);
       }
     }
     expect(fromAtlas).toBe(buildings.filter((b) => b.kind === 'battery').length);
@@ -673,5 +679,179 @@ describe('GL draw list: raid preset world', () => {
     expect(a).toEqual(b);
     expect(JSON.stringify(COMBAT)).toBe(before);
     expect(juice.effects.length).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// W0 (graphics track): time-of-day light on the draw list
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('GL draw list: time of day (W0)', () => {
+  const cal = cfg.world;
+  const dayTicks = cal.hoursPerGameDay * cal.ticksPerGameHour;
+  /** The first tick at or after `world.tick` whose clock reads `hour` (only the clock changes). */
+  const atHour = (world: WorldState, hour: number): WorldState => {
+    const want = ((((hour - cal.startHour) * cal.ticksPerGameHour) % dayTicks) + dayTicks) % dayTicks;
+    const base = world.tick - (world.tick % dayTicks);
+    return { ...world, tick: base + want >= world.tick ? base + want : base + want + dayTicks };
+  };
+  interface BuildingLight {
+    readonly x: number;
+    readonly y: number;
+    readonly intensity: number;
+    readonly radius: number;
+  }
+  /** The light glow every running lit facility of `world` must emit. */
+  const buildingLights = (world: WorldState): BuildingLight[] => {
+    const out: BuildingLight[] = [];
+    for (const building of Object.values(world.map.buildingsById)) {
+      const light = G.lights[building.kind];
+      if (light === undefined) continue;
+      const state = facilityVisualState(facilityLook(world, building, { power: POWER_CONFIG, build: BUILD_CONFIG }));
+      if (state !== 'running' && state !== 'overdrive') continue;
+      const ax = building.anchorTile % world.map.width;
+      const ay = Math.floor(building.anchorTile / world.map.width);
+      const size = BUILD_CONFIG.buildings[building.kind].size;
+      const odd = building.rotation % 2 === 1;
+      const w = odd ? size.h : size.w;
+      const h = odd ? size.w : size.h;
+      out.push({ x: ax + w / 2, y: ay + h / 2 - light.liftTiles, intensity: light.intensity, radius: light.radiusTiles });
+    }
+    return out;
+  };
+  const isLight = (p: Prim, l: BuildingLight): boolean =>
+    p.kind === 'blob' && Math.abs(p.x - l.x) < EPS && Math.abs(p.y - l.y) < EPS && p.rx === l.radius;
+
+  const NOON = atHour(COMBAT, 12);
+  const MIDNIGHT = atHour(COMBAT, 0);
+  const t0 = 5000;
+  const juice = juiceOf(
+    { kind: 'shot', startMs: t0, from: { x: 10.5, y: 10.5 }, to: { x: 14.5, y: 12.5 }, side: 'enemy', hit: false, seed: 3 },
+    { kind: 'empRing', startMs: t0, center: { x: 12, y: 12 }, radius: 3, strong: true },
+  );
+  const noon = draw(NOON, { timeMs: t0 + 1, juice });
+  const midnight = draw(MIDNIGHT, { timeMs: t0 + 1, juice });
+
+  it('carries ambientAt(frameHour(prev, curr, alpha)) of the frame clock, interpolated between the two worlds', () => {
+    expect(noon.ambient).toEqual(ambientAt(frameHour(NOON.tick, NOON.tick, 1, cal), G.ambient));
+    expect(noon.ambient.hour).toBeCloseTo(12, 9);
+    expect(midnight.ambient.hour).toBeCloseTo(0, 9);
+    const before = atHour(COMBAT, 17);
+    const after: WorldState = { ...before, tick: before.tick + 2 * cal.ticksPerGameHour };
+    const mid = buildWorldDrawList(frameOf(after, { prevWorld: before, alpha: 0.5 }), A, CONFIGS);
+    expect(mid.ambient.hour).toBeCloseTo(18, 9);
+    expect(mid.ambient).toEqual(ambientAt(frameHour(before.tick, after.tick, 0.5, cal), G.ambient));
+    const away = draw(NOON, { projection: projectionAt(PX, 10 * NOON.map.width * PX, 0) });
+    expect(away.ambient).toEqual(noon.ambient);
+  });
+
+  it('building lights glow at intensity x ambient.lightGain: dim by day, full at night', () => {
+    const lights = buildingLights(COMBAT);
+    expect(lights.length).toBeGreaterThan(0);
+    for (const list of [noon, midnight]) {
+      for (const l of lights) {
+        const glow = list.glowPrims.filter((p) => isLight(p, l));
+        expect(glow.length).toBe(1);
+        expect(must(glow[0]).rgba[3]).toBeCloseTo(l.intensity * list.ambient.lightGain, 12);
+      }
+    }
+    expect(noon.ambient.lightGain).toBeLessThan(midnight.ambient.lightGain);
+  });
+
+  it('every baked emissive fx quad carries its gain x ambient.emissiveGain (battery / unit glow dimmer by day)', () => {
+    expect(noon.glowQuads.length).toBeGreaterThan(0);
+    expect(midnight.glowQuads.length).toBe(noon.glowQuads.length);
+    noon.glowQuads.forEach((q, k) => {
+      const m = must(midnight.glowQuads[k]);
+      expect(quadKey(q)).toBe(quadKey(m));
+      expect(q.gain / noon.ambient.emissiveGain).toBeCloseTo(m.gain / midnight.ambient.emissiveGain, 12);
+    });
+    expect(noon.ambient.emissiveGain).toBeLessThan(midnight.ambient.emissiveGain);
+  });
+
+  it('combat effects, blood and HP bars keep their strength day and night (the ambient never touches them)', () => {
+    const lights = buildingLights(COMBAT);
+    const combatGlow = (list: WorldDrawList): Prim[] => list.glowPrims.filter((p) => !lights.some((l) => isLight(p, l)));
+    expect(combatGlow(noon).length).toBeGreaterThan(0);
+    expect(combatGlow(noon)).toEqual(combatGlow(midnight));
+    expect(noon.overPrims.length).toBeGreaterThan(0);
+    expect(noon.overPrims).toEqual(midnight.overPrims);
+    expect(noon.decalPrims).toEqual(midnight.decalPrims);
+  });
+
+  it('the glint clock is glintPhase(frame.timeMs, vein.glintPeriodMs): it moves with the frame time and repeats', () => {
+    const P = G.vein.glintPeriodMs;
+    const at = (timeMs: number): number => draw(NOON, { timeMs }).glintPhase;
+    expect(at(t0)).toBe(glintPhase(t0, P));
+    expect(Math.abs(at(t0 + P / 2) - at(t0))).toBeCloseTo(0.5, 9);
+    expect(at(t0 + P)).toBeCloseTo(at(t0), 9);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// W0 (PR #41 handover fix 4): ground palette
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('GL ground palette (W0: rockFloor unified with the 2D floor, steel veins from the 2D vein)', () => {
+  /** '#RRGGBB' / 'rgba(r,g,b,a)' -> [r, g, b, a] (0..255, alpha 0..1). */
+  const parse = (token: string): number[] => {
+    const hex = /^#([0-9a-fA-F]{6})$/.exec(token);
+    if (hex !== null) {
+      const v = parseInt(must(hex[1]), 16);
+      return [(v >> 16) & 255, (v >> 8) & 255, v & 255, 1];
+    }
+    const m = must(/^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(token.replace(/\s+/g, '')));
+    return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  };
+  /** 0..255 channels of `top` painted over the opaque `base` (canvas source-over). */
+  const over = (top: string, base: string): number[] => {
+    const t = parse(top);
+    const b = parse(base);
+    const a = must(t[3]);
+    return [0, 1, 2].map((k) => must(t[k]) * a + must(b[k]) * (1 - a));
+  };
+  const expectHex = (hex: string, want: readonly number[]): void => {
+    expect(hex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    const got = parse(hex);
+    want.forEach((v, k) => expect(Math.abs(must(got[k]) - v), `${hex} channel ${k}`).toBeLessThanOrEqual(0.5 + 1e-9));
+  };
+  const uniforms = new Map(GROUND_COLOURS);
+
+  it('the GL rock floor set is the frozen 2D rockFloor family as the 2D renderer paints it', () => {
+    expect(GL_PALETTE.rockFloor).toBe(PALETTE.rockFloor);
+    expectHex(GL_PALETTE.rockFloorDark, over(PALETTE.rockStrataDark, PALETTE.rockFloor));
+    expectHex(GL_PALETTE.rockFloorLight, over(PALETTE.rockStrataLight, PALETTE.rockFloor));
+    expectHex(GL_PALETTE.rockFloorPebble, over(PALETTE.rockScree, PALETTE.rockFloor));
+    expectHex(GL_PALETTE.rockFloorCrack, over(PALETTE.rockCrack, PALETTE.rockFloor));
+  });
+
+  it('the ground shader paints the bare rock floor only from that set (no bake dirt token left)', () => {
+    expect(uniforms.get('cRockFloor')).toBe('rockFloor');
+    expect(uniforms.get('cRockFloorDark')).toBe('rockFloorDark');
+    expect(uniforms.get('cRockFloorLight')).toBe('rockFloorLight');
+    expect(uniforms.get('cRockFloorPebble')).toBe('rockFloorPebble');
+    expect(uniforms.get('cRockFloorCrack')).toBe('rockFloorCrack');
+    expect(GROUND_COLOURS.filter(([, token]) => token.startsWith('dirt'))).toEqual([]);
+  });
+
+  it('steel veins reuse the 2D vein materials and the strategic-zoom vein colour', () => {
+    expect(GL_PALETTE.steelVein).toBe(PALETTE.steelVeinSimple);
+    expect(GL_PALETTE.veinDark).toBe(PALETTE.ironCrystal);
+    expect(GL_PALETTE.veinHi).toBe(PALETTE.ironCrystalHi);
+    expectHex(GL_PALETTE.veinOxide, parse(PALETTE.ironOxide).slice(0, 3));
+    expect(uniforms.get('cVein')).toBe('steelVein');
+    expect(uniforms.get('cVeinDark')).toBe('veinDark');
+    expect(uniforms.get('cVeinHi')).toBe('veinHi');
+    expect(uniforms.get('cVeinOxide')).toBe('veinOxide');
+  });
+
+  it('every ground colour uniform is unique, a GL palette token and declared exactly once by GROUND_FS', () => {
+    const names = GROUND_COLOURS.map(([name]) => name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const [name, token] of GROUND_COLOURS) {
+      expect(GL_PALETTE[token], name).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(GROUND_FS.split(`uniform vec3 ${name};`).length - 1, name).toBe(1);
+    }
+    expect(GROUND_FS).not.toMatch(/\bcDirt/);
   });
 });

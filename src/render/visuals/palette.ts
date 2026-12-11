@@ -590,15 +590,54 @@ export const RESOURCE_GROUP_SIMPLE_COLOURS: Readonly<Record<GroundResourceGroup,
   parts: '#D4A53B',
 };
 
+/** One '#RRGGBB' / 'rgba(r,g,b,a)' token -> [r, g, b, a] (0..255 channels, alpha 0..1). */
+function parseToken(token: string): readonly [number, number, number, number] {
+  const hex = /^#([0-9a-fA-F]{6})$/.exec(token);
+  if (hex !== null) {
+    const v = parseInt(hex[1] as string, 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255, 1];
+  }
+  const rgba = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(token.replace(/\s+/g, ''));
+  if (rgba === null) throw new Error(`paletteToken: ${token}`);
+  return [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), Number(rgba[4])];
+}
+
+/** '#RRGGBB' of `top` (any token, its alpha) painted over the opaque `base` token (rounded per channel). */
+function paintedOver(top: string, base: string): string {
+  const t = parseToken(top);
+  const b = parseToken(base);
+  const a = t[3];
+  const channel = (k: 0 | 1 | 2): string =>
+    Math.round(t[k] * a + b[k] * (1 - a))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${channel(0)}${channel(1)}${channel(2)}`.toUpperCase();
+}
+
+/** '#RRGGBB' of a token's colour with its alpha dropped. */
+function opaqueOf(token: string): string {
+  const [r, g, b] = parseToken(token);
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
 /**
  * Day-2 `?renderer=gl` spike (plan 4-A) colour tokens of the WebGL2 world layer, '#RRGGBB' only (parsed to linear-free
- * 0..1 floats by src/render/gl). Ground / rock tokens follow the bake palette (tools/art/studio/palette.py: dirt, rock,
- * floor, glow) so the shader-drawn ground meets the baked sprites; effect tokens reuse the PALETTE combat colours.
+ * 0..1 floats by src/render/gl). Rock / floor / glow tokens follow the bake palette (tools/art/studio/palette.py) so
+ * the shader-drawn ground meets the baked sprites; effect tokens reuse the PALETTE combat colours.
  * [T] Claude proposal (spike): the olive soil set, the light tones, the bake ground-shadow tint (compose.shade_ground
  * (0.56, 0.47, 0.53)) and the void colour outside the map.
+ * W0 (PR #41 handover fix 4, rockFloor floor colour unified): the bare rock floor (terrain 'rockFloor') no longer uses
+ * the bake 'dirt' red-brown; its set is the frozen 2D rockFloor family as the 2D renderer paints it (base + the
+ * strata / scree / crack overlays composited over it), so 2D, GL and the strategic zoom show one floor colour.
+ * W0 steel veins reuse the 2D vein materials (iron crystal, its highlight, oxide) and the strategic-zoom vein colour.
  */
 export const GL_PALETTE = {
   void: '#1B1614',
+  rockFloor: PALETTE.rockFloor,
+  rockFloorDark: paintedOver(PALETTE.rockStrataDark, PALETTE.rockFloor),
+  rockFloorLight: paintedOver(PALETTE.rockStrataLight, PALETTE.rockFloor),
+  rockFloorPebble: paintedOver(PALETTE.rockScree, PALETTE.rockFloor),
+  rockFloorCrack: paintedOver(PALETTE.rockCrack, PALETTE.rockFloor),
   dirt: '#A8694B',
   dirtDark: '#8E553F',
   dirtLight: '#BD7C59',
@@ -611,7 +650,10 @@ export const GL_PALETTE = {
   rock: '#5B4C46',
   rockDark: '#3C3330',
   rockLight: '#7A675D',
-  steelVein: '#7F8C96',
+  steelVein: PALETTE.steelVeinSimple,
+  veinDark: PALETTE.ironCrystal,
+  veinHi: PALETTE.ironCrystalHi,
+  veinOxide: opaqueOf(PALETTE.ironOxide),
   floorTile: '#BCB9B1',
   floorSeam: '#A5A29A',
   shadowTint: '#8F7887',

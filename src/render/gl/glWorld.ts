@@ -9,8 +9,13 @@
  * 3. canvas: ground splat + rock heightfield (reads the terrain data texture and the shadow buffer) -> flat decals ->
  *    depth-sorted sprites (atlas colour array + fallback cache, unit outline / hit flash) -> tracer cores, EMP rings,
  *    HP bars -> additive bloom.
+ * W0 time of day: the ground / rock pass, decals, blood and sprites are lit by list.ambient.tint + the light map x
+ * ambient.lightPickup (texture unit 2 holds the light map from pass 3 on; before that a harmless texture, so no draw
+ * reads the buffer it renders into). Tracer cores, EMP rings, HP bars and the bloom composite are never lit.
  * Textures: colour TEXTURE_2D_ARRAY RGBA8 (3 mip levels), shadow array RG8, fx array RGBA8 512^2, fallback cache
  * 2D RGBA8. The page images are kept so a lost context is rebuilt on `contextRestored`.
+ * GPU lifetime (W0): every GL object made on the live context is registered as it is created and deleted from that
+ * registry (render-target resize, a failed setup, `dispose`); a lost context only forgets it.
  * DOM-free (ARCH-16): the app layer hands in the context, the image loader and the 2D scratch surface factory.
  */
 
@@ -23,6 +28,7 @@ import type { AtlasLayer, AtlasManifest } from './atlasTypes';
 import type { AtlasQuad, FallbackSprite, Prim, SpriteItem, WorldDrawList } from './drawTypes';
 import { hexToRgb } from './glColor';
 import { GROUND_COLOURS } from './groundPalette';
+import { fallbackToneHues } from './lighting';
 import { BLUR_FS, COMPOSITE_FS, FULLSCREEN_VS, GROUND_FS, PRIM_FS, PRIM_VS, SPRITE_FS, SPRITE_VS } from './shaders';
 import { createShelfAllocator } from './shelf';
 import { buildTerrainData } from './terrainData';
@@ -78,10 +84,24 @@ export interface GlWorld {
    * terrain / fallback textures, the atlas texture arrays, the render-target textures and framebuffers — each exactly
    * once; a setup that fails part way deletes what it had made the same way. Afterwards render() = false without any GL
    * call, ready() = false, and dispose / contextRestored / late atlas pages create or delete nothing.
-   * STAGE-1: not implemented yet (glWorld.test.ts RED); only the disposed flag is set.
    */
   dispose(): void;
 }
+
+type GlKind = 'shader' | 'program' | 'buffer' | 'vertexArray' | 'texture' | 'framebuffer';
+
+/** The GL objects of the live context, each registered as it is created (W0 dispose). */
+interface Owner {
+  own<T extends object>(kind: GlKind, value: T | null, what: string): T;
+  free(value: object | null | undefined): void;
+}
+
+/** (tint r, g, b, light-map pickup) of a draw; UNLIT leaves its colour as it is. */
+type Lit = readonly [number, number, number, number];
+const UNLIT: Lit = [1, 1, 1, 0];
+/** Texture unit of the light map read by the lit draws. */
+const LIGHT_UNIT = 2;
+const LIT_UNIFORMS = ['uLightMap', 'uRes', 'uLit'] as const;
 
 const SPRITE_FLOATS = 16;
 const PRIM_FLOATS = 12;
@@ -132,10 +152,9 @@ interface FallbackCell {
   readonly ppt: number;
 }
 
-function compile(gl: WebGL2RenderingContext, vs: string, fs: string, names: readonly string[]): Program {
+function compile(gl: WebGL2RenderingContext, owner: Owner, vs: string, fs: string, names: readonly string[]): Program {
   const make = (type: number, src: string): WebGLShader => {
-    const shader = gl.createShader(type);
-    if (shader === null) throw new Error('glShaderUnavailable');
+    const shader = owner.own('shader', gl.createShader(type), 'shader');
     gl.shaderSource(shader, src);
     gl.compileShader(shader);
     if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) !== true && !gl.isContextLost()) {
@@ -143,8 +162,7 @@ function compile(gl: WebGL2RenderingContext, vs: string, fs: string, names: read
     }
     return shader;
   };
-  const program = gl.createProgram();
-  if (program === null) throw new Error('glProgramUnavailable');
+  const program = owner.own('program', gl.createProgram(), 'program');
   const v = make(gl.VERTEX_SHADER, vs);
   const f = make(gl.FRAGMENT_SHADER, fs);
   gl.attachShader(program, v);
@@ -153,16 +171,11 @@ function compile(gl: WebGL2RenderingContext, vs: string, fs: string, names: read
   if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true && !gl.isContextLost()) {
     throw new Error(`glProgramLink: ${gl.getProgramInfoLog(program) ?? ''}`);
   }
-  gl.deleteShader(v);
-  gl.deleteShader(f);
+  owner.free(v);
+  owner.free(f);
   const u: Record<string, WebGLUniformLocation | null> = {};
   for (const name of names) u[name] = gl.getUniformLocation(program, name);
   return { program, u };
-}
-
-function must<T>(value: T | null, what: string): T {
-  if (value === null) throw new Error(`glUnavailable: ${what}`);
-  return value;
 }
 
 const CAMERA_UNIFORMS = ['uOrigin', 'uTilePx', 'uViewport'] as const;
@@ -185,6 +198,46 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
   let stats: GlWorldStats = { sprites: 0, fallbackCells: 0, fallbackRendersLastFrame: 0, drawCalls: 0, contextLosses: 0 };
   let disposed = false;
 
+  const owned = new Map<object, GlKind>();
+  const owner: Owner = {
+    own<T extends object>(kind: GlKind, value: T | null, what: string): T {
+      if (value === null) throw new Error(`glUnavailable: ${what}`);
+      owned.set(value, kind);
+      return value;
+    },
+    free(value: object | null | undefined): void {
+      if (value === null || value === undefined) return;
+      const kind = owned.get(value);
+      if (kind === undefined) return;
+      owned.delete(value);
+      switch (kind) {
+        case 'shader':
+          gl.deleteShader(value as WebGLShader);
+          break;
+        case 'program':
+          gl.deleteProgram(value as WebGLProgram);
+          break;
+        case 'buffer':
+          gl.deleteBuffer(value as WebGLBuffer);
+          break;
+        case 'vertexArray':
+          gl.deleteVertexArray(value as WebGLVertexArrayObject);
+          break;
+        case 'texture':
+          gl.deleteTexture(value as WebGLTexture);
+          break;
+        case 'framebuffer':
+          gl.deleteFramebuffer(value as WebGLFramebuffer);
+          break;
+      }
+    },
+  };
+  /** Deletes every registered object of the live context (newest first). */
+  const freeAll = (): void => {
+    for (const value of [...owned.keys()].reverse()) owner.free(value);
+  };
+  const tone = fallbackToneHues(config.toon);
+
   const sunAz = (config.sun.azimuthDeg * Math.PI) / 180;
   const sunEl = (config.sun.elevationDeg * Math.PI) / 180;
   /** Toward the sun in game axes (x east, y south, z up). */
@@ -195,8 +248,9 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
   ];
 
   const init = (): Resources => {
-    const sprite = compile(gl, SPRITE_VS, SPRITE_FS, [
+    const sprite = compile(gl, owner, SPRITE_VS, SPRITE_FS, [
       ...CAMERA_UNIFORMS,
+      ...LIT_UNIFORMS,
       'uOutlinePx',
       'uArray',
       'uFallback',
@@ -204,11 +258,14 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       'uFallbackSize',
       'uMode',
       'uOutlineColor',
+      'uToneCool',
+      'uToneWarm',
+      'uTone',
     ]);
-    const prim = compile(gl, PRIM_VS, PRIM_FS, [...CAMERA_UNIFORMS]);
-    const ground = compile(gl, FULLSCREEN_VS, GROUND_FS, [
+    const prim = compile(gl, owner, PRIM_VS, PRIM_FS, [...CAMERA_UNIFORMS, ...LIT_UNIFORMS]);
+    const ground = compile(gl, owner, FULLSCREEN_VS, GROUND_FS, [
       ...CAMERA_UNIFORMS,
-      'uRes',
+      ...LIT_UNIFORMS,
       'uMapSize',
       'uTerrain',
       'uShadow',
@@ -221,17 +278,24 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       'uLitMul',
       'uGround',
       'uGround2',
+      'uSunShadow',
+      'uVein',
+      'uVein2',
+      'uGlint',
+      'uCliff',
+      'uCliff2',
+      'uCliffSouth',
       ...GROUND_COLOURS.map(([name]) => name),
     ]);
-    const blur = compile(gl, FULLSCREEN_VS, BLUR_FS, ['uSrc', 'uDir', 'uTargetSize']);
-    const composite = compile(gl, FULLSCREEN_VS, COMPOSITE_FS, ['uBloom', 'uLight', 'uRes', 'uGain']);
+    const blur = compile(gl, owner, FULLSCREEN_VS, BLUR_FS, ['uSrc', 'uDir', 'uTargetSize']);
+    const composite = compile(gl, owner, FULLSCREEN_VS, COMPOSITE_FS, ['uBloom', 'uLight', 'uRes', 'uGain']);
 
-    const cornerBuf = must(gl.createBuffer(), 'buffer');
+    const cornerBuf = owner.own('buffer', gl.createBuffer(), 'buffer');
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
 
     const instanced = (buf: WebGLBuffer, floats: number, groups: number): WebGLVertexArrayObject => {
-      const vao = must(gl.createVertexArray(), 'vao');
+      const vao = owner.own('vertexArray', gl.createVertexArray(), 'vao');
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
       gl.enableVertexAttribArray(0);
@@ -245,20 +309,20 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       gl.bindVertexArray(null);
       return vao;
     };
-    const spriteBuf = must(gl.createBuffer(), 'buffer');
-    const primBuf = must(gl.createBuffer(), 'buffer');
+    const spriteBuf = owner.own('buffer', gl.createBuffer(), 'buffer');
+    const primBuf = owner.own('buffer', gl.createBuffer(), 'buffer');
     const spriteVao = instanced(spriteBuf, SPRITE_FLOATS, 4);
     const primVao = instanced(primBuf, PRIM_FLOATS, 3);
-    const emptyVao = must(gl.createVertexArray(), 'vao');
+    const emptyVao = owner.own('vertexArray', gl.createVertexArray(), 'vao');
 
-    const terrain = must(gl.createTexture(), 'texture');
+    const terrain = owner.own('texture', gl.createTexture(), 'texture');
     gl.bindTexture(gl.TEXTURE_2D, terrain);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    const fallback = must(gl.createTexture(), 'texture');
+    const fallback = owner.own('texture', gl.createTexture(), 'texture');
     gl.bindTexture(gl.TEXTURE_2D, fallback);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, fbCfg.pageSize, fbCfg.pageSize);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -297,7 +361,8 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       const pages = images[layer] ?? [];
       if (pages.length === 0) continue;
       const size = atlas.pageSize[layer];
-      const tex = must(gl.createTexture(), 'texture');
+      owner.free(r.arrays[layer]);
+      const tex = owner.own('texture', gl.createTexture(), 'texture');
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       const levels = layer === 'color' ? 3 : 1;
       const internal = layer === 'shadow' ? gl.RG8 : gl.RGBA8;
@@ -326,6 +391,8 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       shelf.reset();
       if (images !== null) uploadAtlas(res);
     } catch {
+      // A setup that failed part way (shader compile, lost context) keeps nothing it had made.
+      freeAll();
       res = null;
     }
   };
@@ -337,7 +404,13 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     (loaded) => {
       if (disposed) return;
       images = Object.fromEntries(loaded) as Partial<Record<AtlasLayer, readonly LoadedImage[]>>;
-      if (res !== null && !lost) uploadAtlas(res);
+      if (res !== null && !lost) {
+        try {
+          uploadAtlas(res);
+        } catch {
+          // Context lost between the check and the upload: contextRestored rebuilds from `images`.
+        }
+      }
     },
     () => {
       images = null;
@@ -347,17 +420,17 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
   const target = (old: Target | null, w: number, h: number, rg: boolean): Target => {
     if (old !== null && old.w === w && old.h === h) return old;
     if (old !== null) {
-      gl.deleteTexture(old.tex);
-      gl.deleteFramebuffer(old.fbo);
+      owner.free(old.tex);
+      owner.free(old.fbo);
     }
-    const tex = must(gl.createTexture(), 'texture');
+    const tex = owner.own('texture', gl.createTexture(), 'texture');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texStorage2D(gl.TEXTURE_2D, 1, rg ? gl.RG8 : gl.RGBA8, w, h);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const fbo = must(gl.createFramebuffer(), 'framebuffer');
+    const fbo = owner.own('framebuffer', gl.createFramebuffer(), 'framebuffer');
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -504,12 +577,23 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     gl.uniform1f(p.u['uTilePx'] ?? null, view.projection.lengthToScreen(1));
     gl.uniform2f(p.u['uViewport'] ?? null, view.viewport.width, view.viewport.height);
   };
+  /** W0 lit-draw uniforms: the light map on LIGHT_UNIT, the drawing buffer size, (tint, pickup). */
+  const setLit = (p: Program, lit: Lit): void => {
+    gl.uniform1i(p.u['uLightMap'] ?? null, LIGHT_UNIT);
+    gl.uniform2f(p.u['uRes'] ?? null, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.uniform4f(p.u['uLit'] ?? null, lit[0], lit[1], lit[2], lit[3]);
+  };
 
-  const drawSprites = (r: Resources, view: GlView, count: number, mode: number, layer: AtlasLayer): void => {
+  const drawSprites = (r: Resources, view: GlView, count: number, mode: number, layer: AtlasLayer, lit: Lit): void => {
     if (count === 0) return;
     const p = r.sprite;
     gl.useProgram(p.program);
     setCamera(p, view);
+    setLit(p, lit);
+    const ft = config.fallbackTone;
+    gl.uniform3f(p.u['uToneCool'] ?? null, tone.cool[0], tone.cool[1], tone.cool[2]);
+    gl.uniform3f(p.u['uToneWarm'] ?? null, tone.warm[0], tone.warm[1], tone.warm[2]);
+    gl.uniform3f(p.u['uTone'] ?? null, ft.strength, ft.pivot, ft.width);
     const size = atlas.pageSize[layer];
     gl.uniform1i(p.u['uMode'] ?? null, mode);
     gl.uniform1f(p.u['uOutlinePx'] ?? null, atlas.unitOutlineCssPx);
@@ -530,10 +614,11 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     drawCalls += 1;
   };
 
-  const drawPrims = (r: Resources, view: GlView, count: number): void => {
+  const drawPrims = (r: Resources, view: GlView, count: number, lit: Lit): void => {
     if (count === 0) return;
     gl.useProgram(r.prim.program);
     setCamera(r.prim, view);
+    setLit(r.prim, lit);
     gl.bindVertexArray(r.primVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, r.primBuf);
     gl.bufferData(gl.ARRAY_BUFFER, primData.subarray(0, count * PRIM_FLOATS), gl.STREAM_DRAW);
@@ -592,6 +677,11 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.CULL_FACE);
       gl.enable(gl.BLEND);
+      const amb = list.ambient;
+      const lit: Lit = [amb.tint[0], amb.tint[1], amb.tint[2], config.ambient.lightPickup];
+      // Passes 1-2 render into the shadow / light buffers: their unit-2 sampler reads the terrain texture instead.
+      gl.activeTexture(gl.TEXTURE0 + LIGHT_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, r.terrain);
 
       // 1. shadow buffer -----------------------------------------------------------------------------------------
       bindTarget(r.shadowRt, bw, bh);
@@ -599,16 +689,16 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.blendEquation(gl.MAX);
       gl.blendFunc(gl.ONE, gl.ONE);
-      drawSprites(r, view, packQuads(list.shadowQuads), 1, 'shadow');
-      drawPrims(r, view, packPrims(list.shadowPrims, 0.35));
+      drawSprites(r, view, packQuads(list.shadowQuads), 1, 'shadow', UNLIT);
+      drawPrims(r, view, packPrims(list.shadowPrims, 0.35), UNLIT);
 
       // 2. light map + bloom ---------------------------------------------------------------------------------------
       bindTarget(r.lightRt, bw, bh);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.ONE, gl.ONE);
-      drawSprites(r, view, packQuads(list.glowQuads), 2, 'fx');
-      drawPrims(r, view, packPrims(list.glowPrims, 0));
+      drawSprites(r, view, packQuads(list.glowQuads), 2, 'fx', UNLIT);
+      drawPrims(r, view, packPrims(list.glowPrims, 0), UNLIT);
       gl.disable(gl.BLEND);
       const spread = config.bloom.spreadTexels;
       const blurPass = (src: Target, dst: Target, dx: number, dy: number): void => {
@@ -626,10 +716,12 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
 
       // 3. canvas: ground ------------------------------------------------------------------------------------------
       bindTarget(null, bw, bh);
+      gl.activeTexture(gl.TEXTURE0 + LIGHT_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, r.lightRt.tex);
       const g = r.ground;
       gl.useProgram(g.program);
       setCamera(g, view);
-      gl.uniform2f(g.u['uRes'] ?? null, bw, bh);
+      setLit(g, lit);
       gl.uniform2f(g.u['uMapSize'] ?? null, map.width, map.height);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, r.terrain);
@@ -649,6 +741,15 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       const gr = config.ground;
       gl.uniform4f(g.u['uGround'] ?? null, gr.noisePerTile, gr.edgeWarpTiles, gr.pebbleThreshold, gr.grassThreshold);
       gl.uniform4f(g.u['uGround2'] ?? null, gr.floorSeamTiles, gr.contactDarken, gr.shadowStrength, rock.lineDarken);
+      gl.uniform1f(g.u['uSunShadow'] ?? null, amb.sunShadow);
+      const v = config.vein;
+      gl.uniform4f(g.u['uVein'] ?? null, v.tileTint, v.streaksPerTile, v.streakWidth, v.warpTiles);
+      gl.uniform4f(g.u['uVein2'] ?? null, v.oxide, v.glintCellsPerTile, v.glintShare, v.glintGain);
+      gl.uniform2f(g.u['uGlint'] ?? null, list.glintPhase, v.glintSharpness);
+      const cl = config.cliff;
+      gl.uniform4f(g.u['uCliff'] ?? null, cl.columnTiles, cl.jointWidth, cl.jointDarken, cl.columnJitter);
+      gl.uniform4f(g.u['uCliff2'] ?? null, cl.wobbleTiles, cl.layersPerTile, cl.layerAmp, 0);
+      gl.uniform2f(g.u['uCliffSouth'] ?? null, cl.southLo, cl.southHi);
       for (const [name, token] of GROUND_COLOURS) {
         const c = hexToRgb(GL_PALETTE[token]);
         gl.uniform3f(g.u[name] ?? null, c[0], c[1], c[2]);
@@ -659,11 +760,11 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      drawSprites(r, view, packSprites(list.decals, ppt, budget), 0, 'color');
-      drawPrims(r, view, packPrims(list.decalPrims, 1));
+      drawSprites(r, view, packSprites(list.decals, ppt, budget), 0, 'color', lit);
+      drawPrims(r, view, packPrims(list.decalPrims, 1), lit);
       const spriteCount = packSprites(list.sprites, ppt, budget);
-      drawSprites(r, view, spriteCount, 0, 'color');
-      drawPrims(r, view, packPrims(list.overPrims, 1));
+      drawSprites(r, view, spriteCount, 0, 'color', lit);
+      drawPrims(r, view, packPrims(list.overPrims, 1), UNLIT);
 
       // 5. bloom composite ----------------------------------------------------------------------------------------
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -700,6 +801,8 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     contextLost(): void {
       lost = true;
       losses += 1;
+      // Its objects died with the context: forget them (never deleted again).
+      owned.clear();
       res = null;
       uploaded = false;
     },
@@ -715,8 +818,15 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     },
 
     dispose(): void {
+      if (disposed) return;
       disposed = true;
+      if (!lost) freeAll();
+      owned.clear();
       res = null;
+      uploaded = false;
+      images = null;
+      cells.clear();
+      scratch = null;
     },
   };
 }

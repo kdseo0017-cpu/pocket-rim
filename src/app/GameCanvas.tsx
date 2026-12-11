@@ -53,7 +53,8 @@ import type {
   VisualRegistry,
 } from '../render/types';
 import type * as GlModule from '../render/gl';
-import { rendererFromQuery } from './rendererMode';
+import { glDevFromQuery, rendererFromQuery } from './rendererMode';
+import type { GlDevQuery } from './rendererMode';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, Vec2 } from '../sim/world/types';
 
@@ -146,6 +147,12 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
   const glModeRef = useRef<boolean | null>(null);
   if (glModeRef.current === null) glModeRef.current = rendererFromQuery(window.location.search) === 'gl';
   const glMode = glModeRef.current;
+  // W0 GL-only dev / review queries (`glHour`, `glCam`): read once, ignored in the default 2D mode.
+  const glDevRef = useRef<GlDevQuery | null>(null);
+  if (glDevRef.current === null) {
+    glDevRef.current = glMode ? glDevFromQuery(window.location.search) : { hour: null, camera: null };
+  }
+  const glDev = glDevRef.current;
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const glLayerRef = useRef<GlLayer | null>(null);
   const gestureRef = useRef<GestureState>(createGestureState());
@@ -334,12 +341,20 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
     const ctx = canvas.getContext('2d');
     if (ctx === null) return;
     let lastFrameMs: number | null = null;
+    // W0 `glCam`: placed on the first frame, after every mount-time camera move (the raid preset's defence focus).
+    let devCamera = glDev.camera;
     return runtime.onFrame((frame, timeMs) => {
-      const camera = cameraRef.current;
+      let camera = cameraRef.current;
       if (camera === null) return;
       const viewport = viewportRef.current;
       const map = frame.currWorld.map;
       const mapSize: MapSize = { width: map.width, height: map.height };
+      if (devCamera !== null) {
+        const { x, y, zoom } = devCamera;
+        camera = clampCamera({ centerX: x, centerY: y, zoom, preset: null }, mapSize, viewport, VIEW_CONFIG);
+        devCamera = null;
+        propsRef.current.onCameraPreset(null);
+      }
       const dt = lastFrameMs === null ? 0 : timeMs - lastFrameMs;
       lastFrameMs = timeMs;
 
@@ -423,6 +438,7 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
           power: POWER_CONFIG,
           sim: SIM_CONFIG,
           juice: JUICE_CONFIG,
+          devHour: glDev.hour,
         });
         if (world.render(list, { projection: renderData.projection, viewport, map, dpr })) {
           glCanvas.style.visibility = 'visible';
@@ -440,7 +456,7 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
         lod === 'simple' ? terrainCacheRef.current : null,
       );
     });
-  }, [runtime, cameraRef, viewportRef, overlayRef, followRef, glMode]);
+  }, [runtime, cameraRef, viewportRef, overlayRef, followRef, glMode, glDev]);
 
   // Space + left drag / middle drag desktop panning.
   useEffect(() => {

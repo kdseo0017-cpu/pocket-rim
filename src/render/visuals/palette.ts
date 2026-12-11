@@ -627,8 +627,9 @@ function opaqueOf(token: string): string {
  * [T] Claude proposal (spike): the olive soil set, the light tones, the bake ground-shadow tint (compose.shade_ground
  * (0.56, 0.47, 0.53)) and the void colour outside the map.
  * W0 (PR #41 handover fix 4, rockFloor floor colour unified): the bare rock floor (terrain 'rockFloor') no longer uses
- * the bake 'dirt' red-brown; its set is the frozen 2D rockFloor family as the 2D renderer paints it (base + the
- * strata / scree / crack overlays composited over it), so 2D, GL and the strategic zoom show one floor colour.
+ * the bake 'dirt' red-brown (its dirt* tokens are gone); its set is the frozen 2D rockFloor family as the 2D renderer
+ * paints it (base + the strata / scree / crack overlays composited over it), so 2D, GL and the strategic zoom show one
+ * floor colour. Soil pebbles keep the PR #41 pebble colour as `soilPebble`.
  * W0 steel veins reuse the 2D vein materials (iron crystal, its highlight, oxide) and the strategic-zoom vein colour.
  */
 export const GL_PALETTE = {
@@ -638,15 +639,11 @@ export const GL_PALETTE = {
   rockFloorLight: paintedOver(PALETTE.rockStrataLight, PALETTE.rockFloor),
   rockFloorPebble: paintedOver(PALETTE.rockScree, PALETTE.rockFloor),
   rockFloorCrack: paintedOver(PALETTE.rockCrack, PALETTE.rockFloor),
-  dirt: '#A8694B',
-  dirtDark: '#8E553F',
-  dirtLight: '#BD7C59',
-  dirtPebble: '#6F4A3A',
-  dirtGrass: '#8F7F4E',
   soil: '#7D6A45',
   soilDark: '#665634',
   soilLight: '#8F7D52',
   soilGrass: '#7F8A48',
+  soilPebble: '#6F4A3A',
   rock: '#5B4C46',
   rockDark: '#3C3330',
   rockLight: '#7A675D',

@@ -4,7 +4,8 @@
  * - 60 deg atlas sprites for kits (wall, sandbag, barricade, firing platform), baked buildings (battery) and units;
  * - 2D-registry fallback sprites for everything the atlas does not cover yet (trees, doors, furniture, items, ...);
  * - sprite shadows (atlas shadow quads + blobs), light map glows (fx quads, lamps, muzzle / tracer / EMP glow),
- *   blood decals, tracer cores, EMP rings and raider HP bars.
+ *   blood decals, tracer cores, EMP rings and raider HP bars;
+ * - W0 the frame's time-of-day light (lighting.ts) and the steel vein glint clock.
  * Bedrock / rock hills / steel veins are not sprites: the ground shader draws them from the terrain data texture.
  */
 
@@ -47,6 +48,11 @@ export interface DrawListConfigs {
   readonly power: PowerConfig;
   readonly sim: ColonistLookConfig;
   readonly juice: JuiceConfig;
+  /**
+   * W0 GL-only dev query `?glHour=` (app/rendererMode.ts glDevFromQuery): a fixed game hour for the frame light instead
+   * of the world clock (captures / reviews of the time of day; the simulation never sees it). Absent / null = clock.
+   */
+  readonly devHour?: number | null;
 }
 
 interface DepthEntry {
@@ -213,8 +219,11 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
   const effects = juice?.effects ?? [];
   const raidActive = currWorld.combat.raid !== null;
   const animating = isWorldAnimating(currWorld, juice);
-  // W0 time-of-day light (STAGE-1 STUB: wired, the light gains are not applied below yet).
-  const ambient = ambientAt(frameHour(prevWorld.tick, currWorld.tick, frame.alpha, cfg.sim.world), gl.ambient);
+  // W0 time-of-day light: building light glows x lightGain, baked emissive fx quads x emissiveGain (combat effects,
+  // blood and HP bars keep their strength); the GL layer lights the surfaces with ambient.tint + the light map.
+  const hour = cfg.devHour ?? frameHour(prevWorld.tick, currWorld.tick, frame.alpha, cfg.sim.world);
+  const ambient = ambientAt(hour, gl.ambient);
+  const fxGain = atlas.fxGain * ambient.emissiveGain;
 
   const decals: SpriteItem[] = [];
   const decalPrims: Prim[] = [];
@@ -283,7 +292,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
           push(y + 0.5, 0, x, atlasQuad('color', sprite.c, atlas.ppt, x + 0.5, y + 0.5));
           shadowQuads.push(atlasQuad('shadow', sprite.s, atlas.shadowPpt, x + 0.5, y + 0.5));
           if (sprite.f !== undefined) {
-            glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, x + 0.5, y + 0.5, { gain: atlas.fxGain }));
+            glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, x + 0.5, y + 0.5, { gain: fxGain }));
           }
         } else {
           const mask = sameNeighborMask(map.structures.building, map, x, y, structure, false);
@@ -334,7 +343,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
       shadowQuads.push(atlasQuad('shadow', sprite.s, atlas.shadowPpt, ax + 0.5, ay + 0.5));
       if (sprite.f !== undefined) {
         const lit = state === 'running' || state === 'overdrive' ? 1 : 0.35;
-        glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, ax + 0.5, ay + 0.5, { gain: atlas.fxGain * lit }));
+        const gain = atlas.fxGain * lit * ambient.emissiveGain;
+        glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, ax + 0.5, ay + 0.5, { gain }));
       }
     } else {
       const q = quantizedLook(look);
@@ -350,7 +360,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
         y: ay + h / 2 - light.liftTiles,
         rx: light.radiusTiles,
         ry: light.radiusTiles,
-        rgba: colour(LIGHT_TOKEN[light.tone], light.intensity),
+        rgba: colour(LIGHT_TOKEN[light.tone], light.intensity * ambient.lightGain),
       });
     }
   }
@@ -432,7 +442,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     push(u.pos.y, 2, u.pos.x, atlasQuad('color', sprite.c, atlas.ppt, ax, ay, { rot, outline: true, flash }));
     shadowQuads.push(atlasQuad('shadow', sprite.s, atlas.shadowPpt, u.pos.x, u.pos.y, { rot: u.tilt }));
     if (sprite.f !== undefined) {
-      glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, ax, ay, { rot, gain: atlas.fxGain }));
+      glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, ax, ay, { rot, gain: fxGain }));
     }
     const head = sprite.sockets?.['head'];
     const top = head !== undefined ? ay - (sprite.c[6] - head[1]) / atlas.ppt : ay - sprite.c[4] / atlas.ppt;

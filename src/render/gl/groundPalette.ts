@@ -6,28 +6,30 @@
  * (terrain data R = 0) is drawn ONLY from the rockFloor family — cRockFloor / cRockFloorDark / cRockFloorLight /
  * cRockFloorPebble / cRockFloorCrack -> GL_PALETTE.rockFloor* (the frozen 2D rockFloor tokens) — and no uniform maps to a
  * bake 'dirt*' token; steel veins use cVein / cVeinDark / cVeinHi / cVeinOxide -> steelVein / veinDark / veinHi /
- * veinOxide.
- * STAGE-1 STUB (CLAUDE.md 1B): the table below is still the PR #41 mapping (moved out of glWorld.ts unchanged); stage 2
- * replaces it together with GROUND_FS.
+ * veinOxide. Soil pebbles keep their PR #41 colour under a soil name (cSoilPebble -> soilPebble).
  */
 
 import type { GlPaletteToken } from '../visuals/palette';
 
 export const GROUND_COLOURS: ReadonlyArray<readonly [string, GlPaletteToken]> = [
   ['cVoid', 'void'],
-  ['cDirt', 'dirt'],
-  ['cDirtDark', 'dirtDark'],
-  ['cDirtLight', 'dirtLight'],
-  ['cPebble', 'dirtPebble'],
-  ['cDirtGrass', 'dirtGrass'],
+  ['cRockFloor', 'rockFloor'],
+  ['cRockFloorDark', 'rockFloorDark'],
+  ['cRockFloorLight', 'rockFloorLight'],
+  ['cRockFloorPebble', 'rockFloorPebble'],
+  ['cRockFloorCrack', 'rockFloorCrack'],
   ['cSoil', 'soil'],
   ['cSoilDark', 'soilDark'],
   ['cSoilLight', 'soilLight'],
   ['cSoilGrass', 'soilGrass'],
+  ['cSoilPebble', 'soilPebble'],
   ['cRock', 'rock'],
   ['cRockDark', 'rockDark'],
   ['cRockLight', 'rockLight'],
   ['cVein', 'steelVein'],
+  ['cVeinDark', 'veinDark'],
+  ['cVeinHi', 'veinHi'],
+  ['cVeinOxide', 'veinOxide'],
   ['cFloor', 'floorTile'],
   ['cSeam', 'floorSeam'],
   ['cShadowTint', 'shadowTint'],

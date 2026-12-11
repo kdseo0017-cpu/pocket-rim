@@ -22,7 +22,7 @@
 |---|---|---|---|---|
 | **인게임 ①** | **환경 · 건물 · 소품** | **60° Blender 베이크 아틀라스** (직교 오블리크 베이크 + 공통 현상 WebP 아틀라스) | [`tools/art/`](../tools/art/), `public/art/atlas60/`, [`src/render/gl/atlas/manifest60.ts`](../src/render/gl/atlas/manifest60.ts) | PR #41에서 60° 단일 파이프라인 확정([`studio/config.py`](../tools/art/studio/config.py) `ANGLES`). `env` 페이지 그룹으로 분리. 모든 좌표는 `Projection` 경유(`ARCH-16`). |
 | **인게임 ②** | **지형 · 조명 · 날씨 · 연속 상태** | **GL 셰이더** (WebGL2 절차적 지형/암반·라이트맵·블룸·앰비언트·연속 효과) | [`src/render/gl/shaders.ts`](../src/render/gl/shaders.ts), [`src/render/gl/glWorld.ts`](../src/render/gl/glWorld.ts), [`src/data/glRendererConfig.ts`](../src/data/glRendererConfig.ts) | 변형 베이크 대신 셰이더 파라미터로 연속 변화 표현. 현재 `?renderer=gl` 옵트인([`src/app/rendererMode.ts`](../src/app/rendererMode.ts)), Gate A 통과 후 기본값 전환. |
-| **인게임 ③** | **캐릭터** (정착민 · 약탈단 · 동물) | **별도 파이프라인 (비교 실험 후 결정, 현재 "결정 대기")** | `public/art/atlas60/` (`unit` 그룹), [`src/render/gl/atlas/manifest60.ts`](../src/render/gl/atlas/manifest60.ts) (`roster` · `anim`) | W1′ 비교 실험(`otterA` · `hyenaAssault`) 후 최종 채택(B′ / 중립 상단광 등). `env`와 아틀라스 페이지가 물리적으로 분리돼 있어 교체 시 런타임 코드 무변경. |
+| **인게임 ③** | **캐릭터** (정착민 · 약탈단 · 동물) | **별도 파이프라인 (비교 실험 후 결정, 현재 "결정 대기")** | `public/art/atlas60/` (`unit` 그룹), [`src/render/gl/atlas/manifest60.ts`](../src/render/gl/atlas/manifest60.ts) (`roster` · `anim`) | W1′ 비교 실험(`otterA` 1종 — 후보 4종: 현재 `bpy` / 중립광 / 중립광 + 약한 태양빛 / B′) 후 최종 채택. `env`와 아틀라스 페이지가 물리적으로 분리돼 있어 교체 시 런타임 코드 무변경. |
 | **인게임 ④** | **UI 오버레이 · 임시 폴백 · WebGL2 미지원 안전망** | **Canvas 2D** | [`src/render/gl/overlayRegistry.ts`](../src/render/gl/overlayRegistry.ts), [`src/render/renderer.ts`](../src/render/renderer.ts), [`src/render/visuals/`](../src/render/visuals/) | UI 오버레이(렌즈·구역·선택·지정·청사진)는 영구 유지. 미베이크 에셋 임시 폴백은 Gate B에서 삭제하되, 평면 블록 수준 전략 줌 2D([`simple.ts`](../src/render/visuals/simple.ts))는 WebGL2 미지원 안전망으로 동결 보존. |
 | **UI 아이콘** | **필드 HUD · 허브 · 시트 · 시작 화면 아이콘** | **24×24 단색 SVG path 카탈로그** | [`src/ui/icons.ts`](../src/ui/icons.ts), [`src/ui/Icon.tsx`](../src/ui/Icon.tsx) | `Icon.tsx` 단일 진입점. 매 프레임 SVG 파싱 금지. `ARCH-15` · `ARCH-17` 준수. |
 | **아웃게임** | **배경 · 타이틀 · 연대기 카드** | **Style DNA v1.0 매트 3D 래스터 (WebP 필수)** | `public/assets/` | `A-03` `[해치 개방]` 리롤 배경(`public/assets/a03-reroll-bg.webp`, PR #28 반영 완료). 워터마크 제거 배포용 WebP만 저장소 포함. |
@@ -33,7 +33,7 @@
 
 - 구 v1.3의 *"90도 코드 바닥 위 3D PNG 스티커 폐기"* 조항은 **전면 래스터 금지에서 조건부 허용으로 재정의**한다.
 - **공통 현상 규칙 4축을 통과한 래스터만 인게임에 허용**한다.
-  1. **빛 방향:** 사진관 단일 태양 방향([`tools/art/studio/config.py`](../tools/art/studio/config.py) `SUN_*`, [`src/data/glRendererConfig.ts`](../src/data/glRendererConfig.ts) `sun`)과 일치해야 한다.
+  1. **빛 방향:** 사진관 단일 태양 방향([`tools/art/studio/config.py`](../tools/art/studio/config.py) `SUN_*`, [`src/data/glRendererConfig.ts`](../src/data/glRendererConfig.ts) `sun`)과 일치해야 한다. 캐릭터(인게임 ③)의 빛 규칙은 W1′ 비교 실험 결과로 확정한다. 확정 전 후보: 태양 방향 재조명(B′) / 좌우 대칭 중립광 / 중립광 + 약한 태양빛.
   2. **색온도:** 차가운 그림자 / 따뜻한 광원 배율 및 소프트 2단 셀 셰이딩([`tools/art/studio/develop.py`](../tools/art/studio/develop.py), [`studio/config.py`](../tools/art/studio/config.py) `DEVELOP`, [`glRendererConfig.ts`](../src/data/glRendererConfig.ts) `toon`)을 통과해야 한다.
   3. **팔레트:** 마스터 팔레트 토큰([`tools/art/studio/palette.py`](../tools/art/studio/palette.py), [`src/render/visuals/palette.ts`](../src/render/visuals/palette.ts) `PALETTE` · `GL_PALETTE`)로 양자화·정합돼야 한다.
   4. **외곽선:** 이중 외곽선 정책(환경 조각 = 베이크 실루엣 외곽선, 유닛 = 표시 시점 고정 CSS 폭 외곽선; 파라미터는 [`studio/config.py`](../tools/art/studio/config.py) 참조)을 준수해야 한다.
@@ -98,7 +98,7 @@
   - **WebGL2 미지원 안전망** ([`src/render/visuals/simple.ts`](../src/render/visuals/simple.ts) 평면 블록 수준 전략 줌 2D): WebGL2를 지원하지 않거나 컨텍스트 복구가 불가능한 환경의 안전망으로 동결 보존한다.
 
 ### 4-2. 공통 현상·렌더 불변식 (수치는 config 링크 참조)
-1. **단일 광원 & 이중 그림자 금지:** 환경·유닛·지형 셰이더는 동일한 단일 태양 방향([`studio/config.py`](../tools/art/studio/config.py) `SUN_*`, [`glRendererConfig.ts`](../src/data/glRendererConfig.ts) `sun`)을 공유한다. 그림자는 바닥 2채널(태양 그림자 + 접촉 AO) MAX 버퍼로 합쳐 겹침 부위가 이중으로 어두워지지 않게 한다(2D 안전망·폴백 경로에서도 개별 드로어 내부 중복 그림자 금지).
+1. **단일 광원 & 이중 그림자 금지:** 환경·지형 셰이더는 동일한 단일 태양 방향([`studio/config.py`](../tools/art/studio/config.py) `SUN_*`, [`glRendererConfig.ts`](../src/data/glRendererConfig.ts) `sun`)을 공유한다. 캐릭터(인게임 ③)의 빛 규칙은 W1′ 비교 실험 결과로 확정한다. 확정 전 후보: 태양 방향 재조명(B′) / 좌우 대칭 중립광 / 중립광 + 약한 태양빛. 그림자는 바닥 2채널(태양 그림자 + 접촉 AO) MAX 버퍼로 합쳐 겹침 부위가 이중으로 어두워지지 않게 한다(2D 안전망·폴백 경로에서도 개별 드로어 내부 중복 그림자 금지).
 2. **이중 외곽선 정책:** 환경·건물·소품은 베이크 현상 시 얇은 실루엣 외곽선과 내부 크리즈 선을 굽고, 유닛은 표시 시점에 모든 줌에서 일정한 화면 폭으로 외곽선을 그려 배경 위에서 즉시 식별되게 한다(파라미터는 [`studio/config.py`](../tools/art/studio/config.py) `DEVELOP` · `UNIT_OUTLINE_CSS_PX`, 색상은 [`palette.ts`](../src/render/visuals/palette.ts) 참조).
 3. **팔레트 단일화:** 인게임·GL·사진관의 모든 색상은 [`src/render/visuals/palette.ts`](../src/render/visuals/palette.ts)(`PALETTE`, `GL_PALETTE`) 및 [`tools/art/studio/palette.py`](../tools/art/studio/palette.py) 토큰만 사용한다.
 4. **상태 연출 4신호 · 문자 0글자 (`ARCH-15`):** 설비·유닛 위에는 `fillText`·글자·숫자를 그리지 않고 형태·색상·발광·맥동·순수 아이콘만으로 상태를 표현한다. 설비 상태 우선순위는 `broken > off > overdrive > running`([`src/render/types.ts`](../src/render/types.ts), [`src/render/look.ts`](../src/render/look.ts))을 유지한다.
@@ -120,10 +120,10 @@
 
 | Wave | 작업 성격 / 규모 | 핵심 산출물 | 비고 |
 |---|---|---|---|
-| **W0** | 1~2일, 셰이더·코드만 | 낮·밤 앰비언트 추가, 실내등 일조량 연동, 철광맥·절벽 층리를 지형 셰이더로 이전, [`glWorld.ts`](../src/render/gl/glWorld.ts) `dispose()` GPU 리소스 해제 수정, [`pack.py`](../tools/art/pack.py)의 `anim` 메타화, 2D 폴백 임시 색보정(셀 셰이딩·색온도·태양 방향 그림자) | PR #41 잔여 보정 및 기반 정비 |
+| **W0** | 1~2일, 셰이더·코드만 | 낮·밤 앰비언트 추가, 실내등 일조량 연동, 지형 셰이더에서 철광맥 가독성·현무암 절벽 결 보강, `rockFloor` 바닥색 통일, [`glWorld.ts`](../src/render/gl/glWorld.ts) `dispose()` GPU 리소스 해제 수정, [`pack.py`](../tools/art/pack.py)의 `anim` 메타화, 2D 폴백 임시 색온도 보정(선택 항목) | PR #41 잔여 보정 및 기반 정비 |
 | **W1** | `bpy`, 약 70장(베이크 약 6분) | 나무 3종 × 4변형 + 그루터기, 덤불, 작물 4종 × 3단계, 폐허 키트, 문(벽에 박힌 2D 문 제거) | 자연물·농사·폐허·문 일괄 아틀라스화 |
-| **W1′** *(병행)* | 캐릭터 비교 실험 | `otterA` · `hyenaAssault` 기준 비교 시험 — 디렉터 Gemini 작업과 Claude `bpy` 작업 병행 | 캐릭터 파이프라인 최종 노선(B′ / 중립 상단광 등) 확정 게이트 |
-| **W2** | 캐릭터 + 상호작용 레이어 | 캐릭터 전체(정착민·적·지휘관) + 이불 레이어를 포함한 침대 + 운반 소켓 | W1′ 확정 노선으로 `unit` 그룹 전면 교체 |
+| **W1′** *(병행)* | 캐릭터 비교 실험 | `otterA` 1종 4안 비교 실험(현재 `bpy` / 중립광 / 중립광 + 약한 태양빛 / B′) — Antigravity Gemini 시트 + Claude 컷아웃 도구(`tools/art/cutout.py`) 작업 | 캐릭터 파이프라인 최종 노선 확정 게이트 |
+| **W2** | 캐릭터 + 상호작용 레이어 | 캐릭터 전체(정착민·적·지휘관) + 이불 레이어를 포함한 침대 + 무기·운반물 소켓 | W1′ 확정 노선으로 `unit` 그룹 전면 교체. 장비는 몸+장비 일체형 프리셋(무장 3~4종·평상복 2종), 무기·운반물만 소켓으로 분리. |
 | **W3** | 가구·설비 | 조리대·연구대·사물함 / 태양광·레이더·발전기 | **공용 부품 라이브러리 우선 구축** 후 조합 조형 |
 | **W4** | 바닥 아이템 + GL 전략 줌 | 바닥 아이템 일괄 + GL 전략 줌(`simple` LOD — [`pack.py`](../tools/art/pack.py) 평균색 사각형, 전략 줌 경계 색 단절 해소) | **완료 시 Gate A 진입** |
 

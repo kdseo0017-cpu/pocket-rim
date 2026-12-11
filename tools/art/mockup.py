@@ -1,5 +1,5 @@
 """
-In-game-size mockups (DPR 3 iPhone landscape 852 x 393 CSS = 2556 x 1179 device px), 60 deg vs 45 deg.
+In-game-size mockups (DPR 3 iPhone landscape 852 x 393 CSS = 2556 x 1179 device px) at the confirmed 60 deg.
 
   A  canyon-mouth defence line, exact WLD-140 geometry (src/data/raidPresetConfig.ts offsets): sandbags at
      (-4, -5..-3) and (-4, 3..5), barricades (-4, +-2), firing platforms (-5, +-2) with otters ON them, formation
@@ -8,7 +8,7 @@ In-game-size mockups (DPR 3 iPhone landscape 852 x 393 CSS = 2556 x 1179 device 
      blood drops, enemy HP bars (commander = gold rim).
   B  base room: concrete walls (16-mask kit), floor plates, three batteries (1x2, two rotations, fill levels).
 
-    tools/art/.venv/bin/python tools/art/mockup.py      ->  tools/art/preview/mockup_*.png, compare_*.png
+    tools/art/.venv/bin/python tools/art/mockup.py      ->  tools/art/preview/mockup_*.png (local only, gitignored)
 """
 
 from __future__ import annotations
@@ -191,25 +191,8 @@ def label(im: Image.Image, text: str, sub: str = '') -> Image.Image:
     return im
 
 
-def compare(images: list[Image.Image], titles: list[str], path: str, scale: float = 0.5) -> None:
-    ims = [i.resize((int(i.width * scale), int(i.height * scale)), Image.LANCZOS) for i in images]
-    pad = 16
-    head = 56
-    W = sum(i.width for i in ims) + pad * (len(ims) + 1)
-    H = max(i.height for i in ims) + head + pad
-    sheet = Image.new('RGB', (W, H), tuple(int(c * 255) for c in rgb('sheetBgDark')))
-    d = ImageDraw.Draw(sheet)
-    x = pad
-    for im, t in zip(ims, titles):
-        sheet.paste(im, (x, head))
-        d.text((x + 4, 12), t, font=_font(28, True), fill=(240, 232, 220))
-        x += im.width + pad
-    sheet.save(path, optimize=True)
-
-
 def main() -> int:
     os.makedirs(PREVIEW, exist_ok=True)
-    made: dict = {}
     for theta in config.ANGLES:
         bank = SpriteBank(os.path.join(BUILD, str(theta)))
         for name, fn, zoom in (('A_tactical', scene_a, 'tactical'), ('A_base', scene_a, 'base'),
@@ -221,12 +204,7 @@ def main() -> int:
             label(im, f'4-A oblique square grid  theta = {theta} deg', sub)
             path = os.path.join(PREVIEW, f'mockup_{name}_{theta}.png')
             im.save(path, optimize=True)
-            made[(name, theta)] = im
             print('wrote', path, os.path.getsize(path) // 1024, 'KiB', flush=True)
-    for name in ('A_tactical', 'A_base', 'B_tactical'):
-        path = os.path.join(PREVIEW, f'compare_{name}.png')
-        compare([made[(name, a)] for a in config.ANGLES], [f'theta = {a} deg' for a in config.ANGLES], path)
-        print('wrote', path, os.path.getsize(path) // 1024, 'KiB', flush=True)
     return 0
 
 

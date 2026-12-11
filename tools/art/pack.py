@@ -1,100 +1,257 @@
 """
-Atlas packing (bridge to the day-2 runtime): per angle, shelf-pack every developed sprite into colour / fx / shadow
-atlas pages + one manifest JSON (rects, anchors, sockets, kit / building metadata). Reports page byte sizes against
-the PWA precache limit (Workbox maximumFileSizeToCacheInBytes = 2 MiB per file).
+Runtime atlas packing (60 deg, day 2): shelf-packs the developed sprites of build/60 into WebP atlas pages and writes
+the TypeScript manifest the WebGL2 world renderer imports.
 
-    tools/art/.venv/bin/python tools/art/pack.py            -> tools/art/build/<angle>/atlas/*
+    tools/art/.venv/bin/python tools/art/pack.py
+        -> public/art/atlas60/<group>_<layer>_<n>.<hash>.webp      (served + PWA-precached, each page <= 2 MiB)
+        -> src/render/gl/atlas/manifest60.ts                        (generated; imported by the lazy GL chunk)
+        -> build/pack_report.json
+
+Layout rules (PR #41 review):
+- Groups: 'env' (kits, buildings, props) and 'unit' (critters) live on SEPARATE colour pages, so the unit set can be
+  replaced (B-plan character cut-outs) by re-packing only the unit pages + their manifest entries.
+- 2 px edge extrusion: every rect's border pixels are copied 2 px outward (rows, columns, corners), so bilinear /
+  mipmap sampling at a rect edge reads the sprite's own colour, never the transparent gutter (no dark seams between
+  connected kit tiles). Rect origins are aligned to 4 px and separated by >= 2 * 2 + 4 px, which keeps mip levels 0-2
+  clean.
+- Colour: 128 px per tile (max zoom 64 CSS px x DPR cap 2), RGBA, straight alpha (the runtime premultiplies on upload).
+- Shadow: halved to 64 px per tile, 2 channels (R = sun shadow, G = contact AO) in an RGB WebP with B = 0.
+- Fx (emission, already stored / 2): halved to 64 px per tile, RGB (additive light, no alpha).
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import io
 import json
+import math
 import os
 import sys
 
+import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 from studio import config  # noqa: E402
 
 BUILD = os.path.join(HERE, 'build')
-PAGE = 2048
-PAD = 2
+OUT_ASSETS = os.path.join(REPO, 'public', 'art', 'atlas60')
+OUT_MANIFEST = os.path.join(REPO, 'src', 'render', 'gl', 'atlas', 'manifest60.ts')
+PUBLIC_PREFIX = 'art/atlas60/'
+
+#: Page size per layer (texture-array layers must match within a layer). fx holds only small emissive parts.
+PAGE_BY_LAYER = {'color': 2048, 'shadow': 2048, 'fx': 512}
+EXTRUDE = 2
+GAP = 4
+ALIGN = 4
 LIMIT = 2 * 1024 * 1024
+SHADOW_DOWN = 2
+FX_DOWN = 2
+WEBP = {
+    # colour: lossy RGB + lossless alpha (libwebp default alpha_quality 100); sharp edges survive at q 92
+    'color': dict(quality=92, method=6, exact=False),
+    'shadow': dict(quality=82, method=6),
+    'fx': dict(quality=85, method=6),
+}
+GROUP_OF = {'kit': 'env', 'building': 'env', 'prop': 'env', 'unit': 'unit'}
+#: Game entity -> studio individual (written into the manifest so a re-packed unit set can re-map without code):
+#: colonists cycle through `colonists` by roster index; an unarmed colonist uses `casual[individual]` when present;
+#: raiders map by EnemyKindId, CMB-33 commander-flagged support raiders use `commander`.
+ROSTER = {
+    'colonists': ['otterA', 'otterB', 'otterC', 'otterD'],
+    'casual': {'otterA': 'otterAcasual', 'otterB': 'otterBcasual'},
+    'enemies': {'raiderShooter': 'weaselShooter', 'raiderAssault': 'hyenaAssault', 'raiderSupport': 'raccoonSupport',
+                'raiderCommander': 'raccoonCommander', 'vagrantRaider': 'weaselShooter'},
+    'commander': 'raccoonCommander',
+}
 
 
-def shelf_pack(sizes: dict[str, tuple[int, int]], page: int = PAGE) -> dict[str, tuple[int, int, int]]:
-    """Tallest-first shelf packing -> {id: (page, x, y)}."""
+def _align(v: int) -> int:
+    return (v + ALIGN - 1) // ALIGN * ALIGN
+
+
+def shelf_pack(sizes: dict[str, tuple[int, int]], page: int) -> dict[str, tuple[int, int, int]]:
+    """Tallest-first shelf packing with extrusion + gap spacing -> {id: (page, x, y)} (x, y = rect origin)."""
+    margin = EXTRUDE + GAP // 2
     order = sorted(sizes, key=lambda k: (-sizes[k][1], -sizes[k][0], k))
     out: dict[str, tuple[int, int, int]] = {}
-    pg, x, y, shelf = 0, PAD, PAD, 0
+    pg, x, y, shelf = 0, _align(margin), _align(margin), 0
     for k in order:
         w, h = sizes[k]
-        if w + 2 * PAD > page or h + 2 * PAD > page:
+        if w + 2 * margin > page or h + 2 * margin > page:
             raise ValueError(f'{k} is larger than an atlas page')
-        if x + w + PAD > page:
-            x, y, shelf = PAD, y + shelf + PAD, 0
-        if y + h + PAD > page:
-            pg, x, y, shelf = pg + 1, PAD, PAD, 0
+        if x + w + margin > page:
+            x, y, shelf = _align(margin), _align(y + shelf + 2 * margin), 0
+        if y + h + margin > page:
+            pg, x, y, shelf = pg + 1, _align(margin), _align(margin), 0
         out[k] = (pg, x, y)
-        x += w + PAD
+        x = _align(x + w + 2 * margin)
         shelf = max(shelf, h)
     return out
 
 
-def pack_angle(angle: int) -> dict:
-    root = os.path.join(BUILD, str(angle))
-    with open(os.path.join(root, 'sprites.json')) as f:
-        meta = json.load(f)
-    out_dir = os.path.join(root, 'atlas')
-    os.makedirs(out_dir, exist_ok=True)
-    manifest = {'theta': angle, 'ppt': config.PPT, 'unitCamera': config.UNIT_PORTRAIT_ELEVATION_DEG, 'sprites': {}}
-    report = {}
-    for layer, suffix, key in (('color', '.color.png', 'color'), ('fx', '.fx.png', 'color'),
-                               ('shadow', '.shadow.png', 'shadow')):
-        sizes = {}
-        for sid, m in meta.items():
-            if layer == 'fx' and not m.get('fx'):
-                continue
-            sizes[sid] = (m[key]['w'], m[key]['h'])
-        placed = shelf_pack(sizes)
-        pages = max((p for p, _, _ in placed.values()), default=-1) + 1
-        mode = 'RGBA' if layer == 'color' else 'RGB'
-        imgs = [Image.new(mode, (PAGE, PAGE)) for _ in range(pages)]
-        heights = [0] * pages
-        for sid, (p, x, y) in placed.items():
-            im = Image.open(os.path.join(root, 'sprites', sid + suffix)).convert(mode)
-            imgs[p].paste(im, (x, y))
-            heights[p] = max(heights[p], y + im.height + PAD)
-            entry = manifest['sprites'].setdefault(sid, {k: v for k, v in meta[sid].items()
-                                                         if k not in ('color', 'shadow', 'fx')})
-            entry[layer] = {'page': p, 'x': x, 'y': y, 'w': im.width, 'h': im.height,
-                            'anchor': meta[sid][key]['anchor']}
-            if layer == 'fx':
-                entry[layer]['scale'] = meta[sid]['fx']['scale']
-        report[layer] = []
-        for p, im in enumerate(imgs):
-            im = im.crop((0, 0, PAGE, min(PAGE, heights[p])))
-            path = os.path.join(out_dir, f'{layer}_{p}.png')
-            im.save(path, optimize=True)
-            size = os.path.getsize(path)
-            report[layer].append({'file': os.path.basename(path), 'px': list(im.size), 'bytes': size,
-                                  'overLimit': size > LIMIT})
-    with open(os.path.join(out_dir, 'manifest.json'), 'w') as f:
-        json.dump(manifest, f, separators=(',', ':'), sort_keys=True)
-    report['manifestBytes'] = os.path.getsize(os.path.join(out_dir, 'manifest.json'))
-    report['sprites'] = len(meta)
-    return report
+def extrude(page: np.ndarray, x: int, y: int, w: int, h: int, e: int = EXTRUDE) -> None:
+    """Copy the rect's border pixels e px outward (rows first, then full-height columns -> corners filled)."""
+    for k in range(1, e + 1):
+        if y - k >= 0:
+            page[y - k, x:x + w] = page[y, x:x + w]
+        if y + h - 1 + k < page.shape[0]:
+            page[y + h - 1 + k, x:x + w] = page[y + h - 1, x:x + w]
+    y0, y1 = max(y - e, 0), min(y + h + e, page.shape[0])
+    for k in range(1, e + 1):
+        if x - k >= 0:
+            page[y0:y1, x - k] = page[y0:y1, x]
+        if x + w - 1 + k < page.shape[1]:
+            page[y0:y1, x + w - 1 + k] = page[y0:y1, x + w - 1]
+
+
+def downscale(img: Image.Image, factor: int) -> Image.Image:
+    """Area (box) downscale by an integer factor; the size is padded up to a multiple so no edge pixel is lost."""
+    w, h = img.size
+    pw, ph = math.ceil(w / factor) * factor, math.ceil(h / factor) * factor
+    if (pw, ph) != (w, h):
+        canvas = Image.new(img.mode, (pw, ph))
+        canvas.paste(img, (0, 0))
+        img = canvas
+    return img.resize((pw // factor, ph // factor), Image.BOX)
+
+
+def webp_bytes(arr: np.ndarray, layer: str) -> bytes:
+    mode = 'RGBA' if arr.shape[2] == 4 else 'RGB'
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode).save(buf, 'WEBP', **WEBP[layer])
+    return buf.getvalue()
+
+
+def pack_layer(items: dict[str, Image.Image], channels: int, page: int
+               ) -> tuple[list[np.ndarray], dict[str, tuple[int, int, int]]]:
+    place = shelf_pack({k: im.size for k, im in items.items()}, page)
+    n = max(p for p, _, _ in place.values()) + 1 if place else 0
+    pages = [np.zeros((page, page, channels), dtype=np.uint8) for _ in range(n)]
+    for k, (pg, x, y) in place.items():
+        arr = np.asarray(items[k])
+        h, w = arr.shape[:2]
+        pages[pg][y:y + h, x:x + w] = arr[..., :channels]
+        extrude(pages[pg], x, y, w, h)
+    return pages, place
+
+
+def ts_literal(value) -> str:
+    return json.dumps(value, separators=(', ', ': '), ensure_ascii=True)
 
 
 def main() -> int:
-    summary = {a: pack_angle(a) for a in config.ANGLES}
-    print(json.dumps(summary, indent=1))
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--angle', type=int, default=config.ANGLES[0])
+    args = ap.parse_args()
+    root = os.path.join(BUILD, str(args.angle))
+    with open(os.path.join(root, 'sprites.json')) as f:
+        meta: dict = json.load(f)
+    spr = os.path.join(root, 'sprites')
+
+    os.makedirs(OUT_ASSETS, exist_ok=True)
+    for name in os.listdir(OUT_ASSETS):
+        if name.endswith('.webp'):
+            os.remove(os.path.join(OUT_ASSETS, name))
+    os.makedirs(os.path.dirname(OUT_MANIFEST), exist_ok=True)
+
+    page_files: dict[str, list[dict]] = {'color': [], 'shadow': [], 'fx': []}
+    rects: dict[str, dict[str, list]] = {sid: {} for sid in meta}
+    report: dict = {'pages': [], 'totalBytes': 0}
+
+    for group in ('env', 'unit'):
+        ids = sorted(sid for sid, m in meta.items() if GROUP_OF[m['category']] == group)
+        layers = {
+            'color': ({sid: Image.open(os.path.join(spr, f'{sid}.color.png')).convert('RGBA') for sid in ids}, 4, 1),
+            'shadow': ({sid: downscale(Image.open(os.path.join(spr, f'{sid}.shadow.png')).convert('RGB'), SHADOW_DOWN)
+                        for sid in ids}, 3, SHADOW_DOWN),
+            'fx': ({sid: downscale(Image.open(os.path.join(spr, f'{sid}.fx.png')).convert('RGB'), FX_DOWN)
+                    for sid in ids if meta[sid].get('fx')}, 3, FX_DOWN),
+        }
+        for layer, (items, channels, down) in layers.items():
+            if not items:
+                continue
+            pages, place = pack_layer(items, channels, PAGE_BY_LAYER[layer])
+            base = len(page_files[layer])
+            for i, arr in enumerate(pages):
+                data = webp_bytes(arr, layer)
+                digest = hashlib.sha256(data).hexdigest()[:8]
+                fname = f'{group}_{layer}_{i}.{digest}.webp'
+                with open(os.path.join(OUT_ASSETS, fname), 'wb') as f:
+                    f.write(data)
+                page_files[layer].append({'file': PUBLIC_PREFIX + fname, 'group': group, 'bytes': len(data)})
+                report['pages'].append({'file': fname, 'bytes': len(data), 'overLimit': len(data) > LIMIT})
+                report['totalBytes'] += len(data)
+            for sid, (pg, x, y) in place.items():
+                w, h = items[sid].size
+                anchor = meta[sid]['shadow' if layer == 'shadow' else 'color']['anchor']
+                rects[sid][layer] = [base + pg, x, y, w, h, anchor[0] / down, anchor[1] / down]
+
+    sprites: dict[str, dict] = {}
+    for sid in sorted(meta):
+        m = meta[sid]
+        entry: dict = {'c': rects[sid]['color'], 's': rects[sid]['shadow'], 'cat': m['category']}
+        if 'fx' in rects[sid]:
+            entry['f'] = rects[sid]['fx']
+        for key in ('kind', 'mask', 'height', 'footprint', 'rotation', 'fill', 'individual', 'action', 'frame',
+                    'facing', 'variant'):
+            if key in m and m[key] is not None:
+                entry[key] = m[key]
+        if m.get('neighbours'):
+            entry['nb'] = {str(b): k for b, k in sorted(m['neighbours'].items())}
+        if m.get('sockets'):
+            entry['sockets'] = {k: [round(v[0], 1), round(v[1], 1)] for k, v in sorted(m['sockets'].items())}
+        sprites[sid] = entry
+
+    individuals = sorted({m['individual'] for m in meta.values() if m['category'] == 'unit'})
+    lines = [
+        '// GENERATED by tools/art/pack.py: do not edit by hand (re-run the packer instead).',
+        '// 60 deg oblique square-grid atlas (plan 4-A): env + unit colour pages, half-res 2-channel shadows, half-res fx.',
+        "import type { AtlasManifest } from '../atlasTypes';",
+        '',
+        'export const ATLAS_60: AtlasManifest = {',
+        '  version: 1,',
+        f'  theta: {args.angle},',
+        f'  ppt: {config.PPT},',
+        f'  shadowPpt: {config.PPT // SHADOW_DOWN},',
+        f'  fxPpt: {config.PPT // FX_DOWN},',
+        '  fxGain: 2,',
+        f"  pageSize: {{ color: {PAGE_BY_LAYER['color']}, shadow: {PAGE_BY_LAYER['shadow']}, fx: {PAGE_BY_LAYER['fx']} }},",
+        f'  unitCamera: {config.UNIT_PORTRAIT_ELEVATION_DEG},',
+        f'  unitOutlineCssPx: {config.UNIT_OUTLINE_CSS_PX},',
+        '  pages: {',
+    ]
+    for layer in ('color', 'shadow', 'fx'):
+        lines.append(f'    {layer}: [')
+        for p in page_files[layer]:
+            lines.append(f"      {{ file: '{p['file']}', group: '{p['group']}' }},")
+        lines.append('    ],')
+    lines.append('  },')
+    lines.append(f"  roster: {ts_literal(ROSTER)},")
+    lines.append('  individuals: {')
+    for ind in individuals:
+        lines.append(f"    {ind}: {{ anim: 'frames' }},")
+    lines.append('  },')
+    lines.append('  sprites: {')
+    for sid, entry in sprites.items():
+        lines.append(f"    '{sid}': {ts_literal(entry)},")
+    lines.append('  },')
+    lines.append('};')
+    with open(OUT_MANIFEST, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+
+    report['manifestBytes'] = os.path.getsize(OUT_MANIFEST)
+    report['sprites'] = len(meta)
+    report['pageCounts'] = {k: len(v) for k, v in page_files.items()}
+    print(json.dumps(report, indent=1))
     with open(os.path.join(BUILD, 'pack_report.json'), 'w') as f:
-        json.dump(summary, f, indent=1)
-    return 0
+        json.dump(report, f, indent=1)
+    over = [p for p in report['pages'] if p['overLimit']]
+    return 1 if over else 0
 
 
 if __name__ == '__main__':

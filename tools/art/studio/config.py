@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from .oblique import sun_vector
 
-#: Camera elevations compared on day 1 (director 2026-12-10: build both and judge).
-ANGLES: tuple[int, ...] = (60, 45)
+#: Camera elevation. Day 1 compared 60 / 45; the director confirmed 60 (2026-12-11, PR #41 review) — single pipeline.
+ANGLES: tuple[int, ...] = (60,)
 
 #: Master pixels per tile of a developed sprite (tactical zoom 32 CSS px x DPR 3 = 96 device px; max zoom 64 x 2 = 128).
 PPT = 128
@@ -34,7 +34,7 @@ SUN_ENERGY = 1.0
 SUN_NORM = 3.141592653589793 / SUN_ENERGY
 
 #: Units are photographed by a separate low "portrait" camera so faces stay readable (RimWorld-style: the map is
-#: seen from above, pawns from the front). Same for every environment angle, so the 60 / 45 comparison is about the map.
+#: seen from above, pawns from the front). Independent of the environment angle.
 UNIT_PORTRAIT_ELEVATION_DEG = 32.0
 #: Global unit scale (1 tile = 1 unit): 2-head critters read at ~1.2 tiles tall like the combat reference.
 UNIT_SCALE = 1.25

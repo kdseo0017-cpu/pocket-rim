@@ -62,6 +62,9 @@ class Studio:
         sc.cycles.max_bounces = 0
         sc.cycles.transparent_max_bounces = 4
         sc.cycles.seed = config.SEED
+        # Determinism (PR #41 review G4, 2026-12-11): non-emissive sprites re-bake bit-exact; emissive parts (battery)
+        # flip +-1 LSB on a handful of pixels run to run, even single-threaded / without the light tree / with a fixed
+        # PYTHONHASHSEED (Cycles-internal). Visually identical; tracked as an open item.
         sc.cycles.pixel_filter_type = 'BLACKMAN_HARRIS'
         sc.cycles.filter_width = 1.5
         sc.render.film_transparent = True

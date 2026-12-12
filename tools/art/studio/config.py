@@ -79,7 +79,7 @@ DEVELOP = {
 UNIT_OUTLINE_CSS_PX = 0.9
 
 
-# --- Path B experiment ([실험, 머지 안 함]): textured image-to-3D unit + "figure" develop ---------------------------
+# --- 길 B (실험 단계) / Path B experiment: textured image-to-3D unit + "figure" develop -------------------------
 # Used only by character_b.py / studio/figure.py. Nothing above changes; the game atlas is not baked from these.
 
 #: "Figure" develop (develop ⓑ): the soft two-step toon light of DEVELOP, plus small gloss highlights placed by the

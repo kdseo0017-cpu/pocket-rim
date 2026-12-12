@@ -1,5 +1,5 @@
 """
-"Figure" develop (develop ⓑ) — Path B EXPERIMENT ([실험, 머지 안 함]): render passes of a TEXTURED 3D unit -> a glossy
+"Figure" develop (develop ⓑ) — Path B EXPERIMENT (길 B (실험 단계)): render passes of a TEXTURED 3D unit -> a glossy
 vinyl-figure sprite. Pure numpy + scipy (no bpy), like develop.py, whose helpers it reuses.
 
 What it adds on top of the studio's toon light (develop.toon_light, kept: two soft cel steps, cool shadow / warm light):

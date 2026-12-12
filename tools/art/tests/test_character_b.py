@@ -1,5 +1,5 @@
 """
-Path B experiment tests ([실험, 머지 안 함]): texture-keeping intake normalisation (ingest_tex.py) and the figure
+Path B experiment tests (길 B (실험 단계)): texture-keeping intake normalisation (ingest_tex.py) and the figure
 develop (studio/figure.py) — normalisation, determinism, no input mutation, and the noon light = the studio toon light.
 The bpy round trip runs only where bpy imports (the art venv).  Run:
     tools/art/.venv/bin/python -m unittest discover -s tools/art/tests

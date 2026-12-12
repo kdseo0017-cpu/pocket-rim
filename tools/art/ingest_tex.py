@@ -1,5 +1,5 @@
 """
-Texture-keeping .glb intake — Path B EXPERIMENT ([실험, 머지 안 함]). ingest.py is unchanged and stays the default.
+Texture-keeping .glb intake — Path B EXPERIMENT (길 B (실험 단계)). ingest.py is unchanged and stays the default.
 
 Why a second path: ingest.py samples ONE texture colour per face, snaps it to a palette token and decimates hard. The
 image-to-3D characters (Tripo) paint their face — eyes, eye sparkle, blush — into the texture, so that path erases the

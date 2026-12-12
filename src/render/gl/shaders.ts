@@ -243,11 +243,13 @@ void main() {
  * Seamless ground splat + oblique rock heightfield. Ground point of a pixel = its tile point (z = 0); rocks are ray
  * marched along the view line {(u, v + z cot), z} from the top of the tallest rock down to the ground (first hit =
  * nearest to the south camera), then toon-shaded like the bake (develop.py bands) with fwidth silhouette lines.
- * W0:
- * - bare rock floor (terrain R = 0) = the 2D rockFloor family (grey strata, scree pebbles, hairline cracks, no grass);
- * - steel veins (B = TERRAIN_VEIN): a whole-tile tint, warped ore streaks with a rust halo (faded to their mean colour
- *   once a streak is narrower than about a pixel) and sparse deterministic glints (uGlint.x = the glint clock);
- * - south (camera-facing) cliff faces: basalt columnar jointing (columns, joints, per-column tone, weak layers);
+ * W0 (director's PR #44 review):
+ * - bare rock floor (terrain R = 0) = the PR #41 barren red-brown dirt; grey rock dust (the 2D rockFloor family) only
+ *   seasons it within about two tiles of shader rock (terrain G taps, broken up by noise), uGreyMix x (0 = PR #41);
+ * - cliff faces keep the PR #41 strata (no columns), the floor has no cracks;
+ * - steel veins (B = TERRAIN_VEIN, soft mask, no tile squares): the PR #41 blue-grey blotches, a few short thin dark
+ *   iron streaks with a faint rust halo on top (uStreak = strength; faded to their mean colour once narrower than
+ *   about a pixel, so a zoomed-out vein is the blotches only) and rare deterministic glints (uGlint.x = the clock);
  * - the whole pass is lit by the ambient tint + the light map, the ground sun shadow scaled by uSunShadow.
  */
 export const GROUND_FS = `#version 300 es
@@ -272,20 +274,22 @@ uniform float uSunShadow;
 uniform vec4 uVein;
 uniform vec4 uVein2;
 uniform vec2 uGlint;
-uniform vec4 uCliff;
-uniform vec4 uCliff2;
-uniform vec2 uCliffSouth;
+uniform float uStreak;
+uniform float uGreyMix;
 uniform vec3 cVoid;
-uniform vec3 cRockFloor;
-uniform vec3 cRockFloorDark;
-uniform vec3 cRockFloorLight;
-uniform vec3 cRockFloorPebble;
-uniform vec3 cRockFloorCrack;
+uniform vec3 cDirt;
+uniform vec3 cDirtDark;
+uniform vec3 cDirtLight;
+uniform vec3 cPebble;
+uniform vec3 cDirtGrass;
+uniform vec3 cDust;
+uniform vec3 cDustDark;
+uniform vec3 cDustLight;
+uniform vec3 cDustPebble;
 uniform vec3 cSoil;
 uniform vec3 cSoilDark;
 uniform vec3 cSoilLight;
 uniform vec3 cSoilGrass;
-uniform vec3 cSoilPebble;
 uniform vec3 cRock;
 uniform vec3 cRockDark;
 uniform vec3 cRockLight;
@@ -321,22 +325,6 @@ vec3 toon(float s) {
 float sharpShare(float aa, float width) {
   return 1.0 - smoothstep(0.35, 0.9, aa / max(width, 1e-3));
 }
-/** Basalt columnar jointing of a south cliff face (uCliff: column tiles, joint width, joint darken, tone jitter). */
-vec3 basalt(vec3 surf) {
-  float wob = (vnoise(vec2(surf.x * 1.1, surf.z * 4.0) + 13.0) - 0.5) * 2.0 * uCliff2.x;
-  float cu = (surf.x + wob) / uCliff.x;
-  float ci = floor(cu);
-  float cf = fract(cu);
-  float aa = max(fwidth(cu), 1e-4);
-  float hw = 0.5 * uCliff.y;
-  float joint = 1.0 - smoothstep(hw - aa, hw + aa, min(cf, 1.0 - cf));
-  float sharp = sharpShare(aa, uCliff.y);
-  joint = mix(uCliff.y, joint, sharp);
-  float jitter = (hash12(vec2(ci, 3.7)) - 0.5) * uCliff.w;
-  float layer = sin(surf.z * uCliff2.y * 6.2831853 + vnoise(vec2(surf.x * 0.8, surf.z * 2.0)) * 2.0) * uCliff2.z;
-  vec3 c = mix(cRock, cRockLight, 0.4) + (cRockLight - cRockDark) * jitter;
-  return c * (1.0 + layer * sharp) * (1.0 - uCliff.z * joint);
-}
 float veinTexel(ivec2 t) {
   float b = texelFetch(uTerrain, clamp(t, ivec2(0), ivec2(uMapSize) - 1), 0).b;
   return step(0.3, b) * step(b, 0.7);
@@ -362,30 +350,42 @@ float veinMask(vec2 q, float share) {
   return smoothstep(0.3, 0.7, share + (vnoise(q * 2.7 + 41.0) - 0.5) * 0.35);
 }
 /**
- * Steel vein surface over base, like the 2D vein (host rock, rust fissures, dark iron crystal seams with a lit facet):
- * uVein = tile tint, seams / tile, seam width, warp; uVein2 = oxide, glint cells / tile, glint share, glint gain.
+ * Steel vein over base, "grey blotches + iron streaks": the PR #41 blue-grey blotches (uVein.x = blotch mix) lead; on
+ * them sit a few short thin dark iron streaks (2D iron crystal: one tapered segment, any direction, in the cells of a
+ * warped grid whose centre lies on a blotch) with a faint rust halo, at uStreak strength. Streaks narrower than about
+ * a pixel fade to the mean colour, so a zoomed-out vein is the blotches only. uVein = blotch mix, streak cells / tile,
+ * streak width (share of a cell), warp (tiles); uVein2 = oxide, glint cells / tile, glint share, glint gain.
  */
 vec3 vein(vec3 base, vec3 surf, float mask, out float glint) {
-  vec3 host = mix(base, cVein, uVein.x);
+  // PR #41 blotches (same noise), now under the soft mask instead of a hard tile.
+  float blotch = smoothstep(0.5, 0.68, vnoise(surf.xy * 4.0 + surf.z));
+  vec3 host = mix(base, cVein, uVein.x * blotch);
   vec2 wq = surf.xy + (vec2(vnoise(surf.xy * 1.7 + 31.0), vnoise(surf.xy * 1.7 + 57.0)) - 0.5) * 2.0 * uVein.w;
-  float sv = (wq.x * 0.62 + wq.y * 0.78 + surf.z * 0.9) * uVein.y;
-  float fs = fract(sv) - 0.5;
-  float d = abs(fs);
-  float aa = max(fwidth(sv), 1e-4);
+  vec2 sq = vec2(wq.x, wq.y - surf.z) * uVein.y;
+  vec2 si = floor(sq);
+  vec2 sf = fract(sq) - 0.5;
+  // A cell whose centre lies on a blotch holds one segment: any direction, 0.44..0.8 of a cell long, near its centre.
+  float ang = hash12(si + 4.1) * 3.1415927;
+  vec2 dir = vec2(cos(ang), sin(ang));
+  vec2 v = sf - (vec2(hash12(si + 6.3), hash12(si + 8.7)) - 0.5) * 0.16;
+  float halfLen = 0.22 + 0.18 * hash12(si + 1.9);
+  float u = dot(v, dir);
+  float t = clamp(abs(u) / halfLen, 0.0, 1.0);
+  float d = length(vec2(max(abs(u) - halfLen, 0.0), dot(v, vec2(-dir.y, dir.x))));
+  float aa = max(length(fwidth(sq)), 1e-4);
   float sw = uVein.z;
-  float hw = 0.5 * sw;
-  // Seams break into crystal runs / fissures along their length.
-  float gate = smoothstep(0.42, 0.62, vnoise(wq * 1.9 + 71.0));
+  float hw = 0.5 * sw * (1.0 - 0.6 * t * t);
+  vec2 centre = vec2(si.x + 0.5, si.y + 0.5) / uVein.y + vec2(0.0, surf.z);
+  float onBlotch = smoothstep(0.5, 0.6, vnoise(centre * 4.0 + surf.z));
+  float gate = step(0.35, hash12(si + 2.7)) * onBlotch * uStreak;
   float core = (1.0 - smoothstep(hw - aa, hw + aa, d)) * gate;
   float halo = smoothstep(hw - aa, hw + aa, d) * (1.0 - smoothstep(sw - aa, sw + aa, d)) * gate;
-  float facet = 1.0 - smoothstep(0.0, 0.5 * hw + aa, abs(fs + 0.35 * hw));
   vec3 rusted = mix(host, cVeinOxide, uVein2.x);
-  vec3 sharpCol = mix(mix(host, rusted, halo), mix(cVeinDark, cVeinHi, 0.55 * facet), core);
-  float haloShare = clamp(2.0 * min(sw, 0.5) - sw, 0.0, 1.0 - sw);
-  vec3 bandMean = host * (1.0 - sw - haloShare) + rusted * haloShare + mix(cVeinDark, cVeinHi, 0.12) * sw;
-  vec3 meanCol = mix(host, bandMean, gate);
+  vec3 sharpCol = mix(mix(host, rusted, halo), cVeinDark, core);
+  // Mean dark share around a blotch: 0.65 of the cells x mean length 0.62 x width.
+  vec3 meanCol = mix(host, cVeinDark, 0.4 * sw * uStreak * blotch);
   float sharp = sharpShare(aa, sw);
-  // Glints: sparse cells of the warped surface on the seams, each with its own phase of the shared glint clock.
+  // Glints: rare cells of the warped surface on the streak cores, each with its own phase of the shared glint clock.
   vec2 gq = vec2(wq.x, wq.y - surf.z) * uVein2.y;
   vec2 gi = floor(gq);
   vec2 gc = vec2(hash12(gi + 0.37), hash12(gi + 0.91)) * 0.5 + 0.25;
@@ -393,7 +393,7 @@ vec3 vein(vec3 base, vec3 surf, float mask, out float glint) {
   float spot = 1.0 - smoothstep(0.3 * r, r, length(fract(gq) - gc));
   float pulse = pow(max(sin(6.2831853 * (uGlint.x + hash12(gi + 9.1))), 0.0), uGlint.y);
   float visible = smoothstep(0.8, 1.6, r / max(fwidth(gq.x), 1e-4));
-  glint = step(hash12(gi + 5.3), uVein2.z) * spot * pulse * visible * uVein2.w * max(core, 0.3 * gate) * mask;
+  glint = step(hash12(gi + 5.3), uVein2.z) * spot * pulse * visible * uVein2.w * core * mask;
   return mix(base, mix(meanCol, sharpCol, sharp), mask);
 }
 void main() {
@@ -442,7 +442,6 @@ void main() {
     float top = smoothstep(0.55, 0.85, n.z);
     float strata = 0.5 + 0.5 * sin(surf.z * 26.0 + vnoise(vec2(surf.x * 1.7, surf.z * 6.0)) * 3.0);
     vec3 side = mix(cRock, cRockLight, 0.25 + 0.35 * strata);
-    side = mix(side, basalt(surf), smoothstep(uCliffSouth.x, uCliffSouth.y, n.y));
     float grain = fbm(surf.xy * 1.3);
     vec3 topc = mix(cRock, cRockLight, 0.35 + 0.65 * grain);
     topc = mix(topc, cRockDark, smoothstep(0.55, 0.8, fbm(surf.xy * 0.7 + 4.0)) * 0.18);
@@ -472,24 +471,37 @@ void main() {
     float n2 = fbm(p * uGround.x * 3.7 + 11.0);
     vec2 warp = (vec2(vnoise(p * 1.3), vnoise(p * 1.3 + 9.0)) - 0.5) * 2.0 * uGround.y;
     float soil = smoothstep(0.4, 0.6, terr(p + warp).r);
-    // Bare rock floor: the 2D rockFloor family (grey strata bands, weathered light patches, hairline cracks).
-    vec3 rockc = mix(cRockFloorDark, cRockFloor, smoothstep(0.3, 0.45, n1));
-    rockc = mix(rockc, cRockFloorLight, smoothstep(0.58, 0.72, n1));
-    rockc = mix(rockc, cRockFloorLight, smoothstep(0.62, 0.85, n2) * 0.5);
-    float cn = vnoise(p * 1.6 + 7.0);
-    float crack = 1.0 - smoothstep(0.0, fwidth(cn) * 1.2 + 0.004, abs(cn - 0.5));
-    rockc = mix(rockc, cRockFloorCrack, crack * smoothstep(0.72, 0.8, vnoise(p * 0.9 + 21.0)));
+    // Bare rock floor: the PR #41 barren red-brown dirt.
+    vec3 dirt = mix(cDirtDark, cDirt, smoothstep(0.25, 0.6, n1));
+    dirt = mix(dirt, cDirtLight, smoothstep(0.62, 0.85, n2) * 0.6);
     float n3 = fbm(p * 0.9 + 3.0);
+    dirt = mix(dirt, cDirtGrass, smoothstep(0.7, 0.9, n3) * 0.35);
+    // Grey rock dust seasoning: only within about two tiles of shader rock (the largest terrain G of the warped point
+    // and four taps 1.6 tiles away; no distance field), broken into noise blotches with a ragged outer edge. Skipped
+    // where the floor is all soil or no rock is near (no derivatives inside, so the branch is safe).
+    float dust = 0.0;
+    if (uGreyMix > 0.0 && soil < 1.0) {
+      vec2 q = p + warp * 2.0;
+      float near = max(terr(q).g, max(max(terr(q + vec2(1.6, 0.0)).g, terr(q - vec2(1.6, 0.0)).g),
+                                      max(terr(q + vec2(0.0, 1.6)).g, terr(q - vec2(0.0, 1.6)).g)));
+      if (near > 0.0) {
+        float blot = smoothstep(0.4, 0.62, fbm(p * 1.7 + 19.0));
+        dust = min(uGreyMix * 1.3 * smoothstep(0.1, 0.4, near * (0.1 + 1.1 * blot)), 1.0);
+        vec3 grey = mix(cDustDark, cDust, smoothstep(0.3, 0.45, n1));
+        grey = mix(grey, cDustLight, smoothstep(0.62, 0.85, n2) * 0.5);
+        dirt = mix(dirt, grey, dust);
+      }
+    }
     vec3 soilc = mix(cSoilDark, cSoil, smoothstep(0.25, 0.6, n1));
     soilc = mix(soilc, cSoilLight, smoothstep(0.6, 0.85, n2) * 0.5);
     soilc = mix(soilc, cSoilGrass, smoothstep(0.55, 0.75, n3) * 0.55);
-    col = mix(rockc, soilc, soil);
+    col = mix(dirt, soilc, soil);
     vec2 cp = p * 5.0;
     vec2 ci = floor(cp);
     if (hash12(ci) > uGround.z) {
       vec2 c = vec2(hash12(ci + 0.31), hash12(ci + 0.77)) * 0.6 + 0.2;
       float d = length(fract(cp) - c);
-      vec3 pebble = mix(cRockFloorPebble, cSoilPebble, soil);
+      vec3 pebble = mix(cPebble, cDustPebble, dust * (1.0 - soil));
       col = mix(col, pebble, (1.0 - smoothstep(0.12, 0.2, d)) * (1.0 - 0.5 * soil));
       col = mix(col, col * 1.18, (1.0 - smoothstep(0.0, 0.08, length(fract(cp) - c + vec2(0.04, 0.05)))) * 0.5);
     }
@@ -498,7 +510,7 @@ void main() {
     if (hash12(gi + 3.3) > uGround.w) {
       vec2 g = fract(gp) - vec2(hash12(gi + 1.1), hash12(gi + 2.2)) * 0.5 - 0.25;
       float blade = (1.0 - smoothstep(0.02, 0.05, abs(g.x + g.y * 0.3))) * (1.0 - smoothstep(0.0, 0.22, abs(g.y + 0.1)));
-      col = mix(col, cSoilGrass * 0.9, blade * (0.35 + 0.5 * soil) * soil);
+      col = mix(col, mix(cDirtGrass, cSoilGrass, soil) * 0.9, blade * (0.35 + 0.5 * soil) * (1.0 - dust));
     }
     ivec2 ti = ivec2(clamp(floor(p), vec2(0.0), uMapSize - 1.0));
     float fl = texelFetch(uTerrain, ti, 0).b;

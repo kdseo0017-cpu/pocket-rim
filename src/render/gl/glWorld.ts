@@ -282,9 +282,8 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       'uVein',
       'uVein2',
       'uGlint',
-      'uCliff',
-      'uCliff2',
-      'uCliffSouth',
+      'uStreak',
+      'uGreyMix',
       ...GROUND_COLOURS.map(([name]) => name),
     ]);
     const blur = compile(gl, owner, FULLSCREEN_VS, BLUR_FS, ['uSrc', 'uDir', 'uTargetSize']);
@@ -743,13 +742,11 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       gl.uniform4f(g.u['uGround2'] ?? null, gr.floorSeamTiles, gr.contactDarken, gr.shadowStrength, rock.lineDarken);
       gl.uniform1f(g.u['uSunShadow'] ?? null, amb.sunShadow);
       const v = config.vein;
-      gl.uniform4f(g.u['uVein'] ?? null, v.tileTint, v.streaksPerTile, v.streakWidth, v.warpTiles);
+      gl.uniform4f(g.u['uVein'] ?? null, v.blotchMix, v.streaksPerTile, v.streakWidth, v.warpTiles);
       gl.uniform4f(g.u['uVein2'] ?? null, v.oxide, v.glintCellsPerTile, v.glintShare, v.glintGain);
       gl.uniform2f(g.u['uGlint'] ?? null, list.glintPhase, v.glintSharpness);
-      const cl = config.cliff;
-      gl.uniform4f(g.u['uCliff'] ?? null, cl.columnTiles, cl.jointWidth, cl.jointDarken, cl.columnJitter);
-      gl.uniform4f(g.u['uCliff2'] ?? null, cl.wobbleTiles, cl.layersPerTile, cl.layerAmp, 0);
-      gl.uniform2f(g.u['uCliffSouth'] ?? null, cl.southLo, cl.southHi);
+      gl.uniform1f(g.u['uStreak'] ?? null, v.streakStrength);
+      gl.uniform1f(g.u['uGreyMix'] ?? null, gr.rockFloorGreyMix);
       for (const [name, token] of GROUND_COLOURS) {
         const c = hexToRgb(GL_PALETTE[token]);
         gl.uniform3f(g.u[name] ?? null, c[0], c[1], c[2]);

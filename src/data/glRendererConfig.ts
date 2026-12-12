@@ -9,8 +9,10 @@
  *     characters (B plan).
  * [T] Claude proposal (spike, director confirmation pending): every other number below.
  * W0 (graphics track, 2026-12-11 brief; Claude technical lead): `ambient` (day / night light + light-map day gains),
- * `vein` (steel vein readability), `cliff` (basalt columnar jointing), `fallbackTone` (temporary split toning of the
- * 2D-drawn fallback sprites) are [T] Claude proposals, tuned against captures, director confirmation pending.
+ * `vein` (steel vein readability), `fallbackTone` (temporary split toning of the 2D-drawn fallback sprites) are [T]
+ * Claude proposals tuned against captures. Director's PR #44 review (2026-12-12): the time-of-day light kept as is;
+ * the basalt cliff pattern and the floor cracks dropped; `ground.rockFloorGreyMix` (0 = PR #41 floor) and
+ * `vein.streakStrength` are the director's pick from tools/art/review/w0/w0-revise-options.webp.
  */
 
 import type { BuildingKindId, StructureKind } from '../sim/map/types';
@@ -80,6 +82,12 @@ export interface GlRendererConfig {
     readonly contactDarken: number;
     /** Sun-shadow strength on the ground (compose.shade_ground: 0.88). */
     readonly shadowStrength: number;
+    /**
+     * W0 (director's PR #44 review): the bare rock floor keeps the PR #41 red-brown "barren dirt" (bake dirt set); grey
+     * rock dust only seasons it within about two tiles of shader rock (rock hills, steel veins, bedrock — terrain data G),
+     * broken up by noise. 0 = exactly the PR #41 floor, 1 = the most grey (0..1).
+     */
+    readonly rockFloorGreyMix: number;
   };
   /** Bedrock / rock hill heightfield (oblique ray march in the ground shader). */
   readonly rock: {
@@ -98,18 +106,24 @@ export interface GlRendererConfig {
     readonly lineDarken: number;
   };
   /**
-   * W0 steel veins inside the rock heightfield (terrain data B = TERRAIN_VEIN, fetched per tile). Three scales so a vein
-   * tile reads at 10 / 32 / 64 CSS px per tile: a whole-tile tint (zoom 10, where the streaks are sub-pixel), ore
-   * streaks with a rust halo (zoom 32+), and sparse glints (deterministic: WorldDrawList.glintPhase, no randomness).
+   * W0 steel veins inside the rock heightfield (terrain data B = TERRAIN_VEIN, soft per-tile mask). Director's PR #44
+   * review, "grey blotches + iron streaks": the PR #41 blue-grey blotches lead at every zoom; a few short thin dark iron
+   * streaks with a faint rust halo sit on top from zoom ~32 (sub-pixel streaks fade to their mean colour, so a zoomed
+   * out vein is the blotches only), and rare glints (deterministic: WorldDrawList.glintPhase, no randomness).
    */
   readonly vein: {
-    /** Whole-tile mix toward GL_PALETTE.steelVein (0..1) on every rock surface of a vein tile. */
-    readonly tileTint: number;
-    /** Ore streaks: bands per tile, band width as a share of one band (0..1), domain warp (tiles). */
+    /** Blotch mix toward GL_PALETTE.steelVein at a blotch centre (0..1; PR #41 drew 0.65). */
+    readonly blotchMix: number;
+    /** Iron streak strength (0..1): 0 = blotches only, 1 = full dark iron cores and rust halos. */
+    readonly streakStrength: number;
+    /**
+     * Iron streaks: cells per tile (a cell centred on a blotch may hold one short segment), segment width as a share
+     * of a cell (0..1), domain warp (tiles).
+     */
     readonly streaksPerTile: number;
     readonly streakWidth: number;
     readonly warpTiles: number;
-    /** Rust halo (GL_PALETTE.veinOxide) mix at the streak edges (0..1). */
+    /** Rust halo (GL_PALETTE.veinOxide) mix at the streak edges (0..1, x streakStrength). */
     readonly oxide: number;
     /** Glints: cells per tile, share of cells that glint (0..1), period, peak additive gain, pulse sharpness exponent. */
     readonly glintCellsPerTile: number;
@@ -117,27 +131,6 @@ export interface GlRendererConfig {
     readonly glintPeriodMs: number;
     readonly glintGain: number;
     readonly glintSharpness: number;
-  };
-  /**
-   * W0 basalt columnar jointing on the camera-facing (south) cliff faces of the rock heightfield. The top-surface tone
-   * is unchanged; no texture file (procedural noise only).
-   */
-  readonly cliff: {
-    /** Column width (tiles). */
-    readonly columnTiles: number;
-    /** Joint line width as a share of one column (0..1) and its darkening (0..1). */
-    readonly jointWidth: number;
-    readonly jointDarken: number;
-    /** Per-column tone jitter (share of the rockDark .. rockLight span). */
-    readonly columnJitter: number;
-    /** Sideways wobble of the columns along the height (tiles), so the joints are not ruled lines. */
-    readonly wobbleTiles: number;
-    /** Weak layering across the columns: bands per tile of height, tone amplitude (0..1). */
-    readonly layersPerTile: number;
-    readonly layerAmp: number;
-    /** Column pattern share = smoothstep(southLo, southHi, south component of the surface normal). */
-    readonly southLo: number;
-    readonly southHi: number;
   };
   /**
    * W0 time-of-day light. Lit surfaces (ground, rock, decals, blood, depth sprites) = colour x (tint + light map x
@@ -249,6 +242,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     floorSeamTiles: 0.035,
     contactDarken: 0.38,
     shadowStrength: 0.88,
+    rockFloorGreyMix: 0,
   },
   rock: {
     bedrockHeightTiles: 1.0,
@@ -261,27 +255,17 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     lineDarken: 0.34,
   },
   vein: {
-    tileTint: 0.38,
-    streaksPerTile: 2.2,
-    streakWidth: 0.24,
-    warpTiles: 0.35,
-    oxide: 0.35,
+    blotchMix: 0.65,
+    streakStrength: 0.5,
+    streaksPerTile: 2,
+    streakWidth: 0.08,
+    warpTiles: 0.2,
+    oxide: 0.3,
     glintCellsPerTile: 3,
-    glintShare: 0.18,
+    glintShare: 0.06,
     glintPeriodMs: 2400,
     glintGain: 0.85,
     glintSharpness: 12,
-  },
-  cliff: {
-    columnTiles: 0.22,
-    jointWidth: 0.12,
-    jointDarken: 0.35,
-    columnJitter: 0.3,
-    wobbleTiles: 0.03,
-    layersPerTile: 3.5,
-    layerAmp: 0.08,
-    southLo: 0.15,
-    southHi: 0.55,
   },
   ambient: {
     keys: [

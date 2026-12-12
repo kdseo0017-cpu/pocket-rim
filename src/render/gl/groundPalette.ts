@@ -2,27 +2,30 @@
  * Ground shader colour uniforms -> GL palette tokens (glWorld.ts uploads each token as `uniform vec3 <name>` of
  * GROUND_FS). Its own module so the mapping is unit-tested headless (no GL).
  *
- * Contract (W0, PR #41 handover fix 4 — rockFloor floor colour unified): the bare rock floor material of GROUND_FS
- * (terrain data R = 0) is drawn ONLY from the rockFloor family — cRockFloor / cRockFloorDark / cRockFloorLight /
- * cRockFloorPebble / cRockFloorCrack -> GL_PALETTE.rockFloor* (the frozen 2D rockFloor tokens) — and no uniform maps to a
- * bake 'dirt*' token; steel veins use cVein / cVeinDark / cVeinHi / cVeinOxide -> steelVein / veinDark / veinHi /
- * veinOxide. Soil pebbles keep their PR #41 colour under a soil name (cSoilPebble -> soilPebble).
+ * Contract (W0, director's PR #44 review): the bare rock floor of GROUND_FS (terrain data R = 0) is the PR #41 barren
+ * dirt — cDirt / cDirtDark / cDirtLight / cPebble / cDirtGrass -> the bake dirt set, as PR #41 mapped it; the grey rock
+ * dust seasoning next to shader rock is cDust / cDustDark / cDustLight / cDustPebble -> GL_PALETTE.rockFloor* (the frozen
+ * 2D rockFloor family); steel veins use cVein / cVeinDark / cVeinHi / cVeinOxide -> steelVein (PR #41 blotch colour) /
+ * veinDark / veinHi / veinOxide (2D vein materials).
  */
 
 import type { GlPaletteToken } from '../visuals/palette';
 
 export const GROUND_COLOURS: ReadonlyArray<readonly [string, GlPaletteToken]> = [
   ['cVoid', 'void'],
-  ['cRockFloor', 'rockFloor'],
-  ['cRockFloorDark', 'rockFloorDark'],
-  ['cRockFloorLight', 'rockFloorLight'],
-  ['cRockFloorPebble', 'rockFloorPebble'],
-  ['cRockFloorCrack', 'rockFloorCrack'],
+  ['cDirt', 'dirt'],
+  ['cDirtDark', 'dirtDark'],
+  ['cDirtLight', 'dirtLight'],
+  ['cPebble', 'dirtPebble'],
+  ['cDirtGrass', 'dirtGrass'],
+  ['cDust', 'rockFloor'],
+  ['cDustDark', 'rockFloorDark'],
+  ['cDustLight', 'rockFloorLight'],
+  ['cDustPebble', 'rockFloorPebble'],
   ['cSoil', 'soil'],
   ['cSoilDark', 'soilDark'],
   ['cSoilLight', 'soilLight'],
   ['cSoilGrass', 'soilGrass'],
-  ['cSoilPebble', 'soilPebble'],
   ['cRock', 'rock'],
   ['cRockDark', 'rockDark'],
   ['cRockLight', 'rockLight'],

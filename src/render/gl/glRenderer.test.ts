@@ -7,8 +7,9 @@
  *   as sprites, tile depth order, units + HP bars, facility lights, tracer / muzzle / EMP / hit flash juice, bounds,
  *   determinism and no input mutation;
  * - W0: the frame's time-of-day light (ambient of the interpolated clock, building light / emissive gains, combat
- *   effects and HP bars untouched, the glint clock) and the ground palette (rockFloor unified with the 2D floor, steel
- *   veins from the 2D vein materials, every ground colour uniform declared by GROUND_FS).
+ *   effects and HP bars untouched, the glint clock) and the ground palette (director's PR #44 review: the rock floor
+ *   keeps the PR #41 dirt, the 2D grey rockFloor family is only the rock dust seasoning, the PR #41 vein blotch colour
+ *   with 2D iron streak materials, no basalt columns / floor cracks, every ground colour uniform declared by GROUND_FS).
  * Values come from GL_RENDERER_CONFIG / JUICE_CONFIG / the generated manifest; nothing is pinned twice.
  */
 
@@ -789,10 +790,11 @@ describe('GL draw list: time of day (W0)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// W0 (PR #41 handover fix 4): ground palette
+// W0 ground palette — director's PR #44 review (2026-12-12) changed the stage-1 "rockFloor unified with the 2D grey
+// floor" tests: rockFloor = the PR #41 barren red-brown dirt, grey only as rock dust next to rock, PR #41 vein blotches.
 // ---------------------------------------------------------------------------------------------------------------------
 
-describe('GL ground palette (W0: rockFloor unified with the 2D floor, steel veins from the 2D vein)', () => {
+describe('GL ground palette (W0, director review: PR #41 dirt floor + grey rock dust, vein blotches + iron streaks)', () => {
   /** '#RRGGBB' / 'rgba(r,g,b,a)' -> [r, g, b, a] (0..255, alpha 0..1). */
   const parse = (token: string): number[] => {
     const hex = /^#([0-9a-fA-F]{6})$/.exec(token);
@@ -817,25 +819,36 @@ describe('GL ground palette (W0: rockFloor unified with the 2D floor, steel vein
   };
   const uniforms = new Map(GROUND_COLOURS);
 
-  it('the GL rock floor set is the frozen 2D rockFloor family as the 2D renderer paints it', () => {
+  it('the bare rock floor is the PR #41 bake dirt set, mapped as PR #41 mapped it (director: barren, unfarmable land)', () => {
+    expect([GL_PALETTE.dirt, GL_PALETTE.dirtDark, GL_PALETTE.dirtLight]).toEqual(['#A8694B', '#8E553F', '#BD7C59']);
+    expect([GL_PALETTE.dirtPebble, GL_PALETTE.dirtGrass]).toEqual(['#6F4A3A', '#8F7F4E']);
+    expect(uniforms.get('cDirt')).toBe('dirt');
+    expect(uniforms.get('cDirtDark')).toBe('dirtDark');
+    expect(uniforms.get('cDirtLight')).toBe('dirtLight');
+    expect(uniforms.get('cPebble')).toBe('dirtPebble');
+    expect(uniforms.get('cDirtGrass')).toBe('dirtGrass');
+  });
+
+  it('the grey rock dust seasoning is the frozen 2D rockFloor family as the 2D renderer paints it (no crack token)', () => {
     expect(GL_PALETTE.rockFloor).toBe(PALETTE.rockFloor);
     expectHex(GL_PALETTE.rockFloorDark, over(PALETTE.rockStrataDark, PALETTE.rockFloor));
     expectHex(GL_PALETTE.rockFloorLight, over(PALETTE.rockStrataLight, PALETTE.rockFloor));
     expectHex(GL_PALETTE.rockFloorPebble, over(PALETTE.rockScree, PALETTE.rockFloor));
-    expectHex(GL_PALETTE.rockFloorCrack, over(PALETTE.rockCrack, PALETTE.rockFloor));
+    expect(uniforms.get('cDust')).toBe('rockFloor');
+    expect(uniforms.get('cDustDark')).toBe('rockFloorDark');
+    expect(uniforms.get('cDustLight')).toBe('rockFloorLight');
+    expect(uniforms.get('cDustPebble')).toBe('rockFloorPebble');
+    expect(Object.keys(GL_PALETTE)).not.toContain('rockFloorCrack');
   });
 
-  it('the ground shader paints the bare rock floor only from that set (no bake dirt token left)', () => {
-    expect(uniforms.get('cRockFloor')).toBe('rockFloor');
-    expect(uniforms.get('cRockFloorDark')).toBe('rockFloorDark');
-    expect(uniforms.get('cRockFloorLight')).toBe('rockFloorLight');
-    expect(uniforms.get('cRockFloorPebble')).toBe('rockFloorPebble');
-    expect(uniforms.get('cRockFloorCrack')).toBe('rockFloorCrack');
-    expect(GROUND_COLOURS.filter(([, token]) => token.startsWith('dirt'))).toEqual([]);
+  it('regression (director review): no basalt columns, no floor cracks; the grey dust and the streaks have uniforms', () => {
+    expect(GROUND_FS).not.toMatch(/basalt|uCliff|crack/i);
+    expect(GROUND_FS).toMatch(/uniform float uGreyMix;/);
+    expect(GROUND_FS).toMatch(/uniform float uStreak;/);
   });
 
-  it('steel veins reuse the 2D vein materials and the strategic-zoom vein colour', () => {
-    expect(GL_PALETTE.steelVein).toBe(PALETTE.steelVeinSimple);
+  it('steel veins keep the PR #41 blotch colour and take the streak / glint / rust colours from the 2D vein', () => {
+    expect(GL_PALETTE.steelVein).toBe('#7F8C96');
     expect(GL_PALETTE.veinDark).toBe(PALETTE.ironCrystal);
     expect(GL_PALETTE.veinHi).toBe(PALETTE.ironCrystalHi);
     expectHex(GL_PALETTE.veinOxide, parse(PALETTE.ironOxide).slice(0, 3));
@@ -852,6 +865,5 @@ describe('GL ground palette (W0: rockFloor unified with the 2D floor, steel vein
       expect(GL_PALETTE[token], name).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(GROUND_FS.split(`uniform vec3 ${name};`).length - 1, name).toBe(1);
     }
-    expect(GROUND_FS).not.toMatch(/\bcDirt/);
   });
 });

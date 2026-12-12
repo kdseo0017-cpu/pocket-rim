@@ -1,6 +1,7 @@
 /**
  * W0 (graphics track) day / night light of the `?renderer=gl` world — pure functions of lighting.ts:
- * - config sanity of the new GL_RENDERER_CONFIG blocks (ambient keys, vein, cliff, fallback tone);
+ * - config sanity of the new GL_RENDERER_CONFIG blocks (ambient keys, vein, fallback tone) and the one place that pins
+ *   the director's picks of the PR #44 review (ground.rockFloorGreyMix, vein.streakStrength; no basalt cliff block);
  * - ambientAt: keys hit exactly, neutral noon / dark blue midnight / warm twilights at the sim's daylight window
  *   (PWR-13 sunrise / sunset, the window RES-22 reuses), the mobile readability floor, continuity over the whole day
  *   and across midnight, hour wrapping, the light-map day gains;
@@ -67,25 +68,25 @@ describe('W0 lighting: config', () => {
     }
   });
 
-  it('vein / cliff / fallback tone: shares in [0, 1], positive sizes and period, an ordered south-facing band', () => {
+  it('vein / rock dust / fallback tone: shares in [0, 1], positive sizes and period', () => {
     const v = G.vein;
-    for (const share of [v.tileTint, v.streakWidth, v.oxide, v.glintShare]) {
+    for (const share of [v.blotchMix, v.streakStrength, v.streakWidth, v.oxide, v.glintShare, G.ground.rockFloorGreyMix]) {
       expect(share).toBeGreaterThanOrEqual(0);
       expect(share).toBeLessThanOrEqual(1);
     }
     for (const size of [v.streaksPerTile, v.glintCellsPerTile, v.glintPeriodMs, v.glintSharpness]) expect(size).toBeGreaterThan(0);
-    const c = G.cliff;
-    for (const share of [c.jointWidth, c.jointDarken, c.columnJitter, c.layerAmp]) {
-      expect(share).toBeGreaterThanOrEqual(0);
-      expect(share).toBeLessThanOrEqual(1);
-    }
-    expect(c.columnTiles).toBeGreaterThan(0);
-    expect(c.layersPerTile).toBeGreaterThan(0);
-    expect(c.southLo).toBeLessThan(c.southHi);
     const t = G.fallbackTone;
     expect(t.strength).toBeGreaterThanOrEqual(0);
     expect(t.strength).toBeLessThanOrEqual(1);
     expect(t.width).toBeGreaterThan(0);
+  });
+});
+
+describe('W0 director picks (PR #44 review, tools/art/review/w0/w0-revise-options.webp)', () => {
+  it('pinned here only: rock floor grey dust (1) = 0 (PR #41 floor), vein iron streaks (A) = 0.5; no basalt cliff', () => {
+    expect(G.ground.rockFloorGreyMix).toBe(0);
+    expect(G.vein.streakStrength).toBe(0.5);
+    expect(Object.keys(G)).not.toContain('cliff');
   });
 });
 

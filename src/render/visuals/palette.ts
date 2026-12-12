@@ -626,28 +626,31 @@ function opaqueOf(token: string): string {
  * the shader-drawn ground meets the baked sprites; effect tokens reuse the PALETTE combat colours.
  * [T] Claude proposal (spike): the olive soil set, the light tones, the bake ground-shadow tint (compose.shade_ground
  * (0.56, 0.47, 0.53)) and the void colour outside the map.
- * W0 (PR #41 handover fix 4, rockFloor floor colour unified): the bare rock floor (terrain 'rockFloor') no longer uses
- * the bake 'dirt' red-brown (its dirt* tokens are gone); its set is the frozen 2D rockFloor family as the 2D renderer
- * paints it (base + the strata / scree / crack overlays composited over it), so 2D, GL and the strategic zoom show one
- * floor colour. Soil pebbles keep the PR #41 pebble colour as `soilPebble`.
- * W0 steel veins reuse the 2D vein materials (iron crystal, its highlight, oxide) and the strategic-zoom vein colour.
+ * W0, director's PR #44 review (2026-12-12): the bare rock floor (terrain 'rockFloor' = barren, unfarmable land) keeps
+ * the PR #41 bake 'dirt' red-brown set; the frozen 2D rockFloor grey family (base + the strata / scree overlays
+ * composited over it, as the 2D renderer paints them) is only the grey rock-dust seasoning next to shader rock
+ * (GlRendererConfig.ground.rockFloorGreyMix). Steel veins keep the PR #41 blue-grey blotch colour and take their iron
+ * streak / glint / rust colours from the 2D vein materials (iron crystal, its highlight, oxide).
  */
 export const GL_PALETTE = {
   void: '#1B1614',
+  dirt: '#A8694B',
+  dirtDark: '#8E553F',
+  dirtLight: '#BD7C59',
+  dirtPebble: '#6F4A3A',
+  dirtGrass: '#8F7F4E',
   rockFloor: PALETTE.rockFloor,
   rockFloorDark: paintedOver(PALETTE.rockStrataDark, PALETTE.rockFloor),
   rockFloorLight: paintedOver(PALETTE.rockStrataLight, PALETTE.rockFloor),
   rockFloorPebble: paintedOver(PALETTE.rockScree, PALETTE.rockFloor),
-  rockFloorCrack: paintedOver(PALETTE.rockCrack, PALETTE.rockFloor),
   soil: '#7D6A45',
   soilDark: '#665634',
   soilLight: '#8F7D52',
   soilGrass: '#7F8A48',
-  soilPebble: '#6F4A3A',
   rock: '#5B4C46',
   rockDark: '#3C3330',
   rockLight: '#7A675D',
-  steelVein: PALETTE.steelVeinSimple,
+  steelVein: '#7F8C96',
   veinDark: PALETTE.ironCrystal,
   veinHi: PALETTE.ironCrystalHi,
   veinOxide: opaqueOf(PALETTE.ironOxide),

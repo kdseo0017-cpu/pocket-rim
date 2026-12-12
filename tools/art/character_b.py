@@ -1,5 +1,5 @@
 """
-Path B one-day EXPERIMENT ([실험, 머지 안 함]): Tripo image-to-3D otters photographed in OUR photo studio.
+Path B one-day EXPERIMENT (길 B (실험 단계)): Tripo image-to-3D otters photographed in OUR photo studio.
 
 Questions: (1) shot at game size with the studio camera / sun / resolution, do the face and the cuteness survive?
 (2) does light react like real light? Nothing here touches the game (src/, public/, pack.py, manifest60.ts, atlas);
@@ -62,6 +62,7 @@ BANK = os.path.join(OUT, 'bank')
 REVIEW = os.path.join(HERE, 'review', 'character-b')
 
 MODELS = {
+    # 무료 플랜·비상업 실험 전용(게임 아틀라스 투입 금지): Tripo free plan output (public, non-commercial) — comparison only
     'single': {'glb': 'otter_tripo_h35_single_n5.glb', 'name': 'otterTripoSingle', 'label': '사진 1장 모형'},
     'multi': {'glb': 'otter_tripo_h35_multiview.glb', 'name': 'otterTripoMulti', 'label': '사진 4장 모형'},
 }
@@ -119,9 +120,10 @@ def mesh_points(objs) -> np.ndarray:
 
 def otter_a_height() -> float:
     from studio.assets import critter
-    st = Studio(tempfile.mkdtemp(prefix='chb_h_'), config.UNIT_PORTRAIT_ELEVATION_DEG)
-    critter.build(st, critter.OTTER_A, 'idle', 0, 1, config.UNIT_PORTRAIT_ELEVATION_DEG)
-    return float(mesh_points(st.collection.objects)[:, 2].max())
+    with tempfile.TemporaryDirectory(prefix='chb_h_') as tmp:  # removed on exit (no /tmp build-up across runs)
+        st = Studio(tmp, config.UNIT_PORTRAIT_ELEVATION_DEG)
+        critter.build(st, critter.OTTER_A, 'idle', 0, 1, config.UNIT_PORTRAIT_ELEVATION_DEG)
+        return float(mesh_points(st.collection.objects)[:, 2].max())
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -307,8 +309,8 @@ def noon_lights(dev: dict) -> list[dict]:
 
 
 def write_sprite(bank_meta: dict, sid: str, rgba: np.ndarray, frame, shadow: np.ndarray, sframe,
-                 extra: dict | None = None) -> None:
-    base = os.path.join(BANK, 'sprites', sid)
+                 extra: dict | None = None, bank_dir: str | None = None) -> None:
+    base = os.path.join(bank_dir or BANK, 'sprites', sid)  # bank_dir: another tool's bank (character_b2)
     os.makedirs(os.path.dirname(base), exist_ok=True)
     Image.fromarray(_to_u8(rgba), 'RGBA').save(base + '.color.png', optimize=True)
     sh = np.zeros(shadow.shape[:2] + (3,), dtype=np.float32)
@@ -491,6 +493,12 @@ LIGHT_WINDOW = (-1.05, 1.2, 1.75, 1.75)
 LIGHT_INSET_ZOOM = 32
 
 
+def scene_figure(scene: dict) -> dict | None:
+    """FIGURE_DEVELOP with the scene's own overrides (scene['figure'], 길 B 2차 night fixes) or None = unchanged."""
+    over = scene.get('figure')
+    return {**config.FIGURE_DEVELOP, **over} if over else None
+
+
 def shoot_scene(st: Studio, models: Models, key: str, scene: dict) -> dict:
     """One light scene: every light alone -> unit passes + ground light; returns both resolutions' sprites/terms."""
     cam = config.UNIT_PORTRAIT_ELEVATION_DEG
@@ -526,7 +534,7 @@ def shoot_scene(st: Studio, models: Models, key: str, scene: dict) -> dict:
                            'measured': float(e[py - 4:py + 5, px - 4:px + 5].mean())})
     set_light(st, None)
     kw = dict(ambient=scene['ambient'], rim_colour=scene['rim'], catch_colour=scene['catch'],
-              rough_median=models.median[key])
+              rough_median=models.median[key], fig=scene_figure(scene), fill=scene.get('fill'))
     ax, ay = frame.anchor_px
     return {
         'dev': {'rgba': develop_figure(base, lights, downsample=False, **kw)['rgba'], 'anchor': (ax * k, ay * k),
@@ -634,8 +642,12 @@ def turntable(blends: dict[str, str]) -> dict[str, list[np.ndarray]]:
     sc.camera = cam
     sc.render.resolution_x = TURN_PX
     sc.render.resolution_y = TURN_PX
+    with tempfile.TemporaryDirectory(prefix='chb_turn_') as tmp:  # removed on exit
+        return _turntable_shots(blends, sc, cam, tmp)
+
+
+def _turntable_shots(blends: dict[str, str], sc, cam, tmp: str) -> dict[str, list[np.ndarray]]:
     out: dict[str, list[np.ndarray]] = {}
-    tmp = tempfile.mkdtemp(prefix='chb_turn_')
     objs = {}
     for key, path in blends.items():
         with bpy.data.libraries.load(path, link=False) as (src, dst):
@@ -929,7 +941,15 @@ def main(argv: list[str]) -> int:
         blends[key] = rep['path']
         log('ingested', key, rep['facesIn'], '->', rep['facesOut'], 'bbox foot offset', rep['bboxFootOffsetTiles'])
 
-    st = Studio(tempfile.mkdtemp(prefix='chb_'), float(config.ANGLES[0]))
+    tmp_dir = tempfile.TemporaryDirectory(prefix='chb_')  # removed in the finally below (no /tmp build-up)
+    try:
+        return _shoot_all(a, t0, report, blends, tmp_dir.name)
+    finally:
+        tmp_dir.cleanup()
+
+
+def _shoot_all(a, t0: float, report: dict, blends: dict[str, str], tmp: str) -> int:
+    st = Studio(tmp, float(config.ANGLES[0]))
     enable_gloss_pass(st)
     meta: dict = {}
     for side in ('r', 'l'):

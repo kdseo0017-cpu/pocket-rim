@@ -1,5 +1,5 @@
 """
-"Figure" develop (develop ⓑ) — Path B EXPERIMENT ([실험, 머지 안 함]): render passes of a TEXTURED 3D unit -> a glossy
+"Figure" develop (develop ⓑ) — Path B EXPERIMENT (길 B (실험 단계)): render passes of a TEXTURED 3D unit -> a glossy
 vinyl-figure sprite. Pure numpy + scipy (no bpy), like develop.py, whose helpers it reuses.
 
 What it adds on top of the studio's toon light (develop.toon_light, kept: two soft cel steps, cool shadow / warm light):
@@ -117,6 +117,25 @@ def catch_light(nrm: np.ndarray, rel_rough: np.ndarray, albedo: np.ndarray, vali
     return smoothstep(fig['catchLo'], fig['catchHi'], facing) * eye_texels(rel_rough, albedo, fig) * valid
 
 
+def fill_dir(cam_elevation_deg: float, up_deg: float, right_deg: float) -> np.ndarray:
+    """Direction of a scene's readability fill: the camera direction turned up / to the right (degrees)."""
+    e = math.radians(cam_elevation_deg + up_deg)
+    a = math.radians(right_deg)
+    v = np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)], dtype=np.float32)
+    return v / np.linalg.norm(v)
+
+
+def fill_term(nrm: np.ndarray, cam_elevation_deg: float, fill: dict) -> np.ndarray:
+    """
+    Readability fill (0..1) — 길 B 2차: a soft light from the camera side that only units get (the ground keeps the
+    scene's own light). Night scenes put the lamp or the back lights where a 3/4-turned face looks away from them; the
+    fill keeps eyes / nose / mouth readable at game size, as a figure photographer's front fill would.
+    smoothstep(lo, hi) of n . fill_dir; no shadow (a broad bounce light).
+    """
+    d = fill_dir(cam_elevation_deg, fill['upDeg'], fill['rightDeg'])
+    return smoothstep(fill['lo'], fill['hi'], np.sum(nrm * d, axis=-1))
+
+
 def rim_term(nrm: np.ndarray, view: np.ndarray, fig: dict) -> np.ndarray:
     facing = np.clip(np.sum(nrm * view, axis=-1), 0.0, 1.0)
     return smoothstep(fig['rimLo'], fig['rimHi'], 1.0 - facing) * smoothstep(-0.35, 0.0, nrm[..., 2])
@@ -124,11 +143,13 @@ def rim_term(nrm: np.ndarray, view: np.ndarray, fig: dict) -> np.ndarray:
 
 def develop_figure(passes: dict[str, np.ndarray], lights: list[dict], *, ambient, rim_colour, rough_median: float,
                    catch_colour=(1.0, 1.0, 1.0), cam_elevation_deg: float = config.UNIT_PORTRAIT_ELEVATION_DEG,
-                   fig: dict | None = None, downsample: bool = True) -> dict[str, np.ndarray]:
+                   fig: dict | None = None, downsample: bool = True, fill: dict | None = None) -> dict[str, np.ndarray]:
     """
     passes (develop res, premultiplied by coverage): Alpha, DiffCol, AO, Normal, Depth, mask (= rm texel RGB).
     lights: [{'diff': DiffDir pass, 'gloss': GlossDir pass, 'norm': term normaliser, 'colour': RGB, 'spec': RGB}],
     each photographed alone. Returns master-res {'rgba': straight float (H, W, 4), 'debug': {...}} (inputs untouched).
+    fill: the scene's readability fill ({'colour', 'upDeg', 'rightDeg', 'lo', 'hi'}, see fill_term) or None (noon:
+    none — the code path is skipped, so scenes without a fill develop exactly as before).
     """
     f = fig or config.FIGURE_DEVELOP
     k = config.DEV_SCALE
@@ -164,6 +185,10 @@ def develop_figure(passes: dict[str, np.ndarray], lights: list[dict], *, ambient
     spec += np.asarray(catch_colour, dtype=np.float32) * (catch * f['catchStrength'])[..., None]
     hl_max = np.maximum(hl_max, catch)
     light = figure_light(terms, ambient, ao, f)
+    if fill is not None:
+        ao_f = 1.0 - f['aoStrength'] * (1.0 - np.clip(ao, 0.0, 1.0))
+        light = light + np.asarray(fill['colour'], dtype=np.float32) * (
+            fill_term(nrm, cam_elevation_deg, fill) * valid * ao_f)[..., None]
     rim = rim_term(nrm, view_vector(cam_elevation_deg), f) * valid
     col = alb * light + spec + np.asarray(rim_colour, dtype=np.float32) * (rim * f['rimStrength'])[..., None]
 

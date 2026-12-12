@@ -493,6 +493,12 @@ LIGHT_WINDOW = (-1.05, 1.2, 1.75, 1.75)
 LIGHT_INSET_ZOOM = 32
 
 
+def scene_figure(scene: dict) -> dict | None:
+    """FIGURE_DEVELOP with the scene's own overrides (scene['figure'], 길 B 2차 night fixes) or None = unchanged."""
+    over = scene.get('figure')
+    return {**config.FIGURE_DEVELOP, **over} if over else None
+
+
 def shoot_scene(st: Studio, models: Models, key: str, scene: dict) -> dict:
     """One light scene: every light alone -> unit passes + ground light; returns both resolutions' sprites/terms."""
     cam = config.UNIT_PORTRAIT_ELEVATION_DEG
@@ -528,7 +534,7 @@ def shoot_scene(st: Studio, models: Models, key: str, scene: dict) -> dict:
                            'measured': float(e[py - 4:py + 5, px - 4:px + 5].mean())})
     set_light(st, None)
     kw = dict(ambient=scene['ambient'], rim_colour=scene['rim'], catch_colour=scene['catch'],
-              rough_median=models.median[key])
+              rough_median=models.median[key], fig=scene_figure(scene), fill=scene.get('fill'))
     ax, ay = frame.anchor_px
     return {
         'dev': {'rgba': develop_figure(base, lights, downsample=False, **kw)['rgba'], 'anchor': (ax * k, ay * k),

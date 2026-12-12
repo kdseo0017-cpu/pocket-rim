@@ -156,8 +156,13 @@ LIGHT_SCENES = {
         ],
     },
     'nightLamp': {
-        'ambient': (0.13, 0.17, 0.32), 'groundAmbient': (0.10, 0.14, 0.27), 'rim': (0.30, 0.42, 0.72),
+        # 길 B 2차 밤 보정: ambient 0.13/0.17/0.32 -> 약간 올림 + 'fill'(유닛만 받는 카메라 쪽 약한 채움빛, 땅은 그대로)
+        'ambient': (0.14, 0.18, 0.33), 'groundAmbient': (0.10, 0.14, 0.27), 'rim': (0.30, 0.42, 0.72),
         'catch': (1.0, 0.82, 0.60),
+        'fill': {'colour': (0.48, 0.37, 0.28),  # 채움빛 색: 전등과 같은 따뜻한 색, 세기는 전등의 절반 이하
+                 'upDeg': -8.0,      # 카메라 방향에서 살짝 아래로(헬멧 윗면보다 얼굴 앞면에 닿게)
+                 'rightDeg': -25.0,  # 카메라 방향에서 왼쪽(전등 쪽)으로 돌림
+                 'lo': 0.25, 'hi': 0.85},  # 채움빛을 향한 면만(smoothstep): 얼굴 정면은 밝게, 옆면은 그대로 어둡게
         'lights': [
             {'kind': 'sun', 'azimuth': 22.0, 'elevation': 56.0, 'colour': (0.08, 0.10, 0.19),
              'spec': (0.30, 0.38, 0.60), 'ground': (0.06, 0.08, 0.14)},
@@ -166,13 +171,100 @@ LIGHT_SCENES = {
         ],
     },
     'rimOnly': {  # two cool back lights, behind-left and behind-right: the silhouette's both sides catch them
-        'ambient': (0.11, 0.11, 0.16), 'groundAmbient': (0.04, 0.04, 0.06), 'rim': (0.95, 1.35, 2.1),
+        # 길 B 2차 밤 보정(E7에 가깝게): 뒤쪽 빛을 낮추고(18 -> 8도) 약하게, 테두리 빛(rim)을 강하게,
+        # 앞면은 차가운 약한 채움빛으로 얼굴만 읽히게. 1차 값은 character_b2.LIGHT_SCENES_V1에 보관
+        'ambient': (0.11, 0.12, 0.17), 'groundAmbient': (0.04, 0.04, 0.06), 'rim': (0.95, 1.35, 2.1),
         'catch': (0.60, 0.80, 1.0),
         'lights': [
-            {'kind': 'sun', 'azimuth': 140.0, 'elevation': 18.0, 'colour': (0.70, 0.88, 1.20),
-             'spec': (0.75, 0.88, 1.0), 'ground': (0.05, 0.06, 0.09)},
-            {'kind': 'sun', 'azimuth': 40.0, 'elevation': 18.0, 'colour': (0.70, 0.88, 1.20),
-             'spec': (0.75, 0.88, 1.0), 'ground': (0.05, 0.06, 0.09)},
+            {'kind': 'sun', 'azimuth': 140.0, 'elevation': 8.0, 'colour': (0.22, 0.28, 0.40),
+             'spec': (0.30, 0.36, 0.46), 'ground': (0.05, 0.06, 0.09)},
+            {'kind': 'sun', 'azimuth': 40.0, 'elevation': 8.0, 'colour': (0.22, 0.28, 0.40),
+             'spec': (0.30, 0.36, 0.46), 'ground': (0.05, 0.06, 0.09)},
         ],
+        'figure': {'rimStrength': 1.0,  # 테두리 빛 세기(기본 0.30): 몸 가장자리가 E7처럼 빛나게
+                   'rimLo': 0.70},      # 테두리 빛 시작(기본 0.62): 올려서 가장자리 얇은 띠에만
+        'fill': {'colour': (0.17, 0.19, 0.26),  # 차가운 약한 채움빛: 얼굴 정면이 어둠 속에서 겨우 읽히는 정도
+                 'upDeg': -5.0, 'rightDeg': 0.0, 'lo': 0.2, 'hi': 0.85},
     },
 }
+
+
+# --- 길 B 2차 실험 (실험 단계): rigged A-pose otter (character_b2.py) --------------------------------------------
+# Model units below = the Tripo export's own scale (height 1.0) unless a value says tiles.
+
+#: Penguin waddle (뒤뚱 걸음) on the Tripo / Mixamo skeleton: procedural keyframes (studio/motion.waddle_pose).
+#: One cycle = left step + right step; the game plays 4 frames of it (walkFrameMs 110).
+WADDLE = {
+    'swayDeg': 8.0,          # 좌우 기울기(뒤뚱): 디딘 발 쪽으로 엉덩이(Hips)째 몸이 옆으로 기우는 최대 각도
+    'bobHeight': 0.014,      # 위아래 튐(통통): 걸음마다 몸이 땅에서 살짝 뜨는 높이(키 1.0 기준, 한 주기에 두 번)
+    'strideDeg': 13.0,       # 보폭(종종): 허벅지(UpLeg)가 앞뒤로 흔들리는 최대 각도 — 작게 해서 짧은 종종걸음
+    'kneeLiftDeg': 12.0,     # 발 들기: 앞으로 나가는 다리의 무릎(Leg)을 굽히는 최대 각도(발이 땅에 끌리지 않게)
+    'armRestOpenDeg': 4.0,   # 팔 기본 벌림: 걷는 내내 위팔(Arm)을 옆으로 살짝 벌려 두는 각도(옆구리와 닿지 않게)
+    'armFlapDeg': 10.0,      # 팔 파닥임: 위팔이 옆으로 더 벌어졌다 오므리는 각도(디딜 때마다, 한 주기에 두 번)
+    'armSwingDeg': 7.0,      # 팔 앞뒤 흔들기: 다리와 반대로 위팔이 앞뒤로 흔들리는 최대 각도
+    'tailWagDeg': 12.0,      # 꼬리 살랑: 꼬리가 좌우로 휘는 최대 각도(몸이 기우는 반대쪽으로)
+    'tailBoneShare': (0.5, 0.8, 1.0),  # 꼬리 뼈 3개에 나눠 줄 휨 비율(뿌리→끝으로 갈수록 크게 = 채찍처럼)
+    'tailLagFrac': 0.08,     # 꼬리가 몸보다 늦게 따라오는 정도(주기의 8%)
+    'tailLiftDeg': 3.0,      # 꼬리를 늘 살짝 들어 두는 각도(몸이 기울 때 꼬리 끝이 땅을 파고들지 않게)
+    'headCounterFrac': 0.6,  # 머리 반대 기울임: 몸 기울기의 60%만큼 머리를 반대로 기울여 시선을 수평으로
+    'spineCounterFrac': 0.25,  # 가슴(Spine1) 반대 기울임: 몸 기울기의 25%(허리가 살짝 받쳐 주는 느낌)
+    'shoulderDeg': 0.0,      # 어깨(Shoulder) 뼈: 고정. Tripo walk에서 어깨가 튀어나와 보인 원인이라 움직이지 않는다
+}
+
+#: Tail bones added to the Tripo skeleton (it has none). Measured on otter_tripo_h35_apose (2026-12-12): the body's
+#: back wall ends at y ~ 0.09, the tail runs to y ~ 0.39, z 0.05~0.24.
+TAIL_RIG = {
+    'bones': 3,
+    'startY': 0.09,          # where the tail leaves the body (model units, +y = behind)
+    'rootInset': 0.04,       # the first bone starts this far inside the body (bends from the root, not the skin)
+    'tipInset': 0.03,        # the last bone ends this far inside the tail tip (a bone poking out breaks auto weights)
+    'maxZ': 0.30,            # tail vertices lie below this height
+    'blend': 0.05,           # tail weights fade in over [startY - blend, startY + blend / 2] (no crease at the root)
+    'sliceStep': 0.02,       # centre-line slices along y
+    'proxyVoxel': 0.012,     # automatic (bone-heat) weights run on a watertight voxel copy of this cell size
+                             # (measured: the raw Tripo mesh and a 0.006 copy make the heat solver fail)
+}
+
+#: Still poses on the same skeleton (angles about armature axes, see studio/motion.py conventions).
+POSES_B2 = {
+    'idle': {
+        'armDownDeg': 22.0,  # 팔 내리기: A-포즈에서 위팔을 몸 쪽으로 내리는 각도(옆구리에 붙지 않을 만큼)
+        'armForwardDeg': 6.0,  # 팔을 살짝 앞으로
+        'elbowDeg': 10.0,    # 팔꿈치 살짝 굽힘
+    },
+    'aim': {
+        'armForwardDeg': 75.0,   # 총 든 오른팔 앞으로 들기: 위팔을 앞으로 올리는 각도(어깨 뼈는 고정)
+        'leftForwardDeg': 50.0,  # 왼팔 앞으로 들기: 팔이 짧아 총에 닿지 않으므로 총 쪽으로 낮게 뻗기만
+        'armInDeg': 22.0,        # 팔 모으기: 앞으로 든 팔을 몸 가운데 쪽으로 모으는 각도
+        'elbowDeg': 18.0,        # 팔꿈치 굽힘
+        'spineTwistDeg': 8.0,    # 상체 비틀기: 왼어깨가 살짝 앞으로(머리는 반대로 돌려 얼굴은 정면 유지)
+        'gripOffset': (0.0, -0.01, -0.035),  # 총 뒤 손잡이 = 오른손 손목에서 이만큼(타일, 모형 공간)
+        'gunYawDeg': 10.0,       # 총구 방향: 모형 정면에서 바라보는 쪽 바깥으로 튼 각도(오른쪽 보기 = +x)
+        'recoilLeanDeg': -4.0,   # 반동 장면: 몸이 뒤로 젖는 각도
+        'recoilClimbDeg': 6.0,   # 반동 장면: 팔(=총구)이 위로 튀는 각도
+    },
+}
+
+#: Parts of otter_tripo_h35_apose_parts.glb (tripo_part_<n>) grouped into the labels a colour variant can recolour.
+PART_GROUPS = {
+    'helmet': (1, 11),            # brim, dome
+    'goggles': (4, 8, 15),        # goggles + strap, lens, bridge
+    'strap': (10, 16, 17),        # chin straps
+    'face': (2,),                 # face mask (the helmet hides no head behind it)
+    'ears': (13, 14),
+    'headBand': (12,),            # band round the back of the head
+    'scarf': (3,),
+    'shell': (9,),
+    'arms': (5, 6),
+    'vest': (7,),                 # right half of the vest (the left half is fused into the body piece)
+    'body': (0,),                 # lower body, legs, tail
+}
+#: Colour variants (luminance-keeping recolour of the texture inside a label: target = the region's new mean colour).
+COLOR_VARIANTS = {
+    'scarf': (('green', '초록 (원래색 계열)', (0.33, 0.47, 0.22)), ('blue', '파랑', (0.22, 0.42, 0.78)),
+              ('yellow', '노랑', (0.92, 0.72, 0.18))),
+    'helmet': (('olive', '올리브 (원래색 계열)', (0.40, 0.44, 0.22)), ('sand', '모래색', (0.78, 0.66, 0.44)),
+               ('slate', '남회색', (0.30, 0.36, 0.46))),
+}
+#: Label smoothing passes (majority filter over neighbouring faces) and the part-distance report threshold.
+PART_SMOOTH_ITER = 2

@@ -15,28 +15,23 @@ export function getWorkSpeed(skillLevel: number, capacities: Capacities, config:
   return Math.max(config.minWorkSpeed, base * capacities.manipulation * capacities.consciousness);
 }
 
-/**
- * WLD-30 (PR-GAIT) base tiles per tick of a gait (contract: baseTilesPerTick × gaitMultiplier[gait]).
- * 1B MINIMAL COMPILE STUB (behaviour unchanged): ignores the gait — stage 2 applies the multiplier.
- */
-export function getGaitTilesPerTick(_gait: GaitMode, config: MovementConfig): number {
-  return config.baseTilesPerTick;
+/** WLD-30 (PR-GAIT): tiles per tick of a gait = baseTilesPerTick × gaitMultiplier[gait]. */
+export function getGaitTilesPerTick(gait: GaitMode, config: MovementConfig): number {
+  return config.baseTilesPerTick * config.gaitMultiplier[gait];
 }
 
 /**
- * WLD-30: base speed x (1 - pain penalty) x moving capacity x tile speed.
+ * WLD-30 (PR-GAIT): gait tiles/tick x (1 - pain penalty) x moving capacity x tile speed.
  * No percentage modifiers are applied here (consumers apply them, ARCH-11).
- * PR-GAIT contract: base × gaitMultiplier[gait] × … — 1B MINIMAL COMPILE STUB (behaviour unchanged): the new `gait`
- * argument is accepted and ignored until stage 2.
  */
 export function getMoveSpeed(
   painPenalty: PainPenalty,
   capacities: Capacities,
   tileSpeed: number,
-  _gait: GaitMode,
+  gait: GaitMode,
   config: MovementConfig,
 ): number {
-  return config.baseTilesPerTick * (1 - painPenalty.moveSpeed) * capacities.moving * tileSpeed;
+  return getGaitTilesPerTick(gait, config) * (1 - painPenalty.moveSpeed) * capacities.moving * tileSpeed;
 }
 
 /** ARCH-11: apply a derived % modifier (e.g. NDS-42 malnutrition) to a speed value. */

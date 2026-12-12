@@ -1,9 +1,9 @@
 import { arriveCook, arriveEat, cookWork, eatWork, sleepWork } from './actionLifeCook';
 import { arriveDeliver, arriveHaul, arriveRefuel, arriveUnload } from './actionLogistics';
-import { isTravelStage, moveAlong } from './actionMove';
+import { moveAlong } from './actionMove';
 import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowWork } from './actionWorkLabor';
 import { isWorkBlockedByCombat } from './combatGating';
-import { setJob } from './jobPrimitives';
+import { isTravelStage, setJob } from './jobPrimitives';
 import { arriveRescue, arriveTend, tendWork } from './medicine';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 

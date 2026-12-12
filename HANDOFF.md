@@ -16,7 +16,7 @@
 |---|---|---|
 | 1A 명세 | `world.md` `WLD-30`(걸음 배율)·`WLD-142`(신설, 상황표)·`WLD-141`(소집 추정 뛰기)·`WLD-134`/`137` 메모·§4-9/§5/§6/§8/§9/§10, `combat.md` `CMB-37`·`72`, `BALANCE_BENCH.md` `BNC-20`·측정 계획 M1~M5, `OPEN_QUESTIONS.md` `OQ-335` "명세 반영" | ✅ 완료 (이 커밋) |
 | 1B 계약·설정·테스트 | 아래 "1B 결과" — 계약 · 설정 · RED 테스트 29건 · 디렉터 보강 3건 · 최소 컴파일 스텁 | ✅ 완료 (이 커밋) |
-| 2 구현 | 아래 "2단계" | ⏳ 다음 |
+| 2 구현 | 아래 "2단계" · "2단계 결과" | ✅ 완료 (Draft PR) |
 
 ## 1A에서 정한 해석과 이유 (PR 본문 "스펙 외 해석 목록"으로 옮길 것)
 
@@ -93,13 +93,22 @@
   - **보강 1 UI 위임(메인 직접):** `src/ui/combatHud.ts` `raidWarningIssued`를 sim `isRaidWarningIssued`에 위임(또는 재수출)하고 `combatPhase`가 그것을 쓰게 한다 — 동작 불변(`combatHud.test.ts` 기존 + 보강 1 테스트). **`UX_V1.md` §B 판단(1B):** 화면 변화가 없어 상태표 행은 바꾸지 않되, `REV-08`(UI를 바꾼 PR은 §B 갱신) 때문에 §B 메모에 "PR-GAIT: `UX-14` 경보 판정 함수를 sim 헬퍼로 일원화(화면 변화 없음)" 한 줄을 넣는다.
 - `scripts/guard-check.sh` → 검수 규칙 → `npm run sim:combat`(M1, M2는 `run=1.25` 임시 실행) → `kpi.tempoBaseline` 재고정(`src/data/combatBenchConfig.ts`, 새 baseline 7시드 합/7) → `npm run sim:15d`(M3 — **약 3분 반, 20분 미만**) → M4·M5 스크래치 측정 → `BALANCE_BENCH.md` 실측 절 · 명세 상태 "✅ 구현" → Draft PR(본문: 쉬운 요약 · 상황표 · 벤치 영향 · 스펙 외 해석 목록 · 자동 압축 횟수 · 작업 기록 = 이 파일 내용) → 이 파일 삭제 커밋.
 
+## 2단계 결과 (2026-12-12)
+
+- **구현(`implementer` 1회, 실패 0회):** `gait.ts`(`getGaitMode`·`getTravelCharacter`·`isRaidWarningIssued`) · `speeds.ts`(`getGaitTilesPerTick`·`getMoveSpeed` 배율) · `jobPrimitives.ts`(`isTravelStage` 이동 — 순환 import 방지) · `actionMove.ts`(4단계 이동에 `getGaitMode`) · `actions.ts`(import 경로) · `combatStep.ts`(적 `× run`) · `musterEstimate.ts`(`× run`) · `__bench__/combatBench.ts`(`tilesPerTick`).
+- **메인 직접:** `src/ui/combatHud.ts` `raidWarningIssued` = sim `isRaidWarningIssued` 별칭, `combatPhase`가 sim 함수 사용(화면 변화 없음) · `kpi.tempoBaseline` 재고정 `1697/7 · 796/21`(+ 설정 스펙 테스트 1줄) · 주석(`__bench__/types.ts`·`combatBenchConfig.ts`) · 문서(`world.md`·`combat.md`·`OPEN_QUESTIONS.md`·`BALANCE_BENCH.md` 「걸음 모드 실측」·`UX_V1.md` §B 메모).
+- **벤치:** M1 템포 −11.5% → 기준선 재고정 · **지휘병 Δ `fail` −0.260**(목표 −0.25 ~ −0.10, 디렉터 결정 항목 — 다른 `[T]` 안 고침) · 꼼수 Δ `pass` −1.082 / M2 `1.25`: 지휘병 Δ −0.249 `pass` / M3 `sim:15d` PASS / M4 ETA 오차 −1.0%·−0.6% / M5 프리셋 습격 27.4 → 22.7초(25~50초 창 아래).
+- **2단계 해석 26~30:** PR 본문 「스펙 외 해석 목록」.
+
 ## 자동 압축 횟수
 
 - 1A: 0회
 - 1B: 0회
+- 2: 0회
 
 ## 미결
 
 - 뛰기 `[T 1.3]` vs `1.25` 최종 선택 — 디렉터(길 B 3차 GIF · W2 실기 · M2 자료).
 - 해석 4(예고 중 휴식 이동도 보통)는 디렉터 확인 권장.
+- **지휘병 Δ `fail`(−0.260) · 교전 길이 25초 미만(아레나 24.2초 · 프리셋 22.7초)** — 디렉터 결정 항목(`OQ-334` 잔여, 뛰기 `1.25`이면 지휘병 Δ `pass`).
 - ~~1B 결정: 걸음 속도 헬퍼 형태, 예고 판정 헬퍼 공유~~ → 1B 해석 14·17(헬퍼 1개 + 인자 추가 · sim 헬퍼 공유, 디렉터 보강 1).

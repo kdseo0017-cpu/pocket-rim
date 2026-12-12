@@ -420,7 +420,7 @@ export interface CombatBenchConfig {
   };
 }
 
-/** BNC-20 one runnable arena (options.tilesPerTick = SimConfig.movement.baseTilesPerTick). */
+/** BNC-20 one runnable arena (options.tilesPerTick = getGaitTilesPerTick('run', SimConfig.movement), PR-GAIT). */
 export interface CombatBenchArena {
   readonly setup: CombatArenaSetup;
   readonly options: CombatArenaRunOptions;

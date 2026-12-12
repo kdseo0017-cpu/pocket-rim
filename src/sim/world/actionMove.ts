@@ -21,6 +21,7 @@ import {
   tileIndexAt,
   tileOf,
 } from './jobPrimitives';
+import { getGaitMode } from './gait';
 import { getColonistNeedsEffects } from './needsWorld';
 import { startEatingAt } from './actionLifeCook';
 import { rescueGoals, tendGoals } from './medicine';
@@ -160,37 +161,6 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
   }
 }
 
-export function isTravelStage(job: Job): boolean {
-  switch (job.kind) {
-    case 'harvest':
-    case 'build':
-    case 'repair':
-      return job.stage === 'travel';
-    case 'deliver':
-    case 'haul':
-    case 'unload':
-    case 'refuel':
-      return true;
-    case 'move':
-      return true;
-    case 'eat':
-      return job.stage === 'travel' || job.stage === 'toTable';
-    case 'sleep':
-      return job.stage === 'travel';
-    case 'sow':
-    case 'harvestCrop':
-      return job.stage === 'travel';
-    case 'cook':
-      return job.stage !== 'work';
-    case 'research':
-      return job.stage === 'travel';
-    case 'tend':
-      return job.stage === 'travel';
-    case 'rescue':
-      return true;
-  }
-}
-
 /** WLD-30~33 movement for one tick. */
 export function moveAlong(world: WorldState, colonistId: ColonistId, config: SimConfig, tick: number): WorldState {
   const initialPath = world.movementById[colonistId]?.path ?? [];
@@ -209,8 +179,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   // WLD-30 / NDS-42 (ARCH-11): the malnutrition move % is a derived multiplier, never stored.
   const movePercent = getColonistNeedsEffects(world, colonistId, config)?.moveSpeedPct ?? 0;
   let budget = applyPercentModifier(
-    // PR-GAIT 1B MINIMAL COMPILE STUB (behaviour unchanged): stage 2 passes getGaitMode(world, colonistId, config).
-    getMoveSpeed(status.painPenalty, capacities, tileSpeed, 'walk', config.movement),
+    getMoveSpeed(status.painPenalty, capacities, tileSpeed, getGaitMode(world, colonistId, config), config.movement),
     movePercent,
   );
   if (!(budget > 0)) return world;

@@ -162,3 +162,38 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
   }
   return result;
 }
+
+/**
+ * WLD-30~33 the job's current stage walks a path (stage-4 movement). Lives here, not in actionMove.ts, so gait.ts
+ * (WLD-142 getTravelCharacter) and actionMove.ts (which reads getGaitMode) do not import each other (PR-GAIT).
+ */
+export function isTravelStage(job: Job): boolean {
+  switch (job.kind) {
+    case 'harvest':
+    case 'build':
+    case 'repair':
+      return job.stage === 'travel';
+    case 'deliver':
+    case 'haul':
+    case 'unload':
+    case 'refuel':
+      return true;
+    case 'move':
+      return true;
+    case 'eat':
+      return job.stage === 'travel' || job.stage === 'toTable';
+    case 'sleep':
+      return job.stage === 'travel';
+    case 'sow':
+    case 'harvestCrop':
+      return job.stage === 'travel';
+    case 'cook':
+      return job.stage !== 'work';
+    case 'research':
+      return job.stage === 'travel';
+    case 'tend':
+      return job.stage === 'travel';
+    case 'rescue':
+      return true;
+  }
+}

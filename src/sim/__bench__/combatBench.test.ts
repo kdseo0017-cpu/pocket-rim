@@ -89,8 +89,9 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
       shootingLevel: 5,
       smokeCharges: 1,
     });
-    // PR-W3-3B: the tempo reference re-fixed on the tuned arena (7-seed baseline means; PR-W3-2A was 1280/7 · 460/7).
-    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1917 / 7, meanTtkTicks: 296 / 7 });
+    // PR-GAIT M1: the tempo reference re-fixed after enemies run (7-seed baseline means; PR-W3-3B was 1917/7 · 296/7,
+    // PR-W3-2A 1280/7 · 460/7).
+    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1697 / 7, meanTtkTicks: 796 / 21 });
     expect(CB.kpi.pulseBalanceTarget).toBeNull();
   });
 

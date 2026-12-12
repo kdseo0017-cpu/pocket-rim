@@ -83,9 +83,9 @@ describe('W0 lighting: config', () => {
 });
 
 describe('W0 director picks (PR #44 review, tools/art/review/w0/w0-revise-options.webp)', () => {
-  it('pinned here only: rock floor grey dust (1) = 0 (PR #41 floor), vein iron streaks (A) = 0.5; no basalt cliff', () => {
-    expect(G.ground.rockFloorGreyMix).toBe(0);
-    expect(G.vein.streakStrength).toBe(0.5);
+  it('pinned here only: director picks rock floor grey dust (2) = 0.35, vein iron streaks (B) = 0.85; no basalt cliff', () => {
+    expect(G.ground.rockFloorGreyMix).toBe(0.35);
+    expect(G.vein.streakStrength).toBe(0.85);
     expect(Object.keys(G)).not.toContain('cliff');
   });
 });

@@ -12,7 +12,7 @@
  * `vein` (steel vein readability), `fallbackTone` (temporary split toning of the 2D-drawn fallback sprites) are [T]
  * Claude proposals tuned against captures. Director's PR #44 review (2026-12-12): the time-of-day light kept as is;
  * the basalt cliff pattern and the floor cracks dropped; `ground.rockFloorGreyMix` (0 = PR #41 floor) and
- * `vein.streakStrength` are the director's pick from tools/art/review/w0/w0-revise-options.webp.
+ * `vein.streakStrength` are the director's picks ② 0.35 / Ⓑ 0.85 (w0-revise-options.webp).
  */
 
 import type { BuildingKindId, StructureKind } from '../sim/map/types';
@@ -242,7 +242,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     floorSeamTiles: 0.035,
     contactDarken: 0.38,
     shadowStrength: 0.88,
-    rockFloorGreyMix: 0,
+    rockFloorGreyMix: 0.35,
   },
   rock: {
     bedrockHeightTiles: 1.0,
@@ -256,7 +256,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
   },
   vein: {
     blotchMix: 0.65,
-    streakStrength: 0.5,
+    streakStrength: 0.85,
     streaksPerTile: 2,
     streakWidth: 0.08,
     warpTiles: 0.2,

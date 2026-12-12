@@ -283,10 +283,25 @@ export interface BuildConfig {
   };
 }
 
+/**
+ * WLD-30 / WLD-142 (PR-GAIT, OQ-335) gait modes: `stroll` 쉬는 걸음 · `walk` 보통 걸음 · `run` 뛰기.
+ * Declared next to `MovementConfig` (map types) because the multiplier table lives there and `map → world` imports are
+ * forbidden (ARCH-01). The mode itself is a pure derivation (`getGaitMode`, world) and is never saved (Save v11).
+ */
+export type GaitMode = 'stroll' | 'walk' | 'run';
+export const GAIT_MODES: readonly GaitMode[] = ['stroll', 'walk', 'run'];
+
 export interface MovementConfig {
   /** [T 0.25] tiles per tick = 2.5 tiles per real second at 1x (OQ-109, WLD-30). */
   readonly baseTilesPerTick: number;
   readonly terrainSpeed: Readonly<Record<TerrainId, number>>;
   /** Multipliers for structures (missing = 1). Floor layer replaces terrain; building layer multiplies (MAP-31). */
   readonly structureSpeed: Readonly<Partial<Record<StructureKind, number>>>;
+  /**
+   * WLD-30 (PR-GAIT, OQ-335 decision 1) speed multiplier per gait, applied to `baseTilesPerTick`:
+   * stroll [T 0.8] · walk [F 1.0] (the pre-PR speed) · run [T 1.3] (1.25 vs 1.3 = director's call after W2 / bench M2).
+   * `run` is also every enemy movement state (CMB-37, OQ-335 decision 2), the muster estimate (WLD-141) and the bench
+   * arena enemy speed (BNC-20). All 1.0 = the pre-PR simulation exactly (neutral regression, BALANCE_BENCH).
+   */
+  readonly gaitMultiplier: Readonly<Record<GaitMode, number>>;
 }

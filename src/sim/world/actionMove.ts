@@ -209,7 +209,8 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   // WLD-30 / NDS-42 (ARCH-11): the malnutrition move % is a derived multiplier, never stored.
   const movePercent = getColonistNeedsEffects(world, colonistId, config)?.moveSpeedPct ?? 0;
   let budget = applyPercentModifier(
-    getMoveSpeed(status.painPenalty, capacities, tileSpeed, config.movement),
+    // PR-GAIT 1B MINIMAL COMPILE STUB (behaviour unchanged): stage 2 passes getGaitMode(world, colonistId, config).
+    getMoveSpeed(status.painPenalty, capacities, tileSpeed, 'walk', config.movement),
     movePercent,
   );
   if (!(budget > 0)) return world;

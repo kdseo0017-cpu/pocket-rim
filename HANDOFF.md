@@ -15,8 +15,8 @@
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1A 명세 | `world.md` `WLD-30`(걸음 배율)·`WLD-142`(신설, 상황표)·`WLD-141`(소집 추정 뛰기)·`WLD-134`/`137` 메모·§4-9/§5/§6/§8/§9/§10, `combat.md` `CMB-37`·`72`, `BALANCE_BENCH.md` `BNC-20`·측정 계획 M1~M5, `OPEN_QUESTIONS.md` `OQ-335` "명세 반영" | ✅ 완료 (이 커밋) |
-| 1B 계약·설정·테스트 | 아래 "다음 할 일 — 1B" | ⏳ 다음 |
-| 2 구현 | 아래 "2단계" | 대기 |
+| 1B 계약·설정·테스트 | 아래 "1B 결과" — 계약 · 설정 · RED 테스트 29건 · 디렉터 보강 3건 · 최소 컴파일 스텁 | ✅ 완료 (이 커밋) |
+| 2 구현 | 아래 "2단계" | ⏳ 다음 |
 
 ## 1A에서 정한 해석과 이유 (PR 본문 "스펙 외 해석 목록"으로 옮길 것)
 
@@ -34,12 +34,38 @@
 12. **소집 추정(`WLD-141`)은 뛰기 배율만 더하고**, 통증·이동 능력·비·영양실조는 지금처럼 무시.
 13. **보통 걸음 `1.0`은 `[F]`**(현행 속도 유지 = 디렉터 결정), `0.8`·`1.3`은 `[T]`.
 
+## 1B에서 정한 해석과 이유 (PR 본문 "스펙 외 해석 목록"에 위 13건과 함께 옮길 것)
+
+14. **속도 헬퍼 형태 = `getGaitTilesPerTick(gait, movement)` 1개 + `getMoveSpeed(pain, capacities, tileSpeed, gait, config)`**(걸음 인자는 필수, config 앞 — 이 저장소의 "config는 마지막 인자" 관례). 정착민 이동·적 이동·소집 추정·벤치 4곳이 같은 헬퍼를 쓴다. 곱하는 순서 = `base × gait × (1 − pain) × moving × tileSpeed`(명세 식 순서 — 테스트가 `toBe`로 고정).
+15. **`TravelCharacter`(`'urgent' | 'leisure' | 'work'`) + `getTravelCharacter(job)` 공개** — 성격 분류(①)를 상황 보정(②)과 따로 테스트하기 위해. 작업 없음·이동 단계 아님(`isTravelStage` 거짓) = `'work'`. 테스트 표본은 `Record<JobKind, …>`라 새 작업 종류를 빼먹으면 테스트 파일도 컴파일이 깨진다.
+16. **타입 위치:** `GaitMode`·`GAIT_MODES` = `src/sim/map/types/config.ts`(`MovementConfig` 옆, `map → world` 역참조 금지), `TravelCharacter` = `src/sim/world/types/jobs.ts`, 함수 계약 = `src/sim/world/types/api.ts` `GaitWorldApi`(기존 `AiWorldApi`·`CombatWorldApi`처럼 별도 인터페이스).
+17. **보강 1 — `isRaidWarningIssued(world, raidId)` 의미 = 지금 UI `raidWarningIssued`와 똑같다**(예정 습격이 그 id이고 `tick ≥ detectorWarningTick`, 또는 기록장에 그 id의 `raidWarning`). 예정 습격이 없어도 기록장에 있으면 `true`(UI 현행 그대로). `getGaitMode`는 `plannedRaid ≠ null`일 때만 묻는다 → **끝난 습격의 옛 경보 기록은 걸음에 영향 없음**(ⓑ 테스트가 고정).
+18. **레이더 경보는 5단계 이벤트**라 4단계 이동은 다음 틱부터 본다(감지기는 틱 비교라 그 틱부터). HUD도 그 틱이 끝난 화면부터 경보를 띄우므로 "보이는 것 = 실제"와 맞다. world.md `WLD-142`에 문장으로 적었다.
+19. **보강 3 ⓐ 예고 → 진행:** 도착 틱의 4단계 이동은 아직 예고(보통 걸음), 5단계에서 습격 개시, 다음 틱부터 뛰기 — 평시로 떨어지는 틱이 없다(실측: 0~3틱 0.25, 4틱부터 0.325). **ⓑ 종료:** 마지막 적이 사라진 틱(5단계 종료)의 이동은 뛰기, 다음 틱부터 쉬는 걸음(0.2).
+20. **빈 테이블:** 없는 정착민 id = 작업 없음(`walk`, 습격 중 `run`), 욕구 항목이 없는 정착민 = 허기·피로 조건 거짓.
+21. **부상 불변 테스트는 행동불능(다리 0)까지** 모드가 같다고 고정(건강을 아예 읽지 않는다는 계약). 행동불능이면 4단계에서 움직이지 않으므로 화면 영향 없음.
+22. **`kpi.tempoBaseline` 자기 일관성 테스트 추가**(출하 기준선 = 현재 `baseline` 실측). 스텁에서는 GREEN, 2단계 구현 뒤 빨간불 → M1 재고정을 강제. 확정 값 고정은 기존 설정 스펙 테스트(`combatBench.test.ts` `BNC-20 combat bench config spec`) 한 곳에서만 — 2단계에서 그 줄을 새 값으로 바꾼다.
+23. **M4 테스트화:** `?preset=raid` 마른 날(빗물 배율 1) 「비상 즉시 배치」·「환복 후 배치」 ETA와 실제 소집 완료 틱 차이 ≤ 2%(임시 구현 실측 171 vs 172 · 191 vs 193; 구현 전 추정식을 그대로 두면 223 vs 172 = +30%).
+24. **이동 도착·이동량 테스트는 빗물 배율 1 config**로 돌린다(비 감속 규칙은 기존 `WLD-30 rain` 테스트가 따로 고정).
+25. **`1.25`·`1.3` 견고성:** 새 테스트는 설정 스펙 1건 말고는 `run = 1.25`로 바꿔도 전부 통과한다(임시 구현으로 확인).
+
+## 1B 결과 (2026-12-12)
+
+- **계약:** `src/sim/map/types/config.ts`(`GaitMode`·`GAIT_MODES`·`MovementConfig.gaitMultiplier`) · `src/sim/world/types/jobs.ts`(`TravelCharacter`·`TRAVEL_CHARACTERS`) · `src/sim/world/types/api.ts`(`WorldApi.getMoveSpeed` 걸음 인자 · `CombatWorldApi.estimateMusterTicks` JSDoc 뛰기 · 새 `GaitWorldApi`).
+- **설정:** `src/data/movementConfig.ts` `gaitMultiplier: { stroll: 0.8, walk: 1.0, run: 1.3 }`.
+- **최소 컴파일 스텁(동작 불변):** `src/sim/world/gait.ts`(`getGaitMode` = 항상 `'walk'`, `getTravelCharacter` = 항상 `'work'`, `isRaidWarningIssued` = 항상 `false`) · `src/sim/world/speeds.ts`(`getGaitTilesPerTick` = `baseTilesPerTick`, `getMoveSpeed`는 `_gait`를 받고 무시) · `src/sim/world/actionMove.ts`(`getMoveSpeed(..., 'walk', ...)`) · `src/sim/world/index.ts`(`export * from './gait'`).
+- **테스트:** 새 `src/sim/world/gait.test.ts`(30건) · `world.test.ts`(배율 곱 · 이동 명령 도착 틱) · `musterEstimate.test.ts`(경로 시간 · 중립 · M4) · `combatWorld.test.ts`(적 뛰기 진척 · 중립) · `__bench__/combatBench.test.ts`(`tilesPerTick` · 중립 기준선 `1917/7·296/7` · 기준선 자기 일관성) · `src/ui/combatHud.test.ts`(보강 1: HUD 판정 = sim 헬퍼).
+- **RED 29건(스텁 기준 — 2단계에서 모두 GREEN이 목표):** `gait.test.ts` 21 · `world.test.ts` 2 · `musterEstimate.test.ts` 2 · `combatWorld.test.ts` 1 · `combatBench.test.ts` 2 · `combatHud.test.ts` 1. 나머지 2,004건 GREEN, typecheck 0건.
+- **2단계에서 새로 빨간불이 될 것(정상):** `combatBench.test.ts` › 기준선 자기 일관성 + `BNC-20 combat bench config spec`의 `tempoBaseline` 줄 → M1 재고정으로 해결.
+- **디렉터 보강 3건:** ① 경보 판정 sim 헬퍼(계약 + RED 테스트, UI 위임은 2단계) ② `WLD-142` 렌더 문구 교체(world.md) ③ ⓐ·ⓑ 테스트(`gait.test.ts` › `보강 3 ⓐ`·`보강 3 ⓑ`).
+- **참고 구현(검증용, 커밋 안 함):** 1B에서 테스트를 검증한 임시 구현을 `/tmp/claude-0/s/507708424354/scratchpad/gait-ref-impl.patch`·`gait-ref-impl.ts`에 남겼다(컨테이너가 바뀌면 없을 수 있음 — 없으면 명세·계약대로 새로 쓴다). 이 임시 구현으로 전체 2,033건 중 기준선 자기 일관성 1건만 실패(재고정 대상)했다.
+
 ## 변경 전 기준 실측 (`main` `f26bd69`, 이 세션 1A에서 측정)
 
 - `npm run sim:combat`(70판 4.4초): 템포 `pass` 교전 273.857틱 · TTK 42.286틱(= 기준선 `1917/7 · 296/7`) · 지휘병 Δ `pass` −0.193 / 교전 Δ −0.267 · `🔋` Δ `taste` 213.26 평평 · 펄스 `taste` 비율 1.05 · 꼼수 Δ `pass` −0.928 (`BALANCE_BENCH` `OQ-334` 1차 튜닝 ②·③ 표와 같음). 변형별: baseline 386.57틱/교전 273.86/피해 213.26/쓰러짐 1.71/처치 3/이탈 3 · standard 363.14/250.43/113.33/0.43/3.14/2.86.
 - `npm run sim:15d`(약 3분 24초): **PASS · 0사망 · 거절 0 · 최대 Save 67,310 B · 최악 0.405 ms/tick** · 식량 일수(시드 1/42/777/2026/20261130/20261206/3141592653) = 55/60/51/52/35/58/44 · 무드 평균 57.7/55/55/55/55/55/55.
 
-## 다음 할 일 — 1B 계약·설정·테스트 (새 세션)
+## (완료) 1B 계약·설정·테스트 — 계획 원문
 
 시작: `git fetch origin && git checkout -B feat/gait-modes origin/feat/gait-modes && npm ci` → 이 파일과 `docs/spec/world.md` `WLD-30`·`WLD-141`·`WLD-142`, `docs/spec/combat.md` `CMB-37`·`CMB-72`, `docs/BALANCE_BENCH.md` "걸음 모드 측정 계획"을 읽는다.
 
@@ -61,14 +87,19 @@
 ## 2단계 (구현)
 
 - `src/sim/world/gait.ts`(getGaitMode), `speeds.ts`, `actionMove.ts`(속도에 걸음 배율), `combatStep.ts`(적 `× run`), `musterEstimate.ts`(`× run`), `src/sim/__bench__/combatBench.ts`(`tilesPerTick`), `src/sim/world/index.ts`(export). 계약 고정 순수 로직은 `implementer` 위임 가능(CLAUDE.md 지시서 필수 항목).
+- **1B가 남긴 구현 메모:**
+  - 스텁 4곳(`gait.ts`·`speeds.ts`·`actionMove.ts`의 `'walk'`)을 계약대로 바꾸고, `combatStep.ts` 적 진척 · `musterEstimate.ts` `pathTicks` · `combatBench.ts` `tilesPerTick`을 `getGaitTilesPerTick('run', config.movement)`로 바꾼다.
+  - **순환 import 주의:** `gait.ts`가 `isTravelStage`(`actionMove.ts`)를 쓰고 `actionMove.ts`가 `getGaitMode`(`gait.ts`)를 쓰면 순환이 생긴다. `isTravelStage`를 `jobPrimitives.ts`로 옮기거나(권장 — `actions.ts`·`actionMove.ts`가 거기서 import), 걸음을 `actions.ts`에서 계산해 `moveAlong`에 넘긴다.
+  - **보강 1 UI 위임(메인 직접):** `src/ui/combatHud.ts` `raidWarningIssued`를 sim `isRaidWarningIssued`에 위임(또는 재수출)하고 `combatPhase`가 그것을 쓰게 한다 — 동작 불변(`combatHud.test.ts` 기존 + 보강 1 테스트). **`UX_V1.md` §B 판단(1B):** 화면 변화가 없어 상태표 행은 바꾸지 않되, `REV-08`(UI를 바꾼 PR은 §B 갱신) 때문에 §B 메모에 "PR-GAIT: `UX-14` 경보 판정 함수를 sim 헬퍼로 일원화(화면 변화 없음)" 한 줄을 넣는다.
 - `scripts/guard-check.sh` → 검수 규칙 → `npm run sim:combat`(M1, M2는 `run=1.25` 임시 실행) → `kpi.tempoBaseline` 재고정(`src/data/combatBenchConfig.ts`, 새 baseline 7시드 합/7) → `npm run sim:15d`(M3 — **약 3분 반, 20분 미만**) → M4·M5 스크래치 측정 → `BALANCE_BENCH.md` 실측 절 · 명세 상태 "✅ 구현" → Draft PR(본문: 쉬운 요약 · 상황표 · 벤치 영향 · 스펙 외 해석 목록 · 자동 압축 횟수 · 작업 기록 = 이 파일 내용) → 이 파일 삭제 커밋.
 
 ## 자동 압축 횟수
 
 - 1A: 0회
+- 1B: 0회
 
 ## 미결
 
 - 뛰기 `[T 1.3]` vs `1.25` 최종 선택 — 디렉터(길 B 3차 GIF · W2 실기 · M2 자료).
 - 해석 4(예고 중 휴식 이동도 보통)는 디렉터 확인 권장.
-- 1B 결정: 걸음 속도 헬퍼 형태(`getMoveSpeed` 인자 추가 vs 별도 헬퍼), 예고 판정 헬퍼를 UI와 공유할지.
+- ~~1B 결정: 걸음 속도 헬퍼 형태, 예고 판정 헬퍼 공유~~ → 1B 해석 14·17(헬퍼 1개 + 인자 추가 · sim 헬퍼 공유, 디렉터 보강 1).

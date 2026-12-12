@@ -6,7 +6,7 @@ import { writePowerSlots } from '../sim/power';
 import type { EnemyKindId } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId } from '../sim/map/types';
-import { createRaidPresetWorld, createWorld, estimateMusterTicks, readAmmoStock, stepWorld } from '../sim/world';
+import { createRaidPresetWorld, createWorld, estimateMusterTicks, isRaidWarningIssued, readAmmoStock, stepWorld } from '../sim/world';
 import type { SimEvent, WorldState } from '../sim/world/types';
 import {
   alliesWiped,
@@ -31,6 +31,7 @@ import {
   raidBannerModel,
   raidSpeedCommands,
   raidWarnedAtTick,
+  raidWarningIssued,
   reduceRaidTally,
   supportCommand,
   supportPopupModel,
@@ -92,6 +93,31 @@ describe('PR-W3-3A UX-14 combat phase', () => {
     if (planned === null) return;
     expect(combatPhase({ ...PRESET, tick: planned.detectorWarningTick - 1 })).toBe('peace');
     expect(combatPhase({ ...PRESET, tick: planned.detectorWarningTick })).toBe('warning');
+  });
+});
+
+describe('PR-GAIT 보강 1 (ARCH-01): one warning judgement — the HUD uses the sim helper isRaidWarningIssued', () => {
+  it('raidWarningIssued (UI) = isRaidWarningIssued (sim) and combatPhase "warning" ⟺ planned raid warned, on every fixture', () => {
+    const planned = PRESET.storyteller.plannedRaid;
+    expect(planned).not.toBeNull();
+    if (planned === null) return;
+    const fixtures: readonly WorldState[] = [
+      PEACE,
+      PRESET,
+      WARNING,
+      COMBAT,
+      { ...PRESET, tick: planned.detectorWarningTick - 1 },
+      { ...PRESET, tick: planned.detectorWarningTick },
+    ];
+    for (const w of fixtures) {
+      for (const raidId of [planned.raidId, planned.raidId + 1]) {
+        expect(raidWarningIssued(w, raidId)).toBe(isRaidWarningIssued(w, raidId));
+      }
+      const p = w.storyteller.plannedRaid;
+      const inCombat = w.combat.raid !== null || w.combat.enemies.length > 0;
+      if (!inCombat) expect(combatPhase(w) === 'warning').toBe(p !== null && isRaidWarningIssued(w, p.raidId));
+    }
+    expect(isRaidWarningIssued(WARNING, planned.raidId)).toBe(true);
   });
 });
 

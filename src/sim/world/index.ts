@@ -17,3 +17,4 @@ export * from './save';
 export * from './step';
 export * from './raidPreset';
 export { estimateMusterTicks } from './musterEstimate';
+export * from './gait';

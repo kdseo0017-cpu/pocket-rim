@@ -8,7 +8,7 @@ import { activateDischargePulse, buildCombatGrid, evaluateGate, wideRouteExists 
 import type { CombatGrid, EnemyKindId, GateOutward } from '../combat/types';
 import { applyDamage, createHealthState, evaluateHealth, isBleedOutImminent, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
-import { getBuildingFootprint, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
+import { getBuildingFootprint, getTileSpeed, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
 import type { BuildingId, BuildingKindId, MapObjectId, MapState, TileIndex, TilePos } from '../map';
 import { computeFlowField } from '../pathfinding';
 import type { FlowField, PathGrid } from '../pathfinding/types';
@@ -771,6 +771,36 @@ describe('WLD-131 enemy death / escape and raid end', () => {
     expect(eventsOf(r.events, 'enemyEscaped').map((e) => e.payload)).toEqual([{ raidId: 1, enemyId: 'e1', kind: 'raiderShooter' }]);
     expect(eventsOf(r.events, 'enemyKilled')).toEqual([]);
     expect(eventsOf(r.events, 'raidEnded')).toHaveLength(1);
+  });
+});
+
+describe('PR-GAIT CMB-37 enemy movement = colonist run gait (OQ-335 decision 2 — symmetric, no endless kiting)', () => {
+  /** One approaching raider on the first spawn tile, far from every colonist (no shootable target). */
+  const approacher = (config: typeof cfg): { readonly before: WorldState; readonly after: WorldState; readonly next: TileIndex } => {
+    const spawn = must(entranceTiles(B.map)[0]);
+    const before = withRaid(B, [enemy('e1', 'raiderShooter', spawn)]);
+    const nav = buildCombatNav(before, config);
+    const field = nav.breachRequired ? nav.breachFlow : nav.approachFlow;
+    const next = must(field.nextTile[spawn]);
+    expect(next).toBeGreaterThanOrEqual(0);
+    return { before, after: stepWorld(before, [], config).world, next };
+  };
+
+  it('approach progress per tick = baseTilesPerTick × gaitMultiplier.run × tile speed of the tile being entered', () => {
+    const { before, after, next } = approacher(cfg);
+    const v = cfg.movement.baseTilesPerTick * cfg.movement.gaitMultiplier.run * getTileSpeed(before.map, next, cfg.movement);
+    expect(v).toBeLessThan(1);
+    const e = must(after.combat.enemies[0]);
+    expect(e.aiState).toBe('approach');
+    expect(e.tile).toBe(must(before.combat.enemies[0]).tile);
+    expect(e.moveProgress).toBeCloseTo(v, 12);
+  });
+
+  it('neutral multipliers (all 1.0): the pre-PR enemy speed (baseTilesPerTick × tile speed)', () => {
+    const neutral = { ...cfg, movement: { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } } };
+    const { before, after, next } = approacher(neutral);
+    const e = must(after.combat.enemies[0]);
+    expect(e.moveProgress).toBe(cfg.movement.baseTilesPerTick * getTileSpeed(before.map, next, cfg.movement));
   });
 });
 

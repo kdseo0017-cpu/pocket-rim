@@ -1,5 +1,5 @@
 import type { Capacities, PainPenalty } from '../health/types';
-import type { MovementConfig } from '../map/types';
+import type { GaitMode, MovementConfig } from '../map/types';
 import type { WorkConfig } from './types';
 
 /**
@@ -16,13 +16,24 @@ export function getWorkSpeed(skillLevel: number, capacities: Capacities, config:
 }
 
 /**
+ * WLD-30 (PR-GAIT) base tiles per tick of a gait (contract: baseTilesPerTick × gaitMultiplier[gait]).
+ * 1B MINIMAL COMPILE STUB (behaviour unchanged): ignores the gait — stage 2 applies the multiplier.
+ */
+export function getGaitTilesPerTick(_gait: GaitMode, config: MovementConfig): number {
+  return config.baseTilesPerTick;
+}
+
+/**
  * WLD-30: base speed x (1 - pain penalty) x moving capacity x tile speed.
  * No percentage modifiers are applied here (consumers apply them, ARCH-11).
+ * PR-GAIT contract: base × gaitMultiplier[gait] × … — 1B MINIMAL COMPILE STUB (behaviour unchanged): the new `gait`
+ * argument is accepted and ignored until stage 2.
  */
 export function getMoveSpeed(
   painPenalty: PainPenalty,
   capacities: Capacities,
   tileSpeed: number,
+  _gait: GaitMode,
   config: MovementConfig,
 ): number {
   return config.baseTilesPerTick * (1 - painPenalty.moveSpeed) * capacities.moving * tileSpeed;

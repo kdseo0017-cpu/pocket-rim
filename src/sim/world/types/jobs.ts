@@ -326,3 +326,18 @@ export type Job =
   | TendJob
   | RescueJob;
 export type JobKind = Job['kind'];
+
+/**
+ * WLD-142 ① (PR-GAIT, OQ-335) travel character of a colonist's current job and stage — the first layer of the gait
+ * rule (`getGaitMode`). Derived, never saved.
+ * - `urgent` (급함 — 플레이어가 기다리는 이동 · 생명 이동): every `move` (move order, muster slot / locker gear-swap
+ *   legs, drafted moves, evacuation into the safe zone — all the same `move` job), every `rescue` stage, `tend` travel.
+ * - `leisure` (휴식 — 쉬러 가는 길): `eat` travel / toTable, `sleep` travel.
+ * - `work` (작업): the travel stages of every other job kind; also no job, and any non-travel stage (`isTravelStage`
+ *   false — e.g. eat 'eat', sleep 'sleep', tend 'work').
+ * Implementations classify with an exhaustive `switch` over `Job['kind']` (no `default`), so a new job kind fails the
+ * type check until it is classified (4th-week extension point: firefighting / berserk → urgent, wander / recreation /
+ * binge → leisure, hunting → work, self-admission / temperature flight → urgent — reserved, WLD-142).
+ */
+export type TravelCharacter = 'urgent' | 'leisure' | 'work';
+export const TRAVEL_CHARACTERS: readonly TravelCharacter[] = ['urgent', 'leisure', 'work'];

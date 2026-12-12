@@ -165,7 +165,8 @@ describe('BNC-20 buildCombatBenchArena', () => {
       prdEnabled: true,
       autoSmokeEnabled: true,
       pulsePlan: [],
-      tilesPerTick: cfg.movement.baseTilesPerTick,
+      // PR-GAIT (BNC-20, CMB-37 / OQ-335 decision 2): arena enemies move like world enemies — always at the run gait
+      tilesPerTick: cfg.movement.baseTilesPerTick * cfg.movement.gaitMultiplier.run,
       ticksPerGameHour: cfg.world.ticksPerGameHour,
     });
     expect([...options.goalTiles]).toEqual(hatchGoals(fresh));
@@ -419,6 +420,42 @@ describe('BNC-23 runCombatBench', () => {
   it('runs = seeds × variants in the options order (all ten variants of one seed, 1-tick arenas)', () => {
     const r = bench.runCombatBench({ seeds: [SEED], variants: COMBAT_BENCH_VARIANTS }, cfg, { ...CB, maxTicks: 1 }, () => 0);
     expect(r.runs.map((x) => x.variant)).toEqual(COMBAT_BENCH_VARIANTS);
+  });
+});
+
+describe('PR-GAIT BNC-20 arena enemy speed = base × run (OQ-335 decision 2, required item 3)', () => {
+  /** Pre-PR-GAIT baseline tempo (OQ-334 1st tuning, main f26bd69) — a measured regression constant, not a tunable. */
+  const PRE_GAIT_TEMPO = { engagementTicks: 1917 / 7, meanTtkTicks: 296 / 7 };
+  const tempoOf = (config: typeof cfg): Readonly<Record<string, number | null>> => {
+    const r = bench.runCombatBench({ variants: ['baseline'] }, config, CB, () => 0);
+    return must(r.kpis.find((k) => k.id === 'tempo')).values;
+  };
+
+  it('every variant of every bench seed uses tilesPerTick = baseTilesPerTick × gaitMultiplier.run', () => {
+    for (const seed of CB.seeds) {
+      for (const variant of COMBAT_BENCH_VARIANTS) {
+        expect(bench.buildCombatBenchArena(seed, variant, cfg, CB).options.tilesPerTick).toBe(
+          cfg.movement.baseTilesPerTick * cfg.movement.gaitMultiplier.run,
+        );
+      }
+    }
+  });
+
+  it('neutral multipliers (all 1.0) reproduce the pre-PR baseline tempo exactly (BALANCE_BENCH neutral regression)', () => {
+    const neutral = { ...cfg, movement: { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } } };
+    expect(bench.buildCombatBenchArena(SEED, 'baseline', neutral, CB).options.tilesPerTick).toBe(cfg.movement.baseTilesPerTick);
+    const tempo = tempoOf(neutral);
+    expect(must(tempo.engagementTicks)).toBeCloseTo(PRE_GAIT_TEMPO.engagementTicks, 9);
+    expect(must(tempo.meanTtkTicks)).toBeCloseTo(PRE_GAIT_TEMPO.meanTtkTicks, 9);
+  });
+
+  it('the shipped kpi.tempoBaseline is the current baseline measurement (re-pinned whenever the gait table changes, M1)', () => {
+    const tempo = tempoOf(cfg);
+    const pinned = CB.kpi.tempoBaseline;
+    expect(pinned).not.toBeNull();
+    if (pinned === null) return;
+    expect(must(tempo.engagementTicks)).toBeCloseTo(pinned.engagementTicks, 9);
+    expect(must(tempo.meanTtkTicks)).toBeCloseTo(pinned.meanTtkTicks, 9);
   });
 });
 

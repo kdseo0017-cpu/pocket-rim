@@ -229,8 +229,12 @@ class GameRules(unittest.TestCase):
         tps = ts_number('src/data/worldConfig.ts', 'ticksPerRealSecond1x')
         self.assertEqual(config.AIM_PREVIEW['cycleMs'], ticks * 1000.0 / tps)
         base = ts_number('src/data/movementConfig.ts', 'baseTilesPerTick') * tps
+        self.assertAlmostEqual(config.GAIT_PREVIEW['baseTilesPerSec'], base, places=9)
         work = [ln for ln in config.GAIT_PREVIEW['lanes'] if ln[0] == 'work'][0]
-        self.assertAlmostEqual(work[3], base, places=9)  # 'work' = today's game speed; the others are assumptions
+        self.assertEqual(work[3], 1.0)  # 'work' = today's game speed; the other multipliers are OQ-335 assumptions
+        # OQ-335 (director, 2026-12-12): rest 0.8 / normal 1.0 / run 1.3 (temporary), 1.25 vs 1.3 side by side
+        runs = sorted(ln[3] for ln in config.GAIT_PREVIEW['lanes'] if ln[2] == 'run')
+        self.assertEqual(runs, [1.25, 1.3])
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -262,15 +266,18 @@ class B3Helpers(unittest.TestCase):
             self.assertAlmostEqual(ln['needMs'], round(need, 2))
             self.assertEqual(ln['matchedMs'], max(need, cfg['tickMs']))
             self.assertAlmostEqual(ln['slipFixed'], round(cfg['fixedFrameMs'] / need, 2))
-        run = [ln for ln in plan if ln['gait'] == 'run'][0]
+        for ln, lane in zip(plan, cfg['lanes']):
+            self.assertAlmostEqual(ln['speed'], cfg['baseTilesPerSec'] * lane[3])
+        i_run = [ln['gait'] for ln in plan].index('run')
+        run = plan[i_run]
         it = self.b3.lane_items(plan, 0.0, 1, None)
-        self.assertEqual([x for _, x, _ in it], [0.0] * 3)
+        self.assertEqual([x for _, x, _ in it], [0.0] * len(plan))
         self.assertTrue(all(sid.endswith('0_r') for sid, _, _ in it))
         t = 2.5 * run['matchedMs']  # the third picture of the run lane
-        sid, x, y = self.b3.lane_items(plan, t, 1, None)[2]
+        sid, x, y = self.b3.lane_items(plan, t, 1, None)[i_run]
         self.assertEqual(sid, 'unit/otterB3/run2_r')
         self.assertAlmostEqual(x, run['speed'] * t / 1000.0)
-        self.assertAlmostEqual(y, 2 * cfg['laneGap'])
+        self.assertAlmostEqual(y, i_run * cfg['laneGap'])
         sid, x, _ = self.b3.lane_items(plan, 1e6, -1, 110)[0]  # long after the finish: standing, left view
         self.assertEqual((sid, x), ('unit/otterB3/idle0_l', 0.0))
         sid, _, _ = self.b3.lane_items(plan, 230.0, 1, 110)[1]  # game's fixed 110 ms: 230 ms -> picture 2

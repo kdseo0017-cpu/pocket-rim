@@ -364,14 +364,18 @@ RIFLE = {
 #: Speed preview (gait_speed.gif). Speeds are ASSUMED values: the game rule (which gait at which speed) is an open
 #: design question (Antigravity OQ); the game's base speed today is 2.5 tiles/s (WLD-30, movementConfig 0.25 x 10 ticks).
 GAIT_PREVIEW = {
-    'lanes': (('rest', '쉬는 걸음', 'walk', 2.0),    # 쉬는 걸음: 걷기 B를 느리게 · 2.0타일/초(가정값)
-              ('work', '작업 걸음', 'walk', 2.5),    # 작업 걸음: 걷기 B · 2.5타일/초 = 지금 게임 기본 속도
-              ('run', '뛰기', 'run', 3.25)),         # 뛰기: A' · 3.25타일/초(가정값)
+    'baseTilesPerSec': 2.5,  # 보통 걸음 속도(타일/초) = 지금 게임 movementConfig baseTilesPerTick 0.25 x 초당 10틱
+    #: 줄마다 (키, 이름, 걸음 그림, 보통 걸음 대비 배율). 배율은 OQ-335 디렉터 결정 안 ①(쉬는 0.8 / 보통 1.0 /
+    #: 뛰기 1.3 임시값)을 따른 가정값이고, 뛰기는 1.25와 1.3을 나란히 보여 준다(OQ-335: 이 GIF로 비교해 확정).
+    'lanes': (('rest', '쉬는 걸음', 'walk', 0.8),     # 쉬는 걸음: 걷기 B를 느리게 · 2.0타일/초
+              ('work', '보통(작업) 걸음', 'walk', 1.0),  # 보통 걸음: 걷기 B · 2.5타일/초 = 지금 게임 기본 속도
+              ('run125', '뛰기', 'run', 1.25),       # 뛰기 후보 1: A' · 3.125타일/초
+              ('run130', '뛰기', 'run', 1.3)),       # 뛰기 후보 2: A' · 3.25타일/초 (OQ-335 임시값)
     'laneTiles': 7.0,        # 달리는 거리(타일): 출발선 -> 도착선
     'tickMs': 20,            # GIF 한 장 시간(ms): 브라우저가 지키는 가장 짧은 값
     'holdMs': 700,           # 도착 후 멈춰 보여 주는 시간(ms)
     'fixedFrameMs': 110,     # 참고 GIF: 지금 게임의 걷기 그림 넘김(glRendererConfig walkFrameMs)
-    'laneGap': 1.5,          # 줄 사이 간격(타일): 위 줄 수달 발과 아래 줄 수달 머리가 겹치지 않게
+    'laneGap': 1.25,         # 줄 사이 간격(타일): 위 줄 수달 발과 아래 줄 수달 머리가 겹치지 않게(4줄이라 1.5 -> 1.25)
 }
 
 #: Aim preview (aim_recoil.gif): the game's rules copied from src/data (checked by test_character_b3).

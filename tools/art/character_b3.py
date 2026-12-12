@@ -975,15 +975,22 @@ def run_preview_frames(bank: SpriteBank, shots: dict) -> list[Image.Image]:
     return out
 
 
+def num1(v: float) -> str:
+    """A number with at least one decimal and no trailing zeros (1.0, 0.8, 1.25, 3.125)."""
+    s = f'{v:.3f}'.rstrip('0')
+    return s + '0' if s.endswith('.') else s
+
+
 def lane_plan(report: dict) -> list[dict]:
     """Per lane of the speed preview: stride on screen, the picture time that keeps the planted foot still, the time
     a GIF can show (>= tickMs) and how many times faster the ground then moves than the feet (1 = no slide)."""
     cfg = config.GAIT_PREVIEW
     plan = []
-    for key, label, gait, speed in cfg['lanes']:
+    for key, label, gait, mult in cfg['lanes']:
+        speed = cfg['baseTilesPerSec'] * mult
         stride = report['stride'][gait]['strideScreen']
         need = motion.frame_ms(stride, speed, GAME_FRAMES)
-        plan.append({'key': key, 'label': label, 'gait': gait, 'speed': speed, 'strideScreen': stride,
+        plan.append({'key': key, 'label': label, 'gait': gait, 'mult': mult, 'speed': speed, 'strideScreen': stride,
                      'needMs': round(need, 2), 'matchedMs': max(need, cfg['tickMs']),
                      'slipMatched': round(max(need, cfg['tickMs']) / need, 2),
                      'slipFixed': round(cfg['fixedFrameMs'] / need, 2)})
@@ -991,7 +998,7 @@ def lane_plan(report: dict) -> list[dict]:
 
 
 def lane_items(plan: list[dict], t_ms: float, direction: int, fixed_ms: float | None) -> list[tuple[str, float, float]]:
-    """Sprites of the three lanes at time t: each otter moves at its speed until the finish line, picture index
+    """Sprites of the lanes at time t: each otter moves at its speed until the finish line, picture index
     from its own picture time (the game counts walk pictures the same way), then stands (idle)."""
     cfg = config.GAIT_PREVIEW
     side = 'r' if direction > 0 else 'l'
@@ -1010,7 +1017,7 @@ def lane_items(plan: list[dict], t_ms: float, direction: int, fixed_ms: float | 
 
 def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None,
                       directions: tuple[int, ...] = (1, -1)) -> tuple[list[Image.Image], list[int]]:
-    """The three lanes racing over the same dirt at zoom 32, one scene per direction (+1 right, -1 left), a frame
+    """The lanes racing over the same dirt at zoom 32, one scene per direction (+1 right, -1 left), a frame
     every tickMs, the last frame of each scene held holdMs."""
     cfg = config.GAIT_PREVIEW
     L, gap, tick = cfg['laneTiles'], cfg['laneGap'], cfg['tickMs']
@@ -1039,7 +1046,7 @@ def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None
                 yk = (win[1] + k * gap) * s_px - 52
                 ms = fixed_ms or ln['matchedMs']
                 slip = ln['slipFixed'] if fixed_ms else ln['slipMatched']
-                dc.text((8, yk), f'{ln["label"]} · {ln["speed"]:.2f}타일/초', font=font(17), fill=INK)
+                dc.text((8, yk), f'{ln["label"]} ×{num1(ln["mult"])} · {num1(ln["speed"])}타일/초', font=font(17), fill=INK)
                 gait_name = '걷기 B' if ln['gait'] == 'walk' else "뛰기 A'"
                 dc.text((8, yk + 24), f'{gait_name}  그림 1장 {ms:.0f}ms',
                         font=font(14), fill=INK2)
@@ -1047,7 +1054,8 @@ def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None
                         font=font(14), fill=WARN if slip > 1.05 else INK2)
             fr = hstack([col, im], 0)
             frames.append(gif_title(fr, f'속도 체감 — 같은 흙바닥 · 줌 32 · {scene} · {t / 1000:.2f}초', mode,
-                                    '※ 속도 숫자는 가정값입니다 — 어떤 상황에 어떤 걸음·속도인지는 게임 규칙 미확정(기획 안건)'))
+                                    '※ 속도 숫자는 가정값 — 게임 규칙 미확정 (OQ-335 임시 배율 0.8 · 1.0 · 1.3 / '
+                                    '뛰기 1.25 vs 1.3 비교)'))
             durations.append(tick)
         durations[-1] = cfg['holdMs']
     return frames, durations

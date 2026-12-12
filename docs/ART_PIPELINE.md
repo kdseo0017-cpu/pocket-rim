@@ -120,18 +120,18 @@
 
 | Wave | 작업 성격 / 규모 | 핵심 산출물 | 비고 |
 |---|---|---|---|
-| **W0** | 1~2일, 셰이더·코드만 | 낮·밤 앰비언트 추가, 실내등 일조량 연동, 지형 셰이더에서 철광맥 가독성·현무암 절벽 결 보강, `rockFloor` 바닥색 통일, [`glWorld.ts`](../src/render/gl/glWorld.ts) `dispose()` GPU 리소스 해제 수정, [`pack.py`](../tools/art/pack.py)의 `anim` 메타화, 2D 폴백 임시 색온도 보정(선택 항목) | PR #41 잔여 보정 및 기반 정비 |
+| **W0** | 1~2일, 셰이더·코드만 | 낮·밤 앰비언트 추가, 실내등 일조량 연동, 지형 셰이더 철광맥 가독성 보강(회색 얼룩 + 쇠 줄기, [`glRendererConfig.ts`](../src/data/glRendererConfig.ts) `vein`; 현무암 기둥 무늬·바닥 가는 금은 디렉터 검수로 삭제해 PR #41 절벽 층리 유지), `rockFloor` 방향 확정("농사 불가 척박한 땅" — GL을 2D 회색에 맞추지 않고 주황 흙을 유지하며 회색은 바위 근처 얼룩 `ground.rockFloorGreyMix`로만 사용), [`glWorld.ts`](../src/render/gl/glWorld.ts) `dispose()` GPU 리소스 해제 수정, [`pack.py`](../tools/art/pack.py)의 `anim` 메타화, 2D 폴백 임시 색온도 보정 | **완료 (PR #44, Antigravity 독립 검수 PASS).** 전략 줌(`VIEW_CONFIG.lod.simpleBelowZoom` 미만) 2D 회색 바닥과의 차이는 W4에서 해소 |
 | **W1** | `bpy`, 약 70장(베이크 약 6분) | 나무 3종 × 4변형 + 그루터기, 덤불, 작물 4종 × 3단계, 폐허 키트, 문(벽에 박힌 2D 문 제거) | 자연물·농사·폐허·문 일괄 아틀라스화 |
 | **W1′** *(병행)* | 캐릭터 비교 실험 | `otterA` 1종 4안 비교 실험(현재 `bpy` / 중립광 / 중립광 + 약한 태양빛 / B′) — Antigravity Gemini 시트 + Claude 컷아웃 도구(`tools/art/cutout.py`) 작업 | 캐릭터 파이프라인 최종 노선 확정 게이트 |
 | **W2** | 캐릭터 + 상호작용 레이어 | 캐릭터 전체(정착민·적·지휘관) + 이불 레이어를 포함한 침대 + 무기·운반물 소켓 | W1′ 확정 노선으로 `unit` 그룹 전면 교체. 장비는 몸+장비 일체형 프리셋(무장 3~4종·평상복 2종), 무기·운반물만 소켓으로 분리. |
 | **W3** | 가구·설비 | 조리대·연구대·사물함 / 태양광·레이더·발전기 | **공용 부품 라이브러리 우선 구축** 후 조합 조형 |
-| **W4** | 바닥 아이템 + GL 전략 줌 | 바닥 아이템 일괄 + GL 전략 줌(`simple` LOD — [`pack.py`](../tools/art/pack.py) 평균색 사각형, 전략 줌 경계 색 단절 해소) | **완료 시 Gate A 진입** |
+| **W4** | 바닥 아이템 + GL 전략 줌 | 바닥 아이템 일괄 + GL 전략 줌(`simple` LOD — [`pack.py`](../tools/art/pack.py) 평균색 사각형, 전략 줌 경계의 낮·밤 및 `rockFloor` 주황↔회색 단절 해소) | **완료 시 Gate A 진입** |
 
 ### 5-2. Gate A — 기본값 `gl` 전환 조건
 
 - **시점 및 형식:** **W4 직후, 작은 단독 PR**로 기본 렌더러를 `gl`로 전환한다. 전환 후에도 **`?renderer=2d` 탈출구**([`src/app/rendererMode.ts`](../src/app/rendererMode.ts))를 유지한다.
 - **통과 조건 (6개 항목 전부 충족):**
-  1. **PR #41 Antigravity 잔여 보정 4건 종결:** `glWorld.dispose()` 실제 WebGL 리소스 해제, 낮·밤 앰비언트 연동 및 `rockHill` 내 `steelVein` 가독성 보강, 전략 줌 GL `simple` LOD 통일, `ART_PIPELINE.md` v5.0 개정 및 `rockFloor` 바닥색 통일.
+  1. **PR #41 Antigravity 잔여 보정 4건 종결:** `glWorld.dispose()` 실제 WebGL 리소스 해제(PR #44 완료), 낮·밤 앰비언트 연동 및 `rockHill` 내 `steelVein` 가독성 보강(PR #44 완료), `ART_PIPELINE.md` v5.0 개정(PR #42 완료) 및 `rockFloor` 방향 확정(PR #44 완료: GL 주황 흙 유지 + 바위 근처 회색 얼룩), 전략 줌 GL `simple` LOD 통일(W4 예정).
   2. **GL이 상세·전략 줌을 모두 담당** (줌 경계 화풍·색 단절 없음).
   3. 대표 세이브 파일에서 **`fallbackCells`가 허용 목록 이내**([`glWorld.ts`](../src/render/gl/glWorld.ts) `GlWorldStats.fallbackCells`).
   4. **iOS Safari 실기기(기준: iPhone 15 Plus 최신 iOS) 30분 플레이**에서 **컨텍스트 손실 0회**, **GPU 텍스처 메모리 예산(128 MiB) 준수**.
@@ -152,3 +152,5 @@
 - **PR #30 · #31 (`PR-2.5B-1` · `2.5B-2`):** v4.0 Canvas 2D 기준선(지형·설비 12종·자연물·자원·구역·조합형 정착민) 구축 완료 → v5.0부터 동결.
 - **PR #39 (`PR-W3-3V`):** `C-01`·`C-02` 전투 비주얼 및 유기적 지형·암반 포팅 완료 → v5.0부터 동결.
 - **PR #41 (안 4-A 1·2일차):** 60° Blender 베이크 아틀라스 확정(`public/art/atlas60/`, 8페이지 WebP) + `?renderer=gl` 경량 WebGL2 병렬 연결(기본 `2d` 무손상, Antigravity 독립 검수 PASS).
+- **PR #42:** `ART_PIPELINE.md` v5.0 개정(60° 아틀라스·GL 셰이더·Wave W0~W4·Gate A/B).
+- **PR #44 (Wave W0):** GL 낮·밤 앰비언트·실내등 블룸 연동, 철광맥 "회색 얼룩 + 쇠 줄기", `rockFloor` 주황 흙 유지 + 바위 근처 회색 얼룩(현무암 기둥·바닥 금 삭제), `glWorld.dispose()` GPU 자원 해제, `pack.py` 개체별 `anim` 메타화, 2D 폴백 색온도 보정(기본 `2d` 무손상, Antigravity 독립 검수 PASS).

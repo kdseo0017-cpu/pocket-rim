@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `WLD` |
-| 상태 | **`PR-W3-3B` (2026-12-10)** — `WLD-135` 재고 탄종 공용 재고(`combat.ammoStock` 선택·희소 필드 — Save v11 불변) · `WLD-140` 프리셋 EMP탄 재고 · `WLD-141` 소집 소요 추정 조회(`UX-08` 전투 준비 시트) / **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `WLD-90`·`96`·`130`~`139` 구현: 전투 틱 파이프라인(`combatStep.ts` ②~⑤) · 전투 이동(`combatMoves.ts` 환복·배치·대피) · 전투 게이팅(`combatGating.ts` 징집·수리 잠금·습격 중 잔해) · 의료(`medicine.ts` 지혈·이송) · 전투 Command(`commandCombat.ts`). 2단계 해석은 아래 각 규칙의 `해석(PR-W3-2A 2단계)`와 §10 / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 전투·스토리텔러 통합 절 §4-14 신설(`WLD-130`~`139`: 저장 상태 · 습격 수명주기 · 전투 틱 파이프라인 · 정문·진형 · 소집·환복 · `[기지 지원]`·탄종 · 스토리텔러 연결 · 대피·응급 지혈·이송 · 전투 이벤트 승격 · 설정), 세이브 v11(`WLD-96`), 쉘터 비상 키트 직물·비상 개인 연막(`WLD-90`, `OQ-325`) — `1B` 계약·RED 테스트, 구현은 2단계 / **PR-W3-0.5 2단계 구현 (2026-12-08)** — `WLD-120` 시간별 전력 샘플 `powerSamples`([`BALANCE_BENCH.md`](../BALANCE_BENCH.md) `BNC-01`) 구현, 15일 배치 시뮬레이터 7시드 × 15일 재검증 통과(0사망 · 거절 0 · 최대 Save 65,417 B — 결과 불변, `BALANCE_BENCH` §3-3) / **PR-W3-0 2단계 구현 (2026-12-07)** — `WLD-95` `migrateV9ToV10`·체인 후 메타 검증, `WLD-20` 새 월드 = 협곡 맵, `WLD-121` 협곡 재검증 통과(7시드 × 15일 0사망 · 최대 Save 65,417 B) / **PR-W3-0 `1A` (2026-12-07)** — 3주차 표준 협곡 맵([`map.md`](map.md) `MAP-18`·`19`, [`OQ-316`](OPEN_QUESTIONS.md#oq-316) + 디렉터 2026-12-07 `/grill-me`)에 따른 **Save v10**(**`WLD-95` 신설**, `v9 → v10`: 맵 배치 메타 `map.layout`·`map.canyon`, 구 세이브는 `'legacy'`·`null`만 채우는 무손실 이관, v9 실세이브 회귀 픽스처 · 200KB 이내), 새 월드 = 협곡 맵(`WLD-20`), 15일 배치 시뮬레이터 협곡 재검증 기준(`WLD-121`), 마이그레이션 체인(`WLD-81`·`82`) 갱신 — 계약·설정·테스트는 `1B`, 구현은 2단계 / **W2-5 2단계 구현 (2026-12-06)** — 원인 칩·사망 긴급 배너 UI 뷰 모델(`src/ui/alerts.ts`)·칩 스택/배너 HUD·세션 훅 연결(`WLD-117`~`119`), 15일 배치 시뮬레이터·기본 기지 정책·CLI `npm run sim:15d`(`WLD-120`~`122`) 구현, 수용 테스트 통과, 7시드 × 15일 0사망·Save v9 최대 78,822 B(39.4%) — `BENCH_CONFIG.policy` `[T]` 조정 없이 통과(시뮬 규칙·밸런스 불변) / **W2-5 1단계 (2026-12-06)** — 원인 칩(`WLD-117`·`118`, `P1a-02`)·`colonistDied` 긴급 배너/자동 일시정지(`WLD-119`, 앱 세션 레이어 — `stepWorld` 불변)·15일 배치 시뮬레이터(`WLD-120`~`122`, `ARCH-14`) 명세·계약·설정·테스트 선행(Save v9 불변), 구현은 2단계 / **W2-4.5 2단계 구현 (2026-12-06)** — 시뮬 정확도·속도 미니 핫픽스 7종 구현(`WLD-47`·`51`·`73`·`104`·`106`·`107`·`108`·`109`·`112`, Save v9 불변), 수용 테스트 통과 / **W2-4.5 1단계 (2026-12-06)** — 회귀 테스트·명세 보정 / **W2-4 2단계 구현 (2026-12-06)** — `WLD-89`(Save v9)·`WLD-113`(식탁 식사)·`WLD-114`(연구 작업)·`WLD-115`(연구 잠금 가드)·`WLD-116`(무드 매시 갱신·기억) 구현, 수용 테스트 통과, Save v9 최악 실측 166,519 B(83.3%) / **W2-4 `1B` 보정 (2026-12-05)** — 1A 검수 반영: `OQ-127` 확정 지시 명령 2종(`WLD-12` `setBillMode`·`moveBill`, Save 불변), 식탁 경로 막힘 폴백·`plannedUnits` 안전 클램프(`WLD-113`), 연구대 사라짐 `work` 틱 가드(`WLD-114`), 연구 조명 = 같은 공간 + 유클리드 반경([`research.md`](research.md) `RES-22`) / **개정 초안 (2주차 W2-4 `1A`, 2026-12-05)** — 기초 연구([`research.md`](research.md) `RES`)·무드([`mood.md`](mood.md) `MOOD`) 연동: 연구 작업(`WLD-114`)·설비 배치 연구 가드(`WLD-115`, `commandMap.ts` 앞단 — `MAP-53` 불변)·식탁 식사 이동(`WLD-113`)·무드 매시 갱신과 기억 기록(`WLD-116`, `needsMood` 버킷 `AI-34` 다음), 새 명령 2종(`WLD-12` `setActiveResearch`·`debugCompleteResearch`)·이벤트 2종(`WLD-13` `researchCompleted`·`moodCritical`), 예약 키 `bench:<id>`(`WLD-40`), 정착민 테이블 `moodById`(`WLD-21`), Save v9(`WLD-89`, `v8 → v9`) — 디렉터 W2-4 확정 사양 기반, 계약·설정·테스트는 `1B`, 구현은 2단계 / **이전 개정 (설정 동기화, 2026-12-05)** — 후반 고정형 발전원 설정 변경(1×1 → 2×2 궤도 송전 지점, [`map.md`](map.md) `MAP-10`·`16`)에 따른 Save v8(`WLD-88`, `v7 → v8` 이관) — 상위 기획서 확정 / **이전 개정 초안 (2주차 W2-3 `1A`, 2026-12-04)** — 자율 작업 AI([`ai.md`](ai.md) `AI`) 연동: 욕구 선점 계층 개정(`WLD-110` → `AI-20`~`25`, `WLD-106`·`107`), 새 명령 2종(`WLD-12` `setWorkPriority`·`setSchedulePreset`), 시작 정착민 생성 교체(`WLD-20` → `AI-31`·`32`), 정착민 테이블 5종(`WLD-21`), 작업 속도 13칸(`WLD-46`), 가중 추첨(`WLD-02`), `needsMood` 버킷 사용(`WLD-11`·`17`), 달력 표기(`WLD-16`), Save v7(`WLD-87`) — 디렉터 W2-3 확정안 기반, 구현은 2단계(2026-12-05 완료, #21) / **개정 (2주차 W2-2, 2026-12-03)** — 욕구·식량·적치 통합(`NDS`·`FOOD`, `WLD-100`~`112`), 새 명령 6종(`WLD-12`)·식량 이벤트(`WLD-13`·`19`), 영양실조 작업 속도(`WLD-46`), Save v6(`WLD-86`), `debugAddResource` 해치 넘침(`WLD-90`), 묶음 상한 확정(`WLD-91`, `OQ-126`) 추가(디렉터 W2-2 지시) / **이전 개정 (W2-1)** — 전력·온도·날씨 통합(`PWR`·`TMP`, `WLD-11`·`12`·`17`·`30`·`55`·`56`), 설비·방·전력·온도 이벤트(`WLD-13`), 이벤트 기록장 마일스톤 필터(`WLD-19`), Save v5(`WLD-85`) 추가(디렉터 W2-1 지시) / 세이브 v4·게임 달력(PR-D)·매시 버킷 골격(W2-0)은 이전 개정 유지, `[T]` 초기값은 Claude 제안(디렉터 확정 대기) |
+| 상태 | **`PR-GAIT` `1A` (2026-12-12)** — `OQ-335` 상황별 걸음 모드: `WLD-30` 걸음 배율(쉬는 `[T 0.8]` · 보통 `[F 1.0]` · 뛰기 `[T 1.3]`) · **`WLD-142` 걸음 모드 순수 파생 `getGaitMode` 신설**(이동 성격 3분류 + 상황 보정, Save v11 불변) · `WLD-141` 소집 추정 뛰기 배율 · 적 대칭 뛰기([`combat.md`](combat.md) `CMB-37`) — 계약·설정·테스트 `1B`, 구현 2단계 / **`PR-W3-3B` (2026-12-10)** — `WLD-135` 재고 탄종 공용 재고(`combat.ammoStock` 선택·희소 필드 — Save v11 불변) · `WLD-140` 프리셋 EMP탄 재고 · `WLD-141` 소집 소요 추정 조회(`UX-08` 전투 준비 시트) / **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `WLD-90`·`96`·`130`~`139` 구현: 전투 틱 파이프라인(`combatStep.ts` ②~⑤) · 전투 이동(`combatMoves.ts` 환복·배치·대피) · 전투 게이팅(`combatGating.ts` 징집·수리 잠금·습격 중 잔해) · 의료(`medicine.ts` 지혈·이송) · 전투 Command(`commandCombat.ts`). 2단계 해석은 아래 각 규칙의 `해석(PR-W3-2A 2단계)`와 §10 / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 전투·스토리텔러 통합 절 §4-14 신설(`WLD-130`~`139`: 저장 상태 · 습격 수명주기 · 전투 틱 파이프라인 · 정문·진형 · 소집·환복 · `[기지 지원]`·탄종 · 스토리텔러 연결 · 대피·응급 지혈·이송 · 전투 이벤트 승격 · 설정), 세이브 v11(`WLD-96`), 쉘터 비상 키트 직물·비상 개인 연막(`WLD-90`, `OQ-325`) — `1B` 계약·RED 테스트, 구현은 2단계 / **PR-W3-0.5 2단계 구현 (2026-12-08)** — `WLD-120` 시간별 전력 샘플 `powerSamples`([`BALANCE_BENCH.md`](../BALANCE_BENCH.md) `BNC-01`) 구현, 15일 배치 시뮬레이터 7시드 × 15일 재검증 통과(0사망 · 거절 0 · 최대 Save 65,417 B — 결과 불변, `BALANCE_BENCH` §3-3) / **PR-W3-0 2단계 구현 (2026-12-07)** — `WLD-95` `migrateV9ToV10`·체인 후 메타 검증, `WLD-20` 새 월드 = 협곡 맵, `WLD-121` 협곡 재검증 통과(7시드 × 15일 0사망 · 최대 Save 65,417 B) / **PR-W3-0 `1A` (2026-12-07)** — 3주차 표준 협곡 맵([`map.md`](map.md) `MAP-18`·`19`, [`OQ-316`](OPEN_QUESTIONS.md#oq-316) + 디렉터 2026-12-07 `/grill-me`)에 따른 **Save v10**(**`WLD-95` 신설**, `v9 → v10`: 맵 배치 메타 `map.layout`·`map.canyon`, 구 세이브는 `'legacy'`·`null`만 채우는 무손실 이관, v9 실세이브 회귀 픽스처 · 200KB 이내), 새 월드 = 협곡 맵(`WLD-20`), 15일 배치 시뮬레이터 협곡 재검증 기준(`WLD-121`), 마이그레이션 체인(`WLD-81`·`82`) 갱신 — 계약·설정·테스트는 `1B`, 구현은 2단계 / **W2-5 2단계 구현 (2026-12-06)** — 원인 칩·사망 긴급 배너 UI 뷰 모델(`src/ui/alerts.ts`)·칩 스택/배너 HUD·세션 훅 연결(`WLD-117`~`119`), 15일 배치 시뮬레이터·기본 기지 정책·CLI `npm run sim:15d`(`WLD-120`~`122`) 구현, 수용 테스트 통과, 7시드 × 15일 0사망·Save v9 최대 78,822 B(39.4%) — `BENCH_CONFIG.policy` `[T]` 조정 없이 통과(시뮬 규칙·밸런스 불변) / **W2-5 1단계 (2026-12-06)** — 원인 칩(`WLD-117`·`118`, `P1a-02`)·`colonistDied` 긴급 배너/자동 일시정지(`WLD-119`, 앱 세션 레이어 — `stepWorld` 불변)·15일 배치 시뮬레이터(`WLD-120`~`122`, `ARCH-14`) 명세·계약·설정·테스트 선행(Save v9 불변), 구현은 2단계 / **W2-4.5 2단계 구현 (2026-12-06)** — 시뮬 정확도·속도 미니 핫픽스 7종 구현(`WLD-47`·`51`·`73`·`104`·`106`·`107`·`108`·`109`·`112`, Save v9 불변), 수용 테스트 통과 / **W2-4.5 1단계 (2026-12-06)** — 회귀 테스트·명세 보정 / **W2-4 2단계 구현 (2026-12-06)** — `WLD-89`(Save v9)·`WLD-113`(식탁 식사)·`WLD-114`(연구 작업)·`WLD-115`(연구 잠금 가드)·`WLD-116`(무드 매시 갱신·기억) 구현, 수용 테스트 통과, Save v9 최악 실측 166,519 B(83.3%) / **W2-4 `1B` 보정 (2026-12-05)** — 1A 검수 반영: `OQ-127` 확정 지시 명령 2종(`WLD-12` `setBillMode`·`moveBill`, Save 불변), 식탁 경로 막힘 폴백·`plannedUnits` 안전 클램프(`WLD-113`), 연구대 사라짐 `work` 틱 가드(`WLD-114`), 연구 조명 = 같은 공간 + 유클리드 반경([`research.md`](research.md) `RES-22`) / **개정 초안 (2주차 W2-4 `1A`, 2026-12-05)** — 기초 연구([`research.md`](research.md) `RES`)·무드([`mood.md`](mood.md) `MOOD`) 연동: 연구 작업(`WLD-114`)·설비 배치 연구 가드(`WLD-115`, `commandMap.ts` 앞단 — `MAP-53` 불변)·식탁 식사 이동(`WLD-113`)·무드 매시 갱신과 기억 기록(`WLD-116`, `needsMood` 버킷 `AI-34` 다음), 새 명령 2종(`WLD-12` `setActiveResearch`·`debugCompleteResearch`)·이벤트 2종(`WLD-13` `researchCompleted`·`moodCritical`), 예약 키 `bench:<id>`(`WLD-40`), 정착민 테이블 `moodById`(`WLD-21`), Save v9(`WLD-89`, `v8 → v9`) — 디렉터 W2-4 확정 사양 기반, 계약·설정·테스트는 `1B`, 구현은 2단계 / **이전 개정 (설정 동기화, 2026-12-05)** — 후반 고정형 발전원 설정 변경(1×1 → 2×2 궤도 송전 지점, [`map.md`](map.md) `MAP-10`·`16`)에 따른 Save v8(`WLD-88`, `v7 → v8` 이관) — 상위 기획서 확정 / **이전 개정 초안 (2주차 W2-3 `1A`, 2026-12-04)** — 자율 작업 AI([`ai.md`](ai.md) `AI`) 연동: 욕구 선점 계층 개정(`WLD-110` → `AI-20`~`25`, `WLD-106`·`107`), 새 명령 2종(`WLD-12` `setWorkPriority`·`setSchedulePreset`), 시작 정착민 생성 교체(`WLD-20` → `AI-31`·`32`), 정착민 테이블 5종(`WLD-21`), 작업 속도 13칸(`WLD-46`), 가중 추첨(`WLD-02`), `needsMood` 버킷 사용(`WLD-11`·`17`), 달력 표기(`WLD-16`), Save v7(`WLD-87`) — 디렉터 W2-3 확정안 기반, 구현은 2단계(2026-12-05 완료, #21) / **개정 (2주차 W2-2, 2026-12-03)** — 욕구·식량·적치 통합(`NDS`·`FOOD`, `WLD-100`~`112`), 새 명령 6종(`WLD-12`)·식량 이벤트(`WLD-13`·`19`), 영양실조 작업 속도(`WLD-46`), Save v6(`WLD-86`), `debugAddResource` 해치 넘침(`WLD-90`), 묶음 상한 확정(`WLD-91`, `OQ-126`) 추가(디렉터 W2-2 지시) / **이전 개정 (W2-1)** — 전력·온도·날씨 통합(`PWR`·`TMP`, `WLD-11`·`12`·`17`·`30`·`55`·`56`), 설비·방·전력·온도 이벤트(`WLD-13`), 이벤트 기록장 마일스톤 필터(`WLD-19`), Save v5(`WLD-85`) 추가(디렉터 W2-1 지시) / 세이브 v4·게임 달력(PR-D)·매시 버킷 골격(W2-0)은 이전 개정 유지, `[T]` 초기값은 Claude 제안(디렉터 확정 대기) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 6-1 (Command/Event), 6-3 (10 TPS·배속), 6-4 (단일 월드 상태·예약 잠금표·4방향 A*·버전 저장·디버그 패널), 6-5 (1주차), 2-1 (7대 스킬), 2-5 (작업 11종 순서·1~4 우선순위), 1 (쉘터 해치 내장 창고) |
 | 코드 | `src/sim/rng/` (`types.ts`, `rng.test.ts`), `src/sim/items/` (W2-0: `types.ts`, `items.test.ts`), `src/sim/world/` (`types.ts`, `world.test.ts`, `scenario.test.ts`, 실세이브 픽스처 `fixtures/week1-v1-save.json`(v1)·`fixtures/week1_5-v2-save.json`(v2)·`fixtures/week1_5-v3-save.json`(v3, W2-0), 달력 `calendar.ts`, 매시 버킷 `hourly.ts`, 이벤트 `events.ts`, 해치 입고 `storage.ts`), 호스트 달력 `src/host/calendar.ts`(재사용), 설정 `src/data/worldConfig.ts`, `src/data/workConfig.ts`, `src/data/itemConfig.ts` (+ `map.md`의 설정 3종, `healthConfig.ts`) |
 | 관련 미결 질문 | PR-W3-0 `1A` 반영: [`OQ-316`](OPEN_QUESTIONS.md#oq-316)(협곡 맵 · Save v10), [`OQ-311`](OPEN_QUESTIONS.md#oq-311)(±15% 기준선 맵 = 협곡 맵) / W2-4 결정 완료: [`OQ-102`](OPEN_QUESTIONS.md#oq-102)(무드 — 기본 50 `[F]`), [`OQ-112`](OPEN_QUESTIONS.md#oq-112)(연구 12노드), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(풍력 잠금·축전기) / W2-4 `1B` 결정: [`OQ-127`](OPEN_QUESTIONS.md#oq-127)(생산 탭 지시 명령 `setBillMode`·`moveBill` — [`research.md`](research.md) `RES-41`) / 이전 결정 완료: [`OQ-104`](OPEN_QUESTIONS.md#oq-104)(시작 스킬 스트림 → W2-3 최종안 v3: 8버킷 직업·재능 3단, `AI-31`·`32`), [`OQ-105`](OPEN_QUESTIONS.md#oq-105)(13칸), [`OQ-113`](OPEN_QUESTIONS.md#oq-113)(일과 4프리셋, `AI-01`), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-111`](OPEN_QUESTIONS.md#oq-111)(`firefighting` 자리 예약), [`OQ-123`](OPEN_QUESTIONS.md#oq-123)(조리식 품목) / ⏳ 미결: [`OQ-126`](OPEN_QUESTIONS.md#oq-126)(창고 구역·묶음 상한·해치 자동 이송 — `maxStack`은 `[T]` 임시값), [`OQ-315`](OPEN_QUESTIONS.md#oq-315)(비상령 ↔ 정착민별 일과, 3주차) |
@@ -119,8 +119,44 @@
 
 - **`WLD-30` 이동 속도** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과. **W2-2:** 영양실조 단계의 이동 %(`NDS-42`, `getNeedsEffects().moveSpeedPct`)를 곱한다: `v × (1 + moveSpeedPct / 100)`(`ARCH-11` 파생 — `needs.md` §2 소비처 표).
   - 출처: `OQ-109`(2026-11-30), `HLT-25`, `MAP-31` · 상태: 구현 (`getMoveSpeed`)
+- **`WLD-30` 걸음 배율 (`PR-GAIT`, `OQ-335`)** — 위 속도에 그 틱의 걸음 모드(`WLD-142` `getGaitMode`) 배율 `movement.gaitMultiplier[mode]`를 곱한다: `v = baseTilesPerTick × gaitMultiplier[mode] × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)`, 그다음 영양실조 %·빗물 감속은 지금과 같다. 배율 = **쉬는 걸음 `stroll` `[T 0.8]` · 보통 걸음 `walk` `[F 1.0]`(현행 속도 그대로) · 뛰기 `run` `[T 1.3]`**(`1.25`와의 최종 선택은 길 B 3차 속도 비교 GIF·[`ART_PIPELINE.md`](../ART_PIPELINE.md) W2 실기·벤치 뒤 디렉터 결정 — `src/data/movementConfig.ts` 한 곳만 바꾼다).
+  - **부상(원칙 ⑦):** 통증·이동 능력·영양실조·빗물은 **같은 걸음 안에서 속도만** 낮춘다 — 걸음 모드는 건강을 보지 않는다(`WLD-142`). 다친 정착민이 뛰면 "느리게 뛰는" 것이지 보통 걸음으로 바뀌지 않는다.
+  - **대가 없음(`OQ-335` 결정 3):** 뛰기·쉬는 걸음은 욕구 활동 티어를 바꾸지 않는다 — 이동은 모드와 관계없이 `needsConfig` `move: 'light'`(`NDS-04`). 뛰기의 `'heavy'` 매핑은 4주차 이후 선택지로만 남는다.
+  - 출처: `OQ-335` 결정 1·3 (디렉터 2026-12-12), 속터짐 방지 원칙 ①·⑦ · 상태: 명세 (`PR-GAIT` `1A`) — 계약·설정·테스트 `1B`, 구현 2단계
 - **`WLD-30` 빗물 감속 (W2-1)** — 비가 오는 동안(`TMP-02` `isRaining`) 다음 웨이포인트 타일에 지붕이 없는 단계는 `weather.rain.outdoorMoveMultiplier` `[T 0.9]`배 속도로 이동한다. 다음 웨이포인트 타일에 지붕(`map.structures.roof[i]`)이 있으면 감속 없음.
   - 출처: `OQ-110`(2026-11-30 결정: 야외 이동 −10%), `해석(W2-1)`(다음 웨이포인트 타일 지붕 판정) · 상태: 구현 (`runColonistActions`)
+- **`WLD-142` 걸음 모드 `getGaitMode(world, colonistId, config)` (`PR-GAIT`, `OQ-335`)** — 정착민이 지금 이동한다면 어떤 걸음인지를 돌려주는 **저장하지 않는 순수 파생 조회**(`ARCH-11`): `'stroll'`(쉬는 걸음) · `'walk'`(보통 걸음) · `'run'`(뛰기). 상태·난수·이벤트를 건드리지 않고, **Save v11 스키마는 바뀌지 않는다**(모드를 저장하지 않는다). 4단계 이동(`WLD-31`)이 그 틱 속도(`WLD-30` 걸음 배율)를 정할 때 부르고, 렌더(W2 — 그림 넘김 속도 = 실제 속도 ÷ 보폭)가 같은 함수를 읽는다(`src/sim/world` 공개 API).
+  - **① 이동 성격 — 그 정착민의 현재 작업(`jobById`)과 단계로 정한다:**
+
+    | 성격 | 작업 · 단계 | 쉽게 말하면 |
+    |---|---|---|
+    | **급함** `urgent` | `move` 전부(직접 이동 명령 `moveColonist` · 소집 배치 칸 이동 · 사물함 환복 2구간(사물함 접근 + 배치 칸) · 징집자 이동 · 대피령 구역 밖 → 안 이동 — 모두 같은 `move` 잡, `WLD-52`·`134`·`137`) · `rescue` 전 구간(환자에게 접근 + 침대로 운반) · `tend` 이동(`travel`) | 플레이어가 기다리는 이동, 생명이 걸린 이동 |
+    | **휴식** `leisure` | `eat`의 `travel`(공급원으로) · `toTable`(식탁으로) · `sleep`의 `travel`(침대·잘 곳으로) | 아무도 기다리지 않는 쉬러 가는 길 |
+    | **작업** `work` | 그 밖의 모든 작업의 이동 단계(`harvest`·`build`·`deliver`·`haul`·`unload`·`refuel`·`repair`·`sow`·`harvestCrop`·`cook`·`research`) | 평소 일하러 가는 길 |
+    | (작업 없음 · 이동 단계가 아님) | 작업 취급 | 서 있을 때 — 렌더는 이동 중일 때만 이 값을 쓴다 |
+
+  - **② 상황 보정 — 먼저 맞는 줄이 결과:**
+
+    | 순서 | 조건 | 걸음 |
+    |---|---|---|
+    | 1 | **습격 진행 중** `combat.raid ≠ null` | `run` — **전원**, 성격 무관(쉬는 걸음 금지 포함) |
+    | 2 | 성격 `urgent` | `run` |
+    | 3 | 성격 `leisure`이고 아래 **쉬는 걸음 금지 조건**이 하나라도 참 | `walk` |
+    | 4 | 성격 `leisure` | `stroll` |
+    | 5 | 그 밖(`work`) | `walk` — 평시 작업 이동은 지금 속도(`×1.0`) 그대로 |
+
+    **쉬는 걸음 금지 조건**(줄 3):
+    - **습격 예고 중:** `storyteller.plannedRaid ≠ null`이고 그 습격의 경보가 이미 나갔다 — `world.tick ≥ plannedRaid.detectorWarningTick`이거나 기록장(`eventLog`)에 그 `raidId`의 `raidWarning`(레이더 경보, `STY-21`)이 있다. HUD 전투 상태(`UX-14` `combatPhase`)가 `'warning'`이 되는 조건과 **같은 판정**이다(화면에 경보가 떠 있는 동안만 — 경보가 나가기 전 예정 습격은 평시).
+    - **비상 근무 일과표 중:** 그 정착민의 유효 일과표(`AI-02` `getColonistSchedulePreset`)가 `'emergencyWork'`(`OQ-113`·`315`).
+    - **허기 심각:** `needs.hunger < ai.preempt.warningHungerBelow` `[F 15]` — `AI-20` 경고 식사(`warningMeal`) 층이 켜지는 허기 조건(새 수치 없음).
+    - **피로 심각:** `needs.rest === 0` — `AI-20` 위급 수면(`criticalSleep`) 층의 평시 조건(탈진이 쌓이기 시작하는 지점, `NDS-43`).
+  - **습격 예고 중 작업·급함:** 예고 중이라도 작업 이동은 `walk`, 소집·징집·대피(`move`)·지혈·이송은 `run`이다(위 표 그대로 — 예고는 휴식 이동만 `walk`로 올린다).
+  - **즉시 반영 · 깜빡임 없음(원칙 ⑥):** 매 틱 다시 계산한다(저장 없음). 상황 변화 — 습격 개시·종료, 경보 발령, 비상 근무 켜기·끄기, 작업·단계 교체(소집·징집·대피 명령 포함) — 는 **다음 이동 틱에 바로** 걸음에 반영된다(양방향: 습격이 끝나면 뛰던 식사 이동은 그 틱부터 쉬는 걸음·보통 걸음으로 돌아간다). 이동 **도중** 욕구 때문에 바뀌는 경우는 **"쉬는 → 보통" 한 방향 한 번뿐**이다 — 허기와 휴식은 깨어서 걷는 동안 줄기만 하므로(`NDS-02`·`11` — 늘어나는 것은 먹기 `NDS-10`·잠자기뿐이고 둘 다 이동이 끝난 뒤다) 금지 조건 "허기 심각"·"피로 심각"은 이동 중 거짓 → 참으로만 바뀐다.
+  - **부상(원칙 ⑦):** 건강(통증·이동 능력·행동불능)은 걸음 모드에 들어가지 않는다 — 속도만 `WLD-30`에서 줄어든다. 이송 중인 환자는 스스로 걷지 않으므로(위치 = 수행자 위치, `WLD-137`) 그 정착민의 모드 값은 렌더에서 쓰지 않는다(별도 규칙 없음).
+  - **적:** 적(약탈단)은 이 함수를 쓰지 않는다 — 이동 상태(`approach`·`assault`·`retreat`)는 항상 뛰기 배율이다([`combat.md`](combat.md) `CMB-37`, `OQ-335` 결정 2).
+  - **4주차+ 예약 매핑 (확장 지점 — 이 PR에서 구현하지 않음):** 새 작업 종류는 ①의 성격 분류에 **반드시** 들어가야 한다(성격 분류는 작업 종류 전체에 대한 빠짐없는 `switch` — 새 종류를 빼먹으면 타입 검사가 실패한다). 예약: 소방(`OQ-111`)·광란 붕괴 → `urgent` · 배회(`wander`)·오락(`recreation`)·방황·폭식 → `leisure`(배회·오락은 `move`가 아니라 별도 작업 종류로 분리) · 사냥(`OQ-402`) → `work` · 자가 입원·극한 체온 피난 → `urgent`. 상황 보정 ②는 그대로 적용된다.
+  - **`해석(PR-GAIT 1A)`:** 모드 식별자 `stroll`/`walk`/`run` · 성격 3분류 + 상황 보정 5줄 구조 · 습격 예고 판정 = HUD `'warning'` 판정 · 예고 중 휴식 이동도 `walk` · 허기 심각 = `warningHungerBelow`, 피로 심각 = `rest === 0`(`criticalMalnutritionAtOrAbove`·`emergencyExhaustionAtOrAbove` 미사용 — 이동 중 단조성 보장, 비상 근무는 이미 금지 조건) · 허기·피로 중 하나라도 심각하면 식사·수면 이동 둘 다 `walk` · 매 틱 파생 + "쉬는 → 보통" 1회 전환 허용 · 상황 종료도 즉시 반영 · 대피령만 켜진 평시(예고·진행 없음)의 구역 안 식사·수면은 쉬는 걸음 유지(결정에 없는 조건을 더하지 않음) · 작업 없음 = `walk`(습격 중 `run`).
+  - 출처: `OQ-335` 결정 1~5·구현 필수 항목 1·5 (디렉터 2026-12-12), 속터짐 방지 원칙 ①~⑦, `AI-02`·`20`, `STY-21`, `UX-14`, `ARCH-11` · 상태: 명세 (`PR-GAIT` `1A`) — 계약·설정·테스트 `1B`, 구현 2단계
 - **`WLD-31` 경로 추종** — 틱 시작 시 `v`를 한 번 계산해 이번 틱 이동 예산으로 쓴다. 다음 웨이포인트 중심까지 직선 거리 `d ≤ 남은 예산`이면 중심으로 이동하고 웨이포인트를 꺼낸 뒤 남은 예산으로 계속, 아니면 그 방향으로 예산만큼 이동하고 끝낸다.
   - 출처: `해석(이 PR)` · 상태: 구현 (`runColonistActions`)
 - **`WLD-32` 막힌 경로** — 다음 웨이포인트로 향하기 전에 그 타일이 통과 불가(`MAP-30`, 현재 맵 기준)면 현재 타일에서 작업 목표 집합까지 다시 탐색한다(`findPathToAny`, `nav` 기준). 경로가 없고 이미 목표에 있지도 않으면 작업을 취소한다(`WLD-51`).
@@ -358,7 +394,7 @@
   - **징집 효과:** 징집된 정착민은 작업 할당(`WLD-43`)·욕구 선점(`AI-20`~`25`)에서 빠지고, 징집되는 틱에 진행 중 작업·예약을 해제한다(`WLD-51`). 배치 칸이 있으면 그 칸으로, `needsGearSwap`이면 먼저 가장 가까운(경로 길이) 사물함 접근 칸(`MAP-54`)으로 가서 `gearSwapTicks [T 20]` 동안 머문 뒤 무기·방어구 = 복장, `needsGearSwap = false`, 배치 칸으로 간다. 배치 칸이 없는 개별 징집자는 제자리(`moveColonist`로 이동). 해제(`ORD-34`)하면 다음 틱부터 평소 작업으로 돌아간다(복장은 그대로 — 되돌려 입기는 4주차).
   - **개인 연막 장착:** 소집(비활성 → 활성) 틱에 배치된 정착민마다(`colonistIds` 순) `smokeCharges < combatWorld.smokeSlotCapacity [T 1]`이고 창고 `emergencySmoke ≥ 1`이면 창고에서 1개를 옮긴다(즉시, 재고 한도).
   - **복장 지정:** `setCombatOutfit`의 무기·방어구가 연구 해금되지 않았으면 `researchLocked`(`combatWorld.outfitResearch` 표 — 권총·작업복 = 0티어). 3주차 장비는 아이템이 아니다(제작·재고 없음 — 4주차 장비 아이템).
-  - **`해석(PR-W3-2A 2단계)`:** 사물함 = `combatWorld.lockerKinds`(`ARCH-18` 표, 2단계 계약 추가). 도달 가능한 사물함 접근 칸이 없으면 환복을 건너뛰고(`needsGearSwap = false`) 배치 칸으로 간다. 환복 머무름은 도착 다음 틱부터 `gearSwapTicks`틱. 전투 이동은 `move` 잡(욕구 선점 대상 아님)으로 낸다.
+  - **`해석(PR-W3-2A 2단계)`:** 사물함 = `combatWorld.lockerKinds`(`ARCH-18` 표, 2단계 계약 추가). 도달 가능한 사물함 접근 칸이 없으면 환복을 건너뛰고(`needsGearSwap = false`) 배치 칸으로 간다. 환복 머무름은 도착 다음 틱부터 `gearSwapTicks`틱. 전투 이동은 `move` 잡(욕구 선점 대상 아님)으로 낸다. **`PR-GAIT`:** `move` 잡은 걸음 성격 `urgent`라 소집·환복 2구간·징집 이동은 언제나 뛰기다(`WLD-142`).
   - 출처: `ORD-31`~`38`·`49`, `OQ-312`·`314`, 디렉터 `PR-W3-2A` 지시(사물함 경유 자동 환복 · `skipGearSwap` · 대피 동시 발령), `해석(PR-W3-2A 1A)`(징집 = 작업·욕구 제외 · 가장 가까운 사물함 · 환복 소요 · 연막 장착 시점 · 복장 = 연구 해금 장비 · 되돌려 입기 없음) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`WLD-135` `[기지 지원]` · 탄종 Command** — `activateBaseSupport { kind, center }`: `activateDischargePulse`(`CMB-51`, 대상 = 생존 적, `PWR-35` 직접 방전)이 거부하면 `commandRejected`(사유 = 그 거부 사유 `coolingDown`·`insufficientEnergy`·`invalidAmount`), 성공이면 `map.buildingsById`·`supportReadyAtTick`·교란된 적의 `disruptedUntilTick` 갱신 + `baseSupportUsed`. 습격이 없어도 쓸 수 있다(대상 0명 — 방전은 일어난다). `setAmmoKind { ammo }`: `combat.ammoKind` 교체(모든 정착민 사격에 공용, 적은 로스터 탄종). 탄약은 3주차 무제한 — **재고 탄종(`stocked`, `PR-W3-3B` EMP탄 `CMB-27`)만 예외**(아래).
   - **재고 탄종 공용 재고 (`PR-W3-3B`, `CMB-27`):** `combat.ammoStock?: Partial<Record<AmmoKindId, number>>`(선택 · 희소 필드, 발 단위). 읽기 = `readAmmoStock(combat, kind)` — 유한한 수면 내림 · 0 하한, 필드·키가 없거나 수가 아니면 0(예외 없음). 재고 탄종이 아닌 표준탄·철갑탄은 무제한이고 여기에 두지 않는다.
@@ -373,6 +409,7 @@
   - 출처: `STY-03`·`21`·`50`, `WLD-17`(오프셋 300) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`WLD-137` 비전투원 · 의료 (대피 실행 · 응급 지혈 · 이송)** —
   - **대피 실행(`ORD-48`):** 대피령이 켜져 있고 안전 구역이 비어 있지 않으면, 징집되지 않은 생존·비행동불능 정착민은 안전 구역 밖 작업을 후보에서 빼고(진행 중이면 해제), 구역 밖에 있으면 가장 가까운 안전 구역 칸으로 이동한다(경로 길이, 동률 row-major). 구역 안의 작업·욕구 행동은 평소대로.
+  - **걸음 (`PR-GAIT`, `WLD-142`):** 대피 이동(구역 밖 → 안)은 `move` 잡이라 뛰기, 지혈 이동(`tend` `travel`)·이송(`rescue` 전 구간)도 뛰기. 구역 안의 식사·수면 이동은 다른 금지 조건이 없으면 쉬는 걸음이다.
   - **응급 지혈 `tend`(작업 종류 `doctor`):** 대상 = 출혈 중(`HLT-11` > 0) · 미지혈 정착민(행동불능이거나 비징집). 수행자 = 비징집 · 행동 가능 · `doctor` 우선순위 ≠ 0인 다른 정착민(자기 자신 제외). 작업 위치 = 환자 칸 또는 4방향 이웃, 소요 `combatWorld.tendWorkTicks [T 30]`, 완료 시 `tendWounds`(`HLT-14`).
   - **이송 `rescue`(작업 종류 `doctor`):** 대상 = 침대 위가 아닌 행동불능 정착민. 비어 있는(다른 환자가 없고 예약되지 않은) 침대 중 환자에게서 경로가 가장 짧은 것으로 옮긴다 — 수행자가 환자 칸에 닿으면 들어 올리고(환자 위치 = 수행자 위치), 침대 칸에 닿으면 내려놓는다. 빈 침대가 없으면 이송 후보가 아니다. 침대 칸에 누운 행동불능 정착민은 건강 환경 `inBed = true`(`HLT-15`·`27`).
   - **Stabilize Here (QoL #6):** `doctor` 작업 안 순서 = ① 출혈사 임박(`HLT-30`) 환자의 지혈 ② 이송 ③ 그 밖의 지혈. 임박 환자는 **이송 대상에서 빠진다**(먼저 현장 지혈). 같은 순위는 `colonistIds` 순.
@@ -398,10 +435,10 @@
 
 - **`WLD-141` 소집 소요 추정 `estimateMusterTicks(world, config, skipGearSwap)`** — `UX-08` `[전투 준비 시트]`의 「환복 후 배치」·「비상 즉시 배치」 ETA를 위한 **읽기 전용 순수 조회**(`src/sim/world/musterEstimate.ts`). 지금 소집하면 가장 늦은 정착민이 배치 칸에 서기까지의 게임 틱을 돌려준다. 상태·난수·이벤트를 건드리지 않는다.
   - **계획:** 지금 상태로 `musterBattleFormation`(`ORD-36`·`37`)을 돌린 배치 목록 — `WLD-134`와 같은 후보(`colonistIds` 순 생존 정착민) · 사물함 유무 · `skipGearSwap`.
-  - **배치마다:** 환복이 필요하고(`needsGearSwap`) 도달 가능한 사물함 접근 칸이 있으면 `가장 가까운 접근 칸까지 경로 + combatWorld.gearSwapTicks + 그 칸 → 배치 칸 경로`, 아니면 `배치 칸까지 경로`. 경로 = `findPathToAny(world.nav, …)`, 경로 시간 = 들어가는 칸마다 `1 / (movement.baseTilesPerTick × 칸 속도)`의 합(통증·이동 능력 감속은 무시), 배치마다 올림.
+  - **배치마다:** 환복이 필요하고(`needsGearSwap`) 도달 가능한 사물함 접근 칸이 있으면 `가장 가까운 접근 칸까지 경로 + combatWorld.gearSwapTicks + 그 칸 → 배치 칸 경로`, 아니면 `배치 칸까지 경로`. 경로 = `findPathToAny(world.nav, …)`, 경로 시간 = 들어가는 칸마다 `1 / (movement.baseTilesPerTick × movement.gaitMultiplier.run × 칸 속도)`의 합(통증·이동 능력 감속은 무시), 배치마다 올림. **`PR-GAIT`:** 소집 이동(사물함 접근·배치 칸)은 `move` 잡이라 항상 뛰기(`WLD-142` 성격 `urgent`)이므로 추정에도 뛰기 배율을 곱한다 — 곱하지 않으면 「약 N초」가 실제보다 `gaitMultiplier.run − 1`(= `[T 1.3]`에서 +30%)만큼 길게 표시된다(`OQ-335` 구현 필수 항목 2). 환복 머무름 `gearSwapTicks`는 이동이 아니므로 그대로.
   - **결과:** 배치들의 최댓값. 배치 칸에 닿지 못하는 배치는 뺀다. 이미 소집 중이거나 닿는 배치가 하나도 없으면 `null`(UI는 「—」).
   - **`해석(PR-W3-3B)`:** 추정은 근사다 — 통증·이동 능력 감속, 경로 혼잡, 소집 뒤의 습격 이동은 보지 않는다(시트는 "약 N초"로 표시). 실제 소집은 일반 `WLD-134` 규칙 그대로다.
-  - 출처: [`UX_V1.md`](../UX_V1.md) `UX-08`, 디렉터 `PR-W3-3B` 지시 B(「환복 후 배치(예상 소요 시간 표시)」), `WLD-134`, `ORD-36`·`37`, §4-4 이동 · ✅ 구현 (`PR-W3-3B`)
+  - 출처: [`UX_V1.md`](../UX_V1.md) `UX-08`, 디렉터 `PR-W3-3B` 지시 B(「환복 후 배치(예상 소요 시간 표시)」), `WLD-134`, `ORD-36`·`37`, §4-4 이동 · ✅ 구현 (`PR-W3-3B`) / 뛰기 배율 반영: `OQ-335` 구현 필수 항목 2 · 명세 (`PR-GAIT` `1A`)
 
 ### 4-8. 세이브 (`ARCH-13`)
 
@@ -478,11 +515,18 @@
 | 징집 + 진행 중 작업·식사·수면 (`PR-W3-2A`) | 작업·예약 해제, 욕구 선점 제외 | `WLD-134` |
 | 출혈사 임박 환자 + 빈 침대 있음 (`PR-W3-2A`) | 이송 전에 현장 지혈 먼저 | `WLD-137`, `HLT-30` |
 | 피격 잠금 칸에 건설·수리 작업 (`PR-W3-2A`) | 후보 제외·진척 없음, 진행 중이었으면 `repairBlockedByCombat` | `WLD-138`, `CMB-44` |
+| 습격 진행 중 + 식사·수면 이동 (`PR-GAIT`) | 뛰기(습격 진행이 먼저 — 쉬는 걸음 금지) | `WLD-142` ② 줄 1 |
+| 습격 예고 중 + 허기 정상 식사 이동 (`PR-GAIT`) | 보통 걸음(예고 = 쉬는 걸음 금지 조건) | `WLD-142` ② 줄 3 |
+| 습격 예고 중 + 일반 작업 이동 (`PR-GAIT`) | 보통 걸음(예고는 작업을 뛰게 하지 않는다) — 소집·징집·대피·지혈·이송만 뛰기 | `WLD-142` ② 줄 2·5 |
+| 다친 정착민 + 이동 명령 (`PR-GAIT`) | 뛰기 그대로, 속도만 통증·이동 능력만큼 감소 | `WLD-30`, `WLD-142` |
 
 ## 5. 수식
 
 ```
-v(tick)       = baseTilesPerTick × (1 − painPenalty.moveSpeed) × moving × tileSpeed(path[0])   (타일/틱)
+v(tick)       = baseTilesPerTick × gaitMultiplier[getGaitMode] × (1 − painPenalty.moveSpeed) × moving × tileSpeed(path[0])   (타일/틱, PR-GAIT)
+                × (1 + moveSpeedPct / 100) × (비 + 지붕 없음이면 outdoorMoveMultiplier)
+v_enemy(tick) = baseTilesPerTick × gaitMultiplier.run × tileSpeed(next)       (적 이동 상태 approach·assault·retreat, CMB-37)
+musterPath    = Σ 1 / (baseTilesPerTick × gaitMultiplier.run × tileSpeed(t))   (WLD-141, 들어가는 칸 t마다)
 workSpeed     = max(minWorkSpeed, skillSpeedByLevel[level] × (1 + Σpct) × manipulation × consciousness)
 skillSpeed(L) = 0.20 + 0.16 × L                     (L = 0..12 — W2-3 13칸, config 표로 저장)
 bleedHours    = 1 / ticksPerGameHour                (게임시간/틱)
@@ -505,6 +549,9 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 시작 정착민 | `[F]` | 3 | 명 | `worldConfig.colonistCount` | 사용자 지시 |
 | 시작 창고 (목재/석재/강철/부품) | `[T 20 / 20 / 20 / 4]` | | 개 | `worldConfig.startingStorage` | 해석 |
 | 기본 이동 속도 | `[T 2.5]` | 0.25 | 타일/틱 | `movementConfig.baseTilesPerTick` | `OQ-109` |
+| 걸음 배율 — 쉬는 걸음 | `[T 0.8]` | 0.8 | 배 | `movementConfig.gaitMultiplier.stroll` | `WLD-30`·`142`, `OQ-335` 결정 1 |
+| 걸음 배율 — 보통 걸음 | `[F 1.0]` | 1.0 | 배 | `movementConfig.gaitMultiplier.walk` | `OQ-335` 결정 1(현행 속도 유지) |
+| 걸음 배율 — 뛰기 (정착민·적 공통) | `[T 1.3]` 임시 | 1.3 | 배 | `movementConfig.gaitMultiplier.run` | `OQ-335` 결정 1·2 — `1.25`와 최종 선택은 W2 실기·벤치 뒤 |
 | 작업 속도 표 | `[T]` | 0.20 + 0.16 × L (13칸, `L = 0..12`) | 배 | `workConfig.skillSpeedByLevel` | `OQ-105`, W2-3 13칸 연장(`AI-30`) |
 | 작업 속도 하한 | `[T 0.1]` | 0.1 | 배 | `workConfig.minWorkSpeed` | `OQ-105` |
 | 운반 용량 | `[T 75]` | 75 | 개 | `workConfig.carryCapacity` | 해석 |
@@ -564,6 +611,10 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | 같은 시드의 새 월드 (PR-W3-0 전/후) | 맵이 협곡 맵으로 바뀐다(생성 13단계·해치 기준점). `generateMap` 뒤 같은 `mapGen`을 이어 쓰는 시작 정착민 프로필도 달라질 수 있다 — 시드 기반 시나리오·스모크 벤치 기대값이 바뀌면 근거를 PR에 기록 | `WLD-20`, [`map.md`](map.md) `MAP-04` |
 | v1~v9 세이브 불러오기 (PR-W3-0 후) | `layout = 'legacy'`·`canyon = null`만 채움 — 평지 맵 그대로 진행(협곡·`bedrock` 소급 생성 없음, 56×56·128×128 크기 유지) | `WLD-95` |
 | `layout`·`canyon`이 서로 맞지 않거나 메타 범위가 격자 밖인 손상 세이브 | `invalidSave` | `WLD-95` |
+| 식사하러 쉬는 걸음으로 가는 도중 허기가 경고선 아래로 (`PR-GAIT`) | 그 틱부터 보통 걸음 — 이동 중 단 1회, 되돌아가지 않음 | `WLD-142` 원칙 ⑥ |
+| 뛰어서 식사하러 가는 도중 습격 종료 (`PR-GAIT`) | 다음 이동 틱부터 쉬는 걸음(또는 금지 조건이면 보통) — 상황 변화는 즉시 반영 | `WLD-142` |
+| 레이더 없이 예정 습격만 있음(감지기 경보 전) (`PR-GAIT`) | 평시 — 휴식 이동은 쉬는 걸음(경보가 화면에 뜬 뒤부터 보통) | `WLD-142`, `STY-21`, `UX-14` |
+| 비상 근무 일과표 정착민의 식사·수면 이동 (`PR-GAIT`) | 보통 걸음(허기·피로 정상이어도) | `WLD-142`, `OQ-113`·`315` |
 
 ## 9. 수용 테스트 목록
 
@@ -797,6 +848,9 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-130`~`139` | `combatWorld.test.ts` (`PR-W3-2A`) › 습격 개시·종료·전리품 · 파이프라인 순서 · 정문 · 소집·환복·대피 연동 · `[기지 지원]`·탄종 · 예고 · 응급 지혈·이송 · 이벤트 승격·기록장 · 구조물 연구 가드 | ✅ GREEN (`PR-W3-2A` 2단계) |
 | `WLD-139` `BNC-04` | `sim15d.test.ts` › 1층 벤치는 습격 끔 | ✅ GREEN (`PR-W3-2A` 2단계) |
 | `WLD-140` | `raidPreset.test.ts` (`PR-W3-3A`) › 장면 설정 범위 · 연구 선행 순서 · 결정론·입력 불변 · 정상 시작 월드 불변 · Save v11 왕복 · 시각 · 닫힌 실내 방 · 설비·전력망·사물함·레이더 · 배터리 200~220 · 방어선·통로 · 연구 · 정착민·복장·슬롯 · 창고 · 레이더 경보 → 감지기 경보 → 습격 개시 · `blockedTile` | ✅ GREEN (`PR-W3-3A`) |
+| `WLD-142` (`PR-GAIT`) | `gait.test.ts`(`1B` 예정) › 상황표 — 원칙 ①~⑦·결정 1~5 각 1건 이상(성격 3분류 · 습격 진행 전원 뛰기 · 예고 = 휴식만 보통 · 비상 근무 · 허기/피로 심각 승격 · 단조 1회 전환 · 상황 종료 즉시 반영 · 부상 = 모드 불변 · 순수·입력 불변) | `1B` 예정 |
+| `WLD-30` 걸음 배율 (`PR-GAIT`) | `world.test.ts`(`1B` 예정) › `getMoveSpeed` 배율 곱 · 이동 명령(뛰기)·식사 이동(쉬는 걸음) 도착 틱 = config 유도 · 설정 스펙 `[F 1.0]`·`[T 0.8 / 1.3]` | `1B` 예정 |
+| `WLD-141` 뛰기 배율 (`PR-GAIT`) | `musterEstimate.test.ts`(`1B` 예정) › 경로 시간 = `Σ 1 / (base × run × 칸 속도)` | `1B` 예정 |
 | `WLD-20` PR-W3-0 | `world.test.ts` › `WLD-20 world creation` › `WLD-20 (PR-W3-0) createWorld generates the mountainEast canyon map (layout, canyon meta, colonists at the hatch)` | ✅ 커버 (PR-W3-0 2단계) |
 | `WLD-121` PR-W3-0 | `sim15d.test.ts` 스모크 P1~P3 협곡 맵 통과 + `npm run sim:15d` 7시드 × 15일 협곡 맵 0사망 · Save ≤ 200KB (결과 표 PR 본문) | ✅ 통과 (PR-W3-0 2단계: 7/7 시드 0사망 · 최대 Save 65,417 B · 거부 0) |
 
@@ -817,3 +871,5 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | ~~[`OQ-127`](OPEN_QUESTIONS.md#oq-127)~~ (W2-4) | ✅ 결정(W2-4 `1B`) — `WLD-12`에 `setBillMode`·`moveBill` 추가(Save 불변) | `WLD-12`, [`research.md`](research.md) `RES-41` |
 | W2-4 시나리오 회귀 | 식탁 이동(계획 단위 일괄 집기)·연구 작업 세션이 기존 장시간 시나리오의 식사·작업 시점을 바꿀 수 있다 — 2단계에서 기대값 변경 시 근거를 PR에 기록 | `WLD-113`·`114`, `scenario.test.ts` |
 | W2-3 시나리오 회귀 | 일과 슬롯(작업 슬롯 수면 억제·오락 슬롯 휴식)과 새 시작 스킬이 기존 장시간 시나리오의 완료 시점을 바꿀 수 있다 — 2단계에서 기대값 변경 시 근거를 PR에 기록 | `AI-01`~`05`, `WLD-20`, `scenario.test.ts` |
+| `PR-GAIT` 시나리오 회귀 | 이동 명령·소집·지혈·이송·습격 중 이동은 빨라지고(×1.3) 평시 식사·수면 이동은 느려진다(×0.8) — 도착 틱·식사 시점·전투 시나리오 기대값이 바뀔 수 있다. 기대값은 config에서 유도하도록 고치고, 바뀐 수치의 근거를 PR에 기록 | `WLD-30`·`142`, `combatWorld.test.ts`, `scenario.test.ts` |
+| 뛰기 배율 최종값 (`OQ-335`) | `[T 1.3]` 임시 — `1.25`와의 선택은 길 B 3차 속도 비교 GIF · W2 실기 · 2층 벤치(`BALANCE_BENCH` 걸음 모드 측정) 뒤 디렉터 결정 | `WLD-30`, `CMB-37`, `BNC-20` |

@@ -136,7 +136,7 @@
 
 ### §4-1. 2층 아레나 러너 · KPI 집계 (`BNC-20`~`24`, `PR-W3-2A` 3주차 최소판)
 
-- **`BNC-20` 기준 아레나 `buildCombatBenchArena(seed, variant, config, bench)`**(`config` = `SimConfig`, `bench` = `CombatBenchConfig` — `src/data/combatBenchConfig.ts`; 적 이동 속도 = `config.movement.baseTilesPerTick`, `1B` 보정) — `CombatArenaSetup`(`CMB-71`)을 만든다: 지도 = 같은 시드의 새 월드 지도(`createWorld` — 기준선 맵 `160×120` `mountain × east`, `OQ-311`)에 축전기 2기(`arena.batteryOffsets [T]` — 해치 기준 오프셋, `1B` 보정)를 해치 근처에 완공으로 놓고, 정착민 `arena.defenders [T 4]`명을 협곡 초입 서쪽 앞마당의 고정 진형 칸(`arena.formationOffsets` — `mouthTile` 기준 오프셋 표)에 둔다(장비 = `arena.defenderLoadout [T]` — ~~권총·표준탄·작업복~~ → **카빈·표준탄·경량 방어구+경량 헬멧**(`PR-W3-3B` `OQ-334` 1차 튜닝, 3주차 연구 해금 장비 = `WLD-140` 프리셋 복장), 사격 레벨 5, 연막 1). 웨이브 = `composeRaid`(`STY-41`·`42`)를 예산 `arena.waveBudget [T 600]`으로 돌린 구성(변형이 지휘병을 요구하면 `STY-42` 교체를 강제), 스폰 = 협곡 입구 칸. 변형(`variant`)이 바꾸는 것만 다르다:
+- **`BNC-20` 기준 아레나 `buildCombatBenchArena(seed, variant, config, bench)`**(`config` = `SimConfig`, `bench` = `CombatBenchConfig` — `src/data/combatBenchConfig.ts`; 적 이동 속도 = `config.movement.baseTilesPerTick`, `1B` 보정 → **`PR-GAIT`: `config.movement.baseTilesPerTick × config.movement.gaitMultiplier.run`** — 월드 적 이동 `CMB-37` 대칭 뛰기와 동기화, `OQ-335` 구현 필수 항목 3) — `CombatArenaSetup`(`CMB-71`)을 만든다: 지도 = 같은 시드의 새 월드 지도(`createWorld` — 기준선 맵 `160×120` `mountain × east`, `OQ-311`)에 축전기 2기(`arena.batteryOffsets [T]` — 해치 기준 오프셋, `1B` 보정)를 해치 근처에 완공으로 놓고, 정착민 `arena.defenders [T 4]`명을 협곡 초입 서쪽 앞마당의 고정 진형 칸(`arena.formationOffsets` — `mouthTile` 기준 오프셋 표)에 둔다(장비 = `arena.defenderLoadout [T]` — ~~권총·표준탄·작업복~~ → **카빈·표준탄·경량 방어구+경량 헬멧**(`PR-W3-3B` `OQ-334` 1차 튜닝, 3주차 연구 해금 장비 = `WLD-140` 프리셋 복장), 사격 레벨 5, 연막 1). 웨이브 = `composeRaid`(`STY-41`·`42`)를 예산 `arena.waveBudget [T 600]`으로 돌린 구성(변형이 지휘병을 요구하면 `STY-42` 교체를 강제), 스폰 = 협곡 입구 칸. 변형(`variant`)이 바꾸는 것만 다르다:
   | 변형 | 바꾸는 것 | KPI |
   |---|---|---|
   | `baseline` | 없음(펄스 없음 · 표적 `nearest`) | 템포 |
@@ -268,6 +268,20 @@
 | ① `🔋` 체감 (펄스 교란) | 30틱 · 명중 −0.30 (`🔋` Δ 평평) | 60틱 · −0.50 | 교란 중 적 이동 정지 추가(규칙 변경 — `OQ-320` 개정 필요) |
 | ② 프리셋 긴장감 (`passive` 1×) | 적 6명 — 습격 27.4초(첫 사격 → 종료 20.1초) · 피해 60 · 쓰러짐 0 | 적 8명(사수·돌격 +1) — 29.9초(22.6초) · 피해 104 · 쓰러짐 1 | 적 10명(사수·돌격 +2) — 36.8초(29.5초) · 피해 212 · 쓰러짐 1 |
 | ③ 프리셋 정석 배치 | 현행 토낭 6 · 방호벽 2 | 토낭 4로 줄임(엄폐 부족 → 피격 증가) | 사격 단상 1기 제거 |
+
+#### 걸음 모드 측정 계획 (`PR-GAIT`, `OQ-335` — `1A` 2026-12-12 · 실측은 2단계)
+
+[`spec/world.md`](spec/world.md) `WLD-30`·`142`(쉬는 `[T 0.8]` · 보통 `[F 1.0]` · 뛰기 `[T 1.3]`)와 [`spec/combat.md`](spec/combat.md) `CMB-37`(적 대칭 뛰기)이 들어가면 **모든 전투 이동이 1.3배 빨라지고**, 평시 식사·수면 이동은 0.8배로 느려진다. 아래 5가지를 2단계에서 재고 PR 본문 "벤치 영향" 절에 표로 남긴다.
+
+| # | 층 | 명령 · 대상 | 재는 것 | 통과 기준 · 처리 |
+|---|---|---|---|---|
+| M1 | 2층 | `npm run sim:combat` (7시드 × 10변형) | KPI 5종 · 변형별 요약 — 변경 전(위 `OQ-334` 1차 튜닝 ②·③ 표) 대비 교전 틱·TTK 변화율 | **`kpi.tempoBaseline` 재고정** = 새 `baseline` 7시드 평균(교전 틱 · TTK, 정확한 분수 `합/7`). 지휘병 Δ·꼼수 방지 B안 Δ는 `pass` 유지가 기준 — `fail`이면 이 PR에서 다른 `[T]`를 고치지 않고 수치와 함께 디렉터 결정 항목으로 올린다(`OQ-334` 잔여). `🔋` Δ·펄스 균형은 `taste`(값만 기록) |
+| M2 | 2층 | M1을 `gaitMultiplier.run = 1.25`로 1회 더 (설정 파일은 커밋하지 않는 임시 실행) | 1.25 vs 1.3 KPI·템포 나란히 | 판정 없음 — 디렉터 최종 선택(`OQ-335` 결정 1) 자료 |
+| M3 | 1층 | `npm run sim:15d` (7시드 × 15일, 습격 끔 `BNC-04`) | 사망 · 거절 · 최대 Save · 식량 일수 · 무드 · ms/tick | **PASS 유지**(0사망 · 거절 0 · 최대 Save ≤ 200,000 B). 변경 전 실측(이 PR `1A`, `main` `f26bd69`): **PASS · 0사망 · 거절 0 · 최대 Save 67,310 B · 식량 일수 55/60/51/52/35/58/44 · 최악 0.405 ms/tick**. 쉬는 걸음(식사·수면 이동 ×0.8)이 식량 일수·무드를 얼마나 바꾸는지 기록 |
+| M4 | 월드 | `?preset=raid`(`WLD-140`) 첫 틱 `estimateMusterTicks`(「환복 후 배치」·「비상 즉시 배치」) | 표시 ETA 변경 전·후, 그리고 실제 소집(`musterBattleFormation` → 마지막 배치 도착 틱)과의 오차 | 뛰기 반영 뒤 ETA가 실제보다 길게(+25~30%) 나오지 않을 것(`OQ-335` 구현 필수 항목 2) |
+| M5 | 월드 | 위 `OQ-334` ⑤ 표의 「소집만 (`passive`)」 줄을 같은 방법(헤드리스 `stepWorld` 1×, 시드 1)으로 재측정 | 습격 길이 · 첫 사격 → 종료 · 처치 · 피격·피해 · 쓰러짐 | 참고 — 디렉터 목표 "25~50초 긴장감 있는 교전" 안인지 기록 |
+
+- **중립 배율 = 현행 동작:** `gaitMultiplier`를 전부 `1.0`으로 두면 시뮬레이션 결과가 이 PR 이전과 **완전히 같아야** 한다(곱하기 1은 부동소수 오차도 없다). `1B`에서 회귀 테스트로 고정하고(예: 중립 배율 2층 `baseline` = 현 기준선 `1917/7 · 296/7`), 2단계의 "변경 전" 값은 이 중립 실행으로 재현해 비교한다.
 
 ---
 

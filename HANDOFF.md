@@ -97,7 +97,7 @@
 
 - **구현(`implementer` 1회, 실패 0회):** `gait.ts`(`getGaitMode`·`getTravelCharacter`·`isRaidWarningIssued`) · `speeds.ts`(`getGaitTilesPerTick`·`getMoveSpeed` 배율) · `jobPrimitives.ts`(`isTravelStage` 이동 — 순환 import 방지) · `actionMove.ts`(4단계 이동에 `getGaitMode`) · `actions.ts`(import 경로) · `combatStep.ts`(적 `× run`) · `musterEstimate.ts`(`× run`) · `__bench__/combatBench.ts`(`tilesPerTick`).
 - **메인 직접:** `src/ui/combatHud.ts` `raidWarningIssued` = sim `isRaidWarningIssued` 별칭, `combatPhase`가 sim 함수 사용(화면 변화 없음) · `kpi.tempoBaseline` 재고정 `1697/7 · 796/21`(+ 설정 스펙 테스트 1줄) · 주석(`__bench__/types.ts`·`combatBenchConfig.ts`) · 문서(`world.md`·`combat.md`·`OPEN_QUESTIONS.md`·`BALANCE_BENCH.md` 「걸음 모드 실측」·`UX_V1.md` §B 메모).
-- **벤치:** M1 템포 −11.5% → 기준선 재고정 · **지휘병 Δ `fail` −0.260**(목표 −0.25 ~ −0.10, 디렉터 결정 항목 — 다른 `[T]` 안 고침) · 꼼수 Δ `pass` −1.082 / M2 `1.25`: 지휘병 Δ −0.249 `pass` / M3 `sim:15d` PASS / M4 ETA 오차 −1.0%·−0.6% / M5 프리셋 습격 27.4 → 22.7초(25~50초 창 아래).
+- **벤치:** M1 템포 −11.5% → 기준선 재고정 · **지휘병 Δ `fail` −0.260**(목표 −0.25 ~ −0.10, 디렉터 결정 항목 — 다른 `[T]` 안 고침) · 꼼수 Δ `pass` −1.082 / M2 `1.25`: 지휘병 Δ −0.249 `pass` / M3 `sim:15d` PASS(시드 777 ms/tick 0.407 → 0.865 — 걸음 계산이 아니라 기존 운반 후보 탐색 병목이 더 자주 도는 것, 프로파일 확인) / M4 ETA 오차 −1.0%·−0.6% / M5 프리셋 습격 27.4 → 22.7초(25~50초 창 아래).
 - **2단계 해석 26~30:** PR 본문 「스펙 외 해석 목록」.
 
 ## 자동 압축 횟수
@@ -110,5 +110,6 @@
 
 - 뛰기 `[T 1.3]` vs `1.25` 최종 선택 — 디렉터(길 B 3차 GIF · W2 실기 · M2 자료).
 - 해석 4(예고 중 휴식 이동도 보통)는 디렉터 확인 권장.
+- 후속(범위 밖): 운반 후보 탐색 `stockpileSlotChoices`·`findHaulDestination` 최적화 — 중립에서도 시간의 62.9%.
 - **지휘병 Δ `fail`(−0.260) · 교전 길이 25초 미만(아레나 24.2초 · 프리셋 22.7초)** — 디렉터 결정 항목(`OQ-334` 잔여, 뛰기 `1.25`이면 지휘병 Δ `pass`).
 - ~~1B 결정: 걸음 속도 헬퍼 형태, 예고 판정 헬퍼 공유~~ → 1B 해석 14·17(헬퍼 1개 + 인자 추가 · sim 헬퍼 공유, 디렉터 보강 1).

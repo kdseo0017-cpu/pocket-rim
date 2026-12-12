@@ -309,8 +309,8 @@ def noon_lights(dev: dict) -> list[dict]:
 
 
 def write_sprite(bank_meta: dict, sid: str, rgba: np.ndarray, frame, shadow: np.ndarray, sframe,
-                 extra: dict | None = None) -> None:
-    base = os.path.join(BANK, 'sprites', sid)
+                 extra: dict | None = None, bank_dir: str | None = None) -> None:
+    base = os.path.join(bank_dir or BANK, 'sprites', sid)  # bank_dir: another tool's bank (character_b2)
     os.makedirs(os.path.dirname(base), exist_ok=True)
     Image.fromarray(_to_u8(rgba), 'RGBA').save(base + '.color.png', optimize=True)
     sh = np.zeros(shadow.shape[:2] + (3,), dtype=np.float32)

@@ -17,7 +17,8 @@ Steps
   4. light: config.LIGHT_SCENES now (night fixes) vs the PR #45 values (LIGHT_SCENES_V1), on the idle pose
   5. review sheets (+ the walk GIFs); raw turntables and the parts check last (they reset Blender)
 
-    tools/art/.venv/bin/python tools/art/character_b2.py          # everything (≈ 5 min on 4 CPU cores)
+    tools/art/.venv/bin/python tools/art/character_b2.py                 # everything (≈ 7 min on 4 CPU cores)
+    tools/art/.venv/bin/python tools/art/character_b2.py --review-only   # sheets only, from the last full run
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ import hashlib
 import json
 import math
 import os
+import pickle
+import shutil
 import sys
 import tempfile
 import time
@@ -682,7 +685,7 @@ def shoot_frozen(st: Studio, meta: dict, sids: list[str], me, info: dict, side: 
         sockets['muzzle'] = socket_px(shot['frame'], Rz @ muzzle)
     for sid in sids:
         chb.write_sprite(meta, sid, res['rgba'], shot['frame'], shot['shadow'], shot['sframe'],
-                         {'sockets': sockets})
+                         {'sockets': sockets}, bank_dir=BANK)
     shot['rgba'] = res['rgba']
     return shot
 
@@ -848,7 +851,7 @@ def studio_session(tmp: str, blends: dict[str, str], rig_path: str, report: dict
             shot = chb.shoot_unit(st, models, key, s)
             res = noon_develop(shot['dev'], models.median[key])
             chb.write_sprite(meta, f'unit/{tag}/idle0_{side}', res['rgba'], shot['frame'], shot['shadow'],
-                             shot['sframe'])
+                             shot['sframe'], bank_dir=BANK)
     log('A: static models shot')
 
     rig = Rig(st, rig_path)
@@ -1282,7 +1285,7 @@ def review_poses(bank: SpriteBank, closeups: dict, report: dict, path: str) -> s
     margin, gap = 22, 10
     W = margin * 2 + max(sum(i.width for i in r64) + gap * 5, close.width + 420)
     checks = ['대기: 팔이 자연스럽게 내려왔나요? 옆구리에 붙거나 파고들지 않았나요?',
-              '조준: 양팔이 앞으로 나와 총을 잡았나요? (총 = 지금 게임 otterA의 소총 모형, 오른손 뼈에 붙임)',
+              '조준: 양팔이 앞으로 나오고 오른손이 총을 잡았나요? (총 = 지금 게임 otterA의 소총 모형, 오른손 뼈에 붙임)',
               '점: 초록 = 발(foot) · 파랑 = 머리(head) · 빨강 = 총구(muzzle). 총구 점이 총 끝에 있나요?',
               '왼쪽을 볼 때도 총이 몸에 가려지지 않고 보이나요?']
     head_h = 54 + 26 + 22 * len(checks) + 12
@@ -1301,14 +1304,17 @@ def review_poses(bank: SpriteBank, closeups: dict, report: dict, path: str) -> s
         im.paste(p, (x, y + 22))
         x += p.width + gap
     y += 22 + r32[0].height + 18
-    d.text((margin, y), '2배 확대 · 조준 오른쪽 (손과 총이 맞닿는지)', font=font(15), fill=INK)
+    d.text((margin, y), '2배 확대 · 조준 오른쪽 (오른손과 총 손잡이)', font=font(15), fill=INK)
     im.paste(close, (margin, y + 24))
     tx = margin + close.width + 24
-    err = report['aim']
-    lines = ['IK(손을 목표점에 맞추는 계산) 오차, 타일:']
-    for k, v in err.items():
-        lines.append(f'  {k}: 오른손 {v["ikError"]["Right"]:.3f} · 왼손 {v["ikError"]["Left"]:.3f}')
-    lines.append('오차 0.02 이하 = 손이 총에 닿아 보임')
+    lines = ['한계: 수달 팔 길이가 약 0.15타일로 짧아 왼손은 총 앞 손잡이에 닿지 않습니다.',
+             '(두 손으로 잡게 하면 팔이 몸을 뚫고 옆구리 가죽이 크게 늘어남 → 왼손은 총 옆으로 뻗기만)',
+             '왼손 ~ 총 앞 손잡이 거리 (모형 단위, 키 1.0):']
+    for k, v in report['aim'].items():
+        lines.append(f'  {k}: {v["leftHandToFrontGrip"]:.3f}')
+    lines.append('옆구리 면적 늘어남 (p99, 1.0 = 그대로):')
+    for k in ('idle', 'aim0_r', 'aim1_r'):
+        lines.append(f'  {k}: {report["stretch"][k]["p99"]:.2f}배')
     for i, t in enumerate(lines):
         d.text((tx, y + 30 + i * 22), t, font=font(14), fill=INK2)
     return save_webp(im, path)
@@ -1431,15 +1437,10 @@ def digest(paths: list[str]) -> dict[str, str]:
     return {os.path.relpath(p, HERE): hashlib.sha256(open(p, 'rb').read()).hexdigest()[:16] for p in sorted(paths)}
 
 
-def main(argv: list[str]) -> int:
-    import argparse
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.parse_args(argv)
-    t0 = time.time()
+def shoot_all() -> tuple[dict, dict, dict, dict]:
+    """Every Blender session: intake, rig, studio shots (sprites into a fresh bank), turntable, parts check."""
+    shutil.rmtree(os.path.join(BANK, 'sprites'), ignore_errors=True)  # no stale sprites from an older run
     os.makedirs(BANK, exist_ok=True)
-    os.makedirs(REVIEW, exist_ok=True)
-    if config.LIGHT_SCENES['noon'] != chb_noon_v1():
-        raise SystemExit('LIGHT_SCENES["noon"] changed: the noon look must stay pixel-identical (night fixes only)')
     report: dict = {}
     height = chb.otter_a_height()
     report['otterAHeightTiles'] = round(height, 4)
@@ -1456,6 +1457,27 @@ def main(argv: list[str]) -> int:
         shots = studio_session(tmp, blends, rig_path, report)
     turn = chb.turntable(blends)
     parts_imgs = parts_check_renders(rig_path)
+    return report, shots, turn, parts_imgs
+
+
+def main(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--review-only', action='store_true',
+                    help='rebuild only the review sheets from the last full run (build/character-b2/review_inputs.pkl)')
+    a = ap.parse_args(argv)
+    t0 = time.time()
+    if config.LIGHT_SCENES['noon'] != chb_noon_v1():
+        raise SystemExit('LIGHT_SCENES["noon"] changed: the noon look must stay pixel-identical (night fixes only)')
+    os.makedirs(REVIEW, exist_ok=True)
+    inputs = os.path.join(OUT, 'review_inputs.pkl')
+    if a.review_only:
+        with open(inputs, 'rb') as f:
+            report, shots, turn, parts_imgs = pickle.load(f)
+    else:
+        report, shots, turn, parts_imgs = shoot_all()
+        with open(inputs, 'wb') as f:
+            pickle.dump((report, shots, turn, parts_imgs), f, protocol=pickle.HIGHEST_PROTOCOL)
     bank = SpriteBank(BANK)
     paths = [
         review_apose(bank, turn, os.path.join(REVIEW, 'apose_compare.webp')),

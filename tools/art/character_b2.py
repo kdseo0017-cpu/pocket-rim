@@ -74,6 +74,8 @@ WADDLE_KEYS = 16
 #: Walk samples: 8 for the preview GIF; the game's 4 frames are every other one (phases 0, 1/4, 1/2, 3/4).
 WALK_PREVIEW_FRAMES = 8
 WALK_GAME_FRAMES = 4
+#: Tail check of the waddle (review only): the model turned to show its back to the game camera.
+TAIL_CHECK_YAW_DEG = 180.0
 #: The PR #45 night / rim scenes as they were (the "before" column of night_fix.webp; config now holds the fix).
 LIGHT_SCENES_V1 = {
     'nightLamp': {
@@ -900,6 +902,10 @@ def studio_session(tmp: str, blends: dict[str, str], rig_path: str, report: dict
                 shot = shoot_frozen(st, meta, sids, me, info, s, config.UNIT_YAW_DEG, rig.median)
                 if side == 'r' and stretch[f'{variant}{k}']['p99'] > worst[0]:
                     worst = (stretch[f'{variant}{k}']['p99'], close_develop(shot, rig.median), k)
+            if variant == 'waddle' and k % (WALK_PREVIEW_FRAMES // WALK_GAME_FRAMES) == 0:
+                # tail check (not a game frame): the same pose with its back to the camera, the tail in front
+                place_frozen(st, me, TAIL_CHECK_YAW_DEG)
+                out.setdefault('tailBack', []).append(close_develop(shoot(st), rig.median))
             bpy.data.meshes.remove(me)
         out['closeups'][variant] = worst[1:]
         log('B: walk', variant)
@@ -1166,21 +1172,23 @@ def save_webp(im: Image.Image, path: str) -> str:
 
 def review_apose(bank: SpriteBank, turn: dict, path: str) -> str:
     cells = [chb.cell(bank, 'unit/multiB'), chb.cell(bank, 'unit/aposeB')]
-    trows = []
-    for key in ('multi', 'apose'):
-        ims = [Image.fromarray(turn[key][i]).resize((300, 300), Image.LANCZOS) for i in (0, 3, 1)]
-        trows.append(hstack(ims, 6))
     margin, gap, label_h = 22, 18, 66
     cw, ch = cells[0].size
+    tsz = (cw - 2 * 6) // 3
+    trows = []
+    for key in ('multi', 'apose'):
+        ims = [Image.fromarray(turn[key][i]).resize((tsz, tsz), Image.LANCZOS) for i in (0, 3, 1)]
+        trows.append(hstack(ims, 6))
     W = margin * 2 + cw * 2 + gap
     checks = ['② A-포즈 모형은 팔과 옆구리 사이에 틈이 보이나요? (① 1차 모형은 팔이 붙어 있음)',
               '얼굴 · 눈 반짝임 · 헬멧 광택이 1차 모형만큼 살아 있나요?',
               '줌 10(멀리)에서는 두 모형이 같은 캐릭터로 보이나요?',
               '아래 줄: 현상 없이 찍은 모형 원본(정면 · 비스듬히 · 옆)에서 겨드랑이 틈을 확인하세요.']
-    head_h = 54 + 26 + 22 * len(checks) + 12
+    head_h = 54 + 26 + 26 + 22 * len(checks) + 12
     H = head_h + label_h + ch + gap + 40 + trows[0].height + margin
     im, d = sheet(W, H)
-    y = header(d, margin, 'A-포즈 수달 비교 — 1차 모형 vs 팔 벌린 모형 (게임 크기, 흙바닥, 낮, 피규어 현상 ⓑ)', checks)
+    y = header(d, margin, 'A-포즈 수달 비교 — 1차 모형 vs 팔 벌린 모형', checks,
+               '게임 크기 · 흙바닥 · 낮 · 피규어 현상 ⓑ · 줌 64 / 32 / 10')
     titles = (('①', '1차 · 사진 4장 모형 (팔 붙음)', 'otter_tripo_h35_multiview.glb'),
               ('②', '2차 · A-포즈 모형 (팔 벌림)', 'otter_tripo_h35_apose.glb · 같은 사진관 · 같은 현상'))
     for i, (n, t, sub) in enumerate(titles):
@@ -1199,7 +1207,7 @@ def walk_strip(bank: SpriteBank, variant: str, side: str, zoom: int, frames: int
     return hstack([solo(bank, f'unit/{variant}/{key}{k}_{side}', zoom) for k in range(frames)], 4)
 
 
-def review_walk(bank: SpriteBank, closeups: dict, report: dict, path: str) -> str:
+def review_walk(bank: SpriteBank, closeups: dict, report: dict, path: str, shots_tail=None) -> str:
     margin, gap = 22, 14
     rows = []
     for variant, n, title, sub in (
@@ -1215,6 +1223,9 @@ def review_walk(bank: SpriteBank, closeups: dict, report: dict, path: str) -> st
         close = rgba_on_bg(cu[0])
         close = close.resize((int(close.width * 0.8), int(close.height * 0.8)), Image.LANCZOS)
         rows.append((variant, n, title, sub, r64, r32, close, cu[1]))
+    tails = [rgba_on_bg(t) for t in shots_tail] if shots_tail else []
+    tails = [t.resize((int(t.width * 0.62), int(t.height * 0.62)), Image.LANCZOS) for t in tails]
+    tail_strip = hstack(tails, 8) if tails else None
     W = margin * 2 + max(r[4].width + gap + r[6].width for r in rows)
     checks = ['게임은 4장을 0.11초씩 돌립니다 — 움직이는 비교는 walk_preview.gif. 어느 쪽이 "귀여운 수달 걸음"인가요?',
               '어깨가 위로 튀어나와 보이지 않나요? (Tripo 걷기의 문제점, (b)는 어깨 뼈 고정)',
@@ -1222,7 +1233,8 @@ def review_walk(bank: SpriteBank, closeups: dict, report: dict, path: str) -> st
               '팔을 흔들 때 옆구리가 늘어나거나 찢어지지 않나요? (오른쪽 2배 확대 = 가장 많이 벌어진 장면)']
     head_h = 54 + 26 + 22 * len(checks) + 12
     row_h = [66 + 24 + r[4].height + 30 + r[5].height + gap for r in rows]
-    H = head_h + sum(max(h, 66 + r[6].height + 30) for h, r in zip(row_h, rows)) + margin
+    tail_h = (66 + tail_strip.height + gap) if tail_strip else 0
+    H = head_h + sum(max(h, 66 + r[6].height + 30) for h, r in zip(row_h, rows)) + tail_h + margin
     im, d = sheet(W, H)
     y = header(d, margin, '걷기 비교 — (a) Tripo 걷기(제자리) vs (b) 펭귄식 뒤뚱 걸음 · 게임 4장 × 왼쪽/오른쪽', checks)
     for (variant, n, title, sub, r64, r32, close, kf), h in zip(rows, row_h):
@@ -1235,10 +1247,14 @@ def review_walk(bank: SpriteBank, closeups: dict, report: dict, path: str) -> st
         im.paste(r32, (margin, yy + 22))
         x = margin + r64.width + gap
         st_ = report['stretch'][f'{variant}{kf}']
-        d.text((x, y + 66), f'2배 확대 · {kf + 1}/8 장면 (옆구리 면적 최대 {st_["p99"]:.2f}배, p99)', font=font(14),
-               fill=INK3)
+        d.multiline_text((x, y + 66 - 18), f'2배 확대 · {kf + 1}/8 장면\n옆구리 면적 최대 {st_["p99"]:.2f}배 (p99)',
+                         font=font(14), fill=INK3, spacing=2)
         im.paste(close, (x, y + 66 + 22))
         y += max(h, 66 + close.height + 30)
+    if tail_strip:
+        badge(d, margin, y, '※', '(b) 꼬리 확인 — 같은 4장을 뒤에서 본 모습 (게임에는 없는 각도, 확인용 · 2배 확대)', 34,
+              '몸(엉덩이)이 기우는 쪽과 꼬리 끝이 반대쪽으로 가야 함 · 2장과 4장에서 좌우가 바뀜(가장 많이 기운 장면)')
+        im.paste(tail_strip, (margin, y + 66))
     return save_webp(im, path)
 
 
@@ -1329,28 +1345,31 @@ def review_colours(bank: SpriteBank, closeups: dict, path: str) -> str:
             sid = f'unit/var_{hk}_{sk}/idle0_r'
             big = solo(bank, sid, 64)
             small = solo(bank, sid, 32)
-            big.paste(small, (big.width - small.width - 4, big.height - small.height - 4))
-            ImageDraw.Draw(big).rectangle((big.width - small.width - 5, big.height - small.height - 5,
-                                           big.width - 4, big.height - 4), outline=(18, 14, 12), width=1)
-            cells[(hk, sk)] = big
+            cell = Image.new('RGB', (big.width + 4 + small.width, big.height), BG)
+            cell.paste(big, (0, 0))
+            cell.paste(small, (big.width + 4, big.height - small.height))
+            ImageDraw.Draw(cell).text((big.width + 8, 4), '줌 64 | 줌 32', font=font(12), fill=INK3)
+            cells[(hk, sk)] = cell
     cw, ch = next(iter(cells.values())).size
-    margin, gap, lab_w, lab_h = 22, 10, 150, 40
+    margin, gap, lab_w, lab_h = 22, 12, 130, 46
     closes = [rgba_on_bg(closeups[k]) for k in ('var_sand_blue', 'var_slate_yellow')]
     closes = [c.resize((int(c.width * 0.75), int(c.height * 0.75)), Image.LANCZOS) for c in closes]
     W = max(margin * 2 + lab_w + 3 * cw + 2 * gap, margin * 2 + sum(c.width for c in closes) + 20)
-    checks = ['줌 32(각 칸 오른쪽 아래 작은 창)에서 스카프 색만으로 정착민을 구분할 수 있나요?',
+    checks = ['줌 32(각 칸 오른쪽 작은 그림)에서 스카프 색만으로 정착민을 구분할 수 있나요?',
               '헬멧 색으로 편(진영)이 구분되나요? 고글 · 끈 · 얼굴은 그대로인가요?',
               '색이 바뀐 경계(스카프↔털 · 헬멧↔고글/얼굴)가 깔끔한가요? (맨 아래 2배 확대)',
               '원래 무늬(주름 · 광택)는 남아 있나요? (색만 바꾸고 텍스처 원본은 그대로)']
-    head_h = 54 + 26 + 22 * len(checks) + 12
+    head_h = 54 + 26 + 26 + 22 * len(checks) + 12
     H = head_h + lab_h + 3 * (ch + gap) + 40 + max(c.height for c in closes) + margin
     im, d = sheet(W, H)
-    y = header(d, margin, '색 바꾸기 — 스카프 3색(정착민 구분) × 헬멧 3색(진영 구분), 부품 지도로 칠함 (줌 64 + 줌 32)', checks)
+    y = header(d, margin, '색 바꾸기 — 스카프 3색 × 헬멧 3색', checks,
+               '스카프 = 정착민 구분 · 헬멧 = 진영 구분 · 부품 지도로 칠함 · 텍스처 원본은 그대로')
     for j, (sk, sl, _) in enumerate(S_):
-        d.text((margin + lab_w + j * (cw + gap), y + 8), f'스카프 · {sl}', font=font(16), fill=INK)
+        d.multiline_text((margin + lab_w + j * (cw + gap), y + 2), '스카프\n' + sl, font=font(15), fill=INK, spacing=2)
     y += lab_h
     for i, (hk, hl, _) in enumerate(H_):
-        d.text((margin, y + ch // 2 - 10), f'헬멧 · {hl}', font=font(15), fill=INK)
+        d.multiline_text((margin, y + ch // 2 - 20), '헬멧\n' + hl.replace(' (', '\n('), font=font(15), fill=INK,
+                         spacing=2)
         for j, (sk, _, _) in enumerate(S_):
             im.paste(cells[(hk, sk)], (margin + lab_w + j * (cw + gap), y))
         y += ch + gap
@@ -1385,48 +1404,69 @@ def review_parts(imgs: dict, report: dict, path: str) -> str:
     return save_webp(im, path)
 
 
+#: Unit crops of the light panels (fractions of the panel: x0, y0, x1, y1): the otter, not the lamp-lit ground.
+NIGHT_CLOSE_CROP = (0.36, 0.10, 0.84, 0.64)
+NIGHT_GAME_CROP = (0.36, 0.10, 0.84, 0.64)
+NIGHT_CLOSE_SCALE = 1.5
+NIGHT_PIXEL_MAG = 3
+
+
+def crop_frac(a: np.ndarray, box) -> Image.Image:
+    im = Image.fromarray(_to_u8(a), 'RGB')
+    w, h = im.size
+    return im.crop((int(w * box[0]), int(h * box[1]), int(w * box[2]), int(h * box[3])))
+
+
+def night_cell(close: np.ndarray, game: np.ndarray) -> Image.Image:
+    """2x close-up crop of the otter | below it: game size (zoom 32, DPR 2) as is + the same pixels x3."""
+    c = crop_frac(close, NIGHT_CLOSE_CROP)
+    c = c.resize((int(c.width * NIGHT_CLOSE_SCALE), int(c.height * NIGHT_CLOSE_SCALE)), Image.LANCZOS)
+    g = crop_frac(game, NIGHT_GAME_CROP)
+    gm = g.resize((g.width * NIGHT_PIXEL_MAG, g.height * NIGHT_PIXEL_MAG), Image.NEAREST)
+    cell = Image.new('RGB', (c.width, c.height + 8 + 20 + gm.height), BG)
+    cell.paste(c, (0, 0))
+    d = ImageDraw.Draw(cell)
+    y = c.height + 8
+    d.text((0, y), '게임 크기(줌 32)  →  같은 그림 3배', font=font(13), fill=INK3)
+    cell.paste(g, (0, y + 20 + gm.height - g.height))
+    cell.paste(gm, (g.width + 12, y + 20))
+    return cell
+
+
 def review_night(panels: dict, path: str) -> str:
     targets = chb.e7_panels()
     tmap = {'noon': targets[0], 'nightLamp': targets[2], 'rimOnly': targets[3]}
-    rows = (('noon', '① 정오', '보정 대상 아님 — 전/후 픽셀이 같아야 함'),
-            ('nightLamp', '② 밤 + 왼쪽 전등', '보정: 카메라 쪽 약한 채움빛(얼굴만 읽히게) · 땅은 그대로'),
-            ('rimOnly', '③ 림라이트만', '보정: 뒤쪽 빛을 낮추고 테두리 빛을 강하게 · 앞면은 어둡지만 읽히게'))
-    ims = {}
-    for (name, ver), (close, game) in panels.items():
-        a = Image.fromarray(_to_u8(close), 'RGB')
-        g = Image.fromarray(_to_u8(game), 'RGB')
-        a = a.resize((int(a.width * 0.62), int(a.height * 0.62)), Image.LANCZOS)
-        dd = ImageDraw.Draw(a, 'RGBA')
-        x0, y0 = a.width - g.width - 6, a.height - g.height - 6
-        dd.rectangle((x0 - 3, y0 - 20, x0 + g.width + 2, y0 + g.height + 2), fill=(18, 14, 12, 210))
-        dd.text((x0, y0 - 18), '게임 기본 크기', font=font(12), fill=INK)
-        a.paste(g, (x0, y0))
-        ims[(name, ver)] = a
-    pw, ph = ims[('noon', 'after')].size
-    tw = max(int(t.width * ph / t.height) for t in tmap.values())
-    margin, gap, label_h = 22, 12, 62
-    W = margin * 2 + pw * 2 + tw + gap * 2
-    checks = ['② 밤 + 전등: 보정 후, 게임 기본 크기(작은 창)에서 눈 · 코 · 입이 보이나요?',
-              '③ 림라이트: 몸 테두리가 E7처럼 밝게 빛나고, 헬멧 윗면은 덜 밝나요?',
-              '① 정오: 보정 전과 후가 똑같나요? (아래 숫자 = 다른 픽셀 수)']
-    head_h = 54 + 26 + 22 * len(checks) + 12
-    H = head_h + 34 + 3 * (label_h + ph + gap) + margin
+    rows = (('noon', '정오', '보정 대상 아님 — 보정 전/후 픽셀이 같아야 함'),
+            ('nightLamp', '밤 + 왼쪽 전등', '보정: 유닛만 받는 카메라 쪽 약한 채움빛(따뜻한 색) · 땅은 그대로'),
+            ('rimOnly', '림라이트만', '보정: 뒤쪽 빛을 낮추고 약하게 · 테두리 빛을 강하게 · 앞면은 차가운 약한 채움빛'))
+    cells = {k: night_cell(*v) for k, v in panels.items()}
+    cw, ch = cells[('noon', 'after')].size
+    ths = {k: t.resize((int(t.width * ch / t.height), ch), Image.LANCZOS) for k, t in tmap.items()}
+    tw = max(t.width for t in ths.values())
+    margin, gap, label_h = 22, 16, 64
+    W = margin * 2 + cw * 2 + tw + gap * 2
+    checks = ['② 밤 + 전등: 보정 후, 게임 크기(작은 그림)에서 눈 · 코 · 입이 보이나요?',
+              '③ 림라이트: 몸 테두리가 E7처럼 빛나고, 헬멧 윗면은 덜 밝나요? 얼굴은 어둠 속에서 읽히나요?',
+              '① 정오: 보정 전과 후가 똑같나요? (제목 옆 숫자 = 다른 픽셀 수, 0이어야 함)']
+    head_h = 54 + 26 + 26 + 22 * len(checks) + 12
+    H = head_h + 34 + 3 * (label_h + ch + gap) + margin
     im, d = sheet(W, H)
-    y = header(d, margin, '밤 가독성 보정 — 보정 전 / 보정 후 / 목표 E7 (A-포즈 수달 · 대기 자세 · 2배 확대)', checks)
+    y = header(d, margin, '밤 가독성 보정 — 보정 전 / 보정 후 / 목표 E7', checks,
+               'A-포즈 수달 · 대기 자세 · 위 = 2배 확대(얼굴 부분), 아래 = 게임 크기 그대로와 그 픽셀 3배')
     for j, t in enumerate(('보정 전 (1차 설정)', '보정 후 (이번 설정)', '목표 E7')):
-        d.text((margin + j * (pw + gap), y + 6), t, font=font(18), fill=INK)
+        d.text((margin + j * (cw + gap), y + 6), t, font=font(18), fill=INK)
     y += 34
     for n, (name, title, sub) in enumerate(rows):
-        b = np.asarray(ims[(name, 'before')])
-        a = np.asarray(ims[(name, 'after')])
-        diff = int((np.abs(b.astype(int) - a.astype(int)).max(-1) > 0).sum())
-        badge(d, margin, y, '①②③'[n], title, 30, sub + (f' · 다른 픽셀 {diff}개' if name == 'noon' else ''))
+        b = np.asarray(panels[(name, 'before')][0])
+        a = np.asarray(panels[(name, 'after')][0])
+        bg_, ag_ = np.asarray(panels[(name, 'before')][1]), np.asarray(panels[(name, 'after')][1])
+        diff = int((np.abs(b - a).max(-1) > 0).sum() + (np.abs(bg_ - ag_).max(-1) > 0).sum())
+        badge(d, margin, y, '①②③'[n], title + (f'  · 다른 픽셀 {diff}개' if name == 'noon' else ''), 30, sub)
         y += label_h
-        im.paste(ims[(name, 'before')], (margin, y))
-        im.paste(ims[(name, 'after')], (margin + pw + gap, y))
-        t = tmap[name]
-        im.paste(t.resize((int(t.width * ph / t.height), ph), Image.LANCZOS), (margin + 2 * (pw + gap), y))
-        y += ph + gap
+        im.paste(cells[(name, 'before')], (margin, y))
+        im.paste(cells[(name, 'after')], (margin + cw + gap, y))
+        im.paste(ths[name], (margin + 2 * (cw + gap), y))
+        y += ch + gap
     return save_webp(im, path)
 
 
@@ -1481,7 +1521,8 @@ def main(argv: list[str]) -> int:
     bank = SpriteBank(BANK)
     paths = [
         review_apose(bank, turn, os.path.join(REVIEW, 'apose_compare.webp')),
-        review_walk(bank, shots['closeups'], report, os.path.join(REVIEW, 'walk_compare.webp')),
+        review_walk(bank, shots['closeups'], report, os.path.join(REVIEW, 'walk_compare.webp'),
+                    shots.get('tailBack')),
         save_gif(gif_frames(bank, WALK_GAME_FRAMES, 'walk'), os.path.join(REVIEW, 'walk_preview.gif'), 110),
         save_gif(gif_frames(bank, WALK_PREVIEW_FRAMES, 'walk8f'), os.path.join(REVIEW, 'walk_preview8.gif'), 60),
         review_poses(bank, shots['closeups'], report, os.path.join(REVIEW, 'poses.webp')),

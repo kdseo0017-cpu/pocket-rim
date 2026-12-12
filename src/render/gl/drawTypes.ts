@@ -105,6 +105,26 @@ export type Prim =
       readonly rgba: Rgba;
     };
 
+/**
+ * W0 time-of-day light of one frame (lighting.ts `ambientAt` of the interpolated world clock), uniform over the GL
+ * world. Lit by `tint` (+ the light map): the ground / rock pass, `decals`, `decalPrims`, `sprites`. Never lit: the
+ * light map itself and its bloom, `overPrims` (HP bars, tracer cores, EMP rings) and the 2D overlay canvas.
+ */
+export interface GlAmbient {
+  /** Game hour in [0, 24) the values belong to. */
+  readonly hour: number;
+  /** Multiplier of every lit surface (RGB); its Rec.709 luma >= GlRendererConfig.ambient.minLuma. */
+  readonly tint: readonly [number, number, number];
+  /** 0 = full day .. 1 = deepest night. */
+  readonly darkness: number;
+  /** Multiplier of the ground sun-shadow strength. */
+  readonly sunShadow: number;
+  /** Gain already applied to the building light glows (`lights`) in `glowPrims`: buildingLightDayGain .. 1. */
+  readonly lightGain: number;
+  /** Gain already applied to the baked emissive fx quads in `glowQuads`: emissiveDayGain .. 1. */
+  readonly emissiveGain: number;
+}
+
 export interface WorldDrawList {
   /** Flat ground pieces after the ground pass (fallback crops / beam pads, in tile order). */
   readonly decals: readonly SpriteItem[];
@@ -116,12 +136,19 @@ export interface WorldDrawList {
   readonly shadowQuads: readonly AtlasQuad[];
   /** Shadow buffer blobs: rgba = (sun, contact, 0, 1). */
   readonly shadowPrims: readonly Prim[];
-  /** Light map (additive): atlas fx quads. */
+  /** Light map (additive): atlas fx quads (gain x ambient.emissiveGain). */
   readonly glowQuads: readonly AtlasQuad[];
-  /** Light map (additive) prims: lamps, muzzle flashes, tracer / EMP glow. */
+  /**
+   * Light map (additive) prims: building lights (alpha x ambient.lightGain), muzzle flashes, tracer / EMP glow (combat
+   * effects keep their full strength day and night).
+   */
   readonly glowPrims: readonly Prim[];
-  /** Over everything on the GL layer: tracer cores, EMP rings, HP bars. */
+  /** Over everything on the GL layer, never lit by the ambient: tracer cores, EMP rings, HP bars. */
   readonly overPrims: readonly Prim[];
   /** A raid / live juice is running (combat frame rate). */
   readonly animating: boolean;
+  /** W0 time-of-day light of this frame. */
+  readonly ambient: GlAmbient;
+  /** W0 steel vein glint clock in [0, 1): frame.timeMs over vein.glintPeriodMs, wrapped (shader float precision). */
+  readonly glintPhase: number;
 }

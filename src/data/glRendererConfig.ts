@@ -8,12 +8,32 @@
  *     context-loss recovery; units 0.9 CSS px display outline; procedural hop / tilt / firing recoil for cut-out
  *     characters (B plan).
  * [T] Claude proposal (spike, director confirmation pending): every other number below.
+ * W0 (graphics track, 2026-12-11 brief; Claude technical lead): `ambient` (day / night light + light-map day gains),
+ * `vein` (steel vein readability), `fallbackTone` (temporary split toning of the 2D-drawn fallback sprites) are [T]
+ * Claude proposals tuned against captures. Director's PR #44 review (2026-12-12): the time-of-day light kept as is;
+ * the basalt cliff pattern and the floor cracks dropped; `ground.rockFloorGreyMix` (0 = PR #41 floor) and
+ * `vein.streakStrength` are the director's picks ② 0.35 / Ⓑ 0.85 (w0-revise-options.webp).
  */
 
 import type { BuildingKindId, StructureKind } from '../sim/map/types';
 
 /** Glow colour tone of a light (mapped to a GL palette token by the renderer). */
 export type GlLightTone = 'warm' | 'cool' | 'hazard' | 'alarm';
+
+/**
+ * One keyframe of the time-of-day ambient curve (src/render/gl/lighting.ts `ambientAt`). Between two keys every value
+ * eases with smoothstep; the curve wraps from the last key to the first one of the next day.
+ */
+export interface GlAmbientKey {
+  /** Game hour in [0, 24) (hourOfDay of the interpolated world tick). */
+  readonly hour: number;
+  /** Multiplier (RGB, sRGB-encoded channels) of every lit GL world surface: ground, rock, decals, sprites. */
+  readonly tint: readonly [number, number, number];
+  /** 0 = full day .. 1 = deepest night: drives the building light / emissive light-map gains. */
+  readonly darkness: number;
+  /** Multiplier of the ground sun-shadow strength (1 = the full day shadow, ground.shadowStrength). */
+  readonly sunShadow: number;
+}
 
 export interface GlLightSpec {
   readonly tone: GlLightTone;
@@ -62,6 +82,12 @@ export interface GlRendererConfig {
     readonly contactDarken: number;
     /** Sun-shadow strength on the ground (compose.shade_ground: 0.88). */
     readonly shadowStrength: number;
+    /**
+     * W0 (director's PR #44 review): the bare rock floor keeps the PR #41 red-brown "barren dirt" (bake dirt set); grey
+     * rock dust only seasons it within about two tiles of shader rock (rock hills, steel veins, bedrock — terrain data G),
+     * broken up by noise. 0 = exactly the PR #41 floor, 1 = the most grey (0..1).
+     */
+    readonly rockFloorGreyMix: number;
   };
   /** Bedrock / rock hill heightfield (oblique ray march in the ground shader). */
   readonly rock: {
@@ -78,6 +104,61 @@ export interface GlRendererConfig {
     readonly shadowTaps: number;
     /** Silhouette / crease line darkening (develop.py lineDarken). */
     readonly lineDarken: number;
+  };
+  /**
+   * W0 steel veins inside the rock heightfield (terrain data B = TERRAIN_VEIN, soft per-tile mask). Director's PR #44
+   * review, "grey blotches + iron streaks": the PR #41 blue-grey blotches lead at every zoom; a few short thin dark iron
+   * streaks with a faint rust halo sit on top from zoom ~32 (sub-pixel streaks fade to their mean colour, so a zoomed
+   * out vein is the blotches only), and rare glints (deterministic: WorldDrawList.glintPhase, no randomness).
+   */
+  readonly vein: {
+    /** Blotch mix toward GL_PALETTE.steelVein at a blotch centre (0..1; PR #41 drew 0.65). */
+    readonly blotchMix: number;
+    /** Iron streak strength (0..1): 0 = blotches only, 1 = full dark iron cores and rust halos. */
+    readonly streakStrength: number;
+    /**
+     * Iron streaks: cells per tile (a cell centred on a blotch may hold one short segment), segment width as a share
+     * of a cell (0..1), domain warp (tiles).
+     */
+    readonly streaksPerTile: number;
+    readonly streakWidth: number;
+    readonly warpTiles: number;
+    /** Rust halo (GL_PALETTE.veinOxide) mix at the streak edges (0..1, x streakStrength). */
+    readonly oxide: number;
+    /** Glints: cells per tile, share of cells that glint (0..1), period, peak additive gain, pulse sharpness exponent. */
+    readonly glintCellsPerTile: number;
+    readonly glintShare: number;
+    readonly glintPeriodMs: number;
+    readonly glintGain: number;
+    readonly glintSharpness: number;
+  };
+  /**
+   * W0 time-of-day light. Lit surfaces (ground, rock, decals, blood, depth sprites) = colour x (tint + light map x
+   * lightPickup); the light map, its bloom, HP bars, tracer cores / EMP rings (over prims) and the 2D overlay canvas
+   * are never multiplied by the tint.
+   */
+  readonly ambient: {
+    /** Keyframes, hours strictly ascending in [0, 24). */
+    readonly keys: readonly GlAmbientKey[];
+    /** Mobile readability floor: the Rec.709 luma of the tint never drops below this (tint scaled up, hue kept). */
+    readonly minLuma: number;
+    /** How strongly the light map lights the lit surfaces (see above). */
+    readonly lightPickup: number;
+    /** Building lights (`lights` glow blobs) gain at darkness 0; 1 at darkness 1, linear between. */
+    readonly buildingLightDayGain: number;
+    /** Baked emissive parts (atlas fx quads: battery / unit glow) gain at darkness 0; 1 at darkness 1, linear between. */
+    readonly emissiveDayGain: number;
+  };
+  /**
+   * W0 temporary split toning of the 2D-drawn fallback sprites (until their bake): darker texels lean toward the
+   * DEVELOP cool shadow hue, brighter ones toward the warm light hue (toon.shadowMul / toon.litMul normalised to luma
+   * 1, lighting.ts `fallbackToneHues`). multiplier = mix(1, mix(cool, warm, smoothstep(pivot - width, pivot + width,
+   * luma)), strength).
+   */
+  readonly fallbackTone: {
+    readonly strength: number;
+    readonly pivot: number;
+    readonly width: number;
   };
   /** Toon bands (tools/art/studio/config.py DEVELOP). */
   readonly toon: {
@@ -161,6 +242,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     floorSeamTiles: 0.035,
     contactDarken: 0.38,
     shadowStrength: 0.88,
+    rockFloorGreyMix: 0.35,
   },
   rock: {
     bedrockHeightTiles: 1.0,
@@ -172,6 +254,34 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     shadowTaps: 3,
     lineDarken: 0.34,
   },
+  vein: {
+    blotchMix: 0.65,
+    streakStrength: 0.85,
+    streaksPerTile: 2,
+    streakWidth: 0.08,
+    warpTiles: 0.2,
+    oxide: 0.3,
+    glintCellsPerTile: 3,
+    glintShare: 0.06,
+    glintPeriodMs: 2400,
+    glintGain: 0.85,
+    glintSharpness: 12,
+  },
+  ambient: {
+    keys: [
+      { hour: 4.5, tint: [0.5, 0.57, 0.8], darkness: 1, sunShadow: 0.25 },
+      { hour: 6, tint: [1, 0.86, 0.74], darkness: 0.35, sunShadow: 0.6 },
+      { hour: 7.5, tint: [1, 1, 1], darkness: 0, sunShadow: 1 },
+      { hour: 16.5, tint: [1, 1, 1], darkness: 0, sunShadow: 1 },
+      { hour: 18, tint: [1, 0.8, 0.66], darkness: 0.45, sunShadow: 0.6 },
+      { hour: 19.5, tint: [0.5, 0.57, 0.8], darkness: 1, sunShadow: 0.25 },
+    ],
+    minLuma: 0.55,
+    lightPickup: 0.9,
+    buildingLightDayGain: 0.15,
+    emissiveDayGain: 0.55,
+  },
+  fallbackTone: { strength: 0.6, pivot: 0.45, width: 0.3 },
   toon: {
     band1: 0.1,
     band2: 0.42,

@@ -18,6 +18,7 @@ import { completeBlueprint, computeRooms, generateMap, isTilePassable, placeBuil
 import type { MapState, StructureKind, TileIndex } from '../map';
 import { createRngStreams } from '../rng';
 import { composeWaveKinds } from '../storyteller';
+import { getGaitTilesPerTick } from '../world/speeds';
 import type { SimConfig } from '../world/types';
 import type {
   CombatBenchArena,
@@ -209,7 +210,7 @@ export function buildCombatBenchArena(
     .filter((i) => isTilePassable(fresh, i, config.map, config.build))
     .sort((x, y) => x - y);
 
-  const tilesPerTick = config.movement.baseTilesPerTick;
+  const tilesPerTick = getGaitTilesPerTick('run', config.movement);
   const steps = bfsSteps(grid.passable, map.width, map.height, entrance, mouth);
   const firstTick = steps === null ? 0 : Math.ceil(steps / tilesPerTick);
 

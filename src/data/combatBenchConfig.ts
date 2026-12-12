@@ -32,7 +32,8 @@ const STANDARD_LAYOUT: readonly TileOffset[] = [-3, -2, -1, 0, 1, 2, 3].map((dy)
  * [T] Claude 1B candidates (OQ-334 — tuned after the first layer-2 measurements): seeds = the sim:15d seeds (7),
  *     3,000 ticks (5 real minutes at 1x), 2 batteries (hatch offsets), 4 defenders at shooting level 5 (CMB-13
  *     baseline), wave budget 600, energy scenarios 60 / 140 / 220 🔋 (bridge ① placeholders until the BNC-03 dawn / evening / +8h numbers),
- *     layouts and offsets above. Enemy speed = SimConfig.movement.baseTilesPerTick (no bench-only value).
+ *     layouts and offsets above. Enemy speed = SimConfig.movement.baseTilesPerTick × gaitMultiplier.run (PR-GAIT — the
+ *     world's symmetric enemy run, CMB-37; no bench-only value).
  */
 export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
   seeds: BENCH_CONFIG.seeds,
@@ -55,10 +56,12 @@ export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
     standardLayout: STANDARD_LAYOUT,
   },
   kpi: {
-    // [T] PR-W3-3B re-fixed after the OQ-334 1st tuning changed the arena (carbine + light armour defenders, armoured
-    // x1.6 commander): `baseline` 7-seed means engagement 273.857… ticks (27.4 s at 1x — inside the director's 25~50 s
-    // engagement window) and mean TTK 42.285… ticks (exact sums / 7). Previous (PR-W3-2A, pistol line): 1280/7 · 460/7.
-    tempoBaseline: { engagementTicks: 1917 / 7, meanTtkTicks: 296 / 7 },
+    // [T] PR-GAIT (OQ-335, M1) re-fixed after enemies run (gaitMultiplier.run 1.3, CMB-37): `baseline` 7-seed means
+    // engagement 242.428… ticks (24.2 s at 1x) and mean TTK 37.904… ticks (exact fractions 1697/7 · 796/21) — −11.5% /
+    // −10.4% vs the pre-gait reference. Re-pin whenever the gait table changes (combatBench.test.ts self-consistency).
+    // Previous: PR-W3-3B (OQ-334 1st tuning — carbine + light armour defenders, armoured x1.6 commander) 1917/7 · 296/7;
+    // PR-W3-2A (pistol line) 1280/7 · 460/7.
+    tempoBaseline: { engagementTicks: 1697 / 7, meanTtkTicks: 796 / 21 },
     tempoTolerance: 0.15,
     commanderDelta: { min: -0.25, max: -0.1 },
     pulseBalanceTarget: null,

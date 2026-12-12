@@ -1,6 +1,6 @@
 """
-길 B 2차 실험 (실험 단계) — pure motion math for the rigged Tripo otter (character_b2.py). No bpy: numpy only, so the
-rules are unit-tested (tests/test_character_b2.py).
+길 B 2차 · 3차 실험 (실험 단계) — pure motion math for the rigged Tripo otter (character_b2.py, character_b3.py). No
+bpy: numpy only, so the rules are unit-tested (tests/test_character_b2.py, tests/test_character_b3.py).
 
 Conventions (armature space of the Tripo / Mixamo rig, = the studio's model space before the shot yaw):
   +z up, the otter faces -y, its LEFT side is +x. Angles in degrees. A gait phase runs 0..1 per full cycle
@@ -10,6 +10,9 @@ Conventions (armature space of the Tripo / Mixamo rig, = the studio's model spac
     line through the Hips' horizontal track is removed, the sway around it is kept.
   - gait_cycle: one clean loop (start frame, period) in a baked walk, so 4 game frames sample a full cycle.
   - waddle_pose: the procedural "penguin waddle" (config.WADDLE): per-phase bone angles.
+  - run_overlay / arm_dirs (3rd): the run A' put on the in-place swagger (config.RUN): arm angles, lean, bounce, tail.
+  - arm_ik (3rd): two-bone arm onto a point (the rifle's grip / handguard) with the cartoon stretch.
+  - stride_per_cycle / frame_ms (3rd): how far one cycle carries the body, the picture time for a speed.
 """
 
 from __future__ import annotations
@@ -123,3 +126,122 @@ def waddle_pose(phase: float, cfg: dict) -> dict:
         'tailLift': cfg['tailLiftDeg'],
         'shoulder': cfg['shoulderDeg'],
     }
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 길 B 3차: run (A') overlay on the in-place swagger, arm IK with a cartoon stretch, stride per cycle
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def run_overlay(phase: float, cfg: dict) -> dict:
+    """
+    What the run (A') puts on top of the in-place swagger at `phase` (0..1, phase 0 = LEFT foot planted in front, as
+    the swagger's cycle start), from config.RUN. Same axis conventions as waddle_pose:
+      armPitch (left, right) : upper arm swing (degrees, positive = BACK). Opposite to the legs: the left arm is back
+                               when the left leg is forward (phase 0), around a constant forward offset armForwardDeg
+      armOut                 : upper arm out from hanging straight down (degrees, both arms; see arm_dirs)
+      elbow (left, right)    : elbow bend (degrees, 0 = straight; the forearm bends forward), more bent while the arm
+                               swings forward
+      handIn                 : forearms turned toward the body's midline (degrees, both)
+      shoulderKeep           : share of the swagger's own Shoulder (clavicle) rotation kept (0 = held still)
+      lean / headCounter     : extra forward lean of the chest (spread over the spine) / the head's counter-tilt
+      bob                    : extra lift of the whole body (model units) on top of ground contact, up between contacts
+      tailYaw (per bone)     : side swing, opposite to the body's sway, lagging (like the waddle)
+      tailPitch              : tail lift (degrees, positive = up): drops while the body rises, flicks up on landing
+    """
+    w = 2.0 * math.pi * phase
+    swing = cfg['armSwingDeg'] * math.cos(w)
+    fwd_l = max(0.0, -math.cos(w))  # 1 when the left arm is fully forward (phase 0.5)
+    fwd_r = max(0.0, math.cos(w))
+    lag = 2.0 * math.pi * (phase - cfg['tailLagFrac'])
+    tail = cfg['tailWagDeg'] * math.sin(lag)
+    return {
+        'armPitch': (swing - cfg['armForwardDeg'], -swing - cfg['armForwardDeg']),
+        'armOut': cfg['armOutDeg'],
+        'elbow': (cfg['elbowDeg'] + cfg['elbowSwingDeg'] * fwd_l, cfg['elbowDeg'] + cfg['elbowSwingDeg'] * fwd_r),
+        'handIn': cfg['handInDeg'],
+        'shoulderKeep': cfg['shoulderKeep'],
+        'lean': cfg['leanDeg'],
+        'headCounter': -cfg['headCounterFrac'] * cfg['leanDeg'],
+        'bob': cfg['bobHeight'] * 0.5 * (1.0 - math.cos(2.0 * w)),
+        'tailYaw': [tail * f for f in cfg['tailBoneShare']],
+        'tailPitch': cfg['tailLiftDeg'] + cfg['tailBounceDeg'] * math.cos(2.0 * lag),
+    }
+
+
+def arm_dirs(out_deg: float, pitch_deg: float, bend_deg: float, hand_in_deg: float, side: float):
+    """
+    Upper arm and forearm directions (unit vectors in the otter's own frame: it faces -y, its LEFT is +x, +z up) of
+    an arm given as angles: `out_deg` out from hanging straight down (toward the arm's side, side = +1 left / -1
+    right), then swung by `pitch_deg` about x (positive = back); the forearm bent by `bend_deg` from the upper arm's
+    line toward the front (0 = straight), then turned by `hand_in_deg` toward the body's midline. Returns (upper, fore).
+    """
+    a, p = math.radians(out_deg), math.radians(pitch_deg)
+    up = np.array([side * math.sin(a), math.cos(a) * math.sin(p), -math.cos(a) * math.cos(p)])
+    fwd = np.array([0.0, -1.0, 0.0])
+    pf = fwd - (fwd @ up) * up
+    pf /= max(float(np.linalg.norm(pf)), 1e-12)
+    b = math.radians(bend_deg)
+    fore = math.cos(b) * up + math.sin(b) * pf
+    mid = np.array([-side, 0.0, 0.0])
+    mp = mid - (mid @ fore) * fore
+    n = float(np.linalg.norm(mp))
+    if n > 1e-9:
+        h = math.radians(hand_in_deg)
+        fore = math.cos(h) * fore + math.sin(h) * mp / n
+    return up, fore / float(np.linalg.norm(fore))
+
+
+def arm_ik(joint, target, l1: float, l2: float, pole, max_stretch: float = 1.0, min_bend_deg: float = 0.0) -> dict:
+    """
+    Two-bone arm toward `target` (all points in one space): shoulder joint -> elbow -> wrist, the elbow bent toward
+    `pole` (a direction). Cartoon stretch: when the target is beyond the reach of the arm bent by `min_bend_deg`, both
+    segments lengthen by the same factor s <= max_stretch; past that the wrist stops short on the line to the target.
+    Returns {'elbow', 'wrist', 'stretch', 'gap' (wrist-to-target distance), 'bendDeg' (0 = straight)}; inputs are not
+    modified.
+    """
+    j = np.asarray(joint, dtype=np.float64)
+    t = np.asarray(target, dtype=np.float64)
+    d = t - j
+    dist = float(np.linalg.norm(d))
+    u = d / max(dist, 1e-12)
+    cb = math.cos(math.radians(min_bend_deg))
+    reach = math.sqrt(l1 * l1 + l2 * l2 + 2.0 * l1 * l2 * cb)  # joint-wrist distance with the elbow bent min_bend
+    s = 1.0 if dist <= reach else min(max_stretch, dist / reach)
+    a, b = l1 * s, l2 * s
+    r = min(dist, s * reach)
+    wrist = j + u * r
+    p = np.asarray(pole, dtype=np.float64)
+    v = p - u * float(p @ u)
+    if float(np.linalg.norm(v)) < 1e-9:  # pole along the arm: any perpendicular
+        v = np.cross(u, [1.0, 0.0, 0.0] if abs(u[0]) < 0.9 else [0.0, 1.0, 0.0])
+    v = v / np.linalg.norm(v)
+    ca = max(-1.0, min(1.0, (a * a + r * r - b * b) / (2.0 * a * max(r, 1e-12))))
+    alpha = math.acos(ca)
+    elbow = j + a * (math.cos(alpha) * u + math.sin(alpha) * v)
+    ce = max(-1.0, min(1.0, (a * a + b * b - r * r) / (2.0 * a * b)))
+    return {'elbow': elbow, 'wrist': wrist, 'stretch': s, 'gap': float(np.linalg.norm(t - wrist)),
+            'bendDeg': 180.0 - math.degrees(math.acos(ce))}
+
+
+def stride_per_cycle(fwd: np.ndarray) -> dict:
+    """
+    Ground distance one walk cycle covers if the planted foot never slides. fwd: (S, F) forward coordinate of each
+    foot (+ = the travel direction, body-relative: an in-place cycle) at S evenly spaced samples of one closed cycle
+    (sample S wraps to 0). On each step k -> k + 1 the planted foot is the one moving BACK the most (a swing foot moves
+    forward; heights are not used: Tripo's swing toes dip below the floor); the body moves forward by what it moves
+    back. Returns {'stride': the sum, 'backSlip': the sum over steps where even that foot moved forward (0 for a clean
+    gait), 'switches': planted-foot changes per cycle}.
+    """
+    f = np.asarray(fwd, dtype=np.float64)
+    n = len(f)
+    back = f - np.roll(f, -1, axis=0)  # (S, F) backward motion of each foot over step k -> k + 1
+    foot = np.argmax(back, axis=1)
+    adv = back[np.arange(n), foot]
+    return {'stride': float(adv.sum()), 'backSlip': float(-adv[adv < 0].sum()),
+            'switches': int((foot != np.roll(foot, -1)).sum())}
+
+
+def frame_ms(stride: float, speed: float, frames: int) -> float:
+    """Milliseconds per picture so `frames` pictures (one cycle) cover `stride` tiles at `speed` tiles per second."""
+    return 1000.0 * stride / speed / frames

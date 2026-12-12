@@ -418,7 +418,8 @@ def key_waddle(arm, mesh_obj, foot_idx: np.ndarray, tail_idx: np.ndarray, report
     return act
 
 
-def prepare_rig(height: float, report: dict) -> str:
+def prepare_rig(height: float, report: dict, out_dir: str | None = None) -> str:
+    """out_dir: where the rig .blend goes (default OUT; character_b3 builds its rig into its own folder)."""
     import addon_utils
     bpy.ops.wm.read_factory_settings(use_empty=True)
     addon_utils.enable('io_scene_gltf2', default_set=True)
@@ -478,8 +479,9 @@ def prepare_rig(height: float, report: dict) -> str:
             im.pack()
     swagger.use_fake_user = True
     waddle.use_fake_user = True
-    os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, NAMES['rig'] + '.blend')
+    out = out_dir or OUT
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, NAMES['rig'] + '.blend')
     bpy.data.libraries.write(path, {arm, mesh_obj, swagger, waddle}, fake_user=True, compress=True)
     report['rig'] = rep
     return path

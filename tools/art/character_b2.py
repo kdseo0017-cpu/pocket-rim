@@ -938,10 +938,10 @@ def studio_session(tmp: str, blends: dict[str, str], rig_path: str, report: dict
         panels[(name, 'after')] = chb.light_panels(shot, now)
         if before is now:
             panels[(name, 'before')] = panels[(name, 'after')]
-        else:
-            same_lights = before['lights'] == now['lights']
-            shot_b = shot if same_lights else chb.shoot_scene(st, fm, 'idle', before)
-            panels[(name, 'before')] = chb.light_panels(shot_b, before)
+        else:  # shoot_scene develops with the scene's own ambient / fill / figure: the 'before' needs its own shot
+            panels[(name, 'before')] = chb.light_panels(chb.shoot_scene(st, fm, 'idle', before), before)
+            if before != now and np.array_equal(panels[(name, 'before')][0], panels[(name, 'after')][0]):
+                raise RuntimeError(f'{name}: the night fix changed the scene but not the picture')
     out['panels'] = panels
     log('E: light scenes shot')
     with open(os.path.join(BANK, 'sprites.json'), 'w') as f:
@@ -1229,7 +1229,7 @@ def review_walk(bank: SpriteBank, closeups: dict, report: dict, path: str, shots
     W = margin * 2 + max(r[4].width + gap + r[6].width for r in rows)
     checks = ['게임은 4장을 0.11초씩 돌립니다 — 움직이는 비교는 walk_preview.gif. 어느 쪽이 "귀여운 수달 걸음"인가요?',
               '어깨가 위로 튀어나와 보이지 않나요? (Tripo 걷기의 문제점, (b)는 어깨 뼈 고정)',
-              '(b) 꼬리가 몸이 기우는 반대쪽으로 살랑이나요? (오른쪽 보기 4장에서 꼬리 끝 위치)',
+              '(b) 꼬리가 몸이 기우는 반대쪽으로 살랑이나요? (게임 각도에선 꼬리가 몸 뒤에 숨음 → 맨 아래 "꼬리 확인" 줄)',
               '팔을 흔들 때 옆구리가 늘어나거나 찢어지지 않나요? (오른쪽 2배 확대 = 가장 많이 벌어진 장면)']
     head_h = 54 + 26 + 22 * len(checks) + 12
     row_h = [66 + 24 + r[4].height + 30 + r[5].height + gap for r in rows]
@@ -1325,7 +1325,7 @@ def review_poses(bank: SpriteBank, closeups: dict, report: dict, path: str) -> s
     tx = margin + close.width + 24
     lines = ['한계: 수달 팔 길이가 약 0.15타일로 짧아 왼손은 총 앞 손잡이에 닿지 않습니다.',
              '(두 손으로 잡게 하면 팔이 몸을 뚫고 옆구리 가죽이 크게 늘어남 → 왼손은 총 옆으로 뻗기만)',
-             '왼손 ~ 총 앞 손잡이 거리 (모형 단위, 키 1.0):']
+             '왼손 ~ 총 앞 손잡이 거리 (타일, 수달 키 ≈ 1.06타일):']
     for k, v in report['aim'].items():
         lines.append(f'  {k}: {v["leftHandToFrontGrip"]:.3f}')
     lines.append('옆구리 면적 늘어남 (p99, 1.0 = 그대로):')

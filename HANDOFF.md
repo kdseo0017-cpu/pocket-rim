@@ -2,7 +2,7 @@
 
 > 임시 파일. Draft PR을 올릴 때 이 내용을 PR 본문 "작업 기록" 절로 옮기고 이 파일은 삭제 커밋한다.
 > 브랜치: `claude/determined-turing-k4waes` (기준: main `07ec2c4` = PR #46 머지 커밋)
-> 마지막 갱신: 2026-12-12 체크포인트 1 (`7344e03`)
+> 마지막 갱신: 2026-12-12 체크포인트 2 (뛰기 팔 값 확정 · 속도 GIF 줄이기)
 
 ---
 
@@ -75,10 +75,10 @@
 |---|---|---|
 | 1 | 0단계: PR #46 머지 (Antigravity PASS 확인 · 제목/본문 보정 · 검증 · 머지 `07ec2c4`) | ✅ 끝남 |
 | 2 | 코드 파악 (character_b2 · motion · config · 게임 규칙) | ✅ 끝남 |
-| 3 | 뛰기 A′: 팔 보정 + 꼬리 + 숙임/튐 | ✅ 값 확정 (눈 최종 확인은 6단계에서) |
-| 4 | 보폭 측정 + 속도 체감 GIF | △ 측정 끝 · GIF 1차 생성 — **11MB · 14분** 걸려 줄이기 필요 |
-| 5 | 소총 입고 + 견착 aim0 + 반동 aim1 | △ 값 잡힘 · 그림 1차 생성 · 눈 검수 남음 |
-| 6 | 검수 그림 · 게임 규격 1벌 · 테스트 · 결정성 | △ 코드 완성 · 전체 1회 실행(19분 38초) · 테스트 초안(무거운 bpy 테스트 미실행) · 2회 바이트 비교 남음 |
+| 3 | 뛰기 A′: 팔 보정 + 꼬리 + 숙임/튐 | ✅ 값 확정 — 체크포인트 2에서 팔을 조금 넓힘(줌 32에서 팔이 몸에 가려져서) |
+| 4 | 보폭 측정 + 속도 체감 GIF | ✅ 측정 끝 · GIF 줄임: 바닥 무늬 1회 계산(같은 픽셀, 4.3배 빠름) + GIF는 바뀐 픽셀만 기록(디코딩 결과 동일) → 11MB → 약 3.9MB · 14분 → 약 3분. 참고 110ms판은 오른쪽 장면만 |
+| 5 | 소총 입고 + 견착 aim0 + 반동 aim1 | ✅ 1차 그림 눈 검수 끝(aim_compare · aim_recoil(3) · rifle_check · game_set). rifle_check 면 수 칸 글자 잘림 수정 |
+| 6 | 검수 그림 · 게임 규격 1벌 · 테스트 · 결정성 | △ 새 팔 값으로 전체 재실행 중 → 그림 재검수 · bpy 테스트 실행 · 2회 바이트 비교 남음 |
 | 7 | 검증(guard-check · npm test · typecheck · CI) · Draft PR · 보고 | ❌ 남음 |
 
 ---
@@ -90,10 +90,10 @@
 그래서 "팔꿈치 몇 도"가 그대로 측정값이 된다.
 | 키 | 값 | 이유 |
 |---|---|---|
-| armOutDeg | 24 | 위팔 벌림. 배가 통통해(허리 반폭 ≈ 어깨 관절 x 0.237) 0이면 배에 파고듦 |
+| armOutDeg | **30** (1차 24) | 위팔 벌림. 배가 통통해(허리 반폭 ≈ 어깨 관절 x 0.237) 0이면 배에 파고듦. 24는 위에서 보는 카메라에 팔이 몸에 거의 가려져 줌 32에서 안 보임 → 30 |
 | armForwardDeg | 6 | 흔들기 가운데를 살짝 앞으로 |
-| armSwingDeg | 40 | 다리와 반대로 ±40°. 30이면 줌 32에서 거의 안 보임 |
-| elbowDeg / elbowSwingDeg | 74 / 12 | 팔꿈치 74~86° (측정: 77.7~90.6°, 손 모으기 각도가 조금 더함) |
+| armSwingDeg | **46** (1차 40) | 다리와 반대로 ±46°. 위에서 내려다보면 앞뒤 흔들림이 짧아 보여 키움 (30이면 거의 안 보임) |
+| elbowDeg / elbowSwingDeg | **72** / 12 (1차 74 / 12) | 팔꿈치 72~84° (손 모으기 각도가 몇 도 더해 측정은 조금 큼, 1차 측정 77.7~90.6°) |
 | handInDeg | 10 | 아래팔을 몸 가운데로(바깥으로 비틀림 방지) |
 | shoulderKeep | 0.10 | Tripo 어깨 움직임 10%만 남김(거의 고정). 측정 어깨 이동 0.0097타일 (원본 0.0973 → 1/10) |
 | shoulderDropDeg | 20 | 어깨 뼈를 **늘 같은 만큼** 내려 둠(움직이지 않는 고정값) → 겨드랑이 늘어남 p99 2.47 → 2.10 |
@@ -157,8 +157,8 @@
 ```bash
 cd /home/user/pocket-rim
 bash tools/art/setup.sh                      # Blender 4.5 bpy 가상환경(~/.art-venv → tools/art/.venv), 처음 1회 수 분
-tools/art/.venv/bin/python tools/art/character_b3.py               # 전체: 약 20분 (아래 내역)
-tools/art/.venv/bin/python tools/art/character_b3.py --review-only # 촬영 건너뛰고 그림·GIF만 다시: 약 15분(지금은 gait GIF가 14분)
+tools/art/.venv/bin/python tools/art/character_b3.py               # 전체: 약 10분 (아래 내역)
+tools/art/.venv/bin/python tools/art/character_b3.py --review-only # 촬영 건너뛰고 그림·GIF만 다시: 약 5분
 tools/art/.venv/bin/python -m unittest discover -s tools/art/tests # Python 테스트(기존 68 + 3차)
 ```
 - 입력: `tools/art/assets_in/img3d/otter_tripo_h35_apose*.glb`(PR #46), `rifle_tripo_h35.glb`,
@@ -166,7 +166,8 @@ tools/art/.venv/bin/python -m unittest discover -s tools/art/tests # Python 테�
 - 출력: `tools/art/review/character-b3/*` (커밋 대상), `tools/art/build/character-b3/` (gitignore: 리그
   `otterTripoRigB3.blend`, 소총 `rifleTripo<면수>.blend`, `bank/`(스프라이트), `game_set/`(게임 규격 1벌),
   `report.json`, `review_inputs.pkl`).
-- 시간 내역(1차 실행): 리그 + 소총 6종 입고 ~1분 → 촬영 ~4.5분 → 뛰기 그림 0.5분 → **속도 GIF 2개 14분** → 나머지 1분.
+- 시간 내역(1차 실행): 리그 + 소총 6종 입고 ~1분 → 촬영 ~4.5분 → 뛰기 그림 0.5분 → 속도 GIF 2개 14분 → 나머지 1분.
+  체크포인트 2 이후 속도 GIF 2개는 약 3분 → 전체 약 10분 예상.
 - **재개 가능**: 촬영이 끝나면 `build/character-b3/review_inputs.pkl` + `bank/`가 남으므로, 그림 단계만 실패/수정하면
   `--review-only`로 촬영(5분)을 건너뛴다. 컨테이너가 바뀌면 build/가 사라지므로 전체 실행부터.
 - 사라지는 중간 파일: `build/character-b3/**` 전부 → 전체 실행이 다시 만듦.
@@ -174,14 +175,15 @@ tools/art/.venv/bin/python -m unittest discover -s tools/art/tests # Python 테�
 ---
 
 ## ⑤ 자동 압축
-- **1회**, 2026-12-12 약 17:00(디렉터 확인 시각 기준). CLAUDE.md 압축 게이트 → PR 전 **Antigravity 선행 검수** 필요.
+- **2회**. 1회째: 2026-12-12 약 17:00(디렉터 확인 시각 기준). 2회째: 2026-12-12 약 19:00 KST(10:00 UTC) —
+  사용량 제한으로 멈췄다가 재개하기 직전. CLAUDE.md 압축 게이트 → PR 전 **Antigravity 선행 검수** 필요.
 
 ## ⑥ 막힌 점 / 미결
 1. 뛰기 A′ 옆구리 p99 2.05 — 목표 1.6 미달(원본 3.80의 절반). 더 줄이려면 리그 보정 모양(교정 셰이프) 같은 큰 작업.
-2. 속도 GIF가 11MB·14분 — 줄이기(장면 합성 재사용 또는 프레임 축소) 필요. 검수 그림 8종 아직 눈 검수 전 → 커밋 안 함.
+2. ~~속도 GIF가 11MB·14분~~ → 해결(체크포인트 2). 검수 그림 8종은 새 값 재실행 뒤 다시 눈 검수 → 그다음 커밋.
 3. 보폭이 게임 속도에 비해 매우 작음(위 C) → 기획 안건으로 보고.
 4. 3차 bpy 테스트(RifleIntake · RigAndPoses) 아직 실행 안 함. 결정성 2회 바이트 비교 남음.
-5. 팔꿈치 최대 90.6°(목표 90° 살짝 넘음) — elbowSwingDeg 11로 낮출지 검토.
+5. 팔꿈치 최대 90.6°(목표 90° 살짝 넘음) → elbowDeg 74 → 72로 낮춤(재측정 대기).
 
 ## ⑦ 이어받는 세션이 처음 할 일
 1. 이 파일을 읽고 `git log` 확인 → `tools/art/.venv`가 없으면 `bash tools/art/setup.sh`.

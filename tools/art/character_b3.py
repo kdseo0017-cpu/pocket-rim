@@ -807,14 +807,37 @@ def studio_session(tmp: str, rig_path: str, rifles: dict, report: dict) -> dict:
 
 BG, INK, INK2, INK3 = chb.BG, chb.INK, chb.INK2, chb.INK3
 font, badge, tag = chb.font, chb.badge, chb.tag
-hstack, sheet, save_webp, solo, panel = chb2.hstack, chb2.sheet, chb2.save_webp, chb2.solo, chb2.panel
+hstack, sheet, save_webp, solo = chb2.hstack, chb2.sheet, chb2.save_webp, chb2.solo
 WARN = (255, 214, 160)
+_GROUNDS: dict[tuple[int, int, int], np.ndarray] = {}
+
+
+def panel(bank: SpriteBank, items: list[tuple[str, float, float]], zoom: int, win) -> tuple[Image.Image, 'chb2.Scene']:
+    """chb2.panel with the dirt ground made once per canvas size: dirt_ground depends only on the size and its seed
+    (never changed by a scene: shade_ground returns a new array) and takes about 3/4 of a panel's time. The same
+    pixels as chb2.panel, about 4x faster for the speed preview's hundreds of frames."""
+    u0, v1, w, h = win
+    sc = chb2.Scene(bank, float(config.ANGLES[0]), u0, v1, w, h)
+    key = (sc.h, sc.w, sc.ppt)
+    if key not in _GROUNDS:
+        _GROUNDS[key] = chb2.dirt_ground(sc.h, sc.w, sc.ppt, seed=4)
+    sc.ground = _GROUNDS[key]
+    for sid, x, y in items:
+        sc.add(sid, x, y, layer=1)
+    sc.splat_shadows()
+    canvas = sc.shade_ground()
+    sc.draw_items(canvas, outline_px=config.UNIT_OUTLINE_CSS_PX * sc.ppt / zoom)
+    im = Image.fromarray(_to_u8(chb2.finish(canvas, sc.fx, sc.ppt)), 'RGB')
+    s = zoom * chb.DPR / sc.ppt
+    if abs(s - 1) > 1e-6:
+        im = im.resize((int(round(im.width * s)), int(round(im.height * s))), Image.BOX)
+    return im, sc
 #: Gaits on the sheets: (key, badge, title, sprite prefix (+ k + _side)).
 GAIT_ROWS = (('swagger', '(a)', "원본 — Tripo '으스대며 걷기' 제자리판 (PR #46 그대로)", 'unit/swagger/walk'),
              ('run', '(b)', "고친 뛰기 A' — 팔만 다시 만듦 + 숙임 · 튐 · 꼬리", 'unit/otterB3/run'),
              ('walk', '(c)', '걷기 B — 펭귄식 뒤뚱 걸음 (PR #46 값 그대로, 비교용)', 'unit/otterB3/walk'))
 #: Arm close-up box around the foot point (tiles: left, top, right, bottom; screen up = negative).
-ARM_BOX = (-0.48, -0.86, 0.52, -0.16)
+ARM_BOX = (-0.5, -0.62, 0.5, -0.1)
 PAIR_X = 0.68
 
 
@@ -922,11 +945,14 @@ def gif_title(frame: Image.Image, title: str, sub: str = '', warn: str = '') -> 
 
 
 def save_gif_var(frames: list[Image.Image], durations: list[int], path: str, sample: int = 24) -> str:
-    """GIF with per-frame durations (ms); one palette from at most `sample` evenly picked frames."""
+    """GIF with per-frame durations (ms); one palette (255 colours, the 256th left free) from at most `sample` evenly
+    picked frames. optimize: each frame stores only the box that changed, unchanged pixels inside it written as the
+    free (transparent) index over the kept previous frame (disposal 1) -- the same pictures, a fraction of the bytes
+    (the ground never changes)."""
     pick = frames[::max(1, len(frames) // sample)]
     pal = hstack(pick, 0).quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
-    q[0].save(path, save_all=True, append_images=q[1:], duration=durations, loop=0, optimize=False, disposal=1)
+    q[0].save(path, save_all=True, append_images=q[1:], duration=durations, loop=0, optimize=True, disposal=1)
     return path
 
 
@@ -982,7 +1008,10 @@ def lane_items(plan: list[dict], t_ms: float, direction: int, fixed_ms: float | 
     return items
 
 
-def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None) -> tuple[list[Image.Image], list[int]]:
+def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None,
+                      directions: tuple[int, ...] = (1, -1)) -> tuple[list[Image.Image], list[int]]:
+    """The three lanes racing over the same dirt at zoom 32, one scene per direction (+1 right, -1 left), a frame
+    every tickMs, the last frame of each scene held holdMs."""
     cfg = config.GAIT_PREVIEW
     L, gap, tick = cfg['laneTiles'], cfg['laneGap'], cfg['tickMs']
     win = (-0.9, 1.45, L + 1.8, 1.45 + gap * (len(plan) - 1) + 0.5)
@@ -994,7 +1023,8 @@ def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None
     mode = ('그림 넘김 = 지금 게임 그대로(0.11초 고정) — 참고용' if fixed_ms else
             '그림 넘김 = 보폭에 맞춤(단, GIF는 한 장 20ms보다 빨리 못 넘김)')
     label_w = 330
-    for direction, scene in ((1, '오른쪽으로 이동'), (-1, '왼쪽으로 이동')):
+    for direction in directions:
+        scene = '오른쪽으로 이동' if direction > 0 else '왼쪽으로 이동'
         for i in range(n):
             t = i * tick
             im = panel(bank, lane_items(plan, t, direction, fixed_ms), zoom, win)[0]
@@ -1010,7 +1040,8 @@ def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None
                 ms = fixed_ms or ln['matchedMs']
                 slip = ln['slipFixed'] if fixed_ms else ln['slipMatched']
                 dc.text((8, yk), f'{ln["label"]} · {ln["speed"]:.2f}타일/초', font=font(17), fill=INK)
-                dc.text((8, yk + 24), f'{"걷기 B" if ln["gait"] == "walk" else "뛰기 A"}  그림 1장 {ms:.0f}ms',
+                gait_name = '걷기 B' if ln['gait'] == 'walk' else "뛰기 A'"
+                dc.text((8, yk + 24), f'{gait_name}  그림 1장 {ms:.0f}ms',
                         font=font(14), fill=INK2)
                 dc.text((8, yk + 44), f'안 미끄러지려면 {ln["needMs"]:.1f}ms · 발 미끄러짐 {slip:.1f}배',
                         font=font(14), fill=WARN if slip > 1.05 else INK2)
@@ -1152,7 +1183,7 @@ def review_rifle(bank: SpriteBank, shots: dict, report: dict, path: str) -> str:
         rep = report['rifle'][str(faces)]
         chosen = faces == cfg['faces']
         head = text_block([(f'{rep["facesOut"]:,}면' + ('  ← 선택' if chosen else ''), 18, WARN if chosen else INK),
-                           (f'원본과 차이(줌 64) {diffs[faces]:.2f}/255', 14, INK2)], p64.width)
+                           (f'원본과 차이 {diffs[faces]:.2f}', 14, INK2)], p64.width)
         cells.append(vstack([head, c, p64, p32], 4))
     report['rifleDiff'] = diffs
     rifles = hstack(cells, gap)
@@ -1189,7 +1220,8 @@ def review_rifle(bank: SpriteBank, shots: dict, report: dict, path: str) -> str:
     im, d = sheet(W, H)
     y = chb2.header(d, margin, '소총 확인 — Tripo 총(텍스처 보존 입고) · 면 수 줄이기 · 크기 · 손 위치', checks)
     badge(d, margin, y, '①', '면 수 줄이기 — 2배 확대 / 줌 64 / 줌 32 (왼쪽이 원본)', 34,
-          f'원본 {report["rifle"][str(cfg["faceCandidates"][0])]["facesIn"]:,}면 · 텍스처 3장(색 · 거칠기/금속 · 노멀) 그대로')
+          f'원본 {report["rifle"][str(cfg["faceCandidates"][0])]["facesIn"]:,}면 · 텍스처 3장(색 · 거칠기/금속 · 노멀) 그대로 · '
+          '차이 = 줌 64 그림에서 원본과의 평균 색 차이(0~255, 작을수록 같음)')
     im.paste(rifles, (margin, y + 66))
     y += 66 + rifles.height + gap
     badge(d, margin, y, '②', '설계도 1번(왼쪽) vs 새 견착 aim0 오른쪽 / 왼쪽 보기 — 손 위치 표시', 34,
@@ -1305,8 +1337,8 @@ def main(argv: list[str]) -> int:
                           os.path.join(REVIEW, 'run_preview.gif'))]
     log('run sheets')
     paths.append(save_gif_var(*gait_speed_frames(bank, plan, None), os.path.join(REVIEW, 'gait_speed.gif')))
-    paths.append(save_gif_var(*gait_speed_frames(bank, plan, config.GAIT_PREVIEW['fixedFrameMs']),
-                              os.path.join(REVIEW, 'gait_speed_110ms.gif')))
+    paths.append(save_gif_var(*gait_speed_frames(bank, plan, config.GAIT_PREVIEW['fixedFrameMs'], (1,)),
+                              os.path.join(REVIEW, 'gait_speed_110ms.gif')))  # reference: the right scene only
     log('gait speed GIFs')
     paths += [review_aim(bank, shots, report, os.path.join(REVIEW, 'aim_compare.webp')),
               save_gif_var(*aim_recoil_frames(bank, False), os.path.join(REVIEW, 'aim_recoil.gif')),

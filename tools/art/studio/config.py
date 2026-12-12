@@ -344,7 +344,7 @@ HEAD_BONES = {
 
 #: The Tripo rifle (rifle_tripo_h35.glb, Tripo Pro, private) through the texture-keeping intake.
 RIFLE = {
-    'glb': 'rifle_tripo_h35.glb',
+    'glb': 'rifle_tripo_h35.glb',  # 입력: Tripo H3.5로 만든 소총(Tripo Pro 구독 후 비공개 생성)
     'sheetLengthRatio': 0.71,   # 설계도(aim_pose_sheet 1번)에서 잰 총 길이 ÷ 수달 키
     'sheetHeightRatio': 0.325,  # 설계도 1번에서 잰 총 높이(조준경 위 ~ 탄창 아래) ÷ 수달 키
     'faces': 6000,           # 면 수 줄이기 목표(게임 크기에서 형태가 무너지지 않는 선, rifle_check.webp에서 잼)
@@ -369,4 +369,15 @@ GAIT_PREVIEW = {
     'tickMs': 20,            # GIF 한 장 시간(ms): 브라우저가 지키는 가장 짧은 값
     'holdMs': 700,           # 도착 후 멈춰 보여 주는 시간(ms)
     'fixedFrameMs': 110,     # 참고 GIF: 지금 게임의 걷기 그림 넘김(glRendererConfig walkFrameMs)
+    'laneGap': 1.5,          # 줄 사이 간격(타일): 위 줄 수달 발과 아래 줄 수달 머리가 겹치지 않게
+}
+
+#: Aim preview (aim_recoil.gif): the game's rules copied from src/data (checked by test_character_b3).
+AIM_PREVIEW = {
+    'recoilMs': 90,          # 발사 후 반동 그림(aim1)을 보여 주는 시간 = glRendererConfig units.recoilMs
+    'recoilTiles': 0.05,     # 발사 순간 몸이 뒤로 밀리는 거리(타일, 90ms 동안 0으로 줄어듦) = units.recoilTiles
+    'cycleMs': 2200,         # 연사 템포: 카빈 한 사이클 22틱 x 100ms(combatConfig carbine cycleTicks, 3발이 같은 틱)
+    'cycles': 3,             # GIF에 넣는 발사 횟수
+    'tickMs': 20,            # GIF 한 장 시간(ms): 밀림이 줄어드는 모습을 20ms마다
+    'recoverMs': 60,         # 참고용 3번째 장면(회복 자세)을 반동 뒤에 보여 주는 시간(게임 미반영)
 }

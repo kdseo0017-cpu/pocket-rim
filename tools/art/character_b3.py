@@ -195,16 +195,16 @@ def tidy_weights(arm, mesh_obj, cfg: dict) -> dict:
     return moved
 
 
-def prepare_rig(height: float, report: dict) -> str:
+def prepare_rig(height: float, report: dict, out_dir: str = OUT) -> str:
     """The 2nd experiment's rig (chb2.prepare_rig: tail bones, in-place swagger, waddle) + the head bones + the
-    tidied arm / shoulder weights (the 2nd experiment's measured skin kept as face attribute 'sideFace')."""
-    chb2.prepare_rig(height, report, out_dir=OUT)
+    tidied upper-arm weights (the 2nd experiment's measured skin kept as face attribute 'sideFace')."""
+    chb2.prepare_rig(height, report, out_dir=out_dir)
     arm = bpy.data.objects[RIG_NAME + 'Rig']
     mesh_obj = bpy.data.objects[RIG_NAME]
     report['headBones'] = add_head_bones(arm, mesh_obj, config.HEAD_BONES)
     report['sideFaces'] = mark_side_faces(mesh_obj)
     report['tidyWeights'] = tidy_weights(arm, mesh_obj, config.WEIGHT_TIDY)
-    path = os.path.join(OUT, RIG_NAME + 'B3.blend')
+    path = os.path.join(out_dir, RIG_NAME + 'B3.blend')
     acts = {bpy.data.actions['swaggerInPlace'], bpy.data.actions['waddle']}
     bpy.data.libraries.write(path, {arm, mesh_obj, *acts}, fake_user=True, compress=True)
     return path
@@ -219,15 +219,16 @@ def rifle_scale(src_extent, otter_height: float, cfg: dict) -> float:
     return want / math.sqrt(length * tall)
 
 
-def ingest_rifle(otter_height: float, faces: int, report: dict | None = None, name: str = RIFLE_NAME) -> dict:
+def ingest_rifle(otter_height: float, faces: int, report: dict | None = None, name: str = RIFLE_NAME,
+                 out_dir: str = OUT) -> dict:
     """Texture-keeping intake of the Tripo rifle at the sheet's size, decimated to `faces` (no face-safe floor: the
     rifle's texture is a plain dark metal, measured in rifle_check)."""
     cfg = config.RIFLE
     glb = os.path.join(IMG3D, cfg['glb'])
-    probe = ingest_tex.ingest_textured(glb, name, 1.0, mode='bbox', max_faces=10 ** 9, out_dir=OUT)
+    probe = ingest_tex.ingest_textured(glb, name, 1.0, mode='bbox', max_faces=10 ** 9, out_dir=out_dir)
     ext = probe['sourceExtent']
     s = rifle_scale(ext, otter_height, cfg)
-    rep = ingest_tex.ingest_textured(glb, name, float(ext[2]) * s, mode='bbox', max_faces=faces, out_dir=OUT,
+    rep = ingest_tex.ingest_textured(glb, name, float(ext[2]) * s, mode='bbox', max_faces=faces, out_dir=out_dir,
                                      floor=faces)
     rep['tilesPerUnit'] = round(s, 6)
     rep['lengthTiles'] = round(float(max(ext[0], ext[1])) * s, 4)
@@ -644,3 +645,684 @@ def shoot_write(st: Studio, meta: dict, sids: list[str], info: dict, yaw_deg: fl
     shot['rgba'] = res['rgba']
     shot['sockets'] = sockets
     return shot
+
+
+def arm_metrics(rig: Rig) -> dict:
+    """Per arm of the current pose: elbow bend (degrees, 0 = straight) and the shoulder joint in the chest's frame
+    (tiles; how far the shoulder travels over a cycle = how still the Shoulder bone is)."""
+    R = rig.chest_rotation()
+    c0 = rig.bone_world(B + 'Spine2')
+    out = {}
+    for side in ('Left', 'Right'):
+        sh = rig.bone_world(B + side + 'Arm')
+        el = rig.bone_world(B + side + 'ForeArm')
+        wr = rig.bone_world(B + side + 'Hand')
+        u, f = el - sh, wr - el
+        cos = float(u @ f) / max(float(np.linalg.norm(u) * np.linalg.norm(f)), 1e-12)
+        out[side] = {'bendDeg': math.degrees(math.acos(min(1.0, max(-1.0, cos)))), 'joint': R.T @ (sh - c0)}
+    return out
+
+
+def gait_summary(frames: list[dict]) -> dict:
+    """Bend range and shoulder travel (max distance between the joint's chest-frame positions) over a cycle."""
+    bends = [m[s]['bendDeg'] for m in frames for s in ('Left', 'Right')]
+    travel = 0.0
+    for s in ('Left', 'Right'):
+        pts = [m[s]['joint'] for m in frames]
+        travel = max(travel, max(float(np.linalg.norm(a - b)) for a in pts for b in pts))
+    return {'bendDeg': [round(min(bends), 1), round(max(bends), 1)], 'shoulderTravel': round(travel, 4)}
+
+
+def screen_px(shot: dict, close: np.ndarray, yaw_deg: float, p_model) -> tuple[float, float]:
+    """A model-space point on a close-up (develop resolution) of `shot`."""
+    Rz = np.array(rot_z(yaw_deg))[:3, :3]
+    u, v = chb2.socket_px(shot['frame'], Rz @ np.asarray(p_model))
+    k = close.shape[1] / shot['rgba'].shape[1]
+    return u * k, v * k
+
+
+def place_rifle_alone(st: Studio, rifle: Rifle) -> None:
+    """The rifle by itself, barrel to screen right, lying level with its lowest point on the floor."""
+    st.clear()
+    rp = rifle.points
+    butt = np.array([-0.5 * float(np.linalg.norm(rp['butt'] - rp['muzzle'])), 0.0, float(rp['butt'][2])])
+    obj = bpy.data.objects.new('rifleAlone', rifle.mesh)
+    st.collection.objects.link(obj)
+    obj.matrix_world = gun_matrix(rp, butt, (1.0, 0.0, 0.0), 0.0)
+
+
+def studio_session(tmp: str, rig_path: str, rifles: dict, report: dict) -> dict:
+    """Every shot of the 3rd experiment into BANK: idle, the gaits (walk B, run A', the swagger source), the
+    shouldered aim / recoil / recovery, the 2nd experiment's aim (comparison), the rifle at each face count."""
+    st = Studio(tmp, float(config.ANGLES[0]))
+    chb.enable_gloss_pass(st)
+    meta: dict = {}
+    out: dict = {'closeups': {}, 'holds': {}, 'anchors': {}}
+    rig = Rig(st, rig_path)
+    report['roughMedian'] = round(rig.median, 4)
+    stretch: dict = {}
+
+    def shot_unit(sid: str, me, info, yaw: float, rifle=None, G=None, muzzle=None, carbine=None) -> dict:
+        place_unit(st, me, yaw, rifle, G, carbine)
+        return shoot_write(st, meta, [sid], info, yaw, rig.median, muzzle)
+
+    # A. idle (the 2nd experiment's idle pose)
+    chb2.pose_idle(rig)
+    me, info = rig.frozen()
+    stretch['idle'] = chb2.stretch_report(rig, me)
+    for side, s in SIDES.items():
+        shot_unit(f'unit/otterB3/idle0_{side}', me, info, config.UNIT_YAW_DEG * s)
+    bpy.data.meshes.remove(me)
+    log('A: idle shot')
+
+    # B. gaits: 4 game pictures each (phases 0, 1/4, 1/2, 3/4), both views
+    report['stride'] = {g: measure_stride(rig, g) for g in ('walk', 'run', 'swagger')}
+    arms: dict = {}
+    grounds = []
+    for gait, sid in (('walk', 'unit/otterB3/walk'), ('run', 'unit/otterB3/run'), ('swagger', 'unit/swagger/walk')):
+        frames = []
+        for k in range(GAME_FRAMES):
+            me, info = gait_mesh(rig, gait, k / GAME_FRAMES)
+            frames.append(arm_metrics(rig))
+            stretch[f'{gait}{k}'] = chb2.stretch_report(rig, me)
+            if gait == 'run':
+                grounds.append(info['ground'])
+            for side, s in SIDES.items():
+                shot = shot_unit(f'{sid}{k}_{side}', me, info, config.UNIT_YAW_DEG * s)
+                if side == 'r':
+                    close = chb2.close_develop(shot, rig.median)
+                    out['closeups'][f'{gait}{k}'] = close
+                    out['anchors'][f'{gait}{k}'] = screen_px(shot, close, config.UNIT_YAW_DEG, (0.0, 0.0, 0.0))
+                    out['closePpt'] = config.PPT * close.shape[1] / shot['rgba'].shape[1]
+            bpy.data.meshes.remove(me)
+        arms[gait] = gait_summary(frames)
+        log('B: gait', gait, arms[gait])
+    report['arms'] = arms
+    report['runGround'] = grounds
+
+    # C. shouldered aim (aim0), recoil (aim1), recovery (reference), the Tripo rifle at the chosen face count
+    rifle = Rifle(st, rifles[config.RIFLE['faces']], rig.median)
+    aim_keys = (('aim0', 0.0), ('aim1', 1.0), ('aimR', config.AIM_B3['recoverFrac']))
+    aim_rep = {}
+    for side, s in SIDES.items():
+        for key, k in aim_keys:
+            G, ai = pose_aim_b3(rig, rifle.points, s, k)
+            hands = {n: rig.bone_world(B + n + 'Hand', tail=True) for n in ('Left', 'Right')}
+            me, info = rig.frozen()
+            stretch[f'{key}_{side}'] = chb2.stretch_report(rig, me)
+            yaw = config.AIM_B3['bodyYawDeg'] * s
+            shot = shot_unit(f'unit/otterB3/{key}_{side}', me, info, yaw, rifle, G, ai['muzzle'])
+            aim_rep[f'{key}_{side}'] = {'reach': ai['reach'], 'boreHeight': ai['boreHeight'],
+                                        'headHeight': round(float(info['head'][2]), 4)}
+            if side == 'r' or key == 'aim0':
+                close = chb2.close_develop(shot, rig.median)
+                out['closeups'][f'{key}_{side}'] = close
+                gs, ss = mirror_side(s)
+                sj = rig.bone_world(B + ss + 'Arm')
+                out['holds'][f'{key}_{side}'] = {
+                    'grip': screen_px(shot, close, yaw, np.array(G @ Vector(rifle.points['grip']))),
+                    'fore': screen_px(shot, close, yaw, fore_point(rifle.points, G, sj)),
+                    'gunHand': screen_px(shot, close, yaw, hands[gs]),
+                    'supportHand': screen_px(shot, close, yaw, hands[ss])}
+            bpy.data.meshes.remove(me)
+    log('C: shouldered aim shot')
+
+    # D. the 2nd experiment's aim as it was (chb2.pose_aim + the otterA carbine), for the comparison
+    gun = chb2.gun_points(st)
+    for side, s in SIDES.items():
+        for k, recoil in enumerate((False, True)):
+            G, ai = chb2.pose_aim(rig, gun, s, recoil)
+            me, info = rig.frozen()
+            stretch[f'aimB2_{k}_{side}'] = chb2.stretch_report(rig, me)
+            shot = shot_unit(f'unit/aimB2/aim{k}_{side}', me, info, config.UNIT_AIM_YAW_DEG * s, carbine=G,
+                             muzzle=ai['muzzle'])
+            aim_rep[f'aimB2_{k}_{side}'] = {'leftHandToFrontGrip': ai['leftHandToFrontGrip'],
+                                            'boreHeight': round(float(ai['muzzle'][2]), 4)}
+            if side == 'r':
+                out['closeups'][f'aimB2_{k}'] = chb2.close_develop(shot, rig.median)
+            bpy.data.meshes.remove(me)
+    report['aim'] = aim_rep
+    report['stretch'] = stretch
+    log('D: 2nd experiment aim shot')
+
+    # E. the rifle alone at each face count (game size + close-up)
+    for faces in config.RIFLE['faceCandidates']:
+        rf = rifle if faces == config.RIFLE['faces'] else Rifle(st, rifles[faces], rig.median)
+        place_rifle_alone(st, rf)
+        shot = chb2.shoot(st)
+        res = chb2.noon_develop(shot['dev'], rig.median)
+        chb.write_sprite(meta, f'rifle/f{faces}', res['rgba'], shot['frame'], shot['shadow'], shot['sframe'],
+                         bank_dir=BANK)
+        shot['rgba'] = res['rgba']
+        out['closeups'][f'rifle{faces}'] = chb2.close_develop(shot, rig.median)
+    log('E: rifle face counts shot')
+    with open(os.path.join(BANK, 'sprites.json'), 'w') as f:
+        json.dump(meta, f, indent=1, sort_keys=True)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 6. review sheets and GIFs (Korean, for the director)
+# ---------------------------------------------------------------------------------------------------------------
+
+BG, INK, INK2, INK3 = chb.BG, chb.INK, chb.INK2, chb.INK3
+font, badge, tag = chb.font, chb.badge, chb.tag
+hstack, sheet, save_webp, solo, panel = chb2.hstack, chb2.sheet, chb2.save_webp, chb2.solo, chb2.panel
+WARN = (255, 214, 160)
+#: Gaits on the sheets: (key, badge, title, sprite prefix (+ k + _side)).
+GAIT_ROWS = (('swagger', '(a)', "원본 — Tripo '으스대며 걷기' 제자리판 (PR #46 그대로)", 'unit/swagger/walk'),
+             ('run', '(b)', "고친 뛰기 A' — 팔만 다시 만듦 + 숙임 · 튐 · 꼬리", 'unit/otterB3/run'),
+             ('walk', '(c)', '걷기 B — 펭귄식 뒤뚱 걸음 (PR #46 값 그대로, 비교용)', 'unit/otterB3/walk'))
+#: Arm close-up box around the foot point (tiles: left, top, right, bottom; screen up = negative).
+ARM_BOX = (-0.48, -0.86, 0.52, -0.16)
+PAIR_X = 0.68
+
+
+def vstack(ims: list[Image.Image], gap: int = 8, bg=BG) -> Image.Image:
+    W = max(i.width for i in ims)
+    out = Image.new('RGB', (W, sum(i.height for i in ims) + gap * (len(ims) - 1)), bg)
+    y = 0
+    for i in ims:
+        out.paste(i, (0, y))
+        y += i.height + gap
+    return out
+
+
+def text_block(lines: list[tuple[str, int, tuple]], width: int, pad: int = 6) -> Image.Image:
+    h = pad * 2 + sum(sz + 8 for _, sz, _ in lines)
+    im = Image.new('RGB', (width, h), BG)
+    d = ImageDraw.Draw(im)
+    y = pad
+    for txt, sz, col in lines:
+        d.text((pad, y), txt, font=font(sz), fill=col)
+        y += sz + 8
+    return im
+
+
+def arm_crop(shots: dict, key: str, height: int) -> Image.Image:
+    """The arm region of a close-up (aligned on the foot point, the same box for every picture), scaled."""
+    close = chb2.rgba_on_bg(shots['closeups'][key])
+    ax, ay = shots['anchors'][key]
+    ppt = shots['closePpt']
+    box = (ax + ARM_BOX[0] * ppt, ay + ARM_BOX[1] * ppt, ax + ARM_BOX[2] * ppt, ay + ARM_BOX[3] * ppt)
+    c = Image.new('RGB', (int(box[2] - box[0]), int(box[3] - box[1])), (46, 40, 36))
+    c.paste(close, (int(-box[0]), int(-box[1])))
+    return c.resize((int(round(c.width * height / c.height)), height), Image.LANCZOS)
+
+
+def pair_panel(bank: SpriteBank, prefix: str, zoom: int, push: float = 0.0) -> Image.Image:
+    """Right view (left spot) and left view (right spot) at game size; push = recoil shove (tiles, backward)."""
+    return panel(bank, [(f'{prefix}_r', -PAIR_X - push, 0.0), (f'{prefix}_l', PAIR_X + push, 0.0)], zoom,
+                 chb.ZOOMS[zoom]['win'])[0]
+
+
+def strip(bank: SpriteBank, prefix: str, side: str, zoom: int, frames: int) -> Image.Image:
+    return hstack([solo(bank, f'{prefix}{k}_{side}', zoom) for k in range(frames)], 4)
+
+
+def review_run(bank: SpriteBank, shots: dict, report: dict, path: str) -> str:
+    margin, gap = 22, 16
+    arms, st_ = report['arms'], report['stretch']
+
+    def p99(g):
+        return max(st_[f'{g}{k}']['p99'] for k in range(GAME_FRAMES))
+    rows = []
+    for key, n, title, prefix in GAIT_ROWS:
+        r64 = hstack([strip(bank, prefix, 'r', 64, GAME_FRAMES), strip(bank, prefix, 'l', 64, GAME_FRAMES)], 18)
+        r32 = hstack([strip(bank, prefix, 'r', 32, GAME_FRAMES), strip(bank, prefix, 'l', 32, GAME_FRAMES)], 18)
+        crops = hstack([arm_crop(shots, f'{key}{k}', 150) for k in range(GAME_FRAMES)], 4)
+        a = arms[key]
+        info = (f'팔꿈치 굽힘 {a["bendDeg"][0]:.0f}~{a["bendDeg"][1]:.0f}° · 어깨 이동 {a["shoulderTravel"]:.3f}타일 · '
+                f'옆구리 늘어남 최대 {p99(key):.2f}배(p99)')
+        rows.append((n, title, info, r64, r32, crops))
+    W = margin * 2 + max(r[3].width + gap + r[5].width for r in rows)
+    sw, rn = arms['swagger'], arms['run']
+    checks = [f"(b) 팔꿈치가 자연스럽게 굽고({rn['bendDeg'][0]:.0f}~{rn['bendDeg'][1]:.0f}°) 다리와 반대로 앞뒤로 "
+              "흔들리나요? (a)처럼 팔이 바깥으로 꺾이거나 비틀리지 않나요? (오른쪽 = 팔 2배 확대)",
+              f"어깨가 들썩이지 않나요? 어깨 이동: (a) {sw['shoulderTravel']:.3f} → (b) {rn['shoulderTravel']:.3f}타일",
+              '줌 32에서 (b) 뛰기와 (c) 걷기가 확실히 다르게 보이나요? 움직이는 비교는 run_preview.gif',
+              f"옆구리가 늘어나 보이지 않나요? 늘어남 p99: (a) {p99('swagger'):.2f} → (b) {p99('run'):.2f}배 "
+              f"(목표 1.6배 이하 — 미달, 표 참고) · (c) {p99('walk'):.2f}배"]
+    head_h = 54 + 26 + 22 * len(checks) + 12
+    row_h = [66 + 22 + r[3].height + 30 + r[4].height + gap for r in rows]
+    H = head_h + sum(row_h) + margin
+    im, d = sheet(W, H)
+    y = chb2.header(d, margin, "뛰기 비교 — (a) 원본 swagger vs (b) 고친 뛰기 A' (+ (c) 걷기 B) · 게임 4장 × 오른쪽/왼쪽",
+                    checks)
+    for (n, title, info, r64, r32, crops), h in zip(rows, row_h):
+        badge(d, margin, y, n, title, 34, info)
+        yy = y + 66
+        d.text((margin, yy), '줌 64 · 오른쪽 보기 1~4장   |   왼쪽 보기 1~4장', font=font(14), fill=INK3)
+        im.paste(r64, (margin, yy + 22))
+        x = margin + r64.width + gap
+        d.text((x, yy), '팔 2배 확대 (오른쪽 보기 1~4장)', font=font(14), fill=INK3)
+        im.paste(crops, (x, yy + 22))
+        yy += 22 + r64.height + 8
+        d.text((margin, yy), '줌 32 (휴대폰 기본)', font=font(14), fill=INK3)
+        im.paste(r32, (margin, yy + 22))
+        y += h
+    return save_webp(im, path)
+
+
+def gif_title(frame: Image.Image, title: str, sub: str = '', warn: str = '') -> Image.Image:
+    lines = 1 + bool(sub) + bool(warn)
+    top = 12 + 28 * lines
+    canvas = Image.new('RGB', (frame.width + 24, frame.height + top + 10), BG)
+    d = ImageDraw.Draw(canvas)
+    y = 8
+    d.text((12, y), title, font=font(18), fill=INK)
+    if sub:
+        y += 28
+        d.text((12, y), sub, font=font(15), fill=INK2)
+    if warn:
+        y += 28
+        d.text((12, y), warn, font=font(15), fill=WARN)
+    canvas.paste(frame, (12, top))
+    return canvas
+
+
+def save_gif_var(frames: list[Image.Image], durations: list[int], path: str, sample: int = 24) -> str:
+    """GIF with per-frame durations (ms); one palette from at most `sample` evenly picked frames."""
+    pick = frames[::max(1, len(frames) // sample)]
+    pal = hstack(pick, 0).quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+    q[0].save(path, save_all=True, append_images=q[1:], duration=durations, loop=0, optimize=False, disposal=1)
+    return path
+
+
+def run_preview_frames(bank: SpriteBank, shots: dict) -> list[Image.Image]:
+    out = []
+    for k in range(GAME_FRAMES):
+        cols = []
+        for key, n, title, prefix in GAIT_ROWS:
+            p64 = pair_panel(bank, f'{prefix}{k}', 64)
+            p32 = pair_panel(bank, f'{prefix}{k}', 32)
+            tag(p64, '줌 64', 13)
+            tag(p32, '줌 32', 13)
+            crop = arm_crop(shots, f'{key}{k}', 170)
+            label = {'swagger': '(a) 원본 swagger', 'run': "(b) 고친 뛰기 A'", 'walk': '(c) 걷기 B'}[key]
+            head = text_block([(label, 20, INK)], p64.width)
+            body = vstack([head, p64, p32, crop], 6)
+            cols.append(body)
+        out.append(gif_title(hstack(cols, 16), f'뛰기 미리보기 — 게임처럼 4장을 0.11초씩 · 프레임 {k + 1}/{GAME_FRAMES}',
+                             '아래 칸: 팔 2배 확대(오른쪽 보기) · 같은 0.11초로 돌려 동작 모양만 비교(속도 비교는 gait_speed.gif)'))
+    return out
+
+
+def lane_plan(report: dict) -> list[dict]:
+    """Per lane of the speed preview: stride on screen, the picture time that keeps the planted foot still, the time
+    a GIF can show (>= tickMs) and how many times faster the ground then moves than the feet (1 = no slide)."""
+    cfg = config.GAIT_PREVIEW
+    plan = []
+    for key, label, gait, speed in cfg['lanes']:
+        stride = report['stride'][gait]['strideScreen']
+        need = motion.frame_ms(stride, speed, GAME_FRAMES)
+        plan.append({'key': key, 'label': label, 'gait': gait, 'speed': speed, 'strideScreen': stride,
+                     'needMs': round(need, 2), 'matchedMs': max(need, cfg['tickMs']),
+                     'slipMatched': round(max(need, cfg['tickMs']) / need, 2),
+                     'slipFixed': round(cfg['fixedFrameMs'] / need, 2)})
+    return plan
+
+
+def lane_items(plan: list[dict], t_ms: float, direction: int, fixed_ms: float | None) -> list[tuple[str, float, float]]:
+    """Sprites of the three lanes at time t: each otter moves at its speed until the finish line, picture index
+    from its own picture time (the game counts walk pictures the same way), then stands (idle)."""
+    cfg = config.GAIT_PREVIEW
+    side = 'r' if direction > 0 else 'l'
+    x0 = 0.0 if direction > 0 else cfg['laneTiles']
+    items = []
+    for i, ln in enumerate(plan):
+        dist = min(ln['speed'] * t_ms / 1000.0, cfg['laneTiles'])
+        if dist < cfg['laneTiles']:
+            ms = fixed_ms or ln['matchedMs']
+            sid = f'unit/otterB3/{ln["gait"]}{int(t_ms // ms) % GAME_FRAMES}_{side}'
+        else:
+            sid = f'unit/otterB3/idle0_{side}'
+        items.append((sid, x0 + direction * dist, i * cfg['laneGap']))
+    return items
+
+
+def gait_speed_frames(bank: SpriteBank, plan: list[dict], fixed_ms: float | None) -> tuple[list[Image.Image], list[int]]:
+    cfg = config.GAIT_PREVIEW
+    L, gap, tick = cfg['laneTiles'], cfg['laneGap'], cfg['tickMs']
+    win = (-0.9, 1.45, L + 1.8, 1.45 + gap * (len(plan) - 1) + 0.5)
+    zoom = 32
+    s_px = zoom * chb.DPR
+    frames, durations = [], []
+    t_end = max(L / ln['speed'] for ln in plan) * 1000.0
+    n = int(math.ceil(t_end / tick)) + 1
+    mode = ('그림 넘김 = 지금 게임 그대로(0.11초 고정) — 참고용' if fixed_ms else
+            '그림 넘김 = 보폭에 맞춤(단, GIF는 한 장 20ms보다 빨리 못 넘김)')
+    label_w = 330
+    for direction, scene in ((1, '오른쪽으로 이동'), (-1, '왼쪽으로 이동')):
+        for i in range(n):
+            t = i * tick
+            im = panel(bank, lane_items(plan, t, direction, fixed_ms), zoom, win)[0]
+            d = ImageDraw.Draw(im, 'RGBA')
+            for xl in (0.0, L):  # start / finish lines on the ground, behind lane 1 to in front of lane 3
+                xp = (xl - win[0]) * s_px
+                d.line([(xp, (win[1] - 0.3) * s_px), (xp, (win[1] + gap * (len(plan) - 1) + 0.3) * s_px)],
+                       fill=(255, 255, 255, 90), width=2)
+            col = Image.new('RGB', (label_w, im.height), BG)
+            dc = ImageDraw.Draw(col)
+            for k, ln in enumerate(plan):
+                yk = (win[1] + k * gap) * s_px - 52
+                ms = fixed_ms or ln['matchedMs']
+                slip = ln['slipFixed'] if fixed_ms else ln['slipMatched']
+                dc.text((8, yk), f'{ln["label"]} · {ln["speed"]:.2f}타일/초', font=font(17), fill=INK)
+                dc.text((8, yk + 24), f'{"걷기 B" if ln["gait"] == "walk" else "뛰기 A"}  그림 1장 {ms:.0f}ms',
+                        font=font(14), fill=INK2)
+                dc.text((8, yk + 44), f'안 미끄러지려면 {ln["needMs"]:.1f}ms · 발 미끄러짐 {slip:.1f}배',
+                        font=font(14), fill=WARN if slip > 1.05 else INK2)
+            fr = hstack([col, im], 0)
+            frames.append(gif_title(fr, f'속도 체감 — 같은 흙바닥 · 줌 32 · {scene} · {t / 1000:.2f}초', mode,
+                                    '※ 속도 숫자는 가정값입니다 — 어떤 상황에 어떤 걸음·속도인지는 게임 규칙 미확정(기획 안건)'))
+            durations.append(tick)
+        durations[-1] = cfg['holdMs']
+    return frames, durations
+
+
+def review_aim(bank: SpriteBank, shots: dict, report: dict, path: str) -> str:
+    margin, gap = 22, 16
+    st_, aim = report['stretch'], report['aim']
+    old = hstack([pair_panel(bank, 'unit/aimB2/aim0', 64), pair_panel(bank, 'unit/aimB2/aim1', 64)], 10)
+    old32 = hstack([pair_panel(bank, 'unit/aimB2/aim0', 32), pair_panel(bank, 'unit/aimB2/aim1', 32)], 10)
+    new = hstack([pair_panel(bank, 'unit/otterB3/aim0', 64), pair_panel(bank, 'unit/otterB3/aim1', 64)], 10)
+    new32 = hstack([pair_panel(bank, 'unit/otterB3/aim0', 32), pair_panel(bank, 'unit/otterB3/aim1', 32)], 10)
+    rec = hstack([pair_panel(bank, 'unit/otterB3/aimR', 32)], 10)
+
+    def close(key, h=300):
+        c = chb2.rgba_on_bg(shots['closeups'][key])
+        return c.resize((int(c.width * h / c.height), h), Image.LANCZOS)
+    old_c = hstack([close('aimB2_0'), close('aimB2_1')], 6)
+    new_c = hstack([close('aim0_r'), close('aim1_r'), close('aim0_l')], 6)
+    r0, r1 = aim['aim0_r']['reach'], aim['aim1_r']['reach']
+    l0 = aim['aim0_l']['reach']
+    stretch_max = max(v['stretch'] for key in ('aim0_r', 'aim1_r', 'aim0_l', 'aim1_l')
+                      for v in aim[key]['reach'].values())
+    gaps = max(v['gap'] for key in ('aim0_r', 'aim1_r', 'aim0_l', 'aim1_l') for v in aim[key]['reach'].values())
+    checks = ['(b) 총이 볼 · 어깨 높이에 붙어 "견착하고 쏘는" 모습으로 보이나요? ((a)는 배 높이 = 들고 있기)',
+              f'두 손이 모두 총에 닿아 있나요? (손바닥 ~ 잡는 곳 최대 틈 {gaps:.3f}타일 = 줌 32에서 {gaps * 32:.1f}px)'
+              ' — 확대는 rifle_check.webp',
+              '왼쪽 보기도 총이 볼 높이에 있고 몸에 가려지지 않나요? (왼쪽 보기는 자세를 거울처럼 뒤집음: 왼손잡이)',
+              f'팔 늘리기 속임수(최대 {config.AIM_B3["maxStretch"]}배, 실제 최대 {stretch_max:.2f}배)가 티 나나요?']
+    info_a = (f'PR #46 조준 그대로 · 총구 높이 {aim["aimB2_0_r"]["boreHeight"]:.2f}타일 · 받침손 ~ 총 앞손잡이 '
+              f'{aim["aimB2_0_r"]["leftHandToFrontGrip"]:.2f}타일 떨어짐 · 옆구리 p99 {st_["aimB2_0_r"]["p99"]:.2f}배')
+    info_b = (f'총구 높이 {aim["aim0_r"]["boreHeight"]:.2f}타일(머리 꼭대기 {aim["aim0_r"]["headHeight"]:.2f}) · '
+              f'팔 늘림 총손 {r0["gun"]["stretch"]:.2f} / 받침손 {r0["support"]["stretch"]:.2f}배 '
+              f'(왼쪽 {l0["gun"]["stretch"]:.2f} / {l0["support"]["stretch"]:.2f}) · '
+              f'옆구리 p99 aim0 {st_["aim0_r"]["p99"]:.2f} / aim1 {st_["aim1_r"]["p99"]:.2f}배')
+    blocks = [('(a)', '이전 조준 (PR #46) — 총이 배 높이: "들고 있기"', info_a, old, old32, old_c),
+              ('(b)', '새 견착 조준 — aim0 견착 · aim1 반동', info_b, new, new32, new_c)]
+    W = margin * 2 + max(b[3].width + gap + b[5].width for b in blocks)
+    head_h = 54 + 26 + 22 * len(checks) + 12
+    rows_h = [66 + 22 + b[3].height + 30 + b[4].height + gap for b in blocks]
+    H = head_h + sum(rows_h) + 66 + rec.height + 40 + margin
+    im, d = sheet(W, H)
+    y = chb2.header(d, margin, '조준 비교 — PR #46 "들고 있기" vs 새 견착 조준 · 게임 크기 + 2배 확대', checks)
+    for (n, title, info, p64, p32, cl), h in zip(blocks, rows_h):
+        badge(d, margin, y, n, title, 34, info)
+        yy = y + 66
+        d.text((margin, yy), '줌 64 · aim0(견착 유지) 오른쪽/왼쪽   |   aim1(반동) 오른쪽/왼쪽', font=font(14), fill=INK3)
+        im.paste(p64, (margin, yy + 22))
+        x = margin + p64.width + gap
+        d.text((x, yy), '2배 확대 — ' + ('aim0 · aim1 (오른쪽)' if n == '(a)' else 'aim0 · aim1 (오른쪽) · aim0 (왼쪽)'),
+               font=font(14), fill=INK3)
+        im.paste(cl, (x, yy + 22))
+        yy += 22 + p64.height + 8
+        d.text((margin, yy), '줌 32 (휴대폰 기본)', font=font(14), fill=INK3)
+        im.paste(p32, (margin, yy + 22))
+        y += h
+    badge(d, margin, y, '※', '참고용 3번째 장면 — 회복 자세(반동의 35%만 남김) · 게임 미반영 · 줌 32', 34,
+          'aim_recoil3.gif에서 aim0 → aim1 → 회복 → aim0 순서로 볼 수 있음')
+    im.paste(rec, (margin, y + 66))
+    return save_webp(im, path)
+
+
+def tick_ages(total_ms: int, tick_ms: int) -> list[tuple[int, int]]:
+    """(age, duration) GIF steps covering total_ms: every step at least tick_ms long (browsers show delays of 10 ms or
+    less as 100 ms), a short remainder added to the last step. 90 / 20 -> (0, 20) (20, 20) (40, 20) (60, 30)."""
+    steps = [[a, tick_ms] for a in range(0, total_ms, tick_ms)]
+    rem = total_ms - steps[-1][0]
+    if rem < tick_ms and len(steps) > 1:
+        steps.pop()
+        steps[-1][1] += rem
+    else:
+        steps[-1][1] = rem
+    return [(a, d) for a, d in steps]
+
+
+def aim_recoil_frames(bank: SpriteBank, with_recover: bool) -> tuple[list[Image.Image], list[int]]:
+    """The game's way: aim0 held; a shot shows aim1 for recoilMs with the body shoved back recoilTiles (decaying
+    linearly to 0, drawList.ts), then aim0 again; one shot per carbine cycle. with_recover: the reference 3rd
+    picture (aimR) for recoverMs after aim1 (not in the game)."""
+    cfg = config.AIM_PREVIEW
+    frames, durations = [], []
+    title = '조준 미리보기 — 게임과 같은 방식' if not with_recover else '조준 미리보기 (참고용 · 게임 미반영) — 회복 장면 추가'
+    sub = (f'aim0 유지 → 발사: aim1 {cfg["recoilMs"]}ms + 몸이 {cfg["recoilTiles"]}타일 뒤로 밀렸다 돌아옴 → aim0 · '
+           f'카빈 연사 템포 {cfg["cycleMs"] / 1000:.1f}초마다 1번(3발 동시)')
+    if with_recover:
+        sub = f'aim0 → aim1 {cfg["recoilMs"]}ms → 회복 {cfg["recoverMs"]}ms → aim0 · 나머지는 게임과 같음'
+
+    def frame(key: str, push: float, label: str) -> Image.Image:
+        p64 = pair_panel(bank, f'unit/otterB3/{key}', 64, push)
+        p32 = pair_panel(bank, f'unit/otterB3/{key}', 32, push)
+        tag(p64, '줌 64', 13)
+        tag(p32, '줌 32', 13)
+        return gif_title(hstack([p64, p32], 12), title, sub, label)
+    frames.append(frame('aim0', 0.0, 'aim0 · 견착 유지'))
+    durations.append(600)
+    for c in range(cfg['cycles']):
+        for age, dur in tick_ages(cfg['recoilMs'], cfg['tickMs']):
+            push = cfg['recoilTiles'] * (1.0 - age / cfg['recoilMs'])
+            frames.append(frame('aim1', push, f'발사 {c + 1}/{cfg["cycles"]} · aim1 반동 · 밀림 {push:.3f}타일'))
+            durations.append(dur)
+        rest = cfg['cycleMs'] - cfg['recoilMs']
+        if with_recover:
+            frames.append(frame('aimR', 0.0, '회복 자세 (참고용)'))
+            durations.append(cfg['recoverMs'])
+            rest -= cfg['recoverMs']
+        frames.append(frame('aim0', 0.0, 'aim0 · 견착 유지 (다음 발사까지)'))
+        durations.append(rest)
+    return frames, durations
+
+
+def ring(d: ImageDraw.ImageDraw, p, r: float, col, width: int = 3, fill=None) -> None:
+    d.ellipse((p[0] - r, p[1] - r, p[0] + r, p[1] + r), outline=col, width=width, fill=fill)
+
+
+def review_rifle(bank: SpriteBank, shots: dict, report: dict, path: str) -> str:
+    """The rifle at each face count (game size + close-up, difference from the original), its size against the
+    sheet, and where the otter's hands are on it."""
+    margin, gap = 22, 14
+    cfg = config.RIFLE
+    win = (-0.55, 0.62, 1.1, 0.7)
+    base = None
+    cells = []
+    diffs = {}
+    for faces in cfg['faceCandidates']:
+        p64 = panel(bank, [(f'rifle/f{faces}', 0.0, 0.0)], 64, win)[0]
+        p32 = panel(bank, [(f'rifle/f{faces}', 0.0, 0.0)], 32, win)[0]
+        a = np.asarray(p64, dtype=np.float32)
+        if base is None:
+            base = a
+        diffs[faces] = round(float(np.abs(a - base).mean()), 2)
+        c = chb2.rgba_on_bg(shots['closeups'][f'rifle{faces}'])
+        c = c.resize((p64.width, int(c.height * p64.width / c.width)), Image.LANCZOS)
+        rep = report['rifle'][str(faces)]
+        chosen = faces == cfg['faces']
+        head = text_block([(f'{rep["facesOut"]:,}면' + ('  ← 선택' if chosen else ''), 18, WARN if chosen else INK),
+                           (f'원본과 차이(줌 64) {diffs[faces]:.2f}/255', 14, INK2)], p64.width)
+        cells.append(vstack([head, c, p64, p32], 4))
+    report['rifleDiff'] = diffs
+    rifles = hstack(cells, gap)
+    # size against the sheet's pose 1 + the hands on the rifle (aim0 close-ups, both views)
+    src = Image.open(os.path.join(BIBLE, 'aim_pose_sheet.png')).convert('RGB')
+    w, h = src.size
+    pose1 = src.crop((int(w * 0.0), int(h * 0.15), int(w * 0.29), int(h * 0.75)))
+    hand_ims = []
+    for key in ('aim0_r', 'aim0_l'):
+        c = chb2.rgba_on_bg(shots['closeups'][key])
+        d = ImageDraw.Draw(c)
+        hp = shots['holds'][key]
+        r = max(8.0, c.width / 40)
+        ring(d, hp['grip'], r, (255, 80, 70))
+        ring(d, hp['gunHand'], r / 3, (255, 80, 70), fill=(255, 80, 70))
+        ring(d, hp['fore'], r, (90, 170, 255))
+        ring(d, hp['supportHand'], r / 3, (90, 170, 255), fill=(90, 170, 255))
+        hand_ims.append(c)
+    hh = 360
+    pose1 = pose1.resize((int(pose1.width * hh / pose1.height), hh), Image.LANCZOS)
+    hand_ims = [i.resize((int(i.width * hh / i.height), hh), Image.LANCZOS) for i in hand_ims]
+    bottom = hstack([pose1] + hand_ims, gap)
+    rr = report['rifle'][str(cfg['faces'])]
+    ratio_len = rr['lengthTiles'] / report['otterHeightTiles']
+    ratio_h = rr['heightTiles'] / report['otterHeightTiles']
+    checks = [f'게임 크기(줌 64 · 32)에서 {cfg["faces"]:,}면 총이 원본(99,804면)과 같은 모양으로 보이나요? 더 줄이면 어디부터 무너지나요?',
+              f'총 크기: 설계도 1번은 길이 {cfg["sheetLengthRatio"]:.2f} · 높이 {cfg["sheetHeightRatio"]:.3f} (수달 키 대비) → '
+              f'만든 총 {ratio_len:.2f} · {ratio_h:.3f} (Tripo 총이 더 뭉툭해 두 비율의 중간으로 맞춤)',
+              '빨강 고리 = 총 손잡이 · 빨강 점 = 총 쥔 손 / 파랑 고리 = 받침손 잡는 곳 · 파랑 점 = 받침손 — 점이 고리 안에 있나요?',
+              '총의 쇠 질감(텍스처)이 살아 있고, 눈처럼 반짝이는 점이 생기지 않았나요?']
+    W = margin * 2 + max(rifles.width, bottom.width)
+    head_h = 54 + 26 + 22 * len(checks) + 12
+    H = head_h + 66 + rifles.height + gap + 66 + bottom.height + margin
+    im, d = sheet(W, H)
+    y = chb2.header(d, margin, '소총 확인 — Tripo 총(텍스처 보존 입고) · 면 수 줄이기 · 크기 · 손 위치', checks)
+    badge(d, margin, y, '①', '면 수 줄이기 — 2배 확대 / 줌 64 / 줌 32 (왼쪽이 원본)', 34,
+          f'원본 {report["rifle"][str(cfg["faceCandidates"][0])]["facesIn"]:,}면 · 텍스처 3장(색 · 거칠기/금속 · 노멀) 그대로')
+    im.paste(rifles, (margin, y + 66))
+    y += 66 + rifles.height + gap
+    badge(d, margin, y, '②', '설계도 1번(왼쪽) vs 새 견착 aim0 오른쪽 / 왼쪽 보기 — 손 위치 표시', 34,
+          f'개머리판 = 총 쥔 쪽 어깨 관절에서 {config.AIM_B3["buttFromShoulder"]} 타일(안쪽, 앞, 위)')
+    im.paste(bottom, (margin, y + 66))
+    return save_webp(im, path)
+
+
+GAME_IDS = ['idle0'] + [f'walk{k}' for k in range(GAME_FRAMES)] + [f'run{k}' for k in range(GAME_FRAMES)] + \
+    ['aim0', 'aim1']
+
+
+def review_game_set(bank: SpriteBank, report: dict, path: str) -> str:
+    margin, gap = 22, 14
+    rows = []
+    for side, name in (('r', '오른쪽 보기'), ('l', '왼쪽 보기')):
+        cells = []
+        for gid in GAME_IDS:
+            c = solo(bank, f'unit/otterB3/{gid}_{side}', 64, sockets=True)
+            cells.append(vstack([text_block([(gid, 15, INK)], c.width, 2), c], 2))
+        rows.append((name, hstack(cells, 6)))
+    r32 = hstack([solo(bank, f'unit/otterB3/{gid}_r', 32) for gid in GAME_IDS], 6)
+    checks = ['이름 규칙: unit/otterB3/<동작><번호>_<r|l> — idle 1 · walk(걷기 B) 4 · run(뛰기 A\') 4 · aim 2(견착 · 반동)',
+              '소켓 점: 초록 = 발(그림자 · 위치 기준) · 파랑 = 머리(말풍선 · 표시) · 빨강 = 총구(조준 그림에만, 총알이 나가는 곳)',
+              'run0~3은 이름만 붙였습니다 — 게임 코드는 아직 뛰기를 모름(어떤 상황에 뛰는지는 기획 안건)',
+              f'tools/art/build/character-b3/game_set/ 에만 있음 — public/art · 게임 코드는 그대로 (스프라이트 {len(GAME_IDS) * 2}장)']
+    W = margin * 2 + max(r[1].width for r in rows)
+    head_h = 54 + 26 + 22 * len(checks) + 12
+    H = head_h + sum(66 + r[1].height + gap for r in rows) + 66 + r32.height + margin
+    im, d = sheet(W, H)
+    y = chb2.header(d, margin, '게임 규격 1벌 — 수달 B3 (실험 폴더에만, 게임 미반영) · 줌 64 + 소켓', checks)
+    for n, (name, row) in zip(('①', '②'), rows):
+        badge(d, margin, y, n, name, 34, '')
+        im.paste(row, (margin, y + 66))
+        y += 66 + row.height + gap
+    badge(d, margin, y, '③', '줌 32 · 오른쪽 보기 (휴대폰 기본 크기)', 34, '')
+    im.paste(r32, (margin, y + 66))
+    return save_webp(im, path)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 7. the game-format set (build/character-b3/game_set: sprites + sprites.json with sockets; nothing in public/)
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def export_game_set(bank: SpriteBank) -> list[str]:
+    shutil.rmtree(GAME, ignore_errors=True)
+    meta = {}
+    files = []
+    for gid in GAME_IDS:
+        for side in SIDES:
+            sid = f'unit/otterB3/{gid}_{side}'
+            meta[sid] = bank.meta[sid]
+            for ext in ('.color.png', '.shadow.png'):
+                src = os.path.join(BANK, 'sprites', sid + ext)
+                dst = os.path.join(GAME, 'sprites', sid + ext)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(src, dst)
+                files.append(dst)
+    path = os.path.join(GAME, 'sprites.json')
+    with open(path, 'w') as f:
+        json.dump(meta, f, indent=1, sort_keys=True)
+    return files + [path]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 8. main
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def digest(paths: list[str]) -> dict[str, str]:
+    return {os.path.relpath(p, HERE): hashlib.sha256(open(p, 'rb').read()).hexdigest()[:16] for p in sorted(paths)}
+
+
+def shoot_all() -> tuple[dict, dict]:
+    """Every Blender step: the rig (2nd experiment's + head bones + weight tidy), the rifle at each face count, the
+    studio shots (a fresh bank)."""
+    shutil.rmtree(os.path.join(BANK, 'sprites'), ignore_errors=True)
+    os.makedirs(BANK, exist_ok=True)
+    report: dict = {}
+    height = chb.otter_a_height()
+    report['otterHeightTiles'] = round(height, 4)
+    rig_path = prepare_rig(height, report)
+    log('rig ready', report['headBones'], report['tidyWeights'])
+    rifles = {f: ingest_rifle(height, f, report, name=f'{RIFLE_NAME}{f}') for f in config.RIFLE['faceCandidates']}
+    log('rifles ingested', {f: r['facesOut'] for f, r in rifles.items()})
+    with tempfile.TemporaryDirectory(prefix='chb3_') as tmp:
+        shots = studio_session(tmp, rig_path, rifles, report)
+    return report, shots
+
+
+def main(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--review-only', action='store_true',
+                    help='rebuild only the review sheets from the last full run (build/character-b3/review_inputs.pkl)')
+    a = ap.parse_args(argv)
+    t0 = time.time()
+    os.makedirs(REVIEW, exist_ok=True)
+    inputs = os.path.join(OUT, 'review_inputs.pkl')
+    if a.review_only:
+        with open(inputs, 'rb') as f:
+            report, shots = pickle.load(f)
+    else:
+        report, shots = shoot_all()
+        with open(inputs, 'wb') as f:
+            pickle.dump((report, shots), f, protocol=pickle.HIGHEST_PROTOCOL)
+    bank = SpriteBank(BANK)
+    plan = lane_plan(report)
+    report['gaitPreview'] = plan
+    paths = [review_run(bank, shots, report, os.path.join(REVIEW, 'run_compare.webp')),
+             save_gif_var(run_preview_frames(bank, shots), [config.GAIT_PREVIEW['fixedFrameMs']] * GAME_FRAMES,
+                          os.path.join(REVIEW, 'run_preview.gif'))]
+    log('run sheets')
+    paths.append(save_gif_var(*gait_speed_frames(bank, plan, None), os.path.join(REVIEW, 'gait_speed.gif')))
+    paths.append(save_gif_var(*gait_speed_frames(bank, plan, config.GAIT_PREVIEW['fixedFrameMs']),
+                              os.path.join(REVIEW, 'gait_speed_110ms.gif')))
+    log('gait speed GIFs')
+    paths += [review_aim(bank, shots, report, os.path.join(REVIEW, 'aim_compare.webp')),
+              save_gif_var(*aim_recoil_frames(bank, False), os.path.join(REVIEW, 'aim_recoil.gif')),
+              save_gif_var(*aim_recoil_frames(bank, True), os.path.join(REVIEW, 'aim_recoil3.gif')),
+              review_rifle(bank, shots, report, os.path.join(REVIEW, 'rifle_check.webp')),
+              review_game_set(bank, report, os.path.join(REVIEW, 'game_set.webp'))]
+    game_files = export_game_set(bank)
+    sprite_files = [os.path.join(dp, f) for dp, _, fs in os.walk(os.path.join(BANK, 'sprites')) for f in fs]
+    report['digest'] = digest(paths + sprite_files + game_files + [os.path.join(BANK, 'sprites.json')])
+    report['seconds'] = round(time.time() - t0, 1)
+    with open(os.path.join(OUT, 'report.json'), 'w') as f:
+        json.dump(report, f, indent=1, default=float, sort_keys=True)
+    for p in paths:
+        log('wrote', p, os.path.getsize(p) // 1024, 'KiB')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

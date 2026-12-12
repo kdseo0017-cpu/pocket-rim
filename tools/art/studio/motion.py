@@ -1,6 +1,6 @@
 """
-길 B 2차 실험 (실험 단계) — pure motion math for the rigged Tripo otter (character_b2.py). No bpy: numpy only, so the
-rules are unit-tested (tests/test_character_b2.py).
+길 B 2차 · 3차 실험 (실험 단계) — pure motion math for the rigged Tripo otter (character_b2.py, character_b3.py). No
+bpy: numpy only, so the rules are unit-tested (tests/test_character_b2.py, tests/test_character_b3.py).
 
 Conventions (armature space of the Tripo / Mixamo rig, = the studio's model space before the shot yaw):
   +z up, the otter faces -y, its LEFT side is +x. Angles in degrees. A gait phase runs 0..1 per full cycle
@@ -10,6 +10,9 @@ Conventions (armature space of the Tripo / Mixamo rig, = the studio's model spac
     line through the Hips' horizontal track is removed, the sway around it is kept.
   - gait_cycle: one clean loop (start frame, period) in a baked walk, so 4 game frames sample a full cycle.
   - waddle_pose: the procedural "penguin waddle" (config.WADDLE): per-phase bone angles.
+  - run_overlay / arm_dirs (3rd): the run A' put on the in-place swagger (config.RUN): arm angles, lean, bounce, tail.
+  - arm_ik (3rd): two-bone arm onto a point (the rifle's grip / handguard) with the cartoon stretch.
+  - stride_per_cycle / frame_ms (3rd): how far one cycle carries the body, the picture time for a speed.
 """
 
 from __future__ import annotations

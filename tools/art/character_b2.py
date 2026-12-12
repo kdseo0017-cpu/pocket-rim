@@ -1044,8 +1044,7 @@ def parts_check_renders(rig_path: str) -> dict:
         mesh = next(o for o in dst.objects if o.type == 'MESH')
         arm.data.pose_position = 'REST'
         src_mat = mesh.data.materials[0]
-        img = next(n.image for n in src_mat.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage'
-                   and n.image and n.image.name.endswith('basecolor'))
+        img = bpy.data.images[ingest_tex._image_roles(src_mat)['base']]  # by the BSDF link, not the file name
         m = bpy.data.materials.new('labelOverlay')
         m.use_nodes = True
         nt = m.node_tree

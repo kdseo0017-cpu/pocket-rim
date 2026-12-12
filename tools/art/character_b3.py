@@ -10,7 +10,7 @@ Path B, 3rd EXPERIMENT (길 B (실험 단계)): two gaits + the shouldered aim w
 Nothing here touches the game (src/, public/, pack.py, manifest60.ts, atlas): sprites go to build/character-b3/
 (gitignored; the game-format set in build/character-b3/game_set/), review sheets to review/character-b3/.
 
-    tools/art/.venv/bin/python tools/art/character_b3.py                 # everything (≈ 6 min on 4 CPU cores)
+    tools/art/.venv/bin/python tools/art/character_b3.py                 # everything (≈ 9 min on 4 CPU cores)
     tools/art/.venv/bin/python tools/art/character_b3.py --review-only   # sheets only, from the last full run
 """
 

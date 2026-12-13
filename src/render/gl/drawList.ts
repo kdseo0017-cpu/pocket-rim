@@ -14,8 +14,9 @@ import type { JuiceConfig } from '../../data/juiceConfig';
 import type { ViewConfig } from '../../data/viewConfig';
 import { isRepairLockedByCombat } from '../../sim/combat';
 import { getOrbitalBeamNodeFootprints } from '../../sim/map';
-import type { BuildConfig, MapConfig, MapState, StructureKind } from '../../sim/map/types';
+import type { BuildConfig, GaitMode, MapConfig, MapState, StructureKind } from '../../sim/map/types';
 import type { PowerConfig } from '../../sim/power/types';
+import { getGaitMode, getGaitTilesPerTick } from '../../sim/world';
 import type { Vec2, WorldState } from '../../sim/world/types';
 import { interpolateColonistPositions, interpolateEnemyPositions } from '../interpolate';
 import { bleedingColonists, colonistLooks, enemyLooks, facilityLook, facilityVisualState } from '../look';
@@ -204,6 +205,27 @@ function spriteOf(atlas: AtlasManifest, id: string | null): AtlasSprite | null {
   return id === null ? null : (atlas.sprites[id] ?? null);
 }
 
+/**
+ * W2 plan A (director 2026-12-13): picture time (ms) of a gait cycle of `pictures` pictures for a unit moving at
+ * `tilesPerSecond` = slip x stride / (pictures x speed), clamped to [minFrameMs, maxFrameMs] (`run` pictures use the
+ * run stride, everything else the walk stride).
+ */
+export function gaitPictureMs(
+  pictures: 'walk' | 'run',
+  count: number,
+  tilesPerSecond: number,
+  pacing: GlRendererConfig['units']['gaitPacing'],
+): number {
+  const ms = (pacing.slip * pacing.strideTiles[pictures] * 1000) / (Math.max(count, 1) * Math.max(tilesPerSecond, 1e-6));
+  return Math.min(Math.max(ms, pacing.minFrameMs), pacing.maxFrameMs);
+}
+
+/** Interpolated game time in ms of 1x play (tick x 1000 / ticks per second; a load that goes back = currTick). */
+export function frameGameMs(prevTick: number, currTick: number, alpha: number, ticksPerSecond1x: number): number {
+  const tick = currTick >= prevTick ? prevTick + (currTick - prevTick) * alpha : currTick;
+  return (tick * 1000) / ticksPerSecond1x;
+}
+
 /** Combat frame rate: a raid is running, raiders are on the map or combat juice is live. */
 export function isWorldAnimating(world: WorldState, juice: JuiceState | null | undefined): boolean {
   return world.combat.raid !== null || world.combat.enemies.length > 0 || (juice?.effects.length ?? 0) > 0;
@@ -215,6 +237,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
   const gl = cfg.gl;
   const cot = 1 / Math.tan(atlas.theta * DEG);
   const now = frame.timeMs;
+  const tps = cfg.sim.world.ticksPerRealSecond1x;
+  const gameMs = frameGameMs(prevWorld.tick, currWorld.tick, frame.alpha, tps);
   const juice = frame.juice ?? null;
   const effects = juice?.effects ?? [];
   const raidActive = currWorld.combat.raid !== null;
@@ -411,6 +435,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     readonly aiming: boolean;
     readonly tilt: number;
     readonly phase: number;
+    /** Colonists: WLD-142 gait (run pictures + plan A pacing); raiders: null (walk pictures at walkFrameMs). */
+    readonly gait: GaitMode | null;
   }
   const unitHeads = new Map<string, { readonly x: number; readonly y: number }>();
   const drawUnit = (u: UnitDraw): void => {
@@ -420,9 +446,14 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     let action: UnitAction = 'idle';
     let frameIndex = 0;
     if (u.tilt === 0 && u.moving) {
-      action = 'walk';
-      const count = unitFrameCount(atlas, u.individual, 'walk');
-      if (count > 0 && !procedural) frameIndex = Math.floor((now + u.phase) / gl.units.walkFrameMs) % count;
+      const pictures = u.gait === 'run' && unitFrameCount(atlas, u.individual, 'run') > 0 ? 'run' : 'walk';
+      action = pictures;
+      const count = unitFrameCount(atlas, u.individual, pictures);
+      const frameMs =
+        u.gait === null
+          ? gl.units.walkFrameMs
+          : gaitPictureMs(pictures, count, getGaitTilesPerTick(u.gait, cfg.sim.movement) * tps, gl.units.gaitPacing);
+      if (count > 0 && !procedural) frameIndex = Math.floor((gameMs + u.phase) / frameMs) % count;
     } else if (u.tilt === 0 && u.aiming && unitFrameCount(atlas, u.individual, 'aim') > 0) {
       action = 'aim';
       frameIndex = recoil > 0 && unitFrameCount(atlas, u.individual, 'aim') > 1 ? 1 : 0;
@@ -471,6 +502,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
       aiming: raidActive,
       tilt,
       phase: look.index * 37,
+      gait: getGaitMode(currWorld, look.id, cfg.sim),
     });
   }
 
@@ -491,6 +523,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
       aiming: true,
       tilt: 0,
       phase: k * 53,
+      gait: null,
     });
     const head = unitHeads.get(look.id);
     if (head === undefined) continue;

@@ -3,6 +3,7 @@
  * numbers from COMBAT_CONFIG. GREEN before phase 2 (config only).
  */
 import { describe, expect, it } from 'vitest';
+import { W2_LONG_FIGHT_ENEMY_HEALTH } from '../../data/combatConfig';
 import { COMBAT_WORLD_CONFIG } from '../../data/combatWorldConfig';
 import { POWER_CONFIG } from '../../data/powerConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
@@ -75,10 +76,19 @@ describe('[F]/[T] combat.md §6 values', () => {
       raiderSupport: ['support', 'pistol', 3, 1, 'wave', false],
       raiderCommander: ['support', 'pistol', 4, 2, 'wave', true],
     });
+    // 가속 W2 시험 (director 2026-12-13): the temporary long-fight multiplier [T 3.5] on every raider kind's healthScale.
+    expect(W2_LONG_FIGHT_ENEMY_HEALTH).toBe(3.5);
     for (const k of ENEMY_KIND_IDS) {
       if (k === 'raiderCommander') continue;
       const e = cfg.enemies[k];
-      expect([e.ammo, e.armor, e.baseEhp, e.healthScale, e.tags, e.giant], k).toEqual(['standard', ['workwear'], 95, 1, ['bio'], false]);
+      expect([e.ammo, e.armor, e.baseEhp, e.healthScale, e.tags, e.giant], k).toEqual([
+        'standard',
+        ['workwear'],
+        95,
+        W2_LONG_FIGHT_ENEMY_HEALTH,
+        ['bio'],
+        false,
+      ]);
     }
     // PR-W3-3B OQ-334 1st tuning: the commander wears light armour + helmet and is 1.6x as tough (commander Δ KPI band).
     const c = cfg.enemies.raiderCommander;
@@ -86,7 +96,7 @@ describe('[F]/[T] combat.md §6 values', () => {
       'standard',
       ['lightArmor', 'lightHelmet'],
       95,
-      1.6,
+      1.6 * W2_LONG_FIGHT_ENEMY_HEALTH,
       ['bio'],
       false,
     ]);

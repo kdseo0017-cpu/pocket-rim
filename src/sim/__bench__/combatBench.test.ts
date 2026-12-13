@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BENCH_CONFIG } from '../../data/benchConfig';
+import { W2_LONG_FIGHT_ENEMY_HEALTH } from '../../data/combatConfig';
 import { COMBAT_BENCH_CONFIG } from '../../data/combatBenchConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { buildCombatGrid, runCombatArena, summarizeCombatArenaRun, wideRouteExists } from '../combat';
@@ -89,9 +90,9 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
       shootingLevel: 5,
       smokeCharges: 1,
     });
-    // PR-GAIT M1: the tempo reference re-fixed after enemies run (7-seed baseline means; PR-W3-3B was 1917/7 · 296/7,
-    // PR-W3-2A 1280/7 · 460/7).
-    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1697 / 7, meanTtkTicks: 796 / 21 });
+    // 가속 W2 시험 (2026-12-13): the tempo reference re-pinned after the temporary long-fight enemy health ×3.5
+    // (7-seed baseline means; PR-GAIT M1 was 1697/7 · 796/21, PR-W3-3B 1917/7 · 296/7, PR-W3-2A 1280/7 · 460/7).
+    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1506 / 7, meanTtkTicks: 139 });
     expect(CB.kpi.pulseBalanceTarget).toBeNull();
   });
 
@@ -443,7 +444,16 @@ describe('PR-GAIT BNC-20 arena enemy speed = base × run (OQ-335 decision 2, req
   });
 
   it('neutral multipliers (all 1.0) reproduce the pre-PR baseline tempo exactly (BALANCE_BENCH neutral regression)', () => {
-    const neutral = { ...cfg, movement: { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } } };
+    // 가속 W2 시험 (2026-12-13): the temporary long-fight enemy-health multiplier is divided back out too, so this
+    // stays the pre-gait reference run.
+    const enemies = Object.fromEntries(
+      Object.entries(cfg.combat.enemies).map(([k, e]) => [k, { ...e, healthScale: e.healthScale / W2_LONG_FIGHT_ENEMY_HEALTH }]),
+    ) as typeof cfg.combat.enemies;
+    const neutral = {
+      ...cfg,
+      combat: { ...cfg.combat, enemies },
+      movement: { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } },
+    };
     expect(bench.buildCombatBenchArena(SEED, 'baseline', neutral, CB).options.tilesPerTick).toBe(cfg.movement.baseTilesPerTick);
     const tempo = tempoOf(neutral);
     expect(must(tempo.engagementTicks)).toBeCloseTo(PRE_GAIT_TEMPO.engagementTicks, 9);

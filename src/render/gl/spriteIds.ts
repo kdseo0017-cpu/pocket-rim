@@ -15,7 +15,8 @@ export const KIT_DIRS: ReadonlyArray<readonly [AtlasDir, number, number, number]
   ['W', 8, -1, 0],
 ];
 
-export type UnitAction = 'idle' | 'walk' | 'aim';
+/** W2: 'run' = the path-B run A' pictures (WLD-142 gait 'run'); an individual without run pictures walks instead. */
+export type UnitAction = 'idle' | 'walk' | 'run' | 'aim';
 
 interface AtlasIndex {
   readonly frames: Map<string, number>;

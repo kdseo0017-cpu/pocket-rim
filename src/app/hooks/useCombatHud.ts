@@ -172,8 +172,11 @@ export function useCombatHud(args: {
   const hoverRef = useRef<Vec2 | null>(null);
   // Combat screen HUD v4 session state.
   const [screen, setScreen] = useState<CombatScreen>(() => initialCombatScreen(world));
-  /** A muster was issued from the sheet and the queued command has not reached the world yet. */
-  const musterPendingRef = useRef(false);
+  /**
+   * World tick when a muster was issued from the sheet (null = none pending): the queued command reaches the world on
+   * the next step, so the combat screen waits for it instead of flipping back at once.
+   */
+  const musterPendingRef = useRef<number | null>(null);
   const firstShotRef = useRef<number | null>(null);
   const [selectedId, setSelectedId] = useState<ColonistId | null>(null);
   const [workActorId, setWorkActorId] = useState<ColonistId | null>(null);
@@ -210,9 +213,16 @@ export function useCombatHud(args: {
   const mopUp = combatScreen && mopUpShown(world);
 
   // The formation is no longer mustered (dismissed elsewhere, a loaded world, …): back to the domestic HUD.
+  // A muster the sim did not take (a step ran and the formation is still down) also returns.
   useEffect(() => {
-    if (world.battleFormation.active) musterPendingRef.current = false;
-    else if (screen === 'combat' && !musterPendingRef.current) setScreen('domestic');
+    const pending = musterPendingRef.current;
+    if (world.battleFormation.active) {
+      musterPendingRef.current = null;
+      return;
+    }
+    if (pending !== null && world.tick <= pending) return;
+    musterPendingRef.current = null;
+    if (screen === 'combat') setScreen('domestic');
   }, [world, screen]);
 
   // Leaving the combat screen drops its card selection and a wrench still picking.
@@ -268,7 +278,7 @@ export function useCombatHud(args: {
         const raidStarted = events.some((e) => e.kind === 'raidStarted');
         const raidClosed = step.result !== null;
         if (raidStarted || raidClosed) {
-          const mustered = frame.currWorld.battleFormation.active || musterPendingRef.current;
+          const mustered = frame.currWorld.battleFormation.active || musterPendingRef.current !== null;
           setScreen((prev) => nextCombatScreen(prev, { mustered, musterIssued: false, raidStarted, raidClosed }));
         }
 
@@ -356,7 +366,7 @@ export function useCombatHud(args: {
     runtime.dispatch(musterCommand(mode));
     setMusterOpen(false);
     restoreTime();
-    musterPendingRef.current = true;
+    musterPendingRef.current = runtime.getFrame().currWorld.tick;
     setScreen((prev) => nextCombatScreen(prev, { mustered: true, musterIssued: true, raidStarted: false, raidClosed: false }));
     return defenseFocus(runtime.getFrame().currWorld);
   };
@@ -369,7 +379,7 @@ export function useCombatHud(args: {
   const handleDismissConfirm = (): void => {
     runtime.dispatch(heroCommand('dismiss'));
     setDismissAsked(false);
-    musterPendingRef.current = false;
+    musterPendingRef.current = null;
     setScreen('domestic');
   };
 
@@ -391,7 +401,7 @@ export function useCombatHud(args: {
     setSupportOpen(false);
     setMusterOpen(false);
     setDismissAsked(false);
-    musterPendingRef.current = false;
+    musterPendingRef.current = null;
     firstShotRef.current = null;
     setScreen(initialCombatScreen(runtime.getFrame().currWorld));
     setSelectedId(null);

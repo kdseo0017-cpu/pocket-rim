@@ -94,7 +94,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
     spells: {
       emPulse: { label: '전자기 펄스', tip: '탭한 자리 둘레의 적을 잠시 교란해요' },
       barrierPulse: { label: '방벽 펄스', tip: '임시: 지금은 넓은 강 펄스로 작동해요 · 공성 업데이트에서 방벽을 탭하는 기술로 바뀌어요' },
-      emergencyReinforce: { label: '긴급 보강', tip: '공성 업데이트에서 열려요 · 전투 중 방벽을 되살리는 유일한 방법' },
+      emergencyReinforce: { label: '긴급 보강', tip: '공성 업데이트에서 열려요 · 방벽 구간을 잠시 튼튼하게(받는 피해 감소)' },
     },
     texts: {
       timerArrival: '도착까지 {clock}',

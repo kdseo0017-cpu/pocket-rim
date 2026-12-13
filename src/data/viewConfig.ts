@@ -244,8 +244,9 @@ export interface ViewConfig {
    * - cardDoubleTapMs [T 250]: a second tap on the same colonist card within this time is a double tap (cover toggle);
    *   a single tap fires once this window has passed (so the first tap of a double never moves the camera).
    * - crisisHpBelow [T 0.5]: a colonist card is in crisis (big cyan cover overlay) when the remaining combat eHP ratio
-   *   (CMB-31, pain based) is below this, or when bleed-out is imminent (HLT-30 — the existing sim rule). The roster
-   *   has no health crisis badge (its badges are hunger / rest / temperature), so this is a new [T] value.
+   *   (CMB-31, pain based) is below this, or while it bleeds at all (director "체력이 낮거나 출혈"; the bleed rate is the
+   *   sim's HLT rule). The roster has no health crisis badge (its badges are hunger / rest / temperature), so this is a
+   *   new [T] value.
    * - hpBar [T]: 3-colour HP bar — green at or above yellowBelow, yellow at or above redBelow, red below.
    * - portrait [T]: head crop of the atlas unit sprite `unit/<individual>/idle0_r` (path-B otter), a square of
    *   `sizePpt` × atlas ppt page px centred on the sprite's `head` socket moved by (offsetXPpt, offsetYPpt) × ppt.

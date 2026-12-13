@@ -704,4 +704,19 @@ describe('Combat screen HUD v4 catalog (UX-12 v4, director 2026-12-13, ARCH-17):
   it('every combat screen icon exists', () => {
     for (const id of COMBAT_SCREEN_ICON_IDS) expect(ICONS[id], id).toBeDefined();
   });
+
+  it('긴급 보강 = a barrier segment takes less damage for a while (director 2026-12-13 evening): no 회복 / 수리 wording', () => {
+    const reinforce = KO.combatScreen.spells.emergencyReinforce;
+    const texts = [reinforce.label, reinforce.tip, KO.combatScreen.texts.noticeSpellLocked];
+    for (const text of texts) {
+      expect(text, text).not.toMatch(/회복|수리/);
+    }
+    expect(reinforce.tip).toContain('받는 피해 감소');
+  });
+
+  it('the barrier pulse / emergency reinforce card icons draw no arc (no shield or dome — the deleted 방어막 spell)', () => {
+    for (const id of ['barrierPulse', 'reinforce'] as const) {
+      for (const d of ICONS[id].paths) expect(d, `${id}: ${d}`).not.toMatch(/[aA]/);
+    }
+  });
 });

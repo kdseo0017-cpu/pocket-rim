@@ -150,8 +150,9 @@ export type IconId =
   | 'soundOff'
   /**
    * Combat screen HUD v4 (UX-12 v4, director 2026-12-13): cover shield, wrench work order, personal smoke, bleed drop,
-   * wave morale flag, the barrier pulse / emergency reinforce spell cards, the mop-up broom, and the bullet
-   * layers (case / tip / band) the ammo buttons stack in different colours.
+   * wave morale flag, the barrier pulse (wall + straight burst) / emergency reinforce (wall + field waves — it slows the
+   * incoming metal; no shield or dome, which would read as the deleted 방어막 spell) spell cards, the mop-up broom, and
+   * the bullet layers (case / tip / band) the ammo buttons stack in different colours.
    */
   | 'cover'
   | 'wrench'

@@ -135,6 +135,15 @@ const VIEWPORTS = [
   { width: 852, height: 393 },
   { width: 780, height: 360 },
 ];
+/** UX-16 v4 combat profile (director 2026-12-13): the base device 932x430 plus the two small landscape phones. */
+const COMBAT_VIEWPORTS = [{ width: 932, height: 430 }, ...VIEWPORTS];
+/** UX-16 v4 combat budgets: top band <= 12% of the height, dock band (slot faces included) <= 25%, field >= 60% (932x430). */
+const COMBAT_TOP_MAX = 0.12;
+const COMBAT_DOCK_MAX = 0.25;
+const COMBAT_FIELD_MIN = 0.6;
+/** UX-12 v4 director-approved words on the combat screen (everything else is digits / signs). */
+const COMBAT_WORDS = { cover: '엄폐', waiting: '대기', provisional: '임시' };
+const COMBAT_TIMER = String.raw`^(교전|돌격까지|도착까지) \d+:\d{2}$`;
 const MIN_TARGET = 44;
 /** ARCH-15 / UX-03: roster portrait hit boxes may narrow to 36~40 px wide (height stays MIN_TARGET). */
 const ROSTER_MIN_WIDTH = 36;
@@ -1471,6 +1480,10 @@ const RAID = {
   tipMore: '[data-two-layer-tip] [data-tip-more]',
   draft: '[data-sheet="target"] [data-draft-toggle]',
   quickSetup: '[data-hud="setup"] [data-setup-action="quickRaid"]',
+  // UX-12 v4 combat screen (director 2026-12-13): replaces the domestic HUD while mustered.
+  combatTop: '[data-combat-top]',
+  combatEngaged: '[data-combat-top] [data-combat-timer="engaged"]',
+  combatDock: '[data-combat-dock]',
 };
 /** Real-time budget for the raid to arrive / end while the audit keeps the speed at 12× (preset: arrival 40 s at 1×). */
 const RAID_WAIT_MS = 30000;
@@ -1534,13 +1547,14 @@ async function raidStates(browser, vp, insets, scale) {
   await page.waitForTimeout(250);
   await snap('raid-muster', (await count(page, RAID.muster)) === 1 && (await count(page, RAID.musterMode('emergency'))) === 1);
   await page.locator(RAID.musterMode('standard')).click();
-  const combat = await fastUntil(page, async () => (await count(page, RAID.combatBanner)) === 1);
+  // UX-12 v4: the muster swaps the domestic HUD for the combat screen — judged by the combat profile.
+  const combat = await fastUntil(page, async () => (await count(page, RAID.combatEngaged)) === 1);
   await page.waitForTimeout(300);
-  await snap('raid-combat', combat);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'raid-combat', combat);
   // [소집해제] asks first (the bubble is an alert overlay); cancel keeps the muster.
   await page.locator(RAID.hero).click();
   await page.waitForTimeout(200);
-  await snap('raid-dismiss', (await count(page, RAID.dismissConfirm)) === 1);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'raid-dismiss', (await count(page, RAID.dismissConfirm)) === 1);
   await page.locator(RAID.dismissAction('cancel')).click();
   const ended = await fastUntil(page, async () => (await count(page, RAID.result)) === 1);
   await snap('raid-result', ended && (await count(page, RAID.resultConfirm)) === 1);
@@ -1675,7 +1689,7 @@ async function raidChecks(browser, vp) {
     dismissed === '전투준비' &&
     emergency === '소집해제';
 
-  const combat = await fastUntil(page, async () => (await count(page, RAID.combatBanner)) === 1);
+  const combat = await fastUntil(page, async () => (await count(page, RAID.combatEngaged)) === 1);
   await page.waitForTimeout(200);
   out.raidStartSpeed = { combat, speed: await label(page, SEL.speed) };
   out.raidStartSpeed.pass = combat && (out.raidStartSpeed.speed ?? '').startsWith('현재 1×');
@@ -1691,6 +1705,453 @@ async function raidChecks(browser, vp) {
   await page.waitForSelector(RAID.banner, { timeout: 5000 }).catch(() => null);
   out.quickStart = { setup: await count(page, SETUP.root), banner: await count(page, RAID.banner) };
   out.quickStart.pass = out.quickStart.setup === 0 && out.quickStart.banner === 1;
+  await context.close();
+
+  out.pass = Object.values(out).every((v) => v.pass === true);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// UX-12 v4 combat screen HUD (director 2026-12-13): its own profile (UX-16 v4) on `?preset=raid` after a muster
+// ---------------------------------------------------------------------------
+
+/**
+ * In-page measurement of the combat screen (not the domestic 20% budget): the domestic HUD is hidden; the top band
+ * <= COMBAT_TOP_MAX of the height, the dock band <= COMBAT_DOCK_MAX, the field between them; every button hit box
+ * >= 44x44; the top parts, the aux row, the slot hit strip, the ammo and spell zones never overlap, nor do the dock
+ * buttons (the crisis cover overlay sits on its own card by design); everything inside the safe area; no text overflow;
+ * letters only in the director-approved places (hero 소집해제, the timer line, 엄폐 · 대기 · 임시).
+ */
+function measureCombat(args) {
+  const { insets, heroLabels, minTarget, words, timerPattern } = args;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const visible = (el) => el.getClientRects().length > 0;
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  };
+  const q = (sel) => [...document.querySelectorAll(sel)].filter(visible);
+  const one = (sel) => q(sel)[0] ?? null;
+  const top = one('[data-combat-top]');
+  const dock = one('[data-combat-dock]');
+  const aux = one('[data-combat-aux]');
+  const strip = one('[data-combat-strip]');
+  const roots = [top, dock, aux].filter((r) => r !== null);
+  const alerts = q('[data-hud="alert"]');
+
+  // Domestic HUD pieces that must be gone (UX-12 v4 A).
+  const domestic = [
+    '.hud-top-left',
+    '.hud-top-left-row2',
+    '.hud-roster',
+    '.hud-top-right',
+    '.hud-lens-bar',
+    '[data-hud-chips]',
+    '.hud-bottom-left',
+    '.hud-base-return',
+    '[data-raid-banner]',
+    '[data-combat-controls]',
+    '.hud-time:not(.combat-time)',
+    '.hud-resource-bar',
+  ].filter((sel) => q(sel).length > 0);
+
+  // Budgets.
+  const topBox = top === null ? null : box(top);
+  const dockBox = dock === null ? null : box(dock);
+  const topPct = topBox === null ? 0 : Math.round(((topBox.bottom - insets.top) / vh) * 1000) / 10;
+  const dockPct = dockBox === null ? 0 : Math.round((dockBox.height / vh) * 1000) / 10;
+  const fieldPct =
+    topBox === null || dockBox === null ? 0 : Math.round(((dockBox.top - topBox.bottom) / vh) * 1000) / 10;
+  const slotLiftPx = dockBox === null || strip === null ? 0 : Math.round(dockBox.top - box(strip).top);
+
+  // Hit boxes.
+  const buttons = roots.flatMap((r) => [...r.querySelectorAll('button')]).filter(visible);
+  const sizes = buttons.map((b) => {
+    const r = box(b);
+    return { label: b.getAttribute('aria-label'), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+  });
+  const tooSmall = sizes.filter((s) => s.w < minTarget - 0.5 || s.h < minTarget - 0.5);
+  const minW = sizes.length ? Math.min(...sizes.map((s) => s.w)) : 0;
+  const minH = sizes.length ? Math.min(...sizes.map((s) => s.h)) : 0;
+
+  // Overlaps between the parts, then between the dock buttons (each card's cover overlay over its own card is fine).
+  const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  const parts = [
+    ['topLeft', one('.combat-top-left')],
+    ['timer', one('[data-combat-timer]')],
+    ['battery', one('[data-combat-battery]')],
+    ['aux', aux],
+    ['slotStrip', strip],
+    ['ammo', one('[data-combat-zone="ammo"]')],
+    ['spells', one('[data-combat-zone="spells"]')],
+  ].filter(([, el]) => el !== null);
+  const overlaps = [];
+  for (let i = 0; i < parts.length; i++) {
+    for (let j = i + 1; j < parts.length; j++) {
+      if (hit(box(parts[i][1]), box(parts[j][1]))) overlaps.push(`${parts[i][0]}~${parts[j][0]}`);
+    }
+  }
+  const stripRect = strip === null ? null : box(strip);
+  const dockButtons = dock === null ? [] : [...dock.querySelectorAll('button')].filter(visible);
+  for (let i = 0; i < dockButtons.length; i++) {
+    for (let j = i + 1; j < dockButtons.length; j++) {
+      const a = dockButtons[i];
+      const b = dockButtons[j];
+      if (a.closest('.combat-card') !== null && a.closest('.combat-card') === b.closest('.combat-card')) continue;
+      // A card button inside the scrolled strip is clipped by it (its hidden part takes no taps): clip to the strip.
+      const clip = (el) => {
+        const r = box(el);
+        if (stripRect === null || !strip.contains(el)) return r;
+        return { left: Math.max(r.left, stripRect.left), top: r.top, right: Math.min(r.right, stripRect.right), bottom: r.bottom };
+      };
+      const ra = clip(a);
+      const rb = clip(b);
+      if (ra.right - ra.left <= 0 || rb.right - rb.left <= 0) continue; // scrolled out of the strip = not on screen
+      if (hit(ra, rb)) overlaps.push(`${a.getAttribute('aria-label')?.slice(0, 16)}~${b.getAttribute('aria-label')?.slice(0, 16)}`);
+    }
+  }
+
+  // Safe area: the combat parts and alerts inside the inset rectangle (the dark band under the home indicator is a
+  // pseudo-element, not a box).
+  const safe = { left: insets.left, top: insets.top, right: vw - insets.right, bottom: vh - insets.bottom };
+  const inSafe = (r) =>
+    r.left >= safe.left - 0.5 && r.top >= safe.top - 0.5 && r.right <= safe.right + 0.5 && r.bottom <= safe.bottom + 0.5;
+  const outsideSafe = [];
+  for (const el of [...roots, ...(strip === null ? [] : [strip]), ...alerts]) {
+    const r = box(el);
+    if (!inSafe(r)) outsideSafe.push({ el: el.className, box: [r.left, r.top, r.right, r.bottom].map(Math.round) });
+  }
+
+  // Text overflow: an element with its own text whose content is wider / taller than its box (tooltips hidden).
+  const overflow = [];
+  for (const root of [...roots, ...alerts]) {
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      if (!(el instanceof HTMLElement) || !visible(el) || el.closest('.tooltip') !== null) continue;
+      const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
+      if (!ownText) continue;
+      if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) overflow.push({ el: el.className, axis: 'x', text: el.innerText.slice(0, 20) });
+      if (el.scrollHeight > el.clientHeight + 1 && el.clientHeight > 0) overflow.push({ el: el.className, axis: 'y', text: el.innerText.slice(0, 20) });
+    }
+  }
+
+  // Letters: the hero label, the timer line and the three approved words; everything else digits and signs only.
+  const timerRe = new RegExp(timerPattern);
+  const wordFaults = [];
+  let letters = '';
+  for (const root of roots) {
+    const clone = root.cloneNode(true);
+    for (const t of clone.querySelectorAll('.tooltip')) t.remove();
+    for (const h of clone.querySelectorAll('[data-hud-label="hero"]')) {
+      if (!heroLabels.includes((h.textContent ?? '').trim())) wordFaults.push(`hero:${h.textContent}`);
+      h.remove();
+    }
+    for (const t of clone.querySelectorAll('.combat-timer-text')) {
+      if (!timerRe.test((t.textContent ?? '').trim())) wordFaults.push(`timer:${t.textContent}`);
+      t.remove();
+    }
+    for (const [cls, word] of [
+      ['.combat-cover-face', words.cover],
+      ['.combat-card-tag.waiting', words.waiting],
+      ['.combat-card-tag.provisional', words.provisional],
+    ]) {
+      for (const t of clone.querySelectorAll(cls)) {
+        if ((t.textContent ?? '').trim() !== word) wordFaults.push(`${cls}:${t.textContent}`);
+        t.remove();
+      }
+    }
+    letters += (clone.textContent ?? '').replace(/[\d\s:/+\-.×]/g, '');
+  }
+
+  // Off-screen crisis cards of the scrolled strip (the red dot).
+  const scrollable = strip !== null && strip.scrollWidth > strip.clientWidth + 1;
+  const crisisHidden =
+    strip === null
+      ? false
+      : [...strip.querySelectorAll('[data-combat-crisis="true"]')].some((c) => {
+          const r = box(c);
+          const centre = (r.left + r.right) / 2;
+          return centre < stripRect.left || centre > stripRect.right;
+        });
+
+  return {
+    viewport: `${vw}x${vh}`,
+    profile: 'combat',
+    domesticVisible: domestic,
+    topPct,
+    dockPct,
+    fieldPct,
+    slotLiftPx,
+    cards: q('[data-combat-card]').length,
+    ammo: q('[data-combat-ammo]').length,
+    spells: q('[data-combat-spell]').length,
+    buttons: buttons.length,
+    minTarget: `${minW}x${minH}`,
+    tooSmall,
+    overlaps,
+    outsideSafe,
+    overflow,
+    letters,
+    wordFaults,
+    stripScrollable: scrollable,
+    crisisHidden,
+    redDots: q('[data-combat-strip-dot]').length,
+    alerts: alerts.length,
+  };
+}
+
+function judgeCombat(s) {
+  return (
+    s.domesticVisible.length === 0 &&
+    s.topPct <= COMBAT_TOP_MAX * 100 &&
+    s.dockPct <= COMBAT_DOCK_MAX * 100 &&
+    (s.viewport !== '932x430' || s.fieldPct >= COMBAT_FIELD_MIN * 100) &&
+    s.cards >= 1 &&
+    s.ammo === 3 &&
+    s.spells === 3 &&
+    s.tooSmall.length === 0 &&
+    s.overlaps.length === 0 &&
+    s.outsideSafe.length === 0 &&
+    s.overflow.length === 0 &&
+    s.letters.length === 0 &&
+    s.wordFaults.length === 0 &&
+    s.crisisHidden === (s.redDots > 0) &&
+    s.alertPresent !== false
+  );
+}
+
+/** Measures (scale 1) / screenshots (scale 2) one combat-screen state into `states`. */
+async function snapCombatState(page, states, vp, insets, scale, tag, name, present) {
+  if (scale === 1) {
+    const m = await page.evaluate(measureCombat, {
+      insets: insets ?? { top: 0, right: 0, bottom: 0, left: 0 },
+      heroLabels: HERO_LABELS,
+      minTarget: MIN_TARGET,
+      words: COMBAT_WORDS,
+      timerPattern: COMBAT_TIMER,
+    });
+    states.push({ state: name, insets: tag, alertPresent: present, ...m });
+  }
+  if (SHOTS && scale === 2) await page.screenshot({ path: `${SHOTS}/${vp.width}x${vp.height}-${tag}-${name}.png` });
+}
+
+const COMBAT = {
+  card: (id) => `[data-combat-card="${id}"]`,
+  cardButton: (id) => `[data-combat-card="${id}"] [data-combat-card-button]`,
+  cover: (id) => `[data-combat-card="${id}"] [data-combat-cover-overlay]`,
+  slot: (id, slot) => `[data-combat-card="${id}"] [data-combat-slot="${slot}"]`,
+  selected: '.combat-column.selected',
+  working: '[data-combat-working="true"]',
+  ammo: (kind) => `[data-combat-ammo="${kind}"]`,
+  spell: (id) => `[data-combat-spell="${id}"]`,
+  notice: '[data-combat-notice]',
+  workHint: '[data-work-hint]',
+  build: '[data-combat-aux] .combat-build',
+  buildReturn: '[data-combat-build-return] [data-hud-button]',
+  redDot: '[data-combat-strip-dot]',
+  pause: '[data-combat-time] [data-hud-button] >> nth=0',
+};
+
+/** Opens the preset, optionally wounds colonists (developer torso hits) first, then musters from the sheet. */
+async function openCombatScreen(browser, vp, insets, scale, wounds = []) {
+  const { context, page } = await newPage(browser, vp, { insets, scale, url: RAID_URL });
+  await page.waitForSelector(RAID.hero);
+  if (wounds.length > 0) {
+    await openDeveloperPage(page);
+    const damage = page.locator(`${SEL.hubSheet} section`, { has: page.locator('select option[value="torso"]') });
+    for (const { index, hits } of wounds) {
+      await damage.locator('select').nth(0).selectOption({ index });
+      await damage.locator('select').nth(1).selectOption('torso');
+      for (let i = 0; i < hits; i++) {
+        await damage.getByRole('button').last().click();
+        await page.waitForTimeout(60);
+      }
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  }
+  await page.locator(RAID.hero).click();
+  await page.waitForTimeout(250);
+  await page.locator(RAID.musterMode('standard')).click();
+  await page.waitForSelector(RAID.combatDock);
+  await page.waitForTimeout(600);
+  return { context, page };
+}
+
+/** Developer torso hits that put a preset colonist into crisis (bleeding, below the crisis HP line). */
+const CRISIS_HITS = 6;
+
+/**
+ * UX-12 v4 measured states: `combat-muster` (warning: arrival timer), `combat-emp` (EMP picked: glow + stock badge),
+ * `combat-aim` (spell card aiming: hint alert), `combat-work` (wrench picking: hint alert), `combat-crisis` (fresh page,
+ * the last colonist wounded: bleed + cover overlay; on a scrolled strip the red dot) and `combat-engaged` (raiders on
+ * the map: "교전 m:ss").
+ */
+async function combatStates(browser, vp, insets, scale) {
+  const tag = insets === null ? 'plain' : 'notch';
+  const states = [];
+  let { context, page } = await openCombatScreen(browser, vp, insets, scale);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'combat-muster', (await count(page, '[data-combat-timer="arrival"]')) === 1);
+  await page.locator(COMBAT.ammo('emp')).click();
+  await page.waitForTimeout(400);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'combat-emp', (await count(page, `${COMBAT.ammo('emp')}[data-combat-ammo-selected]`)) === 1);
+  await page.locator(COMBAT.spell('emPulse')).click();
+  await page.waitForTimeout(250);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'combat-aim', (await count(page, RAID.aimHint)) === 1);
+  await page.locator(COMBAT.spell('emPulse')).click();
+  await page.waitForTimeout(150);
+  const first = await page.locator('[data-combat-card]').first().getAttribute('data-combat-card');
+  await page.locator(COMBAT.slot(first, 'work')).click();
+  await page.waitForTimeout(250);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'combat-work', (await count(page, COMBAT.workHint)) === 1);
+  await page.locator(COMBAT.slot(first, 'work')).click();
+  await page.waitForTimeout(150);
+  const engaged = await fastUntil(page, async () => (await count(page, RAID.combatEngaged)) === 1);
+  await page.waitForTimeout(300);
+  await snapCombatState(page, states, vp, insets, scale, tag, 'combat-engaged', engaged);
+  await context.close();
+
+  ({ context, page } = await openCombatScreen(browser, vp, insets, scale, [{ index: 3, hits: CRISIS_HITS }]));
+  await snapCombatState(page, states, vp, insets, scale, tag, 'combat-crisis', (await count(page, '[data-combat-crisis="true"] [data-combat-cover-overlay]')) === 1);
+  await context.close();
+  return states;
+}
+
+/**
+ * UX-12 v4 interaction checks (plain insets): the muster hides the domestic HUD and [소집해제] → confirm brings it back;
+ * card tap selects (one card), double tap = the cover notice (rule in PR S), the crisis overlay tap = the same notice;
+ * the wrench picks (hint), re-tap cancels, a ground tap issues a move and ends the pick; the ammo tap switches the shared
+ * kind; a spell card aims, re-tap cancels, a map tap fires and the card cools down; the locked card only notifies;
+ * [건설] opens the build screen and its return button restores the dock; [⏸] pauses; a hidden crisis card shows the
+ * red dot on the scrolled strip (780x360).
+ */
+async function combatChecks(browser, vp) {
+  const out = {};
+  let { context, page } = await openCombatScreen(browser, vp, null, 1, [{ index: 3, hits: CRISIS_HITS }]);
+  out.screen = {
+    dock: await count(page, RAID.combatDock),
+    top: await count(page, RAID.combatTop),
+    domesticStatus: await count(page, '.hud-top-left'),
+    hub: await count(page, '.hud-top-right'),
+    modes: await count(page, '.hud-bottom-left'),
+  };
+  out.screen.pass = out.screen.dock === 1 && out.screen.top === 1 && out.screen.domesticStatus === 0 && out.screen.hub === 0 && out.screen.modes === 0;
+
+  const ids = await page.locator('[data-combat-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
+  const a = ids[0];
+  const crisisId = ids[3];
+  await page.locator(COMBAT.cardButton(a)).click();
+  await page.waitForTimeout(600);
+  const selected = await page.locator(COMBAT.selected).evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
+  await doubleTap(page, page.locator(COMBAT.cardButton(a)));
+  await page.waitForTimeout(150);
+  const doubleNotice = await count(page, COMBAT.notice);
+  out.cardTap = { order: ids, selected, doubleNotice };
+  out.cardTap.pass = selected.length === 1 && selected[0] === a && doubleNotice === 1;
+
+  // The crisis card: overlay present; on a narrow screen it may be scrolled out first — scroll it into view.
+  await page.locator(COMBAT.card(crisisId)).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const overlay = await count(page, COMBAT.cover(crisisId));
+  const orderAfter = await page.locator('[data-combat-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
+  if (overlay === 1) await page.locator(COMBAT.cover(crisisId)).click();
+  await page.waitForTimeout(150);
+  out.crisis = { overlay, bleed: await count(page, `${COMBAT.card(crisisId)} [data-combat-bleed]`), notice: await count(page, COMBAT.notice), orderKept: JSON.stringify(orderAfter) === JSON.stringify(ids) };
+  out.crisis.pass = overlay === 1 && out.crisis.bleed === 1 && out.crisis.notice === 1 && out.crisis.orderKept;
+
+  await page.locator(COMBAT.card(a)).scrollIntoViewIfNeeded();
+  await page.locator(COMBAT.slot(a, 'work')).click();
+  await page.waitForTimeout(200);
+  const picking = { hint: await count(page, COMBAT.workHint), working: await count(page, COMBAT.working) };
+  await page.locator(COMBAT.slot(a, 'work')).click();
+  await page.waitForTimeout(200);
+  const cancelled = await count(page, COMBAT.workHint);
+  await page.locator(COMBAT.slot(a, 'work')).click();
+  await page.waitForTimeout(200);
+  const canvas = await canvasBox(page);
+  await page.mouse.click(canvas.x + canvas.width * 0.42, canvas.y + canvas.height * 0.4);
+  await page.waitForTimeout(300);
+  out.wrench = { ...picking, cancelled, afterGround: await count(page, COMBAT.workHint) };
+  out.wrench.pass = picking.hint === 1 && picking.working === 1 && cancelled === 0 && out.wrench.afterGround === 0;
+
+  await page.locator(COMBAT.ammo('armorPiercing')).click();
+  await page.waitForTimeout(400);
+  const ap = await count(page, `${COMBAT.ammo('armorPiercing')}[data-combat-ammo-selected]`);
+  await page.locator(COMBAT.ammo('emp')).click();
+  await page.waitForTimeout(400);
+  out.ammo = {
+    ap,
+    emp: await count(page, `${COMBAT.ammo('emp')}[data-combat-ammo-selected]`),
+    selected: await count(page, '[data-combat-ammo-selected]'),
+    empBadge: await count(page, `${COMBAT.ammo('emp')} [data-combat-ammo-stock]`),
+  };
+  out.ammo.pass = ap === 1 && out.ammo.emp === 1 && out.ammo.selected === 1 && out.ammo.empBadge === 1;
+
+  await page.locator(COMBAT.spell('emPulse')).click();
+  await page.waitForTimeout(200);
+  const aimed = { hint: await count(page, RAID.aimHint), paused: await pressed(page, COMBAT.pause) };
+  await page.locator(COMBAT.spell('emPulse')).click();
+  await page.waitForTimeout(200);
+  const aimCancel = await count(page, RAID.aimHint);
+  await page.locator(COMBAT.spell('emPulse')).click();
+  await page.waitForTimeout(200);
+  await page.mouse.click(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.35);
+  await page.waitForTimeout(500);
+  const firedState = await page.locator(COMBAT.spell('emPulse')).getAttribute('data-combat-spell-state');
+  await page.locator(COMBAT.spell('emergencyReinforce')).click();
+  await page.waitForTimeout(150);
+  out.spell = {
+    ...aimed,
+    aimCancel,
+    firedState,
+    afterFireHint: await count(page, RAID.aimHint),
+    lockedState: await page.locator(COMBAT.spell('emergencyReinforce')).getAttribute('data-combat-spell-state'),
+    lockedNotice: await count(page, COMBAT.notice),
+    provisional: await count(page, `${COMBAT.spell('barrierPulse')} .combat-card-tag.provisional`),
+  };
+  out.spell.pass =
+    aimed.hint === 1 &&
+    aimed.paused &&
+    aimCancel === 0 &&
+    firedState === 'coolingDown' &&
+    out.spell.afterFireHint === 0 &&
+    out.spell.lockedState === 'locked' &&
+    out.spell.lockedNotice === 1 &&
+    out.spell.provisional === 1;
+
+  await page.locator(COMBAT.build).click();
+  await page.waitForTimeout(300);
+  const building = { tray: await count(page, '.tool-tray'), dock: await count(page, RAID.combatDock), ret: await count(page, COMBAT.buildReturn) };
+  await page.locator(COMBAT.buildReturn).click();
+  await page.waitForTimeout(300);
+  out.build = { ...building, back: await count(page, RAID.combatDock), trayAfter: await count(page, '.tool-tray') };
+  out.build.pass = building.tray === 1 && building.dock === 0 && building.ret === 1 && out.build.back === 1 && out.build.trayAfter === 0;
+
+  const pausedBefore = await pressed(page, COMBAT.pause);
+  await page.locator(COMBAT.pause).click();
+  await page.waitForTimeout(200);
+  out.time = { pausedBefore, pausedAfter: await pressed(page, COMBAT.pause) };
+  out.time.pass = out.time.pausedAfter !== pausedBefore;
+  if (out.time.pausedAfter) await page.locator(COMBAT.pause).click();
+
+  await page.locator(RAID.hero).click();
+  await page.waitForTimeout(200);
+  const bubble = await count(page, RAID.dismissConfirm);
+  await page.locator(RAID.dismissAction('confirm')).click();
+  await page.waitForTimeout(400);
+  out.dismiss = { bubble, dock: await count(page, RAID.combatDock), domestic: await count(page, '.hud-top-left'), hero: (await page.locator(RAID.hero).innerText()).trim() };
+  out.dismiss.pass = bubble === 1 && out.dismiss.dock === 0 && out.dismiss.domestic === 1 && out.dismiss.hero === '전투준비';
+  await context.close();
+
+  // Narrow screens: the last colonist in crisis is scrolled out → a red dot at the strip end.
+  ({ context, page } = await openCombatScreen(browser, vp, NOTCH, 1, [{ index: 3, hits: CRISIS_HITS }]));
+  const strip = await page.evaluate(() => {
+    const s = document.querySelector('[data-combat-strip]');
+    return s === null ? null : { scrollWidth: s.scrollWidth, clientWidth: s.clientWidth };
+  });
+  out.redDot = { ...strip, dots: await page.locator(COMBAT.redDot).evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-strip-dot'))) };
+  const scrolls = strip !== null && strip.scrollWidth > strip.clientWidth + 1;
+  out.redDot.pass = scrolls ? out.redDot.dots.includes('right') : out.redDot.dots.length === 0;
   await context.close();
 
   out.pass = Object.values(out).every((v) => v.pass === true);
@@ -2106,7 +2567,9 @@ const alertFlows = [];
 const setupFlows = [];
 const raidFlows = [];
 let failed = !renderer.pass;
-for (const vp of VIEWPORTS) {
+/** `AUDIT_ONLY=combat` runs the combat profile (+ the renderer check) only — a quick loop while tuning the combat HUD. */
+const ONLY_COMBAT = process.env.AUDIT_ONLY === 'combat';
+for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
       const { states, objectSheet, zones, production } = await measureStates(browser, vp, insets, scale);
@@ -2122,7 +2585,7 @@ for (const vp of VIEWPORTS) {
         ...(await alertStates(browser, vp, insets, scale)),
         ...(await raidStates(browser, vp, insets, scale)),
       ]) {
-        s.pass = judge(s);
+        s.pass = s.profile === 'combat' ? judgeCombat(s) : judge(s);
         if (!s.pass) failed = true;
         report.push(s);
       }
@@ -2146,6 +2609,22 @@ for (const vp of VIEWPORTS) {
   if (!setup.pass) failed = true;
   setupFlows.push({ viewport: `${vp.width}x${vp.height}`, ...setup });
 }
+// UX-12 v4 / UX-16 v4 combat profile: 932x430 (base device) + the two small phones, plain and notch.
+const combatFlows = [];
+for (const vp of COMBAT_VIEWPORTS) {
+  for (const insets of [null, NOTCH]) {
+    for (const scale of SHOTS ? [1, 2] : [1]) {
+      for (const s of await combatStates(browser, vp, insets, scale)) {
+        s.pass = judgeCombat(s);
+        if (!s.pass) failed = true;
+        report.push(s);
+      }
+    }
+  }
+  const combat = await combatChecks(browser, vp);
+  if (!combat.pass) failed = true;
+  combatFlows.push({ viewport: `${vp.width}x${vp.height}`, ...combat });
+}
 const rotate = await rotateChecks(browser);
 if (!rotate.pass) failed = true;
 await browser.close();
@@ -2168,6 +2647,13 @@ console.log(
       alertFlows,
       setupFlows,
       raidFlows,
+      combatProfile: {
+        viewports: COMBAT_VIEWPORTS.map((v) => `${v.width}x${v.height}`),
+        topMaxPct: COMBAT_TOP_MAX * 100,
+        dockMaxPct: COMBAT_DOCK_MAX * 100,
+        fieldMinPct932: COMBAT_FIELD_MIN * 100,
+      },
+      combatFlows,
       interactions,
       rotate,
     },

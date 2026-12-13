@@ -301,7 +301,7 @@ export interface ColonistCardModel {
   readonly hpBand: HpBand;
   /** HLT bleed rate > 0 (the red bleed warning). */
   readonly bleeding: boolean;
-  /** Active and (hpRatio < crisisHpBelow or HLT-30 bleed-out imminent): the big cyan cover overlay. */
+  /** Active and (hpRatio < crisisHpBelow or bleeding — director "체력이 낮거나 출혈"): the big cyan cover overlay. */
   readonly crisis: boolean;
   /** In cover (sim rule arrives with the siege PR S — always false until then). */
   readonly covered: boolean;

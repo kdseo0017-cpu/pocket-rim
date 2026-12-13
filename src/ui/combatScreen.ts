@@ -9,7 +9,7 @@ import type { AtlasManifest } from '../render/gl/atlasTypes';
 import { colonistIndividual } from '../render/gl/spriteIds';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
 import type { BaseSupportKind } from '../sim/combat/types';
-import { getBleedRatePerHour, isBleedOutImminent, scaleHealthConfig } from '../sim/health';
+import { getBleedRatePerHour, scaleHealthConfig } from '../sim/health';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
 import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
@@ -218,7 +218,6 @@ export function colonistCardModels(world: WorldState, config: Pick<SimConfig, 'c
     const hpRatio = colonistHpRatio(world, id, config);
     const alive = life !== 'dead' && health !== undefined;
     const bleeding = alive && getBleedRatePerHour(health, config.health) > 0;
-    const imminent = alive && isBleedOutImminent(health, config.health);
     const active = life === 'active';
     return {
       id,
@@ -227,7 +226,7 @@ export function colonistCardModels(world: WorldState, config: Pick<SimConfig, 'c
       hpRatio,
       hpBand: hpBandOf(hpRatio, view),
       bleeding,
-      crisis: active && (hpRatio < view.combatHud.crisisHpBelow || imminent),
+      crisis: active && (hpRatio < view.combatHud.crisisHpBelow || bleeding),
       covered: false,
       waiting: formation.active && active && !deployed.has(id),
       smokeCharges: life === 'dead' ? 0 : (world.combat.colonistById[id]?.smokeCharges ?? 0),

@@ -525,11 +525,11 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     filled: false,
   },
   barrierPulse: {
-    paths: ['M3 21H21', 'M5 21V15H19V21', 'M9.5 15V21 M14.5 15V21', 'M7.5 11a4.5 4.5 0 0 1 9 0', 'M4 8a9 9 0 0 1 16 0'],
+    paths: ['M3 21H21', 'M5 21V15H19V21', 'M9.5 15V21 M14.5 15V21', 'M12 3.5V11', 'M5.5 6L8.5 11.5 M18.5 6L15.5 11.5', 'M2.5 10.5L6 12.5 M21.5 10.5L18 12.5'],
     filled: false,
   },
   reinforce: {
-    paths: ['M3 21H21', 'M5 21V14H19V21', 'M9.5 14V21 M14.5 14V21', 'M12 3V10 M8.5 6.5H15.5'],
+    paths: ['M3 21H21', 'M5 21V15H19V21', 'M9.5 15V21 M14.5 15V21', 'M3 11.5L6 9.5L9 11.5L12 9.5L15 11.5L18 9.5L21 11.5', 'M3 6.5L6 4.5L9 6.5L12 4.5L15 6.5L18 4.5L21 6.5'],
     filled: false,
   },
   mopUp: {

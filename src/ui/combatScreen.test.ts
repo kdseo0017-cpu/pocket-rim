@@ -5,7 +5,7 @@ import { SIM_CONFIG } from '../data/worldConfig';
 import { ATLAS_60 } from '../render/gl/atlas/manifest60';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
 import { AMMO_KIND_IDS } from '../sim/combat/types';
-import { isBleedOutImminent, scaleHealthConfig } from '../sim/health';
+import { getBleedRatePerHour, isBleedOutImminent, scaleHealthConfig } from '../sim/health';
 import { writePowerSlots } from '../sim/power';
 import { createRaidPresetWorld, createWorld, readAmmoStock, stepWorld } from '../sim/world';
 import type { ColonistId, SimCommand, SimEvent, WorldState } from '../sim/world/types';
@@ -185,7 +185,7 @@ describe('C. colonist cards — order, HP band, crisis, waiting', () => {
     expect(hpBandOf(0, view)).toBe('red');
   });
 
-  it('crisis = active and (HP below crisisHpBelow or HLT-30 bleed-out imminent); a bleed shows the red warning', () => {
+  it('crisis = active and (HP below crisisHpBelow or bleeding); a bleed shows the red warning', () => {
     const id = first(MUSTERED);
     const hurt = woundUntil(MUSTERED, id, view.combatHud.crisisHpBelow);
     const card = colonistCardModels(hurt, cfg, view)[0];
@@ -196,13 +196,17 @@ describe('C. colonist cards — order, HP band, crisis, waiting', () => {
     expect(card.bleeding).toBe(true);
     // The other colonists stay calm.
     expect(colonistCardModels(hurt, cfg, view).slice(1).every((c) => !c.crisis)).toBe(true);
-    // A small wound above the HP line is a crisis only when the bleed-out is imminent (oracle = the sim helper).
+    // A small wound above the HP line: a crisis exactly while it bleeds (director "체력이 낮거나 출혈"; oracle = the sim's
+    // bleed rate), whether or not the bleed-out is imminent yet.
     const light = woundUntil(MUSTERED, id, 0.99);
     const lightCard = colonistCardModels(light, cfg, view)[0];
     const lightHealth = light.healthById[id];
     if (lightCard === undefined || lightHealth === undefined) throw new Error('no card');
     expect(lightCard.hpRatio).toBeGreaterThanOrEqual(view.combatHud.crisisHpBelow);
-    expect(lightCard.crisis).toBe(isBleedOutImminent(lightHealth, cfg.health));
+    expect(lightCard.bleeding).toBe(getBleedRatePerHour(lightHealth, cfg.health) > 0);
+    expect(lightCard.crisis).toBe(lightCard.bleeding);
+    expect(lightCard.bleeding).toBe(true);
+    expect(isBleedOutImminent(lightHealth, cfg.health)).toBe(false);
   });
 
   it('a downed or dead colonist is never in crisis and cannot take a work order', () => {

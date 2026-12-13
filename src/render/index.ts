@@ -8,3 +8,5 @@ export * from './look';
 export * from './renderer';
 export * from './terrainCache';
 export { VISUALS, VISUALS_BY_LOD, lodForZoom } from './visuals';
+export * from './handles';
+export * from './cardArt';

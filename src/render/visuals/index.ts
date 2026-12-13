@@ -6,7 +6,7 @@
 import type { ViewConfig } from '../../data/viewConfig';
 import type { LodLevel, VisualRegistry } from '../types';
 import { groundItem, objects, orbitalBeamNode, berryBushRegrowing, crop, shadowObject } from './objects';
-import { designation, preview } from './overlays';
+import { designation, handleArrow, lineHighlight, makePlacementGhost, placementTile, preview, rangeCircle } from './overlays';
 import { lens } from './lens';
 import { VISUALS_SIMPLE } from './simple';
 import { blueprint, buildings, facility, roof, shadowBuilding, wire } from './structures';
@@ -46,6 +46,11 @@ export const VISUALS: VisualRegistry = {
   smoke,
   formationSlot,
   supportAim,
+  rangeCircle,
+  placementTile,
+  placementGhost: makePlacementGhost(facility),
+  handleArrow,
+  lineHighlight,
   juice,
   lens,
 };

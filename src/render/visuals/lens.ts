@@ -1,5 +1,5 @@
 /**
- * W2-1 lens overlay + embedded-side drawers for the detailed registry (ARCH-16, UX-04/UX-07).
+ * W2-1 lens overlay drawers for the detailed registry (ARCH-16, UX-04).
  * Positions only via `env.projection`; colours are presentation constants from the palette.
  */
 
@@ -75,26 +75,6 @@ function drawRoomLabel(env: DrawEnv, x: number, y: number, tempC: number, _band:
   ctx.restore();
 }
 
-function drawEmbedSide(env: DrawEnv, x: number, y: number, side: 'front' | 'back'): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  const ctx = env.ctx;
-  const cx = p.sx + s / 2;
-  ctx.fillStyle = side === 'front' ? PALETTE.lensFront : PALETTE.lensBack;
-  ctx.beginPath();
-  if (side === 'front') {
-    ctx.moveTo(cx, p.sy + s * 0.2);
-    ctx.lineTo(cx + s * 0.28, p.sy + s * 0.72);
-    ctx.lineTo(cx - s * 0.28, p.sy + s * 0.72);
-  } else {
-    ctx.moveTo(cx, p.sy + s * 0.8);
-    ctx.lineTo(cx + s * 0.28, p.sy + s * 0.28);
-    ctx.lineTo(cx - s * 0.28, p.sy + s * 0.28);
-  }
-  ctx.closePath();
-  ctx.fill();
-}
-
 function drawZoneTile(
   env: DrawEnv,
   x: number,
@@ -157,6 +137,5 @@ export const lens: VisualRegistry['lens'] = {
   building: drawLensBuilding,
   roomTile: drawRoomTile,
   roomLabel: drawRoomLabel,
-  embedSide: drawEmbedSide,
   zoneTile: drawZoneTile,
 };

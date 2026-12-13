@@ -7,7 +7,6 @@ import {
   completeBlueprint,
   computeRooms,
   getBuildingFootprint,
-  getEmbedSides,
   placeBuildingBlueprint,
   toIndex,
 } from '../sim/map';
@@ -434,7 +433,6 @@ describe('UX-07 facility catalog + placement preview', () => {
     expect(p.tiles).toEqual(rect(at(-3, -3).x, at(-3, -3).y, w, h, true));
     const r1 = facilityPreview(W0, 'battery', at(-3, -3), 1, cfg);
     expect(r1.tiles).toEqual(rect(at(-3, -3).x, at(-3, -3).y, h, w, true));
-    expect([p.front, p.back, r1.front, r1.back]).toEqual([null, null, null, null]);
   });
 
   it('invalid placement: every tile red with the MAP-53 reason; only in-grid tiles are listed', () => {
@@ -450,21 +448,15 @@ describe('UX-07 facility catalog + placement preview', () => {
     expect(facilityPreview(W0, 'heater', at(-3, -3), 1, cfg).reason).toBe('invalidRotation');
   });
 
-  it('wall-embedded devices show their front / back sides (cooler: blue front, red back)', () => {
+  it('wall-embedded devices: a valid gap in the wall, no front / back marks (CoC build UI — direction by shape)', () => {
     // Gap in the top wall, front facing up (rotation 0): front / back stay inside the object-free start clearing
     // (MAP-05) for any seed — PR-W3-0 moved the hatch, and a gap on the ring's edge column faced a zone ruin.
     const gap = at(4, 2);
     expect(Math.max(Math.abs(gap.x - HATCH.x), Math.abs(gap.y - 1 - HATCH.y))).toBeLessThanOrEqual(cfg.map.hatch.clearRadius);
     const walls = withStructures(W0, 'wall', RING.filter((t) => t.x !== gap.x || t.y !== gap.y));
-    const front = getEmbedSides(walls.map, idxOf(gap), 0);
-    expect(front.front).toBe(idxOf(at(4, 1)));
     const p = facilityPreview(walls, 'cooler', gap, 0, cfg);
     expect(p.valid).toBe(true);
-    expect(p.front).toEqual({ x: front.front % WIDTH, y: Math.floor(front.front / WIDTH) });
-    expect(p.back).toEqual({ x: front.back % WIDTH, y: Math.floor(front.back / WIDTH) });
-    const top = facilityPreview(W0, 'cooler', { x: 5, y: 0 }, 0, cfg);
-    expect(top.front).toBeNull();
-    expect(top.back).toEqual({ x: 5, y: 1 });
+    expect(Object.keys(p).sort()).toEqual(['reason', 'tiles', 'valid']);
   });
 
   it('never mutates the world', () => {

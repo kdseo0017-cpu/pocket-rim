@@ -6,6 +6,7 @@
 
 import type { ViewConfig } from '../data/viewConfig';
 import type { AtlasManifest } from '../render/gl/atlasTypes';
+import type { RangeCircleMark } from '../render/types';
 import { colonistIndividual } from '../render/gl/spriteIds';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
 import type { BaseSupportKind } from '../sim/combat/types';
@@ -13,6 +14,7 @@ import { getBleedRatePerHour, scaleHealthConfig } from '../sim/health';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
 import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
+import { colonistRangeCircle } from './rangeCircle';
 import { SPELL_CARD_IDS } from './types/combat';
 import type {
   AmmoButtonModel,
@@ -388,6 +390,24 @@ export function spellCardModels(world: WorldState, config: Pick<SimConfig, 'worl
       provisional,
     };
   });
+}
+
+/**
+ * UX-12 v4 card tap → the picked colonist's white weapon-range circle (PR #52 `colonistRangeCircle`), added to the
+ * circles the map / roster selection already draws (useSelection). Not added twice when the map selection is the
+ * same colonist. `cardId` = the card selection while the combat screen shows its dock (null on the domestic HUD and
+ * on the combat screen's [건설] screen, whose placement draws its own circles).
+ */
+export function withCardRangeCircle(
+  circles: readonly RangeCircleMark[],
+  world: WorldState,
+  cardId: ColonistId | null,
+  config: Pick<SimConfig, 'combat'>,
+): readonly RangeCircleMark[] {
+  const mark = colonistRangeCircle(world, cardId, config);
+  if (mark === null) return circles;
+  if (circles.some((c) => c.at === 'colonist' && mark.at === 'colonist' && c.id === mark.id)) return circles;
+  return [...circles, mark];
 }
 
 // ---------------------------------------------------------------------------

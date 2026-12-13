@@ -5,7 +5,6 @@ import type {
   BuildingKindId,
   BuildingPlacementRejectReason,
   TileIndex,
-  TilePos,
 } from '../../sim/map/types';
 import type { PowerRole } from '../../sim/power/types';
 import type { IllnessKind, RoomTempStatus, TemperatureTrend, WeatherKind } from '../../sim/temp/types';
@@ -116,16 +115,16 @@ export interface RoomSheetModel {
   readonly conductance: number;
 }
 
-/** Facility placement preview (UX-07): footprint marks + wall-embedded front / back sides. */
+/**
+ * Facility placement preview (UX-07): footprint marks + the dry-run verdict. CoC build UI (director 2026-12-13): the
+ * wall-embedded front / back side markers were removed ("direction by shape" — the cooler / vent art shows its sides).
+ */
 export interface FacilityPreview {
   /** In-grid tiles of the rotated footprint rectangle anchored at `anchor` (row-major), each with valid === `valid`. */
   readonly tiles: readonly PreviewTile[];
   /** placeBuildingBlueprint(world.map, kind, anchor, rotation, ...).rejected === null. */
   readonly valid: boolean;
   readonly reason: BuildingPlacementRejectReason | null;
-  /** wallEmbedded kinds with the anchor inside the grid: getEmbedSides (a side outside the grid => null). Else both null. */
-  readonly front: TilePos | null;
-  readonly back: TilePos | null;
 }
 
 /** UX-03 / UX-11 roster badge: the temperature illness that is visibly progressing. */

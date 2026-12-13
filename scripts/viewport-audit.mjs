@@ -338,7 +338,10 @@ const SEL = {
   lensPower: '.hud-lens-bar [data-hud-button] >> nth=3',
   lensTemp: '.hud-lens-bar [data-hud-button] >> nth=4',
   facility: '.tool-tray .tool-facility',
-  rotate: '.tool-tray .tool-rotate',
+  rotate: '.context-bar .context-rotate',
+  placeClear: '.context-bar .context-placeClear',
+  lineSelect: '.context-bar .context-lineSelect',
+  lineRemove: '.context-bar .context-lineRemove',
   facilitySheet: '[data-sheet="facility"]',
   lensZone: '.hud-lens-bar [data-hud-button] >> nth=5',
   food: '.hud-top-left-row2 [data-hud-button] >> nth=1',
@@ -352,6 +355,30 @@ const SEL = {
   bannerMore: '[data-death-banner] [data-death-more]',
   colonistSheet: '[data-sheet="target"][data-target-kind="colonist"]',
 };
+/** CoC build UI card row (director 2026-12-13): the category tab each audited card lives in. */
+const CARD_TAB = {
+  heater: 'livingTemp',
+  cooler: 'livingTemp',
+  bed: 'livingTemp',
+  lamp: 'livingTemp',
+  electricStove: 'production',
+};
+
+/** Clicks a card of the bottom build card row (its category tab first); `force` for an aria-disabled locked card. */
+async function pickCard(page, kind, { force = false } = {}) {
+  const tab = CARD_TAB[kind];
+  if (tab !== undefined) {
+    await page.locator(`${SEL.facilitySheet} .build-cards-tab[data-category="${tab}"]`).click();
+    await page.waitForTimeout(120);
+  }
+  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="${kind}"]`).click({ force });
+}
+
+/** True when two DOMRect-like boxes overlap (by more than half a pixel). */
+function boxesOverlap(a, b) {
+  return a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+}
+
 /** W2-5 alert scenario: developer +1 day presses until hunger raises the mood / food chips (seed 1: day 8). */
 const HUNGER_SKIP_DAYS = 8;
 /** Developer torso hits (10 damage each) at most, until colonist 1 dies. */
@@ -610,10 +637,10 @@ async function measureStates(browser, vp, insets, scale) {
   await snap('facility-catalog', true);
   // W2-4 RES-32: on a fresh game the climate facilities are research-locked; a tap only shows the tooltip (forced:
   // the locked tile is aria-disabled). The placement below uses the always-unlocked bed (rotatable, 생활/온도).
-  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="cooler"]`).click({ force: true });
+  await pickCard(page, 'cooler', { force: true });
   await page.waitForTimeout(200);
   await snap('facility-catalog-locked', true);
-  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="bed"]`).click();
+  await pickCard(page, 'bed');
   await page.waitForTimeout(200);
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.waitForTimeout(250);
@@ -738,7 +765,7 @@ async function productionScenario(page, box) {
   await page.waitForTimeout(200);
   await page.locator(SEL.facility).click();
   await page.waitForSelector(SEL.facilitySheet);
-  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="electricStove"]`).click();
+  await pickCard(page, 'electricStove');
   await page.waitForTimeout(200);
   for (const [fx, fy] of [[0.5, 0.5], [0.56, 0.44], [0.62, 0.5], [0.5, 0.36]]) {
     await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
@@ -937,6 +964,49 @@ function judge(s) {
 }
 
 // ---------------------------------------------------------------------------
+// CoC build UI (director 2026-12-13): the "스펠 이름 · 🔋비용" label over the support-aim ring. Kept apart from
+// raidChecks (the combat HUD profile belongs to message T): `?preset=raid` → [기지 지원] → weak pulse → hover the map
+// centre and the map's top-left corner (the label is pushed back inside the viewport there).
+// ---------------------------------------------------------------------------
+
+async function aimLabelChecks(browser, vp) {
+  const { context, page } = await newPage(browser, vp, { url: RAID_URL });
+  const out = {};
+  await page.waitForSelector(RAID.banner);
+  await page.locator(RAID.support).click();
+  await page.waitForTimeout(200);
+  await page.locator(RAID.pulse('weakPulse')).click();
+  await page.waitForTimeout(150);
+  const box = await canvasBox(page);
+  const read = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('.support-aim-label');
+      if (!(el instanceof HTMLElement)) return { shown: false };
+      const r = el.getBoundingClientRect();
+      return {
+        shown: el.style.visibility === 'visible',
+        text: el.innerText,
+        inside: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+      };
+    });
+  for (const [key, fx, fy] of [
+    ['centre', 0.5, 0.45],
+    ['corner', 0.04, 0.06],
+  ]) {
+    await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
+    await page.waitForTimeout(250);
+    const r = await read();
+    out[key] = { ...r, pass: r.shown === true && r.inside === true && String(r.text).includes('🔋') };
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  out.hiddenAfterEsc = (await page.locator('.support-aim-label').count()) === 0;
+  out.pass = out.centre.pass && out.corner.pass && out.hiddenAfterEsc;
+  await context.close();
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Interaction regression checks
 // ---------------------------------------------------------------------------
 
@@ -1111,6 +1181,8 @@ async function interactionChecks(browser, vp) {
   const catalogOpen = (await count(page, SEL.facilitySheet)) > 0;
   // W2-4 RES-32: a locked tile (heater, climateControl not researched) keeps the catalog open, selects no facility
   // (no [회전]) and shows its tooltip; the always-unlocked bed (생활/온도) then runs the W2-1 flow.
+  await page.locator(`${SEL.facilitySheet} .build-cards-tab[data-category="livingTemp"]`).click();
+  await page.waitForTimeout(120);
   const lockedTile = page.locator(`${SEL.facilitySheet} .facility-tile[data-building="heater"]`);
   const lockedMarked = (await lockedTile.getAttribute('data-locked')) === 'true';
   await lockedTile.click({ force: true });
@@ -1120,13 +1192,26 @@ async function interactionChecks(browser, vp) {
     (await count(page, SEL.facilitySheet)) > 0 &&
     (await count(page, SEL.rotate)) === 0 &&
     (await count(page, `${SEL.facilitySheet} .facility-tile[data-building="heater"] .tooltip`)) === 1;
-  await page.locator(`${SEL.facilitySheet} .facility-tile[data-building="bed"]`).click();
-  await page.waitForTimeout(200);
-  const catalogClosed = (await count(page, SEL.facilitySheet)) === 0;
+  // CoC build UI (2026-12-13): a card puts the ghost on the map at once ([비우기] [회전] at the bottom centre) and the
+  // card row stays open (switch buildings like the CoC layout editor); the row never covers [확정] / the context bar.
+  await pickCard(page, 'bed');
+  await page.waitForTimeout(250);
+  const catalogStays = (await count(page, SEL.facilitySheet)) > 0;
+  const ghostSpawned = (await count(page, SEL.rotate)) > 0 && (await count(page, SEL.placeClear)) > 0;
+  const cardsBox = await page.locator(SEL.facilitySheet).boundingBox();
+  const dockBoxes = [];
+  for (const sel of ['.context-bar', '.tool-tray']) {
+    if ((await count(page, sel)) > 0) dockBoxes.push(await page.locator(sel).boundingBox());
+  }
+  const dockClear = cardsBox !== null && dockBoxes.length === 2 && dockBoxes.every((b) => b !== null && !boxesOverlap(b, cardsBox));
   const fbox = await canvasBox(page);
   await page.mouse.click(fbox.x + fbox.width * 0.5, fbox.y + fbox.height * 0.5);
   await page.waitForTimeout(250);
   const rotateShown = (await count(page, SEL.rotate)) > 0;
+  // A fixed-direction kind (lamp: rotatable false) hides [회전] but keeps [비우기].
+  await pickCard(page, 'lamp');
+  await page.waitForTimeout(200);
+  const rotateHiddenFixed = (await count(page, SEL.rotate)) === 0 && (await count(page, SEL.placeClear)) > 0;
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -1140,10 +1225,13 @@ async function interactionChecks(browser, vp) {
   out.facilityFlow = {
     catalogOpen,
     lockedTap,
-    catalogClosed,
+    catalogStays,
+    ghostSpawned,
+    dockClear,
     rotateShown,
+    rotateHiddenFixed,
     autoTempLens,
-    pass: catalogOpen && lockedTap && catalogClosed && rotateShown && autoTempLens,
+    pass: catalogOpen && lockedTap && catalogStays && ghostSpawned && dockClear && rotateShown && rotateHiddenFixed && autoTempLens,
   };
 
   // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 (replaces the W2-2 zone-lens toggle) and
@@ -1450,6 +1538,97 @@ async function rotateChecks(browser) {
   const deskHint = await desk.page.locator('.rotate-hint').count();
   await desk.context.close();
   return { coarse, phoneHint, fine, deskHint, pass: coarse && phoneHint === 1 && fine && deskHint === 0 };
+}
+
+/**
+ * Centre (CSS px) of the selected tile near `p`: the bounding box of the cyan preview border (palette
+ * previewValidStroke #3fd6ea) on the front 2D canvas, within ±40 px of `p` (the handle arrows' fill is another cyan).
+ */
+async function tileCentreNear(page, p) {
+  return page.evaluate(({ x, y }) => {
+    for (const canvas of document.querySelectorAll('canvas')) {
+      const ctx = canvas.getContext('2d');
+      if (ctx === null) continue;
+      const r = canvas.getBoundingClientRect();
+      const k = canvas.width / r.width;
+      const x0 = Math.max(0, Math.round((x - r.left - 40) * k));
+      const y0 = Math.max(0, Math.round((y - r.top - 40) * k));
+      const w = Math.round(80 * k);
+      const data = ctx.getImageData(x0, y0, w, w).data;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let j = 0; j < w; j++) {
+        for (let i = 0; i < w; i++) {
+          const o = (j * w + i) * 4;
+          if (Math.abs(data[o] - 63) <= 6 && Math.abs(data[o + 1] - 214) <= 6 && Math.abs(data[o + 2] - 234) <= 6) {
+            minX = Math.min(minX, i);
+            maxX = Math.max(maxX, i);
+            minY = Math.min(minY, j);
+            maxY = Math.max(maxY, j);
+          }
+        }
+      }
+      if (minX === Infinity) return null;
+      return { x: r.left + (x0 + (minX + maxX + 1) / 2) / k, y: r.top + (y0 + (minY + maxY + 1) / 2) / k };
+    }
+    return null;
+  }, p);
+}
+
+/**
+ * CoC build UI (director 2026-12-13) wall line handles (UX-07 / UX-15), on its own page at the tactical zoom: a wall
+ * tap shows [줄 선택] [제거]; dragging the right handle lays a straight run (the [확정] badge grows by the run); the
+ * down handle of the new end turns it (ㄱ); [줄 선택] then [제거] drops the down stroke (the line through the handle
+ * end) from the selection.
+ */
+async function lineHandleChecks(browser, vp) {
+  const { context, page } = await newPage(browser, vp);
+  const out = {};
+  await page.locator(SEL.pause).click();
+  await page.locator(SEL.lens).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.presets).first().click(); // tactical zoom: tile = VIEW_CONFIG.zoomPresets.tactical px
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await page.locator(SEL.build).click(); // first build tool = wall
+  await page.waitForTimeout(200);
+  const tile = 32;
+  const push = tile / 2 + 6 + 10; // half tile + buildHandles.gapPx + arrowPx / 2
+  const box = await canvasBox(page);
+  // A clear stretch at both viewports (seed 1): 5 tiles right and 3 down stay free of rocks / trees (red tiles would
+  // not count in the [확정] badge).
+  const p = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.3 };
+  const badge = async () => {
+    const confirm = page.locator(SEL.confirm);
+    return (await confirm.count()) === 0 ? 0 : Number((await confirm.innerText()).replace(/\D/g, '') || '0');
+  };
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(200);
+  out.tap = { badge: await badge(), lineSelect: await count(page, SEL.lineSelect), lineRemove: await count(page, SEL.lineRemove) };
+  const c = (await tileCentreNear(page, p)) ?? p;
+  out.tap.centre = [Math.round(c.x), Math.round(c.y)];
+  out.tap.pass = out.tap.badge === 1 && out.tap.lineSelect === 1 && out.tap.lineRemove === 1;
+  await mouseDrag(page, { x: c.x + push, y: c.y }, { x: c.x + 4 * tile, y: c.y + 10 });
+  await page.waitForTimeout(200);
+  out.extend = { badge: await badge() };
+  out.extend.pass = out.extend.badge === 5;
+  await mouseDrag(page, { x: c.x + 4 * tile, y: c.y + push }, { x: c.x + 4 * tile - 10, y: c.y + 3 * tile });
+  await page.waitForTimeout(200);
+  out.turn = { badge: await badge() };
+  out.turn.pass = out.turn.badge === 8;
+  // [줄 선택] picks the straight line through the last tapped / handle end tile (the bottom of the down stroke):
+  // the corner + 3 tiles. [제거] drops them from the selection: 8 - 4 = 4 left (the first 4 tiles of the top row).
+  await page.locator(SEL.lineSelect).click();
+  await page.waitForTimeout(150);
+  await page.locator(SEL.lineRemove).click();
+  await page.waitForTimeout(200);
+  out.remove = { badge: await badge() };
+  out.remove.pass = out.remove.badge === 4;
+  await context.close();
+  out.pass = [out.tap, out.extend, out.turn, out.remove].every((c) => c.pass);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -2566,12 +2745,17 @@ const productionFlows = [];
 const alertFlows = [];
 const setupFlows = [];
 const raidFlows = [];
+const lineFlows = [];
+const aimLabelFlows = [];
 let failed = !renderer.pass;
+// Progress goes to stderr so stdout stays one JSON document.
+const progress = (msg) => process.stderr.write(`[audit] ${msg}\n`);
 /** `AUDIT_ONLY=combat` runs the combat profile (+ the renderer check) only — a quick loop while tuning the combat HUD. */
 const ONLY_COMBAT = process.env.AUDIT_ONLY === 'combat';
 for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
+      progress(`${vp.width}x${vp.height} ${insets === null ? 'plain' : 'notch'} x${scale}: states`);
       const { states, objectSheet, zones, production } = await measureStates(browser, vp, insets, scale);
       if (scale === 1) objectSheets.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...objectSheet });
       if (scale === 1) {
@@ -2596,6 +2780,7 @@ for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
       }
     }
   }
+  progress(`${vp.width}x${vp.height}: flows`);
   const checks = await interactionChecks(browser, vp);
   if (!checks.pass) failed = true;
   interactions.push(checks);
@@ -2608,10 +2793,19 @@ for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
   const setup = await setupChecks(browser, vp);
   if (!setup.pass) failed = true;
   setupFlows.push({ viewport: `${vp.width}x${vp.height}`, ...setup });
+  progress(`${vp.width}x${vp.height}: aim label`);
+  const aimLabel = await aimLabelChecks(browser, vp);
+  if (!aimLabel.pass) failed = true;
+  aimLabelFlows.push({ viewport: `${vp.width}x${vp.height}`, ...aimLabel });
+  progress(`${vp.width}x${vp.height}: line handles`);
+  const line = await lineHandleChecks(browser, vp);
+  if (!line.pass) failed = true;
+  lineFlows.push({ viewport: `${vp.width}x${vp.height}`, ...line });
 }
 // UX-12 v4 / UX-16 v4 combat profile: 932x430 (base device) + the two small phones, plain and notch.
 const combatFlows = [];
 for (const vp of COMBAT_VIEWPORTS) {
+  progress(`combat ${vp.width}x${vp.height}`);
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
       for (const s of await combatStates(browser, vp, insets, scale)) {
@@ -2625,9 +2819,11 @@ for (const vp of COMBAT_VIEWPORTS) {
   if (!combat.pass) failed = true;
   combatFlows.push({ viewport: `${vp.width}x${vp.height}`, ...combat });
 }
+progress('rotate');
 const rotate = await rotateChecks(browser);
 if (!rotate.pass) failed = true;
 await browser.close();
+progress(`done: ${failed ? 'FAIL' : 'PASS'}`);
 console.log(
   JSON.stringify(
     {
@@ -2654,6 +2850,8 @@ console.log(
         fieldMinPct932: COMBAT_FIELD_MIN * 100,
       },
       combatFlows,
+      lineFlows,
+      aimLabelFlows,
       interactions,
       rotate,
     },

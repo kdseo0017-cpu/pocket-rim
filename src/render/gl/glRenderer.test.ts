@@ -103,7 +103,7 @@ function frameOf(world: WorldState, over: Partial<RenderFrame> = {}): RenderFram
     projection: projectionAt(PX),
     viewport: fullViewport(world),
     dpr: 1,
-    overlay: { preview: [], selectedColonistId: null, lens: null, embedSides: null },
+    overlay: { preview: [], selectedColonistId: null, lens: null, placement: null, lineHandle: null, lineHighlight: [] },
     timeMs: 5000,
     ...over,
   };

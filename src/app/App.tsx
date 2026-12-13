@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { HOST_CONFIG } from '../data/hostConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
+import { createTopDownProjection, screenToTilePos } from '../render';
 import { confirmStartDraft } from '../sim/world';
 import { KO } from '../ui/i18n/ko';
 import { causeChipTap } from '../ui/alerts';
@@ -16,7 +17,10 @@ import {
   CombatTopBar,
   WorkOrderHint,
 } from '../ui/hud/CombatScreen';
-import { spellCardForPulse } from '../ui/combatScreen';
+import { spellCardForPulse, withCardRangeCircle } from '../ui/combatScreen';
+import { supportAimLabel } from '../ui/aimLabel';
+import { SupportAimLabel } from '../ui/hud/SupportAimLabel';
+import { ContextBar, PlacementHint } from '../ui/hud/ContextBar';
 import { DeathBanner } from '../ui/hud/DeathBanner';
 import { ModeButtons } from '../ui/hud/ModeButtons';
 import { ResourceBar } from '../ui/hud/ResourceBar';
@@ -30,7 +34,7 @@ import { Hub } from '../ui/hub/Hub';
 import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
 import { SettingsPanel } from '../ui/hub/SettingsPanel';
-import { FacilitySheet } from '../ui/sheets/FacilitySheet';
+import { BuildCardRow } from '../ui/sheets/BuildCardRow';
 import { MusterSheet } from '../ui/sheets/MusterSheet';
 import { SupportPopup } from '../ui/sheets/SupportPopup';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
@@ -39,6 +43,7 @@ import type { CauseChipModel } from '../ui/types/alerts';
 import type { MusterMode } from '../ui/types/combat';
 import { GameCanvas } from './GameCanvas';
 import { combatSecondaryTap, useCombatHud } from './hooks/useCombatHud';
+import { useBuildingCardArt } from './hooks/useBuildingCardArt';
 import { useGameSession } from './hooks/useGameSession';
 import { useSaveSlots } from './hooks/useSaveSlots';
 import { useSelection } from './hooks/useSelection';
@@ -56,6 +61,19 @@ export function App(): React.JSX.Element {
     closeHub: session.closeHub,
     setupOpen: session.setupModel !== null,
     apiRef: session.apiRef,
+    spawnTile: () => {
+      // CoC build UI: a catalog card puts the ghost at the centre of the map area above the bottom card row.
+      const camera = session.cameraRef.current;
+      if (camera === null) return null;
+      const viewport = session.viewportRef.current;
+      const projection = createTopDownProjection(camera, viewport);
+      const reserved = Math.min(VIEW_CONFIG.placementSpawn.reservedBottomPx, viewport.height / 2);
+      const map = session.world.map;
+      return screenToTilePos(projection, viewport.width / 2, (viewport.height - reserved) / 2, {
+        width: map.width,
+        height: map.height,
+      });
+    },
   });
   const combat = useCombatHud({
     runtime: session.runtime,
@@ -66,6 +84,8 @@ export function App(): React.JSX.Element {
       if (session.jumpCameraTo(at)) sel.setFollowId(null);
     },
   });
+  const aimLabelRef = useRef<HTMLElement | null>(null);
+  const cardArt = useBuildingCardArt();
   const resetAlerts = (): void => {
     session.resetAlerts();
     combat.reset();
@@ -83,6 +103,7 @@ export function App(): React.JSX.Element {
 
   // UX-14: combat hides [건설][명령] and ends a build / command mode (its pending selection is not kept — PR-W3-3A).
   const inCombat = combat.phase === 'combat';
+  const cardRowOpen = sel.mode === 'build' && sel.facilitySheetOpen;
   useEffect(() => {
     if (inCombat && sel.mode !== 'select') sel.handleMode(sel.mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,6 +119,16 @@ export function App(): React.JSX.Element {
   }, [combatScreen]);
   const aimingSpell = combat.aim === null ? null : spellCardForPulse(combat.aim.kind);
   const workIndex = combat.workActorId === null ? null : session.world.colonistIds.indexOf(combat.workActorId);
+  // UX-12 v4 card tap → that colonist's white weapon-range circle (PR #52 colonistRangeCircle), next to the circles the
+  // map / roster selection drew into the same overlay this render (useSelection writes it on every render too).
+  const overlay = sel.overlayRef.current;
+  const rangeCircles = withCardRangeCircle(
+    overlay.rangeCircles ?? [],
+    session.world,
+    combatScreen && !combatBuild ? combat.selectedId : null,
+    SIM_CONFIG,
+  );
+  if (rangeCircles !== overlay.rangeCircles) sel.overlayRef.current = { ...overlay, rangeCircles };
 
   const jumpTo = (at: { readonly x: number; readonly y: number }): void => {
     if (session.jumpCameraTo(at)) sel.setFollowId(null);
@@ -172,6 +203,9 @@ export function App(): React.JSX.Element {
         onHatchVisibility={session.setHatchVisible}
         juiceRef={combat.juiceRef}
         combatOverlayRef={combat.overlayRef}
+        aimLabelRef={aimLabelRef}
+        onHandleTap={sel.handleHandleTap}
+        onHandleDrag={sel.handleHandleDrag}
       />
       {session.setupModel === null ? (
         <>
@@ -306,21 +340,25 @@ export function App(): React.JSX.Element {
               <SupportAimHint kind={combat.aim?.kind ?? null} />
             </>
           )}
-          <ToolTray
-            mode={sel.mode}
-            tool={sel.tool}
-            onTool={sel.handleTool}
-            selectionCount={sel.selectionCount}
-            validCount={sel.validCount}
-            onConfirm={sel.handleTrayConfirm}
-            onClear={sel.handleTrayClear}
-            canUndo={session.canUndo}
-            onUndo={session.handleUndo}
-            facilitySelected={sel.facilitySelected}
-            onFacility={() => sel.setFacilitySheetOpen(true)}
-            onRotate={sel.handleFacilityRotate}
-            longPressMs={VIEW_CONFIG.longPressMs}
-          />
+          <div className={`bottom-dock${cardRowOpen ? ' over-cards' : ''}`}>
+            <ContextBar actions={sel.contextActions} onAction={sel.handleContext} longPressMs={VIEW_CONFIG.longPressMs} />
+            <ToolTray
+              mode={sel.mode}
+              tool={sel.tool}
+              onTool={sel.handleTool}
+              selectionCount={sel.selectionCount}
+              validCount={sel.validCount}
+              onConfirm={sel.handleTrayConfirm}
+              onClear={sel.handleTrayClear}
+              canUndo={session.canUndo}
+              onUndo={session.handleUndo}
+              facilitySelected={sel.facilitySelected}
+              contextShown={sel.contextActions.length > 0}
+              onFacility={() => sel.setFacilitySheetOpen((open) => !open)}
+              longPressMs={VIEW_CONFIG.longPressMs}
+            />
+          </div>
+          <PlacementHint reason={sel.placementReason} />
           <DeathBanner
             model={session.deathBannerModel}
             onJump={handleBannerJump}
@@ -337,6 +375,14 @@ export function App(): React.JSX.Element {
             open={combat.dismissConfirm}
             onConfirm={combat.handleDismissConfirm}
             onCancel={combat.handleDismissCancel}
+          />
+          <SupportAimLabel
+            label={supportAimLabel(
+              combat.aim,
+              combat.support,
+              combatScreen && aimingSpell !== null ? KO.combatScreen.spells[aimingSpell].label : undefined,
+            )}
+            labelRef={aimLabelRef}
           />
           {!combatScreen && combat.supportOpen && combat.support !== null && combat.tips !== null ? (
             <SupportPopup
@@ -358,11 +404,13 @@ export function App(): React.JSX.Element {
               longPressMs={VIEW_CONFIG.longPressMs}
             />
           ) : null}
-          {sel.mode === 'build' && sel.facilitySheetOpen ? (
-            <FacilitySheet
+          {cardRowOpen ? (
+            <BuildCardRow
               view={VIEW_CONFIG}
               world={session.world}
               config={SIM_CONFIG}
+              art={cardArt}
+              activeKind={sel.facilityKind}
               onPick={sel.handleFacilityPick}
               onClose={() => sel.setFacilitySheetOpen(false)}
               longPressMs={VIEW_CONFIG.longPressMs}

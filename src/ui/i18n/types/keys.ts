@@ -159,6 +159,8 @@ export type CombatTextKey =
   | 'insufficientEnergy'
   | 'ammoTitle'
   | 'aimHint'
+  /** CoC build UI (director 2026-12-13): label above the support-aim ring {pulse} {cost}. */
+  | 'aimLabel'
   | 'resultRepelled'
   | 'resultRetreated'
   | 'resultMoppedUp'
@@ -214,6 +216,7 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'insufficientEnergy',
   'ammoTitle',
   'aimHint',
+  'aimLabel',
   'resultRepelled',
   'resultRetreated',
   'resultMoppedUp',

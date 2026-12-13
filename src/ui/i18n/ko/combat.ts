@@ -37,6 +37,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       insufficientEnergy: '🔋 부족',
       ammoTitle: '공용 탄약',
       aimHint: '지도를 탭하면 그 자리에 {pulse} 발동',
+      aimLabel: '{pulse} · 🔋{cost}',
       resultRepelled: '습격 격퇴! 적 {killed}명 처치 · 아군 부상 {injured} · 소모 🔋 {spent}',
       resultRetreated: '적 퇴각! 적 {killed}명 처치 · 아군 부상 {injured} · 소모 🔋 {spent}',
       resultMoppedUp: '소탕 완료! 적 {killed}명 처치 · 아군 부상 {injured} · 소모 🔋 {spent}',

@@ -846,7 +846,7 @@ export interface VisualRegistry {
   readonly blueprint: (env: DrawEnv, x: number, y: number, kind: BlueprintKind, progress: number) => void;
   /** Layer 5 — harvest / demolish designation marker. */
   readonly designation: Readonly<Record<DesignationKind, TileDrawer>>;
-  /** Layer 5 — two-step build preview (green = valid, red = invalid). */
+  /** Layer 5 — two-step paint-tool preview (CoC build UI 2026-12-13: cyan = valid, red = invalid). */
   readonly preview: (env: DrawEnv, x: number, y: number, valid: boolean) => void;
   /** Layer 5 — selection ring around the selected colonist. */
   readonly selection: (env: DrawEnv, pos: Vec2) => void;
@@ -859,8 +859,48 @@ export interface VisualRegistry {
   readonly smoke: (env: DrawEnv, center: Vec2, radius: number, fade: number) => void;
   /** PR-W3-3A Layer 5 — an ORD-30 formation slot marker on tile (x, y); `occupied` = its colonist stands there. */
   readonly formationSlot: (env: DrawEnv, x: number, y: number, occupied: boolean) => void;
-  /** PR-W3-3A Layer 5 — the CMB-51 base-support aim circle (radius in tiles); `valid` false = cannot fire now. */
+  /**
+   * PR-W3-3A Layer 5 — the CMB-51 base-support aim circle (radius in tiles); `valid` false = cannot fire now.
+   * CoC build UI (director 2026-12-13): a hollow glowing ring (interior alpha <= 0.06, crisp 2~3 CSS px line + a wide
+   * faint outer glow, slow ~1.2 s breathing from env.timeMs, no dashes) with a small centre dot; red when not valid.
+   * The `이름 · 🔋비용` label above it is a DOM overlay (app layer, `placeAimLabel`), not canvas text (ARCH-15).
+   */
   readonly supportAim: (env: DrawEnv, center: Vec2, radius: number, kind: BaseSupportKind, valid: boolean) => void;
+  /**
+   * CoC build UI (director 2026-12-13) shared range circle (radius in tiles): faint white interior (alpha ~0.12) and a
+   * crisp white line, no glow (told apart from the cyan glowing support-aim ring). First user: the weapon range of the
+   * colonist selected in combat; buildings join through ViewConfig.rangeCircles.buildings.
+   */
+  readonly rangeCircle: (env: DrawEnv, center: Vec2, radius: number) => void;
+  /**
+   * CoC build UI (director 2026-12-13): one floor tile of a facility being placed — deep green (valid) / deep red
+   * (invalid), fill alpha ~0.5 + a crisp border.
+   */
+  /**
+   * One tile of the placement ghost floor (deep green / red); `edges` = the footprint's outer sides on this tile
+   * (N=1 E=2 S=4 W=8), where a rim band is drawn just outside the footprint.
+   */
+  readonly placementTile: (env: DrawEnv, x: number, y: number, valid: boolean, edges: number) => void;
+  /**
+   * CoC build UI (director 2026-12-13): the translucent (~60%) art of the facility being placed over its rotated
+   * footprint (top-left x, y; size w x h). Always the 2D facility art, so it also shows in front of the WebGL world.
+   */
+  readonly placementGhost: (
+    env: DrawEnv,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    kind: BuildingKindId,
+    rotation: Rotation,
+  ) => void;
+  /**
+   * CoC build UI (director 2026-12-13): a screen-fixed arrow handle centred at (sx, sy) pointing `dir`, `sizePx` long.
+   * tone 'move' = green 4-way move arrows of a placement ghost; 'extend' = cyan wall / wire line handles.
+   */
+  readonly handleArrow: (env: DrawEnv, sx: number, sy: number, dir: Dir4, sizePx: number, tone: HandleTone) => void;
+  /** CoC build UI (director 2026-12-13): one tile of the [줄 선택] picked line. */
+  readonly lineHighlight: (env: DrawEnv, x: number, y: number) => void;
   /**
    * PR-W3-3A combat juice (render-only, never a simulation input): drawn after the overlays of Layer 5, before the
    * lens. `t` = age / duration in [0, 1). Both registries share these drawers.
@@ -875,8 +915,9 @@ export interface VisualRegistry {
     readonly burst: (env: DrawEnv, at: Vec2, kind: 'breach' | 'kill' | 'commander', seed: number, t: number) => void;
   };
   /**
-   * Layer 5 — W2-1 lens overlays (UX-04) and facility placement sides (UX-07), drawn after `preview` / `selection` /
-   * `path`. The simplified (strategic) registry draws colour only: its `roomLabel` draws nothing.
+   * Layer 5 — W2-1 lens overlays (UX-04), drawn after `preview` / `selection` / `path`. The simplified (strategic)
+   * registry draws colour only: its `roomLabel` draws nothing. (The wall-embedded front / back arrows were removed by
+   * the director's "direction by shape" rule, 2026-12-13: the cooler / vent art shows its sides itself.)
    */
   readonly lens: {
     /** Power lens: one visible conducting tile of a net with `status`. */
@@ -904,8 +945,6 @@ export interface VisualRegistry {
       crop: GrowingCropId | null,
       edges: ZoneEdgeMask,
     ) => void;
-    /** Wall-embedded placement side marker: front = blue arrow, back = red arrow. */
-    readonly embedSide: (env: DrawEnv, x: number, y: number, side: 'front' | 'back') => void;
   };
 }
 
@@ -991,12 +1030,66 @@ export interface OverlayState {
   readonly selectedColonistId: ColonistId | null;
   /** Active lens (UX-04), null = none. */
   readonly lens: LensOverlay | null;
-  /** Wall-embedded facility placement (UX-07): front side (blue arrow) / back side (red arrow); null = none. */
-  readonly embedSides: { readonly front: TilePos | null; readonly back: TilePos | null } | null;
+  /** CoC build UI (director 2026-12-13): the facility being placed (ghost + floor + 4-way move arrows); null = none. */
+  readonly placement: PlacementMark | null;
+  /** CoC build UI: tile carrying the wall / wire line arrow handles (end of the last segment); null = none. */
+  readonly lineHandle: TilePos | null;
+  /** CoC build UI: the [줄 선택] picked line (highlighted tiles); empty = none. */
+  readonly lineHighlight: readonly TilePos[];
+  /** CoC build UI: shared white range circles (building range table, combat weapon range); absent or empty = none. */
+  readonly rangeCircles?: readonly RangeCircleMark[];
   /** PR-W3-3A ORD-30 formation slot markers (muster / raid preset); absent or empty = none. */
   readonly formationSlots?: readonly FormationSlotMark[];
   /** PR-W3-3A CMB-51 base-support aim preview; absent or null = none. */
   readonly supportAim?: SupportAimMark | null;
+}
+
+/** CoC build UI (director 2026-12-13): screen direction of an arrow handle (the grid is screen-aligned). */
+export type Dir4 = 'up' | 'right' | 'down' | 'left';
+export const DIR4: readonly Dir4[] = ['up', 'right', 'down', 'left'];
+
+/** Arrow handle colour family: 'move' = placement move arrows (green), 'extend' = wall / wire line handles (cyan). */
+export type HandleTone = 'move' | 'extend';
+
+/** CoC build UI: the facility being placed (rotated footprint, top-left anchor). */
+export interface PlacementMark {
+  readonly kind: BuildingKindId;
+  readonly x: number;
+  readonly y: number;
+  /** Rotated footprint size in tiles. */
+  readonly w: number;
+  readonly h: number;
+  readonly rotation: Rotation;
+  /** placeBuildingBlueprint dry run accepted the spot. */
+  readonly valid: boolean;
+}
+
+/** CoC build UI shared range circle: around a fixed point, or around a colonist's interpolated position. */
+export type RangeCircleMark =
+  | { readonly at: 'point'; readonly center: Vec2; readonly radius: number }
+  | { readonly at: 'colonist'; readonly id: ColonistId; readonly radius: number };
+
+/** CoC build UI: what a press landed on (app input routes a drag / tap there instead of panning / painting). */
+export type HandleHit =
+  | { readonly kind: 'placementBody' }
+  | { readonly kind: 'placementArrow'; readonly dir: Dir4 }
+  | { readonly kind: 'lineArrow'; readonly dir: Dir4 };
+
+/** CoC build UI: screen size of the arrow handles (ViewConfig.buildHandles). */
+export interface HandleSpec {
+  /** Drawn arrow length (CSS px, zoom independent). */
+  readonly arrowPx: number;
+  /** Square hit box side (CSS px, >= the 44 px touch target). */
+  readonly hitPx: number;
+  /** Gap between the footprint edge and the arrow's near end (CSS px). */
+  readonly gapPx: number;
+}
+
+/** One arrow handle on screen. */
+export interface ScreenArrow {
+  readonly dir: Dir4;
+  readonly sx: number;
+  readonly sy: number;
 }
 
 /** PR-W3-3A one formation slot marker. */

@@ -10,6 +10,7 @@ import { writePowerSlots } from '../sim/power';
 import { createRaidPresetWorld, createWorld, readAmmoStock, stepWorld } from '../sim/world';
 import type { ColonistId, SimCommand, SimEvent, WorldState } from '../sim/world/types';
 import { heroCommand, supportPopupModel } from './combatHud';
+import { colonistRangeCircle } from './rangeCircle';
 import {
   ammoButtonModels,
   assaultTimer,
@@ -34,6 +35,7 @@ import {
   SPELL_CARD_PULSES,
   spellCardForPulse,
   spellCardModels,
+  withCardRangeCircle,
   workOrderTarget,
 } from './combatScreen';
 import { KO } from './i18n/ko';
@@ -249,6 +251,32 @@ describe('C. colonist cards — order, HP band, crisis, waiting', () => {
     expect(hiddenCrisisSides(cards, 134, 230)).toEqual({ left: true, right: false });
     expect(hiddenCrisisSides(cards, 0, 364)).toEqual({ left: false, right: false });
     expect(hiddenCrisisSides([{ left: 300, width: 88, crisis: false }], 0, 100)).toEqual({ left: false, right: false });
+  });
+});
+
+describe('E. card tap → weapon range circle (PR #52 colonistRangeCircle)', () => {
+  it('the combat screen adds the picked colonist\'s circle: radius = its weapon rangeTiles, at the colonist', () => {
+    const id = first(MUSTERED);
+    const weapon = MUSTERED.combat.colonistById[id]?.weapon;
+    if (weapon === undefined) throw new Error('no combat state');
+    const circles = withCardRangeCircle([], MUSTERED, id, cfg);
+    expect(circles).toEqual([{ at: 'colonist', id, radius: cfg.combat.weapons[weapon].rangeTiles }]);
+    expect(circles[0]).toEqual(colonistRangeCircle(MUSTERED, id, cfg));
+  });
+
+  it('keeps the map selection circles, never draws the same colonist twice, and adds nothing when not applicable', () => {
+    const id = first(MUSTERED);
+    const point = { at: 'point', center: { x: 1, y: 1 }, radius: 2 } as const;
+    expect(withCardRangeCircle([point], MUSTERED, id, cfg)).toHaveLength(2);
+    const mapPick = colonistRangeCircle(MUSTERED, id, cfg);
+    if (mapPick === null) throw new Error('no circle');
+    const already = [mapPick];
+    expect(withCardRangeCircle(already, MUSTERED, id, cfg)).toBe(already);
+    const none = [point];
+    // No card pick (the domestic HUD or the combat [건설] screen passes null).
+    expect(withCardRangeCircle(none, MUSTERED, null, cfg)).toBe(none);
+    // Peace (no raid): colonistRangeCircle gives null, so nothing is added.
+    expect(withCardRangeCircle(none, PEACE, first(PEACE), cfg)).toBe(none);
   });
 });
 

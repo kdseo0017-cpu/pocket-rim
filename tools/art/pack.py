@@ -20,6 +20,9 @@ Layout rules (PR #41 review):
 - Unit individuals (W0): each one's `anim` comes from ANIM_BY_INDIVIDUAL below, else the bake meta (an optional 'anim'
   on its unit sprites), else 'frames' — so one individual flips to 'procedural' (a B-plan cut-out animated in code)
   without a re-bake.
+- W2 (가속 W2 시험, 디렉터 2026-12-13): the sprites of build/<angle> (bake.py: environment + raiders) are merged with
+  the EXTRA_SOURCES bakes (otter_w2.py: the path-B otter, one individual per scarf colour). Unit sprites of an
+  individual the ROSTER does not name are left out (the old otterA~D / casual bakes never reach the atlas).
 """
 
 from __future__ import annotations
@@ -64,13 +67,18 @@ GROUP_OF = {'kit': 'env', 'building': 'env', 'prop': 'env', 'unit': 'unit'}
 #: Game entity -> studio individual (written into the manifest so a re-packed unit set can re-map without code):
 #: colonists cycle through `colonists` by roster index; an unarmed colonist uses `casual[individual]` when present;
 #: raiders map by EnemyKindId, CMB-33 commander-flagged support raiders use `commander`.
+#: W2: colonists = the path-B otter by scarf colour (config.OTTER_W2, colonist i -> entry i mod 8); no casual individual
+#: (the path-B idle / walk / run frames carry no rifle, so off duty shows the same otter without a gun).
 ROSTER = {
-    'colonists': ['otterA', 'otterB', 'otterC', 'otterD'],
-    'casual': {'otterA': 'otterAcasual', 'otterB': 'otterBcasual'},
+    'colonists': [ind for ind, _label, _rgb in config.OTTER_W2['scarves']],
+    'casual': {},
     'enemies': {'raiderShooter': 'weaselShooter', 'raiderAssault': 'hyenaAssault', 'raiderSupport': 'raccoonSupport',
                 'raiderCommander': 'raccoonCommander', 'vagrantRaider': 'weaselShooter'},
     'commander': 'raccoonCommander',
 }
+
+#: Extra sprite bakes merged with build/<angle> (each: <root>/sprites.json + <root>/sprites/<id>.*.png).
+EXTRA_SOURCES = (os.path.join(BUILD, 'otter-w2'),)
 
 #: Manifest `individuals[*].anim` values (src/render/gl/atlasTypes.ts AtlasIndividual.anim): 'frames' = baked walk /
 #: aim frames, 'procedural' = one cut-out pose animated in code (hop / sway / recoil).
@@ -110,6 +118,36 @@ def individual_anims(meta: dict, table: dict[str, str] | None = None) -> dict[st
 def individuals_lines(anims: dict[str, str]) -> list[str]:
     """The manifest's `individuals` block (individuals sorted)."""
     return ['  individuals: {', *(f"    {ind}: {{ anim: '{anims[ind]}' }}," for ind in sorted(anims)), '  },']
+
+
+def roster_individuals(roster: dict) -> set[str]:
+    """Every individual the roster names (colonists, their casual looks, raiders by kind, the commander)."""
+    return {*roster['colonists'], *roster['casual'].values(), *roster['enemies'].values(), roster['commander']}
+
+
+def merge_sources(sources: list[tuple[str, dict]]) -> tuple[dict, dict[str, str]]:
+    """[(root, meta)] -> (one meta, {sprite id: its root}). ValueError: one id in two sources."""
+    meta: dict = {}
+    root_of: dict[str, str] = {}
+    for root, m in sources:
+        for sid, entry in m.items():
+            if sid in meta:
+                raise ValueError(f'{sid}: in both {root_of[sid]} and {root}')
+            meta[sid] = entry
+            root_of[sid] = root
+    return meta, root_of
+
+
+def roster_only(meta: dict, roster: dict) -> dict:
+    """The meta without the unit sprites of individuals the roster does not name. ValueError: a roster individual
+    without an idle0 sprite in both facings (the runtime's last fallback)."""
+    keep = roster_individuals(roster)
+    out = {sid: m for sid, m in meta.items() if m['category'] != 'unit' or m['individual'] in keep}
+    for ind in sorted(keep):
+        for facing in ('l', 'r'):
+            if f'unit/{ind}/idle0_{facing}' not in out:
+                raise ValueError(f'roster individual {ind!r} has no unit/{ind}/idle0_{facing}')
+    return out
 
 
 def _align(v: int) -> int:
@@ -190,10 +228,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--angle', type=int, default=config.ANGLES[0])
     args = ap.parse_args()
-    root = os.path.join(BUILD, str(args.angle))
-    with open(os.path.join(root, 'sprites.json')) as f:
-        meta: dict = json.load(f)
-    spr = os.path.join(root, 'sprites')
+    sources = []
+    for root in (os.path.join(BUILD, str(args.angle)), *EXTRA_SOURCES):
+        with open(os.path.join(root, 'sprites.json')) as f:
+            sources.append((root, json.load(f)))
+    meta, root_of = merge_sources(sources)
+    meta = roster_only(meta, ROSTER)
+
+    def spr(sid: str, layer: str) -> str:
+        return os.path.join(root_of[sid], 'sprites', f'{sid}.{layer}.png')
 
     os.makedirs(OUT_ASSETS, exist_ok=True)
     for name in os.listdir(OUT_ASSETS):
@@ -208,10 +251,10 @@ def main() -> int:
     for group in ('env', 'unit'):
         ids = sorted(sid for sid, m in meta.items() if GROUP_OF[m['category']] == group)
         layers = {
-            'color': ({sid: Image.open(os.path.join(spr, f'{sid}.color.png')).convert('RGBA') for sid in ids}, 4, 1),
-            'shadow': ({sid: downscale(Image.open(os.path.join(spr, f'{sid}.shadow.png')).convert('RGB'), SHADOW_DOWN)
-                        for sid in ids}, 3, SHADOW_DOWN),
-            'fx': ({sid: downscale(Image.open(os.path.join(spr, f'{sid}.fx.png')).convert('RGB'), FX_DOWN)
+            'color': ({sid: Image.open(spr(sid, 'color')).convert('RGBA') for sid in ids}, 4, 1),
+            'shadow': ({sid: downscale(Image.open(spr(sid, 'shadow')).convert('RGB'), SHADOW_DOWN) for sid in ids},
+                       3, SHADOW_DOWN),
+            'fx': ({sid: downscale(Image.open(spr(sid, 'fx')).convert('RGB'), FX_DOWN)
                     for sid in ids if meta[sid].get('fx')}, 3, FX_DOWN),
         }
         for layer, (items, channels, down) in layers.items():

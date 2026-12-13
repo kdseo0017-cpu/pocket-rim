@@ -176,7 +176,23 @@ export interface GlRendererConfig {
   readonly kitFamily: Readonly<Partial<Record<StructureKind, string>>>;
   /** Unit sprites (60 deg atlas or B-plan cut-outs). */
   readonly units: {
+    /** Fixed walk picture time of units without gait pacing (the raiders' bpy art). */
     readonly walkFrameMs: number;
+    /**
+     * W2 (가속 W2 시험, director 2026-12-13, plan A "발 미끄러짐을 조금 허용, 속도 ÷ 보폭"): picture time of a moving
+     * colonist's gait cycle = slip x strideTiles[picture set] / (pictures per cycle x the gait's speed), clamped to
+     * [minFrameMs, maxFrameMs]. Speed = getGaitTilesPerTick(getGaitMode(...)) x ticks per second (stroll / walk use the
+     * walk pictures, run the run pictures). The clock is the interpolated game time, so 2x / 3x speed also speeds up
+     * the legs and a paused game holds them.
+     */
+    readonly gaitPacing: {
+      /** One 4-picture cycle's stride along the screen x of the side view (tiles; tools/art otter_w2 report). */
+      readonly strideTiles: { readonly walk: number; readonly run: number };
+      /** Allowed foot slip (1 = no slip, which would need 6~11 ms pictures: faster than a 60 Hz screen). */
+      readonly slip: number;
+      readonly minFrameMs: number;
+      readonly maxFrameMs: number;
+    };
     /** Recoil (aim frame 1 + push back) window after a shot leaves this unit. */
     readonly recoilMs: number;
     readonly recoilTiles: number;
@@ -294,6 +310,15 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
   kitFamily: { wall: 'wall', door: 'wall', sandbag: 'defence', barricade: 'defence', firingPlatform: 'platform' },
   units: {
     walkFrameMs: 110,
+    // W2 plan A: strides measured by tools/art/otter_w2.py (= PR #48 C table: walk B 0.059, run A' 0.148 screen-x per
+    // cycle). [T] slip 10 -> walk 2.5 t/s 59 ms · stroll 2.0 t/s 74 ms · run 3.25 t/s 114 ms per picture (director
+    // tunes on the phone); min 33 ms = two 60 Hz frames (no strobing), max 250 ms (very slow walkers still step).
+    gaitPacing: {
+      strideTiles: { walk: 0.0594, run: 0.1477 },
+      slip: 10,
+      minFrameMs: 33,
+      maxFrameMs: 250,
+    },
     recoilMs: 90,
     recoilTiles: 0.05,
     shooterMatchTiles: 0.6,

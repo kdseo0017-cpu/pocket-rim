@@ -4,6 +4,7 @@
 
 > - 1일차(PR #41)에서 60°·45°를 비교했고, 디렉터가 **60°로 확정**했습니다(2026-12-11 독립 검수 코멘트). 2일차부터 60° 단일 파이프라인입니다.
 > - 캐릭터는 B안(Gemini 캐릭터 시트 컷아웃)으로 교체될 예정입니다. 그래서 유닛은 아틀라스에서 **별도 페이지 그룹**으로 분리해 두었습니다(아래 "런타임 아틀라스").
+> - **2026-12-13 디렉터: 길 B 채택.** 정착민 그림은 `otter_w2.py`(아래 "W2 정착민")가 굽는 새 수달 8벌(스카프 색만 다름)입니다. 옛 bpy 수달 otterA~D·평상복은 아틀라스에서 빠졌고, 적 4종은 옛 bpy 그림 그대로입니다.
 
 ## 결과물
 
@@ -73,6 +74,21 @@ tools/art/.venv/bin/python tools/art/ingest.py --selftest
 
 - `setup.sh`는 `ART_VENV`(기본 `$HOME/.art-venv`)가 이미 bpy를 import하면 재설치 없이 링크만 합니다.
 - `requirements.txt`가 바뀌었을 때만 pip을 다시 돌립니다(해시 스탬프).
+
+## W2 정착민 (`otter_w2.py`, 길 B)
+
+```bash
+tools/art/.venv/bin/python tools/art/otter_w2.py               # 8색 × 22장 → build/otter-w2/ (4코어 약 25분)
+tools/art/.venv/bin/python tools/art/otter_w2.py --review-only # 검수 시트만 다시
+tools/art/.venv/bin/python tools/art/pack.py                   # build/60 + build/otter-w2 를 합쳐 묶음
+```
+
+- `character_b3.py`(PR #48)의 리그·소총·걸음 메시·조준 자세를 그대로 쓰고, 자세마다 한 번 고정한 뒤 **스카프 색만 바꿔** 8번 촬영합니다(색 바꾸기 #46: 밝기 유지, 헬멧 = 진영색 그대로).
+- 1벌 22장 = idle0 + walk0~3 + run0~3 + aim0~1 × r/l. 소총은 aim 그림에만 있습니다. 그래서 평상복 전용 개체(`casual`)는 두지 않습니다.
+- 색 목록과 순서 = `studio/config.py`의 `OTTER_W2['scarves']` = `pack.py` `ROSTER['colonists']`(정착민 i번 = i번 색, 8명 넘으면 다시 처음부터).
+- `report.json`에 측정 보폭(4장 한 주기, 화면 x 타일)이 남습니다. 이 값이 `src/data/glRendererConfig.ts` `units.gaitPacing.strideTiles`입니다.
+- 검수 시트: `review/otter-w2/scarf_colors.webp`(색마다 idle0·run1·aim0 + 기본 확대 8마리 나란히).
+- `pack.py`는 로스터에 없는 유닛을 버립니다(`build/60`에 남은 옛 otterA~D 원본이 섞이지 않음). 같은 id가 두 원본에 있으면 `ValueError`입니다.
 
 ## 외부 `.glb` 투입 (`ingest.py`)
 

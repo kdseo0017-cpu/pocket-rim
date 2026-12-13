@@ -387,3 +387,23 @@ AIM_PREVIEW = {
     'tickMs': 20,            # GIF 한 장 시간(ms): 밀림이 줄어드는 모습을 20ms마다
     'recoverMs': 60,         # 참고용 3번째 장면(회복 자세)을 반동 뒤에 보여 주는 시간(게임 미반영)
 }
+
+
+# --- W2 시험 (가속, 디렉터 2026-12-13): 길 B 수달을 게임에 — 스카프 색 = 정착민 구분 (otter_w2.py) --------------------
+#: The W2 game set: the path-B otter (PR #48 game format: idle 1 · walk B 4 · run A' 4 · aim 2 × r/l) baked once per
+#: scarf colour. The roster lists them in this order (colonist i -> entry i mod n), so the first colonists get the
+#: most different colours. Only the scarf is recoloured (chb2.recolour_material, luminance kept); the helmet keeps
+#: its texture, so every colonist wears the same helmet (= one faction). Colours: the scarf region's new mean RGB.
+OTTER_W2 = {
+    'scarves': (
+        ('otterRed', '빨강', (0.84, 0.16, 0.14)),      # 1번 정착민: 빨강
+        ('otterBlue', '파랑', (0.16, 0.38, 0.92)),     # 2번: 파랑
+        ('otterYellow', '노랑', (0.98, 0.80, 0.12)),   # 3번: 노랑 (시작 3명 = 빨강·파랑·노랑, 가장 멀리 떨어진 세 색)
+        ('otterWhite', '흰색', (0.94, 0.94, 0.90)),    # 4번: 흰색
+        ('otterPurple', '보라', (0.58, 0.26, 0.82)),   # 5번: 보라
+        ('otterTeal', '청록', (0.08, 0.74, 0.74)),     # 6번: 청록
+        ('otterPink', '분홍', (0.98, 0.42, 0.72)),     # 7번: 분홍
+        ('otterLime', '연두', (0.48, 0.86, 0.16)),     # 8번: 연두 (헬멧 올리브보다 밝고 선명하게)
+    ),
+    'rifleFaces': 6000,      # 조준 그림의 소총 면 수 = 3차 실험 확정값(RIFLE['faces'])
+}

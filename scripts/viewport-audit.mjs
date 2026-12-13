@@ -1675,7 +1675,9 @@ async function fastUntil(page, done) {
     // A colonist death pauses at 1× (WLD-119); the audit resumes so the raid can play out.
     if (await pressed(page, SEL.pause)) await page.locator(SEL.pause).click();
     const speed = (await label(page, SEL.speed)) ?? '';
-    if (!speed.startsWith('현재 12×')) await page.locator(SEL.speed).click();
+    // Check again right before the click: a raid start between the check above and this click drops to 1× (UX-06),
+    // and a late click would undo that drop (seen once under load as `raidStartSpeed` = 3×).
+    if (!speed.startsWith('현재 12×') && !(await done())) await page.locator(SEL.speed).click();
     await page.waitForTimeout(150);
   }
   return done();
@@ -2687,9 +2689,15 @@ async function setupChecks(browser, vp) {
     paused: await pressed(page, SEL.pause),
     speed: await label(page, SEL.speed),
   };
+  // Same 1-minute slack as the ESC check above: at 1× a game minute is ~0.6 s, so a slow headless frame can read 06:01.
+  const confirmClock = clockMinutes(out.newGameConfirm.clock);
+  const day1Clock = clockMinutes(DAY1_CLOCK);
   out.newGameConfirm.pass =
     dayBefore.startsWith('Day 2') &&
-    out.newGameConfirm.clock === DAY1_CLOCK &&
+    confirmClock !== null &&
+    day1Clock !== null &&
+    confirmClock - day1Clock >= 0 &&
+    confirmClock - day1Clock <= 1 &&
     out.newGameConfirm.hub === 0 &&
     !out.newGameConfirm.paused &&
     (out.newGameConfirm.speed ?? '').startsWith('현재 1×');

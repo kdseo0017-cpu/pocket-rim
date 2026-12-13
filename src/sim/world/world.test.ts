@@ -25,6 +25,7 @@ import {
   removeColonist,
   serializeWorld,
   spawnColonist,
+  stepWorld,
   ticksPerGameDay,
 } from './index';
 import { HOURLY_BUCKET_IDS, SKILL_IDS, WORK_TYPE_IDS } from './types';
@@ -292,11 +293,25 @@ describe('WLD-30/46 derived speeds (ARCH-11)', () => {
   const full = { sight: 1, consciousness: 1, manipulation: 1, moving: 1 };
 
   it('WLD-30 move speed = base x (1 - pain) x moving x tile speed', () => {
-    expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, MOVEMENT_CONFIG)).toBe(MOVEMENT_CONFIG.baseTilesPerTick);
-    expect(getMoveSpeed({ accuracy: 0.1, moveSpeed: 0.1 }, { ...full, moving: 0.5 }, 1.1, MOVEMENT_CONFIG)).toBeCloseTo(
+    expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, 'walk', MOVEMENT_CONFIG)).toBe(MOVEMENT_CONFIG.baseTilesPerTick);
+    expect(getMoveSpeed({ accuracy: 0.1, moveSpeed: 0.1 }, { ...full, moving: 0.5 }, 1.1, 'walk', MOVEMENT_CONFIG)).toBeCloseTo(
       MOVEMENT_CONFIG.baseTilesPerTick * 0.9 * 0.5 * 1.1,
       12,
     );
+  });
+
+  it('WLD-30 (PR-GAIT) gait multiplier: base x gaitMultiplier[gait] x (1 - pain) x moving x tile speed, in that order', () => {
+    const g = MOVEMENT_CONFIG.gaitMultiplier;
+    const base = MOVEMENT_CONFIG.baseTilesPerTick;
+    for (const gait of ['stroll', 'walk', 'run'] as const) {
+      expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, gait, MOVEMENT_CONFIG)).toBe(base * g[gait]);
+      // principle ⑦: injuries slow the same gait (one product, no other rule)
+      expect(getMoveSpeed({ accuracy: 0.1, moveSpeed: 0.2 }, { ...full, moving: 0.5 }, 0.7, gait, MOVEMENT_CONFIG)).toBe(
+        base * g[gait] * (1 - 0.2) * 0.5 * 0.7,
+      );
+    }
+    const neutral = { ...MOVEMENT_CONFIG, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } };
+    expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, 'run', neutral)).toBe(base);
   });
 
   it('WLD-46 work speed = max(min, table[level] x manipulation x consciousness)', () => {
@@ -313,19 +328,26 @@ describe('WLD-30/46 derived speeds (ARCH-11)', () => {
 
 
 describe('WLD-30~33/52 movement', () => {
-  it('WLD-30/31 walks 6 tiles at 0.25 tiles/tick and arrives on tick 24', () => {
+  it('WLD-30/31 a move order runs 6 tiles at base x run tiles/tick and arrives on tick ceil(6 / v) (PR-GAIT)', () => {
+    // PR-GAIT (WLD-142): a move order is `urgent` → run. Before PR-GAIT: 0.25 tiles/tick, arrival on tick 24.
     const goal = at(6, 0);
     for (let dx = 1; dx <= 6; dx++) expect(getTileSpeed(W0.map, idxOf(at(dx, 0)), MOVEMENT_CONFIG)).toBe(1);
-    const r1 = step(W0, [{ type: 'moveColonist', colonistId: 'c1', ...goal }]);
-    expect(r1.world.jobById.c1).toEqual({ kind: 'move', reservedKey: null, goal: idxOf(goal) });
-    expect(r1.world.positionById.c1).toEqual({ x: HATCH.x + 0.75, y: HATCH.y + 0.5 });
-    const r23 = run(r1.world, 22).world;
-    expect(r23.positionById.c1).toEqual({ x: HATCH.x + 0.5 + 0.25 * 23, y: HATCH.y + 0.5 });
-    expect(r23.jobById.c1?.kind).toBe('move');
-    const r24 = step(r23).world;
-    expect(r24.positionById.c1).toEqual(centerOf(goal));
-    expect(r24.jobById.c1).toBeNull();
-    expect(r24.movementById.c1).toEqual({ path: [] });
+    // a rain-free config (no raid is due in the start world's first ticks), so v is the plain run speed every tick
+    const dry = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, outdoorMoveMultiplier: 1 } } };
+    const v = cfg.movement.baseTilesPerTick * cfg.movement.gaitMultiplier.run;
+    const arrival = Math.ceil(6 / v - 1e-9);
+    const go = (w: WorldState, cmds: readonly SimCommand[] = []): WorldState => stepWorld(w, cmds, dry).world;
+    let w = go(W0, [{ type: 'moveColonist', colonistId: 'c1', ...goal }]);
+    expect(w.jobById.c1).toEqual({ kind: 'move', reservedKey: null, goal: idxOf(goal) });
+    expect(must(w.positionById.c1).x).toBeCloseTo(HATCH.x + 0.5 + v, 12);
+    expect(must(w.positionById.c1).y).toBe(HATCH.y + 0.5);
+    for (let k = 2; k < arrival; k++) w = go(w);
+    expect(must(w.positionById.c1).x).toBeCloseTo(HATCH.x + 0.5 + v * (arrival - 1), 9);
+    expect(w.jobById.c1?.kind).toBe('move');
+    w = go(w);
+    expect(w.positionById.c1).toEqual(centerOf(goal));
+    expect(w.jobById.c1).toBeNull();
+    expect(w.movementById.c1).toEqual({ path: [] });
   });
 
   it('WLD-52 moveColonist rejections', () => {

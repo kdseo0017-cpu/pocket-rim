@@ -52,6 +52,7 @@ import { isDrafted } from './combatGating';
 import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import { getGaitTilesPerTick } from './speeds';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
 
 /** MAP-57 / CMB-43: the walkable combat-debris object a contact breach leaves behind (spec-named object id). */
@@ -228,8 +229,8 @@ export function runEnemyPhase(
           progress = 0;
           break;
         }
-        // WLD-30 movement rule: baseTilesPerTick × the tile speed of the tile being entered.
-        progress += config.movement.baseTilesPerTick * getTileSpeed(result.map, next, config.movement);
+        // WLD-30 / CMB-37 (PR-GAIT): base × run multiplier × the tile speed of the tile being entered.
+        progress += getGaitTilesPerTick('run', config.movement) * getTileSpeed(result.map, next, config.movement);
         if (progress < 1) break;
         progress -= 1;
         tile = next;

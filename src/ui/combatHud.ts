@@ -9,7 +9,7 @@ import type { AmmoKindId, BaseSupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId, TilePos } from '../sim/map/types';
 import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
-import { estimateMusterTicks, readAmmoStock } from '../sim/world';
+import { estimateMusterTicks, isRaidWarningIssued, readAmmoStock } from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, Vec2, WorldState } from '../sim/world/types';
 import type { FormationSlotMark } from '../render/types';
 import { MUSTER_MODES } from './types/combat';
@@ -44,18 +44,19 @@ export function raidWarnedAtTick(world: WorldState, raidId: number, detectorWarn
   return first;
 }
 
-/** STY-21 warning of `raidId` issued: its raidWarning event is in eventLog, or the detector tick (always issued) passed. */
-export function raidWarningIssued(world: WorldState, raidId: number): boolean {
-  const planned = world.storyteller.plannedRaid;
-  if (planned !== null && planned.raidId === raidId && world.tick >= planned.detectorWarningTick) return true;
-  return world.eventLog.some((e) => e.kind === 'raidWarning' && e.payload.raidId === raidId);
-}
+/**
+ * STY-21 warning of `raidId` issued: its raidWarning event is in eventLog, or the detector tick (always issued) passed.
+ * PR-GAIT 보강 1 (ARCH-01): the HUD keeps no judgement of its own — this is the sim helper `isRaidWarningIssued`
+ * (src/sim/world/gait.ts), the same one `getGaitMode` uses, so the warning banner and the gait can never disagree
+ * (원칙 ① 보이는 것 = 실제). Behaviour unchanged.
+ */
+export const raidWarningIssued: (world: WorldState, raidId: number) => boolean = isRaidWarningIssued;
 
 /** UX-14 combat state (see CombatPhase). */
 export function combatPhase(world: WorldState): CombatPhase {
   if (world.combat.raid !== null || world.combat.enemies.length > 0) return 'combat';
   const planned = world.storyteller.plannedRaid;
-  if (planned !== null && raidWarningIssued(world, planned.raidId)) return 'warning';
+  if (planned !== null && isRaidWarningIssued(world, planned.raidId)) return 'warning';
   return 'peace';
 }
 

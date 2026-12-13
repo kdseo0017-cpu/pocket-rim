@@ -268,3 +268,122 @@ COLOR_VARIANTS = {
 }
 #: Label smoothing passes (majority filter over neighbouring faces) and the part-distance report threshold.
 PART_SMOOTH_ITER = 2
+
+
+# --- 길 B 3차 실험 (실험 단계): run A' · shouldered aim + recoil · Tripo rifle (character_b3.py) -------------------
+# Angles about armature axes (studio/motion.py conventions: the otter faces -y, its LEFT is +x, +z up).
+# Lengths in TILES unless a value says otherwise (the rig is normalised to the otterA height, ≈ 1.06 tiles).
+
+#: Run (A' = 뛰기): the in-place Tripo swagger (body / hips / legs kept) with the arms rebuilt and the hurry pushed.
+RUN = {
+    'armOutDeg': 30.0,       # 위팔 벌림: 똑바로 내린 팔에서 바깥으로 벌린 각도(몸 가까이 — 배가 통통해 0이면 파고듦;
+                             # 24면 위에서 보는 카메라에 팔이 몸에 거의 가려져 줌 32에서 안 보임 -> 30)
+    'armForwardDeg': 6.0,    # 팔 흔들기의 가운데를 살짝 앞으로(뛸 때 팔이 몸 앞쪽에서 흔들리게)
+    'armSwingDeg': 46.0,     # 팔 앞뒤 흔들기: 다리와 반대로 위팔이 앞뒤로 흔들리는 최대 각도(급한 느낌, 줌 32에서 보이게;
+                             # 40은 위에서 내려다보면 앞뒤 흔들림이 짧아 보여 46으로 키움)
+    'elbowDeg': 72.0,        # 팔꿈치 기본 굽힘(0 = 쭉 폄, 70~90° 범위의 아래쪽 — 손 모으기가 몇 도 더 굽혀 보이게 함)
+    'elbowSwingDeg': 12.0,   # 팔이 앞으로 갈 때 더 굽히는 양(72 -> 84°): 앞으로 휘두르는 주먹이 올라가게
+    'handInDeg': 10.0,       # 아래팔을 몸 가운데 쪽으로 살짝 모으기(바깥으로 벌어지거나 비틀리지 않게)
+    'shoulderKeep': 0.10,    # 어깨(Shoulder) 뼈: Tripo 동작의 어깨 움직임 중 남기는 몫(0 = 고정, 거의 고정)
+    'shoulderDropDeg': 20.0,  # 어깨 뼈를 늘 같은 만큼 내려 두기(움직이지 않는 고정값): 팔을 내린 몫을 어깨가 나눠 져 겨드랑이 살이 덜 늘어남
+    'leanDeg': 18.0,         # 앞으로 숙임 추가: Tripo 으스대기는 가슴을 뒤로 젖힘 -> 앞으로 숙여 '급하게'
+    'leanShare': (0.30, 0.35, 0.35),  # 숙임을 가슴뼈 3마디(Spine, Spine1, Spine2)에 나눠 주는 비율
+    'headCounterFrac': 0.80,  # 머리 반대 기울임: 숙인 만큼의 80%를 머리는 들어 얼굴이 카메라에 보이게(헬멧이 눈을 덮지 않게)
+    'bobHeight': 0.05,       # 통통 튐(타일): 발 디딤 사이마다 몸이 땅에서 뜨는 높이(한 주기에 두 번) — 줌 32에서 약 1.5px
+    'tailWagDeg': 14.0,      # 꼬리 좌우 흔들기 최대 각도(몸이 기우는 반대쪽으로)
+    'tailBoneShare': (0.5, 0.8, 1.0),  # 꼬리 뼈 3개에 나눠 줄 휨 비율(뿌리 -> 끝으로 갈수록 크게)
+    'tailLagFrac': 0.08,     # 꼬리가 몸보다 늦게 따라오는 정도(주기의 8%)
+    'tailLiftDeg': 8.0,      # 꼬리를 뒤로 들어 두는 기본 각도(뛸 때 꼬리가 뒤로 뻗게)
+    'tailBounceDeg': 10.0,   # 몸 반동에 맞춘 꼬리 위아래: 몸이 뜰 때 처지고 내려앉을 때 튀어 오름
+}
+
+#: Shouldered aim (견착 조준 aim0) and the recoil frame (aim1). The left view MIRRORS the pose (the gun on the
+#: camera-side shoulder in both views); the model turns, the picture is never mirrored.
+AIM_B3 = {
+    'bodyYawDeg': 20.0,      # 조준 때 몸 방향: 카메라 정면(0°)에서 바라보는 쪽으로 돌린 각(얼굴·총이 다 보이게)
+    'gunYawDeg': 70.0,       # 총 방향: 몸 정면에서 받침손 쪽으로 튼 각(몸 20 + 총 70 = 화면 옆쪽 90°, 총이 가슴 앞을 가로지름)
+    'gunPitchDeg': 1.0,      # 총구 높이 각(조준 때 아주 살짝 위로)
+    'buttFromShoulder': (0.02, -0.03, 0.09),  # 개머리판 끝 = 총 쥔 쪽 어깨 관절에서 (몸 안쪽, 앞, 위)로 이만큼(타일)
+    'shoulderForwardDeg': 26.0,  # 어깨(Shoulder 뼈) 앞으로 내밀기: 총을 끌어안듯(짧은 팔이 총에 닿게)
+    'shoulderUpDeg': 0.0,    # 어깨 올리기(0 = 안 올림: 올리면 옆구리 살이 크게 늘어남)
+    'leanDeg': 5.0,          # 몸 앞으로 숙임(설계도 1번처럼 총 쪽으로 살짝 — 더 숙이면 위에서 보는 카메라에 헬멧이 눈을 덮음)
+    'leanShare': (0.30, 0.35, 0.35),  # 숙임을 가슴뼈 3마디(Spine, Spine1, Spine2)에 나눠 주는 비율
+    'headTurnDeg': 24.0,     # 머리를 총이 향한 쪽으로 돌리기(얼굴은 3/4로 보이게 남김)
+    'headTiltDeg': 12.0,     # 머리를 개머리판 쪽으로 기울이기(볼을 총에 대는 느낌)
+    'headNodDeg': -3.0,      # 머리 끄덕임(+ = 숙임): 살짝 들어 얼굴이 보이게(숙이면 헬멧 챙이 눈을 덮음)
+    'maxStretch': 1.32,      # 만화식 속임수: 조준할 때만 팔 뼈를 길이 방향으로 늘리는 최대 배율
+    'minBendDeg': 22.0,      # 팔을 늘릴 때도 팔꿈치를 이만큼은 굽혀 둠(쭉 편 막대 팔이 되지 않게)
+    'palmOffset': 0.018,     # 손목 -> 손바닥 가운데 거리(타일): 손바닥이 손잡이에 오도록 손목을 이만큼 앞에서 멈춤
+    'tailLiftDeg': 16.0,     # 꼬리를 뒤로 들어 균형 잡기
+    'tailYawDeg': 10.0,      # 꼬리를 총 반대쪽으로 살짝 돌리기(균형)
+    'recoil': {              # 반동 aim1(발사 직후 90ms): 설계도 2번(총구 약 11°)보다 크게, 게임 크기에서 보이게
+        'leanBackDeg': 12.0,     # 상체 뒤로 젖힘
+        'climbDeg': 18.0,        # 총구가 위로 튀는 각도
+        'climbPivot': 0.75,       # 총구가 튈 때 도는 중심: 개머리판(0) ~ 받침손(1) 사이(받침손이 총에서 떨어지지 않게)
+        'pushBack': 0.03,        # 총이 어깨 쪽으로 밀려 들어오는 거리(타일)
+        'headNodDeg': -10.0,     # 머리 까딱(뒤로 젖힘)
+        'helmetPitchDeg': -9.0,  # 헬멧이 뒤로 들썩이는 각도
+        'helmetLift': 0.012,     # 헬멧이 위로 들리는 높이(타일)
+        'earFlickDeg': 22.0,     # 귀가 뒤로 젖혀지는 각도
+        'tailTwitchDeg': 18.0,   # 꼬리 움찔(위로 튀는 각도)
+    },
+    'recoverFrac': 0.35,     # 참고용 3번째 장면(회복): 반동 자세를 이 비율만큼만 남긴 중간 자세
+}
+
+#: Weight tidy of the 3rd experiment's rig: Tripo's auto weights let the upper arm pull skin at the back of the waist
+#: (0.1 ~ 0.3 tiles from the arm); far from the bone the weight fades to the bone's parent (Arm -> Shoulder).
+WEIGHT_TIDY = {
+    'bones': ('Arm',),       # 정리할 뼈: 위팔(먼 살의 몫은 어깨 뼈로). 어깨 뼈까지 정리하면 윗몸 살 대부분이 바뀌어 제외
+    'keepDist': 0.07,        # 뼈에서 이 거리(타일)까지는 그대로(팔 두께 ≈ 0.05)
+    'fadeDist': 0.12,        # 이 거리(타일)부터는 그 뼈의 영향 0(허리 뒤쪽 살이 팔을 따라 찢어지지 않게)
+}
+
+#: Helmet / ear bones added under Head for the recoil bounce (weights from the part label map, studio/partmap.py).
+HEAD_BONES = {
+    'helmet': (1, 11, 4, 8, 15),  # 헬멧 뼈가 움직일 부품: 챙·돔 + 고글(렌즈·끈·연결부) — 턱끈·머리띠는 머리에 남김
+    'ears': (13, 14),        # 귀 뼈 2개(왼쪽·오른쪽은 위치로 정함)
+}
+
+#: The Tripo rifle (rifle_tripo_h35.glb, Tripo Pro, private) through the texture-keeping intake.
+RIFLE = {
+    'glb': 'rifle_tripo_h35.glb',  # 입력: Tripo H3.5로 만든 소총(Tripo Pro 구독 후 비공개 생성)
+    'sheetLengthRatio': 0.71,   # 설계도(aim_pose_sheet 1번)에서 잰 총 길이 ÷ 수달 키
+    'sheetHeightRatio': 0.325,  # 설계도 1번에서 잰 총 높이(조준경 위 ~ 탄창 아래) ÷ 수달 키
+    'faces': 6000,           # 면 수 줄이기 목표(게임 크기에서 형태가 무너지지 않는 선, rifle_check.webp에서 잼)
+    'faceCandidates': (99804, 24000, 12000, 6000, 3000, 1500),  # 비교한 면 수(원본 99,804면부터)
+    # 기준점(원본 glb 좌표, 길이 방향 = -y 총구 쪽, 위 = +z): 총구 · 개머리판 끝 · 손잡이 · 받침손 구간(앞 ~ 뒤)
+    'muzzle': (0.0, -0.50, 0.395),   # 총구 가운데
+    'butt': (0.0, 0.50, 0.262),      # 개머리판 끝(어깨에 닿는 면) 가운데
+    'grip': (0.0, 0.28, 0.15),       # 손잡이(총 쥔 손) 가운데
+    'foreFrom': (0.0, -0.30, 0.285), # 받침손이 잡을 수 있는 구간 앞끝(총열 덮개 아래)
+    'foreTo': (0.0, -0.04, 0.285),   # 받침손 구간 뒤끝(탄창 앞) — 어깨에서 가장 가까운 점을 잡음
+    'relRoughMin': 0.75,     # 총 광택: 수달 기준 상대 거칠기 하한(이보다 매끈하면 눈 반짝임이 생기므로 막음)
+    'relRoughMax': 1.40,     # 총 광택: 상대 거칠기 상한(거친 부분은 광택 없음)
+}
+
+#: Speed preview (gait_speed.gif). Speeds are ASSUMED values: the game rule (which gait at which speed) is an open
+#: design question (Antigravity OQ); the game's base speed today is 2.5 tiles/s (WLD-30, movementConfig 0.25 x 10 ticks).
+GAIT_PREVIEW = {
+    'baseTilesPerSec': 2.5,  # 보통 걸음 속도(타일/초) = 지금 게임 movementConfig baseTilesPerTick 0.25 x 초당 10틱
+    #: 줄마다 (키, 이름, 걸음 그림, 보통 걸음 대비 배율). 배율은 OQ-335 디렉터 결정 안 ①(쉬는 0.8 / 보통 1.0 /
+    #: 뛰기 1.3 임시값)을 따른 가정값이고, 뛰기는 1.25와 1.3을 나란히 보여 준다(OQ-335: 이 GIF로 비교해 확정).
+    'lanes': (('rest', '쉬는 걸음', 'walk', 0.8),     # 쉬는 걸음: 걷기 B를 느리게 · 2.0타일/초
+              ('work', '보통(작업) 걸음', 'walk', 1.0),  # 보통 걸음: 걷기 B · 2.5타일/초 = 지금 게임 기본 속도
+              ('run125', '뛰기', 'run', 1.25),       # 뛰기 후보 1: A' · 3.125타일/초
+              ('run130', '뛰기', 'run', 1.3)),       # 뛰기 후보 2: A' · 3.25타일/초 (OQ-335 임시값)
+    'laneTiles': 7.0,        # 달리는 거리(타일): 출발선 -> 도착선
+    'tickMs': 20,            # GIF 한 장 시간(ms): 브라우저가 지키는 가장 짧은 값
+    'holdMs': 700,           # 도착 후 멈춰 보여 주는 시간(ms)
+    'fixedFrameMs': 110,     # 참고 GIF: 지금 게임의 걷기 그림 넘김(glRendererConfig walkFrameMs)
+    'laneGap': 1.25,         # 줄 사이 간격(타일): 위 줄 수달 발과 아래 줄 수달 머리가 겹치지 않게(4줄이라 1.5 -> 1.25)
+}
+
+#: Aim preview (aim_recoil.gif): the game's rules copied from src/data (checked by test_character_b3).
+AIM_PREVIEW = {
+    'recoilMs': 90,          # 발사 후 반동 그림(aim1)을 보여 주는 시간 = glRendererConfig units.recoilMs
+    'recoilTiles': 0.05,     # 발사 순간 몸이 뒤로 밀리는 거리(타일, 90ms 동안 0으로 줄어듦) = units.recoilTiles
+    'cycleMs': 2200,         # 연사 템포: 카빈 한 사이클 22틱 x 100ms(combatConfig carbine cycleTicks, 3발이 같은 틱)
+    'cycles': 3,             # GIF에 넣는 발사 횟수
+    'tickMs': 20,            # GIF 한 장 시간(ms): 밀림이 줄어드는 모습을 20ms마다
+    'recoverMs': 60,         # 참고용 3번째 장면(회복 자세)을 반동 뒤에 보여 주는 시간(게임 미반영)
+}

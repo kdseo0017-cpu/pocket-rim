@@ -15,6 +15,8 @@ import { PALETTE } from './palette';
 const TAU = Math.PI * 2;
 /** CoC build UI: opacity of the placement ghost art. [T] Claude (task: ~60%). */
 const GHOST_ALPHA = 0.6;
+/** Placement rim band width outside the footprint, in tiles (at least 3 CSS px). */
+const PLACEMENT_RIM = 0.14;
 
 function drawDesignation(colour: string): TileDrawer {
   return (env: DrawEnv, x: number, y: number): void => {
@@ -47,16 +49,55 @@ function drawPreview(env: DrawEnv, x: number, y: number, valid: boolean): void {
 }
 
 /** CoC build UI: facility placement floor tile — deep green / deep red, alpha ~0.5 fill + crisp border. */
-function drawPlacementTile(env: DrawEnv, x: number, y: number, valid: boolean): void {
+/**
+ * One footprint tile of the placement ghost: deep green / red floor, and on the footprint's OUTER sides (`edges`,
+ * N=1 E=2 S=4 W=8) a solid rim band just outside the tile with a crisp outer line — the building art covers the floor,
+ * so the rim keeps "green = can place / red = cannot" readable around it (CoC base pad).
+ */
+function drawPlacementTile(env: DrawEnv, x: number, y: number, valid: boolean, edges = 0): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ctx = env.ctx;
   ctx.fillStyle = valid ? PALETTE.placementValidFill : PALETTE.placementInvalidFill;
   ctx.fillRect(p.sx, p.sy, s, s);
-  const line = Math.max(1.5, s * 0.07);
+  if (edges === 0) return;
+  const rim = Math.max(3, s * PLACEMENT_RIM);
+  const line = Math.max(1.5, s * 0.06);
+  const n = (edges & 1) !== 0;
+  const e = (edges & 2) !== 0;
+  const so = (edges & 4) !== 0;
+  const w = (edges & 8) !== 0;
+  // Band rectangles outside the tile; a corner square joins two outer sides.
+  const x0 = p.sx - (w ? rim : 0);
+  const x1 = p.sx + s + (e ? rim : 0);
+  const y0 = p.sy - (n ? rim : 0);
+  const y1 = p.sy + s + (so ? rim : 0);
+  ctx.fillStyle = valid ? PALETTE.placementValidRim : PALETTE.placementInvalidRim;
+  if (n) ctx.fillRect(x0, p.sy - rim, x1 - x0, rim);
+  if (so) ctx.fillRect(x0, p.sy + s, x1 - x0, rim);
+  if (w) ctx.fillRect(p.sx - rim, p.sy, rim, s);
+  if (e) ctx.fillRect(p.sx + s, p.sy, rim, s);
   ctx.strokeStyle = valid ? PALETTE.placementValidStroke : PALETTE.placementInvalidStroke;
   ctx.lineWidth = line;
-  ctx.strokeRect(p.sx + line / 2, p.sy + line / 2, s - line, s - line);
+  ctx.beginPath();
+  const h = line / 2;
+  if (n) {
+    ctx.moveTo(x0, y0 + h);
+    ctx.lineTo(x1, y0 + h);
+  }
+  if (so) {
+    ctx.moveTo(x0, y1 - h);
+    ctx.lineTo(x1, y1 - h);
+  }
+  if (w) {
+    ctx.moveTo(x0 + h, y0);
+    ctx.lineTo(x0 + h, y1);
+  }
+  if (e) {
+    ctx.moveTo(x1 - h, y0);
+    ctx.lineTo(x1 - h, y1);
+  }
+  ctx.stroke();
 }
 
 type FacilityDrawer = (

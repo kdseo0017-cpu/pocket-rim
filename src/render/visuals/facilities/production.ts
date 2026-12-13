@@ -98,9 +98,6 @@ function strokeLocalLine(
 function drawElectricStove({ f, look, state, timeMs }: FacilityBodyArgs): void {
   drawSlab(f, PALETTE.facStoveTop, PALETTE.facStoveSide);
 
-  // FRONT oven-door handle across the whole width (direction by shape, CoC build UI 2026-12-13).
-  fillLocalRect(f, 0.1, 0.02, 1.8, 0.06, PALETTE.facSteelTop);
-
   // Two control knobs along the FRONT edge (v ~ 0.12) of the left half.
   for (const u of [0.18, 0.34]) {
     fillCircle(f, u, 0.12, 0.065, PALETTE.facIronDark);
@@ -170,10 +167,6 @@ function drawElectricStove({ f, look, state, timeMs }: FacilityBodyArgs): void {
 /** B-03b research bench: notebook + pencil + triangle ruler left, glass burette centre-right, analog ammeter right. */
 function drawResearchBench({ f, look }: FacilityBodyArgs): void {
   drawSlab(f, PALETTE.facBoardLight, PALETTE.facWoodSide);
-
-  // FRONT: the researcher's stool tucked under the middle of the front edge (direction by shape, 2026-12-13).
-  fillLocalRect(f, 0.72, 0.0, 0.56, 0.2, PALETTE.facWoodSide);
-  fillLocalRect(f, 0.76, 0.02, 0.48, 0.12, PALETTE.facIronDark);
 
   // LEFT: open research notebook (dark cover peeking below two cream pages).
   fillLocalRect(f, 0.15, 0.3, 0.66, 0.4, PALETTE.facWoodSide);

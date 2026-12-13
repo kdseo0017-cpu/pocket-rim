@@ -7,10 +7,9 @@ import { applyJuiceEvents, createJuiceState, pruneJuice } from '../../render';
 import type { JuiceState, OverlayState } from '../../render';
 import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
 import type { TilePos } from '../../sim/map/types';
-import type { ColonistId, Vec2, WorldState } from '../../sim/world/types';
+import type { Vec2, WorldState } from '../../sim/world/types';
 import { audioCuesForEvents } from '../audioCues';
 import {
-  colonistRangeCircle,
   combatControlsModel,
   combatFocus,
   combatPhase,
@@ -29,8 +28,6 @@ import {
 } from '../../ui/combatHud';
 import { combatTipLines } from '../../ui/hud/combatTips';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
-import { formatTemplate } from '../../ui/hudModel';
-import { KO } from '../../ui/i18n/ko';
 import type {
   CombatControlsModel,
   CombatPhase,
@@ -45,7 +42,7 @@ import type {
 } from '../../ui/types/combat';
 
 /** The combat layer of the overlay (merged into the selection overlay by GameCanvas every frame). */
-export type CombatOverlay = Pick<OverlayState, 'formationSlots' | 'supportAim' | 'rangeCircles'>;
+export type CombatOverlay = Pick<OverlayState, 'formationSlots' | 'supportAim'>;
 
 interface TimeControls {
   readonly paused: boolean;
@@ -59,8 +56,6 @@ export interface CombatHud {
   readonly supportOpen: boolean;
   readonly support: SupportPopupModel | null;
   readonly aim: SupportAimState | null;
-  /** CoC build UI (2026-12-13): `이름 · 🔋비용` label over the aim ring (null when not aiming) and its valid state. */
-  readonly aimLabel: { readonly text: string; readonly valid: boolean } | null;
   readonly result: RaidResultModel | null;
   readonly juiceRef: React.RefObject<JuiceState>;
   readonly overlayRef: React.RefObject<CombatOverlay>;
@@ -104,10 +99,8 @@ export function useCombatHud(args: {
   readonly world: WorldState;
   readonly haptic: HapticPort;
   readonly audio: AudioPort;
-  /** Colonist selected on the map / roster (CoC build UI: its weapon range circle while the combat HUD is up). */
-  readonly selectedColonist: ColonistId | null;
 }): CombatHud {
-  const { runtime, world, haptic, audio, selectedColonist } = args;
+  const { runtime, world, haptic, audio } = args;
   const [supportOpen, setSupportOpen] = useState(false);
   const [musterOpen, setMusterOpen] = useState(false);
   const [dismissAsked, setDismissAsked] = useState(false);
@@ -116,7 +109,7 @@ export function useCombatHud(args: {
   const juiceRef = useRef<JuiceState>(createJuiceState());
   const tallyRef = useRef<RaidTally | null>(null);
   const beforeRef = useRef<TimeControls | null>(null);
-  const overlayRef = useRef<CombatOverlay>({ formationSlots: [], supportAim: null, rangeCircles: [] });
+  const overlayRef = useRef<CombatOverlay>({ formationSlots: [], supportAim: null });
   /** Hovered aim centre (tile centre), null until the mouse moves over the map while aiming. */
   const hoverRef = useRef<Vec2 | null>(null);
 
@@ -140,16 +133,7 @@ export function useCombatHud(args: {
   );
 
   const aimOption = aim === null ? null : (support?.pulses.find((p) => p.kind === aim.kind) ?? null);
-  const range = colonistRangeCircle(world, selectedColonist, SIM_CONFIG);
-  const aimLabel =
-    aim === null || aimOption === null
-      ? null
-      : {
-          text: formatTemplate(KO.combat.texts.aimLabel, { pulse: KO.combat.pulses[aim.kind].label, cost: aimOption.cost }),
-          valid: aimOption.available,
-        };
   overlayRef.current = {
-    rangeCircles: range === null ? [] : [range],
     formationSlots: formationSlotMarks(world),
     supportAim:
       aim === null || aimOption === null
@@ -332,7 +316,6 @@ export function useCombatHud(args: {
     supportOpen,
     support,
     aim,
-    aimLabel,
     result,
     juiceRef,
     overlayRef,

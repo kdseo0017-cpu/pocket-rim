@@ -523,7 +523,8 @@ export function renderFrame(
       for (let dx = 0; dx < placement.w; dx++) {
         const tx = placement.x + dx;
         const ty = placement.y + dy;
-        if (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) registry.placementTile(env, tx, ty, placement.valid);
+        const edges = (dy === 0 ? 1 : 0) | (dx === placement.w - 1 ? 2 : 0) | (dy === placement.h - 1 ? 4 : 0) | (dx === 0 ? 8 : 0);
+        if (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) registry.placementTile(env, tx, ty, placement.valid, edges);
       }
     }
     registry.placementGhost(env, placement.x, placement.y, placement.w, placement.h, placement.kind, placement.rotation);

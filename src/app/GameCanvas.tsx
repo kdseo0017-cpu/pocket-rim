@@ -91,8 +91,8 @@ export interface GameCanvasProps {
   readonly onHatchVisibility: (visible: boolean) => void;
   /** PR-W3-3A combat juice (pruned here every frame; its trauma shakes the drawn camera only). */
   readonly juiceRef?: React.MutableRefObject<JuiceState>;
-  /** PR-W3-3A formation slots / support aim (+ CoC build UI weapon range circles), merged over overlayRef every frame. */
-  readonly combatOverlayRef?: React.MutableRefObject<Pick<OverlayState, 'formationSlots' | 'supportAim' | 'rangeCircles'>>;
+  /** PR-W3-3A formation slots / support aim, merged over overlayRef every frame. */
+  readonly combatOverlayRef?: React.MutableRefObject<Pick<OverlayState, 'formationSlots' | 'supportAim'>>;
   /**
    * CoC build UI (director 2026-12-13): the DOM label above the support-aim ring. Positioned here every frame (ring top
    * through the drawn projection, pushed back inside the viewport by `placeAimLabel`); hidden when there is no aim.
@@ -468,14 +468,7 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
         projection: drawProjection,
         viewport,
         dpr,
-        overlay:
-          combatOverlay === undefined
-            ? overlayRef.current
-            : {
-                ...overlayRef.current,
-                ...combatOverlay,
-                rangeCircles: [...(overlayRef.current.rangeCircles ?? []), ...(combatOverlay.rangeCircles ?? [])],
-              },
+        overlay: combatOverlay === undefined ? overlayRef.current : { ...overlayRef.current, ...combatOverlay },
         timeMs,
         juice,
       };

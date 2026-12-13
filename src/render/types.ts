@@ -876,7 +876,11 @@ export interface VisualRegistry {
    * CoC build UI (director 2026-12-13): one floor tile of a facility being placed — deep green (valid) / deep red
    * (invalid), fill alpha ~0.5 + a crisp border.
    */
-  readonly placementTile: (env: DrawEnv, x: number, y: number, valid: boolean) => void;
+  /**
+   * One tile of the placement ghost floor (deep green / red); `edges` = the footprint's outer sides on this tile
+   * (N=1 E=2 S=4 W=8), where a rim band is drawn just outside the footprint.
+   */
+  readonly placementTile: (env: DrawEnv, x: number, y: number, valid: boolean, edges: number) => void;
   /**
    * CoC build UI (director 2026-12-13): the translucent (~60%) art of the facility being placed over its rotated
    * footprint (top-left x, y; size w x h). Always the 2D facility art, so it also shows in front of the WebGL world.

@@ -15,6 +15,7 @@ import type {
 } from '../../sim/map/types';
 import type { ColonistId, Vec2, WorldState } from '../../sim/world/types';
 import { escapeAction } from '../../ui/escape';
+import { colonistRangeCircle } from '../../ui/rangeCircle';
 import { pickColonist, previewCost } from '../../ui/hudModel';
 import {
   anchorOfCenter,
@@ -233,6 +234,9 @@ export function useSelection({
       rangeCircles.push({ at: 'point', center: footprintCentre(anchor, size), radius });
     }
   }
+  // Selected colonist's weapon range while a raid is on (the map / roster selection feeds it today).
+  const colonistRange = colonistRangeCircle(world, target?.kind === 'colonist' ? target.id : null, SIM_CONFIG);
+  if (colonistRange !== null) rangeCircles.push(colonistRange);
 
   // Line tool handle: follows the finger while a handle drag runs, hidden during a rectangle drag.
   const shownHandle =
@@ -264,7 +268,8 @@ export function useSelection({
   const context = contextActions(
     {
       placement: facility === null ? null : { kind: facility.kind, placed: facility.center2 !== null },
-      lineTool: structure !== null,
+      // The card row replaces the structure tools' context (UX-07: its own [비우기][회전] once a card is picked).
+      lineTool: structure !== null && !facilitySheetOpen,
       canPickLine,
       removeCount: removeTargets.length,
     },
@@ -496,7 +501,8 @@ export function useSelection({
     }
     setSelection([]);
     setDragRect(null);
-    setLineSel(null);
+    // The line handles go with the confirmed selection (a new tap starts the next line).
+    clearLine();
   };
 
   const handleClear = (): void => {

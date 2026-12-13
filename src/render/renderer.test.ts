@@ -113,7 +113,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     },
     preview: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'preview', x, y, extra: valid }),
     rangeCircle: (_e, c, radius) => calls.push({ layer: 'overlay', what: 'rangeCircle', x: c.x, y: c.y, extra: radius }),
-    placementTile: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'placementTile', x, y, extra: valid }),
+    placementTile: (_e, x, y, valid, edges) => calls.push({ layer: 'overlay', what: 'placementTile', x, y, extra: { valid, edges } }),
     placementGhost: (_e, x, y, w, h, kind, rotation) =>
       calls.push({ layer: 'overlay', what: 'placementGhost', x, y, extra: { w, h, kind, rotation } }),
     handleArrow: (_e, sx, sy, dir, sizePx, tone) =>
@@ -683,9 +683,10 @@ describe('CoC build UI overlays (director 2026-12-13): placement, handles, line 
   it('placement: every footprint tile green / red, then the ghost once, then 4 move arrows (up, right, down, left)', () => {
     const placement = { kind: 'bed', x: 4, y: 5, w: 1, h: 2, rotation: 0, valid: false } as const;
     const calls = draw(withOverlay({ placement }));
+    // Outer sides per tile (N=1 E=2 S=4 W=8): the top tile has N/E/W, the bottom one E/S/W (rim band outside).
     expect(calls.filter((c) => c.what === 'placementTile').map((c) => [c.x, c.y, c.extra])).toEqual([
-      [4, 5, false],
-      [4, 6, false],
+      [4, 5, { valid: false, edges: 1 | 2 | 8 }],
+      [4, 6, { valid: false, edges: 2 | 4 | 8 }],
     ]);
     expect(calls.filter((c) => c.what === 'placementGhost').map((c) => [c.x, c.y, c.extra])).toEqual([
       [4, 5, { w: 1, h: 2, kind: 'bed', rotation: 0 }],
@@ -708,7 +709,9 @@ describe('CoC build UI overlays (director 2026-12-13): placement, handles, line 
   it('placement tiles outside the map are skipped; the ghost is still drawn', () => {
     const placement = { kind: 'table', x: WIDTH - 1, y: 0, w: 2, h: 1, rotation: 0, valid: false } as const;
     const calls = draw(withOverlay({ placement }));
-    expect(calls.filter((c) => c.what === 'placementTile').map((c) => [c.x, c.y])).toEqual([[WIDTH - 1, 0]]);
+    expect(calls.filter((c) => c.what === 'placementTile').map((c) => [c.x, c.y, c.extra])).toEqual([
+      [WIDTH - 1, 0, { valid: false, edges: 1 | 4 | 8 }],
+    ]);
     expect(calls.filter((c) => c.what === 'placementGhost')).toHaveLength(1);
   });
 

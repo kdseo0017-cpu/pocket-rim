@@ -88,35 +88,42 @@ function fillLocalPolygon(f: FacilityFrame, points: readonly LocalPoint[], colou
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// B-02a cooler — wall-embedded, rotates. Direction by shape (CoC build UI, director 2026-12-13): the FRONT half (cold,
-// room side) is a blue fan grille with white frost, the BACK half (hot, outdoor side) an orange / red radiator with
-// heat waves, split by the dark wall seam — the two sides read apart even as a 1-tile insert at zoom 20.
+// B-02a cooler — wall-embedded, rotates. Indoor slot on the FRONT, outdoor propeller on the BACK.
 // ---------------------------------------------------------------------------------------------------------------
 
 function drawCooler({ f }: FacilityBodyArgs): void {
   drawSlab(f, PALETTE.facApplianceTop, PALETTE.facApplianceSide);
 
-  // FRONT (cold): blue panel, a round deep-blue fan behind 3 white grille bars, frost along the front lip.
-  fillLocalRect(f, 0.07, 0.06, 0.86, 0.4, PALETTE.facCoolBlue);
-  fillCircle(f, 0.5, 0.27, 0.17, PALETTE.facCoolDeep);
-  for (const v of [0.2, 0.27, 0.34]) strokeLocal(f, [[0.3, v], [0.7, v]], PALETTE.facFrost, 0.035);
-  strokeLocal(f, [[0.08, 0.075], [0.92, 0.075]], PALETTE.facFrost, 0.045);
-  for (const u of [0.15, 0.85]) {
-    fillLocalPolygon(f, [[u, 0.1], [u + 0.05, 0.17], [u, 0.24], [u - 0.05, 0.17]], PALETTE.facFrost);
+  // FRONT indoor air outlet: the widest possible horizontal cool-blue slot with 3 louver lines.
+  fillLocalRect(f, 0.10, 0.10, 0.80, 0.20, PALETTE.facCoolBlue);
+  for (let i = 0; i < 3; i++) {
+    const v = 0.145 + i * 0.055;
+    strokeLocal(f, [[0.13, v], [0.87, v]], PALETTE.facApplianceSide, 0.03);
   }
 
-  // Wall seam between the two halves.
-  fillLocalRect(f, 0.04, 0.47, 0.92, 0.06, PALETTE.facIronDark);
-
-  // BACK (hot): dark red radiator body with 5 orange fins and a warm wavy line at the outdoor edge.
-  fillLocalRect(f, 0.07, 0.54, 0.86, 0.4, PALETTE.facHotDeep);
-  for (let i = 0; i < 5; i++) {
-    const u = 0.17 + i * 0.165;
-    fillLocalRect(f, u - 0.035, 0.58, 0.07, 0.26, PALETTE.facHotFin);
+  // BACK outdoor unit: a dark round housing with a static 3-blade propeller.
+  const hubU = 0.5;
+  const hubV = 0.68;
+  fillCircle(f, hubU, hubV, 0.3, PALETTE.facIronDark);
+  for (let i = 0; i < 3; i++) {
+    const angle = -Math.PI / 2 + (i * TAU) / 3;
+    const dirU = Math.cos(angle);
+    const dirV = Math.sin(angle);
+    const perpU = -dirV;
+    const perpV = dirU;
+    fillLocalPolygon(
+      f,
+      [
+        [hubU + dirU * 0.07 + perpU * 0.045, hubV + dirV * 0.07 + perpV * 0.045],
+        [hubU + dirU * 0.15 + perpU * 0.065, hubV + dirV * 0.15 + perpV * 0.065],
+        [hubU + dirU * 0.26, hubV + dirV * 0.26],
+        [hubU + dirU * 0.15 - perpU * 0.065, hubV + dirV * 0.15 - perpV * 0.065],
+        [hubU + dirU * 0.07 - perpU * 0.045, hubV + dirV * 0.07 - perpV * 0.045],
+      ],
+      PALETTE.facSteelTop,
+    );
   }
-  const wave: LocalPoint[] = [];
-  for (let k = 0; k <= 8; k++) wave.push([0.12 + k * 0.095, 0.895 + (k % 2 === 0 ? -0.025 : 0.025)]);
-  strokeLocal(f, wave, PALETTE.facHeatWave, 0.04);
+  fillCircle(f, hubU, hubV, 0.075, PALETTE.facIron);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -147,28 +154,21 @@ function drawHeater({ f, state }: FacilityBodyArgs): void {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// B-02c vent — wall-embedded, rotates. It only equalises the two rooms, so the art is front / back symmetric (CoC build
-// UI, director 2026-12-13): a dark duct passage straight through the wall with the same grille on both ends; the
-// facing shows which two sides it joins. Closed (off), steel shutters cover both grilles.
+// B-02c vent — wall-embedded, rotates. Off-white frame, round exhaust toward the back, three vertical grille bars.
 // ---------------------------------------------------------------------------------------------------------------
 
-function drawVent({ f, state }: FacilityBodyArgs): void {
+function drawVent({ f }: FacilityBodyArgs): void {
   drawSlab(f, PALETTE.facApplianceTop, PALETTE.facApplianceSide);
 
-  // Wall cheeks on both sides of the passage.
-  fillLocalRect(f, 0.06, 0.06, 0.18, 0.88, PALETTE.facApplianceSide);
-  fillLocalRect(f, 0.76, 0.06, 0.18, 0.88, PALETTE.facApplianceSide);
+  // Mounting lip along the indoor FRONT edge (asymmetry so the four facings differ).
+  fillLocalRect(f, 0.08, 0.08, 0.84, 0.08, PALETTE.facSteelSide);
 
-  // The duct passage, front edge to back edge.
-  fillLocalRect(f, 0.28, 0.04, 0.44, 0.92, PALETTE.facVentDuct);
+  // Enlarged round exhaust, pushed slightly toward the outdoor BACK.
+  fillCircle(f, 0.5, 0.56, 0.3, PALETTE.facIronDark);
 
-  // The same grille at each end (3 bars across the passage); closed = solid shutters.
-  for (const v0 of [0.06, 0.72]) {
-    if (state === 'off') {
-      fillLocalRect(f, 0.26, v0, 0.48, 0.22, PALETTE.facSteelSide);
-      continue;
-    }
-    for (let k = 0; k < 3; k++) fillLocalRect(f, 0.26, v0 + 0.02 + k * 0.075, 0.48, 0.04, PALETTE.facSteelTop);
+  // Three widely spaced vertical grille bars over the exhaust.
+  for (const u of [0.3, 0.5, 0.7]) {
+    fillLocalRect(f, u - 0.035, 0.32, 0.07, 0.48, PALETTE.facApplianceSide);
   }
 }
 

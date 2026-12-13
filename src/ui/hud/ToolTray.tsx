@@ -20,6 +20,11 @@ export function ToolTray(props: {
   readonly canUndo: boolean;
   readonly onUndo: () => void;
   readonly facilitySelected: boolean;
+  /**
+   * CoC build UI: the bottom-centre context bar shows line actions ([줄 선택][제거]). With a pending selection only the
+   * current tool stays in the tray then (UX-16 budget at 780×360; changing the tool would clear the selection anyway).
+   */
+  readonly contextShown: boolean;
   readonly onFacility: () => void;
   readonly longPressMs: number;
 }): React.JSX.Element | null {
@@ -28,13 +33,14 @@ export function ToolTray(props: {
     props.tool !== null &&
     (TOOL_SPECS[props.tool].action.kind === 'zone' || TOOL_SPECS[props.tool].action.kind === 'zoneErase');
   const pending = props.selectionCount > 0;
+  const shown = (id: ToolId): boolean => !(pending && props.contextShown) || id === props.tool;
   const isBuild = props.mode === 'build';
   const firstBuildTool = toolsForMode('build')[0];
   const firstZoneTool = ZONE_TOOL_IDS[0];
   return (
     <div data-hud="field" className="hud-panel tool-tray">
       {props.facilitySelected ? null : isBuild && zoneActive ? (
-        ZONE_TOOL_IDS.map((id) => (
+        ZONE_TOOL_IDS.filter(shown).map((id) => (
           <HudButton
             key={id}
             icon={id}
@@ -47,7 +53,7 @@ export function ToolTray(props: {
           />
         ))
       ) : (
-        toolsForMode(props.mode).map((id) => (
+        toolsForMode(props.mode).filter(shown).map((id) => (
           <HudButton
             key={id}
             icon={id}

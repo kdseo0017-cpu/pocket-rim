@@ -11,7 +11,7 @@ import type { ResourceId, TilePos } from '../sim/map/types';
 import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
 import { estimateMusterTicks, isRaidWarningIssued, readAmmoStock } from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, Vec2, WorldState } from '../sim/world/types';
-import type { FormationSlotMark, RangeCircleMark } from '../render/types';
+import type { FormationSlotMark } from '../render/types';
 import { MUSTER_MODES } from './types/combat';
 import type {
   AmmoOptionModel,
@@ -348,23 +348,6 @@ export function draftToggleModel(world: WorldState, colonistId: ColonistId): Dra
 
 export function draftCommand(world: WorldState, colonistId: ColonistId): SimCommand {
   return { type: 'setColonistDrafted', colonistId, drafted: !world.battleFormation.drafted.includes(colonistId) };
-}
-
-/**
- * CoC build UI (director 2026-12-13) first user of the shared white range circle: the weapon range of the colonist
- * selected while the combat HUD is up (warning or combat phase) — config.combat.weapons[its weapon].rangeTiles around
- * its interpolated position. null in peace, for an unknown / non-active colonist or one without a combat state.
- */
-export function colonistRangeCircle(
-  world: WorldState,
-  colonistId: ColonistId | null,
-  config: Pick<SimConfig, 'combat'>,
-): RangeCircleMark | null {
-  if (colonistId === null || combatPhase(world) === 'peace') return null;
-  if (!world.colonistIds.includes(colonistId) || (world.lifeById[colonistId] ?? 'active') !== 'active') return null;
-  const state = world.combat.colonistById[colonistId];
-  if (state === undefined) return null;
-  return { at: 'colonist', id: colonistId, radius: config.combat.weapons[state.weapon].rangeTiles };
 }
 
 /** Every colonist incapacitated or dead (no one left to fight). */

@@ -8,14 +8,9 @@ import { KO } from '../ui/i18n/ko';
 import { causeChipTap } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
-import {
-  CombatControls,
-  DismissConfirm,
-  RaidBanner,
-  RaidResultCard,
-  SupportAimHint,
-  SupportAimLabel,
-} from '../ui/hud/CombatHud';
+import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
+import { supportAimLabel } from '../ui/aimLabel';
+import { SupportAimLabel } from '../ui/hud/SupportAimLabel';
 import { ContextBar, PlacementHint } from '../ui/hud/ContextBar';
 import { DeathBanner } from '../ui/hud/DeathBanner';
 import { ModeButtons } from '../ui/hud/ModeButtons';
@@ -76,7 +71,6 @@ export function App(): React.JSX.Element {
     world: session.world,
     haptic: session.haptic,
     audio: session.audio,
-    selectedColonist: sel.selectedColonist,
   });
   const aimLabelRef = useRef<HTMLElement | null>(null);
   const cardArt = useBuildingCardArt();
@@ -271,6 +265,7 @@ export function App(): React.JSX.Element {
               canUndo={session.canUndo}
               onUndo={session.handleUndo}
               facilitySelected={sel.facilitySelected}
+              contextShown={sel.contextActions.length > 0}
               onFacility={() => sel.setFacilitySheetOpen((open) => !open)}
               longPressMs={VIEW_CONFIG.longPressMs}
             />
@@ -293,7 +288,7 @@ export function App(): React.JSX.Element {
             onCancel={combat.handleDismissCancel}
           />
           <SupportAimHint kind={combat.aim?.kind ?? null} />
-          <SupportAimLabel label={combat.aimLabel} labelRef={aimLabelRef} />
+          <SupportAimLabel label={supportAimLabel(combat.aim, combat.support)} labelRef={aimLabelRef} />
           {combat.supportOpen && combat.support !== null && combat.tips !== null ? (
             <SupportPopup
               model={combat.support}

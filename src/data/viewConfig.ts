@@ -339,7 +339,7 @@ export const VIEW_CONFIG: ViewConfig = {
     // 특수/엔딩: no building yet (tab hidden until one is listed).
     special: { kinds: [], lens: null },
   },
-  buildHandles: { arrowPx: 20, hitPx: 44, gapPx: 3 },
+  buildHandles: { arrowPx: 20, hitPx: 44, gapPx: 6 },
   aimLabel: { gapPx: 6, marginPx: 6 },
   placementSpawn: { reservedBottomPx: 170 },
   buildCards: { artPx: 96, padTiles: 0.5, atlasFrame: 'r0_f100' },

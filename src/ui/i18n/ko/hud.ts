@@ -65,7 +65,7 @@ export const KO_HUD: Pick<
     zones: { label: '구역', tip: '창고·재배 구역 도구를 열어요' },
     placeClear: { label: '비우기', tip: '배치 그림을 치워요' },
     lineSelect: { label: '줄 선택', tip: '마지막에 누른 칸이 있는 일직선 줄을 골라요 · 한 번 더 누르면 방향 전환' },
-    lineRemove: { label: '제거', tip: '고른 줄의 선택·청사진을 지우고 지어진 것은 해체를 지시해요' },
+    lineRemove: { label: '제거', tip: '고른 줄의 선택·청사진을 지우고 지어진 것은 철거를 지시해요' },
   },
   zoomPresets: {
     tactical: { label: '전술', tip: '방어선과 적 사수까지 가까이 봐요' },

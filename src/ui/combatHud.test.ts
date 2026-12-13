@@ -13,7 +13,6 @@ import {
   ammoOptionsModel,
   ammoTipDetail,
   canyonMouthCentre,
-  colonistRangeCircle,
   combatTipsModel,
   combatControlsModel,
   combatFocus,
@@ -526,34 +525,5 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
       standardSeconds: sheet.options[0]?.seconds ?? null,
       emergencySeconds: sheet.options[1]?.seconds ?? null,
     });
-  });
-});
-
-describe('CoC build UI (director 2026-12-13) colonist weapon range circle', () => {
-  it('peace: no circle, whoever is selected', () => {
-    const id = PEACE.colonistIds[0] as string;
-    expect(colonistRangeCircle(PEACE, id, cfg)).toBeNull();
-  });
-
-  it('warning / combat: the selected active colonist gets a white circle of its weapon rangeTiles', () => {
-    for (const world of [WARNING, COMBAT]) {
-      expect(combatPhase(world)).not.toBe('peace');
-      const id = world.colonistIds.find((c) => (world.lifeById[c] ?? 'active') === 'active') as string;
-      const weapon = world.combat.colonistById[id]?.weapon;
-      expect(weapon).toBeDefined();
-      expect(colonistRangeCircle(world, id, cfg)).toEqual({
-        at: 'colonist',
-        id,
-        radius: cfg.combat.weapons[weapon as keyof typeof cfg.combat.weapons].rangeTiles,
-      });
-    }
-  });
-
-  it('no selection, an unknown id or a downed colonist: no circle', () => {
-    const id = WARNING.colonistIds[0] as string;
-    expect(colonistRangeCircle(WARNING, null, cfg)).toBeNull();
-    expect(colonistRangeCircle(WARNING, 'nobody', cfg)).toBeNull();
-    const downed: WorldState = { ...WARNING, lifeById: { ...WARNING.lifeById, [id]: 'incapacitated' } };
-    expect(colonistRangeCircle(downed, id, cfg)).toBeNull();
   });
 });

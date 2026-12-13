@@ -139,13 +139,6 @@ export const PALETTE = {
   facApplianceSide: '#8C9289',
   facCoolBlue: '#2FA8EB',
   facHeatCoil: '#F2622E',
-  // CoC build UI (2026-12-13) "direction by shape": cooler cold face (fan grille + frost) / hot face (radiator + heat).
-  facCoolDeep: '#155F9E',
-  facFrost: '#F2FAFF',
-  facHotFin: '#E2662A',
-  facHotDeep: '#9E2E1C',
-  facHeatWave: '#FFC27A',
-  facVentDuct: '#1A1D1B',
   facWoodTop: '#A8794B',
   facWoodSide: '#634324',
   facBedPillow: '#F2EDE1',
@@ -206,6 +199,8 @@ export const PALETTE = {
   placementValidStroke: '#52e888',
   placementInvalidFill: 'rgba(186, 28, 28, 0.5)',
   placementInvalidStroke: '#ff5c5c',
+  placementValidRim: 'rgba(24, 160, 64, 0.85)',
+  placementInvalidRim: 'rgba(196, 30, 30, 0.85)',
   // CoC build UI arrow handles: green move arrows (placement), cyan extend arrows (wall / wire line), dark rims.
   handleMove: '#46e070',
   handleMoveRim: '#0f3d1d',

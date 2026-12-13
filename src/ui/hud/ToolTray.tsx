@@ -5,6 +5,10 @@ import { TOOL_SPECS } from '../tools';
 import type { ModeId, ToolId } from '../types';
 import { HudButton } from './HudButton';
 
+/**
+ * UX-07 build / command tool tray (bottom centre, inside the bottom dock). [확정] stays here (two-step confirm); the
+ * CoC build UI (director 2026-12-13) moved facility [회전] / [비우기] to the context bar above it.
+ */
 export function ToolTray(props: {
   readonly mode: ModeId;
   readonly tool: ToolId | null;
@@ -16,8 +20,12 @@ export function ToolTray(props: {
   readonly canUndo: boolean;
   readonly onUndo: () => void;
   readonly facilitySelected: boolean;
+  /**
+   * CoC build UI: the bottom-centre context bar shows line actions ([줄 선택][제거]). With a pending selection only the
+   * current tool stays in the tray then (UX-16 budget at 780×360; changing the tool would clear the selection anyway).
+   */
+  readonly contextShown: boolean;
   readonly onFacility: () => void;
-  readonly onRotate: () => void;
   readonly longPressMs: number;
 }): React.JSX.Element | null {
   if (props.mode === 'select') return null;
@@ -25,13 +33,14 @@ export function ToolTray(props: {
     props.tool !== null &&
     (TOOL_SPECS[props.tool].action.kind === 'zone' || TOOL_SPECS[props.tool].action.kind === 'zoneErase');
   const pending = props.selectionCount > 0;
+  const shown = (id: ToolId): boolean => !(pending && props.contextShown) || id === props.tool;
   const isBuild = props.mode === 'build';
   const firstBuildTool = toolsForMode('build')[0];
   const firstZoneTool = ZONE_TOOL_IDS[0];
   return (
     <div data-hud="field" className="hud-panel tool-tray">
       {props.facilitySelected ? null : isBuild && zoneActive ? (
-        ZONE_TOOL_IDS.map((id) => (
+        ZONE_TOOL_IDS.filter(shown).map((id) => (
           <HudButton
             key={id}
             icon={id}
@@ -44,7 +53,7 @@ export function ToolTray(props: {
           />
         ))
       ) : (
-        toolsForMode(props.mode).map((id) => (
+        toolsForMode(props.mode).filter(shown).map((id) => (
           <HudButton
             key={id}
             icon={id}
@@ -84,16 +93,6 @@ export function ToolTray(props: {
           className="tool-facility"
         />
       ) : null}
-      {props.facilitySelected ? (
-        <HudButton
-          icon="rotate"
-          tip={KO.hudButtons.rotate.tip}
-          onPress={props.onRotate}
-          tooltipSide="top"
-          longPressMs={props.longPressMs}
-          className="tool-rotate"
-        />
-      ) : null}
       {props.canUndo && !pending ? (
         <HudButton
           icon="undo"
@@ -115,7 +114,8 @@ export function ToolTray(props: {
           longPressMs={props.longPressMs}
         />
       ) : null}
-      {props.selectionCount > 0 ? (
+      {/* CoC build UI (2026-12-13): facility placement moves [비우기] / [회전] to the bottom-centre context bar. */}
+      {props.selectionCount > 0 && !props.facilitySelected ? (
         <HudButton
           icon="clear"
           tip={KO.hudButtons.clear.tip}

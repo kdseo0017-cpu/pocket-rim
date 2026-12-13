@@ -15,8 +15,8 @@ const TAU = Math.PI * 2;
 const SMOKE_DRIFT_MS = 5600;
 /** Formation slot marker pulse period. */
 const SLOT_PULSE_MS = 1400;
-/** Aim circle dash rotation period. */
-const AIM_SPIN_MS = 3000;
+/** CoC build UI (director 2026-12-13): support-aim ring breathing period (~1.2 s). */
+const AIM_BREATH_MS = 1200;
 
 /** Integer hash -> [0, 1) (deterministic detail placement). */
 function hash01(seed: number, k: number): number {
@@ -210,28 +210,53 @@ export function formationSlot(env: DrawEnv, x: number, y: number, occupied: bool
 }
 
 /** Base-support aim: a filled circle of the pulse radius with a turning dashed rim (thicker for the strong pulse). */
+/**
+ * CMB-51 base-support aim — CoC build UI (director 2026-12-13): a hollow glowing ring. Interior almost clear (alpha
+ * 0.05, the ground stays visible); a wide faint outer glow (two soft strokes) under a crisp bright 2~3 CSS px line; the
+ * glow breathes slowly (AIM_BREATH_MS) from env.timeMs. No dashes / sparks. A small centre dot marks the exact aim.
+ * Not valid (cannot fire now) = the same shape in red.
+ */
 export function supportAim(env: DrawEnv, center: Vec2, radius: number, kind: BaseSupportKind, valid: boolean): void {
   const c = env.projection.tileToScreen(center.x, center.y);
   const r = env.projection.lengthToScreen(radius);
+  if (r <= 0) return;
   const ctx = env.ctx;
-  ctx.fillStyle = valid ? PALETTE.aimFill : PALETTE.facOffTint;
+  const breath = 0.5 + 0.5 * Math.sin(((env.timeMs % AIM_BREATH_MS) / AIM_BREATH_MS) * TAU);
+  const core = kind === 'strongPulse' ? 3 : 2.5;
+
+  ctx.save();
+  ctx.fillStyle = valid ? PALETTE.aimFill : PALETTE.aimInvalidFill;
   ctx.beginPath();
   ctx.arc(c.sx, c.sy, r, 0, TAU);
   ctx.fill();
+
+  // Soft outer glow: a wide and a medium stroke centred just outside the ring line.
+  ctx.strokeStyle = valid ? PALETTE.aimGlow : PALETTE.aimInvalidGlow;
+  ctx.globalAlpha = 0.55 + 0.45 * breath;
+  ctx.lineWidth = core * 5;
+  ctx.beginPath();
+  ctx.arc(c.sx, c.sy, r + core * 1.2, 0, TAU);
+  ctx.stroke();
+  ctx.lineWidth = core * 2.4;
+  ctx.beginPath();
+  ctx.arc(c.sx, c.sy, r + core * 0.5, 0, TAU);
+  ctx.stroke();
+
+  // Crisp bright ring line.
+  ctx.globalAlpha = 0.85 + 0.15 * breath;
   ctx.strokeStyle = valid ? PALETTE.aimRing : PALETTE.aimInvalid;
-  ctx.lineWidth = kind === 'strongPulse' ? 3 : 2;
-  const dash = Math.max(4, r * 0.12);
-  ctx.setLineDash([dash, dash * 0.6]);
-  ctx.lineDashOffset = -((env.timeMs % AIM_SPIN_MS) / AIM_SPIN_MS) * dash * 1.6;
+  ctx.lineWidth = core;
   ctx.beginPath();
   ctx.arc(c.sx, c.sy, r, 0, TAU);
   ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.lineDashOffset = 0;
-  ctx.beginPath();
-  ctx.arc(c.sx, c.sy, Math.max(2, r * 0.06), 0, TAU);
+
+  // Centre dot (exact aim point).
+  ctx.globalAlpha = 1;
   ctx.fillStyle = valid ? PALETTE.aimRing : PALETTE.aimInvalid;
+  ctx.beginPath();
+  ctx.arc(c.sx, c.sy, Math.max(2.5, Math.min(4, r * 0.05)), 0, TAU);
   ctx.fill();
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------------------------------------------------------

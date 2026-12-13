@@ -231,6 +231,10 @@ const ICON_IDS: readonly IconId[] = [
   'settings',
   'soundOn',
   'soundOff',
+  // CoC build UI (director 2026-12-13) context buttons
+  'rotateCw',
+  'lineSelect',
+  'lineRemove',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
@@ -323,6 +327,12 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expect(KO.facilityCategories.power.label).toBe('전력');
     expect(KO.facilityCategories.livingTemp.label).toBe('생활');
     expect(KO.facilityCategories.production.label).toBe('생산');
+    // CoC build UI card-row tabs (director 2026-12-13): 방어 · 특수 join; the context buttons are named.
+    expect(KO.facilityCategories.defense.label).toBe('방어');
+    expect(KO.facilityCategories.special.label).toBe('특수');
+    expect(KO.hudButtons.placeClear.label).toBe('비우기');
+    expect(KO.hudButtons.lineSelect.label).toBe('줄 선택');
+    expect(KO.hudButtons.lineRemove.label).toBe('제거');
   });
 
   it('templates keep their placeholders', () => {

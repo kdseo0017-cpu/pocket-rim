@@ -37,6 +37,7 @@ textarea {
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+  --build-cards-height: 106px;
   --mood-good: #4caf50;
   --mood-warn: #f2c94c;
   --mood-critical: #eb5757;
@@ -304,17 +305,87 @@ textarea {
   padding: 3px;
 }
 
-.tool-tray {
+/* UX-07 bottom dock (CoC build UI, director 2026-12-13): the context buttons sit above the tool tray at the bottom
+   centre; with the card row open both ride in one row just above it, so the cards never cover [확정] / [회전]. */
+.bottom-dock {
+  position: fixed;
+  z-index: 10;
   bottom: calc(var(--safe-bottom) + 8px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 2 * (max(var(--safe-left), var(--safe-right)) + 120px));
+  pointer-events: none;
+}
+
+.bottom-dock.over-cards {
+  flex-direction: row;
+  align-items: flex-end;
+  bottom: calc(var(--safe-bottom) + 8px + var(--build-cards-height) + 6px);
+}
+
+.bottom-dock > .hud-panel {
+  position: static;
+  pointer-events: auto;
+}
+
+.context-bar {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  padding: 3px;
+}
+
+.context-bar .hud-button {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+
+.tool-tray {
+  display: flex;
   flex-direction: row;
   gap: 2px;
   padding: 2px;
-  max-width: calc(100vw - 2 * (max(var(--safe-left), var(--safe-right)) + 120px));
   overflow: visible;
   touch-action: pan-x pan-y;
+}
+
+/* CoC build UI: why the placement ghost is red (alert line under the top band). */
+.placement-hint {
+  position: fixed;
+  z-index: 21;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--safe-top) + 58px);
+  padding: 6px 12px;
+  border: 1px solid #ff5c5c;
+  border-radius: 12px;
+  background: rgba(48, 14, 14, 0.9);
+  color: #ffe3e3;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* CoC build UI: "스펠 이름 · 🔋비용" above the support-aim ring (GameCanvas positions it; fixed size at every zoom). */
+.support-aim-label {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 19;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  -webkit-text-stroke: 4px #08161c;
+  paint-order: stroke fill;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
 }
 
 .tool-tray .hud-button {
@@ -617,14 +688,23 @@ textarea {
   border-color: var(--mood-critical);
 }
 .facility-tile.locked {
-  opacity: 0.45;
   position: relative;
+  background: rgba(120, 124, 130, 0.18);
+}
+.facility-tile.locked .build-card-art,
+.facility-tile.locked .build-card-cost {
+  opacity: 0.4;
+  filter: grayscale(1);
 }
 .facility-lock {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
+  top: 3px;
+  right: 3px;
   display: flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(10, 12, 15, 0.8);
+  color: #f2c94c;
   pointer-events: none;
 }
 

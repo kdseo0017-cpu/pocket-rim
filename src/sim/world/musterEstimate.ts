@@ -8,11 +8,15 @@ import { findPathToAny } from '../pathfinding';
 import { lockerAccessTiles } from './combatMoves';
 import { hasCombatLocker, musterCandidates } from './commandCombat';
 import { tileOf } from './jobPrimitives';
+import { getGaitTilesPerTick } from './speeds';
 import type { SimConfig, WorldState } from './types';
 
 function pathTicks(world: WorldState, config: SimConfig, path: readonly TileIndex[]): number {
   let ticks = 0;
-  for (const tile of path) ticks += 1 / (config.movement.baseTilesPerTick * getTileSpeed(world.map, tile, config.movement));
+  // WLD-141 (PR-GAIT): muster legs are `move` jobs, which always run.
+  for (const tile of path) {
+    ticks += 1 / (getGaitTilesPerTick('run', config.movement) * getTileSpeed(world.map, tile, config.movement));
+  }
   return ticks;
 }
 

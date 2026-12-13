@@ -3,7 +3,7 @@ import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTal
 import type { FoodExposure } from '../../food/types';
 import type { Capacities, HealthState, PainPenalty } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
-import type { BuildingId, MapState, MovementConfig, TileIndex } from '../../map/types';
+import type { BuildingId, GaitMode, MapState, MovementConfig, TileIndex } from '../../map/types';
 import type { MoodFactor, MoodFactorInput } from '../../mood/types';
 import type { NeedsActivity, SleepSurface } from '../../needs/types';
 import type { FoodPolicy, OrdersGrid } from '../../orders/types';
@@ -11,7 +11,7 @@ import type { SimCommand } from './commands';
 import type { CalendarConfig, GameTime, HourlyBucketId, HourlyConfig, SimConfig, WorkConfig, WorldConfig } from './config';
 import type { ColonistId, ItemId, Skills, Vec2, WorkTypeId } from './entities';
 import type { SimEvent } from './events';
-import type { Job } from './jobs';
+import type { Job, TravelCharacter } from './jobs';
 import type { RleLayer, SaveFile } from './save';
 import type { CombatNavCache, NavCache, WorldCombatState, WorldState } from './state';
 
@@ -121,8 +121,19 @@ export interface WorldApi {
   /** WLD-46 with no percentage modifiers. */
   getWorkSpeed(skillLevel: number, capacities: Capacities, config: WorkConfig): number;
 
-  /** WLD-30. */
-  getMoveSpeed(painPenalty: PainPenalty, capacities: Capacities, tileSpeed: number, config: MovementConfig): number;
+  /**
+   * WLD-30 (PR-GAIT): `getGaitTilesPerTick(gait, config) × (1 − painPenalty.moveSpeed) × capacities.moving ×
+   * tileSpeed`, multiplied in that order (`baseTilesPerTick × gaitMultiplier[gait] × …`). No % modifiers here
+   * (malnutrition NDS-42 and rain are applied by the caller, ARCH-11). Injuries slow the same gait down; they never
+   * change it (principle ⑦ — the gait comes from `getGaitMode`, which ignores health).
+   */
+  getMoveSpeed(
+    painPenalty: PainPenalty,
+    capacities: Capacities,
+    tileSpeed: number,
+    gait: GaitMode,
+    config: MovementConfig,
+  ): number;
 
   /** WLD-70/73 nav cache (TypedArrays) for the current map (ignores dirtyFlags). */
   buildNav(map: MapState, config: SimConfig): NavCache;
@@ -438,10 +449,64 @@ export interface CombatWorldApi {
    *   `musterBattleFormation` gets): every deployment (colonist with a preset slot, not a patient).
    * - Per deployment: when it needs a gear swap and a locker access tile is reachable (WLD-134): path to the nearest
    *   access tile + `combatWorld.gearSwapTicks` + path from that tile to the slot; otherwise the path to the slot.
-   *   Paths = findPathToAny over `world.nav`; path time = Σ over entered tiles of 1 / (movement.baseTilesPerTick ×
-   *   tile speed) (pain / capacity slowdowns ignored), rounded up per deployment.
+   *   Paths = findPathToAny over `world.nav`; path time = Σ over entered tiles of 1 / (getGaitTilesPerTick('run') ×
+   *   tile speed) = 1 / (movement.baseTilesPerTick × movement.gaitMultiplier.run × tile speed) — muster legs are
+   *   `move` jobs, which always run (WLD-141 / WLD-142, PR-GAIT; OQ-335 required item 2) — (pain / capacity / rain /
+   *   malnutrition slowdowns ignored), rounded up per deployment. `combatWorld.gearSwapTicks` is not movement (no gait).
    * - Deployments whose slot is unreachable are left out. null = a muster is already active, or nothing would deploy
    *   and reach its slot.
    */
   estimateMusterTicks(world: WorldState, config: SimConfig, skipGearSwap: boolean): number | null;
+}
+
+// ---------------------------------------------------------------------------
+// PR-GAIT (OQ-335) situational gait modes (WLD-30 / WLD-142, STY-21 / UX-14). Pure derivations, never saved (Save v11
+// unchanged, ARCH-11); a separate interface so the existing WorldApi conformance keeps compiling. Implemented in
+// ./gait.ts (and ./speeds.ts for getGaitTilesPerTick), re-exported from ./index.ts.
+// ---------------------------------------------------------------------------
+
+export interface GaitWorldApi {
+  /**
+   * WLD-30 (PR-GAIT) base tiles per tick of a gait: `config.baseTilesPerTick × config.gaitMultiplier[gait]`. The one
+   * shared "base × gait" helper of colonist movement (`getMoveSpeed`), enemy movement (CMB-37 — always `'run'`), the
+   * muster estimate (WLD-141 — `'run'`) and the bench arena enemy speed (BNC-20 — `'run'`).
+   */
+  getGaitTilesPerTick(gait: GaitMode, config: MovementConfig): number;
+
+  /**
+   * WLD-142 ① travel character of `job` (see `TravelCharacter`): null or a non-travel stage (`isTravelStage` false)
+   * → 'work'; otherwise move / rescue / tend → 'urgent', eat / sleep → 'leisure', every other kind → 'work'.
+   */
+  getTravelCharacter(job: Job | null): TravelCharacter;
+
+  /**
+   * STY-21 / UX-14 the warning of raid `raidId` has been issued (the single sim-side judgement — the HUD `combatPhase`
+   * 'warning' and `getGaitMode` both use it, ARCH-01): `storyteller.plannedRaid` is that raid and
+   * `world.tick >= plannedRaid.detectorWarningTick` (the detector warning is always issued), or `eventLog` holds a
+   * `raidWarning` event whose `payload.raidId === raidId` (the radar warning, emitted in stage 5 and readable from the
+   * next tick). Pure, read-only.
+   */
+  isRaidWarningIssued(world: WorldState, raidId: number): boolean;
+
+  /**
+   * WLD-142 (PR-GAIT, OQ-335) the gait the colonist moves with if it moves this tick — called by stage-4 movement
+   * (`world.tick` = the tick being simulated) and readable by the render layer (the W2 trial PR decides how frames
+   * follow it). Pure: no state / RNG / event change; never saved. First matching row wins:
+   *   1. `world.combat.raid !== null` (raid in progress)                                  → 'run' (everyone)
+   *   2. travel character `urgent`                                                         → 'run'
+   *   3. travel character `leisure` and any stroll-forbidding condition below              → 'walk'
+   *   4. travel character `leisure`                                                        → 'stroll'
+   *   5. otherwise (`work`, incl. no job / non-travel stage)                               → 'walk'
+   * Stroll-forbidding conditions (row 3):
+   *   - raid warning shown: `storyteller.plannedRaid !== null && isRaidWarningIssued(world, plannedRaid.raidId)`;
+   *   - emergency work: `getColonistSchedulePreset(world, colonistId, config) === 'emergencyWork'` (AI-02);
+   *   - hunger critical: `needsById[colonistId].hunger < config.ai.preempt.warningHungerBelow` (AI-20 warningMeal);
+   *   - fatigue critical: `needsById[colonistId].rest === 0` (AI-20 criticalSleep, non-emergency condition).
+   *   A colonist without a needs entry has neither need condition.
+   * Health (pain, moving capacity, incapacitation) is never read — injuries slow the same gait (WLD-30, principle ⑦).
+   * Enemies never use it (CMB-37: their movement is always 'run'). Re-derived every tick: a situation change shows on
+   * the next movement tick (both ways); while walking, needs only fall, so the only in-walk change caused by needs is
+   * a single stroll → walk.
+   */
+  getGaitMode(world: WorldState, colonistId: ColonistId, config: SimConfig): GaitMode;
 }

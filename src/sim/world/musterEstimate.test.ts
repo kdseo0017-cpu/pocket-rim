@@ -9,18 +9,22 @@ import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { getTileSpeed, toIndex } from '../map';
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
-import { createRaidPresetWorld, estimateMusterTicks } from './index';
+import { createRaidPresetWorld, estimateMusterTicks, stepWorld } from './index';
 import { tileIndexAt } from './jobPrimitives';
-import type { ColonistId, WorldState } from './types';
+import type { ColonistId, SimConfig, WorldState } from './types';
 import { cfg, must } from './testHelpers';
 
 const P: WorldState = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
 const ids = P.colonistIds;
 const C1 = must(ids[0]);
 
-/** Σ 1 / (baseTilesPerTick × tile speed) over the entered tiles. */
-function pathTicks(w: WorldState, path: readonly TileIndex[]): number {
-  return path.reduce((t, i) => t + 1 / (cfg.movement.baseTilesPerTick * getTileSpeed(w.map, i, cfg.movement)), 0);
+/**
+ * Σ 1 / (baseTilesPerTick × gaitMultiplier.run × tile speed) over the entered tiles — muster legs are `move` jobs, which
+ * always run (WLD-141 / WLD-142, PR-GAIT).
+ */
+function pathTicks(w: WorldState, path: readonly TileIndex[], config: SimConfig = cfg): number {
+  const m = config.movement;
+  return path.reduce((t, i) => t + 1 / (m.baseTilesPerTick * m.gaitMultiplier.run * getTileSpeed(w.map, i, m)), 0);
 }
 
 function slotOf(w: WorldState, id: ColonistId): TileIndex {
@@ -101,6 +105,44 @@ describe('PR-W3-3B estimateMusterTicks (UX-08 전투 준비 시트)', () => {
   it('null when a muster is active or nobody would deploy (no preset slots / every candidate a patient)', () => {
     expect(estimateMusterTicks({ ...P, battleFormation: { ...P.battleFormation, active: true } }, cfg, false)).toBeNull();
     expect(estimateMusterTicks({ ...P, battleFormation: { ...P.battleFormation, preset: [] } }, cfg, true)).toBeNull();
+  });
+
+  it('PR-GAIT WLD-141: the run multiplier divides the path time; neutral multipliers give the pre-PR estimate', () => {
+    const w = only(P, C1);
+    const from = tileIndexAt(w.map.width, must(w.positionById[C1]));
+    const path = findPathToAny(w.nav, from, [slotOf(w, C1)]);
+    const neutral: SimConfig = { ...cfg, movement: { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } } };
+    const preGait = path.reduce((t, i) => t + 1 / (cfg.movement.baseTilesPerTick * getTileSpeed(w.map, i, cfg.movement)), 0);
+    expect(estimateMusterTicks(w, neutral, true)).toBe(Math.ceil(preGait));
+    expect(estimateMusterTicks(w, cfg, true)).toBe(Math.ceil(pathTicks(w, path, cfg)));
+    expect(must(estimateMusterTicks(w, cfg, true))).toBeLessThan(Math.ceil(preGait));
+    // the gear swap stay is not movement: standard − emergency differs from the neutral case only by walking time
+    expect(must(estimateMusterTicks(w, cfg, false))).toBeGreaterThanOrEqual(cfg.combatWorld.gearSwapTicks);
+  });
+
+  it('PR-GAIT M4 (OQ-335 required item 2): on a dry day the ETA matches the actual muster within 2% (not +30% long)', () => {
+    const dry: SimConfig = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, outdoorMoveMultiplier: 1 } } };
+    const slots = P.battleFormation.preset.map((s) => ({ id: s.colonistId, tile: toIndex(P.map.width, s.tile.x, s.tile.y) }));
+    const formed = (w: WorldState): boolean =>
+      slots.every(
+        (s) =>
+          tileIndexAt(w.map.width, must(w.positionById[s.id])) === s.tile &&
+          (w.movementById[s.id]?.path.length ?? 0) === 0 &&
+          (w.jobById[s.id] ?? null) === null,
+      );
+    for (const skipGearSwap of [true, false]) {
+      const estimate = must(estimateMusterTicks(P, dry, skipGearSwap));
+      let w = stepWorld(P, [{ type: 'musterBattleFormation', skipGearSwap, evacuateNonCombatants: true }], dry).world;
+      let actual = 1;
+      while (!formed(w) && actual < 5000) {
+        w = stepWorld(w, [], dry).world;
+        actual += 1;
+      }
+      expect(formed(w)).toBe(true);
+      expect(Math.abs(estimate - actual), `skipGearSwap ${String(skipGearSwap)}: ${estimate} vs ${actual}`).toBeLessThanOrEqual(
+        Math.ceil(actual * 0.02),
+      );
+    }
   });
 
   it('pure: the world is not mutated', () => {

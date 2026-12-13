@@ -35,7 +35,11 @@ export type HudButtonId =
   | 'rotate'
   | 'statusFood'
   | 'lensZone'
-  | 'zones';
+  | 'zones'
+  /** CoC build UI (director 2026-12-13) bottom-centre context buttons: placement [비우기], wall [줄 선택] [제거]. */
+  | 'placeClear'
+  | 'lineSelect'
+  | 'lineRemove';
 export const HUD_BUTTON_IDS: readonly HudButtonId[] = [
   'modeBuild',
   'modeDesignate',
@@ -56,6 +60,9 @@ export const HUD_BUTTON_IDS: readonly HudButtonId[] = [
   'statusFood',
   'lensZone',
   'zones',
+  'placeClear',
+  'lineSelect',
+  'lineRemove',
 ];
 
 /** Top-left indicator items (UX-02): day + time; outdoor temperature + trend; indoor summary dot; ⚡ used / total. */
@@ -114,6 +121,10 @@ export type IconId =
   | 'expand'
   | 'collapse'
   | 'rotate'
+  /** CoC build UI: curved-arrow [회전] context button (CoC Rotate), [줄 선택] and [제거]. */
+  | 'rotateCw'
+  | 'lineSelect'
+  | 'lineRemove'
   | 'lensZone'
   | 'zones'
   | 'food'

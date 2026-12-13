@@ -7,7 +7,6 @@ import {
   completeBlueprint,
   computeRooms,
   getBuildingFootprint,
-  getEmbedSides,
   placeBuildingBlueprint,
   toIndex,
 } from '../sim/map';
@@ -434,7 +433,6 @@ describe('UX-07 facility catalog + placement preview', () => {
     expect(p.tiles).toEqual(rect(at(-3, -3).x, at(-3, -3).y, w, h, true));
     const r1 = facilityPreview(W0, 'battery', at(-3, -3), 1, cfg);
     expect(r1.tiles).toEqual(rect(at(-3, -3).x, at(-3, -3).y, h, w, true));
-    expect([p.front, p.back, r1.front, r1.back]).toEqual([null, null, null, null]);
   });
 
   it('invalid placement: every tile red with the MAP-53 reason; only in-grid tiles are listed', () => {
@@ -450,21 +448,176 @@ describe('UX-07 facility catalog + placement preview', () => {
     expect(facilityPreview(W0, 'heater', at(-3, -3), 1, cfg).reason).toBe('invalidRotation');
   });
 
-  it('wall-embedded devices show their front / back sides (cooler: blue front, red back)', () => {
+  it('wall-embedded devices: a valid gap in the wall, no front / back marks (CoC build UI — direction by shape)', () => {
     // Gap in the top wall, front facing up (rotation 0): front / back stay inside the object-free start clearing
     // (MAP-05) for any seed — PR-W3-0 moved the hatch, and a gap on the ring's edge column faced a zone ruin.
     const gap = at(4, 2);
     expect(Math.max(Math.abs(gap.x - HATCH.x), Math.abs(gap.y - 1 - HATCH.y))).toBeLessThanOrEqual(cfg.map.hatch.clearRadius);
     const walls = withStructures(W0, 'wall', RING.filter((t) => t.x !== gap.x || t.y !== gap.y));
-    const front = getEmbedSides(walls.map, idxOf(gap), 0);
-    expect(front.front).toBe(idxOf(at(4, 1)));
     const p = facilityPreview(walls, 'cooler', gap, 0, cfg);
     expect(p.valid).toBe(true);
-    expect(p.front).toEqual({ x: front.front % WIDTH, y: Math.floor(front.front / WIDTH) });
-    expect(p.back).toEqual({ x: front.back % WIDTH, y: Math.floor(front.back / WIDTH) });
-    const top = facilityPreview(W0, 'cooler', { x: 5, y: 0 }, 0, cfg);
-    expect(top.front).toBeNull();
-    expect(top.back).toEqual({ x: 5, y: 1 });
+    expect(Object.keys(p).sort()).toEqual(['reason', 'tiles', 'valid']);
+  });
+
+  it('never mutates the world', () => {
+    const before = JSON.stringify(BASE.map.buildingsById);
+    for (const kind of BUILDING_KIND_IDS) {
+      const b = Object.values(BASE.map.buildingsById).find((x) => x.kind === kind);
+      if (b !== undefined) buildingSheetModel(BASE, b.id, cfg);
+    }
+    expect(JSON.stringify(BASE.map.buildingsById)).toBe(before);
+  });
+});
+
+describe('W2-1 room sheet + temperature lens (UX-10 방 바닥, UX-04)', () => {
+  it('room sheet: size, temperature (roomTemps ?? outdoor), status and TMP-21 insulation', () => {
+    const out = outdoorTemperature(BASE.tick, BASE.climate.weather, cfg.world, cfg.temp, cfg.weather);
+    const thermal = must(computeRoomThermals(BASE.map, cfg.temp, cfg.build).find((t) => t.roomId === ROOM_ID));
+    const m = must(roomSheetModel(BASE, ROOM_ID, cfg));
+    const temp = BASE.climate.roomTemps[String(ROOM_ID)] ?? out;
+    expect(m).toEqual({
+      roomId: ROOM_ID,
+      tileCount: 9,
+      tempC: temp,
+      band: tempBand(temp, cfg.temp),
+      status: getRoomStatus(BASE.map, ROOM_ID, BASE.climate.roomTemps, out, cfg.temp),
+      exposedEdges: thermal.exposedEdges,
+      insulatedEdges: thermal.insulatedEdges,
+      doorEdges: thermal.doorEdges,
+      conductance: thermal.conductance,
+    });
+    const set = { ...BASE, climate: { ...BASE.climate, roomTemps: { [String(ROOM_ID)]: 31.5 } } };
+    expect(must(roomSheetModel(set, ROOM_ID, cfg)).tempC).toBe(31.5);
+  });
+
+  it('no room sheet for outdoor rooms and unknown ids', () => {
+    // Outdoor ground belongs to no MAP-40 room (-1); a room that is not indoor (no roof) has no sheet either.
+    expect(BASE.map.roomIdByTile[idxOf(at(-3, -3))]).toBe(-1);
+    const unroofed = { ...BASE, map: { ...BASE.map, rooms: BASE.map.rooms.map((r) => (r.id === ROOM_ID ? { ...r, indoor: false } : r)) } };
+    expect(roomSheetModel(unroofed, ROOM_ID, cfg)).toBeNull();
+    expect(tempLensOverlay(unroofed, cfg).rooms.map((r) => r.roomId)).not.toContain(ROOM_ID);
+    expect(roomSheetModel(BASE, -1, cfg)).toBeNull();
+    expect(roomSheetModel(BASE, 99999, cfg)).toBeNull();
+  });
+
+  it('temperature lens: every indoor room (ascending id), label at the tile nearest the centroid', () => {
+    const lens = tempLensOverlay(BASE, cfg);
+    expect(lens.kind).toBe('temp');
+    const indoor = BASE.map.rooms.filter((r) => r.indoor).map((r) => r.id);
+    expect(lens.rooms.map((r) => r.roomId)).toEqual(indoor);
+    const room = must(lens.rooms.find((r) => r.roomId === ROOM_ID));
+    const sheet = must(roomSheetModel(BASE, ROOM_ID, cfg));
+    expect(room).toEqual({ roomId: ROOM_ID, labelTile: idxOf(at(4, 4)), tempC: sheet.tempC, band: sheet.band, status: sheet.status });
+    expect(tempLensOverlay(W0, cfg).rooms.filter((r) => !W0.map.rooms[r.roomId]?.indoor)).toEqual([]);
+  });
+});
+
+describe('W2-1 power lens (UX-04: net + generation / consumption / shed / short)', () => {
+  it('nets share the derived grid; a net with a shed consumer is in deficit', () => {
+    const lens = powerLensOverlay(BASE, cfg);
+    expect(lens.kind).toBe('power');
+    expect(lens.netByTile).toBe(BASE.powerGrid.netByTile);
+    expect(lens.netStatus).toEqual(BASE.powerGrid.nets.map(() => 'ok'));
+    const shed = withSlots(BASE, id('lamp'), { shed: true, powered: false });
+    const lampNet = must(BASE.powerGrid.netByTile[idxOf(at(5, 3))]);
+    expect(lampNet).toBeGreaterThanOrEqual(0);
+    expect(powerLensOverlay(shed, cfg).netStatus).toEqual(BASE.powerGrid.nets.map((n) => (n.id === lampNet ? 'deficit' : 'ok')));
+  });
+
+  it('one mark per building with a power role (ascending id) with its footprint and state', () => {
+    const lens = powerLensOverlay(BASE, cfg);
+    const withRole = Object.values(BASE.map.buildingsById)
+      .filter((b) => getPowerRole(b.kind, cfg.power, cfg.build) !== 'none')
+      .map((b) => b.id)
+      .sort((a, b) => a - b);
+    expect(lens.buildings.map((b) => b.id)).toEqual(withRole);
+    expect(withRole).not.toContain(id('table'));
+    expect(withRole).not.toContain(id('vent'));
+    const gen = buildingOf(BASE, 'woodGenerator');
+    const genMark = must(lens.buildings.find((b) => b.id === gen.id));
+    expect(genMark.anchor).toBe(gen.anchorTile);
+    expect(genMark.tiles).toEqual(getBuildingFootprint(BASE.map, 'woodGenerator', at(-5, -5), 0, cfg.build));
+
+    const stateOf = (w: WorldState, kind: BuildingKindId): string =>
+      must(powerLensOverlay(w, cfg).buildings.find((b) => b.id === id(kind))).state;
+    expect(stateOf(BASE, 'woodGenerator')).toBe('idle');
+    expect(stateOf(withSlots(BASE, id('woodGenerator'), { output: 3 }), 'woodGenerator')).toBe('producing');
+    expect(stateOf(BASE, 'battery')).toBe('battery');
+    expect(stateOf(withSlots(BASE, id('lamp'), { powered: false, shed: false }), 'lamp')).toBe('idle');
+    expect(stateOf(withSlots(BASE, id('lamp'), { powered: true }), 'lamp')).toBe('consuming');
+    expect(stateOf(withSlots(BASE, id('lamp'), { powered: false, shed: true }), 'lamp')).toBe('shed');
+    expect(stateOf(withEnabled(withSlots(BASE, id('lamp'), { powered: true }), id('lamp'), false), 'lamp')).toBe('off');
+    expect(stateOf(withSlots(BASE, id('battery'), { broken: true }), 'battery')).toBe('broken');
+    expect(stateOf(withEnabled(withSlots(BASE, id('heater'), { broken: true }), id('heater'), false), 'heater')).toBe('broken');
+  });
+});
+
+describe('UX-03 / UX-11 roster temperature badge (HLT-16, TMP-30 stages)', () => {
+  const healthy = createHealthState(cfg.health);
+  const first = must(cfg.temp.illness.stageThresholds[0]);
+
+  it('null until an illness reaches stage 1; the more severe one wins, ties favour hypothermia', () => {
+    expect(tempBadge(healthy, cfg.temp)).toBeNull();
+    expect(tempBadge({ ...healthy, hypothermia: first - 0.001 }, cfg.temp)).toBeNull();
+    expect(tempBadge({ ...healthy, hypothermia: first }, cfg.temp)).toBe('hypothermia');
+    expect(tempBadge({ ...healthy, heatstroke: first }, cfg.temp)).toBe('heatstroke');
+    expect(tempBadge({ ...healthy, hypothermia: first, heatstroke: first + 0.1 }, cfg.temp)).toBe('heatstroke');
+    expect(tempBadge({ ...healthy, hypothermia: first + 0.1, heatstroke: first }, cfg.temp)).toBe('hypothermia');
+    expect(tempBadge({ ...healthy, hypothermia: first, heatstroke: first }, cfg.temp)).toBe('hypothermia');
+    expect(tempBadge({ ...healthy, hypothermia: first - 0.001, heatstroke: first }, cfg.temp)).toBe('heatstroke');
+  });
+});
+
+describe('UX-07 facility catalog + placement preview', () => {
+  it('the catalog lists every building kind exactly once; lens per section (power -> power, living/temp -> temp)', () => {
+    const listed = FACILITY_CATEGORY_IDS.flatMap((c) => VIEW_CONFIG.facilityCatalog[c].kinds);
+    expect([...listed].sort()).toEqual([...BUILDING_KIND_IDS].sort());
+    expect(VIEW_CONFIG.facilityCatalog.power.lens).toBe('power');
+    expect(VIEW_CONFIG.facilityCatalog.livingTemp.lens).toBe('temp');
+    for (const c of FACILITY_CATEGORY_IDS) {
+      for (const kind of VIEW_CONFIG.facilityCatalog[c].kinds) expect(facilityLens(kind, VIEW_CONFIG)).toBe(VIEW_CONFIG.facilityCatalog[c].lens);
+    }
+  });
+
+  it('nextRotation: rotatable kinds cycle 0..3, others stay 0', () => {
+    for (const kind of BUILDING_KIND_IDS) {
+      const rotatable = cfg.build.buildings[kind].rotatable;
+      expect([0, 1, 2, 3].map((r) => nextRotation(kind, r as 0 | 1 | 2 | 3, cfg))).toEqual(rotatable ? [1, 2, 3, 0] : [0, 0, 0, 0]);
+    }
+  });
+
+  it('valid placement: the footprint tiles green, no reason; odd rotations swap the footprint', () => {
+    const p = facilityPreview(W0, 'battery', at(-3, -3), 0, cfg);
+    const { w, h } = cfg.build.buildings.battery.size;
+    expect(p.valid).toBe(true);
+    expect(p.reason).toBeNull();
+    const rect = (x0: number, y0: number, ww: number, hh: number, valid: boolean) =>
+      Array.from({ length: ww * hh }, (_, k) => ({ x: x0 + (k % ww), y: y0 + Math.floor(k / ww), valid }));
+    expect(p.tiles).toEqual(rect(at(-3, -3).x, at(-3, -3).y, w, h, true));
+    const r1 = facilityPreview(W0, 'battery', at(-3, -3), 1, cfg);
+    expect(r1.tiles).toEqual(rect(at(-3, -3).x, at(-3, -3).y, h, w, true));
+  });
+
+  it('invalid placement: every tile red with the MAP-53 reason; only in-grid tiles are listed', () => {
+    const blocked = facilityPreview(BASE, 'lamp', at(2, 2), 0, cfg);
+    expect(blocked.valid).toBe(false);
+    expect(blocked.reason).toBe('layerOccupied');
+    expect(blocked.tiles).toEqual([{ ...at(2, 2), valid: false }]);
+    const { w, h } = cfg.build.buildings.table.size;
+    const edge = facilityPreview(W0, 'table', { x: WIDTH - 1, y: 0 }, 0, cfg);
+    expect(edge.reason).toBe('outOfBounds');
+    expect(edge.tiles).toEqual(Array.from({ length: h }, (_, y) => ({ x: WIDTH - 1, y, valid: false })));
+    expect(w).toBeGreaterThan(1);
+    expect(facilityPreview(W0, 'heater', at(-3, -3), 1, cfg).reason).toBe('invalidRotation');
+  });
+
+  it('wall-embedded devices: a valid gap in the wall, no front / back marks (CoC build UI — direction by shape)', () => {
+    const gap = at(4, 2);
+    expect(Math.max(Math.abs(gap.x - HATCH.x), Math.abs(gap.y - 1 - HATCH.y))).toBeLessThanOrEqual(cfg.map.hatch.clearRadius);
+    const walls = withStructures(W0, 'wall', RING.filter((t) => t.x !== gap.x || t.y !== gap.y));
+    const p = facilityPreview(walls, 'cooler', gap, 0, cfg);
+    expect(p.valid).toBe(true);
+    expect(Object.keys(p).sort()).toEqual(['reason', 'tiles', 'valid']);
   });
 
   it('never mutates the world', () => {

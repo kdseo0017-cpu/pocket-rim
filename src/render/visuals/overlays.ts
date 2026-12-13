@@ -1,10 +1,20 @@
 /**
  * Designation, build preview drawers (ARCH-16). Positions only via `env.projection`.
+ *
+ * CoC build UI (director 2026-12-13): facility placement floor + translucent ghost art, screen-fixed arrow handles,
+ * the [줄 선택] highlight and the shared white range circle. Arrow sizes are CSS px (zoom independent) handed in by
+ * the renderer from ViewConfig.buildHandles; every position still goes through the Projection.
  */
 
-import type { DesignationKind } from '../../sim/map/types';
-import type { DrawEnv, TileDrawer } from '../types';
+import type { BuildingKindId, DesignationKind, Rotation } from '../../sim/map/types';
+import type { Vec2 } from '../../sim/world/types';
+import { previewLook } from '../cardArt';
+import type { Dir4, DrawEnv, FacilityLook, HandleTone, TileDrawer } from '../types';
 import { PALETTE } from './palette';
+
+const TAU = Math.PI * 2;
+/** CoC build UI: opacity of the placement ghost art. [T] Claude (task: ~60%). */
+const GHOST_ALPHA = 0.6;
 
 function drawDesignation(colour: string): TileDrawer {
   return (env: DrawEnv, x: number, y: number): void => {
@@ -35,6 +45,126 @@ function drawPreview(env: DrawEnv, x: number, y: number, valid: boolean): void {
   ctx.lineWidth = s * 0.05;
   ctx.strokeRect(p.sx + inset, p.sy + inset, size, size);
 }
+
+/** CoC build UI: facility placement floor tile — deep green / deep red, alpha ~0.5 fill + crisp border. */
+function drawPlacementTile(env: DrawEnv, x: number, y: number, valid: boolean): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ctx = env.ctx;
+  ctx.fillStyle = valid ? PALETTE.placementValidFill : PALETTE.placementInvalidFill;
+  ctx.fillRect(p.sx, p.sy, s, s);
+  const line = Math.max(1.5, s * 0.07);
+  ctx.strokeStyle = valid ? PALETTE.placementValidStroke : PALETTE.placementInvalidStroke;
+  ctx.lineWidth = line;
+  ctx.strokeRect(p.sx + line / 2, p.sy + line / 2, s - line, s - line);
+}
+
+type FacilityDrawer = (
+  env: DrawEnv,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  kind: BuildingKindId,
+  look: FacilityLook,
+) => void;
+
+/** Ghost look: switched on, powered, full (battery / generator gauges full), nobody working. */
+
+/** CoC build UI: the placement ghost — the given LOD's facility art drawn at GHOST_ALPHA over the rotated footprint. */
+export function makePlacementGhost(facility: FacilityDrawer) {
+  return (env: DrawEnv, x: number, y: number, w: number, h: number, kind: BuildingKindId, rotation: Rotation): void => {
+    const ctx = env.ctx;
+    ctx.save();
+    ctx.globalAlpha = GHOST_ALPHA;
+    facility(env, x, y, w, h, kind, previewLook(rotation));
+    ctx.restore();
+  };
+}
+
+/** Unit vector of a screen direction. */
+function dirVector(dir: Dir4): readonly [number, number] {
+  switch (dir) {
+    case 'up':
+      return [0, -1];
+    case 'right':
+      return [1, 0];
+    case 'down':
+      return [0, 1];
+    case 'left':
+      return [-1, 0];
+  }
+}
+
+/**
+ * CoC build UI: a bold arrow (triangle head + short shaft) centred at (sx, sy), `sizePx` long, pointing `dir`, with a
+ * dark rim so it reads on any ground. tone 'move' = green, 'extend' = cyan.
+ */
+function drawHandleArrow(env: DrawEnv, sx: number, sy: number, dir: Dir4, sizePx: number, tone: HandleTone): void {
+  const ctx = env.ctx;
+  const [ux, uy] = dirVector(dir);
+  const px = -uy;
+  const py = ux;
+  const half = sizePx / 2;
+  const headLen = sizePx * 0.55;
+  const headHalf = sizePx * 0.5;
+  const shaftHalf = sizePx * 0.2;
+  const tipX = sx + ux * half;
+  const tipY = sy + uy * half;
+  const baseX = tipX - ux * headLen;
+  const baseY = tipY - uy * headLen;
+  const tailX = sx - ux * half;
+  const tailY = sy - uy * half;
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(baseX + px * headHalf, baseY + py * headHalf);
+  ctx.lineTo(baseX + px * shaftHalf, baseY + py * shaftHalf);
+  ctx.lineTo(tailX + px * shaftHalf, tailY + py * shaftHalf);
+  ctx.lineTo(tailX - px * shaftHalf, tailY - py * shaftHalf);
+  ctx.lineTo(baseX - px * shaftHalf, baseY - py * shaftHalf);
+  ctx.lineTo(baseX - px * headHalf, baseY - py * headHalf);
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(2, sizePx * 0.14);
+  ctx.strokeStyle = tone === 'move' ? PALETTE.handleMoveRim : PALETTE.handleExtendRim;
+  ctx.stroke();
+  ctx.fillStyle = tone === 'move' ? PALETTE.handleMove : PALETTE.handleExtend;
+  ctx.fill();
+  ctx.lineJoin = 'miter';
+}
+
+/** CoC build UI: one tile of the [줄 선택] picked line (warm white wash + solid border). */
+function drawLineHighlight(env: DrawEnv, x: number, y: number): void {
+  const p = env.projection.tileToScreen(x, y);
+  const s = env.projection.lengthToScreen(1);
+  const ctx = env.ctx;
+  ctx.fillStyle = PALETTE.lineHighlightFill;
+  ctx.fillRect(p.sx, p.sy, s, s);
+  const line = Math.max(1.5, s * 0.08);
+  ctx.strokeStyle = PALETTE.lineHighlightStroke;
+  ctx.lineWidth = line;
+  ctx.strokeRect(p.sx + line / 2, p.sy + line / 2, s - line, s - line);
+}
+
+/** CoC build UI shared range circle: faint white interior + crisp white line (2 CSS px), no glow. */
+function drawRangeCircle(env: DrawEnv, center: Vec2, radius: number): void {
+  const c = env.projection.tileToScreen(center.x, center.y);
+  const r = env.projection.lengthToScreen(radius);
+  if (r <= 0) return;
+  const ctx = env.ctx;
+  ctx.beginPath();
+  ctx.arc(c.sx, c.sy, r, 0, TAU);
+  ctx.fillStyle = PALETTE.rangeFill;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.rangeStroke;
+  ctx.stroke();
+}
+
+export const placementTile = drawPlacementTile;
+export const handleArrow = drawHandleArrow;
+export const lineHighlight = drawLineHighlight;
+export const rangeCircle = drawRangeCircle;
 
 export const designation: Readonly<Record<DesignationKind, TileDrawer>> = {
   mine: drawDesignation(PALETTE.designationMine),

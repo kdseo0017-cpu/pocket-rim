@@ -433,101 +433,143 @@
   overflow-wrap: anywhere;
 }
 
-/* UX-07 facility catalog half-sheet (build mode [설비]): bottom, same family as the target sheet. */
+/* UX-07 facility catalog = CoC build card row (director 2026-12-13): bottom, between the mode buttons and the time
+   control; category tabs above a horizontal-scroll row of cards (image + cost, locked = grey + lock). */
 
-.facility-sheet {
+.build-cards {
   position: fixed;
-  bottom: calc(var(--safe-bottom, 0px) + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(560px, calc(100vw - 2 * (max(var(--safe-left, 0px), var(--safe-right, 0px)) + 120px)));
-  max-height: calc(100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 120px);
   z-index: 30;
+  bottom: calc(var(--safe-bottom, 0px) + 8px);
+  left: calc(var(--safe-left, 0px) + 112px);
+  right: calc(var(--safe-right, 0px) + 64px);
+  height: var(--build-cards-height, 106px);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: rgba(20, 24, 29, 0.94);
+  gap: 4px;
+  padding: 4px 6px 6px;
+  background: rgba(20, 24, 29, 0.9);
   border-radius: 14px;
-  padding: 8px 10px;
   color: #e8edf2;
-  overflow-wrap: anywhere;
 }
 
-.facility-sheet-header {
+.build-cards-tabs {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
+  gap: 4px;
+  height: 30px;
   min-width: 0;
 }
 
-.facility-sheet-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 15px;
+.build-cards-tab {
+  flex: none;
+  height: 30px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(232, 237, 242, 0.08);
+  color: #c9d2db;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  cursor: pointer;
 }
 
-.facility-sheet-close {
+.build-cards-tab.active {
+  background: rgba(242, 201, 76, 0.25);
+  color: #f2c94c;
+}
+
+.build-cards-close {
   flex: none;
-  width: 44px;
-  height: 44px;
+  margin-left: auto;
+  width: 36px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   background: transparent;
   color: #e8edf2;
   cursor: pointer;
 }
 
-.facility-sheet-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.build-cards-row {
+  flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  touch-action: pan-y;
-}
-
-.facility-section {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
+  flex-direction: row;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+  scrollbar-width: none;
 }
 
-.facility-section-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.facility-tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.build-cards-row::-webkit-scrollbar {
+  display: none;
 }
 
 .facility-tile {
   position: relative;
   flex: none;
-  width: 46px;
-  height: 46px;
-  padding: 0;
+  width: 60px;
+  height: 100%;
+  padding: 2px 0 3px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: rgba(232, 237, 242, 0.1);
+  color: #e8edf2;
+  cursor: pointer;
+}
+
+.facility-tile.active {
+  border-color: #46e070;
+  background: rgba(70, 224, 112, 0.16);
+}
+
+.build-card-art {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  border-radius: 12px;
-  background: rgba(232, 237, 242, 0.12);
-  color: #e8edf2;
-  cursor: pointer;
+}
+
+.build-card-art img {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+
+.build-card-cost {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.build-card-cost-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.build-card-cost-item.short {
+  color: #ff8a80;
 }
 
 /* W2-2 needs/food sheets (P1a-04, ARCH-15): chips, gauges, status dot, accordion.

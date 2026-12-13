@@ -19,6 +19,7 @@ import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { PowerConfig } from '../sim/power/types';
 import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions, interpolateEnemyPositions } from './interpolate';
+import { overlayArrows } from './handles';
 import { drawJuice } from './juice';
 import { bleedingColonists, colonistLooks, enemyLooks, facilityLook } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
@@ -395,6 +396,11 @@ export function renderFrame(
     registry.designation[designation.kind](env, x, y);
   }
 
+  // CoC build UI (2026-12-13): the [줄 선택] picked line under the paint preview.
+  for (const tile of frame.overlay.lineHighlight) {
+    if (isVisible(bounds, tile.x, tile.y)) registry.lineHighlight(env, tile.x, tile.y);
+  }
+
   for (const mark of frame.overlay.preview) {
     registry.preview(env, mark.x, mark.y, mark.valid);
   }
@@ -418,6 +424,11 @@ export function renderFrame(
   // 5a'. PR-W3-3A formation slots, base-support aim and the combat juice (render-only effects).
   for (const slot of frame.overlay.formationSlots ?? []) {
     if (isVisible(bounds, slot.x, slot.y)) registry.formationSlot(env, slot.x, slot.y, slot.occupied);
+  }
+  // CoC build UI shared white range circles (under the cyan support-aim ring).
+  for (const circle of frame.overlay.rangeCircles ?? []) {
+    const centre = circle.at === 'point' ? circle.center : (positions[circle.id] ?? null);
+    if (centre !== null) registry.rangeCircle(env, centre, circle.radius);
   }
   const aim = frame.overlay.supportAim ?? null;
   if (aim !== null) registry.supportAim(env, aim.center, aim.radius, aim.kind, aim.valid);
@@ -503,12 +514,23 @@ export function renderFrame(
     }
   }
 
-  // 5c. wall-embedded placement side markers (UX-07) -----------------------------------
-  const embedSides = frame.overlay.embedSides;
-  if (embedSides !== null) {
-    if (embedSides.front !== null) registry.lens.embedSide(env, embedSides.front.x, embedSides.front.y, 'front');
-    if (embedSides.back !== null) registry.lens.embedSide(env, embedSides.back.x, embedSides.back.y, 'back');
+  // 5c. CoC build UI (director 2026-12-13): the facility being placed — floor, translucent ghost art — then the arrow
+  // handles (placement move arrows, wall / wire line handles), over the lens so an auto lens never hides them. The
+  // wall-embedded front / back arrows are gone: the cooler / vent art shows its sides ("direction by shape").
+  const placement = frame.overlay.placement;
+  if (placement !== null) {
+    for (let dy = 0; dy < placement.h; dy++) {
+      for (let dx = 0; dx < placement.w; dx++) {
+        const tx = placement.x + dx;
+        const ty = placement.y + dy;
+        if (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) registry.placementTile(env, tx, ty, placement.valid);
+      }
+    }
+    registry.placementGhost(env, placement.x, placement.y, placement.w, placement.h, placement.kind, placement.rotation);
   }
+  const arrows = overlayArrows(frame.overlay, projection, view.buildHandles);
+  for (const arrow of arrows.extend) registry.handleArrow(env, arrow.sx, arrow.sy, arrow.dir, view.buildHandles.arrowPx, 'extend');
+  for (const arrow of arrows.move) registry.handleArrow(env, arrow.sx, arrow.sy, arrow.dir, view.buildHandles.arrowPx, 'move');
 }
 
 function currentPath(world: WorldState, id: ColonistId): readonly number[] {

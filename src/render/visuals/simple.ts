@@ -31,6 +31,7 @@ import {
 } from './palette';
 import { zoneFill } from './lens';
 import { formationSlot, juice, smoke, supportAim } from './combat';
+import { handleArrow, lineHighlight, makePlacementGhost, placementTile, rangeCircle } from './overlays';
 import { enemySimple } from './enemies';
 
 const TAU = Math.PI * 2;
@@ -331,26 +332,6 @@ function lensRoomLabel(_env: DrawEnv, _x: number, _y: number, _tempC: number, _b
   // Strategic zoom shows the room colour only (UX-11): no text.
 }
 
-function lensEmbedSide(env: DrawEnv, x: number, y: number, side: 'front' | 'back'): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  const ctx = env.ctx;
-  const cx = p.sx + s / 2;
-  ctx.fillStyle = side === 'front' ? PALETTE.lensFront : PALETTE.lensBack;
-  ctx.beginPath();
-  if (side === 'front') {
-    ctx.moveTo(cx, p.sy + s * 0.2);
-    ctx.lineTo(cx + s * 0.28, p.sy + s * 0.72);
-    ctx.lineTo(cx - s * 0.28, p.sy + s * 0.72);
-  } else {
-    ctx.moveTo(cx, p.sy + s * 0.8);
-    ctx.lineTo(cx + s * 0.28, p.sy + s * 0.28);
-    ctx.lineTo(cx - s * 0.28, p.sy + s * 0.28);
-  }
-  ctx.closePath();
-  ctx.fill();
-}
-
 function lensZoneTile(
   env: DrawEnv,
   x: number,
@@ -401,13 +382,17 @@ export const VISUALS_SIMPLE: VisualRegistry = {
   smoke,
   formationSlot,
   supportAim,
+  rangeCircle,
+  placementTile,
+  placementGhost: makePlacementGhost(facility),
+  handleArrow,
+  lineHighlight,
   juice,
   lens: {
     netTile: lensNetTile,
     building: lensBuilding,
     roomTile: lensRoomTile,
     roomLabel: lensRoomLabel,
-    embedSide: lensEmbedSide,
     zoneTile: lensZoneTile,
   },
 };

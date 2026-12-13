@@ -50,6 +50,8 @@ function drawCombatLocker({ f }: FacilityBodyArgs): void {
   // Ammo crate on the front-right locker with a stencil band.
   fillLocalRect(f, 1.1, 0.5, 0.72, 0.36, PALETTE.lockerCrate);
   fillLocalRect(f, 1.1, 0.62, 0.72, 0.08, PALETTE.lockerStencil);
+  // FRONT kick plate along the access edge (direction by shape, CoC build UI 2026-12-13).
+  fillLocalRect(f, 0.08, 0.02, 1.84, 0.08, PALETTE.lockerStencil);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

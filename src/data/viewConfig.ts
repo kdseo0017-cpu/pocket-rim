@@ -39,7 +39,7 @@
 import type { ItemCategory } from '../sim/items/types';
 import type { BuildingKindId, GrowingCropId, StockpilePriority } from '../sim/map/types';
 import type { MoodFactorId } from '../sim/mood/types';
-import type { SimEventKind } from '../sim/world/types';
+import type { SimConfig, SimEventKind } from '../sim/world/types';
 
 /** Three camera zoom presets: tactical (closest) / base / strategic (overview). */
 export type ZoomPresetId = 'tactical' | 'base' | 'strategic';
@@ -70,9 +70,21 @@ export interface StockpilePresetSpec {
 export type ZoneToolId = 'stockpile' | 'growing' | 'zoneErase';
 export const ZONE_TOOL_IDS: readonly ZoneToolId[] = ['stockpile', 'growing', 'zoneErase'];
 
-/** UX-07 facility catalog half-sheet sections, in sheet order. */
-export type FacilityCategoryId = 'power' | 'livingTemp' | 'production';
-export const FACILITY_CATEGORY_IDS: readonly FacilityCategoryId[] = ['power', 'livingTemp', 'production'];
+/**
+ * UX-07 facility catalog sections, in tab order. CoC build UI (director 2026-12-13): the bottom card row shows them as
+ * tabs 전력 · 생활/온도 · 생산/저장 · 방어 · 특수 (a section with no kinds yet hides its tab).
+ */
+export type FacilityCategoryId = 'power' | 'livingTemp' | 'production' | 'defense' | 'special';
+export const FACILITY_CATEGORY_IDS: readonly FacilityCategoryId[] = ['power', 'livingTemp', 'production', 'defense', 'special'];
+
+/**
+ * CoC build UI (director 2026-12-13): where a building's range circle radius (tiles) is read from. A building listed
+ * in ViewConfig.rangeCircles.buildings shows the white range circle while it is placed or selected.
+ */
+export type BuildingRangeSource = (config: SimConfig) => number;
+
+/** CoC build UI: build-structure kinds edited with the line arrow handles (wall / wire tools). */
+export type LineHandleStructure = 'wall' | 'wire';
 
 export interface FacilityCategorySpec {
   /** Buildings of the section, in tile order (every BuildingKindId appears in exactly one section). */
@@ -196,8 +208,35 @@ export interface ViewConfig {
      */
     readonly sheetTitleMaxChars: number;
   };
-  /** UX-07 facility catalog (W2-1). */
+  /** UX-07 facility catalog (W2-1; CoC card-row tabs 2026-12-13). */
   readonly facilityCatalog: Readonly<Record<FacilityCategoryId, FacilityCategorySpec>>;
+  /**
+   * CoC build UI (director 2026-12-13) arrow handles: placement 4-way move arrows and wall / wire line handles.
+   * [T] Claude: arrow drawn arrowPx long, hit box hitPx square (>= hud.minTouchTargetPx), gapPx off the footprint edge.
+   */
+  readonly buildHandles: { readonly arrowPx: number; readonly hitPx: number; readonly gapPx: number };
+  /**
+   * CoC build UI: the `이름 · 🔋비용` label above the support-aim ring. [T] Claude: bottom edge gapPx above the ring top,
+   * kept marginPx inside the viewport.
+   */
+  readonly aimLabel: { readonly gapPx: number; readonly marginPx: number };
+  /**
+   * CoC build UI: a catalog card puts the ghost at the centre of the map area left above the bottom card row
+   * (viewport height minus reservedBottomPx). [T] Claude: card row + context buttons ≈ 170 px.
+   */
+  readonly placementSpawn: { readonly reservedBottomPx: number };
+  /**
+   * CoC build UI card row: card image canvas size (device px, drawn once), margin around the footprint in tiles (2D
+   * drawers) and the gl atlas variant a card crops (rotation 0, full battery = the fill-100 frame).
+   */
+  readonly buildCards: { readonly artPx: number; readonly padTiles: number; readonly atlasFrame: string };
+  /**
+   * CoC build UI line handles (wall / wire): structures using them and the line thickness in tiles (1 now; a 2-thick
+   * rampart later reuses the same tool).
+   */
+  readonly lineHandles: { readonly structures: readonly LineHandleStructure[]; readonly thickness: number };
+  /** CoC build UI shared range circles: building kind -> where its radius is read (empty now; the pulse emitter joins later). */
+  readonly rangeCircles: { readonly buildings: Readonly<Partial<Record<BuildingKindId, BuildingRangeSource>>> };
   /** 3-colour status signals (green / yellow / red). */
   readonly signals: {
     /** Resource amount: >= yellowBelow green, >= redBelow yellow, otherwise red. */
@@ -293,10 +332,19 @@ export const VIEW_CONFIG: ViewConfig = {
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
     livingTemp: { kinds: ['heater', 'cooler', 'vent', 'lamp', 'bed', 'table'], lens: 'temp' },
-    // PR-W3-2A: the alarm radar (MAP-58) sits in 생산 as a warningRadar-locked tile until the 방어 section (UX_V1 §A,
-    // PR-W3-3 P1b) exists — compile-pass placement only (director 2026-12-08: no UI work in PR-W3-2A).
-    production: { kinds: ['electricStove', 'researchBench', 'combatLocker', 'alarmRadar'], lens: null },
+    production: { kinds: ['electricStove', 'researchBench', 'combatLocker'], lens: null },
+    // CoC build UI (2026-12-13): the 방어 tab exists now, so the alarm radar (MAP-58) moves out of 생산. Its auto lens
+    // (UX-07 방어 -> 정문 검증) waits for the gate-check lens (P1b), so null for now.
+    defense: { kinds: ['alarmRadar'], lens: null },
+    // 특수/엔딩: no building yet (tab hidden until one is listed).
+    special: { kinds: [], lens: null },
   },
+  buildHandles: { arrowPx: 20, hitPx: 44, gapPx: 3 },
+  aimLabel: { gapPx: 6, marginPx: 6 },
+  placementSpawn: { reservedBottomPx: 170 },
+  buildCards: { artPx: 96, padTiles: 0.5, atlasFrame: 'r0_f100' },
+  lineHandles: { structures: ['wall', 'wire'], thickness: 1 },
+  rangeCircles: { buildings: {} },
   signals: {
     resource: { yellowBelow: 10, redBelow: 1 },
     foodDays: { yellowBelowDays: 3, redBelowDays: 1 },

@@ -19,10 +19,12 @@ import {
   createGestureState,
   createTerrainCache,
   createTopDownProjection,
+  handleHitTest,
   interpolateColonistPositions,
   isPointOnScreen,
   lodForZoom,
   panByScreen,
+  placeAimLabel,
   pointerCancel,
   pointerDown,
   pointerMove,
@@ -42,6 +44,7 @@ import type {
   DragMode,
   GestureEvent,
   GestureState,
+  HandleHit,
   JuiceState,
   MapSize,
   OverlayState,
@@ -88,8 +91,17 @@ export interface GameCanvasProps {
   readonly onHatchVisibility: (visible: boolean) => void;
   /** PR-W3-3A combat juice (pruned here every frame; its trauma shakes the drawn camera only). */
   readonly juiceRef?: React.MutableRefObject<JuiceState>;
-  /** PR-W3-3A formation slots / support aim, merged over overlayRef every frame. */
-  readonly combatOverlayRef?: React.MutableRefObject<Pick<OverlayState, 'formationSlots' | 'supportAim'>>;
+  /** PR-W3-3A formation slots / support aim (+ CoC build UI weapon range circles), merged over overlayRef every frame. */
+  readonly combatOverlayRef?: React.MutableRefObject<Pick<OverlayState, 'formationSlots' | 'supportAim' | 'rangeCircles'>>;
+  /**
+   * CoC build UI (director 2026-12-13): the DOM label above the support-aim ring. Positioned here every frame (ring top
+   * through the drawn projection, pushed back inside the viewport by `placeAimLabel`); hidden when there is no aim.
+   */
+  readonly aimLabelRef?: React.MutableRefObject<HTMLElement | null>;
+  /** CoC build UI: a tap that started on a build handle (placement ghost / arrows, line handle arrows). */
+  readonly onHandleTap?: (hit: HandleHit) => void;
+  /** CoC build UI: a one-finger drag that started on a build handle; tile null = released outside the map. */
+  readonly onHandleDrag?: (phase: 'start' | 'move' | 'end' | 'cancel', hit: HandleHit, tile: TilePos | null) => void;
   /** PR-W3-3A mouse hover over a map tile with no button held (the `[기지 지원]` aim preview follows it). */
   readonly onHoverTile?: (tile: TilePos) => void;
 }
@@ -157,6 +169,8 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const glLayerRef = useRef<GlLayer | null>(null);
   const gestureRef = useRef<GestureState>(createGestureState());
+  /** CoC build UI: the build handle the current press started on (its drag / tap is routed to the handle callbacks). */
+  const pressHitRef = useRef<HandleHit | null>(null);
   const inertiaRef = useRef<CameraInertia | null>(null);
   const spaceHeldRef = useRef(false);
   const lastHatchVisibleRef = useRef<boolean | null>(null);
@@ -282,6 +296,12 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
           break;
         }
         case 'tap': {
+          const hit = pressHitRef.current;
+          pressHitRef.current = null;
+          if (hit !== null && callbacks.onHandleTap !== undefined) {
+            callbacks.onHandleTap(hit);
+            break;
+          }
           const projection = createTopDownProjection(camera, viewport);
           callbacks.onTap(
             projection.screenToTile(event.sx, event.sy),
@@ -298,16 +318,34 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
           const projection = createTopDownProjection(camera, viewport);
           const tile = screenToTilePos(projection, event.sx, event.sy, mapSize);
           if (tile === null) break;
+          const hit = pressHitRef.current;
+          if (hit !== null && callbacks.onHandleDrag !== undefined) {
+            callbacks.onHandleDrag(event.kind === 'selectStart' ? 'start' : 'move', hit, tile);
+            break;
+          }
           if (event.kind === 'selectStart') callbacks.onSelectStart(tile);
           else callbacks.onSelectMove(tile);
           break;
         }
         case 'selectEnd': {
           const projection = createTopDownProjection(camera, viewport);
-          callbacks.onSelectEnd(screenToTilePos(projection, event.sx, event.sy, mapSize));
+          const tile = screenToTilePos(projection, event.sx, event.sy, mapSize);
+          const hit = pressHitRef.current;
+          pressHitRef.current = null;
+          if (hit !== null && callbacks.onHandleDrag !== undefined) {
+            callbacks.onHandleDrag('end', hit, tile);
+            break;
+          }
+          callbacks.onSelectEnd(tile);
           break;
         }
         case 'selectCancel': {
+          const hit = pressHitRef.current;
+          pressHitRef.current = null;
+          if (hit !== null && callbacks.onHandleDrag !== undefined) {
+            callbacks.onHandleDrag('cancel', hit, null);
+            break;
+          }
           callbacks.onSelectCancel();
           break;
         }
@@ -400,16 +438,44 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
       const dpr = glMode ? Math.min(window.devicePixelRatio, GL_RENDERER_CONFIG.dprCap) : window.devicePixelRatio;
       const drawCamera = snapCameraToPixels(shaken, viewport, dpr);
       const combatOverlay = propsRef.current.combatOverlayRef?.current;
+      const drawProjection = createTopDownProjection(drawCamera, viewport);
+
+      // CoC build UI: keep the support-aim label above its ring (zoom-independent size, inside the viewport).
+      const label = propsRef.current.aimLabelRef?.current ?? null;
+      if (label !== null) {
+        const aim = combatOverlay?.supportAim ?? null;
+        if (aim === null) {
+          label.style.visibility = 'hidden';
+        } else {
+          const top = drawProjection.tileToScreen(aim.center.x, aim.center.y - aim.radius);
+          const at = placeAimLabel(
+            top,
+            { w: label.offsetWidth, h: label.offsetHeight },
+            viewport,
+            VIEW_CONFIG.aimLabel.gapPx,
+            VIEW_CONFIG.aimLabel.marginPx,
+          );
+          label.style.transform = `translate(${Math.round(at.sx)}px, ${Math.round(at.sy)}px)`;
+          label.style.visibility = 'visible';
+        }
+      }
 
       const lod = lodForZoom(next.zoom, VIEW_CONFIG);
       const renderData: RenderFrame = {
         prevWorld: frame.prevWorld,
         currWorld: frame.currWorld,
         alpha: frame.alpha,
-        projection: createTopDownProjection(drawCamera, viewport),
+        projection: drawProjection,
         viewport,
         dpr,
-        overlay: combatOverlay === undefined ? overlayRef.current : { ...overlayRef.current, ...combatOverlay },
+        overlay:
+          combatOverlay === undefined
+            ? overlayRef.current
+            : {
+                ...overlayRef.current,
+                ...combatOverlay,
+                rangeCircles: [...(overlayRef.current.rangeCircles ?? []), ...(combatOverlay.rangeCircles ?? [])],
+              },
         timeMs,
         juice,
       };
@@ -533,7 +599,21 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
     inertiaRef.current = null;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = localPoint(e.currentTarget, e.clientX, e.clientY);
-    const mode: DragMode = mouse && e.button === 0 && spaceHeldRef.current ? 'pan' : propsRef.current.dragMode;
+    const spacePan = mouse && e.button === 0 && spaceHeldRef.current;
+    let mode: DragMode = spacePan ? 'pan' : propsRef.current.dragMode;
+    // CoC build UI: a first primary press on a build handle drags / taps the handle instead of panning / painting.
+    if (gestureRef.current.phase === 'idle') {
+      pressHitRef.current = null;
+      const camera = cameraRef.current;
+      if (button === 'primary' && !spacePan && camera !== null && propsRef.current.onHandleDrag !== undefined) {
+        const projection = createTopDownProjection(camera, viewportRef.current);
+        const hit = handleHitTest(overlayRef.current, projection, p.sx, p.sy, VIEW_CONFIG.buildHandles);
+        if (hit !== null) {
+          pressHitRef.current = hit;
+          mode = 'select';
+        }
+      }
+    }
     const result = pointerDown(
       gestureRef.current,
       { id: e.pointerId, sx: p.sx, sy: p.sy, t: e.timeStamp },

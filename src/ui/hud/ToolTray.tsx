@@ -5,6 +5,10 @@ import { TOOL_SPECS } from '../tools';
 import type { ModeId, ToolId } from '../types';
 import { HudButton } from './HudButton';
 
+/**
+ * UX-07 build / command tool tray (bottom centre, inside the bottom dock). [확정] stays here (two-step confirm); the
+ * CoC build UI (director 2026-12-13) moved facility [회전] / [비우기] to the context bar above it.
+ */
 export function ToolTray(props: {
   readonly mode: ModeId;
   readonly tool: ToolId | null;
@@ -17,7 +21,6 @@ export function ToolTray(props: {
   readonly onUndo: () => void;
   readonly facilitySelected: boolean;
   readonly onFacility: () => void;
-  readonly onRotate: () => void;
   readonly longPressMs: number;
 }): React.JSX.Element | null {
   if (props.mode === 'select') return null;
@@ -84,16 +87,6 @@ export function ToolTray(props: {
           className="tool-facility"
         />
       ) : null}
-      {props.facilitySelected ? (
-        <HudButton
-          icon="rotate"
-          tip={KO.hudButtons.rotate.tip}
-          onPress={props.onRotate}
-          tooltipSide="top"
-          longPressMs={props.longPressMs}
-          className="tool-rotate"
-        />
-      ) : null}
       {props.canUndo && !pending ? (
         <HudButton
           icon="undo"
@@ -115,7 +108,8 @@ export function ToolTray(props: {
           longPressMs={props.longPressMs}
         />
       ) : null}
-      {props.selectionCount > 0 ? (
+      {/* CoC build UI (2026-12-13): facility placement moves [비우기] / [회전] to the bottom-centre context bar. */}
+      {props.selectionCount > 0 && !props.facilitySelected ? (
         <HudButton
           icon="clear"
           tip={KO.hudButtons.clear.tip}

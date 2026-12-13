@@ -139,6 +139,13 @@ export const PALETTE = {
   facApplianceSide: '#8C9289',
   facCoolBlue: '#2FA8EB',
   facHeatCoil: '#F2622E',
+  // CoC build UI (2026-12-13) "direction by shape": cooler cold face (fan grille + frost) / hot face (radiator + heat).
+  facCoolDeep: '#155F9E',
+  facFrost: '#F2FAFF',
+  facHotFin: '#E2662A',
+  facHotDeep: '#9E2E1C',
+  facHeatWave: '#FFC27A',
+  facVentDuct: '#1A1D1B',
   facWoodTop: '#A8794B',
   facWoodSide: '#634324',
   facBedPillow: '#F2EDE1',
@@ -188,10 +195,28 @@ export const PALETTE = {
   designationDeconstruct: '#9a6fd0',
   designationDemolish: '#d24a4a',
 
-  previewValidFill: 'rgba(70, 190, 100, 0.28)',
-  previewValidStroke: '#3cb060',
-  previewInvalidFill: 'rgba(210, 70, 70, 0.28)',
-  previewInvalidStroke: '#d24646',
+  // CoC build UI (director 2026-12-13): paint-tool preview cyan = valid (wall / wire line handles share it), red = not.
+  previewValidFill: 'rgba(60, 210, 232, 0.30)',
+  previewValidStroke: '#3fd6ea',
+  previewInvalidFill: 'rgba(210, 70, 70, 0.32)',
+  previewInvalidStroke: '#e04848',
+
+  // CoC build UI: facility placement floor (deep green / deep red, fill alpha ~0.5 + crisp border).
+  placementValidFill: 'rgba(28, 150, 62, 0.5)',
+  placementValidStroke: '#52e888',
+  placementInvalidFill: 'rgba(186, 28, 28, 0.5)',
+  placementInvalidStroke: '#ff5c5c',
+  // CoC build UI arrow handles: green move arrows (placement), cyan extend arrows (wall / wire line), dark rims.
+  handleMove: '#46e070',
+  handleMoveRim: '#0f3d1d',
+  handleExtend: '#4fe0f2',
+  handleExtendRim: '#0b3440',
+  // CoC build UI [줄 선택] picked line.
+  lineHighlightFill: 'rgba(255, 238, 160, 0.30)',
+  lineHighlightStroke: '#fff1a8',
+  // CoC build UI shared range circle (white, no glow).
+  rangeFill: 'rgba(255, 255, 255, 0.12)',
+  rangeStroke: 'rgba(255, 255, 255, 0.95)',
 
   selection: '#ffd54a',
   path: '#ffffff',
@@ -214,8 +239,6 @@ export const PALETTE = {
   zoneGrowingRice: 'rgba(232, 220, 168, 0.35)',
   zoneGrowingSweetPotato: 'rgba(181, 101, 47, 0.35)',
   zoneGrowingFallow: 'rgba(120, 120, 120, 0.30)',
-  lensFront: '#4b86dc',
-  lensBack: '#d23b3b',
   lensLabelText: '#ffffff',
   lensLabelOutline: 'rgba(20, 20, 20, 0.85)',
 
@@ -373,10 +396,16 @@ export const PALETTE = {
   /** ORD-30 formation slot marker. */
   formationSlot: 'rgba(242,201,76,0.92)',
   formationSlotFill: 'rgba(242,201,76,0.16)',
-  /** CMB-51 base-support aim circle (cyan = discharge, red = cannot fire). */
-  aimRing: 'rgba(90,230,255,0.92)',
-  aimFill: 'rgba(90,230,255,0.14)',
-  aimInvalid: 'rgba(224,83,60,0.9)',
+  /**
+   * CMB-51 base-support aim ring (cyan = discharge, red = cannot fire). CoC build UI (2026-12-13): hollow — interior
+   * alpha <= 0.06, bright core line + wide faint glow.
+   */
+  aimRing: 'rgba(150,240,255,1)',
+  aimGlow: 'rgba(70,220,255,0.28)',
+  aimFill: 'rgba(90,230,255,0.05)',
+  aimInvalid: 'rgba(255,110,90,1)',
+  aimInvalidGlow: 'rgba(240,70,50,0.3)',
+  aimInvalidFill: 'rgba(240,80,60,0.05)',
   /** Juice + C-02b combat VFX tokens. */
   tracerColonist: '#FFE680',
   tracerEnemy: '#FF7A4D',

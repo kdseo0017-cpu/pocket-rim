@@ -59,10 +59,13 @@ export const KO_HUD: Pick<
     lensPower: { label: '전력', tip: '전력망 렌즈: 발전·소비·차단·합선' },
     lensTemp: { label: '온도', tip: '온도 렌즈: 방 온도' },
     facility: { label: '설비', tip: '설비 카탈로그를 열어요' },
-    rotate: { label: '회전', tip: '배치할 설비를 돌려요' },
+    rotate: { label: '회전', tip: '배치할 설비를 돌려요 (90°)' },
     statusFood: { label: '식량', tip: '남은 식량으로 버틸 날 수 — 누르면 구역 렌즈' },
     lensZone: { label: '구역', tip: '구역 렌즈: 창고·재배 구역' },
     zones: { label: '구역', tip: '창고·재배 구역 도구를 열어요' },
+    placeClear: { label: '비우기', tip: '배치 그림을 치워요' },
+    lineSelect: { label: '줄 선택', tip: '마지막에 누른 칸이 있는 일직선 줄을 골라요 · 한 번 더 누르면 방향 전환' },
+    lineRemove: { label: '제거', tip: '고른 줄의 선택·청사진을 지우고 지어진 것은 해체를 지시해요' },
   },
   zoomPresets: {
     tactical: { label: '전술', tip: '방어선과 적 사수까지 가까이 봐요' },
@@ -116,6 +119,8 @@ export const KO_HUD: Pick<
     power: { label: '전력', tip: '발전기·배터리·배전반' },
     livingTemp: { label: '생활', tip: '생활·온도 설비' },
     production: { label: '생산', tip: '생산·저장 설비' },
+    defense: { label: '방어', tip: '경보·방어 설비' },
+    special: { label: '특수', tip: '특수·엔딩 설비' },
   },
   lenses: {
     power: { label: '전력', tip: '전력망 렌즈' },

@@ -112,6 +112,13 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       forage: tile('overlay', 'designation'),
     },
     preview: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'preview', x, y, extra: valid }),
+    rangeCircle: (_e, c, radius) => calls.push({ layer: 'overlay', what: 'rangeCircle', x: c.x, y: c.y, extra: radius }),
+    placementTile: (_e, x, y, valid) => calls.push({ layer: 'overlay', what: 'placementTile', x, y, extra: valid }),
+    placementGhost: (_e, x, y, w, h, kind, rotation) =>
+      calls.push({ layer: 'overlay', what: 'placementGhost', x, y, extra: { w, h, kind, rotation } }),
+    handleArrow: (_e, sx, sy, dir, sizePx, tone) =>
+      calls.push({ layer: 'overlay', what: 'handleArrow', x: sx, y: sy, extra: { dir, sizePx, tone } }),
+    lineHighlight: (_e, x, y) => calls.push({ layer: 'overlay', what: 'lineHighlight', x, y }),
     selection: (_e, p) => calls.push({ layer: 'overlay', what: 'selection', x: p.x, y: p.y }),
     path: (_e, points) => calls.push({ layer: 'overlay', what: 'path', x: 0, y: 0, extra: points }),
     smoke: (_e, c, radius, fade) => calls.push({ layer: 'overlay', what: 'smoke', x: c.x, y: c.y, extra: { radius, fade } }),
@@ -131,7 +138,6 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       building: (_e, x, y, w, h, state) => calls.push({ layer: 'overlay', what: 'lensBuilding', x, y, extra: { w, h, state } }),
       roomTile: (_e, x, y, band) => calls.push({ layer: 'overlay', what: 'roomTile', x, y, extra: band }),
       roomLabel: (_e, x, y, tempC, band) => calls.push({ layer: 'overlay', what: 'roomLabel', x, y, extra: { tempC, band } }),
-      embedSide: (_e, x, y, side) => calls.push({ layer: 'overlay', what: 'embedSide', x, y, extra: side }),
       zoneTile: (_e, x, y, zone, priority, crop) => calls.push({ layer: 'overlay', what: 'zoneTile', x, y, extra: { zone, priority, crop } }),
     },
   };
@@ -203,7 +209,7 @@ function frame(over: Partial<RenderFrame> = {}): RenderFrame {
     projection: stubProjection(),
     viewport: FULL,
     dpr: 1,
-    overlay: { preview: [], selectedColonistId: null, lens: null, embedSides: null },
+    overlay: { preview: [], selectedColonistId: null, lens: null, placement: null, lineHandle: null, lineHighlight: [] },
     timeMs: 0,
     ...over,
   };
@@ -218,7 +224,7 @@ function draw(f: RenderFrame): Call[] {
 describe('ARCH-16 renderer: fixed depth layers', () => {
   it('draws ground -> floor/room -> shadow -> depth -> overlay, never interleaved', () => {
     const calls = draw(
-      frame({ overlay: { preview: [{ x: 1, y: 1, valid: true }], selectedColonistId: C1, lens: null, embedSides: null } }),
+      frame({ overlay: { preview: [{ x: 1, y: 1, valid: true }], selectedColonistId: C1, lens: null, placement: null, lineHandle: null, lineHighlight: [] } }),
     );
     const order: readonly RenderLayer[] = ['ground', 'floor', 'shadow', 'depth', 'overlay'];
     const ranks = calls.map((c) => order.indexOf(c.layer));
@@ -311,7 +317,9 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
           ],
           selectedColonistId: null,
           lens: null,
-          embedSides: null,
+          placement: null,
+          lineHandle: null,
+          lineHighlight: [],
         },
       }),
     );
@@ -328,7 +336,7 @@ describe('ARCH-16 renderer: fixed depth layers', () => {
   });
 
   it('selected colonist: selection ring + path from its interpolated position through waypoint centres', () => {
-    const calls = draw(frame({ alpha: 0.5, overlay: { preview: [], selectedColonistId: C1, lens: null, embedSides: null } }));
+    const calls = draw(frame({ alpha: 0.5, overlay: { preview: [], selectedColonistId: C1, lens: null, placement: null, lineHandle: null, lineHighlight: [] } }));
     const ring = calls.filter((c) => c.what === 'selection');
     expect(ring).toHaveLength(1);
     expect(ring[0]?.x).toBeCloseTo(P1.x + 0.125, 12);
@@ -579,13 +587,13 @@ describe('colonist look (work / haul state display)', () => {
   });
 });
 
-describe('W2-1 lens overlays (UX-04) and embedded-side markers (UX-07)', () => {
+describe('W2-1 lens overlays (UX-04)', () => {
   const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
-  const lensFrame = (lens: RenderFrame['overlay']['lens'], embedSides: RenderFrame['overlay']['embedSides'] = null) =>
-    frame({ overlay: { preview: [], selectedColonistId: null, lens, embedSides } });
+  const lensFrame = (lens: RenderFrame['overlay']['lens']) =>
+    frame({ overlay: { preview: [], selectedColonistId: null, lens, placement: null, lineHandle: null, lineHighlight: [] } });
 
-  it('no lens, no embed sides => no lens drawer calls', () => {
-    expect(draw(frame()).filter((c) => ['netTile', 'lensBuilding', 'roomTile', 'roomLabel', 'embedSide'].includes(c.what))).toEqual([]);
+  it('no lens => no lens drawer calls', () => {
+    expect(draw(frame()).filter((c) => ['netTile', 'lensBuilding', 'roomTile', 'roomLabel'].includes(c.what))).toEqual([]);
   });
 
   it('power lens: every visible conducting tile with its net status, then one mark per building (bounding box)', () => {
@@ -653,11 +661,89 @@ describe('W2-1 lens overlays (UX-04) and embedded-side markers (UX-07)', () => {
     expect(draw(lensFrame({ kind: 'temp', rooms: [] })).some((c) => c.what === 'zoneTile')).toBe(false);
   });
 
-  it('embedded sides: front and back markers on their tiles; a missing side is skipped', () => {
-    const calls = draw(lensFrame(null, { front: at(1, 2), back: null }));
-    expect(calls.filter((c) => c.what === 'embedSide').map((c) => [c.x, c.y, c.extra])).toEqual([[at(1, 2).x, at(1, 2).y, 'front']]);
-    const both = draw(lensFrame(null, { front: at(1, 2), back: at(1, 4) }));
-    expect(both.filter((c) => c.what === 'embedSide').map((c) => c.extra)).toEqual(['front', 'back']);
+});
+
+describe('CoC build UI overlays (director 2026-12-13): placement, handles, line highlight, range circles', () => {
+  const NO_OVERLAY: RenderFrame['overlay'] = {
+    preview: [],
+    selectedColonistId: null,
+    lens: null,
+    placement: null,
+    lineHandle: null,
+    lineHighlight: [],
+  };
+  const withOverlay = (over: Partial<RenderFrame['overlay']>): RenderFrame => frame({ overlay: { ...NO_OVERLAY, ...over } });
+  const H = VIEW_CONFIG.buildHandles;
+
+  it('nothing placed => no placement / handle / highlight / range calls', () => {
+    const calls = draw(frame());
+    expect(calls.filter((c) => ['placementTile', 'placementGhost', 'handleArrow', 'lineHighlight', 'rangeCircle'].includes(c.what))).toEqual([]);
+  });
+
+  it('placement: every footprint tile green / red, then the ghost once, then 4 move arrows (up, right, down, left)', () => {
+    const placement = { kind: 'bed', x: 4, y: 5, w: 1, h: 2, rotation: 0, valid: false } as const;
+    const calls = draw(withOverlay({ placement }));
+    expect(calls.filter((c) => c.what === 'placementTile').map((c) => [c.x, c.y, c.extra])).toEqual([
+      [4, 5, false],
+      [4, 6, false],
+    ]);
+    expect(calls.filter((c) => c.what === 'placementGhost').map((c) => [c.x, c.y, c.extra])).toEqual([
+      [4, 5, { w: 1, h: 2, kind: 'bed', rotation: 0 }],
+    ]);
+    const arrows = calls.filter((c) => c.what === 'handleArrow');
+    // Valid or not, the move arrows stay (they mean "moving", not the building's direction).
+    expect(arrows.map((c) => (c.extra as { dir: string; tone: string }).dir)).toEqual(['up', 'right', 'down', 'left']);
+    expect(arrows.every((c) => (c.extra as { tone: string; sizePx: number }).tone === 'move')).toBe(true);
+    expect(arrows.every((c) => (c.extra as { sizePx: number }).sizePx === H.arrowPx)).toBe(true);
+    const push = H.gapPx + H.arrowPx / 2;
+    expect([arrows[0]?.x, arrows[0]?.y]).toEqual([4.5 * PX, 5 * PX - push]);
+    expect([arrows[2]?.x, arrows[2]?.y]).toEqual([4.5 * PX, 7 * PX + push]);
+    const order = calls.map((c) => c.what);
+    expect(order.lastIndexOf('placementTile')).toBeLessThan(order.indexOf('placementGhost'));
+    expect(order.indexOf('placementGhost')).toBeLessThan(order.indexOf('handleArrow'));
+    // The old wall-embedded front / back markers are gone (direction by shape).
+    expect(order.includes('embedSide')).toBe(false);
+  });
+
+  it('placement tiles outside the map are skipped; the ghost is still drawn', () => {
+    const placement = { kind: 'table', x: WIDTH - 1, y: 0, w: 2, h: 1, rotation: 0, valid: false } as const;
+    const calls = draw(withOverlay({ placement }));
+    expect(calls.filter((c) => c.what === 'placementTile').map((c) => [c.x, c.y])).toEqual([[WIDTH - 1, 0]]);
+    expect(calls.filter((c) => c.what === 'placementGhost')).toHaveLength(1);
+  });
+
+  it('line handle: 4 cyan extend arrows around the end tile; the highlight tiles come before the preview', () => {
+    const calls = draw(
+      withOverlay({ lineHandle: { x: 3, y: 3 }, lineHighlight: [{ x: 1, y: 1 }, { x: 2, y: 1 }], preview: [{ x: 3, y: 3, valid: true }] }),
+    );
+    const arrows = calls.filter((c) => c.what === 'handleArrow');
+    expect(arrows.map((c) => (c.extra as { dir: string; tone: string }).tone)).toEqual(['extend', 'extend', 'extend', 'extend']);
+    expect(calls.filter((c) => c.what === 'lineHighlight').map((c) => [c.x, c.y])).toEqual([
+      [1, 1],
+      [2, 1],
+    ]);
+    const order = calls.map((c) => c.what);
+    expect(order.lastIndexOf('lineHighlight')).toBeLessThan(order.indexOf('preview'));
+  });
+
+  it('range circles: a point circle at its centre, a colonist circle at its interpolated position; before the aim ring', () => {
+    const calls = draw(
+      withOverlay({
+        rangeCircles: [
+          { at: 'point', center: { x: 7.5, y: 2.5 }, radius: 3 },
+          { at: 'colonist', id: C1, radius: 6 },
+          { at: 'colonist', id: 'nobody', radius: 9 },
+        ],
+        supportAim: { center: { x: 5, y: 5 }, radius: 2, kind: 'weakPulse', valid: true },
+      }),
+    );
+    const circles = calls.filter((c) => c.what === 'rangeCircle');
+    expect(circles).toHaveLength(2);
+    expect([circles[0]?.x, circles[0]?.y, circles[0]?.extra]).toEqual([7.5, 2.5, 3]);
+    expect(circles[1]?.x).toBeCloseTo(P1.x + 0.125, 12);
+    expect(circles[1]?.extra).toBe(6);
+    const order = calls.map((c) => c.what);
+    expect(order.lastIndexOf('rangeCircle')).toBeLessThan(order.indexOf('supportAim'));
   });
 });
 
@@ -848,7 +934,7 @@ describe('PR-2.5B-1 renderer wiring: zone lens outer edges (B-07)', () => {
       ...base,
       lens: { ...base.lens, zoneTile: (_e, x, y, _zone, _priority, _crop, e) => out.push({ x, y, edges: e }) },
     };
-    const f = frame({ overlay: { preview: [], selectedColonistId: null, lens: { kind: 'zone', tiles: MARKS }, embedSides: null }, ...over });
+    const f = frame({ overlay: { preview: [], selectedColonistId: null, lens: { kind: 'zone', tiles: MARKS }, placement: null, lineHandle: null, lineHighlight: [] }, ...over });
     renderFrame(fakeCtx, f, registry, VIEW_CONFIG);
     return out;
   }
@@ -881,7 +967,7 @@ describe('PR-2.5B-1 renderer wiring: zone lens outer edges (B-07)', () => {
 
 describe('PR-2.5B-2 renderer wiring: colonist looks and their one shadow (B-05)', () => {
   it('registry.colonist receives colonistLooks(currWorld, selectedId, config); shadow.colonist receives the same look', () => {
-    const calls = draw(frame({ overlay: { preview: [], selectedColonistId: C2, lens: null, embedSides: null } }));
+    const calls = draw(frame({ overlay: { preview: [], selectedColonistId: C2, lens: null, placement: null, lineHandle: null, lineHighlight: [] } }));
     const expected = colonistLooks(CURR, C2, cfg);
     const drawn = calls.filter((c) => c.what === 'colonist').map((c) => c.extra);
     const shadows = calls.filter((c) => c.what === 'shadowColonist').map((c) => c.extra);
@@ -1034,7 +1120,9 @@ describe('PR-W3-3A renderer wiring: raiders, smoke, formation slots, support aim
           preview: [],
           selectedColonistId: null,
           lens: null,
-          embedSides: null,
+          placement: null,
+          lineHandle: null,
+          lineHighlight: [],
           formationSlots: [
             { x: 3, y: 4, occupied: true },
             { x: 5, y: 4, occupied: false },

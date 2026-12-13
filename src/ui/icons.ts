@@ -200,6 +200,19 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M9 3H15V21H9Z', 'M3 12A9 9 0 0 1 7 4 M7 4H4V7', 'M21 12A9 9 0 0 1 17 20 M17 20H20V17'],
     filled: false,
   },
+  // CoC build UI (director 2026-12-13): curved-arrow rotate (CoC [Rotate]), straight-line pick, remove (trash).
+  rotateCw: {
+    paths: ['M21.35 5.2V10.3H16.25', 'M19.22 14.55A7.65 7.65 0 1 1 17.41 6.59L21.35 10.3'],
+    filled: false,
+  },
+  lineSelect: {
+    paths: ['M3 9.5H8V14.5H3Z M9.5 9.5H14.5V14.5H9.5Z M16 9.5H21V14.5H16Z', 'M3 18.5H21 M3 17V20 M21 17V20'],
+    filled: false,
+  },
+  lineRemove: {
+    paths: ['M4 7H20', 'M9 7V4H15V7', 'M6 7L7 20H17L18 7', 'M10 11V16 M14 11V16'],
+    filled: false,
+  },
   wire: {
     paths: ['M3 8H8V16H3Z', 'M16 8H21V16H16Z', 'M8 12H16', 'M11 9L9.5 12.5H11L10 15L12.5 11.5H11Z'],
     filled: false,

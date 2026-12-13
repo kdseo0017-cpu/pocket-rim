@@ -5,7 +5,7 @@
 
 import { FACILITY_CATEGORY_IDS } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
-import { getBuildingFootprint, getEmbedSides, placeBuildingBlueprint, toTilePos } from '../sim/map';
+import { getBuildingFootprint, placeBuildingBlueprint, toTilePos } from '../sim/map';
 import type {
   BuildingKindId,
   Rotation,
@@ -307,7 +307,10 @@ export function tempBadge(health: HealthState, temp: TempConfig): TempBadge {
   return hypothermia ? 'hypothermia' : 'heatstroke';
 }
 
-/** UX-07 facility placement preview: rotated in-grid footprint + wall-embedded front / back sides. */
+/**
+ * UX-07 facility placement preview: the rotated in-grid footprint and the placeBuildingBlueprint dry-run verdict.
+ * (CoC build UI 2026-12-13: the wall-embedded front / back sides are no longer marked — the art shows them.)
+ */
 export function facilityPreview(
   world: WorldState,
   kind: BuildingKindId,
@@ -334,18 +337,7 @@ export function facilityPreview(
     }
   }
 
-  let front: TilePos | null = null;
-  let back: TilePos | null = null;
-  const inside =
-    anchor.x >= 0 && anchor.x < map.width && anchor.y >= 0 && anchor.y < map.height;
-  if (spec.wallEmbedded && inside) {
-    const anchorIndex = anchor.y * map.width + anchor.x;
-    const sides = getEmbedSides(map, anchorIndex, rotation);
-    front = sides.front >= 0 ? toTilePos(map.width, sides.front) : null;
-    back = sides.back >= 0 ? toTilePos(map.width, sides.back) : null;
-  }
-
-  return { tiles, valid, reason: result.rejected, front, back };
+  return { tiles, valid, reason: result.rejected };
 }
 
 /** UX-07: next rotation of a catalog kind (non-rotatable kinds stay north). */

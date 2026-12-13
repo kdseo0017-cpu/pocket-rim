@@ -518,6 +518,16 @@ function migrateV10ToV11(raw: Record<string, unknown>): Record<string, unknown> 
   return { ...raw, schemaVersion: 11, world: { ...filled, storage, map } };
 }
 
+/**
+ * PR-R WLD-97 v11 -> v12. 1B compile stub: only the version is bumped — phase 2 fills map.structureHp {} (every
+ * feature at full HP), deletes combat.gate and raises map.dirtyFlags.room (first-tick roof collapse, WLD-152), and adds
+ * the post-chain structureHp checks.
+ */
+function migrateV11ToV12(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!isPlainObject(raw.world)) throw new Error('invalidSave');
+  return { ...raw, schemaVersion: 12 };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -530,6 +540,7 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   8: migrateV8ToV9,
   9: migrateV9ToV10,
   10: migrateV10ToV11,
+  11: migrateV11ToV12,
 };
 
 /** WLD-95. Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */

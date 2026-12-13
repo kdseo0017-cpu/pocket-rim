@@ -131,7 +131,8 @@ export function applyJuiceEvents(state: JuiceState, events: readonly SimEvent[],
         raise(config.shake.trauma.gunfire);
         break;
       }
-      case 'breachDetonated': {
+      // PR-R CMB-70: the contact-breach blast (breachDetonated 🗑) now plays when a structure reaches 0 HP.
+      case 'structureDestroyed': {
         event.payload.tiles.forEach((tile, k) =>
           added.push({ kind: 'burst', startMs: timeMs, at: tileCentre(tile), burst: 'breach', seed: event.id * 31 + k }),
         );

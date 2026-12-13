@@ -95,9 +95,7 @@ export function applyCommands(
       case 'debugCompleteResearch':
         result = applyResearchCommand(result, command, config, events);
         break;
-      // PR-W3-2A WLD-133~135 combat Commands.
-      case 'setGate':
-      case 'clearGate':
+      // PR-W3-2A WLD-133~135 combat Commands (PR-R: setGate / clearGate 🗑).
       case 'assignFormationSlot':
       case 'clearFormationSlot':
       case 'musterBattleFormation':

@@ -231,7 +231,6 @@ export function buildCombatBenchArena(
       autoSmokeEnabled: true,
       pulsePlan: buildPulsePlan(variant, firstTick, mouth, config, bench),
       goalTiles,
-      entranceTiles: entrance,
       exitTiles: entrance,
       tilesPerTick,
       ticksPerGameHour: config.world.ticksPerGameHour,

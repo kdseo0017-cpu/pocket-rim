@@ -3,7 +3,7 @@
  *
  * Stage hooks called from step.ts (no raid → every enemy hook is a no-op, the tick equals the pre-combat one):
  * - ② refreshCombatNav: (re)build the derived combat nav while a raid is active.
- * - ③ runEnemyPhase: enemy FSM in id order (CMB-37 — movement, pressure advance, contact breach CMB-42).
+ * - ③ runEnemyPhase: enemy FSM in id order (CMB-37 — movement, pressure advance; PR-R: structure attack CMB-47).
  * - ④ runShotPhase (+ personal smoke reflex CMB-53, structure hit ticks CMB-44) and advanceEnemyBleeding.
  * - ⑤ resolveCombatOutcomes: enemy death / escape (loot), morale · retreat · mop-up, raid end, storyteller hour,
  *   raid warnings and launch (WLD-136), expired smoke removal.
@@ -23,7 +23,6 @@ import {
   getEffectiveCover,
   getRemainingEhp,
   hasShootableTarget,
-  planContactBreach,
   recordCommanderKill,
   resolveShotCycle,
   selectTarget,
@@ -43,7 +42,7 @@ import type {
 import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
 import type { HealthConfig, HealthContext, HealthState } from '../health/types';
 import { getBuildingFootprint, getTileSpeed, isTilePassable, toTilePos } from '../map';
-import type { BuildingInstance, MapObjectId, MapState, TileIndex } from '../map/types';
+import type { MapObjectId, TileIndex } from '../map/types';
 import { getPowerSummary } from '../power';
 import type { RngState } from '../rng/types';
 import { launchPlannedRaid, runStorytellerHour, scheduleNextRaid } from '../storyteller';
@@ -55,7 +54,7 @@ import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
 import { getGaitTilesPerTick } from './speeds';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
 
-/** MAP-57 / CMB-43: the walkable combat-debris object a contact breach leaves behind (spec-named object id). */
+/** MAP-57 / CMB-43: the walkable combat-debris object a destroyed structure leaves behind (spec-named object id). */
 export const COMBAT_DEBRIS_OBJECT: MapObjectId = 'debris';
 
 /** CMB-22: every week-3 target is a 'bio' human — colonists included (spec constant, not a balance number). */
@@ -130,47 +129,16 @@ export function refreshCombatNav(world: WorldState, config: SimConfig): WorldSta
 // ③ enemy FSM
 // ---------------------------------------------------------------------------
 
-/** CMB-42 / CMB-43 the breached tiles lose their player structure / building and become combat debris. */
-function applyBreach(world: WorldState, tiles: readonly TileIndex[], config: SimConfig): WorldState {
-  const hit = new Set(tiles);
-  const building = [...world.map.structures.building];
-  const objects = [...world.map.objects];
-  for (const tile of tiles) {
-    building[tile] = null;
-    objects[tile] = COMBAT_DEBRIS_OBJECT;
-  }
-  const buildingsById: Record<number, BuildingInstance> = {};
-  let removed = false;
-  for (const b of Object.values(world.map.buildingsById)) {
-    const footprint = getBuildingFootprint(
-      world.map,
-      b.kind,
-      toTilePos(world.map.width, b.anchorTile),
-      b.rotation,
-      config.build,
-    );
-    if (footprint !== null && footprint.some((t) => hit.has(t))) {
-      removed = true;
-      continue;
-    }
-    buildingsById[b.id] = b;
-  }
-  const map: MapState = {
-    ...world.map,
-    structures: { ...world.map.structures, building },
-    objects,
-    buildingsById: removed ? buildingsById : world.map.buildingsById,
-    dirtyFlags: { nav: true, room: true, power: world.map.dirtyFlags.power || removed },
-  };
-  return { ...world, map };
-}
-
-/** WLD-132 ③ enemy FSM in id order (CMB-37): decide, move (flow field / advance path / exit), contact breach. */
+/**
+ * WLD-132 ③ enemy FSM in id order (CMB-37): decide, move (flow field / advance path / exit).
+ * PR-R 1B compile stub: the CMB-40~42 contact breach is gone and the CMB-47 structure attack is phase 2 — an enemy
+ * whose next tile is impassable just stops this tick.
+ */
 export function runEnemyPhase(
   world: WorldState,
   config: SimConfig,
-  tick: number,
-  events: SimEventDraft[],
+  _tick: number,
+  _events: SimEventDraft[],
 ): { readonly world: WorldState; readonly escaped: ReadonlySet<string> } {
   const escaped = new Set<string>();
   const nav = world.combatNav ?? null;
@@ -179,7 +147,7 @@ export function runEnemyPhase(
 
   const healthConfigOf = enemyHealthConfigs(config);
   const grid = nav.grid;
-  const field = nav.breachRequired ? nav.breachFlow : nav.approachFlow;
+  const field = nav.approachFlow;
   const exitTiles = new Set(nav.spawnTiles);
   const hostileTiles = ableColonists(world, config).map((c) => c.tile);
   let result = world;
@@ -216,15 +184,6 @@ export function runEnemyPhase(
           break;
         }
         if (!isTilePassable(result.map, next, config.map, config.build)) {
-          // CMB-37: an impassable breachable next tile is blown from the 4-adjacent tile (CMB-42).
-          const breach = planContactBreach(
-            { grid, enemyId: enemy.id, enemyTile: tile, contactTile: next, breachRequired: nav.breachRequired },
-            config.combat,
-          );
-          if (breach.tiles.length > 0) {
-            result = applyBreach(result, breach.debrisTiles, config);
-            if (breach.event !== null) events.push(combatDraft(tick, breach.event));
-          }
           if (decision.state === 'assault') path = [];
           progress = 0;
           break;

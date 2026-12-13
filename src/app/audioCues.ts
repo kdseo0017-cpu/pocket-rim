@@ -31,7 +31,8 @@ export function audioCuesForEvents(events: readonly SimEvent[], world: Pick<Worl
       case 'enemyKilled':
         add('kill');
         break;
-      case 'breachDetonated':
+      // PR-R CMB-70: breachDetonated 🗑 — the same cue on a structure destroyed at 0 HP.
+      case 'structureDestroyed':
         add('breach');
         break;
       case 'baseSupportUsed':

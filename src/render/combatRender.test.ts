@@ -83,8 +83,9 @@ const shot = (shooterId: string, targetId: string, hit: boolean): SimEvent =>
     causeKey: 'combat',
     payload: { shooterId, targetId, weapon: 'carbine', p: 0.5, hit, part: hit ? 'torso' : null, damage: hit ? 5 : 0, prdStreak: null },
   } as Omit<SimEvent, 'id' | 'tick'>);
+/** PR-R CMB-70: the blast effect now plays on structureDestroyed (breachDetonated 🗑). */
 const breach = (tiles: readonly number[]): SimEvent =>
-  ev({ kind: 'breachDetonated', causeKey: 'combat', payload: { enemyId: E0.id, tiles } } as Omit<SimEvent, 'id' | 'tick'>);
+  ev({ kind: 'structureDestroyed', causeKey: 'combat', payload: { enemyId: E0.id, kind: 'wall', tiles } } as Omit<SimEvent, 'id' | 'tick'>);
 const pulse = (supportKind: 'weakPulse' | 'strongPulse', centerTile: number): SimEvent =>
   ev({
     kind: 'baseSupportUsed',
@@ -177,7 +178,7 @@ describe('PR-W3-3A applyJuiceEvents', () => {
     expect(r.hitStopMs).toBe(0);
   });
 
-  it('breachDetonated: one breach burst per blown tile at the tile centre, breach trauma + hitstop, impactHeavy', () => {
+  it('structureDestroyed (PR-R, was breachDetonated): one breach burst per debris tile at the tile centre, breach trauma + hitstop, impactHeavy', () => {
     const width = W.map.width;
     const tiles = [W.map.hatchIndex + 3, W.map.hatchIndex + 4];
     const r = applyJuiceEvents(createJuiceState(), [breach(tiles)], CTX());

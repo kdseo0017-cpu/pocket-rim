@@ -7,7 +7,7 @@ import { BENCH_CONFIG } from '../../data/benchConfig';
 import { W2_LONG_FIGHT_ENEMY_HEALTH } from '../../data/combatConfig';
 import { COMBAT_BENCH_CONFIG } from '../../data/combatBenchConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
-import { buildCombatGrid, runCombatArena, summarizeCombatArenaRun, wideRouteExists } from '../combat';
+import { buildCombatGrid, runCombatArena, summarizeCombatArenaRun } from '../combat';
 import type { CombatArenaSummary, EnemyKindId } from '../combat/types';
 import { isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map';
@@ -146,7 +146,7 @@ describe('BNC-20 buildCombatBenchArena', () => {
     expect(plain(setup.grid.passable)).toEqual(plain(grid.passable));
     expect(plain(setup.grid.blocksSight)).toEqual(plain(grid.blocksSight));
     expect(plain(setup.grid.cover)).toEqual(plain(grid.cover));
-    expect(plain(setup.grid.breachable)).toEqual(plain(grid.breachable));
+    expect(plain(setup.grid.enemyBreakMaxHp)).toEqual(plain(grid.enemyBreakMaxHp));
 
     const L = CB.arena.defenderLoadout;
     expect(setup.loadout.map((d) => d.tile)).toEqual(CB.arena.formationOffsets.slice(0, CB.arena.defenders).map((o) => mouthTileOf(fresh, o)));
@@ -172,7 +172,8 @@ describe('BNC-20 buildCombatBenchArena', () => {
       ticksPerGameHour: cfg.world.ticksPerGameHour,
     });
     expect([...options.goalTiles]).toEqual(hatchGoals(fresh));
-    expect([...options.entranceTiles]).toEqual(entrance);
+    // PR-R: entranceTiles 🗑 (the CMB-40 width test is gone) — the entrance is the exit set only.
+    expect('entranceTiles' in options).toBe(false);
     expect([...options.exitTiles]).toEqual(entrance);
   });
 
@@ -225,7 +226,7 @@ describe('BNC-20 buildCombatBenchArena', () => {
     }
   });
 
-  it('cheese / standard layouts: barricade maze (no wide route to the base, CMB-40) / sandbag row; the rest unchanged', () => {
+  it('cheese / standard layouts: barricade maze (enemy-breakable, PR-R CMB-46) / sandbag row (walk-through); the rest unchanged', () => {
     const base = arena('baseline');
     const cheese = arena('cheese');
     const standard = arena('standard');
@@ -237,9 +238,15 @@ describe('BNC-20 buildCombatBenchArena', () => {
     expect(standard.setup.loadout).toEqual(base.setup.loadout);
     expect(cheese.options).toEqual(base.options);
     expect(standard.options).toEqual(base.options);
-    expect(wideRouteExists(base.setup.grid, base.options.entranceTiles, base.options.goalTiles, cfg.combat)).toBe(true);
-    expect(wideRouteExists(standard.setup.grid, standard.options.entranceTiles, standard.options.goalTiles, cfg.combat)).toBe(true);
-    expect(wideRouteExists(cheese.setup.grid, cheese.options.entranceTiles, cheese.options.goalTiles, cfg.combat)).toBe(false);
+    // PR-R (CMB-40 🗑): no width test — the maze barricades are breakable for enemies (their maxHp, CMB-05 / 46) and the
+    // sandbag row stays walk-through for both factions (MAP-74 enemy 'open').
+    for (const o of CB.arena.cheeseLayout) {
+      expect(cheese.setup.grid.enemyBreakMaxHp[mouthTileOf(fresh, o)]).toBe(cfg.build.structures.barricade.maxHp);
+    }
+    for (const o of CB.arena.standardLayout) {
+      const t = mouthTileOf(fresh, o);
+      expect([Number(standard.setup.grid.passable[t]), standard.setup.grid.enemyBreakMaxHp[t]]).toEqual([1, 0]);
+    }
   });
 
   it('every bench seed builds every variant (deterministic: the same call twice is equal)', () => {
@@ -274,7 +281,7 @@ const SUMMARY: CombatArenaSummary = {
   enemiesExited: 0,
   energySpent: 0,
   pulseEfficiency: { weakPulse: null, strongPulse: null },
-  breaches: 0,
+  structuresDestroyed: 0,
 };
 
 const rec = (seed: number, variant: CombatBenchVariant, patch: Partial<CombatArenaSummary> = {}): CombatBenchRunRecord => ({

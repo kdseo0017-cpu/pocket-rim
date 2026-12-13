@@ -2,17 +2,16 @@
  * PR-W3-2A combat world helpers (WLD-131~137). SSOT: docs/spec/world.md §4-14.
  *
  * Pure snapshots of the world for the combat / orders domains: raid spawn tiles (WLD-131), the derived combat
- * navigation (WLD-132 — grid, breachRequired, three flow fields), the orders grid (WLD-134 / ORD-40) and the alarm
+ * navigation (WLD-132 — grid, enemy path grid, two flow fields; PR-R), the orders grid (WLD-134 / ORD-40) and the alarm
  * radar check (STY-21). Every rule reads config tables (ARCH-18 — no kind-id branches).
  */
 
-import { buildCombatGrid, wideRouteExists } from '../combat';
-import type { AmmoKindId, CombatGrid } from '../combat/types';
-import { isTilePassable, toIndex, toTilePos } from '../map';
+import { buildCombatGrid, buildEnemyPathGrid } from '../combat';
+import type { AmmoKindId } from '../combat/types';
+import { getTileTraversal, isTilePassable, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map/types';
 import type { GridTileKind, OrdersGrid } from '../orders/types';
 import { computeFlowField } from '../pathfinding';
-import type { PathGrid } from '../pathfinding/types';
 import { readPowerSlots } from '../power';
 import type { CombatNavCache, SimConfig, WorldCombatState, WorldState } from './types';
 
@@ -38,9 +37,11 @@ export function listRaidSpawnTiles(map: MapState, config: SimConfig): readonly T
   return edge;
 }
 
-/** WLD-132 goal tiles: the gate tile, else the passable 4-neighbours of the shelter hatch (ascending). */
+/**
+ * WLD-132 / WLD-133 (PR-R) goal tiles: the 4-neighbours of the shelter hatch passable on the enemy grid (MAP-74 enemy
+ * 'open' or 'breakable'), ascending — walls around the hatch never empty it. (The gate is gone.)
+ */
 export function listRaidGoalTiles(world: WorldState, config: SimConfig): readonly TileIndex[] {
-  if (world.combat.gate !== null) return [world.combat.gate.tile];
   const { map } = world;
   const h = toTilePos(map.width, map.hatchIndex);
   const goals: TileIndex[] = [];
@@ -54,26 +55,11 @@ export function listRaidGoalTiles(world: WorldState, config: SimConfig): readonl
     const y = h.y + dy;
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue;
     const i = toIndex(map.width, x, y);
-    if (isTilePassable(map, i, config.map, config.build)) goals.push(i);
+    if (getTileTraversal(map, i, 'enemy', config.map, config.build) !== 'blocked') goals.push(i);
   }
   return goals.sort((a, b) => a - b);
 }
 
-/** WLD-132 breach grid: the movement graph with every breachable tile passable at move cost 1. */
-function breachPathGrid(world: WorldState, grid: CombatGrid): PathGrid {
-  const { nav } = world;
-  const size = nav.width * nav.height;
-  const passable = new Uint8Array(size);
-  const moveCost = new Float32Array(size);
-  for (let i = 0; i < size; i++) {
-    const breachable = Number(grid.breachable[i]) !== 0;
-    passable[i] = Number(nav.passable[i]) !== 0 || breachable ? 1 : 0;
-    moveCost[i] = breachable ? 1 : (nav.moveCost[i] ?? 1);
-  }
-  return { width: nav.width, height: nav.height, passable, moveCost };
-}
-
-/** WLD-132 derived combat navigation (CMB-05 grid, CMB-40 breachRequired, PTH-08 approach / breach / exit flows). */
 /**
  * WLD-80 / WLD-132: drops the derived combat nav. The key is removed (never set to null) so a running world and a
  * saved → loaded one stay structurally equal (the save never carries the key).
@@ -84,18 +70,21 @@ export function withoutCombatNav(world: WorldState): WorldState {
   return rest;
 }
 
+/**
+ * WLD-132 ② derived combat navigation (PR-R): CMB-05 grid → CMB-46 enemy path grid (open cost = world.nav.moveCost)
+ * → PTH-08 approach (goal tiles) / exit (spawn tiles) flow fields over it.
+ */
 export function buildCombatNav(world: WorldState, config: SimConfig): CombatNavCache {
   const grid = buildCombatGrid(world.map, config.map, config.build, config.combat);
+  const enemyGrid = buildEnemyPathGrid(grid, world.nav.moveCost, config.combat);
   const spawnTiles = listRaidSpawnTiles(world.map, config);
   const goalTiles = listRaidGoalTiles(world, config);
   return {
     grid,
-    breachRequired: !wideRouteExists(grid, spawnTiles, goalTiles, config.combat),
     spawnTiles,
     goalTiles,
-    approachFlow: computeFlowField(world.nav, goalTiles),
-    breachFlow: computeFlowField(breachPathGrid(world, grid), goalTiles),
-    exitFlow: computeFlowField(world.nav, spawnTiles),
+    approachFlow: computeFlowField(enemyGrid, goalTiles),
+    exitFlow: computeFlowField(enemyGrid, spawnTiles),
   };
 }
 

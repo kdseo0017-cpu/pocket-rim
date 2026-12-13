@@ -90,6 +90,7 @@ function blankMap(): MapState {
     orbitalBeamNodeAnchors: [],
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
+    structureHp: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

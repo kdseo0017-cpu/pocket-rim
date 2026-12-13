@@ -7,7 +7,7 @@ import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
 import { createOrdersState } from '../orders';
 import type { DirtyFlags, MapState } from '../map/types';
-import { computeRegions } from '../pathfinding';
+import { computeRegionGraph, computeRegions } from '../pathfinding';
 import { computePowerGrid } from '../power';
 import { createResearchState } from '../research';
 import { createRngStreams } from '../rng';
@@ -153,7 +153,6 @@ export function assembleStartWorld(
       supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
       lastHitTickByTile: {},
       ammoKind: 'standard',
-      gate: null,
       colonistById: {},
     },
   };
@@ -287,12 +286,13 @@ export function buildNav(map: MapState, config: SimConfig): NavCache {
       if (cost !== undefined && cost < minMoveCost) minMoveCost = cost;
     }
   }
+  const grid = { width: map.width, height: map.height, passable, moveCost };
+  const regionByTile = computeRegions(grid);
   return {
-    width: map.width,
-    height: map.height,
-    passable,
-    moveCost,
-    regionByTile: computeRegions({ width: map.width, height: map.height, passable, moveCost }),
+    ...grid,
+    regionByTile,
+    // PR-R PTH-11 / WLD-73: one-way reachability between regions (the move order, WLD-52).
+    regionGraph: computeRegionGraph(grid, regionByTile),
     minMoveCost,
   };
 }

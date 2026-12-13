@@ -13,7 +13,6 @@ import {
   runCombatArena,
   stepCombatArena,
   summarizeCombatArenaRun,
-  wideRouteExists,
 } from './index';
 import { BASE_SUPPORT_KINDS } from './types';
 import type {
@@ -61,7 +60,6 @@ const options = (patch: Partial<CombatArenaRunOptions> = {}): CombatArenaRunOpti
   autoSmokeEnabled: true,
   pulsePlan: [],
   goalTiles: [at(4, 4)],
-  entranceTiles: column(W - 1),
   exitTiles: column(W - 1),
   tilesPerTick: 0.25,
   ticksPerGameHour: WORLD_CONFIG.ticksPerGameHour,
@@ -98,11 +96,12 @@ describe('CMB-72 createCombatArenaRunState', () => {
     });
   });
 
-  it('breachRequired = !wideRouteExists(entranceTiles → goalTiles) on the setup grid', () => {
-    expect(fresh().breachRequired).toBe(false);
+  it('PR-R: no damaged structure at the start (structureHp = {}); breachRequired is gone', () => {
     const walled = makeGrid(Array.from({ length: H }, () => '.'.repeat(12) + 'W' + '.'.repeat(W - 13)));
-    expect(wideRouteExists(walled, column(W - 1), [at(4, 4)], cfg)).toBe(false);
-    expect(fresh(setup({ grid: walled })).breachRequired).toBe(true);
+    for (const state of [fresh(), fresh(setup({ grid: walled }))]) {
+      expect(state.structureHp).toEqual({});
+      expect('breachRequired' in state).toBe(false);
+    }
   });
 });
 
@@ -201,7 +200,7 @@ describe('CMB-72 stepCombatArena / runCombatArena', () => {
 
 describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
   const world = createCombatArenaWorld(setup({ wave: [...wave, { id: 'e3', kind: 'raiderShooter', tile: at(22, 7) }] }), arenaDeps);
-  const final: CombatArenaRunState = { world, runtime: [], breachRequired: false, mopUpTriggered: false, outcome: 'repelled' };
+  const final: CombatArenaRunState = { world, runtime: [], structureHp: {}, mopUpTriggered: false, outcome: 'repelled' };
   const shot = (tick: number, shooterId: string, targetId: string, hit: boolean, damage: number): CombatArenaTimelineEntry => ({
     tick,
     event: {
@@ -227,7 +226,9 @@ describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
     pulse(30, 'strongPulse', 70, ['e2']),
     shot(40, 'c3', 'e2', true, 40),
     down(44, 'e2', 'enemy', true),
-    { tick: 50, event: { kind: 'breachDetonated', payload: { enemyId: 'e3', tiles: [5, 6, 7] } } },
+    { tick: 48, event: { kind: 'structureAttacked', payload: { enemyId: 'e3', tile: 6, damage: 20, hpLeft: 10 } } },
+    { tick: 50, event: { kind: 'structureAttacked', payload: { enemyId: 'e3', tile: 6, damage: 10, hpLeft: 0 } } },
+    { tick: 50, event: { kind: 'structureDestroyed', payload: { enemyId: 'e3', kind: 'wall', tiles: [6] } } },
     shot(55, 'e3', 'c2', true, 7),
     down(60, 'c2', 'colonist', false),
     { tick: 70, event: { kind: 'enemyExited', payload: { id: 'e3' } } },
@@ -247,7 +248,7 @@ describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
       enemiesExited: 1,
       energySpent: 25 + 70,
       pulseEfficiency: { weakPulse: (2 * D) / 25, strongPulse: (1 * D) / 70 },
-      breaches: 1,
+      structuresDestroyed: 1,
     });
   });
 
@@ -264,7 +265,7 @@ describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
       enemiesExited: 0,
       energySpent: 0,
       pulseEfficiency: Object.fromEntries(BASE_SUPPORT_KINDS.map((k) => [k, null])),
-      breaches: 0,
+      structuresDestroyed: 0,
     });
   });
 

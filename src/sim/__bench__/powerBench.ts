@@ -220,6 +220,7 @@ export function runPowerSweepCell(
     orbitalBeamNodeAnchors: [],
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
+    structureHp: {},
     roomIdByTile: new Int32Array(size).fill(-1),
     rooms: [],
   };

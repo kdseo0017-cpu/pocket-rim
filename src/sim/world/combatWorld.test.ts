@@ -4,14 +4,14 @@
  * implementation under test.
  */
 import { describe, expect, it } from 'vitest';
-import { activateDischargePulse, buildCombatGrid, evaluateGate, wideRouteExists } from '../combat';
-import type { CombatGrid, EnemyKindId, GateOutward } from '../combat/types';
+import { activateDischargePulse, buildCombatGrid, buildEnemyPathGrid } from '../combat';
+import type { EnemyKindId } from '../combat/types';
 import { applyDamage, createHealthState, evaluateHealth, isBleedOutImminent, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
 import { getBuildingFootprint, getTileSpeed, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
 import type { BuildingId, BuildingKindId, MapObjectId, MapState, TileIndex, TilePos } from '../map';
 import { computeFlowField } from '../pathfinding';
-import type { FlowField, PathGrid } from '../pathfinding/types';
+import type { FlowField } from '../pathfinding/types';
 import { readPowerSlots } from '../power';
 import { createStorytellerState } from '../storyteller';
 import type { PlannedRaid } from '../storyteller/types';
@@ -291,23 +291,11 @@ describe('WLD-131 listRaidSpawnTiles', () => {
   });
 });
 
-describe('WLD-132 buildCombatNav', () => {
-  /** WLD-132 breach grid: world.nav with every breachable tile passable at moveCost 1. */
-  const breachGrid = (w: WorldState, grid: CombatGrid): PathGrid => {
-    const size = WIDTH * HEIGHT;
-    const pass = new Uint8Array(size);
-    const cost = new Float32Array(size);
-    for (let i = 0; i < size; i++) {
-      const b = Number(grid.breachable[i]) !== 0;
-      pass[i] = Number(w.nav.passable[i]) !== 0 || b ? 1 : 0;
-      cost[i] = b ? 1 : (w.nav.moveCost[i] ?? 1);
-    }
-    return { width: WIDTH, height: HEIGHT, passable: pass, moveCost: cost };
-  };
-
-  it('no gate: goal = passable hatch 4-neighbours; grid / spawn / three flow fields from the domain APIs', () => {
+describe('WLD-132 buildCombatNav (PR-R: enemy path grid, two flow fields — breach flow / breachRequired / gate 🗑)', () => {
+  it('goal = hatch 4-neighbours passable on the enemy grid; grid / spawn / approach + exit flows over buildEnemyPathGrid', () => {
     const nav = buildCombatNav(B, cfg);
     const grid = buildCombatGrid(B.map, cfg.map, cfg.build, cfg.combat);
+    const enemyGrid = buildEnemyPathGrid(grid, B.nav.moveCost, cfg.combat);
     const goals = hatchNeighbours(B.map);
     const spawns = entranceTiles(B.map);
     expect(goals.length).toBeGreaterThan(0);
@@ -315,32 +303,39 @@ describe('WLD-132 buildCombatNav', () => {
     expect([...nav.spawnTiles]).toEqual(spawns);
     expect(plain(nav.grid.passable)).toEqual(plain(grid.passable));
     expect(plain(nav.grid.cover)).toEqual(plain(grid.cover));
-    expect(plain(nav.grid.breachable)).toEqual(plain(grid.breachable));
-    expect(flowPlain(nav.approachFlow)).toEqual(flowPlain(computeFlowField(B.nav, goals)));
-    expect(flowPlain(nav.exitFlow)).toEqual(flowPlain(computeFlowField(B.nav, spawns)));
-    expect(flowPlain(nav.breachFlow)).toEqual(flowPlain(computeFlowField(breachGrid(B, grid), goals)));
-    expect(nav.breachRequired).toBe(!wideRouteExists(grid, spawns, goals, cfg.combat));
-    // The open start map: a wide route reaches the hatch, so no breach is needed.
-    expect(nav.breachRequired).toBe(false);
+    expect(plain(nav.grid.enemyBreakMaxHp)).toEqual(plain(grid.enemyBreakMaxHp));
+    expect(flowPlain(nav.approachFlow)).toEqual(flowPlain(computeFlowField(enemyGrid, goals)));
+    expect(flowPlain(nav.exitFlow)).toEqual(flowPlain(computeFlowField(enemyGrid, spawns)));
+    // PR-R regression: no breach flow / breachRequired key, no gate in the combat state.
+    expect(Object.keys(nav).sort()).toEqual(['approachFlow', 'exitFlow', 'goalTiles', 'grid', 'spawnTiles']);
+    expect('gate' in B.combat).toBe(false);
   });
 
-  it('gate set: the goal is the gate tile only', () => {
-    const gateTile = idxOf(at(4, 0));
-    const w: WorldState = { ...B, combat: { ...B.combat, gate: { tile: gateTile, outward: 'right' } } };
+  it('PR-R: walls on every hatch 4-neighbour keep them as goals (enemy breakable — never an empty goal set, WLD-133)', () => {
+    const around = [at(0, -1), at(-1, 0), at(1, 0), at(0, 1)];
+    const w = withBuilt(B, 'wall', around, false);
     const nav = buildCombatNav(w, cfg);
-    expect([...nav.goalTiles]).toEqual([gateTile]);
-    expect(flowPlain(nav.approachFlow)).toEqual(flowPlain(computeFlowField(w.nav, [gateTile])));
+    expect([...nav.goalTiles]).toEqual(around.map(idxOf).sort((a, b) => a - b));
+    for (const t of nav.goalTiles) expect(nav.grid.enemyBreakMaxHp[t]).toBe(cfg.build.structures.wall.maxHp);
   });
 
-  it('hatch sealed by a wall ring: breach required, approach unreachable from the spawn, breach flow reaches it', () => {
+  it('PR-R: hatch sealed by a wall ring → the approach flow still reaches the spawn and crosses exactly one ring wall', () => {
     const ring: TilePos[] = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === 3) ring.push(at(dx, dy));
     const w = withBuilt(B, 'wall', ring, false);
     const nav = buildCombatNav(w, cfg);
     const spawn = must(entranceTiles(w.map)[0]);
-    expect(nav.breachRequired).toBe(true);
-    expect(nav.approachFlow.distance[spawn]).toBe(Infinity);
-    expect(Number.isFinite(must(nav.breachFlow.distance[spawn]))).toBe(true);
+    expect(Number.isFinite(must(nav.approachFlow.distance[spawn]))).toBe(true);
+    const ringSet = new Set(ring.map(idxOf));
+    const path: TileIndex[] = [];
+    for (let t = spawn, guard = 0; guard < WIDTH * HEIGHT; guard++) {
+      const next = must(nav.approachFlow.nextTile[t]);
+      if (next < 0) break;
+      path.push(next);
+      t = next;
+    }
+    expect(path.filter((t) => ringSet.has(t))).toHaveLength(1);
+    expect(nav.goalTiles).toContain(must(path[path.length - 1]));
   });
 });
 
@@ -387,30 +382,10 @@ describe('STY-21 isAlarmRadarOperating', () => {
 // WLD-133 gate / formation commands
 // ---------------------------------------------------------------------------
 
-describe('WLD-133 gate and formation commands', () => {
-  it('setGate: outside the map → outOfBounds; impassable gate tile → invalidGate (state unchanged)', () => {
-    const out = step(B, [{ type: 'setGate', tile: { x: -1, y: 0 }, outward: 'right' }]);
-    expect(rejected(out.events, 'setGate')).toEqual(['outOfBounds']);
-    expect(out.world.combat.gate).toBeNull();
-    const walled = withBuilt(B, 'wall', [at(4, 0)], false);
-    const blocked = step(walled, [{ type: 'setGate', tile: at(4, 0), outward: 'right' }]);
-    expect(rejected(blocked.events, 'setGate')).toEqual(['invalidGate']);
-    expect(blocked.world.combat.gate).toBeNull();
-  });
-
-  it('setGate: a gate evaluateGate accepts is stored; clearGate removes it', () => {
-    const grid = buildCombatGrid(B.map, cfg.map, cfg.build, cfg.combat);
-    const outward: GateOutward = 'right';
-    const candidate = [2, 3, 4, 5, 6, 7, 8]
-      .map((dx) => at(dx, 0))
-      .find((p) => evaluateGate(grid, { tile: idxOf(p), outward }, cfg.combat).valid);
-    expect(candidate).toBeDefined();
-    const p = must(candidate);
-    const set = step(B, [{ type: 'setGate', tile: p, outward }]);
-    expect(rejected(set.events, 'setGate')).toEqual([]);
-    expect(set.world.combat.gate).toEqual({ tile: idxOf(p), outward });
-    const cleared = step(set.world, [{ type: 'clearGate' }]);
-    expect(cleared.world.combat.gate).toBeNull();
+describe('WLD-133 formation commands (PR-R: gate commands 🗑)', () => {
+  it('PR-R: the gate is gone — no gate in the combat state (setGate / clearGate removed from SimCommand, WLD-133)', () => {
+    expect('gate' in B.combat).toBe(false);
+    expect('gate' in step(B).world.combat).toBe(false);
   });
 
   it('assignFormationSlot: unknownColonist → invalidTile (outside / impassable); a valid slot is stored (ORD-30)', () => {
@@ -786,7 +761,7 @@ describe('PR-GAIT CMB-37 enemy movement = colonist run gait (OQ-335 decision 2 �
     const spawn = must(entranceTiles(B.map)[0]);
     const before = withRaid(B, [enemy('e1', 'raiderShooter', spawn)]);
     const nav = buildCombatNav(before, config);
-    const field = nav.breachRequired ? nav.breachFlow : nav.approachFlow;
+    const field = nav.approachFlow;
     const next = must(field.nextTile[spawn]);
     expect(next).toBeGreaterThanOrEqual(0);
     return { before, after: stepWorld(before, [], config).world, next };

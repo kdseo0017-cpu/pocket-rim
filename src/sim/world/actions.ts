@@ -34,6 +34,7 @@ function arrive(
     case 'refuel':
       return arriveRefuel(world, colonistId, job, config);
     case 'repair':
+    case 'repairStructure':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
     case 'eat':

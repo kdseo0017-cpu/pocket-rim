@@ -267,7 +267,6 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
         supportReadyAtTick: { weakPulse: base.tick + 100, strongPulse: base.tick + 400 },
         lastHitTickByTile: hits,
         ammoKind: 'armorPiercing',
-        gate: { tile: idxOf(at(6, 0)), outward: 'right' },
       },
       storyteller: { ...base.storyteller, raidsLaunched: 3, lastRaidEndedTick: Math.max(0, base.tick - 90_000), supplySamples: Array.from({ length: 72 }, (_, k) => 10.123456 + k) },
     };

@@ -121,7 +121,6 @@ export const KO_WORLD: Pick<
     lockedByMilestone: '아직 열리지 않은 연구예요',
     prerequisitesMissing: '먼저 선행 연구를 마쳐야 해요',
     // PR-W3-2A (WLD-133~135) — placeholder copy until the PR-W3-3 combat UI pass.
-    invalidGate: '정문 앞이 충분히 열려 있지 않아요',
     invalidTile: '지정할 수 없는 칸이에요',
     invalidOutfit: '정착민이 쓸 수 없는 장비예요',
     researchLocked: '먼저 연구해야 해요',
@@ -136,6 +135,8 @@ export const KO_WORLD: Pick<
     naturalObject: '자연 지형 위에는 지을 수 없어요',
     layerOccupied: '이미 지어져 있어요',
     blueprintExists: '이미 청사진이 있어요',
+    // PR-R MAP-73 — placeholder copy (the reject-reason UI belongs to messages Q / T).
+    roofUnsupported: '벽·문·바위에서 6칸 안에만 지붕을 올릴 수 있어요',
   },
   designationRejected: {
     outOfBounds: '맵 밖이에요',
@@ -153,6 +154,8 @@ export const KO_WORLD: Pick<
     designationRejected: '작업을 지정할 수 없어요',
     harvestCompleted: '수확을 마쳤어요',
     structureCompleted: '건축을 마쳤어요',
+    // PR-R WLD-152 — placeholder copy.
+    roofCollapsed: '받칠 벽이 없어진 지붕이 무너졌어요',
     itemsStored: '자원을 보관했어요',
     colonistIncapacitated: '정착민이 쓰러졌어요',
     colonistDied: '정착민이 죽었어요',
@@ -188,7 +191,9 @@ export const KO_WORLD: Pick<
     raidEnded: '습격이 끝났어요',
     commanderKilled: '적 지휘관을 쓰러뜨렸어요',
     baseSupportUsed: '기지 지원을 썼어요',
-    breachDetonated: '적이 벽을 폭파했어요',
+    // PR-R CMB-70 / WLD-152 — placeholder copy.
+    structureAttacked: '적이 구조물을 공격하고 있어요',
+    structureDestroyed: '적이 구조물을 부쉈어요',
     shotResolved: '사격',
     repairBlockedByCombat: '교전 중이라 아직 수리할 수 없어요',
   },

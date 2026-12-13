@@ -166,7 +166,11 @@ describe('WLD-18/19 event ids and the event log', () => {
       'mealCooked',
       // PR-W3-2A WLD-138: one shotResolved per shot is returned by stepWorld but never logged.
       'shotResolved',
+      // PR-R WLD-138: one structureAttacked per attack cycle — same (structureDestroyed / roofCollapsed stay logged).
+      'structureAttacked',
     ]);
+    expect(EVENT_LOG_EXCLUDED_KINDS).not.toContain('structureDestroyed');
+    expect(EVENT_LOG_EXCLUDED_KINDS).not.toContain('roofCollapsed');
   });
 
   it('WLD-19 a long run keeps the log within maxEntries and the age window (pruning at stage 6)', () => {

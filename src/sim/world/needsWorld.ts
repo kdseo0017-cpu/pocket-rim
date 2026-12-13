@@ -96,6 +96,9 @@ export function getColonistActivity(
       return { activity: 'construct', sleepSurface: null };
     case 'repair':
       return { activity: 'repair', sleepSurface: null };
+    // PR-R WLD-151 / WLD-101: structure repair (travel stages are 'move' above) = the building repair activity.
+    case 'repairStructure':
+      return { activity: 'repair', sleepSurface: null };
     case 'sow':
     case 'harvestCrop':
       return { activity: 'plant', sleepSurface: null };

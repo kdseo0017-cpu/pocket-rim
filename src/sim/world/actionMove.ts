@@ -94,6 +94,10 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       if (footprint === null) return null;
       return getAccessTiles(world.map, footprint, config.map, config.build);
     }
+    // PR-R WLD-151 1B compile stub: no repairStructure job is created until phase 2 (the access tiles of the damaged
+    // feature come then) — an existing one is cancelled.
+    case 'repairStructure':
+      return null;
     case 'repair': {
       const building = world.map.buildingsById[job.buildingId];
       if (building === undefined || !readPowerSlots(building, config.power).broken) return null;

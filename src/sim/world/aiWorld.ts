@@ -39,6 +39,8 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
     case 'build':
     case 'deliver':
     case 'repair':
+    // PR-R WLD-151: structure repair is construction work.
+    case 'repairStructure':
       return config.work.construction.workType;
     case 'haul':
     case 'unload':
@@ -71,6 +73,7 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
     }
     case 'build':
     case 'repair':
+    case 'repairStructure':
       return config.work.construction.skill;
     case 'sow':
     case 'harvestCrop':

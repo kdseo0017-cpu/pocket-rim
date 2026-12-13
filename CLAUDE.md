@@ -69,7 +69,7 @@
 ## 아키텍처 원칙
 
 - **기술 표준 기준서:** 모든 계층 경계·도메인별 업계 표준 패턴(`ARCH-01`~`ARCH-18`)·금지 안티패턴·2트랙 검수 게이트(`REV-01`~`REV-08`)는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 따른다.
-- **밸런스 벤치:** 3주차 이후 전투·밸런스 PR은 [`docs/BALANCE_BENCH.md`](docs/BALANCE_BENCH.md)(2층 분리·3~4축 스윕·측정 훅·Taste 카드)를 따르고 PR 본문에 "벤치 영향" 절을 둔다.
+- **밸런스 벤치:** 3주차 이후 전투·밸런스 PR은 [`docs/BALANCE_BENCH.md`](docs/BALANCE_BENCH.md)(2층 분리·3~4축 스윕·측정 훅·Taste 카드)를 따르고 PR 본문에 "벤치 영향" 절을 둔다. (임시 예외 — 디렉터 2026-12-12, [`OQ-336`](docs/spec/OPEN_QUESTIONS.md#oq-336): 1막 디자인·훅이 어느 정도 완성될 때까지 벤치 측정·스윕·Taste 카드·KPI 튜닝은 생략하고, 테스트에 묶인 기준값이 바뀌면 다시 고정만 한다. "벤치 영향" 절은 2~3줄)
 - **Headless 우선:** 모든 시뮬레이션 로직(`src/sim/**`)은 UI·렌더링·DOM·타이머·전역 상태와 분리된 **순수 함수 모듈**로 유지한다.
   - 입력 상태를 변경(mutate)하지 않고 새 상태를 반환한다.
   - `Math.random`, `Date.now` 등 비결정 요소를 직접 호출하지 않는다 (필요하면 인자로 주입).

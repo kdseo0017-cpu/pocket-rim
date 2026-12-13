@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JUICE_CONFIG } from '../../data/juiceConfig';
+import { VIEW_CONFIG } from '../../data/viewConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import type { GameRuntime } from '../../host/types';
 import type { AudioPort, HapticPort } from '../../platform';
@@ -7,8 +8,22 @@ import { applyJuiceEvents, createJuiceState, pruneJuice } from '../../render';
 import type { JuiceState, OverlayState } from '../../render';
 import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
 import type { TilePos } from '../../sim/map/types';
-import type { Vec2, WorldState } from '../../sim/world/types';
+import type { ColonistId, Vec2, WorldState } from '../../sim/world/types';
 import { audioCuesForEvents } from '../audioCues';
+import {
+  ammoButtonModels,
+  colonistCardModels,
+  combatTopModel,
+  firstShotTickStep,
+  initialCombatScreen,
+  mopUpCommands,
+  mopUpShown,
+  nextCombatScreen,
+  spellCardModels,
+  workOrderTarget,
+} from '../../ui/combatScreen';
+import { formatTemplate } from '../../ui/hudModel';
+import { KO } from '../../ui/i18n/ko';
 import {
   combatControlsModel,
   combatFocus,
@@ -29,8 +44,14 @@ import {
 import { combatTipLines } from '../../ui/hud/combatTips';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
 import type {
+  AmmoButtonModel,
+  ColonistCardModel,
   CombatControlsModel,
   CombatPhase,
+  CombatScreen,
+  CombatTopModel,
+  SpellCardId,
+  SpellCardModel,
   CombatTipsModel,
   MusterMode,
   MusterSheetModel,
@@ -86,6 +107,41 @@ export interface CombatHud {
   readonly handleResultClose: () => void;
   /** World replaced (new game / load / preset): drop the tally, banners, aim and effects. */
   readonly reset: () => void;
+
+  // ---- Combat screen HUD v4 (UX-12 v4, director 2026-12-13) ----
+  /** Which HUD the field shows: the domestic HUD or the combat screen (muster → combat; dismiss / raid end → domestic). */
+  readonly screen: CombatScreen;
+  /** Read-only top band (combat screen only; null on the domestic HUD). */
+  readonly top: CombatTopModel | null;
+  /** Dock models (empty on the domestic HUD). */
+  readonly cards: readonly ColonistCardModel[];
+  readonly ammoButtons: readonly AmmoButtonModel[];
+  readonly spells: readonly SpellCardModel[];
+  /** CMB-34 victory confirmed while raiders remain: [3× 자동 소탕]. */
+  readonly mopUp: boolean;
+  /**
+   * The colonist picked on its card (camera jumped there once). Connection point of the weapon range circle: the
+   * "colonist id → range circle" helper of the build-UI PR (message Q) draws it from this id once it is merged.
+   */
+  readonly selectedId: ColonistId | null;
+  /** The colonist whose wrench is picking a map target (rescue / treat / move), null when none. */
+  readonly workActorId: ColonistId | null;
+  /** A short notice line (e.g. cover not open yet), null when none. */
+  readonly notice: string | null;
+  /** Card single tap: select the colonist and jump the camera there once. */
+  readonly handleCardSelect: (id: ColonistId) => void;
+  /** Card double tap / crisis overlay tap: cover toggle (connection point — the rule comes with the siege PR S). */
+  readonly handleCoverToggle: (id: ColonistId) => void;
+  /** Left slot: the colonist's consumable (personal smoke — CMB-53 auto reflex, no manual command yet). */
+  readonly handleSmoke: (id: ColonistId) => void;
+  /** Right slot (wrench): start / cancel picking a work target for this colonist. */
+  readonly handleWork: (id: ColonistId) => void;
+  /** A map tap while a wrench picks: carries the order out with an existing command (true = the tap was used). */
+  readonly handleWorkTap: (tile: TilePos | null) => boolean;
+  /** Spell card tap: aim (pause, as the base-support aim always did), re-tap = cancel; locked / blocked = notice. */
+  readonly handleSpell: (id: SpellCardId) => void;
+  /** [3× 자동 소탕]. */
+  readonly handleMopUp: () => void;
 }
 
 /**
@@ -99,8 +155,10 @@ export function useCombatHud(args: {
   readonly world: WorldState;
   readonly haptic: HapticPort;
   readonly audio: AudioPort;
+  /** Combat screen card tap: move the camera once to a map point (continuous tiles). */
+  readonly onJump: (at: Vec2) => void;
 }): CombatHud {
-  const { runtime, world, haptic, audio } = args;
+  const { runtime, world, haptic, audio, onJump } = args;
   const [supportOpen, setSupportOpen] = useState(false);
   const [musterOpen, setMusterOpen] = useState(false);
   const [dismissAsked, setDismissAsked] = useState(false);
@@ -112,6 +170,15 @@ export function useCombatHud(args: {
   const overlayRef = useRef<CombatOverlay>({ formationSlots: [], supportAim: null });
   /** Hovered aim centre (tile centre), null until the mouse moves over the map while aiming. */
   const hoverRef = useRef<Vec2 | null>(null);
+  // Combat screen HUD v4 session state.
+  const [screen, setScreen] = useState<CombatScreen>(() => initialCombatScreen(world));
+  /** A muster was issued from the sheet and the queued command has not reached the world yet. */
+  const musterPendingRef = useRef(false);
+  const firstShotRef = useRef<number | null>(null);
+  const [selectedId, setSelectedId] = useState<ColonistId | null>(null);
+  const [workActorId, setWorkActorId] = useState<ColonistId | null>(null);
+  const [notice, setNotice] = useState<{ readonly text: string; readonly seq: number } | null>(null);
+  const noticeSeqRef = useRef(0);
 
   const phase = combatPhase(world);
   const banner = raidBannerModel(world, SIM_CONFIG);
@@ -131,6 +198,41 @@ export function useCombatHud(args: {
     () => combatTipLines(musterTipDetail(runtime.getFrame().currWorld, SIM_CONFIG)),
     [runtime],
   );
+
+  const combatScreen = screen === 'combat';
+  const top = useMemo(
+    () => (combatScreen ? combatTopModel(world, SIM_CONFIG, firstShotRef.current) : null),
+    [world, combatScreen],
+  );
+  const cards = useMemo(() => (combatScreen ? colonistCardModels(world, SIM_CONFIG, VIEW_CONFIG) : []), [world, combatScreen]);
+  const ammoButtons = useMemo(() => (combatScreen ? ammoButtonModels(world, SIM_CONFIG) : []), [world, combatScreen]);
+  const spells = useMemo(() => (combatScreen ? spellCardModels(world, SIM_CONFIG) : []), [world, combatScreen]);
+  const mopUp = combatScreen && mopUpShown(world);
+
+  // The formation is no longer mustered (dismissed elsewhere, a loaded world, …): back to the domestic HUD.
+  useEffect(() => {
+    if (world.battleFormation.active) musterPendingRef.current = false;
+    else if (screen === 'combat' && !musterPendingRef.current) setScreen('domestic');
+  }, [world, screen]);
+
+  // Leaving the combat screen drops its card selection and a wrench still picking.
+  useEffect(() => {
+    if (screen === 'combat') return;
+    setSelectedId(null);
+    setWorkActorId(null);
+  }, [screen]);
+
+  // A notice fades after viewConfig.combatHud.noticeMs.
+  useEffect(() => {
+    if (notice === null) return undefined;
+    const timer = window.setTimeout(() => setNotice(null), VIEW_CONFIG.combatHud.noticeMs);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const showNotice = (text: string): void => {
+    noticeSeqRef.current += 1;
+    setNotice({ text, seq: noticeSeqRef.current });
+  };
 
   const aimOption = aim === null ? null : (support?.pulses.find((p) => p.kind === aim.kind) ?? null);
   overlayRef.current = {
@@ -161,6 +263,14 @@ export function useCombatHud(args: {
         const step = reduceRaidTally(tallyRef.current, events, frame.currWorld, SIM_CONFIG);
         tallyRef.current = step.tally;
         if (step.result !== null) setResult(step.result);
+
+        firstShotRef.current = firstShotTickStep(firstShotRef.current, events, frame.currWorld);
+        const raidStarted = events.some((e) => e.kind === 'raidStarted');
+        const raidClosed = step.result !== null;
+        if (raidStarted || raidClosed) {
+          const mustered = frame.currWorld.battleFormation.active || musterPendingRef.current;
+          setScreen((prev) => nextCombatScreen(prev, { mustered, musterIssued: false, raidStarted, raidClosed }));
+        }
 
         for (const command of raidSpeedCommands(events, frame.currWorld, SIM_CONFIG.world.speedOptions)) {
           runtime.dispatch(command);
@@ -246,6 +356,8 @@ export function useCombatHud(args: {
     runtime.dispatch(musterCommand(mode));
     setMusterOpen(false);
     restoreTime();
+    musterPendingRef.current = true;
+    setScreen((prev) => nextCombatScreen(prev, { mustered: true, musterIssued: true, raidStarted: false, raidClosed: false }));
     return defenseFocus(runtime.getFrame().currWorld);
   };
 
@@ -257,6 +369,8 @@ export function useCombatHud(args: {
   const handleDismissConfirm = (): void => {
     runtime.dispatch(heroCommand('dismiss'));
     setDismissAsked(false);
+    musterPendingRef.current = false;
+    setScreen('domestic');
   };
 
   const handleDismissCancel = (): void => {
@@ -277,6 +391,83 @@ export function useCombatHud(args: {
     setSupportOpen(false);
     setMusterOpen(false);
     setDismissAsked(false);
+    musterPendingRef.current = false;
+    firstShotRef.current = null;
+    setScreen(initialCombatScreen(runtime.getFrame().currWorld));
+    setSelectedId(null);
+    setWorkActorId(null);
+    setNotice(null);
+  };
+
+  const handleCardSelect = (id: ColonistId): void => {
+    setSelectedId(id);
+    const pos = runtime.getFrame().currWorld.positionById[id];
+    if (pos !== undefined) onJump(pos);
+  };
+
+  const handleCoverToggle = (_id: ColonistId): void => {
+    // Connection point (UX-12 v4): the cover rule (stop shooting, hide fully behind the barrier) comes with PR S.
+    showNotice(KO.combatScreen.texts.noticeCover);
+  };
+
+  const handleSmoke = (id: ColonistId): void => {
+    const charges = runtime.getFrame().currWorld.combat.colonistById[id]?.smokeCharges ?? 0;
+    showNotice(charges > 0 ? KO.combatScreen.texts.noticeSmoke : KO.combatScreen.texts.noticeSmokeEmpty);
+  };
+
+  const handleWork = (id: ColonistId): void => {
+    if (workActorId === id) {
+      setWorkActorId(null);
+      return;
+    }
+    if (aim !== null) handleAimCancel();
+    setWorkActorId(id);
+  };
+
+  const handleWorkTap = (tile: TilePos | null): boolean => {
+    if (workActorId === null) return false;
+    const target = workOrderTarget(runtime.getFrame().currWorld, SIM_CONFIG, workActorId, tile);
+    const texts = KO.combatScreen.texts;
+    if (target.kind === null) {
+      showNotice(texts.noticeWorkNone);
+      return true;
+    }
+    if (target.command !== null) runtime.dispatch(target.command);
+    else showNotice(target.kind === 'rescue' ? texts.noticeRescue : texts.noticeTreat);
+    setWorkActorId(null);
+    return true;
+  };
+
+  const handleSpell = (id: SpellCardId): void => {
+    const card = spellCardModels(runtime.getFrame().currWorld, SIM_CONFIG).find((c) => c.id === id);
+    if (card === undefined) return;
+    const texts = KO.combatScreen.texts;
+    if (card.pulse !== null && aim?.kind === card.pulse) {
+      handleAimCancel();
+      return;
+    }
+    if (card.state === 'locked' || card.pulse === null) {
+      showNotice(texts.noticeSpellLocked);
+      return;
+    }
+    if (card.state === 'coolingDown') {
+      showNotice(formatTemplate(texts.spellCooling, { s: card.cooldownSeconds }));
+      return;
+    }
+    if (card.state === 'insufficientEnergy') {
+      showNotice(texts.spellEnergy);
+      return;
+    }
+    setWorkActorId(null);
+    if (aim === null) pauseForSupport();
+    hoverRef.current = null;
+    setAim({ kind: card.pulse, preview: combatFocus(runtime.getFrame().currWorld) });
+  };
+
+  const handleMopUp = (): void => {
+    for (const command of mopUpCommands(runtime.getFrame().currWorld, VIEW_CONFIG.combatHud.mopUpSpeed)) {
+      runtime.dispatch(command);
+    }
   };
 
   // ESC / right click while the popup or the aim is up closes them first (capture: before the selection cascade).
@@ -284,6 +475,10 @@ export function useCombatHud(args: {
   escapeRef.current = () => {
     if (aim !== null) {
       handleAimCancel();
+      return true;
+    }
+    if (workActorId !== null) {
+      setWorkActorId(null);
       return true;
     }
     if (supportOpen) {
@@ -337,6 +532,22 @@ export function useCombatHud(args: {
     handleAimCancel,
     handleResultClose,
     reset,
+    screen,
+    top,
+    cards,
+    ammoButtons,
+    spells,
+    mopUp,
+    selectedId,
+    workActorId,
+    notice: notice?.text ?? null,
+    handleCardSelect,
+    handleCoverToggle,
+    handleSmoke,
+    handleWork,
+    handleWorkTap,
+    handleSpell,
+    handleMopUp,
   };
 }
 
@@ -344,6 +555,10 @@ export function useCombatHud(args: {
 export function combatSecondaryTap(hud: CombatHud): boolean {
   if (hud.aim !== null) {
     hud.handleAimCancel();
+    return true;
+  }
+  if (hud.workActorId !== null) {
+    hud.handleWork(hud.workActorId);
     return true;
   }
   if (hud.supportOpen) {

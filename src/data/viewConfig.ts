@@ -239,6 +239,30 @@ export interface ViewConfig {
     readonly levelByKind: Readonly<Partial<Record<SimEventKind, ChipLevel>>>;
     readonly lensByCause: Readonly<Record<ChipCauseKey, LensId | null>>;
   };
+  /**
+   * Combat screen HUD v4 (UX-12 v4, director 2026-12-13 — message T). Presentation only: no simulation balance.
+   * - cardDoubleTapMs [T 250]: a second tap on the same colonist card within this time is a double tap (cover toggle);
+   *   a single tap fires once this window has passed (so the first tap of a double never moves the camera).
+   * - crisisHpBelow [T 0.5]: a colonist card is in crisis (big cyan cover overlay) when the remaining combat eHP ratio
+   *   (CMB-31, pain based) is below this, or when bleed-out is imminent (HLT-30 — the existing sim rule). The roster
+   *   has no health crisis badge (its badges are hunger / rest / temperature), so this is a new [T] value.
+   * - hpBar [T]: 3-colour HP bar — green at or above yellowBelow, yellow at or above redBelow, red below.
+   * - portrait [T]: head crop of the atlas unit sprite `unit/<individual>/idle0_r` (path-B otter), a square of
+   *   `sizePpt` × atlas ppt page px centred on the sprite's `head` socket moved by (offsetXPpt, offsetYPpt) × ppt.
+   * - scarfColours [T]: CSS accent per atlas colonist individual (card tint + top stripe), sampled by eye from the
+   *   path-B scarf colours so a card still tells who it is under the cover overlay.
+   * - mopUpSpeed [F 3]: the speed the `[3× 자동 소탕]` button sets (UX-12 wording; must be a speedOptions entry).
+   * - noticeMs [T 1800]: how long a short combat-screen notice (e.g. "엄폐는 공성 업데이트에서 열려요") stays.
+   */
+  readonly combatHud: {
+    readonly cardDoubleTapMs: number;
+    readonly crisisHpBelow: number;
+    readonly hpBar: { readonly yellowBelow: number; readonly redBelow: number };
+    readonly portrait: { readonly sizePpt: number; readonly offsetXPpt: number; readonly offsetYPpt: number };
+    readonly scarfColours: Readonly<Record<string, string>>;
+    readonly mopUpSpeed: number;
+    readonly noticeMs: number;
+  };
 }
 
 export const VIEW_CONFIG: ViewConfig = {
@@ -333,5 +357,23 @@ export const VIEW_CONFIG: ViewConfig = {
       colonistDied: 'red',
     },
     lensByCause: { power: 'power', temp: 'temp', food: 'zone', mood: null, injury: null },
+  },
+  combatHud: {
+    cardDoubleTapMs: 250,
+    crisisHpBelow: 0.5,
+    hpBar: { yellowBelow: 0.6, redBelow: 0.3 },
+    portrait: { sizePpt: 0.72, offsetXPpt: -0.04, offsetYPpt: 0.02 },
+    scarfColours: {
+      otterRed: '#d8383e',
+      otterBlue: '#3570e0',
+      otterYellow: '#e3bd2c',
+      otterWhite: '#e6eaf0',
+      otterPurple: '#8b52de',
+      otterTeal: '#22b4c8',
+      otterPink: '#df5cbf',
+      otterLime: '#7ccf3a',
+    },
+    mopUpSpeed: 3,
+    noticeMs: 1800,
   },
 };

@@ -28,7 +28,7 @@ import type {
 import type { CommandRejectReason, LifeState, SimEventKind, WorldBuildingRejectReason } from '../../../sim/world/types';
 import type { SaveErrorKey } from '../../../save/types';
 import type { AmmoKindId, BaseSupportKind } from '../../../sim/combat/types';
-import type { HeroAction } from '../../types/combat';
+import type { HeroAction, SpellCardId } from '../../types/combat';
 import type {
   BuildingHeaderStatus,
   ColonistsPageId,
@@ -48,6 +48,8 @@ import type {
   AppTextKey,
   BannerButtonId,
   CombatButtonId,
+  CombatScreenButtonId,
+  CombatScreenTextKey,
   CombatTextKey,
   DebugTextKey,
   LabelTip,
@@ -190,6 +192,15 @@ export interface Catalog {
     readonly pulses: Readonly<Record<BaseSupportKind, LabelTip>>;
     readonly ammo: Readonly<Record<AmmoKindId, LabelTip>>;
     readonly texts: Readonly<Record<CombatTextKey, string>>;
+  };
+  /**
+   * Combat screen HUD v4 (UX-12 v4, director 2026-12-13): aux / slot buttons, the three spell cards (names are
+   * tooltip heads — the field cards draw icons), timer lines, card words and notices.
+   */
+  readonly combatScreen: {
+    readonly buttons: Readonly<Record<CombatScreenButtonId, LabelTip>>;
+    readonly spells: Readonly<Record<SpellCardId, LabelTip>>;
+    readonly texts: Readonly<Record<CombatScreenTextKey, string>>;
   };
   /** W2-6 AI-37 start screen [해치 개방] (colonist reroll). */
   readonly startSetup: {

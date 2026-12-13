@@ -493,6 +493,61 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M4 9.5H8L13 5.5V18.5L8 14.5H4Z', 'M16.5 9.5L21 14 M21 9.5L16.5 14'],
     filled: false,
   },
+  // Combat screen HUD v4 (UX-12 v4, director 2026-12-13).
+  cover: {
+    paths: ['M12 2.5L19.5 5.5V11C19.5 15.8 16.4 19.4 12 21.5C7.6 19.4 4.5 15.8 4.5 11V5.5Z'],
+    filled: true,
+  },
+  wrench: {
+    paths: ['M16.5 3a4.5 4.5 0 0 0-4.2 6.1L4 17.4a1.8 1.8 0 0 0 2.6 2.6L14.9 11.7A4.5 4.5 0 0 0 21 7.5L18.2 10.3L15.4 9.6L14.7 6.8Z'],
+    filled: false,
+  },
+  smoke: {
+    paths: ['M7 18a4 4 0 0 1-0.6-8A5 5 0 0 1 16 8.6A4.2 4.2 0 0 1 17 18Z', 'M8 21.5H16'],
+    filled: false,
+  },
+  bleed: {
+    paths: ['M12 2.5C12 2.5 5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.5 12 2.5Z'],
+    filled: true,
+  },
+  morale: {
+    paths: ['M6 21.5V2.5', 'M6 4H18L15.2 8.5L18 13H6'],
+    filled: false,
+  },
+  emPulse: {
+    paths: [
+      'M6.6 6.6A7.6 7.6 0 0 0 6.6 17.4',
+      'M17.4 6.6A7.6 7.6 0 0 1 17.4 17.4',
+      'M3.6 3.6A11.8 11.8 0 0 0 3.6 20.4',
+      'M20.4 3.6A11.8 11.8 0 0 1 20.4 20.4',
+      'M13.2 6.5L9.8 12.4H14.2L10.8 17.5',
+    ],
+    filled: false,
+  },
+  barrierPulse: {
+    paths: ['M3 21H21', 'M5 21V15H19V21', 'M9.5 15V21 M14.5 15V21', 'M7.5 11a4.5 4.5 0 0 1 9 0', 'M4 8a9 9 0 0 1 16 0'],
+    filled: false,
+  },
+  reinforce: {
+    paths: ['M3 21H21', 'M5 21V14H19V21', 'M9.5 14V21 M14.5 14V21', 'M12 3V10 M8.5 6.5H15.5'],
+    filled: false,
+  },
+  mopUp: {
+    paths: ['M20.5 3.5L11.5 12.5', 'M11.5 12.5L6 14.5L3 21L9.5 18L11.5 12.5Z', 'M5.5 18.5L8 16'],
+    filled: false,
+  },
+  bulletCase: {
+    paths: ['M8.5 11H15.5V20.2H8.5Z', 'M7.8 20.2H16.2V22H7.8Z'],
+    filled: true,
+  },
+  bulletTip: {
+    paths: ['M8.5 11V9.5C8.5 6 10 3.4 12 2C14 3.4 15.5 6 15.5 9.5V11Z'],
+    filled: true,
+  },
+  bulletBand: {
+    paths: ['M8.5 9.2H15.5V11.4H8.5Z'],
+    filled: true,
+  },
 };
 
 /** W2-5 P1a-02 cause chip icons (UX-05: icon + count + 3 colours, no text). */

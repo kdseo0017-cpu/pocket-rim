@@ -347,7 +347,7 @@
 - [ ] **`raidStarted` / `raidEnded`** — 습격 시작·종료 이벤트(습격 id · 웨이브 구성 · 결과[격퇴/퇴각/소탕]). 2층 KPI 전부의 구간 기준.
 - [ ] **`commanderKilled`** — 지원 변형 지휘병 처치(습격 id · 틱 · 사기 보너스 하락량). 지휘병 Δ KPI.
 - [ ] **`baseSupportUsed`** — `[기지 지원]` 발동(종류 · 쓴 `🔋` · 남은 가용량 — `PWR-35` 결과 그대로). `🔋` Δ · 약/강 펄스 균형 KPI.
-- [ ] **`breachDetonated`** — 접촉식 3칸 폭파(타일 목록). 꼼수 방지 B안 Δ.
+- [ ] ~~**`breachDetonated`** — 접촉식 3칸 폭파(타일 목록). 꼼수 방지 B안 Δ.~~ **🗑 `PR-R` (2026-12-13) 폐지 → `structureAttacked` · `structureDestroyed`**(적 구조물 공격 · 파괴 — [`combat.md`](spec/combat.md) `CMB-47`·`70`). 구조물 파괴 수 = 돌파 Δ.
 - [ ] **`shotResolved`** — 사격 1발 판정(사격자 · 대상 · 명목 명중률 `p` · 명중 여부 · 부위 · PRD 카운터 — [`assist.md`](spec/assist.md) `AST-21`). 템포·명중 분포.
 - [ ] **`repairBlockedByCombat`** — 전투 중 수리 잠금(설비 id). 꼼수 방지 B안(수리 잠금) 확인.
 - [ ] **`createCombatArenaWorld`** — 2층 아레나 월드 생성기(시드 · 시작 `🔋` · 장비 프리셋 · 웨이브 구성 주입). `sim:combat`의 진입점.

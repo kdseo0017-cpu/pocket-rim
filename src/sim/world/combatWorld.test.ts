@@ -132,13 +132,19 @@ function plannedRaid(w: WorldState, patch: Partial<PlannedRaid>): WorldState {
   return { ...w, storyteller: { ...w.storyteller, nextRaidTick: null, plannedRaid: raid } };
 }
 
+/** CMB-71: a raider's full health = its roster healthScale config (the world spawns them so; W2 scales every kind). */
+function fullEnemyHealth(kind: EnemyKindId): HealthState {
+  const scale = cfg.combat.enemies[kind].healthScale;
+  return createHealthState(scale === 1 ? cfg.health : scaleHealthConfig(cfg.health, scale));
+}
+
 function enemy(id: string, kind: EnemyKindId, tile: TileIndex, patch: Partial<WorldEnemy> = {}): WorldEnemy {
   return {
     id,
     kind,
     raidId: 1,
     tile,
-    health: createHealthState(cfg.health),
+    health: fullEnemyHealth(kind),
     aiState: 'approach',
     pressure: { noTargetTicks: 0 },
     advancePath: [],

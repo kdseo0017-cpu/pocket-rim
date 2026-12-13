@@ -19,6 +19,16 @@ import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
  * - commander kill −20%p (OQ-330 0.20~0.25); repair lock 40 ticks (OQ-317 3~5 s)
  * - pulses: weak 25 🔋 r3 cooldown 150 ticks, strong 70 🔋 r6 cooldown 450 ticks (OQ-320); disruption −30% for 3 s
  */
+/**
+ * 가속 W2 시험 (director 2026-12-13, "전투를 길게 — 적이 더 오래 버티는 임시 기본값", not a balance pass): every raider
+ * kind's `healthScale` is multiplied by this one value (CMB-71 scaleHealthConfig: part max HP and pain thresholds).
+ * [T] 3.5 — `?preset=raid` 1x, muster only (BALANCE_BENCH M5 method, headless seed 1): first shot -> raid end 17.6 s at
+ * 1 -> 118.6 s (target 90~120 s). Side effect: with muster only, the 4 defenders are all down 57~101 s after start
+ * (gunfire ~56 s, then the "아군 전멸" card while the raiders bleed / retreat); 3.0 -> 39.8 s with 2 down (a win).
+ * Applies to real raids too (intended). Set back to 1 to restore the pre-W2 fights.
+ */
+export const W2_LONG_FIGHT_ENEMY_HEALTH = 3.5;
+
 /** CMB-05 shared rows (PR-W3-2A): impassable player furniture / wall-embedded building / impassable natural object. */
 const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false, breachable: true };
 const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: true };
@@ -139,7 +149,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       armor: ['workwear'],
       shootingLevel: 2,
       baseEhp: 95,
-      healthScale: 1,
+      healthScale: W2_LONG_FIGHT_ENEMY_HEALTH,
       tags: ['bio'],
       giant: false,
       retreat: 'vagrantIndividual',
@@ -153,7 +163,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       armor: ['workwear'],
       shootingLevel: 4,
       baseEhp: 95,
-      healthScale: 1,
+      healthScale: W2_LONG_FIGHT_ENEMY_HEALTH,
       tags: ['bio'],
       giant: false,
       retreat: 'wave',
@@ -167,7 +177,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       armor: ['workwear'],
       shootingLevel: 4,
       baseEhp: 95,
-      healthScale: 1,
+      healthScale: W2_LONG_FIGHT_ENEMY_HEALTH,
       tags: ['bio'],
       giant: false,
       retreat: 'wave',
@@ -181,7 +191,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       armor: ['workwear'],
       shootingLevel: 3,
       baseEhp: 95,
-      healthScale: 1,
+      healthScale: W2_LONG_FIGHT_ENEMY_HEALTH,
       tags: ['bio'],
       giant: false,
       retreat: 'wave',
@@ -197,7 +207,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       armor: ['lightArmor', 'lightHelmet'],
       shootingLevel: 4,
       baseEhp: 95,
-      healthScale: 1.6,
+      healthScale: 1.6 * W2_LONG_FIGHT_ENEMY_HEALTH,
       tags: ['bio'],
       giant: false,
       retreat: 'wave',

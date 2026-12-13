@@ -56,12 +56,14 @@ export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
     standardLayout: STANDARD_LAYOUT,
   },
   kpi: {
-    // [T] PR-GAIT (OQ-335, M1) re-fixed after enemies run (gaitMultiplier.run 1.3, CMB-37): `baseline` 7-seed means
-    // engagement 242.428… ticks (24.2 s at 1x) and mean TTK 37.904… ticks (exact fractions 1697/7 · 796/21) — −11.5% /
-    // −10.4% vs the pre-gait reference. Re-pin whenever the gait table changes (combatBench.test.ts self-consistency).
-    // Previous: PR-W3-3B (OQ-334 1st tuning — carbine + light armour defenders, armoured x1.6 commander) 1917/7 · 296/7;
-    // PR-W3-2A (pistol line) 1280/7 · 460/7.
-    tempoBaseline: { engagementTicks: 1697 / 7, meanTtkTicks: 796 / 21 },
+    // [T] 가속 W2 시험 (director 2026-12-13, CLAUDE.md OQ-336 bench exception: re-pin only, no tuning): re-fixed after
+    // the temporary long-fight enemy health ×3.5 (`W2_LONG_FIGHT_ENEMY_HEALTH`, combatConfig.ts): `baseline` 7-seed
+    // means engagement 215.142… ticks and mean TTK 139 ticks (exact 1506/7 · 139); against the PR-GAIT reference the
+    // tempo KPI read `fail` (TTK +267%) — expected while the long-fight value stands (not a balance pass).
+    // Re-pin whenever the gait table or enemy toughness changes (combatBench.test.ts self-consistency).
+    // Previous: PR-GAIT (OQ-335, M1, enemies run) 1697/7 · 796/21; PR-W3-3B (OQ-334 1st tuning — carbine + light
+    // armour defenders, armoured x1.6 commander) 1917/7 · 296/7; PR-W3-2A (pistol line) 1280/7 · 460/7.
+    tempoBaseline: { engagementTicks: 1506 / 7, meanTtkTicks: 139 },
     tempoTolerance: 0.15,
     commanderDelta: { min: -0.25, max: -0.1 },
     pulseBalanceTarget: null,

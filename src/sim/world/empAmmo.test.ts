@@ -9,7 +9,7 @@ import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { getAmmoHitDisruptTicks } from '../combat';
 import type { AmmoKindId, EnemyKindId, WeaponId } from '../combat/types';
 import { AMMO_KIND_IDS } from '../combat/types';
-import { createHealthState } from '../health';
+import { createHealthState, scaleHealthConfig } from '../health';
 import { isTilePassable } from '../map';
 import type { TileIndex } from '../map';
 import { createRaidPresetWorld, deserializeSave, readAmmoStock, serializeWorld } from './index';
@@ -46,7 +46,10 @@ function enemy(id: string, kind: EnemyKindId, tile: TileIndex): WorldEnemy {
     kind,
     raidId: 1,
     tile,
-    health: createHealthState(cfg.health),
+    // CMB-71: the kind's roster healthScale config (as the world spawns raiders; W2 scales every kind)
+    health: createHealthState(
+      cfg.combat.enemies[kind].healthScale === 1 ? cfg.health : scaleHealthConfig(cfg.health, cfg.combat.enemies[kind].healthScale),
+    ),
     aiState: 'skirmish',
     pressure: { noTargetTicks: 0 },
     advancePath: [],

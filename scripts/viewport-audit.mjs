@@ -9,6 +9,12 @@
  *
  * The app is opened with `?seed=1` so every run audits the same map (the app picks a random seed otherwise).
  *
+ * Renderer (W2, director 2026-12-13: the WebGL2 world layer is the app's default): the audit opens every URL without a
+ * `renderer` query (= GL world + 2D overlay). `AUDIT_RENDERER=2d node scripts/viewport-audit.mjs ...` adds
+ * `renderer=2d` to every URL (the Canvas 2D safety net). The report's `renderer` block records which layer drew the
+ * field (`.game-canvas-gl` visible = the GL world drew; hidden = the 2D fallback, e.g. no WebGL2 in the browser) — in
+ * GL mode the check passes when the GL world drew, in 2D mode when the GL canvas never appeared.
+ *
  * Every viewport is measured twice: plain (no insets) and "notch" — the app's safe-area CSS variables
  * (--safe-top/right/bottom/left, which default to env(safe-area-inset-*)) are overridden with the landscape
  * iPhone insets confirmed on device for OQ-117 (2026-12-02: left/right 59 px, bottom 21 px).
@@ -92,13 +98,19 @@
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://localhost:4173';
+/** W2: '' = the app default (GL world layer), '2d' = `?renderer=2d` on every URL. */
+const RENDERER = process.env.AUDIT_RENDERER === '2d' ? '2d' : 'gl';
+const withRenderer = (url) => {
+  if (RENDERER === '2d') url.searchParams.set('renderer', '2d');
+  return url;
+};
 /**
  * Deterministic map for every run (the app reads `?seed=<integer>`, otherwise it picks a random seed).
  * PR-W3-2A: `raids=0` keeps the audited sessions raid-free (STY-02 switch, world.md §10) — the W2-5 alert scenario
  * skips 8 game days to starve a colonist, and the first raids (day 2~3) would otherwise wipe the undefended colony.
  */
 const APP_URL = (() => {
-  const url = new URL(BASE);
+  const url = withRenderer(new URL(BASE));
   url.searchParams.set('seed', '1');
   url.searchParams.set('raids', '0');
   return url.toString();
@@ -114,7 +126,7 @@ const SETUP_URL = (() => {
  * `?seed=1&raids=0` APP_URL audit path above is unchanged.
  */
 const RAID_URL = (() => {
-  const url = new URL(BASE);
+  const url = withRenderer(new URL(BASE));
   url.searchParams.set('preset', 'raid');
   return url.toString();
 })();
@@ -2047,11 +2059,34 @@ async function setupChecks(browser, vp) {
   return out;
 }
 
+/**
+ * W2: which world layer drew the field at 852x393 (`?seed=1`, then `?preset=raid` after the raid starts is not needed:
+ * the layer is chosen per page load). GL mode passes when `.game-canvas-gl` is visible (the GL world drew a frame);
+ * 2D mode passes when there is no GL canvas at all.
+ */
+async function rendererCheck(browser) {
+  const { context, page } = await newPage(browser, VIEWPORTS[0]);
+  await page.waitForTimeout(1500);
+  const probe = await page.evaluate(() => {
+    const gl = document.querySelector('.game-canvas-gl');
+    const probeCanvas = document.createElement('canvas');
+    return {
+      glCanvasPresent: gl !== null,
+      glVisible: gl !== null && getComputedStyle(gl).visibility === 'visible',
+      browserHasWebgl2: probeCanvas.getContext('webgl2') !== null,
+    };
+  });
+  await context.close();
+  const pass = RENDERER === '2d' ? !probe.glCanvasPresent : probe.glVisible;
+  return { mode: RENDERER, ...probe, pass };
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
 const browser = await chromium.launch();
+const renderer = await rendererCheck(browser);
 const report = [];
 const interactions = [];
 const objectSheets = [];
@@ -2060,7 +2095,7 @@ const productionFlows = [];
 const alertFlows = [];
 const setupFlows = [];
 const raidFlows = [];
-let failed = false;
+let failed = !renderer.pass;
 for (const vp of VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
@@ -2109,6 +2144,7 @@ console.log(
     {
       appUrl: APP_URL,
       raidUrl: RAID_URL,
+      renderer,
       minTarget: MIN_TARGET,
       rosterMinWidth: ROSTER_MIN_WIDTH,
       maxRatioPct: MAX_RATIO * 100,

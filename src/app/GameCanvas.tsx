@@ -143,11 +143,12 @@ export function GameCanvas(props: GameCanvasProps): React.JSX.Element {
   const { runtime, cameraRef, viewportRef, overlayRef, followRef, apiRef } = props;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Day-2 `?renderer=gl` spike: WebGL2 world canvas behind the 2D canvas (which keeps input + overlays). Off by default.
+  // WebGL2 world canvas behind the 2D canvas (which keeps input + overlays). W2 (director 2026-12-13): on by default,
+  // `?renderer=2d` turns it off (rendererMode.ts); no WebGL2 / context loss / far zoom draw the full 2D frame.
   const glModeRef = useRef<boolean | null>(null);
   if (glModeRef.current === null) glModeRef.current = rendererFromQuery(window.location.search) === 'gl';
   const glMode = glModeRef.current;
-  // W0 GL-only dev / review queries (`glHour`, `glCam`): read once, ignored in the default 2D mode.
+  // W0 GL-only dev / review queries (`glHour`, `glCam`): read once, ignored in `?renderer=2d` mode.
   const glDevRef = useRef<GlDevQuery | null>(null);
   if (glDevRef.current === null) {
     glDevRef.current = glMode ? glDevFromQuery(window.location.search) : { hour: null, camera: null };

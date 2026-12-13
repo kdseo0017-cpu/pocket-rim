@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { glDevFromQuery, rendererFromQuery } from './rendererMode';
 
-describe('rendererFromQuery (day-2 ?renderer=gl spike)', () => {
-  it('defaults to the Canvas 2D renderer', () => {
-    expect(rendererFromQuery('')).toBe('2d');
-    expect(rendererFromQuery('?preset=raid')).toBe('2d');
-    expect(rendererFromQuery('?renderer=')).toBe('2d');
-    expect(rendererFromQuery('?renderer=webgl')).toBe('2d');
-    expect(rendererFromQuery('?renderer=GL')).toBe('2d');
-  });
-
-  it('opts into the GL world layer only with renderer=gl', () => {
+describe('rendererFromQuery (W2: the GL world layer is the default, director 2026-12-13)', () => {
+  it('defaults to the WebGL2 world layer', () => {
+    expect(rendererFromQuery('')).toBe('gl');
+    expect(rendererFromQuery('?preset=raid')).toBe('gl');
+    expect(rendererFromQuery('?renderer=')).toBe('gl');
     expect(rendererFromQuery('?renderer=gl')).toBe('gl');
     expect(rendererFromQuery('?preset=raid&renderer=gl')).toBe('gl');
+    expect(rendererFromQuery('?renderer=webgl')).toBe('gl');
+    expect(rendererFromQuery('?renderer=2D')).toBe('gl');
+  });
+
+  it('opts out to the Canvas 2D renderer only with renderer=2d', () => {
+    expect(rendererFromQuery('?renderer=2d')).toBe('2d');
+    expect(rendererFromQuery('?preset=raid&renderer=2d')).toBe('2d');
   });
 });
 

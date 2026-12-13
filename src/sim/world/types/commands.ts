@@ -1,5 +1,5 @@
 import type { SchedulePresetId } from '../../ai/types';
-import type { AmmoKindId, BaseSupportKind, GateOutward, PulseRejectReason } from '../../combat/types';
+import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
 import type { BillMode, RecipeId } from '../../food/types';
 import type { BodyPartId } from '../../health/types';
 import type { FoodPolicy, RationOverrideMode } from '../../orders/types';
@@ -116,10 +116,7 @@ export type SimCommand =
    * bills keep their relative order). List order = cooking priority (WLD-109). Save schema unchanged.
    */
   | { readonly type: 'moveBill'; readonly buildingId: BuildingId; readonly billId: number; readonly toIndex: number }
-  // --- PR-W3-2A combat world (WLD-133~135) ---
-  /** WLD-133 gate: evaluateGate (CMB-61) valid → combat.gate; else rejected 'invalidGate'. */
-  | { readonly type: 'setGate'; readonly tile: TilePos; readonly outward: GateOutward }
-  | { readonly type: 'clearGate' }
+  // --- PR-W3-2A combat world (WLD-133~135; PR-R: setGate / clearGate 🗑 — gate abolished) ---
   /** WLD-133 / ORD-30 formation slot editing. */
   | { readonly type: 'assignFormationSlot'; readonly colonistId: ColonistId; readonly tile: TilePos }
   | { readonly type: 'clearFormationSlot'; readonly colonistId: ColonistId }
@@ -142,7 +139,8 @@ export type SimCommandType = SimCommand['type'];
 /**
  * Whole-command rejection reasons.
  * moveColonist checks, in order: unknownColonist -> colonistUnavailable (dead or incapacitated)
- *   -> outOfBounds -> impassable -> unreachable (different nav region).
+ *   -> outOfBounds -> impassable -> unreachable (PR-R WLD-52: canReachRegion(nav.regionGraph, region(colonist),
+ *   region(goal)) false — one-way reachability, PTH-11).
  * debugDamageColonist: unknownColonist. setSpeed: invalidSpeed. debugSkipTicks: invalidTicks.
  * createZone: invalidZoneSettings (MAP-60 isValidZoneSettings). addZoneTiles / removeZoneTiles / deleteZone:
  *   unknownZone.
@@ -177,7 +175,7 @@ export type SimCommandType = SimCommand['type'];
  *   setBillMode: unknownBuilding -> unknownBill -> invalidBill (isValidBill(kind, bill.recipe, mode, target) false).
  *   moveBill: unknownBuilding -> unknownBill -> invalidBill (toIndex is not an integer; integers are clamped).
  * PR-W3-2A (WLD-133~135; an unchanged result = the same world object, no event):
- *   setGate: outOfBounds (tile outside the map) -> invalidGate (evaluateGate not valid). clearGate: never rejected.
+ *   (PR-R: setGate / clearGate and `invalidGate` removed.)
  *   assignFormationSlot: unknownColonist -> invalidTile (outside the map or impassable). clearFormationSlot:
  *     unknownColonist.
  *   setColonistDrafted / repositionDeployedColonist: unknownColonist -> colonistUnavailable (dead or incapacitated);
@@ -215,7 +213,6 @@ export type CommandRejectReason =
   /** W2-4 RES-12/13. */
   | ResearchSelectRejectReason
   /** PR-W3-2A WLD-133~135. */
-  | 'invalidGate'
   | 'invalidTile'
   | 'invalidOutfit'
   | 'researchLocked'

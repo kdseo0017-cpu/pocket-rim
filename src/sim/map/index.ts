@@ -6,3 +6,4 @@ export * from './zones';
 export * from './construction';
 export * from './rooms';
 export * from './buildings';
+export * from './structureHealth';

@@ -8,7 +8,6 @@ export * from './morale';
 export * from './pressure';
 export * from './breach';
 export * from './support';
-export * from './gate';
 export * from './arena';
 export * from './grid';
 export * from './fsm';

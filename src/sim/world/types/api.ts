@@ -135,7 +135,10 @@ export interface WorldApi {
     config: MovementConfig,
   ): number;
 
-  /** WLD-70/73 nav cache (TypedArrays) for the current map (ignores dirtyFlags). */
+  /**
+   * WLD-70/73 nav cache (TypedArrays) for the current map (ignores dirtyFlags). PR-R: regionByTile = computeRegions
+   * (PTH-10 strongly connected regions), regionGraph = computeRegionGraph(nav, regionByTile) (PTH-11).
+   */
   buildNav(map: MapState, config: SimConfig): NavCache;
 
   /** WLD-16. hoursPerGameDay * ticksPerGameHour. */
@@ -234,6 +237,12 @@ export interface WorldApi {
    * `map.canyon !== null`; when 'mountainEast' and `map.canyon` is not a plain object; or when a canyon object has
    * `entry !== 'east'`, x0 / x1 / y0 / y1 not integers with 0 <= x0 <= x1 < map.width and 0 <= y0 <= y1 < map.height,
    * `mouthTile` not an integer in [0, width * height) or `entranceTiles` not an array of such integers.
+   * PR-R WLD-97: v11 -> v12 (migrateV11ToV12, input unchanged): `map.structureHp` defaults to {} (every feature at
+   * full HP), `combat.gate` is deleted (whatever its value), `map.dirtyFlags.room = true` (the first simulated tick
+   * collapses out-of-range roofs, WLD-152). After the chain: invalidSave when `map.structureHp` is not a plain object,
+   * a key is not the decimal string of a tile in [0, width * height), the key's tile holds no HP feature key (a
+   * building-layer structure on that tile, or a completed building whose anchorTile it is), or a value is not a
+   * finite number > 0. (The gate.tile check of WLD-96 is gone.)
    */
   migrateSave(raw: unknown): SaveFile;
 
@@ -245,7 +254,8 @@ export interface WorldApi {
    * then the derived caches rebuilt from that map: `buildingIdByTile = computeBuildingIdByTile(map, config.build)`
    * (its invalidSave propagates), `{ ...map, ...computeRooms(map, config.map, config.build) }` (dirtyFlags kept as
    * saved), `nav = buildNav(map, config)` and `powerGrid = computePowerGrid(map, config.build, config.power)`. Throws
-   * the same errors as `migrateSave` and `decodeRle`.
+   * the same errors as `migrateSave` and `decodeRle`. PR-R WLD-97: a structureHp entry whose value is >= the feature's
+   * maxHp (config.build) is dropped (invariant 0 < hp < maxHp; a lowered maxHp normalizes old saves).
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }
@@ -415,10 +425,10 @@ export interface CombatWorldApi {
   listRaidSpawnTiles(map: MapState, config: SimConfig): readonly TileIndex[];
 
   /**
-   * WLD-132 ② combat navigation of the current map: buildCombatGrid (CMB-05) → breachRequired = !wideRouteExists(
-   * spawn, goal) (CMB-40) → three PTH-08 flow fields (approach = world.nav + goal tiles, breach = world.nav with every
-   * breachable tile passable (its moveCost = 1) + goal tiles, exit = world.nav + spawn tiles). Goal tiles = the gate
-   * tile when combat.gate is set, else the passable 4-neighbours of the shelter hatch (ascending).
+   * WLD-132 ② combat navigation of the current map (PR-R): buildCombatGrid (CMB-05) → enemy path grid
+   * buildEnemyPathGrid(grid, world.nav.moveCost, config.combat) (CMB-46) → two PTH-08 flow fields over it (approach =
+   * goal tiles, exit = spawn tiles). Goal tiles = the 4-neighbours of the shelter hatch passable on the enemy grid
+   * (MAP-74 enemy 'open' or 'breakable'), ascending. (breachRequired / breach flow / gate 🗑.)
    */
   buildCombatNav(world: WorldState, config: SimConfig): CombatNavCache;
 

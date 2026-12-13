@@ -1,6 +1,6 @@
 import type { RecipeId } from '../../food/types';
 import type { FoodItemId, ItemKindId } from '../../items/types';
-import type { BlueprintKey, BuildingId, GrowingCropId, ResourceId, TileIndex } from '../../map/types';
+import type { BlueprintKey, BuildingId, DesignationKey, GrowingCropId, ResourceId, TileIndex } from '../../map/types';
 import type { ColonistId, ItemId, TargetKey } from './entities';
 
 /**
@@ -23,6 +23,7 @@ export type HaulDestination = { readonly kind: 'storage' } | { readonly kind: 's
  *   haul toItem               -> [item.tile];       haul toStorage  -> [map.hatchIndex]
  *   refuel toStorage          -> [map.hatchIndex];  refuel toSite   -> access tiles of the building footprint
  *   repair (travel)           -> access tiles of the building footprint (getBuildingFootprint)
+ *   repairStructure (travel)  -> access tiles of the damaged feature (structure tile / building footprint) (PR-R)
  *   move                      -> [goal]
  * W2-2 (WLD-100~112): a supply stage whose source is `{ kind: 'item' }` goes to [item.tile] instead of the hatch;
  *   haul / unload toStorage -> [map.hatchIndex] or [destination tile] (slot);
@@ -133,6 +134,24 @@ export interface RepairJob {
   readonly buildingId: BuildingId;
   readonly stage: 'travel' | 'work';
   readonly workDone: number;
+}
+
+/**
+ * PR-R WLD-151 automatic repair of a damaged structure / building (a structureHp entry — MAP-70). Work type + skill =
+ * WorkConfig.construction; no material. Every 'work' tick restores work speed (WLD-46) × maxHp ÷ the feature's build
+ * workTicks × buildConfig.structureRepair.speedRatio via repairStructureAt; the job ends (reservation released) on the
+ * tick the entry disappears (full HP). No progress while a raid is active or while the feature is repair-locked
+ * (CMB-44 / WLD-138). The HP itself is the progress — nothing else is saved. Travel character 'work' (WLD-142),
+ * activity 'repair' in the work stage (WLD-101). Candidate order: harvest -> deliver -> build -> repairStructure ->
+ * haul (WLD-42).
+ */
+export interface RepairStructureJob {
+  readonly kind: 'repairStructure';
+  /** `structureRepair:<key>` (WLD-40). */
+  readonly reservedKey: TargetKey;
+  /** MapState.structureHp key: the structure tile or the building anchor tile (`String(i)`). */
+  readonly key: DesignationKey;
+  readonly stage: 'travel' | 'work';
 }
 
 /** WLD-113 (W2-4) the dining table a meal walks to: the building and the access tile (MAP-54) the colonist eats on. */
@@ -316,6 +335,7 @@ export type Job =
   | MoveJob
   | RefuelJob
   | RepairJob
+  | RepairStructureJob
   | UnloadJob
   | EatJob
   | SleepJob

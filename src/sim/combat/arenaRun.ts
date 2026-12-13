@@ -3,6 +3,9 @@
  *
  * Pure and deterministic: the run state is never mutated (every step builds new objects) and the only randomness is
  * the world's injected `combat` RNG stream.
+ *
+ * PR-R 1B compile stub: the contact breach (CMB-40~42) is gone; a blocked next tile just stops the enemy. Phase 2 adds
+ * the CMB-46 enemy path grid and the CMB-47 per-tile structure attack (run state `structureHp`).
  */
 
 import { advanceHealth, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
@@ -12,7 +15,6 @@ import { computeFlowField } from '../pathfinding';
 import type { FlowField } from '../pathfinding/types';
 import type { RngState } from '../rng/types';
 import { createCombatArenaWorld } from './arena';
-import { planContactBreach, wideRouteExists } from './breach';
 import { computeArmorByPart, getAmmoHitDisruptTicks } from './damage';
 import { decideEnemyState, resolveShotCycle, selectTarget } from './fsm';
 import { decideRaidOutcome, evaluateWaveMorale, getRemainingEhp, recordCommanderKill, shouldAutoMopUp } from './morale';
@@ -44,11 +46,11 @@ import type {
   TileIndex,
 } from './types';
 
-/** CMB-72 create: enemies 'approach', colonists null; breachRequired from the setup grid (CMB-40). */
+/** CMB-72 create: enemies 'approach', colonists null, no damaged structure (PR-R). */
 export function createCombatArenaRunState(
   world: CombatArenaWorld,
-  options: CombatArenaRunOptions,
-  deps: CombatArenaDeps,
+  _options: CombatArenaRunOptions,
+  _deps: CombatArenaDeps,
 ): CombatArenaRunState {
   return {
     world,
@@ -60,7 +62,7 @@ export function createCombatArenaRunState(
       moveProgress: 0,
       exited: false,
     })),
-    breachRequired: !wideRouteExists(world.grid, options.entranceTiles, options.goalTiles, deps.config),
+    structureHp: {},
     mopUpTriggered: false,
     outcome: null,
   };
@@ -75,43 +77,15 @@ function toPathGrid(grid: CombatGrid, passable: ArrayLike<boolean | number>): Pa
   return { width: grid.width, height: grid.height, passable, moveCost: new Float64Array(size).fill(1) };
 }
 
-/** CMB-37 breach flow field: breachable tiles count as passable. */
-function breachMask(grid: CombatGrid): Uint8Array {
-  const size = grid.width * grid.height;
-  const mask = new Uint8Array(size);
-  for (let i = 0; i < size; i++) mask[i] = Boolean(grid.passable[i]) || Boolean(grid.breachable[i]) ? 1 : 0;
-  return mask;
-}
-
-/** CMB-43: destroyed tiles become walkable combat debris (row of config.grid.objects.debris), nothing breachable. */
-function applyDebris(grid: CombatGrid, tiles: readonly TileIndex[], config: CombatConfig): CombatGrid {
-  const passable = Uint8Array.from(grid.passable, (v) => (v ? 1 : 0));
-  const blocksSight = Uint8Array.from(grid.blocksSight, (v) => (v ? 1 : 0));
-  const cover = Float64Array.from(grid.cover);
-  const standCover = Float64Array.from(grid.standCover);
-  const standAccuracyBonus = Float64Array.from(grid.standAccuracyBonus);
-  const breachable = Uint8Array.from(grid.breachable, (v) => (v ? 1 : 0));
-  const row = config.grid.objects.debris;
-  for (const tile of tiles) {
-    passable[tile] = 1;
-    blocksSight[tile] = row?.blocksSight ? 1 : 0;
-    cover[tile] = row?.cover != null ? config.cover[row.cover] : 0;
-    standCover[tile] = 0;
-    standAccuracyBonus[tile] = 0;
-    breachable[tile] = 0;
-  }
-  return { width: grid.width, height: grid.height, passable, blocksSight, cover, standCover, standAccuracyBonus, breachable };
-}
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Run-local flow-field memo (never module state — ARCH-03). Both fields depend only on the grid (replaced by a new
- * object on every contact breach, never mutated), `breachRequired` and the run's fixed goal / exit tiles.
+ * object when it changes, never mutated) and the run's fixed goal / exit tiles.
  */
 interface ArenaFlowCache {
   readonly grid: CombatGrid;
-  readonly breachRequired: boolean;
   readonly approachField: FlowField;
   readonly exitField: FlowField;
 }
@@ -132,7 +106,7 @@ export function stepCombatArena(
   return { state: step.state, timeline: step.timeline };
 }
 
-/** stepCombatArena body; `flowCache` (valid for the same options) is reused while grid and breachRequired match. */
+/** stepCombatArena body; `flowCache` (valid for the same options) is reused while the grid matches. */
 function stepCombatArenaInternal(
   state: CombatArenaRunState,
   options: CombatArenaRunOptions,
@@ -151,12 +125,12 @@ function stepCombatArenaInternal(
   };
 
   let map = world.map;
-  let grid = world.grid;
   let rng: RngState = world.rng;
   let cooldowns: SupportCooldowns = world.supportReadyAtTick;
   let smokeAreas: readonly SmokeArea[] = world.smokeAreas;
   let morale = world.morale;
-  let breachRequired = state.breachRequired;
+  const grid: CombatGrid = world.grid;
+  const structureHp = state.structureHp;
   const combatants: ArenaCombatant[] = [...world.combatants];
   const runtime: ArenaCombatantRuntime[] = [...state.runtime];
 
@@ -213,7 +187,7 @@ function stepCombatArenaInternal(
     push(result.event);
   }
 
-  // --- 3. enemy FSM: movement · pressure · contact breach (colonists hold their tiles) ---
+  // --- 3. enemy FSM: movement · pressure (colonists hold their tiles) ---
   const enemyOrder = combatants
     .map((c, i) => ({ id: c.id, i, enemy: c.faction === 'enemy' }))
     .filter((entry) => entry.enemy)
@@ -226,12 +200,10 @@ function stepCombatArenaInternal(
   });
 
   if (liveEnemies.length > 0) {
-    if (nextFlowCache === null || nextFlowCache.grid !== grid || nextFlowCache.breachRequired !== breachRequired) {
-      const approachMask: ArrayLike<boolean | number> = breachRequired ? breachMask(grid) : grid.passable;
+    if (nextFlowCache === null || nextFlowCache.grid !== grid) {
       nextFlowCache = {
         grid,
-        breachRequired,
-        approachField: computeFlowField(toPathGrid(grid, approachMask), options.goalTiles),
+        approachField: computeFlowField(toPathGrid(grid, grid.passable), options.goalTiles),
         exitField: computeFlowField(toPathGrid(grid, grid.passable), options.exitTiles),
       };
     }
@@ -247,21 +219,14 @@ function stepCombatArenaInternal(
       return tiles;
     };
 
-    /** Walks one tile toward `next`; a blocked breachable tile triggers a contact breach (CMB-37 / CMB-42). */
-    const stepToward = (i: number, next: TileIndex): 'moved' | 'breached' | 'blocked' => {
+    /** Walks one tile toward `next`; a blocked tile stops the enemy (1B stub — CMB-47 attack is phase 2). */
+    const stepToward = (i: number, next: TileIndex): 'moved' | 'blocked' => {
       const c = combatants[i] as ArenaCombatant;
       if (Boolean(grid.passable[next])) {
         combatants[i] = { ...c, tile: next };
         return 'moved';
       }
-      const breach = planContactBreach(
-        { grid, enemyId: c.id, enemyTile: c.tile, contactTile: next, breachRequired },
-        config,
-      );
-      if (breach.tiles.length === 0) return 'blocked';
-      grid = applyDebris(grid, breach.debrisTiles, config);
-      if (breach.event !== null) push(breach.event);
-      return 'breached';
+      return 'blocked';
     };
 
     for (const i of liveEnemies) {
@@ -323,7 +288,6 @@ function stepCombatArenaInternal(
             if (decision.state === 'assault') path = [];
             break;
           }
-          if (outcome === 'breached') break;
           progress -= 1;
           if (decision.state === 'assault') path = path.slice(1);
         }
@@ -340,11 +304,6 @@ function stepCombatArenaInternal(
         exited,
       };
       if (exited) push({ kind: 'enemyExited', payload: { id: c.id } });
-    }
-
-    // --- 2 (applied at the end of the FSM pass). Grid changed → breachRequired recomputed (CMB-40). ---
-    if (grid !== world.grid) {
-      breachRequired = !wideRouteExists(grid, options.entranceTiles, options.goalTiles, config);
     }
   }
 
@@ -527,7 +486,7 @@ function stepCombatArenaInternal(
   };
 
   return {
-    state: { world: nextWorld, runtime, breachRequired, mopUpTriggered, outcome },
+    state: { world: nextWorld, runtime, structureHp, mopUpTriggered, outcome },
     timeline,
     flowCache: nextFlowCache,
   };
@@ -561,7 +520,7 @@ export function summarizeCombatArenaRun(run: CombatArenaRun, config: CombatConfi
   let enemiesKilled = 0;
   let enemiesExited = 0;
   let energySpent = 0;
-  let breaches = 0;
+  let structuresDestroyed = 0;
   const firstHitTick = new Map<string, number>();
   const killTtks: number[] = [];
   const spentByKind = new Map<BaseSupportKind, number>();
@@ -596,8 +555,8 @@ export function summarizeCombatArenaRun(run: CombatArenaRun, config: CombatConfi
         affectedByKind.set(supportKind, (affectedByKind.get(supportKind) ?? 0) + affectedIds.length);
         break;
       }
-      case 'breachDetonated':
-        breaches += 1;
+      case 'structureDestroyed':
+        structuresDestroyed += 1;
         break;
       default:
         break;
@@ -627,6 +586,6 @@ export function summarizeCombatArenaRun(run: CombatArenaRun, config: CombatConfi
     enemiesExited,
     energySpent,
     pulseEfficiency,
-    breaches,
+    structuresDestroyed,
   };
 }

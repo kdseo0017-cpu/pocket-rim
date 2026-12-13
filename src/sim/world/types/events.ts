@@ -12,6 +12,7 @@ import type {
   GrowingCropId,
   PlacementRejectReason,
   StructureKind,
+  TileIndex,
   ZoneId,
   ZoneKind,
   ZoneTileRejectReason,
@@ -213,7 +214,15 @@ export type SimEvent =
     >
   /** WLD-131 (PR-W3-2A): a retreating enemy left the map. Milestone. */
   | EventBase<'enemyEscaped', 'combat', { readonly raidId: number; readonly enemyId: string; readonly kind: EnemyKindId }>
-  /** CMB-70 measurement hooks (CombatEventDraft, 7 kinds), causeKey 'combat' (WLD-138). */
+  /**
+   * PR-R WLD-152 / MAP-73: completed roof tiles removed because their support is gone (row-major; never emitted for 0
+   * tiles). causeKey 'labor'. Milestone.
+   */
+  | EventBase<'roofCollapsed', 'labor', { readonly tiles: readonly TileIndex[] }>
+  /**
+   * CMB-70 measurement hooks (CombatEventDraft — PR-R: breachDetonated 🗑, structureAttacked / structureDestroyed),
+   * causeKey 'combat' (WLD-138).
+   */
   | DraftEvent<CombatEventDraft, 'combat'>
   /** PWR-xx hourly power events (PowerEventDraft), causeKey 'power'. */
   | DraftEvent<PowerEventDraft, 'power'>
@@ -248,6 +257,8 @@ export const EVENT_LOG_EXCLUDED_KINDS: readonly SimEventKind[] = [
   'mealCooked',
   // PR-W3-2A WLD-138: one per shot — returned by stepWorld, never logged (keeps the milestone log readable).
   'shotResolved',
+  // PR-R WLD-138: one per structure-attack cycle — same reason (structureDestroyed stays a milestone).
+  'structureAttacked',
 ];
 
 /** STY-21 warning sources. */

@@ -6,8 +6,8 @@ import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
  * [F] fixed by the GDD / director decisions:
  * - shooting skill baseline level 5 (OQ-301); wave retreat at 60% morale loss (OQ-305); auto mop-up below 30% of the
  *   ally power (UX-12); pressure advance after 6 s (60 ticks) without a target, 2 flow-field steps (OQ-328)
- * - anti-cheese B: minimum passage width 3, contact breach 3 tiles (OQ-317)
- * - personal smoke radius 2.5 tiles for 6 s (60 ticks) (director PR-W3-1); gate half-disc radius 9 (OQ-306)
+ * - ~~anti-cheese B: minimum passage width 3, contact breach 3 tiles (OQ-317)~~ PR-R: abolished (CMB-40~42 🗑)
+ * - personal smoke radius 2.5 tiles for 6 s (60 ticks) (director PR-W3-1); ~~gate half-disc radius 9~~ PR-R 🗑
  * - PRD C(p) bisection 64 steps (AST-21, mathematical constant)
  *
  * [T] tunable initial values (v0.6 table — PR #3 `data/combat_constants.json` — and PR-W3-1 1B candidates, OQ-333):
@@ -18,6 +18,8 @@ import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
  * - armour: light armour / helmet physical 25, heat 10; enemy base eHP 95 (GDD §2-4)
  * - commander kill −20%p (OQ-330 0.20~0.25); repair lock 40 ticks (OQ-317 3~5 s)
  * - pulses: weak 25 🔋 r3 cooldown 150 ticks, strong 70 🔋 r6 cooldown 450 ticks (OQ-320); disruption −30% for 3 s
+ * - PR-R (CMB-46 / 47): break-through cost 0.1 per max HP; structure damage per shot = the weapon's base damage
+ *   (pistol 10 · carbine 9 · smg 6 · hunting rifle 32 · emergency strike 5) — siege engines (S3) hit harder.
  */
 /**
  * 가속 W2 시험 (director 2026-12-13, "전투를 길게 — 적이 더 오래 버티는 임시 기본값", not a balance pass): every raider
@@ -30,9 +32,9 @@ import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
 export const W2_LONG_FIGHT_ENEMY_HEALTH = 3.5;
 
 /** CMB-05 shared rows (PR-W3-2A): impassable player furniture / wall-embedded building / impassable natural object. */
-const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false, breachable: true };
-const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: true };
-const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: false };
+const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false };
+const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
+const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
 
 export const COMBAT_CONFIG: CombatConfig = {
   pointBlankMaxTiles: 2,
@@ -74,6 +76,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       usesShootingSkill: true,
       coverIgnore: 0,
       giantMultiplier: 1,
+      structureDamage: 10,
     },
     carbine: {
       damage: 9,
@@ -87,6 +90,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       usesShootingSkill: true,
       coverIgnore: 0,
       giantMultiplier: 1,
+      structureDamage: 9,
     },
     huntingRifle: {
       damage: 32,
@@ -100,6 +104,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       usesShootingSkill: true,
       coverIgnore: 0.5,
       giantMultiplier: 2,
+      structureDamage: 32,
     },
     smg: {
       damage: 6,
@@ -113,6 +118,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       usesShootingSkill: true,
       coverIgnore: 0,
       giantMultiplier: 1,
+      structureDamage: 6,
     },
     emergencyStrike: {
       damage: 5,
@@ -126,6 +132,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       usesShootingSkill: false,
       coverIgnore: 0,
       giantMultiplier: 1,
+      structureDamage: 5,
     },
   },
   ammo: {
@@ -225,9 +232,9 @@ export const COMBAT_CONFIG: CombatConfig = {
     noTargetTicks: 60,
     advanceTiles: 2,
   },
+  // PR-R CMB-46: breakable tile entry cost = 1 + maxHp × costPerHp (CMB-40~42 contact breach 🗑).
   breach: {
-    minPassageWidth: 3,
-    detonationWidth: 3,
+    costPerHp: 0.1,
   },
   repairLock: {
     ticks: 40,
@@ -246,26 +253,19 @@ export const COMBAT_CONFIG: CombatConfig = {
     radius: 2.5,
     durationTicks: 60,
   },
-  gate: {
-    halfDiscRadius: 9,
-    // PR-W3-2A CMB-61 (OQ-306): open ratio >= 40% and >= 45 open tiles of the eligible half disc.
-    minOpenRatio: 0.4,
-    minOpenTiles: 45,
-  },
   // PR-W3-2A CMB-05 grid table (1B classification — OQ-334). Rows absent = empty tile.
   // - sight: walls, doors, wall-embedded buildings (cooler / vent), impassable natural objects (rock, steel vein,
   //   bedrock). Passable objects (orbital beam node, hatch) and ruins do not block sight.
   // - cover: sandbag / barricade / debris / tree / ruin; impassable non-embedded buildings = furniture.
-  // - platform: firing platform. breachable: player-built impassable features (walls, doors, barricade, buildings).
+  // - platform: firing platform. PR-R: no breachable column — enemy break HP comes from BuildConfig maxHp (CMB-05).
   grid: {
     structures: {
-      wall: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
-      door: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
-      // Director 2026-12-09 (CMB-05 / CMB-42): sandbags stay walkable but are breachable — a wall / barricade blast
-      // whose 3 tiles cross a sandbag destroys it too (it becomes debris). Being passable it is never a contact tile.
-      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: true },
-      barricade: { blocksSight: false, cover: 'barricade', standPlatform: false, breachable: true },
-      firingPlatform: { blocksSight: false, cover: null, standPlatform: true, breachable: false },
+      wall: { blocksSight: true, cover: null, standPlatform: false },
+      door: { blocksSight: true, cover: null, standPlatform: false },
+      // PR-R: sandbags stay walkable for enemies too (MAP-74 'open') — never attacked (CMB-47).
+      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false },
+      barricade: { blocksSight: false, cover: 'barricade', standPlatform: false },
+      firingPlatform: { blocksSight: false, cover: null, standPlatform: true },
     },
     buildings: {
       powerPanel: FURNITURE,
@@ -286,9 +286,9 @@ export const COMBAT_CONFIG: CombatConfig = {
       rockHill: NATURAL_SIGHT_BLOCK,
       steelVein: NATURAL_SIGHT_BLOCK,
       bedrock: NATURAL_SIGHT_BLOCK,
-      tree: { blocksSight: false, cover: 'tree', standPlatform: false, breachable: false },
-      ruin: { blocksSight: false, cover: 'ruin', standPlatform: false, breachable: false },
-      debris: { blocksSight: false, cover: 'debris', standPlatform: false, breachable: false },
+      tree: { blocksSight: false, cover: 'tree', standPlatform: false },
+      ruin: { blocksSight: false, cover: 'ruin', standPlatform: false },
+      debris: { blocksSight: false, cover: 'debris', standPlatform: false },
     },
   },
 };

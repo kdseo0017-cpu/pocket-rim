@@ -1,8 +1,9 @@
 /**
- * 4-direction pathfinding contract (headless). SSOT: `docs/spec/map.md` §11 (PTH-01~08), ARCH-09.
+ * 4-direction pathfinding contract (headless). SSOT: `docs/spec/map.md` §11 (PTH-01~12), ARCH-09.
  *
- * The grid is a minimal derived snapshot: it knows nothing about terrain, structures or colonists.
- * All functions are pure and deterministic and never mutate the grid.
+ * The grid is a minimal derived snapshot: it knows nothing about terrain, structures, colonists or factions
+ * (PR-R PTH-12: every faction builds its own PathGrid and calls the same functions). All functions are pure and
+ * deterministic and never mutate the grid.
  */
 
 /** Row-major tile index: `y * width + x`. */
@@ -25,6 +26,33 @@ export interface PathGrid {
    * paths never change. Absent (plain grids, tests) => computed per call as before.
    */
   readonly minMoveCost?: number;
+  /**
+   * PR-R PTH-09 one-way moves: 4 bits per tile, bit k set => leaving tile i toward neighbour k is forbidden, in the
+   * PTH-01 neighbour order — bit 0 up (y-1), bit 1 left (x-1), bit 2 right (x+1), bit 3 down (y+1) (EXIT_BLOCK).
+   * A move i -> j (j the k-th neighbour of i) is allowed iff j is inside the grid, passable[j] and
+   * `(exitBlocked[i] >> k) & 1 === 0`; the entry cost stays moveCost[j] (PTH-02). Applies to the start tile too.
+   * Absent => every bit 0 (the pre-PR-R grids). A number array or a Uint8Array give the same results (PTH-07).
+   * Every function follows it: findPath / findPathToAny / computeFlowField / computeRegions / computeRegionGraph.
+   */
+  readonly exitBlocked?: ArrayLike<number>;
+}
+
+/**
+ * PR-R PTH-09 exit-block bits, one per neighbour in the PTH-01 order (structural constants, not balance values):
+ * `exitBlocked[i] & EXIT_BLOCK.right` = tile i cannot be left toward x + 1.
+ */
+export const EXIT_BLOCK = { up: 1, left: 2, right: 4, down: 8 } as const;
+
+/**
+ * PR-R PTH-11 condensation of the strongly connected regions (PTH-10): a directed acyclic graph in CSR form.
+ * Successors of region A = `successors[successorStart[A] .. successorStart[A + 1])` — every other region B entered by
+ * an allowed move (PTH-09) from some tile of A, ascending, no duplicates, A itself excluded.
+ * `successorStart.length === regionCount + 1`. Derived, never saved, new arrays on every call.
+ */
+export interface RegionGraph {
+  readonly regionCount: number;
+  readonly successorStart: Int32Array;
+  readonly successors: Int32Array;
 }
 
 /**
@@ -69,15 +97,34 @@ export interface PathfindingApi {
   findPathToAny(grid: PathGrid, start: TileIndex, goals: readonly TileIndex[]): readonly TileIndex[];
 
   /**
-   * 4-connected components of passable tiles (PTH-06): labels 0, 1, 2, ... assigned in row-major order
-   * of each component's first tile; impassable tiles get -1. Length = width * height. A new Int32Array (WLD-73).
+   * PR-R PTH-10 (PTH-06 revised) strongly connected regions of the passable tiles under the PTH-09 move rule: i and j
+   * share a label iff a path i -> j and a path j -> i both exist. Labels 0, 1, 2, ... in ascending order of each
+   * region's smallest tile index (row-major first tile); impassable tiles get -1. Length = width * height, a new
+   * Int32Array (WLD-73). Iterative (no recursion), O(W * H). Without exitBlocked = the 4-connected components (the
+   * pre-PR-R labels exactly).
    */
   computeRegions(grid: PathGrid): Int32Array;
 
   /**
+   * PR-R PTH-11 region graph of `regions` (= computeRegions(grid)): successors of A = the other regions entered by an
+   * allowed move (PTH-09) from a tile of A, ascending, no duplicates (CSR, see RegionGraph). Acyclic. No exitBlocked
+   * => no edges. Pure; never mutates its inputs.
+   */
+  computeRegionGraph(grid: PathGrid, regions: ArrayLike<number>): RegionGraph;
+
+  /**
+   * PR-R PTH-11 one-way reachability between regions: from === to (both >= 0) => true; from < 0 or to < 0 => false;
+   * otherwise a breadth-first search over the successors (ascending). true iff some tile of region `from` can reach
+   * some tile of region `to`.
+   */
+  canReachRegion(graph: RegionGraph, from: number, to: number): boolean;
+
+  /**
    * PTH-08 (PR-W3-0). Multi-source Dijkstra from every valid goal (inside the grid, passable; duplicates count once;
    * impassable / out-of-range goals ignored — no valid goal => every tile unreachable). Weight = moveCost of the tile
-   * entered; neighbours in the PTH-01 order. `grid.minMoveCost` is not used (no heuristic). Pure: never mutates the
+   * entered; neighbours in the PTH-01 order. PR-R PTH-09: distance[v] is the cost of going FROM v to a goal (the
+   * reverse expansion only relaxes v from u when the move v -> u is allowed) and nextTile[v] is chosen among the
+   * neighbours u with v -> u allowed. `grid.minMoveCost` is not used (no heuristic). Pure: never mutates the
    * grid; same input => same output; boolean / number arrays and Uint8Array / Float32Array grids give the same field.
    * The world cache, goal set and recompute timing (dirtyFlags.nav only) belong to week-3 CMB.
    */

@@ -3,6 +3,7 @@
  *
  * Per tile the single occupying feature is picked (building-layer structure → completed building footprint → object)
  * and its row is read from `config.grid` (ARCH-18 — no feature-kind branches). Pure: the map is never mutated.
+ * PR-R: `enemyBreakMaxHp` (max HP of an enemy-breakable feature, MAP-74 / MAP-70) replaces `breachable`.
  */
 
 import { getBuildingFootprint, isTilePassable, toTilePos } from '../map';
@@ -21,7 +22,8 @@ export function buildCombatGrid(
   const cover = new Float64Array(size);
   const standCover = new Float64Array(size);
   const standAccuracyBonus = new Float64Array(size);
-  const breachable = new Uint8Array(size);
+  // PR-R CMB-05 enemyBreakMaxHp — 1B compile stub (all 0 = nothing breakable); phase 2 reads MAP-74 + maxHp.
+  const enemyBreakMaxHp = new Float64Array(size);
 
   // Completed buildings: footprint (position + rotation, MAP-51) → building kind, id ascending.
   const buildingKindByTile = new Map<number, (typeof map.buildingsById)[number]['kind']>();
@@ -58,8 +60,7 @@ export function buildCombatGrid(
       standCover[i] = config.cover.platform;
       standAccuracyBonus[i] = config.cover.platformAccuracyBonus;
     }
-    breachable[i] = row.breachable ? 1 : 0;
   }
 
-  return { width: map.width, height: map.height, passable, blocksSight, cover, standCover, standAccuracyBonus, breachable };
+  return { width: map.width, height: map.height, passable, blocksSight, cover, standCover, standAccuracyBonus, enemyBreakMaxHp };
 }

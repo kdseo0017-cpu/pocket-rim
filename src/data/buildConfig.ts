@@ -26,6 +26,15 @@ import type { BuildConfig } from '../sim/map/types';
  * - demolish: work x0.5 of the built structures / building, refund 50% (floored)
  * - battery cost parts 2 → [T 3] (range 3~4, director 2026-12-07 PR-W3-0.5: first economic brake on act-1
  *   battery spam, together with the PWR-16 self-discharge)
+ *
+ * PR-R (OQ-336 decision 5 + added decisions 2026-12-13 — structure HP · roof support, MAP-20 / 50 / 70~74):
+ * - maxHp [T]: wall 300 (3 reference raiders ≈ 31 structure damage/s focus it down in ≈ 10 s at 1x) · door 180
+ *   (≈ 6 s) · sandbag 250 · barricade 600 (2x wall, ≈ 20 s) · firing platform 150 · every building 150 (half a
+ *   wall; one HP pool per building). Floor / roof / wire have no HP (interpretation a). Rampart / gate values = S2.
+ * - door enemyPassable false: colonists walk through, enemies must break it (interpretation c′).
+ * - roof supports: wall · door · the wall-embedded cooler / vent (+ the rock objects in mapConfig); range [T 6]
+ *   Euclidean tiles (OQ-336 decision 5).
+ * - structure repair speed ratio [T 2] (full repair = half the build work, interpretation d / WLD-151).
  */
 export const BUILD_CONFIG: BuildConfig = {
   structures: {
@@ -37,6 +46,8 @@ export const BUILD_CONFIG: BuildConfig = {
       passable: false,
       roomBoundary: true,
       conductsPower: true,
+      maxHp: 300,
+      roofSupport: true,
     },
     door: {
       layer: 'building',
@@ -46,6 +57,9 @@ export const BUILD_CONFIG: BuildConfig = {
       passable: true,
       roomBoundary: true,
       conductsPower: true,
+      maxHp: 180,
+      enemyPassable: false,
+      roofSupport: true,
     },
     floor: {
       layer: 'floor',
@@ -87,6 +101,7 @@ export const BUILD_CONFIG: BuildConfig = {
       conductsPower: false,
       requiredResearch: null,
       defense: true,
+      maxHp: 250,
     },
     barricade: {
       layer: 'building',
@@ -98,6 +113,7 @@ export const BUILD_CONFIG: BuildConfig = {
       conductsPower: false,
       requiredResearch: 'baseDefense',
       defense: true,
+      maxHp: 600,
     },
     firingPlatform: {
       layer: 'building',
@@ -109,6 +125,7 @@ export const BUILD_CONFIG: BuildConfig = {
       conductsPower: false,
       requiredResearch: 'baseDefense',
       defense: true,
+      maxHp: 150,
     },
   },
   buildings: {
@@ -125,6 +142,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: null,
       maxPerBase: 1,
+      maxHp: 150,
     },
     woodGenerator: {
       size: { w: 2, h: 2 },
@@ -139,6 +157,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'woodFiredPower',
       maxPerBase: null,
+      maxHp: 150,
     },
     solarPanel: {
       size: { w: 2, h: 2 },
@@ -153,6 +172,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'solarPower',
       maxPerBase: null,
+      maxHp: 150,
     },
     battery: {
       size: { w: 1, h: 2 },
@@ -167,6 +187,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'solarPower',
       maxPerBase: null,
+      maxHp: 150,
     },
     cooler: {
       size: { w: 1, h: 1 },
@@ -181,6 +202,8 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'climateControl',
       maxPerBase: null,
+      maxHp: 150,
+      roofSupport: true,
     },
     heater: {
       size: { w: 1, h: 1 },
@@ -195,6 +218,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'climateControl',
       maxPerBase: null,
+      maxHp: 150,
     },
     vent: {
       size: { w: 1, h: 1 },
@@ -209,6 +233,8 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'climateControl',
       maxPerBase: null,
+      maxHp: 150,
+      roofSupport: true,
     },
     electricStove: {
       size: { w: 2, h: 1 },
@@ -223,6 +249,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'electricCooking',
       maxPerBase: null,
+      maxHp: 150,
     },
     researchBench: {
       size: { w: 2, h: 1 },
@@ -237,6 +264,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: null,
       maxPerBase: null,
+      maxHp: 150,
     },
     lamp: {
       size: { w: 1, h: 1 },
@@ -251,6 +279,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: null,
       maxPerBase: null,
+      maxHp: 150,
     },
     bed: {
       size: { w: 1, h: 2 },
@@ -265,6 +294,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: null,
       maxPerBase: null,
+      maxHp: 150,
     },
     table: {
       size: { w: 2, h: 2 },
@@ -279,6 +309,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: null,
       maxPerBase: null,
+      maxHp: 150,
     },
     // Shared large combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2
     // turns; was 2x2, 1x1). Unlocked by basicCrafting (research.md RES-05). Cost / work [T] 1B candidates (OQ-333);
@@ -296,6 +327,7 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'basicCrafting',
       maxPerBase: null,
+      maxHp: 150,
     },
     // PR-W3-2A MAP-58 alarm radar: ⚡[T -2 (-2~-3)] (OQ-307), 1x1, powered consumer (conducts), unlocked by
     // warningRadar. Cost / work / one per base [T] 1B candidates (OQ-334).
@@ -312,10 +344,17 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'warningRadar',
       maxPerBase: 1,
+      maxHp: 150,
     },
   },
   demolish: {
     workRatio: 0.5,
     refundRatio: 0.5,
+  },
+  roofSupport: {
+    rangeTiles: 6,
+  },
+  structureRepair: {
+    speedRatio: 2,
   },
 };

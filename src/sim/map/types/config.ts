@@ -30,6 +30,11 @@ export interface MapObjectSpec {
   readonly passable: boolean;
   /** null = cannot be designated in week 1. */
   readonly harvest: HarvestSpec | null;
+  /**
+   * PR-R MAP-72 ③: true = a roof support (impassable rock: rockHill · steelVein · bedrock). Missing = false.
+   * Natural objects never have HP (MAP-70) and are `blocked` for both factions (MAP-74).
+   */
+  readonly roofSupport?: boolean;
 }
 
 /** MAP-06 organic rock hills of one zone. */
@@ -237,6 +242,18 @@ export interface StructureSpec {
   readonly requiredResearch?: string | null;
   /** PR-W3-2A MAP-20 / OQ-303: true = defence structure, excluded from the storyteller base assets (STY-30). */
   readonly defense?: boolean;
+  /**
+   * PR-R MAP-20 / MAP-70 maximum HP (integer >= 1). REQUIRED for every `building`-layer structure (config test);
+   * never set on floor / roof / wire (they have no HP — interpretation a).
+   */
+  readonly maxHp?: number;
+  /**
+   * PR-R MAP-20 / MAP-74: an enemy walks through WITHOUT breaking it. Missing = `passable`. Door = false (colonists
+   * pass, enemies must break it — interpretation c′). Never true when `passable` is false (config test, CMB-05).
+   */
+  readonly enemyPassable?: boolean;
+  /** PR-R MAP-72 ①: true = a roof support (wall · door). Missing = false. */
+  readonly roofSupport?: boolean;
 }
 
 /** MAP-50 building registry entry (ARCH-18: logic reads these properties, never the id). */
@@ -269,6 +286,15 @@ export interface BuildingSpec {
   readonly maxPerBase: number | null;
   /** PR-W3-2A MAP-50 / OQ-303: true = defence building, excluded from the storyteller base assets (STY-30). */
   readonly defense?: boolean;
+  /**
+   * PR-R MAP-50 / MAP-70 maximum HP of the whole building (integer >= 1): one HP pool per building, however many
+   * footprint tiles it covers.
+   */
+  readonly maxHp: number;
+  /** PR-R MAP-50 / MAP-74: an enemy walks through without breaking it. Missing = `passable` (beds stay walkable). */
+  readonly enemyPassable?: boolean;
+  /** PR-R MAP-72 ②: true = every footprint tile is a roof support (wall-embedded cooler · vent). Missing = false. */
+  readonly roofSupport?: boolean;
 }
 
 export interface BuildConfig {
@@ -280,6 +306,22 @@ export interface BuildConfig {
     readonly workRatio: number;
     /** refund per resource = floor(sum(cost) * refundRatio) (MAP-26). */
     readonly refundRatio: number;
+  };
+  /** PR-R MAP-72 roof support. */
+  readonly roofSupport: {
+    /**
+     * [T 6] a tile is supported iff some support tile lies within this Euclidean distance between tile centres
+     * (inclusive). OQ-336 decision 5.
+     */
+    readonly rangeTiles: number;
+  };
+  /** PR-R WLD-151 automatic structure repair. */
+  readonly structureRepair: {
+    /**
+     * [T 2] HP restored per repair work tick = work speed (WLD-46) × maxHp ÷ the feature's build workTicks × speedRatio
+     * (0 → full HP in half the build work). Interpretation d.
+     */
+    readonly speedRatio: number;
   };
 }
 

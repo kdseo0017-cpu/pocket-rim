@@ -99,6 +99,14 @@ export interface MapState {
   readonly lastPlacement: readonly BlueprintKey[];
   /** MAP-28 change flags (replaces the week-1 `gridDirty`). Saved. */
   readonly dirtyFlags: DirtyFlags;
+  /**
+   * PR-R MAP-70 current HP of DAMAGED features only (sparse): key = `String(tile)` of a building-layer structure, or
+   * `String(anchorTile)` of a completed building (the two never share a tile — MAP-21). Invariant 0 < hp < maxHp
+   * (BuildConfig maxHp); a missing entry = full HP. Completion never adds an entry; demolition (MAP-26), destruction
+   * (MAP-71) and a full repair remove it. HP changes alone raise no dirty flag. Saved (v12~, WLD-97). Values may be
+   * fractional (repair, MAP-70).
+   */
+  readonly structureHp: Readonly<Record<DesignationKey, number>>;
   /** Room cache (MAP-40, MAP-42), valid when dirtyFlags.room === false. Derived, never saved. */
   readonly roomIdByTile: Readonly<Int32Array>;
   readonly rooms: readonly RoomInfo[];

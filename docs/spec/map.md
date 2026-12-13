@@ -280,7 +280,7 @@
   1. 새 체력 = `hp − amount`. `> 0`이면 `structureHp[key] = 새 체력`, `applied = amount`.
   2. `≤ 0`이면 **파괴**: `applied = hp`. 그 지물을 지우고(**환급 없음**), 그 지물이 차지하던 칸 **전부**(구조물 = 1칸, 설비 = 발자국 전부, row-major)에 `debris`(`MAP-57`)를 놓는다. 그 칸들의 지정(`designations`)과 `structureHp` 항목을 지운다. 바닥 · 지붕 · 전선 레이어와 다른 레이어 청사진은 남긴다. 깃발 `nav + room + power`를 켠다(통행 · 방 경계 · 전도 지물이 사라지고 오브젝트가 생김 — `MAP-28`). 설비면 `buildingsById` · `buildingIdByTile`도 갱신한다(`MAP-52`).
   3. 결과 `{ map, applied, destroyed: { key, kind, tiles } | null }` — `kind` = 구조물 종류 또는 설비 종류. 입력 불변 · 구조적 공유(`MAP-29`).
-  - **지붕 붕괴는 이 함수가 하지 않는다**(`MAP-73` — 월드 2단계 `WLD-152`). 체력은 소수도 허용한다(수리 `MAP-70`가 소수를 만들 수 있다).
+  - **지붕 붕괴는 이 함수가 하지 않는다**(`MAP-73` — 월드 Dirty 재계산 앞 `WLD-152`). 체력은 소수도 허용한다(수리 `MAP-70`가 소수를 만들 수 있다).
   - 출처: `OQ-336` 결정 5 · `CMB-43`(부서진 자리 = 전투 잔해), `해석(PR-R 1A)`(설비 파괴 = 발자국 전부 잔해 · 지정 삭제 · 깃발 3종) · 상태: `1B`, 2단계
 - **`MAP-72` 지붕 받침 · 지지 판정** — **받침 칸** = ① `building` 레이어 구조물 중 `roofSupport: true`(벽 · 문 — S2 방벽 · 성문 예정) ② 완공 설비 중 `roofSupport: true`의 발자국(벽 삽입형 냉방기 · 환풍기) ③ 자연 오브젝트 중 `mapConfig.objects.<id>.roofSupport: true`(**통행 불가 암석 `rockHill` · `steelVein` · `bedrock`**). 청사진은 받침이 아니다.
   - **지지:** 칸 `t`가 지지됨 ⟺ 받침 칸 `s`가 하나라도 있어 **타일 중심 간 유클리드 거리** `d(s, t) ≤ roofSupport.rangeTiles [T 6]`(경계 포함, 격자 안 칸만). 받침 칸 자신도 지지됨이다.
@@ -289,8 +289,8 @@
 - **`MAP-73` 지붕 지정 거부 · 붕괴** —
   - **지정 거부:** `placeBlueprints(map, 'roof', tiles)`는 지지되지 않는 칸(`MAP-72`)을 `roofUnsupported`로 거부한다(판정 순서 `MAP-21`의 맨 끝). 받침은 **완공된 것만** 센다 — 벽을 먼저 지은 뒤 지붕을 지정한다(해석 e).
   - **붕괴** `collapseUnsupportedRoofs(map, mapConfig, buildConfig) → { map, collapsedTiles, cancelledRoofBlueprints }`: 지지되지 않는 **완공 지붕 칸을 지우고**(환급 없음 — 지붕 비용 `{}`), 지지되지 않는 **지붕 청사진을 취소**한다(`MAP-22`와 같은 취소 결과 형식, 투입 자원 환급은 `WLD-71`). 지운 지붕이 1칸 이상이면 `room` 깃발(`MAP-28` 지붕). **아무도 다치지 않는다**(정착민 · 아이템 · 다른 레이어 무영향). 결과 칸 목록은 row-major 오름차순.
-  - **불변식:** 월드 틱 경계에서 모든 완공 지붕과 지붕 청사진은 지지된다(받침이 사라진 틱의 2단계에서 정리 — [`world.md`](world.md) `WLD-152`). 그래서 "벽이 부서져 받칠 것이 없어진 지붕 칸만" 사라진다.
-  - **옛 세이브:** v11 세이브의 범위 밖 지붕은 v12 이전에서 이 함수로 **한 번** 정리한다([`world.md`](world.md) `WLD-97`, 해석 e).
+  - **불변식:** 월드 틱 경계에서 모든 완공 지붕과 지붕 청사진은 지지된다(받침이 사라진 그 틱의 Dirty 재계산(2 · 6단계) 앞에서 정리 — [`world.md`](world.md) `WLD-152`). 그래서 "벽이 부서져 받칠 것이 없어진 지붕 칸만" 사라진다.
+  - **옛 세이브:** v11 세이브의 범위 밖 지붕은 v12 이전이 `room` 깃발을 켜 두어, 로드 뒤 첫 틱의 재계산(`WLD-152`)이 이 함수로 **한 번** 정리한다([`world.md`](world.md) `WLD-97`, 해석 e — 작업 · 예약 정리를 일반 경로로 하기 위함).
   - 출처: `OQ-336` 결정 5(받칠 것이 없어진 지붕 칸만 사라짐 · 피해 없음 · 6칸 밖은 처음부터 지정 불가 · 지정 도구가 거절 이유 표시), `해석(PR-R 1A)`(e: 완공 받침만 · 청사진도 정리 · 옛 세이브 1회 정리) · 상태: `1B`, 2단계 (거절 이유 표시 UI는 메시지 Q/T 소관 — 시뮬은 사유 키 `roofUnsupported`만 낸다)
 - **`MAP-74` 진영별 칸 통행 분류 `getTileTraversal(map, tile, faction, mapConfig, buildConfig)`** → `'open' | 'breakable' | 'blocked'`. 진영 `NavFaction = 'colonist' | 'enemy'`.
   - **정착민:** `MAP-30` 통과 가능이면 `'open'`, 아니면 `'blocked'`(정착민은 자기 구조물을 부수지 않는다 — `CMB-48`).

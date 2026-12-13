@@ -420,6 +420,20 @@ async function backgroundAlpha(page, selector) {
   }, selector);
 }
 
+/**
+ * Two taps 60 ms apart at the locator's centre (UX-03 double tap, viewConfig.doubleTapMs 300). Raw mouse clicks, not
+ * locator.click(): the actionability wait of locator.click() sits out two animation frames, and with the GL world
+ * drawn by the CPU (SwiftShader in headless Chromium, ~270 ms a frame) that alone spread the taps to ~600 ms.
+ */
+async function doubleTap(page, locator) {
+  const box = await locator.first().boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(60);
+  await page.mouse.click(x, y);
+}
+
 const pressed = async (page, sel) => (await page.locator(sel).first().getAttribute('aria-pressed')) === 'true';
 const label = async (page, sel) => page.locator(sel).first().getAttribute('aria-label');
 const count = async (page, sel) => page.locator(sel).count();
@@ -1337,9 +1351,7 @@ async function interactionChecks(browser, vp) {
   await portrait.click();
   await page.waitForTimeout(DOUBLE_TAP_MS + 100);
   const sheetAfterRetap = await count(page, SEL.targetSheet);
-  await portrait.click();
-  await page.waitForTimeout(60);
-  await portrait.click();
+  await doubleTap(page, portrait);
   await page.waitForTimeout(250);
   const following = ((await portrait.getAttribute('class')) ?? '').includes('following');
   const sheetAfterDouble = await count(page, SEL.targetSheet);
@@ -1363,9 +1375,7 @@ async function interactionChecks(browser, vp) {
   out.rightClickDeselect = { sheetAfter: await count(page, SEL.targetSheet) };
   out.rightClickDeselect.pass = out.roster.sheetAfterDouble > 0 && out.rightClickDeselect.sheetAfter === 0;
   // The sheet's X button closes it and stops following too (D-6, same as ESC / empty ground / roster re-tap).
-  await portrait.click();
-  await page.waitForTimeout(60);
-  await portrait.click();
+  await doubleTap(page, portrait);
   await page.waitForTimeout(250);
   const followingBeforeX = ((await portrait.getAttribute('class')) ?? '').includes('following');
   if ((await count(page, SEL.sheetClose)) > 0) await page.locator(SEL.sheetClose).first().click();

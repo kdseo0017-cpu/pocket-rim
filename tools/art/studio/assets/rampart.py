@@ -110,14 +110,15 @@ def _deck(st: Studio, b: Builder, tier: str) -> float:
                 mat = st.pmat('stoneFlag', 0.9 + 0.14 * _hash01(cx, cy, 2.1))
                 _box(b, cx - 0.25 + j, cx + 0.25 - j, cy - 0.25 + j, cy + 0.25 - j, H - th, H, mat, bevel=0.016)
         return H - th
-    # concrete / alloy: a frame round a recessed steel grating panel (the inner walkway grating of the sheets)
-    th, g = 0.06, 0.70
+    # concrete / alloy: a thin frame round a wide, mid-tone recessed grating panel (the walkway grating of the
+    # sheets). A dark, narrow panel turned a ring into a chequerboard at game zoom, so the panel is wide and light.
+    th, g = 0.06, 0.80
     if tier == 'Concrete':
-        frame = st.pmat('concreteLight')
-        grate = st.material('rampGrateC', _srgb('grateDark'), grid=(10.0, 0.36, _srgb('grate')))
+        frame = st.pmat('concrete')
+        grate = st.material('rampGrateC', _srgb('grate'), grid=(10.0, 0.36, _srgb('steelLight')))
     else:
-        frame = st.pmat('alloyLight')
-        grate = st.material('rampGrateA', _srgb('alloyTrim'), grid=(10.0, 0.36, _srgb('alloyDark')))
+        frame = st.pmat('alloy')
+        grate = st.material('rampGrateA', _srgb('alloyDark'), grid=(10.0, 0.36, _srgb('alloy')))
     h = g / 2
     _box(b, -0.5, 0.5, h, 0.5, H - th, H, frame)
     _box(b, -0.5, 0.5, -0.5, -h, H - th, H, frame)
@@ -292,13 +293,6 @@ def _pillar(st: Studio, b: Builder, tier: str, s: int) -> None:
         for z in (0.32, 0.72):
             _box(b, x0 - 0.012, x1 + 0.012, -1.0, 1.0, z, z + 0.06, st.pmat('steelDark'))
         _box(b, x0 - 0.012, x1 + 0.012, -1.0, 1.0, 0.0, 0.12, st.pmat('concreteDark'))
-    if tier in ('Concrete', 'Alloy'):
-        # the shutter track on the passage side (both states: shows where the shutter runs)
-        inner = x0 if s > 0 else x1
-        d = 0.04 if s > 0 else -0.04
-        dt = G['doorDepth']
-        _box(b, *sorted((inner, inner - d)), -dt / 2 - 0.03, dt / 2 + 0.03, 0.0, G['doorHeight'] + 0.06,
-             st.pmat('steelDark'))
 
 
 def _leaf(st: Studio, b: Builder, tier: str, length: float) -> None:

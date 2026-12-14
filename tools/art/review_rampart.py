@@ -137,9 +137,10 @@ def place_rampart(sc: Scene, tier: str, walls: set[tuple[int, int]], gates: dict
     overlays = rampart_overlays(outward)
     for (x, y), mask in masks.items():
         sc.add(f'kit/rampart{tier}/m{mask:02d}', x, y)
-        for k, part in enumerate(overlays.get((x, y), [])):
-            # drawn right after its own body (same row, structure layer); +eps keeps the order within the row
-            sc.add(f'kit/rampart{tier}/{part}', x, y, sort_y=y + 1e-3 * (k + 1))
+        for part in overlays.get((x, y), []):
+            # same draw key as its own body (row, structure layer): the stable sort keeps it right after the body and
+            # before the units of the row (an otter on the walkway stands in front of the parapet behind it)
+            sc.add(f'kit/rampart{tier}/{part}', x, y)
     for (x, y), (state, orient) in gates.items():
         sc.add(f'kit/gate{tier}/{state}_{orient}', x, y, sort_y=y + 1)
     return overlays
@@ -269,7 +270,8 @@ def sheet_01_tiers() -> Image.Image:
 def _ring_scene(tier: str, zoom: str, cx: float, cy: float, gate_state: str, seed: int) -> tuple[Scene, float]:
     ppt_dev = ZOOM[zoom] * DPR
     sc = scene(cx, cy, CSS_W / ZOOM[zoom], CSS_H / ZOOM[zoom], seed=seed)
-    walls = ring(-9, -6, 18, 12)
+    # the ring + a short 2-thick spur running south from the south wall (a T joint and a free wall end)
+    walls = ring(-9, -6, 18, 12) | {(x, y) for x in (4, 5) for y in (6, 7, 8)}
     place_house(sc, -6, -3, -1, 1, (-1, -1))
     place_rampart(sc, tier, walls, {(7, -1): (gate_state, 'ew')})
     # four colonists on the rampart: two at the east firing row, one on the north wall, one on the south wall
@@ -295,7 +297,7 @@ def sheet_02_ring_game_zoom() -> list[tuple[str, Image.Image]]:
     out.append(('02_ring_game_zoom', sheet(im, '02 휴대폰 실제 크기 (게임 기본 배율) — ① 나무 방벽 고리 + 동쪽 성문', [
         '집 벽(높이 0.85)보다 방벽(1.06)이 조금 높아 보이는가',
         '방벽 위 수달 4마리가 위에 서 있는 것으로 보이고 가려지지 않는가',
-        '모서리 · 성문 옆(T자처럼 꺾이는 곳) · 벽 끝의 이음매가 끊기지 않는가',
+        '모서리 · 성문 옆 · 남쪽으로 뻗은 짧은 벽(T자 이음 · 벽 끝)의 이음매와 톱니가 끊기지 않는가',
         '크기 · 높이 느낌이 기준 그림 R6과 비슷한가 (두께 2칸, 낮은 벽)',
     ], f'가로 {CSS_W} x 세로 {CSS_H} CSS · 기기 배율 {DPR} = {im.width} x {im.height} · 기본 배율 한 칸 {ZOOM["base"]} CSS px'
        ' · 방벽 · 수달 · 적 · 집 벽 모두 게임 아틀라스 그림')))
@@ -317,9 +319,10 @@ def sheet_03_outward() -> Image.Image:
     sc.add('unit/otterBlue/aim0_l', 10, 11, lift=H, layer=1)
     sc.add('unit/otterYellow/idle0_r', 9, 6, lift=H, layer=1)
     im = render(sc, PPT_SHEET)
-    for text, (x, y) in (('고리 A — 이 벽의 안쪽은 왼쪽 → 톱니는 오른쪽(동)', (6.0, 1.2)),
-                         ('고리 B — 이 벽의 안쪽은 오른쪽 → 톱니는 왼쪽(서)', (13.5, 11.2)),
-                         ('맞붙은 벽: 양쪽 모두 안쪽 → 톱니 없음', (9.5, 6.6))):
+    # labels on open ground only (never over a wall)
+    for text, (x, y) in (('← A의 동쪽 벽: 안쪽이 왼쪽 → 톱니는 오른쪽(동)', (15.4, 0.9)),
+                         ('B의 서쪽 벽: 안쪽이 오른쪽 → 톱니는 왼쪽(서) →', (4.6, 12.0)),
+                         ('가운데 맞붙은 벽(A 동쪽 + B 서쪽): 양쪽 모두 안쪽 → 톱니 없음', (9.5, 14.5))):
         label(im, tile_px(sc, x, y, 0.0, PPT_SHEET), text, 26)
     for text, (x, y) in (('A', (4.5, 4.7)), ('B', (14.5, 7.7))):
         label(im, tile_px(sc, x, y, 0.0, PPT_SHEET), text, 56)
@@ -330,7 +333,8 @@ def sheet_03_outward() -> Image.Image:
 
 
 def _gate_cell(tier: str, state: str, orient: str) -> Image.Image:
-    sc = scene(0.5, 0.9, 7.0, 7.6, seed=51)
+    # the ew layout runs north-south (walls y -2..3): a taller window, centred a bit further north
+    sc = scene(0.5, 0.6 if orient == 'ns' else 0.3, 7.0, 8.6, seed=51)
     if orient == 'ns':
         walls = {(x, y) for x in (-2, -1, 2, 3) for y in (0, 1)}
         outward = {t: ({'n'} if t[1] == 0 else set()) for t in walls}
@@ -339,10 +343,11 @@ def _gate_cell(tier: str, state: str, orient: str) -> Image.Image:
         outward = {t: ({'e'} if t[0] == 1 else set()) for t in walls}
     place_rampart(sc, tier, walls, {(0, 0): (state, orient)}, outward)
     if state == 'open':
+        # a colonist walking through the passage, drawn after the gate (sort_y just past the gate's south row)
         if orient == 'ns':
-            sc.add('unit/otterRed/walk1_r', 0.5, 1.7, layer=1)
+            sc.add('unit/otterRed/walk1_r', 0.5, 0.9, layer=1, sort_y=1.01)
         else:
-            sc.add('unit/otterRed/walk1_r', 1.9, 0.55, layer=1)
+            sc.add('unit/otterRed/walk1_r', 0.5, 0.15, layer=1, sort_y=1.01)
     return render(sc, 64)
 
 

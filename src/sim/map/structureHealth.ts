@@ -138,27 +138,25 @@ export function repairStructureAt(map: MapState, key: DesignationKey, amount: nu
   return { ...map, structureHp };
 }
 
+/** MAP-72: is `t` a support tile (completed features only)? */
+function isSupportTile(map: MapState, t: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): boolean {
+  const object = map.objects[t] ?? null;
+  if (object !== null && mapConfig.objects[object].roofSupport === true) return true;
+  const structure = map.structures.building[t] ?? null;
+  if (structure !== null && buildConfig.structures[structure].roofSupport === true) return true;
+  const buildingId = map.buildingIdByTile[t] ?? -1;
+  if (buildingId >= 0) {
+    const instance = map.buildingsById[buildingId];
+    if (instance !== undefined && buildConfig.buildings[instance.kind].roofSupport === true) return true;
+  }
+  return false;
+}
+
 /** All MAP-72 support tiles (completed features only). */
 function collectSupportTiles(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig): TileIndex[] {
   const size = map.width * map.height;
   const result: TileIndex[] = [];
-  for (let t = 0; t < size; t++) {
-    const object = map.objects[t] ?? null;
-    if (object !== null && mapConfig.objects[object].roofSupport === true) {
-      result.push(t);
-      continue;
-    }
-    const structure = map.structures.building[t] ?? null;
-    if (structure !== null && buildConfig.structures[structure].roofSupport === true) {
-      result.push(t);
-      continue;
-    }
-    const buildingId = map.buildingIdByTile[t] ?? -1;
-    if (buildingId >= 0) {
-      const instance = map.buildingsById[buildingId];
-      if (instance !== undefined && buildConfig.buildings[instance.kind].roofSupport === true) result.push(t);
-    }
-  }
+  for (let t = 0; t < size; t++) if (isSupportTile(map, t, mapConfig, buildConfig)) result.push(t);
   return result;
 }
 
@@ -196,18 +194,50 @@ export function isRoofSupported(mask: ArrayLike<number>, tile: TileIndex): boole
 }
 
 export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig): CollapseRoofsResult {
-  const mask = computeRoofSupportMask(map, mapConfig, buildConfig);
-  const size = map.width * map.height;
-
-  const collapsedTiles: TileIndex[] = [];
-  for (let t = 0; t < size; t++) {
-    if ((map.structures.roof[t] ?? null) !== null && mask[t] !== 1) collapsedTiles.push(t);
+  const { width, height } = map;
+  const size = width * height;
+  const roofTiles: TileIndex[] = [];
+  for (let t = 0; t < size; t++) if ((map.structures.roof[t] ?? null) !== null) roofTiles.push(t);
+  const roofBlueprintTiles: TileIndex[] = [];
+  for (const key of Object.keys(map.blueprints)) {
+    if (!key.startsWith('roof:')) continue;
+    const t = Number(key.slice(5));
+    if (Number.isInteger(t) && t >= 0 && t < size && blueprintKey('roof', t) === key) roofBlueprintTiles.push(t);
+  }
+  roofBlueprintTiles.sort((a, b) => a - b);
+  if (roofTiles.length === 0 && roofBlueprintTiles.length === 0) {
+    return { map, collapsedTiles: [], cancelledRoofBlueprints: [] };
   }
 
+  const range = buildConfig.roofSupport.rangeTiles;
+  const reach = Math.floor(range);
+  const rangeSq = range * range;
+  // Nearest offsets first: a roof is usually next to its wall, so the search stops after a few probes.
+  const offsets: { dx: number; dy: number; d: number }[] = [];
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const d = dx * dx + dy * dy;
+      if (d <= rangeSq) offsets.push({ dx, dy, d });
+    }
+  }
+  offsets.sort((a, b) => a.d - b.d || a.dy - b.dy || a.dx - b.dx);
+  const supported = (t: TileIndex): boolean => {
+    const tx = t % width;
+    const ty = (t - tx) / width;
+    for (const { dx, dy } of offsets) {
+      const x = tx + dx;
+      const y = ty + dy;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      if (isSupportTile(map, y * width + x, mapConfig, buildConfig)) return true;
+    }
+    return false;
+  };
+
+  const collapsedTiles = roofTiles.filter((t) => !supported(t));
   const cancelledRoofBlueprints: Blueprint[] = [];
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
-  for (let t = 0; t < size; t++) {
-    if (mask[t] === 1) continue;
+  for (const t of roofBlueprintTiles) {
+    if (supported(t)) continue;
     const key = blueprintKey('roof', t);
     const blueprint = blueprints[key];
     if (blueprint !== undefined) {

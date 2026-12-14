@@ -158,7 +158,9 @@ describe('MAP-22/23/27/52 building blueprint cancel, undo and completion', () =>
   it('MAP-22 a building blueprint is cancelled from any footprint tile, once, in the building slot of the first covering tile', () => {
     let m = placeBuildingBlueprint(W2, 'bed', { x: 2, y: 2 }, 0, mcfg, bcfg).map; // (2,2)-(2,3)
     m = placeBlueprints(m, 'floor', [{ x: 2, y: 3 }], mcfg, bcfg).map;
-    m = placeBlueprints(m, 'roof', [{ x: 2, y: 2 }], mcfg, bcfg).map;
+    // PR-R MAP-73: a roof needs a completed support within rangeTiles — a wall at (0,4) (distance √8) holds it.
+    expect(placeBlueprints(m, 'roof', [{ x: 2, y: 2 }], mcfg, bcfg).rejected[0]?.reason).toBe('roofUnsupported');
+    m = placeBlueprints(withStructures(m, [['wall', 0, 4]]), 'roof', [{ x: 2, y: 2 }], mcfg, bcfg).map;
     const r = cancelBlueprints(m, [{ x: 2, y: 3 }, { x: 2, y: 2 }], bcfg);
     expect(r.cancelled.map((b) => [b.kind, b.tile])).toEqual([
       ['bed', ix(2, 2)],

@@ -26,6 +26,7 @@ import { getColonistNeedsEffects } from './needsWorld';
 import { startEatingAt } from './actionLifeCook';
 import { rescueGoals, tendGoals } from './medicine';
 import { applyPercentModifier, getMoveSpeed } from './speeds';
+import { getStructureFeature } from './structureFeature';
 import type { ColonistId, GroundItem, ItemId, Job, SimConfig, WorldState } from './types';
 
 // ---------------------------------------------------------------------------
@@ -93,6 +94,13 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       );
       if (footprint === null) return null;
       return getAccessTiles(world.map, footprint, config.map, config.build);
+    }
+    // PR-R WLD-151: the access tiles (MAP-54) of the damaged feature; a vanished / repaired target → null (WLD-51).
+    case 'repairStructure': {
+      if (world.map.structureHp[job.key] === undefined) return null;
+      const feature = getStructureFeature(world.map, job.key, config.build);
+      if (feature === null) return null;
+      return getAccessTiles(world.map, feature.tiles, config.map, config.build);
     }
     case 'repair': {
       const building = world.map.buildingsById[job.buildingId];

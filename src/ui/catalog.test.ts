@@ -91,7 +91,6 @@ const COMMAND_REJECT_REASONS = [
   'lockedByMilestone',
   'prerequisitesMissing',
   // PR-W3-2A WLD-133~135 (combat commands) + CMB-51 PulseRejectReason
-  'invalidGate',
   'invalidTile',
   'invalidOutfit',
   'researchLocked',
@@ -101,7 +100,7 @@ const COMMAND_REJECT_REASONS = [
   'insufficientEnergy',
   'invalidAmount',
 ] as const;
-const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists'] as const;
+const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists', 'roofUnsupported'] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
 const BUILDING_REJECT_REASONS = [
   'invalidRotation',
@@ -125,6 +124,8 @@ const EVENT_KINDS = [
   'designationRejected',
   'harvestCompleted',
   'structureCompleted',
+  // PR-R WLD-152
+  'roofCollapsed',
   'itemsStored',
   'colonistIncapacitated',
   'colonistDied',
@@ -161,7 +162,9 @@ const EVENT_KINDS = [
   'raidEnded',
   'commanderKilled',
   'baseSupportUsed',
-  'breachDetonated',
+  // PR-R CMB-70: breachDetonated 🗑
+  'structureAttacked',
+  'structureDestroyed',
   'shotResolved',
   'repairBlockedByCombat',
 ] as const;

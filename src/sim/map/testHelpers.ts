@@ -97,6 +97,7 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     orbitalBeamNodeAnchors,
     lastPlacement: [],
     dirtyFlags: CLEAN,
+    structureHp: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
     ...extra,

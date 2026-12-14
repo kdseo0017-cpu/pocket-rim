@@ -22,9 +22,10 @@ import type { WorldState } from './state';
  * tiles and `bedrock` live in the existing terrain / objects RLE; v1~v9 maps migrate as 'legacy' / null untouched);
  * v11 = v10 + the PR-W3-2A combat world (`storyteller`, `battleFormation`, `shelter`, `shelterLinkedToMuster`,
  * `combat` — WLD-130; object id 'debris'; storage `textile`; HealthState `burnLoss?` — WLD-96; `combatNav` is derived
- * and never saved).
+ * and never saved); v12 = v11 + the PR-R structure HP (`map.structureHp` — damaged features only, MAP-70; job kind
+ * `repairStructure`, WLD-151) − `combat.gate` (WLD-133 gate abolished) — WLD-97; `nav.regionGraph` is derived.
  */
-export const CURRENT_SCHEMA_VERSION = 11;
+export const CURRENT_SCHEMA_VERSION = 12;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -53,7 +54,7 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v11: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
+/** WLD-81 v12: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
 export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid' | 'combatNav'> & { readonly map: SavedMap };
 
 export interface SaveFile {

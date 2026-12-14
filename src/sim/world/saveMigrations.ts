@@ -518,6 +518,31 @@ function migrateV10ToV11(raw: Record<string, unknown>): Record<string, unknown> 
   return { ...raw, schemaVersion: 11, world: { ...filled, storage, map } };
 }
 
+/**
+ * PR-R WLD-97 v11 -> v12 (input not mutated): ② map.structureHp {} — every saved structure / building loads at full
+ * HP (해석 f) ③ the combat.gate key is deleted (WLD-133 gate removed, whatever its value) ④ map.dirtyFlags.room on —
+ * the first simulated tick's stage-2 recompute collapses the out-of-range roofs once (WLD-152, 해석 e). Nothing else
+ * changes; no new rng stream. The post-chain structureHp checks run in normalizeSavedWorld (validateStructureHpSave).
+ */
+function migrateV11ToV12(raw: Record<string, unknown>): Record<string, unknown> {
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+
+  let map = world.map;
+  if (isPlainObject(map)) {
+    const filled = fillSaveDefaults(map, { structureHp: {} });
+    const dirtyFlags = isPlainObject(filled.dirtyFlags) ? filled.dirtyFlags : {};
+    map = { ...filled, dirtyFlags: { ...dirtyFlags, room: true } };
+  }
+  let combat = world.combat;
+  if (isPlainObject(combat)) {
+    const next = { ...combat };
+    delete next.gate;
+    combat = next;
+  }
+  return { ...raw, schemaVersion: 12, world: { ...world, map, combat } };
+}
+
 /** Version N -> N+1 migration table. */
 const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
   1: migrateV1ToV2,
@@ -530,6 +555,7 @@ const SAVE_MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) =>
   8: migrateV8ToV9,
   9: migrateV9ToV10,
   10: migrateV10ToV11,
+  11: migrateV11ToV12,
 };
 
 /** WLD-95. Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */
@@ -566,6 +592,43 @@ function validateMapLayoutMeta(map: Record<string, unknown>): void {
   }
 }
 
+/**
+ * PR-R WLD-97 체인 이후 검사 (no config needed — the `≥ maxHp` drop lives in deserializeSave): map.structureHp is a
+ * plain object whose keys are canonical decimal tile indices inside the grid (`String(n) === key`) naming an HP
+ * feature key (MAP-70: a tile with a building-layer structure, or the anchorTile of a completed building), and whose
+ * values are finite numbers > 0. Anything else → invalidSave.
+ */
+function validateStructureHpSave(map: Record<string, unknown>): void {
+  const structureHp = map.structureHp;
+  if (!isPlainObject(structureHp)) throw new Error('invalidSave');
+  const entries = Object.entries(structureHp);
+  if (entries.length === 0) return;
+
+  const { width, height } = map;
+  if (typeof width !== 'number' || !Number.isInteger(width) || width < 1) throw new Error('invalidSave');
+  if (typeof height !== 'number' || !Number.isInteger(height) || height < 1) throw new Error('invalidSave');
+  const tileCount = width * height;
+
+  const structures = map.structures;
+  if (!isPlainObject(structures) || !isPlainObject(structures.building)) throw new Error('invalidSave');
+  const building = structures.building;
+  const buildingsById = map.buildingsById;
+  if (!isPlainObject(buildingsById)) throw new Error('invalidSave');
+  const anchors = new Set<number>();
+  for (const b of Object.values(buildingsById)) {
+    if (isPlainObject(b) && isIndexBelow(b.anchorTile, tileCount)) anchors.add(b.anchorTile);
+  }
+
+  for (const [key, value] of entries) {
+    const tile = Number(key);
+    if (!isIndexBelow(tile, tileCount) || String(tile) !== key) throw new Error('invalidSave');
+    const kind = building[key];
+    const hasStructure = kind !== undefined && kind !== null;
+    if (!hasStructure && !anchors.has(tile)) throw new Error('invalidSave');
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error('invalidSave');
+  }
+}
+
 /** WLD-82/84/95/96. Common post-chain normalization: validate the seed / rng / climate / W2-4 tables / map layout meta / combat-world fields and fill missing streams. */
 function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
   const map = world.map;
@@ -595,6 +658,9 @@ function normalizeSavedWorld(world: Record<string, unknown>): SavedWorld {
 
   // WLD-96 (PR-W3-2A): the combat-world fields (also validated for saves already at v11).
   validateCombatWorldSave(world, map);
+
+  // WLD-97 (PR-R): the structure HP record (also validated for saves already at v12).
+  validateStructureHpSave(map);
 
   return { ...world, rng: normalizedRng } as unknown as SavedWorld;
 }

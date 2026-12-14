@@ -1,12 +1,12 @@
 /**
  * PR-W3-2A combat Commands (WLD-133~135). SSOT: docs/spec/world.md §4-14.
  *
- * Stage 1 handlers: gate / formation slots (WLD-133), muster · draft · shelter · outfit (WLD-134, ORD-30~49), base
+ * Stage 1 handlers: formation slots (WLD-133; PR-R: the gate commands are gone), muster · draft · shelter · outfit (WLD-134, ORD-30~49), base
  * support pulse · shared ammo (WLD-135). Rejections follow the commands.ts contract order; an unchanged result keeps
  * the same world object and emits nothing.
  */
 
-import { activateDischargePulse, buildCombatGrid, evaluateGate } from '../combat';
+import { activateDischargePulse } from '../combat';
 import type { PulseTarget } from '../combat/types';
 import { AMMO_KIND_IDS } from '../combat/types';
 import { isTilePassable, toIndex } from '../map';
@@ -22,7 +22,7 @@ import {
   setColonistDrafted,
 } from '../orders';
 import type { MusterCandidate } from '../orders/types';
-import { buildOrdersGrid, readAmmoStock, withoutCombatNav } from './combatWorld';
+import { buildOrdersGrid, readAmmoStock } from './combatWorld';
 import { reject } from './commandUtils';
 import { cancelJob, colonistStatus, isColonistAble } from './jobPrimitives';
 import type {
@@ -39,8 +39,6 @@ type CombatCommand = Extract<
   SimCommand,
   {
     type:
-      | 'setGate'
-      | 'clearGate'
       | 'assignFormationSlot'
       | 'clearFormationSlot'
       | 'musterBattleFormation'
@@ -165,26 +163,6 @@ export function applyCombatCommand(
   events: SimEventDraft[],
 ): WorldState {
   switch (command.type) {
-    case 'setGate': {
-      if (!inBounds(world, command.tile)) {
-        reject(world, command.type, 'outOfBounds', events);
-        return world;
-      }
-      const tile = toIndex(world.map.width, command.tile.x, command.tile.y);
-      const grid = buildCombatGrid(world.map, config.map, config.build, config.combat);
-      const gate = { tile, outward: command.outward };
-      if (!evaluateGate(grid, gate, config.combat).valid) {
-        reject(world, command.type, 'invalidGate', events);
-        return world;
-      }
-      const current = world.combat.gate;
-      if (current !== null && current.tile === tile && current.outward === command.outward) return world;
-      // WLD-132: the goal tiles changed — a raid rebuilds its combat nav on the next stage 2.
-      return withoutCombatNav({ ...world, combat: { ...world.combat, gate } });
-    }
-    case 'clearGate':
-      if (world.combat.gate === null) return world;
-      return withoutCombatNav({ ...world, combat: { ...world.combat, gate: null } });
     case 'assignFormationSlot': {
       if (!world.colonistIds.includes(command.colonistId)) {
         reject(world, command.type, 'unknownColonist', events);

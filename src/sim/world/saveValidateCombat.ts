@@ -9,7 +9,6 @@
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS, ENEMY_AI_STATES, ENEMY_KIND_IDS } from '../combat/types';
 import { isPlainObject } from './saveCodec';
 
-const GATE_OUTWARDS: readonly string[] = ['up', 'left', 'right', 'down'];
 const SHELTER_MODES: readonly string[] = ['auto', 'manual'];
 
 function fail(): never {
@@ -89,10 +88,7 @@ function validateCombat(value: unknown, tileCount: number): void {
   for (const kind of BASE_SUPPORT_KINDS) check(isInt(ready[kind]));
   for (const tick of Object.values(record(c.lastHitTickByTile))) check(isInt(tick));
   check(AMMO_KIND_IDS.includes(c.ammoKind as never));
-  if (c.gate !== null) {
-    const g = record(c.gate);
-    check(isTile(g.tile, tileCount) && GATE_OUTWARDS.includes(g.outward as string));
-  }
+  // PR-R WLD-97: the WLD-96 gate.tile check is gone (combat.gate 🗑 — deleted by the v11 -> v12 migration).
   for (const cs of Object.values(record(c.colonistById))) check(isPlainObject(cs));
 }
 

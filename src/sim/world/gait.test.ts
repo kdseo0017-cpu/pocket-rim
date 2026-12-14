@@ -172,6 +172,8 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
     [{ kind: 'refuel', reservedKey: 'refuel:1', buildingId: 1, amount: 1, source: { kind: 'storage' }, stage: 'toSite' }, 'work'],
   ],
   repair: [[{ kind: 'repair', reservedKey: 'repair:1', buildingId: 1, stage: 'travel', workDone: 0 }, 'work']],
+  // PR-R WLD-151 / WLD-142: structure repair walks like any work trip.
+  repairStructure: [[{ kind: 'repairStructure', reservedKey: `structureRepair:${T}`, key: String(T), stage: 'travel' }, 'work']],
   sow: [[{ kind: 'sow', reservedKey: `crop:${T}`, target: T, crop: 'rice', stage: 'travel', workDone: 0 }, 'work']],
   harvestCrop: [[{ kind: 'harvestCrop', reservedKey: `crop:${T}`, target: T, stage: 'travel', workDone: 0 }, 'work']],
   cook: [

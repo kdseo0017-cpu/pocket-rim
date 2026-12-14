@@ -36,14 +36,14 @@ describe('PR-W3-3B audioCuesForEvents', () => {
     expect(audioCuesForEvents(events, WORLD)).toEqual(['allyShot', 'impact', 'enemyShot']);
   });
 
-  it('kill, breach and the two pulse strengths', () => {
+  it('kill, breach (PR-R: structureDestroyed) and the two pulse strengths', () => {
     const pulse = (supportKind: string): SimEvent =>
       ev({ kind: 'baseSupportUsed', payload: { supportKind, spent: 25, remainingAvailable: 0, centerTile: 0, affectedIds: [] } });
     expect(
       audioCuesForEvents(
         [
           ev({ kind: 'enemyKilled', payload: { raidId: 1, enemyId: 'e1', kind: 'raiderShooter', x: 1, y: 1 } }),
-          ev({ kind: 'breachDetonated', payload: { enemyId: 'e2', tiles: [3] } }),
+          ev({ kind: 'structureDestroyed', payload: { enemyId: 'e2', kind: 'wall', tiles: [3] } }),
           pulse('weakPulse'),
           pulse('strongPulse'),
         ],

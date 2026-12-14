@@ -6,7 +6,6 @@ import type {
   EnemyAiState,
   EnemyKindId,
   EnemyPressureState,
-  GateSpec,
   SmokeArea,
   SupportCooldowns,
   WaveMoraleState,
@@ -19,7 +18,7 @@ import type { MapState, ResourceId } from '../../map/types';
 import type { MoodState } from '../../mood/types';
 import type { NeedsState } from '../../needs/types';
 import type { BattleFormationState, FoodPolicy, RationOverrideState, ShelterState } from '../../orders/types';
-import type { FlowField, PathGrid, TileIndex } from '../../pathfinding/types';
+import type { FlowField, PathGrid, RegionGraph, TileIndex } from '../../pathfinding/types';
 import type { PowerGrid } from '../../power/types';
 import type { ResearchState } from '../../research/types';
 import type { RngStreams } from '../../rng/types';
@@ -43,13 +42,20 @@ import type { Job } from './jobs';
 
 /**
  * Movement graph cache rebuilt only when map.dirtyFlags.nav (WLD-70). Derived, never saved; TypedArrays (WLD-73):
- * passable 1 / 0, moveCost = 1 / tileSpeed as float32, regionByTile = PTH-06 labels (-1 = impassable).
- * Never mutated in place (a rebuild makes new arrays).
+ * passable 1 / 0, moveCost = 1 / tileSpeed as float32, regionByTile = PTH-10 labels (-1 = impassable).
+ * Never mutated in place (a rebuild makes new arrays). PR-R PTH-12: this is the COLONIST grid (MAP-74 colonist 'open'
+ * = MAP-30); no exitBlocked yet (S2 rampart descents fill it).
  */
 export interface NavCache extends PathGrid {
   readonly passable: Readonly<Uint8Array>;
   readonly moveCost: Readonly<Float32Array>;
+  /**
+   * PR-R PTH-10 / WLD-153: strongly connected regions — same label = "can go there AND come back". Every "same region"
+   * check of the world keeps its code; only the move order uses one-way reachability (regionGraph, WLD-52).
+   */
   readonly regionByTile: Readonly<Int32Array>;
+  /** PR-R PTH-11 / WLD-73: computeRegionGraph(nav, regionByTile) — one-way reachability between regions (WLD-52). */
+  readonly regionGraph: RegionGraph;
   /**
    * W2-4.5 (PTH-03 cache): `min(moveCost[i] for passable[i] === 1)`, computed once per rebuild by `buildNav` (never
    * per search). Optional in the type only so phase 1 compiles; every NavCache built by `buildNav` carries it.
@@ -127,23 +133,27 @@ export interface WorldCombatState {
    * never stored here. createWorld leaves it out; the WLD-140 preset fills it.
    */
   readonly ammoStock?: Readonly<Partial<Record<AmmoKindId, number>>>;
-  /** WLD-133 validated gate; null = none. */
-  readonly gate: GateSpec | null;
+  // PR-R WLD-133: `gate` 🗑 (CMB-60·61 abolished; deleted by the v11 -> v12 migration, WLD-97).
   readonly colonistById: Readonly<Record<ColonistId, ColonistCombatState>>;
 }
 
-/** WLD-130 / WLD-132 derived combat navigation (never saved; built while a raid is active, rebuilt on dirtyFlags.nav). */
+/**
+ * WLD-130 / WLD-132 derived combat navigation (never saved; built while a raid is active, rebuilt on dirtyFlags.nav).
+ * PR-R: `breachRequired` / `breachFlow` 🗑 — both flow fields run over the CMB-46 enemy path grid
+ * (buildEnemyPathGrid(grid, world.nav.moveCost, config.combat)).
+ */
 export interface CombatNavCache {
   readonly grid: CombatGrid;
-  /** CMB-40 !wideRouteExists(spawnTiles -> goalTiles). */
-  readonly breachRequired: boolean;
   /** WLD-131 spawn tiles (also the exit goals). */
   readonly spawnTiles: readonly TileIndex[];
-  /** WLD-132 gate tile, else the passable 4-neighbours of the shelter hatch. */
+  /**
+   * PR-R WLD-132 / WLD-133: the 4-neighbours of the shelter hatch that are passable on the enemy grid (MAP-74 enemy
+   * 'open' or 'breakable'), ascending — never empty just because walls surround the hatch. (The gate is gone.)
+   */
   readonly goalTiles: readonly TileIndex[];
+  /** Enemy path grid flow field toward goalTiles (approach / assault). */
   readonly approachFlow: FlowField;
-  /** Flow field over the grid with breachable tiles counted as passable. */
-  readonly breachFlow: FlowField;
+  /** Enemy path grid flow field toward spawnTiles (retreat). */
   readonly exitFlow: FlowField;
 }
 

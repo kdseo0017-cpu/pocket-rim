@@ -22,10 +22,12 @@ import {
   isBuildingRepairLocked,
   isDebrisFrozen,
   isDrafted,
+  isStructureRepairLocked,
 } from './combatGating';
 import { collectFarmCandidates } from './farmFood';
 import { DOCTOR_WORK_TYPE, findDoctorTask } from './medicine';
 import { manhattan, tileOf } from './jobPrimitives';
+import { getStructureFeature } from './structureFeature';
 import {
   findHaulDestination,
   findStockpileSlot,
@@ -58,6 +60,7 @@ type CandidateKind =
   | 'harvest'
   | 'deliver'
   | 'build'
+  | 'repairStructure'
   | 'haul'
   | 'unload'
   | 'refuel'
@@ -69,20 +72,22 @@ type CandidateKind =
   | 'tend'
   | 'rescue';
 
+/** WLD-42 candidate kind order (PR-R WLD-151: repairStructure right after build). */
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvest: 0,
   deliver: 1,
   build: 2,
-  haul: 3,
-  unload: 4,
-  refuel: 5,
-  repair: 6,
-  sow: 7,
-  harvestCrop: 8,
-  cook: 9,
-  research: 10,
-  tend: 11,
-  rescue: 12,
+  repairStructure: 3,
+  haul: 4,
+  unload: 5,
+  refuel: 6,
+  repair: 7,
+  sow: 8,
+  harvestCrop: 9,
+  cook: 10,
+  research: 11,
+  tend: 12,
+  rescue: 13,
 };
 
 interface JobCandidate {
@@ -130,6 +135,8 @@ function isCandidateCombatBlocked(world: WorldState, candidate: JobCandidate, co
       return candidate.blueprintKey !== null && isBlueprintRepairLocked(world, candidate.blueprintKey, config);
     case 'repair':
       return candidate.buildingId !== null && isBuildingRepairLocked(world, candidate.buildingId, config);
+    case 'repairStructure':
+      return isStructureRepairLocked(world, String(candidate.target), config);
     default:
       return false;
   }
@@ -535,6 +542,52 @@ function repairCandidates(
   }
 }
 
+/**
+ * PR-R WLD-151 one structure repair candidate per damaged feature (structureHp entry, key ascending), created
+ * automatically (no designation): construction work, target = the feature's key tile, reachable from the colonist's
+ * region through an access tile (MAP-54 — 4-adjacent passable tiles; a building's footprint rim). No candidate while a
+ * raid is active (OQ-336 C); the CMB-44 lock is the WLD-138 gate (isCandidateCombatBlocked).
+ */
+function structureRepairCandidates(
+  world: WorldState,
+  region: number,
+  priorities: WorkPriorities,
+  distanceTo: (tile: TileIndex) => number,
+  config: SimConfig,
+  out: JobCandidate[],
+): void {
+  if (world.combat.raid !== null) return;
+  const workType = config.work.construction.workType;
+  const priority = priorities[workType];
+  if (priority === 0) return;
+
+  const keys = Object.keys(world.map.structureHp).sort((a, b) => Number(a) - Number(b));
+  for (const key of keys) {
+    const reservationKey = 'structureRepair:' + key;
+    if (world.reservations[reservationKey] !== undefined) continue;
+    const feature = getStructureFeature(world.map, key, config.build);
+    if (feature === null) continue;
+    const goals = getAccessTiles(world.map, feature.tiles, config.map, config.build);
+    if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
+    const target = Number(key);
+    out.push({
+      kind: 'repairStructure',
+      workType,
+      priority,
+      target,
+      reservationKey,
+      blueprintKey: null,
+      resource: null,
+      amount: 0,
+      itemId: null,
+      buildingId: null,
+      layerIndex: 0,
+      itemSeq: 0,
+      distance: distanceTo(target),
+    });
+  }
+}
+
 /** WLD-114: completed research benches (`research.benchKinds`) reachable from the colonist's region, one per bench. */
 function researchCandidates(
   world: WorldState,
@@ -637,6 +690,7 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   unloadCandidates(world, region, hatchOk, priorities, claims, distanceTo, config, candidates);
   refuelCandidates(world, colonistId, region, priorities, claims, distanceTo, config, candidates);
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
+  structureRepairCandidates(world, region, priorities, distanceTo, config, candidates);
   researchCandidates(world, region, priorities, distanceTo, config, candidates);
   const doctor = findDoctorTask(world, colonistId, config);
   if (doctor !== null) {
@@ -821,6 +875,14 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         stage: 'travel',
         workDone: 0,
       };
+      return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
+    }
+    case 'repairStructure': {
+      const key = String(best.target);
+      const feature = getStructureFeature(world.map, key, config.build);
+      if (feature === null) return world;
+      const goals = getAccessTiles(world.map, feature.tiles, config.map, config.build);
+      const job: Job = { kind: 'repairStructure', reservedKey: best.reservationKey, key, stage: 'travel' };
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
     }
     case 'sow': {

@@ -48,6 +48,16 @@ describe('[F]/[T] combat.md §6 values', () => {
     for (const w of WEAPON_IDS) expect(cfg.weapons[w].damageKind, w).toBe('physical');
   });
 
+  it('PR-R CMB-47 [T] structureDamage per shot = the weapon base damage (pistol 10 · carbine 9 · rifle 32 · smg 6 · strike 5)', () => {
+    expect(Object.fromEntries(WEAPON_IDS.map((w) => [w, cfg.weapons[w].structureDamage]))).toEqual({
+      pistol: 10,
+      carbine: 9,
+      huntingRifle: 32,
+      smg: 6,
+      emergencyStrike: 5,
+    });
+  });
+
   it('CMB-25 ammo and CMB-26 armour', () => {
     expect(cfg.ammo).toEqual({
       standard: { penetrationBonus: 0, damageMultiplier: 1, disruptTicks: 0, stocked: false },
@@ -102,10 +112,11 @@ describe('[F]/[T] combat.md §6 values', () => {
     ]);
   });
 
-  it('morale / pressure / breach / repair lock / support / personal smoke / gate', () => {
+  it('morale / pressure / breach (PR-R costPerHp) / repair lock / support / personal smoke; no gate (PR-R 🗑)', () => {
     expect(cfg.morale).toEqual({ colonistBaseEhp: 95, retreatMoraleLoss: 0.6, commanderKillMoraleLoss: 0.2, mopUpPowerRatio: 0.3 });
     expect(cfg.pressure).toEqual({ noTargetTicks: 60, advanceTiles: 2 });
-    expect(cfg.breach).toEqual({ minPassageWidth: 3, detonationWidth: 3 });
+    // PR-R CMB-46 [T 0.1]: the CMB-40~42 widths are gone (contact breach abolished).
+    expect(cfg.breach).toEqual({ costPerHp: 0.1 });
     expect(cfg.repairLock).toEqual({ ticks: 40 });
     expect(cfg.support).toEqual({
       pulses: {
@@ -115,7 +126,8 @@ describe('[F]/[T] combat.md §6 values', () => {
       disruption: { accuracyPenalty: 0.3, durationTicks: 30 },
     });
     expect(cfg.personalSmoke).toEqual({ radius: 2.5, durationTicks: 60 });
-    expect(cfg.gate).toEqual({ halfDiscRadius: 9, minOpenRatio: 0.4, minOpenTiles: 45 });
+    // PR-R CMB-60·61 abolished: no gate block.
+    expect('gate' in cfg).toBe(false);
   });
 });
 
@@ -180,9 +192,9 @@ describe('config invariants (CMB-02 data-driven registries)', () => {
     }
   });
 
-  it('CMB-40 / 42 odd widths; CMB-50 strong pulse costs more, reaches farther, cools longer and fits one battery', () => {
-    expect(cfg.breach.minPassageWidth % 2).toBe(1);
-    expect(cfg.breach.detonationWidth % 2).toBe(1);
+  it('PR-R CMB-46 / 47 positive break cost and structure damage; CMB-50 strong pulse costs more, reaches farther, cools longer and fits one battery', () => {
+    expect(cfg.breach.costPerHp).toBeGreaterThan(0);
+    for (const w of WEAPON_IDS) expect(cfg.weapons[w].structureDamage, w).toBeGreaterThan(0);
     const { weakPulse: weak, strongPulse: strong } = cfg.support.pulses;
     expect(strong.cost).toBeGreaterThan(weak.cost);
     expect(strong.radius).toBeGreaterThan(weak.radius);

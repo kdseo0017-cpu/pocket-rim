@@ -5,6 +5,7 @@ import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowW
 import { isWorkBlockedByCombat } from './combatGating';
 import { isTravelStage, setJob } from './jobPrimitives';
 import { arriveRescue, arriveTend, tendWork } from './medicine';
+import { structureRepairWork } from './structureWorld';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 
 /** WLD-45 arrival handling. */
@@ -34,6 +35,7 @@ function arrive(
     case 'refuel':
       return arriveRefuel(world, colonistId, job, config);
     case 'repair':
+    case 'repairStructure':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
     case 'eat':
@@ -73,6 +75,7 @@ function work(
   if (job.kind === 'harvest') return harvestWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'build') return buildWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'repair') return repairWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'repairStructure') return structureRepairWork(world, colonistId, job, config);
   if (job.kind === 'eat') return eatWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'sleep') return sleepWork(world, colonistId, job, config);
   if (job.kind === 'sow') return sowWork(world, colonistId, job, config, tick, events);

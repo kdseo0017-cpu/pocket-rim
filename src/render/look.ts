@@ -63,6 +63,7 @@ export function colonistActivity(job: Job | null): ColonistActivity {
     case 'refuel':
       return 'hauling';
     case 'repair':
+    case 'repairStructure':
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'unload':
       return 'hauling';
@@ -316,14 +317,14 @@ export function facilityVisualState(look: FacilityLook): FacilityVisualState {
 
 /**
  * The tile a raider is moving into this tick (the WLD-132 ③ movement rule): assault -> advancePath[0]; approach ->
- * the combat nav approach (or breach) flow; retreat -> the exit flow; skirmish (or no nav) -> none. Null = standing.
+ * the combat nav approach flow (PR-R: the enemy path grid — breach flow 🗑); retreat -> the exit flow; skirmish (or no nav) -> none. Null = standing.
  */
 export function enemyNextTile(world: WorldState, enemy: WorldEnemy): TileIndex | null {
   if (enemy.aiState === 'assault') return enemy.advancePath[0] ?? null;
   const nav = world.combatNav ?? null;
   if (nav === null) return null;
   const flow =
-    enemy.aiState === 'retreat' ? nav.exitFlow : enemy.aiState === 'approach' ? (nav.breachRequired ? nav.breachFlow : nav.approachFlow) : null;
+    enemy.aiState === 'retreat' ? nav.exitFlow : enemy.aiState === 'approach' ? nav.approachFlow : null;
   if (flow === null) return null;
   const next = flow.nextTile[enemy.tile] ?? -1;
   return next >= 0 ? next : null;

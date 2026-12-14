@@ -172,6 +172,7 @@ export function isTravelStage(job: Job): boolean {
     case 'harvest':
     case 'build':
     case 'repair':
+    case 'repairStructure':
       return job.stage === 'travel';
     case 'deliver':
     case 'haul':

@@ -133,6 +133,7 @@ export function computeFlowField(grid: PathGrid, goals: readonly TileIndex[]): F
     const baseDistance = distance[tile] ?? Number.POSITIVE_INFINITY;
     const entryCost = grid.moveCost[tile] ?? Number.POSITIVE_INFINITY;
     const candidate = baseDistance + entryCost;
+    const exitBlocked = grid.exitBlocked;
     const x = tile % width;
     const y = (tile - x) / width;
     for (let k = 0; k < NEIGHBOUR_DX.length; k++) {
@@ -146,6 +147,10 @@ export function computeFlowField(grid: PathGrid, goals: readonly TileIndex[]): F
       }
       const neighbour = ny * width + nx;
       if (!grid.passable[neighbour]) {
+        continue;
+      }
+      // PTH-09: the forward move neighbour -> tile (opposite direction 3 - k) must be allowed.
+      if (exitBlocked !== undefined && (((exitBlocked[neighbour] ?? 0) >> (NEIGHBOUR_DX.length - 1 - k)) & 1) !== 0) {
         continue;
       }
       if (candidate < (distance[neighbour] ?? Number.POSITIVE_INFINITY)) {
@@ -166,9 +171,13 @@ export function computeFlowField(grid: PathGrid, goals: readonly TileIndex[]): F
     }
     const x = tile % width;
     const y = (tile - x) / width;
+    const blocked = grid.exitBlocked?.[tile] ?? 0;
     let best = -1;
     let bestValue = Number.POSITIVE_INFINITY;
     for (let k = 0; k < NEIGHBOUR_DX.length; k++) {
+      if (((blocked >> k) & 1) !== 0) {
+        continue;
+      }
       const nx = x + (NEIGHBOUR_DX[k] ?? 0);
       if (nx < 0 || nx >= width) {
         continue;

@@ -19,6 +19,7 @@ import type {
   HealthTrait,
 } from '../health/types';
 import type {
+  BlueprintKind,
   BuildConfig,
   BuildingId,
   BuildingInstance,
@@ -28,7 +29,7 @@ import type {
   MapObjectId,
   StructureKind,
 } from '../map/types';
-import type { FlowField, TileIndex } from '../pathfinding/types';
+import type { FlowField, PathGrid, TileIndex } from '../pathfinding/types';
 import type { PowerConfig, SupportDischargeRejectReason } from '../power/types';
 import type { RngState } from '../rng/types';
 
@@ -39,13 +40,13 @@ export type CombatantId = string;
 export type CombatFaction = 'colonist' | 'enemy';
 
 // ---------------------------------------------------------------------------
-// Grid snapshot (CMB-10~12, CMB-40~42) — built by the world on Dirty (PR-W3-2), never saved
+// Grid snapshot (CMB-10~12, CMB-05 / CMB-46) — built by the world on Dirty (PR-W3-2), never saved
 // ---------------------------------------------------------------------------
 
 export interface CombatGrid {
   readonly width: number;
   readonly height: number;
-  /** Truthy = a combatant can stand on / walk through the tile (CMB-40 wide-route test, CMB-41 bait pillar). */
+  /** Truthy = a colonist can stand on / walk through the tile (MAP-30 — the colonist rule). */
   readonly passable: ArrayLike<boolean | number>;
   /** Truthy = blocks line of sight when the tile lies strictly between shooter and target (CMB-10). */
   readonly blocksSight: ArrayLike<boolean | number>;
@@ -55,8 +56,12 @@ export interface CombatGrid {
   readonly standCover: ArrayLike<number>;
   /** Accuracy bonus (≥ 0, applied as × (1 + bonus)) of a shooter standing on this tile — platform +0.15 (CMB-13). */
   readonly standAccuracyBonus: ArrayLike<number>;
-  /** Truthy = a player-built structure that a contact breach may destroy; natural objects never (CMB-03 / CMB-42). */
-  readonly breachable: ArrayLike<boolean | number>;
+  /**
+   * PR-R CMB-05 / CMB-46: max HP (MAP-70 maxHp from BuildConfig) of the feature an ENEMY must break to pass this tile
+   * (MAP-74 enemy traversal 'breakable'); 0 = not breakable (walk through when passable, else blocked). Natural
+   * objects are always 0 (CMB-03). Replaces the PR-W3-2A `breachable` mask (contact breach abolished, CMB-40~42 🗑).
+   */
+  readonly enemyBreakMaxHp: ArrayLike<number>;
 }
 
 /** CMB-14 / CMB-53 smoke: covers tiles with distance(center, tile) <= radius while tick < expiresAtTick. */
@@ -123,6 +128,12 @@ export interface WeaponSpec {
   readonly coverIgnore: number;
   /** Damage multiplier against giant targets (hunting rifle ×2). */
   readonly giantMultiplier: number;
+  /**
+   * PR-R CMB-47 [T] HP removed from a structure per shot of an attack cycle (no hit roll, no armour, no cover):
+   * a cycle deals shotsPerCycle × structureDamage. Initial value = `damage` (pistol 10 · carbine 9 · smg 6 ·
+   * hunting rifle 32 · emergency strike 5). Siege engines (S3) get their own.
+   */
+  readonly structureDamage: number;
 }
 
 /** CMB-25 shared ammo kinds (superalloy is 2nd act). PR-W3-3B: the 1st-act EMP round `emp` (CMB-27). */
@@ -233,12 +244,12 @@ export interface CombatTileTraits {
   readonly cover: CoverKind | null;
   /** true = standCover / standAccuracyBonus of a shooting platform (cover.platform / cover.platformAccuracyBonus). */
   readonly standPlatform: boolean;
-  readonly breachable: boolean;
 }
 
 /**
  * CMB-05 (PR-W3-2A) grid table: feature kind -> traits (ARCH-18 — no kind id branches). A missing row = an empty
- * tile (no sight block, no cover, no platform, not breachable). `structures` is read for the building layer only.
+ * tile (no sight block, no cover, no platform). `structures` is read for the building layer only. PR-R: the
+ * `breachable` column is gone — HP lives in BuildConfig (`enemyBreakMaxHp`, CMB-05), never twice.
  */
 export interface CombatGridTable {
   readonly structures: Readonly<Partial<Record<StructureKind, CombatTileTraits>>>;
@@ -292,11 +303,14 @@ export interface CombatConfig {
     /** [F 2] flow-field steps per advance. */
     readonly advanceTiles: number;
   };
+  /** PR-R CMB-46 enemy break-through cost (CMB-40~42 contact breach abolished — minPassageWidth / detonationWidth 🗑). */
   readonly breach: {
-    /** [F 3] minimum passage width (odd) of the wide-route test (CMB-40). */
-    readonly minPassageWidth: number;
-    /** [F 3] tiles destroyed by one contact breach (CMB-42). */
-    readonly detonationWidth: number;
+    /**
+     * [T 0.1] entry cost of a breakable tile = 1 + enemyBreakMaxHp × costPerHp ("tiles an enemy could walk while
+     * breaking it": run 0.325 tiles/tick ÷ 3 reference raiders ≈ 3.14 structure damage/tick). Wall 300 ≈ 31, door 180
+     * ≈ 19.
+     */
+    readonly costPerHp: number;
   };
   readonly repairLock: {
     /** [T 40 (30~50)] ticks a hit structure cannot be repaired (CMB-44). */
@@ -317,15 +331,7 @@ export interface CombatConfig {
     /** [F 60] ticks (6 s). */
     readonly durationTicks: number;
   };
-  readonly gate: {
-    /** [F 9] tiles (Euclidean, inclusive — OQ-306). */
-    readonly halfDiscRadius: number;
-    /** [F 0.40] CMB-61 (PR-W3-2A): minimum open ratio of the eligible half-disc tiles (inclusive). */
-    readonly minOpenRatio: number;
-    /** [F 45] CMB-61 (PR-W3-2A): minimum open half-disc tiles (inclusive). */
-    readonly minOpenTiles: number;
-  };
-  /** CMB-05 (PR-W3-2A) feature kind -> combat traits. */
+  /** CMB-05 (PR-W3-2A) feature kind -> combat traits. (PR-R: `gate` 🗑 — CMB-60·61 abolished.) */
   readonly grid: CombatGridTable;
 }
 
@@ -487,25 +493,30 @@ export interface PressureStep {
 }
 
 // ---------------------------------------------------------------------------
-// Anti-cheese B (CMB-40~44)
+// PR-R structure attack (CMB-45~48; CMB-40~42 contact breach 🗑, CMB-43 debris · CMB-44 repair lock kept)
 // ---------------------------------------------------------------------------
 
-export interface ContactBreachInput {
-  readonly grid: CombatGrid;
-  readonly enemyId: CombatantId;
-  readonly enemyTile: TileIndex;
-  readonly contactTile: TileIndex;
-  /** !wideRouteExists(entrance → gate front) — computed on Dirty by the caller (CMB-40). */
-  readonly breachRequired: boolean;
+/** PR-R CMB-47 one enemy's structure-attack cycle on the CMB-18 firing beat (no hit roll, no rng). */
+export interface StructureAttackCycle {
+  /** false when tick < nextShotTick (the enemy just waits in place). */
+  readonly fired: boolean;
+  /** shotsPerCycle × weapons[weapon].structureDamage when fired, else 0. */
+  readonly damage: number;
+  /** tick + cycleTicks when fired, else the input nextShotTick. */
+  readonly nextShotTick: number;
 }
 
-export interface ContactBreachResult {
-  /** Destroyed tiles, row-major ascending ([] = no breach). */
-  readonly tiles: readonly TileIndex[];
-  /** CMB-43: every destroyed tile becomes combat debris (=== tiles). */
-  readonly debrisTiles: readonly TileIndex[];
-  /** breachDetonated draft, null when tiles is empty. */
-  readonly event: CombatEventDraft | null;
+/** PR-R CMB-47 what one attack did (from map MAP-71 damageStructureAt, or the arena's per-tile HP). */
+export interface StructureAttackOutcome {
+  readonly enemyId: CombatantId;
+  /** The tile the enemy attacked (the breakable next tile). */
+  readonly tile: TileIndex;
+  /** HP actually removed (MAP-71 `applied`). */
+  readonly applied: number;
+  /** HP left after the hit (0 when destroyed). */
+  readonly hpLeft: number;
+  /** null when the feature survived. */
+  readonly destroyed: { readonly kind: BlueprintKind; readonly tiles: readonly TileIndex[] } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -578,13 +589,6 @@ export interface AutoSmokeInput {
 }
 
 // ---------------------------------------------------------------------------
-// Gate (CMB-60)
-// ---------------------------------------------------------------------------
-
-/** Outward side of the gate (the side connected to the map edge). */
-export type GateOutward = 'up' | 'left' | 'right' | 'down';
-
-// ---------------------------------------------------------------------------
 // Measurement-hook events (CMB-70)
 // ---------------------------------------------------------------------------
 
@@ -608,9 +612,26 @@ export type CombatEventDraft =
         readonly affectedIds: readonly CombatantId[];
       };
     }
+  /** PR-R CMB-47 every attack cycle on a structure (excluded from the world event log — WLD-138). */
   | {
-      readonly kind: 'breachDetonated';
-      readonly payload: { readonly enemyId: CombatantId; readonly tiles: readonly TileIndex[] };
+      readonly kind: 'structureAttacked';
+      readonly payload: {
+        readonly enemyId: CombatantId;
+        readonly tile: TileIndex;
+        /** HP actually removed (MAP-71 `applied`). */
+        readonly damage: number;
+        /** HP left (0 when destroyed). */
+        readonly hpLeft: number;
+      };
+    }
+  /** PR-R CMB-47 a structure / building reached 0 HP: its tiles are now debris (row-major). Milestone. */
+  | {
+      readonly kind: 'structureDestroyed';
+      readonly payload: {
+        readonly enemyId: CombatantId;
+        readonly kind: BlueprintKind;
+        readonly tiles: readonly TileIndex[];
+      };
     }
   | {
       readonly kind: 'shotResolved';
@@ -643,7 +664,8 @@ export const COMBAT_EVENT_KINDS: readonly CombatEventKind[] = [
   'raidEnded',
   'commanderKilled',
   'baseSupportUsed',
-  'breachDetonated',
+  'structureAttacked',
+  'structureDestroyed',
   'shotResolved',
   'repairBlockedByCombat',
 ];
@@ -801,27 +823,6 @@ export interface ShotCycleResult {
 }
 
 // ---------------------------------------------------------------------------
-// Gate validation (CMB-61 — PR-W3-2A)
-// ---------------------------------------------------------------------------
-
-export interface GateSpec {
-  readonly tile: TileIndex;
-  readonly outward: GateOutward;
-}
-
-export type GateRejectReason = 'gateBlocked' | 'lowOpenRatio' | 'fewOpenTiles';
-
-export interface GateEvaluation {
-  readonly valid: boolean;
-  readonly openTiles: number;
-  readonly eligibleTiles: number;
-  /** openTiles / eligibleTiles (0 when eligibleTiles is 0). */
-  readonly openRatio: number;
-  /** null when valid. */
-  readonly reason: GateRejectReason | null;
-}
-
-// ---------------------------------------------------------------------------
 // 2nd-layer arena run (CMB-72 · CMB-73 — PR-W3-2A)
 // ---------------------------------------------------------------------------
 
@@ -844,8 +845,12 @@ export interface CombatArenaRunState {
   readonly world: CombatArenaWorld;
   /** Same order as world.combatants. */
   readonly runtime: readonly ArenaCombatantRuntime[];
-  /** CMB-40 !wideRouteExists(entranceTiles -> goalTiles) on the current grid. */
-  readonly breachRequired: boolean;
+  /**
+   * PR-R CMB-72 3 arena structure HP, sparse: `String(tile)` -> current HP of a DAMAGED breakable tile (missing =
+   * grid.enemyBreakMaxHp[tile]). Every tile counts on its own (the arena grid knows no building groups). A tile at
+   * <= 0 becomes the debris row (config.grid.objects.debris) and leaves the record. Replaces `breachRequired`.
+   */
+  readonly structureHp: Readonly<Record<string, number>>;
   readonly mopUpTriggered: boolean;
   /** null while running. */
   readonly outcome: CombatArenaOutcome | null;
@@ -867,11 +872,9 @@ export interface CombatArenaRunOptions {
   readonly autoSmokeEnabled: boolean;
   /** Scripted base-support pulses (CMB-51); a rejected order is skipped. */
   readonly pulsePlan: readonly ArenaPulseOrder[];
-  /** Enemy approach goals (flow field, uniform cost 1). */
+  /** Enemy approach goals (flow field over buildEnemyPathGrid with openCost 1 — CMB-46 / CMB-72). */
   readonly goalTiles: readonly TileIndex[];
-  /** Wave entrance (CMB-40 sources). */
-  readonly entranceTiles: readonly TileIndex[];
-  /** Retreat exits: an enemy on one of these tiles exits. */
+  /** Retreat exits: an enemy on one of these tiles exits. (PR-R: `entranceTiles` 🗑 — no width test.) */
   readonly exitTiles: readonly TileIndex[];
   /** Enemy movement speed on every arena tile (tiles per tick). */
   readonly tilesPerTick: number;
@@ -918,8 +921,8 @@ export interface CombatArenaSummary {
   readonly energySpent: number;
   /** Per pulse kind: Σ affectedIds × disruption.durationTicks / Σ spent; null when the kind was never used. */
   readonly pulseEfficiency: Readonly<Record<BaseSupportKind, number | null>>;
-  /** breachDetonated count. */
-  readonly breaches: number;
+  /** PR-R CMB-73 structureDestroyed count (replaces the breachDetonated `breaches` count). */
+  readonly structuresDestroyed: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -1061,24 +1064,27 @@ export interface CombatApi {
   /** CMB-36 follow field.nextTile from `from` up to pressure.advanceTiles times (stop at -1). */
   planPressureAdvance(field: FlowField, from: TileIndex, config: CombatConfig): readonly TileIndex[];
 
-  // --- anti-cheese B (CMB-40~44) ---
+  // --- PR-R structure attack · enemy break-through grid (CMB-45~48; CMB-40~42 🗑) ---
 
-  /** CMB-40 1 = the minPassageWidth square centred on the tile is all passable (out of bounds counts as passable). */
-  computeWideTiles(grid: CombatGrid, config: CombatConfig): Uint8Array;
+  /**
+   * CMB-46 enemy path grid (PTH-12): passable[i] = (enemyBreakMaxHp[i] === 0 && grid.passable[i]) ||
+   * enemyBreakMaxHp[i] > 0; moveCost[i] = openCost[i] on a walk-through tile, 1 + enemyBreakMaxHp[i] ×
+   * breach.costPerHp on a breakable tile (any value on a blocked tile); no exitBlocked (S2). openCost = world nav
+   * moveCost (1 / tileSpeed) or 1 in the arena. Max HP, not current HP (interpretation c). Pure; new arrays.
+   */
+  buildEnemyPathGrid(grid: CombatGrid, openCost: ArrayLike<number>, config: CombatConfig): PathGrid;
 
-  /** CMB-40 4-neighbour BFS over wide tiles from the wide sources to any wide goal. */
-  wideRouteExists(
-    grid: CombatGrid,
-    sources: readonly TileIndex[],
-    goals: readonly TileIndex[],
-    config: CombatConfig,
-  ): boolean;
+  /**
+   * CMB-47 attack beat: tick >= nextShotTick => { fired: true, damage: shotsPerCycle × structureDamage,
+   * nextShotTick: tick + cycleTicks }; else { fired: false, damage: 0, nextShotTick }. No rng, no hit roll.
+   */
+  planStructureAttack(weapon: WeaponId, tick: number, nextShotTick: number, config: CombatConfig): StructureAttackCycle;
 
-  /** CMB-41 every 8-neighbour of `tile` is inside the grid and passable. */
-  isBaitPillar(grid: CombatGrid, tile: TileIndex): boolean;
-
-  /** CMB-42 contact breach tiles (perpendicular 3, breachable only) or []. */
-  planContactBreach(input: ContactBreachInput, config: CombatConfig): ContactBreachResult;
+  /**
+   * CMB-47 / CMB-70 drafts of one attack: structureAttacked { enemyId, tile, damage: applied, hpLeft }, then
+   * structureDestroyed { enemyId, kind, tiles } when destroyed. applied 0 and not destroyed => [].
+   */
+  createStructureAttackEvents(outcome: StructureAttackOutcome): readonly CombatEventDraft[];
 
   /** CMB-44 lastHitTick !== null and tick − lastHitTick < repairLock.ticks. */
   isRepairLockedByCombat(lastHitTick: number | null, tick: number, config: CombatConfig): boolean;
@@ -1111,31 +1117,18 @@ export interface CombatApi {
   /** CMB-53 { center, radius: personalSmoke.radius, expiresAtTick: tick + personalSmoke.durationTicks }. */
   createSmokeArea(center: TileIndex, tick: number, config: CombatConfig): SmokeArea;
 
-  // --- gate (CMB-60) ---
-
-  /** CMB-60 distance(gate, tile) <= halfDiscRadius and (tile − gate) · outward > 0. */
-  isInGateHalfDisc(width: number, gate: TileIndex, outward: GateOutward, tile: TileIndex, config: CombatConfig): boolean;
-
-  /** CMB-60 in-grid half-disc tiles, row-major ascending. */
-  listGateHalfDiscTiles(
-    width: number,
-    height: number,
-    gate: TileIndex,
-    outward: GateOutward,
-    config: CombatConfig,
-  ): readonly TileIndex[];
-
   // --- arena (CMB-71) ---
 
   /** CMB-71 2nd-layer arena entry point (throws RangeError on bad energy / duplicate ids). */
   createCombatArenaWorld(setup: CombatArenaSetup, deps: CombatArenaDeps): CombatArenaWorld;
 
-  // --- PR-W3-2A: grid · FSM · target · shot cycle · gate · arena run ---
+  // --- PR-W3-2A: grid · FSM · target · shot cycle · arena run ---
 
   /**
    * CMB-05 derive the combat grid from the map (input unchanged, deterministic). Per tile the single feature is the
    * building-layer structure, else the completed building covering it, else the object; its row of config.grid gives
-   * blocksSight / cover / standCover / standAccuracyBonus / breachable. passable[i] = isTilePassable (MAP-30).
+   * blocksSight / cover / standCover / standAccuracyBonus. passable[i] = isTilePassable (MAP-30). PR-R:
+   * enemyBreakMaxHp[i] = the feature's maxHp (BuildConfig) when getTileTraversal(…, 'enemy') is 'breakable', else 0.
    */
   buildCombatGrid(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig, config: CombatConfig): CombatGrid;
 
@@ -1161,10 +1154,7 @@ export interface CombatApi {
    */
   resolveShotCycle(input: ShotCycleInput, rng: RngState, config: CombatConfig): ShotCycleResult;
 
-  /** CMB-61 gate open-ratio validation (opening over wide tiles reached from the map edge). */
-  evaluateGate(grid: CombatGrid, gate: GateSpec, config: CombatConfig): GateEvaluation;
-
-  /** CMB-72 run state of a fresh arena (enemies 'approach', colonists null, nextShotTick 0, outcome null). */
+  /** CMB-72 run state of a fresh arena (enemies 'approach', colonists null, nextShotTick 0, structureHp {}, outcome null). */
   createCombatArenaRunState(world: CombatArenaWorld, options: CombatArenaRunOptions, deps: CombatArenaDeps): CombatArenaRunState;
 
   /** CMB-72 one tick (pulse → grid → FSM → shots → smoke → bleed → morale → end). Unchanged once outcome is set. */

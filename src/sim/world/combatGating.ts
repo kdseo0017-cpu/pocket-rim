@@ -5,12 +5,14 @@
  * - WLD-134 drafted colonists are off work assignment and needs pre-emption.
  * - WLD-138 / CMB-44 a tile hit inside the repair lock blocks build / repair candidates and their progress.
  * - MAP-57 / OQ-317 combat debris is never worked while a raid is active (designation kept, worked after the raid).
+ * - PR-R WLD-151 structure repair: no progress while a raid is active or while a tile of the feature is repair-locked.
  * - WLD-137 / ORD-48 evacuation: non-drafted colonists keep their activity inside a non-empty safe zone.
  */
 
 import { isRepairLockedByCombat } from '../combat';
 import { getBlueprintFootprint, getBuildingFootprint, toIndex, toTilePos } from '../map';
-import type { BuildingId, TileIndex } from '../map/types';
+import type { BuildingId, DesignationKey, TileIndex } from '../map/types';
+import { getStructureFeature } from './structureFeature';
 import type { ColonistId, Job, SimConfig, WorldState } from './types';
 
 /** WLD-134 a colonist on duty (individual draft or muster). */
@@ -49,6 +51,12 @@ export function isBuildingRepairLocked(world: WorldState, buildingId: BuildingId
   return anyLocked(world, footprint, config);
 }
 
+/** PR-R WLD-151 / CMB-44 a damaged feature (structureHp key) with any of its tiles inside the repair lock. */
+export function isStructureRepairLocked(world: WorldState, key: DesignationKey, config: SimConfig): boolean {
+  const feature = getStructureFeature(world.map, key, config.build);
+  return feature !== null && anyLocked(world, feature.tiles, config);
+}
+
 /** MAP-57 / OQ-317 combat debris on the tile while a raid is active (its deconstruct designation waits). */
 export function isDebrisFrozen(world: WorldState, tile: TileIndex): boolean {
   return world.combat.raid !== null && world.map.objects[tile] === 'debris';
@@ -63,6 +71,9 @@ export function isWorkBlockedByCombat(world: WorldState, job: Job, config: SimCo
       return isBlueprintRepairLocked(world, job.blueprintKey, config);
     case 'repair':
       return isBuildingRepairLocked(world, job.buildingId, config);
+    // PR-R WLD-151: no structure repair during a raid (OQ-336 C) nor inside the CMB-44 lock — job and stage kept.
+    case 'repairStructure':
+      return world.combat.raid !== null || isStructureRepairLocked(world, job.key, config);
     default:
       return false;
   }

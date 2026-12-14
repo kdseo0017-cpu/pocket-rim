@@ -11,10 +11,12 @@ import type { BuildConfig, MapConfig, MovementConfig } from './config';
 import type { MapState } from './state';
 import type {
   BlueprintKey,
+  DesignationKey,
   DesignationKind,
   DesignationRejectReason,
   DirtyFlags,
   MapZoneId,
+  NavFaction,
   PlacementRejectReason,
   ResourceAmounts,
   ResourceId,
@@ -23,6 +25,7 @@ import type {
   StructureLayer,
   TileIndex,
   TilePos,
+  TileTraversal,
 } from './structures';
 import type { ZoneId, ZoneSettings, ZoneTileRejectReason } from './zones';
 
@@ -113,6 +116,41 @@ export interface HarvestResult {
   readonly map: MapState;
   /** Only resources with amount > 0. */
   readonly yields: ResourceAmounts;
+}
+
+/** PR-R MAP-70 HP of the feature that holds tile `tile` (a building-layer structure, else the covering building). */
+export interface StructureHealth {
+  /** `String(tile)` of the structure, or `String(anchorTile)` of the building (MapState.structureHp key). */
+  readonly key: DesignationKey;
+  /** Current HP: structureHp[key] when present, else maxHp. */
+  readonly hp: number;
+  readonly maxHp: number;
+}
+
+/** PR-R MAP-71 a feature destroyed at 0 HP. */
+export interface DestroyedStructure {
+  readonly key: DesignationKey;
+  /** The structure kind or the building kind. */
+  readonly kind: BlueprintKind;
+  /** Every tile the feature occupied (structure = 1 tile, building = its footprint), row-major ascending — now debris. */
+  readonly tiles: readonly TileIndex[];
+}
+
+/** PR-R MAP-71 damageStructureAt. */
+export interface DamageStructureResult {
+  readonly map: MapState;
+  /** HP actually removed: `amount` when the feature survives, its remaining HP when destroyed, 0 when nothing hit. */
+  readonly applied: number;
+  readonly destroyed: DestroyedStructure | null;
+}
+
+/** PR-R MAP-73 collapseUnsupportedRoofs. */
+export interface CollapseRoofsResult {
+  readonly map: MapState;
+  /** Completed roof tiles removed (row-major ascending). */
+  readonly collapsedTiles: readonly TileIndex[];
+  /** Roof blueprints cancelled (MAP-22 result format, row-major by tile) — refunds are the world's (WLD-71). */
+  readonly cancelledRoofBlueprints: readonly Blueprint[];
 }
 
 // ---------------------------------------------------------------------------
@@ -222,7 +260,8 @@ export interface MapApi {
   /**
    * MAP-21 (+ MAP-55 wire). A `building`-layer structure (wall / door) is also rejected with `layerOccupied` on a
    * tile covered by a completed building and with `blueprintExists` on a tile covered by a building blueprint.
-   * Placed blueprints get rotation 0.
+   * Placed blueprints get rotation 0. PR-R MAP-73: a `roof` tile that is not supported (MAP-72, completed supports
+   * only) is rejected with `roofUnsupported` (checked last).
    */
   placeBlueprints(
     map: MapState,
@@ -312,6 +351,8 @@ export interface MapApi {
    * flags (MAP-28); otherwise it removes every structure on the tile and raises the OR of their layers' flags.
    * W2-2 (FOOD-20): a `forage` designation only removes the designation — the object stays, yields = {} and no dirty
    * flag changes (the world drops FoodConfig.forage and records berryRegrowByTile).
+   * PR-R MAP-70: demolishing a damaged structure / building also deletes its structureHp entry (refund unchanged —
+   * never scaled by HP, MAP-26 / CMB-48).
    */
   completeHarvest(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): HarvestResult;
 
@@ -321,6 +362,7 @@ export interface MapApi {
    * Building: adds `{ id: nextBuildingSeq, kind, anchorTile: tile, rotation, enabled: true, state: {} }` to
    * buildingsById, nextBuildingSeq + 1, a new buildingIdByTile with the footprint set to the id, and ORs the building
    * flags (MAP-28): nav = !passable, room = !passable || roomBoundary, power = !passable || conductsPower.
+   * PR-R MAP-70: never adds a structureHp entry (a new feature starts at full HP).
    */
   completeBlueprint(map: MapState, key: BlueprintKey, buildConfig: BuildConfig): MapState;
 
@@ -384,4 +426,71 @@ export interface MapZoneSettingsApi {
    * different `settings.kind` => the same map object. Tiles, id and dirtyFlags unchanged. Pure.
    */
   setZoneSettings(map: MapState, zoneId: ZoneId, settings: ZoneSettings): MapState;
+}
+
+/**
+ * PR-R structure health · roof support · faction traversal (MAP-70~74). A separate interface so the MapApi conformance
+ * check keeps compiling until phase 2 implements it; `index.ts` re-exports the implementation. Every function is pure:
+ * inputs are never mutated, unchanged records keep their reference (MAP-29), numbers come from the configs.
+ */
+export interface MapStructureHealthApi {
+  /**
+   * MAP-70. The HP feature of `tile`: its building-layer structure when that structure has `maxHp`, else the
+   * completed building covering it. None (no such feature, floor / roof / wire / object only, out of range) => null.
+   */
+  getStructureHealthAt(map: MapState, tile: TileIndex, buildConfig: BuildConfig): StructureHealth | null;
+
+  /**
+   * MAP-71. `amount` must be a finite number > 0, else { map: the same map, applied: 0, destroyed: null }; no HP
+   * feature on `tile` => the same. hp − amount > 0 => structureHp[key] = hp − amount, applied = amount, no dirty flag.
+   * Otherwise the feature is DESTROYED: applied = hp; the structure (building layer) or the building (buildingsById
+   * entry + its buildingIdByTile cells) is removed with no refund; every tile it occupied gets the `debris` object
+   * (MAP-57); the designations and structureHp entries of those tiles are deleted; floor / roof / wire layers and
+   * other blueprints stay; dirtyFlags |= nav + room + power. Roofs are NOT collapsed here (MAP-73 / WLD-152).
+   */
+  damageStructureAt(
+    map: MapState,
+    tile: TileIndex,
+    amount: number,
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): DamageStructureResult;
+
+  /**
+   * MAP-70 repair: `amount > 0` and structureHp[key] present => hp + amount, the entry deleted once >= maxHp (full).
+   * Unknown key, no feature behind it, an undamaged feature or amount <= 0 => the same map object. No dirty flag.
+   */
+  repairStructureAt(map: MapState, key: DesignationKey, amount: number, buildConfig: BuildConfig): MapState;
+
+  /**
+   * MAP-72. 1 = supported: some support tile s (① building-layer structure with roofSupport ② completed building with
+   * roofSupport — its footprint ③ object with mapConfig.objects[id].roofSupport; blueprints never count) lies within
+   * buildConfig.roofSupport.rangeTiles of the tile (Euclidean between tile centres, inclusive). Support tiles are
+   * supported. Length width * height, a new Uint8Array per call. Derived, never saved.
+   */
+  computeRoofSupportMask(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig): Uint8Array;
+
+  /** MAP-72 mask[tile] === 1 (out of range => false). */
+  isRoofSupported(mask: ArrayLike<number>, tile: TileIndex): boolean;
+
+  /**
+   * MAP-73. Removes every unsupported completed roof (no refund — roof cost {}) and cancels every unsupported roof
+   * blueprint. room flag on when >= 1 completed roof was removed. Nobody is hurt; no other layer changes. Nothing to
+   * remove => the same map object, [] and [].
+   */
+  collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, buildConfig: BuildConfig): CollapseRoofsResult;
+
+  /**
+   * MAP-74. colonist: MAP-30 passable => 'open', else 'blocked'. enemy: the tile's single feature (object ·
+   * building-layer structure · covering completed building) that an enemy cannot simply walk through (object
+   * passable false; structure / building enemyPassable ?? passable false) — none => 'open'; a player feature with HP
+   * (MAP-70) => 'breakable'; a natural object => 'blocked'. Out of range => 'blocked'.
+   */
+  getTileTraversal(
+    map: MapState,
+    tile: TileIndex,
+    faction: NavFaction,
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): TileTraversal;
 }

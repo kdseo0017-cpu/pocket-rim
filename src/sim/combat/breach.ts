@@ -1,162 +1,67 @@
 /**
- * CMB-40~44 anti-cheese B: wide-route test, bait pillar, contact breach and the repair lock (PR-W3-1).
- *
- * Pure functions over the combat grid snapshot: no input is mutated, no randomness, every number comes from the
- * injected `CombatConfig` (`docs/spec/combat.md`).
+ * CMB-43 · CMB-44 combat debris / repair lock (PR-W3-1) and the PR-R structure attack (CMB-45~48).
+ * SSOT: docs/spec/combat.md. PR-R: the CMB-40~42 contact breach (wide-route test, bait pillar, 3-tile detonation) is
+ * abolished — enemies break structures one attack cycle at a time (CMB-47) along the CMB-46 enemy path grid.
  */
 
 import type { BuildingId } from '../map/types';
-import type { CombatConfig, CombatEventDraft, CombatGrid, ContactBreachInput, ContactBreachResult, TileIndex } from './types';
+import type { PathGrid } from '../pathfinding/types';
+import type {
+  CombatConfig,
+  CombatEventDraft,
+  CombatGrid,
+  StructureAttackCycle,
+  StructureAttackOutcome,
+  TileIndex,
+  WeaponId,
+} from './types';
 
-/** CMB-40: 1 when the `minPassageWidth` square centred on the tile is all passable (outside the grid counts passable). */
-export function computeWideTiles(grid: CombatGrid, config: CombatConfig): Uint8Array {
-  const width = grid.width;
-  const height = grid.height;
-  const wide = new Uint8Array(width * height);
-  const half = (config.breach.minPassageWidth - 1) / 2;
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let open = true;
-      for (let oy = -half; oy <= half && open; oy++) {
-        for (let ox = -half; ox <= half; ox++) {
-          const nx = x + ox;
-          const ny = y + oy;
-          // Tiles of the square outside the grid count as passable (enemies come from outside the map).
-          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
-          if (!Boolean(grid.passable[ny * width + nx])) {
-            open = false;
-            break;
-          }
-        }
-      }
-      if (open) wide[y * width + x] = 1;
+/** CMB-46: enemy path grid — breakable tiles are passable at entry cost 1 + maxHp × costPerHp (new arrays). */
+export function buildEnemyPathGrid(grid: CombatGrid, openCost: ArrayLike<number>, config: CombatConfig): PathGrid {
+  const size = grid.width * grid.height;
+  const passable = new Uint8Array(size);
+  const moveCost = new Float64Array(size);
+  for (let i = 0; i < size; i++) {
+    const breakHp = grid.enemyBreakMaxHp[i] ?? 0;
+    if (breakHp > 0) {
+      passable[i] = 1;
+      moveCost[i] = 1 + breakHp * config.breach.costPerHp;
+    } else {
+      passable[i] = grid.passable[i] ? 1 : 0;
+      moveCost[i] = openCost[i] ?? 1;
     }
   }
-
-  return wide;
+  return { width: grid.width, height: grid.height, passable, moveCost };
 }
 
-/** CMB-40: 4-neighbour BFS over wide tiles from the wide sources to any wide goal (up → left → right → down). */
-export function wideRouteExists(
-  grid: CombatGrid,
-  sources: readonly TileIndex[],
-  goals: readonly TileIndex[],
+/** CMB-47: one attack beat on the CMB-18 firing cycle (no hit roll, no rng). */
+export function planStructureAttack(
+  weapon: WeaponId,
+  tick: number,
+  nextShotTick: number,
   config: CombatConfig,
-): boolean {
-  const width = grid.width;
-  const height = grid.height;
-  const n = width * height;
-  const wide = computeWideTiles(grid, config);
-
-  const goalSet = new Uint8Array(n);
-  let hasWideGoal = false;
-  for (const goal of goals) {
-    if (goal < 0 || goal >= n || !wide[goal]) continue;
-    goalSet[goal] = 1;
-    hasWideGoal = true;
-  }
-  if (!hasWideGoal) return false;
-
-  const visited = new Uint8Array(n);
-  const queue: number[] = [];
-  for (const source of sources) {
-    if (source < 0 || source >= n || !wide[source] || visited[source] === 1) continue;
-    visited[source] = 1;
-    queue.push(source);
-  }
-  if (queue.length === 0) return false;
-
-  const push = (nx: number, ny: number): void => {
-    if (nx < 0 || nx >= width || ny < 0 || ny >= height) return;
-    const tile = ny * width + nx;
-    if (visited[tile] === 1 || !wide[tile]) return;
-    visited[tile] = 1;
-    queue.push(tile);
-  };
-
-  for (let head = 0; head < queue.length; head++) {
-    const tile = queue[head] as TileIndex;
-    if (goalSet[tile] === 1) return true;
-    const x = tile % width;
-    const y = Math.floor(tile / width);
-    push(x, y - 1);
-    push(x - 1, y);
-    push(x + 1, y);
-    push(x, y + 1);
-  }
-
-  return false;
+): StructureAttackCycle {
+  if (tick < nextShotTick) return { fired: false, damage: 0, nextShotTick };
+  const spec = config.weapons[weapon];
+  return { fired: true, damage: spec.shotsPerCycle * spec.structureDamage, nextShotTick: tick + spec.cycleTicks };
 }
 
-/** CMB-41: every 8-neighbour of `tile` is inside the grid and passable. */
-export function isBaitPillar(grid: CombatGrid, tile: TileIndex): boolean {
-  const width = grid.width;
-  const height = grid.height;
-  const x = tile % width;
-  const y = Math.floor(tile / width);
-
-  for (let oy = -1; oy <= 1; oy++) {
-    for (let ox = -1; ox <= 1; ox++) {
-      if (ox === 0 && oy === 0) continue;
-      const nx = x + ox;
-      const ny = y + oy;
-      if (nx < 0 || nx >= width || ny < 0 || ny >= height) return false;
-      if (!Boolean(grid.passable[ny * width + nx])) return false;
-    }
+/** CMB-47 / CMB-70: structureAttacked, then structureDestroyed when the feature broke. */
+export function createStructureAttackEvents(outcome: StructureAttackOutcome): readonly CombatEventDraft[] {
+  if (outcome.applied === 0 && outcome.destroyed === null) return [];
+  const events: CombatEventDraft[] = [
+    {
+      kind: 'structureAttacked',
+      payload: { enemyId: outcome.enemyId, tile: outcome.tile, damage: outcome.applied, hpLeft: outcome.hpLeft },
+    },
+  ];
+  if (outcome.destroyed !== null) {
+    events.push({
+      kind: 'structureDestroyed',
+      payload: { enemyId: outcome.enemyId, kind: outcome.destroyed.kind, tiles: outcome.destroyed.tiles },
+    });
   }
-
-  return true;
-}
-
-/** CMB-42 / CMB-43: perpendicular breach of breachable tiles (each destroyed tile becomes combat debris). */
-export function planContactBreach(input: ContactBreachInput, config: CombatConfig): ContactBreachResult {
-  const none: ContactBreachResult = { tiles: [], debrisTiles: [], event: null };
-  const { grid, enemyId, enemyTile, contactTile, breachRequired } = input;
-  if (!breachRequired) return none;
-
-  const width = grid.width;
-  const height = grid.height;
-  const ex = enemyTile % width;
-  const ey = Math.floor(enemyTile / width);
-  const wx = contactTile % width;
-  const wy = Math.floor(contactTile / width);
-
-  const dx = ex - wx;
-  const dy = ey - wy;
-  if (Math.abs(dx) + Math.abs(dy) !== 1) return none;
-  if (!Boolean(grid.breachable[contactTile])) return none;
-  // CMB-42 (PR-W3-2A): a passable breachable tile (sandbag) is walked over, never a contact target.
-  if (Boolean(grid.passable[contactTile])) return none;
-  if (isBaitPillar(grid, contactTile)) return none;
-
-  const half = (config.breach.detonationWidth - 1) / 2;
-  const tiles: TileIndex[] = [];
-
-  if (dx === 0) {
-    // Enemy above / below the contact tile → the row through it.
-    for (let x = wx - half; x <= wx + half; x++) {
-      if (x < 0 || x >= width || wy < 0 || wy >= height) continue;
-      const tile = wy * width + x;
-      if (Boolean(grid.breachable[tile])) tiles.push(tile);
-    }
-  } else {
-    // Enemy left / right of the contact tile → the column through it.
-    for (let y = wy - half; y <= wy + half; y++) {
-      if (wx < 0 || wx >= width || y < 0 || y >= height) continue;
-      const tile = y * width + wx;
-      if (Boolean(grid.breachable[tile])) tiles.push(tile);
-    }
-  }
-
-  tiles.sort((a, b) => a - b);
-  if (tiles.length === 0) return none;
-
-  return {
-    tiles,
-    debrisTiles: tiles,
-    event: { kind: 'breachDetonated', payload: { enemyId, tiles } },
-  };
+  return events;
 }
 
 /** CMB-44: a structure hit recently enough is not repairable. */

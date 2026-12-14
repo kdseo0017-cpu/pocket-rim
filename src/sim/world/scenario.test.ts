@@ -26,7 +26,10 @@ function must<T>(value: T | null | undefined): T {
 }
 
 interface RoomPlan {
+  /** The shell (walls · door · floor) and the gathering — placed on tick 0. */
   readonly commands: readonly SimCommand[];
+  /** PR-R MAP-73: the roof needs a completed support within rangeTiles, so it is placed once the shell stands. */
+  readonly roofCommands: readonly SimCommand[];
   readonly walls: readonly TilePos[];
   readonly door: TilePos;
   readonly interior: readonly TilePos[];
@@ -92,11 +95,11 @@ function planRoom(world: WorldState): RoomPlan {
     { type: 'placeBlueprints', structure: 'wall', tiles: walls },
     { type: 'placeBlueprints', structure: 'door', tiles: [door] },
     { type: 'placeBlueprints', structure: 'floor', tiles: interior },
-    { type: 'placeBlueprints', structure: 'roof', tiles: interior },
     { type: 'designateHarvest', designation: 'mine', tiles: rocks },
     { type: 'designateHarvest', designation: 'chop', tiles: trees },
   ];
-  return { commands, walls, door, interior, rocks, trees };
+  const roofCommands: SimCommand[] = [{ type: 'placeBlueprints', structure: 'roof', tiles: interior }];
+  return { commands, roofCommands, walls, door, interior, rocks, trees };
 }
 
 /** WLD-51 end-of-tick invariants + non-negative stocks. */
@@ -148,7 +151,13 @@ describe('week-1 integration scenario', () => {
     it(`seed ${seed}: 3 colonists gather, haul and build one indoor room on their own`, () => {
       const world0 = createWorld(seed, cfg);
       const plan = planRoom(world0);
-      const result = runScenario(world0, plan.commands, allDone, MAX_TICKS);
+      // PR-R MAP-73 (2단계 fixture fix): regression — on tick 0 no wall stands yet, so every roof tile is rejected.
+      const early = stepWorld(world0, [...plan.commands, ...plan.roofCommands], cfg).events.filter((e) => e.kind === 'blueprintRejected');
+      expect(early.map((e) => e.payload)).toEqual(plan.interior.map((p) => ({ structure: 'roof', x: p.x, y: p.y, reason: 'roofUnsupported' })));
+      // The shell first (walls · door · floor and the gathering), then the roof once the walls hold it.
+      const shell = runScenario(world0, plan.commands, allDone, MAX_TICKS);
+      const roofed = runScenario(shell.world, plan.roofCommands, allDone, MAX_TICKS);
+      const result = { world: roofed.world, events: [...shell.events, ...roofed.events], ticks: shell.ticks + roofed.ticks };
       expect(result.ticks).toBeLessThan(MAX_TICKS);
 
       const { map } = result.world;

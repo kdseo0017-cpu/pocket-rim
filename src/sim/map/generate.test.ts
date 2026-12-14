@@ -134,7 +134,8 @@ describe('config spec values', () => {
     expect(mcfg.canyon.protrusions.objects).toEqual(['rockHill', 'bedrock']);
     expect(mcfg.hatch.centerXRatio).toBe(0.41);
     expect(Math.round(mcfg.hatch.centerXRatio * mcfg.width)).toBe(66);
-    expect(mcfg.objects.bedrock).toEqual({ passable: false, harvest: null });
+    // PR-R MAP-72 ③: bedrock is also a roof support (still impassable, never designated, no HP).
+    expect(mcfg.objects.bedrock).toEqual({ passable: false, harvest: null, roofSupport: true });
   });
 
   it('[T] PR-W3-0 initial values (director [T] canyon size + 1A interpretation, 2026-12-07)', () => {
@@ -546,7 +547,8 @@ describe('MAP-18/19 canyon map (10 seeds, 160x120)', () => {
   });
 
   it('MAP-03/18 bedrock is data-driven: impassable, no harvest (designate -> invalidTarget), blueprints / buildings -> naturalObject, zones -> impassable, a room boundary', () => {
-    expect(mcfg.objects.bedrock).toEqual({ passable: false, harvest: null });
+    // PR-R MAP-72 ③: bedrock is also a roof support (still impassable, never designated, no HP).
+    expect(mcfg.objects.bedrock).toEqual({ passable: false, harvest: null, roofSupport: true });
     //            0123456
     const rows = ['.......', // 0
       '.XXXXX.', //            1

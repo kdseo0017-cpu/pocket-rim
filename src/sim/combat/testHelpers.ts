@@ -38,27 +38,39 @@ interface Cell {
   readonly cover: number;
   readonly standCover: number;
   readonly standAccuracyBonus: number;
-  readonly breachable: boolean;
+  /** PR-R CMB-05 / CMB-46: max HP an enemy must break to pass (0 = not breakable). */
+  readonly enemyBreakMaxHp: number;
 }
 
-const OPEN: Cell = { passable: true, blocksSight: false, cover: 0, standCover: 0, standAccuracyBonus: 0, breachable: false };
+const OPEN: Cell = { passable: true, blocksSight: false, cover: 0, standCover: 0, standAccuracyBonus: 0, enemyBreakMaxHp: 0 };
+
+/** PR-R MAP-20 maxHp of a building-layer structure (required by the config spec test — throws if missing). */
+export function structureMaxHp(kind: 'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform'): number {
+  const maxHp = BUILD_CONFIG.structures[kind].maxHp;
+  if (maxHp === undefined) throw new Error(`buildConfig.structures.${kind}.maxHp missing`);
+  return maxHp;
+}
 
 /**
  * Legend:
  * - `.` open ground
- * - `#` natural rock / bedrock: impassable, blocks sight, never breachable (CMB-03)
- * - `W` player wall: impassable, blocks sight, breachable
- * - `B` reinforced barricade: impassable, see-through, cover = cover.barricade, breachable
- * - `S` sandbag: impassable, see-through, cover = cover.sandbag, breachable
+ * - `#` natural rock / bedrock: impassable, blocks sight, never breakable (CMB-03 — enemyBreakMaxHp 0)
+ * - `W` player wall: impassable, blocks sight, enemyBreakMaxHp = wall maxHp
+ * - `B` reinforced barricade: impassable, see-through, cover = cover.barricade, enemyBreakMaxHp = barricade maxHp
+ * - `S` sandbag: impassable (fixture choice — the real sandbag is walkable), see-through, cover = cover.sandbag,
+ *   enemyBreakMaxHp = sandbag maxHp
+ * - `G` door (PR-R — the S2 gate stand-in): walkable for colonists, blocks sight, enemyBreakMaxHp = door maxHp
+ *   (MAP-74 enemy 'breakable')
  * - `P` firing platform: walkable, standCover = cover.platform, standAccuracyBonus = cover.platformAccuracyBonus
  * - `D` combat debris: walkable, see-through, cover = cover.debris (passability is OQ-317 — fixture choice)
  */
 export const LEGEND: Readonly<Record<string, Cell>> = {
   '.': OPEN,
   '#': { ...OPEN, passable: false, blocksSight: true },
-  W: { ...OPEN, passable: false, blocksSight: true, breachable: true },
-  B: { ...OPEN, passable: false, cover: COMBAT_CONFIG.cover.barricade, breachable: true },
-  S: { ...OPEN, passable: false, cover: COMBAT_CONFIG.cover.sandbag, breachable: true },
+  W: { ...OPEN, passable: false, blocksSight: true, enemyBreakMaxHp: structureMaxHp('wall') },
+  B: { ...OPEN, passable: false, cover: COMBAT_CONFIG.cover.barricade, enemyBreakMaxHp: structureMaxHp('barricade') },
+  S: { ...OPEN, passable: false, cover: COMBAT_CONFIG.cover.sandbag, enemyBreakMaxHp: structureMaxHp('sandbag') },
+  G: { ...OPEN, blocksSight: true, enemyBreakMaxHp: structureMaxHp('door') },
   P: { ...OPEN, standCover: COMBAT_CONFIG.cover.platform, standAccuracyBonus: COMBAT_CONFIG.cover.platformAccuracyBonus },
   D: { ...OPEN, cover: COMBAT_CONFIG.cover.debris },
 };
@@ -72,7 +84,7 @@ export function makeGrid(rows: readonly string[]): CombatGrid {
   const cover = new Float64Array(n);
   const standCover = new Float64Array(n);
   const standAccuracyBonus = new Float64Array(n);
-  const breachable = new Uint8Array(n);
+  const enemyBreakMaxHp = new Float64Array(n);
   rows.forEach((row, y) => {
     if (row.length !== width) throw new Error(`row ${y} has length ${row.length}, expected ${width}`);
     [...row].forEach((ch, x) => {
@@ -84,10 +96,10 @@ export function makeGrid(rows: readonly string[]): CombatGrid {
       cover[i] = cell.cover;
       standCover[i] = cell.standCover;
       standAccuracyBonus[i] = cell.standAccuracyBonus;
-      breachable[i] = cell.breachable ? 1 : 0;
+      enemyBreakMaxHp[i] = cell.enemyBreakMaxHp;
     });
   });
-  return { width, height, passable, blocksSight, cover, standCover, standAccuracyBonus, breachable };
+  return { width, height, passable, blocksSight, cover, standCover, standAccuracyBonus, enemyBreakMaxHp };
 }
 
 /** An all-open grid of the given size. */
@@ -105,7 +117,7 @@ export function gridFingerprint(grid: CombatGrid): string {
     cover: Array.from(grid.cover),
     standCover: Array.from(grid.standCover),
     standAccuracyBonus: Array.from(grid.standAccuracyBonus),
-    breachable: Array.from(grid.breachable as ArrayLike<number>),
+    enemyBreakMaxHp: Array.from(grid.enemyBreakMaxHp),
   });
 }
 
@@ -169,6 +181,7 @@ export function blankMap(width: number, height: number): MapState {
     orbitalBeamNodeAnchors: [],
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
+    structureHp: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

@@ -48,16 +48,19 @@ const setup = (patch: Partial<CombatArenaSetup> = {}): CombatArenaSetup => ({
 const stored = (map: MapState, id: number): number => readPowerSlots(map.buildingsById[id]!, POWER_CONFIG).stored;
 
 describe('CMB-70 event kinds (BALANCE_BENCH §5 — 6 hooks, raidStarted / raidEnded counted as one)', () => {
-  it('the seven draft kinds', () => {
+  it('the eight draft kinds (PR-R: breachDetonated 🗑 → structureAttacked · structureDestroyed)', () => {
     expect(COMBAT_EVENT_KINDS).toEqual([
       'raidStarted',
       'raidEnded',
       'commanderKilled',
       'baseSupportUsed',
-      'breachDetonated',
+      'structureAttacked',
+      'structureDestroyed',
       'shotResolved',
       'repairBlockedByCombat',
     ]);
+    // PR-R regression: the contact-breach event never comes back.
+    expect(COMBAT_EVENT_KINDS as readonly string[]).not.toContain('breachDetonated');
   });
 
   it('the module implements the CombatApi contract', () => {

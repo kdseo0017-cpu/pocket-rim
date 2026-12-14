@@ -166,7 +166,11 @@ describe('WLD-18/19 event ids and the event log', () => {
       'mealCooked',
       // PR-W3-2A WLD-138: one shotResolved per shot is returned by stepWorld but never logged.
       'shotResolved',
+      // PR-R WLD-138: one structureAttacked per attack cycle — same (structureDestroyed / roofCollapsed stay logged).
+      'structureAttacked',
     ]);
+    expect(EVENT_LOG_EXCLUDED_KINDS).not.toContain('structureDestroyed');
+    expect(EVENT_LOG_EXCLUDED_KINDS).not.toContain('roofCollapsed');
   });
 
   it('WLD-19 a long run keeps the log within maxEntries and the age window (pruning at stage 6)', () => {
@@ -189,7 +193,13 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
   const withFlags = (w: WorldState, flags: DirtyFlags): WorldState => ({ ...w, map: { ...w.map, dirtyFlags: flags } });
 
   it('WLD-72 only the caches whose flag is on are rebuilt; every flag is cleared', () => {
-    const roofed = withBuilt(W0, 'roof', [at(2, 2)], false);
+    // PR-R MAP-72 / WLD-152 (2단계 fixture fix): the roof stands on a completed support wall within rangeTiles, so the
+    // nav recompute below has no roof to collapse (a collapse would turn the room rebuild on as well).
+    const lone = withBuilt(W0, 'roof', [at(2, 2)], false);
+    const fell = step(withFlags(lone, { nav: true, room: false, power: false })).world;
+    expect(fell.map.structures.roof[idxOf(at(2, 2))]).toBeNull();
+    expect(fell.map.roomIdByTile).not.toBe(lone.map.roomIdByTile);
+    const roofed = withBuilt(withBuilt(W0, 'wall', [at(2, 5)], false), 'roof', [at(2, 2)], false);
     const onlyRoom = step(withFlags(roofed, { nav: false, room: true, power: false })).world;
     expect(onlyRoom.nav).toBe(roofed.nav);
     expect(onlyRoom.powerGrid).toBe(roofed.powerGrid);
@@ -212,16 +222,18 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
   });
 
   it('WLD-72 a completed roof rebuilds only rooms; a completed wire only the power grid; a floor nav + the power grid', () => {
-    const build = (kind: StructureKind): { before: WorldState; after: WorldState } => {
+    const build = (kind: StructureKind, base: WorldState = W0): { before: WorldState; after: WorldState } => {
       const t = at(2, 2);
-      const r = runUntil(W0, (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0, 3000, [
+      const r = runUntil(base, (_w, ev) => eventsOf(ev, 'structureCompleted').length > 0, 3000, [
         { type: 'placeBlueprints', structure: kind, tiles: [t] },
       ]);
       // The tick before completion vs the completing tick.
-      const before = run(W0, r.ticks - 1, [{ type: 'placeBlueprints', structure: kind, tiles: [t] }]).world;
+      const before = run(base, r.ticks - 1, [{ type: 'placeBlueprints', structure: kind, tiles: [t] }]).world;
       return { before, after: r.world };
     };
-    const roof = build('roof');
+    // PR-R MAP-73: a roof needs a completed support within rangeTiles — a lone wall 3 tiles away holds it.
+    expect(step(W0, [{ type: 'placeBlueprints', structure: 'roof', tiles: [at(2, 2)] }]).world.map.blueprints).toEqual(W0.map.blueprints);
+    const roof = build('roof', withBuilt(W0, 'wall', [at(2, 5)], false));
     expect(roof.after.nav).toBe(roof.before.nav);
     expect(roof.after.map.roomIdByTile).not.toBe(roof.before.map.roomIdByTile);
     expect(roof.after.powerGrid).toBe(roof.before.powerGrid);

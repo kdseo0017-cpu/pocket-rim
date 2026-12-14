@@ -23,10 +23,13 @@ import {
   v10World,
   v11DefaultCombat,
   v11WorldOracle,
+  v12DefaultCombat,
+  v12WorldOracle,
   V11_DEFAULT_COLONIST_COMBAT,
   V11_WORLD_KEYS,
   w4Base,
   withV11Defaults,
+  withV12Defaults,
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 /**
@@ -90,8 +93,8 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week3preV10Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(CURRENT_SCHEMA_VERSION).toBe(11);
-    expect(json(save.world)).toEqual(v11WorldOracle(raw.world));
+    expect(CURRENT_SCHEMA_VERSION).toBe(12); // PR-R WLD-97: the chain now ends at v12
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(raw.world)));
     expect(save.world.storage.textile).toBe(0);
     expect(save.world.storage.emergencySmoke ?? 0).toBe(0);
     const widened = Object.values(save.world.map.zonesById);
@@ -134,8 +137,8 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
     const v10 = v10World(base);
     for (const key of V11_WORLD_KEYS) expect(key in v10, key).toBe(false);
     const save = migrateSave({ schemaVersion: 10, world: v10 });
-    expect(json(save.world)).toEqual(v11WorldOracle(v10));
-    expect(deserializeSave({ schemaVersion: 10, world: v10 }, cfg)).toEqual(withV11Defaults(base));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10)));
+    expect(deserializeSave({ schemaVersion: 10, world: v10 }, cfg)).toEqual(withV12Defaults(withV11Defaults(base)));
     // A v10 world that already carries some v11 values keeps them (a present value is never overwritten).
     const present: JsonRecord = {
       ...v10,
@@ -178,7 +181,7 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
     // Valid present values load.
     const good: readonly JsonRecord[] = [
       v11,
-      withCombat({ raid: raidOk, enemies: [enemyOk], nextEnemySeq: 2, gate: { tile: idxOf(at(4, 0)), outward: 'right' } }),
+      withCombat({ raid: raidOk, enemies: [enemyOk], nextEnemySeq: 2 }),
       withCombat({ smokeAreas: [{ center: idxOf(at(3, 0)), radius: 2, expiresAtTick: 99 }], lastHitTickByTile: { '9669': 4 } }),
       withStory({ plannedRaid: planned }),
       withStory({ nextRaidTick: 1234, supplySamples: [3, 4.5], lastRaidEndedTick: 77, raidsLaunched: 2 }),
@@ -203,8 +206,6 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
       ['ammo kind unknown', withCombat({ ammoKind: 'plasma' })],
       ['pulse key missing', withCombat({ supportReadyAtTick: { weakPulse: 0 } })],
       ['pulse cooldown not an integer', withCombat({ supportReadyAtTick: { weakPulse: 0.5, strongPulse: 0 } })],
-      ['gate tile outside the grid', withCombat({ gate: { tile: n, outward: 'right' } })],
-      ['gate tile negative', withCombat({ gate: { tile: -1, outward: 'right' } })],
       ['battleFormation not an object', { ...v11, battleFormation: 3 }],
       ['formation preset not an array', { ...v11, battleFormation: { preset: {}, active: false, deployment: [], drafted: [] } }],
       ['shelter not an object', { ...v11, shelter: 'auto' }],
@@ -217,6 +218,11 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
     // A v10 save carrying a present bad value keeps it through the fill and is rejected after the chain.
     const v10 = v10World(W0);
     expect(() => migrateSave({ schemaVersion: 10, world: { ...v10, combat: { ...combat, ammoKind: 'plasma' } } })).toThrow('invalidSave');
+    // PR-R WLD-97 / WLD-96 revised: the gate.tile check is gone — a v11 gate (even out of the grid) is simply dropped.
+    for (const gate of [{ tile: n, outward: 'right' }, { tile: -1, outward: 'right' }, { tile: idxOf(at(4, 0)), outward: 'right' }]) {
+      const loaded = migrateSave({ schemaVersion: 11, world: { ...v11, combat: { ...combat, gate } } });
+      expect('gate' in loaded.world.combat, JSON.stringify(gate)).toBe(false);
+    }
   });
 
   it('WLD-80/130 the derived combatNav is never saved and is null after load', () => {
@@ -267,7 +273,6 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
         supportReadyAtTick: { weakPulse: base.tick + 100, strongPulse: base.tick + 400 },
         lastHitTickByTile: hits,
         ammoKind: 'armorPiercing',
-        gate: { tile: idxOf(at(6, 0)), outward: 'right' },
       },
       storyteller: { ...base.storyteller, raidsLaunched: 3, lastRaidEndedTick: Math.max(0, base.tick - 90_000), supplySamples: Array.from({ length: 72 }, (_, k) => 10.123456 + k) },
     };
@@ -296,7 +301,7 @@ describe('WLD-96 save v11 (PR-W3-2A combat world)', () => {
     for (const [name, fixture] of fixtures) {
       const save = migrateSave(json(fixture));
       expect(save.schemaVersion, name).toBe(CURRENT_SCHEMA_VERSION);
-      expect(json(save.world.combat), name).toEqual(v11DefaultCombat(save.world.colonistIds));
+      expect(json(save.world.combat), name).toEqual(v12DefaultCombat(save.world.colonistIds));
       expect(save.world.storyteller, name).toEqual({ nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] });
       expect(save.world.storage.textile, name).toBe(0);
       expect(JSON.stringify(save).length, name).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);

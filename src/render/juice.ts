@@ -7,7 +7,8 @@
  * Event -> reaction table (JuiceConfig values):
  * - shotResolved: tracer + muzzle flash (+ impact sparks on a hit / dust beside the target on a miss), white hit flash
  *   on the target, trauma >= gunfire; a colonist hit -> 'impactLight'.
- * - breachDetonated: one breach burst per blown tile, trauma >= breach, hitstop breach, 'impactHeavy'.
+ * - structureDestroyed (PR-R CMB-47 — replaces the abolished breachDetonated): one breach burst per destroyed tile,
+ *   trauma >= breach, hitstop breach, 'impactHeavy'.
  * - baseSupportUsed: cyan EMP shockwave to the pulse radius, trauma >= weak / strong pulse, the strong pulse adds the
  *   hitstop; 'impactHeavy' (strong) / 'impactLight' (weak).
  * - enemyKilled: kill pop at the body. commanderKilled: commander pop, trauma, hitstop, 'impactHeavy'.
@@ -131,7 +132,8 @@ export function applyJuiceEvents(state: JuiceState, events: readonly SimEvent[],
         raise(config.shake.trauma.gunfire);
         break;
       }
-      case 'breachDetonated': {
+      // PR-R CMB-70: the contact-breach blast (breachDetonated 🗑) now plays when a structure reaches 0 HP.
+      case 'structureDestroyed': {
         event.payload.tiles.forEach((tile, k) =>
           added.push({ kind: 'burst', startMs: timeMs, at: tileCentre(tile), burst: 'breach', seed: event.id * 31 + k }),
         );

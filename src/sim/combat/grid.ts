@@ -3,9 +3,10 @@
  *
  * Per tile the single occupying feature is picked (building-layer structure → completed building footprint → object)
  * and its row is read from `config.grid` (ARCH-18 — no feature-kind branches). Pure: the map is never mutated.
+ * PR-R: `enemyBreakMaxHp` (max HP of an enemy-breakable feature, MAP-74 / MAP-70) replaces `breachable`.
  */
 
-import { getBuildingFootprint, isTilePassable, toTilePos } from '../map';
+import { getBuildingFootprint, getStructureHealthAt, getTileTraversal, isTilePassable, toTilePos } from '../map';
 import type { BuildConfig, MapConfig, MapState } from '../map/types';
 import type { CombatConfig, CombatGrid, CombatTileTraits } from './types';
 
@@ -21,7 +22,8 @@ export function buildCombatGrid(
   const cover = new Float64Array(size);
   const standCover = new Float64Array(size);
   const standAccuracyBonus = new Float64Array(size);
-  const breachable = new Uint8Array(size);
+  // PR-R CMB-05 enemyBreakMaxHp: feature maxHp where the enemy traversal is 'breakable' (MAP-74), else 0.
+  const enemyBreakMaxHp = new Float64Array(size);
 
   // Completed buildings: footprint (position + rotation, MAP-51) → building kind, id ascending.
   const buildingKindByTile = new Map<number, (typeof map.buildingsById)[number]['kind']>();
@@ -42,6 +44,9 @@ export function buildCombatGrid(
 
   for (let i = 0; i < size; i++) {
     passable[i] = isTilePassable(map, i, mapConfig, buildConfig) ? 1 : 0;
+    if (getTileTraversal(map, i, 'enemy', mapConfig, buildConfig) === 'breakable') {
+      enemyBreakMaxHp[i] = getStructureHealthAt(map, i, buildConfig)?.maxHp ?? 0;
+    }
 
     let row: CombatTileTraits | undefined;
     const structure = map.structures.building[i] ?? null;
@@ -58,8 +63,7 @@ export function buildCombatGrid(
       standCover[i] = config.cover.platform;
       standAccuracyBonus[i] = config.cover.platformAccuracyBonus;
     }
-    breachable[i] = row.breachable ? 1 : 0;
   }
 
-  return { width: map.width, height: map.height, passable, blocksSight, cover, standCover, standAccuracyBonus, breachable };
+  return { width: map.width, height: map.height, passable, blocksSight, cover, standCover, standAccuracyBonus, enemyBreakMaxHp };
 }

@@ -3,6 +3,8 @@
  * Per tile: the single feature = building-layer structure → completed building footprint → object; its row comes from
  * combatConfig.grid (ARCH-18 — no kind-id branches). Expected values are derived from the config tables and
  * isTilePassable (MAP-30).
+ * PR-R CMB-05: the `breachable` column is gone — `enemyBreakMaxHp[i]` = the maxHp (BuildConfig) of the tile's feature
+ * when an enemy must break it (MAP-74 enemy 'breakable'), else 0. The oracle below reads BuildConfig directly.
  */
 import { describe, expect, it } from 'vitest';
 import { BUILD_CONFIG } from '../../data/buildConfig';
@@ -11,14 +13,14 @@ import { blankRows, deepFreeze, makeMap, withBuilding, withStructures } from '..
 import { getBuildingFootprint, isTilePassable } from '../map';
 import { BUILDING_KIND_IDS } from '../map/types';
 import type { BuildingKindId, MapObjectId, MapState, StructureKind } from '../map/types';
-import { buildCombatGrid, planContactBreach } from './index';
+import { buildCombatGrid } from './index';
 import { COVER_KINDS } from './types';
 import type { CombatGrid, CombatTileTraits } from './types';
 import { cfg, gridFingerprint, tileAt } from './testHelpers';
 
-const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false, breachable: true };
-const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: true };
-const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false, breachable: false };
+const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false };
+const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
+const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
 
 /** Numeric copy of a grid (the contract allows boolean | number cells — ArrayLike). */
 interface PlainGrid {
@@ -29,7 +31,7 @@ interface PlainGrid {
   readonly cover: readonly number[];
   readonly standCover: readonly number[];
   readonly standAccuracyBonus: readonly number[];
-  readonly breachable: readonly number[];
+  readonly enemyBreakMaxHp: readonly number[];
 }
 const plain = (g: CombatGrid): PlainGrid => {
   const num = (a: ArrayLike<boolean | number>): number[] => Array.from(a, (v) => Number(v));
@@ -41,7 +43,7 @@ const plain = (g: CombatGrid): PlainGrid => {
     cover: num(g.cover),
     standCover: num(g.standCover),
     standAccuracyBonus: num(g.standAccuracyBonus),
-    breachable: num(g.breachable),
+    enemyBreakMaxHp: num(g.enemyBreakMaxHp),
   };
 };
 const build = (map: MapState): PlainGrid => plain(buildCombatGrid(map, MAP_CONFIG, BUILD_CONFIG, cfg));
@@ -63,6 +65,24 @@ const rowOf = (map: MapState, i: number): CombatTileTraits | undefined => {
   return object === null || object === undefined ? undefined : cfg.grid.objects[object];
 };
 
+/**
+ * PR-R CMB-05 / MAP-74 oracle: maxHp of the tile's single feature when an enemy cannot simply walk through it
+ * (structure / building enemyPassable ?? passable false); 0 for open tiles, walk-through features and natural objects.
+ */
+const breakHpOf = (map: MapState, i: number): number => {
+  const structure = map.structures.building[i];
+  if (structure !== null && structure !== undefined) {
+    const spec = BUILD_CONFIG.structures[structure];
+    return (spec.enemyPassable ?? spec.passable) ? 0 : (spec.maxHp ?? 0);
+  }
+  const buildingId = map.buildingIdByTile[i] ?? -1;
+  if (buildingId >= 0) {
+    const spec = BUILD_CONFIG.buildings[map.buildingsById[buildingId]!.kind];
+    return (spec.enemyPassable ?? spec.passable) ? 0 : spec.maxHp;
+  }
+  return 0;
+};
+
 const expectTile = (map: MapState, grid: PlainGrid, i: number, label: string): void => {
   const row = rowOf(map, i);
   expect(grid.passable[i], `${label} passable`).toBe(isTilePassable(map, i, MAP_CONFIG, BUILD_CONFIG) ? 1 : 0);
@@ -70,22 +90,25 @@ const expectTile = (map: MapState, grid: PlainGrid, i: number, label: string): v
   expect(grid.cover[i], `${label} cover`).toBe(row?.cover ? cfg.cover[row.cover] : 0);
   expect(grid.standCover[i], `${label} standCover`).toBe(row?.standPlatform === true ? cfg.cover.platform : 0);
   expect(grid.standAccuracyBonus[i], `${label} standAccuracyBonus`).toBe(row?.standPlatform === true ? cfg.cover.platformAccuracyBonus : 0);
-  expect(grid.breachable[i], `${label} breachable`).toBe(row?.breachable === true ? 1 : 0);
+  expect(grid.enemyBreakMaxHp[i], `${label} enemyBreakMaxHp`).toBe(breakHpOf(map, i));
 };
 
 describe('CMB-05 grid table (config spec — interpretation PR-W3-2A 1A/1B)', () => {
-  it('structures: walls / doors block sight and breach; sandbag / barricade cover; firing platform = stand platform', () => {
+  it('structures: walls / doors block sight; sandbag / barricade cover; firing platform = stand platform (PR-R: no breachable column)', () => {
     expect(cfg.grid.structures).toEqual({
-      wall: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
-      door: { blocksSight: true, cover: null, standPlatform: false, breachable: true },
-      // Director 2026-12-09: sandbags are breachable (destroyed with an adjacent wall / barricade blast).
-      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false, breachable: true },
-      barricade: { blocksSight: false, cover: 'barricade', standPlatform: false, breachable: true },
-      firingPlatform: { blocksSight: false, cover: null, standPlatform: true, breachable: false },
+      wall: { blocksSight: true, cover: null, standPlatform: false },
+      door: { blocksSight: true, cover: null, standPlatform: false },
+      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false },
+      barricade: { blocksSight: false, cover: 'barricade', standPlatform: false },
+      firingPlatform: { blocksSight: false, cover: null, standPlatform: true },
     });
+    // PR-R regression: no row carries the abolished contact-breach flag.
+    for (const row of [...Object.values(cfg.grid.structures), ...Object.values(cfg.grid.buildings), ...Object.values(cfg.grid.objects)]) {
+      expect(row === undefined || !('breachable' in row)).toBe(true);
+    }
   });
 
-  it('buildings: impassable wall-embedded → sight block + breachable; other impassable → furniture cover; passable → no row', () => {
+  it('buildings: impassable wall-embedded → sight block; other impassable → furniture cover; passable → no row', () => {
     for (const kind of BUILDING_KIND_IDS) {
       const spec = BUILD_CONFIG.buildings[kind];
       const want = spec.passable ? undefined : spec.wallEmbedded ? WALL_EMBEDDED : FURNITURE;
@@ -93,14 +116,14 @@ describe('CMB-05 grid table (config spec — interpretation PR-W3-2A 1A/1B)', ()
     }
   });
 
-  it('objects: impassable natural rock blocks sight (never breachable); tree / ruin / debris give cover; passable landmarks have no row', () => {
+  it('objects: impassable natural rock blocks sight (never breakable — CMB-03); tree / ruin / debris give cover; passable landmarks have no row', () => {
     expect(cfg.grid.objects).toEqual({
       rockHill: NATURAL_SIGHT_BLOCK,
       steelVein: NATURAL_SIGHT_BLOCK,
       bedrock: NATURAL_SIGHT_BLOCK,
-      tree: { blocksSight: false, cover: 'tree', standPlatform: false, breachable: false },
-      ruin: { blocksSight: false, cover: 'ruin', standPlatform: false, breachable: false },
-      debris: { blocksSight: false, cover: 'debris', standPlatform: false, breachable: false },
+      tree: { blocksSight: false, cover: 'tree', standPlatform: false },
+      ruin: { blocksSight: false, cover: 'ruin', standPlatform: false },
+      debris: { blocksSight: false, cover: 'debris', standPlatform: false },
     });
     for (const id of ['orbitalBeamNode', 'shelterHatch', 'berryBush'] as const) expect(cfg.grid.objects[id], id).toBeUndefined();
     for (const kind of COVER_KINDS) expect(cfg.cover[kind], kind).toBeGreaterThan(0);
@@ -140,7 +163,7 @@ describe('CMB-05 buildCombatGrid', () => {
   it('shape: width / height and every array of length width × height', () => {
     expect(grid.width).toBe(W);
     expect(grid.height).toBe(H);
-    for (const arr of [grid.passable, grid.blocksSight, grid.cover, grid.standCover, grid.standAccuracyBonus, grid.breachable]) {
+    for (const arr of [grid.passable, grid.blocksSight, grid.cover, grid.standCover, grid.standAccuracyBonus, grid.enemyBreakMaxHp]) {
       expect(arr.length).toBe(W * H);
     }
   });
@@ -151,16 +174,19 @@ describe('CMB-05 buildCombatGrid', () => {
 
   it('spot checks of the table rows', () => {
     const at = (x: number, y: number): number => tileAt(W, x, y);
-    // wall: impassable, sight block, breachable
-    expect([grid.passable[at(1, 3)], grid.blocksSight[at(1, 3)], grid.breachable[at(1, 3)]]).toEqual([0, 1, 1]);
-    // sandbag: walkable cover, breachable (director 2026-12-09)
-    expect([grid.passable[at(3, 3)], grid.cover[at(3, 3)], grid.breachable[at(3, 3)]]).toEqual([1, cfg.cover.sandbag, 1]);
-    // barricade: impassable, see-through cover, breachable
-    expect([grid.passable[at(4, 3)], grid.blocksSight[at(4, 3)], grid.cover[at(4, 3)], grid.breachable[at(4, 3)]]).toEqual([
+    const hp = (k: 'wall' | 'door' | 'barricade'): number => BUILD_CONFIG.structures[k].maxHp!;
+    // wall: impassable, sight block, enemies break it (wall maxHp)
+    expect([grid.passable[at(1, 3)], grid.blocksSight[at(1, 3)], grid.enemyBreakMaxHp[at(1, 3)]]).toEqual([0, 1, hp('wall')]);
+    // PR-R door (interpretation c′): colonists walk through, enemies must break it (door maxHp)
+    expect([grid.passable[at(2, 3)], grid.blocksSight[at(2, 3)], grid.enemyBreakMaxHp[at(2, 3)]]).toEqual([1, 1, hp('door')]);
+    // sandbag: walkable cover — enemies walk over it too (MAP-74 'open'), never attacked
+    expect([grid.passable[at(3, 3)], grid.cover[at(3, 3)], grid.enemyBreakMaxHp[at(3, 3)]]).toEqual([1, cfg.cover.sandbag, 0]);
+    // barricade: impassable, see-through cover, enemies break it
+    expect([grid.passable[at(4, 3)], grid.blocksSight[at(4, 3)], grid.cover[at(4, 3)], grid.enemyBreakMaxHp[at(4, 3)]]).toEqual([
       0,
       0,
       cfg.cover.barricade,
-      1,
+      hp('barricade'),
     ]);
     // firing platform: walkable stand cover / accuracy
     expect([grid.passable[at(5, 3)], grid.standCover[at(5, 3)], grid.standAccuracyBonus[at(5, 3)]]).toEqual([
@@ -170,33 +196,42 @@ describe('CMB-05 buildCombatGrid', () => {
     ]);
     // floor / roof / wire layers have no combat row
     for (const x of [6, 7]) {
-      expect([grid.passable[at(x, 3)], grid.blocksSight[at(x, 3)], grid.cover[at(x, 3)], grid.breachable[at(x, 3)]]).toEqual([1, 0, 0, 0]);
+      expect([grid.passable[at(x, 3)], grid.blocksSight[at(x, 3)], grid.cover[at(x, 3)], grid.enemyBreakMaxHp[at(x, 3)]]).toEqual([1, 0, 0, 0]);
     }
     // debris: walkable cover
-    expect([grid.passable[at(9, 3)], grid.cover[at(9, 3)], grid.breachable[at(9, 3)]]).toEqual([1, cfg.cover.debris, 0]);
-    // rock / steel / bedrock block sight, never breachable; tree / ruin cover; berry bush / hatch nothing
-    for (const x of [1, 3, 5]) expect([grid.blocksSight[at(x, 1)], grid.breachable[at(x, 1)]], `x ${x}`).toEqual([1, 0]);
+    expect([grid.passable[at(9, 3)], grid.cover[at(9, 3)], grid.enemyBreakMaxHp[at(9, 3)]]).toEqual([1, cfg.cover.debris, 0]);
+    // rock / steel / bedrock block sight, never breakable (CMB-03); tree / ruin cover; berry bush / hatch nothing
+    for (const x of [1, 3, 5]) expect([grid.blocksSight[at(x, 1)], grid.enemyBreakMaxHp[at(x, 1)]], `x ${x}`).toEqual([1, 0]);
     expect(grid.cover[at(7, 1)]).toBe(cfg.cover.tree);
     expect(grid.cover[at(9, 1)]).toBe(cfg.cover.ruin);
     for (const x of [11, 13]) {
       expect([grid.passable[at(x, 1)], grid.blocksSight[at(x, 1)], grid.cover[at(x, 1)]], `x ${x}`).toEqual([1, 0, 0]);
     }
     // furniture / wall-embedded / passable building
-    expect([grid.passable[at(1, 5)], grid.cover[at(1, 5)], grid.breachable[at(1, 5)], grid.blocksSight[at(1, 5)]]).toEqual([
+    expect([grid.passable[at(1, 5)], grid.cover[at(1, 5)], grid.enemyBreakMaxHp[at(1, 5)], grid.blocksSight[at(1, 5)]]).toEqual([
       0,
       cfg.cover.furniture,
-      1,
+      BUILD_CONFIG.buildings[impassable1x1].maxHp,
       0,
     ]);
-    expect([grid.blocksSight[at(4, 5)], grid.breachable[at(4, 5)], grid.cover[at(4, 5)]]).toEqual([1, 1, 0]);
-    expect([grid.passable[at(6, 5)], grid.cover[at(6, 5)], grid.breachable[at(6, 5)]]).toEqual([1, 0, 0]);
+    expect([grid.blocksSight[at(4, 5)], grid.enemyBreakMaxHp[at(4, 5)], grid.cover[at(4, 5)]]).toEqual([
+      1,
+      BUILD_CONFIG.buildings[embedded].maxHp,
+      0,
+    ]);
+    // a walkable building (bed) stays walkable for enemies too (enemyPassable missing = passable)
+    expect([grid.passable[at(6, 5)], grid.cover[at(6, 5)], grid.enemyBreakMaxHp[at(6, 5)]]).toEqual([1, 0, 0]);
   });
 
-  it('a multi-tile building gives its row to every footprint tile (rotation included)', () => {
+  it('a multi-tile building gives its row (and its whole-building maxHp) to every footprint tile (rotation included)', () => {
     const footprint = getBuildingFootprint(map, large, { x: 9, y: 4 }, 1, BUILD_CONFIG)!;
     expect(footprint).toHaveLength(BUILD_CONFIG.buildings[large].size.w * BUILD_CONFIG.buildings[large].size.h);
     for (const i of footprint) {
-      expect([grid.passable[i], grid.cover[i], grid.breachable[i]], `tile ${i}`).toEqual([0, cfg.cover.furniture, 1]);
+      expect([grid.passable[i], grid.cover[i], grid.enemyBreakMaxHp[i]], `tile ${i}`).toEqual([
+        0,
+        cfg.cover.furniture,
+        BUILD_CONFIG.buildings[large].maxHp,
+      ]);
     }
   });
 
@@ -206,36 +241,11 @@ describe('CMB-05 buildCombatGrid', () => {
     expect(build(map)).toEqual(grid);
   });
 
-  it('an empty map is all open (no sight block, no cover, nothing breachable)', () => {
+  it('an empty map is all open (no sight block, no cover, nothing to break)', () => {
     const empty = build(makeMap(blankRows(5, 4)));
     expect(empty.passable.every((v) => v === 1)).toBe(true);
     expect(empty.blocksSight.every((v) => v === 0)).toBe(true);
     expect(empty.cover.every((v) => v === 0)).toBe(true);
-    expect(empty.breachable.every((v) => v === 0)).toBe(true);
-  });
-});
-
-describe('CMB-05 × CMB-42 sandbag in a breach (director 2026-12-09)', () => {
-  // y = 2: wall wall sandbag at x = 2, 3, 4 (the rest open).
-  const W = 7;
-  const map = deepFreeze(
-    withStructures(makeMap(blankRows(W, 5)), [
-      ['wall', 2, 2],
-      ['wall', 3, 2],
-      ['sandbag', 4, 2],
-    ]),
-  );
-  const grid = build(map);
-  const t = (x: number, y: number): number => tileAt(W, x, y);
-
-  it('a wall blast whose perpendicular 3 tiles cross a sandbag destroys the sandbag too (it becomes debris)', () => {
-    const r = planContactBreach({ grid, enemyId: 'e1', enemyTile: t(3, 1), contactTile: t(3, 2), breachRequired: true }, cfg);
-    expect(r.tiles).toEqual([t(2, 2), t(3, 2), t(4, 2)]);
-    expect(r.debrisTiles).toEqual(r.tiles);
-  });
-
-  it('a passable breachable tile (sandbag) is never the contact tile — the enemy walks over it instead', () => {
-    const r = planContactBreach({ grid, enemyId: 'e1', enemyTile: t(4, 1), contactTile: t(4, 2), breachRequired: true }, cfg);
-    expect(r).toEqual({ tiles: [], debrisTiles: [], event: null });
+    expect(empty.enemyBreakMaxHp.every((v) => v === 0)).toBe(true);
   });
 });

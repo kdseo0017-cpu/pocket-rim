@@ -110,11 +110,12 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   const built = [...inside, ...ring, ...buildingTiles, ...sandbags, ...barricades, ...platforms].map(indexOf);
   let map = clearObjects(start.map, built, config);
 
-  // ② structures (MAP-21 + MAP-27) then buildings (MAP-53 + MAP-27).
+  // ② structures (MAP-21 + MAP-27) then buildings (MAP-53 + MAP-27). PR-R MAP-73: the wall ring and doors are
+  // completed before the roof — a roof is only placed within roofSupport.rangeTiles of a completed support.
   map = buildStructures(map, 'floor', inside, config);
-  map = buildStructures(map, 'roof', inside, config);
   map = buildStructures(map, 'wall', walls, config);
   map = buildStructures(map, 'door', doors, config);
+  map = buildStructures(map, 'roof', inside, config);
   map = buildStructures(map, 'sandbag', sandbags, config);
   map = buildStructures(map, 'barricade', barricades, config);
   map = buildStructures(map, 'firingPlatform', platforms, config);

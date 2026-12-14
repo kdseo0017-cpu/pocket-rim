@@ -375,8 +375,11 @@ describe('MAP-28 change flags', () => {
       barricade: ALL_DIRTY,
       firingPlatform: ALL_DIRTY,
     };
+    // PR-R MAP-73: a completed wall at (0,3) (distance 3) supports the roof blueprint; its flags are not touched.
+    const supported = withStructures(W2, [['wall', 0, 3]]);
+    expect(placeBlueprints(W2, 'roof', [{ x: 3, y: 3 }], mcfg, bcfg).rejected[0]?.reason).toBe('roofUnsupported');
     for (const kind of STRUCTURE_KINDS) {
-      const m = placeBlueprints(W2, kind, [{ x: 3, y: 3 }], mcfg, bcfg).map;
+      const m = placeBlueprints(supported, kind, [{ x: 3, y: 3 }], mcfg, bcfg).map;
       const layer = bcfg.structures[kind].layer;
       const done = completeBlueprint(m, blueprintKey(layer, ix(3, 3)), bcfg);
       expect(done.dirtyFlags, kind).toEqual(expected[kind]);

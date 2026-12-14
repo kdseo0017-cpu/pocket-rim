@@ -146,7 +146,9 @@ describe('WLD-40~44 reservations and job selection', () => {
   });
 
   it('WLD-41 a roof (no cost) goes straight to building', () => {
-    const r = step(W0, [{ type: 'placeBlueprints', structure: 'roof', tiles: [at(2, 0)] }]);
+    // PR-R MAP-73: the roof is placed only within roofSupport.rangeTiles of a completed support (a wall 3 tiles away).
+    expect(step(W0, [{ type: 'placeBlueprints', structure: 'roof', tiles: [at(2, 0)] }]).world.map.blueprints).toEqual(W0.map.blueprints);
+    const r = step(withBuilt(W0, 'wall', [at(2, 3)], false), [{ type: 'placeBlueprints', structure: 'roof', tiles: [at(2, 0)] }]);
     expect(r.world.jobById.c1).toMatchObject({ kind: 'build', reservedKey: bpKey('roof', at(2, 0)) });
   });
 

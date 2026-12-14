@@ -6,7 +6,7 @@
  * PR-R: `enemyBreakMaxHp` (max HP of an enemy-breakable feature, MAP-74 / MAP-70) replaces `breachable`.
  */
 
-import { getBuildingFootprint, isTilePassable, toTilePos } from '../map';
+import { getBuildingFootprint, getStructureHealthAt, getTileTraversal, isTilePassable, toTilePos } from '../map';
 import type { BuildConfig, MapConfig, MapState } from '../map/types';
 import type { CombatConfig, CombatGrid, CombatTileTraits } from './types';
 
@@ -22,7 +22,7 @@ export function buildCombatGrid(
   const cover = new Float64Array(size);
   const standCover = new Float64Array(size);
   const standAccuracyBonus = new Float64Array(size);
-  // PR-R CMB-05 enemyBreakMaxHp — 1B compile stub (all 0 = nothing breakable); phase 2 reads MAP-74 + maxHp.
+  // PR-R CMB-05 enemyBreakMaxHp: feature maxHp where the enemy traversal is 'breakable' (MAP-74), else 0.
   const enemyBreakMaxHp = new Float64Array(size);
 
   // Completed buildings: footprint (position + rotation, MAP-51) → building kind, id ascending.
@@ -44,6 +44,9 @@ export function buildCombatGrid(
 
   for (let i = 0; i < size; i++) {
     passable[i] = isTilePassable(map, i, mapConfig, buildConfig) ? 1 : 0;
+    if (getTileTraversal(map, i, 'enemy', mapConfig, buildConfig) === 'breakable') {
+      enemyBreakMaxHp[i] = getStructureHealthAt(map, i, buildConfig)?.maxHp ?? 0;
+    }
 
     let row: CombatTileTraits | undefined;
     const structure = map.structures.building[i] ?? null;

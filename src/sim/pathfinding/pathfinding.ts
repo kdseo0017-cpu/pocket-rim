@@ -261,8 +261,12 @@ export function findPathToAny(
     const x = tile % width;
     const y = (tile - x) / width;
     const baseG = g[tile] ?? Number.POSITIVE_INFINITY;
+    const blocked = grid.exitBlocked?.[tile] ?? 0;
 
     for (let k = 0; k < NEIGHBOUR_DX.length; k++) {
+      if (((blocked >> k) & 1) !== 0) {
+        continue;
+      }
       const nx = x + (NEIGHBOUR_DX[k] ?? 0);
       const ny = y + (NEIGHBOUR_DY[k] ?? 0);
       if (nx < 0 || nx >= width || ny < 0 || ny >= height) {
@@ -299,11 +303,21 @@ export function findPath(
   return findPathToAny(grid, start, [goal]);
 }
 
-/**
- * 4-connected regions of passable tiles (PTH-06).
- * Labels are assigned in row-major order of each component's first tile; impassable tiles are -1.
- */
-export function computeRegions(grid: PathGrid): Int32Array {
+function hasExitBlocked(grid: PathGrid, size: number): boolean {
+  const exitBlocked = grid.exitBlocked;
+  if (exitBlocked === undefined) {
+    return false;
+  }
+  for (let i = 0; i < size; i++) {
+    if (((exitBlocked[i] ?? 0) & 15) !== 0 && grid.passable[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 4-connected flood-fill labelling (no one-way moves). */
+function computeConnectedRegions(grid: PathGrid): Int32Array {
   const width = grid.width;
   const height = grid.height;
   const size = width * height;
@@ -341,5 +355,120 @@ export function computeRegions(grid: PathGrid): Int32Array {
     nextLabel++;
   }
 
+  return labels;
+}
+
+/**
+ * PTH-10: strongly connected regions under the PTH-09 move rule (iterative Tarjan), relabelled by smallest tile index.
+ * Without exitBlocked bits it is the 4-connected component labelling.
+ */
+export function computeRegions(grid: PathGrid): Int32Array {
+  const width = grid.width;
+  const height = grid.height;
+  const size = width * height;
+  if (!hasExitBlocked(grid, size)) {
+    return computeConnectedRegions(grid);
+  }
+  const exitBlocked = grid.exitBlocked;
+
+  const index = new Int32Array(size).fill(-1);
+  const low = new Int32Array(size);
+  const onStack = new Uint8Array(size);
+  const component = new Int32Array(size).fill(-1);
+  const nextDir = new Uint8Array(size);
+  const tarjanStack: number[] = [];
+  const callStack: number[] = [];
+  let counter = 0;
+  let componentCount = 0;
+
+  for (let root = 0; root < size; root++) {
+    if (!grid.passable[root] || index[root] !== -1) {
+      continue;
+    }
+    index[root] = counter;
+    low[root] = counter;
+    counter++;
+    tarjanStack.push(root);
+    onStack[root] = 1;
+    callStack.push(root);
+
+    while (callStack.length > 0) {
+      const tile = callStack[callStack.length - 1] ?? 0;
+      const x = tile % width;
+      const y = (tile - x) / width;
+      const blocked = exitBlocked?.[tile] ?? 0;
+      let descended = false;
+      while ((nextDir[tile] ?? 0) < NEIGHBOUR_DX.length) {
+        const k = nextDir[tile] ?? 0;
+        nextDir[tile] = k + 1;
+        if (((blocked >> k) & 1) !== 0) {
+          continue;
+        }
+        const nx = x + (NEIGHBOUR_DX[k] ?? 0);
+        const ny = y + (NEIGHBOUR_DY[k] ?? 0);
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) {
+          continue;
+        }
+        const neighbour = ny * width + nx;
+        if (!grid.passable[neighbour]) {
+          continue;
+        }
+        if (index[neighbour] === -1) {
+          index[neighbour] = counter;
+          low[neighbour] = counter;
+          counter++;
+          tarjanStack.push(neighbour);
+          onStack[neighbour] = 1;
+          callStack.push(neighbour);
+          descended = true;
+          break;
+        }
+        if (onStack[neighbour] === 1) {
+          const candidate = index[neighbour] ?? 0;
+          if (candidate < (low[tile] ?? 0)) {
+            low[tile] = candidate;
+          }
+        }
+      }
+      if (descended) {
+        continue;
+      }
+
+      callStack.pop();
+      if ((low[tile] ?? 0) === (index[tile] ?? 0)) {
+        for (;;) {
+          const member = tarjanStack.pop() ?? tile;
+          onStack[member] = 0;
+          component[member] = componentCount;
+          if (member === tile) {
+            break;
+          }
+        }
+        componentCount++;
+      }
+      const parentTile = callStack[callStack.length - 1];
+      if (parentTile !== undefined && (low[tile] ?? 0) < (low[parentTile] ?? 0)) {
+        low[parentTile] = low[tile] ?? 0;
+      }
+    }
+  }
+
+  // Relabel by each region's smallest tile index (row-major first tile).
+  const remap = new Int32Array(componentCount).fill(-1);
+  const labels = new Int32Array(size).fill(-1);
+  let nextLabel = 0;
+  for (let tile = 0; tile < size; tile++) {
+    const c = component[tile] ?? -1;
+    if (c < 0) {
+      continue;
+    }
+    let label = remap[c] ?? -1;
+    if (label < 0) {
+      label = nextLabel;
+      nextLabel++;
+      remap[c] = label;
+    }
+    labels[tile] = label;
+  }
   return labels;
 }

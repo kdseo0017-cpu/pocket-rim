@@ -4,17 +4,17 @@
  * Pure and deterministic: the run state is never mutated (every step builds new objects) and the only randomness is
  * the world's injected `combat` RNG stream.
  *
- * PR-R 1B compile stub: the contact breach (CMB-40~42) is gone; a blocked next tile just stops the enemy. Phase 2 adds
- * the CMB-46 enemy path grid and the CMB-47 per-tile structure attack (run state `structureHp`).
+ * PR-R: the contact breach (CMB-40~42) is gone; enemies path over the CMB-46 enemy path grid and break a breakable next
+ * tile one attack cycle at a time (CMB-47, per-tile run state `structureHp`; no rng is consumed).
  */
 
 import { advanceHealth, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
 import type { HealthConfig, HealthContext, HealthStatus } from '../health/types';
-import type { PathGrid } from '../pathfinding/types';
 import { computeFlowField } from '../pathfinding';
 import type { FlowField } from '../pathfinding/types';
 import type { RngState } from '../rng/types';
 import { createCombatArenaWorld } from './arena';
+import { buildEnemyPathGrid, createStructureAttackEvents, planStructureAttack } from './breach';
 import { computeArmorByPart, getAmmoHitDisruptTicks } from './damage';
 import { decideEnemyState, resolveShotCycle, selectTarget } from './fsm';
 import { decideRaidOutcome, evaluateWaveMorale, getRemainingEhp, recordCommanderKill, shouldAutoMopUp } from './morale';
@@ -71,12 +71,28 @@ export function createCombatArenaRunState(
 /** Plain-bio EMP tag list of colonists (week-3 targets are all 'bio'). */
 const BIO_TAGS: readonly EmpTargetTag[] = ['bio'];
 
-/** Flow-field grid: uniform entry cost, passable tiles from the given mask. */
-function toPathGrid(grid: CombatGrid, passable: ArrayLike<boolean | number>): PathGrid {
-  const size = grid.width * grid.height;
-  return { width: grid.width, height: grid.height, passable, moveCost: new Float64Array(size).fill(1) };
+/** CMB-72 2: every open tile costs 1 on the enemy path grid (the arena has no world nav cost). */
+function enemyPathGridOf(grid: CombatGrid, config: CombatConfig): ReturnType<typeof buildEnemyPathGrid> {
+  return buildEnemyPathGrid(grid, new Float64Array(grid.width * grid.height).fill(1), config);
 }
 
+/** CMB-43: a copy of the grid whose `tile` is the debris row (walkable, enemyBreakMaxHp 0). */
+function withDebrisAt(grid: CombatGrid, tile: TileIndex, config: CombatConfig): CombatGrid {
+  const row = config.grid.objects.debris;
+  const passable = Float64Array.from(grid.passable as ArrayLike<number>);
+  const blocksSight = Float64Array.from(grid.blocksSight as ArrayLike<number>);
+  const cover = Float64Array.from(grid.cover);
+  const standCover = Float64Array.from(grid.standCover);
+  const standAccuracyBonus = Float64Array.from(grid.standAccuracyBonus);
+  const enemyBreakMaxHp = Float64Array.from(grid.enemyBreakMaxHp);
+  passable[tile] = 1;
+  blocksSight[tile] = row?.blocksSight ? 1 : 0;
+  cover[tile] = row !== undefined && row.cover !== null ? config.cover[row.cover] : 0;
+  standCover[tile] = row?.standPlatform ? config.cover.platform : 0;
+  standAccuracyBonus[tile] = row?.standPlatform ? config.cover.platformAccuracyBonus : 0;
+  enemyBreakMaxHp[tile] = 0;
+  return { width: grid.width, height: grid.height, passable, blocksSight, cover, standCover, standAccuracyBonus, enemyBreakMaxHp };
+}
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -129,8 +145,8 @@ function stepCombatArenaInternal(
   let cooldowns: SupportCooldowns = world.supportReadyAtTick;
   let smokeAreas: readonly SmokeArea[] = world.smokeAreas;
   let morale = world.morale;
-  const grid: CombatGrid = world.grid;
-  const structureHp = state.structureHp;
+  let grid: CombatGrid = world.grid;
+  let structureHp: Readonly<Record<string, number>> = state.structureHp;
   const combatants: ArenaCombatant[] = [...world.combatants];
   const runtime: ArenaCombatantRuntime[] = [...state.runtime];
 
@@ -203,8 +219,8 @@ function stepCombatArenaInternal(
     if (nextFlowCache === null || nextFlowCache.grid !== grid) {
       nextFlowCache = {
         grid,
-        approachField: computeFlowField(toPathGrid(grid, grid.passable), options.goalTiles),
-        exitField: computeFlowField(toPathGrid(grid, grid.passable), options.exitTiles),
+        approachField: computeFlowField(enemyPathGridOf(grid, config), options.goalTiles),
+        exitField: computeFlowField(enemyPathGridOf(grid, config), options.exitTiles),
       };
     }
     const approachField: FlowField = nextFlowCache.approachField;
@@ -219,7 +235,7 @@ function stepCombatArenaInternal(
       return tiles;
     };
 
-    /** Walks one tile toward `next`; a blocked tile stops the enemy (1B stub — CMB-47 attack is phase 2). */
+    /** Walks one tile toward `next` (the caller has already handled a breakable tile). */
     const stepToward = (i: number, next: TileIndex): 'moved' | 'blocked' => {
       const c = combatants[i] as ArenaCombatant;
       if (Boolean(grid.passable[next])) {
@@ -227,6 +243,31 @@ function stepCombatArenaInternal(
         return 'moved';
       }
       return 'blocked';
+    };
+
+    /** CMB-47: one attack beat of enemy `i` on the breakable `tile`; returns the enemy's new nextShotTick. */
+    const attackTile = (i: number, tile: TileIndex, nextShotTick: number): number => {
+      const c = combatants[i] as ArenaCombatant;
+      const plan = planStructureAttack(c.weapon, tick, nextShotTick, config);
+      if (!plan.fired) return plan.nextShotTick;
+      const key = String(tile);
+      const hp = structureHp[key] ?? (grid.enemyBreakMaxHp[tile] as number);
+      const applied = Math.min(plan.damage, hp);
+      const hpLeft = hp - applied;
+      const destroyed = hpLeft <= 0;
+      const { [key]: _removed, ...rest } = structureHp;
+      structureHp = destroyed ? rest : { ...structureHp, [key]: hpLeft };
+      if (destroyed) grid = withDebrisAt(grid, tile, config);
+      for (const event of createStructureAttackEvents({
+        enemyId: c.id,
+        tile,
+        applied,
+        hpLeft: destroyed ? 0 : hpLeft,
+        destroyed: destroyed ? { kind: 'wall', tiles: [tile] } : null,
+      })) {
+        push(event);
+      }
+      return plan.nextShotTick;
     };
 
     for (const i of liveEnemies) {
@@ -256,16 +297,27 @@ function stepCombatArenaInternal(
       let path: readonly TileIndex[] = decision.advancePath;
       let progress = r.moveProgress;
       let exited = false;
+      let nextShotTick = r.nextShotTick;
+      /** CMB-47: a breakable next tile is not entered; the enemy attacks it (move progress 0). */
+      const attackIfBreakable = (next: TileIndex): boolean => {
+        if (!((grid.enemyBreakMaxHp[next] as number) > 0)) return false;
+        progress = 0;
+        nextShotTick = attackTile(i, next, nextShotTick);
+        return true;
+      };
 
       if (decision.state === 'retreat') {
         if (exitSet.has((combatants[i] as ArenaCombatant).tile)) {
           exited = true;
         } else {
-          progress += options.tilesPerTick;
+          const first: TileIndex | undefined = exitField.nextTile[(combatants[i] as ArenaCombatant).tile];
+          if (first !== undefined && first >= 0 && attackIfBreakable(first)) progress = 0;
+          else progress += options.tilesPerTick;
           while (progress >= 1) {
             const here: TileIndex = (combatants[i] as ArenaCombatant).tile;
             const next: TileIndex | undefined = exitField.nextTile[here];
             if (next === undefined || next < 0) break;
+            if (attackIfBreakable(next)) break;
             progress -= 1;
             combatants[i] = { ...(combatants[i] as ArenaCombatant), tile: next };
             if (exitSet.has(next)) {
@@ -275,14 +327,19 @@ function stepCombatArenaInternal(
           }
         }
       } else if (decision.state === 'approach' || decision.state === 'assault') {
-        progress += options.tilesPerTick;
+        const nextOf = (here: TileIndex): TileIndex | undefined =>
+          decision.state === 'assault' ? path[0] : approachField.nextTile[here];
+        const first = nextOf((combatants[i] as ArenaCombatant).tile);
+        if (first !== undefined && first >= 0 && attackIfBreakable(first)) progress = 0;
+        else progress += options.tilesPerTick;
         while (progress >= 1) {
           const here: TileIndex = (combatants[i] as ArenaCombatant).tile;
-          const next: TileIndex | undefined = decision.state === 'assault' ? path[0] : approachField.nextTile[here];
+          const next: TileIndex | undefined = nextOf(here);
           if (next === undefined || next < 0) {
             if (decision.state === 'assault') path = [];
             break;
           }
+          if (attackIfBreakable(next)) break;
           const outcome = stepToward(i, next);
           if (outcome === 'blocked') {
             if (decision.state === 'assault') path = [];
@@ -301,6 +358,7 @@ function stepCombatArenaInternal(
         aiState: decision.state,
         advancePath: path,
         moveProgress: progress,
+        nextShotTick,
         exited,
       };
       if (exited) push({ kind: 'enemyExited', payload: { id: c.id } });

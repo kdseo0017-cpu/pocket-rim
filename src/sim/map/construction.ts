@@ -33,6 +33,7 @@ import {
   isTileCoveredByBuildingBlueprint,
   mergeDirtyFlags,
 } from './buildings';
+import { computeRoofSupportMask, isRoofSupported } from './structureHealth';
 
 function tileIndex(map: MapState, tile: TilePos): number | null {
   if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return null;
@@ -44,9 +45,10 @@ export function placeBlueprints(
   map: MapState,
   kind: StructureKind,
   tiles: readonly TilePos[],
-  _mapConfig: MapConfig,
+  mapConfig: MapConfig,
   buildConfig: BuildConfig,
 ): PlaceBlueprintsResult {
+  const roofMask = kind === 'roof' ? computeRoofSupportMask(map, mapConfig, buildConfig) : null;
   const layer: StructureLayer = buildConfig.structures[kind].layer;
   const layerArray = map.structures[layer];
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
@@ -78,6 +80,10 @@ export function placeBlueprints(
     }
     if (layer === 'building' && isTileCoveredByBuildingBlueprint(map, index, buildConfig)) {
       rejected.push({ tile, reason: 'blueprintExists' });
+      continue;
+    }
+    if (roofMask !== null && !isRoofSupported(roofMask, index)) {
+      rejected.push({ tile, reason: 'roofUnsupported' });
       continue;
     }
     blueprints[key] = { kind, tile: index, rotation: 0, delivered: {}, workDone: 0 };
@@ -389,6 +395,16 @@ export function getDesignationWork(
   return harvest !== null ? harvest.workTicks : 0;
 }
 
+function withoutHp(
+  structureHp: Readonly<Record<DesignationKey, number>>,
+  key: DesignationKey,
+): Readonly<Record<DesignationKey, number>> {
+  if (structureHp[key] === undefined) return structureHp;
+  const copy: Record<DesignationKey, number> = { ...structureHp };
+  delete copy[key];
+  return copy;
+}
+
 /** MAP-26 complete a harvest / demolish designation. */
 export function completeHarvest(
   map: MapState,
@@ -432,6 +448,7 @@ export function completeHarvest(
           buildingsById,
           buildingIdByTile,
           designations,
+          structureHp: withoutHp(map.structureHp, key),
           dirtyFlags: mergeDirtyFlags(map.dirtyFlags, getBuildingDirtyFlags(spec)),
         },
         yields,
@@ -461,7 +478,7 @@ export function completeHarvest(
       if (amount > 0) yields[resource] = amount;
     }
 
-    return { map: { ...map, structures, designations, dirtyFlags }, yields };
+    return { map: { ...map, structures, designations, structureHp: withoutHp(map.structureHp, key), dirtyFlags }, yields };
   }
 
   const yields: Partial<Record<ResourceId, number>> = {};

@@ -305,7 +305,7 @@ export function classifyFortEdge(map: MapState, from: TileIndex, to: TileIndex, 
     return (mask & sideBit(fx - tx, fy - ty)) !== 0 ? 'blocked' : 'climb';
   }
   const mask = map.facingByTile[String(from)] ?? 0;
-  return (mask & sideBit(tx - fx, ty - fy)) !== 0 ? 'descend' : 'level';
+  return (mask & sideBit(tx - fx, ty - fy)) !== 0 ? 'blocked' : 'descend';
 }
 
 /** PTH-09 bit of each side (N, E, S, W order of SIDES). */

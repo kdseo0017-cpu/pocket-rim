@@ -60,7 +60,7 @@ import { isDrafted } from './combatGating';
 import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
-import { refundCancelledBlueprints, stepDownFromBrokenRampart } from './fortWorld';
+import { clearEdgeWaitsOnBrokenRampart, refundCancelledBlueprints } from './fortWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
@@ -185,9 +185,9 @@ function attackStructure(
       tiles: destroyed.tiles,
     });
     // PR-S S2 WLD-156: cancelled upgrade blueprints are refunded (WLD-71 / 51); a colonist on a broken rampart tile
-    // steps down to the inner ground.
+    // stays in place — only an edge wait touching that tile is dropped (revamp spec Q8-1, 2026-12-14).
     result = refundCancelledBlueprints(result, hit.cancelledBlueprints, config);
-    result = stepDownFromBrokenRampart(result, destroyed, config);
+    result = clearEdgeWaitsOnBrokenRampart(result, destroyed, config);
   }
   return { world: result, nextShotTick: plan.nextShotTick };
 }

@@ -1,7 +1,8 @@
 /**
  * PR-S S2 ramparts in the world (docs/spec/world.md §4-18 WLD-156; map.md MAP-71 / MAP-79).
  *
- * - WLD-156 the rampart tile under a colonist is destroyed → the colonist steps down to the inner ground (no damage).
+ * - WLD-156 the rampart tile under a colonist is destroyed → the colonist stays in place (no damage, job kept); only an
+ *   edge wait touching the broken tile is dropped (revamp spec Q8-1, 2026-12-14 correction).
  * - WLD-71 / WLD-51 the building-layer (upgrade) blueprints cancelled by a destruction: delivered material dropped on
  *   the tile, the holder's job cancelled.
  *
@@ -9,23 +10,10 @@
  */
 
 import { initialFreshness } from "../items";
-import {
-  blueprintKey,
-  classifyFortEdge,
-  isBuildingKind,
-  isTilePassable,
-  RESOURCE_IDS,
-} from "../map";
-import type { Blueprint, DestroyedStructure, TileIndex } from "../map/types";
-import { CARDINAL_BIT } from "../map/types";
-import {
-  cancelJob,
-  centerOfTile,
-  dropItem,
-  neighboursOf,
-  tileOf,
-} from "./jobPrimitives";
-import type { ColonistId, SimConfig, WorldState } from "./types";
+import { blueprintKey, isBuildingKind, RESOURCE_IDS } from "../map";
+import type { Blueprint, DestroyedStructure } from "../map/types";
+import { cancelJob, dropItem } from "./jobPrimitives";
+import type { SimConfig, WorldState } from "./types";
 
 /**
  * WLD-71 / WLD-51 for blueprints a map change cancelled (MAP-71 destruction, MAP-73 roof collapse): the delivered
@@ -59,59 +47,13 @@ export function refundCancelledBlueprints(
   return result;
 }
 
-/** The CARDINAL_BIT of the side of `from` that `to` (a 4-neighbour) lies on. */
-function sideBit(width: number, from: TileIndex, to: TileIndex): number {
-  if (to === from - width) return CARDINAL_BIT.north;
-  if (to === from + 1) return CARDINAL_BIT.east;
-  if (to === from + width) return CARDINAL_BIT.south;
-  return CARDINAL_BIT.west;
-}
-
 /**
- * WLD-156 the inner ground for a colonist on the broken rampart tile `start`: breadth first in PTH-01 neighbour order.
- * From the start it never expands through the old outward faces (`facing`); elsewhere it expands only over a 'level' /
- * 'climb' edge (MAP-79) into a passable (MAP-30) tile, never into a gate. The first tile taken out that is not the
- * start, passable and no fortification is the target; null when there is none.
+ * WLD-156 (revamp spec Q8-1, 2026-12-14 correction) after a MAP-71 destruction of a rampart tile: colonists standing on
+ * it stay where they are (now debris ground) — no damage, no stun, job, position and path untouched. The only change is
+ * that an edge wait (WLD-154) whose `from` or `to` is the broken tile is dropped (that edge is ground ↔ ground now); the
+ * path follower then carries on (and re-plans through its usual rule if the path no longer fits).
  */
-function findInnerGround(
-  world: WorldState,
-  start: TileIndex,
-  facing: number,
-  config: SimConfig,
-): TileIndex | null {
-  const { map } = world;
-  const roleOf = (tile: TileIndex): string | undefined => {
-    const kind = map.structures.building[tile] ?? null;
-    return kind === null
-      ? undefined
-      : config.build.structures[kind].fortification;
-  };
-  const seen = new Set<TileIndex>([start]);
-  const queue: TileIndex[] = [start];
-  for (let head = 0; head < queue.length; head++) {
-    const tile = queue[head] as TileIndex;
-    if (tile !== start && roleOf(tile) === undefined) return tile;
-    for (const next of neighboursOf(map.width, map.height, tile)) {
-      if (seen.has(next)) continue;
-      if (tile === start && (facing & sideBit(map.width, start, next)) !== 0)
-        continue;
-      if (roleOf(next) === "gate") continue;
-      const edge = classifyFortEdge(map, tile, next, config.build);
-      if (edge !== "level" && edge !== "climb") continue;
-      if (!isTilePassable(map, next, config.map, config.build)) continue;
-      seen.add(next);
-      queue.push(next);
-    }
-  }
-  return null;
-}
-
-/**
- * WLD-156 after a MAP-71 destruction: when the destroyed feature was a rampart, every colonist standing on its tile is
- * moved to the inner ground like a WLD-33 push (job cancelled — reservations released, carried stack dropped — then
- * the tile centre, no path, no edge wait). No target → the colonist stays on the debris. No damage either way.
- */
-export function stepDownFromBrokenRampart(
+export function clearEdgeWaitsOnBrokenRampart(
   world: WorldState,
   destroyed: DestroyedStructure,
   config: SimConfig,
@@ -121,26 +63,17 @@ export function stepDownFromBrokenRampart(
     config.build.structures[destroyed.kind].fortification !== "rampart"
   )
     return world;
-  const start = destroyed.tiles[0];
-  if (start === undefined) return world;
-  const standing: ColonistId[] = world.colonistIds.filter(
-    (id) => world.positionById[id] !== undefined && tileOf(world, id) === start,
-  );
-  if (standing.length === 0) return world;
-  const target = findInnerGround(world, start, 0 /* 1B compile stub: MAP-71 facing removed — WLD-156 rewrite in stage 2 */, config);
-  if (target === null) return world;
-
-  let result = world;
-  for (const id of standing) {
-    result = cancelJob(result, id);
-    result = {
-      ...result,
-      positionById: {
-        ...result.positionById,
-        [id]: centerOfTile(result.map.width, target),
-      },
-      movementById: { ...result.movementById, [id]: { path: [] } },
-    };
+  const tile = destroyed.tiles[0];
+  if (tile === undefined) return world;
+  const touched = world.colonistIds.filter((id) => {
+    const wait = world.movementById[id]?.edgeWait;
+    return wait !== undefined && (wait.from === tile || wait.to === tile);
+  });
+  if (touched.length === 0) return world;
+  const movementById = { ...world.movementById };
+  for (const id of touched) {
+    const movement = world.movementById[id];
+    if (movement !== undefined) movementById[id] = { path: movement.path };
   }
-  return result;
+  return { ...world, movementById };
 }

@@ -16,6 +16,7 @@ import { CARDINAL_BIT } from '../map/types';
 import { EXIT_BLOCK } from '../pathfinding';
 import { computePowerGrid } from '../power';
 import { buildNav } from './index';
+import { clearEdgeWaitsOnBrokenRampart } from './fortWorld';
 import { getStructureFeature } from './structureFeature';
 import type { ColonistId, WorldEnemy, WorldState } from './types';
 import { at, cfg, eventsOf, idxOf, must, run, step, W0, withResearch, withoutRaids, withoutWork } from './testHelpers';
@@ -255,51 +256,80 @@ describe('WLD-156 the rampart tile under a colonist is destroyed → the colonis
     }
   }
   const C2 = must(IDS[1]);
+  const downed = (): HealthState => ({
+    ...createHealthState(cfg.health),
+    bloodLoss: cfg.health.blood.maxBloodLoss * cfg.health.blood.incapacitationRatio + 1,
+  });
 
-  it('no damage, no teleport, the job kept; a wait from or to the broken tile is cleared and the move goes on at once; the upgrade blueprint is refunded', () => {
-    // C1 on the ring (4, 0) waits to descend west to (3, 0); C2 on (3, 1) waits to climb east onto (4, 1).
-    let w = placed(withFort(B, RING), [at(4, 0), at(3, 1), at(-2, -2), at(-2, 2)]);
-    w = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
-    expect(w.movementById[C1]?.edgeWait).toMatchObject({ from: idxOf(at(4, 0)), to: idxOf(at(3, 0)), kind: 'descend' });
-    w = step(w, [{ type: 'moveColonist', colonistId: C2, ...at(4, 1) }]).world;
-    expect(w.movementById[C2]?.edgeWait).toMatchObject({ from: idxOf(at(3, 1)), to: idxOf(at(4, 1)), kind: 'climb' });
-    const before = w;
-    const k0 = String(idxOf(at(4, 0)));
-    const k1 = String(idxOf(at(4, 1)));
+  it('the colonist on the broken tile stays on it (no step-down / teleport) and is not hurt; the upgrade blueprint is refunded', () => {
+    // C1 down on the ring tile (4, 0) so the raider breaks the tile instead of shooting C1 (CMB target choice).
+    let w = placed(withFort(B, RING), [at(4, 0), at(-2, -2), at(-2, 2), at(-1, -2)]);
+    w = { ...w, healthById: { ...w.healthById, [C1]: downed() } };
+    const key = String(idxOf(at(4, 0)));
     const upgradeKey = blueprintKey('building', idxOf(at(4, 0)));
     w = {
       ...w,
       map: {
         ...w.map,
-        structureHp: { [k0]: 1, [k1]: 1 },
+        structureHp: { [key]: 1 },
         blueprints: {
           ...w.map.blueprints,
           [upgradeKey]: { kind: 'rampartStone', tile: idxOf(at(4, 0)), rotation: 0, delivered: { stone: 3 }, workDone: 0 },
         },
       },
     };
-    w = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(at(5, 0))), enemy('e2', 'vagrantRaider', idxOf(at(5, 1)))]);
+    w = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(at(5, 0)))]);
     const r = step(w);
     expect(r.world.map.structures.building[idxOf(at(4, 0))]).toBeNull();
-    expect(r.world.map.structures.building[idxOf(at(4, 1))]).toBeNull();
-    expect(eventsOf(r.events, 'structureDestroyed').length).toBe(2);
-    // C1: still on the broken tile (no step-down to the inner ground), not hurt, the move job kept, the wait gone and
-    // the move already going on this tick (ground ↔ ground now)
-    expect(tileOf(r.world, C1)).toBe(idxOf(at(4, 0)));
-    expect(must(r.world.positionById[C1]).x).toBeLessThan(must(before.positionById[C1]).x);
-    expect(must(r.world.positionById[C1]).y).toBe(must(before.positionById[C1]).y);
-    expect(r.world.healthById[C1]).toEqual(before.healthById[C1]);
-    expect(r.world.jobById[C1]).toEqual(before.jobById[C1]);
-    expect(r.world.movementById[C1]?.edgeWait).toBeUndefined();
-    // C2: the climb wait onto the broken tile is cleared too and it walks on
-    expect(r.world.movementById[C2]?.edgeWait).toBeUndefined();
-    expect(must(r.world.positionById[C2]).x).toBeGreaterThan(must(before.positionById[C2]).x);
-    expect(r.world.jobById[C2]).toEqual(before.jobById[C2]);
+    expect(eventsOf(r.events, 'structureDestroyed').length).toBeGreaterThan(0);
+    // not moved to the inner ground (3, 0) — exactly where it was, on the debris; no new injury
+    expect(r.world.positionById[C1]).toEqual(w.positionById[C1]);
+    expect(must(r.world.healthById[C1]).partHp).toEqual(must(w.healthById[C1]).partHp);
     // the upgrade blueprint was cancelled and its delivered stone dropped on the tile (WLD-71)
     expect(r.world.map.blueprints[upgradeKey]).toBeUndefined();
     const dropped = Object.values(r.world.items).filter((it) => it.tile === idxOf(at(4, 0)) && it.itemKind === 'stone');
-    expect(dropped.reduce((s, it) => s + it.amount, 0)).toBe(3);
-    expect(r.world.map.facingByTile[k0]).toBeUndefined();
+    expect(dropped.reduce((sum, it) => sum + it.amount, 0)).toBe(3);
+    expect(r.world.map.facingByTile[key]).toBeUndefined();
+  });
+
+  it('a climb wait onto the broken tile is dropped; the colonist keeps its job and walks on at once (ground ↔ ground now)', () => {
+    // C2 on the inner ground (3, 0) waits to climb east onto the ring tile (4, 0); the raider outside on (5, 0) breaks
+    // (4, 0) (the rampart blocks its sight to C2 — CMB-05 rampart blocksSight).
+    let w = placed(withFort(B, RING), [at(-2, -2), at(3, 0), at(-2, 2), at(-1, -2)]);
+    w = step(w, [{ type: 'moveColonist', colonistId: C2, ...at(4, 0) }]).world;
+    expect(w.movementById[C2]?.edgeWait).toMatchObject({ from: idxOf(at(3, 0)), to: idxOf(at(4, 0)), kind: 'climb' });
+    const before = w;
+    w = { ...w, map: { ...w.map, structureHp: { [String(idxOf(at(4, 0)))]: 1 } } };
+    w = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(at(5, 0)))]);
+    const r = step(w);
+    expect(r.world.map.structures.building[idxOf(at(4, 0))]).toBeNull();
+    expect(r.world.movementById[C2]?.edgeWait).toBeUndefined();
+    expect(must(r.world.positionById[C2]).x).toBeGreaterThan(must(before.positionById[C2]).x);
+    expect(r.world.jobById[C2]?.kind).toBe(before.jobById[C2]?.kind);
+    expect(must(r.world.healthById[C2]).partHp).toEqual(must(before.healthById[C2]).partHp);
+  });
+
+  it('clearEdgeWaitsOnBrokenRampart: drops waits whose from or to is the broken tile, keeps paths and other waits; non-ramparts change nothing', () => {
+    const w = placed(withFort(B, RING), [at(4, 0), at(3, 1), at(-2, 2), at(-1, -2)]);
+    const C3 = must(IDS[2]);
+    const t0 = idxOf(at(4, 0));
+    const withWaits: WorldState = {
+      ...w,
+      movementById: {
+        ...w.movementById,
+        [C1]: { path: [idxOf(at(3, 0)), idxOf(at(2, 0))], edgeWait: { from: t0, to: idxOf(at(3, 0)), kind: 'descend', readyAtTick: w.tick + DESCEND } },
+        [C2]: { path: [t0], edgeWait: { from: idxOf(at(3, 0)), to: t0, kind: 'climb', readyAtTick: w.tick + CLIMB } },
+        [C3]: { path: [idxOf(at(-3, 2))], edgeWait: { from: idxOf(at(-4, 2)), to: idxOf(at(-3, 2)), kind: 'descend', readyAtTick: w.tick + DESCEND } },
+      },
+    };
+    const out = clearEdgeWaitsOnBrokenRampart(withWaits, { key: String(t0), kind: 'rampartWood', tiles: [t0] }, cfg);
+    expect(out.movementById[C1]).toEqual({ path: [idxOf(at(3, 0)), idxOf(at(2, 0))] });
+    expect(out.movementById[C2]).toEqual({ path: [t0] });
+    expect(out.movementById[C3]).toBe(withWaits.movementById[C3]);
+    expect(out.positionById).toBe(withWaits.positionById);
+    expect(out.jobById).toBe(withWaits.jobById);
+    expect(clearEdgeWaitsOnBrokenRampart(withWaits, { key: String(t0), kind: 'gateWood', tiles: [t0] }, cfg)).toBe(withWaits);
+    expect(clearEdgeWaitsOnBrokenRampart(withWaits, { key: String(t0), kind: 'wall', tiles: [t0] }, cfg)).toBe(withWaits);
   });
 });
 

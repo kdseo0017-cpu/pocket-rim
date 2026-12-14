@@ -60,6 +60,7 @@ import { isDrafted } from './combatGating';
 import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import { refundCancelledBlueprints, stepDownFromBrokenRampart } from './fortWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
@@ -183,6 +184,10 @@ function attackStructure(
       buildingId: isBuilding ? buildingId : null,
       tiles: destroyed.tiles,
     });
+    // PR-S S2 WLD-156: cancelled upgrade blueprints are refunded (WLD-71 / 51); a colonist on a broken rampart tile
+    // steps down to the inner ground.
+    result = refundCancelledBlueprints(result, hit.cancelledBlueprints, config);
+    result = stepDownFromBrokenRampart(result, destroyed, config);
   }
   return { world: result, nextShotTick: plan.nextShotTick };
 }
@@ -475,6 +480,10 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     if (health === undefined || combat === undefined) continue;
     const status = colonistStatus(health, config);
     if (!status.alive || status.incapacitated) continue;
+    // PR-S S2 WLD-155: preparing to descend through an outward face — no fire this tick (the cycle is not advanced);
+    // the colonist still stands on the rampart, so its cover / accuracy bonus stays (CMB-12).
+    const wait = result.movementById[id]?.edgeWait;
+    if (wait !== undefined && wait.kind === 'descend' && tick < wait.readyAtTick) continue;
     const kind = result.combat.ammoKind;
     const perShot = config.combat.weapons[combat.weapon].ammoPerShot;
     const stocked = config.combat.ammo[kind].stocked;

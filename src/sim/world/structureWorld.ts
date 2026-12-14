@@ -9,10 +9,10 @@
  */
 
 import { getCapacities } from '../health';
-import { initialFreshness } from '../items';
-import { blueprintKey, collapseUnsupportedRoofs, isBuildingKind, repairStructureAt, RESOURCE_IDS } from '../map';
+import { collapseUnsupportedRoofs, repairStructureAt } from '../map';
 import type { BuildingId, DesignationKey, TileIndex } from '../map/types';
-import { cancelJob, dropItem, releaseReservation, setJob, withMap } from './jobPrimitives';
+import { refundCancelledBlueprints } from './fortWorld';
+import { cancelJob, releaseReservation, setJob, withMap } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
 import { trainSkill } from './skillsWorld';
 import { getWorkSpeedWithModifiers } from './speeds';
@@ -80,18 +80,7 @@ export function collapseRoofsInRecompute(
   const collapse = collapseUnsupportedRoofs(world.map, config.map, config.build);
   if (collapse.map === world.map) return world;
 
-  let result = withMap(world, collapse.map);
-  for (const blueprint of collapse.cancelledRoofBlueprints) {
-    for (const resource of RESOURCE_IDS) {
-      const amount = blueprint.delivered[resource] ?? 0;
-      if (amount > 0) {
-        result = dropItem(result, resource, amount, blueprint.tile, initialFreshness(resource, config.item));
-      }
-    }
-    const layer = isBuildingKind(blueprint.kind) ? 'building' : config.build.structures[blueprint.kind].layer;
-    const holder = result.reservations['blueprint:' + blueprintKey(layer, blueprint.tile)];
-    if (holder !== undefined) result = cancelJob(result, holder);
-  }
+  let result = refundCancelledBlueprints(withMap(world, collapse.map), collapse.cancelledRoofBlueprints, config);
   if (collapse.collapsedTiles.length > 0) {
     events.push({ tick, kind: 'roofCollapsed', causeKey: 'labor', payload: { tiles: collapse.collapsedTiles } });
   }

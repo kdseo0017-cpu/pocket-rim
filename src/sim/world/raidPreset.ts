@@ -1,15 +1,16 @@
 /**
  * PR-W3-3A WLD-140 "습격 직전 완성 기지" playtest preset (docs/spec/world.md WLD-140).
  *
- * `createRaidPresetWorld` ASSEMBLES a legal Save v11 WorldState: the seed's normal start world (WLD-20) with a
- * completed indoor base, a powered alarm radar, the director's research, a combat locker + outfits, a defence line at
- * the canyon mouth and a composed raid that arrives `arrivalRealSeconds` (1x) later. It never adds or changes a rule:
+ * `createRaidPresetWorld` ASSEMBLES a legal Save v13 WorldState: the seed's normal start world (WLD-20) with a
+ * completed indoor base, a powered alarm radar, the director's research, a combat locker + outfits, a closed 2-tile
+ * wooden rampart ring with an east 2x2 wooden gate around the base (PR-S S2), a second cover line inside the gate and
+ * a composed raid that arrives `arrivalRealSeconds` (1x) later. It never adds or changes a rule:
  * the structures / buildings go through the map's own placement + completion functions (MAP-21 / MAP-27 / MAP-53),
  * caches are rebuilt the way createWorld builds them, and every later tick is the normal stepWorld.
  *
  * Pure and deterministic (ARCH-03 / ARCH-05): same config + preset -> the same world.
  */
-import type { ItemKindId } from '../items/types';
+import type { ItemKindId } from "../items/types";
 import {
   blueprintKey,
   completeBlueprint,
@@ -18,14 +19,28 @@ import {
   placeBuildingBlueprint,
   toIndex,
   toTilePos,
-} from '../map';
-import type { DirtyFlags, MapState, StructureKind, TileIndex, TilePos } from '../map/types';
-import { assignFormationSlot } from '../orders';
-import { computePowerGrid, writePowerSlots } from '../power';
-import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
-import { buildNav, createWorld } from './create';
-import { centerOfTile } from './jobPrimitives';
-import type { PresetOffset, RaidPresetConfig, RaidPresetError, SimConfig, WorldState } from './types';
+} from "../map";
+import type {
+  DirtyFlags,
+  MapState,
+  OutwardChoice,
+  StructureKind,
+  TileIndex,
+  TilePos,
+} from "../map/types";
+import { assignFormationSlot } from "../orders";
+import { computePowerGrid, writePowerSlots } from "../power";
+import { inheritRoomTemperatures, outdoorTemperature } from "../temp";
+import { buildNav, createWorld } from "./create";
+import { centerOfTile } from "./jobPrimitives";
+import type {
+  PresetOffset,
+  PresetRect,
+  RaidPresetConfig,
+  RaidPresetError,
+  SimConfig,
+  WorldState,
+} from "./types";
 
 const CLEAN_FLAGS: DirtyFlags = { nav: false, room: false, power: false };
 
@@ -38,7 +53,11 @@ function offsetTile(anchor: TilePos, offset: PresetOffset): TilePos {
 }
 
 /** WLD-140 ① the tiles the preset builds on lose their natural object (a clearable one: `harvest !== null`). */
-function clearObjects(map: MapState, tiles: readonly TileIndex[], config: SimConfig): MapState {
+function clearObjects(
+  map: MapState,
+  tiles: readonly TileIndex[],
+  config: SimConfig,
+): MapState {
   const objects = [...map.objects];
   const ruinParts = { ...map.ruinParts };
   const ruinClusterByTile = { ...map.ruinClusterByTile };
@@ -46,7 +65,7 @@ function clearObjects(map: MapState, tiles: readonly TileIndex[], config: SimCon
   for (const tile of tiles) {
     const object = objects[tile] ?? null;
     if (object === null) continue;
-    if (config.map.objects[object].harvest === null) fail('blockedTile');
+    if (config.map.objects[object].harvest === null) fail("blockedTile");
     objects[tile] = null;
     delete ruinParts[String(tile)];
     delete ruinClusterByTile[String(tile)];
@@ -55,30 +74,83 @@ function clearObjects(map: MapState, tiles: readonly TileIndex[], config: SimCon
   return changed ? { ...map, objects, ruinParts, ruinClusterByTile } : map;
 }
 
-function buildStructures(map: MapState, kind: StructureKind, tiles: readonly TilePos[], config: SimConfig): MapState {
+function buildStructures(
+  map: MapState,
+  kind: StructureKind,
+  tiles: readonly TilePos[],
+  config: SimConfig,
+  outward: OutwardChoice = "auto",
+): MapState {
   if (tiles.length === 0) return map;
-  const placed = placeBlueprints(map, kind, tiles, config.map, config.build);
-  if (placed.rejected.length > 0) fail('blockedTile');
+  const placed = placeBlueprints(
+    map,
+    kind,
+    tiles,
+    config.map,
+    config.build,
+    outward,
+  );
+  if (placed.rejected.length > 0) fail("blockedTile");
   let result = placed.map;
   const layer = config.build.structures[kind].layer;
-  for (const tile of tiles) result = completeBlueprint(result, blueprintKey(layer, toIndex(map.width, tile.x, tile.y)), config.build);
+  for (const tile of tiles)
+    result = completeBlueprint(
+      result,
+      blueprintKey(layer, toIndex(map.width, tile.x, tile.y)),
+      config.build,
+    );
   return result;
+}
+
+/** PR-S S2: the hatch-relative tiles of a rectangle (row-major). */
+function rectTiles(anchor: TilePos, rect: PresetRect): TilePos[] {
+  const tiles: TilePos[] = [];
+  for (let dy = rect.y0; dy <= rect.y1; dy++) {
+    for (let dx = rect.x0; dx <= rect.x1; dx++)
+      tiles.push({ x: anchor.x + dx, y: anchor.y + dy });
+  }
+  return tiles;
+}
+
+/** PR-S S2: the `thickness`-tile band just outside the hatch-relative rectangle `inner` (row-major). */
+function bandTiles(
+  anchor: TilePos,
+  inner: PresetRect,
+  thickness: number,
+): TilePos[] {
+  const outer = {
+    x0: inner.x0 - thickness,
+    y0: inner.y0 - thickness,
+    x1: inner.x1 + thickness,
+    y1: inner.y1 + thickness,
+  };
+  return rectTiles(anchor, outer).filter((p) => {
+    const dx = p.x - anchor.x;
+    const dy = p.y - anchor.y;
+    return dx < inner.x0 || dx > inner.x1 || dy < inner.y0 || dy > inner.y1;
+  });
 }
 
 function footprintOf(anchor: TilePos, w: number, h: number): TilePos[] {
   const tiles: TilePos[] = [];
-  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) tiles.push({ x: anchor.x + dx, y: anchor.y + dy });
+  for (let dy = 0; dy < h; dy++)
+    for (let dx = 0; dx < w; dx++)
+      tiles.push({ x: anchor.x + dx, y: anchor.y + dy });
   return tiles;
 }
 
 /** WLD-140. Throws `Error(RaidPresetError)` when the seed's map cannot hold the layout. */
-export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfig): WorldState {
-  const start = createWorld(preset.seed, { ...config, world: { ...config.world, colonistCount: preset.colonistCount } });
-  const canyon = start.map.canyon;
-  if (canyon === null) fail('noCanyon');
+export function createRaidPresetWorld(
+  config: SimConfig,
+  preset: RaidPresetConfig,
+): WorldState {
+  const start = createWorld(preset.seed, {
+    ...config,
+    world: { ...config.world, colonistCount: preset.colonistCount },
+  });
+  if (start.map.canyon === null) fail("noCanyon");
   const width = start.map.width;
   const hatch = toTilePos(width, start.map.hatchIndex);
-  const mouth = toTilePos(width, canyon.mouthTile);
   const indexOf = (p: TilePos): TileIndex => toIndex(width, p.x, p.y);
 
   // ① tiles: interior (floor + roof, the hatch tile keeps its hatch), wall ring + doors, buildings, defence line.
@@ -88,39 +160,81 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   for (let dy = interior.y0 - 1; dy <= interior.y1 + 1; dy++) {
     for (let dx = interior.x0 - 1; dx <= interior.x1 + 1; dx++) {
       const tile = offsetTile(hatch, { dx, dy });
-      const border = dx < interior.x0 || dx > interior.x1 || dy < interior.y0 || dy > interior.y1;
+      const border =
+        dx < interior.x0 ||
+        dx > interior.x1 ||
+        dy < interior.y0 ||
+        dy > interior.y1;
       if (border) ring.push(tile);
       else if (indexOf(tile) !== start.map.hatchIndex) inside.push(tile);
     }
   }
-  const doorKeys = new Set(preset.base.doors.map((d) => indexOf(offsetTile(hatch, d))));
+  const doorKeys = new Set(
+    preset.base.doors.map((d) => indexOf(offsetTile(hatch, d))),
+  );
   const walls = ring.filter((t) => !doorKeys.has(indexOf(t)));
   const doors = ring.filter((t) => doorKeys.has(indexOf(t)));
   const buildingTiles = preset.base.buildings.flatMap((b) => {
     const size = config.build.buildings[b.kind].size;
     const swap = b.rotation % 2 === 1;
-    return footprintOf(offsetTile(hatch, b), swap ? size.h : size.w, swap ? size.w : size.h);
+    return footprintOf(
+      offsetTile(hatch, b),
+      swap ? size.h : size.w,
+      swap ? size.w : size.h,
+    );
   });
-  const fromMouth = (offsets: readonly PresetOffset[]): TilePos[] => offsets.map((o) => offsetTile(mouth, o));
-  const sandbags = fromMouth(preset.defense.sandbags);
-  const barricades = fromMouth(preset.defense.barricades);
-  // 1B compile stub (PR-S S2): the rampart ring + gate (WLD-140 revised) are built in phase 2.
+  // PR-S S2 (WLD-140 revised): the defence is anchored on the hatch — rampart ring band, east gate(s), second cover
+  // line inside the gate.
+  const fromHatch = (offsets: readonly PresetOffset[]): TilePos[] =>
+    offsets.map((o) => offsetTile(hatch, o));
+  const { ringInner, ringThickness } = preset.defense;
+  const gateTiles = preset.defense.gates.flatMap((g) => rectTiles(hatch, g));
+  const gateKeys = new Set(gateTiles.map(indexOf));
+  const rampartTiles = bandTiles(hatch, ringInner, ringThickness).filter(
+    (t) => !gateKeys.has(indexOf(t)),
+  );
+  const courtyard = rectTiles(hatch, ringInner).filter(
+    (t) => indexOf(t) !== start.map.hatchIndex,
+  );
+  const sandbags = fromHatch(preset.defense.sandbags);
+  const barricades = fromHatch(preset.defense.barricades);
 
   // The hatch (harvest null) is never cleared: a ring / building / defence tile on it fails with 'blockedTile'.
-  const built = [...inside, ...ring, ...buildingTiles, ...sandbags, ...barricades].map(indexOf);
-  let map = clearObjects(start.map, built, config);
+  // PR-S S2: the ring's inner ground (minus the hatch tile) is cleared too.
+  const built = [
+    ...inside,
+    ...ring,
+    ...buildingTiles,
+    ...courtyard,
+    ...rampartTiles,
+    ...gateTiles,
+    ...sandbags,
+    ...barricades,
+  ];
+  let map = clearObjects(start.map, [...new Set(built.map(indexOf))], config);
 
   // ② structures (MAP-21 + MAP-27) then buildings (MAP-53 + MAP-27). PR-R MAP-73: the wall ring and doors are
   // completed before the roof — a roof is only placed within roofSupport.rangeTiles of a completed support.
-  map = buildStructures(map, 'floor', inside, config);
-  map = buildStructures(map, 'wall', walls, config);
-  map = buildStructures(map, 'door', doors, config);
-  map = buildStructures(map, 'roof', inside, config);
-  map = buildStructures(map, 'sandbag', sandbags, config);
-  map = buildStructures(map, 'barricade', barricades, config);
+  map = buildStructures(map, "floor", inside, config);
+  map = buildStructures(map, "wall", walls, config);
+  map = buildStructures(map, "door", doors, config);
+  map = buildStructures(map, "roof", inside, config);
+  // PR-S S2 MAP-77: the gate first (auto, open-line mode → the side with the most outward faces = east), then the ring
+  // (auto, enclosure mode with the completed gate in the barrier → the outer row faces out).
+  map = buildStructures(map, "gateWood", gateTiles, config);
+  map = buildStructures(map, "rampartWood", rampartTiles, config);
+  map = buildStructures(map, "sandbag", sandbags, config);
+  map = buildStructures(map, "barricade", barricades, config);
   for (const spec of preset.base.buildings) {
-    const placed = placeBuildingBlueprint(map, spec.kind, offsetTile(hatch, spec), spec.rotation, config.map, config.build);
-    if (placed.placed === null) fail('buildingRejected');
+    const placed = placeBuildingBlueprint(
+      map,
+      spec.kind,
+      offsetTile(hatch, spec),
+      spec.rotation,
+      config.map,
+      config.build,
+    );
+    if (placed.placed === null) fail("buildingRejected");
     map = completeBlueprint(placed.map, placed.placed, config.build);
   }
 
@@ -128,8 +242,10 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   const buildingsById = { ...map.buildingsById };
   for (const building of Object.values(map.buildingsById)) {
     const delta = config.build.buildings[building.kind].powerDelta;
-    if (building.kind === 'battery') {
-      buildingsById[building.id] = writePowerSlots(building, { stored: preset.batteryStored });
+    if (building.kind === "battery") {
+      buildingsById[building.id] = writePowerSlots(building, {
+        stored: preset.batteryStored,
+      });
     } else if (delta < 0) {
       buildingsById[building.id] = writePowerSlots(building, { powered: true });
     }
@@ -137,13 +253,30 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   map = { ...map, buildingsById, lastPlacement: [] };
 
   // ④ derived caches, the way createWorld builds them (MAP-42, PTH, PWR-02, TMP rooms).
-  map = { ...map, ...computeRooms(map, config.map, config.build), dirtyFlags: CLEAN_FLAGS };
+  map = {
+    ...map,
+    ...computeRooms(map, config.map, config.build),
+    dirtyFlags: CLEAN_FLAGS,
+  };
   const { hoursPerGameDay, ticksPerGameHour, startHour } = config.world;
-  const tick = ((preset.day - 1) * hoursPerGameDay + (preset.hour - startHour)) * ticksPerGameHour;
-  const outdoor = outdoorTemperature(tick, start.climate.weather, config.world, config.temp, config.weather);
+  const tick =
+    ((preset.day - 1) * hoursPerGameDay + (preset.hour - startHour)) *
+    ticksPerGameHour;
+  const outdoor = outdoorTemperature(
+    tick,
+    start.climate.weather,
+    config.world,
+    config.temp,
+    config.weather,
+  );
   const climate = {
     ...start.climate,
-    roomTemps: inheritRoomTemperatures(start.map, start.climate.roomTemps, map, outdoor),
+    roomTemps: inheritRoomTemperatures(
+      start.map,
+      start.climate.roomTemps,
+      map,
+      outdoor,
+    ),
   };
 
   // ⑤ colonists: start tiles, combat outfit (WLD-134 — swapped at the locker on muster), formation slots (ORD-30).
@@ -152,26 +285,45 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   let battleFormation = start.battleFormation;
   start.colonistIds.forEach((id, i) => {
     const tileOffset = preset.base.colonistTiles[i];
-    if (tileOffset !== undefined) positionById[id] = centerOfTile(width, indexOf(offsetTile(hatch, tileOffset)));
+    if (tileOffset !== undefined)
+      positionById[id] = centerOfTile(
+        width,
+        indexOf(offsetTile(hatch, tileOffset)),
+      );
     const combatState = colonistById[id];
-    if (combatState !== undefined) colonistById[id] = { ...combatState, combatOutfit: preset.outfit };
+    if (combatState !== undefined)
+      colonistById[id] = { ...combatState, combatOutfit: preset.outfit };
     const slot = preset.defense.formationSlots[i];
-    if (slot !== undefined) battleFormation = assignFormationSlot(battleFormation, id, offsetTile(mouth, slot));
+    if (slot !== undefined)
+      battleFormation = assignFormationSlot(
+        battleFormation,
+        id,
+        offsetTile(hatch, slot),
+      );
   });
 
   // ⑥ storage (materials always present, perishable kinds get a fresh count — WLD-94).
   const storage: Record<string, number> = { ...start.storage };
-  const storageFreshness: Partial<Record<ItemKindId, number>> = { ...start.storageFreshness };
-  for (const [kind, amount] of Object.entries(preset.storage) as [ItemKindId, number][]) {
+  const storageFreshness: Partial<Record<ItemKindId, number>> = {
+    ...start.storageFreshness,
+  };
+  for (const [kind, amount] of Object.entries(preset.storage) as [
+    ItemKindId,
+    number,
+  ][]) {
     storage[kind] = amount;
-    if (amount > 0 && config.item.items[kind].spoilageGroup !== 'none') storageFreshness[kind] = 1;
+    if (amount > 0 && config.item.items[kind].spoilageGroup !== "none")
+      storageFreshness[kind] = 1;
   }
 
   // ⑦ the composed raid (STY-01 / STY-20): radar warning now, detector warning `detectorLead` before arrival.
   const ticksPerRealSecond = config.world.ticksPerRealSecond1x;
   const arrivalTick = tick + preset.arrivalRealSeconds * ticksPerRealSecond;
   const budget = preset.enemyKinds.reduce(
-    (sum, kind) => sum + config.combat.enemies[kind].baseEhp * config.storyteller.composition.unitCostPerEhp,
+    (sum, kind) =>
+      sum +
+      config.combat.enemies[kind].baseEhp *
+        config.storyteller.composition.unitCostPerEhp,
     0,
   );
   const storyteller = {
@@ -180,7 +332,8 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
     plannedRaid: {
       raidId: start.storyteller.raidsLaunched + 2,
       arrivalTick,
-      detectorWarningTick: arrivalTick - preset.detectorLeadRealSeconds * ticksPerRealSecond,
+      detectorWarningTick:
+        arrivalTick - preset.detectorLeadRealSeconds * ticksPerRealSecond,
       radarWarningTick: tick,
       enemyKinds: [...preset.enemyKinds],
       budget,
@@ -197,11 +350,19 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
     powerGrid: computePowerGrid(map, config.build, config.power),
     climate,
     positionById,
-    storage: storage as WorldState['storage'],
+    storage: storage as WorldState["storage"],
     storageFreshness,
-    research: { completed: [...preset.research], progressById: {}, activeId: null },
+    research: {
+      completed: [...preset.research],
+      progressById: {},
+      activeId: null,
+    },
     battleFormation,
     storyteller,
-    combat: { ...start.combat, colonistById, ammoStock: { ...preset.ammoStock } },
+    combat: {
+      ...start.combat,
+      colonistById,
+      ammoStock: { ...preset.ammoStock },
+    },
   };
 }

@@ -1,5 +1,6 @@
 import { getCapacities } from '../health';
 import {
+  classifyFortEdge,
   getAccessTiles,
   getBlueprintFootprint,
   getBuildingFootprint,
@@ -17,7 +18,6 @@ import {
   centerOfTile,
   colonistStatus,
   manhattan,
-  setMovementPath,
   tileIndexAt,
   tileOf,
 } from './jobPrimitives';
@@ -27,7 +27,7 @@ import { startEatingAt } from './actionLifeCook';
 import { rescueGoals, tendGoals } from './medicine';
 import { applyPercentModifier, getMoveSpeed } from './speeds';
 import { getStructureFeature } from './structureFeature';
-import type { ColonistId, GroundItem, ItemId, Job, SimConfig, WorldState } from './types';
+import type { ColonistId, EdgeWait, GroundItem, ItemId, Job, MovementState, SimConfig, WorldState } from './types';
 
 // ---------------------------------------------------------------------------
 // Stage 4 (WLD-45)
@@ -169,6 +169,23 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
   }
 }
 
+/**
+ * The path follower's own write of the movement state: the remaining path plus the WLD-154 edge wait (kept across the
+ * follower's own rewrites; setMovementPath — any new order — drops it). The key is omitted when there is no wait
+ * (flat JSON, WLD-80).
+ */
+function writeMovement(
+  world: WorldState,
+  colonistId: ColonistId,
+  path: readonly TileIndex[],
+  edgeWait: EdgeWait | undefined,
+): WorldState {
+  const current = world.movementById[colonistId];
+  if (current !== undefined && current.path === path && current.edgeWait === edgeWait) return world;
+  const movement: MovementState = edgeWait === undefined ? { path } : { path, edgeWait };
+  return { ...world, movementById: { ...world.movementById, [colonistId]: movement } };
+}
+
 /** WLD-30~33 movement for one tick. */
 export function moveAlong(world: WorldState, colonistId: ColonistId, config: SimConfig, tick: number): WorldState {
   const initialPath = world.movementById[colonistId]?.path ?? [];
@@ -194,6 +211,8 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
 
   let position = initialPosition;
   let path: readonly TileIndex[] = initialPath;
+  // PR-S S2 WLD-154: the rampart edge wait carried over from the previous ticks (kept only while following this path).
+  let edgeWait: EdgeWait | undefined = world.movementById[colonistId]?.edgeWait;
   let repathed = false;
   let cancelled = false;
   let eatInPlace: Extract<Job, { kind: 'eat' }> | null = null;
@@ -214,6 +233,8 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
       }
       const start = tileIndexAt(world.map.width, position);
       path = findPathToAny(world.nav, start, goals);
+      edgeWait = undefined; // WLD-154: a re-planned route is a new route — the wait starts over
+
       if (path.length === 0) {
         // W2-4: a blocked route to the table eats on the spot instead of cancelling (the load is never dropped).
         if (job.kind === 'eat' && job.stage === 'toTable') eatInPlace = job;
@@ -221,6 +242,26 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
         break;
       }
       continue;
+    }
+
+    // PR-S S2 WLD-154: in front of a climb / descend edge (MAP-79) the colonist waits a fixed number of ticks. The
+    // first tick at the edge creates the wait and drops the rest of the budget; it crosses once tick >= readyAtTick.
+    const from = tileIndexAt(world.map.width, position);
+    if (from !== next) {
+      const edge = classifyFortEdge(world.map, from, next, config.build);
+      if (edge === 'climb' || edge === 'descend') {
+        const waiting = edgeWait !== undefined && edgeWait.from === from && edgeWait.to === next;
+        if (!waiting) {
+          const { climbTicks, descendTicks } = config.movement.fortification;
+          const waitTicks = edge === 'climb' ? climbTicks : descendTicks;
+          if (waitTicks > 0) {
+            edgeWait = { from, to: next, kind: edge, readyAtTick: tick + waitTicks };
+            break;
+          }
+        } else if (edgeWait !== undefined && tick < edgeWait.readyAtTick) {
+          break;
+        }
+      }
     }
 
     const tilePos = toTilePos(world.map.width, next);
@@ -239,11 +280,14 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
     }
   }
 
+  // WLD-154: leaving `from` (the edge crossed) ends the wait.
+  if (edgeWait !== undefined && tileIndexAt(world.map.width, position) !== edgeWait.from) edgeWait = undefined;
+
   let result = world;
   if (position !== initialPosition) {
     result = { ...result, positionById: { ...result.positionById, [colonistId]: position } };
   }
-  result = setMovementPath(result, colonistId, path);
+  result = writeMovement(result, colonistId, path, edgeWait);
   if (cancelled) result = cancelJob(result, colonistId);
   if (eatInPlace !== null) result = startEatingAt(result, colonistId, { ...eatInPlace, table: null }, tick);
   return result;

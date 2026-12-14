@@ -102,6 +102,26 @@ export function damageStructureAt(
   delete structureHp[feature.key];
   delete designations[feature.key];
 
+  // MAP-71 S2: facing entry of a destroyed fortification + upgrade (building-layer) blueprints on the destroyed tiles.
+  const spec = feature.isBuilding ? undefined : buildConfig.structures[feature.kind as StructureKind];
+  const facing = spec?.fortification !== undefined ? (map.facingByTile[feature.key] ?? null) : null;
+  let facingByTile = map.facingByTile;
+  if (map.facingByTile[feature.key] !== undefined) {
+    const copy: Record<DesignationKey, number> = { ...map.facingByTile };
+    delete copy[feature.key];
+    facingByTile = copy;
+  }
+  const cancelledBlueprints: Blueprint[] = [];
+  const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
+  for (const t of tiles) {
+    const bpKey = blueprintKey('building', t);
+    const bp = blueprints[bpKey];
+    if (bp !== undefined) {
+      cancelledBlueprints.push(bp);
+      delete blueprints[bpKey];
+    }
+  }
+
   let next: MapState;
   if (feature.isBuilding) {
     const buildingsById = { ...map.buildingsById };
@@ -121,12 +141,13 @@ export function damageStructureAt(
       objects,
       structureHp,
       designations,
+      facingByTile,
+      blueprints: cancelledBlueprints.length > 0 ? blueprints : map.blueprints,
       dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
     },
     applied: hp,
-    // 1B compile stub (PR-S S2 MAP-71 facing / cancelled upgrade blueprints are phase 2).
-    destroyed: { key: feature.key, kind: feature.kind, tiles, facing: null },
-    cancelledBlueprints: [],
+    destroyed: { key: feature.key, kind: feature.kind, tiles, facing },
+    cancelledBlueprints,
   };
 }
 

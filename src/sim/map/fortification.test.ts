@@ -369,7 +369,7 @@ describe('MAP-21 / MAP-27 / MAP-76 fortification blueprints carry facing; comple
     rows[3] = `....R${rows[3]!.slice(5)}`; // rock hill on the ring corner (4, 3)
     const map = makeMap(rows);
     const r = placeBlueprints(map, 'rampartWood', RING, mcfg, bcfg, 'auto');
-    expect(r.rejected).toEqual([{ tile: ix(4, 3), reason: 'naturalObject' }]);
+    expect(r.rejected).toEqual([{ tile: { x: 4, y: 3 }, reason: 'naturalObject' }]); // TileRejection.tile = TilePos
     const accepted = idx(RING).filter((t) => t !== ix(4, 3));
     const want = computeOutwardMasks(map, 'rampartWood', accepted, 'auto', bcfg);
     expect(r.placed.length).toBe(accepted.length);
@@ -525,7 +525,14 @@ describe('MAP-24 / 25 / 26 / 71 revised — demolition, refunds and destruction 
     const r = placeUpgradeBlueprints(base, [{ x: 3, y: 2 }], bcfg);
     const d = designate(r.map, 'demolish', [{ x: 3, y: 2 }, { x: 2, y: 2 }], mcfg);
     expect(d.added).toEqual([ix(2, 2)]);
-    expect(d.rejected).toEqual([{ tile: ix(3, 2), reason: 'invalidTarget' }]);
+    expect(d.rejected).toEqual([{ tile: { x: 3, y: 2 }, reason: 'invalidTarget' }]); // TileRejection.tile = TilePos
+  });
+
+  it('MAP-24 regression: a new (non-upgrade) building-layer blueprint over a bare floor does not block demolishing the floor', () => {
+    const floored = completeBlueprint(placeBlueprints(BLANK, 'floor', [{ x: 2, y: 2 }], mcfg, bcfg).map, `floor:${ix(2, 2)}`, bcfg);
+    const walled = placeBlueprints(floored, 'wall', [{ x: 2, y: 2 }], mcfg, bcfg).map;
+    expect(walled.blueprints[`building:${ix(2, 2)}`]).toBeDefined();
+    expect(designate(walled, 'demolish', [{ x: 2, y: 2 }], mcfg).added).toEqual([ix(2, 2)]);
   });
 
   it('MAP-25: demolition work uses the cumulative work of the chain', () => {

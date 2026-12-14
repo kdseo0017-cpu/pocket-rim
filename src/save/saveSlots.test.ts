@@ -161,7 +161,9 @@ describe('ARCH-13 JSON export / import', () => {
     expectSaveErrorSync(() => importSaveJson('{{{'), 'invalidSave');
     expectSaveErrorSync(() => importSaveJson('[]'), 'invalidSave');
     expectSaveErrorSync(() => importSaveJson('null'), 'invalidSave');
-    expectSaveErrorSync(() => importSaveJson('{"schemaVersion":1}'), 'invalidSave');
+    // PR-S S2 WLD-98: the version is checked before the content — an old envelope is a mismatch even without a world.
+    expectSaveErrorSync(() => importSaveJson('{"schemaVersion":1}'), 'saveVersionMismatch');
+    expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION })), 'invalidSave');
     for (const version of [CURRENT_SCHEMA_VERSION - 1, CURRENT_SCHEMA_VERSION + 1]) {
       expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: version, world: {} })), 'saveVersionMismatch');
     }

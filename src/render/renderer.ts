@@ -21,6 +21,7 @@ import type { ColonistId, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions, interpolateEnemyPositions } from './interpolate';
 import { overlayArrows } from './handles';
 import { drawJuice } from './juice';
+import { drawStructureHpBars } from './structureHpBars';
 import { bleedingColonists, colonistLooks, enemyLooks, facilityLook } from './look';
 import { createCacheProjection, visibleTileBounds } from './projection';
 import type {
@@ -351,6 +352,8 @@ export function renderFrame(
     const centre = { x: tileX(map.width, area.center) + 0.5, y: tileY(map.width, area.center) + 0.5 };
     registry.smoke(env, centre, area.radius, clamp01(left / JUICE_CONFIG.smokeFadeTicks));
   }
+  // PR-R S1: HP bars over damaged structures / buildings (MAP-70), over the roofs and smoke (2D and the GL overlay).
+  drawStructureHpBars(env, map, bounds, build, view.combatHud.hpBar);
 
   const blueprints: BlueprintEntry[] = [];
   for (const blueprint of Object.values(map.blueprints)) {

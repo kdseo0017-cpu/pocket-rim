@@ -194,6 +194,15 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
   let primData = new Float32Array(PRIM_FLOATS * 256);
   const cells = new Map<string, FallbackCell>();
   const shelf = createShelfAllocator(fbCfg.pageSize, 2);
+  // PR-S S2 (R problem ③): a full page is emptied at the start of the next frame, never in the middle of one — a cell
+  // handed out earlier in the same frame would be drawn over before its draw call. When the page fills again before any
+  // frame resolved every fallback sprite, the working set does not fit this ppt: the density steps down one bucket
+  // (until the zoom asks for another bucket), instead of emptying and refilling forever with sprites missing.
+  let resetPending = false;
+  let resolvedSinceReset = false;
+  let frameSkipped = false;
+  let pptWanted = -1;
+  let pptDrop = 0;
   let scratch: CacheSurface | null = null;
   let stats: GlWorldStats = { sprites: 0, fallbackCells: 0, fallbackRendersLastFrame: 0, drawCalls: 0, contextLosses: 0 };
   let disposed = false;
@@ -388,6 +397,7 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       terrainKey = [];
       cells.clear();
       shelf.reset();
+      resetPending = false;
       if (images !== null) uploadAtlas(res);
     } catch {
       // A setup that failed part way (shader compile, lost context) keeps nothing it had made.
@@ -440,8 +450,9 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     const key = `${fs.key}|p${ppt}`;
     const hit = cells.get(key);
     if (hit !== undefined) return hit;
-    if (budget.left <= 0 || res === null) {
+    if (budget.left <= 0 || res === null || resetPending) {
       dirty = true;
+      frameSkipped = true;
       return null;
     }
     budget.left -= 1;
@@ -451,12 +462,13 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
     const size = proj.tileToScreen(fs.w + 2 * m, fs.h + 2 * m + top);
     const w = Math.ceil(size.sx);
     const h = Math.ceil(size.sy);
-    let spot = shelf.alloc(w, h);
+    const spot = shelf.alloc(w, h);
     if (spot === null) {
-      cells.clear();
-      shelf.reset();
-      spot = shelf.alloc(w, h);
-      if (spot === null) return null;
+      // The page is full: empty it at the start of the next frame (see resetPending).
+      resetPending = true;
+      dirty = true;
+      frameSkipped = true;
+      return null;
     }
     if (scratch === null || scratch.widthPx < w || scratch.heightPx < h) {
       scratch = deps.surfaces(Math.max(w, scratch?.widthPx ?? 0, 256), Math.max(h, scratch?.heightPx ?? 0, 256));
@@ -669,7 +681,21 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       // Fallback density: the smallest bucket >= device px per tile.
       const devicePerTile = view.projection.lengthToScreen(view.dpr);
       const buckets = fbCfg.pptBuckets;
-      const ppt = buckets.find((b) => b >= devicePerTile) ?? (buckets[buckets.length - 1] as number);
+      const found = buckets.findIndex((b) => b >= devicePerTile);
+      const wanted = found >= 0 ? found : buckets.length - 1;
+      if (wanted !== pptWanted) {
+        pptWanted = wanted;
+        pptDrop = 0;
+      }
+      if (resetPending) {
+        if (!resolvedSinceReset && wanted - pptDrop > 0) pptDrop += 1;
+        cells.clear();
+        shelf.reset();
+        resetPending = false;
+        resolvedSinceReset = false;
+      }
+      const ppt = buckets[Math.max(0, wanted - pptDrop)] as number;
+      frameSkipped = false;
       const budget = { left: fbCfg.maxRendersPerFrame };
       const before = budget.left;
 
@@ -779,6 +805,7 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
       gl.disable(gl.BLEND);
       gl.bindVertexArray(null);
 
+      if (!frameSkipped) resolvedSinceReset = true;
       stats = {
         sprites: spriteCount,
         fallbackCells: cells.size,

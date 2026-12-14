@@ -78,6 +78,22 @@ PALETTE: dict[str, str] = {
     'glowCore': '#b4f6ff',
     'ledRed': '#ff4a3a',
     'ledAmber': '#ffb02e',
+    # --- rampart / gate tiers (메시지 Z, 2026-12-14): ① wood ② stone + wood ③ reinforced concrete ④ alloy ---
+    # wood: yellow-brown (kept apart from the red-brown dirt), stone: neutral grey, alloy: blue-grey
+    'timber': '#a8784a',
+    'timberDark': '#7a5432',
+    'timberLight': '#c69a60',
+    'stake': '#9a6c40',
+    'stakeTip': '#d6b07a',
+    'ironBand': '#3e3b38',
+    'stoneBlock': '#a7a299',
+    'stoneBlockLight': '#bcb7ad',
+    'stoneBlockDark': '#8b867d',
+    'stoneFlag': '#b3aea4',
+    'alloy': '#8197ae',
+    'alloyLight': '#a4b6c9',
+    'alloyDark': '#5d6e84',
+    'alloyTrim': '#48525f',
     # --- rocks (bedrock clusters) ---
     'rock': '#5b4c46',
     'rockDark': '#3c3330',

@@ -30,4 +30,10 @@ describe('CoC build UI (director 2026-12-13) support-aim label', () => {
       expect(label).toEqual({ text: `${KO.combat.pulses[kind].label} · 🔋${cost}`, valid: false });
     }
   });
+
+  it('the combat screen passes its spell card name (UX-12 v4): same cost and validity', () => {
+    const pulses = BASE_SUPPORT_KINDS.map((k) => option(k, 25, true));
+    const name = KO.combatScreen.spells.emPulse.label;
+    expect(supportAimLabel({ kind: FIRST }, { pulses }, name)).toEqual({ text: `${name} · 🔋25`, valid: true });
+  });
 });

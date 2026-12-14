@@ -1,6 +1,6 @@
 import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
 import type { ResourceId } from '../../sim/map/types';
-import type { ColonistId, Vec2 } from '../../sim/world/types';
+import type { ColonistId, SimCommand, Vec2 } from '../../sim/world/types';
 
 // ---------------------------------------------------------------------------
 // PR-W3-3A minimal combat HUD (UX-04 / UX-08 / UX-12 / UX-14, P1b-01~03 subset). View models only — implemented in
@@ -209,4 +209,170 @@ export interface DraftToggleModel {
   readonly drafted: boolean;
   /** Only living colonists can be drafted / released. */
   readonly enabled: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Combat screen HUD v4 (UX-12 v4 / UX-03 / UX-16, director 2026-12-13 — message T). View models only — implemented in
+// src/ui/combatScreen.ts. Read-only snapshots of the world + session UI state; every command still goes through
+// runtime.dispatch with the commands that already exist (no new sim rule, no new command).
+// ---------------------------------------------------------------------------
+
+/**
+ * Which HUD the field shows: the domestic HUD (UX-01~11) or the combat screen (UX-12 v4). The combat screen opens on a
+ * muster from the [전투 준비 시트] and closes on [소집해제], on the raid end (result card) and whenever the formation is
+ * no longer mustered.
+ */
+export type CombatScreen = 'domestic' | 'combat';
+export const COMBAT_SCREENS: readonly CombatScreen[] = ['domestic', 'combat'];
+
+/** One step of the screen switch (session state, from UI actions and the runtime's SimEvents). */
+export interface CombatScreenInput {
+  /** world.battleFormation.active after the step. */
+  readonly mustered: boolean;
+  /** The player just mustered from the [전투 준비 시트] this step. */
+  readonly musterIssued: boolean;
+  /** A raidStarted event arrived this step. */
+  readonly raidStarted: boolean;
+  /** The raid closed this step (raidEnded / ally wipe — the result card). */
+  readonly raidClosed: boolean;
+}
+
+/**
+ * Top-centre timer of the combat screen:
+ * - 'arrival': the raid has not arrived yet (warning) — countdown to the arrival tick;
+ * - 'assault': raiders staging at the map edge — countdown to their assault (display only until the siege PR S);
+ * - 'engaged': elapsed time since the first shot of the raid (1×, m:ss).
+ */
+export type CombatTimerMode = 'arrival' | 'assault' | 'engaged';
+export const COMBAT_TIMER_MODES: readonly CombatTimerMode[] = ['arrival', 'assault', 'engaged'];
+
+export interface CombatTimerModel {
+  readonly mode: CombatTimerMode;
+  /** Whole real seconds at 1× (>= 0): left for 'arrival' / 'assault', elapsed for 'engaged'. */
+  readonly seconds: number;
+}
+
+/** Wave morale bar (CMB-32): what is left of the wave's morale and the retreat line on the same 0..1 scale. */
+export interface EnemyMoraleModel {
+  /** 1 − moraleLoss, clamped to [0, 1] (full = 1 while the raid has not started). */
+  readonly remaining: number;
+  /** 1 − config.combat.morale.retreatMoraleLoss: the wave retreats once `remaining` reaches this line. */
+  readonly retreatLine: number;
+}
+
+/** Battery bar of the top band (PWR-35): cyan fill = stored / capacity, the reserve tick, "available / capacity". */
+export interface CombatBatteryModel {
+  readonly stored: number;
+  readonly capacity: number;
+  /** Σ capacity × supportReserveRatio (the 20% line). */
+  readonly reserve: number;
+  /** getSupportAvailableEnergy (what [기지 지원] may spend). */
+  readonly available: number;
+}
+
+/** Read-only top band: enemies left / total + commander + morale (left), timer (centre), battery (right). */
+export interface CombatTopModel {
+  /** null = no raid planned / warned / running (a peace muster): the enemy block is hidden. */
+  readonly enemies: {
+    readonly left: number;
+    readonly total: number;
+    /** A commander (CMB-33) is still on the map (warning: one is in the planned kinds). */
+    readonly commanderAlive: boolean;
+  } | null;
+  /** null with `enemies`. */
+  readonly morale: EnemyMoraleModel | null;
+  /** null = nothing to count (peace muster). */
+  readonly timer: CombatTimerModel | null;
+  readonly battery: CombatBatteryModel;
+}
+
+/** 3-colour HP bar band. */
+export type HpBand = 'green' | 'yellow' | 'red';
+export const HP_BANDS: readonly HpBand[] = ['green', 'yellow', 'red'];
+
+/** One colonist card of the combat dock (fixed colonistIds order — a card never moves). */
+export interface ColonistCardModel {
+  readonly id: ColonistId;
+  /** Index in world.colonistIds (portrait individual = atlas roster.colonists[index mod length]). */
+  readonly index: number;
+  readonly life: 'active' | 'incapacitated' | 'dead';
+  /** CMB-31 remaining eHP / combat.morale.colonistBaseEhp, clamped to [0, 1]; 0 when dead. */
+  readonly hpRatio: number;
+  readonly hpBand: HpBand;
+  /** HLT bleed rate > 0 (the red bleed warning). */
+  readonly bleeding: boolean;
+  /** Active and (hpRatio < crisisHpBelow or bleeding — director "체력이 낮거나 출혈"): the big cyan cover overlay. */
+  readonly crisis: boolean;
+  /** In cover (sim rule arrives with the siege PR S — always false until then). */
+  readonly covered: boolean;
+  /** Mustered screen, alive and able, but without a formation spot (no deployment entry): "대기". */
+  readonly waiting: boolean;
+  /** WLD-134 personal smoke charges carried (the left slot; 0 = empty slot). */
+  readonly smokeCharges: number;
+  /** The wrench (work order) can be used: alive and able. */
+  readonly canWork: boolean;
+}
+
+/** Tap / double-tap split of a colonist card (session state; pure steps in combatScreen.ts). */
+export interface PendingCardTap {
+  readonly id: ColonistId;
+  /** Event time (ms) of the first tap. */
+  readonly at: number;
+}
+
+export type CardTapFire = { readonly kind: 'single' | 'double'; readonly id: ColonistId };
+
+export interface CardTapStep {
+  /** The gesture decided by this step (a double tap now, or a single tap whose window passed). */
+  readonly fire: CardTapFire | null;
+  readonly pending: PendingCardTap | null;
+}
+
+/** Combat-screen spell cards (1st act base support, director 2026-12-13): fixed order. */
+export type SpellCardId = 'emPulse' | 'barrierPulse' | 'emergencyReinforce';
+export const SPELL_CARD_IDS: readonly SpellCardId[] = ['emPulse', 'barrierPulse', 'emergencyReinforce'];
+
+/** Card state: ready / 🔋 short (20% reserve included) / cooling down / locked (no rule yet). */
+export type SpellCardState = 'ready' | 'insufficientEnergy' | 'coolingDown' | 'locked';
+export const SPELL_CARD_STATES: readonly SpellCardState[] = ['ready', 'insufficientEnergy', 'coolingDown', 'locked'];
+
+export interface SpellCardModel {
+  readonly id: SpellCardId;
+  /** The existing pulse the card fires (emPulse = weakPulse; barrierPulse = strongPulse until the siege PR S); null = locked. */
+  readonly pulse: BaseSupportKind | null;
+  readonly state: SpellCardState;
+  /** 🔋 cost read from config (null when locked). */
+  readonly cost: number | null;
+  /** Share of the cooldown still left, 0..1 (the shrinking overlay); 0 unless cooling down. */
+  readonly cooldownLeft: number;
+  /** Whole real seconds at 1× until ready (0 unless cooling down). */
+  readonly cooldownSeconds: number;
+  /** Temporary wiring (barrierPulse fires the strong pulse until PR S): the small "임시" tag. */
+  readonly provisional: boolean;
+}
+
+/** One ammo button of the dock (CMB-25 shared ammo, AMMO_KIND_IDS order). */
+export interface AmmoButtonModel {
+  readonly kind: AmmoKindId;
+  readonly selected: boolean;
+  /** CMB-27 stock of a stocked kind (the EMP badge); null = unlimited (no badge). */
+  readonly stock: number | null;
+  /** Unlimited, or at least 1 round (0 = greyed, cannot be picked). */
+  readonly enabled: boolean;
+}
+
+/** What a map tap means while a colonist card's wrench (work order) is picking a target. */
+export type WorkOrderKind = 'rescue' | 'treat' | 'move';
+export const WORK_ORDER_KINDS: readonly WorkOrderKind[] = ['rescue', 'treat', 'move'];
+
+export interface WorkOrderTarget {
+  /** null = nothing to do on that tile (the actor itself, a dead colonist, outside the map). */
+  readonly kind: WorkOrderKind | null;
+  /** The colonist on the tile for rescue / treat. */
+  readonly targetId: ColonistId | null;
+  /**
+   * The existing command that carries the order out, or null when no command exists yet (rescue / treat are automatic
+   * doctor jobs today — WLD-137 — so the UI only names them; the siege PR S wires them).
+   */
+  readonly command: SimCommand | null;
 }

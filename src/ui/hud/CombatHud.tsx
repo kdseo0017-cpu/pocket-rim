@@ -82,7 +82,7 @@ export function RaidBanner(props: {
  * UX-08 hero label button (the one field text exception: 전투준비 / 소집해제). PR-W3-3B: long press on 전투준비 =
  * two-layer tooltip (one line + [자세히] with the gear swap / deploy estimates, computed when it opens).
  */
-function HeroButton(props: {
+export function HeroButton(props: {
   readonly action: 'muster' | 'dismiss';
   readonly urgent: boolean;
   readonly onPress: () => void;
@@ -183,13 +183,26 @@ export function CombatControls(props: {
   );
 }
 
-/** Aim hint (an overlay, not field HUD): which pulse fires where the map is tapped. */
-export function SupportAimHint(props: { readonly kind: BaseSupportKind | null }): React.JSX.Element | null {
+/**
+ * Aim hint (an overlay, not field HUD): which pulse fires where the map is tapped. On the combat screen (UX-12 v4) it
+ * names the spell card (`label`) and sits above the combat dock's aux row.
+ */
+export function SupportAimHint(props: {
+  readonly kind: BaseSupportKind | null;
+  readonly label?: string;
+  readonly placement?: 'domestic' | 'combat';
+}): React.JSX.Element | null {
   if (props.kind === null) return null;
+  const pulse = props.label ?? KO.combat.pulses[props.kind].label;
   return (
-    <div data-hud="alert" data-aim-hint={props.kind} role="status" className="support-aim-hint">
+    <div
+      data-hud="alert"
+      data-aim-hint={props.kind}
+      role="status"
+      className={`support-aim-hint${props.placement === 'combat' ? ' combat-hint' : ''}`}
+    >
       <Icon id={props.kind} size={20} />
-      <span>{formatTemplate(KO.combat.texts.aimHint, { pulse: KO.combat.pulses[props.kind].label })}</span>
+      <span>{formatTemplate(KO.combat.texts.aimHint, { pulse })}</span>
     </div>
   );
 }
@@ -260,8 +273,12 @@ export function RaidResultCard(props: {
   );
 }
 
-/** PR-W3-3B UX-08 [소집해제] confirm bubble (an alert overlay above the bottom-right group). */
+/**
+ * PR-W3-3B UX-08 [소집해제] confirm bubble (an alert overlay above the bottom-right group; on the combat screen above
+ * the aux row's [소집해제] pill at the bottom left).
+ */
 export function DismissConfirm(props: {
+  readonly placement?: 'domestic' | 'combat';
   readonly open: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
@@ -269,7 +286,7 @@ export function DismissConfirm(props: {
   if (!props.open) return null;
   const texts = KO.combat.texts;
   return (
-    <div data-hud="alert" data-dismiss-confirm="true" role="alertdialog" aria-label={texts.dismissConfirm} className="dismiss-confirm">
+    <div data-hud="alert" data-dismiss-confirm="true" role="alertdialog" aria-label={texts.dismissConfirm} className={`dismiss-confirm${props.placement === 'combat' ? ' in-combat' : ''}`}>
       <span className="dismiss-confirm-text">{texts.dismissConfirm}</span>
       <div className="dismiss-confirm-actions">
         <button type="button" className="dismiss-confirm-no" data-dismiss-action="cancel" onClick={props.onCancel}>

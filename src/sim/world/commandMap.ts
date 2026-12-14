@@ -19,7 +19,7 @@ import {
   toTilePos,
   undoLastPlacement,
 } from '../map';
-import { findPath } from '../pathfinding';
+import { canReachRegion, findPath } from '../pathfinding';
 import { isBuildingUnlocked } from '../research';
 import { reject } from './commandUtils';
 import { cancelJob, dropItem, isColonistAble, isGrowingZoneTile, tileOf, withMap } from './jobPrimitives';
@@ -83,8 +83,9 @@ export function applyMoveColonist(
     return world;
   }
   const colonistTile = tileOf(world, colonistId);
+  // PR-R WLD-52 / WLD-153: one-way reach is enough for a move order (PTH-11 — no way back needed).
   const region = world.nav.regionByTile[colonistTile] ?? -1;
-  if (region < 0 || world.nav.regionByTile[goal] !== region) {
+  if (region < 0 || !canReachRegion(world.nav.regionGraph, region, world.nav.regionByTile[goal] ?? -1)) {
     reject(world, command.type, 'unreachable', events);
     return world;
   }

@@ -10,6 +10,7 @@ import {
   getBlueprintWork,
   getBuildingAt,
   getDesignationWork,
+  getStructureHealthAt,
   isBuildingKind,
   RESOURCE_IDS,
   toTilePos,
@@ -21,6 +22,7 @@ import { cancelJob, dropItem, isGrowingZoneTile, releaseReservation, setJob, wit
 import { getColonistNeedsEffects } from './needsWorld';
 import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
+import { cleanupRemovedFeature } from './structureWorld';
 import { getWorkSpeedWithModifiers } from './speeds';
 import type { ColonistId, Job, SimConfig, SimEventDraft, WorldState } from './types';
 
@@ -53,8 +55,11 @@ export function harvestWork(
   const required = getDesignationWork(result.map, job.target, config.map, config.build);
   if (progressed.workDone < required) return result;
 
-  // WLD-47 / MAP-26: capture the demolished building before the harvest removes it.
+  // WLD-47 / MAP-26: capture the demolished building (and PR-R the demolished HP feature's key) before the harvest
+  // removes it.
   const removedBuilding = designation.kind === 'demolish' ? getBuildingAt(result.map, job.target) : null;
+  const removedKey =
+    designation.kind === 'demolish' ? (getStructureHealthAt(result.map, job.target, config.build)?.key ?? null) : null;
   const harvested = completeHarvest(result.map, job.target, config.map, config.build);
   result = withMap(result, harvested.map);
   for (const resource of RESOURCE_IDS) {
@@ -83,25 +88,10 @@ export function harvestWork(
   }
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);
-  // WLD-47 (W2-4.5): no ghost job / reservation / orphan bills survive a completed demolition.
-  if (removedBuilding !== null) {
-    const buildingId = removedBuilding.id;
-    for (const otherId of world.colonistIds) {
-      const otherJob = result.jobById[otherId] ?? null;
-      if (otherJob === null) continue;
-      const aimedAtBuilding =
-        ((otherJob.kind === 'repair' || otherJob.kind === 'refuel' || otherJob.kind === 'cook') &&
-          otherJob.buildingId === buildingId) ||
-        (otherJob.kind === 'sleep' && otherJob.bedId === buildingId) ||
-        (otherJob.kind === 'research' && otherJob.benchId === buildingId);
-      if (aimedAtBuilding) result = cancelJob(result, otherId);
-    }
-    const billKey = String(buildingId);
-    if (result.billsByBuildingId[billKey] !== undefined) {
-      const billsByBuildingId = { ...result.billsByBuildingId };
-      delete billsByBuildingId[billKey];
-      result = { ...result, billsByBuildingId };
-    }
+  // WLD-47 (W2-4.5): no ghost job / reservation / orphan bills survive a completed demolition (PR-R WLD-150/151: nor
+  // a structure repair of the demolished feature).
+  if (removedBuilding !== null || removedKey !== null) {
+    result = cleanupRemovedFeature(result, { key: removedKey, buildingId: removedBuilding?.id ?? null, tiles: [] });
   }
   const pos = toTilePos(result.map.width, job.target);
   events.push({

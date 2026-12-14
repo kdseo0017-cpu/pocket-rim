@@ -16,6 +16,7 @@ import {
 import { runColonistActions } from './actions';
 import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
 import { withoutCombatNav } from './combatWorld';
+import { collapseRoofsInRecompute } from './structureWorld';
 import {
   advanceEnemyBleeding,
   refreshCombatNav,
@@ -153,15 +154,19 @@ function smallestTileByRoom(roomIdByTile: Readonly<Int32Array>): Record<number, 
   return smallest;
 }
 
-/** WLD-70/72: recompute only the derived caches whose dirty flag is on, then clear every flag. */
+/**
+ * WLD-70/72: recompute only the derived caches whose dirty flag is on, then clear every flag. PR-R WLD-152: with the
+ * nav or room flag on, the unsupported roofs collapse first (their room flag joins the same recompute).
+ */
 function rebuildDerivedCaches(
-  world: WorldState,
+  input: WorldState,
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
 ): WorldState {
-  if (!hasDirtyCache(world.map)) return world;
+  if (!hasDirtyCache(input.map)) return input;
 
+  const world = collapseRoofsInRecompute(input, config, tick, events);
   const flags = world.map.dirtyFlags;
   let map: MapState = {
     ...world.map,

@@ -3,7 +3,7 @@
  *
  * Stage hooks called from step.ts (no raid → every enemy hook is a no-op, the tick equals the pre-combat one):
  * - ② refreshCombatNav: (re)build the derived combat nav while a raid is active.
- * - ③ runEnemyPhase: enemy FSM in id order (CMB-37 — movement, pressure advance; PR-R: structure attack CMB-47).
+ * - ③ runEnemyPhase: enemy FSM in id order (CMB-37 — movement, pressure advance, PR-R structure attack CMB-47).
  * - ④ runShotPhase (+ personal smoke reflex CMB-53, structure hit ticks CMB-44) and advanceEnemyBleeding.
  * - ⑤ resolveCombatOutcomes: enemy death / escape (loot), morale · retreat · mop-up, raid end, storyteller hour,
  *   raid warnings and launch (WLD-136), expired smoke removal.
@@ -22,7 +22,9 @@ import {
   getAmmoHitDisruptTicks,
   getEffectiveCover,
   getRemainingEhp,
+  createStructureAttackEvents,
   hasShootableTarget,
+  planStructureAttack,
   recordCommanderKill,
   resolveShotCycle,
   selectTarget,
@@ -41,7 +43,14 @@ import type {
 } from '../combat/types';
 import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
 import type { HealthConfig, HealthContext, HealthState } from '../health/types';
-import { getBuildingFootprint, getTileSpeed, isTilePassable, toTilePos } from '../map';
+import {
+  damageStructureAt,
+  getBuildingFootprint,
+  getStructureHealthAt,
+  getTileSpeed,
+  getTileTraversal,
+  toTilePos,
+} from '../map';
 import type { MapObjectId, TileIndex } from '../map/types';
 import { getPowerSummary } from '../power';
 import type { RngState } from '../rng/types';
@@ -51,6 +60,7 @@ import { isDrafted } from './combatGating';
 import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
 
@@ -130,15 +140,64 @@ export function refreshCombatNav(world: WorldState, config: SimConfig): WorldSta
 // ---------------------------------------------------------------------------
 
 /**
- * WLD-132 ③ enemy FSM in id order (CMB-37): decide, move (flow field / advance path / exit).
- * PR-R 1B compile stub: the CMB-40~42 contact breach is gone and the CMB-47 structure attack is phase 2 — an enemy
- * whose next tile is impassable just stops this tick.
+ * PR-R CMB-47 / WLD-150 one attack beat of an enemy on the enemy-breakable `tile` (its next tile): on the CMB-18 cycle
+ * the cycle damage goes through damageStructureAt (MAP-71), the tile's hit tick is recorded (CMB-44), the drafts
+ * structureAttacked (+ structureDestroyed) are pushed and a destroyed feature's ghosts are cleaned the same tick.
+ * Between cycles nothing happens. No rng, no hit roll. Returns the world and the enemy's next shot tick.
+ */
+function attackStructure(
+  world: WorldState,
+  enemy: WorldEnemy,
+  tile: TileIndex,
+  config: SimConfig,
+  tick: number,
+  events: SimEventDraft[],
+): { readonly world: WorldState; readonly nextShotTick: number } {
+  const weapon = config.combat.enemies[enemy.kind].weapon;
+  const plan = planStructureAttack(weapon, tick, enemy.nextShotTick, config.combat);
+  if (!plan.fired) return { world, nextShotTick: plan.nextShotTick };
+
+  const before = getStructureHealthAt(world.map, tile, config.build);
+  const buildingId = world.map.buildingIdByTile[tile] ?? -1;
+  const hit = damageStructureAt(world.map, tile, plan.damage, config.map, config.build);
+  let result: WorldState = {
+    ...world,
+    map: hit.map,
+    combat: { ...world.combat, lastHitTickByTile: { ...world.combat.lastHitTickByTile, [String(tile)]: tick } },
+  };
+  const destroyed = hit.destroyed;
+  const hpLeft = destroyed !== null || before === null ? 0 : before.hp - hit.applied;
+  const drafts = createStructureAttackEvents({
+    enemyId: enemy.id,
+    tile,
+    applied: hit.applied,
+    hpLeft,
+    destroyed: destroyed === null ? null : { kind: destroyed.kind, tiles: destroyed.tiles },
+  });
+  for (const draft of drafts) events.push(combatDraft(tick, draft));
+  if (destroyed !== null) {
+    // WLD-150: a building-layer structure and a building never share a tile (MAP-21) — the tile says which one.
+    const isBuilding = (world.map.structures.building[tile] ?? null) === null && buildingId >= 0;
+    result = cleanupRemovedFeature(result, {
+      key: destroyed.key,
+      buildingId: isBuilding ? buildingId : null,
+      tiles: destroyed.tiles,
+    });
+  }
+  return { world: result, nextShotTick: plan.nextShotTick };
+}
+
+/**
+ * WLD-132 ③ enemy FSM in id order (CMB-37): decide, move (flow field / advance path / exit) over the CMB-46 enemy
+ * path grid. PR-R CMB-47: a next tile that is enemy-'breakable' on the CURRENT map (MAP-74) is not entered — the
+ * enemy attacks it from its tile (progress 0, FSM state kept); the enemy that destroys it enters on a later tick,
+ * later enemies (id order) see the debris. An enemy-'blocked' next tile stops the enemy.
  */
 export function runEnemyPhase(
   world: WorldState,
   config: SimConfig,
-  _tick: number,
-  _events: SimEventDraft[],
+  tick: number,
+  events: SimEventDraft[],
 ): { readonly world: WorldState; readonly escaped: ReadonlySet<string> } {
   const escaped = new Set<string>();
   const nav = world.combatNav ?? null;
@@ -174,6 +233,7 @@ export function runEnemyPhase(
     let tile = enemy.tile;
     let path = decision.advancePath;
     let progress = enemy.moveProgress;
+    let nextShotTick = enemy.nextShotTick;
     if (decision.state === 'retreat' || decision.state === 'approach' || decision.state === 'assault') {
       const flow = decision.state === 'retreat' ? nav.exitFlow : field;
       while (!(decision.state === 'retreat' && exitTiles.has(tile))) {
@@ -183,7 +243,16 @@ export function runEnemyPhase(
           progress = 0;
           break;
         }
-        if (!isTilePassable(result.map, next, config.map, config.build)) {
+        const traversal = getTileTraversal(result.map, next, 'enemy', config.map, config.build);
+        if (traversal === 'breakable') {
+          // CMB-47: stay and attack the feature on the next tile (the path is kept — the tile is entered once broken).
+          const attack = attackStructure(result, { ...enemy, nextShotTick }, next, config, tick, events);
+          result = attack.world;
+          nextShotTick = attack.nextShotTick;
+          progress = 0;
+          break;
+        }
+        if (traversal === 'blocked') {
           if (decision.state === 'assault') path = [];
           progress = 0;
           break;
@@ -207,6 +276,7 @@ export function runEnemyPhase(
       pressure: decision.pressure,
       advancePath: path,
       moveProgress: progress,
+      nextShotTick,
     });
   }
 

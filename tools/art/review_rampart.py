@@ -427,10 +427,13 @@ def sheet_06_compare(made: dict[str, Image.Image]) -> Image.Image:
         place_rampart(sc, tier, ring(x0, y0, size, size), {})
         sc.add('unit/otterRed/aim0_r', x0 + 2, y0 + 5, lift=H, layer=1)
     tiers = render(sc, PPT_SHEET)
-    gates = Image.new('RGB', (2 * 448 + 12, 2 * 486 + 12), (28, 24, 22))
+    # the ns cells of sheet 04, cropped to the gate band (the 04 window is tall enough for the ew layout)
+    band = (0, 80, 448, 440)
+    bw, bh = band[2] - band[0], band[3] - band[1]
+    gates = Image.new('RGB', (2 * bw + 12, 2 * bh + 12), (28, 24, 22))
     for k, (tier, state) in enumerate((('Wood', 'closed'), ('Stone', 'open'), ('Concrete', 'closed'),
                                        ('Alloy', 'open'))):
-        gates.paste(_gate_cell(tier, state, 'ns'), ((k % 2) * 460, (k // 2) * 498))
+        gates.paste(_gate_cell(tier, state, 'ns').crop(band), ((k % 2) * (bw + 12), (k // 2) * (bh + 12)))
     rows = [
         ('G1 재료 단계', _ref('G1_rampart'), tiers),
         ('R6 휴대폰 실제 크기', _ref('R6'), made['02_ring_game_zoom_body']),

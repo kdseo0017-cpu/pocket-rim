@@ -9,7 +9,7 @@ const SUPPORT_CUES: Readonly<Record<BaseSupportKind, AudioCueId>> = { weakPulse:
  * batch of events asks for, each at most once, in first-occurrence order.
  * - raidWarning -> raidAlarm; raidEnded (repelled / retreated / mopped up — every outcome is a defence win) -> victory
  * - shotResolved -> allyShot (shooter is a colonist of `world`) / enemyShot, plus impact when it hit
- * - enemyKilled -> kill (pairs with the PR-W3-3A juice kill pop); breachDetonated -> breach
+ * - enemyKilled -> kill (pairs with the PR-W3-3A juice kill pop); structureDestroyed (PR-R CMB-47) -> breach
  * - baseSupportUsed -> empWeak / empStrong by pulse kind
  * Pure: `world` is the frame's current world (only its colonist ids are read).
  */

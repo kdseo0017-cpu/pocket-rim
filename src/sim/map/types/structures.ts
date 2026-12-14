@@ -62,7 +62,7 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
 /**
  * MAP-20. Properties live in `BuildConfig.structures` (ARCH-18). `wire` = outdoor power wire (MAP-55).
  * PR-W3-2A MAP-56 defence structures on the `building` layer: `sandbag` 방호 토낭 (passable cover),
- * `barricade` 강화 방호벽 (impassable cover, breachable), `firingPlatform` 사격 단상 (passable stand cover).
+ * `barricade` 강화 방호벽 (impassable cover, enemies break it — PR-R MAP-74), `firingPlatform` 사격 단상 (passable stand cover).
  */
 export type StructureKind = 'wall' | 'door' | 'floor' | 'roof' | 'wire' | 'sandbag' | 'barricade' | 'firingPlatform';
 export const STRUCTURE_KINDS: readonly StructureKind[] = [

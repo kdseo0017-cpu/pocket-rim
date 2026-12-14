@@ -145,8 +145,11 @@ describe('MAP-73 / MAP-21 roof placement — roofUnsupported (completed supports
     ]);
   });
 
-  it('the earlier MAP-21 reasons win: outOfBounds / layerOccupied / blueprintExists before roofUnsupported', () => {
+  it('the earlier MAP-21 reasons win: outOfBounds / naturalObject / layerOccupied / blueprintExists before roofUnsupported', () => {
     const far = { x: W - 1, y: H - 1 };
+    // A tree on an unsupported tile: naturalObject (2nd), not roofUnsupported (last).
+    const treed = deepFreeze({ ...BLANK, objects: BLANK.objects.map((o, i) => (i === ix(far.x, far.y) ? ('tree' as const) : o)) });
+    expect(placeBlueprints(treed, 'roof', [far], mcfg, bcfg).rejected).toEqual([{ tile: { x: far.x, y: far.y }, reason: 'naturalObject' }]);
     const withRoof = withStructures(BLANK, [['roof', far.x, far.y]]);
     expect(placeBlueprints(withRoof, 'roof', [far], mcfg, bcfg).rejected).toEqual([{ tile: { x: far.x, y: far.y }, reason: 'layerOccupied' }]);
     expect(placeBlueprints(BLANK, 'roof', [{ x: W, y: 0 }], mcfg, bcfg).rejected.map((x) => x.reason)).toEqual(['outOfBounds']);

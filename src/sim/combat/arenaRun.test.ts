@@ -25,7 +25,7 @@ import type {
   DefenderPreset,
   WaveMember,
 } from './types';
-import { arenaDeps, blankMap, cfg, hcfg, makeGrid, openGrid, tileAt, withBatteries } from './testHelpers';
+import { arenaDeps, blankMap, cfg, hcfg, makeGrid, openGrid, structureMaxHp, tileAt, withBatteries } from './testHelpers';
 
 const W = 24;
 const H = 9;
@@ -195,6 +195,114 @@ describe('CMB-72 stepCombatArena / runCombatArena', () => {
     expect(used[0]!.event).toMatchObject({ kind: 'baseSupportUsed', payload: { supportKind: 'weakPulse', centerTile: at(20, 4) } });
     const empty = stepCombatArena(fresh(setup({ startingEnergy: 0 }), options({ pulsePlan: plan })), options({ pulsePlan: plan }), arenaDeps);
     expect(empty.timeline.some((e) => e.event.kind === 'baseSupportUsed')).toBe(false);
+  });
+});
+
+describe('PR-R CMB-72 3 arena structure attack (CMB-46 · 47 · 43, per-tile structureHp)', () => {
+  /** Column x = 12 of `wall`, with optional replacements per row (e.g. { 1: 'G' } = a door on row 1). */
+  const barrier = (rows: Readonly<Record<number, string>> = {}): ReturnType<typeof makeGrid> =>
+    makeGrid(Array.from({ length: H }, (_, y) => '.'.repeat(12) + (rows[y] ?? 'W') + '.'.repeat(W - 13)));
+  const cellOf = (grid: ReturnType<typeof makeGrid>, i: number) => ({
+    passable: grid.passable[i],
+    blocksSight: grid.blocksSight[i],
+    cover: grid.cover[i],
+    standCover: grid.standCover[i],
+    standAccuracyBonus: grid.standAccuracyBonus[i],
+    enemyBreakMaxHp: grid.enemyBreakMaxHp[i],
+  });
+  const debrisCell = cellOf(makeGrid(['D']), 0);
+  type Attack = Extract<CombatArenaTimelineEntry['event'], { kind: 'structureAttacked' }>;
+  type Destroyed = Extract<CombatArenaTimelineEntry['event'], { kind: 'structureDestroyed' }>;
+  const attacksOf = (run: CombatArenaRun): Attack[] =>
+    run.timeline.map((e) => e.event).filter((e): e is Attack => e.kind === 'structureAttacked');
+  const destroyedOf = (run: CombatArenaRun): Destroyed[] =>
+    run.timeline.map((e) => e.event).filter((e): e is Destroyed => e.kind === 'structureDestroyed');
+
+  it('sealed wall: enemies stop next to it and break one tile per beat; 0 HP → debris row, record cleared, they walk in', () => {
+    const grid = barrier();
+    const o = options({ maxTicks: 3000 });
+    let state = fresh(setup({ grid }), o);
+    const timeline: CombatArenaTimelineEntry[] = [];
+    while (state.outcome === null) {
+      const step = stepCombatArena(state, o, arenaDeps);
+      const prev = state;
+      state = step.state;
+      timeline.push(...step.timeline);
+      const g = state.world.grid;
+      // HP as the tick goes on: two attackers on one tile in the same tick see each other's damage (id order)
+      const hpNow = new Map<number, number>();
+      for (const { event } of step.timeline) {
+        if (event.kind !== 'structureAttacked') continue;
+        const { enemyId, tile, damage, hpLeft } = event.payload;
+        const attacker = prev.world.combatants.find((c) => c.id === enemyId)!;
+        const beat = cfg.weapons[attacker.weapon].shotsPerCycle * cfg.weapons[attacker.weapon].structureDamage;
+        const before = hpNow.get(tile) ?? prev.structureHp[String(tile)] ?? prev.world.grid.enemyBreakMaxHp[tile]!;
+        // CMB-47: stands 4-adjacent, applies one cycle (clamped at the HP left), never enters the tile that tick
+        expect(Math.abs((tile % W) - (attacker.tile % W)) + Math.abs(Math.floor(tile / W) - Math.floor(attacker.tile / W))).toBe(1);
+        expect(prev.world.grid.enemyBreakMaxHp[tile]).toBeGreaterThan(0);
+        expect(damage).toBe(Math.min(beat, before));
+        expect(hpLeft).toBe(Math.max(0, before - beat));
+        expect(state.world.combatants.find((c) => c.id === enemyId)!.tile).toBe(attacker.tile);
+        hpNow.set(tile, hpLeft);
+      }
+      for (const [tile, hp] of hpNow) {
+        if (hp > 0) {
+          expect(state.structureHp[String(tile)]).toBe(hp);
+        } else {
+          expect(String(tile) in state.structureHp).toBe(false);
+          expect(cellOf(g, tile)).toEqual(debrisCell);
+        }
+      }
+      // invariants every tick: no live enemy on an intact breakable tile; the record holds only 0 < hp < maxHp
+      state.world.combatants.forEach((c, i) => {
+        if (c.faction === 'enemy' && !state.runtime[i]!.exited) expect(g.enemyBreakMaxHp[c.tile], c.id).toBe(0);
+      });
+      for (const [key, hp] of Object.entries(state.structureHp)) {
+        expect(hp).toBeGreaterThan(0);
+        expect(hp).toBeLessThan(g.enemyBreakMaxHp[Number(key)]!);
+      }
+    }
+    const run: CombatArenaRun = { final: state, timeline, outcome: state.outcome, ticks: state.world.tick };
+    const destroyed = destroyedOf(run);
+    expect(destroyed.length).toBeGreaterThanOrEqual(1);
+    for (const d of destroyed) {
+      // the arena counts every tile on its own; it knows no map structures → kind 'wall' (PR-R 1B interpretation)
+      expect(d.payload.tiles).toHaveLength(1);
+      expect(d.payload.tiles[0]! % W).toBe(12);
+      expect(d.payload.kind).toBe('wall');
+    }
+    // attacked → destroyed order: the 0-HP attack is followed by its destroyed event on the same tick
+    run.timeline.forEach((entry, k) => {
+      if (entry.event.kind === 'structureAttacked' && entry.event.payload.hpLeft === 0) {
+        expect(run.timeline[k + 1]).toEqual({
+          tick: entry.tick,
+          event: { kind: 'structureDestroyed', payload: { enemyId: entry.event.payload.enemyId, kind: 'wall', tiles: [entry.event.payload.tile] } },
+        });
+      }
+    });
+    // untouched barrier tiles stay walls; the fight reached the colonists through the gap
+    const broken = new Set(destroyed.map((d) => d.payload.tiles[0]!));
+    for (const t of column(12)) if (!broken.has(t)) expect(state.world.grid.enemyBreakMaxHp[t]).toBe(structureMaxHp('wall'));
+    expect(run.timeline.some((e) => e.event.kind === 'shotResolved')).toBe(true);
+    expect(summarizeCombatArenaRun(run, cfg).structuresDestroyed).toBe(destroyed.length);
+    expect(runCombatArena(setup({ grid }), o, arenaDeps)).toEqual(run);
+  });
+
+  it('door vs wall: the cheaper door (CMB-46 1 + maxHp × costPerHp) is the only thing attacked', () => {
+    const doorTile = at(12, 1);
+    const run = runCombatArena(setup({ grid: barrier({ 1: 'G' }) }), options(), arenaDeps);
+    const attacks = attacksOf(run);
+    expect(attacks.length).toBeGreaterThan(0);
+    for (const a of attacks) expect(a.payload.tile).toBe(doorTile);
+    expect(destroyedOf(run).map((d) => d.payload.tiles)).toEqual([[doorTile]]);
+  });
+
+  it('an open detour (+8 steps) is cheaper than any break-through → no structure is attacked', () => {
+    const run = runCombatArena(setup({ grid: barrier({ 8: '.' }) }), options(), arenaDeps);
+    expect(attacksOf(run)).toEqual([]);
+    expect(destroyedOf(run)).toEqual([]);
+    expect(run.final.structureHp).toEqual({});
+    expect(run.timeline.some((e) => e.event.kind === 'shotResolved')).toBe(true);
   });
 });
 

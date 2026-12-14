@@ -135,7 +135,8 @@ export const KO_WORLD: Pick<
     naturalObject: '자연 지형 위에는 지을 수 없어요',
     layerOccupied: '이미 지어져 있어요',
     blueprintExists: '이미 청사진이 있어요',
-    // PR-R MAP-73 — placeholder copy (the reject-reason UI belongs to messages Q / T).
+    // PR-R MAP-73 — placeholder copy (the reject-reason UI belongs to messages Q / T). '6칸' = buildConfig
+    // roofSupport.rangeTiles [T 6]: update this copy together when the range is tuned.
     roofUnsupported: '벽·문·바위에서 6칸 안에만 지붕을 올릴 수 있어요',
   },
   designationRejected: {
@@ -191,7 +192,7 @@ export const KO_WORLD: Pick<
     raidEnded: '습격이 끝났어요',
     commanderKilled: '적 지휘관을 쓰러뜨렸어요',
     baseSupportUsed: '기지 지원을 썼어요',
-    // PR-R CMB-70 / WLD-152 — placeholder copy.
+    // PR-R CMB-70 / WLD-138 · WLD-150 — placeholder copy.
     structureAttacked: '적이 구조물을 공격하고 있어요',
     structureDestroyed: '적이 구조물을 부쉈어요',
     shotResolved: '사격',

@@ -7,7 +7,8 @@
  * Event -> reaction table (JuiceConfig values):
  * - shotResolved: tracer + muzzle flash (+ impact sparks on a hit / dust beside the target on a miss), white hit flash
  *   on the target, trauma >= gunfire; a colonist hit -> 'impactLight'.
- * - breachDetonated: one breach burst per blown tile, trauma >= breach, hitstop breach, 'impactHeavy'.
+ * - structureDestroyed (PR-R CMB-47 — replaces the abolished breachDetonated): one breach burst per destroyed tile,
+ *   trauma >= breach, hitstop breach, 'impactHeavy'.
  * - baseSupportUsed: cyan EMP shockwave to the pulse radius, trauma >= weak / strong pulse, the strong pulse adds the
  *   hitstop; 'impactHeavy' (strong) / 'impactLight' (weak).
  * - enemyKilled: kill pop at the body. commanderKilled: commander pop, trauma, hitstop, 'impactHeavy'.

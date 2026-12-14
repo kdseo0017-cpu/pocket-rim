@@ -278,7 +278,7 @@ describe('WLD-151 automatic structure repair (construction work, no material)', 
     }, 600).world;
     const one = step(working).world;
     const two = step(one).world;
-    const speed = getWorkSpeed(must(W0.skillsById[id]).construction, getCapacities(must(W0.healthById[id]), cfg.health), cfg.work);
+    const speed = getWorkSpeed(must(one.skillsById[id]).construction, getCapacities(must(one.healthById[id]), cfg.health), cfg.work);
     const perTick = (speed * WALL_HP * cfg.build.structureRepair.speedRatio) / cfg.build.structures.wall.workTicks;
     const hpOf = (x: WorldState): number => x.map.structureHp[key] ?? WALL_HP;
     expect(hpOf(two) - hpOf(one)).toBeCloseTo(perTick, 6);

@@ -138,11 +138,6 @@ export interface DestroyedStructure {
   readonly kind: BlueprintKind;
   /** Every tile the feature occupied (structure = 1 tile, building = its footprint), row-major ascending — now debris. */
   readonly tiles: readonly TileIndex[];
-  /**
-   * PR-S S2 MAP-71: the destroyed fortification's former outward mask (MapState.facingByTile, CARDINAL_BIT), or null
-   * when it was not a fortification. The world uses it to step colonists down to the inside ground (WLD-156).
-   */
-  readonly facing: number | null;
 }
 
 /** PR-R MAP-71 damageStructureAt. */
@@ -579,8 +574,9 @@ export interface MapFortificationApi {
   /**
    * MAP-79. `from`/`to` must be 4-adjacent (otherwise 'level'). Rampart tiles are raised; gates and everything else are
    * ground. ground↔ground / rampart↔rampart => 'level'; ground → rampart through the rampart's outward face =>
-   * 'blocked', through any other face => 'climb'; rampart → ground through the rampart's outward face => 'descend',
-   * otherwise 'level'. Passability is not checked here.
+   * 'blocked', through any other face => 'climb'; rampart → ground through the rampart's outward face => 'blocked'
+   * (2026-12-14 correction, revamp spec Q8-1 — no jumping down to the outside), through any other face => 'descend'.
+   * Passability is not checked here.
    */
   classifyFortEdge(map: MapState, from: TileIndex, to: TileIndex, buildConfig: BuildConfig): FortEdge;
 

@@ -180,7 +180,7 @@ describe('MAP-71 damageStructureAt — damage, sparse record, destruction into d
     const start = withHp(designated, { [String(wall)]: 7 });
     const r = damageStructureAt(start, wall, 50, mcfg, bcfg);
     expect(r.applied).toBe(7);
-    expect(r.destroyed).toEqual({ key: String(wall), kind: 'wall', tiles: [wall], facing: null });
+    expect(r.destroyed).toEqual({ key: String(wall), kind: 'wall', tiles: [wall] });
     expect(r.map.structures.building[wall]).toBeNull();
     expect(r.map.objects[wall]).toBe('debris');
     expect(r.map.designations[String(wall)]).toBeUndefined();
@@ -207,7 +207,7 @@ describe('MAP-71 damageStructureAt — damage, sparse record, destruction into d
   it('a door, a barricade and a sandbag are destroyed the same way (kind = the structure kind)', () => {
     for (const [kind, x] of [['door', 3], ['barricade', 5], ['sandbag', 4]] as const) {
       const r = damageStructureAt(STRUCT, ix(x, 2), maxHpOf(kind) + 1, mcfg, bcfg);
-      expect(r.destroyed, kind).toEqual({ key: String(ix(x, 2)), kind, tiles: [ix(x, 2)], facing: null });
+      expect(r.destroyed, kind).toEqual({ key: String(ix(x, 2)), kind, tiles: [ix(x, 2)] });
       expect(r.map.objects[ix(x, 2)], kind).toBe('debris');
       expect(r.applied, kind).toBe(maxHpOf(kind));
     }
@@ -222,7 +222,7 @@ describe('MAP-71 damageStructureAt — damage, sparse record, destruction into d
     const designated = designate(hit.map, 'demolish', [{ x: 1, y: 4 }], mcfg).map;
     const r = damageStructureAt(designated, tiles[0] as number, 1e6, mcfg, bcfg);
     expect(r.applied).toBe(bcfg.buildings.battery.maxHp - 10);
-    expect(r.destroyed).toEqual({ key: String(anchor), kind: 'battery', tiles: [...tiles].sort((a, b) => a - b), facing: null });
+    expect(r.destroyed).toEqual({ key: String(anchor), kind: 'battery', tiles: [...tiles].sort((a, b) => a - b) });
     expect(r.map.buildingsById[BATTERY_ID]).toBeUndefined();
     for (const t of tiles) {
       expect(r.map.buildingIdByTile[t], String(t)).toBe(-1);

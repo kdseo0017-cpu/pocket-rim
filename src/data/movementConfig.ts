@@ -29,10 +29,11 @@ export const MOVEMENT_CONFIG: MovementConfig = {
     walk: 1.0,
     run: 1.3,
   },
-  // PR-S S2 WLD-154 (OQ-336 decision 6, 1x seconds): climb from the inside [T 1 s] = 10 ticks, prepare to go down to
-  // the outside [T 4 s (3~5 s)] = 40 ticks (WORLD_CONFIG.ticksPerRealSecond1x 10). Fixed ticks, not speed-scaled.
+  // PR-S S2 WLD-154 (1x seconds, WORLD_CONFIG.ticksPerRealSecond1x 10; fixed ticks, not speed-scaled): inner ground →
+  // rampart top [T 1 s] = 10 ticks, rampart top → inner ground [T 1 s] = 10 ticks — revamp spec Q8-1 "등반/하강 정확히
+  // 10틱(1.0초) 통일" (2026-12-14 correction; the old 4 s descent to the outside is gone with that edge).
   fortification: {
     climbTicks: 10,
-    descendTicks: 40,
+    descendTicks: 10,
   },
 };

@@ -1,15 +1,16 @@
 /**
  * PR-S S2 ramparts in the world (docs/spec/world.md WLD-154 ~ 157, revised WLD-73 / 151; map.md MAP-77 ~ 80;
- * combat.md CMB-05 / 12): the colonist one-way grid, the climb / descend waits (1 s / 4 s at 1x), the cancel on a new
- * order, no colonist fire while preparing to descend, the step-down to the inner ground when the rampart tile under a
- * colonist is destroyed, the fortification commands and the repair speed of an upgraded rampart.
+ * combat.md CMB-05 / 12): the colonist one-way grid, the climb / descend waits (1 s / 1 s at 1x — revamp spec Q8-1,
+ * 2026-12-14 correction: no jumping down to the outside, the gate is the only way out), the cancel on a new order, no
+ * colonist fire while preparing to descend, a colonist left in place (no damage, job kept) when the rampart tile under
+ * it is destroyed, the fortification commands (steel tier after baseDefense) and the repair speed of an upgraded rampart.
  * Oracles come from config and the map / pathfinding APIs — never from the world implementation under test.
  */
 import { describe, expect, it } from 'vitest';
 import type { EnemyKindId } from '../combat/types';
-import { createHealthState, evaluateHealth, scaleHealthConfig } from '../health';
+import { createHealthState, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
-import { blueprintKey, computeColonistExitBlocked, computeRooms, getStructureTotalWork } from '../map';
+import { blueprintKey, classifyFortEdge, computeColonistExitBlocked, computeRooms, getStructureTotalWork } from '../map';
 import type { MapState, StructureKind, TileIndex, TilePos } from '../map';
 import { CARDINAL_BIT } from '../map/types';
 import { EXIT_BLOCK } from '../pathfinding';
@@ -17,7 +18,7 @@ import { computePowerGrid } from '../power';
 import { buildNav } from './index';
 import { getStructureFeature } from './structureFeature';
 import type { ColonistId, WorldEnemy, WorldState } from './types';
-import { at, cfg, eventsOf, idxOf, must, run, step, W0, withoutRaids, withoutWork } from './testHelpers';
+import { at, cfg, eventsOf, idxOf, must, run, step, W0, withResearch, withoutRaids, withoutWork } from './testHelpers';
 
 // ---------------------------------------------------------------------------
 // Local setup helpers (state writers only)
@@ -29,7 +30,6 @@ const C1 = must(IDS[0]);
 const CLIMB = cfg.movement.fortification.climbTicks;
 const DESCEND = cfg.movement.fortification.descendTicks;
 const { east: E } = CARDINAL_BIT;
-const COLONIST_CTX = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null } as const;
 
 /** Completed fortifications with their facing entries; caches rebuilt like withBuilt(dirty = false). */
 function withFort(w: WorldState, entries: readonly (readonly [StructureKind, TilePos, number])[]): WorldState {
@@ -112,13 +112,22 @@ describe('WLD-73 / MAP-80 the colonist nav carries the rampart one-way bits', ()
     const want = Array.from(computeColonistExitBlocked(SEG.map, cfg.build));
     expect(Array.from(must(SEG.nav.exitBlocked))).toEqual(want);
     expect(Array.from(must(buildNav(SEG.map, cfg).exitBlocked))).toEqual(want);
-    // outside ground east of the outer column cannot step west onto the outward face
+    // outside ground east of the outer column cannot step west onto the outward face, and the outer column cannot step
+    // east down to the outside ground (2026-12-14 correction — blocked both ways)
     expect(want[idxOf(at(5, 0))]! & EXIT_BLOCK.left).toBe(EXIT_BLOCK.left);
+    expect(want[idxOf(at(4, 0))]! & EXIT_BLOCK.right).toBe(EXIT_BLOCK.right);
     expect(want[idxOf(at(2, 0))]).toBe(0);
+    expect(want[idxOf(at(3, 0))]).toBe(0);
   });
 
   it('no rampart → every bit 0 (W0 unchanged)', () => {
     expect(Array.from(must(W0.nav.exitBlocked)).every((b) => b === 0)).toBe(true);
+  });
+});
+
+describe('WLD-154 config [T] (revamp spec Q8-1 — "등반/하강 정확히 10틱(1.0초) 통일")', () => {
+  it('climb 10 ticks · descend 10 ticks (1 s each at 1x)', () => {
+    expect(cfg.movement.fortification).toEqual({ climbTicks: 10, descendTicks: 10 });
   });
 });
 
@@ -145,41 +154,55 @@ describe('WLD-154 climb / descend waits', () => {
     expect(arrived.movementById[C1]?.edgeWait).toBeUndefined();
   });
 
-  it('descending through the outward face waits descendTicks; the wait is a fixed tick count', () => {
-    expect(DESCEND).toBeGreaterThan(CLIMB);
-    const w = placed(SEG, [at(4, 0), ...OTHERS]);
-    const first = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(6, 0) }]);
+  it('descending to the inner ground waits descendTicks at the edge, then crosses (fixed tick count)', () => {
+    const w = placed(SEG, [at(3, 0), ...OTHERS]);
+    const first = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]);
     expect(first.world.movementById[C1]?.edgeWait).toEqual({
-      from: idxOf(at(4, 0)),
-      to: idxOf(at(5, 0)),
+      from: idxOf(at(3, 0)),
+      to: idxOf(at(2, 0)),
       kind: 'descend',
       readyAtTick: w.tick + DESCEND,
     });
+    expect(first.world.positionById[C1]).toEqual(w.positionById[C1]);
     const waiting = run(first.world, DESCEND - 1).world;
     expect(waiting.positionById[C1]).toEqual(w.positionById[C1]);
     const crossed = step(waiting).world;
-    expect(must(crossed.positionById[C1]).x).toBeGreaterThan(must(w.positionById[C1]).x);
+    expect(must(crossed.positionById[C1]).x).toBeLessThan(must(w.positionById[C1]).x);
+    const arrived = run(crossed, 40).world;
+    expect(tileOf(arrived, C1)).toBe(idxOf(at(1, 0)));
+    expect(arrived.movementById[C1]?.edgeWait).toBeUndefined();
   });
 
-  it('stepping down to the inner side and walking along the rampart need no wait', () => {
+  it('walking along the rampart needs no wait', () => {
     const w = placed(SEG, [at(3, 0), ...OTHERS]);
-    const down = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
-    expect(down.movementById[C1]?.edgeWait).toBeUndefined();
-    expect(must(down.positionById[C1]).x).toBeLessThan(must(w.positionById[C1]).x);
     const along = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(3, -2) }]).world;
     expect(along.movementById[C1]?.edgeWait).toBeUndefined();
     expect(must(along.positionById[C1]).y).toBeLessThan(must(w.positionById[C1]).y);
   });
 
-  it('a new order cancels the wait; coming back to the edge starts the full wait again', () => {
+  it('no jump down to the outside: from the outer column an order outward walks round the segment end (never the outward face)', () => {
     const w = placed(SEG, [at(4, 0), ...OTHERS]);
-    const waiting = run(w, 10, [{ type: 'moveColonist', colonistId: C1, ...at(6, 0) }]).world;
+    const r = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(6, 0) }]);
+    const path = must(r.world.movementById[C1]).path;
+    expect(path.length).toBeGreaterThan(0);
+    const from = idxOf(at(4, 0));
+    const edges = path.map((t, k) => classifyFortEdge(r.world.map, k === 0 ? from : must(path[k - 1]), t, cfg.build));
+    expect(edges).not.toContain('blocked');
+    expect(path).not.toContain(idxOf(at(5, 0)));
+    expect(r.world.movementById[C1]?.edgeWait?.kind).not.toBe('descend');
+    const arrived = run(r.world, 400).world;
+    expect(tileOf(arrived, C1)).toBe(idxOf(at(6, 0)));
+  });
+
+  it('a new order cancels the wait; coming back to the edge starts the full wait again', () => {
+    const w = placed(SEG, [at(3, 0), ...OTHERS]);
+    const waiting = run(w, Math.max(1, DESCEND - 3), [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
     expect(waiting.movementById[C1]?.edgeWait?.kind).toBe('descend');
-    const cancelled = step(waiting, [{ type: 'moveColonist', colonistId: C1, ...at(4, -1) }]).world;
+    const cancelled = step(waiting, [{ type: 'moveColonist', colonistId: C1, ...at(3, -1) }]).world;
     expect(cancelled.movementById[C1]?.edgeWait).toBeUndefined();
-    const again = step(cancelled, [{ type: 'moveColonist', colonistId: C1, ...at(6, 0) }]);
+    const again = step(cancelled, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]);
     const wait = again.world.movementById[C1]?.edgeWait;
-    // C1 may still be on (4, 0) or have started north along the rampart; either way a fresh wait starts at that tick.
+    // C1 may still be on (3, 0) or have started north along the rampart; either way a fresh wait starts at that tick.
     if (wait !== undefined) expect(wait.readyAtTick).toBe(cancelled.tick + DESCEND);
   });
 
@@ -191,8 +214,9 @@ describe('WLD-154 climb / descend waits', () => {
 });
 
 describe('WLD-155 no colonist fire while preparing to descend (cover kept)', () => {
+  // C1 on the outer column's north end (4, -2): its north face is not outward, so (4, -2) → (4, -3) is a descend.
   const setup = (): WorldState => {
-    let w = placed(SEG, [at(4, 0), ...OTHERS]);
+    let w = placed(SEG, [at(4, -2), ...OTHERS]);
     w = {
       ...w,
       battleFormation: { ...w.battleFormation, drafted: [C1] },
@@ -201,7 +225,7 @@ describe('WLD-155 no colonist fire while preparing to descend (cover kept)', () 
         colonistById: { ...w.combat.colonistById, [C1]: { ...must(w.combat.colonistById[C1]), nextShotTick: 0 } },
       },
     };
-    return withRaid(w, [enemy('e1', 'raiderShooter', idxOf(at(6, 1)), { nextShotTick: Number.MAX_SAFE_INTEGER })]);
+    return withRaid(w, [enemy('e1', 'raiderShooter', idxOf(at(6, -1)), { nextShotTick: Number.MAX_SAFE_INTEGER })]);
   };
 
   it('control: a drafted colonist on the rampart fires at the enemy outside', () => {
@@ -211,61 +235,71 @@ describe('WLD-155 no colonist fire while preparing to descend (cover kept)', () 
 
   it('with a descend wait in progress the shot phase skips the colonist (cycle not advanced, no combat rng used by it)', () => {
     const w = setup();
-    const r = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(5, 0) }]);
+    const r = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(4, -3) }]);
     expect(r.world.movementById[C1]?.edgeWait?.kind).toBe('descend');
     expect(must(r.world.combat.colonistById[C1]).nextShotTick).toBe(0);
     expect(r.world.positionById[C1]).toEqual(w.positionById[C1]);
   });
 });
 
-describe('WLD-156 the rampart tile under a colonist is destroyed → the colonist steps down to the inner ground', () => {
-  // A closed 2-thick ring around the hatch: inner ground dx/dy -2..2, outer row on |d| = 4 facing out.
+describe('WLD-156 the rampart tile under a colonist is destroyed → the colonist stays where it is (revamp spec Q8-1)', () => {
+  // A closed 1-thick ring around the hatch (the sim does not enforce the 2-thick shape): ground inside |d| <= 3, ring on
+  // |d| = 4 facing out — so a ring tile has both an outward face (enemy side) and an inner face (descend to the inside).
   const RING: (readonly [StructureKind, TilePos, number])[] = [];
   for (let dy = -4; dy <= 4; dy++) {
     for (let dx = -4; dx <= 4; dx++) {
-      if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) continue;
+      if (Math.abs(dx) <= 3 && Math.abs(dy) <= 3) continue;
       const facing =
         (dy === -4 ? CARDINAL_BIT.north : 0) | (dx === 4 ? E : 0) | (dy === 4 ? CARDINAL_BIT.south : 0) | (dx === -4 ? CARDINAL_BIT.west : 0);
       RING.push(['rampartWood', at(dx, dy), facing]);
     }
   }
-  const downed = (): HealthState => ({
-    ...createHealthState(cfg.health),
-    bloodLoss: cfg.health.blood.maxBloodLoss * cfg.health.blood.incapacitationRatio + 1,
-  });
+  const C2 = must(IDS[1]);
 
-  it('BFS from the broken tile (not through its old outward face, no descend, no gate) → the first inner ground tile; job cancelled, no damage', () => {
-    let w = placed(withFort(B, RING), [at(4, 0), at(-2, -2), at(-2, 2), at(-1, -2)]);
-    w = { ...w, healthById: { ...w.healthById, [C1]: downed() } };
-    const status = evaluateHealth(must(w.healthById[C1]), [], COLONIST_CTX, cfg.health);
-    expect(status.incapacitated).toBe(true);
-    const key = String(idxOf(at(4, 0)));
+  it('no damage, no teleport, the job kept; a wait from or to the broken tile is cleared and the move goes on at once; the upgrade blueprint is refunded', () => {
+    // C1 on the ring (4, 0) waits to descend west to (3, 0); C2 on (3, 1) waits to climb east onto (4, 1).
+    let w = placed(withFort(B, RING), [at(4, 0), at(3, 1), at(-2, -2), at(-2, 2)]);
+    w = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
+    expect(w.movementById[C1]?.edgeWait).toMatchObject({ from: idxOf(at(4, 0)), to: idxOf(at(3, 0)), kind: 'descend' });
+    w = step(w, [{ type: 'moveColonist', colonistId: C2, ...at(4, 1) }]).world;
+    expect(w.movementById[C2]?.edgeWait).toMatchObject({ from: idxOf(at(3, 1)), to: idxOf(at(4, 1)), kind: 'climb' });
+    const before = w;
+    const k0 = String(idxOf(at(4, 0)));
+    const k1 = String(idxOf(at(4, 1)));
     const upgradeKey = blueprintKey('building', idxOf(at(4, 0)));
     w = {
       ...w,
       map: {
         ...w.map,
-        structureHp: { [key]: 1 },
+        structureHp: { [k0]: 1, [k1]: 1 },
         blueprints: {
           ...w.map.blueprints,
           [upgradeKey]: { kind: 'rampartStone', tile: idxOf(at(4, 0)), rotation: 0, delivered: { stone: 3 }, workDone: 0 },
         },
       },
     };
-    w = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(at(5, 0)))]);
+    w = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(at(5, 0))), enemy('e2', 'vagrantRaider', idxOf(at(5, 1)))]);
     const r = step(w);
     expect(r.world.map.structures.building[idxOf(at(4, 0))]).toBeNull();
-    expect(eventsOf(r.events, 'structureDestroyed').length).toBeGreaterThan(0);
-    // stepped down west through the inner column onto (2, 0)
-    expect(r.world.positionById[C1]).toEqual({ x: at(2, 0).x + 0.5, y: at(2, 0).y + 0.5 });
-    expect(r.world.jobById[C1] ?? null).toBeNull();
-    expect(r.world.movementById[C1]?.path ?? []).toEqual([]);
+    expect(r.world.map.structures.building[idxOf(at(4, 1))]).toBeNull();
+    expect(eventsOf(r.events, 'structureDestroyed').length).toBe(2);
+    // C1: still on the broken tile (no step-down to the inner ground), not hurt, the move job kept, the wait gone and
+    // the move already going on this tick (ground ↔ ground now)
+    expect(tileOf(r.world, C1)).toBe(idxOf(at(4, 0)));
+    expect(must(r.world.positionById[C1]).x).toBeLessThan(must(before.positionById[C1]).x);
+    expect(must(r.world.positionById[C1]).y).toBe(must(before.positionById[C1]).y);
+    expect(r.world.healthById[C1]).toEqual(before.healthById[C1]);
+    expect(r.world.jobById[C1]).toEqual(before.jobById[C1]);
     expect(r.world.movementById[C1]?.edgeWait).toBeUndefined();
+    // C2: the climb wait onto the broken tile is cleared too and it walks on
+    expect(r.world.movementById[C2]?.edgeWait).toBeUndefined();
+    expect(must(r.world.positionById[C2]).x).toBeGreaterThan(must(before.positionById[C2]).x);
+    expect(r.world.jobById[C2]).toEqual(before.jobById[C2]);
     // the upgrade blueprint was cancelled and its delivered stone dropped on the tile (WLD-71)
     expect(r.world.map.blueprints[upgradeKey]).toBeUndefined();
     const dropped = Object.values(r.world.items).filter((it) => it.tile === idxOf(at(4, 0)) && it.itemKind === 'stone');
     expect(dropped.reduce((s, it) => s + it.amount, 0)).toBe(3);
-    expect(r.world.map.facingByTile[key]).toBeUndefined();
+    expect(r.world.map.facingByTile[k0]).toBeUndefined();
   });
 });
 
@@ -293,9 +327,31 @@ describe('WLD-157 fortification commands', () => {
     ]);
   });
 
-  it('ramparts / gates need no research (no researchLocked rejection on a fresh world)', () => {
+  it('wood ramparts / gates need no research (no researchLocked rejection on a fresh world)', () => {
     const r = step(B, [{ type: 'placeBlueprints', structure: 'gateWood', tiles: [at(3, -3)] }]);
     expect(eventsOf(r.events, 'blueprintRejected')).toEqual([]);
+    const stone = step(withFort(B, [['rampartWood', at(3, -3), E]]), [{ type: 'upgradeStructures', tiles: [at(3, -3)] }]);
+    expect(eventsOf(stone.events, 'blueprintPlaced').map((e) => e.payload)).toEqual([{ structure: 'rampartStone', ...at(3, -3) }]);
+  });
+
+  it('the steel-tier upgrade blueprint is research-gated (baseDefense — revamp spec Q10, 2026-12-14 correction)', () => {
+    expect(cfg.build.structures.rampartSteel.requiredResearch).toBe('baseDefense');
+    const w = withFort(B, [
+      ['rampartStone', at(3, -3), E],
+      ['gateStone', at(3, -4), E],
+    ]);
+    const locked = step(w, [{ type: 'upgradeStructures', tiles: [at(3, -3), at(3, -4)] }]);
+    expect(locked.world.map.blueprints[blueprintKey('building', idxOf(at(3, -3)))]).toBeUndefined();
+    expect(locked.world.map.blueprints[blueprintKey('building', idxOf(at(3, -4)))]).toBeUndefined();
+    expect(eventsOf(locked.events, 'blueprintPlaced')).toEqual([]);
+    const rejected = eventsOf(locked.events, 'commandRejected').map((e) => e.payload);
+    expect(rejected).toEqual([expect.objectContaining({ command: 'upgradeStructures', reason: 'researchLocked' })]);
+    const done = withResearch(w, { completed: [...w.research.completed, 'baseDefense'] });
+    const open = step(done, [{ type: 'upgradeStructures', tiles: [at(3, -3), at(3, -4)] }]);
+    expect(eventsOf(open.events, 'blueprintPlaced').map((e) => e.payload)).toEqual([
+      { structure: 'rampartSteel', ...at(3, -3) },
+      { structure: 'gateSteel', ...at(3, -4) },
+    ]);
   });
 });
 

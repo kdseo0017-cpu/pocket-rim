@@ -122,10 +122,11 @@ export type OutwardChoice = 'auto' | CardinalDir;
 export const OUTWARD_CHOICES: readonly OutwardChoice[] = ['auto', 'north', 'east', 'south', 'west'];
 
 /**
- * PR-S S2 MAP-79 boundary between two 4-adjacent tiles for a colonist: `level` (no change of height, or stepping
- * down to the inside), `climb` (ground → rampart through a non-outward face, WLD-154 climbTicks), `descend` (rampart →
- * ground through an outward face, WLD-154 descendTicks), `blocked` (ground → rampart through an outward face —
- * nobody climbs from outside).
+ * PR-S S2 MAP-79 boundary between two 4-adjacent tiles for a colonist (2026-12-14 correction, revamp spec Q8-1):
+ * `level` (no change of height — ground ↔ ground, rampart ↔ rampart), `climb` (inner ground → rampart top through a
+ * non-outward face, WLD-154 climbTicks), `descend` (rampart top → inner ground through a non-outward face, WLD-154
+ * descendTicks), `blocked` (any edge through an outward face, both ways — nobody climbs from outside and nobody jumps
+ * down to the outside; the gate is the way out).
  */
 export type FortEdge = 'level' | 'climb' | 'descend' | 'blocked';
 

@@ -127,7 +127,7 @@ export function stepDownFromBrokenRampart(
     (id) => world.positionById[id] !== undefined && tileOf(world, id) === start,
   );
   if (standing.length === 0) return world;
-  const target = findInnerGround(world, start, destroyed.facing ?? 0, config);
+  const target = findInnerGround(world, start, 0 /* 1B compile stub: MAP-71 facing removed — WLD-156 rewrite in stage 2 */, config);
   if (target === null) return world;
 
   let result = world;

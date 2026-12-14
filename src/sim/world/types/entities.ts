@@ -79,7 +79,8 @@ export interface MovementState {
   /**
    * PR-S S2 WLD-154: waiting in front of a rampart edge (MAP-79 'climb' / 'descend'). Created the first tick the colonist
    * stands at `from` with `to` next; it crosses once `tick >= readyAtTick`. Dropped when the path is replaced by a
-   * different one (any new order cancels — WLD-154) or once `from` is left. Saved (v13, WLD-98).
+   * different one (any new order cancels — WLD-154) or once `from` is left; also dropped when the rampart tile at
+   * `from` or `to` is destroyed (WLD-156, 2026-12-14 correction). Saved (v13, WLD-98).
    */
   readonly edgeWait?: EdgeWait;
 }

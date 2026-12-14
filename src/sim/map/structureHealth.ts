@@ -102,9 +102,7 @@ export function damageStructureAt(
   delete structureHp[feature.key];
   delete designations[feature.key];
 
-  // MAP-71 S2: facing entry of a destroyed fortification + upgrade (building-layer) blueprints on the destroyed tiles.
-  const spec = feature.isBuilding ? undefined : buildConfig.structures[feature.kind as StructureKind];
-  const facing = spec?.fortification !== undefined ? (map.facingByTile[feature.key] ?? null) : null;
+  // MAP-71 S2: drop the facing entry of a destroyed fortification; cancel upgrade (building-layer) blueprints on the tiles.
   let facingByTile = map.facingByTile;
   if (map.facingByTile[feature.key] !== undefined) {
     const copy: Record<DesignationKey, number> = { ...map.facingByTile };
@@ -146,7 +144,7 @@ export function damageStructureAt(
       dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
     },
     applied: hp,
-    destroyed: { key: feature.key, kind: feature.kind, tiles, facing },
+    destroyed: { key: feature.key, kind: feature.kind, tiles },
     cancelledBlueprints,
   };
 }

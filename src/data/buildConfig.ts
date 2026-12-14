@@ -62,7 +62,7 @@ function gateCost(rampartCost: ResourceAmounts): ResourceAmounts {
   return out;
 }
 
-/** Properties shared by every rampart / gate (MAP-75) — structural, not balance. */
+/** Properties shared by every rampart / gate (MAP-75) — structural, not balance (the steel tier overrides the research). */
 const FORTIFICATION_BASE = {
   layer: 'building',
   skillHurdle: 0,
@@ -169,6 +169,8 @@ export const BUILD_CONFIG: BuildConfig = {
       ...FORTIFICATION_BASE,
       fortification: 'rampart',
       upgradeOf: 'rampartStone',
+      // 2026-12-14 correction (revamp spec Q10 "baseDefense: T2 강철 방벽"): only the steel tier is research-gated.
+      requiredResearch: 'baseDefense',
       cost: RAMPART_STEEL_COST,
       workTicks: 160,
       maxHp: 6000,
@@ -186,6 +188,7 @@ export const BUILD_CONFIG: BuildConfig = {
       ...FORTIFICATION_BASE,
       fortification: 'gate',
       upgradeOf: 'gateStone',
+      requiredResearch: 'baseDefense',
       cost: gateCost(RAMPART_STEEL_COST),
       workTicks: 160,
       maxHp: 6000,

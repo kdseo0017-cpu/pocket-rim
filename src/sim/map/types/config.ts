@@ -365,8 +365,9 @@ export interface MovementConfig {
   readonly gaitMultiplier: Readonly<Record<GaitMode, number>>;
   /**
    * PR-S S2 WLD-154 rampart edge preparation (fixed ticks — independent of speed, pain, gait and rain):
-   * climbTicks [T 10] = 1 s at 1x (ground → rampart through an inner face), descendTicks [T 40] = 4 s (range 3~5 s,
-   * rampart → ground through an outward face). Stepping down to the inside needs none (OQ-336 decision 6).
+   * climbTicks [T 10] = 1 s at 1x (inner ground → rampart, MAP-79 'climb'), descendTicks [T 10] = 1 s (rampart → inner
+   * ground, MAP-79 'descend') — revamp spec Q8-1 (2026-12-14 correction: 1 s / 1 s; the rampart → outside ground edge
+   * is 'blocked', so there is no outward descent any more).
    */
   readonly fortification: {
     readonly climbTicks: number;

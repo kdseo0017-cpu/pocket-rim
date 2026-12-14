@@ -213,13 +213,14 @@ describe('RES data invariants', () => {
       wire: 'absent',
       sandbag: null,
       barricade: 'baseDefense',
-      // PR-S S2 MAP-75: ramparts / gates are buildable from the start (no research), the firing platform is gone.
+      // PR-S S2 MAP-75: wood / stone ramparts and gates are buildable from the start (no research), the steel tier needs
+      // baseDefense (2026-12-14 correction, revamp spec Q10 "baseDefense: T2 강철 방벽"); the firing platform is gone.
       rampartWood: null,
       rampartStone: null,
-      rampartSteel: null,
+      rampartSteel: 'baseDefense',
       gateWood: null,
       gateStone: null,
-      gateSteel: null,
+      gateSteel: 'baseDefense',
     });
     // The research config never duplicates the building list (ARCH-18).
     for (const id of RESEARCH_NODE_IDS) expect(Object.keys(cfg.nodes[id]).sort()).toEqual(

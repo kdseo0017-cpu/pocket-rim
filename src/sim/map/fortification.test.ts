@@ -161,7 +161,7 @@ describe('PR-S S2 config spec — MAP-75 rampart / gate registry ([T] values pin
     expect(FORT_KINDS.map((k) => s[k].upgradeOf)).toEqual([undefined, 'rampartWood', 'rampartStone', undefined, 'gateWood', 'gateStone']);
   });
 
-  it('common properties: building layer, colonists pass, enemies break, no room boundary, conducts, roof support, defence, no research, hurdle 0', () => {
+  it('common properties: building layer, colonists pass, enemies break, no room boundary, conducts, roof support, defence, hurdle 0', () => {
     for (const kind of FORT_KINDS) {
       expect(bcfg.structures[kind], kind).toMatchObject({
         layer: 'building',
@@ -171,10 +171,14 @@ describe('PR-S S2 config spec — MAP-75 rampart / gate registry ([T] values pin
         conductsPower: true,
         roofSupport: true,
         defense: true,
-        requiredResearch: null,
         skillHurdle: 0,
       });
     }
+  });
+
+  it('research (2026-12-14 correction, revamp spec Q10): wood · stone tiers from the start, the steel tier after baseDefense', () => {
+    const s = bcfg.structures;
+    expect(FORT_KINDS.map((k) => s[k].requiredResearch)).toEqual([null, null, 'baseDefense', null, null, 'baseDefense']);
   });
 
   it('gate of a tier = same-tier rampart HP and work, cost = rampart cost × gateCostMultiplier (interpretation o)', () => {
@@ -556,19 +560,21 @@ describe('MAP-24 / 25 / 26 / 71 revised — demolition, refunds and destruction 
     expect(r.map.facingByTile[String(ix(3, 2))]).toBe(N);
   });
 
-  it('MAP-71: destruction reports the old facing, drops the entry and cancels the upgrade blueprint on the tile', () => {
+  it('MAP-71: destruction drops the facing entry and cancels the upgrade blueprint on the tile (no facing in the result — 2026-12-14)', () => {
     const r0 = placeUpgradeBlueprints(base, [{ x: 3, y: 2 }], bcfg);
     const bp = r0.map.blueprints[`building:${ix(3, 2)}`];
     const r = damageStructureAt(r0.map, ix(3, 2), 1e9, mcfg, bcfg);
-    expect(r.destroyed).toEqual({ key: String(ix(3, 2)), kind: 'rampartWood', tiles: [ix(3, 2)], facing: N });
+    expect(r.destroyed).toEqual({ key: String(ix(3, 2)), kind: 'rampartWood', tiles: [ix(3, 2)] });
+    expect('facing' in (r.destroyed ?? {})).toBe(false);
     expect(r.cancelledBlueprints).toEqual([bp]);
     expect(r.map.blueprints[`building:${ix(3, 2)}`]).toBeUndefined();
     expect(r.map.facingByTile[String(ix(3, 2))]).toBeUndefined();
     expect(r.map.facingByTile[String(ix(2, 2))]).toBe(N | Wb);
     expect(r.map.objects[ix(3, 2)]).toBe('debris');
-    // a gate reports its single bit
+    // a gate: same result shape, its facing entry goes too
     const g = damageStructureAt(base, ix(4, 2), 1e9, mcfg, bcfg);
-    expect(g.destroyed?.facing).toBe(E);
+    expect(g.destroyed).toEqual({ key: String(ix(4, 2)), kind: 'gateStone', tiles: [ix(4, 2)] });
+    expect(g.map.facingByTile[String(ix(4, 2))]).toBeUndefined();
     expect(g.cancelledBlueprints).toEqual([]);
   });
 
@@ -600,10 +606,12 @@ describe('MAP-79 classifyFortEdge', () => {
     expect(edge([5, 6], [5, 5])).toBe('climb'); // a gate is ground; the rampart's south face is not outward
   });
 
-  it('rampart → ground: through an outward face descend, otherwise level', () => {
-    expect(edge([5, 5], [6, 5])).toBe('descend');
-    expect(edge([5, 5], [4, 5])).toBe('level');
-    expect(edge([5, 5], [5, 6])).toBe('level');
+  it('rampart → ground (2026-12-14 correction, revamp spec Q8-1): through an outward face blocked, otherwise descend', () => {
+    expect(edge([5, 5], [6, 5])).toBe('blocked'); // no jumping down to the outside ground
+    expect(edge([5, 5], [4, 5])).toBe('descend');
+    expect(edge([5, 5], [5, 6])).toBe('descend'); // onto the gate (ground) through a non-outward face
+    expect(edge([5, 4], [4, 4])).toBe('descend');
+    expect(edge([5, 4], [5, 3])).toBe('descend');
   });
 
   it('rampart ↔ rampart, ground ↔ ground, gate ↔ ground and non-neighbours are level', () => {
@@ -618,19 +626,25 @@ describe('MAP-79 classifyFortEdge', () => {
 });
 
 describe('MAP-80 computeColonistExitBlocked + PTH-09 / 10 (colonist one-way path)', () => {
-  it('sets the PTH-09 bit (up 0 · left 1 · right 2 · down 3) of the ground tile facing an outward face', () => {
+  it('sets the PTH-09 bit (up 0 · left 1 · right 2 · down 3) on both sides of an outward face (blocked both ways — 2026-12-14)', () => {
     const map = withFort(BLANK, [
       ['rampartWood', 5, 5, N | E | S | Wb],
       ['rampartWood', 10, 5, 0],
+      ['rampartWood', 15, 5, E],
     ]);
     const bits = computeColonistExitBlocked(map, bcfg);
     expect(bits).toBeInstanceOf(Uint8Array);
     expect(bits.length).toBe(W * H);
     const want = new Array<number>(W * H).fill(0);
+    // ground → rampart through an outward face
     want[ix(5, 4)] = EXIT_BLOCK.down;
     want[ix(6, 5)] = EXIT_BLOCK.left;
     want[ix(5, 6)] = EXIT_BLOCK.up;
     want[ix(4, 5)] = EXIT_BLOCK.right;
+    want[ix(16, 5)] = EXIT_BLOCK.left;
+    // rampart → ground through an outward face
+    want[ix(5, 5)] = EXIT_BLOCK.up | EXIT_BLOCK.left | EXIT_BLOCK.right | EXIT_BLOCK.down;
+    want[ix(15, 5)] = EXIT_BLOCK.right;
     expect(Array.from(bits)).toEqual(want);
   });
 
@@ -646,17 +660,27 @@ describe('MAP-80 computeColonistExitBlocked + PTH-09 / 10 (colonist one-way path
     exitBlocked: computeColonistExitBlocked(map, bcfg),
   });
 
-  it('a closed ring + gate: outside → inside only through the gate, inside → outside also over the rampart', () => {
+  const crossesBlocked = (map: MapState, from: number, path: readonly number[]): boolean =>
+    path.some((t, k) => classifyFortEdge(map, k === 0 ? from : (path[k - 1] as number), t, bcfg) === 'blocked');
+
+  it('a closed ring + gate: outside → inside and inside → outside only through the gate (2026-12-14 correction)', () => {
     const grid = gridOf(RING_WITH_GATE);
     const inward = findPath(grid, ix(0, 8), ix(9, 7));
     expect(inward.length).toBeGreaterThan(0);
     expect(inward.some((t) => GATE.some((g) => ix(g.x, g.y) === t))).toBe(true);
+    expect(crossesBlocked(RING_WITH_GATE, ix(0, 8), inward)).toBe(false);
+    // from the inner ground (west side) to the outside west: round through the east gate, never down the west wall
     const outward = findPath(grid, ix(7, 7), ix(0, 7));
     expect(outward.length).toBeGreaterThan(0);
-    expect(outward.some((t) => GATE.some((g) => ix(g.x, g.y) === t))).toBe(false); // climbed over the west side
+    expect(outward.some((t) => GATE.some((g) => ix(g.x, g.y) === t))).toBe(true);
+    expect(crossesBlocked(RING_WITH_GATE, ix(7, 7), outward)).toBe(false);
+    // from the west rampart top (outer row) to the outside: also through the gate
+    const fromWall = findPath(grid, ix(4, 7), ix(0, 7));
+    expect(fromWall.some((t) => GATE.some((g) => ix(g.x, g.y) === t))).toBe(true);
+    expect(crossesBlocked(RING_WITH_GATE, ix(4, 7), fromWall)).toBe(false);
   });
 
-  it('a closed ring without a gate: outside and inside are different regions; inside reaches outside, not back', () => {
+  it('a closed ring without a gate: outside and inside are different regions; neither reaches the other (2026-12-14)', () => {
     const grid = gridOf(RING_NO_GATE);
     const regions = computeRegions(grid);
     const outside = regions[ix(0, 0)] ?? -1;
@@ -665,9 +689,10 @@ describe('MAP-80 computeColonistExitBlocked + PTH-09 / 10 (colonist one-way path
     expect(inside).toBeGreaterThanOrEqual(0);
     expect(inside).not.toBe(outside);
     const graph = computeRegionGraph(grid, regions);
-    expect(canReachRegion(graph, inside, outside)).toBe(true);
+    expect(canReachRegion(graph, inside, outside)).toBe(false);
     expect(canReachRegion(graph, outside, inside)).toBe(false);
     expect(findPath(grid, ix(0, 0), ix(9, 7))).toEqual([]);
+    expect(findPath(grid, ix(9, 7), ix(0, 0))).toEqual([]);
   });
 });
 

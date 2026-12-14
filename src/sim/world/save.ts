@@ -1,4 +1,4 @@
-import { computeBuildingIdByTile, computeRooms } from '../map';
+import { computeBuildingIdByTile, computeRooms, getStructureHealthAt } from '../map';
 import type { MapObjectId, MapState, StructureKind, StructureLayer, TerrainId } from '../map/types';
 import { STRUCTURE_LAYERS } from '../map/types';
 import { computePowerGrid } from '../power';
@@ -9,6 +9,23 @@ import type { SimConfig, WorldState } from './types';
 
 export { decodeRle, encodeRle, fillSaveDefaults, serializeWorld } from './saveCodec';
 export { migrateSave } from './saveMigrations';
+
+/**
+ * PR-R WLD-97: config normalisation of the structure HP record — entries at or above the feature's maxHp are dropped
+ * (the configured maxHp may have shrunk; invariant 0 < hp < maxHp). migrateSave already checked the keys and values;
+ * a key whose feature the config does not know is still invalidSave. The same map is returned when nothing drops.
+ */
+function normalizeStructureHp(map: MapState, config: SimConfig): MapState {
+  const kept: Record<string, number> = {};
+  let dropped = false;
+  for (const [key, hp] of Object.entries(map.structureHp)) {
+    const health = getStructureHealthAt(map, Number(key), config.build);
+    if (health === null || health.key !== key) throw new Error('invalidSave');
+    if (hp >= health.maxHp) dropped = true;
+    else kept[key] = hp;
+  }
+  return dropped ? { ...map, structureHp: kept } : map;
+}
 
 /** WLD-82/83: decode the saved map layers and rebuild the derived caches. */
 export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
@@ -46,7 +63,7 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     buildingIdByTile: new Int32Array(0),
   };
   const buildingIdByTile = computeBuildingIdByTile(mapBase, config.build);
-  const withBuildings: MapState = { ...mapBase, buildingIdByTile };
+  const withBuildings: MapState = normalizeStructureHp({ ...mapBase, buildingIdByTile }, config);
   const map: MapState = {
     ...withBuildings,
     ...computeRooms(withBuildings, config.map, config.build),

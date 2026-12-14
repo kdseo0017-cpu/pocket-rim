@@ -64,7 +64,6 @@ interface DepthEntry {
   readonly item: SpriteItem;
 }
 
-const DEG = Math.PI / 180;
 /** Natural objects drawn flush with the ground (no blob shadow). */
 const FLAT_OBJECTS: ReadonlySet<string> = new Set(['shelterHatch']);
 const LIGHT_TOKEN: Readonly<Record<GlLightTone, GlPaletteToken>> = {
@@ -235,7 +234,6 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
   const { prevWorld, currWorld, projection, viewport } = frame;
   const map = currWorld.map;
   const gl = cfg.gl;
-  const cot = 1 / Math.tan(atlas.theta * DEG);
   const now = frame.timeMs;
   const tps = cfg.sim.world.ticksPerRealSecond1x;
   const gameMs = frameGameMs(prevWorld.tick, currWorld.tick, frame.alpha, tps);
@@ -418,13 +416,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     }
     return best;
   };
-  const platformLift = (atlas.sprites['kit/firingPlatform/m00']?.height ?? 0) * cot;
-  const liftAt = (pos: Vec2): number => {
-    const tx = Math.floor(pos.x);
-    const ty = Math.floor(pos.y);
-    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return 0;
-    return map.structures.building[ty * map.width + tx] === 'firingPlatform' ? platformLift : 0;
-  };
+  // 1B compile stub (PR-S S2): the firing platform is gone (MAP-56); the rampart lift comes in phase 2.
+  const liftAt = (_pos: Vec2): number => 0;
 
   interface UnitDraw {
     readonly id: string;

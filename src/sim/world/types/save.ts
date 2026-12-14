@@ -23,9 +23,12 @@ import type { WorldState } from './state';
  * v11 = v10 + the PR-W3-2A combat world (`storyteller`, `battleFormation`, `shelter`, `shelterLinkedToMuster`,
  * `combat` — WLD-130; object id 'debris'; storage `textile`; HealthState `burnLoss?` — WLD-96; `combatNav` is derived
  * and never saved); v12 = v11 + the PR-R structure HP (`map.structureHp` — damaged features only, MAP-70; job kind
- * `repairStructure`, WLD-151) − `combat.gate` (WLD-133 gate abolished) — WLD-97; `nav.regionGraph` is derived.
+ * `repairStructure`, WLD-151) − `combat.gate` (WLD-133 gate abolished) — WLD-97; `nav.regionGraph` is derived;
+ * v13 = v12 + the PR-S S2 fortifications (`map.facingByTile` MAP-76, Blueprint `facing?`, MovementState `edgeWait?`
+ * WLD-154) − structure kind 'firingPlatform' (MAP-56) — WLD-98. PR-S S2 (ARCH-13 revised 2026-12-14): there is NO
+ * conversion any more — any other schemaVersion is rejected with `saveVersionMismatch` (the UI starts a new game).
  */
-export const CURRENT_SCHEMA_VERSION = 12;
+export const CURRENT_SCHEMA_VERSION = 13;
 
 /**
  * WLD-81 run-length encoded layer: `values[k]` repeated `runs[k]` times, in row-major order.
@@ -54,7 +57,7 @@ export type SavedMap = Omit<
   readonly structures: Readonly<Record<StructureLayer, SparseLayer<StructureKind>>>;
 };
 
-/** WLD-81 v12: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
+/** WLD-81 v13: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
 export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid' | 'combatNav'> & { readonly map: SavedMap };
 
 export interface SaveFile {

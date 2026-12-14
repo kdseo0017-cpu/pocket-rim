@@ -91,7 +91,7 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
       cost: 140,
       prerequisites: ['basicCrafting'],
       milestoneLocked: false,
-      upcomingUnlockKeys: ['barbedWire', 'reinforcedBarricade', 'firingPlatform'],
+      upcomingUnlockKeys: ['barbedWire', 'reinforcedBarricade'],
       upcomingUnlockWeek: 3,
     },
     warningRadar: {

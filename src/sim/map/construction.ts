@@ -14,6 +14,7 @@ import type {
   HarvestResult,
   MapConfig,
   MapState,
+  OutwardChoice,
   PlaceBlueprintsResult,
   PlacementRejectReason,
   ResourceAmounts,
@@ -47,6 +48,8 @@ export function placeBlueprints(
   tiles: readonly TilePos[],
   mapConfig: MapConfig,
   buildConfig: BuildConfig,
+  // 1B compile stub (PR-S S2 MAP-21 outward / facing — phase 2).
+  _outward?: OutwardChoice,
 ): PlaceBlueprintsResult {
   const roofMask = kind === 'roof' ? computeRoofSupportMask(map, mapConfig, buildConfig) : null;
   const layer: StructureLayer = buildConfig.structures[kind].layer;

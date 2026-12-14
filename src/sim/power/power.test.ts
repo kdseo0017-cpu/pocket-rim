@@ -75,6 +75,7 @@ function blankMap(): MapState {
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
     structureHp: {},
+    facingByTile: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

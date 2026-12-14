@@ -45,7 +45,7 @@ interface Cell {
 const OPEN: Cell = { passable: true, blocksSight: false, cover: 0, standCover: 0, standAccuracyBonus: 0, enemyBreakMaxHp: 0 };
 
 /** PR-R MAP-20 maxHp of a building-layer structure (required by the config spec test — throws if missing). */
-export function structureMaxHp(kind: 'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform'): number {
+export function structureMaxHp(kind: 'wall' | 'door' | 'sandbag' | 'barricade' | 'rampartWood' | 'gateWood'): number {
   const maxHp = BUILD_CONFIG.structures[kind].maxHp;
   if (maxHp === undefined) throw new Error(`buildConfig.structures.${kind}.maxHp missing`);
   return maxHp;
@@ -182,6 +182,7 @@ export function blankMap(width: number, height: number): MapState {
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
     structureHp: {},
+    facingByTile: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

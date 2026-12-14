@@ -100,7 +100,16 @@ const COMMAND_REJECT_REASONS = [
   'insufficientEnergy',
   'invalidAmount',
 ] as const;
-const PLACEMENT_REJECT_REASONS = ['outOfBounds', 'naturalObject', 'layerOccupied', 'blueprintExists', 'roofUnsupported'] as const;
+const PLACEMENT_REJECT_REASONS = [
+  'outOfBounds',
+  'naturalObject',
+  'layerOccupied',
+  'blueprintExists',
+  'roofUnsupported',
+  // PR-S S2 MAP-21 / MAP-78
+  'notUpgradable',
+  'alreadyDesignated',
+] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
 const BUILDING_REJECT_REASONS = [
   'invalidRotation',

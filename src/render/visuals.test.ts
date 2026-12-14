@@ -487,11 +487,10 @@ describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
   });
 
   // PR-W3-3A: the three defence structures (MAP-56) have their own 2.5D drawers (no longer the borrowed wall / door).
-  const DEFENCE_KINDS = ['sandbag', 'barricade', 'firingPlatform'] as const;
+  const DEFENCE_KINDS = ['sandbag', 'barricade'] as const;
   const DEFENCE_TOKENS: Readonly<Record<(typeof DEFENCE_KINDS)[number], readonly string[]>> = {
     sandbag: [PALETTE.sandbagTop, PALETTE.sandbagSide],
     barricade: [PALETTE.barricadeTop, PALETTE.barricadeSide, PALETTE.barricadeStripe],
-    firingPlatform: [PALETTE.platformDeck, PALETTE.platformDeckSide],
   };
 
   it('PR-W3-3A defence structures: inside the tile, palette only, their own tokens, no shadow, distinct from wall / door', () => {

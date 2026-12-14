@@ -44,7 +44,8 @@ import type { Job } from './jobs';
  * Movement graph cache rebuilt only when map.dirtyFlags.nav (WLD-70). Derived, never saved; TypedArrays (WLD-73):
  * passable 1 / 0, moveCost = 1 / tileSpeed as float32, regionByTile = PTH-10 labels (-1 = impassable).
  * Never mutated in place (a rebuild makes new arrays). PR-R PTH-12: this is the COLONIST grid (MAP-74 colonist 'open'
- * = MAP-30); no exitBlocked yet (S2 rampart descents fill it).
+ * = MAP-30). PR-S S2 WLD-73: `exitBlocked` = computeColonistExitBlocked(map) (MAP-80 — no climbing a rampart through
+ * its outward face); optional in the type only like minMoveCost — every NavCache built by `buildNav` carries it.
  */
 export interface NavCache extends PathGrid {
   readonly passable: Readonly<Uint8Array>;
@@ -62,6 +63,8 @@ export interface NavCache extends PathGrid {
    * Derived like the arrays — never saved.
    */
   readonly minMoveCost?: number;
+  /** PR-S S2 MAP-80 / PTH-09 colonist one-way bits (derived, never saved). */
+  readonly exitBlocked?: Readonly<Uint8Array>;
 }
 
 // ---------------------------------------------------------------------------

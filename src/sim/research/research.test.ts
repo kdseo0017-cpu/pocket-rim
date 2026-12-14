@@ -121,7 +121,7 @@ describe('RES config spec (fixed values live only here)', () => {
       componentCrafting: { keys: ['partsMachining'], week: 3 },
       solarPower: { keys: [], week: null },
       windPower: { keys: ['windTurbine', 'sharedBatteryUnlock'], week: 4 },
-      baseDefense: { keys: ['barbedWire', 'reinforcedBarricade', 'firingPlatform'], week: 3 },
+      baseDefense: { keys: ['barbedWire', 'reinforcedBarricade'], week: 3 },
       warningRadar: { keys: ['warningRadar'], week: 3 },
       t2LightArms: { keys: ['standardCarbine', 'huntingRifle', 'thermalPack'], week: 3 },
       t2BasicArmor: { keys: ['lightBodyArmor', 'helmet'], week: 3 },
@@ -213,7 +213,13 @@ describe('RES data invariants', () => {
       wire: 'absent',
       sandbag: null,
       barricade: 'baseDefense',
-      firingPlatform: 'baseDefense',
+      // PR-S S2 MAP-75: ramparts / gates are buildable from the start (no research), the firing platform is gone.
+      rampartWood: null,
+      rampartStone: null,
+      rampartSteel: null,
+      gateWood: null,
+      gateStone: null,
+      gateSteel: null,
     });
     // The research config never duplicates the building list (ARCH-18).
     for (const id of RESEARCH_NODE_IDS) expect(Object.keys(cfg.nodes[id]).sort()).toEqual(

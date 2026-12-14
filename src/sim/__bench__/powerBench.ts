@@ -221,6 +221,7 @@ export function runPowerSweepCell(
     lastPlacement: [],
     dirtyFlags: { nav: false, room: false, power: false },
     structureHp: {},
+    facingByTile: {},
     roomIdByTile: new Int32Array(size).fill(-1),
     rooms: [],
   };

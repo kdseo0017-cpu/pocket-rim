@@ -289,16 +289,16 @@ describe('GL kit connections', () => {
     const fam = G.kitFamily;
     expect(fam.sandbag).toBe(fam.barricade);
     expect(fam.wall).toBe(fam.door);
-    expect(fam.firingPlatform).not.toBe(fam.sandbag);
+    expect(fam.wall).not.toBe(fam.sandbag);
     //  . B .
-    //  W S F
+    //  W S W
     //  . S .
     const map = tinyMap(3, 3, {
-      building: [null, 'barricade', null, 'wall', 'sandbag', 'firingPlatform', null, 'sandbag', null],
+      building: [null, 'barricade', null, 'wall', 'sandbag', 'wall', null, 'sandbag', null],
     });
     expect(kitConnections(map, 1, 1, 'sandbag', fam)).toEqual({ mask: 1 | 4, cross: { N: 'barricade' } });
     expect(kitConnections(map, 1, 0, 'barricade', fam)).toEqual({ mask: 4, cross: { S: 'sandbag' } });
-    expect(kitConnections(map, 2, 1, 'firingPlatform', fam)).toEqual({ mask: 0, cross: {} });
+    expect(kitConnections(map, 2, 1, 'wall', fam)).toEqual({ mask: 0, cross: {} });
     const walls = tinyMap(2, 1, { building: ['wall', 'door'] });
     expect(kitConnections(walls, 0, 0, 'wall', fam)).toEqual({ mask: 2, cross: { E: 'door' } });
   });

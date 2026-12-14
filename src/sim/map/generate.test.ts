@@ -373,8 +373,9 @@ describe('config spec values', () => {
       alarmRadar: -2,
     });
     // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
-    // PR-W3-2A MAP-56: the defence structures do not conduct.
-    expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire']);
+    // PR-W3-2A MAP-56: the defence structures do not conduct. PR-S S2 MAP-75 (OQ-336 decision 9): every rampart / gate
+    // tier conducts from the wooden tier on.
+    expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel']);
     expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'table', 'combatLocker']);
     // PR-W3-1: the combat locker unlocks with basicCrafting (research.md RES-05 기초 제작 → 전투 사물함).
     expect(b.combatLocker.requiredResearch).toBe('basicCrafting');
@@ -567,7 +568,7 @@ describe('MAP-18/19 canyon map (10 seeds, 160x120)', () => {
       expect(r.rejected.map((x) => x.reason), kind).toEqual(rock.map(() => 'invalidTarget'));
       expect(r.map.designations, kind).toEqual({});
     }
-    for (const kind of STRUCTURE_KINDS) {
+    for (const kind of STRUCTURE_KINDS.filter((k) => bcfg.structures[k].upgradeOf === undefined)) {
       const r = placeBlueprints(map, kind, rock, mcfg, bcfg);
       expect(r.placed, kind).toEqual([]);
       expect(r.rejected.map((x) => x.reason), kind).toEqual(rock.map(() => 'naturalObject'));
@@ -1036,7 +1037,7 @@ describe('MAP-05~15 generation invariants (10 seeds, 160x120)', () => {
         const tiles = footprintOf(map, anchor);
         const positions = tiles.map((t) => toTilePos(map.width, t));
         for (const t of tiles) expect(isTilePassable(map, t, mcfg, bcfg)).toBe(true);
-        for (const kind of STRUCTURE_KINDS) {
+        for (const kind of STRUCTURE_KINDS.filter((k) => bcfg.structures[k].upgradeOf === undefined)) {
           const r = placeBlueprints(map, kind, positions, mcfg, bcfg);
           expect(r.placed, kind).toEqual([]);
           expect(r.rejected.map((x) => x.reason), kind).toEqual(positions.map(() => 'naturalObject'));

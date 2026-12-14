@@ -172,6 +172,11 @@ export const KO_HUD: Pick<
     persistHint: '홈 화면에 추가하면 저장이 더 오래 보존돼요',
     newGame: '새 게임',
     newGameHint: '정착민을 고르는 동안 지금 게임은 그대로예요',
+    // PR-S S2 WLD-98 (wording fixed in docs/spec/world.md)
+    versionDialogTitle: '새 버전 — 새 게임',
+    versionDialogBody: '저장한 게임이 예전 버전이라 열 수 없어요. 새 게임을 시작할게요.',
+    versionDialogNewGame: '새 게임 시작',
+    versionDialogCancel: '취소',
   },
   settings: {
     sound: '효과음',
@@ -181,7 +186,7 @@ export const KO_HUD: Pick<
   },
   saveErrors: {
     invalidSave: '깨진 저장 파일이에요',
-    unsupportedSchemaVersion: '새 버전의 저장 파일이에요',
+    saveVersionMismatch: '버전이 다른 저장 파일이에요',
     slotEmpty: '빈 슬롯이에요',
     storageUnavailable: '저장소를 쓸 수 없어요',
   },

@@ -125,13 +125,15 @@ describe('ARCH-13/18 save slots: 3 rolling auto + 2 manual', () => {
     expect(meta.index).toBe(1);
   });
 
-  it('a newer schema version -> unsupportedSchemaVersion', async () => {
-    const { storage, slots } = setup();
-    const ref: SlotRef = { kind: 'manual', index: 0 };
-    await slots.saveManual(0, W0);
-    const stored = JSON.parse((await storage.getItem('save:manual-0')) ?? 'null');
-    await storage.setItem('save:manual-0', JSON.stringify({ ...stored, save: { ...stored.save, schemaVersion: CURRENT_SCHEMA_VERSION + 1 } }));
-    await expectSaveError(slots.load(ref), 'unsupportedSchemaVersion');
+  it('PR-S S2 WLD-98: an older or newer schema version -> saveVersionMismatch (no conversion)', async () => {
+    for (const version of [CURRENT_SCHEMA_VERSION - 1, CURRENT_SCHEMA_VERSION + 1]) {
+      const { storage, slots } = setup();
+      const ref: SlotRef = { kind: 'manual', index: 0 };
+      await slots.saveManual(0, W0);
+      const stored = JSON.parse((await storage.getItem('save:manual-0')) ?? 'null');
+      await storage.setItem('save:manual-0', JSON.stringify({ ...stored, save: { ...stored.save, schemaVersion: version } }));
+      await expectSaveError(slots.load(ref), 'saveVersionMismatch');
+    }
   });
 
   it('storage failures surface as SaveError storageUnavailable', async () => {
@@ -160,10 +162,9 @@ describe('ARCH-13 JSON export / import', () => {
     expectSaveErrorSync(() => importSaveJson('[]'), 'invalidSave');
     expectSaveErrorSync(() => importSaveJson('null'), 'invalidSave');
     expectSaveErrorSync(() => importSaveJson('{"schemaVersion":1}'), 'invalidSave');
-    expectSaveErrorSync(
-      () => importSaveJson(JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })),
-      'unsupportedSchemaVersion',
-    );
+    for (const version of [CURRENT_SCHEMA_VERSION - 1, CURRENT_SCHEMA_VERSION + 1]) {
+      expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: version, world: {} })), 'saveVersionMismatch');
+    }
   });
 
   it('export file name carries the tick', () => {

@@ -104,10 +104,10 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   const fromMouth = (offsets: readonly PresetOffset[]): TilePos[] => offsets.map((o) => offsetTile(mouth, o));
   const sandbags = fromMouth(preset.defense.sandbags);
   const barricades = fromMouth(preset.defense.barricades);
-  const platforms = fromMouth(preset.defense.firingPlatforms);
+  // 1B compile stub (PR-S S2): the rampart ring + gate (WLD-140 revised) are built in phase 2.
 
   // The hatch (harvest null) is never cleared: a ring / building / defence tile on it fails with 'blockedTile'.
-  const built = [...inside, ...ring, ...buildingTiles, ...sandbags, ...barricades, ...platforms].map(indexOf);
+  const built = [...inside, ...ring, ...buildingTiles, ...sandbags, ...barricades].map(indexOf);
   let map = clearObjects(start.map, built, config);
 
   // ② structures (MAP-21 + MAP-27) then buildings (MAP-53 + MAP-27). PR-R MAP-73: the wall ring and doors are
@@ -118,7 +118,6 @@ export function createRaidPresetWorld(config: SimConfig, preset: RaidPresetConfi
   map = buildStructures(map, 'roof', inside, config);
   map = buildStructures(map, 'sandbag', sandbags, config);
   map = buildStructures(map, 'barricade', barricades, config);
-  map = buildStructures(map, 'firingPlatform', platforms, config);
   for (const spec of preset.base.buildings) {
     const placed = placeBuildingBlueprint(map, spec.kind, offsetTile(hatch, spec), spec.rotation, config.map, config.build);
     if (placed.placed === null) fail('buildingRejected');

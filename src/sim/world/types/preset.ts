@@ -14,6 +14,14 @@ export interface PresetOffset {
   readonly dy: number;
 }
 
+/** An inclusive tile rectangle of offsets from an anchor tile (the shelter hatch). */
+export interface PresetRect {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
 /** One completed building of the preset: anchor = hatch + (dx, dy), MAP-51 rotation 0..3. */
 export interface PresetBuildingSpec extends PresetOffset {
   readonly kind: BuildingKindId;
@@ -22,7 +30,7 @@ export interface PresetBuildingSpec extends PresetOffset {
 
 /**
  * WLD-140 preset settings (values: src/data/raidPresetConfig.ts). Every number is a playtest-scene value, never a
- * simulation balance value — the preset only ASSEMBLES a legal Save v11 WorldState and never changes a rule.
+ * simulation balance value — the preset only ASSEMBLES a legal WorldState (PR-S S2: Save v13) and never changes a rule.
  */
 export interface RaidPresetConfig {
   /** [F 1] world seed (the seed-1 canyon map, MAP-18 / MAP-19). */
@@ -62,12 +70,22 @@ export interface RaidPresetConfig {
     /** Colonist start tiles (from the hatch), in colonistIds order. */
     readonly colonistTiles: readonly PresetOffset[];
   };
-  /** Defence line from the canyon mouth `map.canyon.mouthTile` (MAP-19). */
+  /**
+   * PR-S S2 WLD-140: the defence = a closed wooden rampart ring around the hatch + a 2x2 wooden gate on its east side
+   * (MAP-75), placed with `outward: 'auto'` (MAP-77). Every offset is from the hatch (the canyon-mouth line and the
+   * firing platforms are gone — MAP-56).
+   */
   readonly defense: {
+    /** Inner ground of the ring (inclusive). The ring = the `ringThickness`-tile band just outside it. */
+    readonly ringInner: PresetRect;
+    /** [F 2] ring thickness in tiles (OQ-336 decision 6: outer row = firing spots, inner row = walkway). */
+    readonly ringThickness: number;
+    /** Gate rectangles on the ring (their tiles are gates instead of rampart). */
+    readonly gates: readonly PresetRect[];
+    /** Second cover line inside the gate (from the hatch). */
     readonly sandbags: readonly PresetOffset[];
     readonly barricades: readonly PresetOffset[];
-    readonly firingPlatforms: readonly PresetOffset[];
-    /** ORD-30 formation slot per colonist (colonistIds order). */
+    /** ORD-30 formation slot per colonist (colonistIds order) — outer-row rampart tiles (firing spots). */
     readonly formationSlots: readonly PresetOffset[];
   };
 }

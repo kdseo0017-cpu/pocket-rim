@@ -13,7 +13,7 @@ import { blankRows, deepFreeze, makeMap, withBuilding, withStructures } from '..
 import { getBuildingFootprint, isTilePassable } from '../map';
 import { BUILDING_KIND_IDS } from '../map/types';
 import type { BuildingKindId, MapObjectId, MapState, StructureKind } from '../map/types';
-import { buildCombatGrid } from './index';
+import { buildCombatGrid, getEffectiveCover, hasLineOfSight } from './index';
 import { COVER_KINDS } from './types';
 import type { CombatGrid, CombatTileTraits } from './types';
 import { cfg, gridFingerprint, tileAt } from './testHelpers';
@@ -94,13 +94,18 @@ const expectTile = (map: MapState, grid: PlainGrid, i: number, label: string): v
 };
 
 describe('CMB-05 grid table (config spec — interpretation PR-W3-2A 1A/1B)', () => {
-  it('structures: walls / doors block sight; sandbag / barricade cover; firing platform = stand platform (PR-R: no breachable column)', () => {
+  it('structures: walls / doors / gates block sight; sandbag / barricade cover; ramparts = sight block + stand platform (PR-S S2: no firing platform row)', () => {
     expect(cfg.grid.structures).toEqual({
       wall: { blocksSight: true, cover: null, standPlatform: false },
       door: { blocksSight: true, cover: null, standPlatform: false },
       sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false },
       barricade: { blocksSight: false, cover: 'barricade', standPlatform: false },
-      firingPlatform: { blocksSight: false, cover: null, standPlatform: true },
+      rampartWood: { blocksSight: true, cover: null, standPlatform: true },
+      rampartStone: { blocksSight: true, cover: null, standPlatform: true },
+      rampartSteel: { blocksSight: true, cover: null, standPlatform: true },
+      gateWood: { blocksSight: true, cover: null, standPlatform: false },
+      gateStone: { blocksSight: true, cover: null, standPlatform: false },
+      gateSteel: { blocksSight: true, cover: null, standPlatform: false },
     });
     // PR-R regression: no row carries the abolished contact-breach flag.
     for (const row of [...Object.values(cfg.grid.structures), ...Object.values(cfg.grid.buildings), ...Object.values(cfg.grid.objects)]) {
@@ -139,7 +144,8 @@ describe('CMB-05 buildCombatGrid', () => {
     ['door', 2, 3],
     ['sandbag', 3, 3],
     ['barricade', 4, 3],
-    ['firingPlatform', 5, 3],
+    ['rampartWood', 5, 3],
+    ['gateWood', 5, 7],
     ['floor', 6, 3],
     ['roof', 6, 3],
     ['wire', 7, 3],
@@ -188,11 +194,20 @@ describe('CMB-05 buildCombatGrid', () => {
       cfg.cover.barricade,
       hp('barricade'),
     ]);
-    // firing platform: walkable stand cover / accuracy
-    expect([grid.passable[at(5, 3)], grid.standCover[at(5, 3)], grid.standAccuracyBonus[at(5, 3)]]).toEqual([
+    // PR-S S2 rampart: colonists walk on it (sight block + stand cover / accuracy), enemies break it (rampart maxHp)
+    expect([
+      grid.passable[at(5, 3)],
+      grid.blocksSight[at(5, 3)],
+      grid.standCover[at(5, 3)],
+      grid.standAccuracyBonus[at(5, 3)],
+      grid.enemyBreakMaxHp[at(5, 3)],
+    ]).toEqual([1, 1, cfg.cover.platform, cfg.cover.platformAccuracyBonus, BUILD_CONFIG.structures.rampartWood.maxHp]);
+    // PR-S S2 gate: colonists walk through (sight block, no stand bonus), enemies break it (same-tier rampart maxHp)
+    expect([grid.passable[at(5, 7)], grid.blocksSight[at(5, 7)], grid.standCover[at(5, 7)], grid.enemyBreakMaxHp[at(5, 7)]]).toEqual([
       1,
-      cfg.cover.platform,
-      cfg.cover.platformAccuracyBonus,
+      1,
+      0,
+      BUILD_CONFIG.structures.rampartWood.maxHp,
     ]);
     // floor / roof / wire layers have no combat row
     for (const x of [6, 7]) {
@@ -247,5 +262,32 @@ describe('CMB-05 buildCombatGrid', () => {
     expect(empty.blocksSight.every((v) => v === 0)).toBe(true);
     expect(empty.cover.every((v) => v === 0)).toBe(true);
     expect(empty.enemyBreakMaxHp.every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe('PR-S S2 CMB-05 / 10 / 11 / 12 rampart sight lines (derived from the grid table, no new rule)', () => {
+  // A 2-thick rampart across a 16 x 5 field: inner column x 6, outer column x 7 (y 0..4); the outside is x >= 8.
+  const W = 16;
+  const H = 5;
+  const at = (x: number, y: number): number => tileAt(W, x, y);
+  const rows: [StructureKind, number, number][] = [];
+  for (let y = 0; y < H; y++) rows.push(['rampartWood', 6, y], ['rampartWood', 7, y]);
+  const grid = buildCombatGrid(withStructures(makeMap(blankRows(W, H)), rows), MAP_CONFIG, BUILD_CONFIG, cfg);
+
+  it('outer-row shooter ↔ enemy outside: open both ways', () => {
+    expect(hasLineOfSight(grid, at(7, 2), at(12, 2))).toBe(true);
+    expect(hasLineOfSight(grid, at(12, 2), at(7, 2))).toBe(true);
+    expect(hasLineOfSight(grid, at(7, 1), at(13, 3))).toBe(true);
+  });
+
+  it('inner row and inner ground → outside: blocked by the outer row; outside → inner row: blocked', () => {
+    expect(hasLineOfSight(grid, at(6, 2), at(12, 2))).toBe(false);
+    expect(hasLineOfSight(grid, at(3, 2), at(12, 2))).toBe(false);
+    expect(hasLineOfSight(grid, at(12, 2), at(6, 2))).toBe(false);
+  });
+
+  it('a target standing on the outer row gets the stand cover (cover.platform — kept until S3)', () => {
+    expect(getEffectiveCover(grid, at(13, 2), at(7, 2), cfg)).toBe(cfg.cover.platform);
+    expect(grid.standAccuracyBonus[at(7, 2)]).toBe(cfg.cover.platformAccuracyBonus);
   });
 });

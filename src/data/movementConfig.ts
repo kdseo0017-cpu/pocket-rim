@@ -29,4 +29,10 @@ export const MOVEMENT_CONFIG: MovementConfig = {
     walk: 1.0,
     run: 1.3,
   },
+  // PR-S S2 WLD-154 (OQ-336 decision 6, 1x seconds): climb from the inside [T 1 s] = 10 ticks, prepare to go down to
+  // the outside [T 4 s (3~5 s)] = 40 ticks (WORLD_CONFIG.ticksPerRealSecond1x 10). Fixed ticks, not speed-scaled.
+  fortification: {
+    climbTicks: 10,
+    descendTicks: 40,
+  },
 };

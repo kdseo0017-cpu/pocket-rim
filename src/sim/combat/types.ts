@@ -52,9 +52,9 @@ export interface CombatGrid {
   readonly blocksSight: ArrayLike<boolean | number>;
   /** Cover ratio (0..1) this tile gives to a target standing right behind it (the "front" tile, CMB-11). */
   readonly cover: ArrayLike<number>;
-  /** Cover ratio (0..1) of someone standing ON this tile — e.g. a shooting platform (CMB-11). */
+  /** Cover ratio (0..1) of someone standing ON this tile — PR-S S2: the rampart top (CMB-11). */
   readonly standCover: ArrayLike<number>;
-  /** Accuracy bonus (≥ 0, applied as × (1 + bonus)) of a shooter standing on this tile — platform +0.15 (CMB-13). */
+  /** Accuracy bonus (≥ 0, applied as × (1 + bonus)) of a shooter standing on this tile — rampart top +0.15 (CMB-13). */
   readonly standAccuracyBonus: ArrayLike<number>;
   /**
    * PR-R CMB-05 / CMB-46: max HP (MAP-70 maxHp from BuildConfig) of the feature an ENEMY must break to pass this tile
@@ -222,9 +222,12 @@ export interface PulseSpec {
 export interface CoverTable {
   readonly sandbag: number;
   readonly barricade: number;
-  /** standCover of a shooting platform. */
+  /**
+   * standCover of a stand tile. PR-S S2: the firing platform is removed — the RAMPART TOP (standPlatform rows of the
+   * grid table) inherits this value temporarily (CMB-12; S3 re-decides the rampart bonus bundle).
+   */
   readonly platform: number;
-  /** standAccuracyBonus of a shooting platform (× (1 + bonus)). */
+  /** standAccuracyBonus of a stand tile (× (1 + bonus)) — PR-S S2: the rampart top (CMB-12 / 13). */
   readonly platformAccuracyBonus: number;
   /** Combat debris (CMB-43). */
   readonly debris: number;
@@ -242,7 +245,7 @@ export interface CombatTileTraits {
   readonly blocksSight: boolean;
   /** cover[i] = config.cover[cover] (null = 0). */
   readonly cover: CoverKind | null;
-  /** true = standCover / standAccuracyBonus of a shooting platform (cover.platform / cover.platformAccuracyBonus). */
+  /** true = standCover / standAccuracyBonus of a stand tile — PR-S S2 the rampart top (cover.platform / platformAccuracyBonus). */
   readonly standPlatform: boolean;
 }
 

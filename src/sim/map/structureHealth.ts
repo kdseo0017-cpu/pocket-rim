@@ -74,7 +74,7 @@ export function damageStructureAt(
   _mapConfig: MapConfig,
   buildConfig: BuildConfig,
 ): DamageStructureResult {
-  const none: DamageStructureResult = { map, applied: 0, destroyed: null };
+  const none: DamageStructureResult = { map, applied: 0, destroyed: null, cancelledBlueprints: [] };
   if (!Number.isFinite(amount) || amount <= 0) return none;
   const feature = findFeature(map, tile, buildConfig);
   if (feature === null) return none;
@@ -82,7 +82,12 @@ export function damageStructureAt(
   const hp = map.structureHp[feature.key] ?? feature.maxHp;
   const newHp = hp - amount;
   if (newHp > 0) {
-    return { map: { ...map, structureHp: { ...map.structureHp, [feature.key]: newHp } }, applied: amount, destroyed: null };
+    return {
+      map: { ...map, structureHp: { ...map.structureHp, [feature.key]: newHp } },
+      applied: amount,
+      destroyed: null,
+      cancelledBlueprints: [],
+    };
   }
 
   const tiles = [...feature.tiles].sort((a, b) => a - b);
@@ -119,7 +124,9 @@ export function damageStructureAt(
       dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
     },
     applied: hp,
-    destroyed: { key: feature.key, kind: feature.kind, tiles },
+    // 1B compile stub (PR-S S2 MAP-71 facing / cancelled upgrade blueprints are phase 2).
+    destroyed: { key: feature.key, kind: feature.kind, tiles, facing: null },
+    cancelledBlueprints: [],
   };
 }
 

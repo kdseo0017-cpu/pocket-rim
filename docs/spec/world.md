@@ -451,6 +451,7 @@
   - **배치마다:** 환복이 필요하고(`needsGearSwap`) 도달 가능한 사물함 접근 칸이 있으면 `가장 가까운 접근 칸까지 경로 + combatWorld.gearSwapTicks + 그 칸 → 배치 칸 경로`, 아니면 `배치 칸까지 경로`. 경로 = `findPathToAny(world.nav, …)`, 경로 시간 = 들어가는 칸마다 `1 / (movement.baseTilesPerTick × movement.gaitMultiplier.run × 칸 속도)`의 합(통증·이동 능력 감속은 무시), 배치마다 올림. **`PR-GAIT`:** 소집 이동(사물함 접근·배치 칸)은 `move` 잡이라 항상 뛰기(`WLD-142` 성격 `urgent`)이므로 추정에도 뛰기 배율을 곱한다 — 곱하지 않으면 「약 N초」가 실제보다 `gaitMultiplier.run − 1`(= `[T 1.3]`에서 +30%)만큼 길게 표시된다(`OQ-335` 구현 필수 항목 2). 환복 머무름 `gearSwapTicks`는 이동이 아니므로 그대로.
   - **결과:** 배치들의 최댓값. 배치 칸에 닿지 못하는 배치는 뺀다. 이미 소집 중이거나 닿는 배치가 하나도 없으면 `null`(UI는 「—」).
   - **`해석(PR-W3-3B)`:** 추정은 근사다 — 통증·이동 능력 감속, 경로 혼잡, 소집 뒤의 습격 이동은 보지 않는다(시트는 "약 N초"로 표시). 실제 소집은 일반 `WLD-134` 규칙 그대로다.
+  - **`PR-S` S2 (`1B` 해석):** 경로 시간에 **오르내리기 대기(`WLD-154`)를 더한다** — 경로가 건너는 경계마다 `classifyFortEdge`(`MAP-79`)가 `'climb'`이면 `movement.fortification.climbTicks`, `'descend'`이면 `descendTicks`. 습격 프리셋의 진형 자리가 방벽 바깥 줄로 옮겨져(`WLD-140`) 소집 경로가 방벽을 오르므로, 더하지 않으면 ETA가 오르기 1초만큼 짧게 표시된다(M4 회귀 `musterEstimate.test.ts`가 그 차이를 잡는다).
   - 출처: [`UX_V1.md`](../UX_V1.md) `UX-08`, 디렉터 `PR-W3-3B` 지시 B(「환복 후 배치(예상 소요 시간 표시)」), `WLD-134`, `ORD-36`·`37`, §4-4 이동 · ✅ 구현 (`PR-W3-3B`) / 뛰기 배율 반영: `OQ-335` 구현 필수 항목 2 · ✅ 구현 (`PR-GAIT` 2단계 — M4 실측: 「환복 후 배치」 ETA 191 vs 실제 193틱 · 「비상 즉시 배치」 171 vs 172틱, 오차 −1.0% / −0.6%)
 
 ### 4-17. 구조물 체력 · 지붕 · 지역 판정 (`PR-R`)
@@ -514,7 +515,7 @@
   - 출처: `OQ-336` 브리핑 해석 g("발밑 방벽 칸이 부서지면 그 칸의 수달은 안쪽 땅으로 내려선다(피해 없음)"), `WLD-33`, `해석(PR-S 1A)`(너비 우선 · 바깥 면 · 내려가기 경계 · 성문 제외 · 밀어내기와 같은 작업 취소) · 상태: `1A`
 - **`WLD-157` 성채 명령 (방벽 · 성문 · 업그레이드)** —
   - **`placeBlueprints { structure, tiles, outward? }`** — `outward`(`'auto' | 'north' | 'east' | 'south' | 'west'`, 없으면 `'auto'`)를 `placeBlueprints`(`MAP-21` 개정)에 넘긴다. 성채가 아닌 구조물은 무시한다. 이벤트 · 거부 보고는 지금과 같다(`blueprintPlaced` · `blueprintRejected`). 방벽 · 성문은 연구 잠금이 없다(`MAP-75`).
-  - **`upgradeStructures { tiles }`** (신규) — `placeUpgradeBlueprints`(`MAP-78`)를 부른다. 놓인 칸은 `blueprintPlaced { structure: 다음 단계, … }`, 거부는 `blueprintRejected`(사유 `notUpgradable` · `blueprintExists` · `alreadyDesignated` · `outOfBounds`). 다음 단계 종류에 `requiredResearch`가 있으면 `WLD-115`와 같은 연구 가드(1막 성채는 없음). 일시정지 중에도 받는다(배치 명령과 같음).
+  - **`upgradeStructures { tiles }`** (신규) — `placeUpgradeBlueprints`(`MAP-78`)를 부른다. 놓인 칸은 `blueprintPlaced { structure: 다음 단계, … }`, 거부는 `blueprintRejected`(사유 `notUpgradable` · `blueprintExists` · `alreadyDesignated` · `outOfBounds` — 업그레이드 거부의 `structure`는 그 칸 `building` 레이어 구조물 종류, 그 칸에 없거나 격자 밖이면 `null`. 그래서 `blueprintRejected.structure` 형식이 `StructureKind | null`로 넓어진다 — 일반 배치 거부는 지금처럼 놓으려던 종류, `1B` 해석). 다음 단계 종류에 `requiredResearch`가 있으면 `WLD-115`와 같은 연구 가드(1막 성채는 없음). 일시정지 중에도 받는다(배치 명령과 같음).
   - 성문 2×2 · 방벽 두께 2는 UI 도구가 만든 칸 목록으로 들어온다(시뮬은 모양을 검사하지 않는다 — `MAP-75`).
   - 출처: `OQ-336` 결정 6 · 7, 해석 e, `WLD-12`, `해석(PR-S 1A)`(선택 인자 · 업그레이드 명령 1종 · 같은 이벤트) · 상태: `1A`
 

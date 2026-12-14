@@ -71,6 +71,12 @@ export interface Blueprint {
   readonly delivered: ResourceAmounts;
   /** Accumulated work (work speed 1.0 for 1 tick = 1). */
   readonly workDone: number;
+  /**
+   * PR-S S2 MAP-21 / MAP-76: outward mask (CARDINAL_BIT, 0..15) of a NEW fortification blueprint, computed at placement
+   * by computeOutwardMasks (MAP-77) and copied to MapState.facingByTile on completion. Absent on every other blueprint
+   * (an upgrade blueprint has none — the tile already has its mask). Saved (v13~).
+   */
+  readonly facing?: number;
 }
 
 /** Flat JSON value of a building's runtime state slot (MAP-51). */

@@ -67,8 +67,8 @@ describe('MAP-72 computeRoofSupportMask / isRoofSupported', () => {
     expect(isRoofSupported(mask, W * H)).toBe(false);
   });
 
-  it('supports: wall · door · cooler / vent footprint · rockHill · steelVein · bedrock', () => {
-    for (const kind of ['wall', 'door'] as const) {
+  it('supports: wall · door · every rampart / gate tier (PR-S S2 MAP-72 / 75) · cooler / vent footprint · rockHill · steelVein · bedrock', () => {
+    for (const kind of ['wall', 'door', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel'] as const) {
       const map = withOne(kind);
       expect(Array.from(computeRoofSupportMask(map, mcfg, bcfg)), kind).toEqual(oracleMask(map, [ix(SX, CY)]));
     }
@@ -86,9 +86,9 @@ describe('MAP-72 computeRoofSupportMask / isRoofSupported', () => {
     }
   });
 
-  it('not supports: sandbag · barricade · firing platform · floor · roof · wire · other buildings · trees · ruins · blueprints', () => {
+  it('not supports: sandbag · barricade · floor · roof · wire · other buildings · trees · ruins · blueprints', () => {
     const none = new Array<number>(W * H).fill(0);
-    for (const kind of ['sandbag', 'barricade', 'firingPlatform', 'floor', 'roof', 'wire'] as const) {
+    for (const kind of ['sandbag', 'barricade', 'floor', 'roof', 'wire'] as const) {
       expect(Array.from(computeRoofSupportMask(withOne(kind), mcfg, bcfg)), kind).toEqual(none);
     }
     for (const kind of ['battery', 'heater', 'bed', 'researchBench'] as const) {

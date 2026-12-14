@@ -177,7 +177,13 @@ export interface WorldApi {
   serializeWorld(world: WorldState): SaveFile;
 
   /**
-   * WLD-82. Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
+   * PR-S S2 WLD-98 (ARCH-13 revised 2026-12-14): NO conversion any more. invalidSave when `raw` is not a plain object
+   * or `schemaVersion` is not an integer >= 1; Error('saveVersionMismatch') when it differs from CURRENT_SCHEMA_VERSION
+   * (older or newer alike, before any content check; the UI offers a new game). A current-version save then gets the
+   * post-chain checks below (WLD-84 seed / rng, climate, WLD-95 layout, WLD-96 combat, WLD-97 structureHp); the
+   * fortification checks (facingByTile / blueprint facing / edgeWait) need the config and live in deserializeSave.
+   * The N -> N+1 steps listed next are HISTORY (their functions are deleted; git keeps them).
+   * WLD-82 (history). Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
    * time (each step's result has schemaVersion N+1):
    * - v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
    *   `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
@@ -256,6 +262,11 @@ export interface WorldApi {
    * saved), `nav = buildNav(map, config)` and `powerGrid = computePowerGrid(map, config.build, config.power)`. Throws
    * the same errors as `migrateSave` and `decodeRle`. PR-R WLD-97: a structureHp entry whose value is >= the feature's
    * maxHp (config.build) is dropped (invariant 0 < hp < maxHp; a lowered maxHp normalizes old saves).
+   * PR-S S2 WLD-98 fortification checks (invalidSave): `map.facingByTile` a plain object; every key the canonical decimal
+   * string of an in-grid tile whose building-layer structure has `fortification`; every value an integer 0..15, a gate
+   * tile's value exactly one bit; every fortification tile has an entry (MAP-76). A blueprint `facing` (when present)
+   * an integer 0..15. A movement `edgeWait` (when present) has in-grid integer `from` / `to`, `kind` 'climb' |
+   * 'descend' and an integer `readyAtTick`.
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }

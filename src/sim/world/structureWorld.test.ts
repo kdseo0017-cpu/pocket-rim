@@ -109,6 +109,20 @@ const inRing = (t: TileIndex): boolean => {
 const VAGRANT = cfg.combat.weapons[cfg.combat.enemies.vagrantRaider.weapon];
 const CYCLE_DAMAGE = VAGRANT.shotsPerCycle * VAGRANT.structureDamage;
 
+/**
+ * Every colonist far south of the ring with no work (2단계 fixture fix): out of the raider's weapon range (the only
+ * enemy kind in these tests) from the ring, so no colonist is a shootable target and the CMB-37 2 "shooting first" rule cannot pre-empt the structure
+ * attack (CMB-47) or the walk through the gap. Doors and stoves do not block sight (blocksSight 0), and a broken
+ * wall opens it — with the colonists at the hatch the enemy would skirmish instead (asserted below as a regression).
+ */
+const AWAY = [at(-1, 17), at(0, 17), at(1, 17)];
+function colonistsAway(w: WorldState): WorldState {
+  expect(Math.min(...AWAY.map((p) => p.y - (HATCH.y + 1)))).toBeGreaterThan(VAGRANT.rangeTiles);
+  expect(w.colonistIds.length).toBeLessThanOrEqual(AWAY.length);
+  const placed = w.colonistIds.reduce((acc, id, i) => withPosition(acc, id, must(AWAY[i])), w);
+  return withoutWork(placed, placed.colonistIds);
+}
+
 // ---------------------------------------------------------------------------
 
 describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
@@ -137,7 +151,7 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
 
   it('a destroying hit: structureAttacked (hpLeft 0) then structureDestroyed (logged); debris; the enemy enters only on a later tick; caches clean at the tick end', () => {
     const wall = idxOf(NORTH);
-    const w = withRaid(withHp(SEALED, { [String(wall)]: 1 }), [enemy('e1', 'vagrantRaider', idxOf(OUT))]);
+    const w = withRaid(withHp(colonistsAway(SEALED), { [String(wall)]: 1 }), [enemy('e1', 'vagrantRaider', idxOf(OUT))]);
     const r = step(w);
     const kinds = r.events.filter((x) => x.kind === 'structureAttacked' || x.kind === 'structureDestroyed');
     expect(kinds.map((x) => [x.kind, x.causeKey, x.payload])).toEqual([
@@ -155,16 +169,27 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
     // The enemy walks through the gap afterwards (CMB-37 movement over the rebuilt enemy flow).
     const entered = runUntil(r.world, (x) => x.combat.enemies.some((e) => e.id === 'e1' && e.tile === wall), 200);
     expect(enemyOf(entered.world, 'e1').tile).toBe(wall);
+    // Regression (CMB-37 2 — shooting before the structure attack / the walk): with the colonists at the hatch, the
+    // opened gap shows them and the enemy skirmishes on the next tick instead of walking in.
+    const seen = step(step(withRaid(withHp(SEALED, { [String(wall)]: 1 }), [enemy('e1', 'vagrantRaider', idxOf(OUT))])).world);
+    expect(enemyOf(seen.world, 'e1').aiState).toBe('skirmish');
+    expect(enemyOf(seen.world, 'e1').tile).toBe(idxOf(OUT));
   });
 
   it('WLD-150 a colonist standing on a door broken by an enemy is not pushed (same position as without the hit)', () => {
     const door = idxOf(NORTH);
     let w = withBuilt(withBuilt(B, 'wall', RING.filter((p) => idxOf(p) !== door), false), 'door', [NORTH], false);
     w = withoutWork(withPosition(w, C1, NORTH), w.colonistIds);
-    const hit = withRaid(withHp(w, { [String(door)]: 1 }), [enemy('e1', 'vagrantRaider', idxOf(OUT))]);
-    const idle = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(OUT), { nextShotTick: Number.MAX_SAFE_INTEGER })]);
+    // 2단계 fixture fix: a retreating enemy inside the ring (CMB-37 — retreat never shoots, so C1 on the door cannot
+    // pre-empt the attack as a shootable target) whose exit flow crosses the door (the cheapest crossing, CMB-46).
+    const inside = idxOf(at(0, -2));
+    const retreating = (patch: Partial<WorldEnemy> = {}): WorldEnemy => enemy('e1', 'vagrantRaider', inside, { aiState: 'retreat', ...patch });
+    const hit = withRaid(withHp(w, { [String(door)]: 1 }), [retreating()]);
+    const idle = withRaid(w, [retreating({ nextShotTick: Number.MAX_SAFE_INTEGER })]);
+    expect(buildCombatNav(hit, cfg).exitFlow.nextTile[inside]).toBe(door);
     const a = step(hit);
     const b = step(idle);
+    expect(eventsOf(a.events, 'structureDestroyed').map((x) => x.payload.tiles)).toEqual([[door]]);
     expect(a.world.map.objects[door]).toBe('debris');
     expect(a.world.positionById[C1]).toEqual(b.world.positionById[C1]);
   });
@@ -177,7 +202,7 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
     let w = withBuilt(placed.world, 'wall', RING.filter((p) => !stoveTiles.includes(idxOf(p))), false);
     const anchor = must(w.map.buildingsById[stoveId]).anchorTile;
     const key = String(anchor);
-    w = withHp(w, { [key]: 1 });
+    w = withHp(colonistsAway(w), { [key]: 1 });
     w = withRaid(w, [enemy('e1', 'vagrantRaider', idxOf(OUT), { nextShotTick: B.tick + 1 })]);
     // C2 holds a structure repair job on the stove (no progress during a raid, WLD-151).
     w = {

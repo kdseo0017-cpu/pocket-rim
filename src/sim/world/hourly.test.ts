@@ -193,7 +193,13 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
   const withFlags = (w: WorldState, flags: DirtyFlags): WorldState => ({ ...w, map: { ...w.map, dirtyFlags: flags } });
 
   it('WLD-72 only the caches whose flag is on are rebuilt; every flag is cleared', () => {
-    const roofed = withBuilt(W0, 'roof', [at(2, 2)], false);
+    // PR-R MAP-72 / WLD-152 (2단계 fixture fix): the roof stands on a completed support wall within rangeTiles, so the
+    // nav recompute below has no roof to collapse (a collapse would turn the room rebuild on as well).
+    const lone = withBuilt(W0, 'roof', [at(2, 2)], false);
+    const fell = step(withFlags(lone, { nav: true, room: false, power: false })).world;
+    expect(fell.map.structures.roof[idxOf(at(2, 2))]).toBeNull();
+    expect(fell.map.roomIdByTile).not.toBe(lone.map.roomIdByTile);
+    const roofed = withBuilt(withBuilt(W0, 'wall', [at(2, 5)], false), 'roof', [at(2, 2)], false);
     const onlyRoom = step(withFlags(roofed, { nav: false, room: true, power: false })).world;
     expect(onlyRoom.nav).toBe(roofed.nav);
     expect(onlyRoom.powerGrid).toBe(roofed.powerGrid);

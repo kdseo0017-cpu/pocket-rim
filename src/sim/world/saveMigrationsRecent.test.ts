@@ -43,6 +43,8 @@ import {
   v8WorldOracle,
   v10WorldOracle,
   v11WorldOracle,
+  v12WorldOracle,
+  withV12Defaults,
   V11_WORLD_KEYS,
   v9World,
   v9WorldOracle,
@@ -123,7 +125,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week21V5Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world)))))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(raw.world))))))));
     expect(save.world.storage.preservedMeal).toBeUndefined();
     for (const id of save.world.colonistIds) expect(save.world.needsById[id]).toEqual(FRESH_NEEDS);
     expect(save.world.rng.food).toEqual(createRngStreams(20261204).food);
@@ -156,7 +158,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.jobById.c3).toEqual({ ...refuel, source: { kind: 'storage' } });
     const deliver = Object.values(save.world.jobById).find((j) => j?.kind === 'deliver');
     expect(deliver).toMatchObject({ source: { kind: 'storage' } });
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5)))))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6WorldOracle(v5))))))));
 
     const keptNeeds = { hunger: 42, rest: 7, recreation: 3, wellFedUntilTick: null, lastMealStartTick: 12 };
     const present = migrateSave({
@@ -206,7 +208,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week22V6Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(raw.world))))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(raw.world)))))));
     expect(save.world.schedulePresetById).toEqual({});
     for (const id of save.world.colonistIds) {
       expect(save.world.skillTalentsById[id]).toEqual(NONE_TALENTS);
@@ -255,7 +257,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.jobById.c2).toEqual({ ...sleep, emergency: false });
     // 2단계 보정: the chain continues to v9, which adds the WLD-113 eat-job fields (table null, 1 planned unit — WLD-89).
     expect(save.world.jobById.c3).toEqual({ ...eat, resumeSleepEmergency: false, table: null, plannedUnits: 1 });
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6))))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7WorldOracle(v6)))))));
 
     const passion = { ...NONE_TALENTS, plants: 'passion' };
     const profile: ColonistProfile = { bucketId: 'cookPlant', occupationKey: 'baker', age: 30, flawTraitId: null };
@@ -328,7 +330,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week23V7Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(raw.world)))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(raw.world))))));
     expect(save.world.map.orbitalBeamNodeAnchors).toEqual(legacy);
     expect(LEGACY_V7_NODE_LIST_KEY in save.world.map).toBe(false);
     // Only the stored tiles change: the RLE runs are kept and no neighbour becomes a node (nothing widened).
@@ -384,11 +386,11 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
       anchors.length * size.w * size.h,
     );
     const save = migrateSave({ schemaVersion: 7, world: v7 });
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7)))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(v8WorldOracle(v7))))));
     expect(save.world.map.objects.runs).toEqual((v7MapRecord.objects as JsonRecord).runs);
-    expect(json(save)).toEqual(json(serializeWorld(base)));
+    expect(json(save)).toEqual(json(serializeWorld(withV12Defaults(base))));
     const loaded = deserializeSave({ schemaVersion: 7, world: v7 }, cfg);
-    expect(loaded).toEqual(base);
+    expect(loaded).toEqual(withV12Defaults(base));
     expect(getOrbitalBeamNodeFootprints(loaded.map, cfg.map)).toEqual(anchors.map((anchor) => ({ anchor, w: size.w, h: size.h })));
   });
 
@@ -434,7 +436,7 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week24V8Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9WorldOracle(raw.world))));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9WorldOracle(raw.world)))));
     expect(save.world.research).toEqual(FRESH_RESEARCH);
     for (const id of save.world.colonistIds) expect(save.world.moodById[id]).toEqual(FRESH_MOOD);
     expect(save.world.jobById.c2).toMatchObject({ kind: 'eat', stage: 'travel', table: null, plannedUnits: 1 });
@@ -483,8 +485,8 @@ describe('WLD-86~89 save migrations recent (v5 ~ v9)', () => {
     expect(save.world.moodById).toEqual({ c1: FRESH_MOOD, c2: FRESH_MOOD, c3: kept });
     expect(save.world.research).toEqual(research);
     // a current world downgraded to v8 (no eat job) migrates back to the identical save
-    expect(json(migrateSave({ schemaVersion: 8, world: v8World(base) }))).toEqual(json(serializeWorld(base)));
-    expect(deserializeSave({ schemaVersion: 8, world: v8World(base) }, cfg)).toEqual(base);
+    expect(json(migrateSave({ schemaVersion: 8, world: v8World(base) }))).toEqual(json(serializeWorld(withV12Defaults(base))));
+    expect(deserializeSave({ schemaVersion: 8, world: v8World(base) }, cfg)).toEqual(withV12Defaults(base));
   });
 
   it('WLD-89 v8 -> v9 rejects worlds whose colonistIds / jobById / research / moodById are unusable (also at v9)', () => {
@@ -577,7 +579,7 @@ describe('WLD-95 save v10 (PR-W3-0 canyon map layout meta)', () => {
     const save = migrateSave(raw);
     expect(raw).toEqual(week3preV9Save()); // input not mutated
     expect(save.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(raw.world)));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(raw.world))));
     expect(save.world.map.layout).toBe('legacy');
     expect(save.world.map.canyon).toBeNull();
     const map = json(save.world.map) as unknown as JsonRecord;
@@ -611,11 +613,11 @@ describe('WLD-95 save v10 (PR-W3-0 canyon map layout meta)', () => {
     const v9 = v9World(base);
     expect('layout' in v9.map || 'canyon' in v9.map).toBe(false);
     const save = migrateSave({ schemaVersion: 9, world: v9 });
-    expect(json(save.world)).toEqual(v11WorldOracle(v10WorldOracle(v9)));
-    expect(deserializeSave({ schemaVersion: 9, world: v9 }, cfg)).toEqual(withV10Defaults(base));
+    expect(json(save.world)).toEqual(v12WorldOracle(v11WorldOracle(v10WorldOracle(v9))));
+    expect(deserializeSave({ schemaVersion: 9, world: v9 }, cfg)).toEqual(withV12Defaults(withV10Defaults(base)));
     // A v9 world that already carries the meta keeps it (a present value, null included, is never overwritten).
     const present = { ...v9, map: { ...v9.map, layout: base.map.layout, canyon: json(base.map.canyon) } };
-    expect(json(migrateSave({ schemaVersion: 9, world: present }))).toEqual(json(serializeWorld(base)));
+    expect(json(migrateSave({ schemaVersion: 9, world: present }))).toEqual(json(serializeWorld(withV12Defaults(base))));
     // MAP-01 / WLD-95: the same commands give the same progress on the canyon world and on its legacy-labelled copy.
     const commands = [{ type: 'placeBlueprints', structure: 'wall', tiles: [at(4, 0), at(5, 0)] }] as const;
     const a = run(base, 300, commands);

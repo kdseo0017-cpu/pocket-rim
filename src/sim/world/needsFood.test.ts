@@ -3,7 +3,7 @@ import * as foodModule from '../food';
 import type { FoodApi, RecipeId } from '../food/types';
 import { getCapacities } from '../health';
 import type { ItemKindId } from '../items/types';
-import { toTilePos } from '../map';
+import { damageStructureAt, toTilePos } from '../map';
 import type { TilePos } from '../map';
 import * as needsModule from '../needs';
 import type { NeedsApi, NeedsState } from '../needs/types';
@@ -161,6 +161,18 @@ describe('WLD-101/111 needs advance every tick', () => {
     expect(api.getColonistActivity(sleeping, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'bed' });
     const carrying: WorldState = { ...W0, carryById: { ...W0.carryById, c1: { itemKind: 'wood', amount: 5, freshness: null } } };
     expect(api.getColonistActivity(carrying, 'c1', cfg)).toEqual({ activity: 'haul', sleepSurface: null });
+    // PR-R WLD-151 / WLD-101: a structure repair at work = the building repair activity.
+    const T = W0.map.hatchIndex;
+    const repairing: WorldState = {
+      ...W0,
+      jobById: { ...W0.jobById, c1: { kind: 'repairStructure', reservedKey: `structureRepair:${T}`, key: String(T), stage: 'work' } },
+    };
+    const fixing: WorldState = {
+      ...W0,
+      jobById: { ...W0.jobById, c1: { kind: 'repair', reservedKey: 'repair:1', buildingId: 1, stage: 'work', workDone: 0 } },
+    };
+    expect(api.getColonistActivity(repairing, 'c1', cfg)).toEqual({ activity: 'repair', sleepSurface: null });
+    expect(api.getColonistActivity(repairing, 'c1', cfg)).toEqual(api.getColonistActivity(fixing, 'c1', cfg));
     const tree = nearestTree(W0.map);
     const chopping = runUntil(
       solo(W0),
@@ -1005,6 +1017,20 @@ describe('WLD-113 dining tables (W2-4)', () => {
     const { world, tableId } = dining(10);
     const carrying = runUntil(world, (x) => eatJob(x)?.stage === 'toTable', 2000).world;
     const r = runUntil(withDemolished(carrying, tableId), (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 4000);
+    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.units).toBeGreaterThanOrEqual(1);
+  });
+
+  it('PR-R WLD-150 the table DESTROYED (MAP-71, debris) while carrying to it: the meal is not cancelled and is eaten without the table', () => {
+    const { world, tableId } = dining(10);
+    const carrying = runUntil(world, (x) => eatJob(x)?.stage === 'toTable', 2000).world;
+    const anchor = must(carrying.map.buildingsById[tableId]).anchorTile;
+    // The destruction as the enemy structure attack leaves it (no reservation on a table — the eat job is untouched).
+    const broken = damageStructureAt(carrying.map, anchor, 1e9, cfg.map, cfg.build);
+    expect(broken.destroyed?.kind).toBe('table');
+    const next = step({ ...carrying, map: broken.map }).world;
+    expect(next.map.buildingsById[tableId]).toBeUndefined();
+    expect(eatJob(next)?.kind).toBe('eat');
+    const r = runUntil(next, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 4000);
     expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.units).toBeGreaterThanOrEqual(1);
   });
 

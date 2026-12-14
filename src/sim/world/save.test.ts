@@ -40,13 +40,15 @@ import {
   w3Base,
   w4Base,
   withoutEventLog,
+  withV12Defaults,
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 
 describe('WLD-80~95 save schema v10', () => {
-  it('WLD-81/87/88/89/95/96 serializeWorld v11: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta and the combat world as plain JSON, the rest unchanged', () => {
+  it('WLD-81/87/88/89/95/96/97 serializeWorld v12: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta, the combat world and the structure HP record as plain JSON, the rest unchanged', () => {
     // PR-W3-0 WLD-95: v9 -> v10 (map layout meta). PR-W3-2A WLD-96: v10 -> v11 (combat world).
-    expect(CURRENT_SCHEMA_VERSION).toBe(11);
+    // PR-R WLD-97: v11 -> v12 (map.structureHp, combat.gate removed).
+    expect(CURRENT_SCHEMA_VERSION).toBe(12);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -55,7 +57,10 @@ describe('WLD-80~95 save schema v10', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(11);
+    expect(save.schemaVersion).toBe(12);
+    // WLD-97: the sparse structure HP record travels as it is (a fresh world has no damaged feature), no gate key.
+    expect(save.world.map.structureHp).toEqual({});
+    expect('gate' in save.world.combat).toBe(false);
     // WLD-96: the PR-W3-2A combat world travels as plain JSON.
     for (const key of ['storyteller', 'battleFormation', 'shelter', 'shelterLinkedToMuster', 'combat'] as const) {
       expect(save.world[key]).toEqual(built[key]);
@@ -186,9 +191,10 @@ describe('WLD-80~95 save schema v10', () => {
       const frozen = json(raw);
       const save = migrateSave(raw);
       expect(raw).toEqual(frozen); // input not mutated
-      expect(save, `v${version}`).toEqual(json(serializeWorld(withoutEventLog(w))));
+      // PR-R WLD-97 ④: every pre-v12 save comes back with the room flag on (no gate key, structureHp kept / {}).
+      expect(save, `v${version}`).toEqual(json(serializeWorld(withV12Defaults(withoutEventLog(w)))));
       expect(save.world.seed).toBe(SEED);
-      expect(deserializeSave(raw, cfg), `v${version}`).toEqual(withoutEventLog(w));
+      expect(deserializeSave(raw, cfg), `v${version}`).toEqual(withV12Defaults(withoutEventLog(w)));
     }
   });
 

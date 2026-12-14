@@ -792,3 +792,64 @@ export const withV11Defaults = (w: WorldState): WorldState => {
     map: { ...w.map, zonesById },
   };
 };
+
+// ---------------------------------------------------------------------------
+// PR-R Save v12 (WLD-97) — test-side oracles, independent of the implementation
+// ---------------------------------------------------------------------------
+
+const isRecord = (v: unknown): v is JsonRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** WLD-97 / WLD-133: the v12 default combat block = the v11 one without the gate key (the gate is gone). */
+export const v12DefaultCombat = (colonistIds: readonly string[]): JsonRecord => {
+  const combat = v11DefaultCombat(colonistIds);
+  delete combat.gate;
+  return combat;
+};
+
+/**
+ * WLD-97 test-side oracle: the v12 form of a v11 saved world — ② map.structureHp {} when absent (a present value is
+ * kept — fillSaveDefaults), ③ the combat.gate key deleted whatever its value, ④ map.dirtyFlags.room = true (the first
+ * simulated tick after load collapses the out-of-range roofs, WLD-152). Nothing else.
+ */
+export const v12WorldOracle = (w11: JsonRecord): JsonRecord => {
+  const out: JsonRecord = { ...w11 };
+  const map = w11.map;
+  if (isRecord(map)) {
+    out.map = {
+      ...map,
+      structureHp: map.structureHp === undefined ? {} : map.structureHp,
+      dirtyFlags: { ...(map.dirtyFlags as JsonRecord), room: true },
+    };
+  }
+  const combat = w11.combat;
+  if (isRecord(combat)) {
+    const next: JsonRecord = { ...combat };
+    delete next.gate;
+    out.combat = next;
+  }
+  return out;
+};
+
+/** The v11 form of a current world (test-side downgrade of WLD-97: no map.structureHp, combat.gate null). */
+export const v11World = (w: WorldState): JsonRecord & { map: JsonRecord; combat: JsonRecord } => {
+  const world = jsonRecord<JsonRecord & { map: JsonRecord; combat: JsonRecord }>(serializeWorld(w).world);
+  const map: JsonRecord = { ...world.map };
+  delete map.structureHp;
+  world.map = map;
+  world.combat = { ...world.combat, gate: null };
+  return world;
+};
+
+/**
+ * The world as a v11 save restores it (WLD-97): structureHp {} when absent (every feature at full HP — interpretation
+ * f), no gate key, the room flag on (the first tick's recompute collapses the out-of-range roofs — WLD-152).
+ */
+export const withV12Defaults = (w: WorldState): WorldState => {
+  const combat: Record<string, unknown> = { ...w.combat };
+  delete combat.gate;
+  return {
+    ...w,
+    combat: combat as unknown as WorldState['combat'],
+    map: { ...w.map, structureHp: w.map.structureHp ?? {}, dirtyFlags: { ...w.map.dirtyFlags, room: true } },
+  };
+};

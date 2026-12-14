@@ -229,8 +229,9 @@ describe('WLD-130 createWorld combat-world defaults', () => {
       supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
       lastHitTickByTile: {},
       ammoKind: 'standard',
-      gate: null,
     });
+    // PR-R WLD-133 / WLD-97: the gate is gone from the combat block (no key at all — not even null).
+    expect('gate' in w.combat).toBe(false);
     expect(w.storyteller).toEqual(createStorytellerState());
     expect(w.battleFormation).toEqual({ preset: [], active: false, deployment: [], drafted: [] });
     expect(w.shelter.active).toBe(false);

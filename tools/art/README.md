@@ -46,6 +46,32 @@
 - 반복 디테일(토낭 1/3 주기 엇쌓기, 기둥, 브래킷)은 타일 로컬 고정 위치에 둡니다. 경계에 걸치는 디테일은 E/S 팔만 소유하고, 지터는 타일 로컬 좌표 해시로 정합니다. 그래서 이웃 스텁이 똑같이 재현합니다.
 - **같은 평면을 공유하는 겹친 면 금지**: Cycles에서는 자기그림자·AO가 검게 깨집니다. 벽은 중앙 블록과 `t~0.5` 팔로 나눴습니다.
 
+## 방벽 · 성문 (메시지 Z, `studio/assets/rampart.py`)
+
+방벽은 두께 2칸(바깥 줄 = 사격 자리, 안쪽 줄 = 통로)이고 상판 높이는 수달 키(1.06칸, 집 벽 0.85보다 조금 높음)입니다. 재료 4단계(`Tier`)는 `Wood` ① 나무 · `Stone` ② 돌 기단 + 나무 구조 · `Concrete` ③ 철근콘크리트(돌 + 강철) · `Alloy` ④ 초합금 + 강철 복합(2막, 미리 구움)입니다. 평소 그림에는 빛나는 선·전기 표시가 없습니다(전력은 나무 단계부터 흐르지만 켜짐 상태가 없음).
+
+**조각 구성** — 한 칸 = 몸통 1장 + 윗벽 조각 0~2장을 겹쳐 그립니다.
+
+| 이름(아틀라스 id) | 무엇 | 언제 쓰나 |
+|---|---|---|
+| `kit/rampart<Tier>/m00`~`m15` | 몸통: 칸 전체를 덮는 상판 블록(걷는 면). 연결 마스크(`N=1 E=2 S=4 W=8`, 성문 칸도 "연결"로 셈)는 외곽선과 남쪽 벽면 장식만 바꿈 | 방벽 칸마다 1장 |
+| `kit/rampart<Tier>/crenel_n` · `_e` · `_s` · `_w` | 톱니 띠: 그 변을 따라 낮은 받침 + 톱니 2개(칸 안 ±0.25 위치, 받침만 칸 경계를 넘음) | 바깥 변 하나마다 |
+| `kit/rampart<Tier>/corner_ne` · `_nw` · `_se` · `_sw` | 볼록 모서리: 두 변의 톱니 띠 + L자 모서리 톱니 1개(띠 2장 대신) | 이웃한 두 변이 모두 바깥일 때 |
+| `kit/rampart<Tier>/notch_ne` · `_nw` · `_se` · `_sw` | 오목 모서리 메움: 그 모서리의 받침 한 조각 | 바깥 톱니가 이 칸 모서리를 안쪽으로 돌아갈 때 |
+| `kit/gate<Tier>/closed_ns` · `open_ns` · `closed_ew` · `open_ew` | 성문 2×2 한 장(기준점 = 북서 칸 중심, `footprint [2, 2]`, 그리는 순서는 남쪽 줄 기준). `ns` = 통로가 남북으로 뚫림(벽은 동서로 지나감) | 성문마다 1장, 상태 · 방향별 |
+
+**윗벽 조각 고르는 규칙** (`studio/kit_layout.py` `rampart_overlays`, 테스트 `tests/test_rampart_z.py`) — S2가 칸마다 주는 [재료 단계, 마스크, 바깥 변 집합 O, 성문 방향 · 열림]으로 S3가 이대로 고릅니다.
+1. 모서리 `ne → nw → se → sw` 순서로, 두 변이 모두 O에 있고 아직 안 쓴 변이면 `corner_<모서리>` (변 하나는 한 번만 씀)
+2. O에 남은 변마다 `crenel_<변>`
+3. 이 칸의 동/서 이웃이 그 모서리 쪽 북/남 변을 바깥으로 갖고, 북/남 이웃이 그 모서리 쪽 동/서 변을 바깥으로 가지며, 이 칸 자신은 두 변 모두 바깥이 아니면 `notch_<모서리>`
+4. 그리는 순서: 같은 칸의 몸통 바로 뒤(같은 줄 · 구조물 층). 방벽 위 수달은 `lift = 1.06`으로 세웁니다. 성문 칸은 방벽 칸이 아니므로 톱니를 받지 않습니다.
+
+- 톱니가 칸 안에만 있어서 벽이 끝나거나 성문에 닿아도 톱니가 반으로 잘리지 않습니다(받침 끝은 성문 기둥 1.30이 덮음).
+- 같은 칸 모양이 짓는 순간 정한 바깥 방향에 따라 다른 쪽에 톱니를 답니다. 몸통은 방향과 무관합니다.
+- 성문: 지붕 없음(동서 통로를 60° 카메라가 가리지 않도록), 기둥 높이 = 상판 + 0.24. 나무 · 돌은 여닫이 문(열면 기둥 쪽 `+y`로 접힘), 콘크리트 · 합금은 기둥 속으로 들어가는 셔터(열면 통로가 비어 보임 — 말아 올리는 셔터는 동서 방향에서 열림 · 닫힘이 같아 보임).
+- 아틀라스: `siege` 묶음(`siege_<layer>_<n>.<hash>.webp`, 런타임 그룹 `env`)으로 따로 쌉니다. `pack.py --keep env unit`은 env · unit 페이지와 매니페스트 줄을 바이트 그대로 두고 방벽 · 성문만 새로 쌉니다.
+- 검수 이미지: `review_rampart.py` → `review/rampart-z/` (게임 아틀라스에서 그림을 꺼내 합성).
+
 ## 런타임 아틀라스 (`pack.py`)
 
 | 레이어 | 해상도 | 형식 | 페이지 |
@@ -55,6 +81,7 @@
 | fx(발광) | 64 px/타일 | RGB WebP q85(값 /2, `fxGain: 2`) | 512² |
 
 - **2 px 가장자리 픽셀 복제(Edge Extrusion)**: 모든 사각형의 테두리 화소를 행→열 순서로 2 px 바깥에 복사합니다(모서리 포함). 사각형 원점은 4 px 정렬이고 간격은 ≥ 2·2 + 4 px입니다. 그래서 바이리니어/밉맵 0–2단 샘플링이 투명 여백을 읽지 않고, 연결 타일 이음새에 어두운 틈이 생기지 않습니다.
+- **묶음(batch)**: `env` · `unit` · `siege`(방벽 · 성문) 순서로 페이지를 쌓고, `--keep <묶음>…`이면 그 묶음을 커밋된 매니페스트에서 그대로 옮깁니다(페이지 파일 · 사각형 동일, 앞 묶음 페이지 수가 바뀔 때만 번호를 다시 매김).
 - **그룹 분리**: `env`(키트·건물·소품)와 `unit`(동물)은 페이지를 따로 씁니다. B안 컷아웃으로 바꿀 때는 unit 페이지와 매니페스트의 unit 항목·`roster`만 다시 만들면 됩니다. 런타임 코드는 바꾸지 않아도 됩니다.
 - **로스터**: 게임 엔티티 → 개체 매핑(정착민 순환 목록, 비무장 평상복, 적 종류별, 지휘관)을 매니페스트에 기록합니다. 개체별 `anim: 'frames' | 'procedural'`이 있습니다. `procedural`이면 런타임이 홉·기울기·사격 반동을 코드로 입힙니다(컷아웃 1장짜리 개체용). 값은 `pack.py`의 `ANIM_BY_INDIVIDUAL` 표 → bake 메타의 `anim` → `'frames'` 순서로 정합니다. 그래서 개체 하나를 `procedural`로 바꿀 때 다시 bake하지 않고 표에 한 줄만 넣으면 됩니다(잘못된 값·없는 개체는 `ValueError`).
 - 파일명에 내용 해시(8자)가 들어갑니다. 그래서 manifest(JS 청크)와 WebP가 어긋날 일이 없습니다.
@@ -66,6 +93,9 @@ tools/art/setup.sh                                    # $HOME/.art-venv 캐시 �
 tools/art/.venv/bin/python tools/art/bake.py          # 60° 전체 베이크 (202장, 4코어 CPU 약 16분)
 tools/art/.venv/bin/python tools/art/bake.py --only 'kit/sandbag/*' --force
 tools/art/.venv/bin/python tools/art/pack.py          # WebP 아틀라스 + manifest60.ts + 2 MiB 점검(초과 시 exit 1)
+tools/art/.venv/bin/python tools/art/bake.py --only 'kit/rampart*' 'kit/gate*'   # 방벽 · 성문 128장(약 17분)
+tools/art/.venv/bin/python tools/art/pack.py --keep env unit                    # 기존 페이지 그대로 + siege 페이지만 새로
+tools/art/.venv/bin/python tools/art/review_rampart.py                          # review/rampart-z/ 검수 시트 6종
 tools/art/.venv/bin/python tools/art/contact_sheet.py # 로컬 preview/
 tools/art/.venv/bin/python tools/art/mockup.py        # 로컬 preview/
 tools/art/.venv/bin/python -m unittest discover -s tools/art/tests

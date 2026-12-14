@@ -23,6 +23,13 @@ Layout rules (PR #41 review):
 - W2 (가속 W2 시험, 디렉터 2026-12-13): the sprites of build/<angle> (bake.py: environment + raiders) are merged with
   the EXTRA_SOURCES bakes (otter_w2.py: the path-B otter, one individual per scarf colour). Unit sprites of an
   individual the ROSTER does not name are left out (the old otterA~D / casual bakes never reach the atlas).
+- Batches (메시지 Z, 2026-12-14): pages are packed per BATCH in BATCHES order and a batch's page files are named
+  <batch>_<layer>_<n>.<hash>.webp. 'siege' = the rampart / gate kits (4 tiers, studio/assets/rampart.py) on pages of
+  their own, labelled with the runtime group 'env' (atlasTypes AtlasGroup has only env / unit).
+- --keep <batch>...: carry the named batches over from the committed manifest60.ts unchanged (same page files, same
+  bytes, same sprite rects; only page indices are renumbered if a batch before them changed its page count) and pack
+  only the rest. This adds the siege set without re-baking or re-encoding the environment / unit pages:
+      tools/art/.venv/bin/python tools/art/pack.py --keep env unit
 """
 
 from __future__ import annotations
@@ -33,6 +40,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -64,6 +72,12 @@ WEBP = {
     'fx': dict(quality=85, method=6),
 }
 GROUP_OF = {'kit': 'env', 'building': 'env', 'prop': 'env', 'unit': 'unit'}
+#: Pack batches in page order, and the runtime group of each batch's pages.
+BATCHES = ('env', 'unit', 'siege')
+BATCH_GROUP = {'env': 'env', 'unit': 'unit', 'siege': 'env'}
+#: Kit kinds packed in the 'siege' batch (rampart bodies + parapet overlays, gates: registry.rampart_jobs).
+SIEGE_KINDS = frozenset(f'{p}{t}' for p in ('rampart', 'gate') for t in config.RAMPART['tiers'])
+LAYERS = ('color', 'shadow', 'fx')
 #: Game entity -> studio individual (written into the manifest so a re-packed unit set can re-map without code):
 #: colonists cycle through `colonists` by roster index; an unarmed colonist uses `casual[individual]` when present;
 #: raiders map by EnemyKindId, CMB-33 commander-flagged support raiders use `commander`.
@@ -150,6 +164,107 @@ def roster_only(meta: dict, roster: dict) -> dict:
     return out
 
 
+def batch_of(sid: str, m: dict) -> str:
+    """Pack batch of one bake-meta sprite: siege kits by kind, everything else by category (GROUP_OF)."""
+    if m['category'] == 'kit' and (m.get('kind') or sid.split('/')[1]) in SIEGE_KINDS:
+        return 'siege'
+    return GROUP_OF[m['category']]
+
+
+def page_batch(file: str) -> str:
+    """'art/atlas60/<batch>_<layer>_<n>.<hash>.webp' -> <batch>. ValueError: not a batch of BATCHES."""
+    batch = os.path.basename(file).split('_', 1)[0]
+    if batch not in BATCHES:
+        raise ValueError(f'{file}: page of an unknown batch')
+    return batch
+
+
+_PAGE_LINE = re.compile(r"^      \{ file: '([^']+)', group: '([a-z]+)' \},$")
+_SPRITE_LINE = re.compile(r"^    '([^']+)': (\{.*\}),$")
+
+
+def read_manifest(text: str) -> dict:
+    """Parse a manifest written by this packer -> {'pages': {layer: [{'file', 'group'}]}, 'individuals': [its lines],
+    'sprites': {id: (entry, line)}}. ValueError: a line inside those blocks the packer would not have written."""
+    pages: dict[str, list[dict]] = {layer: [] for layer in LAYERS}
+    individuals: list[str] = []
+    sprites: dict[str, tuple[dict, str]] = {}
+    block = None
+    for line in text.split('\n'):
+        if block is None:
+            if line == '  pages: {':
+                block = 'pages'
+            elif line == '  individuals: {':
+                block = 'individuals'
+                individuals.append(line)
+            elif line == '  sprites: {':
+                block = 'sprites'
+        elif block == 'pages':
+            if line == '  },':
+                block = None
+            elif line.strip().endswith(': [') and line.strip()[:-3] in LAYERS:
+                block = line.strip()[:-3]
+            else:
+                raise ValueError(f'unexpected pages line: {line!r}')
+        elif block in LAYERS:
+            if line == '    ],':
+                block = 'pages'
+                continue
+            m = _PAGE_LINE.match(line)
+            if not m:
+                raise ValueError(f'unexpected page line: {line!r}')
+            pages[block].append({'file': m.group(1), 'group': m.group(2)})
+        elif block == 'individuals':
+            individuals.append(line)
+            if line == '  },':
+                block = None
+        else:   # sprites
+            if line == '  },':
+                block = None
+                continue
+            m = _SPRITE_LINE.match(line)
+            if not m:
+                raise ValueError(f'unexpected sprite line: {line!r}')
+            sprites[m.group(1)] = (json.loads(m.group(2)), line)
+    if block is not None:
+        raise ValueError(f'the manifest ends inside its {block} block')
+    return {'pages': pages, 'individuals': individuals, 'sprites': sprites}
+
+
+def kept_batches(old: dict, keep) -> tuple[dict[str, list[dict]], dict[str, dict]]:
+    """Pages and sprite entries of the `keep` batches of a parsed manifest -> ({layer: [page + 'batch' + 'old' index]},
+    {id: entry}). A sprite belongs to the batch of its colour page. ValueError: its shadow / fx page is of another."""
+    pages = {layer: [dict(p, batch=page_batch(p['file']), old=i) for i, p in enumerate(old['pages'][layer])
+                     if page_batch(p['file']) in keep] for layer in LAYERS}
+    sprites: dict[str, dict] = {}
+    for sid, (entry, _line) in old['sprites'].items():
+        batch = page_batch(old['pages']['color'][entry['c'][0]]['file'])
+        if batch not in keep:
+            continue
+        for key, layer in (('s', 'shadow'), ('f', 'fx')):
+            if key in entry and page_batch(old['pages'][layer][entry[key][0]]['file']) != batch:
+                raise ValueError(f'{sid}: its {layer} page is of another batch than its colour page')
+        sprites[sid] = entry
+    return pages, sprites
+
+
+def remap_entry(entry: dict, remap: dict[str, dict[int, int]]) -> dict:
+    """A kept sprite entry with its page indices renumbered ({layer: {old index: new index}})."""
+    out = dict(entry)
+    for key, layer in (('c', 'color'), ('s', 'shadow'), ('f', 'fx')):
+        if key in out:
+            out[key] = [remap[layer][out[key][0]], *out[key][1:]]
+    return out
+
+
+def check_roster(ids, roster: dict) -> None:
+    """ValueError: a roster individual without an idle0 sprite in both facings among `ids`."""
+    for ind in sorted(roster_individuals(roster)):
+        for facing in ('l', 'r'):
+            if f'unit/{ind}/idle0_{facing}' not in ids:
+                raise ValueError(f'roster individual {ind!r} has no unit/{ind}/idle0_{facing}')
+
+
 def _align(v: int) -> int:
     return (v + ALIGN - 1) // ALIGN * ALIGN
 
@@ -227,29 +342,72 @@ def ts_literal(value) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--angle', type=int, default=config.ANGLES[0])
+    ap.add_argument('--keep', nargs='*', default=[], choices=BATCHES,
+                    help='batches carried over unchanged from the committed manifest (same page files, no re-pack)')
     args = ap.parse_args()
+    keep = tuple(args.keep)
+
+    old_pages: dict[str, list[dict]] = {layer: [] for layer in LAYERS}
+    old_sprites: dict[str, dict] = {}
+    old_individuals: list[str] = []
+    if keep:
+        with open(OUT_MANIFEST) as f:
+            old = read_manifest(f.read())
+        old_pages, old_sprites = kept_batches(old, keep)
+        old_individuals = old['individuals']
+        for layer in LAYERS:
+            for p in old_pages[layer]:
+                if not os.path.exists(os.path.join(OUT_ASSETS, os.path.basename(p['file']))):
+                    raise FileNotFoundError(f'kept page {p["file"]} is not in {OUT_ASSETS}')
+
     sources = []
     for root in (os.path.join(BUILD, str(args.angle)), *EXTRA_SOURCES):
-        with open(os.path.join(root, 'sprites.json')) as f:
+        path = os.path.join(root, 'sprites.json')
+        if root in EXTRA_SOURCES and 'unit' in keep and not os.path.exists(path):
+            continue        # the path-B otter bake only feeds the unit batch
+        with open(path) as f:
             sources.append((root, json.load(f)))
     meta, root_of = merge_sources(sources)
-    meta = roster_only(meta, ROSTER)
+    dropped = sorted(sid for sid, m in meta.items() if batch_of(sid, m) in keep)
+    meta = {sid: m for sid, m in meta.items() if batch_of(sid, m) not in keep}
+    if 'unit' in keep:
+        check_roster(old_sprites, ROSTER)
+    else:
+        meta = roster_only(meta, ROSTER)
+    clash = sorted(set(meta) & set(old_sprites))
+    if clash:
+        raise ValueError(f'{clash[:3]}: both kept and re-packed')
 
     def spr(sid: str, layer: str) -> str:
         return os.path.join(root_of[sid], 'sprites', f'{sid}.{layer}.png')
 
+    kept_files = {os.path.basename(p['file']) for layer in LAYERS for p in old_pages[layer]}
     os.makedirs(OUT_ASSETS, exist_ok=True)
     for name in os.listdir(OUT_ASSETS):
-        if name.endswith('.webp'):
+        if name.endswith('.webp') and name not in kept_files:
             os.remove(os.path.join(OUT_ASSETS, name))
     os.makedirs(os.path.dirname(OUT_MANIFEST), exist_ok=True)
 
-    page_files: dict[str, list[dict]] = {'color': [], 'shadow': [], 'fx': []}
+    page_files: dict[str, list[dict]] = {layer: [] for layer in LAYERS}
     rects: dict[str, dict[str, list]] = {sid: {} for sid in meta}
-    report: dict = {'pages': [], 'totalBytes': 0}
+    remap: dict[str, dict[int, int]] = {layer: {} for layer in LAYERS}
+    report: dict = {'pages': [], 'totalBytes': 0, 'kept': list(keep), 'droppedForKeep': len(dropped)}
 
-    for group in ('env', 'unit'):
-        ids = sorted(sid for sid, m in meta.items() if GROUP_OF[m['category']] == group)
+    for batch in BATCHES:
+        if batch in keep:
+            for layer in LAYERS:
+                for p in old_pages[layer]:
+                    if p['batch'] != batch:
+                        continue
+                    remap[layer][p['old']] = len(page_files[layer])
+                    size = os.path.getsize(os.path.join(OUT_ASSETS, os.path.basename(p['file'])))
+                    page_files[layer].append({'file': p['file'], 'group': p['group'], 'bytes': size})
+                    report['pages'].append({'file': os.path.basename(p['file']), 'bytes': size, 'kept': True,
+                                            'overLimit': size > LIMIT})
+                    report['totalBytes'] += size
+            continue
+        group = BATCH_GROUP[batch]
+        ids = sorted(sid for sid, m in meta.items() if batch_of(sid, m) == batch)
         layers = {
             'color': ({sid: Image.open(spr(sid, 'color')).convert('RGBA') for sid in ids}, 4, 1),
             'shadow': ({sid: downscale(Image.open(spr(sid, 'shadow')).convert('RGB'), SHADOW_DOWN) for sid in ids},
@@ -265,7 +423,7 @@ def main() -> int:
             for i, arr in enumerate(pages):
                 data = webp_bytes(arr, layer)
                 digest = hashlib.sha256(data).hexdigest()[:8]
-                fname = f'{group}_{layer}_{i}.{digest}.webp'
+                fname = f'{batch}_{layer}_{i}.{digest}.webp'
                 with open(os.path.join(OUT_ASSETS, fname), 'wb') as f:
                     f.write(data)
                 page_files[layer].append({'file': PUBLIC_PREFIX + fname, 'group': group, 'bytes': len(data)})
@@ -276,7 +434,7 @@ def main() -> int:
                 anchor = meta[sid]['shadow' if layer == 'shadow' else 'color']['anchor']
                 rects[sid][layer] = [base + pg, x, y, w, h, anchor[0] / down, anchor[1] / down]
 
-    sprites: dict[str, dict] = {}
+    sprites: dict[str, dict] = {sid: remap_entry(e, remap) for sid, e in old_sprites.items()}
     for sid in sorted(meta):
         m = meta[sid]
         entry: dict = {'c': rects[sid]['color'], 's': rects[sid]['shadow'], 'cat': m['category']}
@@ -294,11 +452,12 @@ def main() -> int:
         if m.get('sockets'):
             entry['sockets'] = {k: [round(v[0], 1), round(v[1], 1)] for k, v in sorted(m['sockets'].items())}
         sprites[sid] = entry
+    sprites = {sid: sprites[sid] for sid in sorted(sprites)}
 
     anims = individual_anims(meta)
     lines = [
         '// GENERATED by tools/art/pack.py: do not edit by hand (re-run the packer instead).',
-        '// 60 deg oblique square-grid atlas (plan 4-A): env + unit colour pages, half-res 2-channel shadows, half-res fx.',
+        '// 60 deg oblique square-grid atlas (plan 4-A): env / unit / siege colour pages, half-res 2-channel shadows, fx.',
         "import type { AtlasManifest } from '../atlasTypes';",
         '',
         'export const ATLAS_60: AtlasManifest = {',
@@ -313,14 +472,19 @@ def main() -> int:
         f'  unitOutlineCssPx: {config.UNIT_OUTLINE_CSS_PX},',
         '  pages: {',
     ]
-    for layer in ('color', 'shadow', 'fx'):
+    for layer in LAYERS:
         lines.append(f'    {layer}: [')
         for p in page_files[layer]:
             lines.append(f"      {{ file: '{p['file']}', group: '{p['group']}' }},")
         lines.append('    ],')
     lines.append('  },')
     lines.append(f"  roster: {ts_literal(ROSTER)},")
-    lines.extend(individuals_lines(anims))
+    if 'unit' in keep:
+        if anims:
+            raise ValueError('unit sprites re-packed while the unit batch is kept')
+        lines.extend(old_individuals)
+    else:
+        lines.extend(individuals_lines(anims))
     lines.append('  sprites: {')
     for sid, entry in sprites.items():
         lines.append(f"    '{sid}': {ts_literal(entry)},")
@@ -330,7 +494,7 @@ def main() -> int:
         f.write('\n'.join(lines) + '\n')
 
     report['manifestBytes'] = os.path.getsize(OUT_MANIFEST)
-    report['sprites'] = len(meta)
+    report['sprites'] = len(sprites)
     report['pageCounts'] = {k: len(v) for k, v in page_files.items()}
     print(json.dumps(report, indent=1))
     with open(os.path.join(BUILD, 'pack_report.json'), 'w') as f:

@@ -202,17 +202,18 @@ def merlon(st: Studio, b: Builder, tier: str, t0: float, t1: float, drop: float 
     y0 = 0.5 - PD
     top = H + MER - drop
     if tier == 'Wood':
-        n = max(2, int(round((t1 - t0) / 0.085)))
-        r = 0.042
-        for k in range(n):
-            x = t0 + r + (t1 - t0 - 2 * r) * (k / (n - 1))
-            j = _hash01(x, 5.5)
-            h = top - 0.07 + 0.04 * j
-            b.cylinder((x, 0.5 - PD / 2, (H + h) / 2), r, h - H, st.pmat('stake', 0.92 + 0.12 * j), seg=10)
-            b.cone((x, 0.5 - PD / 2, h + 0.045), r, 0.09, st.pmat('stakeTip'), seg=10)
-        # a thin iron band hugging the stake row (not the whole parapet depth: its top would read as a dark slab)
-        yc = 0.5 - PD / 2
-        _box(b, t0 + 0.01, t1 - 0.01, yc - r - 0.008, yc + r + 0.008, top - 0.2, top - 0.17, st.pmat('ironBand'))
+        # a palisade tooth: two rows of pointed stakes filling the parapet depth (one row reads as dots at game scale)
+        n = max(2, int(round((t1 - t0) / 0.11)))
+        r = 0.058
+        z0 = H + SILL - 0.06
+        for row, yc in enumerate((0.5 - PD / 4, 0.5 - 3 * PD / 4)):
+            for k in range(n):
+                x = t0 + r + (t1 - t0 - 2 * r) * (k / (n - 1))
+                j = _hash01(x, 5.5 + row)
+                h = top - 0.09 + 0.05 * j - 0.03 * row
+                b.cylinder((x, yc, (z0 + h) / 2), r, h - z0, st.pmat('stake', 0.92 + 0.12 * j), seg=10)
+                b.cone((x, yc, h + 0.05), r, 0.1, st.pmat('stakeTip'), seg=10)
+        _box(b, t0 + 0.012, t1 - 0.012, y0 + 0.004, 0.496, top - 0.26, top - 0.225, st.pmat('ironBand'))
     elif tier == 'Stone':
         _box(b, t0, t1, y0, 0.5, H + SILL, top - 0.045, st.pmat('stoneBlockLight'), bevel=0.02)
         _box(b, t0, t1, y0, 0.5, top - 0.045, top, st.pmat('timber'), bevel=0.008)
@@ -275,7 +276,7 @@ def _pillar(st: Studio, b: Builder, tier: str, s: int) -> None:
             for py in (-0.925, 0.925):
                 b.cylinder((px, py, (top + 0.02) / 2), 0.075, top + 0.02, st.pmat('stake'), seg=12)
                 b.cone((px, py, top + 0.075), 0.075, 0.11, st.pmat('stakeTip'), seg=12)
-        _box(b, x0 + 0.02, x1 - 0.02, -0.9, 0.9, top - 0.06, top, st.pmat('timberLight'), bevel=0.01)
+        _box(b, x0 + 0.02, x1 - 0.02, -0.9, 0.9, top - 0.06, top, st.pmat('timberDark'), bevel=0.01)
     elif tier == 'Stone':
         course = st.material('gateStoneS', _srgb('stoneBlock'), stripes=(4.0, 0.06, _srgb('stoneBlockDark'),
                                                                          (0.0, 0.0, 1.0)))
@@ -291,11 +292,13 @@ def _pillar(st: Studio, b: Builder, tier: str, s: int) -> None:
         for z in (0.32, 0.72):
             _box(b, x0 - 0.012, x1 + 0.012, -1.0, 1.0, z, z + 0.06, st.pmat('steelDark'))
         _box(b, x0 - 0.012, x1 + 0.012, -1.0, 1.0, 0.0, 0.12, st.pmat('concreteDark'))
-    # the door / shutter track on the passage side (both states: shows where the gate closes)
-    inner = x0 if s > 0 else x1
-    d = 0.035 if s > 0 else -0.035
-    tok = 'ironBand' if tier in ('Wood', 'Stone') else 'steelDark'
-    _box(b, *sorted((inner, inner - d)), -0.11, 0.11, 0.0, G['doorHeight'] + 0.05, st.pmat(tok))
+    if tier in ('Concrete', 'Alloy'):
+        # the shutter track on the passage side (both states: shows where the shutter runs)
+        inner = x0 if s > 0 else x1
+        d = 0.04 if s > 0 else -0.04
+        dt = G['doorDepth']
+        _box(b, *sorted((inner, inner - d)), -dt / 2 - 0.03, dt / 2 + 0.03, 0.0, G['doorHeight'] + 0.06,
+             st.pmat('steelDark'))
 
 
 def _leaf(st: Studio, b: Builder, tier: str, length: float) -> None:
@@ -306,7 +309,7 @@ def _leaf(st: Studio, b: Builder, tier: str, length: float) -> None:
     if tier in ('Wood', 'Stone'):
         n = 4
         w = length / n
-        tok = 'timber' if tier == 'Wood' else 'timberDark'
+        tok = 'timberDark' if tier == 'Wood' else 'timber'
         for k in range(n):
             j = _hash01(k, 3.3, 1 if tier == 'Wood' else 2)
             _box(b, k * w + 0.006, (k + 1) * w - 0.006, -dt / 2, dt / 2, z0, dh, st.pmat(tok, 0.93 + 0.12 * j),
@@ -315,15 +318,20 @@ def _leaf(st: Studio, b: Builder, tier: str, length: float) -> None:
         for f in bands:
             z = z0 + (dh - z0) * f
             _box(b, 0.0, length, -dt / 2 - 0.014, dt / 2 + 0.014, z - 0.03, z + 0.03, st.pmat('ironBand'))
+        # iron cap along the top: seen from above, a closed east-west gate is only this dark bar across the passage
+        _box(b, 0.0, length, -dt / 2 - 0.01, dt / 2 + 0.01, dh, dh + 0.04, st.pmat('ironBand'))
     else:
         base, line = (('steel', 'steelDark') if tier == 'Concrete' else ('alloyLight', 'alloyDark'))
         slats = st.material(f'shutter{tier}', _srgb(base), stripes=(14.0, 0.28, _srgb(line), (0.0, 0.0, 1.0)))
         _rbox(b, 0.0, length, -dt / 2, dt / 2, z0 + 0.06, dh, slats)
         _box(b, 0.0, length, -dt / 2 - 0.01, dt / 2 + 0.01, z0, z0 + 0.06, st.pmat('alloyTrim' if tier == 'Alloy'
                                                                                     else 'steelDark'))
+        # top rail (dark steel; hazard-striped on the alloy gate): the closed east-west gate reads as this bar from above
         if tier == 'Alloy':
-            hz = st.material('gateHazard', _srgb('alloyTrim'), stripes=(7.0, 0.5, _srgb('hazard'), (1.0, 0.0, 1.0)))
-            _rbox(b, 0.0, length, -dt / 2 - 0.006, dt / 2 + 0.006, dh - 0.07, dh, hz)
+            rail = st.material('gateHazard', _srgb('alloyTrim'), stripes=(7.0, 0.5, _srgb('hazard'), (1.0, 0.0, 1.0)))
+        else:
+            rail = st.pmat('steelDark')
+        _rbox(b, 0.0, length, -dt / 2 - 0.01, dt / 2 + 0.01, dh, dh + 0.06, rail)
 
 
 def gate(st: Studio, b: Builder, tier: str, state: str) -> None:

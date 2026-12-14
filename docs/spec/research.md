@@ -109,7 +109,7 @@
   | `basicCrafting` | 기초 제작대 · 전투 사물함 · 작업복(T1) · 호신용 권총(T1) · 일반탄 · 공구 · 장비 수리 |
   | `componentCrafting` | 부품 가공(기초 제작대) |
   | `windPower` | 풍력 터빈 · 축전기(공통 해금) — 4주차 |
-  | `baseDefense` | 철조망 · 강화 방호벽 · 사격 단상/거치대 |
+  | `baseDefense` | 철조망 · 강화 방호벽 · ~~사격 단상/거치대~~ (`PR-S` S2: 사격 단상 삭제 — [`map.md`](map.md) `MAP-56`, 표시 키 `firingPlatform` 제거) |
   | `warningRadar` | 경보 레이더 |
   | `t2LightArms` | 표준 카빈 · 수렵용 소총 · 온도팩 |
   | `t2BasicArmor` | 경량 방어구(방탄복) · 헬멧 |

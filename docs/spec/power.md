@@ -72,6 +72,7 @@
 
 - **`PWR-01` 전도 판정** — 타일 `i`는 다음 중 하나이면 전도한다: `building` 레이어 구조물·`floor` 레이어 구조물·`wire` 레이어 구조물 중 하나라도 `buildConfig.structures[kind].conductsPower === true`이거나, 그 타일을 덮은 완공 설비(`map.buildingIdByTile[i] >= 0`)의 `buildConfig.buildings[kind].conductsPower === true`이거나, `map.hatchIndex`이다. 지붕은 `conductsPower`가 `false`이므로 지붕만으로는 전도하지 않는다. 격자 밖 인덱스 → `false`.
   - 출처: `OQ-120`(2026-12-02 결정: 벽·바닥·문·전선 전도, 지붕 미전도), `해석(W2-1)`(해치·완공 설비 타일 전도) · 상태: 구현 (`conductsAt`)
+  - **`PR-S` S2 메모 (2026-12-14, `OQ-336` 결정 9):** 방벽 · 성문 6종은 `conductsPower: true`(나무 단계부터 — [`map.md`](map.md) `MAP-75`)라 이 규칙 그대로 전도한다(로직 변경 없음 — 속성만). '켜짐' 개념은 없고, 축전기가 있는 전력망에 이어진 방벽 칸이 S3 스펠 자리다. 닫힌 고리 조건은 없다.
 - **`PWR-02` 전력망 (Dirty 시에만 재계산, 파생, 저장 금지)** — 전도 타일의 4방향 연결 성분이다. 타일을 row-major 순으로 훑으며 처음 만나는 미방문 전도 타일부터 새 그물(id `0, 1, 2, …`)을 시작하고 이웃 순서 상 → 좌 → 우 → 하로 BFS한다. `netByTile` = 새 `Int32Array`, 비전도 타일 −1. `PowerNet` = `tileCount`, `firstTile`(= 시작 타일 = 최소 인덱스), `buildingIds`(전도 설비 중 앵커 타일이 그물 안인 완공 설비, id 오름차순), `hasHatch`, `referenceTile`(`PWR-22`).
   - 출처: `OQ-120`(2026-12-02 결정), `해석(W2-1)`(스캔·BFS 순서 — `ARCH-09`·`ARCH-10`) · 상태: 구현 (`computePowerGrid`)
 - **`PWR-04` 역할 (`ARCH-18`)** — `config.fuelGenerators[kind]`가 있으면 `fuelGenerator`, 아니면 `config.solarPanels[kind]`가 있으면 `solar`, 아니면 `config.batteries[kind]`가 있으면 `battery`, 아니면 `buildConfig.buildings[kind].powerDelta < 0`이면 `consumer`, 아니면 `none`.

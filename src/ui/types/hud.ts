@@ -158,7 +158,25 @@ export type IconId =
   /** PR-W3-3B ≡ › 시스템 › 설정 page and its sound toggle (on / muted). */
   | 'settings'
   | 'soundOn'
-  | 'soundOff';
+  | 'soundOff'
+  /**
+   * Combat screen HUD v4 (UX-12 v4, director 2026-12-13): cover shield, wrench work order, personal smoke, bleed drop,
+   * wave morale flag, the barrier pulse (wall + straight burst) / emergency reinforce (wall + field waves — it slows the
+   * incoming metal; no shield or dome, which would read as the deleted 방어막 spell) spell cards, the mop-up broom, and
+   * the bullet layers (case / tip / band) the ammo buttons stack in different colours.
+   */
+  | 'cover'
+  | 'wrench'
+  | 'smoke'
+  | 'bleed'
+  | 'morale'
+  | 'emPulse'
+  | 'barrierPulse'
+  | 'reinforce'
+  | 'mopUp'
+  | 'bulletCase'
+  | 'bulletTip'
+  | 'bulletBand';
 /** PR-W3-3A combat HUD icon ids (catalog completeness, ARCH-17). */
 export const COMBAT_ICON_IDS: readonly IconId[] = [
   'raid',
@@ -170,6 +188,22 @@ export const COMBAT_ICON_IDS: readonly IconId[] = [
   'strongPulse',
   'ammo',
   'draft',
+];
+
+/** Combat screen HUD v4 icon ids (catalog completeness, ARCH-17). */
+export const COMBAT_SCREEN_ICON_IDS: readonly IconId[] = [
+  'cover',
+  'wrench',
+  'smoke',
+  'bleed',
+  'morale',
+  'emPulse',
+  'barrierPulse',
+  'reinforce',
+  'mopUp',
+  'bulletCase',
+  'bulletTip',
+  'bulletBand',
 ];
 
 /**

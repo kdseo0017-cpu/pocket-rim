@@ -15,6 +15,8 @@ import { KO } from './i18n/ko';
 import {
   APP_TEXT_KEYS,
   BUILDING_SHEET_TEXT_KEYS,
+  COMBAT_SCREEN_BUTTON_IDS,
+  COMBAT_SCREEN_TEXT_KEYS,
   COLONIST_SHEET_TEXT_KEYS,
   DEBUG_TEXT_KEYS,
   NEEDS_FOOD_SHEET_TEXT_KEYS,
@@ -55,7 +57,7 @@ import type { IconId } from './types';
 import { START_LOCK_ICONS, TALENT_GLYPHS } from './icons';
 import { START_SETUP_BUTTON_IDS, START_SETUP_TEXT_KEYS } from './i18n/types';
 import { START_LOCK_STATES } from './types';
-import { COMBAT_ICON_IDS, HERO_ACTIONS } from './types';
+import { COMBAT_ICON_IDS, COMBAT_SCREEN_ICON_IDS, HERO_ACTIONS, SPELL_CARD_IDS } from './types';
 import { COMBAT_BUTTON_IDS, COMBAT_TEXT_KEYS } from './i18n/types';
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
 
@@ -234,6 +236,8 @@ const ICON_IDS: readonly IconId[] = [
   'settings',
   'soundOn',
   'soundOff',
+  // Combat screen HUD v4
+  ...COMBAT_SCREEN_ICON_IDS,
   // CoC build UI (director 2026-12-13) context buttons
   'rotateCw',
   'lineSelect',
@@ -685,6 +689,47 @@ describe('PR-W3-3A combat catalog (UX-08 hero / UX-12 / ARCH-17): complete, shor
       ...Object.values(KO.combat.ammo).map((e) => e.tip),
     ]) {
       expect(tip, tip).not.toMatch(/[0-9]/);
+    }
+  });
+});
+
+describe('Combat screen HUD v4 catalog (UX-12 v4, director 2026-12-13, ARCH-17): complete, short words', () => {
+  it('aux / slot buttons and the three spell cards: label + tip; texts cover every key', () => {
+    expectLabelTips(KO.combatScreen.buttons, COMBAT_SCREEN_BUTTON_IDS);
+    // Spell names are tooltip heads (the field card draws an icon): the director's names, <= 6 characters.
+    expectLabelTips(KO.combatScreen.spells, SPELL_CARD_IDS, 6);
+    expectStrings(KO.combatScreen.texts, COMBAT_SCREEN_TEXT_KEYS);
+  });
+
+  it('director wording: 전자기 펄스 · 방벽 펄스 · 긴급 보강; card words 엄폐 · 대기 · 임시; timer lines keep {clock}', () => {
+    expect(SPELL_CARD_IDS.map((id) => KO.combatScreen.spells[id].label)).toEqual(['전자기 펄스', '방벽 펄스', '긴급 보강']);
+    const t = KO.combatScreen.texts;
+    expect([t.cover, t.waiting, t.provisional]).toEqual(['엄폐', '대기', '임시']);
+    expect(t.timerEngaged).toBe('교전 {clock}');
+    expect(t.timerAssault).toBe('돌격까지 {clock}');
+    expect(t.timerArrival).toContain('{clock}');
+    for (const text of [t.cardTip, t.crisisTip, t.downTip, t.deadTip, t.workHint]) expect(text, text).toContain('{name}');
+    expect(t.spellCost).toContain('{cost}');
+    expect(t.spellCooling).toContain('{s}');
+    expect(t.ammoStockTip).toContain('{n}');
+  });
+
+  it('every combat screen icon exists', () => {
+    for (const id of COMBAT_SCREEN_ICON_IDS) expect(ICONS[id], id).toBeDefined();
+  });
+
+  it('긴급 보강 = a barrier segment takes less damage for a while (director 2026-12-13 evening): no 회복 / 수리 wording', () => {
+    const reinforce = KO.combatScreen.spells.emergencyReinforce;
+    const texts = [reinforce.label, reinforce.tip, KO.combatScreen.texts.noticeSpellLocked];
+    for (const text of texts) {
+      expect(text, text).not.toMatch(/회복|수리/);
+    }
+    expect(reinforce.tip).toContain('받는 피해 감소');
+  });
+
+  it('the barrier pulse / emergency reinforce card icons draw no arc (no shield or dome — the deleted 방어막 spell)', () => {
+    for (const id of ['barrierPulse', 'reinforce'] as const) {
+      for (const d of ICONS[id].paths) expect(d, `${id}: ${d}`).not.toMatch(/[aA]/);
     }
   });
 });

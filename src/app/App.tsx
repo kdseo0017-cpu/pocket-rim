@@ -9,6 +9,15 @@ import { causeChipTap } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
 import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
+import {
+  CombatAux,
+  CombatBuildReturn,
+  CombatDock,
+  CombatNotice,
+  CombatTopBar,
+  WorkOrderHint,
+} from '../ui/hud/CombatScreen';
+import { spellCardForPulse, withCardRangeCircle } from '../ui/combatScreen';
 import { supportAimLabel } from '../ui/aimLabel';
 import { SupportAimLabel } from '../ui/hud/SupportAimLabel';
 import { ContextBar, PlacementHint } from '../ui/hud/ContextBar';
@@ -71,6 +80,9 @@ export function App(): React.JSX.Element {
     world: session.world,
     haptic: session.haptic,
     audio: session.audio,
+    onJump: (at) => {
+      if (session.jumpCameraTo(at)) sel.setFollowId(null);
+    },
   });
   const aimLabelRef = useRef<HTMLElement | null>(null);
   const cardArt = useBuildingCardArt();
@@ -96,6 +108,27 @@ export function App(): React.JSX.Element {
     if (inCombat && sel.mode !== 'select') sel.handleMode(sel.mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCombat]);
+
+  // UX-12 v4 (director 2026-12-13): the mustered formation swaps the whole domestic HUD for the combat screen. Its
+  // [건설] opens the build screen briefly (build mode) and its own return button closes it back to the combat screen.
+  const combatScreen = combat.screen === 'combat';
+  const combatBuild = combatScreen && sel.mode === 'build';
+  useEffect(() => {
+    if (combatScreen && sel.mode !== 'select') sel.handleMode(sel.mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [combatScreen]);
+  const aimingSpell = combat.aim === null ? null : spellCardForPulse(combat.aim.kind);
+  const workIndex = combat.workActorId === null ? null : session.world.colonistIds.indexOf(combat.workActorId);
+  // UX-12 v4 card tap → that colonist's white weapon-range circle (PR #52 colonistRangeCircle), next to the circles the
+  // map / roster selection drew into the same overlay this render (useSelection writes it on every render too).
+  const overlay = sel.overlayRef.current;
+  const rangeCircles = withCardRangeCircle(
+    overlay.rangeCircles ?? [],
+    session.world,
+    combatScreen && !combatBuild ? combat.selectedId : null,
+    SIM_CONFIG,
+  );
+  if (rangeCircles !== overlay.rangeCircles) sel.overlayRef.current = { ...overlay, rangeCircles };
 
   const jumpTo = (at: { readonly x: number; readonly y: number }): void => {
     if (session.jumpCameraTo(at)) sel.setFollowId(null);
@@ -153,7 +186,9 @@ export function App(): React.JSX.Element {
         apiRef={session.apiRef}
         dragMode={sel.dragMode}
         onTap={(point, tile) => {
-          if (!combat.handleAimTap(tile)) sel.handleTap(point, tile);
+          if (combat.handleAimTap(tile)) return;
+          if (combat.handleWorkTap(tile)) return;
+          sel.handleTap(point, tile);
         }}
         onSecondaryTap={() => {
           if (!combatSecondaryTap(combat)) sel.runEscape();
@@ -174,84 +209,137 @@ export function App(): React.JSX.Element {
       />
       {session.setupModel === null ? (
         <>
-          <TopLeftStatus
-            world={session.world}
-            host={HOST_CONFIG}
-            view={VIEW_CONFIG}
-            config={SIM_CONFIG}
-            onTempToggle={session.handleTempToggle}
-            onPowerToggle={session.handlePowerToggle}
-            onFoodTap={session.handleOpenInventory}
-            onPreview={session.setPreviewLens}
-          />
-          {sel.mode === 'select' ? (
-            <Roster
-              world={session.world}
-              config={SIM_CONFIG}
-              selectedId={sel.selectedColonist}
-              followId={sel.followId}
-              onTap={sel.handleRosterTap}
-              onDoubleTap={sel.handleRosterDoubleTap}
-              view={VIEW_CONFIG}
-            />
+          {combatScreen ? (
+            combatBuild ? (
+              <>
+                <ResourceBar world={session.world} cost={sel.resourceBarCost} view={VIEW_CONFIG} />
+                <CombatBuildReturn onPress={() => sel.handleMode('build')} longPressMs={VIEW_CONFIG.longPressMs} />
+              </>
+            ) : (
+              <>
+                {combat.top !== null ? <CombatTopBar model={combat.top} longPressMs={VIEW_CONFIG.longPressMs} /> : null}
+                <CombatDock
+                  cards={combat.cards}
+                  ammo={combat.ammoButtons}
+                  spells={combat.spells}
+                  aimingSpell={aimingSpell}
+                  selectedId={combat.selectedId}
+                  workActorId={combat.workActorId}
+                  assetBase={import.meta.env.BASE_URL}
+                  view={VIEW_CONFIG}
+                  onSelect={combat.handleCardSelect}
+                  onCover={combat.handleCoverToggle}
+                  onSmoke={combat.handleSmoke}
+                  onWork={combat.handleWork}
+                  onAmmo={combat.handleAmmo}
+                  onSpell={combat.handleSpell}
+                  longPressMs={VIEW_CONFIG.longPressMs}
+                />
+                <CombatAux
+                  paused={session.world.paused}
+                  speed={session.world.speed}
+                  speedOptions={SIM_CONFIG.world.speedOptions}
+                  mopUp={combat.mopUp}
+                  mopUpSpeed={VIEW_CONFIG.combatHud.mopUpSpeed}
+                  onDismiss={() => combat.handleHero('dismiss')}
+                  onPause={session.handlePause}
+                  onSpeed={session.handleSpeed}
+                  onMopUp={combat.handleMopUp}
+                  onBuild={() => sel.handleMode('build')}
+                  longPressMs={VIEW_CONFIG.longPressMs}
+                />
+                <SupportAimHint
+                  kind={combat.aim?.kind ?? null}
+                  label={aimingSpell === null ? undefined : KO.combatScreen.spells[aimingSpell].label}
+                  placement="combat"
+                />
+                <WorkOrderHint index={workIndex} />
+                <CombatNotice text={combat.notice} />
+              </>
+            )
           ) : (
-            <ResourceBar
-              world={session.world}
-              cost={sel.resourceBarCost}
-              view={VIEW_CONFIG}
-            />
+            <>
+              <TopLeftStatus
+                world={session.world}
+                host={HOST_CONFIG}
+                view={VIEW_CONFIG}
+                config={SIM_CONFIG}
+                onTempToggle={session.handleTempToggle}
+                onPowerToggle={session.handlePowerToggle}
+                onFoodTap={session.handleOpenInventory}
+                onPreview={session.setPreviewLens}
+              />
+              {sel.mode === 'select' ? (
+                <Roster
+                  world={session.world}
+                  config={SIM_CONFIG}
+                  selectedId={sel.selectedColonist}
+                  followId={sel.followId}
+                  onTap={sel.handleRosterTap}
+                  onDoubleTap={sel.handleRosterDoubleTap}
+                  view={VIEW_CONFIG}
+                />
+              ) : (
+                <ResourceBar
+                  world={session.world}
+                  cost={sel.resourceBarCost}
+                  view={VIEW_CONFIG}
+                />
+              )}
+              <TopRightControls
+                lensOpen={session.lensOpen}
+                zoomPreset={session.zoomPreset}
+                activeLens={session.activeLens}
+                onLens={() => session.setLensOpen((open) => !open)}
+                onPreset={session.handlePreset}
+                onLensToggle={session.handleLensToggle}
+                onHub={session.handleOpenHub}
+                longPressMs={VIEW_CONFIG.longPressMs}
+              />
+              <RaidBanner
+                model={combat.banner}
+                lensBarOpen={session.lensOpen}
+                onJump={jumpTo}
+                longPressMs={VIEW_CONFIG.longPressMs}
+              />
+              <CauseChips
+                chips={session.causeChips}
+                lensBarOpen={session.lensOpen}
+                belowRaidBanner={combat.banner !== null}
+                onTap={handleChipTap}
+                onDismiss={session.handleChipDismiss}
+                longPressMs={VIEW_CONFIG.longPressMs}
+                swipePx={VIEW_CONFIG.dragThresholdPx}
+              />
+              <TimeControl
+                paused={session.world.paused}
+                speed={session.world.speed}
+                speedOptions={SIM_CONFIG.world.speedOptions}
+                onPause={session.handlePause}
+                onSpeed={session.handleSpeed}
+                longPressMs={VIEW_CONFIG.longPressMs}
+              />
+              {inCombat ? null : (
+                <ModeButtons
+                  mode={sel.mode}
+                  onMode={sel.handleMode}
+                  showBaseReturn={!session.hatchVisible}
+                  onBaseReturn={handleBaseReturn}
+                  longPressMs={VIEW_CONFIG.longPressMs}
+                />
+              )}
+              <CombatControls
+                model={combat.controls}
+                aiming={combat.aim !== null}
+                onSupport={combat.handleOpenSupport}
+                onAimCancel={combat.handleAimCancel}
+                onHero={combat.handleHero}
+                heroTipLines={combat.heroTipLines}
+                longPressMs={VIEW_CONFIG.longPressMs}
+              />
+              <SupportAimHint kind={combat.aim?.kind ?? null} />
+            </>
           )}
-          <TopRightControls
-            lensOpen={session.lensOpen}
-            zoomPreset={session.zoomPreset}
-            activeLens={session.activeLens}
-            onLens={() => session.setLensOpen((open) => !open)}
-            onPreset={session.handlePreset}
-            onLensToggle={session.handleLensToggle}
-            onHub={session.handleOpenHub}
-            longPressMs={VIEW_CONFIG.longPressMs}
-          />
-          <RaidBanner
-            model={combat.banner}
-            lensBarOpen={session.lensOpen}
-            onJump={jumpTo}
-            longPressMs={VIEW_CONFIG.longPressMs}
-          />
-          <CauseChips
-            chips={session.causeChips}
-            lensBarOpen={session.lensOpen}
-            belowRaidBanner={combat.banner !== null}
-            onTap={handleChipTap}
-            onDismiss={session.handleChipDismiss}
-            longPressMs={VIEW_CONFIG.longPressMs}
-            swipePx={VIEW_CONFIG.dragThresholdPx}
-          />
-          <TimeControl
-            paused={session.world.paused}
-            speed={session.world.speed}
-            speedOptions={SIM_CONFIG.world.speedOptions}
-            onPause={session.handlePause}
-            onSpeed={session.handleSpeed}
-            longPressMs={VIEW_CONFIG.longPressMs}
-          />
-          {inCombat ? null : (
-            <ModeButtons
-              mode={sel.mode}
-              onMode={sel.handleMode}
-              showBaseReturn={!session.hatchVisible}
-              onBaseReturn={handleBaseReturn}
-              longPressMs={VIEW_CONFIG.longPressMs}
-            />
-          )}
-          <CombatControls
-            model={combat.controls}
-            aiming={combat.aim !== null}
-            onSupport={combat.handleOpenSupport}
-            onAimCancel={combat.handleAimCancel}
-            onHero={combat.handleHero}
-            heroTipLines={combat.heroTipLines}
-            longPressMs={VIEW_CONFIG.longPressMs}
-          />
           <div className={`bottom-dock${cardRowOpen ? ' over-cards' : ''}`}>
             <ContextBar actions={sel.contextActions} onAction={sel.handleContext} longPressMs={VIEW_CONFIG.longPressMs} />
             <ToolTray
@@ -283,13 +371,20 @@ export function App(): React.JSX.Element {
             onClose={combat.handleResultClose}
           />
           <DismissConfirm
+            placement={combatScreen ? 'combat' : 'domestic'}
             open={combat.dismissConfirm}
             onConfirm={combat.handleDismissConfirm}
             onCancel={combat.handleDismissCancel}
           />
-          <SupportAimHint kind={combat.aim?.kind ?? null} />
-          <SupportAimLabel label={supportAimLabel(combat.aim, combat.support)} labelRef={aimLabelRef} />
-          {combat.supportOpen && combat.support !== null && combat.tips !== null ? (
+          <SupportAimLabel
+            label={supportAimLabel(
+              combat.aim,
+              combat.support,
+              combatScreen && aimingSpell !== null ? KO.combatScreen.spells[aimingSpell].label : undefined,
+            )}
+            labelRef={aimLabelRef}
+          />
+          {!combatScreen && combat.supportOpen && combat.support !== null && combat.tips !== null ? (
             <SupportPopup
               model={combat.support}
               onPulse={combat.handlePickPulse}

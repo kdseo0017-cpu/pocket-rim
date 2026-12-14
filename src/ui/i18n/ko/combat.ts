@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
  * Korean combat HUD catalog entries (ARCH-17, PR-W3-3A): raid banner / [기지 지원] / hero (UX-08, OQ-118 2 labels) /
  * base-support popup / result banner / colonist draft toggle / the quick raid test start.
  */
-export const KO_COMBAT: Pick<Catalog, 'combat'> = {
+export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
   combat: {
     buttons: {
       support: { label: '기지 지원', tip: '축전기 방전 펄스·공용 탄약 · 여는 동안 일시정지' },
@@ -80,6 +80,53 @@ export const KO_COMBAT: Pick<Catalog, 'combat'> = {
       resultLootNone: '없음',
       resultLootItem: '{item} {n}',
       resultConfirm: '확인',
+    },
+  },
+  // Combat screen HUD v4 (UX-12 v4, director 2026-12-13 — message T).
+  combatScreen: {
+    buttons: {
+      smoke: { label: '연막', tip: '개인 연막 · 맞으면 자동으로 터져요' },
+      work: { label: '작업', tip: '작업 지시 · 누르고 지도에서 대상을 탭 · 다시 누르면 취소' },
+      build: { label: '건설', tip: '건설 화면을 잠깐 열어요' },
+      buildClose: { label: '전투로', tip: '건설을 닫고 전투 화면으로 돌아가요' },
+      mopUp: { label: '자동소탕', tip: '3× 자동 소탕 · 이긴 싸움을 빠르게 마무리해요' },
+      pauseSpeed: { label: '시간', tip: '왼쪽 = 일시정지 · 오른쪽 = 배속' },
+    },
+    spells: {
+      emPulse: { label: '전자기 펄스', tip: '탭한 자리 둘레의 적을 잠시 교란해요' },
+      barrierPulse: { label: '방벽 펄스', tip: '임시: 지금은 넓은 강 펄스로 작동해요 · 공성 업데이트에서 방벽을 탭하는 기술로 바뀌어요' },
+      emergencyReinforce: { label: '긴급 보강', tip: '공성 업데이트에서 열려요 · 방벽 구간을 잠시 튼튼하게(받는 피해 감소)' },
+    },
+    texts: {
+      timerArrival: '도착까지 {clock}',
+      timerAssault: '돌격까지 {clock}',
+      timerEngaged: '교전 {clock}',
+      enemiesTip: '남은 적 / 전체',
+      commanderTip: '지휘병 생존 · 쓰러뜨리면 적 사기가 크게 꺾여요',
+      moraleTip: '적 사기 · 눈금까지 떨어지면 적이 퇴각해요',
+      batteryTip: '축전기 · 기지 지원에 쓸 수 있는 양 / 전체 · 눈금 = 20% 예비',
+      timerTip: '교전 = 첫 사격부터 흐른 시간 · 도착까지 = 적이 오기까지',
+      cover: '엄폐',
+      waiting: '대기',
+      provisional: '임시',
+      cardTip: '{name} · 탭 = 고르기 · 두 번 탭 = 엄폐',
+      crisisTip: '{name} 위기 · 덮개를 탭하면 엄폐',
+      downTip: '{name} 쓰러짐',
+      deadTip: '{name} 사망',
+      noticeCover: '엄폐는 공성 업데이트에서 열려요',
+      noticeSmoke: '개인 연막은 맞으면 자동으로 터져요',
+      noticeSmokeEmpty: '가진 소모품이 없어요',
+      noticeRescue: '구조 지시는 공성 업데이트에서 열려요 · 지금은 의료 담당이 알아서 구해요',
+      noticeTreat: '치료 지시는 공성 업데이트에서 열려요 · 지금은 의료 담당이 알아서 지혈해요',
+      noticeWorkNone: '여기는 할 일이 없어요',
+      workHint: '{name} 작업 · 쓰러진 동료 = 구조 · 다친 동료 = 치료 · 땅 = 이동',
+      spellCost: '🔋 {cost}',
+      spellCooling: '재충전 {s}초',
+      spellEnergy: '🔋 부족 (20% 예비 제외)',
+      spellLocked: '잠김',
+      noticeSpellLocked: '긴급 보강은 공성 업데이트에서 열려요',
+      ammoStockTip: '남은 {n}발',
+      stripMore: '화면 밖 위기 정착민',
     },
   },
 };

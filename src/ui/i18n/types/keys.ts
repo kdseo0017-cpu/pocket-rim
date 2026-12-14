@@ -260,3 +260,84 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'resultLootItem',
   'resultConfirm',
 ];
+
+/**
+ * Combat screen HUD v4 (UX-12 v4, director 2026-12-13): small aux / slot buttons (icon only on the field — label =
+ * aria / tooltip head).
+ */
+export type CombatScreenButtonId = 'smoke' | 'work' | 'build' | 'buildClose' | 'mopUp' | 'pauseSpeed';
+export const COMBAT_SCREEN_BUTTON_IDS: readonly CombatScreenButtonId[] = [
+  'smoke',
+  'work',
+  'build',
+  'buildClose',
+  'mopUp',
+  'pauseSpeed',
+];
+
+/**
+ * Combat screen HUD v4 texts: timer lines {clock} (UX-12 v4 — 교전 / 돌격까지 / 도착까지), top-band tooltips, the three
+ * director-approved card words (엄폐 overlay · 대기 · 임시), short notices, the wrench hint {name}, card tooltips {name}
+ * {s} {cost}.
+ */
+export type CombatScreenTextKey =
+  | 'timerArrival'
+  | 'timerAssault'
+  | 'timerEngaged'
+  | 'enemiesTip'
+  | 'commanderTip'
+  | 'moraleTip'
+  | 'batteryTip'
+  | 'timerTip'
+  | 'cover'
+  | 'waiting'
+  | 'provisional'
+  | 'cardTip'
+  | 'crisisTip'
+  | 'downTip'
+  | 'deadTip'
+  | 'noticeCover'
+  | 'noticeSmoke'
+  | 'noticeSmokeEmpty'
+  | 'noticeRescue'
+  | 'noticeTreat'
+  | 'noticeWorkNone'
+  | 'workHint'
+  | 'spellCost'
+  | 'spellCooling'
+  | 'spellEnergy'
+  | 'spellLocked'
+  | 'noticeSpellLocked'
+  | 'ammoStockTip'
+  | 'stripMore';
+export const COMBAT_SCREEN_TEXT_KEYS: readonly CombatScreenTextKey[] = [
+  'timerArrival',
+  'timerAssault',
+  'timerEngaged',
+  'enemiesTip',
+  'commanderTip',
+  'moraleTip',
+  'batteryTip',
+  'timerTip',
+  'cover',
+  'waiting',
+  'provisional',
+  'cardTip',
+  'crisisTip',
+  'downTip',
+  'deadTip',
+  'noticeCover',
+  'noticeSmoke',
+  'noticeSmokeEmpty',
+  'noticeRescue',
+  'noticeTreat',
+  'noticeWorkNone',
+  'workHint',
+  'spellCost',
+  'spellCooling',
+  'spellEnergy',
+  'spellLocked',
+  'noticeSpellLocked',
+  'ammoStockTip',
+  'stripMore',
+];

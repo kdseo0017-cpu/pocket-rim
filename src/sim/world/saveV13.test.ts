@@ -150,7 +150,7 @@ describe('WLD-98 save v13', () => {
     const tile = String(idxOf(at(-3, -3)));
     const bpKey = `building:${tile}`;
     const raw = (): Json & { world: Json & { map: Json & { structures: Record<string, Json>; blueprints: Json } } } =>
-      saved(FORT) as Json & { world: Json & { map: Json & { structures: Record<string, Json>; blueprints: Json } } };
+      jsonRecord<Json & { world: Json & { map: Json & { structures: Record<string, Json>; blueprints: Json } } }>(serializeWorld(FORT));
     const withMap = (patch: (map: Json & { structures: Record<string, Json>; blueprints: Json }) => Json): unknown => {
       const r = raw();
       return { ...r, world: { ...r.world, map: patch(r.world.map) } };

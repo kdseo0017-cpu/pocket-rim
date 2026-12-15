@@ -261,6 +261,85 @@ describe('WLD-80~98 save schema v13', () => {
     }
   });
 
+  // --- v13 post-chain checks kept from v5 / v9 / v10 (WLD-85 / 89 / 95) — independent review 2026-12-15 ------------
+  // Rebuilt without the old fixtures: every case edits a current serializeWorld(W0) result.
+
+  it('WLD-95 a bad layout / canyon pair or out-of-grid canyon meta → invalidSave; the two valid pairs load', () => {
+    const v13 = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(W0).world);
+    const width = v13.map.width as number;
+    const height = v13.map.height as number;
+    const n = width * height;
+    const meta = jsonRecord<JsonRecord & { y0: number; y1: number }>(W0.map.canyon);
+    expect(v13.map.layout).toBe('mountainEast');
+    const withMeta = (layout: unknown, canyon: unknown): JsonRecord => ({ ...v13, map: { ...v13.map, layout, canyon } });
+    for (const [layout, canyon] of [['legacy', null], ['mountainEast', meta]] as const) {
+      const loaded = migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world: withMeta(layout, canyon) }).world.map;
+      expect([loaded.layout, json(loaded.canyon)]).toEqual([layout, canyon]);
+    }
+    const { layout: _layout, ...noLayout } = v13.map;
+    const { canyon: _canyon, ...noCanyon } = v13.map;
+    const bad: readonly JsonRecord[] = [
+      { ...v13, map: noLayout },
+      { ...v13, map: noCanyon },
+      withMeta('plain', null),
+      withMeta(null, null),
+      withMeta(3, null),
+      withMeta('legacy', meta),
+      withMeta('mountainEast', null),
+      withMeta('mountainEast', []),
+      withMeta('mountainEast', 'east'),
+      withMeta('mountainEast', { ...meta, entry: 'west' }),
+      withMeta('mountainEast', { ...meta, x0: -1 }),
+      withMeta('mountainEast', { ...meta, x1: width }),
+      withMeta('mountainEast', { ...meta, x0: 10, x1: 5 }),
+      withMeta('mountainEast', { ...meta, y0: 1.5 }),
+      withMeta('mountainEast', { ...meta, y1: height }),
+      withMeta('mountainEast', { ...meta, y0: meta.y1, y1: meta.y0 }),
+      withMeta('mountainEast', { ...meta, mouthTile: n }),
+      withMeta('mountainEast', { ...meta, mouthTile: -1 }),
+      withMeta('mountainEast', { ...meta, mouthTile: '5' }),
+      withMeta('mountainEast', { ...meta, entranceTiles: null }),
+      withMeta('mountainEast', { ...meta, entranceTiles: {} }),
+      withMeta('mountainEast', { ...meta, entranceTiles: [n] }),
+      withMeta('mountainEast', { ...meta, entranceTiles: [0.5] }),
+    ];
+    for (const world of bad) {
+      const label = JSON.stringify({ layout: (world.map as JsonRecord).layout, canyon: (world.map as JsonRecord).canyon }).slice(0, 120);
+      expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }), label).toThrow('invalidSave');
+      expect(() => deserializeSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }, cfg), label).toThrow('invalidSave');
+    }
+  });
+
+  it('WLD-85/89 malformed climate / research / moodById → invalidSave; valid present values are kept', () => {
+    const v13 = jsonRecord<JsonRecord & { research: JsonRecord }>(serializeWorld(W0).world);
+    const research = v13.research;
+    const withWorld = (patch: JsonRecord): JsonRecord => ({ ...v13, ...patch });
+    const climate = { weather: { rain: { untilTick: 2450 }, anomaly: null }, roomTemps: { 0: 17.5 } };
+    const progress = { completed: ['basicCrafting'], progressById: { woodFiredPower: 12.5 }, activeId: 'woodFiredPower' };
+    for (const world of [withWorld({ climate }), withWorld({ research: progress })]) {
+      expect(json(migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }).world)).toEqual(world);
+    }
+    const bad: readonly [string, JsonRecord][] = [
+      ['climate a number', withWorld({ climate: 3 })],
+      ['climate null', withWorld({ climate: null })],
+      ['climate without weather', withWorld({ climate: { roomTemps: {} } })],
+      ['climate weather null', withWorld({ climate: { weather: null, roomTemps: {} } })],
+      ['climate roomTemps an array', withWorld({ climate: { weather: { rain: null, anomaly: null }, roomTemps: [] } })],
+      ['research null', withWorld({ research: null })],
+      ['research an array', withWorld({ research: [] })],
+      ['research completed an object', withWorld({ research: { ...research, completed: {} } })],
+      ['research progressById an array', withWorld({ research: { ...research, progressById: [] } })],
+      ['research progressById null', withWorld({ research: { ...research, progressById: null } })],
+      ['moodById an array', withWorld({ moodById: [] })],
+      ['moodById a number', withWorld({ moodById: 3 })],
+      ['moodById null', withWorld({ moodById: null })],
+    ];
+    for (const [label, world] of bad) {
+      expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }), label).toThrow('invalidSave');
+      expect(() => deserializeSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }, cfg), label).toThrow('invalidSave');
+    }
+  });
+
   // --- W2-0 / W2-1 / W2-2 / W2-3 (WLD-85~87): 200KB budget & round trip with buildings / zones / events ------------
 
   it('WLD-81/85/86 160x120 W2-2 base (late base + 20 slotted buildings, 3 zones, wires, food, crops, bills, needs, room temperatures, a full 200-event log) stays within 200KB', () => {

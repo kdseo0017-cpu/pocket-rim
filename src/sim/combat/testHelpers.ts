@@ -163,8 +163,6 @@ export function blankMap(width: number, height: number): MapState {
   return {
     width,
     height,
-    layout: 'legacy',
-    canyon: null,
     terrain: new Array(n).fill('soil'),
     objects: nulls(),
     structures: { building: nulls(), floor: nulls(), roof: nulls(), wire: nulls() },
@@ -176,6 +174,7 @@ export function blankMap(width: number, height: number): MapState {
     blueprints: {},
     designations: {},
     ruinParts: {},
+    ruinTextile: {},
     ruinClusterByTile: {},
     hatchIndex: 0,
     orbitalBeamNodeAnchors: [],

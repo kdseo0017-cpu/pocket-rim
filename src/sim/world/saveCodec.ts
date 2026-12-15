@@ -1,7 +1,7 @@
 import type { StructureKind, StructureLayer } from '../map/types';
 import { STRUCTURE_LAYERS } from '../map/types';
 import type { RleLayer, SaveFile, SparseLayer, WorldState } from './types';
-import { CURRENT_SCHEMA_VERSION } from './types';
+import { CURRENT_SCHEMA_VERSION, SAVE_FORMAT } from './types';
 
 /** Copy of `value` without `keys` (never mutates the input). */
 export function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Omit<T, K> {
@@ -105,6 +105,7 @@ export function decodeSparseLayer(layer: Record<string, unknown>, length: number
 /** WLD-81. v3 save: derived caches dropped, terrain / objects run-length encoded, structures sparse. */
 export function serializeWorld(world: WorldState): SaveFile {
   return {
+    saveFormat: SAVE_FORMAT,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     world: {
       // WLD-80 / WLD-130: derived caches are never saved (combatNav is rebuilt during a raid).

@@ -72,8 +72,6 @@ function blankMap(): MapState {
   return {
     width: W,
     height: H,
-    layout: 'legacy',
-    canyon: null,
     terrain: new Array(n).fill('soil'),
     objects: nulls(),
     structures: { building: nulls(), floor: nulls(), roof: nulls(), wire: nulls() },
@@ -85,6 +83,7 @@ function blankMap(): MapState {
     blueprints: {},
     designations: {},
     ruinParts: {},
+    ruinTextile: {},
     ruinClusterByTile: {},
     hatchIndex: idx(12, 1),
     orbitalBeamNodeAnchors: [],

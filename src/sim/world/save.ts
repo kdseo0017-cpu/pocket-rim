@@ -16,15 +16,23 @@ import { computePowerGrid } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
 import { migrateSave } from "./saveMigrations";
-import type { SimConfig, WorldState } from "./types";
+import type { SaveEnvelope, SaveFile, SimConfig, WorldState } from "./types";
 
 export {
   decodeRle,
   encodeRle,
-  fillSaveDefaults,
   serializeWorld,
 } from "./saveCodec";
-export { migrateSave } from "./saveMigrations";
+
+/** WLD-161. STUB (overhaul R0 1B): the old S2 check under the new name — the v1 envelope comes in stage 2. */
+export function readSaveEnvelope(raw: unknown): SaveEnvelope {
+  return { kind: "current", save: migrateSave(raw) };
+}
+
+/** WLD-161. STUB (overhaul R0 1B). */
+export function checkSave(raw: unknown): SaveFile {
+  return migrateSave(raw);
+}
 
 /**
  * PR-R WLD-97: config normalisation of the structure HP record — entries at or above the feature's maxHp are dropped

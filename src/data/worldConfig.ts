@@ -39,6 +39,8 @@ import { WORK_CONFIG } from './workConfig';
 export const WORLD_CONFIG: WorldConfig = {
   ticksPerGameHour: 375,
   hourlyOffsets: { power: 0, temp: 75, food: 150, needsMood: 225, storyteller: 300 },
+  // Overhaul R0 WLD-165: 25-tick realtime buckets (interface only in R0).
+  realtime: { ticksPerStep: 25, offsets: { power: 0, thermal: 5, morale: 10 } },
   eventLog: { maxEntries: 200, maxAgeHours: 24 },
   hoursPerGameDay: 24,
   startHour: 6,

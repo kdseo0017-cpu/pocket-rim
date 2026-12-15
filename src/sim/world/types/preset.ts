@@ -91,4 +91,4 @@ export interface RaidPresetConfig {
 }
 
 /** WLD-140 why the preset cannot be assembled (a map without canyon meta, or a blocked tile). */
-export type RaidPresetError = 'noCanyon' | 'blockedTile' | 'buildingRejected';
+export type RaidPresetError = 'blockedTile' | 'buildingRejected';

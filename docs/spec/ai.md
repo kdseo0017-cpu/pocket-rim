@@ -322,6 +322,7 @@
 
 ### 4-9. 개편 R0 (2026-12-15)
 
+- **일과 프리셋 `emergencyWork` 삭제 (`AI-02`·`AI-21` 개정)** — 비상 근무령(`ORD-10`~`12`)이 사라져 이 프리셋으로 들어갈 길이 없고, 설계도 §4-3 PR-R0 ③ 불변식 4(`src/sim/**`에 `emergencyWork` 심볼 0건)를 지키려고 프리셋 `'emergencyWork'`와 그 분기(`criticalSleep`의 탈진 기준 · `SleepJob.emergency` · `EatJob.resumeSleepEmergency` · 비상 기상)를 지운다. 남는 프리셋: `standard` · `nightShift` · `conserve`. `criticalSleep = rest = 0`. 일과표 자체는 R4에서 정리(`해석(개편 R0 1B)`).
 - **`AI-34` 삭제** — 매시 스킬 감쇠(`decaySkillsHour`·`decaySkillHour`와 설정 `decay`)를 지운다. `workedSkillsById`는 재능 무드 판정용으로 그대로 기록한다. 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q6-1. XP 곡선 가속(0.65~0.70×)은 R4.
 
 ## 5. 수식

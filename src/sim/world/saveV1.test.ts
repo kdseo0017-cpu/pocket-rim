@@ -1,7 +1,8 @@
 /**
- * PR-S S2 save v13 (docs/spec/world.md WLD-98; ARCH-13 revised 2026-12-14): the fortification fields travel as plain
- * JSON, any other schema version is `saveVersionMismatch` (no conversion), and deserializeSave validates the
- * fortification state (MAP-76 invariant) with `invalidSave`.
+ * Overhaul R0 save v1 (docs/spec/world.md WLD-160/161; ARCH-13 new start): `saveFormat 'pocketRim_v2'` +
+ * `schemaVersion 1`; a pre-overhaul save (v1~v13, no sentinel) is LegacySaveReset (no conversion, no crash). The S2
+ * fortification fields (WLD-98) travel as plain JSON and deserializeSave validates them (MAP-76) with `invalidSave`.
+ * Moved from saveV13.test.ts (R0): version 13 → 1, the deleted-feature cases dropped.
  *
  * Independent review 2026-12-15: the v13 load checks kept from the v11 / v12 era (WLD-96 combat world, WLD-97 structure
  * HP) are tested again here WITHOUT the old fixtures — every case edits a current `serializeWorld` result (W0, the S2
@@ -13,8 +14,8 @@ import { createHealthState } from '../health';
 import type { MapState, StructureKind, TilePos } from '../map';
 import { toIndex } from '../map';
 import { CARDINAL_BIT } from '../map/types';
-import { buildCombatNav, createRaidPresetWorld, decodeRle, deserializeSave, migrateSave, serializeWorld } from './index';
-import { CURRENT_SCHEMA_VERSION } from './types';
+import { buildCombatNav, checkSave, createRaidPresetWorld, decodeRle, deserializeSave, readSaveEnvelope, serializeWorld } from './index';
+import { CURRENT_SCHEMA_VERSION, SAVE_FORMAT } from './types';
 import type { WorldEnemy, WorldState } from './types';
 import { at, cfg, idxOf, must, run, W0 } from './testHelpers';
 import { json, jsonRecord, SAVE_BUDGET_BYTES, w4Base } from './fixtures/testHelpers';
@@ -60,10 +61,14 @@ type Json = Record<string, unknown>;
 const saved = (w: WorldState): Json & { world: Json & { map: Json; movementById: Json } } =>
   JSON.parse(JSON.stringify(serializeWorld(w))) as Json & { world: Json & { map: Json; movementById: Json } };
 
-describe('WLD-98 save v13', () => {
-  it('CURRENT_SCHEMA_VERSION is 13 and serializeWorld writes it', () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(13);
-    expect(serializeWorld(W0).schemaVersion).toBe(13);
+describe('WLD-160/161 save v1 (+ WLD-98 fortifications)', () => {
+  it('CURRENT_SCHEMA_VERSION is 1, SAVE_FORMAT is pocketRim_v2 and serializeWorld writes both', () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(1);
+    expect(SAVE_FORMAT).toBe('pocketRim_v2');
+    const save = serializeWorld(W0);
+    expect(save.saveFormat).toBe('pocketRim_v2');
+    expect(save.schemaVersion).toBe(1);
+    expect(Object.keys(save).sort()).toEqual(['saveFormat', 'schemaVersion', 'world']);
   });
 
   it('facingByTile, blueprint facing and edgeWait survive the JSON round trip', () => {
@@ -76,12 +81,60 @@ describe('WLD-98 save v13', () => {
     expect(serializeWorld(back)).toEqual(serializeWorld(FORT));
   });
 
-  it('any other version → saveVersionMismatch (12 and 14 alike), before any content check', () => {
-    for (const version of [12, 14]) {
-      const raw = { ...saved(FORT), schemaVersion: version };
-      expect(() => migrateSave(raw), `v${version}`).toThrow('saveVersionMismatch');
-      expect(() => deserializeSave(raw, cfg), `v${version}`).toThrow('saveVersionMismatch');
+  it('WLD-161 an old save (no pocketRim_v2 sentinel, integer version >= 1) → LegacySaveReset before any content check', () => {
+    const { saveFormat: _format, ...noFormat } = saved(FORT);
+    for (const version of [1, 2, 10, 12, 13, 14]) {
+      for (const raw of [
+        { ...noFormat, schemaVersion: version },
+        { schemaVersion: version, world: {} },
+        { schemaVersion: version },
+        { saveFormat: 'pocketRim', schemaVersion: version, world: {} },
+      ]) {
+        expect(readSaveEnvelope(raw), `v${version}`).toEqual({ kind: 'legacySaveReset' });
+        expect(() => checkSave(raw), `v${version}`).toThrow('legacySaveReset');
+        expect(() => deserializeSave(raw, cfg), `v${version}`).toThrow('legacySaveReset');
+      }
     }
+  });
+
+  it('WLD-161 invalid envelopes → invalidSave (never LegacySaveReset); the current save → kind current', () => {
+    const raw = saved(FORT);
+    const { saveFormat: _format, ...noFormat } = raw;
+    for (const bad of [
+      null,
+      7,
+      'x',
+      [],
+      {},
+      { ...noFormat, schemaVersion: 0 },
+      { ...noFormat, schemaVersion: -3 },
+      { ...noFormat, schemaVersion: 1.5 },
+      { ...noFormat, schemaVersion: '13' },
+      { ...raw, schemaVersion: 2 },
+      { ...raw, schemaVersion: 13 },
+      { ...raw, schemaVersion: '1' },
+      { saveFormat: SAVE_FORMAT, schemaVersion: CURRENT_SCHEMA_VERSION },
+      { ...raw, world: null },
+      { ...raw, world: [] },
+    ]) {
+      expect(() => readSaveEnvelope(bad), JSON.stringify(bad)?.slice(0, 60)).toThrow('invalidSave');
+      expect(() => checkSave(bad)).toThrow('invalidSave');
+      expect(() => deserializeSave(bad, cfg)).toThrow('invalidSave');
+    }
+    expect(readSaveEnvelope(raw)).toEqual({ kind: 'current', save: raw });
+    expect(checkSave(raw)).toEqual(raw);
+  });
+
+  it('WLD-161 every RNG stream is required (no derivation from the seed)', () => {
+    for (const stream of Object.keys(saved(W0).world.rng as Json)) {
+      const raw = saved(W0);
+      const rng = { ...(raw.world.rng as Json) };
+      delete rng[stream];
+      expect(() => checkSave({ ...raw, world: { ...raw.world, rng } }), stream).toThrow('invalidSave');
+    }
+    const raw = saved(W0);
+    expect(() => checkSave({ ...raw, world: { ...raw.world, rng: { ...(raw.world.rng as Json), mapGen: { s: -1 } } } })).toThrow('invalidSave');
+    expect(() => checkSave({ ...raw, world: { ...raw.world, rng: { ...(raw.world.rng as Json), mapGen: 5 } } })).toThrow('invalidSave');
   });
 
   it('fortification checks → invalidSave', () => {
@@ -172,7 +225,7 @@ describe('WLD-98 save v13', () => {
   });
 });
 
-// --- v13 load checks kept from v11 / v12 (WLD-96 · WLD-97 · WLD-80/130) — independent review 2026-12-15 ------------
+// --- v1 load checks kept from v11 / v12 / v13 (WLD-96 · WLD-97 · WLD-80/130) — independent review 2026-12-15 ------------
 
 /** The S2 raid preset world (seed-1 canyon, 4 colonists, a closed wooden rampart ring + an east gate). */
 const P: WorldState = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
@@ -209,9 +262,13 @@ function hpFeatures(w: WorldState): [string, number][] {
   return out;
 }
 
-const current = (world: JsonRecord): { schemaVersion: number; world: JsonRecord } => ({ schemaVersion: CURRENT_SCHEMA_VERSION, world });
+const current = (world: JsonRecord): { saveFormat: string; schemaVersion: number; world: JsonRecord } => ({
+  saveFormat: SAVE_FORMAT,
+  schemaVersion: CURRENT_SCHEMA_VERSION,
+  world,
+});
 
-describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-80/130 combatNav (no old fixtures)', () => {
+describe('v1 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-80/130 combatNav (no old fixtures)', () => {
   it('the real raid scene is a raid in progress (guards the scene the tests below rely on)', () => {
     expect(RAID.combat.raid).not.toBeNull();
     expect(RAID.combat.enemies.length).toBeGreaterThan(0);
@@ -220,12 +277,12 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
   });
 
   it('WLD-96 valid present combat-world values load; malformed storyteller / combat / formation / shelter or out-of-grid tiles → invalidSave', () => {
-    const v13 = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(W0).world);
-    const n = (v13.map.width as number) * (v13.map.height as number);
-    const combat = v13.combat as JsonRecord;
-    const story = v13.storyteller as JsonRecord;
-    const formation = v13.battleFormation as JsonRecord;
-    const shelter = v13.shelter as JsonRecord;
+    const v1w = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(W0).world);
+    const n = (v1w.map.width as number) * (v1w.map.height as number);
+    const combat = v1w.combat as JsonRecord;
+    const story = v1w.storyteller as JsonRecord;
+    const formation = v1w.battleFormation as JsonRecord;
+    const shelter = v1w.shelter as JsonRecord;
     const enemyOk = json(sampleEnemy('e1', idxOf(at(5, 0))));
     const raidOk = {
       raidId: 1,
@@ -235,26 +292,26 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
     };
     const planned = { raidId: 1, arrivalTick: 900, detectorWarningTick: 800, radarWarningTick: 500, enemyKinds: ['raiderShooter'], budget: null };
     const slot = { colonistId: 'c1', tile: { x: 3, y: 4 } };
-    const withCombat = (patch: JsonRecord): JsonRecord => ({ ...v13, combat: { ...combat, ...patch } });
-    const withStory = (patch: JsonRecord): JsonRecord => ({ ...v13, storyteller: { ...story, ...patch } });
-    const withFormation = (patch: JsonRecord): JsonRecord => ({ ...v13, battleFormation: { ...formation, ...patch } });
-    const withShelter = (patch: JsonRecord): JsonRecord => ({ ...v13, shelter: { ...shelter, ...patch } });
+    const withCombat = (patch: JsonRecord): JsonRecord => ({ ...v1w, combat: { ...combat, ...patch } });
+    const withStory = (patch: JsonRecord): JsonRecord => ({ ...v1w, storyteller: { ...story, ...patch } });
+    const withFormation = (patch: JsonRecord): JsonRecord => ({ ...v1w, battleFormation: { ...formation, ...patch } });
+    const withShelter = (patch: JsonRecord): JsonRecord => ({ ...v1w, shelter: { ...shelter, ...patch } });
     const good: readonly JsonRecord[] = [
-      v13,
+      v1w,
       jsonRecord<JsonRecord>(serializeWorld(RAID).world), // a real raid in progress
       withCombat({ raid: raidOk, enemies: [enemyOk], nextEnemySeq: 2 }),
       withCombat({ smokeAreas: [{ center: idxOf(at(3, 0)), radius: 2, expiresAtTick: 99 }], lastHitTickByTile: { '9669': 4 } }),
       withStory({ plannedRaid: planned }),
       withStory({ nextRaidTick: 1234, supplySamples: [3, 4.5], lastRaidEndedTick: 77, raidsLaunched: 2 }),
       withFormation({ active: true, preset: [slot], deployment: [{ ...slot, needsGearSwap: true }], drafted: ['c1'] }),
-      withShelter({ active: true, mode: 'manual', safeZone: [{ x: 1, y: 2 }] }),
-      { ...v13, shelterLinkedToMuster: true },
+      withShelter({ active: true, safeZone: [{ x: 1, y: 2 }] }), // ORD-61: no `mode` any more
+      { ...v1w, shelterLinkedToMuster: true },
     ];
     for (const world of good) {
-      expect(json(migrateSave(current(world)).world)).toEqual(world);
+      expect(json(checkSave(current(world)).world)).toEqual(world);
     }
     const bad: readonly [string, JsonRecord][] = [
-      ['storyteller not an object', { ...v13, storyteller: [] }],
+      ['storyteller not an object', { ...v1w, storyteller: [] }],
       ['nextRaidTick not an integer', withStory({ nextRaidTick: 1.5 })],
       ['nextRaidTick a string', withStory({ nextRaidTick: '10' })],
       ['raidsLaunched negative', withStory({ raidsLaunched: -1 })],
@@ -263,7 +320,7 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
       ['planned raid unknown enemy kind', withStory({ plannedRaid: { ...planned, enemyKinds: ['dragon'] } })],
       ['planned raid enemyKinds not an array', withStory({ plannedRaid: { ...planned, enemyKinds: 'raiderShooter' } })],
       ['planned raid arrivalTick not an integer', withStory({ plannedRaid: { ...planned, arrivalTick: 9.5 } })],
-      ['combat not an object', { ...v13, combat: null }],
+      ['combat not an object', { ...v1w, combat: null }],
       ['raid not an object', withCombat({ raid: 3 })],
       ['raid morale not an object', withCombat({ raid: { ...raidOk, morale: null } })],
       ['enemies not an array', withCombat({ enemies: {} })],
@@ -280,19 +337,19 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
       ['pulse key missing', withCombat({ supportReadyAtTick: { weakPulse: 0 } })],
       ['pulse cooldown not an integer', withCombat({ supportReadyAtTick: { weakPulse: 0.5, strongPulse: 0 } })],
       ['colonist combat state not an object', withCombat({ colonistById: { c1: 3 } })],
-      ['battleFormation not an object', { ...v13, battleFormation: 3 }],
+      ['battleFormation not an object', { ...v1w, battleFormation: 3 }],
       ['formation active not a boolean', withFormation({ active: 'yes' })],
       ['formation preset not an array', withFormation({ preset: {} })],
       ['formation slot tile not integers', withFormation({ preset: [{ colonistId: 'c1', tile: { x: 1.5, y: 0 } }] })],
       ['deployment without needsGearSwap', withFormation({ deployment: [slot] })],
       ['drafted id not a string', withFormation({ drafted: [3] })],
-      ['shelter not an object', { ...v13, shelter: 'auto' }],
-      ['shelter mode unknown', withShelter({ mode: 'panic' })],
+      ['shelter not an object', { ...v1w, shelter: 'auto' }],
+      ['shelter active not a boolean', withShelter({ active: 'yes' })],
       ['shelter safe zone not an array', withShelter({ safeZone: null })],
-      ['shelterLinkedToMuster not a boolean', { ...v13, shelterLinkedToMuster: 'yes' }],
+      ['shelterLinkedToMuster not a boolean', { ...v1w, shelterLinkedToMuster: 'yes' }],
     ];
     for (const [label, world] of bad) {
-      expect(() => migrateSave(current(world)), label).toThrow('invalidSave');
+      expect(() => checkSave(current(world)), label).toThrow('invalidSave');
       expect(() => deserializeSave(current(world), cfg), label).toThrow('invalidSave');
     }
   });
@@ -376,8 +433,8 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
     expect(decodeRle(serializeWorld(loaded).world.map.objects, width * base.map.height).filter((o) => o === 'debris')).toHaveLength(20);
   });
 
-  it('WLD-97 structureHp checks (migrateSave): bad keys / missing features / bad values → invalidSave; fortification features are HP keys', () => {
-    const v13 = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(P).world);
+  it('WLD-97 structureHp checks (checkSave): bad keys / missing features / bad values → invalidSave; fortification features are HP keys', () => {
+    const v1w = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(P).world);
     const n = P.map.width * P.map.height;
     const building = P.map.structures.building;
     const wall = building.indexOf('wall');
@@ -393,7 +450,7 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
     expect([wall, door, rampart, gate, nonAnchor, floorOnly].every((t) => t >= 0)).toBe(true);
     expect(building[0] === null && !anchors.includes(0) && P.map.buildingIdByTile[0] === -1).toBe(true);
     const maxWall = must(cfg.build.structures.wall.maxHp);
-    const withHp = (structureHp: unknown): JsonRecord => ({ ...v13, map: { ...v13.map, structureHp } });
+    const withHp = (structureHp: unknown): JsonRecord => ({ ...v1w, map: { ...v1w.map, structureHp } });
 
     const good: readonly Record<string, number>[] = [
       {},
@@ -401,7 +458,7 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
       { [String(wall)]: maxWall - 0.5, [String(door)]: 12.25, [String(anchor)]: 3, [String(rampart)]: 7.5, [String(gate)]: 1 },
     ];
     for (const hp of good) {
-      expect(json(migrateSave(current(withHp(hp))).world.map.structureHp)).toEqual(hp);
+      expect(json(checkSave(current(withHp(hp))).world.map.structureHp)).toEqual(hp);
     }
     const bad: readonly [string, unknown][] = [
       ['structureHp not an object (array)', []],
@@ -425,13 +482,13 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
       ['value a boolean', { [String(wall)]: true }],
     ];
     for (const [label, hp] of bad) {
-      expect(() => migrateSave(current(withHp(hp))), label).toThrow('invalidSave');
+      expect(() => checkSave(current(withHp(hp))), label).toThrow('invalidSave');
       expect(() => deserializeSave(current(withHp(hp)), cfg), label).toThrow('invalidSave');
     }
   });
 
-  it('WLD-97 deserializeSave drops entries at or above maxHp (config normalisation); migrateSave keeps them', () => {
-    const v13 = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(P).world);
+  it('WLD-97 deserializeSave drops entries at or above maxHp (config normalisation); checkSave keeps them', () => {
+    const v1w = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(P).world);
     const building = P.map.structures.building;
     const wall = String(building.indexOf('wall'));
     const door = String(building.indexOf('door'));
@@ -445,8 +502,8 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
       [gate]: must(cfg.build.structures.gateWood.maxHp) - 1,
       [anchor]: 5,
     };
-    const raw = current({ ...v13, map: { ...v13.map, structureHp } });
-    expect(json(migrateSave(raw).world.map.structureHp)).toEqual(structureHp);
+    const raw = current({ ...v1w, map: { ...v1w.map, structureHp } });
+    expect(json(checkSave(raw).world.map.structureHp)).toEqual(structureHp);
     expect(deserializeSave(raw, cfg).map.structureHp).toEqual({ [gate]: structureHp[gate], [anchor]: 5 });
   });
 
@@ -474,7 +531,7 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
 });
 
 
-describe('WLD-98 PR-AC autoClear designations (v13 unchanged, MAP-82)', () => {
+describe('WLD-98 PR-AC autoClear designations (v1, MAP-82)', () => {
   const A = idxOf(at(3, 3));
   const B = idxOf(at(4, 3));
   const AUTO: WorldState = {
@@ -488,9 +545,9 @@ describe('WLD-98 PR-AC autoClear designations (v13 unchanged, MAP-82)', () => {
     },
   };
 
-  it('autoClear survives the JSON round trip at v13; a designation without the key stays a player one', () => {
+  it('autoClear survives the JSON round trip at v1; a designation without the key stays a player one', () => {
     const raw = saved(AUTO);
-    expect(raw.schemaVersion).toBe(13);
+    expect(raw.schemaVersion).toBe(1);
     const back = deserializeSave(raw, cfg);
     expect(back.map.designations).toEqual(AUTO.map.designations);
     expect('autoClear' in must(back.map.designations[String(B)])).toBe(false);

@@ -124,7 +124,11 @@ const deadHealth = (): HealthState => {
   return { ...h, partHp: { ...h.partHp, head: 0 } };
 };
 
-const entranceTile = (w: WorldState): number => must(must(w.map.canyon).entranceTiles[0]);
+/** Overhaul R0 WLD-169: the first passable east-edge tile on the hatch row (an open map spawn tile). */
+const entranceTile = (w: WorldState): number => {
+  const y = Math.floor(w.map.hatchIndex / w.map.width);
+  return y * w.map.width + (w.map.width - 1);
+};
 
 // One job sample per kind and stage. `Record<JobKind, …>` makes a new job kind fail the type check here as well.
 const T = idxOf(at(3, 0));

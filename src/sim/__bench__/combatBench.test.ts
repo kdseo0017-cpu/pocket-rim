@@ -34,11 +34,25 @@ const deps = { config: cfg.combat, powerConfig: cfg.power, buildConfig: cfg.buil
 
 const plain = (a: ArrayLike<number | boolean>): number[] => Array.from(a, (v) => Number(v));
 const passable = (map: MapState, i: TileIndex): boolean => isTilePassable(map, i, cfg.map, cfg.build);
+/** Overhaul R0: the arena anchor = hatch + arena.anchorFromHatch (the old canyon mouth stand-in). */
+const anchorOf = (map: MapState): { x: number; y: number } => {
+  const h = toTilePos(map.width, map.hatchIndex);
+  return { x: h.x + CB.arena.anchorFromHatch.dx, y: h.y + CB.arena.anchorFromHatch.dy };
+};
 const mouthTileOf = (map: MapState, o: TileOffset): TileIndex => {
-  const m = toTilePos(map.width, (map.canyon as NonNullable<MapState['canyon']>).mouthTile);
+  const m = anchorOf(map);
   return toIndex(map.width, m.x + o.dx, m.y + o.dy);
 };
-const entranceOf = (map: MapState): TileIndex[] => [...(map.canyon as NonNullable<MapState['canyon']>).entranceTiles].sort((a, b) => a - b);
+/** Passable east-edge tiles within entranceHalfHeight rows of the anchor row (ascending). */
+const entranceOf = (map: MapState): TileIndex[] => {
+  const row = anchorOf(map).y;
+  const out: TileIndex[] = [];
+  for (let y = Math.max(0, row - CB.arena.entranceHalfHeight); y <= Math.min(map.height - 1, row + CB.arena.entranceHalfHeight); y++) {
+    const t = toIndex(map.width, map.width - 1, y);
+    if (passable(map, t)) out.push(t);
+  }
+  return out;
+};
 const hatchGoals = (map: MapState): TileIndex[] => {
   const h = toTilePos(map.width, map.hatchIndex);
   return [
@@ -100,7 +114,7 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
     expect(CB.arena.formationOffsets.length).toBeGreaterThanOrEqual(CB.arena.defenders);
     for (const seed of CB.seeds) {
       const map = createWorld(seed, cfg).map;
-      expect(map.canyon, `seed ${seed}`).not.toBeNull();
+      expect(entranceOf(map).length, `seed ${seed}`).toBeGreaterThan(0);
       const formation = CB.arena.formationOffsets.slice(0, CB.arena.defenders).map((o) => mouthTileOf(map, o));
       const cheese = CB.arena.cheeseLayout.map((o) => mouthTileOf(map, o));
       const standard = CB.arena.standardLayout.map((o) => mouthTileOf(map, o));

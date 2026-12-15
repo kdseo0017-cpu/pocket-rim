@@ -202,8 +202,6 @@ export function runPowerSweepCell(
   const blank: MapState = {
     width,
     height,
-    layout: 'legacy',
-    canyon: null,
     terrain: new Array(size).fill('soil'),
     objects: nulls(),
     structures: { building: nulls(), floor: nulls(), roof: nulls(), wire: wireRow },
@@ -215,6 +213,7 @@ export function runPowerSweepCell(
     blueprints: {},
     designations: {},
     ruinParts: {},
+    ruinTextile: {},
     ruinClusterByTile: {},
     hatchIndex: (height - 1) * width + (width - 1),
     orbitalBeamNodeAnchors: [],

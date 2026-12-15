@@ -53,7 +53,16 @@ const [C1, C2, C3] = W0.colonistIds as [ColonistId, ColonistId, ColonistId];
 const plain = (a: ArrayLike<number | boolean>): number[] => Array.from(a, (v) => Number(v));
 const flowPlain = (f: FlowField) => ({ width: f.width, height: f.height, distance: plain(f.distance), nextTile: plain(f.nextTile) });
 const passable = (map: MapState, i: TileIndex): boolean => isTilePassable(map, i, cfg.map, cfg.build);
-const entranceTiles = (map: MapState): TileIndex[] => [...must(map.canyon).entranceTiles].sort((a, b) => a - b);
+/** Overhaul R0 WLD-169: every passable map-edge tile, ascending. */
+const entranceTiles = (map: MapState): TileIndex[] => {
+  const out: TileIndex[] = [];
+  for (let i = 0; i < map.width * map.height; i++) {
+    const x = i % map.width;
+    const y = Math.floor(i / map.width);
+    if ((x === 0 || y === 0 || x === map.width - 1 || y === map.height - 1) && passable(map, i)) out.push(i);
+  }
+  return out;
+};
 const hatchNeighbours = (map: MapState): TileIndex[] => {
   const h = toTilePos(WIDTH, map.hatchIndex);
   return [
@@ -261,33 +270,20 @@ describe('WLD-131 loot config spec (director 2026-12-09 — the only place these
 // ---------------------------------------------------------------------------
 
 describe('WLD-131 listRaidSpawnTiles', () => {
-  it('canyon map: the canyon entrance tiles, ascending', () => {
+  it('open map (WLD-169): every passable edge tile on all four sides, ascending; sealed edges -> none', () => {
     const tiles = listRaidSpawnTiles(W0.map, cfg);
-    expect(tiles.length).toBeGreaterThan(0);
     expect([...tiles]).toEqual(entranceTiles(W0.map));
-  });
-
-  it('legacy map (no canyon meta): passable east-edge tiles; then every passable edge tile; then none', () => {
-    const legacy: MapState = { ...W0.map, layout: 'legacy', canyon: null };
-    const east = Array.from({ length: HEIGHT }, (_, y) => toIndex(WIDTH, WIDTH - 1, y)).filter((i) => passable(legacy, i));
-    expect(east.length).toBeGreaterThan(0);
-    expect([...listRaidSpawnTiles(legacy, cfg)]).toEqual(east);
-
-    // East edge sealed with bedrock; two tiles opened on the west / north edges.
-    let w: WorldState = { ...W0, map: legacy };
-    w = withObjects(w, east.map((tile) => ({ tile, object: 'bedrock' as const })));
-    const opened = [toIndex(WIDTH, 0, Math.floor(HEIGHT / 2)), toIndex(WIDTH, Math.floor(WIDTH / 3), 0)];
-    w = withObjects(w, opened.map((tile) => ({ tile, object: null })));
-    const edge: TileIndex[] = [];
-    for (let i = 0; i < WIDTH * HEIGHT; i++) {
-      const x = i % WIDTH;
-      const y = Math.floor(i / WIDTH);
-      if ((x === 0 || y === 0 || x === WIDTH - 1 || y === HEIGHT - 1) && passable(w.map, i)) edge.push(i);
-    }
-    expect(edge.length).toBeGreaterThan(0);
-    expect([...listRaidSpawnTiles(w.map, cfg)]).toEqual(edge);
-
-    const sealed = withObjects(w, edge.map((tile) => ({ tile, object: 'bedrock' as const })));
+    // All four sides take part (MAP-91 open edges).
+    const pos = tiles.map((t) => toTilePos(WIDTH, t));
+    expect(pos.some((p) => p.x === 0)).toBe(true);
+    expect(pos.some((p) => p.y === 0)).toBe(true);
+    expect(pos.some((p) => p.x === WIDTH - 1)).toBe(true);
+    expect(pos.some((p) => p.y === HEIGHT - 1)).toBe(true);
+    // Two edge tiles sealed with bedrock drop out; every edge sealed -> none.
+    const two = [toIndex(WIDTH, 0, Math.floor(HEIGHT / 2)), toIndex(WIDTH, Math.floor(WIDTH / 3), 0)];
+    const partial = withObjects(W0, two.map((tile) => ({ tile, object: 'bedrock' as const })));
+    expect([...listRaidSpawnTiles(partial.map, cfg)]).toEqual(entranceTiles(W0.map).filter((t) => !two.includes(t)));
+    const sealed = withObjects(W0, entranceTiles(W0.map).map((tile) => ({ tile, object: 'bedrock' as const })));
     expect([...listRaidSpawnTiles(sealed.map, cfg)]).toEqual([]);
   });
 });
@@ -344,8 +340,10 @@ describe('WLD-134 buildOrdersGrid', () => {
   it('wall → wall, door → door; passable / non-boundary structures, natural objects and empty tiles → open', () => {
     let w = withBuilt(B, 'wall', [at(4, 0)], false);
     w = withBuilt(w, 'door', [at(4, 1)], false);
-    w = withBuilt(w, 'sandbag', [at(4, 2)], false);
     w = withBuilt(w, 'barricade', [at(4, 3)], false);
+    // Overhaul R0 (MAP-91): the open map generates no bedrock — place one by hand (the object id stays registered).
+    const rock = idxOf(at(6, 6));
+    w = { ...w, map: { ...w.map, objects: w.map.objects.map((o, i) => (i === rock ? 'bedrock' : o)) } };
     const grid = buildOrdersGrid(w.map, cfg);
     expect(grid.width).toBe(WIDTH);
     expect(grid.height).toBe(HEIGHT);
@@ -669,7 +667,7 @@ describe('WLD-131 raid launch', () => {
   });
 
   it('no spawn tile: the raid is skipped (no enemy, no event) and the next interval is drawn at once (STY-11)', () => {
-    const legacy: WorldState = { ...B, map: { ...B.map, layout: 'legacy', canyon: null } };
+    const legacy: WorldState = B;
     const edges: TileIndex[] = [];
     for (let i = 0; i < WIDTH * HEIGHT; i++) {
       const x = i % WIDTH;

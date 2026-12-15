@@ -1,4 +1,4 @@
-/** PR-S S2 WLD-98: a load that fails with saveVersionMismatch opens the "새 버전 — 새 게임" dialog (no error line). */
+/** PR-S S2 WLD-98 / overhaul R0 WLD-161: a load that fails with legacySaveReset opens the "새 버전 — 새 게임" dialog (no error line). */
 import { describe, expect, it } from 'vitest';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { importSaveJson } from '../save';
@@ -17,16 +17,16 @@ const caught = (run: () => unknown): unknown => {
   throw new Error('expected a throw');
 };
 
-describe('WLD-98 save failure view', () => {
-  it('saveVersionMismatch → the version dialog; other save errors → their message; anything else → storage unavailable', () => {
-    expect(saveFailureView(new SaveError('saveVersionMismatch'))).toEqual({ kind: 'versionDialog' });
+describe('WLD-98 / WLD-161 save failure view', () => {
+  it('legacySaveReset → the version dialog; other save errors → their message; anything else → storage unavailable', () => {
+    expect(saveFailureView(new SaveError('legacySaveReset'))).toEqual({ kind: 'versionDialog' });
     expect(saveFailureView(new SaveError('invalidSave'))).toEqual({ kind: 'message', text: KO.saveErrors.invalidSave });
     expect(saveFailureView(new Error('quota'))).toEqual({ kind: 'message', text: KO.saveErrors.storageUnavailable });
   });
 
-  it('importing an older (12) or newer (14) save text opens the dialog; a broken text shows the error line', () => {
+  it('importing a pre-overhaul save text (v1 / v12 / v13, no pocketRim_v2 sentinel) opens the dialog; a broken text shows the error line', () => {
     const world = (serializeWorld(createWorld(5, SIM_CONFIG)) as { world: unknown }).world;
-    for (const schemaVersion of [12, 14]) {
+    for (const schemaVersion of [1, 12, 13]) {
       const text = JSON.stringify({ schemaVersion, world });
       expect(saveFailureView(caught(() => importSaveJson(text, SIM_CONFIG))), `v${schemaVersion}`).toEqual({ kind: 'versionDialog' });
     }

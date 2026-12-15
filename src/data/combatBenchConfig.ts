@@ -22,7 +22,7 @@ const CHEESE_LAYOUT: readonly TileOffset[] = [
   ...[-4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((dy) => ({ dx: 4, dy })),
 ];
 
-/** 'standard': one sandbag row right in front (east) of the formation. */
+/** 'standard': one barricade row right in front (east) of the formation (overhaul R0: sandbags deleted). */
 const STANDARD_LAYOUT: readonly TileOffset[] = [-3, -2, -1, 0, 1, 2, 3].map((dy) => ({ dx: -7, dy }));
 
 /**
@@ -44,6 +44,9 @@ export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
       { dx: -4, dy: -3 },
       { dx: -4, dy: 3 },
     ],
+    // [T] overhaul R0 (canyon deleted): anchor 30 tiles east of the hatch, wave entering on an 11-row east-edge strip.
+    anchorFromHatch: { dx: 30, dy: 0 },
+    entranceHalfHeight: 5,
     defenders: 4,
     formationOffsets: FORMATION_OFFSETS,
     // PR-W3-3B OQ-334 1st tuning (director proposal ①): the 3rd-week researched kit — carbine (t2LightArms) + light

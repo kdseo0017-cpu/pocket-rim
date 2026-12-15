@@ -32,9 +32,23 @@ import type { SkillId, WorkTypeId } from './entities';
 export type HourlyBucketId = 'power' | 'temp' | 'food' | 'needsMood' | 'storyteller';
 export const HOURLY_BUCKET_IDS: readonly HourlyBucketId[] = ['power', 'temp', 'food', 'needsMood', 'storyteller'];
 
+/**
+ * Overhaul R0 WLD-165 25-tick realtime buckets (R2 thermal / R4 morale / R5 power plug in; nothing calls them in R0).
+ */
+export type RealtimeBucketId = 'power' | 'thermal' | 'morale';
+export const REALTIME_BUCKET_IDS: readonly RealtimeBucketId[] = ['power', 'thermal', 'morale'];
+
 export interface WorldConfig {
   /** [F 375] ARCH-04. */
   readonly ticksPerGameHour: number;
+  /**
+   * WLD-165. `ticksPerStep` [F 25] divides ticksPerGameHour (375 / 25 = 15 steps an hour); `offsets` [T power 0 ·
+   * thermal 5 · morale 10] are distinct integers in [0, ticksPerStep).
+   */
+  readonly realtime: {
+    readonly ticksPerStep: number;
+    readonly offsets: Readonly<Record<RealtimeBucketId, number>>;
+  };
   /** [T] WLD-17 tick offset of each bucket inside the hour: distinct integers in [0, ticksPerGameHour). */
   readonly hourlyOffsets: Readonly<Record<HourlyBucketId, number>>;
   /** WLD-19 event log retention: both limits apply (age AND count). */
@@ -76,6 +90,9 @@ export interface StorageRulesConfig {
 
 /** WLD-17 minimal hourly-bucket contract. */
 export type HourlyConfig = Pick<WorldConfig, 'ticksPerGameHour' | 'hourlyOffsets'>;
+
+/** WLD-165 minimal realtime-bucket contract. */
+export type RealtimeConfig = Pick<WorldConfig, 'realtime'>;
 
 /** WLD-16 minimal calendar contract (also satisfied by the host config, which copies these values). */
 export type CalendarConfig = Pick<WorldConfig, 'ticksPerGameHour' | 'hoursPerGameDay' | 'startHour'>;

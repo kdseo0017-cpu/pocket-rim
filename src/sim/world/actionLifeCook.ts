@@ -416,8 +416,8 @@ export function cookWork(
   const completion = resolveCook(trained, job.buildingId, job.recipe, config);
   if (completion === null) return cancelJob(trained, colonistId);
   let result = trained;
-  if (completion.rng !== trained.rng.food) {
-    result = { ...result, rng: { ...result.rng, food: completion.rng } };
+  if (completion.rng !== trained.rng.colonist) {
+    result = { ...result, rng: { ...result.rng, colonist: completion.rng } };
   }
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);

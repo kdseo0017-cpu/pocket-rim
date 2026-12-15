@@ -2,7 +2,7 @@ import { SIM_CONFIG } from '../data/worldConfig';
 import type { StoragePort } from '../platform/ports';
 import { deserializeSave, serializeWorld } from '../sim/world/save';
 import { CURRENT_SCHEMA_VERSION } from '../sim/world/types';
-import type { WorldState } from '../sim/world/types';
+import type { LegacySaveReset, WorldState } from '../sim/world/types';
 import { SaveError } from './types';
 import type { SaveSlots, SaveSlotsOptions, SlotKind, SlotMeta, SlotRef, SlotSummary, StoredSlot } from './types';
 import { toSaveError } from './transfer';
@@ -152,5 +152,10 @@ export function createSaveSlots(options: SaveSlotsOptions): SaveSlots {
     }
   }
 
-  return { list, saveAuto, saveManual, load, remove };
+  /** WLD-162. STUB (overhaul R0 1B): removes nothing — body in stage 2. */
+  async function resetLegacySaves(): Promise<LegacySaveReset | null> {
+    return null;
+  }
+
+  return { list, saveAuto, saveManual, load, remove, resetLegacySaves };
 }

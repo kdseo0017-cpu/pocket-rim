@@ -191,7 +191,7 @@ export const KO_HUD: Pick<
   },
   saveErrors: {
     invalidSave: '깨진 저장 파일이에요',
-    saveVersionMismatch: '버전이 다른 저장 파일이에요',
+    legacySaveReset: '예전 버전 저장 파일이에요',
     slotEmpty: '빈 슬롯이에요',
     storageUnavailable: '저장소를 쓸 수 없어요',
   },

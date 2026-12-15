@@ -148,7 +148,6 @@ export function createRaidPresetWorld(
     ...config,
     world: { ...config.world, colonistCount: preset.colonistCount },
   });
-  if (start.map.canyon === null) fail("noCanyon");
   const width = start.map.width;
   const hatch = toTilePos(width, start.map.hatchIndex);
   const indexOf = (p: TilePos): TileIndex => toIndex(width, p.x, p.y);

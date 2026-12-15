@@ -85,7 +85,7 @@ describe('WLD-20/21 W2-2 world state', () => {
     expect(w.stockpileHaul).toEqual({ lastTick: null, lastTickByKind: {} });
     expect(w.storage.preservedMeal).toBe(START_PRESERVED);
     expect(w.storageFreshness.preservedMeal).toBeUndefined();
-    expect(w.rng.food).toEqual(createRngStreams(SEED).food);
+    expect(w.rng.colonist).toEqual(createRngStreams(SEED).colonist);
   });
 
   it('spawnColonist adds full needs; removeColonist deletes needs and policy entries', () => {
@@ -600,7 +600,7 @@ describe('FOOD-30~36 stove bills and cooking', () => {
     ]);
     expect(totalOf(r.world, 'simpleMeal')).toBe(2 * cfg.food.recipes.simpleMeal.productAmount);
     expect(totalOf(r.world, 'rice')).toBe(10 - (2 + failed.length) * cfg.food.recipes.simpleMeal.ingredients.count);
-    expect(r.world.rng.food).not.toEqual(w.rng.food);
+    expect(r.world.rng.colonist).not.toEqual(w.rng.colonist);
     // inactive bill: nothing more is cooked
     const later = run(r.world, 600);
     expect(eventsOf(later.events, 'mealCooked')).toEqual([]);
@@ -613,7 +613,7 @@ describe('FOOD-30~36 stove bills and cooking', () => {
       { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 1 },
     ]);
     expect(eventsOf(r.events, 'cookingFailed')).toEqual([]);
-    expect(r.world.rng.food).toEqual(w.rng.food);
+    expect(r.world.rng.colonist).toEqual(w.rng.colonist);
   });
 
   it('an unpowered stove gets no cook job', () => {

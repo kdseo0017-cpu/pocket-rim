@@ -134,5 +134,5 @@ export function migrateSave(raw: unknown): SaveFile {
 
   const world = raw.world;
   if (!isPlainObject(world)) throw new Error('invalidSave');
-  return { schemaVersion: CURRENT_SCHEMA_VERSION, world: normalizeSavedWorld(world) };
+  return { saveFormat: 'pocketRim_v2', schemaVersion: CURRENT_SCHEMA_VERSION, world: normalizeSavedWorld(world) };
 }

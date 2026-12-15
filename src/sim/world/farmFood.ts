@@ -267,7 +267,7 @@ export function resolveCook(
   const building: BuildingInstance | undefined = world.map.buildingsById[buildingId];
   if (building === undefined) return null;
   const hygiene = getStoveHygiene(world.map, building, config.food, config.build);
-  const roll = rollCookingFailure(hygiene, world.rng.food, config.food);
+  const roll = rollCookingFailure(hygiene, world.rng.colonist, config.food);
   const spec = config.food.recipes[recipe];
   return { hygiene, failed: roll.failed, product: spec.product, amount: spec.productAmount, rng: roll.rng };
 }

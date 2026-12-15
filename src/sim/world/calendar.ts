@@ -23,3 +23,13 @@ export function getGameTime(tick: number, config: CalendarConfig): GameTime {
     minute: Math.floor(((ticksIntoDay % config.ticksPerGameHour) * 60) / config.ticksPerGameHour),
   };
 }
+
+/**
+ * Overhaul R0 WLD-164 continuous hour of day in [0, 24) (the former TMP-10 formula, now owned by the calendar):
+ * `((tick + startHour * tph) mod (hoursPerGameDay * tph)) / tph`, the modulo taken non-negative.
+ */
+export function hourOfDay(tick: number, config: CalendarConfig): number {
+  void tick;
+  void config;
+  return 0; // STUB (overhaul R0 1B) — body in stage 2
+}

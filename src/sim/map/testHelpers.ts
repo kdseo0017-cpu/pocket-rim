@@ -74,8 +74,6 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
   const map: MapState = {
     width,
     height,
-    layout: 'legacy',
-    canyon: null,
     terrain,
     objects,
     structures: {
@@ -92,6 +90,7 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     blueprints: {},
     designations: {},
     ruinParts: {},
+    ruinTextile: {},
     ruinClusterByTile: {},
     hatchIndex,
     orbitalBeamNodeAnchors,
@@ -331,63 +330,14 @@ export const vegetationCandidate = (m: MapState, i: number): boolean => {
 export const centerIndex = (m: MapState): number => toIndex(m.width, Math.floor(m.width / 2), Math.floor(m.height / 2));
 
 // ---------------------------------------------------------------------------
-// PR-W3-0 canyon map oracles (MAP-05 / MAP-18 / MAP-19, map.md §5) — independent of the generator
+// Generic map oracles (independent of the generator)
 // ---------------------------------------------------------------------------
-
-/** MAP-05 hatch reference tile (round(hatch.centerXRatio × W), ⌊H/2⌋) — §5 `hatchCenter`. */
-export const hatchCenterIndex = (m: MapState): number =>
-  toIndex(m.width, Math.round(mcfg.hatch.centerXRatio * m.width), Math.floor(m.height / 2));
-
-/** MAP-18 A rounded-rectangle edge distance e(x, y) with corner radius `r` (§5). */
-export function edgeDistance(width: number, height: number, x: number, y: number, r = mcfg.bedrock.cornerRadius): number {
-  const dx = Math.min(x, width - 1 - x);
-  const dy = Math.min(y, height - 1 - y);
-  if (dx >= r || dy >= r) return Math.min(dx, dy);
-  return r - Math.sqrt((r - dx) ** 2 + (r - dy) ** 2);
-}
 
 /** Impassable natural object on tile i (mapConfig.objects[o].passable === false). */
 export const blockedObject = (m: MapState, i: number): boolean => {
   const o = m.objects[i];
   return o !== null && o !== undefined && !mcfg.objects[o].passable;
 };
-
-/**
- * MAP-18 C outer rock right after generation = the 8-connected components of impassable natural objects that contain
- * a bedrock tile (bedrock band + canyon walls + protrusions + slope + slope veins + pocket fill).
- */
-export function outerRockMask(m: MapState): boolean[] {
-  const mask = new Array<boolean>(m.width * m.height).fill(false);
-  for (const comp of components(m, (i) => blockedObject(m, i))) {
-    if (comp.some((t) => m.objects[t] === 'bedrock')) for (const t of comp) mask[t] = true;
-  }
-  return mask;
-}
-
-/** MAP-19 E canyon area C = { x ≥ x0 − canyon.apron, y0 ≤ y ≤ y1 } (false on a legacy map without canyon meta). */
-export function inCanyonArea(m: MapState, i: number): boolean {
-  const c = m.canyon;
-  if (c === null) return false;
-  const x = i % m.width;
-  const y = (i - x) / m.width;
-  return x >= c.x0 - mcfg.canyon.apron && y >= c.y0 && y <= c.y1;
-}
-
-/** MAP-19 corridor rectangle x0 ≤ x ≤ x1, y0 ≤ y ≤ y1. */
-export function inCorridor(m: MapState, i: number): boolean {
-  const c = m.canyon;
-  if (c === null) return false;
-  const x = i % m.width;
-  const y = (i - x) / m.width;
-  return x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1;
-}
-
-/** MAP-19 D outpost placement centre (x0 − ⌊apron/2⌋, yc), yc = the row of mouthTile (1B correction). */
-export function outpostCenterOf(m: MapState): TilePos {
-  const c = m.canyon;
-  if (c === null) throw new Error('outpostCenterOf: legacy map has no canyon');
-  return { x: c.x0 - Math.floor(mcfg.canyon.apron / 2), y: Math.floor(c.mouthTile / m.width) };
-}
 
 /** Chebyshev distance from every tile to the nearest tile matching `pred` (8-direction multi-source BFS, no obstacles). */
 export function chebyshevField(m: MapState, pred: (i: number) => boolean): number[] {

@@ -11,6 +11,7 @@ import type { BuildingInstance, BuildingKindId, DirtyFlags, StructureKind, TileP
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid, readPowerSlots, runPowerHour, writePowerSlots } from '../power';
 import {
+  hourOfDay as tempHourOfDay,
   advanceTemperatureIllness,
   advanceWeatherHour,
   getWeatherKind,
@@ -25,10 +26,12 @@ import {
   appendEventLog,
   buildNav,
   getGameTime,
+  hourOfDay,
   isHourlyDue,
+  isRealtimeDue,
   stepWorld,
 } from './index';
-import { EVENT_LOG_EXCLUDED_KINDS, HOURLY_BUCKET_IDS } from './types';
+import { EVENT_LOG_EXCLUDED_KINDS, HOURLY_BUCKET_IDS, REALTIME_BUCKET_IDS } from './types';
 import type { SimCommand, SimConfig, SimEvent, WorldState } from './types';
 import {
   ALL_DIRTY,
@@ -47,6 +50,54 @@ import {
   withBuilt,
   withPriorities,
 } from './testHelpers';
+
+describe('overhaul R0 WLD-165 25-tick realtime buckets (interface only)', () => {
+  const rt = WORLD_CONFIG.realtime;
+
+  it('WLD-165 config: 25 ticks a step, 15 steps an hour, offsets power 0 / thermal 5 / morale 10', () => {
+    expect(rt.ticksPerStep).toBe(25);
+    expect(WORLD_CONFIG.ticksPerGameHour % rt.ticksPerStep).toBe(0);
+    expect(WORLD_CONFIG.ticksPerGameHour / rt.ticksPerStep).toBe(15);
+    expect(rt.offsets).toEqual({ power: 0, thermal: 5, morale: 10 });
+    expect([...REALTIME_BUCKET_IDS]).toEqual(['power', 'thermal', 'morale']);
+    const offsets = REALTIME_BUCKET_IDS.map((b) => rt.offsets[b]);
+    expect(new Set(offsets).size).toBe(offsets.length);
+    for (const o of offsets) expect(Number.isInteger(o) && o >= 0 && o < rt.ticksPerStep).toBe(true);
+  });
+
+  it('WLD-165 every bucket is due exactly once per step at tick = offset (mod 25); no two buckets share a tick', () => {
+    const steps = 4;
+    const seen = new Map<number, string>();
+    for (const bucket of REALTIME_BUCKET_IDS) {
+      const due: number[] = [];
+      for (let tick = 0; tick < steps * rt.ticksPerStep; tick++) if (isRealtimeDue(tick, bucket, WORLD_CONFIG)) due.push(tick);
+      const o = rt.offsets[bucket];
+      expect(due, bucket).toEqual(Array.from({ length: steps }, (_, k) => o + k * rt.ticksPerStep));
+      for (const t of due) {
+        expect(seen.has(t), `${bucket}@${t}`).toBe(false);
+        seen.set(t, bucket);
+      }
+    }
+    expect(isRealtimeDue(375 * 1000 + 5, 'thermal', WORLD_CONFIG)).toBe(true);
+    expect(isRealtimeDue(6, 'thermal', { realtime: { ticksPerStep: 25, offsets: { power: 0, thermal: 6, morale: 7 } } })).toBe(true);
+  });
+});
+
+describe('overhaul R0 WLD-164 calendar hourOfDay', () => {
+  it('WLD-164 tick 0 = startHour; one game hour per ticksPerGameHour; wraps at 24 (continuous, in [0, 24))', () => {
+    const tph = WORLD_CONFIG.ticksPerGameHour;
+    expect(hourOfDay(0, WORLD_CONFIG)).toBe(WORLD_CONFIG.startHour);
+    expect(hourOfDay(tph / 2, WORLD_CONFIG)).toBe(WORLD_CONFIG.startHour + 0.5);
+    expect(hourOfDay((24 - WORLD_CONFIG.startHour) * tph, WORLD_CONFIG)).toBe(0);
+    for (const tick of [0, 1, 374, 375, 9000, 12345, 1_000_003]) {
+      const h = hourOfDay(tick, WORLD_CONFIG);
+      expect(h >= 0 && h < 24, String(tick)).toBe(true);
+      expect(Math.floor(h), String(tick)).toBe(getGameTime(tick, WORLD_CONFIG).hour);
+      expect(h, String(tick)).toBe(tempHourOfDay(tick, WORLD_CONFIG)); // same formula as the former TMP-10 copy
+    }
+    expect(hourOfDay(-375, WORLD_CONFIG)).toBe(WORLD_CONFIG.startHour - 1);
+  });
+});
 
 describe('WLD-17 staggered hourly buckets', () => {
   const tph = WORLD_CONFIG.ticksPerGameHour;
@@ -449,7 +500,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(noIds(eventsOf(r.events, 'weatherChanged'))).toEqual([
       { tick: tempOffset, kind: 'weatherChanged', causeKey: 'temp', payload: { weather: 'rain' } },
     ]);
-    for (const id of ['mapGen', 'combat', 'wildlife', 'social'] as const) expect(r.world.rng[id]).toEqual(w.rng[id]);
+    for (const id of ['mapGen', 'combat', 'colonist'] as const) expect(r.world.rng[id]).toEqual(w.rng[id]);
   });
 
   it('TMP-22/23 the temp bucket exchanges indoor rooms with the outdoors and runs powered heaters (runTemperatureHour oracle)', () => {

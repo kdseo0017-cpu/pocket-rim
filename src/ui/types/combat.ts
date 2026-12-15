@@ -33,7 +33,7 @@ export interface RaidBannerModel {
   readonly enemies: number;
   /** combat: whether a commander (CMB-33) is still on the map; null when the wave has none / during the warning. */
   readonly commanderAlive: boolean | null;
-  /** Tap = camera jump: the canyon mouth during the warning, the raider centroid in combat (mouth when none). */
+  /** Tap = camera jump: the hatch during the warning, the raider centroid in combat (hatch when none). */
   readonly at: Vec2;
 }
 
@@ -166,7 +166,7 @@ export type CombatTipDetail =
 /** Base-support aim mode: the pulse picked in the popup, waiting for one map tap. */
 export interface SupportAimState {
   readonly kind: BaseSupportKind;
-  /** Preview centre (continuous tiles) until the tap: the raider centroid, else the canyon mouth, else the hatch. */
+  /** Preview centre (continuous tiles) until the tap: the raider centroid, else the hatch. */
   readonly preview: Vec2;
 }
 

@@ -186,8 +186,8 @@ describe('WLD-02 (W2-3) nextWeighted', () => {
 });
 
 describe('WLD-03 domain streams', () => {
-  it('WLD-03 has exactly the six streams in order (W2-2 appends food, k = 5)', () => {
-    expect(RNG_STREAM_IDS).toEqual(['mapGen', 'combat', 'storyteller', 'wildlife', 'social', 'food']);
+  it('WLD-163 has exactly the four streams in order (overhaul R0: colonist k = 3; wildlife / social / food deleted)', () => {
+    expect(RNG_STREAM_IDS).toEqual(['mapGen', 'combat', 'storyteller', 'colonist']);
     expect(Object.keys(createRngStreams(1)).sort()).toEqual([...RNG_STREAM_IDS].sort());
   });
 
@@ -196,9 +196,7 @@ describe('WLD-03 domain streams', () => {
       mapGen: { s: 2654435731 },
       combat: { s: 1013904216 },
       storyteller: { s: 3668339969 },
-      wildlife: { s: 2027808462 },
-      social: { s: 387276983 },
-      food: { s: 3041712764 },
+      colonist: { s: 2027808462 },
     });
   });
 

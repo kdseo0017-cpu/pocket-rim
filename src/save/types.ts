@@ -3,11 +3,14 @@
  * `serializeWorld` / `deserializeSave` (WLD-81/82) and stored as JSON text through a `StoragePort`.
  *
  * Slots: `autoSlotCount` rolling auto slots + `manualSlotCount` manual slots (HostConfig.saves).
- * Storage keys: `${keyPrefix}auto-${index}` / `${keyPrefix}manual-${index}` (default keyPrefix "save:").
+ * Storage keys: `${keyPrefix}auto-${index}` / `${keyPrefix}manual-${index}` (default keyPrefix SAVE_KEY_PREFIX).
  * Stored value: JSON.stringify(StoredSlot).
+ * Overhaul R0 WLD-161: the pre-overhaul slots live under LEGACY_SAVE_KEY_PREFIX ("save:") and are never loaded;
+ * `resetLegacySaves` deletes them. Player preferences (`pocketRim_prefs`, src/platform PrefsPort) are not save slots
+ * and survive the reset.
  */
 
-import type { SaveFile, SimConfig, WorldState } from '../sim/world/types';
+import type { LegacySaveReset, SaveFile, SimConfig, WorldState } from '../sim/world/types';
 import type { StoragePort } from '../platform/ports';
 
 export type SlotKind = 'auto' | 'manual';
@@ -45,11 +48,11 @@ export interface SlotSummary {
 }
 
 /** Error keys shown to the player through src/ui/i18n/ko.ts (ARCH-17). */
-/** PR-S S2 WLD-98: `saveVersionMismatch` (any other schema version — no conversion) replaces `unsupportedSchemaVersion`. */
-export type SaveErrorKey = 'invalidSave' | 'saveVersionMismatch' | 'slotEmpty' | 'storageUnavailable';
+/** Overhaul R0 WLD-161: `legacySaveReset` (a pre-overhaul save — no conversion) replaces S2 `saveVersionMismatch`. */
+export type SaveErrorKey = 'invalidSave' | 'legacySaveReset' | 'slotEmpty' | 'storageUnavailable';
 export const SAVE_ERROR_KEYS: readonly SaveErrorKey[] = [
   'invalidSave',
-  'saveVersionMismatch',
+  'legacySaveReset',
   'slotEmpty',
   'storageUnavailable',
 ];
@@ -71,7 +74,7 @@ export interface SaveSlotsOptions {
   readonly manualSlotCount: number;
   /** Wall clock (ms), injected. */
   readonly now: () => number;
-  /** Default "save:". */
+  /** Default SAVE_KEY_PREFIX. */
   readonly keyPrefix?: string;
   /**
    * Config used to rebuild the derived caches on load (WLD-82 `deserializeSave(raw, config)`).
@@ -87,7 +90,18 @@ export interface SaveSlots {
   saveAuto(world: WorldState): Promise<SlotMeta>;
   /** Throws RangeError for an index outside 0..manualSlotCount-1. */
   saveManual(index: number, world: WorldState): Promise<SlotMeta>;
-  /** Throws SaveError: slotEmpty | invalidSave | saveVersionMismatch | storageUnavailable. */
+  /** Throws SaveError: slotEmpty | invalidSave | legacySaveReset | storageUnavailable. */
   load(slot: SlotRef): Promise<WorldState>;
   remove(slot: SlotRef): Promise<void>;
+  /**
+   * Overhaul R0 WLD-161: removes every storage key starting with LEGACY_SAVE_KEY_PREFIX (`listKeys` then
+   * `removeItem`, ascending). Resolves `{ kind: 'legacySaveReset' }` when at least one key was removed, else null.
+   * Touches no other key (current slots, `pocketRim_prefs`). Throws SaveError storageUnavailable.
+   */
+  resetLegacySaves(): Promise<LegacySaveReset | null>;
 }
+
+/** Overhaul R0 WLD-161: storage key prefix of the current (v2 format) save slots. */
+export const SAVE_KEY_PREFIX = 'pocketRim_v2_save:';
+/** Overhaul R0 WLD-161: storage key prefix of the pre-overhaul save slots (deleted, never loaded). */
+export const LEGACY_SAVE_KEY_PREFIX = 'save:';

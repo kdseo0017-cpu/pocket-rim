@@ -366,7 +366,7 @@ export const COMBAT_BENCH_VARIANTS: readonly CombatBenchVariant[] = [
   'standard',
 ];
 
-/** A tile offset (dx, dy) from a reference tile (the canyon mouth tile, or the hatch for batteryOffsets). */
+/** A tile offset (dx, dy) from a reference tile (the arena anchor tile, or the hatch for batteryOffsets). */
 export interface TileOffset {
   readonly dx: number;
   readonly dy: number;
@@ -384,6 +384,13 @@ export interface CombatBenchConfig {
      * hatch clear radius and off the 3x3 squares of the hatch neighbours (the enemy goal tiles stay wide, CMB-40).
      */
     readonly batteryOffsets: readonly TileOffset[];
+    /**
+     * Overhaul R0 (no canyon): the arena anchor tile = hatch + this offset (the old canyon mouth stand-in, east of the
+     * base). The wave enters from the passable east-edge tiles (x = W - 1) whose row is within entranceHalfHeight of
+     * the anchor row (the old canyon corridor stand-in).
+     */
+    readonly anchorFromHatch: TileOffset;
+    readonly entranceHalfHeight: number;
     /** [T 4] defenders, placed on formationOffsets[0..defenders). */
     readonly defenders: number;
     /**
@@ -405,7 +412,7 @@ export interface CombatBenchConfig {
     readonly energy: { readonly low: number; readonly mid: number; readonly high: number };
     /** 'cheese' layout: barricade tiles (a 1-wide maze at the mouth). */
     readonly cheeseLayout: readonly TileOffset[];
-    /** 'standard' layout: a sandbag row in front of the formation. */
+    /** 'standard' layout: a barricade row in front of the formation (overhaul R0: sandbags deleted). */
     readonly standardLayout: readonly TileOffset[];
   };
   readonly kpi: {

@@ -8,11 +8,21 @@ import type { MoodFactor, MoodFactorInput } from '../../mood/types';
 import type { NeedsActivity, SleepSurface } from '../../needs/types';
 import type { FoodPolicy, OrdersGrid } from '../../orders/types';
 import type { SimCommand } from './commands';
-import type { CalendarConfig, GameTime, HourlyBucketId, HourlyConfig, SimConfig, WorkConfig, WorldConfig } from './config';
+import type {
+  CalendarConfig,
+  GameTime,
+  HourlyBucketId,
+  HourlyConfig,
+  RealtimeBucketId,
+  RealtimeConfig,
+  SimConfig,
+  WorkConfig,
+  WorldConfig,
+} from './config';
 import type { ColonistId, ItemId, Skills, Vec2, WorkTypeId } from './entities';
 import type { SimEvent } from './events';
 import type { Job, TravelCharacter } from './jobs';
-import type { RleLayer, SaveFile } from './save';
+import type { RleLayer, SaveEnvelope, SaveFile } from './save';
 import type { CombatNavCache, NavCache, WorldCombatState, WorldState } from './state';
 
 // ---------------------------------------------------------------------------
@@ -76,6 +86,12 @@ export interface WorldApi {
    * integer >= 0). Every bucket is due exactly once per game hour and no two buckets share a tick.
    */
   isHourlyDue(tick: number, bucket: HourlyBucketId, config: HourlyConfig): boolean;
+
+  /**
+   * Overhaul R0 WLD-165: true iff `tick mod realtime.ticksPerStep === realtime.offsets[bucket]` (`tick` an integer
+   * >= 0). Every bucket is due exactly once per step; no two buckets share a tick. Interface only in R0.
+   */
+  isRealtimeDue(tick: number, bucket: RealtimeBucketId, config: RealtimeConfig): boolean;
 
   /**
    * WLD-19: `[...log, ...kept]` (kept = `events` whose kind is not in EVENT_LOG_EXCLUDED_KINDS, order kept) pruned
@@ -151,6 +167,12 @@ export interface WorldApi {
    */
   getGameTime(tick: number, config: CalendarConfig): GameTime;
 
+  /**
+   * Overhaul R0 WLD-164 (the former TMP-10 formula): continuous hour of day in [0, 24) =
+   * `(((tick + startHour * tph) mod D) + D) mod D / tph` with D = ticksPerGameDay. Render lighting imports it from here.
+   */
+  hourOfDay(tick: number, config: CalendarConfig): number;
+
   /** WLD-81 canonical run-length encoding (see RleLayer). Pure. */
   encodeRle<T>(layer: readonly T[]): RleLayer<T>;
 
@@ -162,111 +184,52 @@ export interface WorldApi {
   decodeRle<T>(layer: unknown, length: number): T[];
 
   /**
-   * WLD-84 standard default filler for old saves: a shallow copy of `value` where every key of `defaults` that is
-   * absent from `value` (or holds `undefined`) takes the default. Existing values — including `null`, `0`,
-   * `false` and objects — are kept as they are (no deep merge). Never mutates its inputs.
-   */
-  fillSaveDefaults<T extends object>(value: Readonly<Record<string, unknown>>, defaults: T): Record<string, unknown> & T;
-
-  /**
-   * WLD-81 / WLD-85. `{ schemaVersion: CURRENT_SCHEMA_VERSION, world }` where `world` is the input minus `nav`, `powerGrid`, `map.roomIdByTile`,
-   * `map.rooms` and `map.buildingIdByTile`, with `map.terrain` / `map.objects` as `encodeRle(...)` and each
-   * `map.structures[layer]` (wire included) as a sparse record (non-null cells only, keys ascending). Every other
-   * field and value is unchanged (`seed`, dirtyFlags, buildingsById, zonesById, eventLog included). Pure.
+   * Overhaul R0 WLD-160. `{ saveFormat: SAVE_FORMAT ('pocketRim_v2'), schemaVersion: CURRENT_SCHEMA_VERSION (1), world }`
+   * where `world` is the input minus `nav`, `powerGrid`, `combatNav`, `map.roomIdByTile`, `map.rooms` and
+   * `map.buildingIdByTile`, with `map.terrain` / `map.objects` as `encodeRle(...)` and each `map.structures[layer]`
+   * (wire included) as a sparse record (non-null cells only, keys ascending). Every other field and value is unchanged
+   * (`seed`, dirtyFlags, buildingsById, facingByTile, eventLog included). Pure.
    */
   serializeWorld(world: WorldState): SaveFile;
 
   /**
-   * PR-S S2 WLD-98 (ARCH-13 revised 2026-12-14): NO conversion any more. invalidSave when `raw` is not a plain object
-   * or `schemaVersion` is not an integer >= 1; Error('saveVersionMismatch') when it differs from CURRENT_SCHEMA_VERSION
-   * (older or newer alike, before any content check; the UI offers a new game). A current-version save then gets the
-   * post-chain checks below (WLD-84 seed / rng, climate, WLD-95 layout, WLD-96 combat, WLD-97 structureHp); the
-   * fortification checks (facingByTile / blueprint facing / edgeWait) need the config and live in deserializeSave.
-   * The N -> N+1 steps listed next are HISTORY (their functions are deleted; git keeps them).
-   * WLD-82 (history). Validates the envelope and migrates older versions to the current one, one N -> N+1 step at a
-   * time (each step's result has schemaVersion N+1):
-   * - v1 -> v2 deletes `world.nav`, `world.map.roomIdByTile` and `world.map.rooms`, and when
-   *   `world.map.ruinClusterByTile` is not a plain object (week-1 saves) backfills it: the `ruin` tiles of
-   *   `map.objects` grouped into 8-connected components, ids 0, 1, 2, ... in ascending order of each
-   *   component's smallest tile index (an existing plain-object `ruinClusterByTile` is kept as is).
-   * - v2 -> v3 encodes `map.terrain` / `map.objects` with encodeRle and each of the three week-1 structure layers
-   *   (`building`, `floor`, `roof` — v2 has no `wire`) as a sparse record, and backfills `world.seed` through fillSaveDefaults when it is missing: the original world seed is
-   *   recovered exactly from the never-consumed `combat` stream (WLD-03 k = 1, unused in v1 / v2):
-   *   seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0.
-   * - v3 -> v4 (WLD-85) requires `world.map`, `map.structures`, `map.blueprints`, `world.items` and `world.carryById`
-   *   to be plain objects (else invalidSave) and then: `map.dirtyFlags` = `{ nav: g, room: g, power: g }` with
-   *   g = (`map.gridDirty === true`) when absent, `map.gridDirty` deleted; `map.structures.wire` = {} when absent;
-   *   map defaults buildingsById {}, nextBuildingSeq 1, zonesById {}, nextZoneSeq 1; every blueprint gets rotation 0
-   *   when absent; every ground item and every non-null carried stack without `itemKind` gets `itemKind` = its old
-   *   `resource` (which is deleted) and freshness null when absent; world defaults storageFreshness {},
-   *   nextEventSeq 1, eventLog []. Every fill goes through fillSaveDefaults (existing values kept).
-   * - v4 -> v5 (WLD-85, W2-1): `world.climate` defaults to `{ weather: { rain: null, anomaly: null }, roomTemps: {} }`
-   *   through fillSaveDefaults; `world.eventLog` (absent -> []) must be an array (else invalidSave) and loses every
-   *   entry whose `kind` is in EVENT_LOG_EXCLUDED_KINDS (order kept). Power state needs no step (missing building
-   *   slots read as PowerSlots defaults).
-   * - v5 -> v6 (WLD-86, W2-2): `world.colonistIds`, `world.healthById` and `world.jobById` must be an array / plain
-   *   objects (else invalidSave); world defaults needsById {}, foodPolicyById {}, rationOverride { mode: 'none' },
-   *   cropsByTile {}, berryRegrowByTile {}, billsByBuildingId {}, nextBillSeq 1,
-   *   stockpileHaul { lastTick: null, lastTickByKind: {} }; then every id of colonistIds without a needsById entry gets
-   *   createNeedsState(); every healthById value gets malnutrition 0 / exhaustion 0 when absent; every non-null job of
-   *   kind 'deliver' / 'refuel' gets source { kind: 'storage' } and every 'haul' job destination { kind: 'storage' } +
-   *   slotKey null when absent. Storage is NOT topped up (no starting food for old saves). The `food` PRNG stream is
-   *   filled by the WLD-84 post-chain rule. Every fill goes through fillSaveDefaults (existing values kept).
-   * - v6 -> v7 (WLD-87, W2-3): `world.colonistIds` must be an array and `world.skillsById` / `world.jobById` plain
-   *   objects (else invalidSave); world defaults schedulePresetById {}, skillTalentsById {}, skillXpById {},
-   *   profileById {}, workedSkillsById {}; then every string id of colonistIds without an entry gets skillTalentsById =
-   *   every SKILL_IDS skill 'none', skillXpById = every skill 0, profileById = null, workedSkillsById = []
-   *   (schedulePresetById stays sparse); every non-null job of kind 'sleep' gets emergency false and every 'eat' job
-   *   resumeSleepEmergency false when absent. Skill levels are NOT changed. No new PRNG stream. Every fill goes through
-   *   fillSaveDefaults (existing values kept).
-   * - v7 -> v8 (WLD-88, setting sync 2026-12-05): `world.map` must be a plain object, its legacy v7 index list of the
-   *   1x1 fixed power sites an array and `map.objects` a plain object whose `values` is an array (else invalidSave);
-   *   the legacy list moves unchanged (values and order) to `map.orbitalBeamNodeAnchors` and the legacy key is
-   *   deleted; every `map.objects.values` entry equal to the legacy object id becomes 'orbitalBeamNode' (`runs`
-   *   unchanged). The footprint is NOT widened: only the stored tiles change, so neighbouring buildings / structures /
-   *   objects are kept and MAP-16 reports such a node as 1x1. The legacy key / id strings are save.ts constants.
-   * - v8 -> v9 (WLD-89, W2-4): research / moodById defaults, a fresh mood per colonist, eat job table / plannedUnits.
-   * - v9 -> v10 (WLD-95, PR-W3-0): `world.map` must be a plain object (else invalidSave); then ONLY
-   *   fillSaveDefaults(map, { layout: 'legacy', canyon: null }) — terrain / objects / structures / buildings / zones /
-   *   ruins / hatch / orbital beam node anchors / size and every PRNG stream stay exactly as saved (no canyon, bedrock
-   *   or slope is generated retroactively). No new PRNG stream.
-   * After the chain (WLD-84): `world.seed` must be an integer in [0, 2^32), `world.rng` must be a plain object, and
-   * every RNG_STREAM_IDS stream missing from `world.rng` is filled through fillSaveDefaults with
-   * `createRngStreams(world.seed)[id]` (a fresh, never-consumed stream).
-   * Throws Error('unsupportedSchemaVersion') for a future version and Error('invalidSave') for a bad envelope, a
-   * `world` / `world.map` that is not a plain object, a v1 backfill or v2 -> v3 encoding whose `map.width` /
-   * `map.height` are not integers >= 1 or whose layer arrays (terrain, objects, structures.building / floor / roof)
-   * are not arrays of length width * height, a seed backfill without an integer `rng.combat.s` in [0, 2^32), an
-   * invalid seed or a `world.rng` that is not a plain object after the chain, or (after the chain) a `world.climate`,
-   * `climate.weather` or `climate.roomTemps` that is not a plain object.
-   * WLD-95 (after the chain): invalidSave when `map.layout` is neither 'mountainEast' nor 'legacy'; when 'legacy' and
-   * `map.canyon !== null`; when 'mountainEast' and `map.canyon` is not a plain object; or when a canyon object has
-   * `entry !== 'east'`, x0 / x1 / y0 / y1 not integers with 0 <= x0 <= x1 < map.width and 0 <= y0 <= y1 < map.height,
-   * `mouthTile` not an integer in [0, width * height) or `entranceTiles` not an array of such integers.
-   * PR-R WLD-97: v11 -> v12 (migrateV11ToV12, input unchanged): `map.structureHp` defaults to {} (every feature at
-   * full HP), `combat.gate` is deleted (whatever its value), `map.dirtyFlags.room = true` (the first simulated tick
-   * collapses out-of-range roofs, WLD-152). After the chain: invalidSave when `map.structureHp` is not a plain object,
-   * a key is not the decimal string of a tile in [0, width * height), the key's tile holds no HP feature key (a
-   * building-layer structure on that tile, or a completed building whose anchorTile it is), or a value is not a
-   * finite number > 0. (The gate.tile check of WLD-96 is gone.)
+   * Overhaul R0 WLD-161 envelope classification (no conversion, no default filling):
+   * - `raw` not a plain object → Error('invalidSave');
+   * - `raw.saveFormat !== SAVE_FORMAT` and `raw.schemaVersion` an integer >= 1 (an old v1~v13 save) →
+   *   `{ kind: 'legacySaveReset' }` (returned, never thrown, before any content check);
+   * - `raw.saveFormat === SAVE_FORMAT` and `raw.schemaVersion === CURRENT_SCHEMA_VERSION` → the content checks below,
+   *   then `{ kind: 'current', save: { saveFormat, schemaVersion, world } }`;
+   * - anything else (format sentinel with another version, no integer version) → Error('invalidSave').
+   * Content checks (invalidSave): `world` and `world.map` plain objects; `world.seed` an integer in [0, 2^32);
+   * `world.rng` a plain object holding every RNG_STREAM_IDS stream as `{ s: uint32 }` (a missing stream is invalid —
+   * no derivation); `world.climate`, `climate.weather`, `climate.roomTemps` plain objects; `world.research` with array
+   * `completed` and object `progressById`; `world.moodById` a plain object; the combat-world fields (validateCombatWorldSave
+   * — former WLD-96); `map.structureHp` (former WLD-97: canonical in-grid tile keys naming an HP feature, finite values
+   * > 0). The fortification / known-kind / autoClear checks need the config and live in deserializeSave.
    */
-  migrateSave(raw: unknown): SaveFile;
+  readSaveEnvelope(raw: unknown): SaveEnvelope;
 
   /**
-   * WLD-82/83/85: `migrateSave(raw).world` decoded back to a WorldState: `terrain` / `objects` via decodeRle,
-   * structure layers expanded to `width * height` arrays (null where absent; Error('invalidSave') when
-   * `structures` or one of its four layers is not a plain object, or for a key that is not the decimal string of
-   * a tile index in [0, width * height)), `buildingsById` / `zonesById` must be plain objects (else invalidSave),
-   * then the derived caches rebuilt from that map: `buildingIdByTile = computeBuildingIdByTile(map, config.build)`
-   * (its invalidSave propagates), `{ ...map, ...computeRooms(map, config.map, config.build) }` (dirtyFlags kept as
-   * saved), `nav = buildNav(map, config)` and `powerGrid = computePowerGrid(map, config.build, config.power)`. Throws
-   * the same errors as `migrateSave` and `decodeRle`. PR-R WLD-97: a structureHp entry whose value is >= the feature's
-   * maxHp (config.build) is dropped (invariant 0 < hp < maxHp; a lowered maxHp normalizes old saves).
-   * PR-S S2 WLD-98 fortification checks (invalidSave): `map.facingByTile` a plain object; every key the canonical decimal
-   * string of an in-grid tile whose building-layer structure has `fortification`; every value an integer 0..15, a gate
-   * tile's value exactly one bit; every fortification tile has an entry (MAP-76). A blueprint `facing` (when present)
-   * an integer 0..15. A movement `edgeWait` (when present) has in-grid integer `from` / `to`, `kind` 'climb' |
-   * 'descend' and an integer `readyAtTick`.
+   * Overhaul R0 WLD-161: `readSaveEnvelope(raw)` as a throwing check — the current save, Error('legacySaveReset') for
+   * an old save, Error('invalidSave') otherwise (replaces the S2 `migrateSave`).
+   */
+  checkSave(raw: unknown): SaveFile;
+
+  /**
+   * WLD-82/83 + overhaul R0 WLD-161: `checkSave(raw).world` decoded back to a WorldState: `terrain` / `objects` via
+   * decodeRle, structure layers expanded to `width * height` arrays (null where absent; Error('invalidSave') when
+   * `structures` or one of its four layers is not a plain object, or for a key that is not the decimal string of a tile
+   * index in [0, width * height)), `buildingsById` must be a plain object (else invalidSave), then the derived caches
+   * rebuilt from that map: `buildingIdByTile = computeBuildingIdByTile(map, config.build)` (its invalidSave propagates),
+   * `{ ...map, ...computeRooms(map, config.map, config.build) }` (dirtyFlags kept as saved), `nav = buildNav(map,
+   * config)` and `powerGrid = computePowerGrid(map, config.build, config.power)`; `combatNav` is never loaded. Throws
+   * the same errors as `checkSave` and `decodeRle`. Former WLD-97: a structureHp entry whose value is >= the feature's
+   * maxHp (config.build) is dropped. Former WLD-98 checks (invalidSave): every saved structure / blueprint kind is known
+   * to the config; `map.facingByTile` a plain object whose keys are the canonical decimal strings of in-grid tiles
+   * holding a building-layer fortification, values integers 0..15, a gate tile's value exactly one bit, every
+   * fortification tile has an entry (MAP-76); a blueprint `facing` (when present) an integer 0..15; a movement
+   * `edgeWait` (when present) has in-grid integer `from` / `to`, `kind` 'climb' | 'descend' and an integer
+   * `readyAtTick`; a designation `autoClear` key (when present) is exactly `true` (MAP-82).
    */
   deserializeSave(raw: unknown, config: SimConfig): WorldState;
 }

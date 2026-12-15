@@ -163,12 +163,6 @@ export const PALETTE = {
   resSteelDark: '#4E565C',
 
   // ---------------------------------------------------------------------------------------------------------------
-  // v4.0 — zone lens outer-edge dashes (B-07)
-  // ---------------------------------------------------------------------------------------------------------------
-  zoneStockpileBorder: '#DDD0A4',
-  zoneGrowingBorder: '#9ED474',
-
-  // ---------------------------------------------------------------------------------------------------------------
   // UI overlays and colonist / unit tokens (non-art; see the file comment)
   // ---------------------------------------------------------------------------------------------------------------
   indoorTint: 'rgba(214, 168, 96, 0.16)',
@@ -230,12 +224,6 @@ export const PALETTE = {
   lensCold: 'rgba(90, 170, 250, 0.30)',
   lensComfort: 'rgba(110, 200, 130, 0.30)',
   lensHot: 'rgba(240, 90, 70, 0.32)',
-  zoneStockpileLow: 'rgba(160, 160, 160, 0.30)',
-  zoneStockpileNormal: 'rgba(90, 170, 250, 0.30)',
-  zoneStockpileHigh: 'rgba(240, 150, 40, 0.35)',
-  zoneGrowingRice: 'rgba(232, 220, 168, 0.35)',
-  zoneGrowingSweetPotato: 'rgba(181, 101, 47, 0.35)',
-  zoneGrowingFallow: 'rgba(120, 120, 120, 0.30)',
   lensLabelText: '#ffffff',
   lensLabelOutline: 'rgba(20, 20, 20, 0.85)',
 
@@ -320,14 +308,6 @@ export const PALETTE = {
   /** Simple LOD raider body / commander body. */
   enemySimple: '#C2493A',
   enemyCommanderSimple: '#8E2C2C',
-  /** MAP-56 sandbag (C-01 v1.1 passable cover): burlap bags, 4-way connected. */
-  sandbagTop: '#C6AD82',
-  sandbagSide: '#9B825B',
-  sandbagSeam: '#755F3F',
-  sandbagCrevice: '#755F3F',
-  sandbagHi: '#DFCAA4',
-  sandbagSand: '#E4D4AF',
-  sandbagTear: '#524028',
   /** MAP-56 barricade (C-01 v1.1 reinforced barricade): steel-faced 4-way connected block + amber tactical stripe. */
   barricadeTop: '#8C948F',
   barricadePlate: '#737B76',
@@ -354,7 +334,6 @@ export const PALETTE = {
   /** Gate passage floor (ground level) and the gate leaf (dark door, tier-coloured brace). */
   gateFloor: '#3D3934',
   gateLeaf: '#2A2622',
-  sandbagSimple: '#B89F74',
   barricadeSimple: '#878E89',
   rampartWoodSimple: '#7E6040',
   rampartStoneSimple: '#87857F',
@@ -585,9 +564,7 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   cooler: '#4CB6EB',
   heater: '#E06035',
   vent: '#C4C9C2',
-  lamp: '#F2CA52',
   bed: '#8F7B5E',
-  table: '#A8794B',
   electricStove: '#747C82',
   researchBench: '#9E8560',
   combatLocker: PALETTE.lockerTop,

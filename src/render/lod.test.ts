@@ -3,8 +3,8 @@ import { MAP_CONFIG } from '../data/mapConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import { BUILD_CONFIG } from '../data/buildConfig';
 import { ITEM_KIND_IDS } from '../sim/items/types';
-import { BUILDING_KIND_IDS, GROWING_CROP_IDS, ROTATIONS, STOCKPILE_PRIORITIES, STRUCTURE_KINDS } from '../sim/map/types';
-import type { GrowingCropId, StockpilePriority, StructureKind, ZoneKind } from '../sim/map/types';
+import { BUILDING_KIND_IDS, GROWING_CROP_IDS, ROTATIONS, STRUCTURE_KINDS } from '../sim/map/types';
+import type { StructureKind } from '../sim/map/types';
 import { VISUALS, VISUALS_BY_LOD, lodForZoom } from './visuals';
 import { presetZoom } from './camera';
 import {
@@ -18,9 +18,8 @@ import {
   OFFSET_X,
   OFFSET_Y,
 } from './testHelpers';
-import type { FacilityLook, MapSize, Projection, Viewport, ColonistLook, DrawEnv, ZoneEdgeMask } from './types';
+import type { FacilityLook, MapSize, Projection, Viewport, ColonistLook, DrawEnv } from './types';
 import { BODY_TYPE_IDS, BODY_TYPES, GROUND_RESOURCE_GROUP_BY_ITEM, HAT_HEADGEAR_IDS, HEADGEAR_IDS, LOD_LEVELS, TILE_OBJECT_IDS } from './types';
-import { zoneFill } from './visuals/lens';
 import {
   CROP_SIMPLE_COLOURS,
   FACILITY_SIMPLE_COLOURS,
@@ -135,7 +134,6 @@ describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and 
   const PX = 8;
   const X0 = 10;
   const Y0 = 20;
-  const ALL_EDGES: ZoneEdgeMask = { top: true, right: true, bottom: true, left: true };
 
   it('B-01~B-03 facilities: one flat block of the kind colour over the rotated footprint, whatever the state', () => {
     const looks: readonly Partial<FacilityLook>[] = [{}, { enabled: false }, { overdrive: true }, { broken: true }, { working: true }];
@@ -277,24 +275,6 @@ describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and 
     }
   });
 
-  it('B-07 zones: the low-saturation face fill only — never a border, at any zoom and with every edge outer', () => {
-    const cases: ReadonlyArray<readonly [ZoneKind, StockpilePriority | null, GrowingCropId | null]> = [
-      ...STOCKPILE_PRIORITIES.map((p) => ['stockpile', p, null] as const),
-      ['growing', null, 'rice'],
-      ['growing', null, 'sweetPotato'],
-      ['growing', null, null],
-    ];
-    for (const [zone, priority, crop] of cases) {
-      for (const px of [PX, 40]) {
-        const calls = record(px, (env) => simple.lens.zoneTile(env, X0, Y0, zone, priority, crop, ALL_EDGES));
-        const box = screenBox(px, X0, Y0, 1, 1);
-        expect(paintedShapes(calls), `${zone}/${priority}/${crop} px${px}`).toEqual([
-          { op: 'fill', colour: zoneFill(zone, priority, crop), alpha: 1, dash: [], prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: px, h: px }] },
-        ]);
-      }
-    }
-  });
-
   it('B-05 colonist (active): a shirt-coloured body circle at p of radius max(simpleR * s, unitMinRadiusPx) + a two-tone head inside it', () => {
     for (const bodyType of BODY_TYPE_IDS) {
       for (const headgear of HEADGEAR_IDS) {
@@ -383,6 +363,5 @@ describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and 
     expect(simple.orbitalBeamNode).not.toBe(VISUALS.orbitalBeamNode);
     expect(simple.objects.shelterHatch).not.toBe(VISUALS.objects.shelterHatch);
     expect(simple.groundItem).not.toBe(VISUALS.groundItem);
-    expect(simple.lens.zoneTile).not.toBe(VISUALS.lens.zoneTile);
   });
 });

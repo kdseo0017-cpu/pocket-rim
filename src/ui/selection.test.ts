@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { HOST_CONFIG } from '../data/hostConfig';
 import { FORT_TOOL_IDS, VIEW_CONFIG } from '../data/viewConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../data/worldConfig';
-import { blueprintKey, computeOutwardMasks, createZone, designate, placeBlueprints, toIndex } from '../sim/map';
-import type { TilePos, ZoneSettings } from '../sim/map/types';
+import { blueprintKey, computeOutwardMasks, designate, placeBlueprints, toIndex } from '../sim/map';
+import type { TilePos } from '../sim/map/types';
 import type { ResearchNodeId } from '../sim/research/types';
 import { createWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
@@ -46,11 +46,8 @@ describe('tool registry', () => {
     // W2-2 P1a-03: [채집] joins the designate tray.
     expect(toolsForMode('designate')).toEqual(['mine', 'chop', 'deconstruct', 'demolish', 'forage', 'cancel']);
     expect(toolsForMode('select')).toEqual([]);
-    // W2-2 P1a-03: the [구역] tools live only in the build tray's [구역 ▸] category (no direct tray slot).
-    for (const id of ['stockpile', 'growing', 'zoneErase'] as const) expect(TOOL_SPECS[id].modes).toEqual([]);
-    expect(TOOL_SPECS.stockpile.action).toEqual({ kind: 'zone', zone: 'stockpile' });
-    expect(TOOL_SPECS.growing.action).toEqual({ kind: 'zone', zone: 'growing' });
-    expect(TOOL_SPECS.zoneErase.action).toEqual({ kind: 'zoneErase' });
+    // Overhaul R0 (Q9): zones are gone — no [구역] tools at all.
+    for (const gone of ['stockpile', 'growing', 'zoneErase']) expect(TOOL_IDS as readonly string[]).not.toContain(gone);
     expect(TOOL_SPECS.forage.action).toEqual({ kind: 'designate', designation: 'forage' });
   });
 });
@@ -137,8 +134,8 @@ describe('two-step preview (green / red) mirrors the simulation rules', () => {
     const bush = tileOfObject('berryBush');
     const rock = tileOfObject('rockHill');
     expect(previewTiles(W0, 'wall', [tree, bush, rock], cfg).map((p) => p.valid)).toEqual([true, true, false]);
-    expect(facilityPreview(W0, 'lamp', tree, 0, cfg).valid).toBe(true);
-    expect(facilityPreview(W0, 'lamp', rock, 0, cfg).reason).toBe('naturalObject');
+    expect(facilityPreview(W0, 'alarmRadar', tree, 0, cfg).valid).toBe(true);
+    expect(facilityPreview(W0, 'alarmRadar', rock, 0, cfg).reason).toBe('naturalObject');
   });
 
   it('designation tools: valid exactly where designate would add', () => {
@@ -158,25 +155,6 @@ describe('two-step preview (green / red) mirrors the simulation rules', () => {
       true,
       false,
     ]);
-  });
-
-  it('W2-2 zone tools: stockpile / growing preview = MAP-61 createZone dry run with the tool settings; erase = tile in a zone', () => {
-    const tiles = [at(1, 1), at(2, 1), tileOfObject('rockHill'), { x: -1, y: 0 }];
-    const settingsOf: Record<'stockpile' | 'growing', ZoneSettings> = {
-      stockpile: { kind: 'stockpile', priority: 'normal', allowedCategories: [...VIEW_CONFIG.stockpilePresets.all.categories], deniedItems: [] },
-      growing: { kind: 'growing', crop: 'rice' },
-    };
-    for (const tool of ['stockpile', 'growing'] as const) {
-      const added = new Set(createZone(W0.map, settingsOf[tool], tiles, cfg.map, cfg.build).added);
-      if (tool === 'stockpile') expect(added.size).toBeGreaterThan(0);
-      const preview = previewTiles(W0, tool, tiles, cfg);
-      expect(preview.map((p) => [p.x, p.y])).toEqual(tiles.map((t) => [t.x, t.y]));
-      expect(preview.map((p) => p.valid)).toEqual(tiles.map((t) => added.has(toIndex(WIDTH, t.x, t.y))));
-    }
-    const zoned: WorldState = { ...W0, map: createZone(W0.map, settingsOf.stockpile, [at(1, 1)], cfg.map, cfg.build).map };
-    expect(previewTiles(zoned, 'zoneErase', [at(1, 1), at(2, 1), { x: -1, y: 0 }], cfg).map((p) => p.valid)).toEqual([true, false, false]);
-    // The zone commands themselves come from needsFood.zoneToolCommands (they need the world); toolCommands stays [].
-    expect(toolCommands('stockpile', [at(1, 1)])).toEqual([]);
   });
 
   it('toolCommands builds the SimCommands for the confirmed tiles', () => {

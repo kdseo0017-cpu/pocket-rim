@@ -1,4 +1,4 @@
-import type { DesignationKind, StructureKind, TilePos, ZoneKind } from '../../sim/map/types';
+import type { DesignationKind, StructureKind, TilePos } from '../../sim/map/types';
 
 // ---------------------------------------------------------------------------
 // Modes and tools (two-step build / designate)
@@ -13,8 +13,8 @@ export const MODE_IDS: readonly ModeId[] = ['select', 'build', 'designate'];
 
 /**
  * `wire` (W2-1, MAP-55): outdoor power wire, build tray [구조].
- * W2-2 (P1a-03): `forage` [채집] in the designate tray; `stockpile` / `growing` / `zoneErase` = the build tray's [구역]
- * category (ZoneToolId, viewConfig) — painting them opens the zone lens (viewConfig.zoneTools.lens).
+ * W2-2 (P1a-03): `forage` [채집] in the designate tray. Overhaul R0 (MAP-91 / WLD-167): the [구역] category
+ * (stockpile / growing / zoneErase) is deleted with zones.
  */
 export type ToolId =
   /** PR-S S2 [방어 ▸] category (FORT_TOOL_IDS, viewConfig): 2-thick wood rampart line, 2×2 wood gate, upgrade. */
@@ -31,9 +31,6 @@ export type ToolId =
   | 'deconstruct'
   | 'demolish'
   | 'forage'
-  | 'stockpile'
-  | 'growing'
-  | 'zoneErase'
   | 'cancel';
 export const TOOL_IDS: readonly ToolId[] = [
   'rampart',
@@ -49,19 +46,12 @@ export const TOOL_IDS: readonly ToolId[] = [
   'deconstruct',
   'demolish',
   'forage',
-  'stockpile',
-  'growing',
-  'zoneErase',
   'cancel',
 ];
 
 export type ToolAction =
   | { readonly kind: 'blueprint'; readonly structure: StructureKind }
   | { readonly kind: 'designate'; readonly designation: DesignationKind }
-  /** W2-2: creates a zone of this kind on the painted tiles (zoneToolCommands). */
-  | { readonly kind: 'zone'; readonly zone: ZoneKind }
-  /** W2-2: removes the painted tiles from every zone (zoneToolCommands). */
-  | { readonly kind: 'zoneErase' }
   /** Removes blueprints (every layer) and designations on the tiles. */
   | { readonly kind: 'cancel' }
   /** PR-S S2 WLD-157: adds the next material tier to completed ramparts / gates (upgradeStructures, MAP-78). */

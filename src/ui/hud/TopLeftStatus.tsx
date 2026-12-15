@@ -79,8 +79,8 @@ export function TopLeftStatus(props: {
   const { consumeLongPress: consumeFoodLongPress, ...foodPress } = useLongPress(
     props.view.longPressMs,
     () => {
+      // Overhaul R0: no zone lens to preview — the long press shows the tooltip only.
       setShowFoodTip(true);
-      props.onPreview('zone');
     },
     () => {
       setShowFoodTip(false);

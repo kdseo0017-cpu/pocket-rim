@@ -8,7 +8,7 @@ import type { CombatOutfit } from './entities';
 // PR-W3-3A WLD-140 "습격 직전 완성 기지" playtest preset (docs/spec/world.md WLD-140)
 // ---------------------------------------------------------------------------
 
-/** A tile offset (dx, dy) from an anchor tile (the shelter hatch or the canyon mouth). */
+/** A tile offset (dx, dy) from an anchor tile (the shelter hatch; overhaul R0 WLD-168: no canyon mouth). */
 export interface PresetOffset {
   readonly dx: number;
   readonly dy: number;
@@ -33,7 +33,7 @@ export interface PresetBuildingSpec extends PresetOffset {
  * simulation balance value — the preset only ASSEMBLES a legal WorldState (PR-S S2: Save v13) and never changes a rule.
  */
 export interface RaidPresetConfig {
-  /** [F 1] world seed (the seed-1 canyon map, MAP-18 / MAP-19). */
+  /** [F 1] world seed (the seed-1 120x90 open map, MAP-90). */
   readonly seed: number;
   /** [F 4] colonists drawn by the WLD-20 / AI-31 pipeline (createWorld with this colonistCount). */
   readonly colonistCount: number;
@@ -89,5 +89,5 @@ export interface RaidPresetConfig {
   };
 }
 
-/** WLD-140 why the preset cannot be assembled (a map without canyon meta, or a blocked tile). */
+/** WLD-140 why the preset cannot be assembled (a blocked tile or a rejected building). */
 export type RaidPresetError = 'blockedTile' | 'buildingRejected';

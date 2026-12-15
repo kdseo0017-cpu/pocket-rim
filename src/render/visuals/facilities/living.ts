@@ -173,47 +173,6 @@ function drawVent({ f }: FacilityBodyArgs): void {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// B-02d lamp — fixed. Steel base, bright bulb dome and eight radial light rays (running only).
-// ---------------------------------------------------------------------------------------------------------------
-
-function drawLamp({ f, state }: FacilityBodyArgs): void {
-  const ctx = f.ctx;
-  const lit = state !== 'off';
-
-  // Steel round base: darker rim, then a lit top disc offset slightly up-left.
-  fillCircle(f, 0.5, 0.5, 0.3, PALETTE.facSteelSide);
-  fillCircle(f, 0.46, 0.46, 0.24, PALETTE.facSteelTop);
-
-  // Bulb dome; switched off it is an unlit appliance cap.
-  if (lit) {
-    fillCircle(f, 0.44, 0.42, 0.14, PALETTE.facPaperCream);
-    fillCircle(f, 0.44, 0.42, 0.08, PALETTE.facBoltYellow);
-  } else {
-    fillCircle(f, 0.44, 0.42, 0.14, PALETTE.facApplianceSide);
-  }
-
-  // Eight short radial rays between the base and the tile edge (kept inside the tile).
-  if (lit) {
-    ctx.save();
-    ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = PALETTE.facBoltYellow;
-    ctx.lineWidth = f.len(0.035);
-    for (let i = 0; i < 8; i++) {
-      const angle = (i * TAU) / 8 + Math.PI / 8;
-      const dirU = Math.cos(angle);
-      const dirV = Math.sin(angle);
-      const inner = f.pt(0.5 + dirU * 0.3, 0.5 + dirV * 0.3);
-      const outer = f.pt(0.5 + dirU * 0.44, 0.5 + dirV * 0.44);
-      ctx.beginPath();
-      ctx.moveTo(inner.sx, inner.sy);
-      ctx.lineTo(outer.sx, outer.sy);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // B-02e bed — rotates (1x2). Wooden frame, mattress, head pillow on the FRONT and a folded olive blanket at the FOOT.
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -232,47 +191,11 @@ function drawBed({ f }: FacilityBodyArgs): void {
   strokeLocal(f, [[0.12, 0.9], [0.88, 0.9]], PALETTE.treeHi, 0.03);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// B-02f table — fixed (2x2). A warm wooden top in the centre and four chairs, one on each side.
-// ---------------------------------------------------------------------------------------------------------------
-
-interface ChairSpec {
-  readonly seat: readonly [number, number, number, number];
-  readonly back: readonly [number, number, number, number];
-}
-
-const TABLE_CHAIRS: readonly ChairSpec[] = [
-  { seat: [0.86, 0.1, 0.28, 0.16], back: [0.84, 0.03, 0.32, 0.08] }, // north
-  { seat: [0.86, 1.74, 0.28, 0.16], back: [0.84, 1.89, 0.32, 0.08] }, // south
-  { seat: [0.1, 0.86, 0.16, 0.28], back: [0.03, 0.84, 0.08, 0.32] }, // west
-  { seat: [1.74, 0.86, 0.16, 0.28], back: [1.89, 0.84, 0.08, 0.32] }, // east
-];
-
-function drawTable({ f }: FacilityBodyArgs): void {
-  drawSlab(f, PALETTE.facWoodSide, PALETTE.facWoodSide);
-
-  // Four chairs: a top-lit back rest at the outer edge, a darker seat toward the table.
-  for (const chair of TABLE_CHAIRS) {
-    fillLocalRect(f, chair.back[0], chair.back[1], chair.back[2], chair.back[3], PALETTE.facWoodTop);
-    fillLocalRect(f, chair.seat[0], chair.seat[1], chair.seat[2], chair.seat[3], PALETTE.facWoodSide);
-  }
-
-  // Warm wooden table top in the centre (2-tone: side body + lit top face).
-  fillLocalRect(f, 0.35, 0.35, 1.3, 1.3, PALETTE.facWoodSide);
-  fillLocalRect(f, 0.37, 0.35, 1.26, 1.2, PALETTE.facWoodTop);
-
-  // Two plank seams across the top face.
-  strokeLocal(f, [[0.4, 0.74], [1.6, 0.74]], PALETTE.facWoodSide, 0.03);
-  strokeLocal(f, [[0.4, 1.12], [1.6, 1.12]], PALETTE.facWoodSide, 0.03);
-}
-
 export const LIVING_FACILITY_ART: Readonly<
-  Record<'cooler' | 'heater' | 'vent' | 'lamp' | 'bed' | 'table', FacilityArt>
+  Record<'cooler' | 'heater' | 'vent' | 'bed', FacilityArt>
 > = {
   cooler: { rotates: true, draw: drawCooler },
   heater: { rotates: false, draw: drawHeater },
   vent: { rotates: true, draw: drawVent },
-  lamp: { rotates: false, draw: drawLamp },
   bed: { rotates: true, draw: drawBed },
-  table: { rotates: false, draw: drawTable },
 };

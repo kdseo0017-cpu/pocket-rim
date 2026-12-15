@@ -306,16 +306,8 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M3 16H21', 'M6 16V20 M18 16V20', 'M10 4H14 M12 4V9L8 16H16L12 9', 'M9 13H15'],
     filled: false,
   },
-  lamp: {
-    paths: ['M12 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z', 'M9 11H15 M9 14H15 M10 17H14', 'M12 1V2 M20 6H21 M3 6H4'],
-    filled: false,
-  },
   bed: {
     paths: ['M3 20V8', 'M3 12H21V20', 'M6 12V9H11V12', 'M3 20H21'],
-    filled: false,
-  },
-  table: {
-    paths: ['M4 8H20V11H4Z', 'M6 11V20 M18 11V20', 'M4 8L7 4H21L20 8'],
     filled: false,
   },
   // PR-W3-1 compile-stub icon (two-door locker); final icon with the D-02 art pass (PR-W3-3).
@@ -436,22 +428,6 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
   },
   stockpile: {
     paths: ['M4 4H20V20H4Z', 'M4 12H20', 'M12 4V20'],
-    filled: false,
-  },
-  growing: {
-    paths: ['M12 21V12', 'M12 12C12 8 15 5 19 5C19 9 16 12 12 12Z', 'M12 14C12 11 10 9 6 9C6 12 8 14 12 14Z'],
-    filled: false,
-  },
-  zoneErase: {
-    paths: ['M4 4H20V20H4Z', 'M9 9L15 15', 'M15 9L9 15'],
-    filled: false,
-  },
-  zones: {
-    paths: ['M3 3H11V11H3Z', 'M13 3H21V11H13Z', 'M13 13H21V21H13Z'],
-    filled: false,
-  },
-  lensZone: {
-    paths: ['M3 3H21V21H3Z', 'M3 12H21', 'M12 3V21'],
     filled: false,
   },
   food: {

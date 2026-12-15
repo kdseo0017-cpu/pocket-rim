@@ -12,7 +12,7 @@ import { LIVING_FACILITY_ART } from './facilities/living';
 import { POWER_FACILITY_ART } from './facilities/power';
 import { PRODUCTION_FACILITY_ART } from './facilities/production';
 import { COMBAT_FACILITY_ART } from './facilities/combat';
-import { drawBarricade, drawSandbag } from './defense';
+import { drawBarricade } from './defense';
 import { fortificationBuildings } from './fortification';
 import { PALETTE } from './palette';
 
@@ -236,7 +236,6 @@ function drawBuildingShadow(env: DrawEnv, x: number, y: number): void {
 export const buildings = {
   wall: drawWall,
   door: drawDoor,
-  sandbag: drawSandbag,
   barricade: drawBarricade,
   ...fortificationBuildings,
 } as const satisfies Readonly<Record<string, TileDrawer>>;

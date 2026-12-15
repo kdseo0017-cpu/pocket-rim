@@ -76,26 +76,11 @@ export const ROOM_SHEET_TEXT_KEYS: readonly RoomSheetTextKey[] = [
 ];
 
 /**
- * W2-2 P1a-04 opened-sheet words (UX-10): stockpile / growing zone sheets, the stove sheet and the colonist needs
+ * W2-2 P1a-04 opened-sheet words (UX-10): the stove sheet (overhaul R0: no zone sheets) and the colonist needs
  * block. Sheet text only (ARCH-15: the field HUD stays icon + number + colour).
  */
 export type NeedsFoodSheetTextKey =
-  | 'stockpileZone'
-  | 'growingZone'
-  | 'priority'
-  | 'preset'
-  | 'customPreset'
-  | 'categories'
-  | 'items'
-  | 'tiles'
-  | 'usedTiles'
-  | 'deleteZone'
-  | 'crop'
-  | 'fallow'
-  | 'planted'
-  | 'mature'
-  | 'growth'
-  | 'frost'
+  /** Overhaul R0: the zone sheet strings (stockpile / growing) are deleted with zones. */
   | 'hygiene'
   | 'bills'
   | 'addBill'
@@ -114,22 +99,6 @@ export type NeedsFoodSheetTextKey =
   | 'foodPolicy'
   | 'overridden';
 export const NEEDS_FOOD_SHEET_TEXT_KEYS: readonly NeedsFoodSheetTextKey[] = [
-  'stockpileZone',
-  'growingZone',
-  'priority',
-  'preset',
-  'customPreset',
-  'categories',
-  'items',
-  'tiles',
-  'usedTiles',
-  'deleteZone',
-  'crop',
-  'fallow',
-  'planted',
-  'mature',
-  'growth',
-  'frost',
   'hygiene',
   'bills',
   'addBill',

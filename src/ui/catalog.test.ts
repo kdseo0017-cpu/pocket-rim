@@ -7,8 +7,6 @@ import { ILLNESS_KINDS, WEATHER_KINDS } from '../sim/temp/types';
 import { BILL_MODES, RECIPE_IDS } from '../sim/food/types';
 import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../sim/items/types';
 import { FOOD_POLICIES, MALNUTRITION_STAGES } from '../sim/needs/types';
-import { STOCKPILE_PRIORITIES } from '../sim/map/types';
-import { STOCKPILE_PRESET_IDS } from '../data/viewConfig';
 import { SAVE_ERROR_KEYS } from '../save/types';
 import { ICONS } from './icons';
 import { KO } from './i18n/ko';
@@ -70,8 +68,6 @@ const COMMAND_REJECT_REASONS = [
   'unreachable',
   'invalidSpeed',
   'invalidTicks',
-  'invalidZoneSettings',
-  'unknownZone',
   'unknownBuilding',
   'notApplicable',
   'notBroken',
@@ -128,7 +124,6 @@ const EVENT_KINDS = [
   'blueprintRejected',
   'buildingRejected',
   'blueprintCancelled',
-  'zoneTileRejected',
   'designationRejected',
   'harvestCompleted',
   'structureCompleted',
@@ -139,7 +134,6 @@ const EVENT_KINDS = [
   'colonistDied',
   'buildingCompleted',
   'roomFormed',
-  'zoneCreated',
   'buildingRepaired',
   'shelterBatteryLow',
   'shelterBatteryDepleted',
@@ -153,8 +147,6 @@ const EVENT_KINDS = [
   'weatherChanged',
   'temperatureIllness',
   'mealEaten',
-  'cropSown',
-  'cropHarvested',
   'cropDied',
   'mealCooked',
   'cookingFailed',
@@ -223,8 +215,7 @@ const ICON_IDS: readonly IconId[] = [
   'expand',
   'collapse',
   'rotate',
-  'lensZone',
-  'zones',
+  'stockpile',
   'food',
   'hunger',
   'rest',
@@ -432,11 +423,9 @@ describe('ARCH-17 icons.ts catalog: complete, pure SVG path data, no text', () =
 });
 
 describe('W2-2 catalog (P1a-04 / P1a-06, ARCH-17): complete, chip labels <= 4 characters', () => {
-  it('item / zone / stove / policy / needs texts cover every key', () => {
+  it('item / stove / policy / needs texts cover every key (overhaul R0: no zone texts)', () => {
     expectStrings(KO.items, ITEM_KIND_IDS);
     expectStrings(KO.itemCategories, ITEM_CATEGORIES);
-    expectStrings(KO.stockpilePriorities, STOCKPILE_PRIORITIES);
-    expectLabelTips(KO.stockpilePresets, STOCKPILE_PRESET_IDS);
     expectStrings(KO.recipes, RECIPE_IDS);
     expectStrings(KO.billModes, BILL_MODES);
     expectStrings(KO.stoveHygiene, ['normal', 'dirty']);
@@ -495,8 +484,8 @@ describe('W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17): complete, labels 
     ]);
   });
 
-  it('AI-42 presets read 표준 · 야간 · 휴양 · 비상; slots 수면 · 자유 · 작업 · 오락', () => {
-    expect(SCHEDULE_PRESET_IDS.map((p) => KO.schedulePresets[p].label)).toEqual(['표준', '야간', '휴양', '비상']);
+  it('AI-42 presets read 표준 · 야간 · 휴양 (overhaul R0 deleted 비상); slots 수면 · 자유 · 작업 · 오락', () => {
+    expect(SCHEDULE_PRESET_IDS.map((p) => KO.schedulePresets[p].label)).toEqual(['표준', '야간', '휴양']);
     expectStrings(KO.scheduleSlots, SCHEDULE_SLOTS);
     expect(SCHEDULE_SLOTS.map((s) => KO.scheduleSlots[s])).toEqual(['수면', '자유', '작업', '오락']);
   });

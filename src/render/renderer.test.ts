@@ -31,8 +31,6 @@ import type {
   RenderLayer,
   Viewport,
   VisualRegistry,
-  ZoneEdgeMask,
-  ZoneLensMark,
 } from './types';
 import type { FacilityLook } from './types';
 
@@ -139,7 +137,6 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       building: (_e, x, y, w, h, state) => calls.push({ layer: 'overlay', what: 'lensBuilding', x, y, extra: { w, h, state } }),
       roomTile: (_e, x, y, band) => calls.push({ layer: 'overlay', what: 'roomTile', x, y, extra: band }),
       roomLabel: (_e, x, y, tempC, band) => calls.push({ layer: 'overlay', what: 'roomLabel', x, y, extra: { tempC, band } }),
-      zoneTile: (_e, x, y, zone, priority, crop) => calls.push({ layer: 'overlay', what: 'zoneTile', x, y, extra: { zone, priority, crop } }),
     },
   };
 }
@@ -370,7 +367,8 @@ describe('ARCH-16/18 W2-0 drawables: wires, buildings, building blueprints', () 
 
   it('a completed building is drawn once through the registry with its anchor and rotated size; its blueprint on every footprint tile', () => {
     const bed = placeBuildingBlueprint(CURR.map, 'bed', at(-5, -4), 1, cfg.map, cfg.build); // rotated: 2 wide, 1 tall
-    const table = placeBuildingBlueprint(bed.map, 'table', at(5, -5), 0, cfg.map, cfg.build);
+    // Overhaul R0 deleted the table: the 2x2 wood generator is the blueprint-only building.
+    const table = placeBuildingBlueprint(bed.map, 'woodGenerator', at(5, -5), 0, cfg.map, cfg.build);
     if (bed.placed === null || table.placed === null) throw new Error('setup');
     const map = completeBlueprint(table.map, bed.placed, cfg.build);
     const world: WorldState = { ...CURR, map };
@@ -378,7 +376,7 @@ describe('ARCH-16/18 W2-0 drawables: wires, buildings, building blueprints', () 
     expect(calls.filter((c) => c.what === 'facility')).toEqual([
       { layer: 'depth', what: 'facility', x: at(-5, -4).x, y: at(-5, -4).y, extra: { w: 2, h: 1, kind: 'bed' } },
     ]);
-    const tableTiles = calls.filter((c) => c.what === 'blueprint' && (c.extra as { kind: string }).kind === 'table');
+    const tableTiles = calls.filter((c) => c.what === 'blueprint' && (c.extra as { kind: string }).kind === 'woodGenerator');
     expect(tableTiles.map((c) => [c.x, c.y])).toEqual([
       [at(5, -5).x, at(5, -5).y],
       [at(6, -5).x, at(6, -5).y],
@@ -515,25 +513,14 @@ describe('colonist look (work / haul state display)', () => {
     expect(research('work')).toBe('working');
   });
 
-  it('W2-2 jobs: travel stages move; sow / harvestCrop / cook work; unload hauls; eat / sleep in place are idle', () => {
-    expect(colonistActivity({ kind: 'unload', reservedKey: 'slot:1', itemKind: 'wood', amount: 5, tile: 1, stage: 'toStorage' })).toBe('hauling');
-    const eat = (stage: 'travel' | 'toTable' | 'eat') =>
-      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false, resumeSleepEmergency: false, table: null, plannedUnits: 1 });
+  it('W2-2 jobs: travel stages move; cook works; eat / sleep in place are idle (overhaul R0: no unload / sow / harvestCrop / table)', () => {
+    const eat = (stage: 'travel' | 'eat') =>
+      colonistActivity({ kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'preservedMeal', stage, progress: 0, unitsEaten: 0, resumeSleep: false });
     expect(eat('travel')).toBe('moving');
     expect(eat('eat')).toBe('idle');
-    // W2-4 WLD-113: carrying the meal to the table is a travel stage.
-    expect(eat('toTable')).toBe('moving');
-    const sleep = (stage: 'travel' | 'sleep') => colonistActivity({ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage, emergency: false });
+    const sleep = (stage: 'travel' | 'sleep') => colonistActivity({ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage });
     expect(sleep('travel')).toBe('moving');
     expect(sleep('sleep')).toBe('idle');
-    for (const kind of ['sow', 'harvestCrop'] as const) {
-      const job = (stage: 'travel' | 'work') =>
-        kind === 'sow'
-          ? colonistActivity({ kind, reservedKey: 'crop:1', target: 1, crop: 'rice', stage, workDone: 0 })
-          : colonistActivity({ kind, reservedKey: 'crop:1', target: 1, stage, workDone: 0 });
-      expect(job('travel')).toBe('moving');
-      expect(job('work')).toBe('working');
-    }
     const cook = (stage: 'fetch' | 'toStove' | 'work') =>
       colonistActivity({ kind: 'cook', reservedKey: 'stove:1', buildingId: 1, billId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage, workDone: 0 });
     expect(cook('fetch')).toBe('moving');
@@ -565,8 +552,6 @@ describe('colonist look (work / haul state display)', () => {
         kind: 'haul',
         reservedKey: null,
         itemId: 'i1',
-        destination: { kind: 'storage' },
-        slotKey: null,
         stage: 'toStorage',
       }),
     ).toBe('hauling');
@@ -643,24 +628,6 @@ describe('W2-1 lens overlays (UX-04)', () => {
     expect(draw(lensFrame({ kind: 'temp', rooms: [] })).filter((c) => c.what === 'roomTile' || c.what === 'roomLabel')).toEqual([]);
   });
 
-  it('W2-2 zone lens: one zoneTile per listed tile with kind / priority / crop; other lenses draw no zone tiles', () => {
-    const t1 = at(3, 3);
-    const t2 = at(4, 3);
-    const calls = draw(
-      lensFrame({
-        kind: 'zone',
-        tiles: [
-          { tile: idx(t1), zoneId: 1, kind: 'stockpile', priority: 'high', crop: null },
-          { tile: idx(t2), zoneId: 2, kind: 'growing', priority: null, crop: 'sweetPotato' },
-        ],
-      }),
-    );
-    expect(calls.filter((c) => c.what === 'zoneTile').map((c) => [c.layer, c.x, c.y, c.extra])).toEqual([
-      ['overlay', t1.x, t1.y, { zone: 'stockpile', priority: 'high', crop: null }],
-      ['overlay', t2.x, t2.y, { zone: 'growing', priority: null, crop: 'sweetPotato' }],
-    ]);
-    expect(draw(lensFrame({ kind: 'temp', rooms: [] })).some((c) => c.what === 'zoneTile')).toBe(false);
-  });
 
 });
 
@@ -708,7 +675,7 @@ describe('CoC build UI overlays (director 2026-12-13): placement, handles, line 
   });
 
   it('placement tiles outside the map are skipped; the ghost is still drawn', () => {
-    const placement = { kind: 'table', x: WIDTH - 1, y: 0, w: 2, h: 1, rotation: 0, valid: false } as const;
+    const placement = { kind: 'battery', x: WIDTH - 1, y: 0, w: 2, h: 1, rotation: 0, valid: false } as const;
     const calls = draw(withOverlay({ placement }));
     expect(calls.filter((c) => c.what === 'placementTile').map((c) => [c.x, c.y, c.extra])).toEqual([
       [WIDTH - 1, 0, { valid: false, edges: 1 | 4 | 8 }],
@@ -867,7 +834,7 @@ describe('PR-2.5B-1 renderer wiring: facility look snapshot (B-01~B-03)', () => 
   const BUILDINGS: readonly BuildingInstance[] = [
     { id: 901, kind: 'woodGenerator', anchorTile: idx(at(-9, 3)), rotation: 0, enabled: true, state: { fuel: genCap / 2, overdrive: true } },
     { id: 902, kind: 'battery', anchorTile: idx(at(9, 3)), rotation: 1, enabled: true, state: { stored: batCap / 4 } },
-    { id: 903, kind: 'lamp', anchorTile: idx(at(9, -3)), rotation: 0, enabled: true, state: { powered: false, shed: true } },
+    { id: 903, kind: 'alarmRadar', anchorTile: idx(at(9, -3)), rotation: 0, enabled: true, state: { powered: false, shed: true } },
     { id: 904, kind: 'electricStove', anchorTile: idx(at(-9, -3)), rotation: 2, enabled: true, state: { powered: true } },
   ];
   const cook: Job = {
@@ -911,61 +878,8 @@ describe('PR-2.5B-1 renderer wiring: facility look snapshot (B-01~B-03)', () => 
     expect(drawn.get('woodGenerator')?.look).toMatchObject({ rotation: 0, fillRatio: 0.5, overdrive: true, broken: false, powered: true });
     expect(drawn.get('battery')?.look).toMatchObject({ rotation: 1, fillRatio: 0.25, overdrive: false });
     expect(drawn.get('battery')).toMatchObject({ w: 2, h: 1 });
-    expect(drawn.get('lamp')?.look).toMatchObject({ powered: false, shed: true, fillRatio: null });
+    expect(drawn.get('alarmRadar')?.look).toMatchObject({ powered: false, shed: true, fillRatio: null });
     expect(drawn.get('electricStove')?.look).toMatchObject({ rotation: 2, working: true, powered: true });
-  });
-});
-
-describe('PR-2.5B-1 renderer wiring: zone lens outer edges (B-07)', () => {
-  const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
-  const H = W0.map.height;
-  const A = at(3, 3);
-  const B = at(4, 3);
-  const C = at(3, 4);
-  const D = at(4, 4);
-  const E = at(5, 3);
-  const F: TilePos = { x: 0, y: Math.floor(H / 2) };
-  const G: TilePos = { x: WIDTH - 1, y: Math.floor(H / 2) - 1 };
-  const mark = (p: TilePos, zoneId: number): ZoneLensMark => ({ tile: idx(p), zoneId, kind: 'stockpile', priority: 'normal', crop: null });
-  const MARKS: readonly ZoneLensMark[] = [mark(A, 1), mark(B, 1), mark(C, 1), mark(D, 1), mark(E, 2), mark(F, 3), mark(G, 3)];
-  const edges = (top: boolean, right: boolean, bottom: boolean, left: boolean): ZoneEdgeMask => ({ top, right, bottom, left });
-  const ALL = edges(true, true, true, true);
-
-  function drawEdges(over: Partial<RenderFrame> = {}): Array<{ readonly x: number; readonly y: number; readonly edges: ZoneEdgeMask }> {
-    const out: Array<{ x: number; y: number; edges: ZoneEdgeMask }> = [];
-    const base = recordingRegistry([]);
-    const registry: VisualRegistry = {
-      ...base,
-      lens: { ...base.lens, zoneTile: (_e, x, y, _zone, _priority, _crop, e) => out.push({ x, y, edges: e }) },
-    };
-    const f = frame({ overlay: { preview: [], selectedColonistId: null, lens: { kind: 'zone', tiles: MARKS }, placement: null, lineHandle: null, lineHighlight: [] }, ...over });
-    renderFrame(fakeCtx, f, registry, VIEW_CONFIG);
-    return out;
-  }
-
-  it('fixture sanity: F and G are neighbours in index order only (row wrap), not on the map', () => {
-    expect(idx(F) - 1).toBe(idx(G));
-  });
-
-  it('a side is outer when its neighbour is off the map or not a tile of the same zone (another zone of the same kind included)', () => {
-    expect(drawEdges()).toEqual([
-      { x: A.x, y: A.y, edges: edges(true, false, false, true) },
-      { x: B.x, y: B.y, edges: edges(true, true, false, false) },
-      { x: C.x, y: C.y, edges: edges(false, false, true, true) },
-      { x: D.x, y: D.y, edges: edges(false, true, true, false) },
-      { x: E.x, y: E.y, edges: ALL },
-      { x: F.x, y: F.y, edges: ALL },
-      { x: G.x, y: G.y, edges: ALL },
-    ]);
-  });
-
-  it('culled neighbours still count: with only tile A on screen, A keeps its inner right / bottom sides', () => {
-    const projection: Projection = {
-      tileToScreen: (x, y) => ({ sx: (x - A.x) * PX, sy: (y - A.y) * PX }),
-      screenToTile: (sx, sy) => ({ x: sx / PX + A.x, y: sy / PX + A.y }),
-      lengthToScreen: (t) => t * PX,
-    };
-    expect(drawEdges({ projection, viewport: { width: PX, height: PX } })).toEqual([{ x: A.x, y: A.y, edges: edges(true, false, false, true) }]);
   });
 });
 
@@ -989,7 +903,7 @@ describe('PR-2.5B-2 renderer: a colonist on a bed is drawn over it (y-sort fix, 
 
   function scene(kind: BuildingKindId, rotation: BuildingInstance['rotation'], pos: { x: number; y: number }, anchor: TilePos = ANCHOR): WorldState {
     const building: BuildingInstance = { id: 950, kind, anchorTile: idx(anchor), rotation, enabled: true, state: {} };
-    const sleep: Job = { kind: 'sleep', reservedKey: 'bed:950', bedId: 950, target: idx(anchor), stage: 'sleep', emergency: false };
+    const sleep: Job = { kind: 'sleep', reservedKey: 'bed:950', bedId: 950, target: idx(anchor), stage: 'sleep' };
     return {
       ...CURR,
       map: { ...CURR.map, buildingsById: { ...CURR.map.buildingsById, 950: building } },

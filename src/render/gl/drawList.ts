@@ -1,7 +1,7 @@
 /**
  * Day-2 `?renderer=gl` spike: RenderFrame -> WorldDrawList (pure, ARCH-16). Reads the world exactly like renderer.ts
  * (same looks, interpolated positions, depth rules) and emits tile-space quads / prims for the WebGL2 layer:
- * - 60 deg atlas sprites for kits (wall, sandbag, barricade, firing platform), baked buildings (battery) and units;
+ * - 60 deg atlas sprites for kits (wall, barricade — overhaul R0: sandbag gone), baked buildings (battery) and units;
  * - 2D-registry fallback sprites for everything the atlas does not cover yet (trees, doors, furniture, items, ...);
  * - sprite shadows (atlas shadow quads + blobs), light map glows (fx quads, lamps, muzzle / tracer / EMP glow),
  *   blood decals, tracer cores, EMP rings and raider HP bars;
@@ -153,7 +153,7 @@ function sameNeighborMask<T>(cells: readonly T[], map: MapState, x: number, y: n
   return mask;
 }
 
-/** Kit mask by family (sandbag <-> barricade, wall <-> door) + the other kit kind on each connected side. */
+/** Kit mask by family (wall <-> door; overhaul R0 deleted the sandbag) + the other kit kind on each connected side. */
 export function kitConnections(
   map: MapState,
   x: number,

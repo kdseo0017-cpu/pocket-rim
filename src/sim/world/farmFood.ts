@@ -52,7 +52,7 @@ export interface FarmWorkCandidate {
   readonly target: TileIndex;
   readonly reservationKey: TargetKey;
   readonly distance: number;
-  /** sow: the zone crop. */
+  /** Always null since overhaul R0 deleted sow (kept for the candidate shape). */
   readonly crop: GrowingCropId | null;
   /** cook: stove building, bill, recipe and resolved ingredient list. */
   readonly buildingId: BuildingId | null;
@@ -141,9 +141,8 @@ function chooseCookIngredients(
 }
 
 /**
- * WLD-108 / 109: sow / harvestCrop / cook candidates for one colonist's region (jobs.ts ranks them together with
- * the other work). Sowing needs a growing zone with a crop, an empty tile and no `crop:<tile>` reservation; a mature
- * crop (growth >= 1) needs a harvest job; a stove must be a `food.stoves` kind, enabled, powered and not broken, with
+ * WLD-109: cook candidates for one colonist's region (jobs.ts ranks them together with the other work; overhaul R0
+ * WLD-167 deletes sow / harvestCrop). A stove must be a `food.stoves` kind, enabled, powered and not broken, with
  * the list's first active bill whose ingredients `chooseIngredients` can resolve (WLD-109, FOOD-31/32/33).
  */
 export function collectFarmCandidates(

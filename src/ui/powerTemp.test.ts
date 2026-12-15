@@ -102,8 +102,9 @@ function baseWorld(): WorldState {
   w = withStructures(w, 'wire', [at(1, 0), at(1, 1), at(1, 2)]);
   return withBuildings(w, [
     { kind: 'heater', pos: at(3, 3) },
-    { kind: 'lamp', pos: at(5, 3) },
-    { kind: 'table', pos: at(4, 4) },
+    // Overhaul R0 deleted the lamp / table: alarm radar = the plain 1x1 consumer, bed = the role-none furniture.
+    { kind: 'alarmRadar', pos: at(5, 3) },
+    { kind: 'bed', pos: at(4, 4) },
     { kind: 'woodGenerator', pos: at(-5, -5) },
     { kind: 'battery', pos: at(-2, 3) },
     { kind: 'vent', pos: at(-4, 3) },
@@ -128,7 +129,7 @@ describe('UX-02 power indicator ⚡ used / total (PWR-40)', () => {
   });
 
   it('red when a consumer is shed; yellow when something is broken', () => {
-    const shed = withSlots(BASE, id('lamp'), { shed: true, powered: false });
+    const shed = withSlots(BASE, id('alarmRadar'), { shed: true, powered: false });
     expect(powerIndicator(shed, cfg).level).toBe('red');
     expect(powerIndicator(shed, cfg).shedCount).toBe(1);
     const broken = withSlots(BASE, id('battery'), { broken: true });
@@ -145,9 +146,9 @@ describe('UX-02 power indicator ⚡ used / total (PWR-40)', () => {
     expect(powerIndicator({ ...BASE, tick: warnTick - tph }, cfg).level).toBe('green');
     const depletedTick = cfg.power.shelterBattery.durationHours * tph;
     expect(powerIndicator({ ...BASE, tick: depletedTick }, cfg).level).toBe('green'); // nothing drawn
-    const drawing = withSlots({ ...BASE, tick: depletedTick }, id('lamp'), { powered: true });
+    const drawing = withSlots({ ...BASE, tick: depletedTick }, id('alarmRadar'), { powered: true });
     const m = powerIndicator(drawing, cfg);
-    expect(m.used).toBe(Math.round(-cfg.build.buildings.lamp.powerDelta));
+    expect(m.used).toBe(Math.round(-cfg.build.buildings.alarmRadar.powerDelta));
     expect(m.total).toBe(0);
     expect(m.level).toBe('yellow');
   });
@@ -232,15 +233,15 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
     expect(bat).toMatchObject({ role: 'battery', canToggle: true, generator: null, target: null });
     expect(bat.battery).toEqual({ stored: 40, capacity: must(cfg.power.batteries.battery).capacity });
 
-    const lamp = sheet(withSlots(BASE, id('lamp'), { powered: false, shed: true }), 'lamp');
+    const lamp = sheet(withSlots(BASE, id('alarmRadar'), { powered: false, shed: true }), 'alarmRadar');
     expect(lamp).toMatchObject({ role: 'consumer', canToggle: true, powered: false, shed: true, generator: null, battery: null });
-    expect(lamp.consumption).toBe(-cfg.build.buildings.lamp.powerDelta);
+    expect(lamp.consumption).toBe(-cfg.build.buildings.alarmRadar.powerDelta);
     expect(lamp.output).toBe(0);
 
     const vent = sheet(withEnabled(BASE, id('vent'), false), 'vent');
     expect(vent).toMatchObject({ canToggle: true, isVent: true, enabled: false, target: null });
 
-    for (const kind of ['table', 'powerPanel'] as const) {
+    for (const kind of ['bed', 'powerPanel'] as const) {
       expect(sheet(BASE, kind)).toMatchObject({ role: 'none', canToggle: false, isVent: false });
     }
   });
@@ -293,7 +294,7 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
     expect(buildingSheetCommands(ventOff, 'toggleEnabled', cfg)).toEqual([
       { type: 'setBuildingEnabled', buildingId: id('vent'), enabled: true },
     ]);
-    expect(buildingSheetCommands(sheet(BASE, 'table'), 'toggleEnabled', cfg)).toEqual([]);
+    expect(buildingSheetCommands(sheet(BASE, 'bed'), 'toggleEnabled', cfg)).toEqual([]);
   });
 
   it('never mutates the world', () => {
@@ -355,7 +356,7 @@ describe('W2-1 power lens (UX-04: net + generation / consumption / shed / short)
     expect(lens.kind).toBe('power');
     expect(lens.netByTile).toBe(BASE.powerGrid.netByTile);
     expect(lens.netStatus).toEqual(BASE.powerGrid.nets.map(() => 'ok'));
-    const shed = withSlots(BASE, id('lamp'), { shed: true, powered: false });
+    const shed = withSlots(BASE, id('alarmRadar'), { shed: true, powered: false });
     const lampNet = must(BASE.powerGrid.netByTile[idxOf(at(5, 3))]);
     expect(lampNet).toBeGreaterThanOrEqual(0);
     expect(powerLensOverlay(shed, cfg).netStatus).toEqual(BASE.powerGrid.nets.map((n) => (n.id === lampNet ? 'deficit' : 'ok')));
@@ -368,7 +369,7 @@ describe('W2-1 power lens (UX-04: net + generation / consumption / shed / short)
       .map((b) => b.id)
       .sort((a, b) => a - b);
     expect(lens.buildings.map((b) => b.id)).toEqual(withRole);
-    expect(withRole).not.toContain(id('table'));
+    expect(withRole).not.toContain(id('bed'));
     expect(withRole).not.toContain(id('vent'));
     const gen = buildingOf(BASE, 'woodGenerator');
     const genMark = must(lens.buildings.find((b) => b.id === gen.id));
@@ -380,10 +381,10 @@ describe('W2-1 power lens (UX-04: net + generation / consumption / shed / short)
     expect(stateOf(BASE, 'woodGenerator')).toBe('idle');
     expect(stateOf(withSlots(BASE, id('woodGenerator'), { output: 3 }), 'woodGenerator')).toBe('producing');
     expect(stateOf(BASE, 'battery')).toBe('battery');
-    expect(stateOf(withSlots(BASE, id('lamp'), { powered: false, shed: false }), 'lamp')).toBe('idle');
-    expect(stateOf(withSlots(BASE, id('lamp'), { powered: true }), 'lamp')).toBe('consuming');
-    expect(stateOf(withSlots(BASE, id('lamp'), { powered: false, shed: true }), 'lamp')).toBe('shed');
-    expect(stateOf(withEnabled(withSlots(BASE, id('lamp'), { powered: true }), id('lamp'), false), 'lamp')).toBe('off');
+    expect(stateOf(withSlots(BASE, id('alarmRadar'), { powered: false, shed: false }), 'alarmRadar')).toBe('idle');
+    expect(stateOf(withSlots(BASE, id('alarmRadar'), { powered: true }), 'alarmRadar')).toBe('consuming');
+    expect(stateOf(withSlots(BASE, id('alarmRadar'), { powered: false, shed: true }), 'alarmRadar')).toBe('shed');
+    expect(stateOf(withEnabled(withSlots(BASE, id('alarmRadar'), { powered: true }), id('alarmRadar'), false), 'alarmRadar')).toBe('off');
     expect(stateOf(withSlots(BASE, id('battery'), { broken: true }), 'battery')).toBe('broken');
     expect(stateOf(withEnabled(withSlots(BASE, id('heater'), { broken: true }), id('heater'), false), 'heater')).toBe('broken');
   });
@@ -436,12 +437,12 @@ describe('UX-07 facility catalog + placement preview', () => {
   });
 
   it('invalid placement: every tile red with the MAP-53 reason; only in-grid tiles are listed', () => {
-    const blocked = facilityPreview(BASE, 'lamp', at(2, 2), 0, cfg);
+    const blocked = facilityPreview(BASE, 'alarmRadar', at(2, 2), 0, cfg);
     expect(blocked.valid).toBe(false);
     expect(blocked.reason).toBe('layerOccupied');
     expect(blocked.tiles).toEqual([{ ...at(2, 2), valid: false }]);
-    const { w, h } = cfg.build.buildings.table.size;
-    const edge = facilityPreview(W0, 'table', { x: WIDTH - 1, y: 0 }, 0, cfg);
+    const { w, h } = cfg.build.buildings.combatLocker.size;
+    const edge = facilityPreview(W0, 'combatLocker', { x: WIDTH - 1, y: 0 }, 0, cfg);
     expect(edge.reason).toBe('outOfBounds');
     expect(edge.tiles).toEqual(Array.from({ length: h }, (_, y) => ({ x: WIDTH - 1, y, valid: false })));
     expect(w).toBeGreaterThan(1);
@@ -461,7 +462,7 @@ describe('UX-07 facility catalog + placement preview', () => {
 
   it('never mutates the world', () => {
     const before = JSON.stringify(W0.map.blueprints);
-    facilityPreview(W0, 'table', at(-4, -4), 0, cfg);
+    facilityPreview(W0, 'combatLocker', at(-4, -4), 0, cfg);
     expect(JSON.stringify(W0.map.blueprints)).toBe(before);
   });
 });

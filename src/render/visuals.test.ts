@@ -14,14 +14,13 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { ITEM_KIND_IDS } from '../sim/items/types';
 import type { ItemKindId } from '../sim/items/types';
-import { BUILDING_KIND_IDS, GROWING_CROP_IDS, ROTATIONS, STOCKPILE_PRIORITIES, TERRAIN_IDS } from '../sim/map/types';
-import type { BuildingKindId, GrowingCropId, Rotation, StockpilePriority, ZoneKind } from '../sim/map/types';
+import { BUILDING_KIND_IDS, GROWING_CROP_IDS, ROTATIONS, TERRAIN_IDS } from '../sim/map/types';
+import type { BuildingKindId, GrowingCropId, Rotation } from '../sim/map/types';
 import { getPowerRole } from '../sim/power';
 import {
   countPrims,
   expectArtInvariants,
   expectInsideBox,
-  finalLineDash,
   fullSignature,
   geometrySignature,
   paintedColours,
@@ -33,10 +32,9 @@ import {
   OFFSET_Y,
 } from './testHelpers';
 import type { CtxCall, Prim, Shape } from './testHelpers';
-import type { FacilityLook, GroundResourceGroup, ZoneEdgeMask } from './types';
+import type { FacilityLook, GroundResourceGroup } from './types';
 import { GROUND_RESOURCE_GROUPS, GROUND_RESOURCE_GROUP_BY_ITEM, TILE_OBJECT_IDS } from './types';
 import { VISUALS } from './visuals';
-import { zoneFill } from './visuals/lens';
 import {
   CROP_SIMPLE_COLOURS,
   FACILITY_SIMPLE_COLOURS,
@@ -167,7 +165,7 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
     });
   });
 
-  it('palette: ground resources (B-06) and zone borders (B-07)', () => {
+  it('palette: ground resources (B-06); the zone borders (B-07) left with the zones (overhaul R0)', () => {
     expect(PALETTE).toMatchObject({
       resWood: '#7A4E27',
       resWoodCut: '#E2BE89',
@@ -175,9 +173,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       resStoneDark: '#5A5E5C',
       resSteel: '#8B969E',
       resSteelDark: '#4E565C',
-      zoneStockpileBorder: '#DDD0A4',
-      zoneGrowingBorder: '#9ED474',
     });
+    for (const key of ['zoneStockpileBorder', 'zoneGrowingBorder', 'sandbagTop', 'sandbagSide']) expect(Object.keys(PALETTE)).not.toContain(key);
   });
 
   it('palette: the pre-v4.0 prototype art tokens are removed (palette-only art can no longer paint them)', () => {
@@ -205,9 +202,7 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       cooler: '#4CB6EB',
       heater: '#E06035',
       vent: '#C4C9C2',
-      lamp: '#F2CA52',
       bed: '#8F7B5E',
-      table: '#A8794B',
       electricStove: '#747C82',
       researchBench: '#9E8560',
       // PR-W3-3A combat art (MAP-58): the locker's olive top and the radar's steel mast colour — pinned by key.
@@ -255,10 +250,10 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
     });
     expect(GROUND_RESOURCE_GROUPS).toEqual(['wood', 'stone', 'steel', 'rawFood', 'meal', 'parts']);
     // PR-2.5B-1 art thresholds; the PR-2.5B-2 unit keys of VIEW_CONFIG.art are pinned in look.test.ts.
-    const { terrainDetailMinTilePx, zoneBorderMinTilePx, hatchLedMinRadiusPx, simpleHatchLedPx } = VIEW_CONFIG.art;
-    expect({ terrainDetailMinTilePx, zoneBorderMinTilePx, hatchLedMinRadiusPx, simpleHatchLedPx }).toEqual({
+    // Overhaul R0: zoneBorderMinTilePx left with the zone lens.
+    const { terrainDetailMinTilePx, hatchLedMinRadiusPx, simpleHatchLedPx } = VIEW_CONFIG.art;
+    expect({ terrainDetailMinTilePx, hatchLedMinRadiusPx, simpleHatchLedPx }).toEqual({
       terrainDetailMinTilePx: 16,
-      zoneBorderMinTilePx: 14,
       hatchLedMinRadiusPx: 1.8,
       simpleHatchLedPx: 2.5,
     });
@@ -289,7 +284,6 @@ const KEY_TOKENS: Readonly<Partial<Record<BuildingKindId, readonly string[]>>> =
   heater: [PALETTE.facHeatCoil], // B-02b three orange coils
   vent: [PALETTE.facApplianceTop], // B-02c off-white frame
   bed: [PALETTE.facBedPillow, PALETTE.facBedBlanket], // B-02e pillow + olive blanket
-  table: [PALETTE.facWoodTop], // B-02f warm wooden top
   electricStove: [PALETTE.facStoveTop, PALETTE.facStewWarm], // B-03a burner + stew pot
   researchBench: [PALETTE.facBoardLight, PALETTE.facPaperCream, PALETTE.facMeterNeedle], // B-03b
   combatLocker: [PALETTE.lockerTop, PALETTE.lockerDoor, PALETTE.lockerCrate], // MAP-58 olive lockers + ammo crate
@@ -374,9 +368,9 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
     }
   });
 
-  it('the 14 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
+  it('the 12 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
     const artKinds = BUILDING_KIND_IDS;
-    expect(artKinds).toHaveLength(14);
+    expect(artKinds).toHaveLength(12);
     const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
     expect(new Set([...byKind.values()].map(fullSignature)).size).toBe(artKinds.length);
     for (const a of artKinds) {
@@ -423,7 +417,7 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
       const pictures = ROTATIONS.map((rotation) => fullSignature(drawFacility(kind, { rotation })));
       expect(new Set(pictures).size, kind).toBe(4);
     }
-    expect(FIXED_KINDS).toHaveLength(7);
+    expect(FIXED_KINDS).toHaveLength(5); // overhaul R0: lamp and table removed
     expect(COMBAT_FIXED_KINDS.every((k) => FIXED_KINDS.includes(k))).toBe(true);
     for (const kind of FIXED_KINDS) {
       const size = BUILD_CONFIG.buildings[kind].size;
@@ -487,9 +481,9 @@ describe('PR-2.5B-1 basic structures (B-08): 2.5D wall and wooden door', () => {
   });
 
   // PR-W3-3A: the three defence structures (MAP-56) have their own 2.5D drawers (no longer the borrowed wall / door).
-  const DEFENCE_KINDS = ['sandbag', 'barricade'] as const;
+  // Overhaul R0 deleted the sandbag; the barricade keeps its own drawer.
+  const DEFENCE_KINDS = ['barricade'] as const;
   const DEFENCE_TOKENS: Readonly<Record<(typeof DEFENCE_KINDS)[number], readonly string[]>> = {
-    sandbag: [PALETTE.sandbagTop, PALETTE.sandbagSide],
     barricade: [PALETTE.barricadeTop, PALETTE.barricadeSide, PALETTE.barricadeStripe],
   };
 
@@ -837,108 +831,6 @@ describe('PR-2.5B-1 terrain: low-contrast checker, deterministic details from ar
 // ---------------------------------------------------------------------------------------------------------------------
 // Zone lens (B-07)
 // ---------------------------------------------------------------------------------------------------------------------
-
-type Side = keyof ZoneEdgeMask;
-const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
-const ALL_MASKS: readonly ZoneEdgeMask[] = Array.from({ length: 16 }, (_, bits) => ({
-  top: (bits & 1) !== 0,
-  right: (bits & 2) !== 0,
-  bottom: (bits & 4) !== 0,
-  left: (bits & 8) !== 0,
-}));
-const NO_EDGES: ZoneEdgeMask = { top: false, right: false, bottom: false, left: false };
-const ZONE_CASES: ReadonlyArray<readonly [ZoneKind, StockpilePriority | null, GrowingCropId | null]> = [
-  ...STOCKPILE_PRIORITIES.map((p) => ['stockpile', p, null] as const),
-  ['growing', null, 'rice'],
-  ['growing', null, 'sweetPotato'],
-  ['growing', null, null],
-];
-
-describe('PR-2.5B-1 zone lens (B-07): face fill kept, dashed border on outer edges only from art.zoneBorderMinTilePx', () => {
-  const drawZone = (
-    zone: ZoneKind,
-    priority: StockpilePriority | null,
-    crop: GrowingCropId | null,
-    edges: ZoneEdgeMask,
-    px: number,
-  ): CtxCall[] => record(px, (env) => VISUALS.lens.zoneTile(env, X0, Y0, zone, priority, crop, edges));
-
-  /** Sides covered by the dashed stroked line segments; fails on any dashed primitive that is not on a tile side. */
-  function dashedSides(calls: readonly CtxCall[], px: number, label: string): Map<Side, number> {
-    const box = screenBox(px, X0, Y0, 1, 1);
-    const near = px * 0.15;
-    const covered = new Map<Side, number>();
-    const add = (side: Side, length: number): void => {
-      covered.set(side, (covered.get(side) ?? 0) + length);
-    };
-    for (const shape of paintedShapes(calls)) {
-      if (shape.op !== 'stroke' || shape.dash.length === 0) continue;
-      for (const p of shape.prims) {
-        expect(p.kind, `${label}: dashed primitive`).toBe('line');
-        if (p.kind !== 'line') continue;
-        const horizontal = Math.abs(p.y1 - p.y0) < 1e-6;
-        const vertical = Math.abs(p.x1 - p.x0) < 1e-6;
-        let side: Side | null = null;
-        if (horizontal && Math.abs(p.y0 - box.y0) <= near) side = 'top';
-        else if (horizontal && Math.abs(p.y0 - box.y1) <= near) side = 'bottom';
-        else if (vertical && Math.abs(p.x0 - box.x0) <= near) side = 'left';
-        else if (vertical && Math.abs(p.x0 - box.x1) <= near) side = 'right';
-        expect(side, `${label}: dashed line (${p.x0},${p.y0})-(${p.x1},${p.y1}) not on a tile side`).not.toBeNull();
-        if (side !== null) add(side, Math.hypot(p.x1 - p.x0, p.y1 - p.y0));
-      }
-    }
-    return covered;
-  }
-
-  it('the face fill of every zone colour is kept as the first painted shape (6-colour branch, any zoom, any mask)', () => {
-    for (const [zone, priority, crop] of ZONE_CASES) {
-      for (const px of [ART.zoneBorderMinTilePx - 1, ART.zoneBorderMinTilePx, 40]) {
-        for (const edges of [NO_EDGES, { top: true, right: true, bottom: true, left: true }]) {
-          const calls = drawZone(zone, priority, crop, edges, px);
-          const label = `${zone}/${priority}/${crop} px${px}`;
-          expectArtInvariants(calls, label);
-          expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), label);
-          const box = screenBox(px, X0, Y0, 1, 1);
-          expect(paintedShapes(calls)[0], label).toMatchObject({
-            op: 'fill',
-            colour: zoneFill(zone, priority, crop),
-            prims: [{ kind: 'rect', x: box.x0, y: box.y0, w: px, h: px }],
-          });
-        }
-      }
-    }
-  });
-
-  it('below the threshold: the face fill only — no stroke and no dash even with every edge outer', () => {
-    const px = ART.zoneBorderMinTilePx - 1;
-    for (const [zone, priority, crop] of ZONE_CASES) {
-      const calls = drawZone(zone, priority, crop, { top: true, right: true, bottom: true, left: true }, px);
-      expect(paintedShapes(calls).filter((s) => s.op === 'stroke'), `${zone}/${crop}`).toEqual([]);
-      expect(paintedShapes(calls)).toHaveLength(1);
-    }
-  });
-
-  it('at / above the threshold: a dashed line along exactly the outer sides, in the zone kind border colour; dash reset afterwards', () => {
-    for (const [zone, priority, crop] of ZONE_CASES) {
-      const border = zone === 'stockpile' ? PALETTE.zoneStockpileBorder : PALETTE.zoneGrowingBorder;
-      for (const px of [ART.zoneBorderMinTilePx, 40]) {
-        for (const edges of ALL_MASKS) {
-          const label = `${zone}/${priority}/${crop} px${px} ${JSON.stringify(edges)}`;
-          const calls = drawZone(zone, priority, crop, edges, px);
-          const covered = dashedSides(calls, px, label);
-          for (const side of SIDES) {
-            if (edges[side]) expect(covered.get(side) ?? 0, `${label}: ${side} covered`).toBeGreaterThanOrEqual(0.8 * px);
-            else expect(covered.has(side), `${label}: inner ${side} dashed`).toBe(false);
-          }
-          const dashed = paintedShapes(calls).filter((s) => s.op === 'stroke' && s.dash.length > 0);
-          for (const s of dashed) expect(s.colour, label).toBe(border);
-          if (!SIDES.some((side) => edges[side])) expect(dashed, label).toEqual([]);
-          expect(finalLineDash(calls), `${label}: dash reset`).toEqual([]);
-        }
-      }
-    }
-  });
-});
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Drawing determinism of the whole registry

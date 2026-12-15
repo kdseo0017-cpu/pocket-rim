@@ -7,7 +7,6 @@ import type { ViewConfig } from '../data/viewConfig';
 import { getStoveHygiene, isBillActive } from '../sim/food';
 import type { BuildingId } from '../sim/map/types';
 import { getMalnutritionStage, isWellFed } from '../sim/needs';
-import { getEffectiveFoodPolicy } from '../sim/orders';
 import { readPowerSlots } from '../sim/power';
 import type { ColonistId, SimConfig, WorldState } from '../sim/world/types';
 import { tempBadge } from './powerTemp';
@@ -100,7 +99,8 @@ export function colonistNeedsModel(
   const health = world.healthById[colonistId];
   if (needs === undefined || health === undefined) return null;
   const policy = world.foodPolicyById[colonistId] ?? config.needs.defaultPolicy;
-  const effectivePolicy = getEffectiveFoodPolicy(policy, world.rationOverride);
+  // WLD-167 (overhaul R0): no ration override — the effective policy is the personal one.
+  const effectivePolicy = policy;
   const wellFed = isWellFed(needs, world.tick);
   return {
     colonistId,

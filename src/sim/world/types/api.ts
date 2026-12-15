@@ -57,8 +57,8 @@ export interface WorldApi {
    * order (c1, c2, c3): each = generateColonistProfile(stream) -> spawnColonist with its skills / talents / profile
    * (the stream continues from one colonist to the next; world.rng.mapGen = the state after the last colonist).
    * schedulePresetById {} (everyone 'standard'), XP all 0, workedSkillsById [] per colonist.
-   * PR-W3-0 (WLD-20): the map is always the generateMap `mountainEast` canyon map (map.layout 'mountainEast',
-   * map.canyon = MAP-19 F meta); colonists start at the hatch, which now sits west of the centre (x ~ 0.41 W, MAP-05).
+   * Overhaul R0 (WLD-20, MAP-90): the map is the generateMap 120x90 open map (no canyon / layout meta); colonists
+   * start at the hatch in the map centre.
    */
   createWorld(seed: number, config: SimConfig): WorldState;
 
@@ -371,8 +371,8 @@ export interface ResearchMoodWorldApi {
  */
 export interface CombatWorldApi {
   /**
-   * WLD-131 raid spawn tiles, ascending: map.canyon.entranceTiles when the canyon meta exists; else the passable tiles
-   * of the east edge (x = width − 1); else every passable edge tile (row-major). [] = no spawn (the raid is skipped).
+   * WLD-131 / overhaul R0 WLD-169 raid spawn tiles, ascending: every passable map-edge tile (all four sides,
+   * row-major). [] = no spawn (the raid is skipped).
    */
   listRaidSpawnTiles(map: MapState, config: SimConfig): readonly TileIndex[];
 
@@ -461,7 +461,6 @@ export interface GaitWorldApi {
    *   5. otherwise (`work`, incl. no job / non-travel stage)                               → 'walk'
    * Stroll-forbidding conditions (row 3):
    *   - raid warning shown: `storyteller.plannedRaid !== null && isRaidWarningIssued(world, plannedRaid.raidId)`;
-   *   - emergency work: `getColonistSchedulePreset(world, colonistId, config) === 'emergencyWork'` (AI-02);
    *   - hunger critical: `needsById[colonistId].hunger < config.ai.preempt.warningHungerBelow` (AI-20 warningMeal);
    *   - fatigue critical: `needsById[colonistId].rest === 0` (AI-20 criticalSleep, non-emergency condition).
    *   A colonist without a needs entry has neither need condition.

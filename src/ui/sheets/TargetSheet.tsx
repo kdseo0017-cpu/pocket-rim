@@ -1,16 +1,10 @@
 import { BODY_PART_IDS } from '../../sim/health/types';
 import { RESOURCE_IDS } from '../../sim/map/types';
-import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/world/types';
 import { colonistActivity, colonistAppearances } from '../../render/look';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
-import {
-  buildingHeaderStatus,
-  growingSheetModel,
-  stockpileSheetModel,
-  stoveSheetModel,
-} from '../needsFood';
+import { buildingHeaderStatus, stoveSheetModel } from '../needsFood';
 import { buildingSheetModel, roomSheetModel } from '../powerTemp';
 import { objectSheetModel } from '../targets';
 import { combatControlsModel, draftCommand, draftToggleModel } from '../combatHud';
@@ -26,7 +20,6 @@ import type {
   TargetRef,
 } from '../types';
 import { Icon } from '../Icon';
-import { GrowingSheet, StockpileSheet } from './ZoneSheets';
 import { MoodBlock } from './MoodBlock';
 import { StoveSection } from './StoveSection';
 import { NeedsBlock } from './NeedsBlock';
@@ -447,37 +440,6 @@ export function TargetSheet(props: {
     const model = roomSheetModel(props.world, props.target.roomId, props.config);
     if (model === null) return null;
     return <RoomSheet model={model} detent={detent} onDetent={props.onDetent} onClose={props.onClose} />;
-  }
-
-  if (props.target.kind === 'zone') {
-    const id = props.target.id;
-    if (stockpileSheetModel(props.world, id, props.config, VIEW_CONFIG) !== null) {
-      return (
-        <StockpileSheet
-          world={props.world}
-          zoneId={id}
-          detent={detent}
-          config={props.config}
-          onDetent={props.onDetent}
-          onClose={props.onClose}
-          onCommands={props.onCommands}
-        />
-      );
-    }
-    if (growingSheetModel(props.world, id, props.config) !== null) {
-      return (
-        <GrowingSheet
-          world={props.world}
-          zoneId={id}
-          detent={detent}
-          config={props.config}
-          onDetent={props.onDetent}
-          onClose={props.onClose}
-          onCommands={props.onCommands}
-        />
-      );
-    }
-    return null;
   }
 
   const model = objectSheetModel(props.world, props.target.tile, props.config);

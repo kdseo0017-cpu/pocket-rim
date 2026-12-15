@@ -1,8 +1,7 @@
-import { FORT_TOOL_IDS, ZONE_TOOL_IDS } from '../../data/viewConfig';
+import { FORT_TOOL_IDS } from '../../data/viewConfig';
 import type { FortToolId } from '../../data/viewConfig';
 import { KO } from '../i18n/ko';
 import { toolsForMode } from '../tools';
-import { TOOL_SPECS } from '../tools';
 import type { ModeId, ToolId } from '../types';
 import { HudButton } from './HudButton';
 
@@ -30,33 +29,16 @@ export function ToolTray(props: {
   readonly longPressMs: number;
 }): React.JSX.Element | null {
   if (props.mode === 'select') return null;
-  const zoneActive =
-    props.tool !== null &&
-    (TOOL_SPECS[props.tool].action.kind === 'zone' || TOOL_SPECS[props.tool].action.kind === 'zoneErase');
   // PR-S S2 [방어 ▸]: the rampart / gate / upgrade tools replace the build tools while one of them is active.
   const fortActive = props.tool !== null && FORT_TOOL_IDS.includes(props.tool as FortToolId);
   const pending = props.selectionCount > 0;
   const shown = (id: ToolId): boolean => !(pending && props.contextShown) || id === props.tool;
   const isBuild = props.mode === 'build';
   const firstBuildTool = toolsForMode('build')[0];
-  const firstZoneTool = ZONE_TOOL_IDS[0];
   const firstFortTool = FORT_TOOL_IDS[0];
   return (
     <div data-hud="field" className="hud-panel tool-tray">
-      {props.facilitySelected ? null : isBuild && zoneActive ? (
-        ZONE_TOOL_IDS.filter(shown).map((id) => (
-          <HudButton
-            key={id}
-            icon={id}
-            tip={KO.tools[id].tip}
-            onPress={() => props.onTool(id)}
-            active={props.tool === id}
-            tooltipSide="top"
-            longPressMs={props.longPressMs}
-            className="tool-zone"
-          />
-        ))
-      ) : isBuild && fortActive ? (
+      {props.facilitySelected ? null : isBuild && fortActive ? (
         FORT_TOOL_IDS.filter(shown).map((id) => (
           <HudButton
             key={id}
@@ -97,23 +79,6 @@ export function ToolTray(props: {
           tooltipSide="top"
           longPressMs={props.longPressMs}
           className="tool-forts"
-        />
-      ) : null}
-      {isBuild && !props.facilitySelected && !pending ? (
-        <HudButton
-          icon="zones"
-          tip={KO.hudButtons.zones.tip}
-          onPress={() => {
-            if (zoneActive) {
-              if (firstBuildTool !== undefined) props.onTool(firstBuildTool);
-            } else {
-              if (firstZoneTool !== undefined) props.onTool(firstZoneTool);
-            }
-          }}
-          active={zoneActive}
-          tooltipSide="top"
-          longPressMs={props.longPressMs}
-          className="tool-zones"
         />
       ) : null}
       {isBuild && !pending ? (

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SIM_CONFIG } from '../data/worldConfig';
-import { designate, getRuinClusterTiles } from '../sim/map';
+import { blueprintKey, designate, getRuinClusterTiles, placeBlueprints, placeBuildingBlueprint } from '../sim/map';
 import type { MapObjectId, TileIndex, TilePos } from '../sim/map/types';
-import { createWorld } from '../sim/world';
+import { createWorld, stepWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
 import { objectSheetCommands, objectSheetModel, viewTap } from './targets';
 import type { ObjectSheetModel, TargetRef } from './types';
@@ -119,6 +119,79 @@ describe('P0-08 object sheet commands', () => {
   it('cancel: cancelDesignations for the tapped tile', () => {
     const m = objectSheetModel(W0, ROCK, cfg) as ObjectSheetModel;
     expect(objectSheetCommands(m, 'cancel', WIDTH)).toEqual([{ type: 'cancelDesignations', tiles: [pos(ROCK)] }]);
+  });
+});
+
+describe('PR-AC MAP-82 ⑦ / UX-10 object sheet [취소] under a blueprint (review fix 2026-12-15)', () => {
+  const BUSH = firstTileOf(W0, 'berryBush');
+  const placeWall = (w: WorldState, tile: TileIndex): WorldState => ({
+    ...w,
+    map: placeBlueprints(w.map, 'wall', [pos(tile)], cfg.map, cfg.build).map,
+  });
+
+  it('a tree / bush under a blueprint: awaitedByBlueprint, and [취소] cancels the blueprint too (like the tray [취소] tool)', () => {
+    for (const tile of [TREE, BUSH]) {
+      const world = placeWall(W0, tile);
+      const m = objectSheetModel(world, tile, cfg) as ObjectSheetModel;
+      expect(m.designated, String(tile)).toBe(true); // the automatic designation
+      expect(m.awaitedByBlueprint, String(tile)).toBe(true);
+      expect(objectSheetCommands(m, 'cancel', WIDTH)).toEqual([
+        { type: 'cancelBlueprints', tiles: [pos(tile)] },
+        { type: 'cancelDesignations', tiles: [pos(tile)] },
+      ]);
+      // Applied: nothing is left waiting (no blueprint, no designation) — the state the review found is unreachable.
+      const after = stepWorld(world, objectSheetCommands(m, 'cancel', WIDTH), cfg).world;
+      expect(after.map.blueprints[blueprintKey('building', tile)], String(tile)).toBeUndefined();
+      expect(after.map.designations[String(tile)], String(tile)).toBeUndefined();
+    }
+  });
+
+  it('a player chop kept under a blueprint is also cancelled with its blueprint (no permanent wait either)', () => {
+    let map = designate(W0.map, 'chop', [pos(TREE)], cfg.map).map;
+    map = placeBlueprints(map, 'wall', [pos(TREE)], cfg.map, cfg.build).map;
+    const m = objectSheetModel({ ...W0, map }, TREE, cfg) as ObjectSheetModel;
+    expect(m.awaitedByBlueprint).toBe(true);
+    expect(objectSheetCommands(m, 'cancel', WIDTH).map((c) => c.type)).toEqual(['cancelBlueprints', 'cancelDesignations']);
+  });
+
+  it('a building blueprint footprint covering the plant counts too (tapped on a non-anchor tile)', () => {
+    // Search a 2x2 table anchor whose footprint holds the bush and is otherwise placeable.
+    let found: { world: WorldState; anchor: TileIndex } | null = null;
+    for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+      const anchor = { x: pos(BUSH).x + dx, y: pos(BUSH).y + dy };
+      const r = placeBuildingBlueprint(W0.map, 'table', anchor, 0, cfg.map, cfg.build);
+      if (r.rejected === null && anchor.x + anchor.y * WIDTH !== BUSH) {
+        found = { world: { ...W0, map: r.map }, anchor: anchor.y * WIDTH + anchor.x };
+        break;
+      }
+    }
+    if (found === null) throw new Error('setup: no table placement over the bush (non-anchor)');
+    const m = objectSheetModel(found.world, BUSH, cfg) as ObjectSheetModel;
+    expect(m.awaitedByBlueprint).toBe(true);
+    const after = stepWorld(found.world, objectSheetCommands(m, 'cancel', WIDTH), cfg).world;
+    expect(after.map.blueprints[blueprintKey('building', found.anchor)]).toBeUndefined();
+    expect(after.map.designations[String(BUSH)]).toBeUndefined();
+  });
+
+  it('no blueprint, a rock, or debris under a blueprint (not clearForBuild): awaitedByBlueprint false, [취소] = designations only', () => {
+    const chopped = { ...W0, map: designate(W0.map, 'chop', [pos(TREE)], cfg.map).map };
+    const tree = objectSheetModel(chopped, TREE, cfg) as ObjectSheetModel;
+    expect(tree.awaitedByBlueprint).toBe(false);
+    expect(objectSheetCommands(tree, 'cancel', WIDTH)).toEqual([{ type: 'cancelDesignations', tiles: [pos(TREE)] }]);
+    expect((objectSheetModel(W0, ROCK, cfg) as ObjectSheetModel).awaitedByBlueprint).toBe(false);
+
+    const empty = W0.map.objects.findIndex((o, i) => o === null && Object.values(W0.map.structures).every((l) => l[i] === null));
+    const objects = [...W0.map.objects];
+    objects[empty] = 'debris';
+    const key = blueprintKey('floor', empty);
+    const debrisWorld: WorldState = {
+      ...W0,
+      map: { ...W0.map, objects, blueprints: { [key]: { kind: 'floor', tile: empty, rotation: 0, delivered: {}, workDone: 0 } } },
+    };
+    expect(cfg.map.objects.debris.clearForBuild).not.toBe(true); // setup guard
+    const debris = objectSheetModel(debrisWorld, empty, cfg) as ObjectSheetModel;
+    expect(debris.awaitedByBlueprint).toBe(false);
+    expect(objectSheetCommands(debris, 'cancel', WIDTH)).toEqual([{ type: 'cancelDesignations', tiles: [pos(empty)] }]);
   });
 });
 

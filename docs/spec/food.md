@@ -61,6 +61,7 @@
 **채집 (`FOOD-20`)**
 
 - **`FOOD-20` 야생 베리 채집** — 베리 덤불의 `[채집]` 지정(`MAP-24` `forage`) → 채집 작업 완료 시 `wildBerry × amount [T 4]`(신선도 1.0)이 덤불 타일에 떨어지고 **덤불은 남는다**(`MAP-26`). `berryRegrowByTile[tile] = tick + regrowHours [F 72] × tph`. `isBerryReady` = 기록 없음 또는 `tick ≥ 기록`. 재성장 중 덤불에는 채집 지정이 거부된다(`MAP-24`).
+  - **`PR-AC` 개정 (2026-12-15):** 청사진이 덤불 칸에 놓여 저절로 내려진 채집 지정(`autoClear`, [`map.md`](map.md) `MAP-82`)은 **덤불까지 없앤다** — 완료 틱에 익었으면 위 열매를 떨어뜨리고, 안 익었으면 열매 없이 없앤다. 재성장 기록은 지운다([`world.md`](world.md) `WLD-158` ②). 사람이 내린 채집은 위 규칙 그대로다.
   - 출처: 디렉터 W2-2 지시 · 상태: 구현 (`isBerryReady`)
 
 **조리 (`FOOD-3x`)**

@@ -1,4 +1,4 @@
-import { BUILDING_KIND_IDS } from './types';
+import { BUILDING_KIND_IDS, STRUCTURE_LAYERS } from './types';
 import type {
   Blueprint,
   BlueprintKind,
@@ -16,6 +16,7 @@ import type {
   TilePos,
 } from './types';
 import { blueprintKey, isTilePassable, toIndex, toTilePos } from './tiles';
+import { blocksBlueprint, issueAutoClearDesignations } from './autoClear';
 
 /** `{w, h}` after applying the rotation (odd rotations swap the sides, MAP-51). */
 function rotatedSize(spec: BuildingSpec, rotation: Rotation): { readonly w: number; readonly h: number } {
@@ -222,6 +223,16 @@ export function isTileCoveredByBuildingBlueprint(
   return getBuildingBlueprintCovering(map, tile, buildConfig) !== undefined;
 }
 
+/**
+ * PR-AC MAP-82 ⑤ / ⑦ (review fix 2026-12-15). true when some blueprint covers the tile: a `"<layer>:<tile>"` blueprint
+ * of any layer or a building blueprint whose footprint holds it. Out-of-range tiles -> false.
+ */
+export function isTileUnderBlueprint(map: MapState, tile: TileIndex, buildConfig: BuildConfig): boolean {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= map.width * map.height) return false;
+  if (STRUCTURE_LAYERS.some((layer) => map.blueprints[blueprintKey(layer, tile)] !== undefined)) return true;
+  return getBuildingBlueprintCovering(map, tile, buildConfig) !== undefined;
+}
+
 /** MAP-22. A building-kind blueprint (not a wall / door blueprint) whose footprint covers the tile. */
 export function getBuildingBlueprintCovering(
   map: MapState,
@@ -262,8 +273,9 @@ export function placeBuildingBlueprint(
   const footprint = getBuildingFootprint(map, kind, anchor, rot, buildConfig);
   if (footprint === null) return reject('outOfBounds');
 
+  // MAP-82 ①: trees / berry bushes (clearForBuild) do not block — they get auto clear designations below.
   for (const tile of footprint) {
-    if ((map.objects[tile] ?? null) !== null) return reject('naturalObject');
+    if (blocksBlueprint(map, tile, mapConfig)) return reject('naturalObject');
   }
   for (const tile of footprint) {
     if ((map.structures.building[tile] ?? null) !== null || (map.buildingIdByTile[tile] ?? -1) >= 0) {
@@ -296,6 +308,8 @@ export function placeBuildingBlueprint(
         ...map.blueprints,
         [key]: { kind, tile: anchorIndex, rotation: rot, delivered: {}, workDone: 0 },
       },
+      // MAP-82 ② / ③: one auto clear designation per plant tile of the footprint (row-major).
+      designations: issueAutoClearDesignations(map, footprint, mapConfig),
       lastPlacement: [key],
     },
     placed: key,

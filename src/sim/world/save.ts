@@ -59,6 +59,7 @@ const isSingleBit = (mask: number): boolean =>
  * in-grid tile indices holding a building-layer fortification, values 0..15 integers, a gate exactly one bit, and
  * every fortification tile has its entry (MAP-76 invariant); a blueprint `facing` is a 0..15 integer; an `edgeWait`
  * is { from, to in-grid integers, kind climb | descend, readyAtTick integer }. Anything else → invalidSave.
+ * PR-AC WLD-98 (MAP-82): a designation's optional `autoClear` key, when present, is exactly `true` (v13 unchanged).
  */
 function validateFortificationSave(
   map: MapState,
@@ -83,6 +84,17 @@ function validateFortificationSave(
     }
     if ("facing" in blueprint && !isIntIn(blueprint.facing, 0, MASK_MAX))
       throw new Error("invalidSave");
+  }
+  const designations: unknown = map.designations;
+  if (isPlainObject(designations)) {
+    for (const designation of Object.values(designations)) {
+      if (
+        isPlainObject(designation) &&
+        "autoClear" in designation &&
+        designation.autoClear !== true
+      )
+        throw new Error("invalidSave");
+    }
   }
 
   const facingByTile: unknown = map.facingByTile;

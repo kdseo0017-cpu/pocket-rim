@@ -45,6 +45,12 @@ export interface ObjectSheetModel {
   readonly clusterOpenTiles: readonly TileIndex[];
   /** config.map.objects[object].harvest.yield. */
   readonly yield: ResourceAmounts;
+  /**
+   * PR-AC MAP-82 ⑦ (review fix 2026-12-15): the object is `clearForBuild` and a blueprint covers the tile
+   * (isTileUnderBlueprint) — the blueprint waits for this plant. [취소] then also cancels the tile's blueprints (like the
+   * tray [취소] tool), so no blueprint is left waiting for a plant nobody will clear.
+   */
+  readonly awaitedByBlueprint: boolean;
 }
 
 /** Verbs of the object sheet: designate this tile / designate the whole ruin cluster / cancel the designation. */

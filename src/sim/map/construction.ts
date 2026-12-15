@@ -36,6 +36,8 @@ import {
 } from './buildings';
 import { computeRoofSupportMask, isRoofSupported } from './structureHealth';
 import { computeOutwardMasks, getStructureTotalCost, getStructureTotalWork } from './fortification';
+import { blocksBlueprint, isClearForBuildTile, issueAutoClearDesignations } from './autoClear';
+import { withdrawAutoClear } from './autoClearWithdraw';
 
 function tileIndex(map: MapState, tile: TilePos): number | null {
   if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return null;
@@ -71,7 +73,8 @@ export function placeBlueprints(
       rejected.push({ tile, reason: 'notUpgradable' });
       continue;
     }
-    if ((map.objects[index] ?? null) !== null) {
+    // MAP-82 ①: a clearForBuild object (tree / berry bush) passes on — it gets an auto clear designation below.
+    if (blocksBlueprint(map, index, mapConfig)) {
       rejected.push({ tile, reason: 'naturalObject' });
       continue;
     }
@@ -102,6 +105,8 @@ export function placeBlueprints(
   }
 
   if (placed.length === 0) return { map, placed, rejected };
+  // MAP-82 ② / ③: one auto clear designation per accepted plant tile (input order).
+  const designations = issueAutoClearDesignations(map, acceptedTiles, mapConfig);
   if (isFortification) {
     const masks = computeOutwardMasks(map, kind, acceptedTiles, outward ?? 'auto', buildConfig);
     for (const index of acceptedTiles) {
@@ -110,7 +115,7 @@ export function placeBlueprints(
       if (bp !== undefined) blueprints[key] = { ...bp, facing: masks[index] ?? 0 };
     }
   }
-  return { map: { ...map, blueprints, lastPlacement: placed }, placed, rejected };
+  return { map: { ...map, blueprints, designations, lastPlacement: placed }, placed, rejected };
 }
 
 /** MAP-22. A building-kind blueprint (not a wall / door blueprint) whose footprint covers the tile. */
@@ -162,12 +167,13 @@ export function cancelBlueprints(
     }
   }
 
-  if (cancelled.length === 0) return { map, cancelled };
-  return { map: { ...map, blueprints }, cancelled };
+  if (cancelled.length === 0) return { map, cancelled, withdrawn: [] };
+  const { designations, withdrawn } = withdrawAutoClear({ ...map, blueprints }, cancelled, buildConfig);
+  return { map: { ...map, blueprints, designations }, cancelled, withdrawn };
 }
 
-/** MAP-23 undo the last placement. */
-export function undoLastPlacement(map: MapState): CancelBlueprintsResult {
+/** MAP-23 undo the last placement (MAP-82 ⑤ withdraws its auto clear designations like a cancel). */
+export function undoLastPlacement(map: MapState, buildConfig: BuildConfig): CancelBlueprintsResult {
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   const cancelled: Blueprint[] = [];
 
@@ -180,10 +186,24 @@ export function undoLastPlacement(map: MapState): CancelBlueprintsResult {
   }
 
   if (cancelled.length === 0) {
-    if (map.lastPlacement.length === 0) return { map, cancelled };
-    return { map: { ...map, lastPlacement: [] }, cancelled };
+    if (map.lastPlacement.length === 0) return { map, cancelled, withdrawn: [] };
+    return { map: { ...map, lastPlacement: [] }, cancelled, withdrawn: [] };
   }
-  return { map: { ...map, blueprints, lastPlacement: [] }, cancelled };
+  const { designations, withdrawn } = withdrawAutoClear({ ...map, blueprints }, cancelled, buildConfig);
+  return { map: { ...map, blueprints, designations, lastPlacement: [] }, cancelled, withdrawn };
+}
+
+/**
+ * MAP-82 ⑥. true while a footprint tile (MAP-54) of the blueprint still holds a `clearForBuild` object — the world
+ * makes no `build` candidate for it (WLD-158 ①). Other objects (e.g. debris, MAP-57) never hold construction.
+ */
+export function isBlueprintAwaitingClear(
+  map: MapState,
+  blueprint: Blueprint,
+  mapConfig: MapConfig,
+  buildConfig: BuildConfig,
+): boolean {
+  return getBlueprintFootprint(map, blueprint, buildConfig).some((tile) => isClearForBuildTile(map, tile, mapConfig));
 }
 
 /** MAP-25. Missing construction cost (cost - delivered, only entries > 0). */
@@ -473,7 +493,8 @@ export function completeHarvest(
   delete designations[key];
 
   // MAP-26 (W2-2, FOOD-20): forage only clears the designation — the bush stays, no yields, no flag changes.
-  if (designation.kind === 'forage') {
+  // MAP-82 ④: an autoClear forage removes the bush like any other harvest (falls through below).
+  if (designation.kind === 'forage' && designation.autoClear !== true) {
     return { map: { ...map, designations }, yields: {} };
   }
 

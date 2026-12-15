@@ -214,6 +214,13 @@ export interface Designation {
   /** Target tile. A `demolish` designation of a building is stored on the building's anchor tile (MAP-24). */
   readonly tile: TileIndex;
   readonly workDone: number;
+  /**
+   * PR-AC MAP-82: true = issued automatically because a blueprint covers a `clearForBuild` object (tree / berry bush).
+   * Missing = a designation the player gave (`designate` never writes it). An autoClear `forage` removes the bush on
+   * completion (MAP-26); cancelling / undoing the blueprint withdraws autoClear designations on tiles no remaining
+   * blueprint covers (MAP-22 / 23). Saved as-is (v13, WLD-98 — any value other than `true` is invalidSave).
+   */
+  readonly autoClear?: true;
 }
 
 /** MAP-40. */

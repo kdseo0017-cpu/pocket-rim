@@ -60,6 +60,11 @@ export interface CancelBlueprintsResult {
   readonly map: MapState;
   /** Removed blueprints (with their delivered resources). Order: see MAP-22 / MAP-23. */
   readonly cancelled: readonly Blueprint[];
+  /**
+   * PR-AC MAP-82 ⑤: tiles whose `autoClear` designation was withdrawn because no remaining blueprint covers them,
+   * ascending, no duplicates ([] when none). The world cancels the job holding `designation:<tile>` (WLD-158 ③).
+   */
+  readonly withdrawn: readonly TileIndex[];
 }
 
 export interface DesignateResult {
@@ -175,6 +180,12 @@ export interface CollapseRoofsResult {
   readonly collapsedTiles: readonly TileIndex[];
   /** Roof blueprints cancelled (MAP-22 result format, row-major by tile) — refunds are the world's (WLD-71). */
   readonly cancelledRoofBlueprints: readonly Blueprint[];
+  /**
+   * PR-AC MAP-82 ⑤ (review fix 2026-12-15): autoClear designations withdrawn on the cancelled roof blueprints' tiles
+   * that no remaining blueprint covers (ascending, unique — like CancelBlueprintsResult.withdrawn). The world cancels
+   * the jobs holding `designation:<tile>` (WLD-152).
+   */
+  readonly withdrawn: readonly TileIndex[];
 }
 
 // ---------------------------------------------------------------------------
@@ -291,6 +302,11 @@ export interface MapApi {
    * ignore `outward` and never get `facing`. Rejections are unchanged (a completed rampart blocks another one with
    * layerOccupied — upgrades go through placeUpgradeBlueprints). An upgrade tier (spec.upgradeOf set) is never placed
    * here: every in-grid tile is rejected with `notUpgradable` (after outOfBounds, before every other reason).
+   * PR-AC MAP-82: `naturalObject` only for an object without `clearForBuild`. For every placed tile holding a
+   * clearForBuild object (input order): no designation -> `{ kind: harvest.designation, tile, workDone: 0,
+   * autoClear: true }`; an autoClear designation or a player designation of another kind (chop) -> kept as is; a
+   * player `forage` -> the same designation with `autoClear: true` added (kind / workDone kept). Rejected tiles get
+   * nothing. No change -> the same `designations` reference (MAP-29). dirtyFlags unchanged.
    */
   placeBlueprints(
     map: MapState,
@@ -310,6 +326,8 @@ export interface MapApi {
    * buildings of the kind >= maxPerBase) -> embedSideBlocked (wallEmbedded only: front or back side outside the grid or
    * not passable, MAP-30). Accepted: `blueprints["building:<anchor>"] = { kind, tile: anchor, rotation, delivered: {},
    * workDone: 0 }` and lastPlacement = [that key]. Rejected: the same map object. dirtyFlags unchanged.
+   * PR-AC MAP-82: `naturalObject` only for a footprint object without `clearForBuild`; an accepted placement applies
+   * the placeBlueprints auto-clear rule to every footprint tile (row-major).
    */
   placeBuildingBlueprint(
     map: MapState,
@@ -324,11 +342,33 @@ export interface MapApi {
    * MAP-22: every layer's blueprint on each listed tile (out-of-range tiles ignored); a building blueprint is
    * cancelled from any of its footprint tiles (reported in the `building` layer slot of the first listed tile that
    * covers it, once).
+   * PR-AC MAP-82 ⑤: afterwards, every footprint tile (MAP-54) of a cancelled blueprint whose designation has
+   * `autoClear` and that no remaining blueprint covers (no `"<layer>:<tile>"` key, inside no building blueprint
+   * footprint) loses that designation (reported in `withdrawn`). Player designations stay. Nothing withdrawn -> the same
+   * `designations` reference.
    */
   cancelBlueprints(map: MapState, tiles: readonly TilePos[], buildConfig: BuildConfig): CancelBlueprintsResult;
 
-  /** MAP-23. */
-  undoLastPlacement(map: MapState): CancelBlueprintsResult;
+  /** MAP-23. PR-AC: takes buildConfig (building footprints) and withdraws autoClear designations like MAP-22. */
+  undoLastPlacement(map: MapState, buildConfig: BuildConfig): CancelBlueprintsResult;
+
+  /**
+   * PR-AC MAP-82 ⑥: true when some footprint tile (MAP-54) of the blueprint holds a `clearForBuild` object. The world
+   * makes no `build` candidate for it (WLD-158 ①).
+   */
+  isBlueprintAwaitingClear(
+    map: MapState,
+    blueprint: Blueprint,
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): boolean;
+
+  /**
+   * PR-AC MAP-82 ⑤ / ⑦ (review fix 2026-12-15): true when some blueprint covers the tile — a `"<layer>:<tile>"`
+   * blueprint of any layer or a building blueprint whose footprint (MAP-54) holds it. The withdrawal rule (⑤) and the
+   * object sheet [취소] (⑦, UX-10) use it. Out-of-range tiles -> false.
+   */
+  isTileUnderBlueprint(map: MapState, tile: TileIndex, buildConfig: BuildConfig): boolean;
 
   /**
    * MAP-24. `demolish` on a tile covered by a completed building targets that building: the designation is stored on
@@ -381,6 +421,8 @@ export interface MapApi {
    * flags (MAP-28); otherwise it removes every structure on the tile and raises the OR of their layers' flags.
    * W2-2 (FOOD-20): a `forage` designation only removes the designation — the object stays, yields = {} and no dirty
    * flag changes (the world drops FoodConfig.forage and records berryRegrowByTile).
+   * PR-AC MAP-82 ④: an `autoClear` forage is NOT that case — it removes the bush like any object harvest (object null,
+   * yields = harvest.yield, all three dirty flags; the world handles ripe berries / berryRegrowByTile, WLD-158 ②).
    * PR-R MAP-70: demolishing a damaged structure / building also deletes its structureHp entry (refund unchanged —
    * never scaled by HP, MAP-26 / CMB-48).
    */

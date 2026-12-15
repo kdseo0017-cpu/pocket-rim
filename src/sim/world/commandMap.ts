@@ -266,7 +266,7 @@ export function applyBlueprintCommand(
   const cancelled =
     command.type === "cancelBlueprints"
       ? cancelBlueprints(world.map, command.tiles, config.build)
-      : undoLastPlacement(world.map);
+      : undoLastPlacement(world.map, config.build);
   let result = withMap(world, cancelled.map);
   for (const blueprint of cancelled.cancelled) {
     const pos = toTilePos(result.map.width, blueprint.tile);
@@ -293,6 +293,11 @@ export function applyBlueprintCommand(
       : config.build.structures[blueprint.kind].layer;
     const holder =
       result.reservations["blueprint:" + blueprintKey(layer, blueprint.tile)];
+    if (holder !== undefined) result = cancelJob(result, holder);
+  }
+  // WLD-158 ③ (MAP-82 ⑤): a job holding a withdrawn auto clear designation loses its target (WLD-51).
+  for (const tile of cancelled.withdrawn) {
+    const holder = result.reservations["designation:" + tile];
     if (holder !== undefined) result = cancelJob(result, holder);
   }
   return result;

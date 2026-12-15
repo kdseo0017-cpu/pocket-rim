@@ -54,7 +54,7 @@ describe('MAP-21 blueprint placement', () => {
       [
         { x: -1, y: 0 },
         { x: 10, y: 2 },
-        { x: 1, y: 1 },
+        { x: 6, y: 1 },
         { x: 9, y: 5 },
         { x: 0, y: 7 },
         { x: 1, y: 6 },
@@ -70,7 +70,7 @@ describe('MAP-21 blueprint placement', () => {
     expect(r.rejected).toEqual([
       { tile: { x: -1, y: 0 }, reason: 'outOfBounds' },
       { tile: { x: 10, y: 2 }, reason: 'outOfBounds' },
-      { tile: { x: 1, y: 1 }, reason: 'naturalObject' },
+      { tile: { x: 6, y: 1 }, reason: 'naturalObject' }, // PR-AC MAP-82: a rock hill (a tree is now accepted)
       { tile: { x: 9, y: 5 }, reason: 'naturalObject' },
       { tile: { x: 0, y: 7 }, reason: 'naturalObject' },
       { tile: { x: 1, y: 6 }, reason: 'naturalObject' }, // every tile of the 2x2 orbital beam node blocks (MAP-10/21)
@@ -90,7 +90,7 @@ describe('MAP-21 blueprint placement', () => {
 
   it('MAP-21 a placement with zero placed keeps lastPlacement', () => {
     const m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }], mcfg, bcfg).map;
-    const r = placeBlueprints(m, 'wall', [{ x: 1, y: 1 }], mcfg, bcfg);
+    const r = placeBlueprints(m, 'wall', [{ x: 6, y: 1 }], mcfg, bcfg); // rock hill (PR-AC: trees are accepted)
     expect(r.placed).toEqual([]);
     expect(r.map.lastPlacement).toEqual(['building:43']);
   });
@@ -124,11 +124,11 @@ describe('MAP-22/23 cancel & undo', () => {
   it('MAP-23 undo cancels only the last placement, then clears it', () => {
     let m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }], mcfg, bcfg).map;
     m = placeBlueprints(m, 'wall', [{ x: 4, y: 4 }, { x: 5, y: 4 }], mcfg, bcfg).map;
-    const r = undoLastPlacement(m);
+    const r = undoLastPlacement(m, bcfg);
     expect(r.cancelled.map((b) => b.tile)).toEqual([44, 45]);
     expect(Object.keys(r.map.blueprints)).toEqual(['building:43']);
     expect(r.map.lastPlacement).toEqual([]);
-    const again = undoLastPlacement(r.map);
+    const again = undoLastPlacement(r.map, bcfg);
     expect(again.cancelled).toEqual([]);
     expect(again.map.blueprints).toEqual(r.map.blueprints);
   });
@@ -138,7 +138,7 @@ describe('MAP-22/23 cancel & undo', () => {
     m = placeBlueprints(m, 'wall', [{ x: 4, y: 4 }], mcfg, bcfg).map;
     m = cancelBlueprints(m, [{ x: 4, y: 4 }], bcfg).map;
     expect(m.lastPlacement).toEqual(['building:44']);
-    const r = undoLastPlacement(m);
+    const r = undoLastPlacement(m, bcfg);
     expect(r.cancelled).toEqual([]);
     expect(r.map.blueprints).toBe(m.blueprints);
     expect(r.map.lastPlacement).toEqual([]);
@@ -147,7 +147,7 @@ describe('MAP-22/23 cancel & undo', () => {
   it('MAP-23 undo skips blueprints that were already completed', () => {
     let m = placeBlueprints(base, 'wall', [{ x: 3, y: 4 }, { x: 4, y: 4 }], mcfg, bcfg).map;
     m = completeBlueprint(m, 'building:43', bcfg);
-    const r = undoLastPlacement(m);
+    const r = undoLastPlacement(m, bcfg);
     expect(r.cancelled.map((b) => b.tile)).toEqual([44]);
     expect(r.map.structures.building[43]).toBe('wall');
   });

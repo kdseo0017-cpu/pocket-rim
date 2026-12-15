@@ -10,6 +10,7 @@ import { blueprintKey, getMissingCost, toTilePos } from '../map';
 import type { DesignationKind, MapObjectId, TileIndex, TilePos } from '../map';
 import type { SimCommand, WorldState } from './types';
 import {
+  ALL_DIRTY,
   W0,
   cfg,
   eventsOf,
@@ -19,6 +20,7 @@ import {
   must,
   runUntil,
   step,
+  withBuilt,
   withPriorities,
   withoutRaids,
   withoutWork,
@@ -188,5 +190,47 @@ describe('WLD-158 ④ rocks and veins are still rejected', () => {
     expect(eventsOf(r.events, 'buildingRejected').map((e) => e.payload.reason)).toEqual(['naturalObject']);
     expect(r.world.map.blueprints).toEqual(BASE.map.blueprints);
     expect(r.world.map.designations).toEqual(BASE.map.designations);
+  });
+});
+
+describe('WLD-152 / WLD-158 ③ roof collapse withdraws the automatic designation and cancels its job (review fix 2026-12-15)', () => {
+  it('the only support wall of a roof blueprint over a tree vanishes: roof blueprint cancelled, chop withdrawn, job cancelled', () => {
+    const R = cfg.build.roofSupport.rangeTiles;
+    const W = W0.map.width;
+    const bare = (i: TileIndex): boolean =>
+      W0.map.objects[i] === null && Object.values(W0.map.structures).every((layer) => (layer[i] ?? null) === null);
+    const supportNear = (i: TileIndex): boolean => {
+      const p = toTilePos(W, i);
+      return W0.map.objects.some((o, j) => {
+        const q = toTilePos(W, j);
+        const close = (p.x - q.x) ** 2 + (p.y - q.y) ** 2 <= R * R;
+        return close && ((o !== null && cfg.map.objects[o].roofSupport === true) || W0.map.structures.building[j] !== null);
+      });
+    };
+    // The tree nearest the hatch with no natural / built support within R, and a bare east neighbour for the wall.
+    const tree = nearest('tree', 40).find((p) => !supportNear(idxOf(p)) && p.x + 1 < W && bare(idxOf({ x: p.x + 1, y: p.y })));
+    if (tree === undefined) throw new Error('setup: no isolated tree with a bare east neighbour');
+    const t = idxOf(tree);
+    const wallTile = { x: tree.x + 1, y: tree.y };
+    const solo = withPriorities(withoutWork(withBuilt(BASE, 'wall', [wallTile], false), BASE.colonistIds), { growing: 1 }, ['c1']);
+    const placed = step(solo, [{ type: 'placeBlueprints', structure: 'roof', tiles: [tree] }]);
+    expect(eventsOf(placed.events, 'blueprintRejected')).toEqual([]);
+    expect(placed.world.map.designations[String(t)]).toMatchObject({ kind: CHOP, autoClear: true });
+    expect(placed.world.jobById.c1).toMatchObject({ kind: 'harvest', target: t });
+
+    // The wall goes (demolished / destroyed — written directly here): the next dirty recompute collapses the roof plan.
+    const building = [...placed.world.map.structures.building];
+    building[idxOf(wallTile)] = null;
+    const broken: WorldState = {
+      ...placed.world,
+      map: { ...placed.world.map, structures: { ...placed.world.map.structures, building }, dirtyFlags: ALL_DIRTY },
+    };
+    const r = step(broken);
+    expect(r.world.map.blueprints).toEqual({});
+    expect(r.world.map.designations).toEqual({});
+    expect(r.world.map.objects[t]).toBe('tree');
+    expect(r.world.jobById.c1 ?? null).toBeNull();
+    expect(r.world.reservations).toEqual({});
+    expectReservationInvariant(r.world);
   });
 });

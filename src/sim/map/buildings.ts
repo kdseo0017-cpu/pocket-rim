@@ -223,6 +223,11 @@ export function isTileCoveredByBuildingBlueprint(
   return getBuildingBlueprintCovering(map, tile, buildConfig) !== undefined;
 }
 
+/** PR-AC MAP-82 ⑤ / ⑦ (review fix). AC-R2 compile stub (always false) until the implementation commit. */
+export function isTileUnderBlueprint(_map: MapState, _tile: TileIndex, _buildConfig: BuildConfig): boolean {
+  return false;
+}
+
 /** MAP-22. A building-kind blueprint (not a wall / door blueprint) whose footprint covers the tile. */
 export function getBuildingBlueprintCovering(
   map: MapState,

@@ -10,9 +10,11 @@ import {
   blueprintKey,
   cancelBlueprints,
   cancelDesignations,
+  collapseUnsupportedRoofs,
   completeHarvest,
   designate,
   isBlueprintAwaitingClear,
+  isTileUnderBlueprint,
   placeBlueprints,
   placeBuildingBlueprint,
   undoLastPlacement,
@@ -317,5 +319,72 @@ describe('MAP-82 ⑥ isBlueprintAwaitingClear', () => {
       blueprints: { [key]: { kind: 'floor' as const, tile: ix(11, 0), rotation: 0 as const, delivered: {}, workDone: 0 } },
     });
     expect(isBlueprintAwaitingClear(m, must(m.blueprints[key]), mcfg, bcfg)).toBe(false);
+  });
+});
+
+describe('MAP-73 / MAP-82 ⑤ roof collapse withdraws the autoClear designation (review fix 2026-12-15)', () => {
+  // 20x3: a tree at (1,1); the only roof support is a completed wall at (0,0) — the roof over the tree is supported.
+  const RW = 20;
+  const TREE_T = RW + 1;
+  const SUPPORTED = withStructures(makeMap(['....................', '.T..................', '....................']), [
+    ['wall', 0, 0],
+  ]);
+  const withoutWall = (m: typeof SUPPORTED): typeof SUPPORTED => {
+    const building = [...m.structures.building];
+    building[0] = null;
+    return deepFreeze({ ...m, structures: { ...m.structures, building } });
+  };
+
+  it('MAP-73 / 82 ⑤ the roof blueprint over the tree loses its support: blueprint cancelled, autoClear chop withdrawn', () => {
+    expect(Math.hypot(1, 1)).toBeLessThanOrEqual(bcfg.roofSupport.rangeTiles); // setup guard
+    const placed = placeBlueprints(SUPPORTED, 'roof', [p(1, 1)], mcfg, bcfg).map;
+    expect(placed.designations).toEqual({ [String(TREE_T)]: auto(CHOP, TREE_T) });
+    const r = collapseUnsupportedRoofs(withoutWall(placed), mcfg, bcfg);
+    expect(r.cancelledRoofBlueprints.map((b) => b.tile)).toEqual([TREE_T]);
+    expect(r.withdrawn).toEqual([TREE_T]);
+    expect(r.map.designations).toEqual({});
+    expect(r.map.blueprints).toEqual({});
+    expect(r.map.objects[TREE_T]).toBe('tree'); // the tree stays — nobody clears it any more
+  });
+
+  it('MAP-82 ⑤ another blueprint still covering the tile keeps the designation (withdrawn [], same reference)', () => {
+    let m = placeBlueprints(SUPPORTED, 'roof', [p(1, 1)], mcfg, bcfg).map;
+    m = placeBlueprints(m, 'wire', [p(1, 1)], mcfg, bcfg).map;
+    const broken = withoutWall(m);
+    const r = collapseUnsupportedRoofs(broken, mcfg, bcfg);
+    expect(r.cancelledRoofBlueprints.map((b) => b.kind)).toEqual(['roof']);
+    expect(r.withdrawn).toEqual([]);
+    expect(r.map.designations).toBe(broken.designations);
+    expect(Object.keys(r.map.blueprints)).toEqual([blueprintKey('wire', TREE_T)]);
+  });
+
+  it('MAP-82 ⑤ a player chop under the cancelled roof blueprint stays (withdrawn [], same reference)', () => {
+    let m = designate(SUPPORTED, 'chop', [p(1, 1)], mcfg).map;
+    m = placeBlueprints(m, 'roof', [p(1, 1)], mcfg, bcfg).map;
+    const broken = withoutWall(m);
+    const r = collapseUnsupportedRoofs(broken, mcfg, bcfg);
+    expect(r.cancelledRoofBlueprints).toHaveLength(1);
+    expect(r.withdrawn).toEqual([]);
+    expect(r.map.designations).toBe(broken.designations);
+  });
+
+  it('MAP-73 nothing unsupported -> withdrawn [] (same map)', () => {
+    const placed = placeBlueprints(SUPPORTED, 'roof', [p(1, 1)], mcfg, bcfg).map;
+    const r = collapseUnsupportedRoofs(placed, mcfg, bcfg);
+    expect(r.map).toBe(placed);
+    expect(r.withdrawn).toEqual([]);
+  });
+});
+
+describe('MAP-82 ⑤ / ⑦ isTileUnderBlueprint (review fix 2026-12-15)', () => {
+  it('true under a layer blueprint of any layer or inside a building blueprint footprint; false elsewhere / out of range', () => {
+    let m = placeBlueprints(PLANTS, 'wall', [p(8, 1)], mcfg, bcfg).map;
+    m = placeBlueprints(m, 'wire', [p(3, 3)], mcfg, bcfg).map;
+    m = placeBuildingBlueprint(m, 'table', p(1, 1), 0, mcfg, bcfg).map;
+    for (const t of [ix(8, 1), ix(3, 3), ...TREE_BLOCK]) expect(isTileUnderBlueprint(m, t, bcfg), String(t)).toBe(true);
+    for (const t of [ix(3, 1), ix(5, 1), ix(0, 0)]) expect(isTileUnderBlueprint(m, t, bcfg), String(t)).toBe(false);
+    expect(isTileUnderBlueprint(m, -1, bcfg)).toBe(false);
+    expect(isTileUnderBlueprint(m, W * PLANTS.height, bcfg)).toBe(false);
+    expect(isTileUnderBlueprint(PLANTS, ix(8, 1), bcfg)).toBe(false);
   });
 });

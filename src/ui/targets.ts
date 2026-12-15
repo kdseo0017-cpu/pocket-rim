@@ -38,6 +38,7 @@ export function objectSheetModel(world: WorldState, tile: TileIndex, config: Sim
     clusterTiles,
     clusterOpenTiles,
     yield: harvest.yield,
+    awaitedByBlueprint: false, // AC-R2 compile stub until the implementation commit (MAP-82 ⑦ review fix)
   };
 }
 

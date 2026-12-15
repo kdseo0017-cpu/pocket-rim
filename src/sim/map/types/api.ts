@@ -180,6 +180,12 @@ export interface CollapseRoofsResult {
   readonly collapsedTiles: readonly TileIndex[];
   /** Roof blueprints cancelled (MAP-22 result format, row-major by tile) — refunds are the world's (WLD-71). */
   readonly cancelledRoofBlueprints: readonly Blueprint[];
+  /**
+   * PR-AC MAP-82 ⑤ (review fix 2026-12-15): autoClear designations withdrawn on the cancelled roof blueprints' tiles
+   * that no remaining blueprint covers (ascending, unique — like CancelBlueprintsResult.withdrawn). The world cancels
+   * the jobs holding `designation:<tile>` (WLD-152).
+   */
+  readonly withdrawn: readonly TileIndex[];
 }
 
 // ---------------------------------------------------------------------------
@@ -356,6 +362,13 @@ export interface MapApi {
     mapConfig: MapConfig,
     buildConfig: BuildConfig,
   ): boolean;
+
+  /**
+   * PR-AC MAP-82 ⑤ / ⑦ (review fix 2026-12-15): true when some blueprint covers the tile — a `"<layer>:<tile>"`
+   * blueprint of any layer or a building blueprint whose footprint (MAP-54) holds it. The withdrawal rule (⑤) and the
+   * object sheet [취소] (⑦, UX-10) use it. Out-of-range tiles -> false.
+   */
+  isTileUnderBlueprint(map: MapState, tile: TileIndex, buildConfig: BuildConfig): boolean;
 
   /**
    * MAP-24. `demolish` on a tile covered by a completed building targets that building: the designation is stored on

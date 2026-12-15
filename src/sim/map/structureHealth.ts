@@ -232,7 +232,7 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
   }
   roofBlueprintTiles.sort((a, b) => a - b);
   if (roofTiles.length === 0 && roofBlueprintTiles.length === 0) {
-    return { map, collapsedTiles: [], cancelledRoofBlueprints: [] };
+    return { map, collapsedTiles: [], cancelledRoofBlueprints: [], withdrawn: [] };
   }
 
   const range = buildConfig.roofSupport.rangeTiles;
@@ -273,7 +273,7 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
   }
 
   if (collapsedTiles.length === 0 && cancelledRoofBlueprints.length === 0) {
-    return { map, collapsedTiles, cancelledRoofBlueprints };
+    return { map, collapsedTiles, cancelledRoofBlueprints, withdrawn: [] };
   }
 
   let next: MapState = map;
@@ -287,7 +287,8 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
     };
   }
   if (cancelledRoofBlueprints.length > 0) next = { ...next, blueprints };
-  return { map: next, collapsedTiles, cancelledRoofBlueprints };
+  // AC-R2 compile stub: withdrawn [] until the implementation commit (MAP-82 ⑤ review fix).
+  return { map: next, collapsedTiles, cancelledRoofBlueprints, withdrawn: [] };
 }
 
 export function getTileTraversal(

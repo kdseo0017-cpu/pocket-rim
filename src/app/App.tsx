@@ -33,6 +33,7 @@ import { DeveloperPanel } from '../ui/hub/DeveloperPanel';
 import { Hub } from '../ui/hub/Hub';
 import { currentHubPage } from '../ui/colonyHub';
 import { SavePanel } from '../ui/hub/SavePanel';
+import { VersionDialog } from '../ui/hub/VersionDialog';
 import { SettingsPanel } from '../ui/hub/SettingsPanel';
 import { BuildCardRow } from '../ui/sheets/BuildCardRow';
 import { MusterSheet } from '../ui/sheets/MusterSheet';
@@ -480,6 +481,14 @@ export function App(): React.JSX.Element {
               }
             />
           ) : null}
+          <VersionDialog
+            open={save.versionDialogOpen}
+            onCancel={save.closeVersionDialog}
+            onNewGame={() => {
+              save.closeVersionDialog();
+              session.handleNewGame();
+            }}
+          />
         </>
       ) : (
         <StartSetup

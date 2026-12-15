@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import type { GameRuntime } from '../../host/types';
-import { SaveError, exportFileName, exportSaveJson, importSaveJson } from '../../save';
+import { exportFileName, exportSaveJson, importSaveJson } from '../../save';
 import type { SaveSlots, SlotRef, SlotSummary } from '../../save';
 import { createWorld } from '../../sim/world';
 import type { WorldState } from '../../sim/world/types';
 import { KO } from '../../ui/i18n/ko';
+import { saveFailureView } from '../../ui/saveFailure';
 import type { HubPageId } from '../../ui/types';
 import { randomSeed } from '../seed';
 
@@ -32,6 +33,9 @@ export interface SaveSlotsController {
   readonly handleImportFile: (file: File) => void;
   readonly handleNewMap: (seed: number) => void;
   readonly handleRandomMap: () => void;
+  /** PR-S S2 WLD-98: a load failed with saveVersionMismatch — the "새 버전 — 새 게임" dialog is open. */
+  readonly versionDialogOpen: boolean;
+  readonly closeVersionDialog: () => void;
 }
 
 export function useSaveSlots({
@@ -47,6 +51,7 @@ export function useSaveSlots({
   const [slotList, setSlotList] = useState<readonly SlotSummary[]>([]);
   const [saveMessage, setSaveMessage] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [versionDialogOpen, setVersionDialogOpen] = useState(false);
 
   const refreshSlots = async (): Promise<void> => {
     setSlotList(await slots.list());
@@ -59,10 +64,14 @@ export function useSaveSlots({
     try {
       setSaveMessage(await action());
     } catch (error) {
-      setSaveMessage({
-        ok: false,
-        text: error instanceof SaveError ? KO.saveErrors[error.key] : KO.saveErrors.storageUnavailable,
-      });
+      // WLD-98: an old (or newer) save is not converted — the "새 버전 — 새 게임" dialog replaces the error line.
+      const view = saveFailureView(error);
+      if (view.kind === 'versionDialog') {
+        setSaveMessage(null);
+        setVersionDialogOpen(true);
+      } else {
+        setSaveMessage({ ok: false, text: view.text });
+      }
     } finally {
       setSaveBusy(false);
     }
@@ -151,6 +160,8 @@ export function useSaveSlots({
   }, [hubOpen, hubPage, slots]);
 
   return {
+    versionDialogOpen,
+    closeVersionDialog: () => setVersionDialogOpen(false),
     slotList,
     saveMessage,
     saveBusy,

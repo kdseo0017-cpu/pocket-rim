@@ -1268,3 +1268,48 @@
   color: #f2c94c;
   font-variant-numeric: tabular-nums;
 }
+
+/* PR-S S2 WLD-98 "새 버전 — 새 게임" dialog (above the hub: an old save cannot be loaded). */
+.version-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--safe-top, 0px) var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px);
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.version-dialog {
+  width: min(360px, calc(100vw - 2 * (max(var(--safe-left, 0px), var(--safe-right, 0px)) + 16px)));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(20, 24, 29, 0.97);
+  color: #e8edf2;
+}
+
+.version-dialog-title {
+  font-size: 16px;
+}
+
+.version-dialog-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.version-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.version-dialog-new {
+  background: #2f80ed;
+}

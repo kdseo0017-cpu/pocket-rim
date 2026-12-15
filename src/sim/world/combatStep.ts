@@ -480,10 +480,10 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     if (health === undefined || combat === undefined) continue;
     const status = colonistStatus(health, config);
     if (!status.alive || status.incapacitated) continue;
-    // PR-S S2 WLD-155 (Q8-1 correction): preparing to descend to the inner ground (1 s) — no fire this tick (the cycle is
-    // not advanced); the colonist still stands on the rampart, so its cover / accuracy bonus stays (CMB-12).
+    // PR-S S2 WLD-155 (revamp spec v1.0.1 Q8-1): preparing to climb or descend (1 s) — no fire this tick (the cycle is
+    // not advanced). A descending colonist still stands on the rampart, so its cover / accuracy bonus stays (CMB-12).
     const wait = result.movementById[id]?.edgeWait;
-    if (wait !== undefined && wait.kind === 'descend' && tick < wait.readyAtTick) continue;
+    if (wait !== undefined && tick < wait.readyAtTick) continue;
     const kind = result.combat.ammoKind;
     const perShot = config.combat.weapons[combat.weapon].ammoPerShot;
     const stocked = config.combat.ammo[kind].stocked;

@@ -246,6 +246,17 @@ describe('PR-S S2 [방어 ▸] tools: rampart line · gate stamp · outward · u
     expect(previewTiles(W0, 'wall', line, cfg, 'south').some((p) => p.outward !== undefined)).toBe(false);
   });
 
+  it('gate preview: the shared outward bit is drawn on the 2×2 outer edge only (stored facing keeps it on all 4)', () => {
+    const block = rectTiles(at(2, 2), at(2, 2), 'block2');
+    const preview = previewTiles(W0, 'gate', block, cfg, 'north');
+    expect(preview.every((p) => p.valid)).toBe(true);
+    const placed = placeBlueprints(W0.map, 'gateWood', block, cfg.map, cfg.build, 'north');
+    for (const t of block) expect(placed.map.blueprints[blueprintKey('building', toIndex(WIDTH, t.x, t.y))]?.facing).toBe(1);
+    // Top row (outer edge) keeps the north band; the bottom row's north side is the other gate row — no band.
+    expect(preview.filter((p) => p.y === at(0, 2).y).every((p) => p.outward === 1)).toBe(true);
+    expect(preview.filter((p) => p.y === at(0, 3).y).every((p) => p.outward === 0)).toBe(true);
+  });
+
   it('toolCommands: outward rides along only when given; the upgrade tool sends upgradeStructures', () => {
     const tiles = [at(1, 1)];
     expect(toolCommands('rampart', tiles, 'east')).toEqual([{ type: 'placeBlueprints', structure: 'rampartWood', tiles, outward: 'east' }]);

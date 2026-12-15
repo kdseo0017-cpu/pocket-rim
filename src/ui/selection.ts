@@ -17,7 +17,7 @@ import {
 } from '../sim/map';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import { isBuildingUnlocked } from '../sim/research';
-import { STRUCTURE_LAYERS } from '../sim/map/types';
+import { CARDINAL_BIT, STRUCTURE_LAYERS } from '../sim/map/types';
 import type { OutwardChoice, TileIndex, TilePos } from '../sim/map/types';
 import type { SimConfig, SimCommand, WorldState } from '../sim/world/types';
 import { defaultZoneSettings } from './needsFood';
@@ -118,11 +118,21 @@ export function previewTiles(
     const layer = config.build.structures[action.structure].layer;
     const result = placeBlueprints(world.map, action.structure, tiles, config.map, config.build, outward);
     const placed = new Set(result.placed);
+    const keyOf = (x: number, y: number): string => blueprintKey(layer, toIndex(world.map.width, x, y));
+    // Drawing only: the band marks the selection's outer edge, so a side shared with another placed preview tile
+    // carries none (a 2×2 gate stores one shared bit on every tile, MAP-77; a rampart mask never has such a side).
+    const shared = (x: number, y: number): number =>
+      (y > 0 && placed.has(keyOf(x, y - 1)) ? CARDINAL_BIT.north : 0) |
+      (x < world.map.width - 1 && placed.has(keyOf(x + 1, y)) ? CARDINAL_BIT.east : 0) |
+      (y < world.map.height - 1 && placed.has(keyOf(x, y + 1)) ? CARDINAL_BIT.south : 0) |
+      (x > 0 && placed.has(keyOf(x - 1, y)) ? CARDINAL_BIT.west : 0);
     return tiles.map((tile) => {
-      const key = blueprintKey(layer, toIndex(world.map.width, tile.x, tile.y));
+      const key = keyOf(tile.x, tile.y);
       const valid = placed.has(key);
       const facing = valid ? result.map.blueprints[key]?.facing : undefined;
-      return facing === undefined ? { x: tile.x, y: tile.y, valid } : { x: tile.x, y: tile.y, valid, outward: facing };
+      return facing === undefined
+        ? { x: tile.x, y: tile.y, valid }
+        : { x: tile.x, y: tile.y, valid, outward: facing & ~shared(tile.x, tile.y) };
     });
   }
 

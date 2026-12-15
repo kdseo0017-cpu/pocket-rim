@@ -162,12 +162,13 @@ export function cancelBlueprints(
     }
   }
 
-  if (cancelled.length === 0) return { map, cancelled };
-  return { map: { ...map, blueprints }, cancelled };
+  if (cancelled.length === 0) return { map, cancelled, withdrawn: [] };
+  return { map: { ...map, blueprints }, cancelled, withdrawn: [] };
 }
 
 /** MAP-23 undo the last placement. */
-export function undoLastPlacement(map: MapState): CancelBlueprintsResult {
+// PR-AC 1B compile stub: buildConfig unused and withdrawn always [] until phase 2 (MAP-82 ⑤).
+export function undoLastPlacement(map: MapState, _buildConfig: BuildConfig): CancelBlueprintsResult {
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   const cancelled: Blueprint[] = [];
 
@@ -180,10 +181,20 @@ export function undoLastPlacement(map: MapState): CancelBlueprintsResult {
   }
 
   if (cancelled.length === 0) {
-    if (map.lastPlacement.length === 0) return { map, cancelled };
-    return { map: { ...map, lastPlacement: [] }, cancelled };
+    if (map.lastPlacement.length === 0) return { map, cancelled, withdrawn: [] };
+    return { map: { ...map, lastPlacement: [] }, cancelled, withdrawn: [] };
   }
-  return { map: { ...map, blueprints, lastPlacement: [] }, cancelled };
+  return { map: { ...map, blueprints, lastPlacement: [] }, cancelled, withdrawn: [] };
+}
+
+/** PR-AC MAP-82 ⑥. 1B compile stub (always false) until phase 2. */
+export function isBlueprintAwaitingClear(
+  _map: MapState,
+  _blueprint: Blueprint,
+  _mapConfig: MapConfig,
+  _buildConfig: BuildConfig,
+): boolean {
+  return false;
 }
 
 /** MAP-25. Missing construction cost (cost - delivered, only entries > 0). */

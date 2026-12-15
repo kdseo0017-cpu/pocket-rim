@@ -95,7 +95,7 @@ describe('MAP-53 building blueprint placement', () => {
       ['table', 11, 9, 1, 'invalidRotation'], // also out of bounds: rotation is checked first
       ['table', 11, 0, 0, 'outOfBounds'],
       ['bed', 3, 9, 0, 'outOfBounds'],
-      ['table', 0, 0, 0, 'naturalObject'], // covers the tree at (1,1)
+      ['table', 8, 6, 0, 'naturalObject'], // covers the rock hill at (9,7) (PR-AC MAP-82: a tree is accepted)
       ['bed', 5, 1, 0, 'layerOccupied'], // covers the wall at (5,2)
       ['bed', 6, 3, 0, 'layerOccupied'], // covers the completed table at (6,4)
       ['bed', 8, 1, 0, 'blueprintExists'], // covers the wall blueprint at (8,2)
@@ -140,10 +140,11 @@ describe('MAP-53 building blueprint placement', () => {
   });
 
   it('MAP-55 wires use their own layer: allowed under walls and buildings, not on natural objects, one per tile', () => {
-    const r = placeBlueprints(M, 'wire', [{ x: 5, y: 2 }, { x: 1, y: 1 }, { x: 5, y: 2 }, { x: 0, y: 3 }], mcfg, bcfg);
+    // PR-AC MAP-82: the natural object is the rock hill at (9,7) — a tree now takes a wire (auto-cleared).
+    const r = placeBlueprints(M, 'wire', [{ x: 5, y: 2 }, { x: 9, y: 7 }, { x: 5, y: 2 }, { x: 0, y: 3 }], mcfg, bcfg);
     expect(r.placed).toEqual(['wire:29', 'wire:36']);
     expect(r.rejected).toEqual([
-      { tile: { x: 1, y: 1 }, reason: 'naturalObject' },
+      { tile: { x: 9, y: 7 }, reason: 'naturalObject' },
       { tile: { x: 5, y: 2 }, reason: 'blueprintExists' },
     ]);
     const built = completeBlueprint(r.map, 'wire:29', bcfg);
@@ -172,7 +173,7 @@ describe('MAP-22/23/27/52 building blueprint cancel, undo and completion', () =>
 
   it('MAP-23 undo cancels the last building blueprint', () => {
     const m = placeBuildingBlueprint(W2, 'table', { x: 3, y: 3 }, 0, mcfg, bcfg).map;
-    const r = undoLastPlacement(m);
+    const r = undoLastPlacement(m, bcfg);
     expect(r.cancelled.map((b) => b.kind)).toEqual(['table']);
     expect(r.map.blueprints).toEqual({});
   });

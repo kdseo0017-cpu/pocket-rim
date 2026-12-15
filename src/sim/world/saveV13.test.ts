@@ -472,3 +472,41 @@ describe('v13 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-
     }
   });
 });
+
+
+describe('WLD-98 PR-AC autoClear designations (v13 unchanged, MAP-82)', () => {
+  const A = idxOf(at(3, 3));
+  const B = idxOf(at(4, 3));
+  const AUTO: WorldState = {
+    ...W0,
+    map: {
+      ...W0.map,
+      designations: {
+        [String(A)]: { kind: 'chop', tile: A, workDone: 12, autoClear: true },
+        [String(B)]: { kind: 'forage', tile: B, workDone: 0 },
+      },
+    },
+  };
+
+  it('autoClear survives the JSON round trip at v13; a designation without the key stays a player one', () => {
+    const raw = saved(AUTO);
+    expect(raw.schemaVersion).toBe(13);
+    const back = deserializeSave(raw, cfg);
+    expect(back.map.designations).toEqual(AUTO.map.designations);
+    expect('autoClear' in must(back.map.designations[String(B)])).toBe(false);
+    expect(serializeWorld(back)).toEqual(serializeWorld(AUTO));
+  });
+
+  it('an autoClear value other than true → invalidSave', () => {
+    for (const autoClear of [false, 1, 'true', null, {}]) {
+      const raw = saved(AUTO);
+      const map = raw.world.map as Json & { designations: Json };
+      const designation = { ...(map.designations[String(A)] as Json), autoClear };
+      const bad = {
+        ...raw,
+        world: { ...raw.world, map: { ...map, designations: { ...map.designations, [String(A)]: designation } } },
+      };
+      expect(() => deserializeSave(bad, cfg), JSON.stringify(autoClear)).toThrow('invalidSave');
+    }
+  });
+});

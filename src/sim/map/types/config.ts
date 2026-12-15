@@ -36,6 +36,13 @@ export interface MapObjectSpec {
    * Natural objects never have HP (MAP-70) and are `blocked` for both factions (MAP-74).
    */
   readonly roofSupport?: boolean;
+  /**
+   * PR-AC MAP-82: true = a blueprint may cover this object; placing one designates the object's own
+   * `harvest.designation` with `autoClear: true` (tree -> chop, berry bush -> forage) and construction waits until the
+   * object is gone. Missing = false (`naturalObject` rejection, MAP-21 / 53). Config test: every clearForBuild object is
+   * passable and has a harvest.
+   */
+  readonly clearForBuild?: boolean;
 }
 
 /** MAP-06 organic rock hills of one zone. */

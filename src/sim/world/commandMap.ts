@@ -266,7 +266,7 @@ export function applyBlueprintCommand(
   const cancelled =
     command.type === "cancelBlueprints"
       ? cancelBlueprints(world.map, command.tiles, config.build)
-      : undoLastPlacement(world.map);
+      : undoLastPlacement(world.map, config.build);
   let result = withMap(world, cancelled.map);
   for (const blueprint of cancelled.cancelled) {
     const pos = toTilePos(result.map.width, blueprint.tile);

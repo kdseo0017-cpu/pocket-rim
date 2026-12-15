@@ -19,6 +19,7 @@ import {
   speedIcon,
 } from './hudModel';
 import { KO } from './i18n/ko';
+import { facilityPreview } from './powerTemp';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands, upgradeResearchLocked } from './selection';
 import { TOOL_SPECS, toolsForMode } from './tools';
 import { RESOURCE_IDS } from '../sim/map/types';
@@ -129,6 +130,15 @@ describe('two-step preview (green / red) mirrors the simulation rules', () => {
     );
     expect(preview.map((p) => p.valid)).toEqual([true, true, false]);
     expect(JSON.stringify(W0.map.blueprints)).toBe(frozen);
+  });
+
+  it('PR-AC MAP-82: a tree / berry bush tile previews valid (green) for walls and facilities; a rock hill stays red', () => {
+    const tree = tileOfObject('tree');
+    const bush = tileOfObject('berryBush');
+    const rock = tileOfObject('rockHill');
+    expect(previewTiles(W0, 'wall', [tree, bush, rock], cfg).map((p) => p.valid)).toEqual([true, true, false]);
+    expect(facilityPreview(W0, 'lamp', tree, 0, cfg).valid).toBe(true);
+    expect(facilityPreview(W0, 'lamp', rock, 0, cfg).reason).toBe('naturalObject');
   });
 
   it('designation tools: valid exactly where designate would add', () => {

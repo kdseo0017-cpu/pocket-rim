@@ -7,6 +7,7 @@
 
 import { getBuildingAt, getBuildingFootprint, mergeDirtyFlags } from './buildings';
 import { blueprintKey, isTilePassable, toTilePos } from './tiles';
+import { withdrawAutoClear } from './autoClearWithdraw';
 import type {
   Blueprint,
   BlueprintKey,
@@ -275,6 +276,11 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
   if (collapsedTiles.length === 0 && cancelledRoofBlueprints.length === 0) {
     return { map, collapsedTiles, cancelledRoofBlueprints, withdrawn: [] };
   }
+  // PR-AC MAP-82 ⑤ (review fix 2026-12-15): a roof blueprint over a tree / bush took its autoClear designation with it.
+  const { designations, withdrawn } =
+    cancelledRoofBlueprints.length > 0
+      ? withdrawAutoClear({ ...map, blueprints }, cancelledRoofBlueprints, buildConfig)
+      : { designations: map.designations, withdrawn: [] };
 
   let next: MapState = map;
   if (collapsedTiles.length > 0) {
@@ -286,9 +292,8 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
       dirtyFlags: mergeDirtyFlags(next.dirtyFlags, { nav: false, room: true, power: false }),
     };
   }
-  if (cancelledRoofBlueprints.length > 0) next = { ...next, blueprints };
-  // AC-R2 compile stub: withdrawn [] until the implementation commit (MAP-82 ⑤ review fix).
-  return { map: next, collapsedTiles, cancelledRoofBlueprints, withdrawn: [] };
+  if (cancelledRoofBlueprints.length > 0) next = { ...next, blueprints, designations };
+  return { map: next, collapsedTiles, cancelledRoofBlueprints, withdrawn };
 }
 
 export function getTileTraversal(

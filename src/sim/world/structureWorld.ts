@@ -81,6 +81,11 @@ export function collapseRoofsInRecompute(
   if (collapse.map === world.map) return world;
 
   let result = refundCancelledBlueprints(withMap(world, collapse.map), collapse.cancelledRoofBlueprints, config);
+  // WLD-152 / WLD-158 ③ (PR-AC review fix 2026-12-15): the job holding a withdrawn autoClear designation loses its target.
+  for (const tile of collapse.withdrawn) {
+    const holder = result.reservations['designation:' + tile];
+    if (holder !== undefined) result = cancelJob(result, holder);
+  }
   if (collapse.collapsedTiles.length > 0) {
     events.push({ tick, kind: 'roofCollapsed', causeKey: 'labor', payload: { tiles: collapse.collapsedTiles } });
   }

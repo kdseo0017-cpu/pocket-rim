@@ -1,4 +1,4 @@
-import { BUILDING_KIND_IDS } from './types';
+import { BUILDING_KIND_IDS, STRUCTURE_LAYERS } from './types';
 import type {
   Blueprint,
   BlueprintKind,
@@ -223,9 +223,14 @@ export function isTileCoveredByBuildingBlueprint(
   return getBuildingBlueprintCovering(map, tile, buildConfig) !== undefined;
 }
 
-/** PR-AC MAP-82 ⑤ / ⑦ (review fix). AC-R2 compile stub (always false) until the implementation commit. */
-export function isTileUnderBlueprint(_map: MapState, _tile: TileIndex, _buildConfig: BuildConfig): boolean {
-  return false;
+/**
+ * PR-AC MAP-82 ⑤ / ⑦ (review fix 2026-12-15). true when some blueprint covers the tile: a `"<layer>:<tile>"` blueprint
+ * of any layer or a building blueprint whose footprint holds it. Out-of-range tiles -> false.
+ */
+export function isTileUnderBlueprint(map: MapState, tile: TileIndex, buildConfig: BuildConfig): boolean {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= map.width * map.height) return false;
+  if (STRUCTURE_LAYERS.some((layer) => map.blueprints[blueprintKey(layer, tile)] !== undefined)) return true;
+  return getBuildingBlueprintCovering(map, tile, buildConfig) !== undefined;
 }
 
 /** MAP-22. A building-kind blueprint (not a wall / door blueprint) whose footprint covers the tile. */

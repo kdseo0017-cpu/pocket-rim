@@ -3,7 +3,7 @@
  * Pure functions: they read WorldState / config and return new models or SimCommands, never mutating.
  */
 
-import { getRuinClusterTiles } from '../sim/map';
+import { getRuinClusterTiles, isTileUnderBlueprint } from '../sim/map';
 import type { TileIndex, TilePos } from '../sim/map/types';
 import type { SimCommand, SimConfig, WorldState } from '../sim/world/types';
 import type { ObjectSheetAction, ObjectSheetModel, ViewTapInput, ViewTapResult } from './types';
@@ -38,7 +38,9 @@ export function objectSheetModel(world: WorldState, tile: TileIndex, config: Sim
     clusterTiles,
     clusterOpenTiles,
     yield: harvest.yield,
-    awaitedByBlueprint: false, // AC-R2 compile stub until the implementation commit (MAP-82 ⑦ review fix)
+    // PR-AC MAP-82 ⑦ (review fix 2026-12-15): a blueprint waits for this plant (property read, ARCH-18).
+    awaitedByBlueprint:
+      config.map.objects[object].clearForBuild === true && isTileUnderBlueprint(map, tile, config.build),
   };
 }
 
@@ -60,8 +62,18 @@ export function objectSheetCommands(
           tiles: model.clusterOpenTiles.map((tile) => toPos(tile, mapWidth)),
         },
       ];
-    case 'cancel':
-      return [{ type: 'cancelDesignations', tiles: [toPos(model.tile, mapWidth)] }];
+    case 'cancel': {
+      const tiles = [toPos(model.tile, mapWidth)];
+      // PR-AC MAP-82 ⑦ (review fix 2026-12-15): like the tray [취소] tool — a plant under a blueprint takes its
+      // blueprint(s) with it, so no blueprint is left waiting for a plant nobody will clear.
+      if (model.awaitedByBlueprint) {
+        return [
+          { type: 'cancelBlueprints', tiles },
+          { type: 'cancelDesignations', tiles },
+        ];
+      }
+      return [{ type: 'cancelDesignations', tiles }];
+    }
   }
 }
 

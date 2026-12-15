@@ -37,6 +37,7 @@ import {
 import { computeRoofSupportMask, isRoofSupported } from './structureHealth';
 import { computeOutwardMasks, getStructureTotalCost, getStructureTotalWork } from './fortification';
 import { blocksBlueprint, isClearForBuildTile, issueAutoClearDesignations } from './autoClear';
+import { withdrawAutoClear } from './autoClearWithdraw';
 
 function tileIndex(map: MapState, tile: TilePos): number | null {
   if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return null;
@@ -167,47 +168,8 @@ export function cancelBlueprints(
   }
 
   if (cancelled.length === 0) return { map, cancelled, withdrawn: [] };
-  const { designations, withdrawn } = withdrawAutoClear(map, blueprints, cancelled, buildConfig);
+  const { designations, withdrawn } = withdrawAutoClear({ ...map, blueprints }, cancelled, buildConfig);
   return { map: { ...map, blueprints, designations }, cancelled, withdrawn };
-}
-
-/**
- * MAP-82 ⑤. After `cancelled` left the map (`blueprints` = what remains), drop the autoClear designation on every
- * footprint tile of a cancelled blueprint that no remaining blueprint covers (no `"<layer>:<i>"` key, no building
- * blueprint footprint). Player designations stay. `withdrawn` is ascending and unique; no withdrawal keeps the
- * `designations` reference (MAP-29).
- */
-function withdrawAutoClear(
-  map: MapState,
-  blueprints: Readonly<Record<BlueprintKey, Blueprint>>,
-  cancelled: readonly Blueprint[],
-  buildConfig: BuildConfig,
-): { readonly designations: MapState['designations']; readonly withdrawn: readonly number[] } {
-  const candidates = new Set<number>();
-  for (const blueprint of cancelled) {
-    for (const tile of getBlueprintFootprint(map, blueprint, buildConfig)) {
-      if (map.designations[String(tile)]?.autoClear === true) candidates.add(tile);
-    }
-  }
-  if (candidates.size === 0) return { designations: map.designations, withdrawn: [] };
-
-  const coveredByBuilding = new Set<number>();
-  for (const blueprint of Object.values(blueprints)) {
-    if (!isBuildingKind(blueprint.kind)) continue;
-    for (const tile of getBlueprintFootprint(map, blueprint, buildConfig)) coveredByBuilding.add(tile);
-  }
-
-  const withdrawn = [...candidates]
-    .filter(
-      (tile) =>
-        !coveredByBuilding.has(tile) && STRUCTURE_LAYERS.every((layer) => blueprints[blueprintKey(layer, tile)] === undefined),
-    )
-    .sort((a, b) => a - b);
-  if (withdrawn.length === 0) return { designations: map.designations, withdrawn };
-
-  const designations: Record<DesignationKey, Designation> = { ...map.designations };
-  for (const tile of withdrawn) delete designations[String(tile)];
-  return { designations, withdrawn };
 }
 
 /** MAP-23 undo the last placement (MAP-82 ⑤ withdraws its auto clear designations like a cancel). */
@@ -227,7 +189,7 @@ export function undoLastPlacement(map: MapState, buildConfig: BuildConfig): Canc
     if (map.lastPlacement.length === 0) return { map, cancelled, withdrawn: [] };
     return { map: { ...map, lastPlacement: [] }, cancelled, withdrawn: [] };
   }
-  const { designations, withdrawn } = withdrawAutoClear(map, blueprints, cancelled, buildConfig);
+  const { designations, withdrawn } = withdrawAutoClear({ ...map, blueprints }, cancelled, buildConfig);
   return { map: { ...map, blueprints, designations, lastPlacement: [] }, cancelled, withdrawn };
 }
 

@@ -421,7 +421,7 @@ describe('AI-11 setSchedulePreset', () => {
     const tree = nearestTree(W0.map);
     const solo = withPriorities(W0, { growing: 0 }, ['c2', 'c3']);
     const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
-    const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'emergencyWork' }]);
+    const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'conserve' }]);
     expect(r.world.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: w1.jobById.c1?.reservedKey });
   });
 });

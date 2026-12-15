@@ -18,12 +18,9 @@ interface Lobe {
 }
 
 /**
- * Overhaul R0 1B COMPILE STUB: the pre-PR-W3-0 9-step generator (git e2a0e76^) with the hatch at the exact centre and
- * no orbital beam nodes / ruin textile yet. The 2nd stage implements MAP-90 ~ MAP-93 (docs/spec/map.md §4-12).
- *
- * MAP-04 ~ MAP-14 deterministic generation. One `mapGen` stream, fixed step order:
- * soil grid → hatch → rock hills → steel veins → ruin clusters → orbital beam nodes → rock-floor spread →
- * vegetation → ruin parts. Pure: the input rng state is never mutated.
+ * MAP-90 ~ MAP-93 deterministic generation (docs/spec/map.md §4-12). One `mapGen` stream, fixed step order:
+ * soil grid → hatch at the exact centre → orbital beam nodes (MAP-92) → rock hills → steel veins → ruin clusters →
+ * rock-floor spread → vegetation → ruin parts + ruin textile (MAP-93). Pure: the input rng state is never mutated.
  */
 export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   const width = config.width;
@@ -217,7 +214,50 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     return tiles;
   };
 
-  // ③ Organic rock hills (MAP-06), zone order inner → middle → outer.
+  // ③ Orbital beam nodes (MAP-92): uniform draws over the distance-band candidates, later nodes on the opposite side.
+  const nodeSpec = config.orbitalBeamNodes;
+  const nodeW = nodeSpec.size.w;
+  const nodeH = nodeSpec.size.h;
+  const nodeMargin = nodeSpec.edgeMargin;
+  const cosMax = Math.cos((nodeSpec.minOppositeAngleDeg * Math.PI) / 180);
+  const nodeCandidates: { readonly anchor: number; readonly vx: number; readonly vy: number }[] = [];
+  for (let ay = nodeMargin; ay + nodeH - 1 <= height - 1 - nodeMargin; ay++) {
+    for (let ax = nodeMargin; ax + nodeW - 1 <= width - 1 - nodeMargin; ax++) {
+      let clear = true;
+      for (let y = ay; y < ay + nodeH && clear; y++) {
+        for (let x = ax; x < ax + nodeW; x++) {
+          if (inClearing(x, y)) {
+            clear = false;
+            break;
+          }
+        }
+      }
+      if (!clear) continue;
+      const vx = ax + 0.5 * (nodeW - 1) - hatchX;
+      const vy = ay + 0.5 * (nodeH - 1) - hatchY;
+      const d = Math.hypot(vx, vy);
+      if (d < nodeSpec.hatchDistance.min || d > nodeSpec.hatchDistance.max) continue;
+      nodeCandidates.push({ anchor: ay * width + ax, vx, vy });
+    }
+  }
+  const orbitalBeamNodeAnchors: number[] = [];
+  const placedNodes: { readonly vx: number; readonly vy: number }[] = [];
+  for (let k = 0; k < nodeSpec.count; k++) {
+    const pool = nodeCandidates.filter((c) =>
+      placedNodes.every((p) => (p.vx * c.vx + p.vy * c.vy) / (Math.hypot(p.vx, p.vy) * Math.hypot(c.vx, c.vy)) <= cosMax),
+    );
+    if (pool.length === 0) throw new RangeError('generateMap: no orbital beam node candidate (check orbitalBeamNodes config)');
+    const picked = pool[drawInt(0, pool.length - 1)] as { anchor: number; vx: number; vy: number };
+    const tiles: number[] = [];
+    for (let y = 0; y < nodeH; y++) {
+      for (let x = 0; x < nodeW; x++) tiles.push(picked.anchor + y * width + x);
+    }
+    writeTiles(tiles, 'orbitalBeamNode', null);
+    orbitalBeamNodeAnchors.push(picked.anchor);
+    placedNodes.push({ vx: picked.vx, vy: picked.vy });
+  }
+
+  // ④ Organic rock hills (MAP-06), zone order inner → middle → outer.
   const placeRockHills = (zone: MapZoneId): void => {
     const spec = config.rockHills[zone];
     const count = drawInt(spec.count.min, spec.count.max);
@@ -271,7 +311,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   placeRockHills('middle');
   placeRockHills('outer');
 
-  // ④ Steel veins (MAP-07).
+  // ⑤ Steel veins (MAP-07).
   const veinCount = drawInt(config.steelVeins.count.min, config.steelVeins.count.max);
   for (let vein = 0; vein < veinCount; vein++) {
     for (let attempt = 0; attempt < config.maxPlacementAttempts; attempt++) {
@@ -299,7 +339,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     }
   }
 
-  // ⑤ Ruin clusters (MAP-08), zone order inner → middle → outer.
+  // ⑥ Ruin clusters (MAP-08), zone order inner → middle → outer.
   const ruinClusterByTile: Record<string, number> = {};
   const clusterCentres: { readonly x: number; readonly y: number }[] = [];
   let nextClusterId = 0;
@@ -380,9 +420,6 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
   placeRuinClusters('inner');
   placeRuinClusters('middle');
   placeRuinClusters('outer');
-
-  // ⑥ Orbital beam nodes — 1B COMPILE STUB: none placed (overhaul R0 MAP-92 is the 2nd-stage implementation).
-  const orbitalBeamNodeAnchors: number[] = [];
 
   // ⑦ Rock-floor spread, Eden growth from hill / vein footprints (MAP-11).
   const target = Math.round(config.rockFloor.targetRatio * n);
@@ -466,12 +503,28 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     }
   }
 
-  // ⑨ Pre-rolled ruin parts (MAP-08).
+  // ⑨ Pre-rolled ruin parts (MAP-08), then ruin textile (MAP-93).
   const ruinParts: Record<string, number> = {};
   for (let i = 0; i < n; i++) {
     if (objects[i] !== 'ruin') continue;
     if (!drawChance(config.ruins.partsChance)) continue;
     ruinParts[String(i)] = drawInt(config.ruins.partsAmount.min, config.ruins.partsAmount.max);
+  }
+
+  // MAP-93: spread the pre-rolled textile budget over the ruin tiles in row-major order.
+  const ruinTiles: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (objects[i] === 'ruin') ruinTiles.push(i);
+  }
+  const ruinTextile: Record<string, number> = {};
+  if (ruinTiles.length > 0) {
+    const budget = drawInt(config.ruins.textile.min, config.ruins.textile.max);
+    const share = Math.floor(budget / ruinTiles.length);
+    const extra = budget % ruinTiles.length;
+    ruinTiles.forEach((tile, k) => {
+      const amount = share + (k < extra ? 1 : 0);
+      if (amount > 0) ruinTextile[String(tile)] = amount;
+    });
   }
 
   const map: MapState = {
@@ -493,8 +546,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     blueprints: {},
     designations: {},
     ruinParts,
-    // Overhaul R0 MAP-93 — 1B COMPILE STUB: no textile budget yet.
-    ruinTextile: {},
+    ruinTextile,
     ruinClusterByTile,
     hatchIndex,
     orbitalBeamNodeAnchors,

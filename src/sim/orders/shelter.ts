@@ -2,8 +2,7 @@
  * Shelter in place order (safety).
  *
  * The auto safe zone is the set of enclosed indoor tiles plus one-tile-wide shortest
- * corridors that connect separate buildings. Any manual edit switches the zone to
- * permanent 'manual' mode, after which auto recomputation never touches it again.
+ * corridors that connect separate buildings. Overhaul R0 ORD-61: always automatic (manual editing deleted).
  */
 
 import type { GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
@@ -275,20 +274,12 @@ function safeZoneTiles(
 }
 
 export function refreshShelterZone(state: ShelterState, grid: OrdersGrid): ShelterState {
-  if (state.mode === 'manual') {
-    return state;
-  }
-
   return { ...state, safeZone: computeAutoSafeZone(grid) };
 }
 
 export function activateShelter(state: ShelterState, grid: OrdersGrid): ShelterState {
   if (state.active) {
     return state;
-  }
-
-  if (state.mode === 'manual') {
-    return { ...state, active: true };
   }
 
   return { ...state, active: true, safeZone: computeAutoSafeZone(grid) };
@@ -300,28 +291,4 @@ export function deactivateShelter(state: ShelterState): ShelterState {
   }
 
   return { ...state, active: false };
-}
-
-export function addSafeZoneTiles(
-  state: ShelterState,
-  tiles: readonly TilePos[],
-): ShelterState {
-  return {
-    ...state,
-    mode: 'manual',
-    safeZone: normalizeTiles([...state.safeZone, ...tiles]),
-  };
-}
-
-export function removeSafeZoneTiles(
-  state: ShelterState,
-  tiles: readonly TilePos[],
-): ShelterState {
-  const removed = new Set(tiles.map(tileKey));
-
-  return {
-    ...state,
-    mode: 'manual',
-    safeZone: normalizeTiles(state.safeZone.filter((tile) => !removed.has(tileKey(tile)))),
-  };
 }

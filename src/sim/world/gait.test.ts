@@ -148,8 +148,8 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
     [eatJob('eat'), 'work'],
   ],
   sleep: [
-    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'travel', emergency: false }, 'leisure'],
-    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'sleep', emergency: false }, 'work'],
+    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'travel' }, 'leisure'],
+    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'sleep' }, 'work'],
   ],
   harvest: [
     [{ kind: 'harvest', reservedKey: `harvest:${T}`, target: T, stage: 'travel' }, 'work'],
@@ -200,7 +200,6 @@ function eatJob(stage: 'travel' | 'toTable' | 'eat'): Job {
     progress: 0,
     unitsEaten: 0,
     resumeSleep: false,
-    resumeSleepEmergency: false,
   };
 }
 
@@ -353,7 +352,7 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(raid, { urgent: 'run', leisure: 'run', work: 'run' });
     // also with every stroll-forbidding condition off and on
     expectGaits(withNeeds(raid, { hunger: 100, rest: 100 }, [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
-    expectGaits(withSchedule(raid, 'emergencyWork', [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
+    expectGaits(withSchedule(raid, 'conserve', [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
   });
 
   it('raid warning by the detector tick (always issued): rest trips walk, work walks, muster / draft / evacuation / medic run', () => {
@@ -375,13 +374,10 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(withLoggedWarning(planned, raidId + 7), PEACE_GAIT);
   });
 
-  it('emergency work schedule (AI-02 effective preset): rest trips walk; the other presets keep stroll', () => {
-    expectGaits(withSchedule(PEACE, 'emergencyWork', [C1]), FORBIDDEN_GAIT);
+  it('overhaul R0: no schedule preset forbids strolling any more (the emergencyWork preset is deleted)', () => {
     for (const preset of ['standard', 'nightShift', 'conserve'] as const) {
       expectGaits(withSchedule(PEACE, preset, [C1]), PEACE_GAIT);
     }
-    // another colonist's schedule does not matter
-    expectGaits(withSchedule(PEACE, 'emergencyWork', W0.colonistIds.filter((id) => id !== C1)), PEACE_GAIT);
   });
 
   it('hunger critical = hunger < ai.preempt.warningHungerBelow (boundary stays stroll); both eat and sleep trips walk', () => {

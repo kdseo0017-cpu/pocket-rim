@@ -1,7 +1,7 @@
 /**
  * Autonomous work AI contract (headless). SSOT: `docs/spec/ai.md` (AI-xx).
  *
- * Schedules (AI-01~05), the need pre-emption layers (AI-20~25), skill talents / XP / decay and colonist generation
+ * Schedules (AI-01~05), the need pre-emption layers (AI-20~25), skill talents / XP and colonist generation
  * (AI-30~35). ARCH-01: this domain imports only its own types, `../needs` and `../rng` — never `../world` (the world
  * depends on `ai`, one way). So the skill ids live here and `sim/world/types` re-exports them (values and order
  * unchanged).
@@ -28,8 +28,9 @@ export const SKILL_IDS: readonly SkillId[] = [
 ];
 
 /** AI-01 schedule presets (표준 · 야간 · 휴양 · 비상), UI order. */
-export type SchedulePresetId = 'standard' | 'nightShift' | 'conserve' | 'emergencyWork';
-export const SCHEDULE_PRESET_IDS: readonly SchedulePresetId[] = ['standard', 'nightShift', 'conserve', 'emergencyWork'];
+/** Overhaul R0: the emergency work preset is deleted with its order (ORD-60, ai.md §4-9). */
+export type SchedulePresetId = 'standard' | 'nightShift' | 'conserve';
+export const SCHEDULE_PRESET_IDS: readonly SchedulePresetId[] = ['standard', 'nightShift', 'conserve'];
 
 /** AI-01 one hour of a schedule (수면 · 자유 · 작업 · 오락). Derived from the preset + the clock hour, never saved. */
 export type ScheduleSlot = 'sleep' | 'anything' | 'work' | 'recreation';
@@ -187,13 +188,6 @@ export interface NeedLayerInput {
   readonly slot: ScheduleSlot;
 }
 
-/** AI-21 emergency-sleep wake input (the sleeping colonist's current values). */
-export interface EmergencyWakeInput {
-  readonly rest: number;
-  readonly exhaustion: number;
-  readonly slot: ScheduleSlot;
-}
-
 // ---------------------------------------------------------------------------
 // Config (values live in src/data/aiConfig.ts)
 // ---------------------------------------------------------------------------
@@ -210,13 +204,6 @@ export interface TalentSpec {
   readonly xpMultiplier: number;
   /** [F] level cap (none 6 / passion 9 / genius 12). */
   readonly levelCap: number;
-  /** AI-34 hourly decay; null = never decays (none). */
-  readonly decay: {
-    /** [F] decay applies while level >= this (passion 8 / genius 10). */
-    readonly fromLevel: number;
-    /** [T] XP lost per needsMood bucket (passion 30 / genius 60). */
-    readonly xpPerHour: number;
-  } | null;
 }
 
 /** AI-31 one occupation bucket: a general bucket (main + sub skill) or the prodigy (원석형) bucket. */
@@ -262,10 +249,6 @@ export interface AiConfig {
     readonly criticalHungerBelow: number;
     /** [F 15] warningMeal: hunger < this. */
     readonly warningHungerBelow: number;
-    /** [F 0.85] emergencyWork criticalSleep: exhaustion >= this; emergency wake also needs exhaustion < this. */
-    readonly emergencyExhaustionAtOrAbove: number;
-    /** [F 25] emergency wake: rest >= this. */
-    readonly emergencyWakeRestAtOrAbove: number;
   };
   /** AI-30/33/34 skills. */
   readonly skill: {
@@ -275,8 +258,6 @@ export interface AiConfig {
     readonly xpToNext: readonly number[];
     /** [T 100] XP per game hour of work before the talent multiplier (per work tick: / ticksPerGameHour). */
     readonly baseXpPerHour: number;
-    /** [F 0.9] decay floor: dropping below fromLevel sets xp = floor(xpToNext[level] × this). */
-    readonly decayFloorRatio: number;
     readonly talents: Readonly<Record<SkillTalent, TalentSpec>>;
   };
   /** AI-31/32 colonist generation. */
@@ -342,7 +323,7 @@ export interface AiApi {
    * With mealOk = needs `wantsToEat({ needs, policy, tick }, { needs, ticksPerGameHour })` (NDS-20/22, awake rule):
    *   criticalMeal   = mealOk && (hunger === 0 || (malnutrition >= preempt.criticalMalnutritionAtOrAbove &&
    *                    hunger < preempt.criticalHungerBelow))
-   *   criticalSleep  = preset === 'emergencyWork' ? exhaustion >= preempt.emergencyExhaustionAtOrAbove : rest === 0
+   *   criticalSleep  = rest === 0 (overhaul R0: the emergencyWork exhaustion branch is deleted)
    *   warningMeal    = mealOk && hunger < preempt.warningHungerBelow
    *   normalMeal     = mealOk
    *   normalSleep    = slot !== 'work' && (rest <= needs.rest.sleepAtOrBelow ||
@@ -357,12 +338,6 @@ export interface AiApi {
    *   unload: stage === 'toSlot' · deliver / refuel: stage === 'toSite'. Every other job / stage: false.
    */
   isSoftPreemptProtected(job: PreemptJobView): boolean;
-
-  /**
-   * AI-21 an `emergency` sleep ends: slot !== 'sleep' && rest >= preempt.emergencyWakeRestAtOrAbove &&
-   * exhaustion < preempt.emergencyExhaustionAtOrAbove.
-   */
-  shouldEndEmergencySleep(input: EmergencyWakeInput, config: AiConfig): boolean;
 
   /** AI-30: `skill.talents[talent].levelCap`. */
   getSkillCap(talent: SkillTalent, config: AiConfig): number;
@@ -381,14 +356,6 @@ export interface AiApi {
    * Returns a new object (input never mutated).
    */
   gainSkillXp(progress: SkillProgress, talent: SkillTalent, amount: number, config: AiConfig): SkillProgress;
-
-  /**
-   * AI-34 one needsMood bucket of decay. Returns the input object itself when exempt: talents[talent].decay === null,
-   * `worked` (the skill is in workedSkillsById), or level < decay.fromLevel. Otherwise xp -= decay.xpPerHour; when
-   * xp < 0: level -= 1, then xp = level < decay.fromLevel ? floor(xpToNext[level] × skill.decayFloorRatio)
-   * : max(0, xpToNext[level] + xp) (continuous subtraction, e.g. passion 9 buffer 20 -> level 8, 26,990).
-   */
-  decaySkillHour(progress: SkillProgress, talent: SkillTalent, worked: boolean, config: AiConfig): SkillProgress;
 
   /**
    * AI-33 `worked` plus `skill`, kept in SKILL_IDS order without duplicates. Returns `worked` itself when it already

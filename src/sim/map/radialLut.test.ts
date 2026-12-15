@@ -13,7 +13,8 @@ function oracle(r: number): { dx: number; dy: number }[] {
   for (let dy = -r; dy <= r; dy++) {
     for (let dx = -r; dx <= r; dx++) {
       const d = dx * dx + dy * dy;
-      if (d <= r * r) out.push({ dx, dy, d });
+      // `+ 0` normalises -0 (from `-r` at r = 0): an Int8Array only holds +0.
+      if (d <= r * r) out.push({ dx: dx + 0, dy: dy + 0, d });
     }
   }
   out.sort((a, b) => a.d - b.d || a.dy - b.dy || a.dx - b.dx);

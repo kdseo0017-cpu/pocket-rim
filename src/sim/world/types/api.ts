@@ -51,7 +51,7 @@ export interface WorldApi {
    * climate = { weather: { rain: null, anomaly: null }, roomTemps } with every indoor room at the tick-0 outdoor
    * temperature (TMP-26 inheritRoomTemperatures(rooms, {}, rooms, outdoor)).
    * W2-2: storage = config.world.startingStorage (preservedMeal 15 included), needsById = createNeedsState() per
-   * colonist, foodPolicyById {}, rationOverride { mode: 'none' }, cropsByTile {}, berryRegrowByTile {},
+   * colonist, foodPolicyById {}, cropsByTile {}, berryRegrowByTile {},
    * billsByBuildingId {}, nextBillSeq 1, stockpileHaul { lastTick: null, lastTickByKind: {} }.
    * W2-3 (WLD-20, AI-31/32): after generateMap the same mapGen stream generates config.world.colonistCount colonists in
    * order (c1, c2, c3): each = generateColonistProfile(stream) -> spawnColonist with its skills / talents / profile
@@ -268,7 +268,7 @@ export interface TileFoodClimate {
 
 export interface NeedsFoodWorldApi {
   /**
-   * NDS-20 / ORD-51: getEffectiveFoodPolicy(foodPolicyById[id] ?? config.needs.defaultPolicy, world.rationOverride).
+   * NDS-20 (overhaul R0 ORD-60): foodPolicyById[id] ?? config.needs.defaultPolicy (no override).
    */
   getColonistFoodPolicy(world: WorldState, colonistId: ColonistId, config: SimConfig): FoodPolicy;
 

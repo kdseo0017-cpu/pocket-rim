@@ -591,6 +591,15 @@ export function completeHarvest(
     ruinParts = ruinPartsCopy;
   }
 
+  let ruinTextile = map.ruinTextile;
+  const textile = map.ruinTextile[key];
+  if (textile !== undefined) {
+    yields.textile = (yields.textile ?? 0) + textile;
+    const ruinTextileCopy: Record<string, number> = { ...map.ruinTextile };
+    delete ruinTextileCopy[key];
+    ruinTextile = ruinTextileCopy;
+  }
+
   let ruinClusterByTile = map.ruinClusterByTile;
   if (map.ruinClusterByTile[key] !== undefined) {
     const ruinClusterCopy: Record<string, number> = { ...map.ruinClusterByTile };
@@ -603,6 +612,7 @@ export function completeHarvest(
       ...map,
       objects,
       ruinParts,
+      ruinTextile,
       ruinClusterByTile,
       designations,
       dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),

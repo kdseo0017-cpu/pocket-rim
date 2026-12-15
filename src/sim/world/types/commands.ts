@@ -2,7 +2,7 @@ import type { SchedulePresetId } from '../../ai/types';
 import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
 import type { BillMode, RecipeId } from '../../food/types';
 import type { BodyPartId } from '../../health/types';
-import type { FoodPolicy, RationOverrideMode } from '../../orders/types';
+import type { FoodPolicy } from '../../orders/types';
 import type {
   BuildingId,
   BuildingKindId,
@@ -77,7 +77,6 @@ export type SimCommand =
   /** NDS-20 (W2-2): a colonist's personal food policy. */
   | { readonly type: 'setFoodPolicy'; readonly colonistId: ColonistId; readonly policy: FoodPolicy }
   /** ORD-50~52 (W2-2): the colony-wide ration override (특식령 / 생존 배급령 / 해제). */
-  | { readonly type: 'setRationOverride'; readonly mode: RationOverrideMode }
   /** FOOD-32 (W2-2): append a bill to a stove's list. */
   | {
       readonly type: 'addBill';
@@ -165,7 +164,6 @@ export type SimCommandType = SimCommand['type'];
  *   setZoneSettings: unknownZone -> invalidZoneSettings (isValidZoneSettings false, or settings.kind differs from the
  *     zone's kind).
  *   setFoodPolicy: unknownColonist -> invalidFoodPolicy (not in FOOD_POLICIES).
- *   setRationOverride: invalidRationMode (not 'none' / 'feast' / 'survival').
  *   addBill: unknownBuilding -> notApplicable (config.food.stoves[kind] missing) -> invalidBill (isValidBill false)
  *     -> tooManyBills (the list already holds stoves[kind].maxBills bills).
  *   setBillTarget: unknownBuilding -> unknownBill (no bill with that id on the building) -> invalidBill
@@ -212,7 +210,6 @@ export type CommandRejectReason =
   | 'invalidTemperature'
   | 'invalidWeather'
   | 'invalidFoodPolicy'
-  | 'invalidRationMode'
   | 'invalidBill'
   | 'tooManyBills'
   | 'unknownBill'

@@ -1,22 +1,15 @@
 /**
  * Commander protocol contract (Block 2-6, headless). SSOT: `docs/spec/orders.md` (ORD-xx).
  *
- * Five orders:
- *   1. emergencyWork   (labor)  — switch the work schedule to the emergency preset, restore on release.
- *   2. powerSaving     (power)  — physical switch-OFF reservations for every electric device
- *                                 except temperature devices; manual ON reservations made while the
- *                                 order is active exempt that device; on release, switch-ON
- *                                 reservations restore the devices the order cut off.
- *   3. battleFormation (combat) — one fixed formation preset; muster drafts and deploys colonists to
+ * Two orders (overhaul R0 ORD-60: the emergency work / power saving / ration override orders are deleted —
+ * Q3-1/Q3-2 replace them with the colonist 3-step toggles and the power panel lever in R4/R5):
+ *   1. battleFormation (combat) — one fixed formation preset; muster drafts and deploys colonists to
  *                                 their peacetime kill-zone tiles (always via the combat locker gear
  *                                 swap when possible), skipping patients and colonists without a slot;
  *                                 deployed tiles can be changed by hand afterwards. One draft flag per
  *                                 colonist, shared with the individual draft toggle.
- *   4. shelter         (safety) — safe zone = enclosed indoor tiles + shortest 1-tile corridors between
- *                                 separate buildings (auto); any manual edit locks it to manual for good.
- *   5. rationOverride  (food)   — 'feast' or 'survival' overrides every colonist's personal food policy
- *                                 when read; the two are mutually exclusive. Personal policies are never
- *                                 overwritten.
+ *   2. shelter         (safety) — safe zone = enclosed indoor tiles + shortest 1-tile corridors between
+ *                                 separate buildings, always automatic (ORD-61: manual editing deleted).
  *
  * This module is deliberately NOT coupled to other domains (health, pawn, power grid, schedule, map).
  * It only defines the minimal snapshots it needs; callers translate their own state into them.
@@ -30,18 +23,12 @@
 // Identifiers
 // ---------------------------------------------------------------------------
 
-export type OrderId = 'emergencyWork' | 'powerSaving' | 'battleFormation' | 'shelter' | 'rationOverride';
+export type OrderId = 'battleFormation' | 'shelter';
 
 /** Fixed reporting order for anything that lists orders. */
-export const ORDER_IDS: readonly OrderId[] = [
-  'emergencyWork',
-  'powerSaving',
-  'battleFormation',
-  'shelter',
-  'rationOverride',
-];
+export const ORDER_IDS: readonly OrderId[] = ['battleFormation', 'shelter'];
 
-export type OrderCategory = 'labor' | 'power' | 'combat' | 'safety' | 'food';
+export type OrderCategory = 'combat' | 'safety';
 
 // ---------------------------------------------------------------------------
 // Minimal grid (independent of any map module)
@@ -68,80 +55,7 @@ export interface OrdersGrid {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Emergency work (labor)
-// ---------------------------------------------------------------------------
-
-export type SchedulePresetId = string;
-
-/** Minimal schedule snapshot owned by an external schedule system. */
-export interface ScheduleState {
-  readonly activePresetId: SchedulePresetId;
-}
-
-export interface EmergencyWorkState {
-  readonly active: boolean;
-  /** Preset that was active right before activation. `null` while inactive. */
-  readonly previousPresetId: SchedulePresetId | null;
-}
-
-export interface EmergencyWorkResult {
-  readonly state: EmergencyWorkState;
-  /** The schedule the caller should apply. */
-  readonly schedule: ScheduleState;
-}
-
-// ---------------------------------------------------------------------------
-// 2. Power saving (power)
-// ---------------------------------------------------------------------------
-
-export type DeviceId = string;
-
-/** Free-form device kind, e.g. 'cooler', 'heater', 'lamp'. */
-export type DeviceKind = string;
-
-/** An electric device that has a physical power switch. Callers pass electric devices only. */
-export interface PowerDevice {
-  readonly id: DeviceId;
-  readonly kind: DeviceKind;
-}
-
-export type SwitchTarget = 'on' | 'off';
-
-/** A request for someone to physically flip a device's switch. */
-export interface SwitchReservation {
-  readonly deviceId: DeviceId;
-  readonly target: SwitchTarget;
-}
-
-export interface PowerSavingState {
-  readonly active: boolean;
-  /**
-   * Devices the user manually reserved ON while the order was active, in registration order, unique.
-   * They are exempt from cutoff until the order is deactivated. Always empty while inactive.
-   */
-  readonly manualOnExemptions: readonly DeviceId[];
-  /**
-   * Devices this order reserved switch-OFF at activation, in reservation order, minus devices later
-   * exempted by a manual ON reservation (ORD-20, ORD-25). Restored with switch-ON on deactivation.
-   * Always empty while inactive.
-   */
-  readonly cutOffDeviceIds: readonly DeviceId[];
-}
-
-export interface PowerSavingActivation {
-  readonly state: PowerSavingState;
-  /** Newly created switch-OFF reservations. Empty when the order was already active. */
-  readonly reservations: readonly SwitchReservation[];
-}
-
-export interface PowerSavingDeactivation {
-  readonly state: PowerSavingState;
-  /** Switch-ON restore reservations (ORD-25). Empty when the order was already inactive. */
-  readonly reservations: readonly SwitchReservation[];
-}
-
-// ---------------------------------------------------------------------------
-// 3. Battle formation muster (combat)
+// 1. Battle formation muster (combat)
 // ---------------------------------------------------------------------------
 
 export type ColonistId = string;
@@ -205,56 +119,34 @@ export interface BattleFormationState {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Shelter in place (safety)
+// 2. Shelter in place (safety)
 // ---------------------------------------------------------------------------
 
-/**
- * - 'auto': the safe zone follows `computeAutoSafeZone` whenever it is refreshed.
- * - 'manual': the user edited the zone at least once. Permanent: never goes back to 'auto'.
- */
-export type ShelterMode = 'auto' | 'manual';
-
+/** ORD-61 (overhaul R0): the safe zone always follows `computeAutoSafeZone` (no manual mode). */
 export interface ShelterState {
   readonly active: boolean;
-  readonly mode: ShelterMode;
   /** Safe-zone tiles, unique, sorted row-major (by y, then x). Kept while the order is inactive. */
   readonly safeZone: readonly TilePos[];
 }
 
 // ---------------------------------------------------------------------------
-// 5. Ration override (food)
+// Food policy (owned by NDS; kept here for the existing imports)
 // ---------------------------------------------------------------------------
-
-/** 'none' = order inactive. 'feast' and 'survival' are mutually exclusive (one value). */
-export type RationOverrideMode = 'none' | 'feast' | 'survival';
-
-export interface RationOverrideState {
-  /** The order is active iff mode !== 'none'. */
-  readonly mode: RationOverrideMode;
-}
 
 /**
  * A colonist's personal food policy, owned by the NDS domain (needs.md NDS-20, W2-2 director 2026-12-03):
- * feast 특식 / standard 정량 / ration 절식. The 생존 배급령 override (`RationOverrideMode` 'survival') reads as 'ration'.
+ * feast 특식 / standard 정량 / ration 절식. Overhaul R0 (ORD-60): no order overrides it any more — the effective
+ * policy is the personal one.
  */
 export type FoodPolicy = 'feast' | 'standard' | 'ration';
-
-/** ORD-51 (W2-2): the policy each active override mode forces (mode 'survival' = 생존 배급령 -> 절식 'ration'). */
-export const RATION_OVERRIDE_POLICY: Readonly<Record<Exclude<RationOverrideMode, 'none'>, FoodPolicy>> = {
-  feast: 'feast',
-  survival: 'ration',
-};
 
 // ---------------------------------------------------------------------------
 // Aggregate state
 // ---------------------------------------------------------------------------
 
 export interface OrdersState {
-  readonly emergencyWork: EmergencyWorkState;
-  readonly powerSaving: PowerSavingState;
   readonly battleFormation: BattleFormationState;
   readonly shelter: ShelterState;
-  readonly rationOverride: RationOverrideState;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,14 +155,6 @@ export interface OrdersState {
 
 export interface OrdersConfig {
   readonly categories: Readonly<Record<OrderId, OrderCategory>>;
-  readonly emergencyWork: {
-    /** Schedule preset applied while the emergency work order is active. */
-    readonly presetId: SchedulePresetId;
-  };
-  readonly powerSaving: {
-    /** Temperature device kinds that are never cut off (cooler, heater). */
-    readonly exemptDeviceKinds: readonly DeviceKind[];
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -282,82 +166,15 @@ export interface OrdersApi {
 
   /**
    * Everything inactive:
-   * emergencyWork { active:false, previousPresetId:null }
-   * powerSaving { active:false, manualOnExemptions:[], cutOffDeviceIds:[] }
    * battleFormation { preset:[], active:false, deployment:[], drafted:[] }
-   * shelter { active:false, mode:'auto', safeZone:[] }
-   * rationOverride { mode:'none' }
+   * shelter { active:false, safeZone:[] }
    */
   createOrdersState(): OrdersState;
 
-  /**
-   * Active orders in ORDER_IDS order. `active` flag for the first four; rationOverride is active
-   * iff its mode !== 'none'.
-   */
+  /** Active orders (their `active` flag) in ORDER_IDS order. */
   getActiveOrders(state: OrdersState): readonly OrderId[];
 
-  // --- 1. emergency work ---------------------------------------------------
-
-  /**
-   * Already active => state and schedule unchanged (previousPresetId is NOT overwritten).
-   * Otherwise => active=true, previousPresetId = schedule.activePresetId,
-   *              schedule.activePresetId = config.emergencyWork.presetId.
-   */
-  activateEmergencyWork(
-    state: EmergencyWorkState,
-    schedule: ScheduleState,
-    config: OrdersConfig,
-  ): EmergencyWorkResult;
-
-  /**
-   * Inactive => state and schedule unchanged.
-   * Otherwise => schedule.activePresetId = previousPresetId (always, even if the schedule was changed
-   *              while the order was active), state = { active:false, previousPresetId:null }.
-   */
-  deactivateEmergencyWork(state: EmergencyWorkState, schedule: ScheduleState): EmergencyWorkResult;
-
-  // --- 2. power saving -----------------------------------------------------
-
-  /**
-   * Already active => { state unchanged, reservations: [] }.
-   * Otherwise => reservations = getPowerSavingReservations({ active:true, manualOnExemptions:[],
-   *              cutOffDeviceIds:[] }, devices, config) and
-   *              state = { active:true, manualOnExemptions:[], cutOffDeviceIds: <deviceIds of reservations, same order> }.
-   */
-  activatePowerSaving(
-    state: PowerSavingState,
-    devices: readonly PowerDevice[],
-    config: OrdersConfig,
-  ): PowerSavingActivation;
-
-  /**
-   * Inactive => { state unchanged, reservations: [] }.
-   * Otherwise => state = { active:false, manualOnExemptions:[], cutOffDeviceIds:[] } and
-   *              reservations = one { deviceId, target:'on' } per id in cutOffDeviceIds, same order (ORD-25).
-   */
-  deactivatePowerSaving(state: PowerSavingState): PowerSavingDeactivation;
-
-  /**
-   * The user placed a manual switch-ON reservation on `deviceId`.
-   * Active and not yet exempt => deviceId appended to manualOnExemptions and removed from
-   *   cutOffDeviceIds (if present; order of the rest kept).
-   * Inactive or already exempt => unchanged.
-   */
-  registerManualOnReservation(state: PowerSavingState, deviceId: DeviceId): PowerSavingState;
-
-  /**
-   * Switch-OFF reservations the order currently demands.
-   * Inactive => [].
-   * Active => one { deviceId, target:'off' } per device, in `devices` order, skipping devices whose
-   *           kind is in config.powerSaving.exemptDeviceKinds or whose id is in manualOnExemptions.
-   */
-  getPowerSavingReservations(
-    state: PowerSavingState,
-    devices: readonly PowerDevice[],
-    config: OrdersConfig,
-  ): readonly SwitchReservation[];
-
-  // --- 3. battle formation -------------------------------------------------
+  // --- 1. battle formation -------------------------------------------------
 
   /**
    * Peacetime preset edit: sets the colonist's kill-zone tile.
@@ -422,7 +239,7 @@ export interface OrdersApi {
     drafted: boolean,
   ): BattleFormationState;
 
-  // --- 4. shelter ----------------------------------------------------------
+  // --- 2. shelter ----------------------------------------------------------
 
   /**
    * Auto safe zone, unique and sorted row-major (by y, then x). Deterministic algorithm:
@@ -448,48 +265,12 @@ export interface OrdersApi {
    */
   computeAutoSafeZone(grid: OrdersGrid): readonly TilePos[];
 
-  /**
-   * Call when the building structure changes.
-   * mode 'auto' => safeZone = computeAutoSafeZone(grid) (regardless of `active`).
-   * mode 'manual' => unchanged (never overwritten by auto recomputation).
-   */
+  /** Call when the building structure changes: safeZone = computeAutoSafeZone(grid) (regardless of `active`). */
   refreshShelterZone(state: ShelterState, grid: OrdersGrid): ShelterState;
 
-  /**
-   * Already active => unchanged.
-   * Otherwise => active=true; in 'auto' mode safeZone = computeAutoSafeZone(grid),
-   *              in 'manual' mode safeZone is kept.
-   */
+  /** Already active => unchanged. Otherwise => active=true, safeZone = computeAutoSafeZone(grid). */
   activateShelter(state: ShelterState, grid: OrdersGrid): ShelterState;
 
-  /** Inactive => unchanged. Otherwise => active=false; mode and safeZone kept. */
+  /** Inactive => unchanged. Otherwise => active=false; safeZone kept. */
   deactivateShelter(state: ShelterState): ShelterState;
-
-  /**
-   * Manual edit: always sets mode='manual' (even if nothing new is added), whether or not the order is
-   * active. safeZone = safeZone ∪ tiles, unique, sorted row-major. No grid validation.
-   */
-  addSafeZoneTiles(state: ShelterState, tiles: readonly TilePos[]): ShelterState;
-
-  /**
-   * Manual edit: always sets mode='manual' (even if nothing is removed), whether or not the order is
-   * active. safeZone = safeZone \ tiles (sorted row-major).
-   */
-  removeSafeZoneTiles(state: ShelterState, tiles: readonly TilePos[]): ShelterState;
-
-  // --- 5. ration override --------------------------------------------------
-
-  /**
-   * Presses a ration button or releases the order: returns { mode }.
-   * 'feast' / 'survival' switch directly between each other (mutually exclusive, ORD-51);
-   * 'none' releases (ORD-52). Setting the current mode again => unchanged.
-   */
-  setRationOverride(state: RationOverrideState, mode: RationOverrideMode): RationOverrideState;
-
-  /**
-   * Read-time override layer (ORD-50~52): the food policy a colonist (patients included) follows.
-   * mode 'feast' => 'feast', mode 'survival' => 'ration' (W2-2: RATION_OVERRIDE_POLICY), mode 'none' => `personal`.
-   * The personal policy itself is never changed.
-   */
-  getEffectiveFoodPolicy(personal: FoodPolicy, state: RationOverrideState): FoodPolicy;
 }

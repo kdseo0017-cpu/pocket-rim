@@ -554,7 +554,7 @@ describe('ORD-48 evacuation (WLD-137)', () => {
     for (const dy of [-6, -5, -4]) for (const dx of [-6, -5, -4]) if (passable(B.map, idxOf(at(dx, dy)))) zone.push(at(dx, dy));
     expect(zone.length).toBeGreaterThan(0);
     const inZone = (w: WorldState, id: ColonistId): boolean => zone.some((p) => idxOf(p) === tileOfColonist(w, id));
-    const w0: WorldState = { ...B, shelter: { active: true, mode: 'manual', safeZone: zone } };
+    const w0: WorldState = { ...B, shelter: { active: true, safeZone: zone } };
     let w = run(w0, 400).world;
     for (const id of w.colonistIds) expect(inZone(w, id)).toBe(true);
     for (let i = 0; i < 100; i++) {

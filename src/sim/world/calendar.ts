@@ -29,7 +29,8 @@ export function getGameTime(tick: number, config: CalendarConfig): GameTime {
  * `((tick + startHour * tph) mod (hoursPerGameDay * tph)) / tph`, the modulo taken non-negative.
  */
 export function hourOfDay(tick: number, config: CalendarConfig): number {
-  void tick;
-  void config;
-  return 0; // STUB (overhaul R0 1B) — body in stage 2
+  const tph = config.ticksPerGameHour;
+  const dayTicks = ticksPerGameDay(config);
+  const raw = (tick + config.startHour * tph) % dayTicks;
+  return (((raw % dayTicks) + dayTicks) % dayTicks) / tph;
 }

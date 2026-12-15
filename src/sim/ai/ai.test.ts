@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AI_CONFIG } from '../../data/aiConfig';
 import { NEEDS_CONFIG } from '../../data/needsConfig';
-import { ORDERS_CONFIG } from '../../data/ordersConfig';
 import { WORK_CONFIG } from '../../data/workConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
 import type { FoodPolicy, NeedsState } from '../needs/types';
@@ -44,12 +43,10 @@ const AI_API_FUNCTIONS: readonly (keyof AiApi)[] = [
   'getScheduleSlot',
   'getNeedLayers',
   'isSoftPreemptProtected',
-  'shouldEndEmergencySleep',
   'getSkillCap',
   'getSkillCapBuffer',
   'getWorkTickXp',
   'gainSkillXp',
-  'decaySkillHour',
   'addWorkedSkill',
   'generateColonistProfile',
 ];
@@ -84,7 +81,7 @@ describe('AI module surface (W2-3)', () => {
     expect(SLEEP_NEED_LAYERS).toEqual(['criticalSleep', 'normalSleep']);
     expect(SKILL_TALENTS).toEqual(['none', 'passion', 'genius']);
     expect(SCHEDULE_SLOTS).toEqual(['sleep', 'anything', 'work', 'recreation']);
-    expect(SCHEDULE_PRESET_IDS).toEqual(['standard', 'nightShift', 'conserve', 'emergencyWork']);
+    expect(SCHEDULE_PRESET_IDS).toEqual(['standard', 'nightShift', 'conserve']);
     expect(OCCUPATION_BUCKET_IDS).toEqual(['constCraft', 'craftRes', 'resMed', 'medShoot', 'shootCook', 'cookPlant', 'plantConst', 'prodigy']);
     expect(SKILL_IDS).toEqual(['shooting', 'construction', 'crafting', 'plants', 'cooking', 'medicine', 'research']);
   });
@@ -95,15 +92,13 @@ describe('AI module surface (W2-3)', () => {
 // ---------------------------------------------------------------------------
 
 describe('aiConfig spec (ai.md §6)', () => {
-  it('[F] AI-01 default preset standard; every preset has hoursPerGameDay slots; emergencyWork id = ORD-10 presetId', () => {
+  it('[F] AI-01 default preset standard; every preset has hoursPerGameDay slots', () => {
     expect(cfg.defaultPreset).toBe('standard');
     expect(Object.keys(cfg.presets).sort()).toEqual([...SCHEDULE_PRESET_IDS].sort());
     for (const p of SCHEDULE_PRESET_IDS) {
       expect(cfg.presets[p], p).toHaveLength(WORLD_CONFIG.hoursPerGameDay);
       for (const s of cfg.presets[p]) expect(SCHEDULE_SLOTS).toContain(s);
     }
-    expect(ORDERS_CONFIG.emergencyWork.presetId).toBe('emergencyWork');
-    expect(SCHEDULE_PRESET_IDS).toContain(ORDERS_CONFIG.emergencyWork.presetId);
   });
 
   it('[T] AI-01 preset time layout (director 2026-12-04)', () => {
@@ -122,10 +117,8 @@ describe('aiConfig spec (ai.md §6)', () => {
     expect(hoursOf('conserve', 'work')).toEqual([8, 9, 10, 13, 14, 15]);
     expect(hoursOf('conserve', 'recreation')).toEqual([17, 18, 19, 20]);
 
-    expect(hoursOf('emergencyWork', 'sleep')).toEqual([1, 2, 3, 4]);
-    expect(hoursOf('emergencyWork', 'anything')).toEqual([]);
-    expect(hoursOf('emergencyWork', 'work')).toEqual([0, ...range(5, 23)]);
-    expect(hoursOf('emergencyWork', 'recreation')).toEqual([]);
+    // Overhaul R0 (ai.md §4-9): the emergencyWork preset is deleted.
+    expect([...SCHEDULE_PRESET_IDS]).toEqual(['standard', 'nightShift', 'conserve']);
   });
 
   it('[T] AI-03/05 slot thresholds: sleep slot < 75, recreation resume >= 90 / pre-empt < 85 (pre-empt line below resume line)', () => {
@@ -138,8 +131,6 @@ describe('aiConfig spec (ai.md §6)', () => {
       criticalMalnutritionAtOrAbove: 0.4,
       criticalHungerBelow: 15,
       warningHungerBelow: 15,
-      emergencyExhaustionAtOrAbove: 0.85,
-      emergencyWakeRestAtOrAbove: 25,
     });
     expect(cfg.preempt.criticalMalnutritionAtOrAbove).toBe(NEEDS_CONFIG.malnutrition.stages.severe.from);
     // AI-20: the 1-2 hunger line is below every policy start line, so the policy start line never blocks it.
@@ -149,22 +140,19 @@ describe('aiConfig spec (ai.md §6)', () => {
     }
   });
 
-  it('[F] AI-30 skills 0..12, talents ×1/×2/×4 · cap 6/9/12 · decay from 8/10; [T] xpToNext / 100 XP·h / 30·60 decay', () => {
+  it('[F] AI-30 skills 0..12, talents ×1/×2/×4 · cap 6/9/12; [T] xpToNext / 100 XP·h', () => {
     expect(cfg.skill.maxLevel).toBe(12);
     expect(cfg.skill.xpToNext).toEqual([1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000]);
     expect(cfg.skill.xpToNext).toHaveLength(cfg.skill.maxLevel);
     expect(cfg.skill.baseXpPerHour).toBe(100);
-    expect(cfg.skill.decayFloorRatio).toBe(0.9);
     expect(cfg.skill.talents).toEqual({
-      none: { xpMultiplier: 1, levelCap: 6, decay: null },
-      passion: { xpMultiplier: 2, levelCap: 9, decay: { fromLevel: 8, xpPerHour: 30 } },
-      genius: { xpMultiplier: 4, levelCap: 12, decay: { fromLevel: 10, xpPerHour: 60 } },
+      none: { xpMultiplier: 1, levelCap: 6 },
+      passion: { xpMultiplier: 2, levelCap: 9 },
+      genius: { xpMultiplier: 4, levelCap: 12 },
     });
-    // AI-33 cap buffers 16,000 / 27,000 / 68,000; AI-34 floors 19,800 / 29,700.
+    // AI-33 cap buffers 16,000 / 27,000 / 68,000 (AI-34 decay: 개편 R0로 삭제).
     const buffer = (t: SkillTalent): number => cfg.skill.xpToNext[cfg.skill.talents[t].levelCap - 1] ?? NaN;
     expect(SKILL_TALENTS.map(buffer)).toEqual([16000, 27000, 68000]);
-    expect(Math.floor((cfg.skill.xpToNext[7] ?? NaN) * cfg.skill.decayFloorRatio)).toBe(19800);
-    expect(Math.floor((cfg.skill.xpToNext[9] ?? NaN) * cfg.skill.decayFloorRatio)).toBe(29700);
     // AI-30 / WLD-46: the speed table covers 0..maxLevel.
     expect(WORK_CONFIG.skillSpeedByLevel).toHaveLength(cfg.skill.maxLevel + 1);
   });
@@ -251,8 +239,6 @@ describe('AI-02 getScheduleSlot', () => {
     expect(api.getScheduleSlot('standard', 19, cfg)).toBe('recreation');
     expect(api.getScheduleSlot('standard', 22, cfg)).toBe('sleep');
     expect(api.getScheduleSlot('nightShift', 0, cfg)).toBe('anything');
-    expect(api.getScheduleSlot('emergencyWork', 0, cfg)).toBe('work');
-    expect(api.getScheduleSlot('emergencyWork', 1, cfg)).toBe('sleep');
   });
 });
 
@@ -355,7 +341,7 @@ describe('AI-20 getNeedLayers', () => {
     ]);
   });
 
-  it('AI-20 1-3 criticalSleep (non-emergency presets) = rest exactly 0; 2-3 normalSleep = rest <= 25 outside the work slot', () => {
+  it('AI-20 1-3 criticalSleep = rest exactly 0 (every preset); 2-3 normalSleep = rest <= 25 outside the work slot', () => {
     for (const preset of ['standard', 'nightShift', 'conserve'] as const) {
       expect(layers({ rest: 0, preset }), preset).toEqual(['criticalSleep', 'normalSleep']);
     }
@@ -365,14 +351,9 @@ describe('AI-20 getNeedLayers', () => {
     expect(layers({ rest: sleepLine, slot: 'recreation', recreation: 100 })).toEqual(['normalSleep']);
   });
 
-  it('AI-20 1-3 emergencyWork: criticalSleep = exhaustion >= 0.85 (rest 0 alone is not critical)', () => {
-    const line = P.emergencyExhaustionAtOrAbove;
-    expect(layers({ preset: 'emergencyWork', slot: 'work', rest: 0, exhaustion: line - 0.01 })).toEqual([]);
-    expect(layers({ preset: 'emergencyWork', slot: 'work', rest: 0, exhaustion: line })).toEqual(['criticalSleep']);
-    expect(layers({ preset: 'emergencyWork', slot: 'work', rest: 60, exhaustion: line })).toEqual(['criticalSleep']);
-    expect(layers({ preset: 'emergencyWork', slot: 'sleep', rest: 0, exhaustion: line })).toEqual(['criticalSleep', 'normalSleep']);
-    // Exhaustion does not make a non-emergency preset critical.
+  it('AI-20 1-3 overhaul R0: exhaustion never makes criticalSleep (the emergencyWork branch is deleted)', () => {
     expect(layers({ preset: 'standard', slot: 'work', rest: 10, exhaustion: 0.99 })).toEqual([]);
+    expect(layers({ preset: 'standard', slot: 'work', rest: 0, exhaustion: 0 })).toEqual(['criticalSleep']);
   });
 
   it('AI-04 work slot suppresses only 2-3: rest 20 -> nothing, rest 0 -> 1-3; meal layers stay on', () => {
@@ -445,20 +426,6 @@ describe('AI-23 isSoftPreemptProtected', () => {
   });
 });
 
-describe('AI-21 shouldEndEmergencySleep', () => {
-  const P = cfg.preempt;
-  it('AI-21 ends when slot != sleep AND rest >= 25 AND exhaustion < 0.85 (boundaries)', () => {
-    const wake = (rest: number, exhaustion: number, slot: ScheduleSlot): boolean =>
-      api.shouldEndEmergencySleep({ rest, exhaustion, slot }, cfg);
-    for (const slot of ['anything', 'work', 'recreation'] as const) {
-      expect(wake(P.emergencyWakeRestAtOrAbove, P.emergencyExhaustionAtOrAbove - 0.01, slot), slot).toBe(true);
-    }
-    expect(wake(P.emergencyWakeRestAtOrAbove - 0.01, 0, 'work')).toBe(false);
-    expect(wake(100, P.emergencyExhaustionAtOrAbove, 'work')).toBe(false);
-    expect(wake(100, 0, 'sleep')).toBe(false);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // AI-30/33 caps · XP
 // ---------------------------------------------------------------------------
@@ -522,80 +489,6 @@ describe('AI-33 gainSkillXp', () => {
     const out = api.gainSkillXp(p, 'passion', 50, cfg);
     expect(out).toEqual(progress(3, 150));
     expect(p).toEqual(progress(3, 100));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// AI-34 decay
-// ---------------------------------------------------------------------------
-
-describe('AI-34 decaySkillHour', () => {
-  const decayOf = (t: 'passion' | 'genius'): { readonly fromLevel: number; readonly xpPerHour: number } => {
-    const d = cfg.skill.talents[t].decay;
-    if (d === null) throw new Error('decay expected');
-    return d;
-  };
-  const floorAt = (level: number): number => Math.floor(xpTo(level) * cfg.skill.decayFloorRatio);
-
-  it('AI-34 exemptions return the input object itself: none / worked / below fromLevel', () => {
-    const p6 = progress(6, 0);
-    expect(api.decaySkillHour(p6, 'none', false, cfg)).toBe(p6);
-    const p9 = progress(9, 100);
-    expect(api.decaySkillHour(p9, 'passion', true, cfg)).toBe(p9);
-    const p7 = progress(decayOf('passion').fromLevel - 1, 100);
-    expect(api.decaySkillHour(p7, 'passion', false, cfg)).toBe(p7);
-    const g9 = progress(decayOf('genius').fromLevel - 1, 0);
-    expect(api.decaySkillHour(g9, 'genius', false, cfg)).toBe(g9);
-  });
-
-  it('AI-34 xp -= xpPerHour inside the level', () => {
-    expect(api.decaySkillHour(progress(8, 100), 'passion', false, cfg)).toEqual(progress(8, 100 - decayOf('passion').xpPerHour));
-    expect(api.decaySkillHour(progress(10, 100), 'genius', false, cfg)).toEqual(progress(10, 100 - decayOf('genius').xpPerHour));
-  });
-
-  it('AI-34 dropping below fromLevel stops at floor(xpToNext[level] × 0.9): passion 8/0 -> 7/19,800 · genius 10/0 -> 9/29,700', () => {
-    expect(api.decaySkillHour(progress(8, 0), 'passion', false, cfg)).toEqual(progress(7, floorAt(7)));
-    expect(api.decaySkillHour(progress(10, 0), 'genius', false, cfg)).toEqual(progress(9, floorAt(9)));
-    expect(floorAt(7)).toBe(19800);
-    expect(floorAt(9)).toBe(29700);
-  });
-
-  it('AI-34 continuous subtraction above fromLevel: passion 9/20 -> 8/26,990 · genius 12/30 -> 11/67,970 · genius 11/59 -> 10/45,999', () => {
-    expect(api.decaySkillHour(progress(9, 20), 'passion', false, cfg)).toEqual(progress(8, xpTo(8) + 20 - decayOf('passion').xpPerHour));
-    expect(xpTo(8) + 20 - decayOf('passion').xpPerHour).toBe(26990);
-    expect(api.decaySkillHour(progress(12, 30), 'genius', false, cfg)).toEqual(progress(11, xpTo(11) + 30 - decayOf('genius').xpPerHour));
-    expect(xpTo(11) + 30 - decayOf('genius').xpPerHour).toBe(67970);
-    expect(api.decaySkillHour(progress(11, 59), 'genius', false, cfg)).toEqual(progress(10, xpTo(10) + 59 - decayOf('genius').xpPerHour));
-    expect(xpTo(10) + 59 - decayOf('genius').xpPerHour).toBe(45999);
-  });
-
-  it('AI-34 repeated decay walks down and stops at the floor (then exempt)', () => {
-    let p = progress(8, 100);
-    const seen: SkillProgress[] = [];
-    for (let h = 0; h < 6; h++) {
-      p = api.decaySkillHour(p, 'passion', false, cfg);
-      seen.push(p);
-    }
-    expect(seen).toEqual([progress(8, 70), progress(8, 40), progress(8, 10), progress(7, 19800), progress(7, 19800), progress(7, 19800)]);
-    expect(api.decaySkillHour(seen[4] as SkillProgress, 'passion', false, cfg)).toBe(seen[4]);
-  });
-
-  it('AI-34 continuous subtraction is guarded by max(0, ...) and drops at most one level per hour (tuned huge decay)', () => {
-    const huge: AiConfig = {
-      ...cfg,
-      skill: {
-        ...cfg.skill,
-        talents: { ...cfg.skill.talents, passion: { ...cfg.skill.talents.passion, decay: { fromLevel: 8, xpPerHour: 1_000_000 } } },
-      },
-    };
-    expect(api.decaySkillHour(progress(9, 20), 'passion', false, huge)).toEqual(progress(8, 0));
-    expect(api.decaySkillHour(progress(8, 20), 'passion', false, huge)).toEqual(progress(7, floorAt(7)));
-  });
-
-  it('AI-34 decaySkillHour is pure', () => {
-    const p = deepFreeze(progress(9, 20));
-    api.decaySkillHour(p, 'passion', false, cfg);
-    expect(p).toEqual(progress(9, 20));
   });
 });
 

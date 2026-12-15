@@ -125,7 +125,6 @@ export function assembleStartWorld(
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},
-    rationOverride: { mode: 'none' },
     cropsByTile: {},
     berryRegrowByTile: {},
     billsByBuildingId: {},

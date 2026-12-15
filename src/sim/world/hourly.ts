@@ -17,8 +17,5 @@ export function isHourlyDue(tick: number, bucket: HourlyBucketId, config: Hourly
  * no domain calls it yet.
  */
 export function isRealtimeDue(tick: number, bucket: RealtimeBucketId, config: RealtimeConfig): boolean {
-  void tick;
-  void bucket;
-  void config;
-  return false; // STUB (overhaul R0 1B) — body in stage 2
+  return tick % config.realtime.ticksPerStep === config.realtime.offsets[bucket];
 }

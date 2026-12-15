@@ -77,7 +77,7 @@ describe('WLD-20/21 W2-2 world state', () => {
       expect(w.healthById[id]).toMatchObject({ malnutrition: 0, exhaustion: 0 });
     }
     expect(w.foodPolicyById).toEqual({});
-    expect(w.rationOverride).toEqual({ mode: 'none' });
+    expect('rationOverride' in w).toBe(false); // overhaul R0 ORD-60
     expect(w.cropsByTile).toEqual({});
     expect(w.berryRegrowByTile).toEqual({});
     expect(w.billsByBuildingId).toEqual({});
@@ -103,35 +103,25 @@ describe('WLD-20/21 W2-2 world state', () => {
   });
 });
 
-describe('NDS-20 / ORD-50~52 food policy commands', () => {
-  it('default = config default; personal policy; the override forces feast / ration and is lifted by none', () => {
+describe('NDS-20 food policy commands (overhaul R0 ORD-60: no ration override)', () => {
+  it('default = config default; the personal policy is the effective policy', () => {
     expect(api.getColonistFoodPolicy(W0, 'c1', cfg)).toBe(N.defaultPolicy);
     const personal = step(W0, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' }]).world;
     expect(api.getColonistFoodPolicy(personal, 'c1', cfg)).toBe('feast');
     expect(api.getColonistFoodPolicy(personal, 'c2', cfg)).toBe(N.defaultPolicy);
-    const survival = step(personal, [{ type: 'setRationOverride', mode: 'survival' }]).world;
-    expect(survival.rationOverride).toEqual({ mode: 'survival' });
-    for (const id of survival.colonistIds) expect(api.getColonistFoodPolicy(survival, id, cfg)).toBe('ration');
-    const feast = step(survival, [{ type: 'setRationOverride', mode: 'feast' }]).world;
-    for (const id of feast.colonistIds) expect(api.getColonistFoodPolicy(feast, id, cfg)).toBe('feast');
-    const lifted = step(feast, [{ type: 'setRationOverride', mode: 'none' }]).world;
-    expect(api.getColonistFoodPolicy(lifted, 'c1', cfg)).toBe('feast');
-    expect(api.getColonistFoodPolicy(lifted, 'c2', cfg)).toBe(N.defaultPolicy);
+    expect('rationOverride' in personal).toBe(false);
   });
 
-  it('rejects: unknownColonist -> invalidFoodPolicy; invalidRationMode; state unchanged', () => {
+  it('rejects: unknownColonist -> invalidFoodPolicy; state unchanged', () => {
     const r = step(W0, [
       { type: 'setFoodPolicy', colonistId: 'c9', policy: 'feast' },
       { type: 'setFoodPolicy', colonistId: 'c1', policy: 'gluttony' as never },
-      { type: 'setRationOverride', mode: 'party' as never },
     ]);
     expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
       ['setFoodPolicy', 'unknownColonist'],
       ['setFoodPolicy', 'invalidFoodPolicy'],
-      ['setRationOverride', 'invalidRationMode'],
     ]);
     expect(r.world.foodPolicyById).toEqual({});
-    expect(r.world.rationOverride).toEqual({ mode: 'none' });
   });
 });
 
@@ -156,7 +146,7 @@ describe('WLD-101/111 needs advance every tick', () => {
     expect(api.getColonistActivity(down, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'floor' });
     const sleeping: WorldState = {
       ...W0,
-      jobById: { ...W0.jobById, c1: { kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: W0.map.hatchIndex, stage: 'sleep', emergency: false } },
+      jobById: { ...W0.jobById, c1: { kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: W0.map.hatchIndex, stage: 'sleep' } },
     };
     expect(api.getColonistActivity(sleeping, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'bed' });
     const carrying: WorldState = { ...W0, carryById: { ...W0.carryById, c1: { itemKind: 'wood', amount: 5, freshness: null } } };
@@ -375,7 +365,6 @@ describe('WLD-107 sleeping (NDS-11)', () => {
         const job = jobOf(x);
         if (job?.kind === 'eat' && job.resumeSleep) {
           sawResume = true;
-          expect(job.resumeSleepEmergency).toBe(false);
         }
         return sawResume && job?.kind === 'sleep';
       },
@@ -384,7 +373,7 @@ describe('WLD-107 sleeping (NDS-11)', () => {
     expect(sawResume).toBe(true);
     expect(eventsOf(r.events, 'mealEaten').map((e) => e.payload.colonistId)).toEqual(['c1']);
     expect(needsOf(r.world).rest).toBeLessThan(100);
-    expect(jobOf(r.world)).toMatchObject({ kind: 'sleep', emergency: false });
+    expect(jobOf(r.world)).toMatchObject({ kind: 'sleep' });
   });
 
   it('AI-22 a standard sleeper also wakes at hunger 0 (critical meal, every policy), eats, and goes back to sleep', () => {
@@ -395,7 +384,7 @@ describe('WLD-107 sleeping (NDS-11)', () => {
     ).world;
     const hungry = withNeeds(asleep, { hunger: 0 }, ['c1']);
     const woke = step(hungry).world;
-    expect(jobOf(woke)).toMatchObject({ kind: 'eat', resumeSleep: true, resumeSleepEmergency: false });
+    expect(jobOf(woke)).toMatchObject({ kind: 'eat', resumeSleep: true });
     const r = runUntil(woke, (x) => jobOf(x)?.kind === 'sleep', 2 * tph);
     expect(eventsOf(r.events, 'mealEaten').map((e) => e.payload.colonistId)).toEqual(['c1']);
   });

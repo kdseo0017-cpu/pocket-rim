@@ -612,7 +612,9 @@ describe('MAP-05~15 / overhaul R0 MAP-90~93 generation invariants (10 seeds, 120
         for (const kind of STRUCTURE_KINDS) {
           const r = placeBlueprints(map, kind, positions, mcfg, bcfg);
           expect(r.placed, kind).toEqual([]);
-          expect(r.rejected.map((x) => x.reason), kind).toEqual(positions.map(() => 'naturalObject'));
+          // S2 MAP-78: an upgrade tier (upgradeOf set) is placed only over its lower tier — rejected first as notUpgradable.
+          const reason = bcfg.structures[kind].upgradeOf !== undefined ? 'notUpgradable' : 'naturalObject';
+          expect(r.rejected.map((x) => x.reason), kind).toEqual(positions.map(() => reason));
         }
         for (const p of positions) {
           expect(placeBuildingBlueprint(map, 'powerPanel', p, 0, mcfg, bcfg).rejected).toBe('naturalObject');

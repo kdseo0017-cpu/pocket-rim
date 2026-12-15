@@ -6,7 +6,7 @@ import {
   NEED_LAYER_IDS,
   SLEEP_NEED_LAYERS,
 } from '../ai';
-import type { AiRuntimeConfig, NeedLayerId, SchedulePresetId } from '../ai/types';
+import type { AiRuntimeConfig, NeedLayerId } from '../ai/types';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
@@ -112,7 +112,6 @@ function beginEat(
   colonistId: ColonistId,
   plan: EatPlan,
   resumeSleep: boolean,
-  resumeSleepEmergency: boolean,
   useTable: boolean,
   config: SimConfig,
 ): WorldState | null {
@@ -129,7 +128,6 @@ function beginEat(
     progress: 0,
     unitsEaten: 0,
     resumeSleep,
-    resumeSleepEmergency,
     table,
     plannedUnits: table === null ? 1 : plannedMealUnits(world, colonistId, plan, config),
   };
@@ -145,7 +143,6 @@ export function startSleepJob(
   world: WorldState,
   colonistId: ColonistId,
   config: SimConfig,
-  emergency: boolean,
 ): WorldState {
   const start = tileOf(world, colonistId);
   let plan: SleepPlan = getSleepPlan(world, colonistId, config);
@@ -165,7 +162,6 @@ export function startSleepJob(
     bedId: plan.bedId,
     target: plan.target,
     stage: 'travel',
-    emergency,
   };
   return {
     ...world,
@@ -180,19 +176,17 @@ function startNeedLayer(
   world: WorldState,
   colonistId: ColonistId,
   layer: NeedLayerId,
-  preset: SchedulePresetId,
   plan: EatPlan | null,
   config: SimConfig,
 ): WorldState {
   if (MEAL_NEED_LAYERS.includes(layer)) {
     if (plan === null) return world;
     return (
-      beginEat(world, colonistId, plan, false, false, layer !== 'criticalMeal', config) ?? world
+      beginEat(world, colonistId, plan, false, layer !== 'criticalMeal', config) ?? world
     );
   }
   if (SLEEP_NEED_LAYERS.includes(layer)) {
-    // AI-21: the emergency flag is set only for criticalSleep while the effective preset is emergencyWork.
-    return startSleepJob(world, colonistId, config, layer === 'criticalSleep' && preset === 'emergencyWork');
+    return startSleepJob(world, colonistId, config);
   }
   return world; // recreationRest: rest without a job (AI-25 step 5/6).
 }
@@ -252,7 +246,7 @@ export function preemptForNeeds(
     const mealLayerHolds = (): boolean => {
       const chosen = eatPlan();
       if (chosen === null) return false;
-      if (eatStart === undefined) eatStart = beginEat(result, colonistId, chosen, false, false, false, config);
+      if (eatStart === undefined) eatStart = beginEat(result, colonistId, chosen, false, false, config);
       return eatStart !== null;
     };
 
@@ -262,7 +256,7 @@ export function preemptForNeeds(
         const chosen = eatPlan();
         if (chosen !== null) {
           const base = cancelJob(result, colonistId);
-          const eating = beginEat(base, colonistId, chosen, true, job.emergency, false, config);
+          const eating = beginEat(base, colonistId, chosen, true, false, config);
           if (eating !== null) result = eating;
         }
       }
@@ -283,7 +277,7 @@ export function preemptForNeeds(
     const planForLayer = MEAL_NEED_LAYERS.includes(chosenLayer) ? eatPlan() : null;
 
     if (job === null) {
-      result = startNeedLayer(result, colonistId, chosenLayer, preset, planForLayer, config);
+      result = startNeedLayer(result, colonistId, chosenLayer, planForLayer, config);
       continue;
     }
 
@@ -298,7 +292,6 @@ export function preemptForNeeds(
           cancelJob(result, colonistId),
           colonistId,
           chosenLayer,
-          preset,
           eatPlan(),
           config,
         );
@@ -318,7 +311,6 @@ export function preemptForNeeds(
         cancelJob(result, colonistId),
         colonistId,
         chosenLayer,
-        preset,
         planForLayer,
         config,
       );
@@ -327,7 +319,6 @@ export function preemptForNeeds(
         cancelJob(result, colonistId),
         colonistId,
         chosenLayer,
-        preset,
         planForLayer,
         config,
       );

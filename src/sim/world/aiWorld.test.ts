@@ -11,7 +11,6 @@ import {
   at,
   atHour,
   cfg,
-  eventsOf,
   idxOf,
   must,
   nearestTree,
@@ -59,13 +58,6 @@ const setPolicy = (policy: 'feast' | 'standard' | 'ration'): SimCommand => ({ ty
 function asleepFloor(patch: Parameters<typeof withNeeds>[1] = {}): WorldState {
   const w = runUntil(withNeeds(solo(W0), { rest: 20 }, ['c1']), (x) => isAsleep(x), 50).world;
   return withNeeds(w, patch, ['c1']);
-}
-
-/** c1 in emergencyWork at 08:00 (work slot), asleep from an emergency critical sleep (exhaustion 0.9, rest 0). */
-function asleepEmergency(): WorldState {
-  let w = withSchedule(atHour(solo(W0), 8), 'emergencyWork', ['c1']);
-  w = withHealth(withNeeds(w, { rest: 0 }, ['c1']), 'c1', { exhaustion: 0.9 });
-  return runUntil(w, (x) => isAsleep(x), 50).world;
 }
 
 /** c1 carrying 10 stone toward storage (haul toStorage, AI-23 protected); the others never haul. */
@@ -144,14 +136,13 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
           progress: 0,
           unitsEaten: 0,
           resumeSleep: false,
-          resumeSleepEmergency: false,
           table: null,
           plannedUnits: 1,
         },
         null,
         null,
       ],
-      [{ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage: 'sleep', emergency: false }, null, null],
+      [{ kind: 'sleep', reservedKey: null, bedId: null, target: 1, stage: 'sleep' }, null, null],
       [{ kind: 'move', reservedKey: null, goal: 1 }, null, null],
     ];
     for (const [job, workType, skill] of cases) {
@@ -176,19 +167,19 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
 // ---------------------------------------------------------------------------
 
 describe('AI-03/04/21 sleep and the schedule', () => {
-  it('AI-04 work slot: rest <= 25 does not start a normal sleep (idle); rest 0 starts a critical sleep (emergency false)', () => {
+  it('AI-04 work slot: rest <= 25 does not start a normal sleep (idle); rest 0 starts a critical sleep', () => {
     const work = atHour(solo(W0), 8);
     expect(cfg.ai.presets.standard[8]).toBe('work');
     const tired = step(withNeeds(work, { rest: N.rest.sleepAtOrBelow - 5 }, ['c1'])).world;
     expect(jobOf(tired)).toBeNull();
     const spent = step(withNeeds(work, { rest: 0 }, ['c1'])).world;
-    expect(sleepJob(spent)).toMatchObject({ kind: 'sleep', emergency: false });
+    expect(sleepJob(spent)).toMatchObject({ kind: 'sleep' });
   });
 
   it('AI-03 sleep slot: bedtime when rest < 75; rest 75 stays awake', () => {
     const night = atHour(solo(W0), 22);
     expect(cfg.ai.presets.standard[22]).toBe('sleep');
-    expect(sleepJob(step(withNeeds(night, { rest: S.sleepSlotStartBelow - 1 }, ['c1'])).world)).toMatchObject({ emergency: false });
+    expect(sleepJob(step(withNeeds(night, { rest: S.sleepSlotStartBelow - 1 }, ['c1'])).world)).toMatchObject({ kind: 'sleep' });
     expect(jobOf(step(withNeeds(night, { rest: S.sleepSlotStartBelow }, ['c1'])).world)).toBeNull();
     // The others (rest 100) stay up.
     expect(jobOf(step(night).world, 'c2')).toBeNull();
@@ -211,45 +202,17 @@ describe('AI-03/04/21 sleep and the schedule', () => {
     const seven = atHour(b.world, 7);
     const w = withNeeds({ ...seven, tick: seven.tick - 1 }, { rest: 20 }, ['c1']);
     const first = step(w).world;
-    expect(sleepJob(first)).toMatchObject({ stage: 'travel', bedId: must(b.ids[0]), emergency: false });
+    expect(sleepJob(first)).toMatchObject({ stage: 'travel', bedId: must(b.ids[0]) });
     const inWork = step(first).world;
     expect(api.getColonistScheduleSlot(inWork, 'c1', cfg)).toBe('work');
     expect(sleepJob(inWork)).toMatchObject({ bedId: must(b.ids[0]) });
     expect(runUntil(inWork, (x) => isAsleep(x), 300).world.reservations[`bed:${must(b.ids[0])}`]).toBe('c1');
   });
 
-  it('AI-21 emergencyWork: rest 0 alone keeps working; exhaustion >= 0.85 starts an emergency sleep', () => {
-    let w = withSchedule(atHour(solo(W0), 8), 'emergencyWork', ['c1']);
-    w = withNeeds(w, { rest: 0 }, ['c1']);
-    expect(jobOf(step(withHealth(w, 'c1', { exhaustion: 0.8 })).world)).toBeNull();
-    expect(sleepJob(step(withHealth(w, 'c1', { exhaustion: 0.9 })).world)).toMatchObject({ kind: 'sleep', emergency: true });
-  });
-
-  it('AI-21 emergency sleep ends outside the sleep slot at rest >= 25 AND exhaustion < 0.85', () => {
-    const asleep = asleepEmergency();
-    expect(sleepJob(asleep)).toMatchObject({ emergency: true, stage: 'sleep' });
-    const ready = withHealth(withNeeds(asleep, { rest: P.emergencyWakeRestAtOrAbove }, ['c1']), 'c1', { exhaustion: 0.5 });
-    expect(jobOf(step(ready).world)?.kind).not.toBe('sleep');
-    // Still tired, still exhausted, or in the sleep slot -> keeps sleeping.
-    const lowRest = withHealth(withNeeds(asleep, { rest: P.emergencyWakeRestAtOrAbove - 1 }, ['c1']), 'c1', { exhaustion: 0.5 });
-    expect(isAsleep(step(lowRest).world)).toBe(true);
-    const exhausted = withHealth(withNeeds(asleep, { rest: 60 }, ['c1']), 'c1', { exhaustion: 0.9 });
-    expect(isAsleep(step(exhausted).world)).toBe(true);
-    const sleepSlot = { ...ready, tick: atHour(ready, 2).tick };
-    expect(cfg.ai.presets.emergencyWork[2]).toBe('sleep');
-    expect(isAsleep(step(sleepSlot).world)).toBe(true);
-  });
-
-  it('AI-21 a normal (non-emergency) sleep never ends early: rest 60 in the work slot keeps sleeping', () => {
+  it('AI-21 a sleep never ends early (overhaul R0: no emergency wake): rest 60 in the work slot keeps sleeping', () => {
     const asleep = withNeeds(asleepFloor(), { rest: 60 }, ['c1']);
     const work = { ...asleep, tick: atHour(asleep, 8).tick };
     expect(isAsleep(step(work).world)).toBe(true);
-  });
-
-  it('AI-21 the emergency flag is kept when the preset changes after the sleep started', () => {
-    const asleep = asleepEmergency();
-    const r = step(asleep, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'standard' }]).world;
-    expect(sleepJob(r)).toMatchObject({ emergency: true });
   });
 });
 
@@ -261,7 +224,7 @@ describe('AI-22 critical meal wakes a sleeper (every policy)', () => {
   it('AI-22 feast / standard / ration sleepers at hunger 0 wake and eat (resumeSleep, emergency false)', () => {
     for (const policy of ['feast', 'standard', 'ration'] as const) {
       const r = step(asleepFloor({ hunger: 0 }), [setPolicy(policy)]).world;
-      expect(jobOf(r), policy).toMatchObject({ kind: 'eat', resumeSleep: true, resumeSleepEmergency: false });
+      expect(jobOf(r), policy).toMatchObject({ kind: 'eat', resumeSleep: true });
     }
   });
 
@@ -281,15 +244,6 @@ describe('AI-22 critical meal wakes a sleeper (every policy)', () => {
   it('AI-22 / AI-24 no food: the sleeper keeps sleeping at hunger 0', () => {
     const r = step(withStorage(asleepFloor({ hunger: 0 }), STARVED)).world;
     expect(isAsleep(r)).toBe(true);
-  });
-
-  it('AI-22 the resumed sleep inherits the emergency flag (resumeSleepEmergency)', () => {
-    const hungry = withNeeds(asleepEmergency(), { hunger: 0 }, ['c1']);
-    const woke = step(hungry).world;
-    expect(jobOf(woke)).toMatchObject({ kind: 'eat', resumeSleep: true, resumeSleepEmergency: true });
-    const back = runUntil(woke, (x) => jobOf(x)?.kind === 'sleep', 2 * tph);
-    expect(eventsOf(back.events, 'mealEaten').map((e) => e.payload.colonistId)).toEqual(['c1']);
-    expect(sleepJob(back.world)).toMatchObject({ emergency: true });
   });
 });
 
@@ -346,7 +300,7 @@ describe('AI-20/23/25 pre-emption of work jobs', () => {
   it('AI-24 no food: the meal layers fall through in the same tick (critical sleep at rest 0, else work); food back -> meal next tick', () => {
     const starved = withStorage(solo(W0), STARVED);
     const sleepy = step(withNeeds(starved, { hunger: 0, rest: 0 }, ['c1'])).world;
-    expect(sleepJob(sleepy)).toMatchObject({ emergency: false });
+    expect(sleepJob(sleepy)).toMatchObject({ kind: 'sleep' });
     const working = step(withNeeds(starved, { hunger: 0 }, ['c1']), [chop()]).world;
     expect(jobOf(working)).toMatchObject({ kind: 'harvest' });
     // No "no food" memory: food appears -> the forced critical meal cancels the harvest on the next tick.
@@ -434,54 +388,26 @@ describe('AI-33 work XP in the world', () => {
   });
 });
 
-describe('AI-34 hourly skill decay at the needsMood bucket', () => {
+describe('AI-34 deleted (overhaul R0): the needsMood bucket only clears workedSkillsById', () => {
   /** c1 idle with passion plants 8 / 100 XP; tick = the needsMood bucket of the second hour minus `before`. */
-  function decaying(before: number): WorldState {
+  function idleAt(before: number): WorldState {
     const w = withSkill(solo(W0), 'c1', 'plants', { level: 8, xp: 100, talent: 'passion' });
     return { ...w, tick: tph + bucketOffset - before };
   }
-  const decay = must(cfg.ai.skill.talents.passion.decay);
 
-  it('AI-34 only the needsMood bucket tick decays (xp -= xpPerHour)', () => {
-    const off = step(decaying(1)).world;
-    expect(must(off.skillXpById.c1).plants).toBe(100);
-    const on = step(off).world;
-    expect(must(on.skillXpById.c1).plants).toBe(100 - decay.xpPerHour);
-    expect(must(on.skillsById.c1).plants).toBe(8);
+  it('R0 no decay: an unworked passion skill keeps its xp and level across buckets', () => {
+    const r = run(idleAt(1), tph + 1).world;
+    expect(must(r.skillXpById.c1).plants).toBe(100);
+    expect(must(r.skillsById.c1).plants).toBe(8);
   });
 
-  it('AI-34 a skill worked since the last bucket is exempt; every workedSkillsById list is emptied by the bucket', () => {
-    const w = decaying(0);
+  it('R0 every workedSkillsById list is emptied by the bucket; off the bucket the lists are kept', () => {
+    const w = idleAt(0);
     const worked = { ...w, workedSkillsById: { ...w.workedSkillsById, c1: ['plants'] as const, c2: ['cooking'] as const } };
     const r = step(worked).world;
     expect(must(r.skillXpById.c1).plants).toBe(100);
     for (const id of r.colonistIds) expect(r.workedSkillsById[id], id).toEqual([]);
-    // Off the bucket the lists are kept.
     const off = step({ ...worked, tick: worked.tick + 1 }).world;
     expect(off.workedSkillsById.c1).toEqual(['plants']);
-  });
-
-  it('AI-34 a dead colonist never decays; an incapacitated one does', () => {
-    const w = decaying(0);
-    // A real death (WLD-61 re-derives the life state from health every tick, so a bare lifeById 'dead' label with
-    // healthy parts is not a dead colonist): torso destroyed in stage 1, dead in stage 5, then the bucket skips it.
-    const killed = step(w, [{ type: 'debugDamageColonist', colonistId: 'c1', part: 'torso', amount: 1000 }]);
-    expect(killed.world.lifeById.c1).toBe('dead');
-    expect(must(killed.world.skillXpById.c1).plants).toBe(100);
-    // Regression (W2-3 phase 2): still no decay one game hour later (the next needsMood bucket).
-    const later = run(killed.world, tph).world;
-    expect(later.lifeById.c1).toBe('dead');
-    expect(must(later.skillXpById.c1).plants).toBe(100);
-    // Exhaustion 100 % with rest 0 (no recovery) incapacitates (HLT-28).
-    const down = step(withHealth(withNeeds(w, { rest: 0 }, ['c1']), 'c1', { exhaustion: 1 })).world;
-    expect(down.lifeById.c1).toBe('incapacitated');
-    expect(must(down.skillXpById.c1).plants).toBe(100 - decay.xpPerHour);
-  });
-
-  it('AI-34 dropping below fromLevel stops at the 90 % floor in the world', () => {
-    const w = withSkill(decaying(0), 'c1', 'plants', { xp: 0 });
-    const r = step(w).world;
-    expect(must(r.skillsById.c1).plants).toBe(decay.fromLevel - 1);
-    expect(must(r.skillXpById.c1).plants).toBe(Math.floor((cfg.ai.skill.xpToNext[decay.fromLevel - 1] ?? NaN) * cfg.ai.skill.decayFloorRatio));
   });
 });

@@ -109,7 +109,6 @@ export const KO_WORLD: Pick<
     invalidTemperature: '잘못된 온도예요',
     invalidWeather: '알 수 없는 날씨예요',
     invalidFoodPolicy: '알 수 없는 식사 방침이에요',
-    invalidRationMode: '알 수 없는 배급령이에요',
     invalidBill: '잘못된 조리 지시예요',
     tooManyBills: '조리 지시가 가득 찼어요',
     unknownBill: '조리 지시를 찾을 수 없어요',

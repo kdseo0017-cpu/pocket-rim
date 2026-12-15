@@ -1,4 +1,3 @@
-import { shouldEndEmergencySleep } from '../ai';
 import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
@@ -6,7 +5,6 @@ import { recordMoodMemory } from '../mood';
 import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { readPowerSlots } from '../power';
-import { getColonistScheduleSlot } from './aiWorld';
 import { resolveCook } from './farmFood';
 import { startSleepJob } from './jobNeeds';
 import { cancelJob, dropItem, releaseReservation, setJob, setMovementPath, tileOf } from './jobPrimitives';
@@ -329,13 +327,11 @@ export function eatWork(
     payload: { colonistId, itemKind: job.itemKind, units },
   });
   result = setJob(result, colonistId, null);
-  // AI-22: a critical-meal sleeper goes back to sleep, inheriting the interrupted sleep's emergency flag.
-  return job.resumeSleep
-    ? startSleepJob(result, colonistId, config, job.resumeSleepEmergency)
-    : result;
+  // AI-22: a critical-meal sleeper goes back to sleep.
+  return job.resumeSleep ? startSleepJob(result, colonistId, config) : result;
 }
 
-/** WLD-107 / NDS-11 / AI-21: sleep until rest 100, or leave an emergency sleep early. */
+/** WLD-107 / NDS-11 / AI-21: sleep until rest 100. */
 export function sleepWork(
   world: WorldState,
   colonistId: ColonistId,
@@ -364,20 +360,6 @@ export function sleepWork(
       }
     }
     return cancelJob(result, colonistId);
-  }
-  if (job.emergency) {
-    const health = world.healthById[colonistId];
-    if (health !== undefined) {
-      const slot = getColonistScheduleSlot(world, colonistId, config);
-      if (
-        shouldEndEmergencySleep(
-          { rest: needs.rest, exhaustion: health.exhaustion, slot },
-          config.ai,
-        )
-      ) {
-        return cancelJob(world, colonistId);
-      }
-    }
   }
   return world;
 }

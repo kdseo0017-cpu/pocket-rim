@@ -222,7 +222,6 @@ export const w2Base = (): WorldState => {
       w.colonistIds.map((id) => [id, { ...must(w.healthById[id]), malnutrition: 0.123456789012, exhaustion: 0.012345678901 }]),
     ),
     foodPolicyById: Object.fromEntries(w.colonistIds.map((id) => [id, 'ration' as const])),
-    rationOverride: { mode: 'survival' },
     cropsByTile: Object.fromEntries(
       growing.tiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000, frost: 0.0123456789012 }]),
     ),
@@ -306,7 +305,6 @@ export const w4Base = (): WorldState => {
     progress: 0,
     unitsEaten: 0,
     resumeSleep: false,
-    resumeSleepEmergency: false,
   };
   return {
     ...w,

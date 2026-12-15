@@ -8,6 +8,7 @@
 import { getBuildingAt, getBuildingFootprint, mergeDirtyFlags } from './buildings';
 import { blueprintKey, isTilePassable, toTilePos } from './tiles';
 import { withdrawAutoClear } from './autoClearWithdraw';
+import { RADIAL_LUT, radialPrefixCount } from './radialLut';
 import type {
   Blueprint,
   BlueprintKey,
@@ -193,22 +194,14 @@ export function computeRoofSupportMask(map: MapState, mapConfig: MapConfig, buil
   const supports = collectSupportTiles(map, mapConfig, buildConfig);
   if (supports.length === 0) return mask;
 
-  const range = buildConfig.roofSupport.rangeTiles;
-  const reach = Math.floor(range);
-  const rangeSq = range * range;
-  const offsets: { dx: number; dy: number }[] = [];
-  for (let dy = -reach; dy <= reach; dy++) {
-    for (let dx = -reach; dx <= reach; dx++) {
-      if (dx * dx + dy * dy <= rangeSq) offsets.push({ dx, dy });
-    }
-  }
+  const offsetCount = radialPrefixCount(buildConfig.roofSupport.rangeTiles);
 
   for (const s of supports) {
     const sx = s % width;
     const sy = (s - sx) / width;
-    for (const { dx, dy } of offsets) {
-      const x = sx + dx;
-      const y = sy + dy;
+    for (let k = 0; k < offsetCount; k++) {
+      const x = sx + (RADIAL_LUT.dx[k] as number);
+      const y = sy + (RADIAL_LUT.dy[k] as number);
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
       mask[y * width + x] = 1;
     }
@@ -236,24 +229,14 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
     return { map, collapsedTiles: [], cancelledRoofBlueprints: [], withdrawn: [] };
   }
 
-  const range = buildConfig.roofSupport.rangeTiles;
-  const reach = Math.floor(range);
-  const rangeSq = range * range;
-  // Nearest offsets first: a roof is usually next to its wall, so the search stops after a few probes.
-  const offsets: { dx: number; dy: number; d: number }[] = [];
-  for (let dy = -reach; dy <= reach; dy++) {
-    for (let dx = -reach; dx <= reach; dx++) {
-      const d = dx * dx + dy * dy;
-      if (d <= rangeSq) offsets.push({ dx, dy, d });
-    }
-  }
-  offsets.sort((a, b) => a.d - b.d || a.dy - b.dy || a.dx - b.dx);
+  // Nearest offsets first (table order d² → dy → dx): a roof is usually next to its wall.
+  const offsetCount = radialPrefixCount(buildConfig.roofSupport.rangeTiles);
   const supported = (t: TileIndex): boolean => {
     const tx = t % width;
     const ty = (t - tx) / width;
-    for (const { dx, dy } of offsets) {
-      const x = tx + dx;
-      const y = ty + dy;
+    for (let k = 0; k < offsetCount; k++) {
+      const x = tx + (RADIAL_LUT.dx[k] as number);
+      const y = ty + (RADIAL_LUT.dy[k] as number);
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
       if (isSupportTile(map, y * width + x, mapConfig, buildConfig)) return true;
     }

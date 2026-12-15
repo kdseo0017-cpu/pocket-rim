@@ -17,7 +17,7 @@ import type { ItemKindId } from '../../items/types';
 import type { MapState, ResourceId } from '../../map/types';
 import type { MoodState } from '../../mood/types';
 import type { NeedsState } from '../../needs/types';
-import type { BattleFormationState, FoodPolicy, RationOverrideState, ShelterState } from '../../orders/types';
+import type { BattleFormationState, FoodPolicy, ShelterState } from '../../orders/types';
 import type { FlowField, PathGrid, RegionGraph, TileIndex } from '../../pathfinding/types';
 import type { PowerGrid } from '../../power/types';
 import type { ResearchState } from '../../research/types';
@@ -220,11 +220,9 @@ export interface WorldState {
   readonly needsById: Readonly<Record<ColonistId, NeedsState>>;
   /**
    * NDS-20 (W2-2) personal food policies. Sparse: a colonist without an entry uses config.needs.defaultPolicy
-   * (setFoodPolicy always writes an entry). Read through getEffectiveFoodPolicy with `rationOverride` (ORD-51).
+   * (setFoodPolicy always writes an entry). Overhaul R0 ORD-60: no ration override — this is the effective policy.
    */
   readonly foodPolicyById: Readonly<Record<ColonistId, FoodPolicy>>;
-  /** ORD-50~52 (W2-2) colony-wide ration override. `{ mode: 'none' }` at start. Saved. */
-  readonly rationOverride: RationOverrideState;
   /** FOOD-10 (W2-2) planted crops by growing tile (`String(tile)`). Saved. */
   readonly cropsByTile: Readonly<Record<string, CropState>>;
   /**

@@ -3,7 +3,6 @@ import { BILL_MODES, isValidBill } from '../food';
 import { isValidZoneSettings, setZoneSettings } from '../map';
 import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
-import { setRationOverride as setRationOverrideState } from '../orders';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
 import { completeResearchNode, getResearchSelectRejection, setActiveResearchNode } from '../research';
 import { WEATHER_KINDS, getWeatherKind, normalizeTargetTemperature, setWeather } from '../temp';
@@ -38,31 +37,22 @@ export function applyZoneSettingsCommand(
 
 export function applyFoodPolicyCommand(
   world: WorldState,
-  command: Extract<SimCommand, { type: 'setFoodPolicy' | 'setRationOverride' }>,
+  command: Extract<SimCommand, { type: 'setFoodPolicy' }>,
   events: SimEventDraft[],
 ): WorldState {
-  if (command.type === 'setFoodPolicy') {
-    if (!world.colonistIds.includes(command.colonistId)) {
-      reject(world, command.type, 'unknownColonist', events);
-      return world;
-    }
-    if (!FOOD_POLICIES.includes(command.policy)) {
-      reject(world, command.type, 'invalidFoodPolicy', events);
-      return world;
-    }
-    if (world.foodPolicyById[command.colonistId] === command.policy) return world;
-    return {
-      ...world,
-      foodPolicyById: { ...world.foodPolicyById, [command.colonistId]: command.policy },
-    };
-  }
-
-  if (command.mode !== 'none' && command.mode !== 'feast' && command.mode !== 'survival') {
-    reject(world, command.type, 'invalidRationMode', events);
+  if (!world.colonistIds.includes(command.colonistId)) {
+    reject(world, command.type, 'unknownColonist', events);
     return world;
   }
-  const rationOverride = setRationOverrideState(world.rationOverride, command.mode);
-  return rationOverride === world.rationOverride ? world : { ...world, rationOverride };
+  if (!FOOD_POLICIES.includes(command.policy)) {
+    reject(world, command.type, 'invalidFoodPolicy', events);
+    return world;
+  }
+  if (world.foodPolicyById[command.colonistId] === command.policy) return world;
+  return {
+    ...world,
+    foodPolicyById: { ...world.foodPolicyById, [command.colonistId]: command.policy },
+  };
 }
 
 export function applyBillCommand(

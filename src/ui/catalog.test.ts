@@ -78,7 +78,6 @@ const COMMAND_REJECT_REASONS = [
   'invalidTemperature',
   'invalidWeather',
   'invalidFoodPolicy',
-  'invalidRationMode',
   'invalidBill',
   'tooManyBills',
   'unknownBill',

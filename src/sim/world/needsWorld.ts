@@ -18,7 +18,6 @@ import {
   type FoodPolicy,
   type NeedsEffects,
 } from '../needs';
-import { getEffectiveFoodPolicy } from '../orders';
 import { outdoorTemperature, temperatureAt } from '../temp';
 import { getSupplyClaims, listSupplySources, tileDistance } from './supply';
 import type {
@@ -38,14 +37,13 @@ function colonistTile(world: WorldState, colonistId: ColonistId): TileIndex {
   return toIndex(world.map.width, Math.floor(position.x), Math.floor(position.y));
 }
 
-/** NDS-20 / ORD-51: the effective (override applied) food policy of one colonist. */
+/** NDS-20 (overhaul R0 ORD-60: no override any more): the personal food policy of one colonist. */
 export function getColonistFoodPolicy(
   world: WorldState,
   colonistId: ColonistId,
   config: SimConfig,
 ): FoodPolicy {
-  const personal = world.foodPolicyById[colonistId] ?? config.needs.defaultPolicy;
-  return getEffectiveFoodPolicy(personal, world.rationOverride);
+  return world.foodPolicyById[colonistId] ?? config.needs.defaultPolicy;
 }
 
 /** NDS-23 / WLD-106: no colonist has a cook job (reserved or running) -> fallback tiers are allowed. */

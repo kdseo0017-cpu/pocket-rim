@@ -33,7 +33,7 @@ import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import { advanceMoodWorldHour, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
 import { advanceNeedsWorld, getColonistNeedsEffects } from './needsWorld';
 import { isPatientOnBed, syncCarriedPatients } from './medicine';
-import { decaySkillsHour } from './skillsWorld';
+import { clearWorkedSkillsHour } from './skillsWorld';
 import { runFoodBucket } from './farmFood';
 import type {
   ColonistId,
@@ -356,7 +356,7 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   result = resolveCombatOutcomes(result, enemyPhase.escaped, config, tick, events);
 
   // Stage 5 (AI-34 / WLD-17): hourly skill decay on the needsMood bucket, then clear the worked-skill lists.
-  if (isHourlyDue(tick, 'needsMood', config.world)) result = decaySkillsHour(result, config);
+  if (isHourlyDue(tick, 'needsMood', config.world)) result = clearWorkedSkillsHour(result);
 
   // MOOD-17: floor sleeps that ended inside this tick record sleptOnFloor at `tick`.
   result = recordEndedFloorSleeps(floorSleepingBefore, result, config, tick);

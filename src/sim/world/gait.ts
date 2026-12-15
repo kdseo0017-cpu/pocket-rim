@@ -4,7 +4,6 @@
  * (ARCH-11, Save v11 unchanged). SSOT: types/api.ts GaitWorldApi, docs/spec/world.md WLD-142.
  */
 import type { GaitMode } from '../map/types';
-import { getColonistSchedulePreset } from './aiWorld';
 import { isTravelStage } from './jobPrimitives';
 import type { ColonistId, Job, SimConfig, TravelCharacter, WorldState } from './types';
 
@@ -53,7 +52,6 @@ export function getGaitMode(world: WorldState, colonistId: ColonistId, config: S
   const needs = world.needsById[colonistId];
   const forbidsStroll =
     (planned !== null && isRaidWarningIssued(world, planned.raidId)) ||
-    getColonistSchedulePreset(world, colonistId, config) === 'emergencyWork' ||
     (needs !== undefined && (needs.hunger < config.ai.preempt.warningHungerBelow || needs.rest === 0));
   return forbidsStroll ? 'walk' : 'stroll';
 }

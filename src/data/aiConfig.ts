@@ -6,16 +6,15 @@ import type { AiConfig, ScheduleSlot } from '../sim/ai/types';
  * [F] Confirmed spec values:
  * - default preset 'standard' (OQ-113)
  * - critical meal: malnutrition >= 0.40 AND hunger < 15 (or hunger 0); warning meal: hunger < 15 (director W2-3)
- * - emergencyWork critical sleep: exhaustion >= 0.85; emergency wake: rest >= 25 AND exhaustion < 0.85
- *   (director W2-3 + 2026-12-04 1A review decision)
- * - skills 0..12, talents none ×1 / cap 6 · passion ×2 / cap 9 · genius ×4 / cap 12, decay from level 8 / 10,
- *   decay floor 0.9 of the level below (OQ-104 final v3, director 2026-12-04)
+ * - (overhaul R0: the emergencyWork preset, its critical sleep and emergency wake are deleted — ai.md §4-9)
+ * - skills 0..12, talents none ×1 / cap 6 · passion ×2 / cap 9 · genius ×4 / cap 12 (OQ-104 final v3, director
+ *   2026-12-04; overhaul R0: the hourly decay AI-34 is deleted)
  * - genius flaw slot id 'pending_genius_flaw' (no effect until traits exist)
  *
  * [T] Tunable initial values (director confirmed, change = director approval):
  * - AI-01 4 presets × 24 slots (director 2026-12-04 time layout)
  * - sleep slot bedtime rest < 75, recreation slot resume >= 90 / pre-empt < 85 (dual threshold, 2026-12-04)
- * - XP: 100 / game hour of work, xpToNext 12 steps, decay passion 30 / genius 60 XP per hour (OQ-104 v3)
+ * - XP: 100 / game hour of work, xpToNext 12 steps (OQ-104 v3)
  * - generation: 8 buckets weight 10, main 4~6 / sub 2~4, others 0:45% 1:30% 2:15% 3:10%; prodigy main 1~2,
  *   others 0:50% 1:35% 2:15%; first talent min level 2 / 2 candidates / genius 8%; prodigy ✨✨ 6% / ✨ 30%;
  *   extra passion min(0.85, L² × 0.035) for L >= 2 (OQ-104 v3)
@@ -44,8 +43,6 @@ export const AI_CONFIG: AiConfig = {
     nightShift: slots('AWWWWWWRRRSSSSSSSSAWWWWW'),
     // conserve: sleep 21~06, anything 07 / 11~12 / 16, work 08~10 / 13~15, recreation 17~20
     conserve: slots('SSSSSSSAWWWAAWWWARRRRSSS'),
-    // emergencyWork: sleep 01~04, work 05~00
-    emergencyWork: slots('WSSSSWWWWWWWWWWWWWWWWWWW'),
   },
   schedule: {
     sleepSlotStartBelow: 75,
@@ -56,18 +53,15 @@ export const AI_CONFIG: AiConfig = {
     criticalMalnutritionAtOrAbove: 0.4,
     criticalHungerBelow: 15,
     warningHungerBelow: 15,
-    emergencyExhaustionAtOrAbove: 0.85,
-    emergencyWakeRestAtOrAbove: 25,
   },
   skill: {
     maxLevel: 12,
     xpToNext: [1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000],
     baseXpPerHour: 100,
-    decayFloorRatio: 0.9,
     talents: {
-      none: { xpMultiplier: 1, levelCap: 6, decay: null },
-      passion: { xpMultiplier: 2, levelCap: 9, decay: { fromLevel: 8, xpPerHour: 30 } },
-      genius: { xpMultiplier: 4, levelCap: 12, decay: { fromLevel: 10, xpPerHour: 60 } },
+      none: { xpMultiplier: 1, levelCap: 6 },
+      passion: { xpMultiplier: 2, levelCap: 9 },
+      genius: { xpMultiplier: 4, levelCap: 12 },
     },
   },
   generation: {

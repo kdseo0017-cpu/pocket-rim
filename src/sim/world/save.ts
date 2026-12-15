@@ -15,28 +15,19 @@ import { STRUCTURE_LAYERS } from "../map/types";
 import { computePowerGrid } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
-import { migrateSave } from "./saveMigrations";
-import type { SaveEnvelope, SaveFile, SimConfig, WorldState } from "./types";
+import { checkSave } from "./saveEnvelope";
+import type { SimConfig, WorldState } from "./types";
 
 export {
   decodeRle,
   encodeRle,
   serializeWorld,
 } from "./saveCodec";
-
-/** WLD-161. STUB (overhaul R0 1B): the old S2 check under the new name — the v1 envelope comes in stage 2. */
-export function readSaveEnvelope(raw: unknown): SaveEnvelope {
-  return { kind: "current", save: migrateSave(raw) };
-}
-
-/** WLD-161. STUB (overhaul R0 1B). */
-export function checkSave(raw: unknown): SaveFile {
-  return migrateSave(raw);
-}
+export { checkSave, readSaveEnvelope } from "./saveEnvelope";
 
 /**
  * PR-R WLD-97: config normalisation of the structure HP record — entries at or above the feature's maxHp are dropped
- * (the configured maxHp may have shrunk; invariant 0 < hp < maxHp). migrateSave already checked the keys and values;
+ * (the configured maxHp may have shrunk; invariant 0 < hp < maxHp). checkSave already checked the keys and values;
  * a key whose feature the config does not know is still invalidSave. The same map is returned when nothing drops.
  */
 function normalizeStructureHp(map: MapState, config: SimConfig): MapState {
@@ -147,7 +138,7 @@ function validateFortificationSave(
 
 /** WLD-82/83: decode the saved map layers and rebuild the derived caches. */
 export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
-  const saved = migrateSave(raw).world;
+  const saved = checkSave(raw).world;
   const savedMap = saved.map;
   const { width, height } = savedMap;
   if (

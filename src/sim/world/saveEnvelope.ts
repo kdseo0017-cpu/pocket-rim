@@ -1,0 +1,113 @@
+/**
+ * Overhaul R0 WLD-160/161 save envelope (docs/spec/world.md §4-20): `saveFormat 'pocketRim_v2'` + `schemaVersion 1`.
+ * A pre-overhaul save (no sentinel, integer schemaVersion >= 1) is LegacySaveReset — never converted, never a crash.
+ * The content checks that still matter for v1 moved here from the deleted saveMigrations.ts (WLD-96 combat world,
+ * WLD-97 structure HP, WLD-85/89 climate / research / mood); the canyon / layout check is gone (MAP-91).
+ */
+import { RNG_STREAM_IDS } from '../rng/types';
+import { isPlainObject, isUint32 } from './saveCodec';
+import { validateCombatWorldSave } from './saveValidateCombat';
+import type { SaveEnvelope, SaveFile, SavedWorld } from './types';
+import { CURRENT_SCHEMA_VERSION, SAVE_FORMAT } from './types';
+
+/** Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */
+function isIndexBelow(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < max;
+}
+
+/**
+ * Former WLD-97 check (no config needed — the `≥ maxHp` drop lives in deserializeSave): map.structureHp is a
+ * plain object whose keys are canonical decimal tile indices inside the grid (`String(n) === key`) naming an HP
+ * feature key (MAP-70: a tile with a building-layer structure, or the anchorTile of a completed building), and whose
+ * values are finite numbers > 0. Anything else → invalidSave.
+ */
+function validateStructureHpSave(map: Record<string, unknown>): void {
+  const structureHp = map.structureHp;
+  if (!isPlainObject(structureHp)) throw new Error('invalidSave');
+  const entries = Object.entries(structureHp);
+  if (entries.length === 0) return;
+
+  const { width, height } = map;
+  if (typeof width !== 'number' || !Number.isInteger(width) || width < 1) throw new Error('invalidSave');
+  if (typeof height !== 'number' || !Number.isInteger(height) || height < 1) throw new Error('invalidSave');
+  const tileCount = width * height;
+
+  const structures = map.structures;
+  if (!isPlainObject(structures) || !isPlainObject(structures.building)) throw new Error('invalidSave');
+  const building = structures.building;
+  const buildingsById = map.buildingsById;
+  if (!isPlainObject(buildingsById)) throw new Error('invalidSave');
+  const anchors = new Set<number>();
+  for (const b of Object.values(buildingsById)) {
+    if (isPlainObject(b) && isIndexBelow(b.anchorTile, tileCount)) anchors.add(b.anchorTile);
+  }
+
+  for (const [key, value] of entries) {
+    const tile = Number(key);
+    if (!isIndexBelow(tile, tileCount) || String(tile) !== key) throw new Error('invalidSave');
+    const kind = building[key];
+    const hasStructure = kind !== undefined && kind !== null;
+    if (!hasStructure && !anchors.has(tile)) throw new Error('invalidSave');
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error('invalidSave');
+  }
+}
+
+/** WLD-161 content checks (no config needed). Returns the world with exactly the RNG_STREAM_IDS streams. */
+function checkSavedWorld(world: Record<string, unknown>): SavedWorld {
+  const map = world.map;
+  if (!isPlainObject(map)) throw new Error('invalidSave');
+
+  if (!isUint32(world.seed)) throw new Error('invalidSave');
+
+  // WLD-163: every stream is required — no derivation from the seed.
+  const rng = world.rng;
+  if (!isPlainObject(rng)) throw new Error('invalidSave');
+  const streams: Record<string, { s: number }> = {};
+  for (const id of RNG_STREAM_IDS) {
+    const state = rng[id];
+    if (!isPlainObject(state) || !isUint32(state.s)) throw new Error('invalidSave');
+    streams[id] = { s: state.s };
+  }
+
+  const climate = world.climate;
+  if (!isPlainObject(climate) || !isPlainObject(climate.weather) || !isPlainObject(climate.roomTemps)) {
+    throw new Error('invalidSave');
+  }
+
+  // Former WLD-89: research state and moods.
+  const research = world.research;
+  if (!isPlainObject(research) || !Array.isArray(research.completed) || !isPlainObject(research.progressById)) {
+    throw new Error('invalidSave');
+  }
+  if (!isPlainObject(world.moodById)) throw new Error('invalidSave');
+
+  // Former WLD-96: the combat-world fields.
+  validateCombatWorldSave(world, map);
+
+  // Former WLD-97: the structure HP record.
+  validateStructureHpSave(map);
+
+  return { ...world, rng: streams } as unknown as SavedWorld;
+}
+
+/** WLD-161. See WorldApi.readSaveEnvelope. */
+export function readSaveEnvelope(raw: unknown): SaveEnvelope {
+  if (!isPlainObject(raw)) throw new Error('invalidSave');
+  const version = raw.schemaVersion;
+  if (raw.saveFormat !== SAVE_FORMAT) {
+    if (typeof version === 'number' && Number.isInteger(version) && version >= 1) return { kind: 'legacySaveReset' };
+    throw new Error('invalidSave');
+  }
+  if (version !== CURRENT_SCHEMA_VERSION) throw new Error('invalidSave');
+  const world = raw.world;
+  if (!isPlainObject(world)) throw new Error('invalidSave');
+  const save: SaveFile = { saveFormat: SAVE_FORMAT, schemaVersion: CURRENT_SCHEMA_VERSION, world: checkSavedWorld(world) };
+  return { kind: 'current', save };
+}
+
+/** WLD-161. `readSaveEnvelope` as a throwing check: Error('legacySaveReset') for an old save. */
+export function checkSave(raw: unknown): SaveFile {
+  const envelope = readSaveEnvelope(raw);
+  if (envelope.kind === 'legacySaveReset') throw new Error('legacySaveReset');
+  return envelope.save;
+}

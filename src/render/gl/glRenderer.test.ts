@@ -496,9 +496,13 @@ describe('GL draw list: raid preset world', () => {
   });
 
   it('every kit structure is one atlas colour quad (junction-aware) + one shadow quad on its tile; others fall back to 2D', () => {
+    // PR-S S2: ramparts / gates draw their grey box (fallback) even when the atlas holds Z art for them — wiring that art
+    // is the next PR (S3); so they count with the fallback structures here.
+    const isFort = (s: StructureKind): boolean => BUILD_CONFIG.structures[s].fortification !== undefined;
+    expect(tilesOf(map, (i) => isFort(map.structures.building[i] ?? 'wall')).length).toBeGreaterThan(0);
     const kitTiles = tilesOf(map, (i) => {
       const s = map.structures.building[i];
-      return s !== null && s !== undefined && hasKit(A, s);
+      return s !== null && s !== undefined && hasKit(A, s) && !isFort(s);
     });
     expect(kitTiles.length).toBeGreaterThan(0);
     const quads = combat.sprites.filter(isAtlas).filter((q) => !q.outline);
@@ -514,7 +518,7 @@ describe('GL draw list: raid preset world', () => {
     }
     const otherStructures = tilesOf(map, (i) => {
       const s = map.structures.building[i];
-      return s !== null && s !== undefined && !hasKit(A, s);
+      return s !== null && s !== undefined && (!hasKit(A, s) || isFort(s));
     });
     for (const { x, y } of otherStructures) {
       const fb = combat.sprites.filter(isFallback).filter((f) => f.draw.kind === 'structure' && f.x === x && f.y === y);

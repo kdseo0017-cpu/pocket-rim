@@ -305,7 +305,10 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
 
       const structure = map.structures.building[i];
       if (structure !== null && structure !== undefined) {
-        const sprite = hasKit(atlas, structure)
+        // PR-S S2: ramparts / gates stay grey boxes (fortDrawArgs below) even though the atlas now holds the Z art —
+        // wiring its pieces (crenel / corner / notch overlays, 2×2 gate frames) to MAP-81 is the next PR (S3).
+        const fortKind = cfg.build.structures[structure].fortification !== undefined;
+        const sprite = !fortKind && hasKit(atlas, structure)
           ? (() => {
               const { mask, cross } = kitConnections(map, x, y, structure, gl.kitFamily);
               return spriteOf(atlas, kitSpriteId(atlas, structure, mask, cross));

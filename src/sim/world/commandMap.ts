@@ -147,7 +147,7 @@ export function applyMoveColonist(
  * PR-S S2 WLD-157 `upgradeStructures`: MAP-78 placeUpgradeBlueprints. Placed tiles report blueprintPlaced with the next
  * tier; rejections report blueprintRejected whose `structure` is the tile's building-layer structure (null on an empty
  * or out-of-grid tile — 1B interpretation). A next tier with an unfinished requiredResearch rejects the whole command
- * like WLD-139 (no act-1 fortification has one).
+ * like WLD-139 (wood / stone tiers have none; the steel tier rampartSteel / gateSteel needs baseDefense — 2026-12-14).
  */
 export function applyUpgradeCommand(
   world: WorldState,

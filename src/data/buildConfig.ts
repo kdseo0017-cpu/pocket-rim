@@ -45,7 +45,8 @@ import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/typ
  *   same-tier rampart cost × gateCostMultiplier [T 2] (decision 7 "재료는 더 든다"), same work and HP (interpretation o).
  * - every fortification: passable (colonists walk the top / through the gate), enemyPassable false (enemies break it),
  *   not a room boundary (a walled courtyard stays outdoors), conducts power from the wood tier (decision 9), roof
- *   support (MAP-72), defence (STY-30), no research (decision 6 "어디든, 처음부터"), skill hurdle 0.
+ *   support (MAP-72), defence (STY-30), skill hurdle 0. Research: the wood / stone tiers need none (decision 6
+ *   "어디든, 처음부터"); the steel tier is behind baseDefense (2026-12-14 correction, revamp spec Q10).
  */
 const GATE_COST_MULTIPLIER = 2;
 

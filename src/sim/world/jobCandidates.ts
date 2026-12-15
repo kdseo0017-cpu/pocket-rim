@@ -5,6 +5,7 @@ import {
   getBuildingFootprint,
   getMissingCost,
   getTargetFootprint,
+  isBlueprintAwaitingClear,
   isBuildingKind,
   RESOURCE_IDS,
   STRUCTURE_LAYERS,
@@ -293,6 +294,8 @@ function blueprintCandidates(
         sourceTile,
       });
     } else if (fullyDelivered) {
+      // WLD-158 ① (MAP-82 ⑥): no construction while a tree / bush is still on the footprint (delivery goes on).
+      if (isBlueprintAwaitingClear(world.map, blueprint, config.map, config.build)) continue;
       const level = skills?.[config.work.construction.skill] ?? 0;
       if (level < getBlueprintSkillHurdle(blueprint, config.build)) continue;
       out.push({

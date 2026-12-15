@@ -1,4 +1,4 @@
-import { getHarvestWork, getHarvestYield, getSowWork } from '../food';
+import { getHarvestWork, getHarvestYield, getSowWork, isBerryReady } from '../food';
 import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import {
@@ -68,8 +68,21 @@ export function harvestWork(
       result = dropItem(result, resource, amount, job.target, initialFreshness(resource, config.item));
     }
   }
-  // FOOD-20: a foraged bush keeps its object, drops its berries and records the regrow tick.
-  if (designation.kind === 'forage') {
+  // WLD-158 ② (MAP-82 ④): an autoClear forage removed the bush — berries only if ripe at this tick, the regrow entry
+  // goes with the bush and no new one is written.
+  if (designation.kind === 'forage' && designation.autoClear === true) {
+    const forage = config.food.forage;
+    const key = String(job.target);
+    if (isBerryReady(result.berryRegrowByTile, job.target, tick)) {
+      result = dropItem(result, forage.item, forage.amount, job.target, initialFreshness(forage.item, config.item));
+    }
+    if (result.berryRegrowByTile[key] !== undefined) {
+      const berryRegrowByTile: Record<string, number> = { ...result.berryRegrowByTile };
+      delete berryRegrowByTile[key];
+      result = { ...result, berryRegrowByTile };
+    }
+  } else if (designation.kind === 'forage') {
+    // FOOD-20: a foraged bush keeps its object, drops its berries and records the regrow tick.
     const forage = config.food.forage;
     result = dropItem(
       result,

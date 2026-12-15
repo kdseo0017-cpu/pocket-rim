@@ -295,6 +295,11 @@ export function applyBlueprintCommand(
       result.reservations["blueprint:" + blueprintKey(layer, blueprint.tile)];
     if (holder !== undefined) result = cancelJob(result, holder);
   }
+  // WLD-158 ③ (MAP-82 ⑤): a job holding a withdrawn auto clear designation loses its target (WLD-51).
+  for (const tile of cancelled.withdrawn) {
+    const holder = result.reservations["designation:" + tile];
+    if (holder !== undefined) result = cancelJob(result, holder);
+  }
   return result;
 }
 

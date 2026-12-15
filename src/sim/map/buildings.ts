@@ -16,6 +16,7 @@ import type {
   TilePos,
 } from './types';
 import { blueprintKey, isTilePassable, toIndex, toTilePos } from './tiles';
+import { blocksBlueprint, issueAutoClearDesignations } from './autoClear';
 
 /** `{w, h}` after applying the rotation (odd rotations swap the sides, MAP-51). */
 function rotatedSize(spec: BuildingSpec, rotation: Rotation): { readonly w: number; readonly h: number } {
@@ -262,8 +263,9 @@ export function placeBuildingBlueprint(
   const footprint = getBuildingFootprint(map, kind, anchor, rot, buildConfig);
   if (footprint === null) return reject('outOfBounds');
 
+  // MAP-82 ①: trees / berry bushes (clearForBuild) do not block — they get auto clear designations below.
   for (const tile of footprint) {
-    if ((map.objects[tile] ?? null) !== null) return reject('naturalObject');
+    if (blocksBlueprint(map, tile, mapConfig)) return reject('naturalObject');
   }
   for (const tile of footprint) {
     if ((map.structures.building[tile] ?? null) !== null || (map.buildingIdByTile[tile] ?? -1) >= 0) {
@@ -296,6 +298,8 @@ export function placeBuildingBlueprint(
         ...map.blueprints,
         [key]: { kind, tile: anchorIndex, rotation: rot, delivered: {}, workDone: 0 },
       },
+      // MAP-82 ② / ③: one auto clear designation per plant tile of the footprint (row-major).
+      designations: issueAutoClearDesignations(map, footprint, mapConfig),
       lastPlacement: [key],
     },
     placed: key,

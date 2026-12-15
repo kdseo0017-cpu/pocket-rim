@@ -19,6 +19,7 @@ import { JUICE_CONFIG } from '../data/juiceConfig';
 import { interpolateEnemyPositions } from './interpolate';
 import { applyJuiceEvents, createJuiceState } from './juice';
 import { createCacheProjection } from './projection';
+import { fortRiseTiles } from './fortRender';
 import { renderFrame } from './renderer';
 import { createTerrainCache } from './terrainCache';
 import type {
@@ -1167,5 +1168,50 @@ describe('PR-W3-3A renderer wiring: raiders, smoke, formation slots, support aim
     const firstJuice = calls.findIndex((c) => c.what === 'tracer');
     expect(calls.slice(0, firstJuice).every((c) => c.what !== 'tracer')).toBe(true);
     expect(calls.findIndex((c) => c.layer === 'depth' && c.what === 'enemy')).toBeLessThan(firstJuice);
+  });
+});
+
+describe('PR-S S2 renderer: marks on a rampart follow the lifted colonist (selection · path · formation slot)', () => {
+  it('lifts the selection ring, the path points on rampart tiles and a formation slot by the rampart rise', () => {
+    const p = CURR.positionById[C1];
+    if (p === undefined) throw new Error('missing position');
+    const tx = Math.floor(p.x);
+    const ty = Math.floor(p.y);
+    const building = [...CURR.map.structures.building];
+    building[toIndex(WIDTH, tx, ty)] = 'rampartWood';
+    const map: MapState = { ...CURR.map, structures: { ...CURR.map.structures, building } };
+    const rise = fortRiseTiles(VIEW_CONFIG);
+    expect(rise).toBeGreaterThan(0);
+    const calls = draw(
+      frame({
+        prevWorld: { ...CURR, map },
+        currWorld: { ...CURR, map },
+        overlay: {
+          preview: [],
+          selectedColonistId: C1,
+          lens: null,
+          placement: null,
+          lineHandle: null,
+          lineHighlight: [],
+          formationSlots: [
+            { x: tx, y: ty, occupied: true },
+            { x: tx, y: ty + 3, occupied: false },
+          ],
+        },
+      }),
+    );
+    const colonist = calls.find((c) => c.what === 'colonist' && (c.extra as { id: string }).id === C1);
+    const selection = calls.find((c) => c.what === 'selection');
+    expect(colonist?.y).toBeCloseTo(p.y - rise);
+    // The ring sits where the sprite stands (before the fix it stayed on the ground under the rampart).
+    expect(selection).toMatchObject({ x: p.x });
+    expect(selection?.y).toBeCloseTo(p.y - rise);
+    const path = calls.find((c) => c.what === 'path')?.extra as readonly { x: number; y: number }[];
+    expect(path[0]?.y).toBeCloseTo(p.y - rise); // starts at the lifted colonist
+    expect(path[1]?.y).toBeCloseTo(ty + 0.5); // the next tile (at(1, 0)) is ground: not lifted
+    expect(calls.filter((c) => c.what === 'formationSlot').map((c) => [c.x, c.y])).toEqual([
+      [tx, ty - rise],
+      [tx, ty + 3],
+    ]);
   });
 });

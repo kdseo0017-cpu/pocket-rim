@@ -11,7 +11,7 @@ import type { EnemyKindId } from '../combat/types';
 import { createHealthState, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
 import { blueprintKey, classifyFortEdge, computeColonistExitBlocked, computeRooms, getStructureTotalWork } from '../map';
-import type { MapState, StructureKind, TileIndex, TilePos } from '../map';
+import type { FortEdge, MapState, StructureKind, TileIndex, TilePos } from '../map';
 import { CARDINAL_BIT } from '../map/types';
 import { EXIT_BLOCK } from '../pathfinding';
 import { computePowerGrid } from '../power';
@@ -287,6 +287,123 @@ describe('WLD-155 no colonist fire while preparing to climb or descend (descend 
     expect(cur.movementById[C1]?.edgeWait).toBeUndefined();
     cur = run(cur, 2).world;
     expect(must(cur.combat.colonistById[C1]).nextShotTick).toBeGreaterThan(w.tick + CLIMB);
+  });
+});
+
+describe('WLD-154 / MAP-79 a rampart finished or removed on a route already planned (independent review 2026-12-15)', () => {
+  const { north: N, west: Wb } = CARDINAL_BIT;
+  const OTHERS_IN: readonly TilePos[] = [at(-2, -2), at(-2, 2), at(-1, -2)];
+  /** A closed 1-thick ring on |d| = 4 facing out; `gate` swaps its west face (-4, 0..1) for a 2×2 wood gate. */
+  const ring = (gate: boolean): (readonly [StructureKind, TilePos, number])[] => {
+    const out: (readonly [StructureKind, TilePos, number])[] = [];
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        if (Math.abs(dx) <= 3 && Math.abs(dy) <= 3) continue;
+        if (gate && dx === -4 && (dy === 0 || dy === 1)) continue;
+        const facing = (dy === -4 ? N : 0) | (dx === 4 ? E : 0) | (dy === 4 ? CARDINAL_BIT.south : 0) | (dx === -4 ? Wb : 0);
+        out.push(['rampartWood', at(dx, dy), facing]);
+      }
+    }
+    if (gate) for (const p of [at(-5, 0), at(-4, 0), at(-5, 1), at(-4, 1)]) out.push(['gateWood', p, Wb]);
+    return out;
+  };
+  /** The map after a demolition finished (structure and facing gone), caches rebuilt like withFort. */
+  const withoutFort = (w: WorldState, tiles: readonly TilePos[]): WorldState => {
+    const building = [...w.map.structures.building];
+    const facingByTile: Record<string, number> = { ...w.map.facingByTile };
+    for (const p of tiles) {
+      building[idxOf(p)] = null;
+      delete facingByTile[String(idxOf(p))];
+    }
+    let map: MapState = { ...w.map, structures: { ...w.map.structures, building }, facingByTile, dirtyFlags: { nav: false, room: false, power: false } };
+    map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
+    return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
+  };
+  /** Steps up to `ticks` (stops when C1's job ends); every tile change of C1 is classified on that tick's map. */
+  const walk = (w: WorldState, ticks: number): { world: WorldState; edges: FortEdge[]; tiles: Set<TileIndex> } => {
+    let cur = w;
+    const edges: FortEdge[] = [];
+    const tiles = new Set<TileIndex>([tileOf(w, C1)]);
+    for (let i = 0; i < ticks && cur.jobById[C1] != null; i++) {
+      const before = tileOf(cur, C1);
+      cur = step(cur).world;
+      const after = tileOf(cur, C1);
+      if (after !== before) edges.push(classifyFortEdge(cur.map, before, after, cfg.build));
+      tiles.add(after);
+    }
+    return { world: cur, edges, tiles };
+  };
+
+  it('① outside → inside: a ring finished across the route re-plans through the gate (never over the outward face)', () => {
+    const w0 = placed(B, [at(7, 0), ...OTHERS_IN]);
+    const ordered = step(w0, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
+    expect(must(ordered.movementById[C1]).path).toContain(idxOf(at(4, 0))); // planned straight west, no ring yet
+    const w = withFort(ordered, ring(true)); // the ring completes on the planned route (caches rebuilt — stage 6)
+    expect(classifyFortEdge(w.map, idxOf(at(5, 0)), idxOf(at(4, 0)), cfg.build)).toBe('blocked');
+    const r = walk(w, 600);
+    expect(r.edges).not.toContain('blocked');
+    expect(tileOf(r.world, C1)).toBe(idxOf(at(1, 0)));
+    expect([at(-4, 0), at(-4, 1)].some((p) => r.tiles.has(idxOf(p)))).toBe(true); // in through the gate
+  });
+
+  it('① as a completion leaves it (stale nav + dirty flag): the next tick rebuilds the nav before moving, so the re-plan is the gate route (not the same blocked one)', () => {
+    const w0 = placed(B, [at(7, 0), ...OTHERS_IN]);
+    const ordered = step(w0, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
+    const built = withFort(ordered, ring(true));
+    const w: WorldState = { ...built, nav: ordered.nav, map: { ...built.map, dirtyFlags: { nav: true, room: true, power: true } } };
+    const r = run(w, 30).world;
+    expect(Array.from(must(r.nav.exitBlocked))).toEqual(Array.from(computeColonistExitBlocked(r.map, cfg.build)));
+    const path = must(r.movementById[C1]).path;
+    expect([at(-4, 0), at(-4, 1)].some((p) => path.includes(idxOf(p)))).toBe(true);
+    expect(walk(w, 600).edges).not.toContain('blocked');
+  });
+
+  it('① without a gate the re-plan finds no route: the move is cancelled outside (no climb over the outward face)', () => {
+    const w0 = placed(B, [at(7, 0), ...OTHERS_IN]);
+    const ordered = step(w0, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
+    const w = withFort(ordered, ring(false));
+    const r = walk(w, 120);
+    expect(r.edges).not.toContain('blocked');
+    expect(r.world.jobById[C1] ?? null).toBeNull();
+    expect(must(r.world.positionById[C1]).x).toBeGreaterThanOrEqual(at(5, 0).x); // still outside the ring
+  });
+
+  it('② rampart → outside: the segment extended across the route during a descend wait — no jump down the new outward face', () => {
+    // C1 on the outer column's north end (4, -2) descends north to (4, -3) on its way to (4, -5) outside.
+    const w0 = placed(SEG, [at(4, -2), ...OTHERS]);
+    const ordered = step(w0, [{ type: 'moveColonist', colonistId: C1, ...at(4, -5) }]).world;
+    expect(ordered.movementById[C1]?.edgeWait).toMatchObject({ from: idxOf(at(4, -2)), to: idxOf(at(4, -3)), kind: 'descend' });
+    const w = withFort(ordered, [
+      ['rampartWood', at(3, -3), N],
+      ['rampartWood', at(4, -3), N | E],
+    ]);
+    expect(classifyFortEdge(w.map, idxOf(at(4, -2)), idxOf(at(4, -3)), cfg.build)).toBe('level');
+    expect(classifyFortEdge(w.map, idxOf(at(4, -3)), idxOf(at(4, -4)), cfg.build)).toBe('blocked');
+    const r = walk(w, 600);
+    expect(r.edges).not.toContain('blocked');
+    expect(tileOf(r.world, C1)).toBe(idxOf(at(4, -5)));
+  });
+
+  it('③ the rampart of a climb wait is demolished: the wait ends that tick and the drafted colonist fires again', () => {
+    // C1 drafted on the ground (3, -3) waits to climb onto the inner column (3, -2); the enemy north at (3, -6) is in sight.
+    let w = placed(SEG, [at(3, -3), ...OTHERS]);
+    w = {
+      ...w,
+      battleFormation: { ...w.battleFormation, drafted: [C1] },
+      combat: {
+        ...w.combat,
+        colonistById: { ...w.combat.colonistById, [C1]: { ...must(w.combat.colonistById[C1]), nextShotTick: 0 } },
+      },
+    };
+    w = withRaid(w, [enemy('e1', 'raiderShooter', idxOf(at(3, -6)), { nextShotTick: Number.MAX_SAFE_INTEGER })]);
+    const waiting = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(3, -2) }]).world;
+    expect(waiting.movementById[C1]?.edgeWait?.kind).toBe('climb');
+    const demolished = withoutFort(waiting, [at(3, -2)]);
+    expect(classifyFortEdge(demolished.map, idxOf(at(3, -3)), idxOf(at(3, -2)), cfg.build)).toBe('level');
+    const r = step(demolished).world;
+    expect(tileOf(r, C1)).toBe(idxOf(at(3, -3))); // still inside the wait's from tile this tick
+    expect(r.movementById[C1]?.edgeWait).toBeUndefined();
+    expect(must(r.combat.colonistById[C1]).nextShotTick).toBeGreaterThan(demolished.tick);
   });
 });
 

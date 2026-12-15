@@ -221,7 +221,11 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
     const next = path[0];
     if (next === undefined) break;
 
-    if (!isTilePassable(world.map, next, config.map, config.build)) {
+    // PR-S S2 WLD-154 / MAP-79: the edge class of the next step on the current map. A rampart finished on the route after
+    // it was planned can turn that step into an outward face ('blocked', both ways) — re-planned like an impassable tile.
+    const from = tileIndexAt(world.map.width, position);
+    const edge = from !== next ? classifyFortEdge(world.map, from, next, config.build) : 'level';
+    if (!isTilePassable(world.map, next, config.map, config.build) || edge === 'blocked') {
       if (repathed) break;
       repathed = true;
       const job = world.jobById[colonistId] ?? null;
@@ -246,22 +250,22 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
 
     // PR-S S2 WLD-154: in front of a climb / descend edge (MAP-79) the colonist waits a fixed number of ticks. The
     // first tick at the edge creates the wait and drops the rest of the budget; it crosses once tick >= readyAtTick.
-    const from = tileIndexAt(world.map.width, position);
-    if (from !== next) {
-      const edge = classifyFortEdge(world.map, from, next, config.build);
-      if (edge === 'climb' || edge === 'descend') {
-        const waiting = edgeWait !== undefined && edgeWait.from === from && edgeWait.to === next;
-        if (!waiting) {
-          const { climbTicks, descendTicks } = config.movement.fortification;
-          const waitTicks = edge === 'climb' ? climbTicks : descendTicks;
-          if (waitTicks > 0) {
-            edgeWait = { from, to: next, kind: edge, readyAtTick: tick + waitTicks };
-            break;
-          }
-        } else if (edgeWait !== undefined && tick < edgeWait.readyAtTick) {
+    const waiting = edgeWait !== undefined && edgeWait.from === from && edgeWait.to === next;
+    if (edge === 'climb' || edge === 'descend') {
+      if (!waiting) {
+        const { climbTicks, descendTicks } = config.movement.fortification;
+        const waitTicks = edge === 'climb' ? climbTicks : descendTicks;
+        if (waitTicks > 0) {
+          edgeWait = { from, to: next, kind: edge, readyAtTick: tick + waitTicks };
           break;
         }
+      } else if (edgeWait !== undefined && tick < edgeWait.readyAtTick) {
+        break;
       }
+    } else if (waiting) {
+      // WLD-154: the waited edge turned level (its rampart removed) — the wait ends now, so the WLD-155 fire stop does not
+      // outlive it while the colonist is still inside the `from` tile.
+      edgeWait = undefined;
     }
 
     const tilePos = toTilePos(world.map.width, next);

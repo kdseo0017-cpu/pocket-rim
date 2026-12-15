@@ -2,8 +2,7 @@
  * PR-S S2 MAP-81 rampart / gate grey box (until the S3 art connects to the same render info). Flat boxes in the
  * material-tier colour family (MAP-75), drawn taller than the wall (rise = fortRiseTiles: height ≈1.06 tiles over the
  * 0.85 wall kit), a crenel band with merlons on every outward edge, `tier` ticks on the front face (tells the tiers
- * apart without colour), gates with jambs on the group's side edges and leaves closed across the outward edge / swung
- * inward when open. Positions only via `env.projection`; never text (ARCH-15), only PALETTE colours.
+ * apart without colour), gates with a dark leaf closed across the outward edge / swung inward when open. Positions only via `env.projection`; never text (ARCH-15), only PALETTE colours.
  * TileDrawer args (render/types.ts): mask = FortRenderInfo.connect, flags = fortDrawFlags (bit 0 repair lock,
  * bits 1-4 outward, bit 5 gate open).
  */
@@ -35,10 +34,9 @@ const BAND = 0.2;
 const MERLON_W = 0.2;
 const MERLON_H = 0.14;
 const MERLON_AT = [0.1, 0.4, 0.7] as const;
-/** Gate jamb / closed leaf / open leaf thickness (fractions of a tile). */
-const JAMB = 0.18;
-const LEAF = 0.22;
-const OPEN_LEAF = 0.1;
+/** Gate closed leaf / open leaf thickness (fractions of a tile). */
+const LEAF = 0.3;
+const OPEN_LEAF = 0.12;
 
 const outwardOf = (flags: number): number => (flags & FORT_FLAGS.outwardMask) >> FORT_FLAGS.outwardShift;
 
@@ -130,12 +128,14 @@ export function rampartDrawer(tier: 1 | 2 | 3): TileDrawer {
 }
 
 /**
- * Gate tile of one material tier. Jambs on the group's side edges (sides across the gate direction with no gate
- * neighbour); on the outer row (no gate neighbour on the outward side) the leaf closes the outward edge, or — open —
- * the leaves lie along the side edges, swung inward.
+ * Gate tile of one material tier: the passage floor at ground level; on the outer row (no gate neighbour on the
+ * outward side) a dark leaf with a tier-coloured brace closes the outward edge, or — open — the leaves lie along the
+ * group's side edges (sides across the gate direction with no gate neighbour), swung inward. The ramparts beside the
+ * gate are its jambs.
  */
 export function gateDrawer(tier: 1 | 2 | 3): TileDrawer {
   const c = TIERS[tier];
+  const leafColours: TierColours = { top: PALETTE.gateLeaf, side: c.side, crenel: c.crenel };
   return (env, x, y, mask = 0, flags = 0) => {
     const p = env.projection.tileToScreen(x, y);
     const s = env.projection.lengthToScreen(1);
@@ -145,37 +145,37 @@ export function gateDrawer(tier: 1 | 2 | 3): TileDrawer {
     const sy = p.sy;
     const out = outwardOf(flags);
     const open = (flags & FORT_FLAGS.gateOpen) !== 0;
-    const vertical = (out & (N | S)) !== 0; // the passage runs north-south → jambs on the W / E edges
-    const sides = vertical ? [W, E] : [N, S];
+    const sides = (out & (N | S)) !== 0 ? [W, E] : [N, S];
 
     ctx.fillStyle = PALETTE.gateFloor;
     ctx.fillRect(sx, sy, s, s);
 
-    const j = s * JAMB;
-    for (const side of sides) {
-      if ((mask & side) !== 0) continue;
-      if (side === W) raisedBox(ctx, sx, sy, j, s, r, c);
-      if (side === E) raisedBox(ctx, sx + s - j, sy, j, s, r, c);
-      if (side === N) raisedBox(ctx, sx, sy, s, j, r, c);
-      if (side === S) raisedBox(ctx, sx, sy + s - j, s, j, r, c);
-    }
-
     const outerRow = out !== 0 && (mask & out) === 0;
-    if (outerRow && !open) {
+    if (!outerRow) return;
+    if (!open) {
       const l = s * LEAF;
-      if (out === N) raisedBox(ctx, sx, sy, s, l, r, c, c.crenel);
-      if (out === S) raisedBox(ctx, sx, sy + s - l, s, l, r, c, c.crenel);
-      if (out === E) raisedBox(ctx, sx + s - l, sy, l, s, r, c, c.crenel);
-      if (out === W) raisedBox(ctx, sx, sy, l, s, r, c, c.crenel);
-      if (out === N || out === S) tierTicks(ctx, sx, (out === N ? sy + l : sy + s) - r, s, r, tier, s);
-    } else if (outerRow && open) {
+      let leaf: readonly [number, number, number, number] = [sx, sy, s, l];
+      if (out === S) leaf = [sx, sy + s - l, s, l];
+      if (out === E) leaf = [sx + s - l, sy, l, s];
+      if (out === W) leaf = [sx, sy, l, s];
+      const [lx, ly, lw, lh] = leaf;
+      raisedBox(ctx, lx, ly, lw, lh, r, leafColours);
+      // brace: one diagonal across the leaf top (tile after tile it reads as a braced door)
+      ctx.strokeStyle = c.crenel;
+      ctx.lineWidth = Math.max(1, s * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(lx, ly - r);
+      ctx.lineTo(lx + lw, ly - r + lh);
+      ctx.stroke();
+      if (out === N || out === S) tierTicks(ctx, lx, ly + lh - r, lw, r, tier, s);
+    } else {
       const o = s * OPEN_LEAF;
       for (const side of sides) {
         if ((mask & side) !== 0) continue;
-        if (side === W) raisedBox(ctx, sx + j, sy + s * 0.05, o, s * 0.9, r, c, c.crenel);
-        if (side === E) raisedBox(ctx, sx + s - j - o, sy + s * 0.05, o, s * 0.9, r, c, c.crenel);
-        if (side === N) raisedBox(ctx, sx + s * 0.05, sy + j, s * 0.9, o, r, c, c.crenel);
-        if (side === S) raisedBox(ctx, sx + s * 0.05, sy + s - j - o, s * 0.9, o, r, c, c.crenel);
+        if (side === W) raisedBox(ctx, sx, sy + s * 0.05, o, s * 0.9, r, leafColours);
+        if (side === E) raisedBox(ctx, sx + s - o, sy + s * 0.05, o, s * 0.9, r, leafColours);
+        if (side === N) raisedBox(ctx, sx + s * 0.05, sy, s * 0.9, o, r, leafColours);
+        if (side === S) raisedBox(ctx, sx + s * 0.05, sy + s - o, s * 0.9, o, r, leafColours);
       }
     }
     if ((flags & FORT_FLAGS.repairLocked) !== 0) repairBrackets(ctx, sx, sy - r, s);

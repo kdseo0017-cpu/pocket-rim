@@ -349,8 +349,9 @@ export const PALETTE = {
   fortSteelSide: '#45515A',
   fortSteelCrenel: '#AEBDC8',
   fortTick: '#1F1D1A',
-  /** Gate passage floor (ground level, between the jambs). */
+  /** Gate passage floor (ground level) and the gate leaf (dark door, tier-coloured brace). */
   gateFloor: '#3D3934',
+  gateLeaf: '#2A2622',
   sandbagSimple: '#B89F74',
   barricadeSimple: '#878E89',
   rampartWoodSimple: '#7E6040',

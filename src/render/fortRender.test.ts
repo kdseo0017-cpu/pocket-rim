@@ -5,7 +5,7 @@
  * - fortDrawFlags packs repair lock (bit 0), outward (bits 1-4), gate open (bit 5); fortLiftAt lifts a unit on a
  *   rampart tile only;
  * - the grey box: tier colour families differ, the crenel band follows the outward bits, a gate leaf closes the
- *   outward edge when shut and leaves it clear when open; palette-only, no transforms.
+ *   outward edge when shut and leaves it clear when open (leaves along the sides); palette-only, no transforms.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -190,7 +190,7 @@ describe('MAP-81 grey box drawers (visuals/fortification.ts)', () => {
       let fill: unknown = null;
       for (const c of calls) {
         if (c.fn === 'set:fillStyle') fill = c.args[0];
-        if (c.fn === 'fillRect' && fill === PALETTE.fortWoodCrenel) out.push(c.args.map(Number));
+        if (c.fn === 'fillRect' && fill === PALETTE.gateLeaf) out.push(c.args.map(Number));
       }
       return out;
     };

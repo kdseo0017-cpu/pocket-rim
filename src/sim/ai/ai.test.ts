@@ -394,7 +394,7 @@ describe('AI-20 getNeedLayers', () => {
 // ---------------------------------------------------------------------------
 
 describe('AI-23 isSoftPreemptProtected', () => {
-  it('AI-23 protection table (cook / repair / haul / unload / deliver / refuel)', () => {
+  it('AI-23 protection table (cook / repair / haul / deliver / refuel — overhaul R0: no unload job)', () => {
     const cases: ReadonlyArray<readonly [Parameters<AiApi['isSoftPreemptProtected']>[0], boolean]> = [
       [{ kind: 'cook', stage: 'fetch', fetched: 0 }, false],
       [{ kind: 'cook', stage: 'fetch', fetched: 1 }, true],
@@ -404,8 +404,6 @@ describe('AI-23 isSoftPreemptProtected', () => {
       [{ kind: 'repair', stage: 'work' }, true],
       [{ kind: 'haul', stage: 'toItem' }, false],
       [{ kind: 'haul', stage: 'toStorage' }, true],
-      [{ kind: 'unload', stage: 'toStorage' }, false],
-      [{ kind: 'unload', stage: 'toSlot' }, true],
       [{ kind: 'deliver', stage: 'toStorage' }, false],
       [{ kind: 'deliver', stage: 'toSite' }, true],
       [{ kind: 'refuel', stage: 'toStorage' }, false],

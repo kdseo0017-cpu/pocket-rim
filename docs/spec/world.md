@@ -660,7 +660,7 @@
   - 출처: 글로벌 대원칙 3, 설계도 기교 ①.
 - **`WLD-166` 운반·공급 폴백 (구역 삭제 후)** — 공급원 = 해치 창고 + 모든 바닥 묶음(`WLD-100`에서 적치 구역 조건만 뺌). 운반(`haul`) 목적지는 **해치 1곳**: 예약 안 된·공급 주장 없는 바닥 묶음을 해치에 넣는다(적치 칸 우선순위 비교 · `slotKey` · 해치 → 적치 하역 · 적치 → 적치 쿨다운 · `stockpileHaul` 상태 삭제). R3의 1×1 자재 랙이 목적지를 다시 늘린다.
   - 출처: 설계도 ④ 힌트 1.
-- **`WLD-167` 식량·명령 폴백** — 재배 구역이 없으므로 파종·작물 수확 작업은 만들지 않는다(`cropsByTile` 상태와 성장 계산은 R3 1×1 밭이 채울 때까지 빈 채로 남음). 식량 생산 작업은 야생 베리 채집(`forage`)만이다. 식사는 식탁 없이 바로 먹는다(`EatJob`의 `toTable` 단계·`table` 필드 삭제). 명령 삭제: `createZone`·`addZoneTiles`·`removeZoneTiles`·`deleteZone`·`setZoneSettings`·`setRationOverride`·`addSafeZoneTiles`·`removeSafeZoneTiles`. 실효 식량 정책 = 개인 정책(`foodPolicyById`, 배급령 오버라이드 없음). 매시 `needsMood` ⑤단계에서 스킬 감쇠를 뺀다(무드 갱신은 그대로). 연구 속도에서 어둠 배율(`RES-22`)을 뺀다.
+- **`WLD-167` 식량·명령 폴백** — 재배 구역이 없으므로 파종·작물 수확 작업은 만들지 않는다(`cropsByTile` 상태와 성장 계산은 R3 1×1 밭이 채울 때까지 빈 채로 남음). 식량 생산 작업은 야생 베리 채집(`forage`)만이다. 식사는 식탁 없이 바로 먹는다(`EatJob`의 `toTable` 단계·`table`·`plannedUnits` 필드 삭제). 생산자가 없어진 이벤트 `cropSown`·`cropHarvested`·`zoneTileRejected`도 이벤트 계약에서 지운다(`cropDied`는 유지). 명령 삭제: `createZone`·`addZoneTiles`·`removeZoneTiles`·`deleteZone`·`setZoneSettings`·`setRationOverride`·`addSafeZoneTiles`·`removeSafeZoneTiles`. 실효 식량 정책 = 개인 정책(`foodPolicyById`, 배급령 오버라이드 없음). 매시 `needsMood` ⑤단계에서 스킬 감쇠를 뺀다(무드 갱신은 그대로). 연구 속도에서 어둠 배율(`RES-22`)을 뺀다.
   - 출처: 설계도 ④ 힌트 1 · Q2-1 · Q3-1 · Q6-1 · Q10-3.
 - **`WLD-168` 전투 테스트 프리셋 재배치** — `createRaidPresetWorld`(`WLD-140`)는 새 지도에서 그대로 동작한다: 오프셋은 해치 기준(해치 = 지도 가운데), 나무 방벽 고리 + 동쪽 성문(S2) 유지, `sandbag` 항목 삭제, 실패 사유 `noCanyon` 삭제. 고리·건물 칸이 막히면 기존 `blocked` 실패 그대로.
 - **`WLD-169` 습격 출발 칸 = 사방 외곽** — `listRaidSpawnTiles(map)` = 맵 가장자리(`x = 0 · W−1` 또는 `y = 0 · H−1`)의 통과 가능 타일 전부, 오름차순(협곡 입구 분기 삭제).

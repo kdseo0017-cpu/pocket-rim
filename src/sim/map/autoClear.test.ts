@@ -89,7 +89,7 @@ describe('MAP-21 / MAP-82 structure blueprints over plants', () => {
     expect(r.map.dirtyFlags).toBe(PLANTS.dirtyFlags);
   });
 
-  it('MAP-82 every first-tier structure kind is accepted over a tree (wall, door, floor, wire, sandbag, barricade, rampart, gate)', () => {
+  it('MAP-82 every first-tier structure kind is accepted over a tree (wall, door, floor, wire, barricade, rampart, gate)', () => {
     const kinds = STRUCTURE_KINDS.filter((k) => bcfg.structures[k].upgradeOf === undefined && k !== 'roof');
     expect(kinds.length).toBeGreaterThan(0);
     for (const kind of kinds) {
@@ -184,9 +184,9 @@ describe('MAP-21 / MAP-82 structure blueprints over plants', () => {
 });
 
 describe('MAP-53 / MAP-82 building blueprints over plants', () => {
-  it('MAP-82 ③ a 2x2 table over four trees: one autoClear designation per footprint tile', () => {
-    expect(bcfg.buildings.table.size).toEqual({ w: 2, h: 2 }); // setup guard
-    const r = placeBuildingBlueprint(PLANTS, 'table', p(1, 1), 0, mcfg, bcfg);
+  it('MAP-82 ③ a 2x2 wood generator over four trees: one autoClear designation per footprint tile', () => {
+    expect(bcfg.buildings.woodGenerator.size).toEqual({ w: 2, h: 2 }); // setup guard
+    const r = placeBuildingBlueprint(PLANTS, 'woodGenerator', p(1, 1), 0, mcfg, bcfg);
     expect(r.rejected).toBeNull();
     expect(r.placed).toBe(wallKey(1, 1));
     expect(r.map.designations).toEqual(Object.fromEntries(TREE_BLOCK.map((t) => [String(t), auto(CHOP, t)])));
@@ -194,7 +194,7 @@ describe('MAP-53 / MAP-82 building blueprints over plants', () => {
   });
 
   it('MAP-82 ③ a footprint over two bushes and two bare tiles: designations only on the bush tiles', () => {
-    const r = placeBuildingBlueprint(PLANTS, 'table', p(4, 1), 0, mcfg, bcfg);
+    const r = placeBuildingBlueprint(PLANTS, 'woodGenerator', p(4, 1), 0, mcfg, bcfg);
     expect(r.rejected).toBeNull();
     expect(r.map.designations).toEqual({
       [String(ix(5, 1))]: auto(FORAGE, ix(5, 1)),
@@ -203,7 +203,7 @@ describe('MAP-53 / MAP-82 building blueprints over plants', () => {
   });
 
   it('MAP-53 / 82 a footprint touching a rock hill is still naturalObject (same map, no designation)', () => {
-    const r = placeBuildingBlueprint(PLANTS, 'table', p(0, 3), 0, mcfg, bcfg);
+    const r = placeBuildingBlueprint(PLANTS, 'woodGenerator', p(0, 3), 0, mcfg, bcfg);
     expect(r.rejected).toBe('naturalObject');
     expect(r.map).toBe(PLANTS);
   });
@@ -252,10 +252,10 @@ describe('MAP-22 / MAP-23 / MAP-82 ⑤ withdrawal on cancel and undo', () => {
   });
 
   it('MAP-82 ⑤ a tile still covered by another blueprint keeps its designation (building cancelled from another tile)', () => {
-    let m = placeBuildingBlueprint(PLANTS, 'table', p(1, 1), 0, mcfg, bcfg).map;
+    let m = placeBuildingBlueprint(PLANTS, 'woodGenerator', p(1, 1), 0, mcfg, bcfg).map;
     m = placeBlueprints(m, 'wire', [p(1, 1)], mcfg, bcfg).map; // the wire stays on (1,1)
     const r = cancelBlueprints(m, [p(2, 2)], bcfg);
-    expect(r.cancelled.map((b) => b.kind)).toEqual(['table']);
+    expect(r.cancelled.map((b) => b.kind)).toEqual(['woodGenerator']);
     expect(r.withdrawn).toEqual([ix(2, 1), ix(1, 2), ix(2, 2)]);
     expect(r.map.designations).toEqual({ [String(ix(1, 1))]: auto(CHOP, ix(1, 1)) });
     expect(Object.keys(r.map.blueprints)).toEqual([blueprintKey('wire', ix(1, 1))]);
@@ -285,9 +285,9 @@ describe('MAP-22 / MAP-23 / MAP-82 ⑤ withdrawal on cancel and undo', () => {
   });
 
   it('MAP-23 / 82 ⑤ undo of a building blueprint withdraws every footprint autoClear designation', () => {
-    const m = placeBuildingBlueprint(PLANTS, 'table', p(1, 1), 0, mcfg, bcfg).map;
+    const m = placeBuildingBlueprint(PLANTS, 'woodGenerator', p(1, 1), 0, mcfg, bcfg).map;
     const r = undoLastPlacement(m, bcfg);
-    expect(r.cancelled.map((b) => b.kind)).toEqual(['table']);
+    expect(r.cancelled.map((b) => b.kind)).toEqual(['woodGenerator']);
     expect(r.withdrawn).toEqual(TREE_BLOCK);
     expect(r.map.designations).toEqual({});
   });
@@ -305,7 +305,7 @@ describe('MAP-82 ⑥ isBlueprintAwaitingClear', () => {
   });
 
   it('MAP-82 ⑥ a building blueprint waits while any footprint tile holds a plant', () => {
-    const m = placeBuildingBlueprint(PLANTS, 'table', p(2, 2), 0, mcfg, bcfg).map; // covers the tree at (2,2) only
+    const m = placeBuildingBlueprint(PLANTS, 'woodGenerator', p(2, 2), 0, mcfg, bcfg).map; // covers the tree at (2,2) only
     const bp = must(m.blueprints[wallKey(2, 2)]);
     expect(m.designations).toEqual({ [String(ix(2, 2))]: auto(CHOP, ix(2, 2)) });
     expect(isBlueprintAwaitingClear(m, bp, mcfg, bcfg)).toBe(true);
@@ -380,7 +380,7 @@ describe('MAP-82 ⑤ / ⑦ isTileUnderBlueprint (review fix 2026-12-15)', () => 
   it('true under a layer blueprint of any layer or inside a building blueprint footprint; false elsewhere / out of range', () => {
     let m = placeBlueprints(PLANTS, 'wall', [p(8, 1)], mcfg, bcfg).map;
     m = placeBlueprints(m, 'wire', [p(3, 3)], mcfg, bcfg).map;
-    m = placeBuildingBlueprint(m, 'table', p(1, 1), 0, mcfg, bcfg).map;
+    m = placeBuildingBlueprint(m, 'woodGenerator', p(1, 1), 0, mcfg, bcfg).map;
     for (const t of [ix(8, 1), ix(3, 3), ...TREE_BLOCK]) expect(isTileUnderBlueprint(m, t, bcfg), String(t)).toBe(true);
     for (const t of [ix(3, 1), ix(5, 1), ix(0, 0)]) expect(isTileUnderBlueprint(m, t, bcfg), String(t)).toBe(false);
     expect(isTileUnderBlueprint(m, -1, bcfg)).toBe(false);

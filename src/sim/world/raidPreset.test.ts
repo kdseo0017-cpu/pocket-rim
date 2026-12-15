@@ -70,7 +70,7 @@ describe('WLD-140 raid preset config (director scene spec)', () => {
       if (need !== null) expect(unlocked.has(need)).toBe(true);
     }
     expect(STRUCTURE_KINDS).not.toContain('firingPlatform');
-    for (const kind of ['sandbag', 'barricade', 'rampartWood', 'gateWood', 'wall', 'door', 'floor', 'roof'] as const) {
+    for (const kind of ['barricade', 'rampartWood', 'gateWood', 'wall', 'door', 'floor', 'roof'] as const) {
       const need = cfg.build.structures[kind].requiredResearch ?? null;
       if (need !== null) expect(unlocked.has(need)).toBe(true);
     }
@@ -210,8 +210,9 @@ describe('WLD-140 createRaidPresetWorld', () => {
     }
   });
 
-  it('PR-S S2: second cover line inside the gate, the lane through the gate left open, no firing platform', () => {
-    for (const o of P.defense.sandbags) expect(W.map.structures.building[fromHatch(o.dx, o.dy)]).toBe('sandbag');
+  it('PR-S S2: second cover line inside the gate, the lane through the gate left open, no firing platform (overhaul R0: no sandbags)', () => {
+    expect('sandbags' in P.defense).toBe(false);
+    expect(W.map.structures.building.includes('sandbag' as never)).toBe(false);
     for (const o of P.defense.barricades) expect(W.map.structures.building[fromHatch(o.dx, o.dy)]).toBe('barricade');
     const gate = P.defense.gates[0]!;
     for (let dx = P.base.doors[0]!.dx + 1; dx < gate.x0; dx++) {
@@ -287,7 +288,7 @@ describe('WLD-140 createRaidPresetWorld', () => {
 
   it('throws blockedTile when the layout needs a tile that cannot be cleared (the hatch)', () => {
     expect(() =>
-      createRaidPresetWorld(cfg, { ...P, base: { ...P.base, buildings: [{ kind: 'lamp', dx: 0, dy: 0, rotation: 0 }] } }),
+      createRaidPresetWorld(cfg, { ...P, base: { ...P.base, buildings: [{ kind: 'heater', dx: 0, dy: 0, rotation: 0 }] } }),
     ).toThrow('blockedTile');
   });
 });

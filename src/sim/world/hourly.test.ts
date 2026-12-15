@@ -205,15 +205,12 @@ describe('WLD-18/19 event ids and the event log', () => {
       'blueprintRejected',
       'buildingRejected',
       'blueprintCancelled',
-      'zoneTileRejected',
       'designationRejected',
       'harvestCompleted',
       'structureCompleted',
       'itemsStored',
       // W2-2 per-meal / per-tile noise (cropDied, cookingFailed and foodSpoiled stay in the log).
       'mealEaten',
-      'cropSown',
-      'cropHarvested',
       'mealCooked',
       // PR-W3-2A WLD-138: one shotResolved per shot is returned by stepWorld but never logged.
       'shotResolved',
@@ -370,10 +367,11 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(W0.climate.roomTemps).toEqual(inheritRoomTemperatures(W0.map, {}, W0.map, out0));
   });
 
-  it('PWR-20 the power bucket runs runPowerHour at its offset: the shelter battery powers a wired lamp, a lone lamp is shed', () => {
+  it('PWR-20 the power bucket runs runPowerHour at its offset: the shelter battery powers a wired consumer, a lone one is shed', () => {
+    // Overhaul R0 deleted the lamp: the electric stove (2x1 unprotected consumer) stands in (fixture choice).
     let w = withCompleted(W0, [
-      { kind: 'lamp', pos: at(3, 0) },
-      { kind: 'lamp', pos: at(3, 4) },
+      { kind: 'electricStove', pos: at(3, 0) },
+      { kind: 'electricStove', pos: at(3, 4) },
     ]);
     w = withBuilt(w, 'wire', [at(1, 0), at(2, 0)], false);
     expect(w.tick % tph).toBe(powerOffset);
@@ -386,7 +384,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(slotsOf(r.world, 1)).toMatchObject({ powered: true, shed: false });
     expect(slotsOf(r.world, 2)).toMatchObject({ powered: false, shed: true, restartTick: cfg.power.loadShed.restartCooldownHours * tph });
     expect(noIds(r.events)).toEqual([
-      { tick: 0, kind: 'powerShed', causeKey: 'power', payload: { buildingId: 2, building: 'lamp', ...at(3, 4) } },
+      { tick: 0, kind: 'powerShed', causeKey: 'power', payload: { buildingId: 2, building: 'electricStove', ...at(3, 4) } },
     ]);
     expect(r.world.eventLog).toEqual(r.events);
     // Between buckets nothing is recomputed.
@@ -397,14 +395,15 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     let w = withCompleted(W0, [
       { kind: 'woodGenerator', pos: at(2, 2) },
       { kind: 'heater', pos: at(5, 2) },
-      { kind: 'table', pos: at(2, -3) },
-      { kind: 'lamp', pos: at(5, -2) },
+      // Overhaul R0: bed = the unpowered building (was the table), alarm radar = the plain consumer (was the lamp).
+      { kind: 'bed', pos: at(2, -3) },
+      { kind: 'alarmRadar', pos: at(5, -2) },
     ]);
     expect(Object.values(w.map.buildingsById).map((b) => [b.id, b.kind])).toEqual([
       [1, 'woodGenerator'],
       [2, 'heater'],
-      [3, 'table'],
-      [4, 'lamp'],
+      [3, 'bed'],
+      [4, 'alarmRadar'],
     ]);
     // Tick 1: no hourly bucket runs, so only the commands change the buildings.
     w = { ...withSlots(w, 4, { powered: true, output: 0 }), tick: 1 };

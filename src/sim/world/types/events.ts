@@ -130,20 +130,6 @@ export type SimEvent =
     >
   /** WLD-106 (W2-2): a meal finished (`units` eaten from one source). */
   | EventBase<'mealEaten', 'food', { readonly colonistId: ColonistId; readonly itemKind: FoodItemId; readonly units: number }>
-  /** WLD-108: a crop was sown on (x, y). */
-  | EventBase<'cropSown', 'labor', { readonly crop: GrowingCropId; readonly x: number; readonly y: number; readonly colonistId: ColonistId }>
-  /** WLD-108: a mature crop was harvested; `amount` units of its item dropped on (x, y) (0 = nothing dropped). */
-  | EventBase<
-      'cropHarvested',
-      'labor',
-      {
-        readonly crop: GrowingCropId;
-        readonly x: number;
-        readonly y: number;
-        readonly amount: number;
-        readonly colonistId: ColonistId;
-      }
-    >
   /** FOOD-12: frost killed the crop on (x, y) (food bucket). */
   | EventBase<'cropDied', 'food', { readonly crop: GrowingCropId; readonly x: number; readonly y: number }>
   /** WLD-109: a cook finished; `amount` units of `product` dropped on (x, y) next to the stove. */
@@ -247,8 +233,6 @@ export const EVENT_LOG_EXCLUDED_KINDS: readonly SimEventKind[] = [
   'structureCompleted',
   'itemsStored',
   'mealEaten',
-  'cropSown',
-  'cropHarvested',
   'mealCooked',
   // PR-W3-2A WLD-138: one per shot — returned by stepWorld, never logged (keeps the milestone log readable).
   'shotResolved',

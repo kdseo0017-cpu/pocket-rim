@@ -188,7 +188,7 @@
 
 > 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q3-1 · Q9-2, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R0`. **개편 R0로 삭제:** 비상 근무 `ORD-10`~`12` · 절전령 `ORD-20`~`26` · 배급령 `ORD-50`~`52` · 수동 고정 `ORD-46`(`addSafeZoneTiles`/`removeSafeZoneTiles`, `ShelterMode`).
 
-- **`ORD-60` 사령관 프로토콜 2축** — `ORDER_IDS = ['battleFormation', 'shelter']`(카테고리 `combat` · `safety`). `OrdersState = { battleFormation, shelter }`, 초기 상태 = 둘 다 비활성 · 프리셋 · 배치 · 안전 구역 비어 있음. 비상 근무의 대체(정착민 활동 3단 `무리`)는 R4, 절전령의 대체(배전반 전투 전력 전환)는 R5, 배급령의 대체(식량 3단 토글 + 일괄 헤더)는 R4. AI 일과 프리셋 `emergencyWork`(4시간 수면)는 일과표와 함께 R4까지 남는다.
+- **`ORD-60` 사령관 프로토콜 2축** — `ORDER_IDS = ['battleFormation', 'shelter']`(카테고리 `combat` · `safety`). `OrdersState = { battleFormation, shelter }`, 초기 상태 = 둘 다 비활성 · 프리셋 · 배치 · 안전 구역 비어 있음. 비상 근무의 대체(정착민 활동 3단 `무리`)는 R4, 절전령의 대체(배전반 전투 전력 전환)는 R5, 배급령의 대체(식량 3단 토글 + 일괄 헤더)는 R4. AI 일과 프리셋 `emergencyWork`(4시간 수면)도 들어갈 길이 없어져 함께 지운다(`ai.md` §4-9 — 남는 프리셋 `standard` · `nightShift` · `conserve`, 일과표 자체는 R4).
 - **`ORD-61` 대피령 자동 전용** — `ShelterState = { active, safeZone }`(`mode` 삭제). 활성화·Dirty 갱신은 항상 `computeAutoSafeZone`(`ORD-40`~`45`)으로 다시 계산한다. 성채 내부 전체를 안전 구역으로 삼는 2단 자동화(Q9-2)는 R6.
 
 ## 5. 수식

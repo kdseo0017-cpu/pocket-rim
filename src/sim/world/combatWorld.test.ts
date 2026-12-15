@@ -924,10 +924,8 @@ describe('WLD-139 structure blueprint research guard', () => {
     expect(eventsOf(ok.events, 'blueprintPlaced')).toHaveLength(1);
   });
 
-  it('tier-0 sandbag needs no research', () => {
-    const r = step(B, [{ type: 'placeBlueprints', structure: 'sandbag', tiles: [freeTile(B, [4, 5], [2, 3])] }]);
-    expect(rejected(r.events, 'placeBlueprints')).toEqual([]);
-    expect(eventsOf(r.events, 'blueprintPlaced')).toHaveLength(1);
+  it('overhaul R0 (MAP-92): the tier-0 sandbag is gone from the structure registry', () => {
+    expect('sandbag' in cfg.build.structures).toBe(false);
   });
 });
 

@@ -31,7 +31,7 @@ describe('CMB-16 rollHitPart — one nextWeighted over BODY_PART_IDS, exposed / 
       const e = nextWeighted(rng, exposedWeights);
       const c = nextWeighted(rng, coveredWeights);
       expect(rollHitPart(0, rng, hcfg)).toEqual({ part: BODY_PART_IDS[e.value], rng: e.rng });
-      expect(rollHitPart(cfg.cover.sandbag, rng, hcfg)).toEqual({ part: BODY_PART_IDS[c.value], rng: c.rng });
+      expect(rollHitPart(cfg.cover.barricade, rng, hcfg)).toEqual({ part: BODY_PART_IDS[c.value], rng: c.rng });
       expect(rollHitPart(0.01, rng, hcfg)).toEqual({ part: BODY_PART_IDS[c.value], rng: c.rng });
     }
   });
@@ -95,7 +95,7 @@ describe('CMB-20 computeHitDamage', () => {
   });
 
   it('base × ammo × (1 − c(1 − coverIgnore)) × K / (K + def(1 − pen)) × giant', () => {
-    const c = cfg.cover.sandbag;
+    const c = cfg.cover.barricade;
     const def = cfg.armor.lightArmor.defense.physical;
     expect(computeHitDamage(hit({ effectiveCover: c, target: target({ armorByPart: armor(def) }) }), cfg)).toBeCloseTo(
       cfg.weapons.pistol.damage * (1 - c) * (K / (K + def)),
@@ -167,12 +167,12 @@ describe('CMB-24 selectAttackWeapon — emergency strike when out of ammo', () =
 
 describe('CMB-17 resolveShot', () => {
   const W = 20;
-  const grid = makeGrid(['.'.repeat(W), '.....W..S' + '.'.repeat(W - 9), '.'.repeat(W)]);
+  const grid = makeGrid(['.'.repeat(W), '.....W..B' + '.'.repeat(W - 9), '.'.repeat(W)]);
   const at = (x: number, y: number): number => tileAt(W, x, y);
   const shot = (patch: Partial<ShotInput> = {}): ShotInput => ({
     shooter: shooter({ tile: at(0, 1), prdStreak: 2 }),
     target: target({ tile: at(9, 1), armorByPart: computeArmorByPart(['lightArmor', 'lightHelmet'], cfg) }),
-    grid: makeGrid(['.'.repeat(W), '........S' + '.'.repeat(W - 9), '.'.repeat(W)]),
+    grid: makeGrid(['.'.repeat(W), '........B' + '.'.repeat(W - 9), '.'.repeat(W)]),
     smokeAreas: [],
     tick: 0,
     prdEnabled: true,
@@ -203,7 +203,7 @@ describe('CMB-17 resolveShot', () => {
         );
         const roll = rollHitOutcome({ p, faction, prdEnabled: true, prdStreak: 2 }, rng, cfg);
         expect(out.distance).toBe(9);
-        expect(out.effectiveCover).toBe(cfg.cover.sandbag);
+        expect(out.effectiveCover).toBe(cfg.cover.barricade);
         expect(out.effectiveCover).toBe(cover);
         expect(out.p).toBeCloseTo(p, 12);
         expect(out.hit).toBe(roll.hit);

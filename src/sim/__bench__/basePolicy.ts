@@ -7,7 +7,7 @@
  * Order of work per call: research -> room site -> shelter structures -> interior buildings -> harvesting (overhaul R0:
  * the growing-zone step is deleted with zones). Output commands follow the WLD-121 deterministic order:
  * setActiveResearch, designateHarvest (mine, chop, deconstruct, forage), placeBlueprints (wall, door, floor, roof,
- * wire), placeBuilding (beds, bench, lamp, table, stove, generator), addBill.
+ * wire), placeBuilding (beds, bench, stove, generator), addBill.
  */
 
 import { isBerryReady } from '../food';
@@ -324,8 +324,6 @@ function planInteriorBuildings(
     planned.push({ kind: 'bed', anchor: { x: site.ix + i, y: site.iy } });
   }
   planned.push({ kind: 'researchBench', anchor: { x: site.ix + dx + 1, y: site.iy } });
-  planned.push({ kind: 'lamp', anchor: { x: site.ix + dx + 3, y: site.iy } });
-  planned.push({ kind: 'table', anchor: { x: site.ix + dx + 1, y: site.iy + 2 } });
   planned.push({ kind: 'electricStove', anchor: { x: site.ix, y: site.iy + roomHeight - 1 } });
   planned.push({ kind: 'woodGenerator', anchor: { x: site.generator.x, y: site.generator.y } });
 
@@ -559,7 +557,6 @@ function evaluate(world: WorldState, config: SimConfig, policy: BasePolicyConfig
     floor: new Set(),
     roof: new Set(),
     wire: new Set(),
-    sandbag: new Set(),
     barricade: new Set(),
     rampartWood: new Set(),
     rampartStone: new Set(),

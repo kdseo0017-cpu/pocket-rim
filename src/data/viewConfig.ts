@@ -17,27 +17,26 @@
  *     0.75-tile colonist pick radius, fling sampling / friction, resource signal thresholds.
  * [T] W2-0 (Claude proposal 2026-12-02): static terrain cache at 8 cache px per tile (160x120 -> 1280x960 surface).
  * [F] PR-2.5B-1 (ART_PIPELINE v4.0 / art master DB v4.0, director-confirmed 2026-12-05): terrain details from 16 px per
- *     tile, zone outer-edge dashes from 14 px per tile, hatch LED radius >= 1.8 px, simplified hatch LED 2.5 px square.
+ *     tile (the zone outer-edge dash rule is deleted by overhaul R0), hatch LED radius >= 1.8 px, simplified hatch LED 2.5 px square.
  * [F] PR-2.5B-2 (B-05 v3.4 / art master DB v4.0, director-confirmed 2026-12-05): unit outline 1.5~2 px, foot dust from 20 px
  *     per tile, job tools from 18 px per tile, ID-hash blink period 3200~5599 ms lasting 125 ms.
  * [T] PR-2.5B-2 (Claude proposal, 1단계): mood emote factor sets (alert: starving / pain, tired: tired / exhausted — the
  *     critical mood band also alerts) and the under-unit facility list ['bed'] (bed y-sort fix).
- * [F] W2-2 (director 2026-12-03 / OQ-126): zone lens, [구역] category (stockpile / growing / erase, auto zone lens),
- *     stockpile presets [전체] [냉동고](조리식·식재료) [야적장](원자재) [주방](식재료·조리식), filter debounce in src/ui.
- * [T] W2-2 (Claude proposal): food days signal yellow < 3 / red < 1 day, 400 ms filter debounce, rest badge < 10,
- *     냉동고 / 주방 share categories and differ by priority (high / normal); stove bill editor default target 5, step 1.
+ * [F] W2-2 (director 2026-12-03 / OQ-126): the zone lens, the [구역] category, stockpile presets and the filter
+ *     debounce are deleted by overhaul R0 (zones removed, WLD-167).
+ * [T] W2-2 (Claude proposal): food days signal yellow < 3 / red < 1 day, rest badge < 10; stove bill editor default
+ *     target 5, step 1.
  * [F] W2-1 (director instruction 2026-12-03, UX-04 / UX-07): two lenses (power / temp, one at a time) and the facility
  *     catalog half-sheet sections 전력 · 생활/온도 · 생산/저장; placing a power facility opens the power lens and a
  *     living / temperature facility the temp lens.
  * [F] W2-5 (director W2-5 instruction 2026-12-06, UX-04 / UX-05, docs/spec/world.md WLD-117~119): at most 3 cause
  *     chips; chip causes power · temp · food · mood · injury (normal completions / labor / system never); a tap lights
- *     power -> power lens, temp -> temp lens, food -> zone lens, mood / injury -> no lens (the colonist is selected).
+ *     power -> power lens, temp -> temp lens, food / mood / injury -> no lens (overhaul R0: no zone lens; mood / injury select the colonist).
  * [T] W2-5 (Claude proposal 2026-12-06): which problem event kinds become chips and their 3-colour level
  *     (`causeChips.levelByKind`).
  */
 
-import type { ItemCategory } from '../sim/items/types';
-import type { BuildingKindId, GrowingCropId, StockpilePriority } from '../sim/map/types';
+import type { BuildingKindId } from '../sim/map/types';
 import type { MoodFactorId } from '../sim/mood/types';
 import type { SimConfig, SimEventKind } from '../sim/world/types';
 
@@ -51,24 +50,9 @@ export const ZOOM_PRESET_IDS: readonly ZoomPresetId[] = ['tactical', 'base', 'st
  */
 export type ZoomPresetSpec = number | 'fitMapWidth';
 
-/** UX-04 information lenses (one at a time): power net / room temperatures / (W2-2) stockpile + growing zones. */
-export type LensId = 'power' | 'temp' | 'zone';
-export const LENS_IDS: readonly LensId[] = ['power', 'temp', 'zone'];
-
-/** W2-2 P1a-04 stockpile filter presets (OQ-126), in sheet order: [전체] [냉동고] [야적장] [주방]. */
-export type StockpilePresetId = 'all' | 'freezer' | 'yard' | 'kitchen';
-export const STOCKPILE_PRESET_IDS: readonly StockpilePresetId[] = ['all', 'freezer', 'yard', 'kitchen'];
-
-export interface StockpilePresetSpec {
-  /** allowedCategories written by the preset (deniedItems are cleared). Canonical ITEM_CATEGORIES order. */
-  readonly categories: readonly ItemCategory[];
-  /** Priority written by the preset; null = keep the zone's current priority. */
-  readonly priority: StockpilePriority | null;
-}
-
-/** W2-2 P1a-03 [구역] build category tools (UX-07), in tray order. */
-export type ZoneToolId = 'stockpile' | 'growing' | 'zoneErase';
-export const ZONE_TOOL_IDS: readonly ZoneToolId[] = ['stockpile', 'growing', 'zoneErase'];
+/** UX-04 information lenses (one at a time): power net / room temperatures (overhaul R0 deletes the zone lens). */
+export type LensId = 'power' | 'temp';
+export const LENS_IDS: readonly LensId[] = ['power', 'temp'];
 
 /**
  * PR-S S2 [방어 ▸] build category tools (UX-07 방어 섹션), in tray order: 2-thick wood rampart line, 2×2 wood gate
@@ -147,8 +131,6 @@ export interface ViewConfig {
   readonly art: {
     /** Terrain grass / pebble / rock-speck details are drawn only when s >= this (v3.0 완화 지형). */
     readonly terrainDetailMinTilePx: number;
-    /** The zone lens dashed outer-edge border is drawn only when s >= this (B-07). */
-    readonly zoneBorderMinTilePx: number;
     /** Detailed 1x1 shelter hatch: the 4 o'clock LED radius is max(this, s * 0.055) (B-04h). */
     readonly hatchLedMinRadiusPx: number;
     /** Simplified (strategic) shelter hatch: side of its square LED in px (B-04h Simple LOD). */
@@ -264,12 +246,6 @@ export interface ViewConfig {
     /** W2-2 P1a-01 `[식량 n일]`: days >= yellowBelowDays green, >= redBelowDays yellow, otherwise red. */
     readonly foodDays: { readonly yellowBelowDays: number; readonly redBelowDays: number };
   };
-  /** W2-2 P1a-03 [구역] category: the zone lens opens while one of these tools is active. */
-  readonly zoneTools: { readonly lens: LensId };
-  /** W2-2 P1a-04 stockpile presets (OQ-126). */
-  readonly stockpilePresets: Readonly<Record<StockpilePresetId, StockpilePresetSpec>>;
-  /** W2-2 OQ-126 보완 ③: stockpile filter edits are sent as one setZoneSettings after this quiet time (ms). */
-  readonly zoneFilterDebounceMs: number;
   /** W2-2 P1a-06 roster badges (UX-03): rest badge while rest < restBelow (hunger uses needs.hunger.hungryBelow). */
   readonly rosterBadges: { readonly restBelow: number };
   /**
@@ -277,15 +253,6 @@ export interface ViewConfig {
    * change the target by step, clamped to [1, food.cooking.maxTarget].
    */
   readonly stoveBills: { readonly defaultTarget: number; readonly step: number };
-  /**
-   * W2-3 AI-44 settings of a newly painted zone (one helper `defaultZoneSettings` feeds the preview and the [구역]
-   * tools): stockpile = { priority, allowedCategories: stockpilePresets[preset].categories, deniedItems: [] };
-   * growing = { crop: growingCrop }.
-   */
-  readonly zoneDefaults: {
-    readonly stockpile: { readonly priority: StockpilePriority; readonly preset: StockpilePresetId };
-    readonly growingCrop: GrowingCropId;
-  };
   /**
    * W2-5 P1a-02 cause chips (UX-04 / UX-05, docs/spec/world.md WLD-117~119), derived from world.eventLog.
    * - maxVisible [F 3]: chips stacked under [렌즈][≡].
@@ -342,7 +309,6 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   art: {
     terrainDetailMinTilePx: 16,
-    zoneBorderMinTilePx: 14,
     hatchLedMinRadiusPx: 1.8,
     simpleHatchLedPx: 2.5,
     unitOutlineMinPx: 1.5,
@@ -377,7 +343,7 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
-    livingTemp: { kinds: ['heater', 'cooler', 'vent', 'lamp', 'bed', 'table'], lens: 'temp' },
+    livingTemp: { kinds: ['heater', 'cooler', 'vent', 'bed'], lens: 'temp' },
     production: { kinds: ['electricStove', 'researchBench', 'combatLocker'], lens: null },
     // CoC build UI (2026-12-13): the 방어 tab exists now, so the alarm radar (MAP-58) moves out of 생산. Its auto lens
     // (UX-07 방어 -> 정문 검증) waits for the gate-check lens (P1b), so null for now.
@@ -395,18 +361,8 @@ export const VIEW_CONFIG: ViewConfig = {
     resource: { yellowBelow: 10, redBelow: 1 },
     foodDays: { yellowBelowDays: 3, redBelowDays: 1 },
   },
-  zoneTools: { lens: 'zone' },
-  stockpilePresets: {
-    // PR-W3-2A: 'all' = every ITEM_CATEGORIES entry, incl. the new equipment category (emergency smoke, OQ-325).
-    all: { categories: ['material', 'rawFood', 'cookedMeal', 'preservedFood', 'equipment'], priority: null },
-    freezer: { categories: ['rawFood', 'cookedMeal'], priority: 'high' },
-    yard: { categories: ['material'], priority: null },
-    kitchen: { categories: ['rawFood', 'cookedMeal'], priority: 'normal' },
-  },
-  zoneFilterDebounceMs: 400,
   rosterBadges: { restBelow: 10 },
   stoveBills: { defaultTarget: 5, step: 1 },
-  zoneDefaults: { stockpile: { priority: 'normal', preset: 'all' }, growingCrop: 'rice' },
   causeChips: {
     maxVisible: 3,
     levelByKind: {
@@ -426,7 +382,7 @@ export const VIEW_CONFIG: ViewConfig = {
       colonistIncapacitated: 'red',
       colonistDied: 'red',
     },
-    lensByCause: { power: 'power', temp: 'temp', food: 'zone', mood: null, injury: null },
+    lensByCause: { power: 'power', temp: 'temp', food: null, mood: null, injury: null },
   },
   combatHud: {
     cardDoubleTapMs: 250,

@@ -94,8 +94,8 @@ describe('MAP-40 room boundaries from buildings', () => {
     }
   });
 
-  it('MAP-40 an impassable building that is not a room boundary (table) does not split or shrink the room', () => {
-    const room = withBuilding(withBuilding(shell, 'cooler', 2, 4, 3), 'table', 3, 3);
+  it('MAP-40 an impassable building that is not a room boundary (wood generator) does not split or shrink the room', () => {
+    const room = withBuilding(withBuilding(shell, 'cooler', 2, 4, 3), 'woodGenerator', 3, 3);
     expect(computeRooms(room, mcfg, bcfg).rooms).toEqual([{ id: 0, tileCount: 16, roofedCount: 0, indoor: false }]);
   });
 });

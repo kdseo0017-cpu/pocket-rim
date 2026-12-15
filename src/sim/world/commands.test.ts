@@ -130,46 +130,51 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
 
 
 describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)', () => {
-  const table = cfg.build.buildings.table;
+  // Overhaul R0 (MAP-92) deleted the 2x2 table: the 2x2 non-rotatable wood generator stands in (its research node is
+  // marked complete so placement is not researchLocked; it costs steel + parts instead of wood).
+  const BIG: BuildingKindId = 'woodGenerator';
+  const table = cfg.build.buildings[BIG];
+  const WG = withResearch(W0, { completed: [must(table.requiredResearch) as ResearchNodeId] });
   const anchor = at(2, -1); // footprint (2..3, -1..0) inside the start clearing
 
   it('WLD-53 placeBuilding: blueprintPlaced at the anchor; a rejected building reports buildingRejected with its reason', () => {
-    const r = step(W0, [
-      { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 },
-      { type: 'placeBuilding', building: 'table', x: 0, y: 0, rotation: 1 },
+    const r = step(WG, [
+      { type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 },
+      { type: 'placeBuilding', building: BIG, x: 0, y: 0, rotation: 1 },
     ]);
     expect(noIds(r.events).slice(0, 2)).toEqual([
-      { tick: 0, kind: 'blueprintPlaced', causeKey: 'labor', payload: { structure: 'table', ...anchor } },
+      { tick: 0, kind: 'blueprintPlaced', causeKey: 'labor', payload: { structure: BIG, ...anchor } },
       {
         tick: 0,
         kind: 'buildingRejected',
         causeKey: 'labor',
-        payload: { building: 'table', x: 0, y: 0, rotation: 1, reason: 'invalidRotation' },
+        payload: { building: BIG, x: 0, y: 0, rotation: 1, reason: 'invalidRotation' },
       },
     ]);
     expect(r.world.map.lastPlacement).toEqual([blueprintKey('building', idxOf(anchor))]);
   });
 
   it('WLD-41/49/50/53 colonists deliver and build a 2x2 building from tiles around its footprint; caches rebuilt that tick', () => {
-    const extra = { type: 'debugAddResource', resource: 'wood', amount: 100 } as const;
+    const extra = { type: 'debugAddResource', resource: 'steel', amount: 100 } as const;
     const r = runUntil(
-      W0,
+      WG,
       (_w, ev) => eventsOf(ev, 'buildingCompleted').length > 0,
       4000,
-      [extra, { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }],
+      [extra, { type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 }],
     );
     const done = eventsOf(r.events, 'buildingCompleted')[0];
     const builder = must(done).payload.colonistId;
     // W2-1: a building finishes with buildingCompleted (logged milestone), never structureCompleted.
-    expect(must(done).payload).toMatchObject({ building: 'table', buildingId: 1, ...anchor });
+    expect(must(done).payload).toMatchObject({ building: BIG, buildingId: 1, ...anchor });
     expect(must(done).causeKey).toBe('labor');
     expect(eventsOf(r.events, 'structureCompleted')).toEqual([]);
     expect(r.world.eventLog).toContainEqual(done);
-    const footprint = must(getBuildingFootprint(r.world.map, 'table', anchor, 0, cfg.build));
+    const footprint = must(getBuildingFootprint(r.world.map, BIG, anchor, 0, cfg.build));
     expect(Object.values(r.world.map.buildingsById)).toEqual([
-      { id: 1, kind: 'table', anchorTile: idxOf(anchor), rotation: 0, enabled: true, state: {} },
+      { id: 1, kind: BIG, anchorTile: idxOf(anchor), rotation: 0, enabled: true, state: {} },
     ]);
-    expect(r.world.storage.wood).toBe(WORLD_CONFIG.startingStorage.wood + 100 - (table.cost.wood ?? 0));
+    expect(r.world.storage.steel).toBe(WORLD_CONFIG.startingStorage.steel + 100 - (table.cost.steel ?? 0));
+    expect(r.world.storage.parts).toBe(WORLD_CONFIG.startingStorage.parts - (table.cost.parts ?? 0));
     // The builder worked from an access tile (MAP-54), never from the footprint.
     const builderTile = tileOfColonist(r.world, builder);
     expect(footprint).not.toContain(builderTile);
@@ -181,12 +186,13 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
   });
 
   it('WLD-33 an impassable building pushes colonists / items on its footprint to the nearest access tile (ties: lowest index)', () => {
-    // A fully delivered table blueprint one work tick from completion; c2 stands on its bottom-right tile and an
+    // A fully delivered wood-generator blueprint one work tick from completion; c2 stands on its bottom-right tile and an
     // item lies on its top-left tile; only c1 may work.
-    let w = step(W0, [{ type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }]).world;
-    w = { ...W0, map: w.map };
+    let w = step(WG, [{ type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 }]).world;
+    w = { ...WG, map: w.map };
     const key = blueprintKey('building', idxOf(anchor));
-    let map = addDelivery(w.map, key, 'wood', table.cost.wood ?? 0);
+    let map = addDelivery(w.map, key, 'steel', table.cost.steel ?? 0);
+    map = addDelivery(map, key, 'parts', table.cost.parts ?? 0);
     map = addBlueprintWork(map, key, table.workTicks - 0.01);
     w = { ...w, map };
     w = withPriorities(w, Object.fromEntries(WORK_TYPE_IDS.map((t) => [t, 0])) as Partial<WorkPriorities>, ['c2', 'c3']);
@@ -201,27 +207,27 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
   });
 
   it('WLD-71/53 cancelling a building blueprint from any footprint tile refunds its deliveries at the anchor', () => {
-    let w = step(W0, [{ type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }]).world;
+    let w = step(WG, [{ type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 }]).world;
     const key = blueprintKey('building', idxOf(anchor));
-    w = { ...w, map: addDelivery(w.map, key, 'wood', 7) };
+    w = { ...w, map: addDelivery(w.map, key, 'steel', 7) };
     const r = step(w, [{ type: 'cancelBlueprints', tiles: [{ x: anchor.x + 1, y: anchor.y + 1 }] }]);
     expect(r.world.map.blueprints[key]).toBeUndefined();
     expect(noIds(eventsOf(r.events, 'blueprintCancelled'))).toEqual([
-      { tick: 1, kind: 'blueprintCancelled', causeKey: 'labor', payload: { structure: 'table', ...anchor } },
+      { tick: 1, kind: 'blueprintCancelled', causeKey: 'labor', payload: { structure: BIG, ...anchor } },
     ]);
-    expect(Object.values(r.world.items).filter((i) => i.itemKind === 'wood').map((i) => [i.amount, i.tile])).toContainEqual([
+    expect(Object.values(r.world.items).filter((i) => i.itemKind === 'steel').map((i) => [i.amount, i.tile])).toContainEqual([
       7,
       idxOf(anchor),
     ]);
-    const undo = step(step(W0, [{ type: 'placeBuilding', building: 'bed', ...anchor, rotation: 1 }]).world, [{ type: 'undoLastPlacement' }]);
+    const undo = step(step(WG, [{ type: 'placeBuilding', building: 'bed', ...anchor, rotation: 1 }]).world, [{ type: 'undoLastPlacement' }]);
     expect(undo.world.map.blueprints).toEqual({});
   });
 
   it('WLD-47/53 demolishing a building: designate any footprint tile, colonists remove it and the refund drops at the anchor', () => {
-    const placed = placeBuildingBlueprint(W0.map, 'table', anchor, 0, cfg.map, cfg.build);
+    const placed = placeBuildingBlueprint(WG.map, BIG, anchor, 0, cfg.map, cfg.build);
     let map = completeBlueprint(placed.map, must(placed.placed), cfg.build);
     map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
-    const w: WorldState = { ...W0, map, nav: buildNav(map, cfg) };
+    const w: WorldState = { ...WG, map, nav: buildNav(map, cfg) };
     const r = runUntil(
       w,
       (cur) => Object.keys(cur.map.buildingsById).length === 0,
@@ -229,11 +235,11 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
       [{ type: 'designateHarvest', designation: 'demolish', tiles: [{ x: anchor.x + 1, y: anchor.y }] }],
     );
     expect(eventsOf(r.events, 'harvestCompleted')[0]?.payload).toMatchObject({ designation: 'demolish', ...anchor });
-    const refund = Math.floor((table.cost.wood ?? 0) * cfg.build.demolish.refundRatio);
-    const woodMoved =
-      Object.values(r.world.items).filter((i) => i.itemKind === 'wood').reduce((a, i) => a + i.amount, 0) +
-      (r.world.storage.wood - W0.storage.wood);
-    expect(woodMoved).toBe(refund);
+    const refund = Math.floor((table.cost.steel ?? 0) * cfg.build.demolish.refundRatio);
+    const steelMoved =
+      Object.values(r.world.items).filter((i) => i.itemKind === 'steel').reduce((a, i) => a + i.amount, 0) +
+      (r.world.storage.steel - WG.storage.steel);
+    expect(steelMoved).toBe(refund);
     expect(r.world.nav.passable[idxOf(anchor)]).toBe(1);
   });
 });

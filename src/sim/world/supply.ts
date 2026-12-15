@@ -84,8 +84,8 @@ export function getSupplyClaims(world: WorldState, config: SimConfig): SupplyCla
         break;
       }
       case 'eat':
-        // WLD-113 (W2-4): a table meal claims its planned units; a W2-2 meal plans exactly one.
-        if (job.stage === 'travel') claimSource(claims, job.source, job.itemKind, job.plannedUnits);
+        // WLD-100: a meal on its way claims one unit (overhaul R0 deletes the WLD-113 table meal).
+        if (job.stage === 'travel') claimSource(claims, job.source, job.itemKind, 1);
         break;
       case 'cook':
         for (let i = job.fetched; i < job.ingredients.length; i++) {

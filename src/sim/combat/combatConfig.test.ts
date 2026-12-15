@@ -22,8 +22,8 @@ describe('[F]/[T] combat.md §6 values', () => {
   });
 
   it('CMB-12 cover table', () => {
+    // overhaul R0 (MAP-92): the sandbag row is deleted.
     expect(cfg.cover).toEqual({
-      sandbag: 0.45,
       barricade: 0.6,
       platform: 0.25,
       platformAccuracyBonus: 0.15,

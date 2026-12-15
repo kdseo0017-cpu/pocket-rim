@@ -220,7 +220,6 @@ export interface PulseSpec {
 
 /** CMB-12 cover table (the world fills CombatGrid from it, PR-W3-2). Ratios 0..1. */
 export interface CoverTable {
-  readonly sandbag: number;
   readonly barricade: number;
   /**
    * standCover of a stand tile. PR-S S2: the firing platform is removed — the RAMPART TOP (standPlatform rows of the
@@ -237,8 +236,8 @@ export interface CoverTable {
 }
 
 /** CMB-05 (PR-W3-2A) cover classes of the grid table = the ratio keys of CoverTable (platform keys excluded). */
-export type CoverKind = 'sandbag' | 'barricade' | 'debris' | 'furniture' | 'tree' | 'ruin';
-export const COVER_KINDS: readonly CoverKind[] = ['sandbag', 'barricade', 'debris', 'furniture', 'tree', 'ruin'];
+export type CoverKind = 'barricade' | 'debris' | 'furniture' | 'tree' | 'ruin';
+export const COVER_KINDS: readonly CoverKind[] = ['barricade', 'debris', 'furniture', 'tree', 'ruin'];
 
 /** CMB-05 (PR-W3-2A) combat traits of one map feature kind (one row of the grid table). */
 export interface CombatTileTraits {

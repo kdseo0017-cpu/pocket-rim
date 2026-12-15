@@ -371,7 +371,6 @@ describe('MAP-28 change flags', () => {
       wall: ALL_DIRTY,
       door: ALL_DIRTY,
       // PR-W3-2A MAP-56 defence structures live on the building layer (same flags as wall / door).
-      sandbag: ALL_DIRTY,
       barricade: ALL_DIRTY,
       // PR-S S2 MAP-75 ramparts / gates: building layer (same flags as wall / door).
       rampartWood: ALL_DIRTY,
@@ -405,9 +404,9 @@ describe('MAP-28 change flags', () => {
       const placed = placeBuildingBlueprint(W2, kind, { x: 3, y: 3 }, 0, mcfg, cfg);
       return completeBlueprint(placed.map, placed.placed ?? '', cfg).dirtyFlags;
     };
-    expect(complete(bcfg, 'table')).toEqual(ALL_DIRTY); // impassable
+    expect(complete(bcfg, 'woodGenerator')).toEqual(ALL_DIRTY); // impassable
     expect(complete(bcfg, 'bed')).toEqual(CLEAN); // passable furniture: no cache changes
-    expect(complete(withSpec('lamp', { passable: true }), 'lamp')).toEqual({ nav: false, room: false, power: true });
+    expect(complete(withSpec('heater', { passable: true }), 'heater')).toEqual({ nav: false, room: false, power: true });
     expect(complete(withSpec('bed', { roomBoundary: true }), 'bed')).toEqual({ nav: false, room: true, power: false });
   });
 

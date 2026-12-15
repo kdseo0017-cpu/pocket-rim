@@ -45,7 +45,7 @@ interface Cell {
 const OPEN: Cell = { passable: true, blocksSight: false, cover: 0, standCover: 0, standAccuracyBonus: 0, enemyBreakMaxHp: 0 };
 
 /** PR-R MAP-20 maxHp of a building-layer structure (required by the config spec test — throws if missing). */
-export function structureMaxHp(kind: 'wall' | 'door' | 'sandbag' | 'barricade' | 'rampartWood' | 'gateWood'): number {
+export function structureMaxHp(kind: 'wall' | 'door' | 'barricade' | 'rampartWood' | 'gateWood'): number {
   const maxHp = BUILD_CONFIG.structures[kind].maxHp;
   if (maxHp === undefined) throw new Error(`buildConfig.structures.${kind}.maxHp missing`);
   return maxHp;
@@ -57,8 +57,6 @@ export function structureMaxHp(kind: 'wall' | 'door' | 'sandbag' | 'barricade' |
  * - `#` natural rock / bedrock: impassable, blocks sight, never breakable (CMB-03 — enemyBreakMaxHp 0)
  * - `W` player wall: impassable, blocks sight, enemyBreakMaxHp = wall maxHp
  * - `B` reinforced barricade: impassable, see-through, cover = cover.barricade, enemyBreakMaxHp = barricade maxHp
- * - `S` sandbag: impassable (fixture choice — the real sandbag is walkable), see-through, cover = cover.sandbag,
- *   enemyBreakMaxHp = sandbag maxHp
  * - `G` door (PR-R — the S2 gate stand-in): walkable for colonists, blocks sight, enemyBreakMaxHp = door maxHp
  *   (MAP-74 enemy 'breakable')
  * - `P` firing platform: walkable, standCover = cover.platform, standAccuracyBonus = cover.platformAccuracyBonus
@@ -69,7 +67,6 @@ export const LEGEND: Readonly<Record<string, Cell>> = {
   '#': { ...OPEN, passable: false, blocksSight: true },
   W: { ...OPEN, passable: false, blocksSight: true, enemyBreakMaxHp: structureMaxHp('wall') },
   B: { ...OPEN, passable: false, cover: COMBAT_CONFIG.cover.barricade, enemyBreakMaxHp: structureMaxHp('barricade') },
-  S: { ...OPEN, passable: false, cover: COMBAT_CONFIG.cover.sandbag, enemyBreakMaxHp: structureMaxHp('sandbag') },
   G: { ...OPEN, blocksSight: true, enemyBreakMaxHp: structureMaxHp('door') },
   P: { ...OPEN, standCover: COMBAT_CONFIG.cover.platform, standAccuracyBonus: COMBAT_CONFIG.cover.platformAccuracyBonus },
   D: { ...OPEN, cover: COMBAT_CONFIG.cover.debris },

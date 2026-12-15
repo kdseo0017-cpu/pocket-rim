@@ -148,15 +148,6 @@ export interface WorkConfig {
 export interface ResearchWorldConfig {
   /** [F ['researchBench']] completed buildings of these kinds are research benches (WLD-114). */
   readonly benchKinds: readonly BuildingKindId[];
-  readonly light: {
-    /** [F ['lamp']] RES-22 light sources (working = enabled AND powered AND not broken). */
-    readonly sourceKinds: readonly BuildingKindId[];
-    /**
-     * [T 5 (3~8)] RES-22 (director W2-4 1B): a working source lights the bench anchor when its anchor is in the same
-     * space (same indoor room / both outdoor) and dx² + dy² <= radius² (Euclidean, boundary included).
-     */
-    readonly radius: number;
-  };
   readonly job: {
     /** [T 2 (1~4)] WLD-114 a research job ends after sessionHours × tph ticks of work stage (re-assigned at stage 3). */
     readonly sessionHours: number;
@@ -166,18 +157,8 @@ export interface ResearchWorldConfig {
 /** W2-4 the whole `research` config object (src/data/researchConfig.ts). */
 export type ResearchSimConfig = ResearchConfig & ResearchWorldConfig;
 
-/** W2-4 world-side mood settings (WLD-113 dining tables, building kinds — ARCH-01 keeps them out of sim/mood). */
-export interface MoodWorldConfig {
-  readonly table: {
-    /** [F ['table']] completed buildings of these kinds are dining tables. */
-    readonly kinds: readonly BuildingKindId[];
-    /** [F 25] Manhattan distance (inclusive) from the food source tile to the table's nearest access tile. */
-    readonly maxManhattan: number;
-  };
-}
-
 /** W2-4 the whole `mood` config object (src/data/moodConfig.ts). */
-export type MoodSimConfig = MoodConfig & MoodWorldConfig;
+export type MoodSimConfig = MoodConfig;
 
 /** Every config the world needs, injected as an argument (ARCH-03). */
 /** WLD-139 (PR-W3-2A) combat world settings (src/data/combatWorldConfig.ts). */
@@ -236,9 +217,9 @@ export interface SimConfig {
   readonly food: FoodConfig;
   /** AI (src/data/aiConfig.ts, W2-3): schedules, need layers, skills, colonist generation. */
   readonly ai: AiConfig;
-  /** RES (src/data/researchConfig.ts, W2-4): nodes, speed, benches, light, session. */
+  /** RES (src/data/researchConfig.ts, W2-4): nodes, speed, benches, session (overhaul R0: no light / dark rule). */
   readonly research: ResearchSimConfig;
-  /** MOOD (src/data/moodConfig.ts, W2-4): factors, convergence, bands, memories, dining tables. */
+  /** MOOD (src/data/moodConfig.ts, W2-4): factors, convergence, bands, memories (overhaul R0: no dining tables). */
   readonly mood: MoodSimConfig;
   /** CMB (src/data/combatConfig.ts, PR-W3-2A WLD-139). */
   readonly combat: CombatConfig;

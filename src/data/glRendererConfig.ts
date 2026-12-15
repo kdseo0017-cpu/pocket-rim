@@ -307,7 +307,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     litMul: [1.06, 1.01, 0.95],
   },
   sun: { azimuthDeg: 22, elevationDeg: 56 },
-  kitFamily: { wall: 'wall', door: 'wall', sandbag: 'defence', barricade: 'defence' },
+  kitFamily: { wall: 'wall', door: 'wall', barricade: 'defence' },
   units: {
     walkFrameMs: 110,
     // W2 plan A: strides measured by tools/art/otter_w2.py (= PR #48 C table: walk B 0.059, run A' 0.148 screen-x per
@@ -345,7 +345,6 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     blobStrength: 0.55,
   },
   lights: {
-    lamp: { tone: 'warm', radiusTiles: 2.6, intensity: 0.55, liftTiles: 0.5 },
     heater: { tone: 'hazard', radiusTiles: 1.3, intensity: 0.4, liftTiles: 0.3 },
     electricStove: { tone: 'hazard', radiusTiles: 1.0, intensity: 0.3, liftTiles: 0.3 },
     alarmRadar: { tone: 'alarm', radiusTiles: 0.9, intensity: 0.45, liftTiles: 0.8 },

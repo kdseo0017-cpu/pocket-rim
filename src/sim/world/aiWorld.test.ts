@@ -133,8 +133,6 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
           progress: 0,
           unitsEaten: 0,
           resumeSleep: false,
-          table: null,
-          plannedUnits: 1,
         },
         null,
         null,

@@ -29,7 +29,6 @@ export type SupplySource = { readonly kind: 'storage' } | { readonly kind: 'item
  *   sow / harvestCrop travel  -> [target] (the growing tile itself is passable soil);
  *   cook fetch                -> the current ingredient source; cook toStove / work -> access tiles of the stove.
  * W2-4 (WLD-113 / WLD-114):
- *   eat toTable               -> [table.tile] (the chosen access tile of the dining table);
  *   research (travel / work)  -> access tiles of the research bench footprint.
  * `reservedKey` is the reservation the job holds (null = none).
  */
@@ -127,12 +126,6 @@ export interface RepairStructureJob {
   readonly stage: 'travel' | 'work';
 }
 
-/** WLD-113 (W2-4) the dining table a meal walks to: the building and the access tile (MAP-54) the colonist eats on. */
-export interface EatTable {
-  readonly buildingId: BuildingId;
-  readonly tile: TileIndex;
-}
-
 /**
  * WLD-106 / NDS-25 (W2-2) eat: walk to the food source, then eat units one by one. At the start of each unit (stage
  * 'eat') one unit leaves the source (storage count or ground stack) into carryById ({ itemKind, amount: 1, freshness });
@@ -140,14 +133,6 @@ export interface EatTable {
  * follows while continueEating and the same source still holds unclaimed `itemKind`. A job cancelled mid-unit
  * (cancelJob, WLD-51) drops the held unit on the colonist's tile like any carried stack (no nutrition, never lost).
  * While stage === 'travel' one unit counts as a claim on `source`.
- *
- * W2-4 (WLD-113) table meals: when `table !== null` (warning / normal meal layers 2-1 / 2-2 only — a critical meal
- * 1-2 never uses a table) the colonist picks up min(plannedUnits, available) units at once at the source (into
- * carryById), walks to `table.tile` (stage 'toTable', carrying), then eats them one by one from the carried stack;
- * leftovers are dropped on that tile at the end (WLD-93). While stage === 'travel' the claim on `source` is
- * `plannedUnits`. No reservation (tables are shared). If the path to `table.tile` is blocked (at pick-up or while
- * 'toTable'), the meal switches to stage 'eat' with table = null on the spot (eating from the carried stack,
- * ateWithoutTable). `table === null` keeps the W2-2 flow above (one unit at a time from the source).
  */
 export interface EatJob {
   readonly kind: 'eat';
@@ -155,19 +140,8 @@ export interface EatJob {
   readonly reservedKey: null;
   readonly source: SupplySource;
   readonly itemKind: FoodItemId;
-  /** W2-4: 'toTable' = carrying the planned units to `table.tile` (WLD-113). */
-  readonly stage: 'travel' | 'toTable' | 'eat';
-  /**
-   * WLD-113 (W2-4) the dining table chosen at assignment, or null (no table within mood.table.maxManhattan, a critical
-   * meal, or the blocked-path / demolished-table fallback). v8 saves migrate to null (WLD-89).
-   */
-  readonly table: EatTable | null;
-  /**
-   * WLD-113 (W2-4) units to pick up at once for a table meal: min(available, max(1, ceil((meal.satisfiedBelow - hunger)
-   * / nutrition[itemKind])), work.carryCapacity, items.kinds[itemKind].maxStack), integer >= 1. Also the travel claim.
-   * v8 saves migrate to 1 (WLD-89).
-   */
-  readonly plannedUnits: number;
+  /** (Overhaul R0 deletes the WLD-113 dining-table stage 'toTable'.) */
+  readonly stage: 'travel' | 'eat';
   /** Ticks spent on the current unit (0 .. eatTicksPerUnit). */
   readonly progress: number;
   /** Units finished in this meal. */
@@ -290,7 +264,7 @@ export type JobKind = Job['kind'];
  * rule (`getGaitMode`). Derived, never saved.
  * - `urgent` (급함 — 플레이어가 기다리는 이동 · 생명 이동): every `move` (move order, muster slot / locker gear-swap
  *   legs, drafted moves, evacuation into the safe zone — all the same `move` job), every `rescue` stage, `tend` travel.
- * - `leisure` (휴식 — 쉬러 가는 길): `eat` travel / toTable, `sleep` travel.
+ * - `leisure` (휴식 — 쉬러 가는 길): `eat` travel, `sleep` travel.
  * - `work` (작업): the travel stages of every other job kind; also no job, and any non-travel stage (`isTravelStage`
  *   false — e.g. eat 'eat', sleep 'sleep', tend 'work').
  * Implementations classify with an exhaustive `switch` over `Job['kind']` (no `default`), so a new job kind fails the

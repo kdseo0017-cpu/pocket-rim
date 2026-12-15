@@ -118,30 +118,30 @@ describe('CMB-11 getEffectiveCover — directional, point-blank null, max of fro
   });
 
   it('distance <= pointBlankMaxTiles → 0, just above → cover applies', () => {
-    const g = makeGrid(['....S.......']);
+    const g = makeGrid(['....B.......']);
     const targetTile = tileAt(W, 5, 0);
     expect(getEffectiveCover(g, tileAt(W, 5 - d0, 0), targetTile, cfg)).toBe(0);
-    expect(getEffectiveCover(g, tileAt(W, 5 - d0 - 1, 0), targetTile, cfg)).toBe(cfg.cover.sandbag);
+    expect(getEffectiveCover(g, tileAt(W, 5 - d0 - 1, 0), targetTile, cfg)).toBe(cfg.cover.barricade);
     // Diagonal 2-2: distance 2√2 > 2 → not point blank.
-    const diag = makeGrid(['............', '............', '............', '....S.......', '.....P......']);
+    const diag = makeGrid(['............', '............', '............', '....B.......', '.....P......']);
     expect(getEffectiveCover(diag, tileAt(W, 3, 2), tileAt(W, 5, 4), cfg)).toBe(
-      Math.max(cfg.cover.sandbag, cfg.cover.platform),
+      Math.max(cfg.cover.barricade, cfg.cover.platform),
     );
   });
 
   it('the front tile of a diagonal line is its second-to-last Bresenham tile', () => {
     // (0,0) → (4,2): line (0,0) (1,1) (2,1) (3,2) (4,2) → front = (3,2).
-    const front = makeGrid(['............', '............', '...S........']);
-    const side = makeGrid(['............', '...S........', '............']);
-    expect(getEffectiveCover(front, tileAt(W, 0, 0), tileAt(W, 4, 2), cfg)).toBe(cfg.cover.sandbag);
+    const front = makeGrid(['............', '............', '...B........']);
+    const side = makeGrid(['............', '...B........', '............']);
+    expect(getEffectiveCover(front, tileAt(W, 0, 0), tileAt(W, 4, 2), cfg)).toBe(cfg.cover.barricade);
     expect(getEffectiveCover(side, tileAt(W, 0, 0), tileAt(W, 4, 2), cfg)).toBe(0);
   });
 
   it('stand cover (platform) applies alone and does not stack with the front cover (max)', () => {
     const plat = makeGrid(['......P.....']);
     expect(getEffectiveCover(plat, tileAt(W, 0, 0), tileAt(W, 6, 0), cfg)).toBe(cfg.cover.platform);
-    const both = makeGrid(['.....SP.....']);
-    expect(getEffectiveCover(both, tileAt(W, 0, 0), tileAt(W, 6, 0), cfg)).toBe(Math.max(cfg.cover.sandbag, cfg.cover.platform));
+    const both = makeGrid(['.....BP.....']);
+    expect(getEffectiveCover(both, tileAt(W, 0, 0), tileAt(W, 6, 0), cfg)).toBe(Math.max(cfg.cover.barricade, cfg.cover.platform));
     const debrisOnPlatform = makeGrid(['.....DP.....']);
     expect(getEffectiveCover(debrisOnPlatform, tileAt(W, 0, 0), tileAt(W, 6, 0), cfg)).toBe(
       Math.max(cfg.cover.debris, cfg.cover.platform),
@@ -149,9 +149,9 @@ describe('CMB-11 getEffectiveCover — directional, point-blank null, max of fro
   });
 
   it('pointBlankMaxTiles is read from the config', () => {
-    const g = makeGrid(['....S.......']);
+    const g = makeGrid(['....B.......']);
     const far: CombatConfig = { ...cfg, pointBlankMaxTiles: 4 };
-    expect(getEffectiveCover(g, tileAt(W, 2, 0), tileAt(W, 5, 0), cfg)).toBe(cfg.cover.sandbag);
+    expect(getEffectiveCover(g, tileAt(W, 2, 0), tileAt(W, 5, 0), cfg)).toBe(cfg.cover.barricade);
     expect(getEffectiveCover(g, tileAt(W, 2, 0), tileAt(W, 5, 0), far)).toBe(0);
   });
 

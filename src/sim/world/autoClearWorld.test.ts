@@ -181,10 +181,10 @@ describe('WLD-158 ④ rocks and veins are still rejected', () => {
   it('WLD-158 ④ wall / facility commands on a rock hill or a steel vein report naturalObject and designate nothing', () => {
     const [rock] = nearest('rockHill', 1);
     const [vein] = nearest('steelVein', 1);
-    expect(cfg.build.buildings.lamp.requiredResearch).toBeNull(); // setup guard (no researchLocked first)
+    expect(cfg.build.buildings.bed.requiredResearch).toBeNull(); // setup guard (no researchLocked first)
     const r = step(BASE, [
       { type: 'placeBlueprints', structure: 'wall', tiles: [must(rock), must(vein)] },
-      { type: 'placeBuilding', building: 'lamp', x: must(rock).x, y: must(rock).y, rotation: 0 },
+      { type: 'placeBuilding', building: 'bed', x: must(rock).x, y: must(rock).y, rotation: 0 },
     ]);
     expect(eventsOf(r.events, 'blueprintRejected').map((e) => e.payload.reason)).toEqual(['naturalObject', 'naturalObject']);
     expect(eventsOf(r.events, 'buildingRejected').map((e) => e.payload.reason)).toEqual(['naturalObject']);

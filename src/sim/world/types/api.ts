@@ -277,10 +277,9 @@ export interface NeedsFoodWorldApi {
    * 'sleep' -> sleep / (bedId !== null ? 'bed' : 'floor'); job 'eat' in stage 'eat' -> eat (even while holding the unit
    * it eats, WLD-106); carrying a stack -> 'haul'; a non-empty movement path ->
    * 'move'; no job -> 'idle'; otherwise by job kind (work stage): harvest -> designationWork[designation].activity,
-   * build -> 'construct', repair -> 'repair', sow / harvestCrop -> 'plant', cook -> 'cook', eat -> 'eat',
-   * deliver / haul / unload / refuel -> 'haul', sleep (travel, arrived) / move -> 'idle',
-   * W2-4 research -> 'research' (needsConfig.activityTier.research). An eat job in stage 'toTable' carries its meal,
-   * so it reads 'haul' (carrying) or 'move' (path) first (WLD-113).
+   * build -> 'construct', repair -> 'repair', cook -> 'cook', eat -> 'eat',
+   * deliver / haul / refuel -> 'haul', sleep (travel, arrived) / move -> 'idle',
+   * W2-4 research -> 'research' (needsConfig.activityTier.research).
    */
   getColonistActivity(world: WorldState, colonistId: ColonistId, config: SimConfig): ColonistActivity | null;
 
@@ -330,29 +329,15 @@ export interface AiWorldApi {
 // a separate interface so the existing WorldApi conformance keeps compiling until phase 2; `index.ts` re-exports them.
 // ---------------------------------------------------------------------------
 
-/** RES-21~23 the three penalties of one research bench, judged now (world.tick). */
+/** RES-21 / RES-23 the penalties of one research bench, judged now (overhaul R0 deletes the RES-22 dark penalty). */
 export interface ResearchBenchConditions {
   /** RES-21 food getStoveHygiene(map, bench, ...) === 'dirty' (FOOD-35 reused: soil floor in the room / footprint). */
   readonly dirty: boolean;
-  /** RES-22 !isTileLit(world, bench anchor). */
-  readonly dark: boolean;
   /** RES-23 temperatureAt(bench anchor) < temp.comfort.min || > temp.comfort.max (boundaries comfortable). */
   readonly temperatureOutOfRange: boolean;
 }
 
 export interface ResearchMoodWorldApi {
-  /**
-   * RES-22 (director W2-4 1B) is `tile` lit at world.tick? Working source = a completed building of
-   * research.light.sourceKinds that is enabled AND powered AND not broken (PWR-05 slots). r = research.light.radius,
-   * distance from `tile` to the source's anchor tile: dx² + dy² <= r² (Euclidean, inclusive).
-   * - `tile` in an indoor room (MAP-40 rooms[roomIdByTile].indoor): lit iff a working source in range has its anchor in
-   *   the SAME room (roomIdByTile equal). Daylight never reaches indoors.
-   * - otherwise (outdoor: no room or a non-indoor room): lit iff daytime (PWR-13 window reused: power.solarPanels.solarPanel
-   *   .sunriseHour <= clock hour < .sunsetHour, WLD-16 getGameTime(world.tick).hour) OR a working source in range has its anchor outdoors too (not in
-   *   an indoor room).
-   */
-  isTileLit(world: WorldState, tile: TileIndex, config: SimConfig): boolean;
-
   /**
    * RES-21~23 conditions of a completed building whose kind is in research.benchKinds, judged at its anchor tile;
    * null when `benchId` is not such a building.

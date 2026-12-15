@@ -227,7 +227,7 @@ describe('BNC-10/12/13 runPowerSweepCell (synthetic net: no shelter pack, genera
       ...MINI,
       solarPanels: 0,
       generators: 0,
-      loads: [{ kind: 'lamp', count: 1, fromHour: MINI.sampling.nightStartHour, toHour: MINI.sampling.nightEndHour }],
+      loads: [{ kind: 'heater', count: 1, fromHour: MINI.sampling.nightStartHour, toHour: MINI.sampling.nightEndHour }],
     };
     const r = api.runPowerSweepCell({ ...BASE_CELL, batteryCount: 0 }, dark, cfg);
     expect(r.capacity).toBe(0);

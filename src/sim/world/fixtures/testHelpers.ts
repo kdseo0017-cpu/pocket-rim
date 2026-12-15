@@ -127,7 +127,7 @@ export const lateBase = (): WorldState => {
 export const w2Base = (): WorldState => {
   let w = lateBase();
   let map = w.map;
-  const kinds = ['bed', 'table', 'researchBench', 'electricStove', 'battery', 'lamp', 'heater', 'woodGenerator', 'solarPanel'] as const;
+  const kinds = ['bed', 'researchBench', 'electricStove', 'battery', 'heater', 'woodGenerator', 'solarPanel'] as const;
   let placed = 0;
   for (let k = 0; placed < 20 && k < 400; k++) {
     const kind = kinds[k % kinds.length] ?? 'bed';
@@ -266,7 +266,7 @@ export const w3Base = (): WorldState => {
 /**
  * WLD-89 W2-4 worst case: the W2-3 worst base plus 6 of the 12 research nodes completed and 5 in progress (long-float
  * RP), one active, every colonist (8) at a long-float mood with all 5 memories active (large tick values), two research
- * jobs (bench reservations) and one table meal on its way (stage 'toTable', table and plannedUnits set).
+ * jobs (bench reservations) and one meal on its way (stage 'travel').
  * Shape-only (save size / round trip): the jobs are written directly, not simulated.
  */
 export const w4Base = (): WorldState => {
@@ -280,7 +280,6 @@ export const w4Base = (): WorldState => {
     sleptOnFloor: bigTick + 2,
     ateFineMeal: bigTick + 3,
     ateRawFood: bigTick + 4,
-    ateWithoutTable: bigTick + 5,
   };
   const benchIds = [90_001, 90_002];
   const jobById: Record<string, WorldState['jobById'][string]> = { ...w.jobById };
@@ -294,9 +293,7 @@ export const w4Base = (): WorldState => {
     reservedKey: null,
     source: { kind: 'storage' },
     itemKind: 'fineMeal',
-    stage: 'toTable',
-    table: { buildingId: 90_003, tile: idxOf(at(5, 5)) },
-    plannedUnits: 3,
+    stage: 'travel',
     progress: 0,
     unitsEaten: 0,
     resumeSleep: false,

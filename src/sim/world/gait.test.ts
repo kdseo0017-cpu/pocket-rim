@@ -144,7 +144,6 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
   ],
   eat: [
     [eatJob('travel'), 'leisure'],
-    [eatJob('toTable'), 'leisure'],
     [eatJob('eat'), 'work'],
   ],
   sleep: [
@@ -182,15 +181,13 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
   research: [[{ kind: 'research', reservedKey: 'bench:1', benchId: 1, stage: 'travel', sessionTicks: 0 }, 'work']],
 };
 
-function eatJob(stage: 'travel' | 'toTable' | 'eat'): Job {
+function eatJob(stage: 'travel' | 'eat'): Job {
   return {
     kind: 'eat',
     reservedKey: null,
     source: { kind: 'storage' },
     itemKind: 'preservedMeal',
     stage,
-    table: stage === 'toTable' ? { buildingId: 1, tile: T } : null,
-    plannedUnits: 1,
     progress: 0,
     unitsEaten: 0,
     resumeSleep: false,
@@ -229,7 +226,7 @@ function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {
 }
 
 const ALL_SAMPLES: readonly (readonly [Job, TravelCharacter])[] = Object.values(SAMPLES).flat();
-const LEISURE: readonly Job[] = [eatJob('travel'), eatJob('toTable'), SAMPLES.sleep[0]![0]];
+const LEISURE: readonly Job[] = [eatJob('travel'), SAMPLES.sleep[0]![0]];
 
 /** WLD-142 ② rows 2 / 4 / 5 (no raid, no stroll-forbidding condition). */
 const PEACE_GAIT: Readonly<Record<TravelCharacter, GaitMode>> = { urgent: 'run', leisure: 'stroll', work: 'walk' };
@@ -324,7 +321,7 @@ describe('WLD-30 getGaitTilesPerTick (the shared base × gait helper)', () => {
 });
 
 describe('WLD-142 ① travel character', () => {
-  it('null → work; move / rescue / tend travel → urgent; eat travel·toTable / sleep travel → leisure; the rest → work', () => {
+  it('null → work; move / rescue / tend travel → urgent; eat travel / sleep travel → leisure (overhaul R0: no toTable stage); the rest → work', () => {
     expect(getTravelCharacter(null)).toBe('work');
     for (const [job, character] of ALL_SAMPLES) {
       expect(getTravelCharacter(job), `${job.kind} ${'stage' in job ? job.stage : ''}`).toBe(character);

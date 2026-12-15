@@ -11,12 +11,11 @@ import type { MoodSimConfig } from '../sim/world/types';
  * - meal mood 0 for simpleMeal / preservedMeal / wildBerry (no mealMemoryByItem entry); fineMeal -> ateFineMeal,
  *   rice / sweetPotato -> ateRawFood
  * - no magic debuff (MOOD-16): emergency work, rationing, cognitive load and darkness have no factor at all
- * - dining tables ['table'] within Manhattan 25 tiles (WLD-113)
  *
  * [T] tunable initial values:
  * - director W2-2 (moved from needsConfig, W2-4 1B): hungry -4, starving -10
  * - Claude proposal (OQ-102: missing factors are one [T] table): sleptOnFloor -4, tired -4, exhausted -10,
- *   ateFineMeal +4, ateRawFood -3, ateWithoutTable -3, cold -4, hot -4, pain -3 / -6 / -10,
+ *   ateFineMeal +4, ateRawFood -3, cold -4 (overhaul R0 deletes ateWithoutTable), hot -4, pain -3 / -6 / -10,
  *   memories wellRested / sleptOnFloor 12 h, meal memories 8 h
  */
 export const MOOD_CONFIG: MoodSimConfig = {
@@ -33,7 +32,6 @@ export const MOOD_CONFIG: MoodSimConfig = {
     wellFed: 5,
     ateFineMeal: 4,
     ateRawFood: -3,
-    ateWithoutTable: -3,
     hungry: -4,
     starving: -10,
     malnourished: { mild: 0, severe: -8, critical: -14 },
@@ -48,15 +46,10 @@ export const MOOD_CONFIG: MoodSimConfig = {
     sleptOnFloor: { hours: 12 },
     ateFineMeal: { hours: 8 },
     ateRawFood: { hours: 8 },
-    ateWithoutTable: { hours: 8 },
   },
   mealMemoryByItem: {
     fineMeal: 'ateFineMeal',
     rice: 'ateRawFood',
     sweetPotato: 'ateRawFood',
-  },
-  table: {
-    kinds: ['table'],
-    maxManhattan: 25,
   },
 };

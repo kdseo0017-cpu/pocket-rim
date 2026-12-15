@@ -201,9 +201,7 @@ describe('config spec values', () => {
       vent: [1, 1],
       electricStove: [2, 1],
       researchBench: [2, 1],
-      lamp: [1, 1],
       bed: [1, 2],
-      table: [2, 2],
       // Shared large combat locker (ORD-36): PR-W3-2A 2x4 rotatable (director 2026-12-08 — was 2x2, 1x1).
       combatLocker: [2, 4],
       // PR-W3-2A MAP-58 alarm radar.
@@ -232,9 +230,7 @@ describe('config spec values', () => {
       vent: 0,
       electricStove: -3,
       researchBench: 0,
-      lamp: -1,
       bed: 0,
-      table: 0,
       combatLocker: 0,
       // PR-W3-2A MAP-58 [T -2 (-2~-3)] (OQ-307).
       alarmRadar: -2,
@@ -243,19 +239,16 @@ describe('config spec values', () => {
     // PR-W3-2A MAP-56: the defence structures do not conduct. PR-S S2 MAP-75 (OQ-336 decision 9): every rampart / gate
     // tier conducts from the wooden tier on.
     expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel']);
-    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'table', 'combatLocker']);
+    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'combatLocker']);
     // PR-W3-1: the combat locker unlocks with basicCrafting (research.md RES-05 기초 제작 → 전투 사물함).
     expect(b.combatLocker.requiredResearch).toBe('basicCrafting');
     // PR-W3-2A MAP-58: the alarm radar unlocks with warningRadar (research.md RES-05 경보 레이더).
     expect(b.alarmRadar.requiredResearch).toBe('warningRadar');
-    // Tier 0 (no research) per GDD: power panel, research bench, lamp, bed, table. Battery unlocks with solar (OQ-125).
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual([
-      'powerPanel',
-      'researchBench',
-      'lamp',
-      'bed',
-      'table',
-    ]);
+    // Tier 0 (no research) per GDD: power panel, research bench, bed (overhaul R0 MAP-92 deletes the lamp and the table).
+    // Battery unlocks with solar (OQ-125).
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual(['powerPanel', 'researchBench', 'bed']);
+    expect(BUILDING_KIND_IDS).not.toContain('lamp' as never);
+    expect(BUILDING_KIND_IDS).not.toContain('table' as never);
     expect(b.battery.requiredResearch).toBe(b.solarPanel.requiredResearch);
     expect(b.cooler.requiredResearch).toBe(b.heater.requiredResearch);
     expect(b.vent.requiredResearch).toBe(b.heater.requiredResearch);

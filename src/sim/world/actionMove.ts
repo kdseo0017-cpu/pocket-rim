@@ -23,7 +23,6 @@ import {
 } from './jobPrimitives';
 import { getGaitMode } from './gait';
 import { getColonistNeedsEffects } from './needsWorld';
-import { startEatingAt } from './actionLifeCook';
 import { rescueGoals, tendGoals } from './medicine';
 import { applyPercentModifier, getMoveSpeed } from './speeds';
 import { getStructureFeature } from './structureFeature';
@@ -117,7 +116,6 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       return [job.goal];
     case 'eat': {
       if (job.stage === 'eat') return [];
-      if (job.stage === 'toTable') return job.table === null ? [] : [job.table.tile];
       if (job.source.kind === 'storage') return [world.map.hatchIndex];
       const item = world.items[job.source.itemId];
       return item === undefined ? null : [item.tile];
@@ -210,7 +208,6 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   let edgeWait: EdgeWait | undefined = world.movementById[colonistId]?.edgeWait;
   let repathed = false;
   let cancelled = false;
-  let eatInPlace: Extract<Job, { kind: 'eat' }> | null = null;
 
   while (budget > 0 && path.length > 0) {
     const next = path[0];
@@ -235,9 +232,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
       edgeWait = undefined; // WLD-154: a re-planned route is a new route — the wait starts over
 
       if (path.length === 0) {
-        // W2-4: a blocked route to the table eats on the spot instead of cancelling (the load is never dropped).
-        if (job.kind === 'eat' && job.stage === 'toTable') eatInPlace = job;
-        else if (!goals.includes(start)) cancelled = true;
+        if (!goals.includes(start)) cancelled = true;
         break;
       }
       continue;
@@ -288,7 +283,6 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   }
   result = writeMovement(result, colonistId, path, edgeWait);
   if (cancelled) result = cancelJob(result, colonistId);
-  if (eatInPlace !== null) result = startEatingAt(result, colonistId, { ...eatInPlace, table: null }, tick);
   return result;
 }
 

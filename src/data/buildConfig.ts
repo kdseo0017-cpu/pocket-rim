@@ -9,12 +9,12 @@ import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/typ
  *
  * Structural rules (contract, not balance): wall/door = building layer and room boundary, only the
  * wall blocks movement, the roof needs no material ("지붕 지정"), the wire has its own layer.
- * OQ-120 (2026-12-02): walls, floors, doors, wires and powered buildings conduct power; roofs, beds and tables
+ * OQ-120 (2026-12-02): walls, floors, doors, wires and powered buildings conduct power; roofs and beds
  * do not. OQ-122: cooler / vent are wall-embedded 1x1 room boundaries working on their front / back tiles.
  *
  * GDD (Block 1 power table, research tree; ⚡ values are GDD 잠정 기준):
- * - power panel 1x1, one per base, ⚡0, tier 0 / lamp ⚡-1 tier 0 / research bench (기초 연구대) ⚡0 tier 0 /
- *   bed, table tier 0 / vent ⚡0
+ * - power panel 1x1, one per base, ⚡0, tier 0 / research bench (기초 연구대) ⚡0 tier 0 / bed tier 0 / vent ⚡0
+ *   (overhaul R0 deletes the lamp, the table and the sandbag)
  * - wood generator ⚡+10 (목재 화력 발전) / solar panel ⚡+16 daytime peak (태양광 발전) / battery ⚡0
  *   (unlocked with 태양광 발전 — 풍력 is week 4, OQ-125) / cooler, heater ⚡-3 and vent (냉·난방 공조) /
  *   electric stove ⚡-3 (전기 조리)
@@ -29,7 +29,7 @@ import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/typ
  *
  * PR-R (OQ-336 decision 5 + added decisions 2026-12-13 — structure HP · roof support, MAP-20 / 50 / 70~74):
  * - maxHp [T]: wall 300 (3 reference raiders ≈ 31 structure damage/s focus it down in ≈ 10 s at 1x) · door 180
- *   (≈ 6 s) · sandbag 250 · barricade 600 (2x wall, ≈ 20 s) · (firing platform 150 — removed in S2) · every building 150 (half a
+ *   (≈ 6 s) · barricade 600 (2x wall, ≈ 20 s) · (firing platform 150 — removed in S2) · every building 150 (half a
  *   wall; one HP pool per building). Floor / roof / wire have no HP (interpretation a). Rampart / gate values = S2.
  * - door enemyPassable false: colonists walk through, enemies must break it (interpretation c′).
  * - roof supports: wall · door · the wall-embedded cooler / vent (+ the rock objects in mapConfig); range [T 6]
@@ -130,20 +130,8 @@ export const BUILD_CONFIG: BuildConfig = {
     },
     // PR-W3-2A MAP-56 defence structures (building layer, row placement like walls). Cover values live in
     // combatConfig (CMB-12); the combat grid table maps these kinds to them (CMB-05). Cost / work [T] 1B candidates
-    // (OQ-334). sandbag = tier 0, costs textile (OQ-325 textile use); barricade = baseDefense. (PR-S S2: the firing
+    // (OQ-334). barricade = baseDefense (overhaul R0 deletes the sandbag). (PR-S S2: the firing
     // platform row is removed — OQ-336 decision 8.)
-    sandbag: {
-      layer: 'building',
-      cost: { textile: 2 },
-      workTicks: 120,
-      skillHurdle: 0,
-      passable: true,
-      roomBoundary: false,
-      conductsPower: false,
-      requiredResearch: null,
-      defense: true,
-      maxHp: 250,
-    },
     barricade: {
       layer: 'building',
       cost: { stone: 10, steel: 5 },
@@ -333,21 +321,6 @@ export const BUILD_CONFIG: BuildConfig = {
       maxPerBase: null,
       maxHp: 150,
     },
-    lamp: {
-      size: { w: 1, h: 1 },
-      rotatable: false,
-      passable: false,
-      roomBoundary: false,
-      wallEmbedded: false,
-      conductsPower: true,
-      powerDelta: -1,
-      cost: { steel: 5 },
-      workTicks: 60,
-      skillHurdle: 0,
-      requiredResearch: null,
-      maxPerBase: null,
-      maxHp: 150,
-    },
     bed: {
       size: { w: 1, h: 2 },
       rotatable: true,
@@ -363,21 +336,7 @@ export const BUILD_CONFIG: BuildConfig = {
       maxPerBase: null,
       maxHp: 150,
     },
-    table: {
-      size: { w: 2, h: 2 },
-      rotatable: false,
-      passable: false,
-      roomBoundary: false,
-      wallEmbedded: false,
-      conductsPower: false,
-      powerDelta: 0,
-      cost: { wood: 30 },
-      workTicks: 200,
-      skillHurdle: 0,
-      requiredResearch: null,
-      maxPerBase: null,
-      maxHp: 150,
-    },
+
     // Shared large combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2
     // turns; was 2x2, 1x1). Unlocked by basicCrafting (research.md RES-05). Cost / work [T] 1B candidates (OQ-333);
     // gear swap = WLD-134.

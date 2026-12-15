@@ -170,7 +170,7 @@ export function isTravelStage(job: Job): boolean {
     case 'move':
       return true;
     case 'eat':
-      return job.stage === 'travel' || job.stage === 'toTable';
+      return job.stage === 'travel';
     case 'sleep':
       return job.stage === 'travel';
     case 'cook':

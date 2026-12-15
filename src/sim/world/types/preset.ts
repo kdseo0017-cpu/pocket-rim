@@ -82,8 +82,7 @@ export interface RaidPresetConfig {
     readonly ringThickness: number;
     /** Gate rectangles on the ring (their tiles are gates instead of rampart). */
     readonly gates: readonly PresetRect[];
-    /** Second cover line inside the gate (from the hatch). */
-    readonly sandbags: readonly PresetOffset[];
+    /** Second cover line inside the gate (from the hatch; overhaul R0 WLD-168 deletes the sandbag list). */
     readonly barricades: readonly PresetOffset[];
     /** ORD-30 formation slot per colonist (colonistIds order) — outer-row rampart tiles (firing spots). */
     readonly formationSlots: readonly PresetOffset[];

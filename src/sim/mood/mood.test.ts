@@ -33,7 +33,6 @@ const NO_MEMORIES: MoodMemories = {
   sleptOnFloor: null,
   ateFineMeal: null,
   ateRawFood: null,
-  ateWithoutTable: null,
 };
 
 /** A colonist with nothing going on: every input neutral (no factor). */
@@ -71,7 +70,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
     expect(cfg.critical).toEqual({ enterBelow: 25, resetAtOrAbove: 30 });
   });
 
-  it('[F] / [T] the 16 factor values (MOOD-10 table)', () => {
+  it('[F] / [T] the 15 factor values (MOOD-10 table; overhaul R0 deletes ateWithoutTable)', () => {
     expect(cfg.factors).toEqual({
       wellRested: 5, // [F]
       sleptOnFloor: -4, // [T -4 (-2~-6)]
@@ -80,7 +79,6 @@ describe('MOOD config spec (fixed values live only here)', () => {
       wellFed: 5, // [F] (moved from needsConfig.wellFed.mood, NDS-50)
       ateFineMeal: 4, // [T +4 (+2~+6)]
       ateRawFood: -3, // [T -3 (-2~-5)]
-      ateWithoutTable: -3, // [T -3 (-2~-5)]
       hungry: -4, // [T] director W2-2 (moved from needsConfig.hunger.hungryMood)
       starving: -10, // [T] director W2-2 (moved from needsConfig.hunger.starvingMood)
       malnourished: { mild: 0, severe: -8, critical: -14 }, // [F] director W2-4 (critical -8 -> -14)
@@ -92,19 +90,18 @@ describe('MOOD config spec (fixed values live only here)', () => {
     });
   });
 
-  it('[T] memory durations 12 h (sleep) / 8 h (meals); [F] food -> memory map; [F] dining tables (WLD-113)', () => {
+  it('[T] memory durations 12 h (sleep) / 8 h (meals); [F] food -> memory map (overhaul R0 deletes the dining tables, WLD-113)', () => {
     expect(cfg.memories).toEqual({
       wellRested: { hours: 12 },
       sleptOnFloor: { hours: 12 },
       ateFineMeal: { hours: 8 },
       ateRawFood: { hours: 8 },
-      ateWithoutTable: { hours: 8 },
     });
     expect(cfg.mealMemoryByItem).toEqual({ fineMeal: 'ateFineMeal', rice: 'ateRawFood', sweetPotato: 'ateRawFood' });
-    expect(cfg.table).toEqual({ kinds: ['table'], maxManhattan: 25 });
+    expect('table' in cfg).toBe(false);
   });
 
-  it('identifier lists: 16 factors and 5 memories in table order, 3 bands, 3 temperature feels', () => {
+  it('identifier lists: 15 factors and 4 memories in table order, 3 bands, 3 temperature feels', () => {
     expect(MOOD_FACTOR_IDS).toEqual([
       'wellRested',
       'sleptOnFloor',
@@ -113,7 +110,6 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'wellFed',
       'ateFineMeal',
       'ateRawFood',
-      'ateWithoutTable',
       'hungry',
       'starving',
       'malnourished',
@@ -123,7 +119,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'workPassion',
       'workGenius',
     ]);
-    expect(MOOD_MEMORY_IDS).toEqual(['wellRested', 'sleptOnFloor', 'ateFineMeal', 'ateRawFood', 'ateWithoutTable']);
+    expect(MOOD_MEMORY_IDS).toEqual(['wellRested', 'sleptOnFloor', 'ateFineMeal', 'ateRawFood']);
     expect(MOOD_BANDS).toEqual(['good', 'warn', 'critical']);
     expect(TEMPERATURE_FEELS).toEqual(['cold', 'comfortable', 'hot']);
   });
@@ -146,6 +142,8 @@ describe('MOOD-16 no magic debuff (structural absence)', () => {
       'ateSimpleMeal',
       'atePreservedMeal',
       'ateBerry',
+      // overhaul R0: no dining-table memory / factor.
+      'ateWithoutTable',
     ];
     const factorKeys = Object.keys(cfg.factors);
     for (const name of banned) {
@@ -153,7 +151,7 @@ describe('MOOD-16 no magic debuff (structural absence)', () => {
       expect(factorKeys, name).not.toContain(name);
       expect(MOOD_MEMORY_IDS as readonly string[], name).not.toContain(name);
     }
-    // Exactly the 16 MOOD-10 factors are configured, nothing more.
+    // Exactly the 15 MOOD-10 factors are configured, nothing more.
     expect([...factorKeys].sort()).toEqual([...MOOD_FACTOR_IDS].sort());
     // Meal mood 0 for simple / preserved / wild berry: no memory mapping at all.
     for (const food of ['simpleMeal', 'preservedMeal', 'wildBerry'] as const) {
@@ -234,7 +232,6 @@ describe('MOOD-10 factor table', () => {
       sleptOnFloor: t + 1,
       ateFineMeal: t + 1,
       ateRawFood: t + 1,
-      ateWithoutTable: t + 1,
     };
     const out = api.getMoodFactors(
       input({
@@ -257,7 +254,6 @@ describe('MOOD-10 factor table', () => {
       { id: 'wellFed', value: f.wellFed },
       { id: 'ateFineMeal', value: f.ateFineMeal },
       { id: 'ateRawFood', value: f.ateRawFood },
-      { id: 'ateWithoutTable', value: f.ateWithoutTable },
       { id: 'starving', value: f.starving },
       { id: 'malnourished', value: f.malnourished.critical },
       { id: 'hot', value: f.hot },
@@ -301,11 +297,11 @@ describe('MOOD-10 factor table', () => {
   });
 
   it('memory factors follow MOOD-02 activity at input.tick (an end tick equal to the tick is gone)', () => {
-    const m: MoodMemories = { ...NO_MEMORIES, ateRawFood: 2000, ateWithoutTable: 1000 };
-    expect(api.getMoodFactors(input({ tick: 1000, memoryUntilTick: m }), cfg)).toEqual([{ id: 'ateRawFood', value: f.ateRawFood }]);
+    const m: MoodMemories = { ...NO_MEMORIES, ateFineMeal: 2000, ateRawFood: 1000 };
+    expect(api.getMoodFactors(input({ tick: 1000, memoryUntilTick: m }), cfg)).toEqual([{ id: 'ateFineMeal', value: f.ateFineMeal }]);
     expect(api.getMoodFactors(input({ tick: 999, memoryUntilTick: m }), cfg)).toEqual([
+      { id: 'ateFineMeal', value: f.ateFineMeal },
       { id: 'ateRawFood', value: f.ateRawFood },
-      { id: 'ateWithoutTable', value: f.ateWithoutTable },
     ]);
   });
 

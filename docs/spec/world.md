@@ -1011,8 +1011,8 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-158` ③ | `autoClearWorld.test.ts` › 청사진 취소 → 자동 지정만 회수 · 사람 벌목 유지 · 회수 지정을 잡은 작업 취소 · Undo도 같음 | ✅ 통과 |
 | `WLD-12`·`53`·`158` ④ | `autoClearWorld.test.ts` › 바위 · 광맥 칸 명령 → 여전히 `blueprintRejected` / `buildingRejected` `naturalObject` | ✅ 통과 |
 | `WLD-98` | `saveV13.test.ts` › `autoClear` 왕복 보존 · `autoClear`가 `true`가 아니면 `invalidSave` | ✅ 통과 |
-| `WLD-152`·`158` ③ (검수 수정) | `autoClearWorld.test.ts` › 나무 위 지붕 청사진의 유일한 받침 벽이 사라짐 → 지붕 청사진 취소 · 자동 벌목 회수 · 그 벌목 작업 취소(예약 없음) | 검수 수정 |
-| `MAP-82` ⑦ · `UX-10` (검수 수정) | `ui/targets.test.ts` › 청사진 아래 나무 · 덤불의 대상 시트 `[취소]` = `cancelBlueprints` + `cancelDesignations`(월드에 적용하면 청사진 · 지정 모두 없음), 청사진 없는 식물 · 바위 · 잔해 아래 청사진은 지정만 취소 | 검수 수정 |
+| `WLD-152`·`158` ③ (검수 수정) | `autoClearWorld.test.ts` › 나무 위 지붕 청사진의 유일한 받침 벽이 사라짐 → 지붕 청사진 취소 · 자동 벌목 회수 · 그 벌목 작업 취소(예약 없음) | ✅ 통과 (검수 수정) |
+| `MAP-82` ⑦ · `UX-10` (검수 수정) | `ui/targets.test.ts` › 청사진 아래 나무 · 덤불의 대상 시트 `[취소]` = `cancelBlueprints` + `cancelDesignations`(월드에 적용하면 청사진 · 지정 모두 없음), 청사진 없는 식물 · 바위 · 잔해 아래 청사진은 지정만 취소 | ✅ 통과 (검수 수정) |
 
 ## 10. 미결 사항
 

@@ -805,8 +805,8 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-22`·`23`·`82` ⑤ | `autoClear.test.ts` › 취소 · Undo가 자동 지정만 회수 · `withdrawn` · 남은 청사진이 덮는 칸 유지 · 설비 청사진을 다른 칸에서 취소 | ✅ 통과 |
 | `MAP-82` ⑥ | `autoClear.test.ts` › `isBlueprintAwaitingClear` | ✅ 통과 |
 | 기존 테스트 갱신 | `construction.test.ts` · `buildings.test.ts` · `roofSupport.test.ts`의 "나무 = `naturalObject`" 기대를 바위 · 폐허로 바꾼다 | ✅ 통과 |
-| `MAP-73`·`82` ⑤ (검수 수정) | `autoClear.test.ts` › 받침을 잃은 나무 위 지붕 청사진 취소 → `withdrawn` · 자동 지정 회수, 다른 청사진이 덮으면 유지, 자동 지정이 없으면 `[]` · 같은 참조 | 검수 수정 |
-| `MAP-82` ⑤⑦ (검수 수정) | `autoClear.test.ts` › `isTileUnderBlueprint` — 레이어 청사진 · 설비 청사진 발자국 · 빈 칸 | 검수 수정 |
+| `MAP-73`·`82` ⑤ (검수 수정) | `autoClear.test.ts` › 받침을 잃은 나무 위 지붕 청사진 취소 → `withdrawn` · 자동 지정 회수, 다른 청사진이 덮으면 유지, 자동 지정이 없으면 `[]` · 같은 참조 | ✅ 통과 (검수 수정) |
+| `MAP-82` ⑤⑦ (검수 수정) | `autoClear.test.ts` › `isTileUnderBlueprint` — 레이어 청사진 · 설비 청사진 발자국 · 빈 칸 | ✅ 통과 (검수 수정) |
 
 ## 10. 미결 사항
 

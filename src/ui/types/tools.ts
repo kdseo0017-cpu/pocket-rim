@@ -17,6 +17,10 @@ export const MODE_IDS: readonly ModeId[] = ['select', 'build', 'designate'];
  * category (ZoneToolId, viewConfig) — painting them opens the zone lens (viewConfig.zoneTools.lens).
  */
 export type ToolId =
+  /** PR-S S2 [방어 ▸] category (FORT_TOOL_IDS, viewConfig): 2-thick wood rampart line, 2×2 wood gate, upgrade. */
+  | 'rampart'
+  | 'gate'
+  | 'fortUpgrade'
   | 'wall'
   | 'door'
   | 'floor'
@@ -32,6 +36,9 @@ export type ToolId =
   | 'zoneErase'
   | 'cancel';
 export const TOOL_IDS: readonly ToolId[] = [
+  'rampart',
+  'gate',
+  'fortUpgrade',
   'wall',
   'door',
   'floor',
@@ -56,10 +63,15 @@ export type ToolAction =
   /** W2-2: removes the painted tiles from every zone (zoneToolCommands). */
   | { readonly kind: 'zoneErase' }
   /** Removes blueprints (every layer) and designations on the tiles. */
-  | { readonly kind: 'cancel' };
+  | { readonly kind: 'cancel' }
+  /** PR-S S2 WLD-157: adds the next material tier to completed ramparts / gates (upgradeStructures, MAP-78). */
+  | { readonly kind: 'upgrade' };
 
-/** Drag selection shape: filled rectangle, or its 1-tile perimeter (walls). */
-export type SelectionShape = 'filled' | 'outline';
+/**
+ * Drag selection shape: filled rectangle, or its perimeter (walls 1 tile, ramparts ViewConfig.lineHandles.thickness
+ * tiles thick), or PR-S S2 `block2` = one 2×2 block at the end tile (the gate stamp — it replaces the selection).
+ */
+export type SelectionShape = 'filled' | 'outline' | 'block2';
 
 export interface ToolSpec {
   readonly id: ToolId;
@@ -74,6 +86,11 @@ export interface PreviewTile {
   readonly x: number;
   readonly y: number;
   readonly valid: boolean;
+  /**
+   * PR-S S2: outward edges (CARDINAL_BIT mask, MAP-77 computeOutwardMasks — the same result the command gets) of a
+   * valid rampart / gate preview tile; absent = none.
+   */
+  readonly outward?: number;
 }
 
 /** Two-step selection: tiles picked (stage 1) waiting for the confirm button (stage 2). */

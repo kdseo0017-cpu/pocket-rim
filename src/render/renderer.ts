@@ -413,7 +413,7 @@ export function renderFrame(
   }
 
   for (const mark of frame.overlay.preview) {
-    registry.preview(env, mark.x, mark.y, mark.valid);
+    registry.preview(env, mark.x, mark.y, mark.valid, mark.outward ?? 0);
   }
 
   const selectedId = frame.overlay.selectedColonistId;

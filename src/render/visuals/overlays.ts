@@ -35,7 +35,11 @@ function drawDesignation(colour: string): TileDrawer {
   };
 }
 
-function drawPreview(env: DrawEnv, x: number, y: number, valid: boolean): void {
+/** PR-S S2 outward band depth (fraction of a tile) and its teeth (count per edge) on a rampart / gate preview tile. */
+const OUTWARD_BAND = 0.2;
+const OUTWARD_TEETH = 3;
+
+function drawPreview(env: DrawEnv, x: number, y: number, valid: boolean, outward = 0): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ctx = env.ctx;
@@ -46,6 +50,35 @@ function drawPreview(env: DrawEnv, x: number, y: number, valid: boolean): void {
   ctx.strokeStyle = valid ? PALETTE.previewValidStroke : PALETTE.previewInvalidStroke;
   ctx.lineWidth = s * 0.05;
   ctx.strokeRect(p.sx + inset, p.sy + inset, size, size);
+  if (outward !== 0) drawOutwardBand(env, p.sx, p.sy, s, outward);
+}
+
+/**
+ * PR-S S2: the outward (crenel) side of a rampart / gate preview tile — a band along each outward edge with teeth
+ * pointing out, so the drag shows which side becomes the firing face before it is confirmed (MAP-77).
+ */
+function drawOutwardBand(env: DrawEnv, sx: number, sy: number, s: number, outward: number): void {
+  const ctx = env.ctx;
+  const band = s * OUTWARD_BAND;
+  const tooth = s / (OUTWARD_TEETH * 2);
+  ctx.fillStyle = PALETTE.previewOutward;
+  // N=1 E=2 S=4 W=8: [x, y, w, h] of the band, and the teeth step along the edge.
+  const sides: readonly (readonly [number, number, number, number, number, boolean])[] = [
+    [1, sx, sy, s, band, true],
+    [2, sx + s - band, sy, band, s, false],
+    [4, sx, sy + s - band, s, band, true],
+    [8, sx, sy, band, s, false],
+  ];
+  for (const [bit, bx, by, bw, bh, horizontal] of sides) {
+    if ((outward & bit) === 0) continue;
+    ctx.fillRect(bx, by, bw, bh);
+    // Teeth: small merlons sticking out past the edge (crenel rhythm).
+    for (let k = 0; k < OUTWARD_TEETH; k++) {
+      const offset = tooth * (2 * k + 0.5);
+      if (horizontal) ctx.fillRect(bx + offset, bit === 1 ? by - band * 0.5 : by + bh, tooth, band * 0.5);
+      else ctx.fillRect(bit === 8 ? bx - band * 0.5 : bx + bw, by + offset, band * 0.5, tooth);
+    }
+  }
 }
 
 /** CoC build UI: facility placement floor tile — deep green / deep red, alpha ~0.5 fill + crisp border. */

@@ -251,11 +251,19 @@ const designation: Readonly<Record<DesignationKind, TileDrawer>> = {
   forage: marker(PALETTE.designationChop),
 };
 
-function preview(env: DrawEnv, x: number, y: number, valid: boolean): void {
+function preview(env: DrawEnv, x: number, y: number, valid: boolean, outward = 0): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   env.ctx.fillStyle = valid ? PALETTE.previewValidFill : PALETTE.previewInvalidFill;
   env.ctx.fillRect(p.sx, p.sy, s, s);
+  if (outward === 0) return;
+  // PR-S S2: a plain outward band on each outward edge (N=1 E=2 S=4 W=8).
+  const band = s * 0.2;
+  env.ctx.fillStyle = PALETTE.previewOutward;
+  if ((outward & 1) !== 0) env.ctx.fillRect(p.sx, p.sy, s, band);
+  if ((outward & 2) !== 0) env.ctx.fillRect(p.sx + s - band, p.sy, band, s);
+  if ((outward & 4) !== 0) env.ctx.fillRect(p.sx, p.sy + s - band, s, band);
+  if ((outward & 8) !== 0) env.ctx.fillRect(p.sx, p.sy, band, s);
 }
 
 function selection(env: DrawEnv, pos: Vec2): void {

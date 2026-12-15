@@ -213,6 +213,50 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M4 7H20', 'M9 7V4H15V7', 'M6 7L7 20H17L18 7', 'M10 11V16 M14 11V16'],
     filled: false,
   },
+  // PR-S S2 [방어 ▸]: rampart (crenellated, 2 rows), gate (arched leaf), upgrade (wall + up arrow), category (tower);
+  // [바깥 방향] faces: auto = arrows out of a ring, N / E / S / W = a wall bar with the outward arrow.
+  rampart: {
+    paths: ['M3 21V8H6V5H9V8H12V5H15V8H18V5H21V8V21Z', 'M3 14H21'],
+    filled: false,
+  },
+  gate: {
+    paths: ['M3 21V4H21V21', 'M7 21V12A5 5 0 0 1 17 12V21', 'M12 7V21'],
+    filled: false,
+  },
+  fortUpgrade: {
+    paths: ['M3 21V14H21V21Z', 'M12 3V11', 'M8 7L12 3L16 7'],
+    filled: false,
+  },
+  fortTools: {
+    paths: ['M5 21V8H8V5H11V8H13V5H16V8H19V21Z', 'M10 21V16A2 2 0 0 1 14 16V21'],
+    filled: false,
+  },
+  outwardAuto: {
+    paths: [
+      'M8 8H16V16H8Z',
+      'M12 6V2 M10 4L12 2L14 4',
+      'M12 18V22 M10 20L12 22L14 20',
+      'M6 12H2 M4 10L2 12L4 14',
+      'M18 12H22 M20 10L22 12L20 14',
+    ],
+    filled: false,
+  },
+  outwardNorth: {
+    paths: ['M4 17H20V21H4Z', 'M12 14V3', 'M7 8L12 3L17 8'],
+    filled: false,
+  },
+  outwardEast: {
+    paths: ['M3 4H7V20H3Z', 'M10 12H21', 'M16 7L21 12L16 17'],
+    filled: false,
+  },
+  outwardSouth: {
+    paths: ['M4 3H20V7H4Z', 'M12 10V21', 'M7 16L12 21L17 16'],
+    filled: false,
+  },
+  outwardWest: {
+    paths: ['M17 4H21V20H17Z', 'M14 12H3', 'M8 7L3 12L8 17'],
+    filled: false,
+  },
   wire: {
     paths: ['M3 8H8V16H3Z', 'M16 8H21V16H16Z', 'M8 12H16', 'M11 9L9.5 12.5H11L10 15L12.5 11.5H11Z'],
     filled: false,

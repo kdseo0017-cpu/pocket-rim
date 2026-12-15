@@ -193,6 +193,8 @@ export const PALETTE = {
   previewValidStroke: '#3fd6ea',
   previewInvalidFill: 'rgba(210, 70, 70, 0.32)',
   previewInvalidStroke: '#e04848',
+  // PR-S S2: rampart / gate preview outward (crenel) band — warm amber, readable on the cyan valid fill.
+  previewOutward: '#ffb02e',
 
   // CoC build UI: facility placement floor (deep green / deep red, fill alpha ~0.5 + crisp border).
   placementValidFill: 'rgba(28, 150, 62, 0.5)',

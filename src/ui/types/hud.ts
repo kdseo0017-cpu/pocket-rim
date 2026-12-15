@@ -39,7 +39,10 @@ export type HudButtonId =
   /** CoC build UI (director 2026-12-13) bottom-centre context buttons: placement [비우기], wall [줄 선택] [제거]. */
   | 'placeClear'
   | 'lineSelect'
-  | 'lineRemove';
+  | 'lineRemove'
+  /** PR-S S2: build tray [방어 ▸] category, rampart / gate outward-side context button (auto → N → E → S → W). */
+  | 'fortTools'
+  | 'outward';
 export const HUD_BUTTON_IDS: readonly HudButtonId[] = [
   'modeBuild',
   'modeDesignate',
@@ -63,6 +66,8 @@ export const HUD_BUTTON_IDS: readonly HudButtonId[] = [
   'placeClear',
   'lineSelect',
   'lineRemove',
+  'fortTools',
+  'outward',
 ];
 
 /** Top-left indicator items (UX-02): day + time; outdoor temperature + trend; indoor summary dot; ⚡ used / total. */
@@ -125,6 +130,13 @@ export type IconId =
   | 'rotateCw'
   | 'lineSelect'
   | 'lineRemove'
+  /** PR-S S2: [방어 ▸] category and the outward-side context button faces (auto = ring arrows out, N/E/S/W arrow). */
+  | 'fortTools'
+  | 'outwardAuto'
+  | 'outwardNorth'
+  | 'outwardEast'
+  | 'outwardSouth'
+  | 'outwardWest'
   | 'lensZone'
   | 'zones'
   | 'food'

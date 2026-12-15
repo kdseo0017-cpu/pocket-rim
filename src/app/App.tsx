@@ -341,7 +341,12 @@ export function App(): React.JSX.Element {
             </>
           )}
           <div className={`bottom-dock${cardRowOpen ? ' over-cards' : ''}`}>
-            <ContextBar actions={sel.contextActions} onAction={sel.handleContext} longPressMs={VIEW_CONFIG.longPressMs} />
+            <ContextBar
+              actions={sel.contextActions}
+              onAction={sel.handleContext}
+              longPressMs={VIEW_CONFIG.longPressMs}
+              outward={sel.outward}
+            />
             <ToolTray
               mode={sel.mode}
               tool={sel.tool}

@@ -859,8 +859,11 @@ export interface VisualRegistry {
   readonly blueprint: (env: DrawEnv, x: number, y: number, kind: BlueprintKind, progress: number) => void;
   /** Layer 5 — harvest / demolish designation marker. */
   readonly designation: Readonly<Record<DesignationKind, TileDrawer>>;
-  /** Layer 5 — two-step paint-tool preview (CoC build UI 2026-12-13: cyan = valid, red = invalid). */
-  readonly preview: (env: DrawEnv, x: number, y: number, valid: boolean) => void;
+  /**
+   * Layer 5 — two-step paint-tool preview (CoC build UI 2026-12-13: cyan = valid, red = invalid). PR-S S2: `outward`
+   * (CARDINAL_BIT N=1 E=2 S=4 W=8, 0 = none) = the rampart / gate tile's outward edges, drawn as a band on those edges.
+   */
+  readonly preview: (env: DrawEnv, x: number, y: number, valid: boolean, outward?: number) => void;
   /** Layer 5 — selection ring around the selected colonist. */
   readonly selection: (env: DrawEnv, pos: Vec2) => void;
   /** Layer 5 — remaining path of the selected colonist (first point = its interpolated position). */
@@ -969,6 +972,8 @@ export interface PreviewMark {
   readonly x: number;
   readonly y: number;
   readonly valid: boolean;
+  /** PR-S S2: outward edges (CARDINAL_BIT) of a valid rampart / gate preview tile (MAP-77); absent = none. */
+  readonly outward?: number;
 }
 
 /** UX-04 power lens building colour (W2-1). */

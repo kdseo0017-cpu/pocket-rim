@@ -251,6 +251,13 @@ const ICON_IDS: readonly IconId[] = [
   'rotateCw',
   'lineSelect',
   'lineRemove',
+  // PR-S S2 [방어 ▸] category + [바깥 방향] faces (the rampart / gate / fortUpgrade tool icons come with TOOL_IDS)
+  'fortTools',
+  'outwardAuto',
+  'outwardNorth',
+  'outwardEast',
+  'outwardSouth',
+  'outwardWest',
 ];
 const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;

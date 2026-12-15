@@ -349,6 +349,10 @@
 | (`PR-R`) 돌아가는 길 추가 비용 = 돌파 비용 | 흐름장 동률 규칙(`상 → 좌 → 우 → 하`)대로 | `CMB-46`, `PTH-08` |
 | 압박 타이머 도달 틱에 대상 생김 | 대상 우선 → 리셋, 전진 없음 | `CMB-36` |
 
+### 4-x. 개편 R0 (2026-12-15)
+
+- **토낭 삭제** — 구조물 `sandbag`이 없어지므로 엄폐 표 `CoverKind`·`combatConfig.cover`·`tileTraits.structures`에서 `sandbag`을 지운다(내부 2차 엄폐물은 `barricade` 1종, [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q9-4). 전등 `lamp`·식탁 `table`의 가구 엄폐 항목도 함께 지운다. 습격 출발 칸은 사방 외곽(`WLD-169`).
+
 ## 5. 수식
 
 ```

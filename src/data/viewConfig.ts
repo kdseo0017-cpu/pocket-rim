@@ -167,6 +167,16 @@ export interface ViewConfig {
       readonly tiredFactors: readonly MoodFactorId[];
     };
     /**
+     * PR-S S2 (MAP-81 grey box until the S3 art): the rampart's height in tiles (≈1.06 — over the 0.85 wall kit) and
+     * the oblique camera angle of the kit art (= the atlas manifest `theta`, pinned equal in fortRender.test.ts). On
+     * screen a height h rises h / tan(theta) tiles: the rampart top / gate leaves are drawn that far up and a
+     * colonist standing on a rampart tile is lifted by it.
+     */
+    readonly fortification: {
+      readonly rampartHeightTiles: number;
+      readonly obliqueThetaDeg: number;
+    };
+    /**
      * PR-2.5B-2 depth sort: facility kinds a colonist lies / stands ON (low furniture). They are depth-sorted at their
      * footprint's top edge so a colonist on them is drawn over them (VisualRegistry.facility).
      */
@@ -335,6 +345,7 @@ export const VIEW_CONFIG: ViewConfig = {
       alertFactors: ['starving', 'pain'],
       tiredFactors: ['tired', 'exhausted'],
     },
+    fortification: { rampartHeightTiles: 1.06, obliqueThetaDeg: 60 },
     underUnitFacilityKinds: ['bed'],
   },
   terrainCache: {

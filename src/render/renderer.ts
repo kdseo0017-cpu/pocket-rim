@@ -23,6 +23,7 @@ import { overlayArrows } from './handles';
 import { drawJuice } from './juice';
 import { drawStructureHpBars } from './structureHpBars';
 import { bleedingColonists, colonistLooks, enemyLooks, facilityLook } from './look';
+import { fortDrawArgs, fortLiftAt } from './fortRender';
 import { createCacheProjection, visibleTileBounds } from './projection';
 import type {
   ColonistLookConfig,
@@ -254,9 +255,13 @@ export function renderFrame(
         if (building !== null && building !== undefined) {
           const drawer = registry.buildings[building];
           if (drawer !== undefined) {
-            const buildingMask = sameNeighborMask(map.structures.building, map.width, map.height, x, y, building, false);
             const lastHit = currWorld.combat.lastHitTickByTile[String(i)] ?? null;
-            const flags = isRepairLockedByCombat(lastHit, currWorld.tick, sim.combat) ? 1 : 0;
+            const locked = isRepairLockedByCombat(lastHit, currWorld.tick, sim.combat);
+            // PR-S S2 MAP-81: a rampart / gate draws from its render info (connect mask · outward · gate open).
+            const fort = fortDrawArgs(currWorld, i, build, locked);
+            const buildingMask =
+              fort?.mask ?? sameNeighborMask(map.structures.building, map.width, map.height, x, y, building, false);
+            const flags = fort?.flags ?? (locked ? 1 : 0);
             entries.push({
               depth: y + 0.5,
               rank: 0,
@@ -311,12 +316,15 @@ export function renderFrame(
   for (const look of looks) {
     const pos = positions[look.id];
     if (pos === undefined) continue;
+    // PR-S S2: a colonist on a rampart tile stands on its top (lifted by the rampart rise; depth stays its tile).
+    const lift = fortLiftAt(map, pos, build, view);
+    const drawAt = lift > 0 ? { x: pos.x, y: pos.y - lift } : pos;
     entries.push({
       depth: pos.y,
       rank: 2,
       x: pos.x,
       order: order++,
-      draw: () => registry.colonist(env, pos, look),
+      draw: () => registry.colonist(env, drawAt, look),
     });
   }
 

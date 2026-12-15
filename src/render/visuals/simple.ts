@@ -105,13 +105,20 @@ const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
   env.ctx.fill();
 };
 
-// PR-W3-3A: the defence structures (MAP-56) have their own flat colours.
-const buildings: Readonly<Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform', TileDrawer>> = {
+// PR-W3-3A: the defence structures (MAP-56) have their own flat colours. PR-S S2: ramparts by tier, gates one colour.
+const buildings: Readonly<
+  Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'rampartWood' | 'rampartStone' | 'rampartSteel' | 'gateWood' | 'gateStone' | 'gateSteel', TileDrawer>
+> = {
   wall: block(PALETTE.wallTop),
   door: block(PALETTE.doorTop),
   sandbag: block(PALETTE.sandbagSimple),
   barricade: block(PALETTE.barricadeSimple),
-  firingPlatform: block(PALETTE.platformSimple),
+  rampartWood: block(PALETTE.rampartWoodSimple),
+  rampartStone: block(PALETTE.rampartStoneSimple),
+  rampartSteel: block(PALETTE.rampartSteelSimple),
+  gateWood: block(PALETTE.gateSimple),
+  gateStone: block(PALETTE.gateSimple),
+  gateSteel: block(PALETTE.gateSimple),
 };
 
 const floor: TileDrawer = (env, x, y) => {

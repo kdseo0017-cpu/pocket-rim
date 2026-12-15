@@ -12,7 +12,8 @@ import { LIVING_FACILITY_ART } from './facilities/living';
 import { POWER_FACILITY_ART } from './facilities/power';
 import { PRODUCTION_FACILITY_ART } from './facilities/production';
 import { COMBAT_FACILITY_ART } from './facilities/combat';
-import { drawBarricade, drawFiringPlatform, drawSandbag } from './defense';
+import { drawBarricade, drawSandbag } from './defense';
+import { fortificationBuildings } from './fortification';
 import { PALETTE } from './palette';
 
 const TAU = Math.PI * 2;
@@ -230,14 +231,15 @@ function drawBuildingShadow(env: DrawEnv, x: number, y: number): void {
   ctx.fill();
 }
 
-// PR-W3-3A: the defence structures (MAP-56) have their own art (visuals/defense.ts).
-export const buildings: Readonly<Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'firingPlatform', TileDrawer>> = {
+// PR-W3-3A: the defence structures (MAP-56) have their own art (visuals/defense.ts). PR-S S2: the firing platform is
+// gone; ramparts / gates draw the MAP-81 grey box (visuals/fortification.ts).
+export const buildings = {
   wall: drawWall,
   door: drawDoor,
   sandbag: drawSandbag,
   barricade: drawBarricade,
-  firingPlatform: drawFiringPlatform,
-};
+  ...fortificationBuildings,
+} as const satisfies Readonly<Record<string, TileDrawer>>;
 
 export const roof: TileDrawer = drawRoof;
 export const blueprint = drawBlueprint;

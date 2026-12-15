@@ -17,6 +17,7 @@ import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  FortTileInfo,
   GrowingCropId,
   MapObjectId,
   MapState,
@@ -671,8 +672,20 @@ export interface DrawEnv {
  * Draws something that occupies tile (x, y). Optional trailing parameters supply a 4-way neighbor bitmask
  * (N=1, E=2, S=4, W=8) and per-tile state flags (e.g. bit 0 = combat repair-locked) when called by renderer.ts;
  * drawers and tests that omit them default to 0.
+ * PR-S S2 fortification kinds (rampart* / gate*, MAP-81): `mask` = FortRenderInfo.connect and `flags` packs
+ * bit 0 = repair-locked, bits 1-4 = FortRenderInfo.outward (N=1 E=2 S=4 W=8, shifted left by 1), bit 5 = gate open
+ * (fortRender.ts `fortDrawFlags`); the material tier is the kind itself.
  */
 export type TileDrawer = (env: DrawEnv, x: number, y: number, mask?: number, flags?: number) => void;
+
+/**
+ * PR-S S2 MAP-81 render wrapper (`src/render/fortRender.ts getFortRenderInfo`): the map's FortTileInfo (tier · connect
+ * mask · outward edges · gate direction) plus `gateOpen` = a colonist stands on the gate's 4-connected group of gate
+ * tiles (drawing only — no sim rule). False for a rampart.
+ */
+export interface FortRenderInfo extends FortTileInfo {
+  readonly gateOpen: boolean;
+}
 
 /**
  * MAP-03 natural objects drawn per tile (layer 4). The 2x2 orbital beam node (MAP-10) is the one multi-tile object: it

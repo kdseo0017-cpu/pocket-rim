@@ -6,11 +6,8 @@ import {
   blueprintKey,
   completeBlueprint,
   computeRooms,
-  deleteZone,
   getBuildingFootprint,
   placeBuildingBlueprint,
-  setZoneSettings,
-  toTilePos,
 } from '../map';
 import type { BuildingKindId } from '../map';
 import { RESEARCH_NODE_IDS } from '../research/types';
@@ -19,17 +16,15 @@ import {
   buildNav,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { ColonistId, Job, SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
+import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
 import {
   CLEAN,
   HATCH,
   W0,
-  WIDTH,
   at,
   centerOf,
   cfg,
   eventsOf,
-  expectReservationInvariant,
   idxOf,
   manhattan,
   nearestTree,
@@ -45,7 +40,6 @@ import {
   withPriorities,
   withResearch,
   withStorage,
-  withZone,
   withoutWork,
 } from './testHelpers';
 
@@ -244,50 +238,12 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
   });
 });
 
-describe('WLD-54 zone commands', () => {
-  const STOCK = { kind: 'stockpile', priority: 'normal', allowedCategories: ['material'], deniedItems: [] } as const;
-
-  it('WLD-54 createZone / addZoneTiles / removeZoneTiles / deleteZone; tile rejections as zoneTileRejected', () => {
-    const r = step(W0, [{ type: 'createZone', zone: STOCK, tiles: [at(2, 2), at(3, 2), { x: -1, y: 0 }] }]);
-    expect(r.world.map.zonesById[1]).toMatchObject({ id: 1, kind: 'stockpile', tiles: [idxOf(at(2, 2)), idxOf(at(3, 2))] });
-    expect(noIds(eventsOf(r.events, 'zoneTileRejected'))).toEqual([
-      { tick: 0, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: null, x: -1, y: 0, reason: 'outOfBounds' } },
-    ]);
-    // W2-1: zoneCreated (logged) after the command's tile rejections, with the accepted tile count.
-    expect(r.events.map((e) => e.kind)).toEqual(['zoneTileRejected', 'zoneCreated']);
-    expect(noIds(eventsOf(r.events, 'zoneCreated'))).toEqual([
-      { tick: 0, kind: 'zoneCreated', causeKey: 'labor', payload: { zoneId: 1, zone: 'stockpile', tileCount: 2 } },
-    ]);
-    expect(r.world.eventLog.map((e) => e.kind)).toEqual(['zoneCreated']);
-    const add = step(r.world, [{ type: 'addZoneTiles', zoneId: 1, tiles: [at(4, 2), at(2, 2)] }]);
-    expect(add.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(2, 2)), idxOf(at(3, 2)), idxOf(at(4, 2))]);
-    expect(noIds(eventsOf(add.events, 'zoneTileRejected'))).toEqual([
-      { tick: 1, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: 1, ...at(2, 2), reason: 'zoneOccupied' } },
-    ]);
-    const rem = step(add.world, [{ type: 'removeZoneTiles', zoneId: 1, tiles: [at(2, 2)] }]);
-    expect(rem.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(3, 2)), idxOf(at(4, 2))]);
-    const del = step(rem.world, [{ type: 'deleteZone', zoneId: 1 }]);
-    expect(del.world.map.zonesById).toEqual({});
-    // Zones never touch the change flags or the caches.
-    expect(del.world.nav).toBe(W0.nav);
-    expect(del.world.map.roomIdByTile).toBe(W0.map.roomIdByTile);
-  });
-
-  it('WLD-54 invalid settings and unknown zones are rejected as commands and change nothing', () => {
-    const bad = step(W0, [
-      { type: 'createZone', zone: { kind: 'growing', crop: 'wildBerry' } as never, tiles: [at(2, 2)] },
-      { type: 'addZoneTiles', zoneId: 9, tiles: [at(2, 2)] },
-      { type: 'removeZoneTiles', zoneId: 9, tiles: [at(2, 2)] },
-      { type: 'deleteZone', zoneId: 9 },
-    ]);
-    expect(bad.world.map.zonesById).toEqual({});
-    expect(bad.world.map).toBe(W0.map);
-    expect(eventsOf(bad.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
-      ['createZone', 'invalidZoneSettings'],
-      ['addZoneTiles', 'unknownZone'],
-      ['removeZoneTiles', 'unknownZone'],
-      ['deleteZone', 'unknownZone'],
-    ]);
+describe('WLD-54 zone commands (deleted by overhaul R0, WLD-167)', () => {
+  it('createZone / addZoneTiles / removeZoneTiles / deleteZone / setZoneSettings are no longer world commands', () => {
+    const gone = ['createZone', 'addZoneTiles', 'removeZoneTiles', 'deleteZone', 'setZoneSettings'];
+    const r = step(W0, gone.map((type) => ({ type, zoneId: 1, tiles: [at(2, 2)] }) as unknown as SimCommand));
+    expect(r.world.map).toBe(W0.map);
+    expect('zonesById' in r.world.map).toBe(false);
   });
 });
 
@@ -739,74 +695,3 @@ describe('OQ-127 / RES-41 setBillMode and moveBill (W2-4 1B)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// W2-4.5 ② zone delete / tile removal / crop change cancels sow jobs aimed at tiles that are no longer a growing tile of
-// the job's crop (stage 1, WLD-51), and sowWork re-checks it every work tick. Red until phase 2.
-// ---------------------------------------------------------------------------
-
-describe('W2-4.5 ② growing-zone edits cancel stale sow jobs (WLD-54 / WLD-108)', () => {
-  const GROWING = cfg.work.growing.workType;
-  const PAUSE: SimCommand = { type: 'togglePause' };
-  const FIELD = [at(-4, -3), at(-3, -3)];
-  type SowJob = Extract<Job, { kind: 'sow' }>;
-  const sowJobs = (w: WorldState): { id: ColonistId; job: SowJob }[] =>
-    w.colonistIds.flatMap((id) => {
-      const j = w.jobById[id];
-      return j !== null && j !== undefined && j.kind === 'sow' ? [{ id, job: j }] : [];
-    });
-  const cropKeys = (w: WorldState): string[] => Object.keys(w.reservations).filter((k) => k.startsWith('crop:'));
-  /** c1 alone farms (growing only) a two-tile rice field west of the hatch; returned once c1 holds a sow job. */
-  const farming = (): { world: WorldState; zoneId: number } => {
-    const w0 = withPriorities(withoutWork(W0, W0.colonistIds), { [GROWING]: 1 }, ['c1']);
-    const z = withZone(w0, { kind: 'growing', crop: 'rice' }, FIELD);
-    return { world: runUntil(z.world, (x) => sowJobs(x).length > 0, 50).world, zoneId: z.zoneId };
-  };
-
-  it('deleteZone: the sow job on its tiles is cancelled in the command stage (crop:<tile> released), nothing is sown', () => {
-    const { world, zoneId } = farming();
-    const r = step(world, [PAUSE, { type: 'deleteZone', zoneId }]);
-    expect(sowJobs(r.world)).toEqual([]);
-    expect(cropKeys(r.world)).toEqual([]);
-    expectReservationInvariant(r.world);
-    const live = run(world, 600, [{ type: 'deleteZone', zoneId }]);
-    expect(eventsOf(live.events, 'cropSown')).toEqual([]);
-    expect(live.world.cropsByTile).toEqual({});
-  });
-
-  it('removeZoneTiles: only the sow job aimed at a removed tile is cancelled', () => {
-    const { world, zoneId } = farming();
-    const job = must(sowJobs(world)[0]).job;
-    const r = step(world, [PAUSE, { type: 'removeZoneTiles', zoneId, tiles: [toTilePos(WIDTH, job.target)] }]);
-    expect(sowJobs(r.world)).toEqual([]);
-    expect(r.world.reservations[job.reservedKey]).toBeUndefined();
-    const other = must(FIELD.find((p) => idxOf(p) !== job.target));
-    const kept = step(world, [PAUSE, { type: 'removeZoneTiles', zoneId, tiles: [other] }]);
-    expect(sowJobs(kept.world).map((s) => s.job)).toEqual([job]);
-  });
-
-  it('setZoneSettings: a crop change (or crop null) cancels sow jobs of the old crop; the same crop keeps them', () => {
-    const { world, zoneId } = farming();
-    for (const crop of ['sweetPotato', null] as const) {
-      const r = step(world, [PAUSE, { type: 'setZoneSettings', zoneId, settings: { kind: 'growing', crop } }]);
-      expect(sowJobs(r.world)).toEqual([]);
-      expect(cropKeys(r.world)).toEqual([]);
-      expectReservationInvariant(r.world);
-    }
-    const same = step(world, [PAUSE, { type: 'setZoneSettings', zoneId, settings: { kind: 'growing', crop: 'rice' } }]);
-    expect(sowJobs(same.world)).toHaveLength(1);
-  });
-
-  it('sowWork guard: a target that stopped being a growing tile of job.crop (direct map edit) is cancelled, never sown', () => {
-    const { world, zoneId } = farming();
-    const working = runUntil(world, (x) => sowJobs(x)[0]?.job.stage === 'work', 600).world;
-    const job = must(sowJobs(working)[0]).job;
-    const edited: WorldState = { ...working, map: deleteZone(working.map, zoneId) };
-    expect(sowJobs(step(edited).world)).toEqual([]); // cancelled at the next work tick
-    const gone = run(edited, 3000);
-    expect(eventsOf(gone.events, 'cropSown')).toEqual([]);
-    expect(gone.world.cropsByTile[String(job.target)]).toBeUndefined();
-    const recropped = step({ ...working, map: setZoneSettings(working.map, zoneId, { kind: 'growing', crop: 'sweetPotato' }) });
-    expect(sowJobs(recropped.world).filter((s) => s.job.crop === 'rice')).toEqual([]);
-    expect(eventsOf(recropped.events, 'cropSown')).toEqual([]);
-  });
-});

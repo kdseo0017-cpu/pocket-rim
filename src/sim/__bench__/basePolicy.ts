@@ -4,10 +4,10 @@
  * comes from `config` (SimConfig) or the injected `BasePolicyConfig`. Room geometry, harvest radii and targets are
  * arguments; only structural literals (0, 1, 2) live here.
  *
- * Order of work per call: research -> room site -> shelter structures -> interior buildings -> harvesting -> a
- * growing zone. Output commands follow the WLD-121 deterministic order:
+ * Order of work per call: research -> room site -> shelter structures -> interior buildings -> harvesting (overhaul R0:
+ * the growing-zone step is deleted with zones). Output commands follow the WLD-121 deterministic order:
  * setActiveResearch, designateHarvest (mine, chop, deconstruct, forage), placeBlueprints (wall, door, floor, roof,
- * wire), placeBuilding (beds, bench, lamp, table, stove, generator), addBill, createZone.
+ * wire), placeBuilding (beds, bench, lamp, table, stove, generator), addBill.
  */
 
 import { isBerryReady } from '../food';
@@ -21,7 +21,6 @@ import type {
   TileIndex,
   TilePos,
 } from '../map/types';
-import { STRUCTURE_LAYERS } from '../map/types';
 import { getResearchNodeStatus, isBuildingUnlocked } from '../research';
 import type { SimCommand, SimConfig, WorldState } from '../world/types';
 import type { BasePolicyConfig, Sim15dPolicy } from './types';
@@ -545,100 +544,6 @@ function planHarvest(
 }
 
 // ---------------------------------------------------------------------------
-// Step 5 — growing zone
-// ---------------------------------------------------------------------------
-
-function hasAnyStructure(world: WorldState, tile: TileIndex): boolean {
-  return STRUCTURE_LAYERS.some((layer) => (world.map.structures[layer][tile] ?? null) !== null);
-}
-
-function hasAnyBlueprint(world: WorldState, tile: TileIndex): boolean {
-  return STRUCTURE_LAYERS.some((layer) => world.map.blueprints[blueprintKey(layer, tile)] !== undefined);
-}
-
-function addReserved(reserved: Set<TileIndex>, width: number, height: number, x: number, y: number): void {
-  if (x < 0 || y < 0 || x >= width || y >= height) return;
-  reserved.add(toIndex(width, x, y));
-}
-
-function planGrowingZone(
-  world: WorldState,
-  config: SimConfig,
-  policy: BasePolicyConfig,
-  hatch: TilePos,
-  site: RoomSite | null,
-): SimCommand | null {
-  for (const zone of Object.values(world.map.zonesById)) {
-    if (zone.kind === 'growing') return null;
-  }
-
-  const width = world.map.width;
-  const height = world.map.height;
-  const reserved = new Set<TileIndex>();
-
-  addReserved(reserved, width, height, hatch.x, hatch.y);
-  addReserved(reserved, width, height, hatch.x + 1, hatch.y);
-  addReserved(reserved, width, height, hatch.x - 1, hatch.y);
-  addReserved(reserved, width, height, hatch.x, hatch.y + 1);
-  addReserved(reserved, width, height, hatch.x, hatch.y - 1);
-
-  if (site !== null) {
-    const roomWidth = policy.room.width;
-    const roomHeight = policy.room.height;
-    for (let y = site.iy - 2; y <= site.iy + roomHeight + 1; y++) {
-      for (let x = site.ix - 2; x <= site.ix + roomWidth + 1; x++) {
-        addReserved(reserved, width, height, x, y);
-      }
-    }
-    const generatorSize = config.build.buildings.woodGenerator.size;
-    for (let dy = -1; dy <= generatorSize.h; dy++) {
-      for (let dx = -1; dx <= generatorSize.w; dx++) {
-        addReserved(reserved, width, height, site.generator.x + dx, site.generator.y + dy);
-      }
-    }
-    for (const pos of site.wire) addReserved(reserved, width, height, pos.x, pos.y);
-  }
-
-  const zoneTiles = new Set<TileIndex>();
-  for (const zone of Object.values(world.map.zonesById)) {
-    for (const tile of zone.tiles) zoneTiles.add(tile);
-  }
-
-  const buckets: TileIndex[][] = [];
-  for (let distance = 0; distance <= policy.radius.growing; distance++) buckets.push([]);
-  const total = world.map.objects.length;
-  for (let tile = 0; tile < total; tile++) {
-    const x = tile % width;
-    const y = (tile - x) / width;
-    const distance = Math.abs(x - hatch.x) + Math.abs(y - hatch.y);
-    if (distance > policy.radius.growing) continue;
-    if (world.map.terrain[tile] !== 'soil') continue;
-    if ((world.map.objects[tile] ?? null) !== null) continue;
-    if (world.nav.passable[tile] !== 1) continue;
-    if (zoneTiles.has(tile) || reserved.has(tile)) continue;
-    if (hasAnyStructure(world, tile) || hasAnyBlueprint(world, tile)) continue;
-    buckets[distance]?.push(tile);
-  }
-
-  const selected: TileIndex[] = [];
-  for (const bucket of buckets) {
-    for (const tile of bucket) {
-      if (selected.length >= policy.growingTiles) break;
-      selected.push(tile);
-    }
-    if (selected.length >= policy.growingTiles) break;
-  }
-  if (selected.length === 0) return null;
-
-  selected.sort((a, b) => a - b);
-  return {
-    type: 'createZone',
-    zone: { kind: 'growing', crop: policy.growingCrop },
-    tiles: selected.map((tile) => toTilePos(width, tile)),
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Policy
 // ---------------------------------------------------------------------------
 
@@ -672,7 +577,6 @@ function evaluate(world: WorldState, config: SimConfig, policy: BasePolicyConfig
 
   planHarvest(world, config, policy, hatch, designations);
   const research = planResearch(world, config, policy);
-  const zone = planGrowingZone(world, config, policy, hatch, site);
 
   const commands: SimCommand[] = [];
   if (research !== null) commands.push(research);
@@ -688,7 +592,6 @@ function evaluate(world: WorldState, config: SimConfig, policy: BasePolicyConfig
   }
   for (const command of buildings.commands) commands.push(command);
   if (buildings.bill !== null) commands.push(buildings.bill);
-  if (zone !== null) commands.push(zone);
   return commands;
 }
 

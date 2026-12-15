@@ -1,7 +1,7 @@
 import { evaluateHealth } from '../health';
 import type { HealthContext, HealthState, HealthStatus } from '../health/types';
 import { isTilePassable, toIndex, toTilePos } from '../map';
-import type { GrowingCropId, MapState, TileIndex } from '../map/types';
+import type { MapState, TileIndex } from '../map/types';
 import type { ItemKindId } from '../items/types';
 import type { ColonistId, GroundItem, Job, SimConfig, TargetKey, Vec2, WorldState } from './types';
 
@@ -53,15 +53,6 @@ export function manhattan(width: number, a: TileIndex, b: TileIndex): number {
   const pa = toTilePos(width, a);
   const pb = toTilePos(width, b);
   return Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y);
-}
-
-/** WLD-108: `tile` is a tile of a growing zone whose crop is still `crop`. */
-export function isGrowingZoneTile(world: WorldState, tile: TileIndex, crop: GrowingCropId): boolean {
-  for (const zone of Object.values(world.map.zonesById)) {
-    if (zone.kind !== 'growing' || zone.crop !== crop) continue;
-    if (zone.tiles.includes(tile)) return true;
-  }
-  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,8 +123,6 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
   let result = world;
   if (job !== null) {
     if (job.reservedKey !== null) result = releaseReservation(result, job.reservedKey);
-    // WLD-104: a haul toward a stockpile slot also holds `slot:<tile>`.
-    if (job.kind === 'haul' && job.slotKey !== null) result = releaseReservation(result, job.slotKey);
     // WLD-137: a rescue also holds the target bed (`bed:<id>`, shared with WLD-107 sleep).
     if (job.kind === 'rescue') result = releaseReservation(result, 'bed:' + job.bedId);
     result = setJob(result, colonistId, null);
@@ -176,7 +165,6 @@ export function isTravelStage(job: Job): boolean {
       return job.stage === 'travel';
     case 'deliver':
     case 'haul':
-    case 'unload':
     case 'refuel':
       return true;
     case 'move':
@@ -184,9 +172,6 @@ export function isTravelStage(job: Job): boolean {
     case 'eat':
       return job.stage === 'travel' || job.stage === 'toTable';
     case 'sleep':
-      return job.stage === 'travel';
-    case 'sow':
-    case 'harvestCrop':
       return job.stage === 'travel';
     case 'cook':
       return job.stage !== 'work';

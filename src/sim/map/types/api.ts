@@ -31,7 +31,6 @@ import type {
   TilePos,
   TileTraversal,
 } from './structures';
-import type { ZoneId, ZoneSettings, ZoneTileRejectReason } from './zones';
 
 // ---------------------------------------------------------------------------
 // Results
@@ -86,32 +85,6 @@ export interface PlaceBuildingResult {
   /** The new blueprint key (`"building:<anchor>"`), or null when rejected. */
   readonly placed: BlueprintKey | null;
   readonly rejected: BuildingPlacementRejectReason | null;
-}
-
-/** MAP-61 createZone. */
-export interface CreateZoneResult {
-  readonly map: MapState;
-  /** The new zone id, or null when no tile was accepted (no zone is created). */
-  readonly zoneId: ZoneId | null;
-  /** Accepted tile indices, in input order. */
-  readonly added: readonly TileIndex[];
-  readonly rejected: readonly TileRejection<ZoneTileRejectReason>[];
-}
-
-/** MAP-61 addZoneTiles. */
-export interface AddZoneTilesResult {
-  readonly map: MapState;
-  readonly added: readonly TileIndex[];
-  readonly rejected: readonly TileRejection<ZoneTileRejectReason>[];
-}
-
-/** MAP-61 removeZoneTiles. */
-export interface RemoveZoneTilesResult {
-  readonly map: MapState;
-  /** Tile indices removed from the zone, in input order. */
-  readonly removed: readonly TileIndex[];
-  /** true when the zone lost its last tile and was deleted. */
-  readonly deleted: boolean;
 }
 
 /** MAP-16 one orbital beam node as drawn / queried: top-left anchor tile and footprint size in tiles. */
@@ -205,8 +178,8 @@ export interface MapApi {
    * PR-W3-0: always the `mountainEast` canyon map in the 13 fixed stages of MAP-04 (outer bedrock band -> east canyon ->
    * slope -> hatch -> outpost ruins -> hills -> veins -> zone ruins -> orbital beam nodes -> rock floor spread ->
    * vegetation -> ruin parts); `layout = 'mountainEast'`, `canyon` = the MAP-19 F meta.
-   * The result has dirtyFlags all true (MAP-28), no blueprints / designations / buildings / zones,
-   * lastPlacement [], nextBuildingSeq = nextZoneSeq = 1, every structure layer (wire included) all null,
+   * The result has dirtyFlags all true (MAP-28), no blueprints / designations / buildings,
+   * lastPlacement [], nextBuildingSeq = 1, every structure layer (wire included) all null,
    * buildingIdByTile and roomIdByTile Int32Arrays filled with -1 and rooms [] (the world computes rooms afterwards).
    */
   generateMap(rng: RngState, config: MapConfig): MapGenResult;
@@ -446,58 +419,6 @@ export interface MapApi {
 
   /** MAP-28. Field-wise OR (returns `a` itself when `b` adds nothing). */
   mergeDirtyFlags(a: DirtyFlags, b: DirtyFlags): DirtyFlags;
-
-  /**
-   * MAP-60 settings validation: kind is 'stockpile' or 'growing'; stockpile priority in STOCKPILE_PRIORITIES, every
-   * allowedCategories entry in ITEM_CATEGORIES and every deniedItems entry in ITEM_KIND_IDS (arrays); growing crop in
-   * GROWING_CROP_IDS or null.
-   */
-  isValidZoneSettings(settings: unknown): settings is ZoneSettings;
-
-  /**
-   * MAP-61. Creates zone `nextZoneSeq` from valid `settings` (normalized: stockpile arrays deduplicated and sorted in
-   * registry order) with the accepted tiles, ascending. Tile checks in order: outOfBounds -> impassable (MAP-30) ->
-   * notSoil (growing only: terrain !== 'soil') -> zoneOccupied (already in any zone, or repeated in this call).
-   * No accepted tile => no zone (`zoneId: null`, the same map object). dirtyFlags unchanged.
-   */
-  createZone(
-    map: MapState,
-    settings: ZoneSettings,
-    tiles: readonly TilePos[],
-    mapConfig: MapConfig,
-    buildConfig: BuildConfig,
-  ): CreateZoneResult;
-
-  /** MAP-61. Same tile checks with the zone's own kind; unknown zone => the same map, nothing added or rejected. */
-  addZoneTiles(
-    map: MapState,
-    zoneId: ZoneId,
-    tiles: readonly TilePos[],
-    mapConfig: MapConfig,
-    buildConfig: BuildConfig,
-  ): AddZoneTilesResult;
-
-  /**
-   * MAP-61. Removes the listed tiles that belong to the zone (others ignored). A zone left with no tile is deleted.
-   * Nothing removed / unknown zone => the same map object.
-   */
-  removeZoneTiles(map: MapState, zoneId: ZoneId, tiles: readonly TilePos[]): RemoveZoneTilesResult;
-
-  /** MAP-61. Unknown zone => the same map object. */
-  deleteZone(map: MapState, zoneId: ZoneId): MapState;
-}
-
-/**
- * MAP-62 (W2-2) zone settings update. A separate interface so the MapApi conformance check keeps compiling until
- * phase 2 implements it; `index.ts` re-exports the implementation.
- */
-export interface MapZoneSettingsApi {
-  /**
-   * MAP-62. Replaces the settings of zone `zoneId` with `settings` normalized like createZone (stockpile arrays
-   * deduplicated and sorted in registry order). Unknown zone, invalid settings (isValidZoneSettings false) or a
-   * different `settings.kind` => the same map object. Tiles, id and dirtyFlags unchanged. Pure.
-   */
-  setZoneSettings(map: MapState, zoneId: ZoneId, settings: ZoneSettings): MapState;
 }
 
 /**

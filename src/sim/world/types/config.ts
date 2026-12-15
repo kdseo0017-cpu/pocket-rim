@@ -11,7 +11,6 @@ import type {
   MapConfig,
   MovementConfig,
   ResourceId,
-  StockpilePriority,
 } from '../../map/types';
 import type { MoodConfig } from '../../mood/types';
 import type { NeedsActivity, NeedsConfig } from '../../needs/types';
@@ -70,22 +69,14 @@ export interface WorldConfig {
   readonly speedOptions: readonly number[];
   /** Every material plus (W2-2) the starting food: preservedMeal [F 15] (shelter emergency food, NDS-23). */
   readonly startingStorage: Readonly<Record<ResourceId, number>> & Readonly<Partial<Record<ItemKindId, number>>>;
-  /** WLD-102~105 storage destinations (OQ-126, W2-2). */
+  /** WLD-102 hatch storage rules (W2-2). */
   readonly storage: StorageRulesConfig;
 }
 
-/** WLD-102~105 (OQ-126 결정 2026-12-02 + 아키텍트 보완 4항). */
+/** WLD-102 hatch storage rules (overhaul R0 WLD-166: stockpile priorities and cooldowns deleted). */
 export interface StorageRulesConfig {
-  /** [F] effective priority rank of each stockpile priority (low 1 / normal 2 / high 3). 0 = not stored (WLD-102). */
-  readonly priorityRank: Readonly<Record<StockpilePriority, number>>;
-  /** [F 'low'] the shelter hatch storage's fixed priority (OQ-126). */
-  readonly hatchPriority: StockpilePriority;
   /** [F 8] hatch virtual slots: Σ ceil(storage[kind] / maxStack) over the stored kinds (claims included) <= this. */
   readonly hatchVirtualSlots: number;
-  /** [F 15] ticks between two stockpile -> stockpile haul assignments (any kind). Not for hatch moves (보완 ②). */
-  readonly stockpileHaulGlobalCooldownTicks: number;
-  /** [F 60] ticks between two stockpile -> stockpile haul assignments of the same item kind (보완 ②). */
-  readonly stockpileHaulSameKindCooldownTicks: number;
 }
 
 /** WLD-17 minimal hourly-bucket contract. */

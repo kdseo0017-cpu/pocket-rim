@@ -1,21 +1,16 @@
 import { isBerryReady } from "../food";
 import { initialFreshness } from "../items";
 import {
-  addZoneTiles,
   blueprintKey,
   cancelBlueprints,
   cancelDesignations,
-  createZone,
-  deleteZone,
   designate,
   getUpgradeTarget,
   isBuildingKind,
   isTilePassable,
-  isValidZoneSettings,
   placeBlueprints,
   placeBuildingBlueprint,
   placeUpgradeBlueprints,
-  removeZoneTiles,
   RESOURCE_IDS,
   toIndex,
   toTilePos,
@@ -28,60 +23,15 @@ import {
   cancelJob,
   dropItem,
   isColonistAble,
-  isGrowingZoneTile,
   tileOf,
   withMap,
 } from "./jobPrimitives";
-import { getStockpileZoneAt, stockpileAccepts } from "./supply";
 import type {
-  ColonistId,
-  Job,
   SimCommand,
   SimConfig,
   SimEventDraft,
   WorldState,
 } from "./types";
-
-/** W2-4.5 ②: does an edited zone leave this job without a valid target / destination? */
-function isStaleZoneJob(
-  world: WorldState,
-  colonistId: ColonistId,
-  job: Job,
-  config: SimConfig,
-): boolean {
-  if (job.kind === "sow")
-    return !isGrowingZoneTile(world, job.target, job.crop);
-  if (job.kind === "unload") {
-    const zone = getStockpileZoneAt(world, job.tile);
-    return zone === null || !stockpileAccepts(zone, job.itemKind, config);
-  }
-  if (job.kind === "haul") {
-    if (job.destination.kind !== "slot") return false;
-    const kind =
-      job.stage === "toItem"
-        ? world.items[job.itemId]?.itemKind
-        : (world.carryById[colonistId] ?? null)?.itemKind;
-    if (kind === undefined) return false;
-    const zone = getStockpileZoneAt(world, job.destination.tile);
-    return zone === null || !stockpileAccepts(zone, kind, config);
-  }
-  return false;
-}
-
-/** W2-4.5 ②: after a zone edit, cancel every sow / haul(slot) / unload the new map no longer supports. */
-export function cancelStaleZoneJobs(
-  world: WorldState,
-  config: SimConfig,
-): WorldState {
-  let result = world;
-  for (const colonistId of world.colonistIds) {
-    const job = result.jobById[colonistId] ?? null;
-    if (job === null) continue;
-    if (!isStaleZoneJob(result, colonistId, job, config)) continue;
-    result = cancelJob(result, colonistId);
-  }
-  return result;
-}
 
 export function applyMoveColonist(
   world: WorldState,
@@ -356,113 +306,6 @@ export function applyPlaceBuilding(
     });
   }
   return result;
-}
-
-export function applyZoneCommand(
-  world: WorldState,
-  command: Extract<
-    SimCommand,
-    { type: "createZone" | "addZoneTiles" | "removeZoneTiles" | "deleteZone" }
-  >,
-  config: SimConfig,
-  events: SimEventDraft[],
-): WorldState {
-  switch (command.type) {
-    case "createZone": {
-      if (!isValidZoneSettings(command.zone)) {
-        reject(world, command.type, "invalidZoneSettings", events);
-        return world;
-      }
-      const created = createZone(
-        world.map,
-        command.zone,
-        command.tiles,
-        config.map,
-        config.build,
-      );
-      const result = withMap(world, created.map);
-      for (const rejected of created.rejected) {
-        events.push({
-          tick: result.tick,
-          kind: "zoneTileRejected",
-          causeKey: "labor",
-          payload: {
-            zoneId: null,
-            x: rejected.tile.x,
-            y: rejected.tile.y,
-            reason: rejected.reason,
-          },
-        });
-      }
-      if (created.zoneId !== null) {
-        const zone = result.map.zonesById[created.zoneId];
-        if (zone !== undefined) {
-          events.push({
-            tick: result.tick,
-            kind: "zoneCreated",
-            causeKey: "labor",
-            payload: {
-              zoneId: zone.id,
-              zone: command.zone.kind,
-              tileCount: zone.tiles.length,
-            },
-          });
-        }
-      }
-      return result;
-    }
-    case "addZoneTiles": {
-      if (world.map.zonesById[command.zoneId] === undefined) {
-        reject(world, command.type, "unknownZone", events);
-        return world;
-      }
-      const added = addZoneTiles(
-        world.map,
-        command.zoneId,
-        command.tiles,
-        config.map,
-        config.build,
-      );
-      const result = withMap(world, added.map);
-      for (const rejected of added.rejected) {
-        events.push({
-          tick: result.tick,
-          kind: "zoneTileRejected",
-          causeKey: "labor",
-          payload: {
-            zoneId: command.zoneId,
-            x: rejected.tile.x,
-            y: rejected.tile.y,
-            reason: rejected.reason,
-          },
-        });
-      }
-      return result;
-    }
-    case "removeZoneTiles": {
-      if (world.map.zonesById[command.zoneId] === undefined) {
-        reject(world, command.type, "unknownZone", events);
-        return world;
-      }
-      return cancelStaleZoneJobs(
-        withMap(
-          world,
-          removeZoneTiles(world.map, command.zoneId, command.tiles).map,
-        ),
-        config,
-      );
-    }
-    case "deleteZone": {
-      if (world.map.zonesById[command.zoneId] === undefined) {
-        reject(world, command.type, "unknownZone", events);
-        return world;
-      }
-      return cancelStaleZoneJobs(
-        withMap(world, deleteZone(world.map, command.zoneId)),
-        config,
-      );
-    }
-  }
 }
 
 export function applyDesignationCommand(

@@ -50,11 +50,7 @@ export const WORLD_CONFIG: WorldConfig = {
   // PR-W3-2A WLD-90 (OQ-325): shelter emergency kit = textile [T 20] + emergency personal smoke [F 3].
   startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4, textile: 20, preservedMeal: 15, emergencySmoke: 3 },
   storage: {
-    priorityRank: { low: 1, normal: 2, high: 3 },
-    hatchPriority: 'low',
     hatchVirtualSlots: 8,
-    stockpileHaulGlobalCooldownTicks: 15,
-    stockpileHaulSameKindCooldownTicks: 60,
   },
 };
 

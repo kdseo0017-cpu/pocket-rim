@@ -1,6 +1,7 @@
 /**
- * WLD-100~105 (W2-2): derived supply claims, stockpile priority / hatch slot accounting and the shared supply /
- * destination choices used by the job assignment and arrival handling.
+ * WLD-100~103 (W2-2): derived supply claims, hatch slot accounting and the shared supply / destination choices used by
+ * the job assignment and arrival handling. Overhaul R0 (WLD-166): stockpile zones are deleted, so the hatch is the
+ * only haul destination (no slot priority, no hatch -> stockpile unload, no stockpile cooldowns).
  *
  * Pure: inputs are never mutated. Every value comes from the injected config.
  */
@@ -8,20 +9,18 @@
 import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
 import { RESOURCE_IDS, toTilePos } from '../map';
-import type { StockpileSettings, TileIndex } from '../map/types';
+import type { TileIndex } from '../map/types';
 import type {
   GroundItem,
-  HaulDestination,
   ItemId,
   SimConfig,
   SupplyClaims,
   SupplySource,
-  TargetKey,
   WorldState,
 } from './types';
 
 // ---------------------------------------------------------------------------
-// Geometry / zone helpers
+// Geometry helpers
 // ---------------------------------------------------------------------------
 
 /** Manhattan distance between two tile indices. */
@@ -29,27 +28,6 @@ export function tileDistance(width: number, a: TileIndex, b: TileIndex): number 
   const pa = toTilePos(width, a);
   const pb = toTilePos(width, b);
   return Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y);
-}
-
-/** MAP-60: the stockpile zone whose tiles include `tile`, or null. */
-export function getStockpileZoneAt(world: WorldState, tile: TileIndex): StockpileSettings | null {
-  for (const zone of Object.values(world.map.zonesById)) {
-    if (zone.kind !== 'stockpile') continue;
-    if (zone.tiles.includes(tile)) return zone;
-  }
-  return null;
-}
-
-/** WLD-102: the zone filter accepts `kind` (category allowed and item not denied). */
-export function stockpileAccepts(
-  settings: StockpileSettings,
-  kind: ItemKindId,
-  config: SimConfig,
-): boolean {
-  return (
-    settings.allowedCategories.includes(config.item.items[kind].category) &&
-    !settings.deniedItems.includes(kind)
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -82,7 +60,7 @@ function claimSource(
 }
 
 /**
- * WLD-100: units of every kind claimed by the current jobs: deliver / refuel / unload in 'toStorage' (their amount),
+ * WLD-100: units of every kind claimed by the current jobs: deliver / refuel in 'toStorage' (their amount),
  * eat in 'travel' (1 unit), cook ingredients not yet fetched, and every repair job's repair cost (hatch only).
  */
 export function getSupplyClaims(world: WorldState, config: SimConfig): SupplyClaims {
@@ -105,11 +83,6 @@ export function getSupplyClaims(world: WorldState, config: SimConfig): SupplyCla
         claimSource(claims, job.source, spec.fuelItem, job.amount);
         break;
       }
-      case 'unload':
-        // WLD-105: the units leave the hatch when they are picked up at `toStorage` and move into carryById, so
-        // only that stage still claims a hatch stack.
-        if (job.stage === 'toStorage') addStorageClaim(claims, job.itemKind, job.amount);
-        break;
       case 'eat':
         // WLD-113 (W2-4): a table meal claims its planned units; a W2-2 meal plans exactly one.
         if (job.stage === 'travel') claimSource(claims, job.source, job.itemKind, job.plannedUnits);
@@ -137,17 +110,8 @@ export function getSupplyClaims(world: WorldState, config: SimConfig): SupplyCla
 }
 
 // ---------------------------------------------------------------------------
-// WLD-102 effective priority / hatch virtual slots
+// WLD-102 hatch virtual slots
 // ---------------------------------------------------------------------------
-
-/** WLD-102: effective priority of a ground stack where it lies (0 = refused / outside any stockpile / unknown). */
-export function getStoredPriority(world: WorldState, itemId: ItemId, config: SimConfig): number {
-  const item = world.items[itemId];
-  if (item === undefined) return 0;
-  const zone = getStockpileZoneAt(world, item.tile);
-  if (zone === null || !stockpileAccepts(zone, item.itemKind, config)) return 0;
-  return config.world.storage.priorityRank[zone.priority];
-}
 
 /** WLD-102: Σ ceil(count / maxStack) over kinds held in the hatch storage (count > 0). */
 export function getHatchSlotsUsed(world: WorldState, config: SimConfig): number {
@@ -169,7 +133,6 @@ function hatchIncomingByKind(
   for (const colonistId of world.colonistIds) {
     const job = world.jobById[colonistId];
     if (job === undefined || job === null || job.kind !== 'haul') continue;
-    if (job.destination.kind !== 'storage') continue;
     if (job.stage === 'toItem') {
       const item = world.items[job.itemId];
       if (item === undefined) continue;
@@ -227,7 +190,7 @@ export interface SupplyChoice {
 }
 
 /**
- * WLD-100: every supplier of `kind` — the hatch first, then every ground stack (inside or outside stockpile zones)
+ * WLD-100: every supplier of `kind` — the hatch first, then every ground stack
  * in `seq` order, except stacks reserved by a haul (`item:<id>`). Availability = count − claim. `accept` can reject
  * unreachable suppliers. The caller applies its own ordering (distance / freshness / …).
  */
@@ -291,178 +254,28 @@ export function findSupplySource(
 }
 
 // ---------------------------------------------------------------------------
-// WLD-103 / WLD-105 haul destinations
+// WLD-103 haul destination (overhaul R0 WLD-166: the hatch only)
 // ---------------------------------------------------------------------------
 
 export interface HaulDestinationChoice {
-  readonly destination: HaulDestination;
-  readonly slotKey: TargetKey | null;
-  /** Units that can be carried to this destination (already capped by the destination room). */
+  /** Units that can be carried into the hatch (already capped by the hatch room). */
   readonly amount: number;
-  readonly priority: number;
   readonly tile: TileIndex;
-}
-
-interface SlotChoice {
-  readonly tile: TileIndex;
-  readonly amount: number;
-  readonly priority: number;
-}
-
-function isSlotReserved(world: WorldState, tile: TileIndex): boolean {
-  return world.reservations['slot:' + tile] !== undefined;
-}
-
-/** Stockpile tiles that can receive `kind` (empty or the same kind below maxStack), `fromPriority` exceeded. */
-function stockpileSlotChoices(
-  world: WorldState,
-  kind: ItemKindId,
-  maxAmount: number,
-  fromPriority: number,
-  region: number,
-  ignoredItemId: ItemId | null,
-  config: SimConfig,
-): SlotChoice[] {
-  const maxStack = config.item.items[kind].maxStack;
-  const choices: SlotChoice[] = [];
-  const zones = Object.values(world.map.zonesById).sort((a, b) => a.id - b.id);
-
-  // W2-4.5 ⑤: one pass over every ground stack summarises each tile (same-kind amount, any other kind present),
-  // so the zone loop never rescans `world.items` per tile.
-  interface TileSummary {
-    sameAmount: number;
-    otherKind: boolean;
-  }
-  const byTile = new Map<TileIndex, TileSummary>();
-  for (const item of Object.values(world.items)) {
-    if (item === undefined || item.id === ignoredItemId) continue;
-    let summary = byTile.get(item.tile);
-    if (summary === undefined) {
-      summary = { sameAmount: 0, otherKind: false };
-      byTile.set(item.tile, summary);
-    }
-    if (item.itemKind === kind) summary.sameAmount += item.amount;
-    else summary.otherKind = true;
-  }
-
-  for (const zone of zones) {
-    if (zone.kind !== 'stockpile') continue;
-    if (!stockpileAccepts(zone, kind, config)) continue;
-    const priority = config.world.storage.priorityRank[zone.priority];
-    if (priority <= fromPriority) continue;
-
-    for (const tile of zone.tiles) {
-      if (isSlotReserved(world, tile)) continue;
-      if (world.nav.regionByTile[tile] !== region) continue;
-
-      const summary = byTile.get(tile);
-      const sameAmount = summary === undefined ? 0 : summary.sameAmount;
-      if (summary !== undefined && summary.otherKind) continue;
-      const room = maxStack - sameAmount;
-      if (room <= 0) continue;
-      const amount = Math.min(maxAmount, room);
-      if (amount < 1) continue;
-      choices.push({ tile, amount, priority });
-    }
-  }
-
-  return choices;
-}
-
-function betterSlotChoice(a: SlotChoice, b: SlotChoice, width: number, origin: TileIndex): SlotChoice {
-  if (a.priority !== b.priority) return a.priority > b.priority ? a : b;
-  const da = tileDistance(width, origin, a.tile);
-  const db = tileDistance(width, origin, b.tile);
-  if (da !== db) return da < db ? a : b;
-  return a.tile <= b.tile ? a : b;
-}
-
-/** WLD-105: the best stockpile slot for `kind` (priority > the hatch), or null. */
-export function findStockpileSlot(
-  world: WorldState,
-  kind: ItemKindId,
-  maxAmount: number,
-  origin: TileIndex,
-  hatchPriority: number,
-  region: number,
-  config: SimConfig,
-): SlotChoice | null {
-  const choices = stockpileSlotChoices(world, kind, maxAmount, hatchPriority, region, null, config);
-  let best: SlotChoice | null = null;
-  for (const choice of choices) {
-    best = best === null ? choice : betterSlotChoice(best, choice, world.map.width, origin);
-  }
-  return best;
 }
 
 /**
- * WLD-103: the best destination for the ground stack `item` (effective priority strictly greater than `fromPriority`).
- * The hatch is fixed at `hatchPriority`; stockpile tiles must accept the kind and have room. Ties: higher priority,
- * then the shorter Manhattan distance from the stack, then the lower tile index.
+ * WLD-103 / WLD-166: the hatch as the destination of the ground stack `item` when the hatch is in `region` and has
+ * room for at least one unit (WLD-102 virtual slots); else null. Amount = min(stack, carryCapacity, hatch room).
  */
 export function findHaulDestination(
   world: WorldState,
   item: GroundItem,
-  fromPriority: number,
   region: number,
   config: SimConfig,
 ): HaulDestinationChoice | null {
-  const width = world.map.width;
+  if (world.nav.regionByTile[world.map.hatchIndex] !== region) return null;
   const maxAmount = Math.min(item.amount, config.work.carryCapacity);
-  const hatchPriority = config.world.storage.priorityRank[config.world.storage.hatchPriority];
-
-  let best: HaulDestinationChoice | null = null;
-
-  if (
-    fromPriority < hatchPriority &&
-    world.nav.regionByTile[world.map.hatchIndex] === region
-  ) {
-    const room = hatchRoomFor(world, item.itemKind, config);
-    const amount = Math.min(maxAmount, room);
-    if (amount >= 1) {
-      best = {
-        destination: { kind: 'storage' },
-        slotKey: null,
-        amount,
-        priority: hatchPriority,
-        tile: world.map.hatchIndex,
-      };
-    }
-  }
-
-  const slots = stockpileSlotChoices(
-    world,
-    item.itemKind,
-    maxAmount,
-    fromPriority,
-    region,
-    item.id,
-    config,
-  );
-  for (const slot of slots) {
-    const choice: HaulDestinationChoice = {
-      destination: { kind: 'slot', tile: slot.tile },
-      slotKey: 'slot:' + slot.tile,
-      amount: slot.amount,
-      priority: slot.priority,
-      tile: slot.tile,
-    };
-    best = betterDestination(best, choice, width, item.tile);
-  }
-
-  return best;
-}
-
-function betterDestination(
-  a: HaulDestinationChoice | null,
-  b: HaulDestinationChoice,
-  width: number,
-  origin: TileIndex,
-): HaulDestinationChoice {
-  if (a === null) return b;
-  if (a.priority !== b.priority) return a.priority > b.priority ? a : b;
-  const da = tileDistance(width, origin, a.tile);
-  const db = tileDistance(width, origin, b.tile);
-  if (da !== db) return da < db ? a : b;
-  return a.tile <= b.tile ? a : b;
+  const amount = Math.min(maxAmount, hatchRoomFor(world, item.itemKind, config));
+  if (amount < 1) return null;
+  return { amount, tile: world.map.hatchIndex };
 }

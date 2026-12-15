@@ -11,8 +11,6 @@ import type {
   ResourceId,
   StructureKind,
   TilePos,
-  ZoneId,
-  ZoneSettings,
 } from '../../map/types';
 import type { ResearchNodeId, ResearchSelectRejectReason } from '../../research/types';
 import type { WeatherKind } from '../../temp/types';
@@ -42,10 +40,6 @@ export type SimCommand =
       /** 0..3 (MAP-51); anything else is rejected with `invalidRotation` (MAP-53). */
       readonly rotation: number;
     }
-  | { readonly type: 'createZone'; readonly zone: ZoneSettings; readonly tiles: readonly TilePos[] }
-  | { readonly type: 'addZoneTiles'; readonly zoneId: ZoneId; readonly tiles: readonly TilePos[] }
-  | { readonly type: 'removeZoneTiles'; readonly zoneId: ZoneId; readonly tiles: readonly TilePos[] }
-  | { readonly type: 'deleteZone'; readonly zoneId: ZoneId }
   | { readonly type: 'cancelBlueprints'; readonly tiles: readonly TilePos[] }
   | { readonly type: 'undoLastPlacement' }
   | { readonly type: 'designateHarvest'; readonly designation: DesignationKind; readonly tiles: readonly TilePos[] }
@@ -72,8 +66,6 @@ export type SimCommand =
   | { readonly type: 'setTargetTemperature'; readonly buildingId: BuildingId; readonly target: number }
   /** TMP-06 debug / test trigger: force a weather for `hours` game hours. */
   | { readonly type: 'debugSetWeather'; readonly weather: WeatherKind; readonly hours: number }
-  /** MAP-62 (W2-2): replace a zone's settings (same kind). The UI debounces filter edits (OQ-126 ③). */
-  | { readonly type: 'setZoneSettings'; readonly zoneId: ZoneId; readonly settings: ZoneSettings }
   /** NDS-20 (W2-2): a colonist's personal food policy. */
   | { readonly type: 'setFoodPolicy'; readonly colonistId: ColonistId; readonly policy: FoodPolicy }
   /** ORD-50~52 (W2-2): the colony-wide ration override (특식령 / 생존 배급령 / 해제). */
@@ -150,8 +142,6 @@ export type SimCommandType = SimCommand['type'];
  *   -> outOfBounds -> impassable -> unreachable (PR-R WLD-52: canReachRegion(nav.regionGraph, region(colonist),
  *   region(goal)) false — one-way reachability, PTH-11).
  * debugDamageColonist: unknownColonist. setSpeed: invalidSpeed. debugSkipTicks: invalidTicks.
- * createZone: invalidZoneSettings (MAP-60 isValidZoneSettings). addZoneTiles / removeZoneTiles / deleteZone:
- *   unknownZone.
  * W2-1 building commands check `unknownBuilding` (no `map.buildingsById[buildingId]`) first, then:
  *   setBuildingEnabled: notApplicable unless getPowerRole(kind) !== 'none' or `temp.vents[kind]` exists.
  *   setGeneratorOverdrive / setGeneratorAutoRefuel: notApplicable unless getPowerRole(kind) === 'fuelGenerator'.
@@ -161,8 +151,6 @@ export type SimCommandType = SimCommand['type'];
  * debugSetWeather: invalidWeather unless WEATHER_KINDS includes `weather`, then invalidTicks unless `hours` is an
  *   integer >= 1.
  * W2-2:
- *   setZoneSettings: unknownZone -> invalidZoneSettings (isValidZoneSettings false, or settings.kind differs from the
- *     zone's kind).
  *   setFoodPolicy: unknownColonist -> invalidFoodPolicy (not in FOOD_POLICIES).
  *   addBill: unknownBuilding -> notApplicable (config.food.stoves[kind] missing) -> invalidBill (isValidBill false)
  *     -> tooManyBills (the list already holds stoves[kind].maxBills bills).
@@ -202,8 +190,6 @@ export type CommandRejectReason =
   | 'unreachable'
   | 'invalidSpeed'
   | 'invalidTicks'
-  | 'invalidZoneSettings'
-  | 'unknownZone'
   | 'unknownBuilding'
   | 'notApplicable'
   | 'notBroken'

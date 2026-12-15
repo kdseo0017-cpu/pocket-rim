@@ -73,10 +73,8 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
         const item = world.items[job.itemId];
         return item === undefined ? null : [item.tile];
       }
-      return job.destination.kind === 'storage' ? [world.map.hatchIndex] : [job.destination.tile];
+      return [world.map.hatchIndex];
     }
-    case 'unload':
-      return job.stage === 'toStorage' ? [world.map.hatchIndex] : [job.tile];
     case 'refuel': {
       const building = world.map.buildingsById[job.buildingId];
       if (building === undefined) return null;
@@ -126,9 +124,6 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
     }
     case 'sleep':
       return job.stage === 'sleep' ? [] : [job.target];
-    case 'sow':
-    case 'harvestCrop':
-      return job.stage === 'work' ? [] : [job.target];
     case 'cook': {
       if (job.stage === 'work') return [];
       const ingredient = job.stage === 'fetch' ? job.ingredients[job.fetched] : undefined;

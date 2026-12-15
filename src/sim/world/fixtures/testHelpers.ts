@@ -6,7 +6,6 @@ import type { ItemKindId } from '../../items/types';
 import {
   completeBlueprint,
   computeRooms,
-  createZone,
   placeBuildingBlueprint,
 } from '../../map';
 import type { MapState, TilePos } from '../../map';
@@ -139,12 +138,10 @@ export const w2Base = (): WorldState => {
     placed++;
   }
   expect(placed).toBe(20);
-  const zoneRect = (x0: number, y0: number): TilePos[] =>
+  const blockRect = (x0: number, y0: number): TilePos[] =>
     Array.from({ length: 100 }, (_, k) => at(x0 + (k % 10), y0 + Math.floor(k / 10)));
-  map = createZone(map, { kind: 'stockpile', priority: 'high', allowedCategories: ['material', 'rawFood'], deniedItems: [] }, zoneRect(30, -10), cfg.map, cfg.build).map;
-  map = createZone(map, { kind: 'stockpile', priority: 'normal', allowedCategories: ['cookedMeal'], deniedItems: ['fineMeal'] }, zoneRect(30, 2), cfg.map, cfg.build).map;
-  map = createZone(map, { kind: 'growing', crop: 'rice' }, zoneRect(-42, -10), cfg.map, cfg.build).map;
-  expect(Object.keys(map.zonesById)).toHaveLength(3);
+  // Overhaul R0: zones are deleted; the crop block below stays a 10x10 tile rectangle (cropsByTile is still saved).
+  const cropTiles = blockRect(-42, -10).map((p) => idxOf(p));
   const buildingsById = Object.fromEntries(
     Object.entries(map.buildingsById).map(([id, b], k) => [
       id,
@@ -196,10 +193,9 @@ export const w2Base = (): WorldState => {
         return { ...base, kind: 'roomFormed', causeKey: 'labor', payload: { roomId: k, tileCount: 25, x, y } };
     }
   });
-  // W2-2 worst case: long-float needs for 8 colonists, a crop on every growing tile, 10 bills on the stove, 40 regrowing
-  // bushes, personal policies, an active override and both haul cooldown records.
+  // W2-2 worst case: long-float needs for 8 colonists, a crop on every tile of a 10x10 block, 10 bills on the stove,
+  // 40 regrowing bushes and personal policies.
   const stove = must(Object.values(w.map.buildingsById).find((b) => b.kind === 'electricStove'));
-  const growing = must(Object.values(w.map.zonesById).find((z) => z.kind === 'growing'));
   return {
     ...w,
     eventLog: log,
@@ -223,7 +219,7 @@ export const w2Base = (): WorldState => {
     ),
     foodPolicyById: Object.fromEntries(w.colonistIds.map((id) => [id, 'ration' as const])),
     cropsByTile: Object.fromEntries(
-      growing.tiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000, frost: 0.0123456789012 }]),
+      cropTiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000, frost: 0.0123456789012 }]),
     ),
     berryRegrowByTile: Object.fromEntries(Array.from({ length: 40 }, (_, k) => [String(idxOf(at(-40 + k, -45))), 1_250_000 + k])),
     billsByBuildingId: {
@@ -236,7 +232,6 @@ export const w2Base = (): WorldState => {
       })),
     },
     nextBillSeq: 11,
-    stockpileHaul: { lastTick: 1_234_560, lastTickByKind: { wood: 1_234_500, rice: 1_234_560, simpleMeal: 1_234_000 } },
   };
 };
 

@@ -6,7 +6,6 @@ import {
   applyDesignationCommand,
   applyMoveColonist,
   applyPlaceBuilding,
-  applyZoneCommand,
 } from './commandMap';
 import { applyCombatCommand } from './commandCombat';
 import {
@@ -17,7 +16,6 @@ import {
   applyResearchCommand,
   applySchedulePresetCommand,
   applyWorkPriorityCommand,
-  applyZoneSettingsCommand,
 } from './commandOps';
 import { reject, type CommandApplication } from './commandUtils';
 import { dropItem } from './jobPrimitives';
@@ -55,14 +53,6 @@ export function applyCommands(
       case 'placeBuilding':
         result = applyPlaceBuilding(result, command, config, events);
         break;
-      case 'createZone':
-      case 'addZoneTiles':
-      case 'removeZoneTiles':
-      case 'deleteZone':
-        result = applyZoneCommand(result, command, config, events);
-        break;
-      case 'setZoneSettings':
-        result = applyZoneSettingsCommand(result, command, config, events);
         break;
       case 'setFoodPolicy':
         result = applyFoodPolicyCommand(result, command, events);

@@ -11,7 +11,6 @@ import type {
   StructureLayer,
   TerrainId,
   TilePos,
-  ZoneSettings,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -85,8 +84,6 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     buildingsById: {},
     nextBuildingSeq: 1,
     buildingIdByTile: new Int32Array(n).fill(-1),
-    zonesById: {},
-    nextZoneSeq: 1,
     blueprints: {},
     designations: {},
     ruinParts: {},
@@ -440,5 +437,3 @@ export const ix = (x: number, y: number): number => y * 12 + x;
 export function withSpec(kind: BuildingKindId, patch: Partial<(typeof bcfg.buildings)[BuildingKindId]>): typeof bcfg {
   return { ...bcfg, buildings: { ...bcfg.buildings, [kind]: { ...bcfg.buildings[kind], ...patch } } };
 }
-
-export const STOCK: ZoneSettings = { kind: 'stockpile', priority: 'normal', allowedCategories: ['material'], deniedItems: [] };

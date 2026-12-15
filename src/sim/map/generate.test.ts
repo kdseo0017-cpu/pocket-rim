@@ -53,7 +53,8 @@ describe('map module surface', () => {
     expect(typeof api.getRuinClusterTiles).toBe('function');
     expect(typeof api.getOrbitalBeamNodeFootprints).toBe('function');
     expect(typeof api.placeBuildingBlueprint).toBe('function');
-    expect(typeof api.createZone).toBe('function');
+    // Overhaul R0 (MAP-60~62 deleted): no player zone API.
+    expect('createZone' in mapModule).toBe(false);
   });
 });
 
@@ -318,8 +319,7 @@ describe('MAP-04 deterministic generation', () => {
       expect(map.dirtyFlags).toEqual(ALL_DIRTY);
       expect(map.buildingsById).toEqual({});
       expect(map.nextBuildingSeq).toBe(1);
-      expect(map.zonesById).toEqual({});
-      expect(map.nextZoneSeq).toBe(1);
+      expect('zonesById' in map).toBe(false);
       expect(map.buildingIdByTile).toBeInstanceOf(Int32Array);
       expect(map.buildingIdByTile.length).toBe(n);
       expect(map.buildingIdByTile.every((b) => b === -1)).toBe(true);

@@ -62,8 +62,6 @@ function blankMap(): MapState {
     buildingsById: {},
     nextBuildingSeq: 1,
     buildingIdByTile: new Int32Array(n).fill(-1),
-    zonesById: {},
-    nextZoneSeq: 1,
     blueprints: {},
     designations: {},
     ruinParts: {},

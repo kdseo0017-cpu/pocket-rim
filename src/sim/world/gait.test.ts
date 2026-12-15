@@ -164,10 +164,6 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
     [haulJob('toItem'), 'work'],
     [haulJob('toStorage'), 'work'],
   ],
-  unload: [
-    [{ kind: 'unload', reservedKey: `slot:${T}`, itemKind: 'wood', amount: 1, tile: T, stage: 'toStorage' }, 'work'],
-    [{ kind: 'unload', reservedKey: `slot:${T}`, itemKind: 'wood', amount: 1, tile: T, stage: 'toSlot' }, 'work'],
-  ],
   refuel: [
     [
       { kind: 'refuel', reservedKey: 'refuel:1', buildingId: 1, amount: 1, source: { kind: 'storage' }, stage: 'toStorage' },
@@ -178,8 +174,6 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
   repair: [[{ kind: 'repair', reservedKey: 'repair:1', buildingId: 1, stage: 'travel', workDone: 0 }, 'work']],
   // PR-R WLD-151 / WLD-142: structure repair walks like any work trip.
   repairStructure: [[{ kind: 'repairStructure', reservedKey: `structureRepair:${T}`, key: String(T), stage: 'travel' }, 'work']],
-  sow: [[{ kind: 'sow', reservedKey: `crop:${T}`, target: T, crop: 'rice', stage: 'travel', workDone: 0 }, 'work']],
-  harvestCrop: [[{ kind: 'harvestCrop', reservedKey: `crop:${T}`, target: T, stage: 'travel', workDone: 0 }, 'work']],
   cook: [
     [cookJob('fetch'), 'work'],
     [cookJob('toStove'), 'work'],
@@ -217,7 +211,7 @@ function deliverJob(stage: 'toStorage' | 'toSite'): Job {
 }
 
 function haulJob(stage: 'toItem' | 'toStorage'): Job {
-  return { kind: 'haul', reservedKey: 'item:i1', itemId: 'i1', destination: { kind: 'storage' }, slotKey: null, stage };
+  return { kind: 'haul', reservedKey: 'item:i1', itemId: 'i1', stage };
 }
 
 function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {

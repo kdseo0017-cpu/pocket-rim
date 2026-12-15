@@ -17,7 +17,7 @@ import type {
 } from '../combat/types';
 import type { RecipeId } from '../food/types';
 import type { DeathCause } from '../health/types';
-import type { BuildingKindId, GrowingCropId } from '../map/types';
+import type { BuildingKindId } from '../map/types';
 import type { PowerSummary } from '../power/types';
 import type { ResearchNodeId } from '../research/types';
 import type { ColonistId, SimCommand, SimCommandType, SimConfig, WorldState } from '../world/types';
@@ -47,8 +47,6 @@ export interface BasePolicyConfig {
     readonly mine: number;
     /** Ruins designated for deconstruct. */
     readonly ruins: number;
-    /** Growing zone tiles. */
-    readonly growing: number;
   };
   /** Keep designating trees while storage wood (+ wood on the ground) < woodTarget. */
   readonly woodTarget: number;
@@ -56,13 +54,6 @@ export interface BasePolicyConfig {
   readonly stoneTarget: number;
   /** Keep designating ruins while storage steel (+ steel on the ground) < steelTarget. */
   readonly steelTarget: number;
-  /** Growing zone size (tiles). */
-  readonly growingTiles: number;
-  /**
-   * Crop of the growing zone (W2-5 phase 2: injected instead of reading the UI's VIEW_CONFIG.zoneDefaults.growingCrop;
-   * the initial value equals it).
-   */
-  readonly growingCrop: GrowingCropId;
   /** The electric stove bill (doUntilX). */
   readonly stoveBill: { readonly recipe: RecipeId; readonly target: number };
 }

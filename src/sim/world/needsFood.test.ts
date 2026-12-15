@@ -36,9 +36,7 @@ import {
   withNeeds,
   withPriorities,
   withSlots,
-  withStockpile,
   withStorage,
-  withZone,
   withoutWork,
 } from './testHelpers';
 
@@ -82,7 +80,7 @@ describe('WLD-20/21 W2-2 world state', () => {
     expect(w.berryRegrowByTile).toEqual({});
     expect(w.billsByBuildingId).toEqual({});
     expect(w.nextBillSeq).toBe(1);
-    expect(w.stockpileHaul).toEqual({ lastTick: null, lastTickByKind: {} });
+    expect('stockpileHaul' in w).toBe(false); // overhaul R0 WLD-166
     expect(w.storage.preservedMeal).toBe(START_PRESERVED);
     expect(w.storageFreshness.preservedMeal).toBeUndefined();
     expect(w.rng.colonist).toEqual(createRngStreams(SEED).colonist);
@@ -198,7 +196,7 @@ describe('WLD-106 eating (NDS-20~25)', () => {
 
   it('NDS-23 standard fallback: berries before preserved, eaten until satisfied (same stack)', () => {
     const P = row(3, 3, 1);
-    let w = withStockpile(solo(W0), P).world;
+    let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
     w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
     // Start at the standard threshold: one berry stays below satisfiedBelow, two clear it even after the hunger burnt
     // while walking to the stack and eating (75 ticks / unit) — the first fix assumed no burn (20 -> 50 -> 80).
@@ -215,7 +213,7 @@ describe('WLD-106 eating (NDS-20~25)', () => {
 
   it('NDS-21 ration (no meal yet) prefers preserved meals over berries', () => {
     const P = row(3, 3, 1);
-    let w = withStockpile(solo(W0), P).world;
+    let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
     w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
     w = withNeeds(w, { hunger: N.policies.ration.startAtOrBelow }, ['c1']);
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
@@ -238,7 +236,7 @@ describe('WLD-106 eating (NDS-20~25)', () => {
 
   it('NDS-30 feast + cooked overflow >= 15: well-fed for 14 h', () => {
     const P = row(3, 3, 1);
-    let w = withStockpile(solo(W0), P).world;
+    let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
     w = withItem(w, 'simpleMeal', 2, idxOf(must(P[0])), 1);
     w = withNeeds(w, { hunger: 50 }, ['c1']);
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
@@ -485,20 +483,11 @@ describe('FOOD-20 forage [채집]', () => {
   });
 });
 
-describe('FOOD-10~14 growing zones', () => {
+describe('FOOD-10~13 crops without growing zones (overhaul R0 WLD-167)', () => {
   const FIELD = row(-4, -3, 2);
 
-  it('sow: the zone crop goes on every empty soil tile (cropSown, growth 0, frost 0)', () => {
-    const { world } = withZone(solo(W0), { kind: 'growing', crop: 'rice' }, FIELD);
-    const r = runUntil(world, (x) => Object.keys(x.cropsByTile).length === FIELD.length, 2000);
-    expect(eventsOf(r.events, 'cropSown').map((e) => [e.payload.x, e.payload.y, e.payload.crop])).toEqual(
-      expect.arrayContaining(FIELD.map((p) => [p.x, p.y, 'rice'])),
-    );
-    for (const p of FIELD) expect(r.world.cropsByTile[String(idxOf(p))]).toMatchObject({ crop: 'rice', frost: 0 });
-  });
-
   it('the food bucket grows a crop by advanceCropHour at the tile climate', () => {
-    const { world } = withZone(withoutWork(W0, W0.colonistIds), { kind: 'growing', crop: 'rice' }, FIELD);
+    const world = withoutWork(W0, W0.colonistIds);
     const tile = idxOf(must(FIELD[0]));
     const w: WorldState = { ...world, cropsByTile: { [String(tile)]: { crop: 'rice', growth: 0.5, frost: 0 } } };
     const before = until(w, foodOffset).world;
@@ -508,16 +497,15 @@ describe('FOOD-10~14 growing zones', () => {
     expect(after.cropsByTile[String(tile)]).toEqual(expected.crop);
   });
 
-  it('a mature crop is harvested (yield dropped on its tile) and the tile is sown again', () => {
-    const { world } = withZone(solo(W0), { kind: 'growing', crop: 'rice' }, FIELD.slice(0, 1));
+  it('no sow / harvestCrop jobs: a mature crop is never harvested and nothing is sown (R3 1×1 fields come later)', () => {
     const tile = idxOf(must(FIELD[0]));
     const mature = { crop: 'rice' as const, growth: 1, frost: 0 };
-    const w: WorldState = { ...world, cropsByTile: { [String(tile)]: mature } };
-    const r = runUntil(w, (_x, ev) => eventsOf(ev, 'cropSown').length > 0, 3000);
-    const harvested = must(eventsOf(r.events, 'cropHarvested')[0]);
-    expect(harvested.payload).toMatchObject({ crop: 'rice', amount: foodApi.getHarvestYield(mature, cfg.food) });
-    expect(totalOf(r.world, 'rice')).toBe(foodApi.getHarvestYield(mature, cfg.food));
-    expect(r.world.cropsByTile[String(tile)]).toMatchObject({ crop: 'rice', growth: 0 });
+    const w: WorldState = { ...solo(W0), cropsByTile: { [String(tile)]: mature } };
+    const r = run(w, 600);
+    expect(eventsOf(r.events, 'cropHarvested')).toEqual([]);
+    expect(eventsOf(r.events, 'cropSown')).toEqual([]);
+    expect(r.world.cropsByTile[String(tile)]).toMatchObject({ crop: 'rice', growth: 1 });
+    expect(totalOf(r.world, 'rice')).toBe(0);
   });
 });
 
@@ -651,19 +639,18 @@ describe('FOOD-40~42 spoilage (food bucket)', () => {
     expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
   });
 
-  it('WLD-112 carried food that spoils cancels its job at once: a haul to slot:<tile> releases the slot and stops walking (PR #19 review)', () => {
-    // c1 carries rice from beside the hatch to a single far stockpile slot, so the stack is still in hand at the first
-    // food bucket, where it spoils (freshness 1e-9). Without the cancel the haul kept slot:<tile> and walked on empty-handed.
-    const FAR = at(-40, 0);
-    const slot = `slot:${idxOf(FAR)}`;
-    // PR-W3-2A: the shelter kit's textile / emergency smoke are emptied too (WLD-90) so no unload job competes.
+  it('WLD-112 carried food that spoils cancels its job at once: a haul into the hatch stops walking (PR #19 review)', () => {
+    // c1 picks up rice 12 tiles west of the hatch right after a food bucket, then the clock is moved to the next bucket
+    // while the stack is still in hand (freshness 1e-9). Overhaul R0 (WLD-166): the hatch is the haul destination.
+    // PR-W3-2A: the shelter kit's textile / emergency smoke are emptied too (WLD-90).
     const empty = withStorage(W0, { wood: 0, stone: 0, steel: 0, parts: 0, textile: 0, emergencySmoke: 0, preservedMeal: 0 });
-    const { world: zoned } = withStockpile(withoutWork(empty, others(empty)), [FAR]);
-    const before = until(withItem(zoned, 'rice', 10, idxOf(at(1, 1)), 1e-9), foodOffset).world;
-    // Premise: mid-haul toward the slot with the rice in hand when the bucket runs.
-    expect(jobOf(before)).toMatchObject({ kind: 'haul', stage: 'toStorage', slotKey: slot });
+    const start: WorldState = { ...withoutWork(empty, others(empty)), tick: foodOffset + 1 };
+    const w = withItem(start, 'rice', 10, idxOf(at(-12, 0)), 1e-9);
+    const picked = runUntil(w, (x) => jobOf(x)?.kind === 'haul' && x.carryById.c1 !== null, tph - 2).world;
+    const before: WorldState = { ...picked, tick: tph + foodOffset };
+    // Premise: mid-haul toward the hatch with the rice in hand when the bucket runs.
+    expect(jobOf(before)).toMatchObject({ kind: 'haul', stage: 'toStorage' });
     expect(before.carryById.c1).toMatchObject({ itemKind: 'rice', amount: 10 });
-    expect(before.reservations[slot]).toBe('c1');
     expect(must(before.movementById.c1).path.length).toBeGreaterThan(0);
 
     const r = step(before);
@@ -672,9 +659,9 @@ describe('FOOD-40~42 spoilage (food bucket)', () => {
     ]);
     expect(r.world.carryById.c1).toBeNull();
     expect(jobOf(r.world)).toBeNull();
-    expect(Object.keys(r.world.reservations).filter((k) => k.startsWith('slot:'))).toEqual([]);
     expect(must(r.world.movementById.c1).path).toEqual([]);
     expect(Object.values(r.world.items)).toEqual([]); // the spoiled stack is gone, nothing dropped
+    expect(r.world.storage.rice ?? 0).toBe(0);
     expectReservationInvariant(r.world);
   });
 });

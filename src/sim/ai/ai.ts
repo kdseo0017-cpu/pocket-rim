@@ -73,8 +73,6 @@ export function isSoftPreemptProtected(job: PreemptJobView): boolean {
       return job.stage === 'work';
     case 'haul':
       return job.stage === 'toStorage';
-    case 'unload':
-      return job.stage === 'toSlot';
     case 'deliver':
     case 'refuel':
       return job.stage === 'toSite';

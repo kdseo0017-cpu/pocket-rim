@@ -65,15 +65,10 @@ export function colonistActivity(job: Job | null): ColonistActivity {
     case 'repair':
     case 'repairStructure':
       return job.stage === 'travel' ? 'moving' : 'working';
-    case 'unload':
-      return 'hauling';
     case 'eat':
       return job.stage === 'eat' ? 'idle' : 'moving';
     case 'sleep':
       return job.stage === 'travel' ? 'moving' : 'idle';
-    case 'sow':
-    case 'harvestCrop':
-      return job.stage === 'travel' ? 'moving' : 'working';
     case 'cook':
       return job.stage === 'work' ? 'working' : 'moving';
     case 'research':

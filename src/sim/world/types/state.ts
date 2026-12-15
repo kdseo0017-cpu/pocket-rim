@@ -235,14 +235,6 @@ export interface WorldState {
   /** FOOD-32 id of the next bill (starts at 1). */
   readonly nextBillSeq: number;
   /**
-   * WLD-105 (W2-2, OQ-126 보완 ②) stockpile -> stockpile haul cooldowns: the tick of the last such assignment (null =
-   * never) and the last one per item kind. Saved.
-   */
-  readonly stockpileHaul: {
-    readonly lastTick: number | null;
-    readonly lastTickByKind: Readonly<Partial<Record<ItemKindId, number>>>;
-  };
-  /**
    * AI-02 (W2-3) schedule preset per colonist. Sparse: a colonist without an entry uses config.ai.defaultPreset
    * ('standard'); setSchedulePreset always writes an entry. Saved (v7).
    */

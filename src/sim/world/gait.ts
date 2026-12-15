@@ -22,13 +22,10 @@ export function getTravelCharacter(job: Job | null): TravelCharacter {
     case 'build':
     case 'deliver':
     case 'haul':
-    case 'unload':
     case 'refuel':
     case 'repair':
     // PR-R WLD-151 / WLD-142: structure repair is an ordinary walk to work.
     case 'repairStructure':
-    case 'sow':
-    case 'harvestCrop':
     case 'cook':
     case 'research':
       return 'work';

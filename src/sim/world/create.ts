@@ -129,7 +129,6 @@ export function assembleStartWorld(
     berryRegrowByTile: {},
     billsByBuildingId: {},
     nextBillSeq: 1,
-    stockpileHaul: { lastTick: null, lastTickByKind: {} },
     // W2-3 phase-1 compile stub replaced in phase 2: spawnColonist fills talents / XP / profile / worked skills (WLD-21).
     schedulePresetById: {},
     skillTalentsById: {},

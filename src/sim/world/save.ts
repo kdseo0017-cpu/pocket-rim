@@ -163,10 +163,7 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     if (!isPlainObject(sparse)) throw new Error("invalidSave");
     decodedStructures[layer] = decodeSparseLayer(sparse, length);
   }
-  if (
-    !isPlainObject(savedMap.buildingsById) ||
-    !isPlainObject(savedMap.zonesById)
-  ) {
+  if (!isPlainObject(savedMap.buildingsById)) {
     throw new Error("invalidSave");
   }
 

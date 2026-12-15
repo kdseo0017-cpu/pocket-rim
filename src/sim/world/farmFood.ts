@@ -44,9 +44,9 @@ import type {
 // WLD-108 / 109 job candidate generation
 // ---------------------------------------------------------------------------
 
-/** One sow / harvestCrop / cook candidate before `jobs.ts` folds it into a job (WLD-108 / 109). */
+/** One cook candidate before `jobs.ts` folds it into a job (WLD-109; overhaul R0 WLD-167 deletes sow / harvestCrop). */
 export interface FarmWorkCandidate {
-  readonly kind: 'sow' | 'harvestCrop' | 'cook';
+  readonly kind: 'cook';
   readonly workType: WorkTypeId;
   readonly priority: number;
   readonly target: TileIndex;
@@ -155,42 +155,6 @@ export function collectFarmCandidates(
 ): FarmWorkCandidate[] {
   const out: FarmWorkCandidate[] = [];
   const width = world.map.width;
-  const growing = config.work.growing;
-  const growingPriority = priorities[growing.workType];
-
-  if (growingPriority > 0) {
-    const zones = Object.values(world.map.zonesById).sort((a, b) => a.id - b.id);
-    for (const zone of zones) {
-      if (zone.kind !== 'growing' || zone.crop === null) continue;
-      for (const tile of zone.tiles) {
-        if (world.cropsByTile[String(tile)] !== undefined) continue;
-        const reservationKey = 'crop:' + tile;
-        if (world.reservations[reservationKey] !== undefined) continue;
-        if (world.nav.regionByTile[tile] !== region) continue;
-        out.push(
-          farmCandidate('sow', growing.workType, growingPriority, tile, reservationKey, tileDistance(width, colonistTile, tile), {
-            crop: zone.crop,
-          }),
-        );
-      }
-    }
-
-    const cropTiles = Object.keys(world.cropsByTile)
-      .map((key) => Number(key))
-      .filter((tile) => Number.isInteger(tile))
-      .sort((a, b) => a - b);
-    for (const tile of cropTiles) {
-      const crop = world.cropsByTile[String(tile)];
-      if (crop === undefined || crop.growth < 1) continue;
-      const reservationKey = 'crop:' + tile;
-      if (world.reservations[reservationKey] !== undefined) continue;
-      if (world.nav.regionByTile[tile] !== region) continue;
-      out.push(
-        farmCandidate('harvestCrop', growing.workType, growingPriority, tile, reservationKey, tileDistance(width, colonistTile, tile)),
-      );
-    }
-  }
-
   const cooking = config.work.cooking;
   const cookingPriority = priorities[cooking.workType];
   if (cookingPriority > 0) {
@@ -323,8 +287,6 @@ function jobTakesGroundItem(job: Job, itemId: string): boolean {
 
 function jobTakesStorageKind(job: Job, kind: ItemKindId): boolean {
   switch (job.kind) {
-    case 'unload':
-      return job.stage === 'toStorage' && job.itemKind === kind;
     case 'eat':
       return job.stage === 'travel' && job.source.kind === 'storage' && job.itemKind === kind;
     case 'cook':
@@ -390,11 +352,6 @@ export function runFoodBucket(
           causeKey: 'food',
           payload: { crop: crop.crop, x: pos.x, y: pos.y },
         });
-        result = cancelJobsWhere(
-          result,
-          (job) =>
-            (job.kind === 'harvestCrop' || job.kind === 'sow') && job.target === tile,
-        );
       } else {
         cropsByTile[String(tile)] = hour.crop;
         result = { ...result, cropsByTile };

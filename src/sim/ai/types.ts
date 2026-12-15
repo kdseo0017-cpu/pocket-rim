@@ -334,7 +334,7 @@ export interface AiApi {
 
   /**
    * AI-23 a work job in a protected stage (soft layers 2-2 / 2-3 / 2-4 leave it alone):
-   *   cook: fetched > 0 || stage === 'work' · repair: stage === 'work' · haul: stage === 'toStorage' ·
+   *   deliver / refuel: stage === 'toSite' (unload deleted by overhaul R0). Every other job / stage: false.
    *   unload: stage === 'toSlot' · deliver / refuel: stage === 'toSite'. Every other job / stage: false.
    */
   isSoftPreemptProtected(job: PreemptJobView): boolean;

@@ -52,7 +52,7 @@ export interface WorldApi {
    * temperature (TMP-26 inheritRoomTemperatures(rooms, {}, rooms, outdoor)).
    * W2-2: storage = config.world.startingStorage (preservedMeal 15 included), needsById = createNeedsState() per
    * colonist, foodPolicyById {}, cropsByTile {}, berryRegrowByTile {},
-   * billsByBuildingId {}, nextBillSeq 1, stockpileHaul { lastTick: null, lastTickByKind: {} }.
+   * billsByBuildingId {}, nextBillSeq 1.
    * W2-3 (WLD-20, AI-31/32): after generateMap the same mapGen stream generates config.world.colonistCount colonists in
    * order (c1, c2, c3): each = generateColonistProfile(stream) -> spawnColonist with its skills / talents / profile
    * (the stream continues from one colonist to the next; world.rng.mapGen = the state after the last colonist).
@@ -286,13 +286,6 @@ export interface NeedsFoodWorldApi {
 
   /** WLD-100 derived claims of every job (colonistIds order). */
   getSupplyClaims(world: WorldState, config: SimConfig): SupplyClaims;
-
-  /**
-   * WLD-102 effective priority rank of a ground item where it lies: the stockpile zone of its tile accepts its kind
-   * (allowedCategories has its category and deniedItems does not list it) -> priorityRank[zone.priority]; refused by
-   * that zone's filter (OQ-126 보완 ①) or not on a stockpile tile -> 0. Unknown item -> 0.
-   */
-  getStoredPriority(world: WorldState, itemId: ItemId, config: SimConfig): number;
 
   /** WLD-102 hatch virtual slots in use: Σ over kinds with storage[kind] > 0 of ceil(storage[kind] / maxStack). */
   getHatchSlotsUsed(world: WorldState, config: SimConfig): number;

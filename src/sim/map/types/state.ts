@@ -11,7 +11,6 @@ import type {
   TerrainId,
   TileIndex,
 } from './structures';
-import type { Zone, ZoneId } from './zones';
 
 // ---------------------------------------------------------------------------
 // State (plain JSON, ARCH-13)
@@ -33,10 +32,6 @@ export interface MapState {
    * adds / removes a building; never saved (rebuilt on load with computeBuildingIdByTile). Never mutated in place.
    */
   readonly buildingIdByTile: Readonly<Int32Array>;
-  /** MAP-60 zones by id (JSON key = String(id)). */
-  readonly zonesById: Readonly<Record<ZoneId, Zone>>;
-  /** Id of the next created zone (starts at 1). */
-  readonly nextZoneSeq: number;
   readonly blueprints: Readonly<Record<BlueprintKey, Blueprint>>;
   readonly designations: Readonly<Record<DesignationKey, Designation>>;
   /** Pre-rolled parts per ruin tile (only entries > 0), consumed on deconstruction (MAP-08). */

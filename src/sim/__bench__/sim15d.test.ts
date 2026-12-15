@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 import { BENCH_CONFIG } from '../../data/benchConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
-import { GROWING_CROP_IDS } from '../map/types';
 import { getPowerSummary } from '../power';
 import { RESEARCH_NODE_IDS } from '../research/types';
 import { createWorld, getGameTime, serializeWorld, stepWorld } from '../world';
@@ -90,7 +89,7 @@ describe('WLD-122 bench config spec (pinned once here)', () => {
       expect(RESEARCH_NODE_IDS).toContain(node);
       expect(cfg.research.nodes[node].milestoneLocked, node).toBe(false);
     }
-    for (const n of [p.room.width, p.room.height, p.growingTiles, ...Object.values(p.radius)]) {
+    for (const n of [p.room.width, p.room.height, ...Object.values(p.radius)]) {
       expect(Number.isInteger(n) && n >= 1).toBe(true);
     }
     expect(p.woodTarget).toBeGreaterThan(0);
@@ -99,7 +98,6 @@ describe('WLD-122 bench config spec (pinned once here)', () => {
     const stoveRecipes = Object.values(cfg.food.stoves).flatMap((s) => s.recipes);
     expect(stoveRecipes).toContain(p.stoveBill.recipe);
     expect(p.stoveBill.target).toBeGreaterThanOrEqual(1);
-    expect(GROWING_CROP_IDS).toContain(p.growingCrop);
   });
 });
 
@@ -182,12 +180,12 @@ describe('WLD-121 base W2 policy (smoke): deterministic, pure, standard commands
     expect(a.result.saveBytes).toBeLessThanOrEqual(B.saveBudgetBytes);
   });
 
-  it('P2 never a debug command or a whole-command rejection; day 1 starts research, the room, buildings, harvesting and a zone', () => {
+  it('P2 never a debug command or a whole-command rejection; day 1 starts research, the room, buildings and harvesting (no zone: overhaul R0)', () => {
     const r = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: policy() }, cfg).result;
     const types = Object.keys(r.commandsByType) as SimCommandType[];
     expect(types.filter((t) => t.startsWith('debug'))).toEqual([]);
     expect(r.commandsRejected).toBe(0);
-    for (const t of ['setActiveResearch', 'placeBlueprints', 'placeBuilding', 'designateHarvest', 'createZone'] as const) {
+    for (const t of ['setActiveResearch', 'placeBlueprints', 'placeBuilding', 'designateHarvest'] as const) {
       expect(r.commandsByType[t] ?? 0, t).toBeGreaterThan(0);
     }
     expect(r.commandsIssued).toBe(Object.values(r.commandsByType).reduce((a, b) => a + (b ?? 0), 0));

@@ -662,7 +662,8 @@
   - 출처: 설계도 ④ 힌트 1.
 - **`WLD-167` 식량·명령 폴백** — 재배 구역이 없으므로 파종·작물 수확 작업은 만들지 않는다(`cropsByTile` 상태와 성장 계산은 R3 1×1 밭이 채울 때까지 빈 채로 남음). 식량 생산 작업은 야생 베리 채집(`forage`)만이다. 식사는 식탁 없이 바로 먹는다(`EatJob`의 `toTable` 단계·`table`·`plannedUnits` 필드 삭제). 생산자가 없어진 이벤트 `cropSown`·`cropHarvested`·`zoneTileRejected`도 이벤트 계약에서 지운다(`cropDied`는 유지). 명령 삭제: `createZone`·`addZoneTiles`·`removeZoneTiles`·`deleteZone`·`setZoneSettings`·`setRationOverride`·`addSafeZoneTiles`·`removeSafeZoneTiles`. 실효 식량 정책 = 개인 정책(`foodPolicyById`, 배급령 오버라이드 없음). 매시 `needsMood` ⑤단계에서 스킬 감쇠를 뺀다(무드 갱신은 그대로). 연구 속도에서 어둠 배율(`RES-22`)을 뺀다.
   - 출처: 설계도 ④ 힌트 1 · Q2-1 · Q3-1 · Q6-1 · Q10-3.
-- **`WLD-168` 전투 테스트 프리셋 재배치** — `createRaidPresetWorld`(`WLD-140`)는 새 지도에서 그대로 동작한다: 오프셋은 해치 기준(해치 = 지도 가운데), 나무 방벽 고리 + 동쪽 성문(S2) 유지, `sandbag` 항목 삭제, 실패 사유 `noCanyon` 삭제. 고리·건물 칸이 막히면 기존 `blocked` 실패 그대로.
+- **`WLD-168` 전투 테스트 프리셋 재배치** — `createRaidPresetWorld`(`WLD-140`)는 새 지도에서 그대로 동작한다: 오프셋은 해치 기준(해치 = 지도 가운데), 나무 방벽 고리 + 성문(S2) 유지, `sandbag` 항목 삭제, 실패 사유 `noCanyon` 삭제. 고리·건물 칸이 막히면 기존 `blocked` 실패 그대로.
+  - **2단계 정정 (2026-12-15, 해석):** 성문 · 안쪽 바리케이드 · 사격 자리(포메이션 슬롯)를 동쪽(옛 협곡 입구 방향)에서 **북쪽 띠**로 옮겼다(설정값만 변경 — 빌더 규칙 불변). 개활지에서는 `WLD-169` 오름차순 + `k mod n` 때문에 습격이 늘 북쪽 가장자리 첫 통과 칸들에서 출발하는데, 동쪽을 보던 방어선은 북쪽에서 벽을 부수고 들어온 적을 보지 못해 교전 없이 정착민이 탈진으로 쓰러졌다(`viewport-audit` `raid-result` 실패로 발견). 회귀 테스트: 소집 후 하루 안에 정착민 사격 · 적 처치 · 습격 종료.
 - **`WLD-169` 습격 출발 칸 = 사방 외곽** — `listRaidSpawnTiles(map)` = 맵 가장자리(`x = 0 · W−1` 또는 `y = 0 · H−1`)의 통과 가능 타일 전부, 오름차순(협곡 입구 분기 삭제).
   - 출처: 설계도 ④ 힌트 3.
 

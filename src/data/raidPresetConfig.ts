@@ -81,16 +81,20 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
   defense: {
     ringInner: { x0: -10, y0: -9, x1: 11, y1: 9 },
     ringThickness: 2,
-    gates: [{ x0: 12, y0: 0, x1: 13, y1: 1 }],
+    // Overhaul R0 WLD-168: the defence faces north — on the open map the raid always enters from the first passable
+    // tiles of the north edge (WLD-169 ascending spawn tiles, k mod n), so the gate, the cover line and the firing
+    // spots moved from the east (old canyon mouth) to the north band of the ring.
+    gates: [{ x0: 0, y0: -11, x1: 1, y1: -10 }],
     barricades: [
-      { dx: 9, dy: -1 },
-      { dx: 9, dy: 2 },
+      { dx: -1, dy: -8 },
+      { dx: 2, dy: -8 },
     ],
+    // East of the gate only: the muster walk from the east door climbs the ring once and never crosses the gate.
     formationSlots: [
-      { dx: 13, dy: -3 },
-      { dx: 13, dy: -2 },
-      { dx: 13, dy: 3 },
-      { dx: 13, dy: 4 },
+      { dx: 3, dy: -11 },
+      { dx: 4, dy: -11 },
+      { dx: 5, dy: -11 },
+      { dx: 6, dy: -11 },
     ],
   },
 };

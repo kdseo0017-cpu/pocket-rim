@@ -1208,6 +1208,10 @@ async function interactionChecks(browser, vp) {
     pass: firstPersonal && foodHubOpen && foodInventory && foodHubClosed && foodLensOff,
   };
 
+  // Overhaul R0: the deleted [구역 ▸] flow used to end in the view state; keep that reset (the facility flow above
+  // leaves build mode on, which hides the roster behind the resource bar).
+  await toViewState(page);
+
   // Speed gear 1 -> 3 -> 6 -> 12 -> 1 and its tooltip text; speed tap while paused keeps the pause (OQ-114).
   const speedLabels = [await label(page, SEL.speed)];
   for (let i = 0; i < 4; i++) {

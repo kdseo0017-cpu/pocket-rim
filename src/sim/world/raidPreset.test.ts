@@ -163,15 +163,15 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(isAlarmRadarOperating(W, cfg)).toBe(true);
   });
 
-  it('PR-S S2: builds a closed 2-tile wooden rampart ring with the east 2x2 gate, outer faces out, the gate opening east', () => {
+  it('PR-S S2 / R0 WLD-168: builds a closed 2-tile wooden rampart ring with the north 2x2 gate, outer faces out, the gate opening north', () => {
     const { ringInner: inner, ringThickness: t } = P.defense;
     expect(t).toBe(2);
     expect(P.defense.gates).toHaveLength(1);
     const gate = P.defense.gates[0]!;
     expect([gate.x1 - gate.x0 + 1, gate.y1 - gate.y0 + 1]).toEqual([2, 2]);
-    // the gate sits on the east band of the ring
-    expect(gate.x0).toBe(inner.x1 + 1);
-    expect(gate.x1).toBe(inner.x1 + t);
+    // the gate sits on the north band of the ring (overhaul R0: the raid enters from the north edge)
+    expect(gate.y0).toBe(inner.y0 - t);
+    expect(gate.y1).toBe(inner.y0 - 1);
     const inGate = (dx: number, dy: number): boolean => dx >= gate.x0 && dx <= gate.x1 && dy >= gate.y0 && dy <= gate.y1;
     const ox0 = inner.x0 - t;
     const oy0 = inner.y0 - t;
@@ -194,7 +194,7 @@ describe('WLD-140 createRaidPresetWorld', () => {
           (dx === ox0 ? CARDINAL_BIT.west : 0);
         if (inGate(dx, dy)) {
           expect(W.map.structures.building[tile], label).toBe('gateWood');
-          expect(W.map.facingByTile[String(tile)], label).toBe(CARDINAL_BIT.east);
+          expect(W.map.facingByTile[String(tile)], label).toBe(CARDINAL_BIT.north);
         } else {
           ramparts++;
           expect(W.map.structures.building[tile], label).toBe('rampartWood');
@@ -214,9 +214,10 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect('sandbags' in P.defense).toBe(false);
     expect(W.map.structures.building.includes('sandbag' as never)).toBe(false);
     for (const o of P.defense.barricades) expect(W.map.structures.building[fromHatch(o.dx, o.dy)]).toBe('barricade');
+    // Overhaul R0: the lane from the gate down to the room's north wall stays open.
     const gate = P.defense.gates[0]!;
-    for (let dx = P.base.doors[0]!.dx + 1; dx < gate.x0; dx++) {
-      for (let dy = gate.y0; dy <= gate.y1; dy++) {
+    for (let dy = gate.y1 + 1; dy < P.base.interior.y0 - 1; dy++) {
+      for (let dx = gate.x0; dx <= gate.x1; dx++) {
         expect(isTilePassable(W.map, fromHatch(dx, dy), cfg.map, cfg.build), `${dx},${dy}`).toBe(true);
       }
     }
@@ -245,9 +246,9 @@ describe('WLD-140 createRaidPresetWorld', () => {
         expect(slot.tile).toEqual({ x: hatch.x + o.dx, y: hatch.y + o.dy });
         const slotTile = toIndex(width, slot.tile.x, slot.tile.y);
         expect(isTilePassable(W.map, slotTile, cfg.map, cfg.build)).toBe(true);
-        // PR-S S2: the slot is a firing spot = an outer-row rampart tile facing east (toward the canyon)
+        // PR-S S2: the slot is a firing spot = an outer-row rampart tile facing north (overhaul R0: toward the raid)
         expect(W.map.structures.building[slotTile]).toBe('rampartWood');
-        expect((W.map.facingByTile[String(slotTile)] ?? 0) & CARDINAL_BIT.east).toBe(CARDINAL_BIT.east);
+        expect((W.map.facingByTile[String(slotTile)] ?? 0) & CARDINAL_BIT.north).toBe(CARDINAL_BIT.north);
       }
     });
     expect(W.battleFormation.active).toBe(false);
@@ -284,6 +285,26 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(started).toHaveLength(1);
     expect(started[0]?.tick).toBe(plan.arrivalTick);
     expect(toArrival.world.combat.enemies).toHaveLength(P.enemyKinds.length);
+  });
+
+  it('overhaul R0 WLD-168 regression: mustered at the north firing spots, the colonists engage the raid and it ends within a game day', () => {
+    // Before the fix the defence faced east (old canyon mouth): the raid broke in from the north, waited beside the
+    // hatch out of sight, no shot was fired and the mustered colonists collapsed from exhaustion days later.
+    const plan = W.storyteller.plannedRaid;
+    if (!plan) throw new Error('setup: no planned raid');
+    const atArrival = run(W, plan.arrivalTick - W.tick).world;
+    let world = stepWorld(atArrival, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true }], cfg).world;
+    const events: SimEvent[] = [];
+    const limit = cfg.world.hoursPerGameDay * cfg.world.ticksPerGameHour;
+    for (let i = 0; i < limit && world.combat.raid !== null; i++) {
+      const r = stepWorld(world, [], cfg);
+      events.push(...r.events);
+      world = r.world;
+    }
+    expect(world.combat.raid).toBeNull();
+    expect(events.some((e) => e.kind === 'shotResolved' && world.colonistIds.includes(e.payload.shooterId as never))).toBe(true);
+    expect(events.filter((e) => e.kind === 'enemyKilled').length).toBeGreaterThan(0);
+    expect(events.some((e) => e.kind === 'raidEnded')).toBe(true);
   });
 
   it('throws blockedTile when the layout needs a tile that cannot be cleared (the hatch)', () => {

@@ -3,7 +3,8 @@ Sprite registry: every sprite the studio photographs, as data (id, view mode, bu
 lazily so this file loads without bpy (tests, contact sheet).
 
 Ids: unit/<individual>/<action><frame>_<r|l>, kit/<kind>/m<mask:02d>[_<side><kind>], building/battery/r<rot>_f<fill%>,
-prop/rocks/v<n>.
+prop/rocks/v<n>, and the rampart / gate set (메시지 Z): kit/rampart<Tier>/m<mask:02d>, kit/rampart<Tier>/<overlay>
+(crenel_<n|e|s|w>, corner_<ne|nw|se|sw>, notch_<ne|nw|se|sw>), kit/gate<Tier>/<closed|open>_<ns|ew>.
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ KIT_JUNCTIONS = (
     ('barricade', 1, {1: 'sandbag'}),
     ('barricade', 4, {4: 'sandbag'}),
 )
+
+#: Parapet overlay pieces of a rampart tier (assets/rampart.py OVERLAYS, kept here so this file loads without bpy).
+RAMPART_OVERLAYS = (tuple(f'crenel_{e}' for e in 'nesw') + tuple(f'corner_{c}' for c in ('ne', 'nw', 'se', 'sw'))
+                    + tuple(f'notch_{c}' for c in ('ne', 'nw', 'se', 'sw')))
 
 BATTERY_VARIANTS = tuple((0, f) for f in (0.0, 0.25, 0.5, 0.75, 1.0)) + ((1, 1.0), (2, 1.0), (3, 1.0))
 
@@ -80,6 +85,45 @@ def _rock_job(variant: int) -> SpriteJob:
     return SpriteJob(f'prop/rocks/v{variant}', 'prop', 'oblique', True, False, build)
 
 
+def _rampart_body_job(tier: str, mask: int) -> SpriteJob:
+    def build(st, theta):
+        from .assets import rampart
+        return rampart.build_body(st, tier, mask), {}
+
+    return SpriteJob(f'kit/rampart{tier}/m{mask:02d}', 'kit', 'oblique', True, True, build)
+
+
+def _rampart_overlay_job(tier: str, part: str) -> SpriteJob:
+    def build(st, theta):
+        from .assets import rampart
+        return rampart.build_overlay(st, tier, part), {}
+
+    return SpriteJob(f'kit/rampart{tier}/{part}', 'kit', 'oblique', True, True, build)
+
+
+def _gate_job(tier: str, state: str, orient: str) -> SpriteJob:
+    def build(st, theta):
+        from .assets import rampart
+        return rampart.build_gate(st, tier, state, orient), {}
+
+    return SpriteJob(f'kit/gate{tier}/{state}_{orient}', 'kit', 'oblique', True, True, build)
+
+
+def rampart_jobs() -> list[SpriteJob]:
+    """Rampart bodies (16 masks) + parapet overlays (12) + gates (2 states x 2 orientations), per tier."""
+    from .config import RAMPART
+    jobs: list[SpriteJob] = []
+    for tier in RAMPART['tiers']:
+        for mask in range(16):
+            jobs.append(_rampart_body_job(tier, mask))
+        for part in RAMPART_OVERLAYS:
+            jobs.append(_rampart_overlay_job(tier, part))
+        for state in ('closed', 'open'):
+            for orient in ('ns', 'ew'):
+                jobs.append(_gate_job(tier, state, orient))
+    return jobs
+
+
 def all_jobs() -> list[SpriteJob]:
     jobs: list[SpriteJob] = []
     for key in COLONISTS:
@@ -107,4 +151,5 @@ def all_jobs() -> list[SpriteJob]:
         jobs.append(_battery_job(rotation, fill, breakdown=(rotation == 0 and fill == 1.0)))
     for v in range(2):
         jobs.append(_rock_job(v))
+    jobs.extend(rampart_jobs())
     return jobs

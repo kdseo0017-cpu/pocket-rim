@@ -2,7 +2,7 @@ import { generateColonistProfile } from '../ai';
 import type { AiConfig, GeneratedColonist, SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import type { RngState } from '../rng/types';
 import { createHealthState } from '../health';
-import { computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
+import { computeColonistExitBlocked, computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
 import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
 import { createOrdersState } from '../orders';
@@ -286,7 +286,10 @@ export function buildNav(map: MapState, config: SimConfig): NavCache {
       if (cost !== undefined && cost < minMoveCost) minMoveCost = cost;
     }
   }
-  const grid = { width: map.width, height: map.height, passable, moveCost };
+  // PR-S S2 WLD-73 / MAP-80: the rampart one-way bits (no climbing over an outward face) — regions and the region
+  // graph see them, so "outside → inside only through a gate" comes out of the grid.
+  const exitBlocked = computeColonistExitBlocked(map, config.build);
+  const grid = { width: map.width, height: map.height, passable, moveCost, exitBlocked };
   const regionByTile = computeRegions(grid);
   return {
     ...grid,

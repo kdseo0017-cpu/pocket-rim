@@ -1,4 +1,4 @@
-import type { BuildConfig } from '../sim/map/types';
+import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/types';
 
 /**
  * Construction registry (GDD Block 3-6 tier 0: wall, door, basic floor, roof designation, wire) and the week-2
@@ -29,13 +29,53 @@ import type { BuildConfig } from '../sim/map/types';
  *
  * PR-R (OQ-336 decision 5 + added decisions 2026-12-13 — structure HP · roof support, MAP-20 / 50 / 70~74):
  * - maxHp [T]: wall 300 (3 reference raiders ≈ 31 structure damage/s focus it down in ≈ 10 s at 1x) · door 180
- *   (≈ 6 s) · sandbag 250 · barricade 600 (2x wall, ≈ 20 s) · firing platform 150 · every building 150 (half a
+ *   (≈ 6 s) · sandbag 250 · barricade 600 (2x wall, ≈ 20 s) · (firing platform 150 — removed in S2) · every building 150 (half a
  *   wall; one HP pool per building). Floor / roof / wire have no HP (interpretation a). Rampart / gate values = S2.
  * - door enemyPassable false: colonists walk through, enemies must break it (interpretation c′).
  * - roof supports: wall · door · the wall-embedded cooler / vent (+ the rock objects in mapConfig); range [T 6]
  *   Euclidean tiles (OQ-336 decision 5).
  * - structure repair speed ratio [T 2] (full repair = half the build work, interpretation d / WLD-151).
+ *
+ * PR-S S2 (OQ-336 decisions 6 · 7 · 8 · 9 + added decision D, director message Y 2026-12-14 — MAP-75 / 78):
+ * - the firing platform is removed (the rampart top inherits its stand cover / accuracy bonus, CMB-12).
+ * - ramparts 방벽 / gates 성문 per material tier, upgraded by ADDING material (wood → +stone → +steel). [T] 1A
+ *   candidates (used without director confirmation, message Y): maxHp 1500 / 3000 / 6000 (5 · 10 · 20 x a wall —
+ *   ≈ 48 · 97 · 194 s under the 3-raider ≈ 31 /s focus), wood rampart wood 4 · work 100 per tile (a 2-thick ring of
+ *   ≈ 180 tiles = wood 720), stone upgrade stone 6 · work 120, steel upgrade steel 4 · work 160. Gate cost = the
+ *   same-tier rampart cost × gateCostMultiplier [T 2] (decision 7 "재료는 더 든다"), same work and HP (interpretation o).
+ * - every fortification: passable (colonists walk the top / through the gate), enemyPassable false (enemies break it),
+ *   not a room boundary (a walled courtyard stays outdoors), conducts power from the wood tier (decision 9), roof
+ *   support (MAP-72), defence (STY-30), skill hurdle 0. Research: the wood / stone tiers need none (decision 6
+ *   "어디든, 처음부터"); the steel tier is behind baseDefense (2026-12-14 correction, revamp spec Q10).
  */
+const GATE_COST_MULTIPLIER = 2;
+
+const RAMPART_WOOD_COST: ResourceAmounts = { wood: 4 };
+const RAMPART_STONE_COST: ResourceAmounts = { stone: 6 };
+const RAMPART_STEEL_COST: ResourceAmounts = { steel: 4 };
+
+/** Gate cost of a tier = that tier's rampart cost × GATE_COST_MULTIPLIER, per resource (MAP-75). */
+function gateCost(rampartCost: ResourceAmounts): ResourceAmounts {
+  const out: Partial<Record<keyof ResourceAmounts, number>> = {};
+  for (const [resource, amount] of Object.entries(rampartCost)) {
+    out[resource as keyof ResourceAmounts] = (amount ?? 0) * GATE_COST_MULTIPLIER;
+  }
+  return out;
+}
+
+/** Properties shared by every rampart / gate (MAP-75) — structural, not balance (the steel tier overrides the research). */
+const FORTIFICATION_BASE = {
+  layer: 'building',
+  skillHurdle: 0,
+  passable: true,
+  roomBoundary: false,
+  conductsPower: true,
+  requiredResearch: null,
+  defense: true,
+  enemyPassable: false,
+  roofSupport: true,
+} as const satisfies Partial<StructureSpec>;
+
 export const BUILD_CONFIG: BuildConfig = {
   structures: {
     wall: {
@@ -90,7 +130,8 @@ export const BUILD_CONFIG: BuildConfig = {
     },
     // PR-W3-2A MAP-56 defence structures (building layer, row placement like walls). Cover values live in
     // combatConfig (CMB-12); the combat grid table maps these kinds to them (CMB-05). Cost / work [T] 1B candidates
-    // (OQ-334). sandbag = tier 0, costs textile (OQ-325 textile use); barricade / firingPlatform = baseDefense.
+    // (OQ-334). sandbag = tier 0, costs textile (OQ-325 textile use); barricade = baseDefense. (PR-S S2: the firing
+    // platform row is removed — OQ-336 decision 8.)
     sandbag: {
       layer: 'building',
       cost: { textile: 2 },
@@ -115,17 +156,43 @@ export const BUILD_CONFIG: BuildConfig = {
       defense: true,
       maxHp: 600,
     },
-    firingPlatform: {
-      layer: 'building',
-      cost: { wood: 15 },
-      workTicks: 200,
-      skillHurdle: 0,
-      passable: true,
-      roomBoundary: false,
-      conductsPower: false,
+    // PR-S S2 MAP-75 ramparts (raised, two-tile thick lines) and gates (2x2, ground) per material tier.
+    rampartWood: { ...FORTIFICATION_BASE, fortification: 'rampart', cost: RAMPART_WOOD_COST, workTicks: 100, maxHp: 1500 },
+    rampartStone: {
+      ...FORTIFICATION_BASE,
+      fortification: 'rampart',
+      upgradeOf: 'rampartWood',
+      cost: RAMPART_STONE_COST,
+      workTicks: 120,
+      maxHp: 3000,
+    },
+    rampartSteel: {
+      ...FORTIFICATION_BASE,
+      fortification: 'rampart',
+      upgradeOf: 'rampartStone',
+      // 2026-12-14 correction (revamp spec Q10 "baseDefense: T2 강철 방벽"): only the steel tier is research-gated.
       requiredResearch: 'baseDefense',
-      defense: true,
-      maxHp: 150,
+      cost: RAMPART_STEEL_COST,
+      workTicks: 160,
+      maxHp: 6000,
+    },
+    gateWood: { ...FORTIFICATION_BASE, fortification: 'gate', cost: gateCost(RAMPART_WOOD_COST), workTicks: 100, maxHp: 1500 },
+    gateStone: {
+      ...FORTIFICATION_BASE,
+      fortification: 'gate',
+      upgradeOf: 'gateWood',
+      cost: gateCost(RAMPART_STONE_COST),
+      workTicks: 120,
+      maxHp: 3000,
+    },
+    gateSteel: {
+      ...FORTIFICATION_BASE,
+      fortification: 'gate',
+      upgradeOf: 'gateStone',
+      requiredResearch: 'baseDefense',
+      cost: gateCost(RAMPART_STEEL_COST),
+      workTicks: 160,
+      maxHp: 6000,
     },
   },
   buildings: {
@@ -354,6 +421,7 @@ export const BUILD_CONFIG: BuildConfig = {
   roofSupport: {
     rangeTiles: 6,
   },
+  gateCostMultiplier: GATE_COST_MULTIPLIER,
   structureRepair: {
     speedRatio: 2,
   },

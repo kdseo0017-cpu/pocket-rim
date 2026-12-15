@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
-import { getTileSpeed, toIndex } from '../map';
+import { classifyFortEdge, getTileSpeed, toIndex } from '../map';
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
 import { createRaidPresetWorld, estimateMusterTicks, stepWorld } from './index';
@@ -18,13 +18,27 @@ const P: WorldState = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
 const ids = P.colonistIds;
 const C1 = must(ids[0]);
 
+/** PR-S S2 (WLD-141 1B interpretation): the WLD-154 waits of the climb / descend edges (MAP-79) along `from` → path. */
+function edgeWaitTicks(w: WorldState, from: TileIndex, path: readonly TileIndex[], config: SimConfig = cfg): number {
+  let ticks = 0;
+  let previous = from;
+  for (const tile of path) {
+    const edge = classifyFortEdge(w.map, previous, tile, config.build);
+    if (edge === 'climb') ticks += config.movement.fortification.climbTicks;
+    if (edge === 'descend') ticks += config.movement.fortification.descendTicks;
+    previous = tile;
+  }
+  return ticks;
+}
+
 /**
  * Σ 1 / (baseTilesPerTick × gaitMultiplier.run × tile speed) over the entered tiles — muster legs are `move` jobs, which
- * always run (WLD-141 / WLD-142, PR-GAIT).
+ * always run (WLD-141 / WLD-142, PR-GAIT) — plus the rampart edge waits (PR-S S2).
  */
-function pathTicks(w: WorldState, path: readonly TileIndex[], config: SimConfig = cfg): number {
+function pathTicks(w: WorldState, from: TileIndex, path: readonly TileIndex[], config: SimConfig = cfg): number {
   const m = config.movement;
-  return path.reduce((t, i) => t + 1 / (m.baseTilesPerTick * m.gaitMultiplier.run * getTileSpeed(w.map, i, m)), 0);
+  const walk = path.reduce((t, i) => t + 1 / (m.baseTilesPerTick * m.gaitMultiplier.run * getTileSpeed(w.map, i, m)), 0);
+  return walk + edgeWaitTicks(w, from, path, config);
 }
 
 function slotOf(w: WorldState, id: ColonistId): TileIndex {
@@ -60,7 +74,9 @@ describe('PR-W3-3B estimateMusterTicks (UX-08 전투 준비 시트)', () => {
     const from = tileIndexAt(w.map.width, must(w.positionById[C1]));
     const path = findPathToAny(w.nav, from, [slotOf(w, C1)]);
     expect(path.length).toBeGreaterThan(0);
-    expect(estimateMusterTicks(w, cfg, true)).toBe(Math.ceil(pathTicks(w, path)));
+    expect(estimateMusterTicks(w, cfg, true)).toBe(Math.ceil(pathTicks(w, from, path)));
+    // PR-S S2 regression: the preset slot is on the rampart's outer row, so the route climbs exactly once.
+    expect(edgeWaitTicks(w, from, path)).toBe(cfg.movement.fortification.climbTicks);
   });
 
   it('the slowest deployment decides (max over colonists)', () => {
@@ -112,9 +128,11 @@ describe('PR-W3-3B estimateMusterTicks (UX-08 전투 준비 시트)', () => {
     const from = tileIndexAt(w.map.width, must(w.positionById[C1]));
     const path = findPathToAny(w.nav, from, [slotOf(w, C1)]);
     const neutral: SimConfig = { ...cfg, movement: { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } } };
-    const preGait = path.reduce((t, i) => t + 1 / (cfg.movement.baseTilesPerTick * getTileSpeed(w.map, i, cfg.movement)), 0);
+    const preGait =
+      path.reduce((t, i) => t + 1 / (cfg.movement.baseTilesPerTick * getTileSpeed(w.map, i, cfg.movement)), 0) +
+      edgeWaitTicks(w, from, path);
     expect(estimateMusterTicks(w, neutral, true)).toBe(Math.ceil(preGait));
-    expect(estimateMusterTicks(w, cfg, true)).toBe(Math.ceil(pathTicks(w, path, cfg)));
+    expect(estimateMusterTicks(w, cfg, true)).toBe(Math.ceil(pathTicks(w, from, path, cfg)));
     expect(must(estimateMusterTicks(w, cfg, true))).toBeLessThan(Math.ceil(preGait));
     // the gear swap stay is not movement: standard − emergency differs from the neutral case only by walking time
     expect(must(estimateMusterTicks(w, cfg, false))).toBeGreaterThanOrEqual(cfg.combatWorld.gearSwapTicks);

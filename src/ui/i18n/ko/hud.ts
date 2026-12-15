@@ -23,6 +23,9 @@ export const KO_HUD: Pick<
   | 'app'
 > = {
   tools: {
+    rampart: { label: '방벽', tip: '드래그해서 2칸 두께 나무 방벽을 둘러요 · 바깥 줄이 사격 자리예요' },
+    gate: { label: '성문', tip: '방벽에 2×2 성문을 놓아요 · 정착민만 드나들어요' },
+    fortUpgrade: { label: '보강', tip: '다 지은 방벽·성문에 다음 재료를 덧대요 (나무 → 석재 → 강철)' },
     wall: { label: '벽', tip: '드래그해서 벽 테두리를 그려요' },
     door: { label: '문', tip: '벽 사이에 문을 놓아요' },
     floor: { label: '바닥', tip: '드래그해서 바닥을 깔아요' },
@@ -66,6 +69,8 @@ export const KO_HUD: Pick<
     placeClear: { label: '비우기', tip: '배치 그림을 치워요' },
     lineSelect: { label: '줄 선택', tip: '마지막에 누른 칸이 있는 일직선 줄을 골라요 · 한 번 더 누르면 방향 전환' },
     lineRemove: { label: '제거', tip: '고른 줄의 선택·청사진을 지우고 지어진 것은 철거를 지시해요' },
+    fortTools: { label: '방어', tip: '방벽·성문·보강 도구를 열어요' },
+    outward: { label: '바깥', tip: '방벽의 바깥(톱니) 방향: 자동 → 북 → 동 → 남 → 서 · 닫힌 고리면 자동이 바깥을 골라요' },
   },
   zoomPresets: {
     tactical: { label: '전술', tip: '방어선과 적 사수까지 가까이 봐요' },
@@ -172,6 +177,11 @@ export const KO_HUD: Pick<
     persistHint: '홈 화면에 추가하면 저장이 더 오래 보존돼요',
     newGame: '새 게임',
     newGameHint: '정착민을 고르는 동안 지금 게임은 그대로예요',
+    // PR-S S2 WLD-98 (wording fixed in docs/spec/world.md)
+    versionDialogTitle: '새 버전 — 새 게임',
+    versionDialogBody: '저장한 게임이 예전 버전이라 열 수 없어요. 새 게임을 시작할게요.',
+    versionDialogNewGame: '새 게임 시작',
+    versionDialogCancel: '취소',
   },
   settings: {
     sound: '효과음',
@@ -181,7 +191,7 @@ export const KO_HUD: Pick<
   },
   saveErrors: {
     invalidSave: '깨진 저장 파일이에요',
-    unsupportedSchemaVersion: '새 버전의 저장 파일이에요',
+    saveVersionMismatch: '버전이 다른 저장 파일이에요',
     slotEmpty: '빈 슬롯이에요',
     storageUnavailable: '저장소를 쓸 수 없어요',
   },

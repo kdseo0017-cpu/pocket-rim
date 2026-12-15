@@ -74,7 +74,7 @@ export function damageStructureAt(
   _mapConfig: MapConfig,
   buildConfig: BuildConfig,
 ): DamageStructureResult {
-  const none: DamageStructureResult = { map, applied: 0, destroyed: null };
+  const none: DamageStructureResult = { map, applied: 0, destroyed: null, cancelledBlueprints: [] };
   if (!Number.isFinite(amount) || amount <= 0) return none;
   const feature = findFeature(map, tile, buildConfig);
   if (feature === null) return none;
@@ -82,7 +82,12 @@ export function damageStructureAt(
   const hp = map.structureHp[feature.key] ?? feature.maxHp;
   const newHp = hp - amount;
   if (newHp > 0) {
-    return { map: { ...map, structureHp: { ...map.structureHp, [feature.key]: newHp } }, applied: amount, destroyed: null };
+    return {
+      map: { ...map, structureHp: { ...map.structureHp, [feature.key]: newHp } },
+      applied: amount,
+      destroyed: null,
+      cancelledBlueprints: [],
+    };
   }
 
   const tiles = [...feature.tiles].sort((a, b) => a - b);
@@ -96,6 +101,24 @@ export function damageStructureAt(
   }
   delete structureHp[feature.key];
   delete designations[feature.key];
+
+  // MAP-71 S2: drop the facing entry of a destroyed fortification; cancel upgrade (building-layer) blueprints on the tiles.
+  let facingByTile = map.facingByTile;
+  if (map.facingByTile[feature.key] !== undefined) {
+    const copy: Record<DesignationKey, number> = { ...map.facingByTile };
+    delete copy[feature.key];
+    facingByTile = copy;
+  }
+  const cancelledBlueprints: Blueprint[] = [];
+  const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
+  for (const t of tiles) {
+    const bpKey = blueprintKey('building', t);
+    const bp = blueprints[bpKey];
+    if (bp !== undefined) {
+      cancelledBlueprints.push(bp);
+      delete blueprints[bpKey];
+    }
+  }
 
   let next: MapState;
   if (feature.isBuilding) {
@@ -116,10 +139,13 @@ export function damageStructureAt(
       objects,
       structureHp,
       designations,
+      facingByTile,
+      blueprints: cancelledBlueprints.length > 0 ? blueprints : map.blueprints,
       dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
     },
     applied: hp,
     destroyed: { key: feature.key, kind: feature.kind, tiles },
+    cancelledBlueprints,
   };
 }
 

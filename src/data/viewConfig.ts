@@ -71,6 +71,13 @@ export type ZoneToolId = 'stockpile' | 'growing' | 'zoneErase';
 export const ZONE_TOOL_IDS: readonly ZoneToolId[] = ['stockpile', 'growing', 'zoneErase'];
 
 /**
+ * PR-S S2 [방어 ▸] build category tools (UX-07 방어 섹션), in tray order: 2-thick wood rampart line, 2×2 wood gate
+ * stamp, upgrade to the next material tier (WLD-157). Like [구역 ▸], they have no direct tray slot.
+ */
+export type FortToolId = 'rampart' | 'gate' | 'fortUpgrade';
+export const FORT_TOOL_IDS: readonly FortToolId[] = ['rampart', 'gate', 'fortUpgrade'];
+
+/**
  * UX-07 facility catalog sections, in tab order. CoC build UI (director 2026-12-13): the bottom card row shows them as
  * tabs 전력 · 생활/온도 · 생산/저장 · 방어 · 특수 (a section with no kinds yet hides its tab).
  */
@@ -83,8 +90,8 @@ export const FACILITY_CATEGORY_IDS: readonly FacilityCategoryId[] = ['power', 'l
  */
 export type BuildingRangeSource = (config: SimConfig) => number;
 
-/** CoC build UI: build-structure kinds edited with the line arrow handles (wall / wire tools). */
-export type LineHandleStructure = 'wall' | 'wire';
+/** CoC build UI: build-structure kinds edited with the line arrow handles (wall / wire / PR-S S2 rampart tools). */
+export type LineHandleStructure = 'wall' | 'wire' | 'rampartWood';
 
 export interface FacilityCategorySpec {
   /** Buildings of the section, in tile order (every BuildingKindId appears in exactly one section). */
@@ -167,6 +174,16 @@ export interface ViewConfig {
       readonly tiredFactors: readonly MoodFactorId[];
     };
     /**
+     * PR-S S2 (MAP-81 grey box until the S3 art): the rampart's height in tiles (≈1.06 — over the 0.85 wall kit) and
+     * the oblique camera angle of the kit art (= the atlas manifest `theta`, pinned equal in fortRender.test.ts). On
+     * screen a height h rises h / tan(theta) tiles: the rampart top / gate leaves are drawn that far up and a
+     * colonist standing on a rampart tile is lifted by it.
+     */
+    readonly fortification: {
+      readonly rampartHeightTiles: number;
+      readonly obliqueThetaDeg: number;
+    };
+    /**
      * PR-2.5B-2 depth sort: facility kinds a colonist lies / stands ON (low furniture). They are depth-sorted at their
      * footprint's top edge so a colonist on them is drawn over them (VisualRegistry.facility).
      */
@@ -231,10 +248,13 @@ export interface ViewConfig {
    */
   readonly buildCards: { readonly artPx: number; readonly padTiles: number; readonly atlasFrame: string };
   /**
-   * CoC build UI line handles (wall / wire): structures using them and the line thickness in tiles (1 now; a 2-thick
-   * rampart later reuses the same tool).
+   * CoC build UI line handles (wall / wire / rampart): structures using them and each one's line thickness in tiles —
+   * the drag rectangle outline and the handle extension use it (PR-S S2: rampart 2 = outer firing row + inner walkway).
    */
-  readonly lineHandles: { readonly structures: readonly LineHandleStructure[]; readonly thickness: number };
+  readonly lineHandles: {
+    readonly structures: readonly LineHandleStructure[];
+    readonly thickness: Readonly<Record<LineHandleStructure, number>>;
+  };
   /** CoC build UI shared range circles: building kind -> where its radius is read (empty now; the pulse emitter joins later). */
   readonly rangeCircles: { readonly buildings: Readonly<Partial<Record<BuildingKindId, BuildingRangeSource>>> };
   /** 3-colour status signals (green / yellow / red). */
@@ -335,6 +355,7 @@ export const VIEW_CONFIG: ViewConfig = {
       alertFactors: ['starving', 'pain'],
       tiredFactors: ['tired', 'exhausted'],
     },
+    fortification: { rampartHeightTiles: 1.06, obliqueThetaDeg: 60 },
     underUnitFacilityKinds: ['bed'],
   },
   terrainCache: {
@@ -368,7 +389,7 @@ export const VIEW_CONFIG: ViewConfig = {
   aimLabel: { gapPx: 6, marginPx: 6 },
   placementSpawn: { reservedBottomPx: 170 },
   buildCards: { artPx: 96, padTiles: 0.5, atlasFrame: 'r0_f100' },
-  lineHandles: { structures: ['wall', 'wire'], thickness: 1 },
+  lineHandles: { structures: ['wall', 'wire', 'rampartWood'], thickness: { wall: 1, wire: 1, rampartWood: 2 } },
   rangeCircles: { buildings: {} },
   signals: {
     resource: { yellowBelow: 10, redBelow: 1 },

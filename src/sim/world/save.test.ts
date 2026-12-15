@@ -20,7 +20,6 @@ import {
   at,
   cfg,
   idxOf,
-  run,
   withBuilt,
 } from './testHelpers';
 import {
@@ -34,21 +33,18 @@ import {
   json,
   jsonRecord,
   lateBase,
-  legacyWorld,
   rleOracle,
   w2Base,
   w3Base,
   w4Base,
-  withoutEventLog,
-  withV12Defaults,
 } from './fixtures/testHelpers';
 import type { JsonRecord } from './fixtures/testHelpers';
 
-describe('WLD-80~95 save schema v10', () => {
-  it('WLD-81/87/88/89/95/96/97 serializeWorld v12: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta, the combat world and the structure HP record as plain JSON, the rest unchanged', () => {
+describe('WLD-80~98 save schema v13', () => {
+  it('WLD-81/87/88/89/95/96/97/98 serializeWorld v13: caches (powerGrid included) dropped, terrain / objects run-length encoded, structures (wire included) sparse, map layout / canyon meta, the combat world and the structure HP record as plain JSON, the rest unchanged', () => {
     // PR-W3-0 WLD-95: v9 -> v10 (map layout meta). PR-W3-2A WLD-96: v10 -> v11 (combat world).
-    // PR-R WLD-97: v11 -> v12 (map.structureHp, combat.gate removed).
-    expect(CURRENT_SCHEMA_VERSION).toBe(12);
+    // PR-R WLD-97: v11 -> v12 (map.structureHp, combat.gate removed). PR-S S2 WLD-98: v13 (map.facingByTile).
+    expect(CURRENT_SCHEMA_VERSION).toBe(13);
     const built = withBuilt(
       withBuilt(withBuilt(withBuilt(W0, 'wall', [at(2, 0), at(3, 0)], false), 'floor', [at(2, 1)], false), 'roof', [at(2, 1), at(3, 1)], false),
       'wire',
@@ -57,7 +53,9 @@ describe('WLD-80~95 save schema v10', () => {
     );
     const before = serializeWorld(built);
     const save = serializeWorld(built);
-    expect(save.schemaVersion).toBe(12);
+    expect(save.schemaVersion).toBe(13);
+    // WLD-98: the facing record travels as it is (no fortification in this world).
+    expect(save.world.map.facingByTile).toEqual({});
     // WLD-97: the sparse structure HP record travels as it is (a fresh world has no damaged feature), no gate key.
     expect(save.world.map.structureHp).toEqual({});
     expect('gate' in save.world.combat).toBe(false);
@@ -168,45 +166,17 @@ describe('WLD-80~95 save schema v10', () => {
     }
   });
 
-  it('WLD-82 migrateSave rejects invalid and future saves', () => {
+  it('WLD-82 / PR-S S2 WLD-98 migrateSave rejects invalid envelopes; any other version → saveVersionMismatch (no conversion)', () => {
     for (const raw of [null, 7, 'x', {}, { schemaVersion: '1', world: {} }, { schemaVersion: 0, world: {} }, { schemaVersion: 1.5, world: {} }]) {
       expect(() => migrateSave(raw)).toThrow('invalidSave');
     }
-    expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION + 1, world: {} })).toThrow('unsupportedSchemaVersion');
-  });
-
-  it('WLD-82/85/86/87/88/89/95 v1, v2 and v3 saves migrate along v1 -> ... -> v10, recover the seed and load identically', () => {
-    // Mid-work: pending wall blueprints, deliveries in progress (carried stacks) and an event history (W2-1: only
-    // milestone kinds are logged, so a debug weather change provides the logged `weatherChanged`; older saves have
-    // neither the log nor the climate).
-    const w = run(W0, 3, [
-      { type: 'placeBlueprints', structure: 'wall', tiles: [at(2, 0), at(3, 0), at(4, 0), at(5, 0), at(6, 0)] },
-      { type: 'debugSetWeather', weather: 'rain', hours: 1 },
-    ]).world;
-    expect(Object.keys(w.map.blueprints).length).toBeGreaterThan(0);
-    expect(w.colonistIds.some((id) => w.carryById[id] !== null)).toBe(true);
-    expect(w.eventLog.length).toBeGreaterThan(0);
-    for (const version of [1, 2, 3] as const) {
-      const raw: unknown = json({ schemaVersion: version, world: legacyWorld(w, version) });
-      const frozen = json(raw);
-      const save = migrateSave(raw);
-      expect(raw).toEqual(frozen); // input not mutated
-      // PR-R WLD-97 ④: every pre-v12 save comes back with the room flag on (no gate key, structureHp kept / {}).
-      expect(save, `v${version}`).toEqual(json(serializeWorld(withV12Defaults(withoutEventLog(w)))));
-      expect(save.world.seed).toBe(SEED);
-      expect(deserializeSave(raw, cfg), `v${version}`).toEqual(withV12Defaults(withoutEventLog(w)));
+    for (const version of [1, 2, 3, 10, 11, CURRENT_SCHEMA_VERSION - 1, CURRENT_SCHEMA_VERSION + 1]) {
+      expect(() => migrateSave({ schemaVersion: version, world: json(serializeWorld(W0)).world }), `v${version}`).toThrow('saveVersionMismatch');
+      expect(() => deserializeSave({ schemaVersion: version, world: json(serializeWorld(W0)).world }, cfg), `v${version}`).toThrow(
+        'saveVersionMismatch',
+      );
     }
-  });
-
-  it('WLD-82 v2 -> v3 recovers seed = (rng.combat.s ^ imul(2, 0x9E3779B9)) >>> 0 for any seed; an existing seed is kept', () => {
-    for (const seed of [0, 1, 7, 0xffffffff]) {
-      const fake = { ...W0, seed, rng: createRngStreams(seed) };
-      const save = migrateSave(json({ schemaVersion: 2, world: legacyWorld(fake, 2) }));
-      expect(save.world.seed).toBe(seed);
-      expect(save.world.rng).toEqual(createRngStreams(seed));
-    }
-    const kept = { ...legacyWorld(W0, 2), seed: 12345 };
-    expect(migrateSave({ schemaVersion: 2, world: kept }).world.seed).toBe(12345);
+    expect(CURRENT_SCHEMA_VERSION).toBe(13);
   });
 
   it('WLD-80/82 JSON round trip restores an identical world', () => {
@@ -241,7 +211,7 @@ describe('WLD-80~95 save schema v10', () => {
     expect(deserializeSave(raw, cfg).rng).toEqual(save.world.rng);
   });
 
-  it('WLD-82/84 invalid seeds, rng tables and v3 layers throw invalidSave', () => {
+  it('WLD-82/84 invalid seeds, rng tables and map layers throw invalidSave', () => {
     const v3 = (): JsonRecord & { world: JsonRecord & { map: JsonRecord } } =>
       jsonRecord<JsonRecord & { world: JsonRecord & { map: JsonRecord } }>(serializeWorld(W0));
     const withWorld = (patch: JsonRecord): unknown => {
@@ -255,7 +225,7 @@ describe('WLD-80~95 save schema v10', () => {
     const noSeed = v3();
     delete noSeed.world.seed;
     const migrateFails: unknown[] = [
-      noSeed, // v3 never backfills the seed
+      noSeed, // a save never backfills the seed
       withWorld({ seed: -1 }),
       withWorld({ seed: 1.5 }),
       withWorld({ seed: 2 ** 32 }),
@@ -266,11 +236,6 @@ describe('WLD-80~95 save schema v10', () => {
     for (const raw of migrateFails) {
       expect(() => migrateSave(raw), JSON.stringify(raw).slice(0, 60)).toThrow('invalidSave');
       expect(() => deserializeSave(raw, cfg)).toThrow('invalidSave');
-    }
-    // v2 seed backfill needs a usable combat stream.
-    for (const combat of [null, { s: -1 }, { s: 1.5 }, { s: 2 ** 32 }, {}]) {
-      const world = { ...legacyWorld(W0, 2), rng: { ...json(W0.rng), combat } };
-      expect(() => migrateSave({ schemaVersion: 2, world }), JSON.stringify(combat)).toThrow('invalidSave');
     }
     // Decoding happens on load: broken RLE or out-of-range sparse keys.
     const n = W0.map.width * W0.map.height;
@@ -293,6 +258,85 @@ describe('WLD-80~95 save schema v10', () => {
     ];
     for (const raw of decodeFails) {
       expect(() => deserializeSave(raw, cfg), JSON.stringify(raw).slice(0, 60)).toThrow('invalidSave');
+    }
+  });
+
+  // --- v13 post-chain checks kept from v5 / v9 / v10 (WLD-85 / 89 / 95) — independent review 2026-12-15 ------------
+  // Rebuilt without the old fixtures: every case edits a current serializeWorld(W0) result.
+
+  it('WLD-95 a bad layout / canyon pair or out-of-grid canyon meta → invalidSave; the two valid pairs load', () => {
+    const v13 = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(W0).world);
+    const width = v13.map.width as number;
+    const height = v13.map.height as number;
+    const n = width * height;
+    const meta = jsonRecord<JsonRecord & { y0: number; y1: number }>(W0.map.canyon);
+    expect(v13.map.layout).toBe('mountainEast');
+    const withMeta = (layout: unknown, canyon: unknown): JsonRecord => ({ ...v13, map: { ...v13.map, layout, canyon } });
+    for (const [layout, canyon] of [['legacy', null], ['mountainEast', meta]] as const) {
+      const loaded = migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world: withMeta(layout, canyon) }).world.map;
+      expect([loaded.layout, json(loaded.canyon)]).toEqual([layout, canyon]);
+    }
+    const { layout: _layout, ...noLayout } = v13.map;
+    const { canyon: _canyon, ...noCanyon } = v13.map;
+    const bad: readonly JsonRecord[] = [
+      { ...v13, map: noLayout },
+      { ...v13, map: noCanyon },
+      withMeta('plain', null),
+      withMeta(null, null),
+      withMeta(3, null),
+      withMeta('legacy', meta),
+      withMeta('mountainEast', null),
+      withMeta('mountainEast', []),
+      withMeta('mountainEast', 'east'),
+      withMeta('mountainEast', { ...meta, entry: 'west' }),
+      withMeta('mountainEast', { ...meta, x0: -1 }),
+      withMeta('mountainEast', { ...meta, x1: width }),
+      withMeta('mountainEast', { ...meta, x0: 10, x1: 5 }),
+      withMeta('mountainEast', { ...meta, y0: 1.5 }),
+      withMeta('mountainEast', { ...meta, y1: height }),
+      withMeta('mountainEast', { ...meta, y0: meta.y1, y1: meta.y0 }),
+      withMeta('mountainEast', { ...meta, mouthTile: n }),
+      withMeta('mountainEast', { ...meta, mouthTile: -1 }),
+      withMeta('mountainEast', { ...meta, mouthTile: '5' }),
+      withMeta('mountainEast', { ...meta, entranceTiles: null }),
+      withMeta('mountainEast', { ...meta, entranceTiles: {} }),
+      withMeta('mountainEast', { ...meta, entranceTiles: [n] }),
+      withMeta('mountainEast', { ...meta, entranceTiles: [0.5] }),
+    ];
+    for (const world of bad) {
+      const label = JSON.stringify({ layout: (world.map as JsonRecord).layout, canyon: (world.map as JsonRecord).canyon }).slice(0, 120);
+      expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }), label).toThrow('invalidSave');
+      expect(() => deserializeSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }, cfg), label).toThrow('invalidSave');
+    }
+  });
+
+  it('WLD-85/89 malformed climate / research / moodById → invalidSave; valid present values are kept', () => {
+    const v13 = jsonRecord<JsonRecord & { research: JsonRecord }>(serializeWorld(W0).world);
+    const research = v13.research;
+    const withWorld = (patch: JsonRecord): JsonRecord => ({ ...v13, ...patch });
+    const climate = { weather: { rain: { untilTick: 2450 }, anomaly: null }, roomTemps: { 0: 17.5 } };
+    const progress = { completed: ['basicCrafting'], progressById: { woodFiredPower: 12.5 }, activeId: 'woodFiredPower' };
+    for (const world of [withWorld({ climate }), withWorld({ research: progress })]) {
+      expect(json(migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }).world)).toEqual(world);
+    }
+    const bad: readonly [string, JsonRecord][] = [
+      ['climate a number', withWorld({ climate: 3 })],
+      ['climate null', withWorld({ climate: null })],
+      ['climate without weather', withWorld({ climate: { roomTemps: {} } })],
+      ['climate weather null', withWorld({ climate: { weather: null, roomTemps: {} } })],
+      ['climate roomTemps an array', withWorld({ climate: { weather: { rain: null, anomaly: null }, roomTemps: [] } })],
+      ['research null', withWorld({ research: null })],
+      ['research an array', withWorld({ research: [] })],
+      ['research completed an object', withWorld({ research: { ...research, completed: {} } })],
+      ['research progressById an array', withWorld({ research: { ...research, progressById: [] } })],
+      ['research progressById null', withWorld({ research: { ...research, progressById: null } })],
+      ['moodById an array', withWorld({ moodById: [] })],
+      ['moodById a number', withWorld({ moodById: 3 })],
+      ['moodById null', withWorld({ moodById: null })],
+    ];
+    for (const [label, world] of bad) {
+      expect(() => migrateSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }), label).toThrow('invalidSave');
+      expect(() => deserializeSave({ schemaVersion: CURRENT_SCHEMA_VERSION, world }, cfg), label).toThrow('invalidSave');
     }
   });
 

@@ -2,6 +2,7 @@ import { applyDamage } from '../health';
 import { initialFreshness } from '../items';
 import {
   applyBlueprintCommand,
+  applyUpgradeCommand,
   applyDesignationCommand,
   applyMoveColonist,
   applyPlaceBuilding,
@@ -47,6 +48,9 @@ export function applyCommands(
       case 'cancelBlueprints':
       case 'undoLastPlacement':
         result = applyBlueprintCommand(result, command, config, events);
+        break;
+      case 'upgradeStructures':
+        result = applyUpgradeCommand(result, command, config, events);
         break;
       case 'placeBuilding':
         result = applyPlaceBuilding(result, command, config, events);

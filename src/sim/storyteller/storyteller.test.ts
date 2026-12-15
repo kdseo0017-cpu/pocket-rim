@@ -315,7 +315,7 @@ describe('STY-30~32 assets and budget', () => {
 
   it('STY-30 defence structures (defense: true) are excluded', () => {
     const defence = (Object.keys(BUILD_CONFIG.structures) as StructureKind[]).filter((k) => BUILD_CONFIG.structures[k].defense === true);
-    expect(defence).toEqual(['sandbag', 'barricade', 'firingPlatform']);
+    expect(defence).toEqual(['sandbag', 'barricade', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel']);
     const map = withStructures(EMPTY_MAP, defence.map((k, i) => [k, i + 1, 2] as [StructureKind, number, number]));
     expect(computeBaseAssets(map, BUILD_CONFIG, cfg)).toBe(0);
     const withWall = withStructures(map, [['wall', 8, 2]]);

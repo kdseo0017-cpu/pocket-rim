@@ -932,6 +932,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     dirtyFlags: { nav: true, room: true, power: true },
     // PR-R MAP-70: every feature starts at full HP (sparse record of damaged ones).
     structureHp: {},
+    facingByTile: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

@@ -135,6 +135,9 @@ export const KO_WORLD: Pick<
     naturalObject: '자연 지형 위에는 지을 수 없어요',
     layerOccupied: '이미 지어져 있어요',
     blueprintExists: '이미 청사진이 있어요',
+    // PR-S S2 MAP-78 upgrade rejections
+    notUpgradable: '더 높은 단계로 올릴 방벽·성문이 아니에요',
+    alreadyDesignated: '이미 다른 지시가 있어요',
     // PR-R MAP-73 — placeholder copy (the reject-reason UI belongs to messages Q / T). '6칸' = buildConfig
     // roofSupport.rangeTiles [T 6]: update this copy together when the range is tuned.
     roofUnsupported: '벽·문·바위에서 6칸 안에만 지붕을 올릴 수 있어요',

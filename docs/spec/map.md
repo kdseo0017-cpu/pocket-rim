@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 도메인 코드 | `MAP` (맵·지형·건설), `PTH` (경로탐색, §11) |
-| 상태 | **✅ `PR-R` 2단계 구현 (2026-12-14)** — `MAP-70`~`74`(`structureHealth.ts`: 희소 `structureHp` · 파괴 → 잔해 · 수리 · 지붕 지지 마스크 · 붕괴 · 진영별 통행 `getTileTraversal`, `construction.ts` `roofUnsupported`) · `PTH-09`~`12`(`pathfinding.ts` 나가기 금지 비트 · 강연결 성분, `flowField.ts`, `regionGraph.ts` `canReachRegion`) 구현 / **`PR-R` `1A` 개정 (2026-12-13, [`OQ-336`](OPEN_QUESTIONS.md#oq-336) S1 · 추가 결정 2026-12-13)** — **구조물 체력**(`MAP-20`·`50`·`56` 레지스트리 `maxHp` · **`MAP-70`~`71` 신설** — 손상 희소 기록 `structureHp` · 피해 · 파괴 → 잔해 `MAP-57`), **지붕 지지**(**`MAP-72`·`73` 신설** — 받침 6칸 · 지정 거부 `roofUnsupported` `MAP-21` · 붕괴), **진영별 칸 통행 분류**(**`MAP-74` 신설** — 문은 정착민 통행 · 적은 부숴야 통과), **길찾기 v2**(§11 `PTH-06` 개정 · **`PTH-09`~`12` 신설** — 한쪽 방향 길 `exitBlocked` · 지역 = 강연결 성분 · 지역 그래프 · 진영별 격자). 계약·설정·테스트 `1B`, 구현 2단계 / **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `MAP-20`·`26`·`50`·`56`~`58` 구현(렌더는 자리표시 — `PR-W3-3`), 잔해 `MAP-57`은 습격 뒤 유지 · 해체 지정 수동 철거(습격 중 작업 보류) / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 방어 구조물 3종(토낭 · 강화 방호벽 · 사격 단상, **`MAP-56` 신설**) · 전투 잔해 오브젝트 `debris`(**`MAP-57` 신설**, `OQ-317`) · 경보 레이더 설비 `alarmRadar`(**`MAP-58` 신설**, `OQ-307`) · 전투 사물함 **2×4 회전 가능**(`MAP-50`, 디렉터 2026-12-08) · 폐허 해체 직물 산출(`MAP-26`, `OQ-325`) · 구조물 연구 해금·방어 플래그(`MAP-20`) — `1B` 계약·설정·테스트, 렌더·UI는 최소 자리표시(디렉터 2026-12-08 — 비주얼 전담 단계 분리) / **2단계 구현 (PR-W3-0, 2026-12-07)** — `MAP-01`·`03`~`19`·`40` 협곡 맵 13단계 생성기(`generateMap` — `layout = 'mountainEast'`·`CanyonMeta`), `PTH-08` 흐름장(`computeFlowField`), `bedrock` 렌더 구현. 10시드 불변식·`MAP-06` 바깥 언덕 개수 하한은 `[T]` 조정 없이 통과 / **`1B` 보정 (PR-W3-0, 2026-12-07)** — 디렉터 1A 검수 확정: 바위 돌출부 **비대칭 1+1**(1번 서쪽 = 채굴 가능 `rockHill`, 2번 동쪽 = 파괴 불능 `bedrock`, `MAP-19` C · `MAP-18` C), Antigravity 검수 보강: 경계초소 **배치 중심 = 앞마당 `(x0 − ⌊apron/2⌋, yc)`**(`MAP-19` D — `mouthTile`은 `(x0, yc)` 유지). 계약·설정·테스트 커밋, 구현은 2단계 / **개정 (PR-W3-0 `1A`, 2026-12-07)** — 3주차 표준 맵 `160×120` **`mountain × east` 협곡 맵**([`OQ-316`](OPEN_QUESTIONS.md#oq-316) + 디렉터 2026-12-07 `/grill-me` 확정): 새 게임 = 협곡 맵 단일 모드(`MAP-01`·`04`), 8번째 자연 오브젝트 **`bedrock`**(파괴 불능, `MAP-03`), 외곽 `bedrock` 띠(도메인 워핑 2D FBM + 코너 라운딩, 두께 7~20)·안쪽 3칸 채굴 사면(**`MAP-18` 신설**), 동쪽 가로 협곡·바위 돌출부 2곳·기지 쪽 초입 구문명 경계초소 폐허·`CanyonMeta`(**`MAP-19` 신설**), 해치 기준점 `x ≈ 0.41W`(`MAP-05`), 원거리 궤도 송전 지점 밴드 `[T 40~50]`·협곡 밖 보장(`MAP-10`), `rockFloor` 분모 = 플레이 가능 평지(`MAP-11`), 외곽 암반과의 공존(`MAP-06`~`09`·`12`·`14`), 협곡 입구 단일 연결·실외 유입(`MAP-13`·`40`), 맵 배치 메타 `layout`·`canyon`(§3, Save v10 = [`world.md`](world.md) `WLD-95`), **흐름장 `computeFlowField`(§11 `PTH-08` 신설)** — 계약·설정·테스트는 `1B`, 구현은 2단계. 세부 해석 목록은 [`OQ-316`](OPEN_QUESTIONS.md#oq-316) '해석(PR-W3-0 1A)' / **이전 개정 (W2-4 `1A`, 2026-12-05)** — 연구 해금 검증 위치 확정: `requiredResearch` 검증·`researchLocked` 거부는 **맵이 아닌 월드 명령 전단**(`src/sim/world/commandMap.ts`, [`world.md`](world.md) `WLD-115`)에서 한다. `src/sim/map`은 연구 도메인을 import하지 않으며 `MAP-53` 거부 사유 7종은 그대로다(`MAP-50`·`53`, §2 `ARCH-01`) / **이전 개정 (설정 동기화, 2026-12-05)** — 후반 고정형 발전원 설정 변경(상위 기획서 확정): 1×1 고정 발전원 → **2×2 궤도 송전 지점**(`orbitalBeamNode`, `MAP-03`·`04`·`10`·`11`·`21`), 발자국 조회 `getOrbitalBeamNodeFootprints`(`MAP-16`), 후반 `orbitalReceiver`·연구·M5 송신탑 기준 문구(`MAP-17`, 3~4주차 범위 — 미구현), Save v8 이관(`WLD-88`) / **이전 개정 (2주차 W2-2, 2026-12-03)** — 베리 덤불 `[채집]` 지정(`forage`, `MAP-24`·`26`), 구역 설정 교체 `setZoneSettings`(`MAP-62`), `OQ-126` 결정 반영(`MAP-60`) — 디렉터 W2-2 지시 / **이전 개정 (W2-0)** — 설비·가구 정규화 표(`buildingsById`)·전선 레이어·변경 깃발 세분화(`dirtyFlags`)·TypedArray 파생 캐시·구역(`zonesById`) 계약 추가(`MAP-28`, `MAP-42`, `MAP-50`~`55`, `MAP-60`~`61`, 디렉터 W2-0 지시) / 160×120(4:3)·발전 거점 가장자리 여백 12칸(PR-D) / 동심원 3구역·유기적 언덕·폐허 군락·발전 거점 거리 계층(PR-B)은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
+| 상태 | **🔁 `PR-S` S2 `1A` 개정 (2026-12-14, [`OQ-336`](OPEN_QUESTIONS.md#oq-336) 결정 6 · 7 · 8 · 9 · 추가 결정 D · 브리핑 해석 e · f · g · o)** — **방벽 · 성문**(`MAP-75`~`81` 신설 §4-10: 재료 단계 6종 · 바깥 방향 · 업그레이드 · 오르내리기 경계 · 정착민 한쪽 방향 길 · 렌더 정보), 사격 단상 삭제(`MAP-20`·`56`), 받침 · 통행 · 파괴 · 환급 개정(`MAP-21`·`25`·`26`·`71`·`72`·`74`), `PTH-12` 정착민 `exitBlocked` 채움 — 상태: `1A` 명세 / **✅ `PR-R` 2단계 구현 (2026-12-14)** — `MAP-70`~`74`(`structureHealth.ts`: 희소 `structureHp` · 파괴 → 잔해 · 수리 · 지붕 지지 마스크 · 붕괴 · 진영별 통행 `getTileTraversal`, `construction.ts` `roofUnsupported`) · `PTH-09`~`12`(`pathfinding.ts` 나가기 금지 비트 · 강연결 성분, `flowField.ts`, `regionGraph.ts` `canReachRegion`) 구현 / **`PR-R` `1A` 개정 (2026-12-13, [`OQ-336`](OPEN_QUESTIONS.md#oq-336) S1 · 추가 결정 2026-12-13)** — **구조물 체력**(`MAP-20`·`50`·`56` 레지스트리 `maxHp` · **`MAP-70`~`71` 신설** — 손상 희소 기록 `structureHp` · 피해 · 파괴 → 잔해 `MAP-57`), **지붕 지지**(**`MAP-72`·`73` 신설** — 받침 6칸 · 지정 거부 `roofUnsupported` `MAP-21` · 붕괴), **진영별 칸 통행 분류**(**`MAP-74` 신설** — 문은 정착민 통행 · 적은 부숴야 통과), **길찾기 v2**(§11 `PTH-06` 개정 · **`PTH-09`~`12` 신설** — 한쪽 방향 길 `exitBlocked` · 지역 = 강연결 성분 · 지역 그래프 · 진영별 격자). 계약·설정·테스트 `1B`, 구현 2단계 / **✅ `PR-W3-2A` 2단계 구현 완료 (2026-12-09)** — `MAP-20`·`26`·`50`·`56`~`58` 구현(렌더는 자리표시 — `PR-W3-3`), 잔해 `MAP-57`은 습격 뒤 유지 · 해체 지정 수동 철거(습격 중 작업 보류) / **`PR-W3-2A` `1A` 개정 (2026-12-08)** — 방어 구조물 3종(토낭 · 강화 방호벽 · 사격 단상, **`MAP-56` 신설**) · 전투 잔해 오브젝트 `debris`(**`MAP-57` 신설**, `OQ-317`) · 경보 레이더 설비 `alarmRadar`(**`MAP-58` 신설**, `OQ-307`) · 전투 사물함 **2×4 회전 가능**(`MAP-50`, 디렉터 2026-12-08) · 폐허 해체 직물 산출(`MAP-26`, `OQ-325`) · 구조물 연구 해금·방어 플래그(`MAP-20`) — `1B` 계약·설정·테스트, 렌더·UI는 최소 자리표시(디렉터 2026-12-08 — 비주얼 전담 단계 분리) / **2단계 구현 (PR-W3-0, 2026-12-07)** — `MAP-01`·`03`~`19`·`40` 협곡 맵 13단계 생성기(`generateMap` — `layout = 'mountainEast'`·`CanyonMeta`), `PTH-08` 흐름장(`computeFlowField`), `bedrock` 렌더 구현. 10시드 불변식·`MAP-06` 바깥 언덕 개수 하한은 `[T]` 조정 없이 통과 / **`1B` 보정 (PR-W3-0, 2026-12-07)** — 디렉터 1A 검수 확정: 바위 돌출부 **비대칭 1+1**(1번 서쪽 = 채굴 가능 `rockHill`, 2번 동쪽 = 파괴 불능 `bedrock`, `MAP-19` C · `MAP-18` C), Antigravity 검수 보강: 경계초소 **배치 중심 = 앞마당 `(x0 − ⌊apron/2⌋, yc)`**(`MAP-19` D — `mouthTile`은 `(x0, yc)` 유지). 계약·설정·테스트 커밋, 구현은 2단계 / **개정 (PR-W3-0 `1A`, 2026-12-07)** — 3주차 표준 맵 `160×120` **`mountain × east` 협곡 맵**([`OQ-316`](OPEN_QUESTIONS.md#oq-316) + 디렉터 2026-12-07 `/grill-me` 확정): 새 게임 = 협곡 맵 단일 모드(`MAP-01`·`04`), 8번째 자연 오브젝트 **`bedrock`**(파괴 불능, `MAP-03`), 외곽 `bedrock` 띠(도메인 워핑 2D FBM + 코너 라운딩, 두께 7~20)·안쪽 3칸 채굴 사면(**`MAP-18` 신설**), 동쪽 가로 협곡·바위 돌출부 2곳·기지 쪽 초입 구문명 경계초소 폐허·`CanyonMeta`(**`MAP-19` 신설**), 해치 기준점 `x ≈ 0.41W`(`MAP-05`), 원거리 궤도 송전 지점 밴드 `[T 40~50]`·협곡 밖 보장(`MAP-10`), `rockFloor` 분모 = 플레이 가능 평지(`MAP-11`), 외곽 암반과의 공존(`MAP-06`~`09`·`12`·`14`), 협곡 입구 단일 연결·실외 유입(`MAP-13`·`40`), 맵 배치 메타 `layout`·`canyon`(§3, Save v10 = [`world.md`](world.md) `WLD-95`), **흐름장 `computeFlowField`(§11 `PTH-08` 신설)** — 계약·설정·테스트는 `1B`, 구현은 2단계. 세부 해석 목록은 [`OQ-316`](OPEN_QUESTIONS.md#oq-316) '해석(PR-W3-0 1A)' / **이전 개정 (W2-4 `1A`, 2026-12-05)** — 연구 해금 검증 위치 확정: `requiredResearch` 검증·`researchLocked` 거부는 **맵이 아닌 월드 명령 전단**(`src/sim/world/commandMap.ts`, [`world.md`](world.md) `WLD-115`)에서 한다. `src/sim/map`은 연구 도메인을 import하지 않으며 `MAP-53` 거부 사유 7종은 그대로다(`MAP-50`·`53`, §2 `ARCH-01`) / **이전 개정 (설정 동기화, 2026-12-05)** — 후반 고정형 발전원 설정 변경(상위 기획서 확정): 1×1 고정 발전원 → **2×2 궤도 송전 지점**(`orbitalBeamNode`, `MAP-03`·`04`·`10`·`11`·`21`), 발자국 조회 `getOrbitalBeamNodeFootprints`(`MAP-16`), 후반 `orbitalReceiver`·연구·M5 송신탑 기준 문구(`MAP-17`, 3~4주차 범위 — 미구현), Save v8 이관(`WLD-88`) / **이전 개정 (2주차 W2-2, 2026-12-03)** — 베리 덤불 `[채집]` 지정(`forage`, `MAP-24`·`26`), 구역 설정 교체 `setZoneSettings`(`MAP-62`), `OQ-126` 결정 반영(`MAP-60`) — 디렉터 W2-2 지시 / **이전 개정 (W2-0)** — 설비·가구 정규화 표(`buildingsById`)·전선 레이어·변경 깃발 세분화(`dirtyFlags`)·TypedArray 파생 캐시·구역(`zonesById`) 계약 추가(`MAP-28`, `MAP-42`, `MAP-50`~`55`, `MAP-60`~`61`, 디렉터 W2-0 지시) / 160×120(4:3)·발전 거점 가장자리 여백 12칸(PR-D) / 동심원 3구역·유기적 언덕·폐허 군락·발전 거점 거리 계층(PR-B)은 디렉터 확정, 세부 `[T]` 값은 Claude 제안(디렉터 확정 대기) |
 | GDD 근거 | `pocket rim idea` MVP v0.9 — Block 1 (맵·지형 레이어·바위 언덕·궤도 송전 지점(2026-12-05 기획서 개정)·쉘터 해치·폐허), 3-1 (자원), 3-2 (건축·방), 3-6 (0티어 벽·문·바닥·지붕), 6-4 (층별 배열·4방향 A*, 56×56 → 128×128(PR-B) → 160×120(PR-D) 디렉터 개정), 6-5 (1주차 통과 기준) |
 | 코드 | `src/sim/map/` (계약 `types.ts`, 테스트 `map.test.ts`), `src/sim/pathfinding/` (계약 `types.ts`, 테스트 `pathfinding.test.ts`), 설정 `src/data/mapConfig.ts`, `src/data/buildConfig.ts`, `src/data/movementConfig.ts` |
 | 관련 미결 질문 | 결정 완료: [`OQ-105`](OPEN_QUESTIONS.md#oq-105), [`OQ-106`](OPEN_QUESTIONS.md#oq-106), [`OQ-109`](OPEN_QUESTIONS.md#oq-109), [`OQ-016`](OPEN_QUESTIONS.md#oq-016), [`OQ-120`](OPEN_QUESTIONS.md#oq-120)(전도), [`OQ-122`](OPEN_QUESTIONS.md#oq-122)(벽 삽입형), [`OQ-125`](OPEN_QUESTIONS.md#oq-125)(축전기 해금), [`OQ-126`](OPEN_QUESTIONS.md#oq-126)(적치 필터·묶음 상한·해치, W2-2 반영) / 3주차 결정 · PR-W3-0 `1A` 반영: [`OQ-316`](OPEN_QUESTIONS.md#oq-316)(협곡 맵 · Save v10) / 흐름장(`PTH-08`)을 공용 기반으로 쓰는 3주차 결정: [`OQ-317`](OPEN_QUESTIONS.md#oq-317)(접촉식 폭파 — 경로 차단 판정), [`OQ-328`](OPEN_QUESTIONS.md#oq-328)(적 압박 2타일 전진), [`OQ-306`](OPEN_QUESTIONS.md#oq-306)(정문 검증 × 협곡 폭) |
@@ -55,6 +55,8 @@
 | `MapState.lastPlacement` | 마지막 배치 명령으로 놓인 청사진 key (Undo 1단계) | — | 저장 |
 | `MapState.dirtyFlags` | 변경 깃발 `{ nav, room, power }` (`MAP-28`, W2-0에서 `gridDirty` 대체) | 불리언 3개 | 저장 |
 | `MapState.roomIdByTile` / `rooms` | 방 판정 캐시(`MAP-40`). 실외·경계 타일 = `-1`. `roomIdByTile`은 `Int32Array`(`MAP-42`) | — | 파생(세이브 v2에서 제외, 로드 시 재계산 — `WLD-81/82`) |
+| `MapState.facingByTile[key]` (`PR-S` S2) | **완공 방벽 · 성문 칸의 바깥 방향 마스크**(`MAP-76`). key = `String(i)`, 값 = 비트 `N 1 · E 2 · S 4 · W 8`(`kit/wall` 연결 비트와 같은 순서). 방벽 · 성문이 아닌 칸에는 항목이 없다 | `0..15` 정수 | 저장 (v13~, [`world.md`](world.md) `WLD-98`) |
+| `Blueprint.facing` (`PR-S` S2) | 방벽 · 성문 청사진의 바깥 방향 마스크(`MAP-76`·`77`) — 완공 때 `facingByTile`로 옮긴다. 다른 청사진에는 없다 | `0..15` 정수 | 저장 (v13~) |
 | `MapState.structureHp[key]` (`PR-R`) | **손상된** 구조물·설비의 현재 체력(`MAP-70`). key = `building` 레이어 구조물의 칸 / 설비의 기준 칸(`String(i)`). 없으면 최대 체력 | `0 < hp < maxHp` | 저장 (v12~, [`world.md`](world.md) `WLD-97`) |
 | `PathGrid` | `passable[i]`, `moveCost[i]`(진입 비용 > 0), **(`PR-R`) 선택 `exitBlocked[i]`**(나가기 금지 방향 4비트 `PTH-09`) | — | 파생(월드가 Dirty 시 재생성) |
 | `RegionGraph` (`PR-R`) | `computeRegionGraph` 결과 `{ regionCount, successorStart: Int32Array, successors: Int32Array }`(지역 사이 한쪽 방향 간선, `PTH-11`) | 지역 라벨 | 파생(저장 안 함) |
@@ -169,21 +171,27 @@
     - `maxHp?` — 최대 체력(정수 `≥ 1`). **`building` 레이어 구조물은 필수**(벽 · 문 · 토낭 · 강화 방호벽 · 사격 단상), 바닥 · 지붕 · 전선은 **두지 않는다**(체력 없음 — 해석 a: 적은 길을 막는 것만 공격하고(`CMB-47`) 빗나간 총알 판정이 없어(`CMB-48`) 공격 대상이 될 일이 없다. 지붕은 받침으로만 사라진다 `MAP-73`). 상태·피해는 `MAP-70`·`71`.
     - `enemyPassable?` — 적이 **부수지 않고** 지나갈 수 있는가(없으면 `passable`과 같다). **문 `door` = `false`**(정착민은 지나가고 적은 부숴야 지나간다 — 해석 c′, `MAP-74`). S2 성문도 같은 방식(`passable: true` · `enemyPassable: false`).
     - `roofSupport?` — 지붕 받침인가(없으면 `false`). 벽 · 문 = `true`(S2 방벽 · 성문도 `true` 예정). 토낭 · 강화 방호벽 · 사격 단상 · 바닥 · 지붕 · 전선 = 없음(`MAP-72`).
-  - 출처: `GDD §3-6`(0티어 벽·문·기본 바닥재·지붕 지정·전선), `OQ-106`(2026-11-30, 1주차 4종), `OQ-120`(2026-12-02), `ARCH-18`, `OQ-303`(방어 구조물 목록 = 건설 레지스트리 플래그), `OQ-336` 결정 5(모든 건물 체력 · 일반 벽은 쉽게 부서짐 · 지붕 6칸), `해석(PR-R 1A)`(a 체력 범위 · c′ 문 = 적 차단 · e 받침 종류) · 상태: 구현 (config `src/data/buildConfig.ts`) / `PR-W3-2A` 개정 ✅ 구현 (2단계) / `PR-R` 개정 — 계약·설정 `1B`
+  - **`PR-S` S2 개정 (2026-12-14, `OQ-336` 결정 6 · 7 · 8):** ① **사격 단상 `firingPlatform`을 레지스트리에서 지운다**(방벽 위가 대신함 — `MAP-56`). ② **방벽 3종 · 성문 3종**(`rampartWood` · `rampartStone` · `rampartSteel` · `gateWood` · `gateStone` · `gateSteel`, `MAP-75`)을 더해 **13종**. ③ 구조물 행에 선택 속성 두 개를 더한다 — `fortification?: 'rampart' | 'gate'`(성채 역할 — 로직은 이 속성만 읽고 종류 id로 분기하지 않는다, `ARCH-18`) · `upgradeOf?: StructureKind`(재료를 더해 이 구조물에서 업그레이드한다 — `MAP-78`). 두 속성이 없는 기존 구조물은 지금과 같다.
+  - 출처: `GDD §3-6`(0티어 벽·문·기본 바닥재·지붕 지정·전선), `OQ-106`(2026-11-30, 1주차 4종), `OQ-120`(2026-12-02), `ARCH-18`, `OQ-303`(방어 구조물 목록 = 건설 레지스트리 플래그), `OQ-336` 결정 5(모든 건물 체력 · 일반 벽은 쉽게 부서짐 · 지붕 6칸), `해석(PR-R 1A)`(a 체력 범위 · c′ 문 = 적 차단 · e 받침 종류) · 상태: 구현 (config `src/data/buildConfig.ts`) / `PR-W3-2A` 개정 ✅ 구현 (2단계) / `PR-R` 개정 — 계약·설정 `1B` / `PR-S` S2 개정 — `1A`
 - **`MAP-21` 청사진 배치** — `placeBlueprints(map, kind, tiles)`는 입력 순서대로 타일마다 판정한다. 거부 사유 판정 순서: `outOfBounds`(격자 밖) → `naturalObject`(오브젝트가 있음: 해치·궤도 송전 지점 발자국 4칸 전부·나무 포함) → `layerOccupied`(같은 레이어에 완공 구조물) → `blueprintExists`(같은 레이어에 청사진, 같은 명령 안의 중복 포함) → **(`PR-R`) `roofUnsupported`**(지붕 `roof`만: 그 칸이 받침 `[T 6]`칸 안이 아님 — `MAP-72`·`73`). 통과하면 `blueprints["<layer>:<i>"] = { kind, tile: i, rotation: 0, delivered: {}, workDone: 0 }`. **W2-0:** `building` 레이어(벽·문)는 설비와 점유를 공유한다 — 완공 설비가 덮은 타일은 `layerOccupied`, 설비 청사진 발자국이 덮은 타일은 `blueprintExists`. 바닥·지붕·전선은 설비·설비 청사진과 공존한다. 1개 이상 놓이면 `lastPlacement` = 이번에 놓인 key(입력 순서)로 **교체**, 0개면 유지. 청사진은 통과·방 판정에 영향이 없다(`dirtyFlags` 불변).
-  - 출처: `GDD §6-5`("2단계 배치·Undo"), `해석(이 PR)`(거부 순서·Undo 단위), `해석(W2-0)`(설비 = building 레이어 점유 공유) · 상태: 구현 (`placeBlueprints`)
+  - **`PR-S` S2 개정 (2026-12-14):** 방벽 · 성문(`fortification` 있음)의 청사진에는 **바깥 방향 마스크 `facing`**(`MAP-76`)을 함께 적는다 — `placeBlueprints`가 선택 인자 `outward`(`'auto' | 'north' | 'east' | 'south' | 'west'`, 없으면 `'auto'`)로 이번에 놓이는 칸들의 마스크를 `computeOutwardMasks`(`MAP-77`)로 한 번에 계산한다(거부된 칸은 계산에서 뺀다). 다른 구조물 청사진에는 `facing`이 없다(인자는 무시). 거부 순서 · 사유는 그대로다. **업그레이드 청사진**은 이 함수가 아니라 `placeUpgradeBlueprints`(`MAP-78`)가 놓는다 — 그래서 이 함수의 `layerOccupied`는 그대로다(완공 방벽 위에 다른 방벽을 놓을 수 없다). **`upgradeOf`가 있는 종류**(석재 · 강철 단계)를 이 함수로 놓으면 격자 안 칸은 모두 `notUpgradable`로 거부한다(`outOfBounds` 다음, 다른 사유보다 먼저 — 그 종류는 아래 단계 위에 재료를 더해서만 생긴다. 맨땅에 석재 재료만으로 석재 방벽을 짓는 길을 막는다, `1B` 해석).
+  - 출처: `GDD §6-5`("2단계 배치·Undo"), `해석(이 PR)`(거부 순서·Undo 단위), `해석(W2-0)`(설비 = building 레이어 점유 공유) · 상태: 구현 (`placeBlueprints`) / `PR-S` S2 개정 — `1A`
 - **`MAP-22` 청사진 취소** — `cancelBlueprints(map, tiles)`는 해당 타일의 모든 레이어 청사진을 지우고(**W2-0:** `building` 레이어 칸에서는 그 타일을 발자국으로 덮는 설비 청사진도 — 처음 닿은 타일에서 1번만 보고), 지운 청사진 목록(투입 자원 포함)을 입력 타일 순서대로, 한 타일 안에서는 레이어 순서 `building → floor → roof`로 반환한다. 격자 밖 타일·같은 타일 반복은 무시한다. 투입 자원 환급(바닥 드롭)은 `WLD-71`.
   - 출처: `해석(이 PR)` · 상태: 구현 (`cancelBlueprints`)
 - **`MAP-23` Undo 1단계** — `undoLastPlacement(map)`는 `lastPlacement` 중 아직 청사진으로 남은 것만 취소하고(완공·취소된 것은 무시), `lastPlacement = []`로 비운다. 반환 형식은 `MAP-22`와 같다(순서는 `lastPlacement` 순).
   - 출처: `GDD §6-5`("Undo"), `해석(이 PR)` · 상태: 구현 (`undoLastPlacement`)
 - **`MAP-24` 지정** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물(전선 포함)이 1개 이상 있을 때만 유효하다. **W2-0:** 완공 설비가 덮은 타일의 `demolish`는 그 설비가 대상이며 지정은 설비의 **기준 타일(anchor)**에 저장한다(같은 설비의 다른 칸 → `alreadyDesignated`). 설비 아래 바닥 등은 설비를 먼저 철거한 뒤 지정한다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다. **W2-2 `forage` [채집]:** 대상 = `harvest.designation = 'forage'`인 오브젝트(베리 덤불, 작업량 `[T 100]`, 산출 `{}`). 맵 판정을 통과한 뒤 월드가 `berryRegrowByTile`의 틱이 아직 안 된 덤불을 `regrowing`으로 거부한다(`FOOD-20`, `designationRejected`).
-  - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`)
+  - **`PR-S` S2 개정 (2026-12-14):** 그 칸에 `building` 레이어 청사진(= 업그레이드 청사진, `MAP-78` — 완공 구조물이 있는 칸의 같은 레이어 청사진은 이것뿐)이 있으면 `demolish`는 `invalidTarget`이다(업그레이드 청사진을 먼저 취소한다 — 철거로 밑 구조물이 사라진 뒤 업그레이드가 빈 칸에 완공되는 일을 막는다, 해석). **`해석(PR-S 2단계)`:** 판정은 "`building` 레이어 청사진이 있고 그 칸에 `building` 레이어 완공 구조물도 있다"로 한다(= 업그레이드 청사진 — `designate`는 설정을 받지 않는다). 맨 바닥 위의 새 벽 청사진은 바닥 철거를 막지 않는다(S2 전과 같음, 회귀 테스트).
+  - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`) / `PR-S` S2 개정 — `1A`
 - **`MAP-25` 필요 작업량** — 오브젝트 지정 = `objects.<id>.harvest.workTicks`. 철거 = 그 타일 완공 구조물들의 `workTicks` 합 × `demolish.workRatio` `[T 0.5]` (**W2-0:** 설비가 덮은 타일은 그 설비의 `workTicks` × `workRatio`). 청사진 = `structures.<id>.workTicks` 또는 `buildings.<id>.workTicks`(비용·스킬 허들도 같은 표, `getBlueprintSkillHurdle`). 작업량 단위는 "작업 속도 1.0으로 1틱 = 1".
-  - 출처: `OQ-105`(작업 속도 1.0 = 5레벨 기준), `해석(이 PR)` · 상태: 구현 (`getDesignationWork`, `getBlueprintWork`, `getMissingCost`, `addDelivery`, `addBlueprintWork`, `addDesignationWork`)
+  - **`PR-S` S2 개정 (2026-12-14):** 철거 작업량의 구조물 `workTicks`는 **누적 작업량**(`MAP-78` — 업그레이드 사슬의 합, 사슬이 없으면 지금 값)을 쓴다. 청사진 작업량은 그 청사진 종류 자신의 `workTicks` 그대로다(업그레이드 청사진 = 더하는 작업만).
+  - 출처: `OQ-105`(작업 속도 1.0 = 5레벨 기준), `해석(이 PR)` · 상태: 구현 (`getDesignationWork`, `getBlueprintWork`, `getMissingCost`, `addDelivery`, `addBlueprintWork`, `addDesignationWork`) / `PR-S` S2 개정 — `1A`
 - **`MAP-26` 수확 완료** — **W2-0:** 단일 `gridDirty`(W2-0 `MAP-28`로 세분화) 대신 변경별 깃발(오브젝트 제거 = 3종 모두, 구조물 철거 = 제거된 레이어 깃발의 OR, 설비 철거 = 설비 깃발)을 켜고, 설비가 덮은 타일의 철거는 그 설비만 제거(`buildingsById`·`buildingIdByTile` 칸, 다른 구조물 유지)하며 환급 = 설비 `cost` × `refundRatio` 자원별 내림. `completeHarvest(map, i)`: 오브젝트 지정이면 오브젝트를 지우고(`objects[i] = null`, 지형 불변) 산출 = `harvest.yield` + (폐허면 `ruinParts["<i>"]`만큼 `parts`, 그 항목 삭제). **`PR-W3-2A` (`OQ-325`):** 폐허 `harvest.yield`에 직물 `textile` `[T 2]`을 더한다(`{ steel: 30, textile: 2 }` — 고정 산출이라 난수·사전 추첨 없음, 로직 불변 · 설정만). 폐허면 `ruinClusterByTile["<i>"]`도 삭제한다(`MAP-15`, 남은 잔해는 같은 id 유지). 바뀌지 않은 Record는 같은 참조(`MAP-29`). 철거면 그 타일의 완공 구조물을 전부 지우고 산출 = 레이어별 `cost`의 합에 `demolish.refundRatio` `[T 0.5]`를 곱해 자원별 **내림**. 지정은 삭제, 제거된 레이어의 `MAP-28` 깃발을 켠다. **W2-2:** `forage` 지정의 완료는 **지정만 지운다** — 덤불 오브젝트 유지, 산출 `{}`, 변경 깃발 없음. 베리 드롭(`FoodConfig.forage`)과 재성장 기록은 월드(`FOOD-20`).
-  - 출처: `GDD §1`·`§3-1`, `해석(이 PR)`(철거 환급·철거 범위) · 상태: 구현 (`completeHarvest`)
+  - **`PR-S` S2 개정 (2026-12-14):** 구조물 철거 환급의 `cost`는 **누적 비용**(`MAP-78` — 업그레이드 사슬을 따라 더한 재료, 사슬이 없으면 지금 값)이다(석재 + 강철 방벽을 철거하면 나무 · 석재 · 강철 몫이 모두 반씩 돌아온다). 방벽 · 성문 칸을 철거하면 `facingByTile` 항목도 지운다(`MAP-76`). 업그레이드 청사진과 철거 지정은 한 칸에 함께 있을 수 없다(`MAP-24` · `78` 상호 배제).
+  - 출처: `GDD §1`·`§3-1`, `해석(이 PR)`(철거 환급·철거 범위) · 상태: 구현 (`completeHarvest`) / `PR-S` S2 개정 — `1A`
 - **`MAP-27` 청사진 완공** — `completeBlueprint(map, key)`: 구조물 = `structures[layer][i] = kind`, 청사진 삭제, `dirtyFlags |= STRUCTURE_LAYER_DIRTY[layer]`(`MAP-28`). **W2-0 설비** = `buildingsById[nextBuildingSeq] = { id, kind, anchorTile, rotation, enabled: true, state: {} }`, `nextBuildingSeq + 1`, 새 `buildingIdByTile`(발자국 칸 = id), 설비 깃발(`MAP-28`), `structures`는 같은 참조. 같은 타일 위 정착민·아이템 밀어내기는 `WLD-33`.
-  - 출처: `해석(이 PR)`, 디렉터 W2-0 지시(설비 정규화 표) · 상태: 구현 (`completeBlueprint`)
+  - **`PR-S` S2 개정 (2026-12-14):** 성채 청사진(`facing` 있음)이 완공되면 `facingByTile[String(i)] = facing`(`MAP-76`). 업그레이드 청사진(그 칸에 `upgradeOf` 구조물이 이미 있음)은 `MAP-78` 완공 규칙(종류만 교체 · 바깥 방향 · 손상분 유지)을 따른다.
+  - 출처: `해석(이 PR)`, 디렉터 W2-0 지시(설비 정규화 표) · 상태: 구현 (`completeBlueprint`) / `PR-S` S2 개정 — `1A`
 - **`MAP-28` 변경 깃발 세분화 (W2-0)** — 단일 `gridDirty`를 `dirtyFlags: { nav, room, power }`로 나눈다. 맵 함수는 깃발을 **켜기만** 하고(OR, `mergeDirtyFlags`), 끄는 것은 월드 2·6단계(`WLD-70`)다. 변경별 깃발: 지형·오브젝트 제거 → `nav + room + power` / `building` 레이어(벽·문) → `nav + room + power` / 바닥 → `nav + power`(이동 배율) / 지붕 → `room` / 전선 → `power` (`STRUCTURE_LAYER_DIRTY`) / 설비 → `nav = !passable`, `room = !passable || roomBoundary`, `power = !passable || conductsPower`(통과 불가 설비 = 3종 모두, 전기 설비 = `power`, 통과 가능 가구 = 없음). 청사진·지정·구역 변경은 깃발을 켜지 않는다.
   - 출처: 디렉터 W2-0 지시(깃발 표), `ARCH-04`(변경 시에만 재계산), `ARCH-09`, `해석(W2-0)`(설비 깃발 식 — 통과 가능 가구는 어떤 캐시도 바꾸지 않음) · 상태: 구현 (`mergeDirtyFlags`, `completeBlueprint`, `completeHarvest`)
 - **`MAP-29` 구조적 공유** — 위 함수들은 입력 `MapState`를 바꾸지 않는다. 내용이 바뀐 레이어 배열만 새로 만들고, 바뀌지 않은 배열·Record는 **같은 참조**를 유지한다(예: 청사진 배치 후 `terrain`·`objects`·`structures.*` 참조 동일, 벽 완공 후 `terrain`·`objects`·`structures.floor` 참조 동일).
@@ -252,13 +260,14 @@
 
 ### 4-8. 방어 구조물 · 전투 잔해 · 경보 레이더 (`PR-W3-2A`)
 
-- **`MAP-56` 방어 구조물 3종** — `buildConfig.structures`의 `building` 레이어 구조물(줄 단위 배치 `placeBlueprints` — 벽과 같은 배치·취소·Undo·철거·환급 규칙 `MAP-21`~`27`):
+- **`MAP-56` 방어 구조물 ~~3종~~ 2종 (`PR-S` S2: 사격 단상 삭제)** — `buildConfig.structures`의 `building` 레이어 구조물(줄 단위 배치 `placeBlueprints` — 벽과 같은 배치·취소·Undo·철거·환급 규칙 `MAP-21`~`27`):
   | id | 이름 | 통행 | 방 경계 | 전력 전도 | 전투(`CMB-05`·`12`) | 연구 | `defense` | 비용 `[T]` | 작업량 `[T]` |
   |---|---|---|---|---|---|---|---|---|---|
   | `sandbag` | 방호 토낭 | ✅ | ❌ | ❌ | 엄폐 0.45 · 폭파 가능(디렉터 2026-12-09 — 벽·방호벽 폭파 3칸에 걸리면 함께 파괴, 통행 가능이라 접촉 대상 아님 `CMB-42`) | 0티어(`null`) | ✅ | 직물 2 | 120 |
   | `barricade` | 강화 방호벽 | ❌ | ❌ | ❌ | 엄폐 0.60 · 폭파 가능 | `baseDefense` | ✅ | 석재 10 · 강철 5 | 300 |
-  | `firingPlatform` | 사격 단상 | ✅ | ❌ | ❌ | 선 칸 엄폐 0.25 + 명중 +15% | `baseDefense` | ✅ | 목재 15 | 200 |
+  | ~~`firingPlatform`~~ | ~~사격 단상~~ 🗑 `PR-S` S2 삭제 | ~~✅~~ | ~~❌~~ | ~~❌~~ | ~~선 칸 엄폐 0.25 + 명중 +15%~~ → 방벽 위(`MAP-75`, `CMB-12`) | ~~`baseDefense`~~ | ~~✅~~ | ~~목재 15~~ | ~~200~~ |
   - **`PR-R` 개정 (2026-12-13):** 위 표의 '폭파 가능'은 접촉식 폭파 폐지(`CMB-40`~`42` 🗑)로 뜻이 없어졌다. 세 구조물 모두 `maxHp`를 가진다(`MAP-20` — 토낭 `[T 250]` · 강화 방호벽 `[T 600]` · 사격 단상 `[T 150]`). 토낭 · 사격 단상은 통행 가능이라 적이 그냥 넘어가고(`MAP-74` `open`) 노려서 공격하지 않는다(`CMB-47`), 강화 방호벽은 통행 불가라 적이 길을 막으면 부순다(`breakable`). 사격 단상 삭제는 S2.
+  - **`PR-S` S2 개정 (2026-12-14, `OQ-336` 결정 8):** 사격 단상 행을 지운다(설정 · 계약 `StructureKind` · 전투 격자 표 · 건설 메뉴 · 프리셋 · 테스트). 그 자리(위에 서면 엄폐 + 명중 보너스)는 **방벽 위**가 이어받는다(`MAP-75`, [`combat.md`](combat.md) `CMB-12` — 수치는 임시로 같음, S3에서 다시 정함). 토낭 · 강화 방호벽은 그대로다(방벽이 뚫린 뒤 안쪽 두 번째 엄폐선). 그림 묶음의 `kit/firingPlatform/*` 그림과 아틀라스 목록은 지우지 않는다(그림 트랙 소관 — 게임은 더 이상 그 그림을 쓰지 않는다).
   - 이동 배율(`MAP-31`)은 `movement.structureSpeed`에 행이 없으면 1(토낭·단상 위 통행 감속 없음 — 3주차). 방 경계가 아니므로 실내 판정(`MAP-40`)·안전 구역(`ORD-41`)에 영향 없다. 시야는 막지 않는다(엄폐는 `CMB-11` 앞칸 규칙).
   - 출처: 디렉터 `PR-W3-2A` 지시(방어 구조물 3종), `CMB-12`(엄폐 수치), `OQ-303`(방어 플래그), `OQ-325`(직물 용도), 연구 `baseDefense` 해금 키(`reinforcedBarricade`·`firingPlatform`, [`research.md`](research.md)), `해석(PR-W3-2A 1A)`(구조물 레이어 · 토낭 0티어 · 토낭 = 직물 · 비용·작업량 초기값 — [`OQ-334`](OPEN_QUESTIONS.md#oq-334)) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — 설정·테스트, 렌더는 자리표시 `PR-W3-3`)
 - **`MAP-57` 전투 잔해 `debris`** — 9번째 자연 오브젝트 `mapConfig.objects.debris = { passable: true, harvest: { designation: 'deconstruct', workTicks: [T 100], yield: {} } }`(**디렉터 2026-12-09 `OQ-317` 개정** — 원안 `harvest: null`). 생성기는 놓지 않는다(`MAP-04` 불변) — ~~전투 폭파(`CMB-42`·`43`)만 놓는다.~~ **(`PR-R`) 구조물 파괴(`MAP-71` — 체력 0, `CMB-43`·`45`)만 놓는다.** **습격이 끝나도 남고**(자동 소멸 없음), 정착민이 해체 지정으로 **수동 철거**한다 — 수확량 `{}` = **환급 없음**. 습격 진행 중에는 지정은 받되 철거 작업을 하지 않는다(`WLD-131` — 월드 규칙). 귀결(속성에서 자동, `ARCH-18`): 통과 가능 · `deconstruct` 외 지정 `invalidTarget` · 오브젝트 있음 → 청사진·설비 `naturalObject`(잔해 위 재건축은 철거 뒤) · 통과 가능 오브젝트라 방 경계 아님 · 해체 작업 = 건설(`construction`, `workConfig.designationWork.deconstruct`). 세이브 `objects` RLE 값 1종 추가(`WLD-96`). 잔해를 놓거나 지우는 월드 동작은 `nav`·`room` 깃발을 켠다(`MAP-28`).
@@ -281,8 +290,9 @@
   2. `≤ 0`이면 **파괴**: `applied = hp`. 그 지물을 지우고(**환급 없음**), 그 지물이 차지하던 칸 **전부**(구조물 = 1칸, 설비 = 발자국 전부, row-major)에 `debris`(`MAP-57`)를 놓는다. 그 칸들의 지정(`designations`)과 `structureHp` 항목을 지운다. 바닥 · 지붕 · 전선 레이어와 다른 레이어 청사진은 남긴다. 깃발 `nav + room + power`를 켠다(통행 · 방 경계 · 전도 지물이 사라지고 오브젝트가 생김 — `MAP-28`). 설비면 `buildingsById` · `buildingIdByTile`도 갱신한다(`MAP-52`).
   3. 결과 `{ map, applied, destroyed: { key, kind, tiles } | null }` — `kind` = 구조물 종류 또는 설비 종류. 입력 불변 · 구조적 공유(`MAP-29`).
   - **지붕 붕괴는 이 함수가 하지 않는다**(`MAP-73` — 월드 Dirty 재계산 앞 `WLD-152`). 체력은 소수도 허용한다(수리 `MAP-70`가 소수를 만들 수 있다).
-  - 출처: `OQ-336` 결정 5 · `CMB-43`(부서진 자리 = 전투 잔해), `해석(PR-R 1A)`(설비 파괴 = 발자국 전부 잔해 · 지정 삭제 · 깃발 3종) · 상태: `1B`, 2단계
-- **`MAP-72` 지붕 받침 · 지지 판정** — **받침 칸** = ① `building` 레이어 구조물 중 `roofSupport: true`(벽 · 문 — S2 방벽 · 성문 예정) ② 완공 설비 중 `roofSupport: true`의 발자국(벽 삽입형 냉방기 · 환풍기) ③ 자연 오브젝트 중 `mapConfig.objects.<id>.roofSupport: true`(**통행 불가 암석 `rockHill` · `steelVein` · `bedrock`**). 청사진은 받침이 아니다.
+  - **`PR-S` S2 개정 (2026-12-14):** ① 파괴된 칸의 `facingByTile` 항목(`MAP-76`)도 지운다. ~~결과 `destroyed`에 **옛 바깥 방향 마스크 `facing: number | null`**(방벽 · 성문이 아니면 `null`)을 담는다 — 월드가 발밑 칸 파괴(`WLD-156`)에 쓴다.~~ (2026-12-14 정정 — `WLD-156`이 더는 안쪽 땅을 찾지 않아 결과의 `facing`을 지웠다.) ② 파괴된 칸의 `building` 레이어 청사진(= 업그레이드 청사진 `MAP-78`)은 **취소**해 결과 `cancelledBlueprints`(`MAP-22`와 같은 형식, 없으면 `[]`)로 돌려준다 — 투입 자원 환급(바닥 드롭)은 월드(`WLD-71`), 그 청사진을 노리던 작업은 대상 소멸(`WLD-51`). 다른 레이어 청사진은 지금처럼 남긴다.
+  - 출처: `OQ-336` 결정 5 · `CMB-43`(부서진 자리 = 전투 잔해), `해석(PR-R 1A)`(설비 파괴 = 발자국 전부 잔해 · 지정 삭제 · 깃발 3종) · 상태: `1B`, 2단계 / `PR-S` S2 개정 — `1A`
+- **`MAP-72` 지붕 받침 · 지지 판정** — **받침 칸** = ① `building` 레이어 구조물 중 `roofSupport: true`(벽 · 문 · **방벽 · 성문 전 단계** — `PR-S` S2 `MAP-75` 확정) ② 완공 설비 중 `roofSupport: true`의 발자국(벽 삽입형 냉방기 · 환풍기) ③ 자연 오브젝트 중 `mapConfig.objects.<id>.roofSupport: true`(**통행 불가 암석 `rockHill` · `steelVein` · `bedrock`**). 청사진은 받침이 아니다.
   - **지지:** 칸 `t`가 지지됨 ⟺ 받침 칸 `s`가 하나라도 있어 **타일 중심 간 유클리드 거리** `d(s, t) ≤ roofSupport.rangeTiles [T 6]`(경계 포함, 격자 안 칸만). 받침 칸 자신도 지지됨이다.
   - `computeRoofSupportMask(map, mapConfig, buildConfig) → Uint8Array`(1 = 지지됨, 파생 · 저장 안 함 · 호출마다 새 배열) · `isRoofSupported(mask, tile)`.
   - 출처: `OQ-336` 결정 5(벽 · 방벽에서 `[T 6]`칸 안 · 세부는 S1 1A 해석), `CMB-01`(유클리드 거리 통일), `해석(PR-R 1A)`(e: 문 · 벽 삽입 설비 · 통행 불가 암석도 받침 — 문은 벽 줄의 일부, 벽 삽입 설비는 벽 자리를 차지, 암석은 단단한 덩어리 / 청사진 제외 / 유클리드 원) · 상태: `1B`, 2단계
@@ -295,8 +305,76 @@
 - **`MAP-74` 진영별 칸 통행 분류 `getTileTraversal(map, tile, faction, mapConfig, buildConfig)`** → `'open' | 'breakable' | 'blocked'`. 진영 `NavFaction = 'colonist' | 'enemy'`.
   - **정착민:** `MAP-30` 통과 가능이면 `'open'`, 아니면 `'blocked'`(정착민은 자기 구조물을 부수지 않는다 — `CMB-48`).
   - **적:** 그 칸의 지물(오브젝트 · `building` 레이어 구조물 · 그 칸을 덮은 완공 설비 — 한 칸에 하나뿐 `MAP-21`·`53`) 중 **적이 그냥 지나갈 수 없는 것**(오브젝트 `passable: false`, 구조물 · 설비 `enemyPassable`(없으면 `passable`) `false`)이 없으면 `'open'`. 그 지물이 **체력을 가진 플레이어 지물**(`MAP-70`)이면 `'breakable'`(부숴야 지나감), 자연 오브젝트면 `'blocked'`(`CMB-03` 자연 지형 불파괴).
-  - **귀결:** 벽 · 강화 방호벽 · 통행 불가 설비 · **문** = 적 `breakable`, 토낭 · 사격 단상 · 침대 = 적 `open`, 바위 · 광맥 · 암반 = 양 진영 `blocked`. S2 성문 = 정착민 `open` · 적 `breakable`(예정).
+  - **귀결:** 벽 · 강화 방호벽 · 통행 불가 설비 · **문** = 적 `breakable`, 토낭 · ~~사격 단상~~ · 침대 = 적 `open`, 바위 · 광맥 · 암반 = 양 진영 `blocked`. ~~S2 성문 = 정착민 `open` · 적 `breakable`(예정).~~ **(`PR-S` S2 확정) 방벽 · 성문 = 정착민 `open` · 적 `breakable`**(`passable: true` · `enemyPassable: false` — `MAP-75`). 정착민이 방벽에 **오르내리는 방향**은 칸 분류가 아니라 칸 사이 경계 규칙(`MAP-79`)과 나가기 금지 비트(`MAP-80`)가 정한다 — 이 함수는 칸 하나만 본다.
   - 출처: `OQ-336` 결정 5 · 7(성문은 수달만 양방향 — 진영별 통행), 디렉터 메시지 R(진영별 통행 · 비용, 문 대 벽 시험), `해석(PR-R 1A)`(c′: 문은 적에게 막힌 칸 — 문 대 벽 비교가 성립하려면 문이 막혀야 한다, 림월드와 같음) · 상태: `1B`, 2단계
+
+### 4-10. 방벽 · 성문 · 오르내리기 (`PR-S` S2, 2026-12-14)
+
+> [`OQ-336`](OPEN_QUESTIONS.md#oq-336) 결정 6(방벽) · 7(성문) · 8(사격 단상 삭제) · 9(방벽 전도) · 추가 결정 D(성문 2×2 · 높이 ≈1.06 · 바깥 톱니 흉벽) · 브리핑 해석 e · f · g · o(이 절에서 **확정**). 맵 도메인은 **구조물 종류 · 바깥 방향 · 업그레이드 · 칸 사이 오르내리기 경계 · 정착민 한쪽 방향 길 · 렌더 정보**만 정한다. 오르내리기 시간 · 사격 멈춤 · 발밑 칸 파괴는 [`world.md`](world.md) `WLD-154`~`156`, 방벽 위 사격은 [`combat.md`](combat.md) `CMB-05` · `12`. ⚠ 미결 1~6은 구현하지 않는다(모든 `[T]`는 아래 후보로 임시 진행 — 디렉터 지시 2026-12-14).
+
+- **`MAP-75` 방벽 · 성문 레지스트리** — `buildConfig.structures`에 `building` 레이어 구조물 6종을 더한다(재료 단계마다 종류 1개 — 단계가 종류 id에 들어가 세이브 · 렌더 · 체력이 기존 구조물 경로를 그대로 탄다):
+
+  | id | 이름 | `fortification` | `upgradeOf` | 재료 단계 | 비용 `[T]` | 작업량 `[T]` | `maxHp` `[T]` |
+  |---|---|---|---|---|---|---|---|
+  | `rampartWood` | 나무 방벽 | `rampart` | — | 1 | 목재 4 | 100 | 1500 |
+  | `rampartStone` | 석재 방벽(나무 + 석재) | `rampart` | `rampartWood` | 2 | 석재 6 (더함) | 120 (더함) | 3000 |
+  | `rampartSteel` | 강철 방벽(석재 + 강철) | `rampart` | `rampartStone` | 3 | 강철 4 (더함) | 160 (더함) | 6000 |
+  | `gateWood` | 나무 성문 | `gate` | — | 1 | 목재 4 × `gateCostMultiplier` | 100 | 1500 |
+  | `gateStone` | 석재 성문 | `gate` | `gateWood` | 2 | 석재 6 × 배율 (더함) | 120 (더함) | 3000 |
+  | `gateSteel` | 강철 성문 | `gate` | `gateStone` | 3 | 강철 4 × 배율 (더함) | 160 (더함) | 6000 |
+
+  - **공통 속성:** `passable: true`(정착민은 방벽 위를 걷고 성문을 지나간다) · `enemyPassable: false`(적은 부숴야 지나간다 — `MAP-74` `breakable`) · `roomBoundary: false` · `conductsPower: true`(나무 단계부터 전기를 나른다 — 결정 9, '켜짐' 없음) · `roofSupport: true`(`MAP-72`) · `defense: true`(`STY-30` 기지 자산 제외) · ~~`requiredResearch` 없음(어디든 처음부터 — 결정 6)~~ **`requiredResearch`: 나무 · 석재 단계는 없음(어디든 처음부터 — 결정 6), 강철 단계(`rampartSteel` · `gateSteel`)만 `baseDefense`**(개편 명세 Q10 "baseDefense: T2 강철 방벽" — 디렉터 Y 정정 쪽지 2026-12-14. 연구 검사는 월드 명령 전단 `WLD-115` · `WLD-157` — 업그레이드 청사진에도 걸린다) · `skillHurdle 0` `[T]`. 이동 배율 행 없음(= 1, `MAP-31`).
+  - **재료 단계** `getFortificationTier(kind, buildConfig)` = 1 + `upgradeOf` 사슬 길이(나무 1 · 석재 2 · 강철 3). 2막 초합금 단계는 이번에 넣지 않는다.
+  - **성문 체력 = 같은 단계 방벽**(해석 o 확정 — 결정 7 "벽과 동일한 체력"의 '벽' = 같은 재료 단계 방벽). **성문 재료 = 같은 단계 방벽 비용 × `gateCostMultiplier` `[T 2]`**(결정 7 · 추가 결정 D "재료는 더 든다") — 설정은 방벽 비용에 배율을 곱해 만든다(같은 수를 두 곳에 두지 않음). 성문 작업량은 같은 단계 방벽과 같다.
+  - **설정 불변식(테스트):** `upgradeOf`가 있으면 같은 `fortification` · 같은 레이어이고, 한 종류를 `upgradeOf`로 가리키는 종류는 **많아야 1개**(다음 단계가 하나로 정해짐), 사슬에 순환이 없다. 같은 단계의 성문 · 방벽 `maxHp`가 같다. 단계가 오를수록 `maxHp`가 커진다.
+  - **모양:** 방벽은 **두께 2칸**(바깥 줄 = 사격 자리, 안쪽 줄 = 통로 — 결정 6), 성문은 **폭 2칸 · 두께 2칸 = 2×2**(추가 결정 D). 시뮬레이션은 칸 단위 구조물이라 모양을 강제하지 않는다 — 두께 2 줄 긋기 · 2×2 도장은 건설 도구가 보장한다([`UX_V1.md`](../UX_V1.md) `UX-07`). 겹치기 · 붙여 짓기 · 2겹 성은 막지 않는다(결정 6 — 내성 · 외성 해금 없음).
+  - 출처: `OQ-336` 결정 6 · 7 · 9 · 추가 결정 D, `ARCH-18`, `해석(PR-S 1A)`(단계 = 종류 · 방 경계 아님 — 방벽 안뜰은 실외 · 성문 작업량 = 방벽 · 체력 · 비용 · 작업량 후보 `[T]`), 개편 명세 Q10(강철 단계 연구 — 2026-12-14 정정) · 상태: `1A`
+
+- **`MAP-76` 바깥 방향 상태** — `MapState.facingByTile: Record<DesignationKey, number>` — 완공 방벽 · 성문 칸마다 **바깥 방향 마스크**(비트 `N(y−1) 1 · E(x+1) 2 · S(y+1) 4 · W(x−1) 8` — `kit/wall` 연결 비트와 같은 순서). 비트가 켜진 면이 **바깥을 향한 면**이다. 방벽 칸은 0~4개 비트, 성문 칸은 **정확히 1개**(성문이 여는 방향 — `MAP-77`).
+  - **수명:** 청사진의 `facing`(`MAP-21`)을 완공(`MAP-27`) 때 그 칸 키로 옮긴다(`facing`이 0이어도 항목을 만든다 — 방벽 칸에는 항상 항목이 있다). 업그레이드 완공(`MAP-78`)은 항목을 **그대로 둔다**. 철거(`MAP-26`) · 파괴(`MAP-71`)는 항목을 지운다. 항목 변화는 칸이 바뀌는 그 함수의 깃발 외에 따로 깃발을 켜지 않는다.
+  - 불변식: 키 = `building` 레이어에 `fortification` 구조물이 있는 칸 전부, 그 밖의 칸에는 항목 없음. 값은 `0..15` 정수(성문은 한 비트). 세이브 검사는 [`world.md`](world.md) `WLD-98`.
+  - 출처: `OQ-336` 결정 6("어느 쪽이 바깥인지는 지을 때 정함"), 해석 e, `해석(PR-S 1A)`(칸별 4비트 마스크 · 렌더 비트와 같은 순서 · 업그레이드 유지) · 상태: `1A`
+
+- **`MAP-77` 바깥 방향 계산 `computeOutwardMasks(map, kind, tiles, outward, buildConfig)`** → `Record<TileIndex, number>`(입력 칸마다 마스크). 명령 처리(`MAP-21`)와 건설 미리보기(UI)가 같은 함수를 쓴다(미리보기 = 실제 결과). 순수 · 결정론 · 입력 불변.
+  - **장벽 집합 `B`** = 입력 칸(격자 안) ∪ 입력 칸과 4방향으로 이어진(사슬로) **기존 방벽 · 성문**(완공 구조물 + 성채 청사진). 이어진 것만 넣으므로 떨어진 다른 고리(2겹 성의 바깥 고리 등)는 `B`가 아니다.
+  - **`outward = 'auto'` (해석 e 확정 — 닫힌 도형이면 안쪽 자동 제안):**
+    1. **바깥 칸** = 격자 가장자리의 `B`가 아닌 칸에서 시작해, `B`가 아닌 칸만 4방향으로 넓힌 범람 채우기(`ARCH-10` — 지형 · 오브젝트 · 다른 구조물은 막지 않는다. 순수 도형 판정)로 닿는 칸.
+    2. **감싸기:** 입력 칸 중 하나라도 `B`가 아닌 4방향 이웃이 **바깥 칸이 아니면**(= 도형이 무언가를 감쌈) 감싸기 모드다. 칸마다 마스크 = `B`가 아닌 이웃 중 **바깥 칸**이거나 격자 밖인 방향의 비트.
+    3. **열린 줄(감싸기가 아님):** 칸마다 마스크 = `B`가 아닌 이웃(또는 격자 밖) 방향 `d` 중 **해치에서 멀어지는 쪽** — `d · (칸 − 해치) > 0`(타일 좌표 내적, 0은 바깥 아님) — 의 비트.
+  - **`outward = 'north' | 'east' | 'south' | 'west'` (화살표):** 칸마다 마스크 = 그 방향 이웃이 `B`가 아니거나 격자 밖이면 그 비트, 아니면 0.
+  - **성문(`fortification = 'gate'`):** 입력 칸 전부가 **같은 한 비트**를 갖는다. `'auto'`면 위 규칙으로 칸별 마스크를 구한 뒤 방향별 비트 수가 가장 많은 방향(동률은 `N → E → S → W` 순), 하나도 없으면 (입력 칸 무게중심 − 해치)의 큰 축 쪽(동률은 가로축, 0이면 `N`). 화살표면 그 방향.
+  - 입력에 성채가 아닌 종류가 오면 빈 결과. 격자 밖 칸은 결과에 없다.
+  - 출처: `OQ-336` 결정 6 · 해석 e, `ARCH-10`, `해석(PR-S 1A)`(장벽 = 입력 + 이어진 기존 성채 · 순수 도형 범람 · 열린 줄은 해치 기준 · 성문 한 방향 · 동률 순서) · 상태: `1A`
+
+- **`MAP-78` 업그레이드 (재료 더하기) `placeUpgradeBlueprints(map, tiles, buildConfig)`** — 결정 6 "부수고 다시 짓지 않고 재료를 더한다".
+  - **다음 단계** `getUpgradeTarget(kind, buildConfig)` = `upgradeOf === kind`인 유일한 종류, 없으면 `null`(강철 단계 · 일반 구조물).
+  - **배치:** 칸마다 거부 순서 `outOfBounds` → `notUpgradable`(그 칸 `building` 레이어 완공 구조물이 없거나 다음 단계가 없음) → `blueprintExists`(그 칸 `building` 레이어 청사진이 있음) → `alreadyDesignated`(그 칸에 지정이 있음 — 철거 지정과 상호 배제, `MAP-24`). 통과하면 `blueprints["building:<i>"] = { kind: 다음 단계, tile: i, rotation: 0, delivered: {}, workDone: 0 }`(`facing` 없음 — 바깥 방향은 칸에 이미 있음). 1개 이상 놓이면 `lastPlacement` 교체(Undo `MAP-23` 공유), 깃발 불변.
+  - **비용 · 작업:** 그 청사진 종류의 `cost` · `workTicks` = **더하는 재료 · 작업**(`MAP-75` 표). 투입 · 작업 · 취소 · 환급은 일반 청사진과 같다(`MAP-22`·`25`, `WLD-71`).
+  - **완공** (`MAP-27` 개정): 청사진 칸의 `building` 레이어 구조물이 그 종류의 `upgradeOf`이면 **종류만 바꾼다** — `facingByTile` 유지, 손상분 유지(`structureHp` 항목이 있으면 새 값 = 옛 값 + (새 `maxHp` − 옛 `maxHp`) — 깎인 양이 그대로, 없으면 만체력), `building` 레이어 깃발(`nav + room + power` — 적 돌파 비용이 바뀜 `CMB-46`). 그 칸에 `upgradeOf`가 아닌 것이 있거나 비어 있으면 아무것도 바꾸지 않고 청사진만 지운다(방어 — 정상 경로에서는 `MAP-24`·`71`이 막는다).
+  - **누적 비용 · 누적 작업량** `getStructureTotalCost(kind)` · `getStructureTotalWork(kind)` = 사슬을 따라 `cost` · `workTicks`를 더한 값(사슬이 없으면 자기 값). 철거 환급(`MAP-26`) · 철거 작업량(`MAP-25`) · 구조물 수리 속도([`world.md`](world.md) `WLD-151`)가 쓴다.
+  - **아래 단계로 내리기는 없다**(철거 후 다시 짓기).
+  - 출처: `OQ-336` 결정 6(업그레이드 · 1막 나무 → 나무 + 석재 → 석재 + 강철), 작업 메시지 Y(체력 · 업그레이드), `해석(PR-S 1A)`(다음 단계 청사진 · 손상분 유지 · 누적 비용 환급 · 누적 작업량 · 내리기 없음 · 철거와 상호 배제) · 상태: `1A`
+
+- **`MAP-79` 칸 사이 오르내리기 경계 `classifyFortEdge(map, from, to, buildConfig)`** → `'level' | 'climb' | 'descend' | 'blocked'`(`from`·`to`는 4방향 이웃 칸). **방벽 칸**(`fortification = 'rampart'`)은 **올라선 칸**이고, 성문 칸과 그 밖의 칸은 **땅**이다(성문은 지나가는 길).
+  - 둘 다 땅 또는 둘 다 방벽 → `'level'`.
+  - 땅 → 방벽: 방벽 칸의 `from` 쪽 면이 **바깥 면**(`facingByTile` 비트)이면 `'blocked'`(바깥에서 오르기 불가 — 결정 6), 아니면 `'climb'`(안쪽 면 어디서나 오른다 — **해석 f 확정**, 계단 건물 없음).
+  - ~~방벽 → 땅: 방벽 칸의 `to` 쪽 면이 바깥 면이면 `'descend'`(바깥으로 내려가기 — 준비 필요), 아니면 `'level'`(안쪽으로 내려오기는 준비 없음 — 결정 6).~~
+  - **방벽 → 땅 (개편 명세 Q8-1로 개정, 2026-12-14):** 방벽 칸의 `to` 쪽 면이 바깥 면이면 **`'blocked'`**(바깥으로 내려가기 삭제 — "방벽 → 외곽 땅 투신 차단; 출입은 gate 경유", 정착민도 못 지나감), 아니면 **`'descend'`**(안쪽으로 내려오기 — 준비 1초 `WLD-154`).
+  - **경계 이름 정리(해석 — 정정 쪽지 "뜻에 맞게 세션이 정리"):** `'level'` = 높이가 같은 경계(땅끼리 · 방벽끼리)만, `'climb'` = 안쪽 땅 → 방벽 위, `'descend'` = 방벽 위 → 안쪽 땅, `'blocked'` = 바깥 면을 지나는 경계(양방향). 이름은 그대로 두고 뜻만 좁혔다(`edgeWait.kind` 저장 값 · 세이브 v13 형식 불변).
+  - 칸이 통과 가능한지는 이 함수가 보지 않는다(`MAP-30` · 길찾기 몫). 4방향 이웃이 아니면 `'level'`.
+  - 출처: `OQ-336` 결정 6(오르내리기 · 바깥에서 오르기 수달 · 적 모두 불가 · 밖에서는 성문으로만), 해석 f, `해석(PR-S 1A)`(성문 = 땅 · 방벽끼리 = 평지 · 성문 칸에서 옆 방벽으로 오르기 허용 — 성문 면은 바깥 면이 아님), 개편 명세 Q8-1(바깥으로 내려가기 삭제 — 2026-12-14 정정) · 상태: `1A`
+
+- **`MAP-80` 정착민 한쪽 방향 길 `computeColonistExitBlocked(map, buildConfig)`** → `Uint8Array`(길이 `W × H`, `PTH-09` 나가기 금지 비트 — **비트 순서 위 0 · 왼쪽 1 · 오른쪽 2 · 아래 3**이라 `MAP-76`의 `N E S W`와 **다르다**, 변환은 이 함수 안에서만). 칸 `i`에서 이웃 `j`로의 경계가 `'blocked'`(`MAP-79`)이면 `i`의 `j` 쪽 비트를 켠다. 나머지는 0. 방벽이 없으면 모두 0(지금과 같은 길). **(2026-12-14 정정)** 바깥 면은 이제 **양방향** `'blocked'`라 바깥 땅 → 방벽과 방벽 → 바깥 땅이 모두 막힌다 — 정착민의 성 밖 출입은 성문뿐이다.
+  - 정착민 이동 그래프 `nav`([`world.md`](world.md) `WLD-73`)가 이 배열을 `exitBlocked`로 쓴다(`PTH-12` 개정). 그래서 길찾기 · 지역(`PTH-10` 강연결 성분)이 "방벽 밖 ↔ 안은 성문으로만"(2026-12-14 정정 — 옛 문장: "방벽 밖 → 안은 성문으로만")을 저절로 안다 — 성문 없는 방벽 밖 수달은 안쪽 일을 후보로 보지 않는다(`WLD-153`).
+  - **적 격자에는 쓰지 않는다**(`CMB-46`): 적은 방벽 칸을 `breakable`로만 지나가므로(부순 뒤 잔해 칸) "적은 바깥에서 오를 수 없다"가 이미 성립한다(해석).
+  - **길 비용:** 오르기 · 내려가기 시간(`WLD-154`)은 길찾기 비용에 넣지 않는다(해석 — `PathGrid`는 칸 진입 비용만 갖는다). 바깥 면은 양방향 `'blocked'`(`MAP-79`)라 성문이 멀어도 정착민은 방벽을 넘어 나가지 않는다 — 출입은 성문으로만(독립 검수 반영 2026-12-15 — ~~옛 문장: "성문이 멀면 정착민이 방벽을 넘어 나갈 수 있다"~~).
+  - 파생 · 저장 안 함 · `dirtyFlags.nav` 때 다시 만든다(방벽 완공 · 업그레이드 · 철거 · 파괴가 모두 `nav` 깃발을 켠다).
+  - 출처: `PTH-09`(S2에서 사용), `OQ-336` 결정 6, `해석(PR-S 1A)`(정착민 격자만 · 길 비용 미반영) · 상태: `1A`
+
+- **`MAP-81` 방벽 렌더 정보 `getFortTileInfo(map, tile, buildConfig)`** → `FortTileInfo | null` — 렌더가 방벽 · 성문 칸 하나를 그리는 데 필요한 것을 **한 함수**로 돌려준다(S3 진짜 그림 연결용 — 그림 · 렌더 쪽은 이 값만 읽는다). 성채가 아니면 `null`.
+  - `FortTileInfo = { family: 'rampart' | 'gate', kind, tier, connect, outward, gateDir }` — `tier` = `MAP-75` 재료 단계(1~3), `connect` = 같은 `family`의 4방향 이웃 마스크(`N 1 · E 2 · S 4 · W 8`, `kit/wall`과 같은 비트), `outward` = `facingByTile` 마스크(`MAP-76`), `gateDir` = 성문이면 여는 방향(`'north' | 'east' | 'south' | 'west'`, `outward`의 한 비트), 방벽이면 `null`.
+  - **열림:** 성문이 열려 있는지는 맵 상태가 아니다(정착민 위치). 렌더 층 래퍼 `getFortRenderInfo(world, tile, config)`(`src/render/`)가 `getFortTileInfo`에 `gateOpen`(그 성문 칸과 4방향으로 이어진 성문 칸 무리 위에 정착민이 1명이라도 서 있으면 `true`)을 더해 돌려준다 — 시뮬 규칙 아님(그림만).
+  - 출처: 작업 메시지 Y 3("렌더 정보 한 함수 — 재료 단계 · 연결 마스크 · 바깥 가장자리 · 성문 방향 · 열림, S3에서 연결"), `해석(PR-S 1A)`(맵 순수 조회 + 렌더 래퍼로 열림 · 열림 = 정착민이 성문 무리 위) · 상태: `1A`
 
 ## 5. 수식
 
@@ -412,9 +490,13 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | 지형 이동 배율 (토양/암석) | `[T 1.0 / 1.0]` | | 배율 | `movementConfig.terrainSpeed` | `OQ-109` |
 | 인공 바닥 / 문 이동 배율 | `[T 1.1]` / `[T 0.7]` | | 배율 | `movementConfig.structureSpeed` | `OQ-109` |
 | (`PR-R`) 구조물 최대 체력 — 벽 / 문 | `[T 300]` / `[T 180]` | 300 / 180 | 체력 | `buildConfig.structures.{wall,door}.maxHp` | 운영 세션 제안: 적 3명(기관단총 · 카빈 · 권총, 구조물 피해 합 ≈ 31/초 — `CMB-47`) 집중 시 1배속 약 10초 / 약 6초 |
-| (`PR-R`) 구조물 최대 체력 — 토낭 / 강화 방호벽 / 사격 단상 | `[T 250]` / `[T 600]` / `[T 150]` | | 체력 | `buildConfig.structures.<id>.maxHp` | 두 번째 엄폐선 — 방호벽은 벽의 2배(약 20초) · 토낭은 적이 넘어가 공격 대상 아님(S3 범위 피해 대비) · 단상은 S2 삭제 |
+| (`PR-R`) 구조물 최대 체력 — 토낭 / 강화 방호벽 / ~~사격 단상~~ (`PR-S` S2 삭제) | `[T 250]` / `[T 600]` / ~~`[T 150]`~~ | | 체력 | `buildConfig.structures.<id>.maxHp` | 두 번째 엄폐선 — 방호벽은 벽의 2배(약 20초) · 토낭은 적이 넘어가 공격 대상 아님(S3 범위 피해 대비) · 단상은 S2 삭제 |
 | (`PR-R`) 설비 최대 체력 (14종 공통) | `[T 150]` | 150 | 체력 | `buildConfig.buildings.<id>.maxHp` | 운영 세션 제안: 일반 벽의 절반 |
 | (`PR-R`) 지붕 지지 범위 | `[T 6]` | 6 | 타일(유클리드) | `buildConfig.roofSupport.rangeTiles` | `OQ-336` 결정 5 |
+| (`PR-S` S2) 방벽 최대 체력 — 나무 / 석재 / 강철 (성문 = 같은 단계) | `[T 1500]` / `[T 3000]` / `[T 6000]` | | 체력 | `buildConfig.structures.<rampart\|gate>*.maxHp` | 결정 5 "방벽만 체력이 매우 높다" — 일반 벽 300의 5 · 10 · 20배(적 3명 집중 ≈ 31/초에 약 48 · 97 · 194초, 공성 병기 피해는 S3) |
+| (`PR-S` S2) 방벽 비용 / 작업량 — 나무 / 석재 더함 / 강철 더함 | `[T]` 목재 4 · 100 / 석재 6 · 120 / 강철 4 · 160 | | 개 · 작업량 (칸당) | `buildConfig.structures.rampart*.cost/workTicks` | 운영 세션 후보 — 추가 결정 B-2(첫 공성은 나무 고리를 닫을 수 있는 시점 뒤 — 비용은 S4 습격 흐름과 함께 거꾸로 맞춤) |
+| (`PR-S` S2) 성문 재료 배율 | `[T 2]` | 2 | 배 | `buildConfig.gateCostMultiplier` | 결정 7 · 추가 결정 D "재료는 더 든다" |
+| (`PR-S` S2) 방벽 · 성문 스킬 허들 | `[T 0]` | 0 | 레벨 | `buildConfig.structures.<rampart\|gate>*.skillHurdle` | 벽과 같음 |
 | (`PR-R`) 구조물 수리 속도 비율 | `[T 2]` | 2 | 배 | `buildConfig.structureRepair.speedRatio` | 해석 d — 작업량 1당 `maxHp / workTicks × 2` 회복(만체력 수리 = 짓는 작업량의 절반, `WLD-151`) |
 
 - 폐기된 값: 바위 언덕 `4×4~7×7` 직사각형(`[F]` → 디렉터 PR-B 폐기), 폐허 개수 `6~10`·크기 산포, 암석 패치 크기 `20~60`, 단일 식생 밀도, **(PR-W3-0)** 원거리 밴드 `44~56`(→ `40~50`), 해치 기준점 = 맵 중심(→ `0.41W`), 암석 바닥 분모 `W × H`(→ `|P|`), 평지 맵 생성(→ 협곡 맵 단일 모드).
@@ -667,6 +749,20 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `MAP-72`·`73` | `roofSupport.test.ts`(신규) — 6칸(유클리드 경계 포함) 지지 · 7칸 밖 지정 `roofUnsupported` · 받침이 사라지면 그 지붕만 붕괴 · 청사진 정리 · 받침 종류 | `1B` |
 | `MAP-74` | `structureHealth.test.ts` — 진영별 분류(문: 정착민 `open` / 적 `breakable`, 토낭 적 `open`, 암반 `blocked`) | `1B` |
 
+**`PR-S` S2 (2026-12-14) — `1B`에서 작성할 RED 테스트 (파일 · 이름은 `1B`가 확정):**
+
+| 규칙 ID | 테스트 (예정) | 상태 |
+|---|---|---|
+| `MAP-20`·`56`·`75` 설정 | `generate.test.ts`(레지스트리) — 사격 단상 없음 · 방벽 · 성문 6종 공통 속성 · 사슬 불변식(다음 단계 하나 · 순환 없음 · 같은 성채) · 성문 체력 = 같은 단계 방벽 · 성문 비용 = 방벽 × 배율 · 단계가 오를수록 체력 증가 · `[T]` 값 고정 | `1B` |
+| `MAP-76`·`77` | `fortification.test.ts`(신규) — 닫힌 2칸 고리 자동 = 바깥 줄 바깥 면만 · 2겹 성(떨어진 고리)은 고리마다 따로 · 열린 줄 = 해치에서 먼 면 · 화살표 = 그 방향 바깥 면 · 성문 한 비트(가장 많은 방향 · 동률 순서 · 없으면 해치 축) · 이어진 기존 성채 포함 · 입력 불변 | `1B` |
+| `MAP-21`·`27`·`76` | `fortification.test.ts` — 청사진 `facing` 기록 · 완공 시 `facingByTile` 옮김 · 철거 · 파괴 시 삭제 | `1B` |
+| `MAP-78`·`24`·`25`·`26` | `fortification.test.ts` — 업그레이드 거부 순서(`notUpgradable` · `blueprintExists` · `alreadyDesignated`) · 완공 = 종류만 교체 · 손상분 유지 · 바깥 방향 유지 · 누적 비용 환급 · 누적 철거 작업량 · 업그레이드 청사진이 있으면 철거 지정 `invalidTarget` | `1B` |
+| `MAP-71` 개정 | `structureHealth.test.ts` — ~~파괴 결과 `facing`~~(2026-12-14 정정 삭제) · 업그레이드 청사진 취소 목록 · `facingByTile` 삭제 | `1B` |
+| `MAP-79`·`80` | `fortification.test.ts` — 경계 분류 표(땅↔방벽 안쪽 면 · 바깥 면 · 방벽끼리 · 성문, **2026-12-14 정정: 방벽 → 바깥 땅 = `'blocked'` · 방벽 → 안쪽 땅 = `'descend'`**) · 나가기 금지 비트 순서 변환(위 0 · 왼 1 · 오른 2 · 아래 3) · 방벽 없으면 0 | `1B` |
+| `MAP-80`·`PTH-10` | `fortification.test.ts` — 닫힌 고리 + 성문: 밖 → 안 길은 성문으로만, ~~안 → 밖은 방벽 넘어서도~~ **안 → 밖도 성문으로만(2026-12-14 정정)** · 성문 없는 고리 밖과 안은 다른 지역 | `1B` |
+| `MAP-72`·`74` | `structureHealth.test.ts` · `roofSupport.test.ts` — 방벽 · 성문 받침 · 정착민 `open` · 적 `breakable` | `1B` |
+| `MAP-81` | `fortification.test.ts` — `getFortTileInfo` 단계 · 연결 마스크 · 바깥 · 성문 방향 / 성채 아님 `null` | `1B` |
+
 ## 10. 미결 사항
 
 | 항목 | 요약 | 영향 규칙 |
@@ -681,6 +777,8 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
 | `PR-W3-2A` `[T]` 초기값 | 방어 구조물 비용·작업량, 레이더 비용·기지당 1기, 폐허 직물 2 — [`OQ-334`](OPEN_QUESTIONS.md#oq-334) | `MAP-26`·`56`·`58` |
 | 자연 오브젝트 전투 파괴 | ✅ `CMB-03`·`05` 확인 — 전투 격자 표에서 자연물은 폭파 불가(`breachable: false`). **`PR-R`:** 폭파 폐지 — 자연물은 적 `blocked`(`MAP-74`) | `MAP-03`, `OQ-317` |
 | (`PR-R`) 구조물 체력 `[T]` | 벽 300 · 문 180 · 설비 150 · 토낭 250 · 방호벽 600 · 단상 150 · 지붕 6칸 · 수리 ×2 — 디렉터 확인 없이 임시값(`OQ-336` 추가 결정 A-5), 방벽 · 성문 체력은 S2 | `MAP-20`·`50`·`56`·`72` |
+| (`PR-S` S2) 방벽 · 성문 `[T]` | 체력 1500 · 3000 · 6000 · 비용 · 작업량 · 성문 배율 2 — 디렉터 확인 없이 임시값(작업 메시지 Y), 밸런스는 1막 디자인 뒤 한꺼번에 | `MAP-75` |
+| (`PR-S` S2) 방벽 · 성문 그림 | 회색 상자(단계 색 · 바깥 톱니 띠 · 성문 열림/닫힘) — 진짜 그림은 메시지 Z가 아틀라스에 굽고 S3에서 `MAP-81` 렌더 정보로 연결 | `MAP-81` |
 | (`PR-R`) 부서지는 단계별 그림 | 체력 막대만(2D · gl 공통 덧그림) — 단계별 파손 그림은 나중 그래픽 PR | `MAP-70` |
 
 ---
@@ -731,7 +829,7 @@ indoor            = roofedCount / tileCount ≥ rooms.indoorRoofRatio
   - 파생 · 저장 안 함 · 호출마다 새 배열 · 입력 불변. 방향 차단이 없으면 간선이 없다(지역 = 연결 성분).
   - 출처: 디렉터 메시지 R(A → B와 B → A가 다름), `해석(PR-R 1A)`(g: 응축 그래프 · CSR · 질의마다 너비 우선 — 지역 수가 작아 캐시 불필요) · 상태: `1B` 계약·테스트, 2단계 구현
 - **`PTH-12` 진영별 격자** — 길찾기 도메인은 **진영을 모른다**. 진영마다 `PathGrid`를 **따로 만든다**(같은 함수 · 다른 격자):
-  - **정착민 격자** = 월드 이동 그래프 `nav`([`world.md`](world.md) `WLD-73`): `passable` = `MAP-74` 정착민 `open`(= `MAP-30`), `moveCost` = `1 / tileSpeed`, `exitBlocked` = 없음(`PR-R` — S2 방벽 내려가기에서 채움).
+  - **정착민 격자** = 월드 이동 그래프 `nav`([`world.md`](world.md) `WLD-73`): `passable` = `MAP-74` 정착민 `open`(= `MAP-30`), `moveCost` = `1 / tileSpeed`, `exitBlocked` = ~~없음(`PR-R` — S2 방벽 내려가기에서 채움)~~ **(`PR-S` S2) `computeColonistExitBlocked`(`MAP-80`) — 방벽 바깥 면 양방향(오르내리기) 금지 · 출입은 성문으로만**(독립 검수 반영 2026-12-15 — ~~옛 문장: "방벽 바깥 면으로 오르기 금지"~~).
   - **적 격자** = [`combat.md`](combat.md) `CMB-46`: `passable` = `MAP-74` 적 `open` 또는 `breakable`, `moveCost` = `open` 칸은 이동 비용, `breakable` 칸은 **돌파 비용**(체력 비례 — 적에게만). 그래서 "성문은 정착민만 지나가고 적은 부숴야 지나간다", "구조물 돌파 비용은 적에게만"이 격자 차이로 나온다.
   - 출처: 디렉터 메시지 R(진영별 통행 · 비용 — 정착민용과 적용 규칙이 다를 수 있음), `ARCH-02`(최소 계약 — 길찾기는 진영 개념 없이 격자만 받음), `해석(PR-R 1A)`(진영별 격자 분리 · 성문 시험은 문 픽스처로 — 성문 구조물은 S2) · 상태: `1B` 계약·테스트, 2단계 구현
 - **성능 (`PR-R`):** 측정 1회만 기록한다(최적화 없음 — `OQ-336` 추가 결정 A-6). 강연결 성분 · 지역 그래프는 `dirtyFlags.nav` 때만 다시 만든다(`ARCH-09`).

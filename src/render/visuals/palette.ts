@@ -193,6 +193,8 @@ export const PALETTE = {
   previewValidStroke: '#3fd6ea',
   previewInvalidFill: 'rgba(210, 70, 70, 0.32)',
   previewInvalidStroke: '#e04848',
+  // PR-S S2: rampart / gate preview outward (crenel) band — warm amber, readable on the cyan valid fill.
+  previewOutward: '#ffb02e',
 
   // CoC build UI: facility placement floor (deep green / deep red, fill alpha ~0.5 + crisp border).
   placementValidFill: 'rgba(28, 150, 62, 0.5)',
@@ -335,20 +337,29 @@ export const PALETTE = {
   barricadeRivet: '#A8ADA4',
   barricadeStripe: '#C99A44',
   barricadeStripeDark: '#2B2A27',
-  /** MAP-56 firing platform (C-01 v1.1 raised steel grating deck + front rail). */
-  platformBase: '#3A3F42',
-  platformDeck: '#858F94',
-  platformDeckSide: '#5C6468',
-  platformSlot: '#485054',
-  platformRailTop: '#B2BBC0',
-  platformRailSide: '#5A6368',
-  platformRivet: '#C9A449',
-  platformGloss: 'rgba(255,255,255,0.22)',
-  platformPlank: '#7C5A38',
-  platformPost: '#4A3421',
+  /**
+   * PR-S S2 MAP-81 rampart / gate grey box (until the S3 art): one colour family per material tier (MAP-75 wood ·
+   * wood + stone · stone + steel) — top (walkway / leaf), front face, crenel band (outward edges), tier ticks.
+   */
+  fortWoodTop: '#8A6A45',
+  fortWoodSide: '#563E27',
+  fortWoodCrenel: '#B08A5C',
+  fortStoneTop: '#8F8D87',
+  fortStoneSide: '#55534E',
+  fortStoneCrenel: '#B9B6AE',
+  fortSteelTop: '#7A8994',
+  fortSteelSide: '#45515A',
+  fortSteelCrenel: '#AEBDC8',
+  fortTick: '#1F1D1A',
+  /** Gate passage floor (ground level) and the gate leaf (dark door, tier-coloured brace). */
+  gateFloor: '#3D3934',
+  gateLeaf: '#2A2622',
   sandbagSimple: '#B89F74',
   barricadeSimple: '#878E89',
-  platformSimple: '#7C868B',
+  rampartWoodSimple: '#7E6040',
+  rampartStoneSimple: '#87857F',
+  rampartSteelSimple: '#73828D',
+  gateSimple: '#3D3934',
   /** MAP-58 2x4 combat locker: olive steel cabinets + an ammo crate. */
   lockerTop: '#6B7A5E',
   lockerSide: '#46513D',

@@ -45,10 +45,11 @@ export interface SlotSummary {
 }
 
 /** Error keys shown to the player through src/ui/i18n/ko.ts (ARCH-17). */
-export type SaveErrorKey = 'invalidSave' | 'unsupportedSchemaVersion' | 'slotEmpty' | 'storageUnavailable';
+/** PR-S S2 WLD-98: `saveVersionMismatch` (any other schema version — no conversion) replaces `unsupportedSchemaVersion`. */
+export type SaveErrorKey = 'invalidSave' | 'saveVersionMismatch' | 'slotEmpty' | 'storageUnavailable';
 export const SAVE_ERROR_KEYS: readonly SaveErrorKey[] = [
   'invalidSave',
-  'unsupportedSchemaVersion',
+  'saveVersionMismatch',
   'slotEmpty',
   'storageUnavailable',
 ];
@@ -86,7 +87,7 @@ export interface SaveSlots {
   saveAuto(world: WorldState): Promise<SlotMeta>;
   /** Throws RangeError for an index outside 0..manualSlotCount-1. */
   saveManual(index: number, world: WorldState): Promise<SlotMeta>;
-  /** Throws SaveError: slotEmpty | invalidSave | unsupportedSchemaVersion | storageUnavailable. */
+  /** Throws SaveError: slotEmpty | invalidSave | saveVersionMismatch | storageUnavailable. */
   load(slot: SlotRef): Promise<WorldState>;
   remove(slot: SlotRef): Promise<void>;
 }

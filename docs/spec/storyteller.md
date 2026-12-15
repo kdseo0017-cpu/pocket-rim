@@ -88,7 +88,7 @@
 
 #### 기지 자산 · 예산 (`STY-30`~`32`)
 
-- **`STY-30` 기지 자산** — `computeBaseAssets(map, build, config)` = 완공된 **구조물**(`map.structures` 각 칸)과 **설비**(`map.buildingsById`)마다 건설 비용(`cost`)의 자원별 수량 × `assetValuePerResource[자원]`의 합. 건설 레지스트리에서 **`defense: true`인 종류는 제외**한다(방호 토낭·강화 방호벽·사격 단상 — `MAP-56`). 무기는 3주차에 아이템이 아니므로 대상이 없다(무기 제외 규칙은 4주차 장비 아이템 도입 시 같은 플래그로). 지붕(`cost` 없음)은 0. 창고 재고·지면 아이템은 넣지 않는다.
+- **`STY-30` 기지 자산** — `computeBaseAssets(map, build, config)` = 완공된 **구조물**(`map.structures` 각 칸)과 **설비**(`map.buildingsById`)마다 건설 비용(`cost`)의 자원별 수량 × `assetValuePerResource[자원]`의 합. 건설 레지스트리에서 **`defense: true`인 종류는 제외**한다(방호 토낭·강화 방호벽·~~사격 단상~~ — `MAP-56` · **`PR-S` S2: 방벽 · 성문 6종도 `defense: true`** — `MAP-75`, 사격 단상 삭제). 무기는 3주차에 아이템이 아니므로 대상이 없다(무기 제외 규칙은 4주차 장비 아이템 도입 시 같은 플래그로). 지붕(`cost` 없음)은 0. 창고 재고·지면 아이템은 넣지 않는다.
   - 출처: `OQ-303`(기지 자산에서 방어 구조물·무기 제외 · '방어 구조물' 목록 = 건설 레지스트리 플래그), `해석(PR-W3-2A 1A)`(자산 = 완공 건설 비용 가중합 · 재고 제외 · 자원 가중치) · 상태: 계약
 - **`STY-31` 전력 공급 표본** — `storyteller` 버킷마다 `getPowerSummary(map, tick).supply`(`PWR`)를 `supplySamples` 끝에 붙이고 앞에서 잘라 최대 `budget.powerWindowHours [F 72]`개(최근 3게임일)만 둔다. 평균 공급 = 표본 산술 평균(표본 0개면 0).
   - 출처: `GDD §4-3`(최근 3일 이동평균 ⚡), `해석(PR-W3-2A 1A)`(표본 = 매시 공급 ⚡ · 단순 이동 평균) · 상태: 계약

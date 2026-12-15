@@ -69,7 +69,12 @@ export type SaveTextKey =
   | 'persistHint'
   /** W2-6 AI-36 시스템 › 저장 [새 게임] -> the start screen. */
   | 'newGame'
-  | 'newGameHint';
+  | 'newGameHint'
+  /** PR-S S2 WLD-98 "새 버전 — 새 게임" dialog (a load failed with saveVersionMismatch). */
+  | 'versionDialogTitle'
+  | 'versionDialogBody'
+  | 'versionDialogNewGame'
+  | 'versionDialogCancel';
 export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
   'autoSlot',
   'manualSlot',
@@ -87,6 +92,10 @@ export const SAVE_TEXT_KEYS: readonly SaveTextKey[] = [
   'persistHint',
   'newGame',
   'newGameHint',
+  'versionDialogTitle',
+  'versionDialogBody',
+  'versionDialogNewGame',
+  'versionDialogCancel',
 ];
 
 /**

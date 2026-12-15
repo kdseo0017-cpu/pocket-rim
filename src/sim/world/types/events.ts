@@ -53,7 +53,13 @@ export type SimEvent =
   | EventBase<
       'blueprintRejected',
       'labor',
-      { readonly structure: StructureKind; readonly x: number; readonly y: number; readonly reason: PlacementRejectReason }
+      {
+        /** The kind being placed; PR-S S2 WLD-157 upgradeStructures: the tile's building-layer kind (null = none / off grid). */
+        readonly structure: StructureKind | null;
+        readonly x: number;
+        readonly y: number;
+        readonly reason: PlacementRejectReason;
+      }
     >
   | EventBase<
       'buildingRejected',

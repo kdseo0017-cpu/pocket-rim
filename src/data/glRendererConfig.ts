@@ -307,7 +307,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     litMul: [1.06, 1.01, 0.95],
   },
   sun: { azimuthDeg: 22, elevationDeg: 56 },
-  kitFamily: { wall: 'wall', door: 'wall', sandbag: 'defence', barricade: 'defence', firingPlatform: 'platform' },
+  kitFamily: { wall: 'wall', door: 'wall', sandbag: 'defence', barricade: 'defence' },
   units: {
     walkFrameMs: 110,
     // W2 plan A: strides measured by tools/art/otter_w2.py (= PR #48 C table: walk B 0.059, run A' 0.148 screen-x per

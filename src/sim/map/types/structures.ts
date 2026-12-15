@@ -62,9 +62,26 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
 /**
  * MAP-20. Properties live in `BuildConfig.structures` (ARCH-18). `wire` = outdoor power wire (MAP-55).
  * PR-W3-2A MAP-56 defence structures on the `building` layer: `sandbag` 방호 토낭 (passable cover),
- * `barricade` 강화 방호벽 (impassable cover, enemies break it — PR-R MAP-74), `firingPlatform` 사격 단상 (passable stand cover).
+ * `barricade` 강화 방호벽 (impassable cover, enemies break it — PR-R MAP-74).
+ * PR-S S2 (OQ-336 decision 8): the firing platform `firingPlatform` is removed (the rampart top replaces it, CMB-12).
+ * PR-S S2 MAP-75 (OQ-336 decisions 6 · 7): ramparts 방벽 and gates 성문, one kind per material tier (wood → wood +
+ * stone → stone + steel) on the `building` layer. Logic reads `StructureSpec.fortification` / `upgradeOf`, never the
+ * id (ARCH-18).
  */
-export type StructureKind = 'wall' | 'door' | 'floor' | 'roof' | 'wire' | 'sandbag' | 'barricade' | 'firingPlatform';
+export type StructureKind =
+  | 'wall'
+  | 'door'
+  | 'floor'
+  | 'roof'
+  | 'wire'
+  | 'sandbag'
+  | 'barricade'
+  | 'rampartWood'
+  | 'rampartStone'
+  | 'rampartSteel'
+  | 'gateWood'
+  | 'gateStone'
+  | 'gateSteel';
 export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'wall',
   'door',
@@ -73,8 +90,45 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'wire',
   'sandbag',
   'barricade',
-  'firingPlatform',
+  'rampartWood',
+  'rampartStone',
+  'rampartSteel',
+  'gateWood',
+  'gateStone',
+  'gateSteel',
 ];
+
+/**
+ * PR-S S2 MAP-75 fortification role of a structure (`StructureSpec.fortification`): `rampart` 방벽 = a raised tile
+ * colonists stand on (two-tile thick line — outer row = firing step, inner row = walkway); `gate` 성문 = a ground tile
+ * colonists walk through both ways (2x2 stamp). Enemies must break both (MAP-74 `breakable`).
+ */
+export type FortificationRole = 'rampart' | 'gate';
+export const FORTIFICATION_ROLES: readonly FortificationRole[] = ['rampart', 'gate'];
+
+/** PR-S S2 MAP-76 / 77 / 81 the four sides of a tile. */
+export type CardinalDir = 'north' | 'east' | 'south' | 'west';
+export const CARDINAL_DIRS: readonly CardinalDir[] = ['north', 'east', 'south', 'west'];
+
+/**
+ * PR-S S2 MAP-76 outward-mask bit of each side (structural, not balance): N(y−1) 1 · E(x+1) 2 · S(y+1) 4 · W(x−1) 8 —
+ * the same bit order as the `kit/wall` connection mask (MAP-81 `connect`). NOT the PTH-09 `exitBlocked` order
+ * (up 0 · left 1 · right 2 · down 3); MAP-80 converts.
+ */
+export const CARDINAL_BIT: Readonly<Record<CardinalDir, number>> = { north: 1, east: 2, south: 4, west: 8 };
+
+/** PR-S S2 MAP-77 outward choice of a fortification placement: `auto` (enclosure flood / hatch) or an arrow. */
+export type OutwardChoice = 'auto' | CardinalDir;
+export const OUTWARD_CHOICES: readonly OutwardChoice[] = ['auto', 'north', 'east', 'south', 'west'];
+
+/**
+ * PR-S S2 MAP-79 boundary between two 4-adjacent tiles for a colonist (2026-12-14 correction, revamp spec Q8-1):
+ * `level` (no change of height — ground ↔ ground, rampart ↔ rampart), `climb` (inner ground → rampart top through a
+ * non-outward face, WLD-154 climbTicks), `descend` (rampart top → inner ground through a non-outward face, WLD-154
+ * descendTicks), `blocked` (any edge through an outward face, both ways — nobody climbs from outside and nobody jumps
+ * down to the outside; the gate is the way out).
+ */
+export type FortEdge = 'level' | 'climb' | 'descend' | 'blocked';
 
 /**
  * Structure layers. The order is the fixed reporting / tie-break order (MAP-22, WLD-42).
@@ -132,13 +186,18 @@ export type DesignationKey = string;
 /**
  * MAP-21 rejection reasons, checked in this order. PR-R MAP-73: `roofUnsupported` (roof only, last) = the tile is not
  * within buildConfig.roofSupport.rangeTiles of a completed roof support (MAP-72).
+ * PR-S S2 MAP-78 upgrade placement (`placeUpgradeBlueprints`) order: outOfBounds -> notUpgradable (no completed
+ * building-layer structure, or it has no next tier) -> blueprintExists (a building-layer blueprint on the tile) ->
+ * alreadyDesignated (a designation on the tile — exclusive with demolish, MAP-24).
  */
 export type PlacementRejectReason =
   | 'outOfBounds'
   | 'naturalObject'
   | 'layerOccupied'
   | 'blueprintExists'
-  | 'roofUnsupported';
+  | 'roofUnsupported'
+  | 'notUpgradable'
+  | 'alreadyDesignated';
 
 /**
  * MAP-24 rejection reasons, checked in this order. `regrowing` (W2-2, FOOD-20) is added by the world after the map's

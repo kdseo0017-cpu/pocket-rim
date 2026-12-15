@@ -9,6 +9,7 @@ import { getBuildingAt } from '../../sim/map';
 import type {
   BuildingKindId,
   BuildingPlacementRejectReason,
+  OutwardChoice,
   ResourceAmounts,
   Rotation,
   TilePos,
@@ -26,12 +27,15 @@ import {
   dragCenter,
   extendLine,
   footprintCentre,
+  isOutwardTool,
   lineAxis,
   lineEnd,
   lineMemberTest,
   lineRemove,
   lineStructure,
+  lineThickness,
   lineThrough,
+  nextOutward,
   nudgeCenter,
   placementSize,
 } from '../../ui/buildEdit';
@@ -100,8 +104,10 @@ export interface SelectionState {
   readonly facilityKind: BuildingKindId | null;
   /** CoC build UI: why the ghost cannot be placed here (shown as a hint), null = valid / no ghost. */
   readonly placementReason: BuildingPlacementRejectReason | null;
-  /** CoC build UI bottom-centre context buttons (placement [비우기] [회전] / line [줄 선택] [제거]). */
+  /** CoC build UI bottom-centre context buttons (placement [비우기] [회전] / line [줄 선택] [제거] / S2 [바깥 방향]). */
   readonly contextActions: readonly ContextActionId[];
+  /** PR-S S2: rampart / gate outward choice (MAP-77) — the preview, the command and the [바깥 방향] face use it. */
+  readonly outward: OutwardChoice;
   readonly handleContext: (id: ContextActionId) => void;
   /** CoC build UI: a tap that landed on a build handle (placement ghost / arrows, line handle arrows). */
   readonly handleHandleTap: (hit: HandleHit) => void;
@@ -165,6 +171,8 @@ export function useSelection({
   const [target, setTarget] = useState<TargetRef | null>(null);
   const [detent, setDetent] = useState<SheetDetent>('half');
   const [followId, setFollowId] = useState<ColonistId | null>(null);
+  /** PR-S S2 해석 e: rampart / gate outward side — 'auto' suggests it (closed ring → outside), an arrow forces one. */
+  const [outward, setOutward] = useState<OutwardChoice>('auto');
 
   const overlayRef = useRef<OverlayState>({
     preview: [],
@@ -178,17 +186,22 @@ export function useSelection({
   followRef.current = followId;
 
   const structure = lineStructure(tool, VIEW_CONFIG);
+  // PR-S S2: rampart lines are 2 tiles thick (ViewConfig.lineHandles.thickness); 1 for every other tool.
+  const thickness = lineThickness(tool, VIEW_CONFIG);
+  const outwardTool = isOutwardTool(tool, SIM_CONFIG);
   const effectiveTiles = useMemo((): TilePos[] => {
     if (tool === null) return [];
-    const extra = dragRect === null ? [] : rectTiles(dragRect.a, dragRect.b, TOOL_SPECS[tool].shape);
-    const line =
-      lineDrag === null ? [] : extendLine(lineDrag.from, lineDrag.dir, lineDrag.pointer, VIEW_CONFIG.lineHandles.thickness);
-    return clipToMap(mergeTiles(mergeTiles(selection, extra), line), world.map.width, world.map.height);
-  }, [tool, selection, dragRect, lineDrag, world]);
+    const shape = TOOL_SPECS[tool].shape;
+    const extra = dragRect === null ? [] : rectTiles(dragRect.a, dragRect.b, shape, thickness);
+    const line = lineDrag === null ? [] : extendLine(lineDrag.from, lineDrag.dir, lineDrag.pointer, thickness);
+    // PR-S S2 gate stamp: a drag moves the one 2×2 block (it replaces the pending one instead of adding).
+    const base = shape === 'block2' && dragRect !== null ? [] : selection;
+    return clipToMap(mergeTiles(mergeTiles(base, extra), line), world.map.width, world.map.height);
+  }, [tool, selection, dragRect, lineDrag, world, thickness]);
 
   const preview = useMemo(
-    () => (tool === null ? [] : previewTiles(world, tool, effectiveTiles, SIM_CONFIG)),
-    [tool, world, effectiveTiles],
+    () => (tool === null ? [] : previewTiles(world, tool, effectiveTiles, SIM_CONFIG, outward)),
+    [tool, world, effectiveTiles, outward],
   );
   const validTiles = useMemo(() => preview.filter((p) => p.valid), [preview]);
 
@@ -272,6 +285,7 @@ export function useSelection({
       lineTool: structure !== null && !facilitySheetOpen,
       canPickLine,
       removeCount: removeTargets.length,
+      outwardTool: outwardTool && !facilitySheetOpen,
     },
     SIM_CONFIG,
   );
@@ -294,6 +308,7 @@ export function useSelection({
       setMode(m);
       setTool(toolsForMode(m)[0] ?? null);
     }
+    setOutward('auto');
     setSelection([]);
     setDragRect(null);
     clearLine();
@@ -409,7 +424,7 @@ export function useSelection({
     if (lineHandle === null) return;
     const step = { up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 } }[hit.dir];
     const pointer = { x: lineHandle.x + step.x, y: lineHandle.y + step.y };
-    commitLine(extendLine(lineHandle, hit.dir, pointer, VIEW_CONFIG.lineHandles.thickness), lineEnd(lineHandle, hit.dir, pointer));
+    commitLine(extendLine(lineHandle, hit.dir, pointer, thickness), lineEnd(lineHandle, hit.dir, pointer));
   };
 
   /** CoC build UI: a drag that started on a build handle — move the ghost tile by tile / extend the line on one axis. */
@@ -449,10 +464,7 @@ export function useSelection({
       return;
     }
     setLineDrag(null);
-    commitLine(
-      extendLine(lineDrag.from, lineDrag.dir, pointer, VIEW_CONFIG.lineHandles.thickness),
-      lineEnd(lineDrag.from, lineDrag.dir, pointer),
-    );
+    commitLine(extendLine(lineDrag.from, lineDrag.dir, pointer, thickness), lineEnd(lineDrag.from, lineDrag.dir, pointer));
   };
 
   /** [줄 선택]: the straight run through the last tapped tile (longer axis first; pressed again on it = other axis). */
@@ -488,6 +500,9 @@ export function useSelection({
       case 'lineRemove':
         handleLineRemove();
         break;
+      case 'outward':
+        setOutward(nextOutward);
+        break;
     }
   };
 
@@ -497,7 +512,7 @@ export function useSelection({
     if (action.kind === 'zone' || action.kind === 'zoneErase') {
       for (const command of zoneToolCommands(tool as ZoneToolId, validTiles, world, VIEW_CONFIG)) runtime.dispatch(command);
     } else {
-      for (const command of toolCommands(tool, validTiles)) runtime.dispatch(command);
+      for (const command of toolCommands(tool, validTiles, outwardTool ? outward : undefined)) runtime.dispatch(command);
     }
     setSelection([]);
     setDragRect(null);
@@ -520,6 +535,11 @@ export function useSelection({
           const grid = { width: world.map.width, height: world.map.height };
           setFacility({ ...facility, center2: clampCenter(centerOfTile(tile), size, grid) });
         }
+        return;
+      }
+      if (tool !== null && tile !== null && TOOL_SPECS[tool].shape === 'block2') {
+        // PR-S S2 gate stamp: a tap puts the one 2×2 block there (top-left = the tapped tile), replacing the last.
+        setSelection(clipToMap(rectTiles(tile, tile, 'block2'), world.map.width, world.map.height));
         return;
       }
       if (tool !== null && tile !== null) {
@@ -659,8 +679,10 @@ export function useSelection({
     setDragRect(null);
     if (tool === null || rect === null) return;
     const end = tile ?? rect.b;
-    const added = clipToMap(rectTiles(rect.a, end, TOOL_SPECS[tool].shape), world.map.width, world.map.height);
-    setSelection((prev) => mergeTiles(prev, added));
+    const shape = TOOL_SPECS[tool].shape;
+    const added = clipToMap(rectTiles(rect.a, end, shape, thickness), world.map.width, world.map.height);
+    // PR-S S2 gate stamp: the drag end replaces the pending 2×2 block.
+    setSelection((prev) => (shape === 'block2' ? added : mergeTiles(prev, added)));
     if (structure !== null) {
       // Line tool: the drawn segment's end tile carries the handles (CoC build UI).
       const inside = end.x >= 0 && end.y >= 0 && end.x < world.map.width && end.y < world.map.height;
@@ -813,6 +835,7 @@ export function useSelection({
     facilityKind: facility?.kind ?? null,
     placementReason: facilityModel !== null && !facilityModel.valid ? facilityModel.reason : null,
     contextActions: context,
+    outward,
     handleContext,
     handleHandleTap,
     handleHandleDrag,

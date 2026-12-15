@@ -289,16 +289,16 @@ describe('GL kit connections', () => {
     const fam = G.kitFamily;
     expect(fam.sandbag).toBe(fam.barricade);
     expect(fam.wall).toBe(fam.door);
-    expect(fam.firingPlatform).not.toBe(fam.sandbag);
+    expect(fam.wall).not.toBe(fam.sandbag);
     //  . B .
-    //  W S F
+    //  W S W
     //  . S .
     const map = tinyMap(3, 3, {
-      building: [null, 'barricade', null, 'wall', 'sandbag', 'firingPlatform', null, 'sandbag', null],
+      building: [null, 'barricade', null, 'wall', 'sandbag', 'wall', null, 'sandbag', null],
     });
     expect(kitConnections(map, 1, 1, 'sandbag', fam)).toEqual({ mask: 1 | 4, cross: { N: 'barricade' } });
     expect(kitConnections(map, 1, 0, 'barricade', fam)).toEqual({ mask: 4, cross: { S: 'sandbag' } });
-    expect(kitConnections(map, 2, 1, 'firingPlatform', fam)).toEqual({ mask: 0, cross: {} });
+    expect(kitConnections(map, 2, 1, 'wall', fam)).toEqual({ mask: 0, cross: {} });
     const walls = tinyMap(2, 1, { building: ['wall', 'door'] });
     expect(kitConnections(walls, 0, 0, 'wall', fam)).toEqual({ mask: 2, cross: { E: 'door' } });
   });
@@ -496,9 +496,13 @@ describe('GL draw list: raid preset world', () => {
   });
 
   it('every kit structure is one atlas colour quad (junction-aware) + one shadow quad on its tile; others fall back to 2D', () => {
+    // PR-S S2: ramparts / gates draw their grey box (fallback) even when the atlas holds Z art for them — wiring that art
+    // is the next PR (S3); so they count with the fallback structures here.
+    const isFort = (s: StructureKind): boolean => BUILD_CONFIG.structures[s].fortification !== undefined;
+    expect(tilesOf(map, (i) => isFort(map.structures.building[i] ?? 'wall')).length).toBeGreaterThan(0);
     const kitTiles = tilesOf(map, (i) => {
       const s = map.structures.building[i];
-      return s !== null && s !== undefined && hasKit(A, s);
+      return s !== null && s !== undefined && hasKit(A, s) && !isFort(s);
     });
     expect(kitTiles.length).toBeGreaterThan(0);
     const quads = combat.sprites.filter(isAtlas).filter((q) => !q.outline);
@@ -514,7 +518,7 @@ describe('GL draw list: raid preset world', () => {
     }
     const otherStructures = tilesOf(map, (i) => {
       const s = map.structures.building[i];
-      return s !== null && s !== undefined && !hasKit(A, s);
+      return s !== null && s !== undefined && (!hasKit(A, s) || isFort(s));
     });
     for (const { x, y } of otherStructures) {
       const fb = combat.sprites.filter(isFallback).filter((f) => f.draw.kind === 'structure' && f.x === x && f.y === y);

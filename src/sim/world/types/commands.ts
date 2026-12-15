@@ -7,6 +7,7 @@ import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  OutwardChoice,
   ResourceId,
   StructureKind,
   TilePos,
@@ -23,7 +24,15 @@ import type { ColonistId, CombatOutfit, WorkTypeId } from './entities';
 
 export type SimCommand =
   | { readonly type: 'moveColonist'; readonly colonistId: ColonistId; readonly x: number; readonly y: number }
-  | { readonly type: 'placeBlueprints'; readonly structure: StructureKind; readonly tiles: readonly TilePos[] }
+  | {
+      readonly type: 'placeBlueprints';
+      readonly structure: StructureKind;
+      readonly tiles: readonly TilePos[];
+      /** PR-S S2 WLD-157: outward side of a rampart / gate (MAP-77); absent = 'auto'. Ignored for other structures. */
+      readonly outward?: OutwardChoice;
+    }
+  /** PR-S S2 WLD-157: add material to completed ramparts / gates (MAP-78 placeUpgradeBlueprints). */
+  | { readonly type: 'upgradeStructures'; readonly tiles: readonly TilePos[] }
   | {
       readonly type: 'placeBuilding';
       readonly building: BuildingKindId;

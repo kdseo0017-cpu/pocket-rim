@@ -146,7 +146,6 @@ export const KO_HUB: Pick<
     sharedBatteryUnlock: '축전기 (공용 해금)',
     barbedWire: '철조망',
     reinforcedBarricade: '보강 바리케이드',
-    firingPlatform: '사격대',
     warningRadar: '경보 레이더',
     standardCarbine: '표준 카빈',
     huntingRifle: '사냥 소총',

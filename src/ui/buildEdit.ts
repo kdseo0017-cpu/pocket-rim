@@ -5,7 +5,8 @@
  *   pivot in place without drifting (a 2x1 <-> 1x2 swap cannot keep a half-tile centre with an integer anchor);
  *   the top-left anchor is derived. Moves (drag / nudge / tap) shift the centre by whole tiles and keep the footprint
  *   inside the map.
- * - Wall / wire line handles: straight, axis-locked extension from the last segment's end tile (thickness parameter).
+ * - Wall / wire / rampart line handles: straight, axis-locked extension from the last segment's end tile (thickness
+ *   per structure, ViewConfig.lineHandles.thickness — PR-S S2 rampart 2).
  * - [줄 선택] / [제거]: the straight run through a tile along one axis, and the commands that clear it.
  * - Bottom-centre context buttons: which ones show.
  */
@@ -14,7 +15,8 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import type { LineHandleStructure, ViewConfig } from '../data/viewConfig';
 import type { Dir4 } from '../render/types';
 import { blueprintKey, toIndex } from '../sim/map';
-import type { BuildingKindId, Rotation, StructureKind, TilePos } from '../sim/map/types';
+import { OUTWARD_CHOICES } from '../sim/map/types';
+import type { BuildingKindId, OutwardChoice, Rotation, StructureKind, TilePos } from '../sim/map/types';
 import type { SimCommand, SimConfig, WorldState } from '../sim/world/types';
 import { TOOL_SPECS } from './tools';
 import type { ToolId } from './types';
@@ -104,13 +106,22 @@ export function buildingRange(kind: BuildingKindId, config: SimConfig, view: Vie
 // Wall / wire line handles
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The structure a tool edits with the line handles (wall / wire, ViewConfig.lineHandles), null = none. */
+/** The structure a tool edits with the line handles (wall / wire / rampart, ViewConfig.lineHandles), null = none. */
 export function lineStructure(tool: ToolId | null, view: ViewConfig = VIEW_CONFIG): LineHandleStructure | null {
   if (tool === null) return null;
   const action = TOOL_SPECS[tool].action;
   if (action.kind !== 'blueprint') return null;
   const structure = action.structure;
   return view.lineHandles.structures.find((s) => s === structure) ?? null;
+}
+
+/**
+ * PR-S S2: tiles across a line drawn by `tool` — the drag outline depth and the handle extension width
+ * (ViewConfig.lineHandles.thickness of its line structure; 1 for every other tool).
+ */
+export function lineThickness(tool: ToolId | null, view: ViewConfig = VIEW_CONFIG): number {
+  const structure = lineStructure(tool, view);
+  return structure === null ? 1 : view.lineHandles.thickness[structure];
 }
 
 /**
@@ -125,6 +136,8 @@ export function lineLength(from: TilePos, dir: Dir4, pointer: TilePos): number {
 /**
  * Tiles added by dragging the `dir` handle of `from` to `pointer`: `lineLength` tiles straight from `from` (exclusive)
  * toward `dir`, each `thickness` tiles wide across the axis (extra rows on the +x / +y side). Row-major per step.
+ * PR-S S2: a thick line (thickness > 1) that adds anything also fills the extra rows beside `from` itself (the corner
+ * block where a turned line meets the previous segment — a 2-thick ㄱ turn has no notch on its +x / +y side).
  */
 export function extendLine(from: TilePos, dir: Dir4, pointer: TilePos, thickness: number): TilePos[] {
   const step = STEP[dir];
@@ -132,6 +145,9 @@ export function extendLine(from: TilePos, dir: Dir4, pointer: TilePos, thickness
   const n = lineLength(from, dir, pointer);
   const rows = Math.max(1, Math.floor(thickness));
   const tiles: TilePos[] = [];
+  if (n > 0) {
+    for (let t = 1; t < rows; t++) tiles.push({ x: from.x + across.x * t, y: from.y + across.y * t });
+  }
   for (let k = 1; k <= n; k++) {
     for (let t = 0; t < rows; t++) {
       tiles.push({ x: from.x + step.x * k + across.x * t, y: from.y + step.y * k + across.y * t });
@@ -228,8 +244,11 @@ export function lineRemove(
 // Bottom-centre context buttons
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Context buttons (CoC Remove / Rotate spot): placement [비우기] [회전]; wall / wire edit [줄 선택] [제거]. */
-export type ContextActionId = 'placeClear' | 'rotate' | 'lineSelect' | 'lineRemove';
+/**
+ * Context buttons (CoC Remove / Rotate spot): placement [비우기] [회전]; wall / wire edit [줄 선택] [제거]; PR-S S2
+ * rampart / gate tools [바깥 방향] (auto → N → E → S → W, MAP-77 OutwardChoice).
+ */
+export type ContextActionId = 'placeClear' | 'rotate' | 'lineSelect' | 'lineRemove' | 'outward';
 
 export interface ContextState {
   /** Facility placement in progress: its kind and whether the ghost is on the map. */
@@ -240,12 +259,14 @@ export interface ContextState {
   readonly canPickLine: boolean;
   /** Tiles [제거] would act on (picked line, else the last tapped member tile). */
   readonly removeCount: number;
+  /** PR-S S2: a rampart / gate tool (a fortification blueprint) is active — the [바깥 방향] button shows. */
+  readonly outwardTool?: boolean;
 }
 
 /**
  * Which context buttons show, in order. Placement: [비우기] while the ghost is on the map, [회전] only for a rotatable
- * kind (config.build.buildings[kind].rotatable). Line tool: [줄 선택] when there is a member to pick, [제거] when
- * there is something to remove.
+ * kind (config.build.buildings[kind].rotatable). PR-S S2 rampart / gate tool: [바깥 방향] first. Line tool: [줄 선택]
+ * when there is a member to pick, [제거] when there is something to remove.
  */
 export function contextActions(state: ContextState, config: SimConfig): ContextActionId[] {
   const out: ContextActionId[] = [];
@@ -254,9 +275,27 @@ export function contextActions(state: ContextState, config: SimConfig): ContextA
     if (config.build.buildings[state.placement.kind].rotatable) out.push('rotate');
     return out;
   }
+  if (state.outwardTool === true) out.push('outward');
   if (state.lineTool) {
     if (state.canPickLine) out.push('lineSelect');
     if (state.removeCount > 0) out.push('lineRemove');
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// PR-S S2 rampart / gate outward side
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A tool that places a fortification blueprint (rampart / gate — config.build.structures[kind].fortification). */
+export function isOutwardTool(tool: ToolId | null, config: SimConfig): boolean {
+  if (tool === null) return false;
+  const action = TOOL_SPECS[tool].action;
+  return action.kind === 'blueprint' && config.build.structures[action.structure].fortification !== undefined;
+}
+
+/** [바깥 방향] press: the next OUTWARD_CHOICES entry (auto → north → east → south → west → auto). */
+export function nextOutward(current: OutwardChoice): OutwardChoice {
+  const index = OUTWARD_CHOICES.indexOf(current);
+  return OUTWARD_CHOICES[(index + 1) % OUTWARD_CHOICES.length] ?? 'auto';
 }

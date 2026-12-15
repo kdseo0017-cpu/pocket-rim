@@ -2,11 +2,14 @@
  * PR-W3-3A WLD-140 "습격 직전 완성 기지" preset (docs/spec/world.md WLD-140). Values are read from RAID_PRESET_CONFIG /
  * SIM_CONFIG; the director's ranges (day 5~6, 🔋 200~220, arrival 30~45 s, 5~6 raiders incl. a commander, the five
  * research nodes) are fixed here once as the scene spec.
+ * PR-S S2 (WLD-140 revised): the defence is a closed 2-tile wooden rampart ring + an east 2x2 wooden gate (MAP-75 / 77),
+ * no firing platform (MAP-56), formation slots on the east outer row; the world is a Save v13 world (WLD-98).
  */
 import { describe, expect, it } from 'vitest';
 import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { getBuildingFootprint, isTilePassable, toIndex, toTilePos } from '../map';
+import { CARDINAL_BIT, STRUCTURE_KINDS } from '../map/types';
 import { readPowerSlots } from '../power';
 import {
   createRaidPresetWorld,
@@ -24,9 +27,7 @@ const P = RAID_PRESET_CONFIG;
 const W = createRaidPresetWorld(cfg, P);
 const width = W.map.width;
 const hatch = toTilePos(width, W.map.hatchIndex);
-const mouth = toTilePos(width, W.map.canyon?.mouthTile ?? 0);
 const fromHatch = (dx: number, dy: number): number => toIndex(width, hatch.x + dx, hatch.y + dy);
-const fromMouth = (dx: number, dy: number): number => toIndex(width, mouth.x + dx, mouth.y + dy);
 const tps = cfg.world.ticksPerRealSecond1x;
 
 function run(world: WorldState, ticks: number): { world: WorldState; events: SimEvent[] } {
@@ -68,7 +69,8 @@ describe('WLD-140 raid preset config (director scene spec)', () => {
       const need = cfg.build.buildings[b.kind].requiredResearch;
       if (need !== null) expect(unlocked.has(need)).toBe(true);
     }
-    for (const kind of ['sandbag', 'barricade', 'firingPlatform', 'wall', 'door', 'floor', 'roof'] as const) {
+    expect(STRUCTURE_KINDS).not.toContain('firingPlatform');
+    for (const kind of ['sandbag', 'barricade', 'rampartWood', 'gateWood', 'wall', 'door', 'floor', 'roof'] as const) {
       const need = cfg.build.structures[kind].requiredResearch ?? null;
       if (need !== null) expect(unlocked.has(need)).toBe(true);
     }
@@ -98,7 +100,7 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(createWorld(P.seed, cfg).colonistIds).toHaveLength(cfg.world.colonistCount);
   });
 
-  it('is a valid Save v11 world (serialize -> deserialize round trip is identical)', () => {
+  it('is a valid Save v13 world (serialize -> deserialize round trip is identical)', () => {
     const raw = JSON.parse(JSON.stringify(serializeWorld(W))) as unknown;
     const back = deserializeSave(raw, cfg);
     expect(serializeWorld(back)).toEqual(serializeWorld(W));
@@ -161,11 +163,63 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(isAlarmRadarOperating(W, cfg)).toBe(true);
   });
 
-  it('builds the defence line at the canyon mouth and leaves a passable gap (no forced breach)', () => {
-    for (const o of P.defense.sandbags) expect(W.map.structures.building[fromMouth(o.dx, o.dy)]).toBe('sandbag');
-    for (const o of P.defense.barricades) expect(W.map.structures.building[fromMouth(o.dx, o.dy)]).toBe('barricade');
-    for (const o of P.defense.firingPlatforms) expect(W.map.structures.building[fromMouth(o.dx, o.dy)]).toBe('firingPlatform');
-    expect(isTilePassable(W.map, fromMouth(-4, 0), cfg.map, cfg.build)).toBe(true);
+  it('PR-S S2: builds a closed 2-tile wooden rampart ring with the east 2x2 gate, outer faces out, the gate opening east', () => {
+    const { ringInner: inner, ringThickness: t } = P.defense;
+    expect(t).toBe(2);
+    expect(P.defense.gates).toHaveLength(1);
+    const gate = P.defense.gates[0]!;
+    expect([gate.x1 - gate.x0 + 1, gate.y1 - gate.y0 + 1]).toEqual([2, 2]);
+    // the gate sits on the east band of the ring
+    expect(gate.x0).toBe(inner.x1 + 1);
+    expect(gate.x1).toBe(inner.x1 + t);
+    const inGate = (dx: number, dy: number): boolean => dx >= gate.x0 && dx <= gate.x1 && dy >= gate.y0 && dy <= gate.y1;
+    const ox0 = inner.x0 - t;
+    const oy0 = inner.y0 - t;
+    const ox1 = inner.x1 + t;
+    const oy1 = inner.y1 + t;
+    let ramparts = 0;
+    for (let dy = oy0; dy <= oy1; dy++) {
+      for (let dx = ox0; dx <= ox1; dx++) {
+        const band = dx < inner.x0 || dx > inner.x1 || dy < inner.y0 || dy > inner.y1;
+        const tile = fromHatch(dx, dy);
+        const label = `${dx},${dy}`;
+        if (!band) {
+          expect(W.map.facingByTile[String(tile)], label).toBeUndefined();
+          continue;
+        }
+        const want =
+          (dy === oy0 ? CARDINAL_BIT.north : 0) |
+          (dx === ox1 ? CARDINAL_BIT.east : 0) |
+          (dy === oy1 ? CARDINAL_BIT.south : 0) |
+          (dx === ox0 ? CARDINAL_BIT.west : 0);
+        if (inGate(dx, dy)) {
+          expect(W.map.structures.building[tile], label).toBe('gateWood');
+          expect(W.map.facingByTile[String(tile)], label).toBe(CARDINAL_BIT.east);
+        } else {
+          ramparts++;
+          expect(W.map.structures.building[tile], label).toBe('rampartWood');
+          expect(W.map.facingByTile[String(tile)], label).toBe(want);
+        }
+      }
+    }
+    expect(ramparts).toBe((ox1 - ox0 + 1) * (oy1 - oy0 + 1) - (inner.x1 - inner.x0 + 1) * (inner.y1 - inner.y0 + 1) - 4);
+    // every facing entry belongs to a fortification tile of the ring (MAP-76 invariant)
+    for (const key of Object.keys(W.map.facingByTile)) {
+      const kind = W.map.structures.building[Number(key)];
+      expect(kind === 'rampartWood' || kind === 'gateWood', key).toBe(true);
+    }
+  });
+
+  it('PR-S S2: second cover line inside the gate, the lane through the gate left open, no firing platform', () => {
+    for (const o of P.defense.sandbags) expect(W.map.structures.building[fromHatch(o.dx, o.dy)]).toBe('sandbag');
+    for (const o of P.defense.barricades) expect(W.map.structures.building[fromHatch(o.dx, o.dy)]).toBe('barricade');
+    const gate = P.defense.gates[0]!;
+    for (let dx = P.base.doors[0]!.dx + 1; dx < gate.x0; dx++) {
+      for (let dy = gate.y0; dy <= gate.y1; dy++) {
+        expect(isTilePassable(W.map, fromHatch(dx, dy), cfg.map, cfg.build), `${dx},${dy}`).toBe(true);
+      }
+    }
+    expect(W.map.structures.building.includes('firingPlatform' as never)).toBe(false);
   });
 
   it('completes the research list in order with nothing active', () => {
@@ -187,8 +241,12 @@ describe('WLD-140 createRaidPresetWorld', () => {
       const o = P.defense.formationSlots[i];
       expect(slot).toBeDefined();
       if (slot && o) {
-        expect(slot.tile).toEqual({ x: mouth.x + o.dx, y: mouth.y + o.dy });
-        expect(isTilePassable(W.map, toIndex(width, slot.tile.x, slot.tile.y), cfg.map, cfg.build)).toBe(true);
+        expect(slot.tile).toEqual({ x: hatch.x + o.dx, y: hatch.y + o.dy });
+        const slotTile = toIndex(width, slot.tile.x, slot.tile.y);
+        expect(isTilePassable(W.map, slotTile, cfg.map, cfg.build)).toBe(true);
+        // PR-S S2: the slot is a firing spot = an outer-row rampart tile facing east (toward the canyon)
+        expect(W.map.structures.building[slotTile]).toBe('rampartWood');
+        expect((W.map.facingByTile[String(slotTile)] ?? 0) & CARDINAL_BIT.east).toBe(CARDINAL_BIT.east);
       }
     });
     expect(W.battleFormation.active).toBe(false);

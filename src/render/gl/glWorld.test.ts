@@ -8,6 +8,11 @@
  * - context loss: the lost context's objects are not deleted again, dispose deletes exactly the restored context's;
  *   dispose while lost deletes nothing;
  * - a failed setup (shader compile error) deletes what it had created and never draws.
+ * PR-S S2 (R problem ③, gl drawings missing): the fallback cache page
+ * - is never emptied in the middle of a frame — a cell handed out earlier in the same frame is never drawn over by
+ *   a later one (no two fallback uploads of one frame at the same origin); the emptying waits for the next frame;
+ * - a working set larger than the page steps the fallback density down one ppt bucket, so every sprite resolves
+ *   (no endless empty-and-refill cycle with sprites missing every frame).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -20,6 +25,7 @@ import { ATLAS_60 } from './atlas/manifest60';
 import { atlasQuad } from './drawList';
 import type { FallbackSprite, WorldDrawList } from './drawTypes';
 import { createGlWorld } from './glWorld';
+import type { GlRendererConfig } from '../../data/glRendererConfig';
 import type { GlView, GlWorld, LoadedImage } from './glWorld';
 import { ambientAt } from './lighting';
 import { overlayRegistryFor } from './overlayRegistry';
@@ -56,6 +62,8 @@ class FakeGl {
   readonly created: GlObject[] = [];
   readonly deleted: { readonly fn: string; readonly obj: unknown }[] = [];
   readonly calls: string[] = [];
+  /** texSubImage2D origins (x, y) in call order — only the fallback cache page is filled with texSubImage2D. */
+  readonly subImages: (readonly [number, number])[] = [];
   lost = false;
   width = 320;
   height = 180;
@@ -73,6 +81,7 @@ class FakeGl {
         if (/^[A-Z][A-Z0-9_]*$/.test(key)) return key;
         return (...args: unknown[]): unknown => {
           this.calls.push(key);
+          if (key === 'texSubImage2D') this.subImages.push([Number(args[2]), Number(args[3])]);
           const make = CREATE[key];
           if (make !== undefined) {
             const obj: GlObject = { kind: make, serial: this.created.length };
@@ -292,5 +301,47 @@ describe('GL world: GPU resources (W0, dispose)', () => {
     expect(world.render(LIST, VIEW)).toBe(false);
     world.dispose();
     expectDeletedExactly(f.created, f.deleted);
+  });
+});
+
+describe('GL world: fallback cache page (PR-S S2, R problem ③)', () => {
+  // pageSize 160 (test only): at ppt 32 a 1×1 cell is 64 × 96 px (margin 0.5 + top 1 tiles) → 2 cells fit;
+  // at ppt 24 it is 48 × 72 → 6 fit. dpr 2 at 16 px per tile → 32 device px per tile → bucket 32.
+  const small: GlRendererConfig = { ...G, fallback: { ...G.fallback, pageSize: 160 } };
+  const view2: GlView = { ...VIEW, dpr: 2 };
+  const fb = (k: number): FallbackSprite => ({
+    kind: 'fallback',
+    key: `page|${k}`,
+    draw: { kind: 'beamNode' },
+    x: k,
+    y: 2,
+    w: 1,
+    h: 1,
+    variant: 0,
+  });
+  const five: WorldDrawList = { ...LIST, decals: [], sprites: [0, 1, 2, 3, 4].map(fb) };
+
+  it('a full page is emptied at the start of the next frame, never in the middle of one (no origin reused in a frame)', async () => {
+    const f = new FakeGl();
+    const world = createGlWorld({ gl: f.gl, atlas: A, config: small, registry: overlayRegistryFor(VISUALS), surfaces, loadImage: () => Promise.resolve(IMAGE) });
+    await settle();
+    let resolvedAt = -1;
+    for (let frame = 0; frame < 6 && resolvedAt < 0; frame++) {
+      const from = f.subImages.length;
+      expect(world.render(five, view2)).toBe(true);
+      const origins = f.subImages.slice(from).map(([x, y]) => `${x},${y}`);
+      expect(new Set(origins).size, `frame ${frame}: ${origins.join(' ')}`).toBe(origins.length);
+      if (world.stats().sprites === five.sprites.length) resolvedAt = frame;
+      else expect(world.takeDirty(), `frame ${frame} left sprites out → redraw`).toBe(true);
+    }
+    // the working set (5 cells) does not fit at ppt 32 (2 cells) → one bucket down (ppt 24, 6 cells) → all resolve
+    expect(resolvedAt).toBeGreaterThanOrEqual(0);
+    expect(resolvedAt).toBeLessThanOrEqual(2);
+    // and it stays resolved (no further uploads once everything is cached)
+    const from = f.subImages.length;
+    expect(world.render(five, view2)).toBe(true);
+    expect(world.stats().sprites).toBe(five.sprites.length);
+    expect(f.subImages.length).toBe(from);
+    world.dispose();
   });
 });

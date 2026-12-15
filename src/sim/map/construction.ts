@@ -14,6 +14,7 @@ import type {
   HarvestResult,
   MapConfig,
   MapState,
+  OutwardChoice,
   PlaceBlueprintsResult,
   PlacementRejectReason,
   ResourceAmounts,
@@ -34,6 +35,7 @@ import {
   mergeDirtyFlags,
 } from './buildings';
 import { computeRoofSupportMask, isRoofSupported } from './structureHealth';
+import { computeOutwardMasks, getStructureTotalCost, getStructureTotalWork } from './fortification';
 
 function tileIndex(map: MapState, tile: TilePos): number | null {
   if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return null;
@@ -47,6 +49,7 @@ export function placeBlueprints(
   tiles: readonly TilePos[],
   mapConfig: MapConfig,
   buildConfig: BuildConfig,
+  outward?: OutwardChoice,
 ): PlaceBlueprintsResult {
   const roofMask = kind === 'roof' ? computeRoofSupportMask(map, mapConfig, buildConfig) : null;
   const layer: StructureLayer = buildConfig.structures[kind].layer;
@@ -54,11 +57,18 @@ export function placeBlueprints(
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   const placed: BlueprintKey[] = [];
   const rejected: TileRejection<PlacementRejectReason>[] = [];
+  const upgradeTier = buildConfig.structures[kind].upgradeOf !== undefined;
+  const isFortification = buildConfig.structures[kind].fortification !== undefined;
+  const acceptedTiles: number[] = [];
 
   for (const tile of tiles) {
     const index = tileIndex(map, tile);
     if (index === null) {
       rejected.push({ tile, reason: 'outOfBounds' });
+      continue;
+    }
+    if (upgradeTier) {
+      rejected.push({ tile, reason: 'notUpgradable' });
       continue;
     }
     if ((map.objects[index] ?? null) !== null) {
@@ -88,9 +98,18 @@ export function placeBlueprints(
     }
     blueprints[key] = { kind, tile: index, rotation: 0, delivered: {}, workDone: 0 };
     placed.push(key);
+    acceptedTiles.push(index);
   }
 
   if (placed.length === 0) return { map, placed, rejected };
+  if (isFortification) {
+    const masks = computeOutwardMasks(map, kind, acceptedTiles, outward ?? 'auto', buildConfig);
+    for (const index of acceptedTiles) {
+      const key = blueprintKey(layer, index);
+      const bp = blueprints[key];
+      if (bp !== undefined) blueprints[key] = { ...bp, facing: masks[index] ?? 0 };
+    }
+  }
   return { map: { ...map, blueprints, lastPlacement: placed }, placed, rejected };
 }
 
@@ -269,13 +288,43 @@ export function completeBlueprint(
     };
   }
 
-  const layer = buildConfig.structures[blueprint.kind].layer;
+  const spec = buildConfig.structures[blueprint.kind];
+  const layer = spec.layer;
   const layerArray = [...map.structures[layer]];
+
+  // MAP-78 upgrade completion: swap the kind only (facing kept, damage carried over).
+  if (spec.upgradeOf !== undefined) {
+    const lower = layerArray[blueprint.tile] ?? null;
+    if (lower !== spec.upgradeOf) return { ...map, blueprints };
+    layerArray[blueprint.tile] = blueprint.kind;
+    const hpKey = String(blueprint.tile);
+    const hp = map.structureHp[hpKey];
+    const structureHp =
+      hp === undefined
+        ? map.structureHp
+        : {
+            ...map.structureHp,
+            [hpKey]: hp + ((spec.maxHp ?? 0) - (buildConfig.structures[lower].maxHp ?? 0)),
+          };
+    return {
+      ...map,
+      structures: { ...map.structures, [layer]: layerArray },
+      structureHp,
+      blueprints,
+      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, STRUCTURE_LAYER_DIRTY[layer]),
+    };
+  }
+
   layerArray[blueprint.tile] = blueprint.kind;
+  const facingByTile =
+    spec.fortification !== undefined && blueprint.facing !== undefined
+      ? { ...map.facingByTile, [String(blueprint.tile)]: blueprint.facing }
+      : map.facingByTile;
 
   return {
     ...map,
     structures: { ...map.structures, [layer]: layerArray },
+    facingByTile,
     blueprints,
     dirtyFlags: mergeDirtyFlags(map.dirtyFlags, STRUCTURE_LAYER_DIRTY[layer]),
   };
@@ -308,7 +357,11 @@ export function designate(
 
     let target: number | null;
     if (kind === 'demolish') {
-      target = demolishTarget(map, index);
+      // PR-S S2 MAP-24: an upgrade blueprint (a building-layer blueprint over a completed building-layer structure —
+      // the only kind that can share that tile, MAP-78) excludes demolition. A wall blueprint over a bare floor does not.
+      const upgradePending =
+        map.blueprints[blueprintKey('building', index)] !== undefined && (map.structures.building[index] ?? null) !== null;
+      target = upgradePending ? null : demolishTarget(map, index);
     } else {
       const object = map.objects[index] ?? null;
       target =
@@ -384,7 +437,7 @@ export function getDesignationWork(
     let total = 0;
     for (const layer of STRUCTURE_LAYERS) {
       const structure = map.structures[layer][index] ?? null;
-      if (structure !== null) total += buildConfig.structures[structure].workTicks;
+      if (structure !== null) total += getStructureTotalWork(structure, buildConfig);
     }
     return total * buildConfig.demolish.workRatio;
   }
@@ -462,7 +515,7 @@ export function completeHarvest(
     for (const layer of STRUCTURE_LAYERS) {
       const structure = structures[layer][index] ?? null;
       if (structure === null) continue;
-      const cost = buildConfig.structures[structure].cost;
+      const cost = getStructureTotalCost(structure, buildConfig);
       for (const resource of RESOURCE_IDS) {
         sums[resource] = (sums[resource] ?? 0) + (cost[resource] ?? 0);
       }
@@ -478,7 +531,17 @@ export function completeHarvest(
       if (amount > 0) yields[resource] = amount;
     }
 
-    return { map: { ...map, structures, designations, structureHp: withoutHp(map.structureHp, key), dirtyFlags }, yields };
+    let facingByTile = map.facingByTile;
+    if (facingByTile[key] !== undefined) {
+      const copy: Record<DesignationKey, number> = { ...facingByTile };
+      delete copy[key];
+      facingByTile = copy;
+    }
+
+    return {
+      map: { ...map, structures, designations, structureHp: withoutHp(map.structureHp, key), facingByTile, dirtyFlags },
+      yields,
+    };
   }
 
   const yields: Partial<Record<ResourceId, number>> = {};

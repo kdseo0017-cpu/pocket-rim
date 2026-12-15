@@ -7,6 +7,11 @@ import { TOOL_IDS } from './types';
  * `cancel` lives only in the command (designate) tray: it cancels blueprints and designations alike (UX-07).
  */
 export const TOOL_SPECS: Readonly<Record<ToolId, ToolSpec>> = {
+  // PR-S S2 [방어 ▸] category tools (FORT_TOOL_IDS, viewConfig): no direct tray slot (modes []), like [구역 ▸].
+  // Rampart = the wall tool's outline at ViewConfig.lineHandles.thickness.rampartWood; gate = one 2×2 stamp.
+  rampart: { id: 'rampart', action: { kind: 'blueprint', structure: 'rampartWood' }, shape: 'outline', modes: [] },
+  gate: { id: 'gate', action: { kind: 'blueprint', structure: 'gateWood' }, shape: 'block2', modes: [] },
+  fortUpgrade: { id: 'fortUpgrade', action: { kind: 'upgrade' }, shape: 'filled', modes: [] },
   wall: { id: 'wall', action: { kind: 'blueprint', structure: 'wall' }, shape: 'outline', modes: ['build'] },
   door: { id: 'door', action: { kind: 'blueprint', structure: 'door' }, shape: 'filled', modes: ['build'] },
   floor: { id: 'floor', action: { kind: 'blueprint', structure: 'floor' }, shape: 'filled', modes: ['build'] },

@@ -98,6 +98,7 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     lastPlacement: [],
     dirtyFlags: CLEAN,
     structureHp: {},
+    facingByTile: {},
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
     ...extra,

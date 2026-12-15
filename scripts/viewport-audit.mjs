@@ -148,6 +148,22 @@ const MIN_TARGET = 44;
 /** ARCH-15 / UX-03: roster portrait hit boxes may narrow to 36~40 px wide (height stays MIN_TARGET). */
 const ROSTER_MIN_WIDTH = 36;
 const MAX_RATIO = 0.2;
+/**
+ * UX-16 temporary exception (director 2026-12-15, siege S2 `[방어 ▸]`; removed with the UI overhaul): only the 780x360
+ * build tray at its widest (9 slots) may cover up to EXCEPTION_MAX_RATIO of the field (measured 20.7~20.8%). Matched
+ * exactly by viewport x insets x state name; every other viewport / state keeps MAX_RATIO.
+ */
+const EXCEPTION_MAX_RATIO = 0.21;
+const EXCEPTION_LABEL = '예외(UX-16 임시)';
+const RATIO_EXCEPTIONS = ['plain', 'notch'].flatMap((insets) =>
+  ['build-undo', 'facility-catalog', 'facility-catalog-locked'].map((state) => ({ viewport: '780x360', insets, state })),
+);
+/** The field HUD ratio cap for one measured state (UX-16 + its temporary exception list). */
+function ratioCap(s) {
+  return RATIO_EXCEPTIONS.some((e) => e.viewport === s.viewport && e.insets === s.insets && e.state === s.state)
+    ? EXCEPTION_MAX_RATIO
+    : MAX_RATIO;
+}
 /** OQ-117 values confirmed on device (UX-16, 2026-12-02): landscape iPhone notch / home bar insets, top band budget. */
 const NOTCH = { top: 0, right: 59, bottom: 21, left: 59 };
 const TOP_BAND_MAX = 52;
@@ -952,7 +968,7 @@ async function alertChecks(browser, vp) {
 function judge(s) {
   const ok =
     s.tooSmall.length === 0 &&
-    (!s.field || s.hudRatioPct <= MAX_RATIO * 100) &&
+    (!s.field || s.hudRatioPct <= ratioCap(s) * 100) &&
     s.buttonTextChars === 0 &&
     s.heroOk &&
     s.statusTextChars === 0 &&
@@ -2778,6 +2794,10 @@ for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
         ...(await raidStates(browser, vp, insets, scale)),
       ]) {
         s.pass = s.profile === 'combat' ? judgeCombat(s) : judge(s);
+        if (s.profile !== 'combat' && ratioCap(s) !== MAX_RATIO) {
+          s.ratioException = EXCEPTION_LABEL;
+          progress(`${EXCEPTION_LABEL} ${s.viewport} ${s.insets} ${s.state}: HUD ${s.hudRatioPct}% (cap ${EXCEPTION_MAX_RATIO * 100}%)`);
+        }
         if (!s.pass) failed = true;
         report.push(s);
       }
@@ -2841,6 +2861,7 @@ console.log(
       minTarget: MIN_TARGET,
       rosterMinWidth: ROSTER_MIN_WIDTH,
       maxRatioPct: MAX_RATIO * 100,
+      ratioExceptions: { label: EXCEPTION_LABEL, maxRatioPct: EXCEPTION_MAX_RATIO * 100, states: RATIO_EXCEPTIONS },
       topBandMaxPx: TOP_BAND_MAX,
       notchInsets: NOTCH,
       heroLabels: HERO_LABELS,

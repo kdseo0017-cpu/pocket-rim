@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { HOST_CONFIG } from '../data/hostConfig';
-import { VIEW_CONFIG } from '../data/viewConfig';
+import { FORT_TOOL_IDS, VIEW_CONFIG } from '../data/viewConfig';
 import { SIM_CONFIG, WORLD_CONFIG } from '../data/worldConfig';
-import { createZone, designate, placeBlueprints, toIndex } from '../sim/map';
+import { blueprintKey, computeOutwardMasks, createZone, designate, placeBlueprints, toIndex } from '../sim/map';
 import type { TilePos, ZoneSettings } from '../sim/map/types';
+import type { ResearchNodeId } from '../sim/research/types';
 import { createWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
 import {
@@ -18,7 +19,7 @@ import {
   speedIcon,
 } from './hudModel';
 import { KO } from './i18n/ko';
-import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from './selection';
+import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands, upgradeResearchLocked } from './selection';
 import { TOOL_SPECS, toolsForMode } from './tools';
 import { RESOURCE_IDS } from '../sim/map/types';
 import { SPEED_ICON_IDS, TOOL_IDS } from './types';
@@ -178,6 +179,104 @@ describe('two-step preview (green / red) mirrors the simulation rules', () => {
       { type: 'cancelDesignations', tiles },
     ]);
     expect(toolCommands('mine', [])).toEqual([]);
+  });
+});
+
+describe('PR-S S2 [방어 ▸] tools: rampart line · gate stamp · outward · upgrade', () => {
+  const key = (t: TilePos): string => `${t.x},${t.y}`;
+  /** A world whose building layer holds `kind` (completed) on `tiles`. */
+  const withBuilt = (kind: 'rampartWood' | 'rampartStone' | 'gateWood', tiles: readonly TilePos[]): WorldState => {
+    const building = [...W0.map.structures.building];
+    for (const t of tiles) building[toIndex(WIDTH, t.x, t.y)] = kind;
+    return { ...W0, map: { ...W0.map, structures: { ...W0.map.structures, building } } };
+  };
+
+  it('registry: FORT_TOOL_IDS live only in the [방어 ▸] category; rampart = wood outline, gate = wood 2×2, upgrade', () => {
+    expect(FORT_TOOL_IDS).toEqual(['rampart', 'gate', 'fortUpgrade']);
+    for (const id of FORT_TOOL_IDS) expect(TOOL_SPECS[id].modes).toEqual([]);
+    expect(TOOL_SPECS.rampart).toMatchObject({ action: { kind: 'blueprint', structure: 'rampartWood' }, shape: 'outline' });
+    expect(TOOL_SPECS.gate).toMatchObject({ action: { kind: 'blueprint', structure: 'gateWood' }, shape: 'block2' });
+    expect(TOOL_SPECS.fortUpgrade.action).toEqual({ kind: 'upgrade' });
+  });
+
+  it('rectTiles outline at thickness 2: a closed 2-thick ring; a one-row drag still gives a full 2-row line', () => {
+    const ring = rectTiles({ x: 0, y: 0 }, { x: 5, y: 5 }, 'outline', 2);
+    expect(ring).toHaveLength(36 - 4);
+    expect(new Set(ring.map(key)).has('2,2')).toBe(false);
+    expect(new Set(ring.map(key)).has('1,1')).toBe(true);
+    const line = rectTiles({ x: 3, y: 4 }, { x: 7, y: 4 }, 'outline', 2);
+    expect(line).toHaveLength(10);
+    expect(line.every((t) => t.y === 4 || t.y === 5)).toBe(true);
+    // Thickness 1 (default) is the old 1-tile perimeter.
+    expect(rectTiles({ x: 0, y: 0 }, { x: 5, y: 5 }, 'outline')).toEqual(rectTiles({ x: 0, y: 0 }, { x: 5, y: 5 }, 'outline', 1));
+  });
+
+  it("rectTiles block2: the gate stamp = the 2×2 block whose top-left is the end tile ('a' ignored)", () => {
+    const block = [
+      { x: 4, y: 7 },
+      { x: 5, y: 7 },
+      { x: 4, y: 8 },
+      { x: 5, y: 8 },
+    ];
+    expect(rectTiles({ x: 0, y: 0 }, { x: 4, y: 7 }, 'block2')).toEqual(block);
+    expect(rectTiles({ x: 4, y: 7 }, { x: 4, y: 7 }, 'block2')).toEqual(block);
+  });
+
+  it('rampart preview carries the outward mask the command will store (MAP-77 auto: closed ring → outside)', () => {
+    const ring = rectTiles(at(-6, -6), at(5, 5), 'outline', 2);
+    const preview = previewTiles(W0, 'rampart', ring, cfg);
+    expect(preview.every((p) => p.valid)).toBe(true);
+    const placed = placeBlueprints(W0.map, 'rampartWood', ring, cfg.map, cfg.build, 'auto');
+    const masks = computeOutwardMasks(W0.map, 'rampartWood', ring.map((t) => toIndex(WIDTH, t.x, t.y)), 'auto', cfg.build);
+    for (const p of preview) {
+      const i = toIndex(WIDTH, p.x, p.y);
+      expect(p.outward ?? 0).toBe(placed.map.blueprints[blueprintKey('building', i)]?.facing ?? 0);
+      expect(p.outward ?? 0).toBe(masks[i] ?? 0);
+    }
+    // Outer north row faces north, the inner walkway row has no outward edge.
+    expect(preview.find((p) => key(p) === key(at(0, -6)))?.outward).toBe(1);
+    expect(preview.find((p) => key(p) === key(at(0, -5)))?.outward ?? 0).toBe(0);
+  });
+
+  it('an arrow forces the outward side; a non-fortification preview never carries outward', () => {
+    const line = rectTiles(at(-3, 2), at(3, 2), 'outline', 2);
+    const south = previewTiles(W0, 'rampart', line, cfg, 'south');
+    expect(south.filter((p) => p.y === at(0, 3).y).every((p) => p.outward === 4)).toBe(true);
+    expect(south.filter((p) => p.y === at(0, 2).y).every((p) => (p.outward ?? 0) === 0)).toBe(true);
+    expect(previewTiles(W0, 'wall', line, cfg, 'south').some((p) => p.outward !== undefined)).toBe(false);
+  });
+
+  it('gate preview: the shared outward bit is drawn on the 2×2 outer edge only (stored facing keeps it on all 4)', () => {
+    const block = rectTiles(at(2, 2), at(2, 2), 'block2');
+    const preview = previewTiles(W0, 'gate', block, cfg, 'north');
+    expect(preview.every((p) => p.valid)).toBe(true);
+    const placed = placeBlueprints(W0.map, 'gateWood', block, cfg.map, cfg.build, 'north');
+    for (const t of block) expect(placed.map.blueprints[blueprintKey('building', toIndex(WIDTH, t.x, t.y))]?.facing).toBe(1);
+    // Top row (outer edge) keeps the north band; the bottom row's north side is the other gate row — no band.
+    expect(preview.filter((p) => p.y === at(0, 2).y).every((p) => p.outward === 1)).toBe(true);
+    expect(preview.filter((p) => p.y === at(0, 3).y).every((p) => p.outward === 0)).toBe(true);
+  });
+
+  it('toolCommands: outward rides along only when given; the upgrade tool sends upgradeStructures', () => {
+    const tiles = [at(1, 1)];
+    expect(toolCommands('rampart', tiles, 'east')).toEqual([{ type: 'placeBlueprints', structure: 'rampartWood', tiles, outward: 'east' }]);
+    expect(toolCommands('gate', tiles, 'auto')).toEqual([{ type: 'placeBlueprints', structure: 'gateWood', tiles, outward: 'auto' }]);
+    expect(toolCommands('wall', tiles)).toEqual([{ type: 'placeBlueprints', structure: 'wall', tiles }]);
+    expect(toolCommands('fortUpgrade', tiles)).toEqual([{ type: 'upgradeStructures', tiles }]);
+  });
+
+  it('upgrade preview = MAP-78 dry run; a research-locked next tier (steel before baseDefense) makes every tile red', () => {
+    const wood = withBuilt('rampartWood', [at(1, 1)]);
+    expect(previewTiles(wood, 'fortUpgrade', [at(1, 1), at(2, 1)], cfg).map((p) => p.valid)).toEqual([true, false]);
+    expect(upgradeResearchLocked(wood, [at(1, 1)], cfg)).toBe(false);
+    const stone = withBuilt('rampartStone', [at(1, 1)]);
+    const steelNode = cfg.build.structures.rampartSteel.requiredResearch;
+    expect(steelNode).not.toBeUndefined();
+    expect(upgradeResearchLocked(stone, [at(1, 1)], cfg)).toBe(true);
+    expect(previewTiles(stone, 'fortUpgrade', [at(1, 1)], cfg).map((p) => p.valid)).toEqual([false]);
+    const researched: WorldState = { ...stone, research: { ...stone.research, completed: [...stone.research.completed, steelNode as ResearchNodeId] } };
+    expect(upgradeResearchLocked(researched, [at(1, 1)], cfg)).toBe(false);
+    expect(previewTiles(researched, 'fortUpgrade', [at(1, 1)], cfg).map((p) => p.valid)).toEqual([true]);
   });
 });
 

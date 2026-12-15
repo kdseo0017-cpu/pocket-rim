@@ -92,7 +92,6 @@ export type ResearchUpcomingUnlockKey =
   | 'sharedBatteryUnlock'
   | 'barbedWire'
   | 'reinforcedBarricade'
-  | 'firingPlatform'
   | 'warningRadar'
   | 'standardCarbine'
   | 'huntingRifle'
@@ -116,7 +115,6 @@ export const RESEARCH_UPCOMING_UNLOCK_KEYS: readonly ResearchUpcomingUnlockKey[]
   'sharedBatteryUnlock',
   'barbedWire',
   'reinforcedBarricade',
-  'firingPlatform',
   'warningRadar',
   'standardCarbine',
   'huntingRifle',

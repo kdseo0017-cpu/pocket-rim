@@ -107,6 +107,14 @@ export interface MapState {
    * fractional (repair, MAP-70).
    */
   readonly structureHp: Readonly<Record<DesignationKey, number>>;
+  /**
+   * PR-S S2 MAP-76 outward mask of every completed fortification tile (rampart · gate): key = `String(tile)`, value =
+   * bits N 1 · E 2 · S 4 · W 8 (CARDINAL_BIT) of the faces that look OUTSIDE. Rampart 0..4 bits, gate exactly one
+   * (the side it opens to). Keys = exactly the building-layer tiles holding a fortification structure. Written on
+   * completion from the blueprint's `facing` (MAP-27), kept by an upgrade (MAP-78), deleted by demolition (MAP-26) /
+   * destruction (MAP-71). Saved (v13~, WLD-98).
+   */
+  readonly facingByTile: Readonly<Record<DesignationKey, number>>;
   /** Room cache (MAP-40, MAP-42), valid when dirtyFlags.room === false. Derived, never saved. */
   readonly roomIdByTile: Readonly<Int32Array>;
   readonly rooms: readonly RoomInfo[];

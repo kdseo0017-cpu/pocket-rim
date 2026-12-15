@@ -17,6 +17,7 @@ import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  FortTileInfo,
   GrowingCropId,
   MapObjectId,
   MapState,
@@ -671,8 +672,20 @@ export interface DrawEnv {
  * Draws something that occupies tile (x, y). Optional trailing parameters supply a 4-way neighbor bitmask
  * (N=1, E=2, S=4, W=8) and per-tile state flags (e.g. bit 0 = combat repair-locked) when called by renderer.ts;
  * drawers and tests that omit them default to 0.
+ * PR-S S2 fortification kinds (rampart* / gate*, MAP-81): `mask` = FortRenderInfo.connect and `flags` packs
+ * bit 0 = repair-locked, bits 1-4 = FortRenderInfo.outward (N=1 E=2 S=4 W=8, shifted left by 1), bit 5 = gate open
+ * (fortRender.ts `fortDrawFlags`); the material tier is the kind itself.
  */
 export type TileDrawer = (env: DrawEnv, x: number, y: number, mask?: number, flags?: number) => void;
+
+/**
+ * PR-S S2 MAP-81 render wrapper (`src/render/fortRender.ts getFortRenderInfo`): the map's FortTileInfo (tier · connect
+ * mask · outward edges · gate direction) plus `gateOpen` = a colonist stands on the gate's 4-connected group of gate
+ * tiles (drawing only — no sim rule). False for a rampart.
+ */
+export interface FortRenderInfo extends FortTileInfo {
+  readonly gateOpen: boolean;
+}
 
 /**
  * MAP-03 natural objects drawn per tile (layer 4). The 2x2 orbital beam node (MAP-10) is the one multi-tile object: it
@@ -846,8 +859,11 @@ export interface VisualRegistry {
   readonly blueprint: (env: DrawEnv, x: number, y: number, kind: BlueprintKind, progress: number) => void;
   /** Layer 5 — harvest / demolish designation marker. */
   readonly designation: Readonly<Record<DesignationKind, TileDrawer>>;
-  /** Layer 5 — two-step paint-tool preview (CoC build UI 2026-12-13: cyan = valid, red = invalid). */
-  readonly preview: (env: DrawEnv, x: number, y: number, valid: boolean) => void;
+  /**
+   * Layer 5 — two-step paint-tool preview (CoC build UI 2026-12-13: cyan = valid, red = invalid). PR-S S2: `outward`
+   * (CARDINAL_BIT N=1 E=2 S=4 W=8, 0 = none) = the rampart / gate tile's outward edges, drawn as a band on those edges.
+   */
+  readonly preview: (env: DrawEnv, x: number, y: number, valid: boolean, outward?: number) => void;
   /** Layer 5 — selection ring around the selected colonist. */
   readonly selection: (env: DrawEnv, pos: Vec2) => void;
   /** Layer 5 — remaining path of the selected colonist (first point = its interpolated position). */
@@ -956,6 +972,8 @@ export interface PreviewMark {
   readonly x: number;
   readonly y: number;
   readonly valid: boolean;
+  /** PR-S S2: outward edges (CARDINAL_BIT) of a valid rampart / gate preview tile (MAP-77); absent = none. */
+  readonly outward?: number;
 }
 
 /** UX-04 power lens building colour (W2-1). */

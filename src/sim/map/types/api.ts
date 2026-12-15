@@ -11,12 +11,16 @@ import type { BuildConfig, MapConfig, MovementConfig } from './config';
 import type { MapState } from './state';
 import type {
   BlueprintKey,
+  CardinalDir,
   DesignationKey,
   DesignationKind,
   DesignationRejectReason,
   DirtyFlags,
+  FortEdge,
+  FortificationRole,
   MapZoneId,
   NavFaction,
+  OutwardChoice,
   PlacementRejectReason,
   ResourceAmounts,
   ResourceId,
@@ -142,6 +146,26 @@ export interface DamageStructureResult {
   /** HP actually removed: `amount` when the feature survives, its remaining HP when destroyed, 0 when nothing hit. */
   readonly applied: number;
   readonly destroyed: DestroyedStructure | null;
+  /**
+   * PR-S S2 MAP-71: building-layer blueprints (= upgrade blueprints, MAP-78) on the destroyed tiles, cancelled
+   * (MAP-22 result format, row-major by tile). [] when none / not destroyed. Refund + job cancel = world (WLD-71 / 51).
+   */
+  readonly cancelledBlueprints: readonly Blueprint[];
+}
+
+/**
+ * PR-S S2 MAP-81 what the renderer needs to draw one fortification tile (S3 connects the real art to it).
+ * `connect` = same-family 4-neighbour mask (CARDINAL_BIT, the `kit/wall` bits), `outward` = MapState.facingByTile,
+ * `gateDir` = the side a gate opens to (its single outward bit), null for a rampart.
+ */
+export interface FortTileInfo {
+  readonly family: FortificationRole;
+  readonly kind: StructureKind;
+  /** MAP-75 material tier 1 (wood) · 2 (wood + stone) · 3 (stone + steel). */
+  readonly tier: number;
+  readonly connect: number;
+  readonly outward: number;
+  readonly gateDir: CardinalDir | null;
 }
 
 /** PR-R MAP-73 collapseUnsupportedRoofs. */
@@ -262,6 +286,11 @@ export interface MapApi {
    * tile covered by a completed building and with `blueprintExists` on a tile covered by a building blueprint.
    * Placed blueprints get rotation 0. PR-R MAP-73: a `roof` tile that is not supported (MAP-72, completed supports
    * only) is rejected with `roofUnsupported` (checked last).
+   * PR-S S2 MAP-21: a fortification kind (spec.fortification) also gets `facing` = computeOutwardMasks(map, kind,
+   * accepted tiles, outward ?? 'auto') (MAP-77) — computed once over the tiles that pass the checks. Other kinds
+   * ignore `outward` and never get `facing`. Rejections are unchanged (a completed rampart blocks another one with
+   * layerOccupied — upgrades go through placeUpgradeBlueprints). An upgrade tier (spec.upgradeOf set) is never placed
+   * here: every in-grid tile is rejected with `notUpgradable` (after outOfBounds, before every other reason).
    */
   placeBlueprints(
     map: MapState,
@@ -269,6 +298,7 @@ export interface MapApi {
     tiles: readonly TilePos[],
     mapConfig: MapConfig,
     buildConfig: BuildConfig,
+    outward?: OutwardChoice,
   ): PlaceBlueprintsResult;
 
   /**
@@ -493,4 +523,69 @@ export interface MapStructureHealthApi {
     mapConfig: MapConfig,
     buildConfig: BuildConfig,
   ): TileTraversal;
+}
+
+/**
+ * PR-S S2 ramparts · gates · climbing (MAP-75~81). A separate interface so the MapApi conformance check keeps compiling
+ * until phase 2 implements it; `index.ts` re-exports the implementation. Every function is pure (inputs never mutated,
+ * structural sharing MAP-29) and reads only spec properties (`fortification`, `upgradeOf` — ARCH-18).
+ */
+export interface MapFortificationApi {
+  /** MAP-75 material tier = 1 + length of the `upgradeOf` chain (wood 1 · stone 2 · steel 3); ordinary kinds = 1. */
+  getFortificationTier(kind: StructureKind, buildConfig: BuildConfig): number;
+
+  /** MAP-78 the unique kind whose `upgradeOf` is `kind`, or null (top tier / ordinary structure). */
+  getUpgradeTarget(kind: StructureKind, buildConfig: BuildConfig): StructureKind | null;
+
+  /** MAP-78 cumulative cost along the `upgradeOf` chain (own cost when there is no chain). Only entries > 0. */
+  getStructureTotalCost(kind: StructureKind, buildConfig: BuildConfig): ResourceAmounts;
+
+  /** MAP-78 cumulative workTicks along the `upgradeOf` chain (own workTicks when there is no chain). */
+  getStructureTotalWork(kind: StructureKind, buildConfig: BuildConfig): number;
+
+  /**
+   * MAP-77 outward mask per in-grid input tile (out-of-grid tiles are omitted; a non-fortification kind => {}).
+   * Barrier B = the input tiles ∪ existing fortifications (completed + fortification blueprints) 4-connected to them
+   * through a chain. `auto`: outside = flood fill from the non-B grid-edge tiles through non-B tiles (nothing else
+   * blocks); if some input tile has a non-B 4-neighbour that is NOT outside => enclosure: bits = non-B neighbours that
+   * are outside, or off the grid; otherwise (open line) bits = non-B / off-grid neighbours in direction d with
+   * d · (tile − hatch) > 0. An arrow: bit of that side when that neighbour is not in B (or off the grid). A gate: every
+   * input tile gets the same single bit — the direction with the most bits among the per-tile masks (ties N, E, S, W),
+   * none => the major axis of (input centroid − hatch) (ties: horizontal; zero: north); an arrow => that side.
+   */
+  computeOutwardMasks(
+    map: MapState,
+    kind: StructureKind,
+    tiles: readonly TileIndex[],
+    outward: OutwardChoice,
+    buildConfig: BuildConfig,
+  ): Readonly<Record<TileIndex, number>>;
+
+  /**
+   * MAP-78 upgrade blueprints. Per tile, in order: outOfBounds -> notUpgradable (no completed building-layer structure
+   * or getUpgradeTarget null) -> blueprintExists (a building-layer blueprint on the tile) -> alreadyDesignated (a
+   * designation on the tile). Accepted: blueprints["building:<i>"] = { kind: next tier, tile: i, rotation: 0,
+   * delivered: {}, workDone: 0 } (no `facing`). >= 1 placed => lastPlacement = placed keys; dirtyFlags unchanged.
+   * Completion (completeBlueprint, MAP-27) replaces the kind only: facingByTile kept, structureHp entry h (if any) ->
+   * h + (new maxHp − old maxHp), building-layer flags raised.
+   */
+  placeUpgradeBlueprints(map: MapState, tiles: readonly TilePos[], buildConfig: BuildConfig): PlaceBlueprintsResult;
+
+  /**
+   * MAP-79. `from`/`to` must be 4-adjacent (otherwise 'level'). Rampart tiles are raised; gates and everything else are
+   * ground. ground↔ground / rampart↔rampart => 'level'; ground → rampart through the rampart's outward face =>
+   * 'blocked', through any other face => 'climb'; rampart → ground through the rampart's outward face => 'blocked'
+   * (2026-12-14 correction, revamp spec Q8-1 — no jumping down to the outside), through any other face => 'descend'.
+   * Passability is not checked here.
+   */
+  classifyFortEdge(map: MapState, from: TileIndex, to: TileIndex, buildConfig: BuildConfig): FortEdge;
+
+  /**
+   * MAP-80 colonist PTH-09 exit-blocked bits (up 0 · left 1 · right 2 · down 3): bit k of tile i is set iff the edge
+   * i → neighbour k is 'blocked' (MAP-79). A new Uint8Array of width * height (all 0 when there is no rampart).
+   */
+  computeColonistExitBlocked(map: MapState, buildConfig: BuildConfig): Uint8Array;
+
+  /** MAP-81 render info of a fortification tile; null when the tile holds no fortification (or is out of range). */
+  getFortTileInfo(map: MapState, tile: TileIndex, buildConfig: BuildConfig): FortTileInfo | null;
 }

@@ -17,12 +17,13 @@ import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } f
 import type { BlueprintKind, BuildConfig, MapConfig, MapState, TileIndex, ZoneId } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { PowerConfig } from '../sim/power/types';
-import type { ColonistId, WorldState } from '../sim/world/types';
+import type { ColonistId, Vec2, WorldState } from '../sim/world/types';
 import { interpolateColonistPositions, interpolateEnemyPositions } from './interpolate';
 import { overlayArrows } from './handles';
 import { drawJuice } from './juice';
 import { drawStructureHpBars } from './structureHpBars';
 import { bleedingColonists, colonistLooks, enemyLooks, facilityLook } from './look';
+import { fortDrawArgs, fortLiftAt } from './fortRender';
 import { createCacheProjection, visibleTileBounds } from './projection';
 import type {
   ColonistLookConfig,
@@ -254,9 +255,13 @@ export function renderFrame(
         if (building !== null && building !== undefined) {
           const drawer = registry.buildings[building];
           if (drawer !== undefined) {
-            const buildingMask = sameNeighborMask(map.structures.building, map.width, map.height, x, y, building, false);
             const lastHit = currWorld.combat.lastHitTickByTile[String(i)] ?? null;
-            const flags = isRepairLockedByCombat(lastHit, currWorld.tick, sim.combat) ? 1 : 0;
+            const locked = isRepairLockedByCombat(lastHit, currWorld.tick, sim.combat);
+            // PR-S S2 MAP-81: a rampart / gate draws from its render info (connect mask · outward · gate open).
+            const fort = fortDrawArgs(currWorld, i, build, locked);
+            const buildingMask =
+              fort?.mask ?? sameNeighborMask(map.structures.building, map.width, map.height, x, y, building, false);
+            const flags = fort?.flags ?? (locked ? 1 : 0);
             entries.push({
               depth: y + 0.5,
               rank: 0,
@@ -311,12 +316,15 @@ export function renderFrame(
   for (const look of looks) {
     const pos = positions[look.id];
     if (pos === undefined) continue;
+    // PR-S S2: a colonist on a rampart tile stands on its top (lifted by the rampart rise; depth stays its tile).
+    const lift = fortLiftAt(map, pos, build, view);
+    const drawAt = lift > 0 ? { x: pos.x, y: pos.y - lift } : pos;
     entries.push({
       depth: pos.y,
       rank: 2,
       x: pos.x,
       order: order++,
-      draw: () => registry.colonist(env, pos, look),
+      draw: () => registry.colonist(env, drawAt, look),
     });
   }
 
@@ -405,9 +413,14 @@ export function renderFrame(
   }
 
   for (const mark of frame.overlay.preview) {
-    registry.preview(env, mark.x, mark.y, mark.valid);
+    registry.preview(env, mark.x, mark.y, mark.valid, mark.outward ?? 0);
   }
 
+  // PR-S S2: marks that sit on a colonist or a rampart tile follow the rampart top, like the colonist sprite (5).
+  const lifted = (p: Vec2): Vec2 => {
+    const lift = fortLiftAt(map, p, build, view);
+    return lift > 0 ? { x: p.x, y: p.y - lift } : p;
+  };
   const selectedId = frame.overlay.selectedColonistId;
   if (selectedId !== null) {
     const pos = positions[selectedId];
@@ -417,16 +430,18 @@ export function renderFrame(
         const points = [
           pos,
           ...path.map((tile) => ({ x: tileX(map.width, tile) + 0.5, y: tileY(map.width, tile) + 0.5 })),
-        ];
+        ].map(lifted);
         registry.path(env, points);
       }
-      registry.selection(env, pos);
+      registry.selection(env, lifted(pos));
     }
   }
 
   // 5a'. PR-W3-3A formation slots, base-support aim and the combat juice (render-only effects).
   for (const slot of frame.overlay.formationSlots ?? []) {
-    if (isVisible(bounds, slot.x, slot.y)) registry.formationSlot(env, slot.x, slot.y, slot.occupied);
+    if (!isVisible(bounds, slot.x, slot.y)) continue;
+    const top = lifted({ x: slot.x + 0.5, y: slot.y + 0.5 });
+    registry.formationSlot(env, slot.x, top.y - 0.5, slot.occupied);
   }
   // CoC build UI shared white range circles (under the cyan support-aim ring).
   for (const circle of frame.overlay.rangeCircles ?? []) {
@@ -437,7 +452,9 @@ export function renderFrame(
   if (aim !== null) registry.supportAim(env, aim.center, aim.radius, aim.kind, aim.valid);
   const juice = frame.juice ?? null;
   if (juice !== null && juice.effects.length > 0) {
-    drawJuice(env, juice, registry, { ...positions, ...enemyPos }, JUICE_CONFIG);
+    const colonistTops: Record<ColonistId, Vec2> = {};
+    for (const [id, p] of Object.entries(positions) as [ColonistId, Vec2][]) colonistTops[id] = lifted(p);
+    drawJuice(env, juice, registry, { ...colonistTops, ...enemyPos }, JUICE_CONFIG);
   }
 
   // 5b. lens overlays (UX-04), drawn after preview / selection / path -----------------

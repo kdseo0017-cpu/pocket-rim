@@ -6,7 +6,7 @@
  * world helpers, so none of them import each other.
  */
 
-import { getBuildingFootprint, getStructureHealthAt, toTilePos } from '../map';
+import { getBuildingFootprint, getStructureHealthAt, getStructureTotalWork, toTilePos } from '../map';
 import type { BuildConfig, DesignationKey, MapState, TileIndex } from '../map/types';
 
 export interface StructureFeature {
@@ -16,7 +16,10 @@ export interface StructureFeature {
   readonly maxHp: number;
   /** The tiles the feature occupies: a structure = [its tile], a building = its footprint (ascending). */
   readonly tiles: readonly TileIndex[];
-  /** The feature's build work (BuildConfig workTicks) — the WLD-151 repair rate base. */
+  /**
+   * The feature's build work — the WLD-151 repair rate base. PR-S S2: a structure uses its cumulative work along the
+   * upgrade chain (getStructureTotalWork, MAP-78 — own workTicks without a chain); a building its workTicks.
+   */
   readonly workTicks: number;
 }
 
@@ -32,7 +35,7 @@ export function getStructureFeature(map: MapState, key: DesignationKey, build: B
 
   const structure = map.structures.building[tile] ?? null;
   if (structure !== null && build.structures[structure].maxHp !== undefined) {
-    return { key, hp: health.hp, maxHp: health.maxHp, tiles: [tile], workTicks: build.structures[structure].workTicks };
+    return { key, hp: health.hp, maxHp: health.maxHp, tiles: [tile], workTicks: getStructureTotalWork(structure, build) };
   }
   const building = map.buildingsById[map.buildingIdByTile[tile] ?? -1];
   if (building === undefined) return null;

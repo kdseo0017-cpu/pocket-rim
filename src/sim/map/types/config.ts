@@ -1,5 +1,6 @@
 import type { BuildingKindId } from './buildings';
 import type {
+  FortificationRole,
   MapObjectId,
   MapZoneId,
   ObjectDesignationKind,
@@ -254,6 +255,17 @@ export interface StructureSpec {
   readonly enemyPassable?: boolean;
   /** PR-R MAP-72 ①: true = a roof support (wall · door). Missing = false. */
   readonly roofSupport?: boolean;
+  /**
+   * PR-S S2 MAP-75: fortification role (rampart 방벽 / gate 성문). Missing = an ordinary structure. Every fortification
+   * is building layer, passable, enemyPassable false, roomBoundary false, conductsPower, roofSupport, defense (config
+   * test).
+   */
+  readonly fortification?: FortificationRole;
+  /**
+   * PR-S S2 MAP-78: this kind is the upgrade of `upgradeOf` (its `cost` / `workTicks` = what the upgrade ADDS). Same
+   * fortification role and layer; at most one kind upgrades a given kind; no cycles (config test). Missing = tier 1.
+   */
+  readonly upgradeOf?: StructureKind;
 }
 
 /** MAP-50 building registry entry (ARCH-18: logic reads these properties, never the id). */
@@ -315,6 +327,11 @@ export interface BuildConfig {
      */
     readonly rangeTiles: number;
   };
+  /**
+   * PR-S S2 MAP-75 [T 2]: a gate's cost = the same-tier rampart's cost × this multiplier (decision 7 "재료는 더 든다").
+   * The config builds the gate costs from it (config test: gate cost === rampart cost × multiplier per resource).
+   */
+  readonly gateCostMultiplier: number;
   /** PR-R WLD-151 automatic structure repair. */
   readonly structureRepair: {
     /**
@@ -346,4 +363,14 @@ export interface MovementConfig {
    * arena enemy speed (BNC-20). All 1.0 = the pre-PR simulation exactly (neutral regression, BALANCE_BENCH).
    */
   readonly gaitMultiplier: Readonly<Record<GaitMode, number>>;
+  /**
+   * PR-S S2 WLD-154 rampart edge preparation (fixed ticks — independent of speed, pain, gait and rain):
+   * climbTicks [T 10] = 1 s at 1x (inner ground → rampart, MAP-79 'climb'), descendTicks [T 10] = 1 s (rampart → inner
+   * ground, MAP-79 'descend') — revamp spec Q8-1 (2026-12-14 correction: 1 s / 1 s; the rampart → outside ground edge
+   * is 'blocked', so there is no outward descent any more).
+   */
+  readonly fortification: {
+    readonly climbTicks: number;
+    readonly descendTicks: number;
+  };
 }

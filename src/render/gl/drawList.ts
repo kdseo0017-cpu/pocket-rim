@@ -20,6 +20,7 @@ import { getGaitMode, getGaitTilesPerTick } from '../../sim/world';
 import type { Vec2, WorldState } from '../../sim/world/types';
 import { interpolateColonistPositions, interpolateEnemyPositions } from '../interpolate';
 import { bleedingColonists, colonistLooks, enemyLooks, facilityLook, facilityVisualState } from '../look';
+import { fortDrawArgs, fortLiftAt } from '../fortRender';
 import { visibleTileBounds } from '../projection';
 import type { ColonistLookConfig, FacilityLook, JuiceState, RenderFrame, TileBounds } from '../types';
 import { GL_PALETTE } from '../visuals/palette';
@@ -64,7 +65,6 @@ interface DepthEntry {
   readonly item: SpriteItem;
 }
 
-const DEG = Math.PI / 180;
 /** Natural objects drawn flush with the ground (no blob shadow). */
 const FLAT_OBJECTS: ReadonlySet<string> = new Set(['shelterHatch']);
 const LIGHT_TOKEN: Readonly<Record<GlLightTone, GlPaletteToken>> = {
@@ -235,7 +235,6 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
   const { prevWorld, currWorld, projection, viewport } = frame;
   const map = currWorld.map;
   const gl = cfg.gl;
-  const cot = 1 / Math.tan(atlas.theta * DEG);
   const now = frame.timeMs;
   const tps = cfg.sim.world.ticksPerRealSecond1x;
   const gameMs = frameGameMs(prevWorld.tick, currWorld.tick, frame.alpha, tps);
@@ -306,7 +305,10 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
 
       const structure = map.structures.building[i];
       if (structure !== null && structure !== undefined) {
-        const sprite = hasKit(atlas, structure)
+        // PR-S S2: ramparts / gates stay grey boxes (fortDrawArgs below) even though the atlas now holds the Z art —
+        // wiring its pieces (crenel / corner / notch overlays, 2×2 gate frames) to MAP-81 is the next PR (S3).
+        const fortKind = cfg.build.structures[structure].fortification !== undefined;
+        const sprite = !fortKind && hasKit(atlas, structure)
           ? (() => {
               const { mask, cross } = kitConnections(map, x, y, structure, gl.kitFamily);
               return spriteOf(atlas, kitSpriteId(atlas, structure, mask, cross));
@@ -319,11 +321,16 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
             glowQuads.push(atlasQuad('fx', sprite.f, atlas.fxPpt, x + 0.5, y + 0.5, { gain: fxGain }));
           }
         } else {
-          const mask = sameNeighborMask(map.structures.building, map, x, y, structure, false);
           const lastHit = currWorld.combat.lastHitTickByTile[String(i)] ?? null;
-          const flags = isRepairLockedByCombat(lastHit, currWorld.tick, cfg.sim.combat) ? 1 : 0;
+          const locked = isRepairLockedByCombat(lastHit, currWorld.tick, cfg.sim.combat);
+          // PR-S S2 MAP-81: a rampart / gate draws its grey box from the render info (connect · outward · gate open);
+          // one variant only — its key already spreads over tier × connect × outward (fallback page budget).
+          const fort = fortDrawArgs(currWorld, i, cfg.build, locked);
+          const mask = fort?.mask ?? sameNeighborMask(map.structures.building, map, x, y, structure, false);
+          const flags = fort?.flags ?? (locked ? 1 : 0);
           const draw: FallbackDraw = { kind: 'structure', structure, mask, flags };
-          push(y + 0.5, 0, x, fallbackSprite(`s|${structure}|${mask}|${flags}`, draw, x, y, 1, 1, fb.variants));
+          const variants = fort === null ? fb.variants : 1;
+          push(y + 0.5, 0, x, fallbackSprite(`s|${structure}|${mask}|${flags}`, draw, x, y, 1, 1, variants));
           blob(x + 0.5, y + 0.6, 0.45, 0.22);
         }
       }
@@ -418,13 +425,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     }
     return best;
   };
-  const platformLift = (atlas.sprites['kit/firingPlatform/m00']?.height ?? 0) * cot;
-  const liftAt = (pos: Vec2): number => {
-    const tx = Math.floor(pos.x);
-    const ty = Math.floor(pos.y);
-    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return 0;
-    return map.structures.building[ty * map.width + tx] === 'firingPlatform' ? platformLift : 0;
-  };
+  // PR-S S2: a unit on a rampart tile stands on its top (the rampart rise, ViewConfig.art.fortification).
+  const liftAt = (pos: Vec2): number => fortLiftAt(map, pos, cfg.build, cfg.view);
 
   interface UnitDraw {
     readonly id: string;

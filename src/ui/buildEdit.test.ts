@@ -7,7 +7,7 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { BUILDING_KIND_IDS, placeBlueprints, toIndex } from '../sim/map';
-import type { TilePos } from '../sim/map';
+import type { OutwardChoice, TilePos } from '../sim/map';
 import { createWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
 import {
@@ -25,8 +25,11 @@ import {
   lineLength,
   lineMemberTest,
   lineRemove,
+  isOutwardTool,
   lineStructure,
+  lineThickness,
   lineThrough,
+  nextOutward,
   nudgeCenter,
   placementSize,
 } from './buildEdit';
@@ -170,18 +173,40 @@ describe('wall / wire line handles', () => {
     ]);
   });
 
-  it('thickness: extra rows across the axis on the +x / +y side (2-thick rampart later)', () => {
+  it('thickness: extra rows across the axis on the +x / +y side, plus the rows beside the start tile (PR-S S2)', () => {
+    // PR-S S2: a thick line also fills the extra rows beside `from` (the corner block of a turn).
     expect(extendLine({ x: 0, y: 0 }, 'right', { x: 2, y: 0 }, 2)).toEqual([
+      { x: 0, y: 1 },
       { x: 1, y: 0 },
       { x: 1, y: 1 },
       { x: 2, y: 0 },
       { x: 2, y: 1 },
     ]);
     expect(extendLine({ x: 0, y: 0 }, 'down', { x: 0, y: 1 }, 2)).toEqual([
+      { x: 1, y: 0 },
       { x: 0, y: 1 },
       { x: 1, y: 1 },
     ]);
-    expect(VIEW_CONFIG.lineHandles.thickness).toBe(1);
+    // Nothing added (dragged back) => no start-side rows either.
+    expect(extendLine({ x: 0, y: 0 }, 'left', { x: 3, y: 0 }, 2)).toEqual([]);
+    // Wall / wire stay 1 thick; the rampart line is 2 thick (outer firing row + inner walkway).
+    expect(VIEW_CONFIG.lineHandles.thickness).toEqual({ wall: 1, wire: 1, rampartWood: 2 });
+  });
+
+  it('PR-S S2: a 2-thick ㄱ turn (right then down) leaves no notch at the corner', () => {
+    const first = extendLine({ x: 0, y: 0 }, 'right', { x: 3, y: 0 }, 2);
+    const corner = lineEnd({ x: 0, y: 0 }, 'right', { x: 3, y: 0 });
+    const second = extendLine(corner, 'down', { x: 3, y: 3 }, 2);
+    const all = new Set([...first, ...second].map((t) => `${t.x},${t.y}`));
+    for (const t of ['3,0', '4,0', '3,1', '4,1', '3,3', '4,3']) expect(all.has(t), t).toBe(true);
+  });
+
+  it('PR-S S2 lineThickness: the line structure thickness of the tool (rampart 2), 1 for every other tool', () => {
+    expect(lineThickness('rampart')).toBe(VIEW_CONFIG.lineHandles.thickness.rampartWood);
+    expect(lineThickness('wall')).toBe(VIEW_CONFIG.lineHandles.thickness.wall);
+    expect(lineThickness('gate')).toBe(1);
+    expect(lineThickness('floor')).toBe(1);
+    expect(lineThickness(null)).toBe(1);
   });
 });
 
@@ -253,6 +278,23 @@ describe('context buttons (bottom centre)', () => {
       const off = contextActions({ ...none, placement: { kind, placed: false } }, cfg);
       expect(off).toEqual(rotatable ? ['rotate'] : []);
     }
+  });
+
+  it('PR-S S2: a rampart / gate tool shows [바깥 방향] first; it cycles auto → N → E → S → W → auto', () => {
+    expect(contextActions({ ...none, outwardTool: true }, cfg)).toEqual(['outward']);
+    expect(contextActions({ ...none, outwardTool: true, lineTool: true, canPickLine: true, removeCount: 1 }, cfg)).toEqual([
+      'outward',
+      'lineSelect',
+      'lineRemove',
+    ]);
+    expect(isOutwardTool('rampart', cfg)).toBe(true);
+    expect(isOutwardTool('gate', cfg)).toBe(true);
+    expect(isOutwardTool('fortUpgrade', cfg)).toBe(false);
+    expect(isOutwardTool('wall', cfg)).toBe(false);
+    expect(isOutwardTool(null, cfg)).toBe(false);
+    const cycle: OutwardChoice[] = ['auto'];
+    for (let i = 0; i < 5; i++) cycle.push(nextOutward(cycle[cycle.length - 1] ?? 'auto'));
+    expect(cycle).toEqual(['auto', 'north', 'east', 'south', 'west', 'auto']);
   });
 
   it('line tool: [줄 선택] with something to pick, [제거] with something to remove; nothing otherwise', () => {

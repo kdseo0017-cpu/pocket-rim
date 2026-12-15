@@ -2,7 +2,7 @@
  * PR-S S2 ramparts in the world (docs/spec/world.md WLD-154 ~ 157, revised WLD-73 / 151; map.md MAP-77 ~ 80;
  * combat.md CMB-05 / 12): the colonist one-way grid, the climb / descend waits (1 s / 1 s at 1x — revamp spec Q8-1,
  * 2026-12-14 correction: no jumping down to the outside, the gate is the only way out), the cancel on a new order, no
- * colonist fire while preparing to descend, a colonist left in place (no damage, job kept) when the rampart tile under
+ * colonist fire while preparing to climb or descend (2026-12-15 correction 2, revamp spec v1.0.1 Q8-1), a colonist left in place (no damage, job kept) when the rampart tile under
  * it is destroyed, the fortification commands (steel tier after baseDefense) and the repair speed of an upgraded rampart.
  * Oracles come from config and the map / pathfinding APIs — never from the world implementation under test.
  */
@@ -214,7 +214,7 @@ describe('WLD-154 climb / descend waits', () => {
   });
 });
 
-describe('WLD-155 no colonist fire while preparing to descend (cover kept)', () => {
+describe('WLD-155 no colonist fire while preparing to climb or descend (descend keeps the rampart cover)', () => {
   // C1 on the outer column's north end (4, -2): its north face is not outward, so (4, -2) → (4, -3) is a descend.
   const setup = (): WorldState => {
     let w = placed(SEG, [at(4, -2), ...OTHERS]);
@@ -240,6 +240,53 @@ describe('WLD-155 no colonist fire while preparing to descend (cover kept)', () 
     expect(r.world.movementById[C1]?.edgeWait?.kind).toBe('descend');
     expect(must(r.world.combat.colonistById[C1]).nextShotTick).toBe(0);
     expect(r.world.positionById[C1]).toEqual(w.positionById[C1]);
+  });
+
+  // 2026-12-15 correction 2 (revamp spec v1.0.1 Q8-1 "준비 시간 동안 사격 멈춤"): the climb wait stops fire too.
+  // C1 drafted on the ground north of the segment end (3, -3); (3, -3) → (3, -2) is a climb onto the inner column. The
+  // enemy straight north at (3, -6) is in sight from both tiles (no rampart on the line) and never shoots back.
+  const climbSetup = (): WorldState => {
+    let w = placed(SEG, [at(3, -3), ...OTHERS]);
+    w = {
+      ...w,
+      battleFormation: { ...w.battleFormation, drafted: [C1] },
+      combat: {
+        ...w.combat,
+        colonistById: { ...w.combat.colonistById, [C1]: { ...must(w.combat.colonistById[C1]), nextShotTick: 0 } },
+      },
+    };
+    return withRaid(w, [enemy('e1', 'raiderShooter', idxOf(at(3, -6)), { nextShotTick: Number.MAX_SAFE_INTEGER })]);
+  };
+
+  it('control: the same colonist on the ground fires at the enemy when it is not waiting', () => {
+    const w = climbSetup();
+    const r = step(w);
+    expect(classifyFortEdge(w.map, idxOf(at(3, -3)), idxOf(at(3, -2)), cfg.build)).toBe('climb');
+    expect(must(r.world.combat.colonistById[C1]).nextShotTick).toBeGreaterThan(w.tick);
+  });
+
+  it('with a climb wait in progress the shot phase skips the colonist for the whole wait (cycle not advanced)', () => {
+    const w = climbSetup();
+    let cur = step(w, [{ type: 'moveColonist', colonistId: C1, ...at(3, -2) }]).world;
+    expect(cur.movementById[C1]?.edgeWait).toMatchObject({ from: idxOf(at(3, -3)), to: idxOf(at(3, -2)), kind: 'climb' });
+    expect(must(cur.combat.colonistById[C1]).nextShotTick).toBe(0);
+    for (let i = 1; i < CLIMB; i++) {
+      cur = step(cur).world;
+      expect(cur.movementById[C1]?.edgeWait?.kind, `wait ${i}`).toBe('climb');
+      expect(must(cur.combat.colonistById[C1]).nextShotTick, `wait ${i}`).toBe(0);
+      expect(cur.positionById[C1], `wait ${i}`).toEqual(w.positionById[C1]);
+    }
+  });
+
+  it('once the climb is done and the colonist stands on the rampart, it fires again', () => {
+    const w = climbSetup();
+    let cur = run(w, CLIMB, [{ type: 'moveColonist', colonistId: C1, ...at(3, -2) }]).world;
+    expect(must(cur.combat.colonistById[C1]).nextShotTick).toBe(0);
+    for (let i = 0; i < 40 && tileOf(cur, C1) !== idxOf(at(3, -2)); i++) cur = step(cur).world;
+    expect(tileOf(cur, C1)).toBe(idxOf(at(3, -2)));
+    expect(cur.movementById[C1]?.edgeWait).toBeUndefined();
+    cur = run(cur, 2).world;
+    expect(must(cur.combat.colonistById[C1]).nextShotTick).toBeGreaterThan(w.tick + CLIMB);
   });
 });
 

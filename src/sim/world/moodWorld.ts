@@ -4,18 +4,11 @@
  */
 
 import { getJobSkill } from './aiWorld';
-import { getColonistTile } from './create';
 import { getPainLevel } from '../health';
-import {
-  advanceMoodHour,
-  getTemperatureFeel,
-  getMoodFactors,
-  getMoodTarget,
-  recordMoodMemory,
-} from '../mood';
+import { advanceMoodHour, getMoodFactors, getMoodTarget, recordMoodMemory } from '../mood';
 import type { MoodFactor, MoodFactorInput, MoodState } from '../mood/types';
 import { getHungerState, getMalnutritionStage, isWellFed } from '../needs';
-import { getTileFoodClimate } from './needsWorld';
+import { getWeatherKind } from '../temp';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 import type { SkillTalent } from '../ai/types';
 
@@ -45,7 +38,7 @@ export function getColonistMoodFactorInput(
   const mood = world.moodById[colonistId];
   if (needs === undefined || health === undefined || mood === undefined) return null;
 
-  const tempC = getTileFoodClimate(world, getColonistTile(world, colonistId), config).tempC;
+  const weather = getWeatherKind(world.climate.weather, world.tick);
 
   return {
     tick: world.tick,
@@ -53,7 +46,12 @@ export function getColonistMoodFactorInput(
     hungerState: getHungerState(needs, config.needs),
     malnutritionStage: getMalnutritionStage(health.malnutrition, config.needs),
     wellFed: isWellFed(needs, world.tick),
-    temperature: getTemperatureFeel(tempC, config.temp.comfort),
+    temperature:
+      health.climateExposure < config.temp.exposure.threshold
+        ? 'comfortable'
+        : weather === 'heatwave' || weather === 'coldSnap'
+          ? 'climateDisaster'
+          : 'climateDiscomfort',
     painLevel: getPainLevel(health, config.health),
     workTalent: getColonistWorkTalent(world, colonistId, config),
     memoryUntilTick: mood.memoryUntilTick,
@@ -71,11 +69,7 @@ export function getColonistMoodFactors(
 }
 
 /** MOOD-41: getMoodTarget of the current factors — null for an unknown or dead colonist. */
-export function getColonistMoodTarget(
-  world: WorldState,
-  colonistId: ColonistId,
-  config: SimConfig,
-): number | null {
+export function getColonistMoodTarget(world: WorldState, colonistId: ColonistId, config: SimConfig): number | null {
   const input = getColonistMoodFactorInput(world, colonistId, config);
   return input === null ? null : getMoodTarget(getMoodFactors(input, config.mood), config.mood);
 }

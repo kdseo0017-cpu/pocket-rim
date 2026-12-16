@@ -43,17 +43,17 @@ const MINI: PowerSweepConfig = {
   prep: { ...SW.prep, day: 4 },
 };
 
-/** No solar, the generator(s) and all-day heaters only: a steady surplus S every balance. */
-function steady(heaters: number, patch: Partial<PowerSweepConfig> = {}): PowerSweepConfig {
+/** No solar, the generator(s) and all-day stoves only: a steady surplus S every balance. */
+function steady(stoves: number, patch: Partial<PowerSweepConfig> = {}): PowerSweepConfig {
   return {
     ...MINI,
     solarPanels: 0,
     generators: 1,
-    loads: [{ kind: 'electricStove', count: heaters, fromHour: 0, toHour: 0 }],
+    loads: [{ kind: 'electricStove', count: stoves, fromHour: 0, toHour: 0 }],
     ...patch,
   };
 }
-const steadySurplus = (heaters: number): number => delta(SW.generatorKind) + heaters * delta('electricStove');
+const steadySurplus = (stoves: number): number => delta(SW.generatorKind) + stoves * delta('electricStove');
 /** Stored after n balances from empty with a steady surplus S (PWR-16: leak before the charge). */
 const closed = (n: number, s: number, cell: PowerSweepCell): number =>
   (cell.efficiency * s * (1 - (1 - cell.selfDischargePerHour) ** n)) / cell.selfDischargePerHour;
@@ -174,9 +174,9 @@ describe('BNC-10/12/13 runPowerSweepCell (synthetic net: no shelter pack, genera
   });
 
   it('a steady surplus follows the PWR-16 closed form; self-discharge loss = η·S·N − final stored', () => {
-    const heaters = 3;
-    const S = steadySurplus(heaters);
-    const sweep = steady(heaters);
+    const stoves = 3;
+    const S = steadySurplus(stoves);
+    const sweep = steady(stoves);
     const N = sweep.days * HPD;
     expect(S).toBeGreaterThan(0); // premise
     expect(closed(N, S, BASE_CELL)).toBeLessThan(bat.capacity); // premise: never clipped
@@ -187,9 +187,9 @@ describe('BNC-10/12/13 runPowerSweepCell (synthetic net: no shelter pack, genera
   });
 
   it('ceiling convergence: when one battery clips, more batteries stop helping once the leak ceiling fits (2 = 4)', () => {
-    const heaters = 2;
-    const S = steadySurplus(heaters);
-    const sweep = steady(heaters);
+    const stoves = 2;
+    const S = steadySurplus(stoves);
+    const sweep = steady(stoves);
     const N = sweep.days * HPD;
     expect(closed(N, S, BASE_CELL)).toBeGreaterThan(bat.capacity); // premise: one battery fills up
     expect((BASE_CELL.efficiency * S) / BASE_CELL.selfDischargePerHour).toBeLessThan(2 * bat.capacity); // premise
@@ -201,10 +201,10 @@ describe('BNC-10/12/13 runPowerSweepCell (synthetic net: no shelter pack, genera
   });
 
   it('prep: 8 h of generator overdrive (+ 절전) charge more than the baseline — closed form with the overdrive surplus', () => {
-    const heaters = 3;
-    const sweep = steady(heaters, { prep: { ...MINI.prep, shedKinds: [] } });
-    const S = steadySurplus(heaters);
-    const S2 = delta(SW.generatorKind) * gen.overdrive.outputMultiplier + heaters * delta('electricStove');
+    const stoves = 3;
+    const sweep = steady(stoves, { prep: { ...MINI.prep, shedKinds: [] } });
+    const S = steadySurplus(stoves);
+    const S2 = delta(SW.generatorKind) * gen.overdrive.outputMultiplier + stoves * delta('electricStove');
     const H = sweep.prep.hours;
     expect(H * gen.overdrive.heatPerHour).toBeLessThan(1); // premise: no overheat shutdown inside the prep
     const start = (sweep.prep.day - 1) * HPD + sweep.prep.startHour; // balances before the first prepared one

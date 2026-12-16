@@ -1,3 +1,4 @@
+import { deriveRooms } from './realtime';
 import { expect } from 'vitest';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { evaluateHealth } from '../health';
@@ -194,7 +195,10 @@ export function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly Ti
   };
   if (dirty) return { ...w, map };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
-  return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
+  return deriveRooms(
+    { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+    cfg,
+  );
 }
 
 
@@ -253,7 +257,13 @@ export function withBuildings(
     ids.push(id);
   }
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
-  return { world: { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) }, ids };
+  return {
+    world: deriveRooms(
+      { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+      cfg,
+    ),
+    ids,
+  };
 }
 
 export function withNeeds(w: WorldState, patch: Partial<NeedsState>, ids: readonly ColonistId[] = w.colonistIds): WorldState {
@@ -390,5 +400,8 @@ export function withDemolished(w: WorldState, id: BuildingId): WorldState {
   const d = designate(w.map, 'demolish', [toTilePos(WIDTH, b.anchorTile)], cfg.map);
   let map = completeHarvest(d.map, b.anchorTile, cfg.map, cfg.build).map;
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
-  return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
+  return deriveRooms(
+    { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+    cfg,
+  );
 }

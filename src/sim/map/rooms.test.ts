@@ -87,9 +87,14 @@ describe('MAP-40 room boundaries from buildings', () => {
   );
 
   it('MAP-40 hvac is not a boundary', () => {
-    const room = withBuilding(shell, 'hvac', 2, 4);
-    expect(isTilePassable(room, 4 * 12 + 2, mcfg, bcfg)).toBe(false);
-    expect(computeRooms(room, mcfg, bcfg).rooms).toEqual([]);
+    const built = withStructures(shell, [
+      ['wall', 2, 4],
+      ['floor', 3, 3],
+      ...rect(3, 3, 4, 4).map((t) => ['roof', t.x, t.y] as [StructureKind, number, number]),
+    ]);
+    const room = withBuilding({ ...built, ...computeRooms(built, mcfg, bcfg) }, 'hvac', 3, 3);
+    expect(isTilePassable(room, 3 * 12 + 3, mcfg, bcfg)).toBe(false);
+    expect(computeRooms(room, mcfg, bcfg).rooms).toEqual([{ id: 0, tileCount: 16, roofedCount: 16, indoor: true }]);
   });
 
   it('MAP-40 an impassable building that is not a room boundary (wood generator) does not split or shrink the room', () => {

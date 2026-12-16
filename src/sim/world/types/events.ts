@@ -115,12 +115,12 @@ export type SimEvent =
   | EventBase<'itemsStored', 'labor', { readonly itemKind: ItemKindId; readonly amount: number; readonly colonistId: ColonistId }>
   /**
    * WLD-170 (overhaul R1) active → incapacitated in stage 5. causeKey 'food' when `causes` contains 'starvation', else
-   * 'temp' when it contains 'hypothermia' or 'heatstroke', else 'injury'. Waking up (incapacitated → active) emits
+   * 'injury'. Waking up (incapacitated → active) emits
    * nothing. (`colonistDied` is deleted — colonists never die, SSOT global principle 5.)
    */
   | EventBase<
       'colonistIncapacitated',
-      'injury' | 'food' | 'temp',
+      'injury' | 'food',
       { readonly colonistId: ColonistId; readonly causes: readonly IncapacitationCause[] }
     >
   /**

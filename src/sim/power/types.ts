@@ -397,11 +397,17 @@ export interface PowerApi {
     tick: number,
     ticksPerGameHour: number,
     config: PowerConfig,
-    buildConfig: BuildConfig,
+buildConfig: BuildConfig,
+    realtime?: RealtimeLoads,
   ): PowerSummary;
 }
 
-/** PWR-41. The tile is the distance tie-breaker. */
+export interface RealtimeLoads {
+ readonly hvacCoverage: import('../temp/types').HvacCoverageCache;
+ readonly functionalRooms: import('../map/types').FunctionalRoomCache;
+ readonly roomLights: RoomLightCache;
+}
+
 export type PowerConsumerTarget =
   | { readonly kind: 'building'; readonly buildingId: BuildingId; readonly tile: TileIndex }
   | { readonly kind: 'tileModule'; readonly tile: TileIndex; readonly structureKind: 'freezerRack' | 'mushroomRack' }

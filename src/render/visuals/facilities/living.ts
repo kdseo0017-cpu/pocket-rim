@@ -10,17 +10,7 @@ import { PALETTE } from '../palette';
 import type { FacilityArt, FacilityBodyArgs, FacilityFrame } from './common';
 import { drawSlab } from './common';
 
-const TAU = Math.PI * 2;
 type LocalPoint = readonly [number, number];
-
-/** Filled circle at local (u, v) with a radius in tiles. */
-function fillCircle(f: FacilityFrame, u: number, v: number, radius: number, colour: string): void {
-  const p = f.pt(u, v);
-  f.ctx.fillStyle = colour;
-  f.ctx.beginPath();
-  f.ctx.arc(p.sx, p.sy, f.len(radius), 0, TAU);
-  f.ctx.fill();
-}
 
 /** Filled axis-aligned local rect (rotation safe through f.rect). */
 function fillLocalRect(
@@ -73,60 +63,8 @@ function strokeLocal(
   ctx.stroke();
 }
 
-/** Filled polygon through local points (fan blades / angular details). */
-function fillLocalPolygon(f: FacilityFrame, points: readonly LocalPoint[], colour: string): void {
-  const ctx = f.ctx;
-  ctx.fillStyle = colour;
-  ctx.beginPath();
-  points.forEach(([u, v], index) => {
-    const p = f.pt(u, v);
-    if (index === 0) ctx.moveTo(p.sx, p.sy);
-    else ctx.lineTo(p.sx, p.sy);
-  });
-  ctx.closePath();
-  ctx.fill();
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// B-02a cooler — wall-embedded, rotates. Indoor slot on the FRONT, outdoor propeller on the BACK.
 // ---------------------------------------------------------------------------------------------------------------
 
-function drawCooler({ f }: FacilityBodyArgs): void {
-  drawSlab(f, PALETTE.facApplianceTop, PALETTE.facApplianceSide);
-
-  // FRONT indoor air outlet: the widest possible horizontal cool-blue slot with 3 louver lines.
-  fillLocalRect(f, 0.10, 0.10, 0.80, 0.20, PALETTE.facCoolBlue);
-  for (let i = 0; i < 3; i++) {
-    const v = 0.145 + i * 0.055;
-    strokeLocal(f, [[0.13, v], [0.87, v]], PALETTE.facApplianceSide, 0.03);
-  }
-
-  // BACK outdoor unit: a dark round housing with a static 3-blade propeller.
-  const hubU = 0.5;
-  const hubV = 0.68;
-  fillCircle(f, hubU, hubV, 0.3, PALETTE.facIronDark);
-  for (let i = 0; i < 3; i++) {
-    const angle = -Math.PI / 2 + (i * TAU) / 3;
-    const dirU = Math.cos(angle);
-    const dirV = Math.sin(angle);
-    const perpU = -dirV;
-    const perpV = dirU;
-    fillLocalPolygon(
-      f,
-      [
-        [hubU + dirU * 0.07 + perpU * 0.045, hubV + dirV * 0.07 + perpV * 0.045],
-        [hubU + dirU * 0.15 + perpU * 0.065, hubV + dirV * 0.15 + perpV * 0.065],
-        [hubU + dirU * 0.26, hubV + dirV * 0.26],
-        [hubU + dirU * 0.15 - perpU * 0.065, hubV + dirV * 0.15 - perpV * 0.065],
-        [hubU + dirU * 0.07 - perpU * 0.045, hubV + dirV * 0.07 - perpV * 0.045],
-      ],
-      PALETTE.facSteelTop,
-    );
-  }
-  fillCircle(f, hubU, hubV, 0.075, PALETTE.facIron);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // B-02b heater — fixed. Cast-iron rounded radiator with three orange heating coils.
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -154,25 +92,7 @@ function drawHeater({ f, state }: FacilityBodyArgs): void {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// B-02c vent — wall-embedded, rotates. Off-white frame, round exhaust toward the back, three vertical grille bars.
-// ---------------------------------------------------------------------------------------------------------------
 
-function drawVent({ f }: FacilityBodyArgs): void {
-  drawSlab(f, PALETTE.facApplianceTop, PALETTE.facApplianceSide);
-
-  // Mounting lip along the indoor FRONT edge (asymmetry so the four facings differ).
-  fillLocalRect(f, 0.08, 0.08, 0.84, 0.08, PALETTE.facSteelSide);
-
-  // Enlarged round exhaust, pushed slightly toward the outdoor BACK.
-  fillCircle(f, 0.5, 0.56, 0.3, PALETTE.facIronDark);
-
-  // Three widely spaced vertical grille bars over the exhaust.
-  for (const u of [0.3, 0.5, 0.7]) {
-    fillLocalRect(f, u - 0.035, 0.32, 0.07, 0.48, PALETTE.facApplianceSide);
-  }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // B-02e bed — rotates (1x2). Wooden frame, mattress, head pillow on the FRONT and a folded olive blanket at the FOOT.
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -192,10 +112,10 @@ function drawBed({ f }: FacilityBodyArgs): void {
 }
 
 export const LIVING_FACILITY_ART: Readonly<
-  Record<'cooler' | 'heater' | 'vent' | 'bed', FacilityArt>
+  Record<'hvac' | 'bed', FacilityArt>
 > = {
-  cooler: { rotates: true, draw: drawCooler },
-  heater: { rotates: false, draw: drawHeater },
-  vent: { rotates: true, draw: drawVent },
+
+  hvac: { rotates: false, draw: drawHeater },
+
   bed: { rotates: true, draw: drawBed },
 };

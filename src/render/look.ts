@@ -34,8 +34,9 @@ import {
 } from './types';
 import { HAIR_PALETTES, HAT_PALETTES, PANTS_PALETTES, SHIRT_PALETTES, SKIN_PALETTES } from './visuals/palette';
 import { VIEW_CONFIG } from '../data/viewConfig';
-import { getColonistMoodFactors, getColonistTile, getTileFoodClimate } from '../sim/world';
-import { getMoodBand, getTemperatureFeel } from '../sim/mood';
+import { getColonistMoodFactors, getColonistTile } from '../sim/world';
+import { getWeatherKind } from '../sim/temp';
+import { getMoodBand } from '../sim/mood';
 
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
@@ -230,8 +231,15 @@ export function colonistLooks(world: WorldState, selectedId: ColonistId | null, 
     const onSoil =
       tile >= 0 && world.map.terrain[tile] === 'soil' && (world.map.structures.floor[tile] ?? null) === null;
 
-    const feel = getTemperatureFeel(getTileFoodClimate(world, tile, config).tempC, config.temp.comfort);
-    const thermal: TempBand = feel === 'comfortable' ? 'comfort' : feel;
+const weather = getWeatherKind(world.climate.weather, world.tick);
+const thermal: TempBand =
+  (world.healthById[id]?.climateExposure ?? 0) < config.temp.exposure.threshold
+    ? 'comfort'
+    : weather === 'coldSnap'
+      ? 'cold'
+      : weather === 'heatwave'
+        ? 'hot'
+        : 'comfort';
 
     let moodEmote: MoodEmote = 'calm';
     if (life === 'active') {

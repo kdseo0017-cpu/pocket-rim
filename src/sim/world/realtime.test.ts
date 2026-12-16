@@ -1,3 +1,5 @@
+import { researchWork } from './actionWorkLabor';
+import { centerOf } from './testHelpers';
 import { describe, expect, it } from 'vitest';
 import * as mapApi from '../map';
 import type { FunctionalRoomApi, RoomFixture, TilePos } from '../map/types';
@@ -28,10 +30,11 @@ const door = at(0, 0);
 function base() {
   const walls: TilePos[] = [];
   const floor: TilePos[] = [];
-  for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
-    if (!x && !y) continue;
-    (Math.abs(x) === 5 || Math.abs(y) === 5 || !x ? walls : floor).push(at(x, y));
-  }
+  for (let y = -5; y <= 5; y++)
+    for (let x = -5; x <= 5; x++) {
+      if (!x && !y) continue;
+      (Math.abs(x) === 5 || Math.abs(y) === 5 || !x ? walls : floor).push(at(x, y));
+    }
   const objects = [...W0.map.objects];
   objects[W0.map.hatchIndex] = null;
   const hatchIndex = idxOf(at(6, 6));
@@ -41,7 +44,10 @@ function base() {
   w = withBuilt(w, 'door', [door], false);
   w = withBuilt(w, 'floor', floor, false);
   w = withBuilt(w, 'roof', floor, false);
-  const placed = withBuildings(w, [{ kind: 'hvac', pos: left }, { kind: 'hvac', pos: right }]);
+  const placed = withBuildings(w, [
+    { kind: 'hvac', pos: left },
+    { kind: 'hvac', pos: right },
+  ]);
   return { ...placed, floor };
 }
 
@@ -49,24 +55,49 @@ describe('DAG R2 ① 전역 단위와 우선순위', () => {
   it('공급과 부하, 펄스, 예산의 단위가 함께 바뀐다', () => {
     const b = cfg.build.buildings;
     expect(cfg.power.shelterBattery.output).toBe(100);
-    expect([b.woodGenerator.powerDelta, b.solarPanel.powerDelta, b.electricStove.powerDelta, b.alarmRadar.powerDelta])
-      .toEqual([100, 160, -30, -20]);
-    expect(b.woodGenerator.powerDelta * must(cfg.power.fuelGenerators.woodGenerator).overdrive.outputMultiplier).toBe(140);
+    expect([
+      b.woodGenerator.powerDelta,
+      b.solarPanel.powerDelta,
+      b.electricStove.powerDelta,
+      b.alarmRadar.powerDelta,
+    ]).toEqual([100, 160, -30, -20]);
+    expect(b.woodGenerator.powerDelta * must(cfg.power.fuelGenerators.woodGenerator).overdrive.outputMultiplier).toBe(
+      140,
+    );
     expect(cfg.power.batteries.battery).toMatchObject({ capacity: 1200, efficiency: 1, selfDischargePerHour: 0.02 });
     expect(cfg.combat.support.pulses).toMatchObject({ weakPulse: { cost: 250 }, strongPulse: { cost: 700 } });
     expect(cfg.storyteller.budget.perAvgSupply).toBe(0.3);
     expect(cfg.research.nodes.climateControl.cost).toBe(40);
-    expect(b.hvac).toMatchObject({ size: { w: 1, h: 1 }, requiredResearch: 'climateControl', requiresIndoorFloor: true });
-    expect(lighting).toEqual({ startHour: 19, endHour: 6, tilesPerLamp: 25, powerPerLamp: 4, darkWorkMultiplier: 0.85 });
+    expect(b.hvac).toMatchObject({
+      size: { w: 1, h: 1 },
+      requiredResearch: 'climateControl',
+      requiresIndoorFloor: true,
+    });
+    expect(lighting).toEqual({
+      startHour: 19,
+      endHour: 6,
+      tilesPerLamp: 25,
+      powerPerLamp: 4,
+      darkWorkMultiplier: 0.85,
+    });
     expect(loadShed.priority).toEqual({
-      combatLockerCombat: 0, oldWorldRelay: 1, autoTurret: 1, alarmRadar: 1, hvac: 2, freezerRack: 2,
-      mushroomRack: 3, electricStove: 4, researchBench: 4, combatLockerCraft: 4, roomLight: 5,
+      combatLockerCombat: 0,
+      oldWorldRelay: 1,
+      autoTurret: 1,
+      alarmRadar: 1,
+      hvac: 2,
+      freezerRack: 2,
+      mushroomRack: 3,
+      electricStove: 4,
+      researchBench: 4,
+      combatLockerCraft: 4,
+      roomLight: 5,
     });
   });
 });
 
 describe('TMP-50 멀티소스 BFS', () => {
-  it.each(['clear', 'rain', 'heatwave', 'coldSnap'] as const)('%s 내부 문 통과·용량·정수 부하', weather => {
+  it.each(['clear', 'rain', 'heatwave', 'coldSnap'] as const)('%s 내부 문 통과·용량·정수 부하', (weather) => {
     const { world, ids, floor } = base();
     const first = must(ids[0]);
     const one = temp.computeHvacCoverage(world.map, [first], weather, cfg.temp);
@@ -78,7 +109,7 @@ describe('TMP-50 멀티소스 BFS', () => {
     const formula = cfg.temp.hvac.demand[weather];
     for (const id of ids) {
       expect(both.coveredCountByHvacId[id]).toBe(floor.length / ids.length);
-      expect(both.demandByHvacId[id]).toBe(formula.base + Math.ceil(floor.length / ids.length * formula.perTile));
+      expect(both.demandByHvacId[id]).toBe(formula.base + Math.ceil((floor.length / ids.length) * formula.perTile));
     }
     for (const p of floor) expect(both.coveredMask[idxOf(p)]).toBe(1);
   });
@@ -114,7 +145,9 @@ describe('TMP-50 멀티소스 BFS', () => {
     const { world, ids } = base();
     const buildingId = must(ids[0]);
     const battery = withBuildings(world, [{ kind: 'battery', pos: at(1, 1) }]);
-    const charged = withSlots(battery.world, must(battery.ids[0]), { stored: must(cfg.power.batteries.battery).capacity });
+    const charged = withSlots(battery.world, must(battery.ids[0]), {
+      stored: must(cfg.power.batteries.battery).capacity,
+    });
     const running = ids.reduce((w, id) => withSlots(w, id, { powered: true }), charged);
     const before = temp.computeHvacCoverage(running.map, ids, 'clear', cfg.temp);
     const after = temp.computeHvacCoverage(running.map, ids.slice(1), 'clear', cfg.temp);
@@ -126,7 +159,9 @@ describe('TMP-50 멀티소스 BFS', () => {
     const w = { ...running, tick: 1, paused: true, hvacCoverage: before, thermalBuffer: { values, activeBits } };
     const off = step(w, [{ type: 'setBuildingEnabled', buildingId, enabled: false }]).world;
     expect(slots(off, buildingId).hvacCooldownUntilTick).toBe(w.tick + cfg.temp.hvac.cooldownHours * tph);
-    expect(off.thermalBuffer.values).toEqual(values.map((v, t) => before.coveredMask[t] && !after.coveredMask[t] ? 0 : v));
+    expect(off.thermalBuffer.values).toEqual(
+      values.map((v, t) => (before.coveredMask[t] && !after.coveredMask[t] ? 0 : v)),
+    );
     expect(off.thermalBuffer.values).not.toEqual(values);
     const enable = { type: 'setBuildingEnabled', buildingId, enabled: true } as const;
     expect(step(off, [enable]).world.map.buildingsById[buildingId]?.enabled).toBe(false);
@@ -147,7 +182,12 @@ describe('④ 소비자 통합과 야간 작업', () => {
       { priority: p.roomLight, target: { kind: 'roomLight', roomId: 1, tile: 1 }, demand: 1 },
     ];
     for (let n = 0; n <= loads.length; n++) {
-      expect(power.loadShed(loads, n, 0, W0.map.width)).toEqual(loads.slice(n).reverse().map(x => x.target));
+      expect(power.loadShed(loads, n, 0, W0.map.width)).toEqual(
+        loads
+          .slice(n)
+          .reverse()
+          .map((x) => x.target),
+      );
     }
   });
   it('19시 포함·6시 제외, 조명과 전투·응급 지혈·치료 예외', () => {
@@ -159,7 +199,8 @@ describe('④ 소비자 통합과 야간 작업', () => {
         expect(power.darknessMultiplier(hour, false, action, lighting)).toBe(1);
       }
     }
-    for (const hour of [endHour, startHour - dt]) expect(power.darknessMultiplier(hour, false, 'domestic', lighting)).toBe(1);
+    for (const hour of [endHour, startHour - dt])
+      expect(power.darknessMultiplier(hour, false, 'domestic', lighting)).toBe(1);
   });
   it('실내등은 야간 차단 후 재점등 시각까지 대기한다', () => {
     const { world, floor } = base();
@@ -167,13 +208,20 @@ describe('④ 소비자 통합과 야간 작업', () => {
     const shed = step(dirty({ ...world, tick })).world;
     const room = must(shed.map.roomIdByTile[idxOf(left)]);
     const meta = must(shed.functionalRooms[room]);
-    const lamps = Math.ceil((floor.length / 2) / lighting.tilesPerLamp);
-    expect(meta).toMatchObject({ indoor: true, hasFullFloor: true, lampCount: lamps, lightPowerDraw: lamps * lighting.powerPerLamp });
+    const lamps = Math.ceil(floor.length / 2 / lighting.tilesPerLamp);
+    expect(meta).toMatchObject({
+      indoor: true,
+      hasFullFloor: true,
+      lampCount: lamps,
+      lightPowerDraw: lamps * lighting.powerPerLamp,
+    });
     expect(meta.powerNetId).toBeGreaterThanOrEqual(0);
     const restartTick = tick + loadShed.restartCooldownHours * tph;
     expect(shed.roomLights[room]).toMatchObject({ powered: false, restartTick });
     const battery = withBuildings(shed, [{ kind: 'battery', pos: at(1, 1) }]);
-    const charged = withSlots(battery.world, must(battery.ids[0]), { stored: must(cfg.power.batteries.battery).capacity });
+    const charged = withSlots(battery.world, must(battery.ids[0]), {
+      stored: must(cfg.power.batteries.battery).capacity,
+    });
     const lit = (t: number) => step(dirty({ ...charged, tick: t })).world.roomLights[room]?.powered;
     expect(lit(restartTick - rt.ticksPerStep)).toBe(false);
     expect(lit(restartTick)).toBe(true);
@@ -181,9 +229,10 @@ describe('④ 소비자 통합과 야간 작업', () => {
   });
 });
 
-it.each(cfg.world.speedOptions)('⑤ %d× 명령·배속 묶음에도 발전·축전은 25틱마다 한 번만 적분한다', speed => {
+it.each(cfg.world.speedOptions)('⑤ %d× 명령·배속 묶음에도 발전·축전은 25틱마다 한 번만 적분한다', (speed) => {
   const { world, ids } = withBuildings(W0, [
-    { kind: 'woodGenerator', pos: at(2, 2) }, { kind: 'battery', pos: at(4, 2) },
+    { kind: 'woodGenerator', pos: at(2, 2) },
+    { kind: 'battery', pos: at(4, 2) },
   ]);
   const generator = must(ids[0]);
   const battery = must(ids[1]);
@@ -197,13 +246,17 @@ it.each(cfg.world.speedOptions)('⑤ %d× 명령·배속 묶음에도 발전·�
   expect(slots(paused, generator)).toMatchObject({ fuel: spec.fuelCapacity, heat: 0, overdrive: true });
   expect(slots(paused, battery).stored).toBe(0);
   expect(paused.speed).toBe(speed);
-  expect(slots(paused, generator).output).toBeCloseTo(cfg.build.buildings.woodGenerator.powerDelta * spec.overdrive.outputMultiplier);
+  expect(slots(paused, generator).output).toBeCloseTo(
+    cfg.build.buildings.woodGenerator.powerDelta * spec.overdrive.outputMultiplier,
+  );
   const total = rt.ticksPerStep * Math.max(...cfg.world.speedOptions);
   let w = paused;
   for (let i = 0; i < total; i += speed) w = step(w, [{ type: 'debugSkipTicks', ticks: speed }]).world;
   expect(w.tick).toBe(total);
   const hours = total / tph;
-  expect(slots(w, generator).fuel).toBeCloseTo(spec.fuelCapacity - spec.fuelPerHour * spec.overdrive.fuelMultiplier * hours);
+  expect(slots(w, generator).fuel).toBeCloseTo(
+    spec.fuelCapacity - spec.fuelPerHour * spec.overdrive.fuelMultiplier * hours,
+  );
   expect(slots(w, generator).heat).toBeCloseTo(spec.overdrive.heatPerHour * hours);
   let stored = 0;
   for (let t = 0; t < total; t += rt.ticksPerStep) {
@@ -232,23 +285,34 @@ it('MAP-100 기능실 4종은 실내·전체 바닥·핵심 설비 보호와 전
 it('TMP-51 5번 오프셋에서 해치 위 심부 화상도 노출되며 경고는 다운 없이 사기와 회복에 반영된다', () => {
   const health = must(W0.healthById.c1);
   const { exposure } = cfg.temp;
-  const atTick = (tick: number) => step({ ...W0, tick, healthById: {
-    ...W0.healthById, c1: { ...health, severeInjury: 'deepBurn' },
-  } }).world.healthById.c1?.climateExposure;
+  const atTick = (tick: number) =>
+    step({
+      ...W0,
+      tick,
+      healthById: {
+        ...W0.healthById,
+        c1: { ...health, severeInjury: 'deepBurn' },
+      },
+    }).world.healthById.c1?.climateExposure;
   expect(atTick(rt.offsets.thermal - 1)).toBe(0);
   expect(atTick(rt.offsets.thermal)).toBeCloseTo(dt * exposure.perHour * exposure.burnMultiplier, 9);
   const hurt = { ...health, hp: cfg.health.maxHp / 2, climateExposure: exposure.threshold };
   const exposed = { ...W0, tick: 1, healthById: { ...W0.healthById, c1: hurt } };
   const next = step(exposed).world;
   expect(next.lifeById.c1).toBe('active');
-  expect(next.healthById.c1?.hp).toBeCloseTo(hurt.hp + cfg.health.recovery.awakePerHour * exposure.healingMultiplier / tph, 9);
+  expect(next.healthById.c1?.hp).toBeCloseTo(
+    hurt.hp + (cfg.health.recovery.awakePerHour * exposure.healingMultiplier) / tph,
+    9,
+  );
   expect(getColonistMoodFactors(exposed, 'c1', cfg)).toContainEqual({
-    id: 'climateDiscomfort', value: cfg.mood.factors.climateDiscomfort,
+    id: 'climateDiscomfort',
+    value: cfg.mood.factors.climateDiscomfort,
   });
   const anomaly = { kind: 'heatwave' as const, startTick: 0, endTick: tph };
   const hot = { ...exposed, climate: { weather: { rain: null, anomaly } } };
   expect(getColonistMoodFactors(hot, 'c1', cfg)).toContainEqual({
-    id: 'climateDisaster', value: cfg.mood.factors.climateDisaster,
+    id: 'climateDisaster',
+    value: cfg.mood.factors.climateDisaster,
   });
 });
 
@@ -268,24 +332,119 @@ it('WLD-180 schema 1 희소 잔열과 비트 재구축, 이전 판·잘못된 �
   }
 });
 
-it.each(['rain', 'heatwave', 'coldSnap'] as const)('TMP-52 %s 실제 전력 스텝에 태양광·과출력 배율이 즉시 반영된다', kind => {
-  const { world, ids } = withBuildings(W0, [
-    { kind: 'solarPanel', pos: at(2, 2) }, { kind: 'woodGenerator', pos: at(-4, -4) },
-  ]);
-  const solar = must(ids[0]);
-  const generator = must(ids[1]);
-  const spec = must(cfg.power.fuelGenerators.woodGenerator);
-  const sun = must(cfg.power.solarPanels.solarPanel);
-  const noon = (sun.sunriseHour + sun.sunsetHour) / 2;
-  const tick = (noon - cfg.world.startHour) * tph + rt.ticksPerStep;
-  const hour = noon + dt;
-  const weather = temp.setWeather(world.climate.weather, kind, 1, tick, tph);
-  const before = withSlots(world, generator, { fuel: spec.fuelCapacity, overdrive: true });
-  const next = step({ ...before, tick, climate: { weather } }).world;
-  const solarFactor = kind === 'rain' ? cfg.weather.rain.solarMultiplier : cfg.weather.anomalies[kind].solarMultiplier;
-  const heatFactor = kind === 'rain' ? 1 : cfg.weather.anomalies[kind].overdriveHeatMultiplier;
-  expect(slots(next, solar).output).toBeCloseTo(
-    cfg.build.buildings.solarPanel.powerDelta * powerApi.solarFactor(hour, sun) * solarFactor, 8,
+it.each(['rain', 'heatwave', 'coldSnap'] as const)(
+  'TMP-52 %s 실제 전력 스텝에 태양광·과출력 배율이 즉시 반영된다',
+  (kind) => {
+    const { world, ids } = withBuildings(W0, [
+      { kind: 'solarPanel', pos: at(2, 2) },
+      { kind: 'woodGenerator', pos: at(-4, -4) },
+    ]);
+    const solar = must(ids[0]);
+    const generator = must(ids[1]);
+    const spec = must(cfg.power.fuelGenerators.woodGenerator);
+    const sun = must(cfg.power.solarPanels.solarPanel);
+    const noon = (sun.sunriseHour + sun.sunsetHour) / 2;
+    const tick = (noon - cfg.world.startHour) * tph + rt.ticksPerStep;
+    const hour = noon + dt;
+    const weather = temp.setWeather(world.climate.weather, kind, 1, tick, tph);
+    const before = withSlots(world, generator, { fuel: spec.fuelCapacity, overdrive: true });
+    const next = step({ ...before, tick, climate: { weather } }).world;
+    const solarFactor =
+      kind === 'rain' ? cfg.weather.rain.solarMultiplier : cfg.weather.anomalies[kind].solarMultiplier;
+    const heatFactor = kind === 'rain' ? 1 : cfg.weather.anomalies[kind].overdriveHeatMultiplier;
+    expect(slots(next, solar).output).toBeCloseTo(
+      cfg.build.buildings.solarPanel.powerDelta * powerApi.solarFactor(hour, sun) * solarFactor,
+      8,
+    );
+    expect(slots(next, generator).heat).toBeCloseTo(spec.overdrive.heatPerHour * dt * heatFactor, 9);
+  },
+);
+
+it('TMP-52 예고가 발효되는 첫 전력 평가에서 새 수요를 사용하고 차단 캐시는 한 틱 동결한다', () => {
+  const { world, ids } = base();
+  const tick = cfg.world.hourlyOffsets.temp;
+  const running = ids.reduce((w, id) => withSlots(w, id, { powered: true }), world);
+  const hvacCoverage = temp.computeHvacCoverage(running.map, ids, 'clear', cfg.temp);
+  const anomaly = { kind: 'coldSnap' as const, startTick: tick, endTick: tick + tph };
+  const next = step({ ...running, tick, hvacCoverage, climate: { weather: { rain: null, anomaly } } }).world;
+  expect(next.hvacCoverage.demandByHvacId).toEqual(
+    temp.computeHvacCoverage(world.map, ids, 'coldSnap', cfg.temp).demandByHvacId,
   );
-  expect(slots(next, generator).heat).toBeCloseTo(spec.overdrive.heatPerHour * dt * heatFactor, 9);
+  expect(next.map.dirtyFlags.hvac).toBe(true);
+  expect(step(next).world.hvacCoverage.coveredMask.some(Boolean)).toBe(false);
+});
+
+it('WLD-180 조명 재점등 잠금과 공조기 수동 정지를 저장하고 잘못된 쿨다운을 거부한다', () => {
+  const { world, ids } = base();
+  const buildingId = must(ids[0]);
+  const tick = (lighting.startHour - cfg.world.startHour) * tph;
+  const paused = step({ ...world, paused: true, tick }, [
+    { type: 'setBuildingEnabled', buildingId, enabled: false },
+  ]).world;
+  const save = serializeWorld(paused);
+  const restored = deserializeSave(JSON.parse(JSON.stringify(save)), cfg);
+  expect(Object.keys(restored.roomLights).length).toBeGreaterThan(0);
+  expect(restored.roomLights).toEqual(paused.roomLights);
+  expect(slots(restored, buildingId).hvacCooldownUntilTick).toBe(tick + cfg.temp.hvac.cooldownHours * tph);
+  const b = must(save.world.map.buildingsById[buildingId]);
+  const buildingsById = {
+    ...save.world.map.buildingsById,
+    [buildingId]: { ...b, state: { ...b.state, hvacCooldownUntilTick: -1 } },
+  };
+  expect(() =>
+    deserializeSave({ ...save, world: { ...save.world, map: { ...save.world.map, buildingsById } } }, cfg),
+  ).toThrow('invalidSave');
+});
+
+it('④ 연구 진행량은 작업자 위치에서 조명과 노출을 한 번씩 적용한다', () => {
+  const { world } = base();
+  const placed = withBuildings(world, [{ kind: 'researchBench', pos: at(-3, -2) }]);
+  const benchId = must(placed.ids[0]);
+  const id = 'c1',
+    pos = at(-3, -1);
+  const room = must(placed.world.map.roomIdByTile[idxOf(pos)]);
+  const night = (lighting.startHour - cfg.world.startHour) * tph;
+  const health = must(world.healthById[id]);
+  const job = { kind: 'research', stage: 'work', sessionTicks: 0, benchId, reservedKey: `bench:${benchId}` } as const;
+  const rp = (tick: number, lit: boolean, exposed = false) => {
+    const input: WorldState = {
+      ...placed.world,
+      tick,
+      positionById: { ...world.positionById, [id]: centerOf(pos) },
+      research: { ...world.research, activeId: 'climateControl' },
+      healthById: {
+        ...world.healthById,
+        [id]: { ...health, climateExposure: exposed ? cfg.temp.exposure.threshold : 0 },
+      },
+      roomLights: lit ? { [room]: { powered: true, restartTick: 0 } } : {},
+    };
+    return must(researchWork(input, id, job, cfg, tick, []).research.progressById.climateControl);
+  };
+  const normal = rp(0, false);
+  expect(normal).toBeGreaterThan(0);
+  expect(rp(night, true)).toBeCloseTo(normal, 10);
+  expect(rp(night, false)).toBeCloseTo(normal * lighting.darkWorkMultiplier, 10);
+  expect(rp(night, false, true)).toBeCloseTo(
+    normal * lighting.darkWorkMultiplier * cfg.temp.exposure.workMultiplier,
+    10,
+  );
+});
+
+it('MAP-100 충전으로 연구실이 성립하고 수동 정지 때 바로 해제된다', () => {
+  const { world, ids } = base();
+  const placed = withBuildings(world, [
+    { kind: 'researchBench', pos: at(-3, -2) },
+    { kind: 'battery', pos: at(1, 1) },
+  ]);
+  const charged = withSlots(placed.world, must(placed.ids[1]), { stored: must(cfg.power.batteries.battery).capacity });
+  const room = must(world.map.roomIdByTile[idxOf(left)]);
+  const powered = step(charged).world;
+  expect(powered.functionalRooms[room]?.role).toBe('none');
+  const warmed = step({ ...powered, tick: rt.offsets.thermal }).world;
+  expect(warmed.functionalRooms[room]?.role).toBe('lab');
+  const off = step(
+    { ...warmed, paused: true },
+    ids.map((buildingId) => ({ type: 'setBuildingEnabled' as const, buildingId, enabled: false })),
+  ).world;
+  expect(off.functionalRooms[room]?.role).toBe('none');
 });

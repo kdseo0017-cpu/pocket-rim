@@ -284,13 +284,21 @@ describe('MAP-24/25/26 demolishing buildings', () => {
   });
 
   it('MAP-26/28 demolishing a building removes only it, refunds floor(cost x refundRatio) and raises its flags', () => {
-    const d = designate(m, 'demolish', [{ x: 2, y: 3 }, { x: 6, y: 5 }], mcfg).map;
+    const d = designate(
+      m,
+      'demolish',
+      [
+        { x: 2, y: 3 },
+        { x: 6, y: 5 },
+      ],
+      mcfg,
+    ).map;
     const bed = completeHarvest(d, ix(2, 2), mcfg, bcfg);
     expect(bed.yields).toEqual({ wood: Math.floor((bcfg.buildings.bed.cost.wood ?? 0) * bcfg.demolish.refundRatio) });
     expect(bed.map.structures.floor[ix(2, 3)]).toBe('floor'); // the floor under the bed stays
     expect(getBuildingAt(bed.map, ix(2, 3))).toBeNull();
     expect(Object.values(bed.map.buildingsById).map((b) => b.kind)).toEqual(['woodGenerator']);
-    expect(bed.map.dirtyFlags).toEqual(CLEAN); // passable furniture
+    expect(bed.map.dirtyFlags).toEqual({ ...CLEAN, hvac: true }); // passable furniture
     expect(bed.map.nextBuildingSeq).toBe(m.nextBuildingSeq);
     const table = completeHarvest(bed.map, ix(5, 5), mcfg, bcfg);
     expect(table.map.dirtyFlags).toEqual(ALL_DIRTY);

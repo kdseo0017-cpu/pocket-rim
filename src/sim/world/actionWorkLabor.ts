@@ -1,3 +1,4 @@
+import { domesticMultiplier } from './realtime';
 import { isBerryReady } from '../food';
 import { initialFreshness } from '../items';
 import {
@@ -41,12 +42,14 @@ export function harvestWork(
   }
 
   const skill = config.work.designationWork[designation.kind].skill;
-  const speed = getWorkSpeedWithModifiers(
-    skills[skill],
-    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
+  const speed =
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    );
   let result = withMap(world, addDesignationWork(world.map, job.target, speed));
   const progressed = result.map.designations[String(job.target)];
   if (progressed === undefined) return cancelJob(result, colonistId);
@@ -130,12 +133,14 @@ export function buildWork(
     return cancelJob(world, colonistId);
   }
 
-  const speed = getWorkSpeedWithModifiers(
-    skills[config.work.construction.skill],
-    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
+  const speed =
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[config.work.construction.skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    );
   let result = withMap(world, addBlueprintWork(world.map, job.blueprintKey, speed));
   const progressed = result.map.blueprints[job.blueprintKey];
   if (progressed === undefined) return cancelJob(result, colonistId);
@@ -188,12 +193,14 @@ export function repairWork(
   }
   if (!readPowerSlots(building, config.power).broken) return cancelJob(world, colonistId);
 
-  const speed = getWorkSpeedWithModifiers(
-    skills[config.work.construction.skill],
-    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
+  const speed =
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[config.work.construction.skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    );
   const trained = trainSkill(world, colonistId, config.work.construction.skill, config);
   const workDone = job.workDone + speed;
   if (workDone < config.power.repair.workTicks) {
@@ -258,12 +265,14 @@ export function researchWork(
   const skills = world.skillsById[colonistId];
   if (health === undefined || skills === undefined) return cancelJob(world, colonistId);
 
-  const workSpeed = getWorkSpeedWithModifiers(
-    skills[config.work.research.skill],
-    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
+  const workSpeed =
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[config.work.research.skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    );
   const rp =
     getResearchRatePerHour({ workSpeed, ...conditions }, config.research) / config.world.ticksPerGameHour;
   const { state, completedNodeId } = addResearchProgress(world.research, rp, config.research);

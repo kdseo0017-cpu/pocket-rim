@@ -235,6 +235,8 @@ export interface RoomInfo {
 export interface RoomsResult {
   /** Room id per tile; -1 = outdoors or boundary tile. Length width * height (derived cache, MAP-42). */
   readonly roomIdByTile: Readonly<Int32Array>;
+  /** Doors without an outside neighbour, derived during the outside flood fill. */
+  readonly enclosedDoors: readonly number[];
   /** Ordered by id (0, 1, 2, ...). */
   readonly rooms: readonly RoomInfo[];
 }

@@ -143,7 +143,7 @@ export function damageStructureAt(
       designations,
       facingByTile,
       blueprints: cancelledBlueprints.length > 0 ? blueprints : map.blueprints,
-      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
+      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true, hvac: true, safeZone: true }),
     },
     applied: hp,
     destroyed: { key: feature.key, kind: feature.kind, tiles },
@@ -272,7 +272,13 @@ export function collapseUnsupportedRoofs(map: MapState, mapConfig: MapConfig, bu
     next = {
       ...next,
       structures: { ...next.structures, roof },
-      dirtyFlags: mergeDirtyFlags(next.dirtyFlags, { nav: false, room: true, power: false }),
+      dirtyFlags: mergeDirtyFlags(next.dirtyFlags, {
+        nav: false,
+        room: true,
+        power: false,
+        hvac: true,
+        safeZone: false,
+      }),
     };
   }
   if (cancelledRoofBlueprints.length > 0) next = { ...next, blueprints, designations };

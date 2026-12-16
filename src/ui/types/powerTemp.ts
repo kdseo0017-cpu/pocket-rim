@@ -38,7 +38,7 @@ export interface PowerIndicatorModel {
 export interface TempIndicatorModel {
   /** Math.round(outdoorTemperature(world.tick, world.climate.weather, ...)). */
   readonly outdoorC: number;
-  /** getWeatherKind(world.climate.weather, world.tick) (UX-11 rain / anomaly icon; 'clear' shows none). */
+  /** getWeatherKind(world.climate.weather, world.tick) (UX-11 weather icon). */
   readonly weather: WeatherKind;
 }
 
@@ -50,7 +50,7 @@ export interface BuildingSheetModel {
   /** getPowerRole(kind). */
   readonly role: PowerRole;
   readonly enabled: boolean;
-  /** [전원] is shown: role !== 'none' or the kind is in config.temp.vents. */
+  /** [전원] is shown: role !== 'none'. */
   readonly canToggle: boolean;
   /** readPowerSlots(building) values. */
   readonly powered: boolean;
@@ -79,7 +79,7 @@ export interface BuildingSheetModel {
 /** Building sheet verbs: [전원] [과출력] [자동급유] [수리] and target ±. */
 export type BuildingSheetAction = 'toggleEnabled' | 'toggleOverdrive' | 'toggleAutoRefuel' | 'repair';
 
-/** Room sheet (UX-10 방 바닥, W2-1): temperature, size in tiles, insulation (TMP-21). */
+/** Room sheet (UX-10 방 바닥, W2-1): size in tiles. */
 export interface RoomSheetModel {
   readonly roomId: number;
   readonly tileCount: number;

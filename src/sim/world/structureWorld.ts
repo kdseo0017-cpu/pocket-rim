@@ -1,3 +1,4 @@
+import { domesticMultiplier } from './realtime';
 /**
  * PR-R structure HP in the world (WLD-150 ~ 152). SSOT: docs/spec/world.md §4-17.
  *
@@ -111,12 +112,14 @@ export function structureRepairWork(
     return setJob(releaseReservation(world, job.reservedKey), colonistId, null);
   }
 
-  const speed = getWorkSpeedWithModifiers(
-    skills[config.work.construction.skill],
-    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
+  const speed =
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[config.work.construction.skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    );
   const amount = (speed * feature.maxHp * config.build.structureRepair.speedRatio) / feature.workTicks;
   const trained = trainSkill(world, colonistId, config.work.construction.skill, config);
   const result = withMap(trained, repairStructureAt(trained.map, job.key, amount, config.build));

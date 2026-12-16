@@ -1,3 +1,4 @@
+import { deriveRooms } from '../realtime';
 import { expect } from 'vitest';
 import { SCHEDULE_PRESET_IDS, SKILL_IDS, SKILL_TALENTS } from '../../ai/types';
 import type { ColonistProfile, SkillTalents, SkillXp } from '../../ai/types';
@@ -77,6 +78,7 @@ export const compactMapOracle = (map: JsonRecord): JsonRecord => {
     structures: Object.fromEntries(Object.entries(structures).map(([layer, cells]) => [layer, sparseOracle(cells)])),
   };
   delete out.roomIdByTile;
+  delete out.enclosedDoors;
   delete out.rooms;
   delete out.buildingIdByTile;
   return out;
@@ -111,7 +113,15 @@ export const lateBase = (): WorldState => {
   }
   const map: MapState = { ...w.map, structures: { ...w.map.structures, building, floor, roof } };
   const withRooms: MapState = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
-  w = { ...w, map: withRooms, nav: buildNav(withRooms, cfg), powerGrid: computePowerGrid(withRooms, cfg.build, cfg.power) };
+  w = deriveRooms(
+    {
+      ...w,
+      map: withRooms,
+      nav: buildNav(withRooms, cfg),
+      powerGrid: computePowerGrid(withRooms, cfg.build, cfg.power),
+    },
+    cfg,
+  );
   while (w.colonistIds.length < 8) {
     w = spawnColonist(w, { position: centerOf(HATCH), skills: must(W0.skillsById.c1), health: createHealthState(cfg.health) }, cfg).world;
   }

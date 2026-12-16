@@ -216,11 +216,11 @@ textarea {
   pointer-events: none;
 }
 
-.roster-badge.hypothermia {
+.roster-badge.cold {
   color: #57c6d6;
 }
 
-.roster-badge.heatstroke {
+.roster-badge.hot {
   color: #eb5757;
 }
 

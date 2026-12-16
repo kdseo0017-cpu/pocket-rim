@@ -281,7 +281,7 @@ export interface PowerPrepScenario {
   readonly startHour: number;
   /** [F 8] prepared balances (the warning lead time). */
   readonly hours: number;
-  /** Load kinds switched off during the prepared hours (절전 — never the protected heater / cooler by default). */
+  /** Load kinds switched off during the prepared hours (절전 — selected per sweep). */
   readonly shedKinds: readonly BuildingKindId[];
 }
 

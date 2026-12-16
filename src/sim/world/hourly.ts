@@ -13,8 +13,8 @@ export function isHourlyDue(tick: number, bucket: HourlyBucketId, config: Hourly
 }
 
 /**
- * Overhaul R0 WLD-165. True iff `tick` is this realtime bucket's slot inside its 25-tick step. Interface only in R0:
- * no domain calls it yet.
+ * Overhaul R0 WLD-165. True iff `tick` is this realtime bucket's slot inside its 25-tick step.
+ * Power and thermal use this cadence from R2.
  */
 export function isRealtimeDue(tick: number, bucket: RealtimeBucketId, config: RealtimeConfig): boolean {
   return tick % config.realtime.ticksPerStep === config.realtime.offsets[bucket];

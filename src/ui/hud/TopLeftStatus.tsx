@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { HostConfig } from '../../data/hostConfig';
 import type { LensId, ViewConfig } from '../../data/viewConfig';
 import { getGameTime } from '../../host/calendar';
-import type { TemperatureTrend, WeatherKind } from '../../sim/temp/types';
+import type { WeatherKind } from '../../sim/temp/types';
 import type { SimConfig, WorldState } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
@@ -12,12 +12,6 @@ import { powerIndicator, tempIndicator } from '../powerTemp';
 import type { IconId } from '../types';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
-
-const TREND_ICONS: Readonly<Record<TemperatureTrend, IconId>> = {
-  rising: 'trendRising',
-  steady: 'trendSteady',
-  falling: 'trendFalling',
-};
 
 const WEATHER_ICONS: Readonly<Partial<Record<WeatherKind, IconId>>> = {
   rain: 'weatherRain',
@@ -40,7 +34,7 @@ export function TopLeftStatus(props: {
   const power = powerIndicator(props.world, props.config);
   const food = foodIndicator(props.world, props.config, props.view);
   const weatherIcon = WEATHER_ICONS[temp.weather] ?? null;
-  const bandClass = temp.band === 'cold' ? ' temp-cold' : temp.band === 'hot' ? ' temp-hot' : '';
+  const forecast = props.world.climate.weather.anomaly;
 
   const [showDayTip, setShowDayTip] = useState(false);
   const { consumeLongPress: _consumeDay, ...dayHandlers } = useLongPress(
@@ -97,14 +91,12 @@ export function TopLeftStatus(props: {
           {showDayTip ? <Tooltip text={KO.status.dayTime.tip} anchor="bottom-start" /> : null}
         </div>
         <div className="status-temp" {...tempPress}>
-          <Icon id="thermometer" size={14} />
-          <span className={`status-value${bandClass}`}>{temp.outdoorC}</span>
-          <Icon id={TREND_ICONS[temp.trend]} size={14} />
-          {weatherIcon !== null ? <Icon id={weatherIcon} size={14} /> : null}
-          {temp.indoorLevel !== null ? (
+          <Icon id={weatherIcon ?? 'day'} size={14} />
+          <span className="status-value">{formatTemplate(KO.templates.celsius, { t: temp.outdoorC })}</span>
+          {forecast && forecast.startTick > props.world.tick ? (
             <>
-              <span className={`signal-dot signal-${temp.indoorLevel}`} aria-hidden="true" />
-              <span className="status-value">{temp.indoorCount}</span>
+              <Icon id={WEATHER_ICONS[forecast.kind] ?? 'day'} size={14} />
+              <span>{Math.ceil((forecast.startTick - props.world.tick) / props.config.world.ticksPerGameHour)}h</span>
             </>
           ) : null}
           <button
@@ -118,10 +110,7 @@ export function TopLeftStatus(props: {
             className="status-hit"
           />
           {showTempTip ? (
-            <Tooltip
-              text={formatTemplate(KO.templates.tempTip, { outdoor: temp.outdoorC, count: temp.indoorCount })}
-              anchor="bottom-start"
-            />
+            <Tooltip text={formatTemplate(KO.templates.tempTip, { outdoor: temp.outdoorC })} anchor="bottom-start" />
           ) : null}
         </div>
       </div>

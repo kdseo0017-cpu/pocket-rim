@@ -1,3 +1,4 @@
+import { getWeatherKind } from '../sim/temp';
 /**
  * W2-2 food indicator, stove sheet, colonist needs, roster badge, and building header status models (P1a-01 / 04 / 06).
  * Pure (ARCH-03/04): no input mutation, no randomness, no clocks.
@@ -35,8 +36,7 @@ export function foodIndicator(world: WorldState, config: SimConfig, view: ViewCo
     nutrition += per * amount;
   }
   const living = world.colonistIds.length;
-  const dailyNeed =
-    living * 24 * (100 / config.needs.hunger.hoursToEmpty) * config.needs.hunger.tierMultiplier.light;
+  const dailyNeed = living * 24 * (100 / config.needs.hunger.hoursToEmpty) * config.needs.hunger.tierMultiplier.light;
   const days = dailyNeed > 0 ? Math.floor(nutrition / dailyNeed) : null;
   const level: SignalLevel =
     days === null || days >= view.signals.foodDays.yellowBelowDays
@@ -48,11 +48,7 @@ export function foodIndicator(world: WorldState, config: SimConfig, view: ViewCo
 }
 
 /** P1a-04 electric stove sheet; null for an unknown building or a kind without food.stoves entry. */
-export function stoveSheetModel(
-  world: WorldState,
-  buildingId: BuildingId,
-  config: SimConfig,
-): StoveSheetModel | null {
+export function stoveSheetModel(world: WorldState, buildingId: BuildingId, config: SimConfig): StoveSheetModel | null {
   const building = world.map.buildingsById[buildingId];
   if (building === undefined) return null;
   const spec = config.food.stoves[building.kind];
@@ -130,13 +126,10 @@ export function rosterBadge(
   if (needs === undefined || health === undefined) return null;
   let best: RosterBadge = null;
   let bestUrgency = 0;
-  const illness = tempBadge(health, config.temp);
-  if (illness !== null) {
-    const urgency = health[illness];
-    if (urgency > 0 && urgency > bestUrgency) {
-      best = { kind: 'temp', illness };
-      bestUrgency = urgency;
-    }
+  const warning = tempBadge(health, config.temp, getWeatherKind(world.climate.weather, world.tick));
+  if (warning) {
+    best = { kind: 'temp', warning };
+    bestUrgency = health.climateExposure;
   }
   if (needs.hunger < config.needs.hunger.hungryBelow) {
     const urgency = 1 - needs.hunger / config.needs.hunger.hungryBelow;
@@ -158,8 +151,7 @@ export function rosterBadge(
 /** W2-1 memo: building sheet header status by role, first match wins. */
 export function buildingHeaderStatus(model: BuildingSheetModel): BuildingHeaderStatus {
   if (model.broken) return 'broken';
-  if (model.canToggle && !model.enabled) return model.isVent ? 'ventClosed' : 'off';
-  if (model.isVent) return 'ventOpen';
+  if (model.canToggle && !model.enabled) return 'off';
   if (model.role === 'fuelGenerator') {
     if ((model.generator?.fuel ?? 0) <= 0) return 'noFuel';
     return model.output > 0 ? 'generating' : 'idle';

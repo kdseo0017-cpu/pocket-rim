@@ -216,9 +216,10 @@ export function runPowerSweepCell(
     hatchIndex: (height - 1) * width + (width - 1),
     orbitalBeamNodeAnchors: [],
     lastPlacement: [],
-    dirtyFlags: { nav: false, room: false, power: false },
+    dirtyFlags: { nav: false, room: false, power: false,hvac:false,safeZone:false },
     structureHp: {},
     facingByTile: {},
+    enclosedDoors: [],
     roomIdByTile: new Int32Array(size).fill(-1),
     rooms: [],
   };

@@ -5,7 +5,7 @@
 
 import { getStoveHygiene } from '../food';
 import type { BuildingId } from '../map/types';
-import { getTileFoodClimate } from './needsWorld';
+
 import type { ResearchBenchConditions, SimConfig, WorldState } from './types';
 
 /**
@@ -21,10 +21,8 @@ export function getResearchBenchConditions(
   if (building === undefined) return null;
   if (!config.research.benchKinds.includes(building.kind)) return null;
 
-  const anchor = building.anchorTile;
   const dirty = getStoveHygiene(world.map, building, config.food, config.build) === 'dirty';
-  const tempC = getTileFoodClimate(world, anchor, config).tempC;
-  const temperatureOutOfRange = tempC < config.temp.comfort.min || tempC > config.temp.comfort.max;
 
-  return { dirty, temperatureOutOfRange };
+
+  return { dirty };
 }

@@ -14,7 +14,7 @@ import type { ColonistId } from '../../sim/world/types';
 
 /**
  * What the bottom slim sheet shows: a colonist (roster / field tap), a natural object, a completed building
- * (W2-1: generator / device / battery / vent sheet) or an indoor room (W2-1 room sheet).
+ * (W2-1: generator / device / battery sheet) or an indoor room (W2-1 room sheet).
  */
 export type TargetRef =
   | { readonly kind: 'colonist'; readonly id: ColonistId }

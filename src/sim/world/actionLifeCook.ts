@@ -1,3 +1,4 @@
+import { domesticMultiplier } from './realtime';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
 import { recordMoodMemory } from '../mood';
@@ -297,12 +298,14 @@ export function cookWork(
   const slots = readPowerSlots(building, config.power);
   if (!building.enabled || !slots.powered || slots.broken) return cancelJob(world, colonistId);
 
-  const speed = getWorkSpeedWithModifiers(
-    skills[config.work.cooking.skill],
-    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
+  const speed =
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[config.work.cooking.skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    );
   const trained = trainSkill(world, colonistId, config.work.cooking.skill, config);
   const workDone = job.workDone + speed;
   if (workDone < config.food.recipes[job.recipe].workTicks) {

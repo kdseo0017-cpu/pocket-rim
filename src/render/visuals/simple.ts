@@ -15,7 +15,7 @@ import type {
   FootprintDrawer,
   PowerLensState,
   PowerNetStatus,
-  TempBand,
+
   TileDrawer,
   TileObjectId,
   VisualRegistry,
@@ -305,11 +305,7 @@ const LENS_BUILDING_COLOUR: Readonly<Record<PowerLensState, string>> = {
   battery: PALETTE.lensBattery,
 };
 
-const LENS_ROOM_FILL: Readonly<Record<TempBand, string>> = {
-  cold: PALETTE.lensCold,
-  comfort: PALETTE.lensComfort,
-  hot: PALETTE.lensHot,
-};
+
 
 function lensNetTile(env: DrawEnv, x: number, y: number, status: PowerNetStatus): void {
   const p = env.projection.tileToScreen(x, y);
@@ -332,16 +328,7 @@ function lensBuilding(env: DrawEnv, x: number, y: number, w: number, h: number, 
   env.ctx.fillRect(p.sx, p.sy, dot, dot);
 }
 
-function lensRoomTile(env: DrawEnv, x: number, y: number, band: TempBand): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  env.ctx.fillStyle = LENS_ROOM_FILL[band];
-  env.ctx.fillRect(p.sx, p.sy, s, s);
-}
-
-function lensRoomLabel(_env: DrawEnv, _x: number, _y: number, _tempC: number, _band: TempBand): void {
-  // Strategic zoom shows the room colour only (UX-11): no text.
-}
+import { drawRoomTile } from './lens';
 
 /** PR-W3-3A: no raider shadow / blood dots in the strategic overview. */
 const noopEnemy = (_env: DrawEnv, _pos: Vec2): void => {};
@@ -388,7 +375,6 @@ export const VISUALS_SIMPLE: VisualRegistry = {
   lens: {
     netTile: lensNetTile,
     building: lensBuilding,
-    roomTile: lensRoomTile,
-    roomLabel: lensRoomLabel,
+    roomTile: drawRoomTile,
   },
 };

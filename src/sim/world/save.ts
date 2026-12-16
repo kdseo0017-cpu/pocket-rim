@@ -1,4 +1,7 @@
+import { getWeatherKind, computeHvacCoverage } from "../temp";
+import type { RoomLightCache } from "../power/types";
 import {
+  computeFunctionalRooms,
   computeBuildingIdByTile,
   computeRooms,
   getStructureHealthAt,
@@ -12,17 +15,13 @@ import type {
   TerrainId,
 } from "../map/types";
 import { STRUCTURE_LAYERS } from "../map/types";
-import { computePowerGrid } from "../power";
+import { computePowerGrid, readPowerSlots } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
 import { checkSave } from "./saveEnvelope";
 import type { SimConfig, WorldState } from "./types";
 
-export {
-  decodeRle,
-  encodeRle,
-  serializeWorld,
-} from "./saveCodec";
+export { decodeRle, encodeRle, serializeWorld } from "./saveCodec";
 export { checkSave, readSaveEnvelope } from "./saveEnvelope";
 
 /**
@@ -167,9 +166,13 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     throw new Error("invalidSave");
   }
 
+  for (const b of Object.values(savedMap.buildingsById)) {
+    if (!Object.hasOwn(config.build.buildings, b.kind))
+      throw new Error("invalidSave");
+  }
   const decodedMap: Omit<
     MapState,
-    "roomIdByTile" | "rooms" | "buildingIdByTile"
+    "roomIdByTile" | "enclosedDoors" | "rooms" | "buildingIdByTile"
   > = {
     ...omit(savedMap, ["terrain", "objects", "structures"]),
     terrain: decodeRle<TerrainId>(savedMap.terrain, length),
@@ -178,6 +181,7 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
   };
   const mapBase: MapState = {
     ...decodedMap,
+    enclosedDoors: [],
     roomIdByTile: new Int32Array(0),
     rooms: [],
     buildingIdByTile: new Int32Array(0),
@@ -194,12 +198,54 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     ...computeRooms(withBuildings, config.map, config.build),
   };
   // WLD-80 / WLD-130: the derived combatNav is never loaded — the key is absent after load (rebuilt in a raid).
+  const thermalBuffer = {
+    values: new Float32Array(length),
+    activeBits: new Uint32Array(Math.ceil(length / 32)),
+  };
+  for (const [key, value] of Object.entries(saved.thermalBuffer)) {
+    const t = Number(key);
+    thermalBuffer.values[t] = value;
+    thermalBuffer.activeBits[t >>> 5] =
+      thermalBuffer.activeBits[t >>> 5]! | (1 << (t & 31));
+  }
+  const powerGrid = computePowerGrid(map, config.build, config.power);
+  const functionalRooms = computeFunctionalRooms(
+    map,
+    thermalBuffer.values,
+    powerGrid.netByTile,
+    config.power.lighting,
+  );
+  const roomLights: Record<number, RoomLightCache[number]> = {};
+  for (const r of Object.values(functionalRooms)) {
+    const restartTick = saved.lightRestartByTile[r.firstTile];
+    if (restartTick !== undefined)
+      roomLights[r.roomId] = { powered: restartTick === 0, restartTick };
+  }
+  const ids = Object.values(map.buildingsById)
+    .filter(
+      (b) =>
+        b.kind === "hvac" &&
+        b.enabled &&
+        readPowerSlots(b, config.power).powered,
+    )
+    .map((b) => b.id);
+  const hvacCoverage = computeHvacCoverage(
+    map,
+    ids,
+    getWeatherKind(saved.climate.weather, saved.tick),
+    config.temp,
+  );
   return {
-    ...(omit(saved as unknown as Record<string, unknown>, [
+    ...omit(saved as typeof saved & { combatNav?: unknown }, [
       "combatNav",
-    ]) as unknown as typeof saved),
+      "lightRestartByTile",
+    ]),
     map,
     nav: buildNav(map, config),
-    powerGrid: computePowerGrid(map, config.build, config.power),
+    powerGrid,
+    thermalBuffer,
+    roomLights,
+    functionalRooms,
+    hvacCoverage,
   };
 }

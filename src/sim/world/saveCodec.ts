@@ -90,15 +90,35 @@ export function decodeSparseLayer(layer: Record<string, unknown>, length: number
 
 /** WLD-81. v3 save: derived caches dropped, terrain / objects run-length encoded, structures sparse. */
 export function serializeWorld(world: WorldState): SaveFile {
+  const thermalBuffer: Record<number, number> = {},
+    lightRestartByTile: Record<number, number> = {};
+  world.thermalBuffer.values.forEach((v, t) => {
+    if (v > 0) thermalBuffer[t] = v;
+  });
+  for (const r of Object.values(world.functionalRooms)) {
+    const light = world.roomLights[r.roomId];
+    if (light) lightRestartByTile[r.firstTile] = light.powered ? 0 : light.restartTick;
+  }
   return {
     saveFormat: SAVE_FORMAT,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     world: {
       // WLD-80 / WLD-130: derived caches are never saved (combatNav is rebuilt during a raid).
-      ...omit(world, ['nav', 'powerGrid', 'combatNav']),
+      ...omit(world, [
+        'nav',
+        'powerGrid',
+        'combatNav',
+        'thermalBuffer',
+        'functionalRooms',
+        'roomLights',
+        'hvacCoverage',
+      ]),
+      thermalBuffer,
+      lightRestartByTile,
       map: {
         ...omit(world.map, [
           'roomIdByTile',
+          'enclosedDoors',
           'rooms',
           'buildingIdByTile',
           'terrain',

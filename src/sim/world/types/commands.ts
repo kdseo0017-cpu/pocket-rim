@@ -145,7 +145,7 @@ export type SimCommandType = SimCommand['type'];
  *   region(goal)) false — one-way reachability, PTH-11).
  * debugDamageColonist: unknownColonist. setSpeed: invalidSpeed. debugSkipTicks: invalidTicks.
  * W2-1 building commands check `unknownBuilding` (no `map.buildingsById[buildingId]`) first, then:
- *   setBuildingEnabled: notApplicable unless getPowerRole(kind) !== 'none' or `temp.vents[kind]` exists.
+ *   setBuildingEnabled: notApplicable unless getPowerRole(kind) !== 'none'. A locked hvac rejects reactivation with hvacCooldown.
  *   setGeneratorOverdrive / setGeneratorAutoRefuel: notApplicable unless getPowerRole(kind) === 'fuelGenerator'.
  *   designateRepair: notBroken unless readPowerSlots(building).broken.
  * debugSetWeather: invalidWeather unless WEATHER_KINDS includes `weather`, then invalidTicks unless `hours` is an

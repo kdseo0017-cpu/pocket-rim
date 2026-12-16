@@ -11,7 +11,6 @@ import {
 import type { TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
 import { readPowerSlots } from '../power';
-import { isRaining } from '../temp';
 import {
   cancelJob,
   centerOfTile,
@@ -188,10 +187,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   if (health === undefined || initialPosition === undefined || firstTile === undefined) return world;
 
   const injury = colonistInjuryEffect(world, colonistId, health, config);
-  let tileSpeed = getTileSpeed(world.map, firstTile, config.movement);
-  if (isRaining(world.climate.weather, tick) && (world.map.structures.roof[firstTile] ?? null) === null) {
-    tileSpeed *= config.weather.rain.outdoorMoveMultiplier;
-  }
+  const tileSpeed = getTileSpeed(world.map, firstTile, config.movement);
   // WLD-30 / NDS-42 (ARCH-11): the malnutrition move % is a derived multiplier, never stored.
   const movePercent = getColonistNeedsEffects(world, colonistId, config)?.moveSpeedPct ?? 0;
   let budget = applyPercentModifier(

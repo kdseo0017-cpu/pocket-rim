@@ -522,8 +522,7 @@ export interface ColonistLook {
    */
   readonly onSoil: boolean;
   /**
-   * PR-2.5B-2 felt temperature (MOOD-13 getTemperatureFeel of temperatureAt(colonist tile) — the same input as the mood
-   * factor): 'cold' / 'comfort' (comfortable, boundaries included) / 'hot'. Always 'comfort' for a dead colonist.
+   * R2: exposure warning during a cold snap or heatwave. Otherwise 'comfort'.
    * Detailed drawer: cold = shiver + breath + blush + scarf, hot = sweat drops.
    */
   readonly thermal: TempBand;
@@ -548,7 +547,7 @@ export interface ColonistLook {
 export interface FacilityLook {
   /** `BuildingInstance.rotation` (MAP-51: 0 north, 1 east, 2 south, 3 west — the facing direction). */
   readonly rotation: Rotation;
-  /** `BuildingInstance.enabled`: switched on (a vent: open). */
+  /** `BuildingInstance.enabled`: switched on. */
   readonly enabled: boolean;
   /**
    * Power consumer (PWR-04 role 'consumer'): its `powered` slot (received power at the last hourly balance).
@@ -762,7 +761,7 @@ export interface VisualRegistry {
    * Layer 4 (depth sorted, at the footprint's bottom row) — a completed building (MAP-51) covering the `w` x `h`
    * tiles from its anchor (x, y) (rotated size), with its read-only state snapshot `look` (= facilityLook of the
    * current world). PR-2.5B-1 (B-01~B-03, ART_PIPELINE v4.0 §3): one no-outline 2.5D vector per kind; the six kinds
-   * marked "회전" in the master DB (battery, cooler, vent, bed, electricStove, researchBench) face `look.rotation`, the
+   * marked "회전" in the master DB (battery, bed, electricStove, researchBench) face `look.rotation`, the
    * six "고정" kinds (all square footprints) look the same for every rotation; `facilityVisualState(look)` selects the
    * four-signal state; never text (ARCH-15), never a shadow (Layer 3 draws it), only PALETTE colours.
    * The power panel is drawn here; outdoor wires (MAP-55) only through `wire` (B-01a / B-08).
@@ -941,7 +940,7 @@ export const POWER_LENS_STATES: readonly PowerLensState[] = ['producing', 'consu
 /** A power net with a shed consumer is in deficit. */
 export type PowerNetStatus = 'ok' | 'deficit';
 
-/** Temperature colour band against TempConfig.comfort: below min / inside / above max. */
+/** R2 climate emote, independent of the HUD temperature. */
 export type TempBand = 'cold' | 'comfort' | 'hot';
 
 export interface PowerLensBuilding {

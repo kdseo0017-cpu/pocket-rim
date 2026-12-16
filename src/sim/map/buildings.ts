@@ -58,32 +58,6 @@ export function getBuildingFootprint(
   return tiles;
 }
 
-/** MAP-51. Front (facing) and back neighbour of a 1x1 device; -1 when outside the grid. */
-export function getEmbedSides(
-  map: MapState,
-  tile: TileIndex,
-  rotation: Rotation,
-): { readonly front: TileIndex; readonly back: TileIndex } {
-  const dirs: readonly (readonly [number, number])[] = [
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-  ];
-  const [dx, dy] = dirs[rotation] ?? [0, 0];
-  const x = tile % map.width;
-  const y = (tile - x) / map.width;
-
-  const step = (sx: number, sy: number): TileIndex => {
-    const nx = x + sx;
-    const ny = y + sy;
-    if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return -1;
-    return ny * map.width + nx;
-  };
-
-  return { front: step(dx, dy), back: step(-dx, -dy) };
-}
-
 /** MAP-52. The completed building covering tile `index`, or null. */
 export function getBuildingAt(map: MapState, index: TileIndex): BuildingInstance | null {
   if (!Number.isInteger(index) || index < 0 || index >= map.buildingIdByTile.length) return null;
@@ -102,11 +76,7 @@ export function computeBuildingIdByTile(map: MapState, buildConfig: BuildConfig)
     if (!isBuildingKind(building.kind) || !(building.kind in buildConfig.buildings)) {
       throw new Error('invalidSave');
     }
-    if (
-      !Number.isInteger(building.rotation) ||
-      building.rotation < 0 ||
-      building.rotation > 3
-    ) {
+    if (!Number.isInteger(building.rotation) || building.rotation < 0 || building.rotation > 3) {
       throw new Error('invalidSave');
     }
     const anchorTile = building.anchorTile;
@@ -147,11 +117,7 @@ export function getBlueprintFootprint(
 }
 
 /** MAP-54. Tiles a harvest / demolish target occupies. */
-export function getTargetFootprint(
-  map: MapState,
-  index: TileIndex,
-  buildConfig: BuildConfig,
-): readonly TileIndex[] {
+export function getTargetFootprint(map: MapState, index: TileIndex, buildConfig: BuildConfig): readonly TileIndex[] {
   const building = getBuildingAt(map, index);
   if (building === null) return [index];
   return (
@@ -199,6 +165,8 @@ export function getAccessTiles(
 export function getBuildingDirtyFlags(spec: BuildingSpec): DirtyFlags {
   return {
     nav: !spec.passable,
+    hvac: true,
+    safeZone: !spec.passable,
     room: !spec.passable || spec.roomBoundary,
     power: !spec.passable || spec.conductsPower,
   };
@@ -206,19 +174,28 @@ export function getBuildingDirtyFlags(spec: BuildingSpec): DirtyFlags {
 
 /** MAP-28. Field-wise OR; returns `a` itself when `b` adds no new flag. */
 export function mergeDirtyFlags(a: DirtyFlags, b: DirtyFlags): DirtyFlags {
-  if ((!b.nav || a.nav) && (!b.room || a.room) && (!b.power || a.power)) return a;
-  return { nav: a.nav || b.nav, room: a.room || b.room, power: a.power || b.power };
+  if (
+    (!b.hvac || a.hvac) &&
+    (!b.safeZone || a.safeZone) &&
+    (!b.nav || a.nav) &&
+    (!b.room || a.room) &&
+    (!b.power || a.power)
+  )
+    return a;
+  return {
+    nav: a.nav || b.nav,
+    room: a.room || b.room,
+    power: a.power || b.power,
+    hvac: a.hvac || b.hvac,
+    safeZone: a.safeZone || b.safeZone,
+  };
 }
 
 /**
  * MAP-21 / MAP-53. true when the tile carries a building-layer blueprint: a wall / door blueprint on the tile
  * (`building:<tile>`) or a building blueprint whose footprint covers it.
  */
-export function isTileCoveredByBuildingBlueprint(
-  map: MapState,
-  tile: TileIndex,
-  buildConfig: BuildConfig,
-): boolean {
+export function isTileCoveredByBuildingBlueprint(map: MapState, tile: TileIndex, buildConfig: BuildConfig): boolean {
   if (map.blueprints[blueprintKey('building', tile)] !== undefined) return true;
   return getBuildingBlueprintCovering(map, tile, buildConfig) !== undefined;
 }
@@ -290,13 +267,9 @@ export function placeBuildingBlueprint(
     const blueprinted = Object.values(map.blueprints).filter((blueprint) => blueprint.kind === kind).length;
     if (completed + blueprinted >= spec.maxPerBase) return reject('maxPerBase');
   }
-  if (spec.wallEmbedded) {
-    const anchorIndex = toIndex(map.width, anchor.x, anchor.y);
-    const { front, back } = getEmbedSides(map, anchorIndex, rot);
-    if (front === -1 || back === -1) return reject('embedSideBlocked');
-    if (!isTilePassable(map, front, mapConfig, buildConfig) || !isTilePassable(map, back, mapConfig, buildConfig)) {
-      return reject('embedSideBlocked');
-    }
+  if (spec.requiresIndoorFloor) {
+    const t = toIndex(map.width, anchor.x, anchor.y);
+    if (!map.rooms[map.roomIdByTile[t]!]?.indoor || !map.structures.floor[t]) return reject('requiresIndoorFloor');
   }
 
   const anchorIndex = toIndex(map.width, anchor.x, anchor.y);

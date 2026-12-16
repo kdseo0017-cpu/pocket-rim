@@ -428,7 +428,10 @@ describe('WLD-170 bleeding (overhaul R1 single HP)', () => {
     w = run(w, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(w.healthById.c1?.bleedRatePerHour).toBeCloseTo(10 * cfg.health.bleed.perPhysicalDamage, 9);
     expect(w.healthById.c1?.hp).toBeCloseTo(cfg.health.maxHp - 10 - 10 * cfg.health.bleed.perPhysicalDamage, 6);
-    expect(w.healthById.c2).toBe(W0.healthById.c2);
+    expect(w.healthById.c2).toEqual({
+      ...W0.healthById.c2,
+      climateExposure: expect.closeTo(cfg.temp.exposure.perHour, 10),
+    });
     // Regression (WLD-173): with doctor work on, another colonist tends the wound and the bleeding stops.
     const tended = run(step(W0, [hit]).world, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(tended.healthById.c1?.bleedRatePerHour).toBe(0);

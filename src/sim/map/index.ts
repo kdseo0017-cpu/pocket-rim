@@ -8,3 +8,4 @@ export * from './rooms';
 export * from './buildings';
 export * from './structureHealth';
 export * from './fortification';
+export * from './functionalRooms';

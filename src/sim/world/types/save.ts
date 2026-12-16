@@ -42,7 +42,7 @@ export type SparseLayer<T> = Readonly<Record<string, T>>;
  */
 export type SavedMap = Omit<
   MapState,
-  'roomIdByTile' | 'rooms' | 'buildingIdByTile' | 'terrain' | 'objects' | 'structures'
+  'roomIdByTile' | 'enclosedDoors' | 'rooms' | 'buildingIdByTile' | 'terrain' | 'objects' | 'structures'
 > & {
   readonly terrain: RleLayer<TerrainId>;
   readonly objects: RleLayer<MapObjectId | null>;

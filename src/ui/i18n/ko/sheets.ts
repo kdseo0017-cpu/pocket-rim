@@ -7,7 +7,6 @@ export const KO_SHEETS: Pick<
   Catalog,
   | 'buildingSheet'
   | 'roomSheet'
-  | 'roomStatus'
   | 'objectSheet'
   | 'colonistSheet'
   | 'items'
@@ -54,11 +53,7 @@ export const KO_SHEETS: Pick<
     insulated: '겹벽',
     doors: '문',
   },
-  roomStatus: {
-    ok: '쾌적',
-    warn: '주의',
-    danger: '위험',
-  },
+
   objectSheet: {
     designated: '지정됨',
     cancel: '지정 취소',
@@ -125,8 +120,7 @@ export const KO_SHEETS: Pick<
   buildingHeaderStatus: {
     broken: '고장',
     off: '꺼짐',
-    ventOpen: '열림',
-    ventClosed: '닫힘',
+
     noFuel: '연료 없음',
     generating: '발전 중',
     idle: '대기',
@@ -165,8 +159,8 @@ export const KO_SHEETS: Pick<
     hungry: { label: '배고픔', tip: '배가 고파요' },
     starving: { label: '굶주림', tip: '먹을 것이 바닥났어요' },
     malnourished: { label: '영양실조', tip: '영양이 부족해 몸이 약해졌어요' },
-    cold: { label: '추움', tip: '쾌적 범위보다 추워요' },
-    hot: { label: '더움', tip: '쾌적 범위보다 더워요' },
+    climateDiscomfort: { label: '불쾌', tip: '기후에 오래 노출됐어요' },
+    climateDisaster: { label: '기후재난', tip: '폭염이나 한파에 노출됐어요' },
     pain: { label: '통증', tip: '다친 곳이 아파요' },
     workPassion: { label: '열정', tip: '좋아하는 일을 하고 있어요' },
     workGenius: { label: '천재', tip: '타고난 재능을 쓰고 있어요' },

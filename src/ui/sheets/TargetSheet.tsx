@@ -45,13 +45,7 @@ function BuildingSheet(props: {
       : model.powered
         ? KO.buildingSheet.powered
         : KO.buildingSheet.unpowered;
-  const toggleWord = model.isVent
-    ? model.enabled
-      ? KO.buildingSheet.open
-      : KO.buildingSheet.closed
-    : model.enabled
-      ? KO.buildingSheet.on
-      : KO.buildingSheet.off;
+  const toggleWord = model.enabled ? KO.buildingSheet.on : KO.buildingSheet.off;
   const toggle =
     props.detent === 'half' ? (
       <button
@@ -190,33 +184,6 @@ function BuildingSheet(props: {
             <span>{KO.buildingSheet.repair}</span>
           </button>
         ) : null}
-        {model.target !== null ? (
-          <div className="target-stepper">
-            <button
-              type="button"
-              data-sheet-verb="targetDown"
-              className="sheet-button target-step"
-              aria-label={`${KO.buildingSheet.target} -`}
-              disabled={!model.canTargetDown}
-              onClick={() => props.onAction(model, 'targetDown')}
-            >
-              <Icon id="targetDown" size={16} />
-            </button>
-            <span className="target-sheet-row-value">
-              {KO.buildingSheet.target} {formatTemplate(KO.templates.celsius, { t: model.target })}
-            </span>
-            <button
-              type="button"
-              data-sheet-verb="targetUp"
-              className="sheet-button target-step"
-              aria-label={`${KO.buildingSheet.target} +`}
-              disabled={!model.canTargetUp}
-              onClick={() => props.onAction(model, 'targetUp')}
-            >
-              <Icon id="targetUp" size={16} />
-            </button>
-          </div>
-        ) : null}
       </div>
       {props.stove !== null ? (
         <div className="target-sheet-body">
@@ -234,7 +201,6 @@ function RoomSheet(props: {
   readonly onClose: () => void;
 }): React.JSX.Element {
   const model = props.model;
-  const bandClass = model.band === 'cold' ? ' temp-cold' : model.band === 'hot' ? ' temp-hot' : '';
   const toggle =
     props.detent === 'half' ? (
       <button
@@ -267,27 +233,13 @@ function RoomSheet(props: {
           <Icon id="room" size={24} />
         </span>
         <span className="target-sheet-title">{KO.roomSheet.title}</span>
-        <span className="target-sheet-state">{KO.roomStatus[model.status]}</span>
         {toggle}
         {close}
       </div>
       <div className="target-sheet-values">
         <div className="target-sheet-row">
-          <span className="target-sheet-row-label">{KO.roomSheet.temperature}</span>
-          <span className={`target-sheet-row-value${bandClass}`}>
-            {formatTemplate(KO.templates.celsius, { t: Math.round(model.tempC) })}
-          </span>
-        </div>
-        <div className="target-sheet-row">
           <span className="target-sheet-row-label">{KO.roomSheet.size}</span>
           <span className="target-sheet-row-value">{formatTemplate(KO.templates.tileCount, { n: model.tileCount })}</span>
-        </div>
-        <div className="target-sheet-row">
-          <span className="target-sheet-row-label">{KO.roomSheet.insulation}</span>
-          <span className="target-sheet-row-value">
-            {KO.roomSheet.exposed} {model.exposedEdges} · {KO.roomSheet.insulated} {model.insulatedEdges} ·{' '}
-            {KO.roomSheet.doors} {model.doorEdges}
-          </span>
         </div>
       </div>
     </div>

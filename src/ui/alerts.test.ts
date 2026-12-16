@@ -123,7 +123,7 @@ const died = (
   id: number,
   colonistId: ColonistId,
   causes: readonly IncapacitationCause[] = ['hpDepleted'],
-  causeKey: 'injury' | 'temp' | 'food' = 'injury',
+  causeKey: 'injury' | 'food' = 'injury',
   tick: number = id,
 ): SimEvent => ({ id, tick, kind: 'colonistIncapacitated', causeKey, payload: { colonistId, causes } });
 /** 개편 R1 WLD-171 colonyDefeated. */

@@ -75,5 +75,7 @@ export interface MapState {
   readonly facingByTile: Readonly<Record<DesignationKey, number>>;
   /** Room cache (MAP-40, MAP-42), valid when dirtyFlags.room === false. Derived, never saved. */
   readonly roomIdByTile: Readonly<Int32Array>;
+  /** Doors without an outside neighbour, derived during the outside flood fill. */
+  readonly enclosedDoors: readonly number[];
   readonly rooms: readonly RoomInfo[];
 }

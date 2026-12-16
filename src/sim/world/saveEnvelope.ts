@@ -17,8 +17,6 @@ const HEALTH_NUMBER_FIELDS = [
   'bleedRatePerHour',
   'malnutrition',
   'exhaustion',
-  'hypothermia',
-  'heatstroke',
   'climateExposure',
   'medicineBonus',
 ] as const;
@@ -29,6 +27,7 @@ function isSavedHealth(value: unknown): boolean {
     const v = value[field];
     if (typeof v !== 'number' || !Number.isFinite(v)) return false;
   }
+  if (Number(value.climateExposure) < 0 || Number(value.climateExposure) > 1) return false;
   const tag = value.severeInjury;
   return tag === null || (typeof tag === 'string' && (SEVERE_INJURY_IDS as readonly string[]).includes(tag));
 }
@@ -48,7 +47,8 @@ function validateHealthSave(world: Record<string, unknown>): void {
   const combat = world.combat;
   const enemies = isPlainObject(combat) ? combat.enemies : undefined;
   if (!Array.isArray(enemies)) throw new Error('invalidSave');
-  for (const enemy of enemies) if (!isPlainObject(enemy) || !isSavedHealth(enemy.health)) throw new Error('invalidSave');
+  for (const enemy of enemies)
+    if (!isPlainObject(enemy) || !isSavedHealth(enemy.health)) throw new Error('invalidSave');
 }
 
 /** Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */
@@ -111,10 +111,40 @@ function checkSavedWorld(world: Record<string, unknown>): SavedWorld {
   }
 
   const climate = world.climate;
-  if (!isPlainObject(climate) || !isPlainObject(climate.weather) || !isPlainObject(climate.roomTemps)) {
+  if (!isPlainObject(climate) || !isPlainObject(climate.weather)) {
     throw new Error('invalidSave');
   }
 
+  const { rain, anomaly } = climate.weather;
+  if (rain !== null && (!isPlainObject(rain) || !isUint32(rain.untilTick) || anomaly !== null))
+    throw new Error('invalidSave');
+  if (
+    anomaly !== null &&
+    (!isPlainObject(anomaly) ||
+      !isUint32(anomaly.startTick) ||
+      !isUint32(anomaly.endTick) ||
+      anomaly.endTick <= anomaly.startTick ||
+      (anomaly.kind !== 'heatwave' && anomaly.kind !== 'coldSnap'))
+  )
+    throw new Error('invalidSave');
+  if (!isPlainObject(map.dirtyFlags) || typeof map.dirtyFlags.hvac !== 'boolean') throw new Error('invalidSave');
+  for (const key of ['thermalBuffer', 'lightRestartByTile']) {
+    const layer = world[key];
+    if (!isPlainObject(layer)) throw new Error('invalidSave');
+    for (const [index, v] of Object.entries(layer)) {
+      if (!isIndexBelow(Number(index), Number(map.width) * Number(map.height)) || String(Number(index)) !== index)
+        throw new Error('invalidSave');
+      if (key === 'thermalBuffer' ? !(typeof v === 'number' && v > 0 && v <= 1 && Math.fround(v) > 0) : !isUint32(v))
+        throw new Error('invalidSave');
+    }
+  }
+  if (!isPlainObject(map.buildingsById)) throw new Error('invalidSave');
+  for (const b of Object.values(map.buildingsById)) {
+    if (!isPlainObject(b) || !isPlainObject(b.state) || typeof b.kind !== 'string') throw new Error('invalidSave');
+    for (const k of ['hvacCooldownUntilTick', 'restartTick']) {
+      if (k in b.state && !isUint32(b.state[k])) throw new Error('invalidSave');
+    }
+  }
   // Former WLD-89: research state and moods.
   const research = world.research;
   if (!isPlainObject(research) || !Array.isArray(research.completed) || !isPlainObject(research.progressById)) {
@@ -145,7 +175,11 @@ export function readSaveEnvelope(raw: unknown): SaveEnvelope {
   if (version !== CURRENT_SCHEMA_VERSION) throw new Error('invalidSave');
   const world = raw.world;
   if (!isPlainObject(world)) throw new Error('invalidSave');
-  const save: SaveFile = { saveFormat: SAVE_FORMAT, schemaVersion: CURRENT_SCHEMA_VERSION, world: checkSavedWorld(world) };
+  const save: SaveFile = {
+    saveFormat: SAVE_FORMAT,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    world: checkSavedWorld(world),
+  };
   return { kind: 'current', save };
 }
 

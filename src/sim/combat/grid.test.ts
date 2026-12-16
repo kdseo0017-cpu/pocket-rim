@@ -147,17 +147,14 @@ describe('CMB-05 buildCombatGrid', () => {
     ['roof', 6, 3],
     ['wire', 7, 3],
   ];
-  const impassable1x1 = BUILDING_KIND_IDS.find((k) => {
-    const s = BUILD_CONFIG.buildings[k];
-    return !s.passable && s.size.w === 1 && s.size.h === 1 && s.maxPerBase === null;
-  })!;
-  const hvac = 'hvac';
+  const impassable1x1 = 'powerPanel';
+  const radar = 'alarmRadar';
   const passableKind = BUILDING_KIND_IDS.find((k) => BUILD_CONFIG.buildings[k].passable)!;
   const large: BuildingKindId = 'combatLocker';
   let map = withStructures(base, structures);
   map = withObject(map, 9, 3, 'debris');
   map = withBuilding(map, impassable1x1, 1, 5);
-  map = withBuilding(map, hvac, 4, 5);
+  map = withBuilding(map, radar, 4, 5);
   map = withBuilding(map, passableKind, 6, 5);
   map = withBuilding(map, large, 9, 4, 1); // rotated 2x4 → 4 wide x 2 high
   map = deepFreeze(map);
@@ -226,7 +223,7 @@ describe('CMB-05 buildCombatGrid', () => {
     ]);
     expect([grid.blocksSight[at(4, 5)], grid.enemyBreakMaxHp[at(4, 5)], grid.cover[at(4, 5)]]).toEqual([
       0,
-      BUILD_CONFIG.buildings[hvac].maxHp,
+      BUILD_CONFIG.buildings[radar].maxHp,
       cfg.cover.furniture,
     ]);
     // a walkable building (bed) stays walkable for enemies too (enemyPassable missing = passable)

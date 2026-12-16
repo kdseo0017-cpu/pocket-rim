@@ -12,7 +12,8 @@ import { computePowerGrid } from '../power';
 import { createResearchState } from '../research';
 import { createRngStreams } from '../rng';
 import { createStorytellerState } from '../storyteller';
-import { inheritRoomTemperatures, outdoorTemperature } from '../temp';
+import { emptyBuffer, computeHvacCoverage } from '../temp';
+import { computeFunctionalRooms } from '../map';
 import type {
   ColonistCombatState,
   ColonistId,
@@ -76,7 +77,7 @@ export function assembleStartWorld(
   colonists: readonly GeneratedColonist[],
   mapGen: RngState,
 ): WorldState {
-  const cleanFlags: DirtyFlags = { nav: false, room: false, power: false };
+  const cleanFlags: DirtyFlags = { nav: false, room: false, power: false, hvac: false, safeZone: false };
   const map: MapState = {
     ...generatedMap,
     ...computeRooms(generatedMap, config.map, config.build),
@@ -85,15 +86,8 @@ export function assembleStartWorld(
   const nav = buildNav(map, config);
   const powerGrid = computePowerGrid(map, config.build, config.power);
   const weather = { rain: null, anomaly: null } as const;
-  const climate = {
-    weather,
-    roomTemps: inheritRoomTemperatures(
-      map,
-      {},
-      map,
-      outdoorTemperature(0, weather, config.world, config.temp, config.weather),
-    ),
-  };
+  const climate = { weather };
+  const thermalBuffer = emptyBuffer(map.width * map.height);
 
   let world: WorldState = {
     seed: seed >>> 0,
@@ -122,6 +116,10 @@ export function assembleStartWorld(
     eventLog: [],
     powerGrid,
     climate,
+    thermalBuffer,
+    hvacCoverage: computeHvacCoverage(map, [], 'clear', config.temp),
+    functionalRooms: computeFunctionalRooms(map, thermalBuffer.values, powerGrid.netByTile, config.power.lighting),
+    roomLights: {},
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},

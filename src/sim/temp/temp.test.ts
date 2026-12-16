@@ -15,8 +15,10 @@ describe('TMP-50~52 설정 계약', () => {
   it('공조·노출과 날씨의 단위가 맞는다', () => {
     expect(hvac).toMatchObject({ tilesPerUnit: 60, chargeHours: 3 });
     expect(hvac.demand).toEqual({
-      clear: { base: 4, perTile: 0.25 }, rain: { base: 4, perTile: 0.25 },
-      heatwave: { base: 10, perTile: 0.75 }, coldSnap: { base: 10, perTile: 1 },
+      clear: { base: 4, perTile: 0.25 },
+      rain: { base: 4, perTile: 0.25 },
+      heatwave: { base: 10, perTile: 0.75 },
+      coldSnap: { base: 10, perTile: 1 },
     });
     for (const h of [hvac.cooldownHours, hvac.disasterDrainHours]) {
       expect(h).toBeGreaterThanOrEqual(2);
@@ -42,14 +44,16 @@ describe('TMP-50 잔열은 방 번호와 독립적이다', () => {
     const coverage = (on: boolean): HvacCoverageCache => ({
       coveredMask: Uint8Array.from(empty.values, (_, i) => Number(on && tiles.includes(i))),
       coveredBits: new Uint32Array(on ? [0x80000001, 0x80000001, 1] : [0, 0, 0]),
-      demandByHvacId: {}, coveredCountByHvacId: {},
+      demandByHvacId: {},
+      coveredCountByHvacId: {},
     });
-    const advance = (b: TileBufferState, on: boolean) => api.advanceThermalBuffer(b, coverage(on), weather, dt, cfg.temp);
+    const advance = (b: TileBufferState, on: boolean) =>
+      api.advanceThermalBuffer(b, coverage(on), weather, dt, cfg.temp);
     let buffer = empty;
     for (let i = 0; i < Math.round(hvac.chargeHours / dt); i++) buffer = advance(buffer, true);
     expect(buffer.activeBits).toEqual(coverage(true).coveredBits);
     for (const t of tiles) expect(buffer.values[t]).toBeCloseTo(1, 5);
-    expect(empty.values.every(v => v === 0)).toBe(true);
+    expect(empty.values.every((v) => v === 0)).toBe(true);
     const hours = weather === 'clear' || weather === 'rain' ? hvac.drainHours : hvac.disasterDrainHours;
     buffer = advance(buffer, false);
     expect(buffer.values[31]).toBeCloseTo(1 - dt / hours, 5);
@@ -59,7 +63,7 @@ describe('TMP-50 잔열은 방 번호와 독립적이다', () => {
 });
 
 describe('TMP-51 기후 노출', () => {
-  it.each(['clear', 'rain', 'heatwave', 'coldSnap'] as const)('%s 심부 화상은 상승만 두 배', weather => {
+  it.each(['clear', 'rain', 'heatwave', 'coldSnap'] as const)('%s 심부 화상은 상승만 두 배', (weather) => {
     const health = must(W0.healthById.c1);
     const rate = weather === 'rain' || weather === 'clear' ? exposure.perHour : exposure.disasterPerHour;
     const burn = { ...health, severeInjury: 'deepBurn' as const };
@@ -95,11 +99,36 @@ describe('TMP-52 재난 예고', () => {
     expect(api.getWeatherKind(r.weather, a.endTick)).toBe('clear');
   });
 
-  it.each(['heatwave', 'coldSnap'] as const)('%s 시작 즉시 전체 기온 오프셋 적용', kind => {
+  it.each(['heatwave', 'coldSnap'] as const)('%s 시작 즉시 전체 기온 오프셋 적용', (kind) => {
     const clear = api.createClimateState().weather;
     const weather = api.setWeather(clear, kind, cfg.weather.anomalyDurationHours.min, 0, tph);
     const celsius = (w: typeof weather) => api.outdoorTemperature(0, w, calendar, cfg.temp, cfg.weather);
     expect(celsius(weather) - celsius(clear)).toBeCloseTo(cfg.weather.anomalies[kind].offsetC);
     expect(api.getWeatherKind(weather, 0)).toBe(kind);
   });
+});
+
+it('TMP-50 충전·소진 시간을 서로 나누어떨어지지 않는 값으로 바꿔도 잔량과 시간 비율을 유지한다', () => {
+  const custom = {
+    ...cfg.temp,
+    hvac: {
+      ...hvac,
+      chargeHours: hvac.chargeHours * 1.13,
+      drainHours: hvac.drainHours * 1.07,
+      disasterDrainHours: hvac.disasterDrainHours * 1.31,
+    },
+  };
+  const mask = (v: number): HvacCoverageCache => ({
+    coveredMask: Uint8Array.of(v),
+    coveredBits: Uint32Array.of(v),
+    demandByHvacId: {},
+    coveredCountByHvacId: {},
+  });
+  const empty = temp.emptyBuffer(1);
+  const charged = api.advanceThermalBuffer(empty, mask(1), 'clear', custom.hvac.chargeHours / 2, custom);
+  expect(charged.values[0]).toBeCloseTo(0.5);
+  const draining = api.advanceThermalBuffer(charged, mask(0), 'rain', custom.hvac.drainHours / 4, custom);
+  expect(draining.values[0]).toBeCloseTo(0.25);
+  const depleted = api.advanceThermalBuffer(draining, mask(0), 'heatwave', custom.hvac.disasterDrainHours / 4, custom);
+  expect(depleted).toEqual(empty);
 });

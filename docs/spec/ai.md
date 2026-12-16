@@ -41,7 +41,7 @@
 | [`ARCH-08`](../ARCHITECTURE.md) 예약 잠금표 | 선점 중단·우선순위 0 전환은 `cancelJob`(`WLD-51`)으로 예약·칸 예약을 즉시 해제 |
 | [`ARCH-11`](../ARCHITECTURE.md) 파생 | 작업 속도(`WLD-46`)는 `skillSpeedByLevel` 13칸에서 파생(저장 금지). 일과 슬롯도 파생(프리셋만 저장) |
 | [`ARCH-12`](../ARCHITECTURE.md) 명령 | `setWorkPriority`·`setSchedulePreset` 평면 JSON `SimCommand`, 실패 시 `commandRejected`(사유 키) |
-| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): 새 필드는 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161` — ~~`fillSaveDefaults`(`WLD-84`)~~ 개편 R0로 삭제) |
+| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): 새 필드는 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161`) |
 | [`ARCH-15`](../ARCHITECTURE.md) 모바일 UI | 허브 탭·서브페이지 라벨 4자 이하, 셀·버튼 44px 터치 판정, 문장 대신 아이콘·숫자·색 |
 | [`ARCH-17`](../ARCHITECTURE.md) 문자열 분리 | 시뮬레이션은 직업명 **키**·단점 **id**만 저장, 한글 라벨은 `src/ui/i18n/ko.ts` |
 | [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 프리셋 24칸 표·직업 버킷 8종·12칸 XP 표·13칸 속도 표·재능 표·감쇠율·생성 가중치는 전부 `src/data/` 표 |

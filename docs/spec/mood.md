@@ -36,7 +36,7 @@
 | [`ARCH-06`](../ARCHITECTURE.md) 파이프라인 | ④ 식사 단위 완료·수면 종료 시 기억 기록(`MOOD-17`) → ⑤ 건강 평가 → `needsMood` 버킷이면 스킬 감쇠(`AI-34`) **다음** 무드 매시 갱신(`MOOD-24`) → ⑥ `moodCritical` 이벤트 |
 | [`ARCH-11`](../ARCHITECTURE.md) 파생 | **활성 요인 목록·목표 무드·밴드는 저장하지 않는다**(`WLD-80`) — 저장은 현재 무드·래치·기억 종료 틱뿐. UI도 같은 순수 함수로 매번 계산한다. 같은 요인은 겹치지 않고 갱신(`OQ-102` 비스택/갱신) |
 | [`ARCH-12`](../ARCHITECTURE.md) 이벤트 | `moodCritical { colonistId, mood }`(원인 `mood`) |
-| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): `moodById` 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161` — ~~`fillSaveDefaults`로 무드 50·래치 `false`·기억 전부 `null`~~ 개편 R0로 삭제) |
+| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): `moodById` 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161`) |
 | [`ARCH-15`](../ARCHITECTURE.md) 모바일 UI | 링 3색 + 숫자 + 요인 칩(`라벨 ±N`), 문장 대신 색·숫자 |
 | [`ARCH-17`](../ARCHITECTURE.md) 문자열 분리 | 요인 **ID**만 시뮬레이션에, 한글 라벨은 `src/ui/i18n/ko/sheets.ts` |
 | [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 요인 값·조건 경계·기억 지속·식품 → 기억 매핑·밴드 경계·수렴 속도는 전부 `moodConfig` 표 |

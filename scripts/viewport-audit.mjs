@@ -24,7 +24,7 @@
  * command / W2-3 hub 정착민 › 개인 ·
  * 작업 · 일과 / 물자 › 재고 / hub save page / hub
  * developer page / W2-4 locked catalog tile tooltip (RES-32) / hub 연구 (fresh, a selected node) · 생산 (empty state, then a
- * built electric stove card with two bills — RES-40/41) / the colonist sheet and 정착민 › 개인 carry the mood block (MOOD-41)
+ * built electric stove card + the overhaul R3 4-row meal target, one [+] press — FOOD-56) / the colonist sheet and 정착민 › 개인 carry the mood block (MOOD-41)
  * and the roster the mood ring (MOOD-40)):
  *   1) smallest field HUD touch target ([data-hud-button]) — its hit box (the button element, not the drawn icon /
  *      frame; ARCH-15 / UX-03 / UX-16) must be >= 44x44 px; roster portraits (inside .hud-roster) may narrow to
@@ -657,11 +657,12 @@ async function measureStates(browser, vp, insets, scale) {
 /**
  * W2-4 RES-40 / RES-41: 개발자 › 자원 추가 (steel, parts) + 연구 완료 (electricCooking) -> place an electric stove (catalog,
  * map centre, [확정]) ->
- * skip game days on the developer page until the colonists finish it -> 생산 card; adds two bills so the card shows the
- * order numbers, mode chips and ▲ / ▼. Starts and ends with the hub open (developer page / 생산 tab).
+ * skip game days on the developer page until the colonists finish it -> 생산 card. Overhaul R3 (FOOD-56, bills deleted):
+ * the tab shows the 4-row meal target; one [+] on the simple-meal row must raise its "재고 / 목표" text. Starts and ends
+ * with the hub open (developer page / 생산 tab).
  */
 async function productionScenario(page, box) {
-  const out = { unlocked: false, placed: false, built: false, bills: 0, moveButtons: 0, pass: false };
+  const out = { unlocked: false, placed: false, built: false, targetRows: 0, targetRaised: false, pass: false };
   const complete = page.locator(`${SEL.hubSheet} [data-debug="completeResearch"]`);
   if ((await complete.count()) === 0) return out;
   // The stove costs steel and parts the starting stock may lack: 개발자 › 자원 추가 (RESOURCE_IDS order: wood, stone,
@@ -717,14 +718,15 @@ async function productionScenario(page, box) {
     }
   }
   if (!out.built) return out;
-  const addBill = page.locator(`${SEL.hubSheet} [data-production-card] [data-sheet-verb="addBill"]`).first();
-  for (let i = 0; i < 2; i++) {
-    await addBill.click();
-    await page.waitForTimeout(200);
-  }
-  out.bills = await count(page, `${SEL.hubSheet} [data-production-card] .bill-row`);
-  out.moveButtons = await count(page, `${SEL.hubSheet} [data-production-card] [data-bill-move]`);
-  out.pass = out.unlocked && out.placed && out.built && out.bills === 2 && out.moveButtons === 2;
+  out.targetRows = await count(page, `${SEL.hubSheet} [data-meal-target]`);
+  const simpleRow = page.locator(`${SEL.hubSheet} [data-meal-target="simpleMeal"]`);
+  const before = await simpleRow.locator('[data-meal-stock-target]').innerText();
+  await simpleRow.locator('[data-meal-step="plus"]').click();
+  await page.waitForTimeout(200);
+  const after = await simpleRow.locator('[data-meal-stock-target]').innerText();
+  const targetOf = (text) => Number(text.split('/')[1]?.trim().split(' ')[0] ?? NaN);
+  out.targetRaised = targetOf(after) === targetOf(before) + 1;
+  out.pass = out.unlocked && out.placed && out.built && out.targetRows === 4 && out.targetRaised;
   return out;
 }
 

@@ -15,7 +15,7 @@ import type { FlowField } from '../pathfinding/types';
 import type { RngState } from '../rng/types';
 import { createCombatArenaWorld } from './arena';
 import { buildEnemyPathGrid, createStructureAttackEvents, planStructureAttack } from './breach';
-import { computeArmorByPart, getAmmoHitDisruptTicks } from './damage';
+import { computeArmorProfile, getAmmoHitDisruptTicks } from './damage';
 import { decideEnemyState, resolveShotCycle, selectTarget } from './fsm';
 import { decideRaidOutcome, evaluateWaveMorale, getRemainingEhp, recordCommanderKill, shouldAutoMopUp } from './morale';
 import { hasShootableTarget } from './pressure';
@@ -162,7 +162,7 @@ function stepCombatArenaInternal(
     return cached;
   };
   const statusOf = (c: ArenaCombatant): HealthStatus => {
-    const context: HealthContext = { faction: c.faction, activity: 'combat', hoursSinceCombatEnded: null };
+    const context: HealthContext = { faction: c.faction, activity: 'combat', hoursSinceCombatEnded: null, downed: false };
     return evaluateHealth(c.health, [], context, healthConfigOf(c));
   };
   const isStanding = (i: number): boolean => {
@@ -421,7 +421,8 @@ function stepCombatArenaInternal(
             weapon: shooter.weapon,
             ammo: shooter.ammo,
             shootingLevel: shooter.shootingLevel,
-            painAccuracyPenalty: shooterStatus.painPenalty.accuracy,
+            injuryAccuracyPenalty: shooterStatus.injuryEffect.accuracy,
+            fireRatePenalty: shooterStatus.injuryEffect.fireRate,
             disrupted: tick < shooter.disruptedUntilTick,
             prdStreak: shooter.prdStreak,
           },
@@ -435,13 +436,13 @@ function stepCombatArenaInternal(
             id: target.id,
             tile: target.tile,
             tags: tagsOf(target),
-            armorByPart: computeArmorByPart(target.armor, config),
+            armor: computeArmorProfile(target.armor, config),
             giant: target.kind !== null && config.enemies[target.kind].giant,
           },
           health: target.health,
           healthConfig: healthConfigOf(target),
           traits: [],
-          context: { faction: target.faction, activity: 'combat', hoursSinceCombatEnded: null },
+          context: { faction: target.faction, activity: 'combat', hoursSinceCombatEnded: null, downed: false },
         },
       },
       rng,
@@ -486,7 +487,7 @@ function stepCombatArenaInternal(
   const hours = 1 / options.ticksPerGameHour;
   combatants.forEach((c, i) => {
     if ((runtime[i] as ArenaCombatantRuntime).exited) return;
-    combatants[i] = { ...c, health: advanceHealth(c.health, hours, { inBed: false }, healthConfigOf(c)) };
+    combatants[i] = { ...c, health: advanceHealth(c.health, hours, { faction: c.faction, rest: 'none' }, healthConfigOf(c)) };
   });
 
   combatants.forEach((c, i) => {

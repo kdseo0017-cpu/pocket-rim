@@ -5,7 +5,6 @@
  * config (`docs/spec/combat.md`).
  */
 
-import { getPainPoints } from '../health';
 import type { HealthConfig, HealthState } from '../health/types';
 import type {
   CombatantId,
@@ -17,7 +16,7 @@ import type {
   WaveMoraleState,
 } from './types';
 
-/** CMB-31 alive ? baseEhp × max(0, 1 − pain / pain.thresholds.extreme) : 0. */
+/** CMB-31 (overhaul R1) alive ? baseEhp × clamp(hp / maxHp, 0, 1) : 0. */
 export function getRemainingEhp(
   health: HealthState,
   alive: boolean,
@@ -25,9 +24,7 @@ export function getRemainingEhp(
   healthConfig: HealthConfig,
 ): number {
   if (!alive) return 0;
-  const pain = getPainPoints(health, healthConfig);
-  const remaining = 1 - pain / healthConfig.pain.thresholds.extreme;
-  return baseEhp * Math.max(0, remaining);
+  return baseEhp * Math.min(1, Math.max(0, health.hp / healthConfig.maxHp));
 }
 
 /** CMB-32 initialPower = Σ enemies[kind].baseEhp, no kills, retreatTriggered false. */

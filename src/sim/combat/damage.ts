@@ -5,11 +5,10 @@
  * mutated and the only randomness lives in the caller's `RngState` (none is drawn here).
  */
 
-import type { BodyPartId } from '../health/types';
 import type {
   AmmoKindId,
-  ArmorByPart,
   ArmorId,
+  ArmorProfile,
   CombatConfig,
   DamageKind,
   DefenseTrack,
@@ -30,7 +29,7 @@ const DEFENSE_TRACK: Readonly<Record<DamageKind, DefenseTrack | null>> = {
 /** CMB-22 damage kind → health damage kind ('emp' deals no HP damage in week 3). */
 const HEALTH_DAMAGE_KIND: Readonly<Record<DamageKind, HealthDamageKind | null>> = {
   physical: 'physical',
-  thermal: 'burn',
+  thermal: 'thermal',
   emp: null,
 };
 
@@ -42,25 +41,21 @@ const EMP_PRECEDENCE: readonly (readonly [EmpTargetTag, EmpEffect])[] = [
   ['bio', 'disrupt'],
 ];
 
-/** CMB-21 per-part defence: Σ over every listed piece whose `covers` include the part, per track. */
-export function computeArmorByPart(armor: readonly ArmorId[], config: CombatConfig): ArmorByPart {
-  const byPart: Record<BodyPartId, { physical: number; heat: number }> = {
-    eye: { physical: 0, heat: 0 },
-    head: { physical: 0, heat: 0 },
-    torso: { physical: 0, heat: 0 },
-    arm: { physical: 0, heat: 0 },
-    leg: { physical: 0, heat: 0 },
-  };
+/** CMB-21 (overhaul R1) armour profile: per-track sum over every piece, physical sum per slot. */
+export function computeArmorProfile(armor: readonly ArmorId[], config: CombatConfig): ArmorProfile {
+  let physical = 0;
+  let heat = 0;
+  let body = 0;
+  let helmet = 0;
 
   for (const id of armor) {
     const spec = config.armor[id];
-    for (const part of spec.covers) {
-      const defense = byPart[part];
-      defense.physical += spec.defense.physical;
-      defense.heat += spec.defense.heat;
-    }
+    physical += spec.defense.physical;
+    heat += spec.defense.heat;
+    if (spec.slot === 'body') body += spec.defense.physical;
+    else helmet += spec.defense.physical;
   }
-  return byPart;
+  return { defense: { physical, heat }, slotPhysical: { body, helmet } };
 }
 
 /** CMB-21 physical → physical armour, thermal → heat shielding, emp → no defence track. */
@@ -68,7 +63,7 @@ export function getDefenseTrack(kind: DamageKind): DefenseTrack | null {
   return DEFENSE_TRACK[kind];
 }
 
-/** CMB-22 physical → physical, thermal → burn, emp → no HP damage kind. */
+/** CMB-22 physical → physical, thermal → thermal, emp → no HP damage kind. */
 export function getHealthDamageKind(kind: DamageKind): HealthDamageKind | null {
   return HEALTH_DAMAGE_KIND[kind];
 }
@@ -95,7 +90,7 @@ export function computeHitDamage(input: HitDamageInput, config: CombatConfig): n
   const track = getDefenseTrack(weapon.damageKind);
   if (track === null) return 0;
 
-  const defence = input.target.armorByPart[input.part][track];
+  const defence = input.target.armor.defense[track];
   const k = config.damage.armorConstant;
   const armorFactor = k / (k + Math.max(0, defence * (1 - pen)));
   const coverFactor = 1 - input.effectiveCover * (1 - weapon.coverIgnore);

@@ -31,7 +31,7 @@ import type { NeedsState } from '../needs/types';
 import { computePowerGrid, writePowerSlots } from '../power';
 import type { PowerSlots } from '../power/types';
 import type { ResearchState } from '../research/types';
-import { buildNav, createWorld, stepWorld } from './index';
+import { buildNav, computeShelfIndex, createWorld, stepWorld } from './index';
 import type {
   ColonistId,
   Job,
@@ -196,7 +196,13 @@ export function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly Ti
   if (dirty) return { ...w, map };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
   return deriveRooms(
-    { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+    {
+      ...w,
+      map,
+      nav: buildNav(map, cfg),
+      powerGrid: computePowerGrid(map, cfg.build, cfg.power),
+      shelfIndex: computeShelfIndex(map, cfg),
+    },
     cfg,
   );
 }

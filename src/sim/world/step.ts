@@ -28,6 +28,7 @@ import { advanceNeedsWorld } from './needsWorld';
 import { isPatientOnBed, syncCarriedPatients } from './medicine';
 import { clearWorkedSkillsHour } from './skillsWorld';
 import { runFoodBucket } from './farmFood';
+import { computeShelfIndex } from './shelfIndex';
 import type {
   ColonistId,
   LifeState,
@@ -196,8 +197,32 @@ function rebuildDerivedCaches(input: WorldState, config: SimConfig, tick: number
   if (flags.nav) nav = buildNav(map, config);
   if (flags.power) powerGrid = computePowerGrid(map, config.build, config.power);
 
+  // Overhaul R3 WLD-190 / FOOD-51 / PWR-60: a building-layer change rebuilds the shelf index and drops crop entries
+  // and manual OFF marks of tiles whose structure no longer grows that crop / takes a manual toggle.
+  let shelfIndex = world.shelfIndex;
+  let cropsByTile = world.cropsByTile;
+  if (flags.nav) {
+    shelfIndex = computeShelfIndex(map, config);
+    const structureAt = (key: string) => {
+      const kind = map.structures.building[Number(key)] ?? null;
+      return kind === null ? undefined : config.build.structures[kind];
+    };
+    const staleCrops = Object.entries(cropsByTile).filter(([key, crop]) => structureAt(key)?.crop !== crop.crop);
+    if (staleCrops.length > 0) {
+      const next = { ...cropsByTile };
+      for (const [key] of staleCrops) delete next[key];
+      cropsByTile = next;
+    }
+    const staleOff = Object.keys(map.disabledTileModules).filter((key) => structureAt(key)?.tilePower?.manualToggle !== true);
+    if (staleOff.length > 0) {
+      const disabledTileModules = { ...map.disabledTileModules };
+      for (const key of staleOff) delete disabledTileModules[key];
+      map = { ...map, disabledTileModules };
+    }
+  }
+
   // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
-  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid }, config);
+  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile }, config);
   return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }
 

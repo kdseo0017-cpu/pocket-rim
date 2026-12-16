@@ -7,8 +7,9 @@ import type {
   RealtimePowerApi,
   PriorityKey,
   RoomLightCache,
+  TileModulePowerState,
 } from './types';
-import type { BuildingId, BuildingInstance, BuildConfig, MapState, TileIndex } from '../map/types';
+import type { BuildingId, BuildingInstance, BuildConfig, MapState, TileIndex, TilePowerSpec } from '../map/types';
 import { getPowerRole, readPowerSlots, writePowerSlots } from './slots';
 import { snapToBound, snapToBounds } from './snap';
 import type {
@@ -188,6 +189,7 @@ function balance(
   const period = rt ? rt.ticksPerStep / rt.ticksPerGameHour : 1;
   const dt = rt?.mode === 'dispatchOnly' ? 0 : period;
   const lights: Record<number, RoomLightCache[number]> = {};
+  const tileModules: Record<string, TileModulePowerState> = {};
   let hvacDirty = false;
   const { map, grid, tick, hourOfDay } = input;
   const ticksPerGameHour = input.ticksPerGameHour;
@@ -329,7 +331,33 @@ function balance(
       });
       remainingDemand += room.lightPowerDraw;
     }
+    // Overhaul R3 PWR-60: tile modules (manual OFF / restart lock => off, else a loadShed candidate).
+    if (rt)
+      for (const tile of net.tileModuleTiles) {
+        const kind = map.structures.building[tile] ?? null;
+        const spec = kind === null ? undefined : buildConfig.structures[kind].tilePower;
+        if (kind === null || spec === undefined) continue;
+        const key = String(tile);
+        const restartTick = rt.tileModules[key]?.restartTick ?? 0;
+        if (map.disabledTileModules[key] === true || restartTick > tick) {
+          tileModules[key] = { powered: false, restartTick: restartTick > tick ? restartTick : 0 };
+          continue;
+        }
+        tileModules[key] = { powered: true, restartTick: 0 };
+        loads.push({
+          priority: power.loadShed.priority[spec.shedKey],
+          target: { kind: 'tileModule', tile, structureKind: kind as TilePowerSpec['shedKey'] },
+          demand: spec.demand,
+        });
+        remainingDemand += spec.demand;
+      }
     for (const t of loadShed(loads, generation + storedAfterLeak / period, net.referenceTile, map.width)) {
+      if (t.kind === 'tileModule') {
+        tileModules[String(t.tile)] = { powered: false, restartTick: retryAt };
+        const kind = map.structures.building[t.tile] ?? null;
+        remainingDemand -= kind === null ? 0 : buildConfig.structures[kind].tilePower?.demand ?? 0;
+        continue;
+      }
       if (t.kind === 'roomLight') {
         lights[t.roomId] = {
           powered: false,
@@ -469,8 +497,7 @@ function balance(
     }
   }
 
-  // R3 1B COMPILE STUB: tile modules are not dispatched yet (stage 2: PWR-60 consumers in the single loadShed pass).
-  return { buildingsById: buildings, events, lights, hvacDirty, tileModules: {} };
+  return { buildingsById: buildings, events, lights, hvacDirty, tileModules };
 }
 
 /** PWR-40. HUD summary derived from the last balance. */

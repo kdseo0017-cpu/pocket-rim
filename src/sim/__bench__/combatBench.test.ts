@@ -95,7 +95,7 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
     expect(CB.arena.batteryOffsets).toEqual([{ dx: -4, dy: -3 }, { dx: -4, dy: 3 }]);
     expect(CB.arena.defenders).toBe(4);
     expect(CB.arena.waveBudget).toBe(600);
-    expect(CB.arena.energy).toEqual({ low: 60, mid: 140, high: 220 });
+    expect(CB.arena.energy).toEqual({ low: 600, mid: 1400, high: 2200 });
     // PR-W3-3B OQ-334 1st tuning: the researched week-3 kit (carbine + light armour / helmet = the WLD-140 outfit).
     expect(CB.arena.defenderLoadout).toEqual({
       weapon: 'carbine',

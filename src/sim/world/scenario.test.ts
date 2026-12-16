@@ -189,9 +189,9 @@ describe('week-1 integration scenario', () => {
       expect([...workers].sort()).toEqual(['c1', 'c2', 'c3']);
 
       // Rooms are recomputed at the end of the completing tick (WLD-70 stage 6) and stay valid.
-      expect(result.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
+      expect(result.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false, hvac: false, safeZone: false });
       const settled = stepWorld(result.world, [], cfg).world;
-      expect(settled.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
+      expect(settled.map.dirtyFlags).toEqual({ nav: false, room: false, power: false, hvac: false, safeZone: false });
       const roomId = settled.map.roomIdByTile[at(must(plan.interior[0]))];
       expect(roomId).toBeGreaterThanOrEqual(0);
       for (const p of plan.interior) expect(settled.map.roomIdByTile[at(p)]).toBe(roomId);

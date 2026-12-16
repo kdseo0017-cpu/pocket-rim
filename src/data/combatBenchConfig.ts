@@ -31,7 +31,7 @@ const STANDARD_LAYOUT: readonly TileOffset[] = [-3, -2, -1, 0, 1, 2, 3].map((dy)
  * [F] BALANCE_BENCH §4: tempo tolerance ±15%, commander Δ pass band −25% ~ −10%.
  * [T] Claude 1B candidates (OQ-334 — tuned after the first layer-2 measurements): seeds = the sim:15d seeds (7),
  *     3,000 ticks (5 real minutes at 1x), 2 batteries (hatch offsets), 4 defenders at shooting level 5 (CMB-13
- *     baseline), wave budget 600, energy scenarios 60 / 140 / 220 🔋 (bridge ① placeholders until the BNC-03 dawn / evening / +8h numbers),
+ *     baseline), wave budget 600, energy scenarios 600 / 1400 / 2200 🔋 (bridge ① placeholders until the BNC-03 dawn / evening / +8h numbers),
  *     layouts and offsets above. Enemy speed = SimConfig.movement.baseTilesPerTick × gaitMultiplier.run (PR-GAIT — the
  *     world's symmetric enemy run, CMB-37; no bench-only value).
  */
@@ -54,7 +54,7 @@ export const COMBAT_BENCH_CONFIG: CombatBenchConfig = {
     // (12 vs 18 tiles: every defender down in every variant, so the commander / anti-cheese deltas sat on the floor).
     defenderLoadout: { weapon: 'carbine', ammo: 'standard', armor: ['lightArmor', 'lightHelmet'], shootingLevel: 5, smokeCharges: 1 },
     waveBudget: 600,
-    energy: { low: 60, mid: 140, high: 220 },
+    energy: { low: 600, mid: 1400, high: 2200 },
     cheeseLayout: CHEESE_LAYOUT,
     standardLayout: STANDARD_LAYOUT,
   },

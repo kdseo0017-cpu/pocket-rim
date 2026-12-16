@@ -320,7 +320,7 @@ describe('WLD-30~33/52 movement', () => {
     const goal = at(6, 0);
     for (let dx = 1; dx <= 6; dx++) expect(getTileSpeed(W0.map, idxOf(at(dx, 0)), MOVEMENT_CONFIG)).toBe(1);
     // a rain-free config (no raid is due in the start world's first ticks), so v is the plain run speed every tick
-    const dry = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, outdoorMoveMultiplier: 1 } } };
+    const dry = cfg;
     const v = cfg.movement.baseTilesPerTick * cfg.movement.gaitMultiplier.run;
     const arrival = Math.ceil(6 / v - 1e-9);
     const go = (w: WorldState, cmds: readonly SimCommand[] = []): WorldState => stepWorld(w, cmds, dry).world;

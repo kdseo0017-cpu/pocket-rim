@@ -86,16 +86,14 @@ describe('MAP-40 room boundaries from buildings', () => {
     walls.map((t) => ['wall', t.x, t.y] as [StructureKind, number, number]),
   );
 
-  it('MAP-40 a wall-embedded cooler / vent closes the wall ring like a wall (OQ-122)', () => {
-    for (const kind of ['cooler', 'vent'] as const) {
-      const room = withBuilding(shell, kind, 2, 4, 3);
-      expect(isTilePassable(room, 4 * 12 + 2, mcfg, bcfg), kind).toBe(false);
-      expect(computeRooms(room, mcfg, bcfg).rooms, kind).toEqual([{ id: 0, tileCount: 16, roofedCount: 0, indoor: false }]);
-    }
+  it('MAP-40 hvac is not a boundary', () => {
+    const room = withBuilding(shell, 'hvac', 2, 4);
+    expect(isTilePassable(room, 4 * 12 + 2, mcfg, bcfg)).toBe(false);
+    expect(computeRooms(room, mcfg, bcfg).rooms).toEqual([]);
   });
 
   it('MAP-40 an impassable building that is not a room boundary (wood generator) does not split or shrink the room', () => {
-    const room = withBuilding(withBuilding(shell, 'cooler', 2, 4, 3), 'woodGenerator', 3, 3);
+    const room = withBuilding(withStructures(shell, [['wall', 2, 4]]), 'woodGenerator', 3, 3);
     expect(computeRooms(room, mcfg, bcfg).rooms).toEqual([{ id: 0, tileCount: 16, roofedCount: 0, indoor: false }]);
   });
 });

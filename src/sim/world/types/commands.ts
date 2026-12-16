@@ -58,7 +58,7 @@ export type SimCommand =
       readonly amount: number;
       readonly damageKind: HealthDamageKind;
     }
-  /** WLD-12 / PWR-24: switch a building on / off (vent: open / closed). */
+  /** WLD-12 / PWR-24: switch a building on / off. */
   | { readonly type: 'setBuildingEnabled'; readonly buildingId: BuildingId; readonly enabled: boolean }
   /** PWR-14: fuel generator overdrive toggle. */
   | { readonly type: 'setGeneratorOverdrive'; readonly buildingId: BuildingId; readonly overdrive: boolean }
@@ -66,8 +66,6 @@ export type SimCommand =
   | { readonly type: 'setGeneratorAutoRefuel'; readonly buildingId: BuildingId; readonly autoRefuel: boolean }
   /** PWR-31: ask colonists to repair a broken building. */
   | { readonly type: 'designateRepair'; readonly buildingId: BuildingId }
-  /** TMP-31: heater / cooler target temperature (°C). */
-  | { readonly type: 'setTargetTemperature'; readonly buildingId: BuildingId; readonly target: number }
   /** TMP-06 debug / test trigger: force a weather for `hours` game hours. */
   | { readonly type: 'debugSetWeather'; readonly weather: WeatherKind; readonly hours: number }
   /** NDS-20 (W2-2): a colonist's personal food policy. */
@@ -150,8 +148,6 @@ export type SimCommandType = SimCommand['type'];
  *   setBuildingEnabled: notApplicable unless getPowerRole(kind) !== 'none' or `temp.vents[kind]` exists.
  *   setGeneratorOverdrive / setGeneratorAutoRefuel: notApplicable unless getPowerRole(kind) === 'fuelGenerator'.
  *   designateRepair: notBroken unless readPowerSlots(building).broken.
- *   setTargetTemperature: notApplicable unless `temp.heaters[kind]` or `temp.coolers[kind]` exists, then
- *     invalidTemperature when normalizeTargetTemperature(target) is null.
  * debugSetWeather: invalidWeather unless WEATHER_KINDS includes `weather`, then invalidTicks unless `hours` is an
  *   integer >= 1.
  * W2-2:
@@ -197,7 +193,7 @@ export type CommandRejectReason =
   | 'unknownBuilding'
   | 'notApplicable'
   | 'notBroken'
-  | 'invalidTemperature'
+  | 'hvacCooldown'
   | 'invalidWeather'
   | 'invalidFoodPolicy'
   | 'invalidBill'

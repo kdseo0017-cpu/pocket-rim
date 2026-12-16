@@ -13,7 +13,6 @@ import {
   getBuildingAt,
   getBuildingFootprint,
   getDesignationWork,
-  getEmbedSides,
   getMissingCost,
   getTargetFootprint,
   isBuildingKind,
@@ -51,17 +50,9 @@ describe('MAP-50/51 building footprint & rotation', () => {
     expect(getBuildingFootprint(W2, 'woodGenerator', { x: 4, y: 4 }, 0, bcfg)).toEqual([ix(4, 4), ix(5, 4), ix(4, 5), ix(5, 5)]);
     expect(getBuildingFootprint(W2, 'woodGenerator', { x: 11, y: 4 }, 0, bcfg)).toBeNull();
     expect(getBuildingFootprint(W2, 'bed', { x: 0, y: 9 }, 0, bcfg)).toBeNull();
-    expect(getBuildingFootprint(W2, 'heater', { x: -1, y: 0 }, 0, bcfg)).toBeNull();
+    expect(getBuildingFootprint(W2, 'hvac', { x: -1, y: 0 }, 0, bcfg)).toBeNull();
   });
 
-  it('MAP-51 embed sides: front = facing neighbour (0 up, 1 right, 2 down, 3 left), back = opposite, -1 off the grid', () => {
-    expect(getEmbedSides(W2, ix(3, 3), 0)).toEqual({ front: ix(3, 2), back: ix(3, 4) });
-    expect(getEmbedSides(W2, ix(3, 3), 1)).toEqual({ front: ix(4, 3), back: ix(2, 3) });
-    expect(getEmbedSides(W2, ix(3, 3), 2)).toEqual({ front: ix(3, 4), back: ix(3, 2) });
-    expect(getEmbedSides(W2, ix(3, 3), 3)).toEqual({ front: ix(2, 3), back: ix(4, 3) });
-    expect(getEmbedSides(W2, ix(3, 0), 0)).toEqual({ front: -1, back: ix(3, 1) });
-    expect(getEmbedSides(W2, ix(11, 5), 1)).toEqual({ front: -1, back: ix(10, 5) });
-  });
 });
 
 describe('MAP-53 building blueprint placement', () => {
@@ -86,7 +77,7 @@ describe('MAP-53 building blueprint placement', () => {
     expect(r.map.buildingsById).toBe(W2.buildingsById);
   });
 
-  it('MAP-53 rejection reasons (first failing check): invalidRotation, outOfBounds, naturalObject, layerOccupied, blueprintExists, maxPerBase, embedSideBlocked', () => {
+  it('MAP-53 rejection reasons (first failing check): invalidRotation, outOfBounds, naturalObject, layerOccupied, blueprintExists, maxPerBase, requiresIndoorFloor', () => {
     const cases: Array<[BuildingKindId, number, number, number, string]> = [
       ['woodGenerator', 2, 2, 1, 'invalidRotation'], // not rotatable
       ['bed', 2, 2, 4, 'invalidRotation'],
@@ -99,11 +90,9 @@ describe('MAP-53 building blueprint placement', () => {
       ['bed', 5, 1, 0, 'layerOccupied'], // covers the wall at (5,2)
       ['bed', 6, 3, 0, 'layerOccupied'], // covers the completed generator at (6,4)
       ['bed', 8, 1, 0, 'blueprintExists'], // covers the wall blueprint at (8,2)
-      ['heater', 8, 5, 0, 'blueprintExists'], // a non-anchor tile of the battery blueprint
+      ['hvac', 8, 5, 0, 'blueprintExists'], // a non-anchor tile of the battery blueprint
       ['powerPanel', 2, 8, 0, 'maxPerBase'], // one panel blueprint already exists
-      ['cooler', 3, 0, 0, 'embedSideBlocked'], // front (3,-1) off the grid
-      ['cooler', 5, 3, 0, 'embedSideBlocked'], // front (5,2) is a wall
-      ['vent', 9, 6, 0, 'embedSideBlocked'], // back (9,7) is a rock hill
+      ['hvac', 3, 0, 0, 'requiresIndoorFloor'],
     ];
     for (const [kind, x, y, rotation, reason] of cases) {
       const r = placeBuildingBlueprint(M, kind, { x, y }, rotation, mcfg, bcfg);
@@ -111,9 +100,6 @@ describe('MAP-53 building blueprint placement', () => {
       expect(r.placed).toBeNull();
       expect(r.map).toBe(M);
     }
-    // Accepted counterparts.
-    expect(placeBuildingBlueprint(M, 'cooler', { x: 5, y: 3 }, 1, mcfg, bcfg).placed).toBe(`building:${ix(5, 3)}`);
-    expect(placeBuildingBlueprint(M, 'vent', { x: 9, y: 6 }, 1, mcfg, bcfg).placed).toBe(`building:${ix(9, 6)}`);
     expect(placeBuildingBlueprint(M, 'bed', { x: 2, y: 2 }, 3, mcfg, bcfg).placed).toBe(`building:${ix(2, 2)}`);
   });
 
@@ -230,7 +216,7 @@ describe('MAP-22/23/27/52 building blueprint cancel, undo and completion', () =>
       computeBuildingIdByTile(
         bad({
           1: { ...inst, id: 1, kind: 'woodGenerator', anchorTile: ix(2, 2), rotation: 0 },
-          2: { ...inst, id: 2, kind: 'heater', anchorTile: ix(3, 3), rotation: 0 },
+          2: { ...inst, id: 2, kind: 'hvac', anchorTile: ix(3, 3), rotation: 0 },
         }),
         bcfg,
       ),

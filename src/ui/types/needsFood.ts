@@ -3,7 +3,6 @@ import type { BillMode, RecipeId, StoveHygiene } from '../../sim/food/types';
 import type { BuildingId, BuildingKindId } from '../../sim/map/types';
 import type { MalnutritionStage } from '../../sim/needs/types';
 import type { FoodPolicy } from '../../sim/orders/types';
-import type { IllnessKind } from '../../sim/temp/types';
 import type { ColonistId, SimConfig, WorldState } from '../../sim/world/types';
 import type { SignalLevel } from './hud';
 import type { BuildingSheetModel } from './powerTemp';
@@ -81,7 +80,7 @@ export interface ColonistNeedsModel {
  * The highest u wins; ties in the order temp > hunger > rest. No candidate (or dead) -> null.
  */
 export type RosterBadge =
-  | { readonly kind: 'temp'; readonly illness: IllnessKind }
+  | { readonly kind: 'temp'; readonly warning: NonNullable<import('./powerTemp').TempBadge> }
   | { readonly kind: 'hunger' }
   | { readonly kind: 'rest' }
   | null;
@@ -95,8 +94,6 @@ export type RosterBadge =
 export type BuildingHeaderStatus =
   | 'broken'
   | 'off'
-  | 'ventOpen'
-  | 'ventClosed'
   | 'noFuel'
   | 'generating'
   | 'idle'

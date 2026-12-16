@@ -226,11 +226,6 @@ export interface MapApi {
     buildConfig: BuildConfig,
   ): readonly TileIndex[] | null;
 
-  /**
-   * MAP-51 wall-embedded sides of a 1x1 device at `tile` facing `rotation`: front = the neighbour in the facing
-   * direction (0 up, 1 right, 2 down, 3 left), back = the opposite neighbour; -1 when outside the grid.
-   */
-  getEmbedSides(map: MapState, tile: TileIndex, rotation: Rotation): { readonly front: TileIndex; readonly back: TileIndex };
 
   /** MAP-52. The completed building covering tile `index` (via buildingIdByTile), or null. */
   getBuildingAt(map: MapState, index: TileIndex): BuildingInstance | null;
@@ -296,8 +291,7 @@ export interface MapApi {
    * naturalObject (any footprint tile has an object) -> layerOccupied (any footprint tile has a building-layer
    * structure or a completed building) -> blueprintExists (any footprint tile is covered by a building-layer
    * blueprint: wall / door blueprint or another building blueprint's footprint) -> maxPerBase (completed + blueprinted
-   * buildings of the kind >= maxPerBase) -> embedSideBlocked (wallEmbedded only: front or back side outside the grid or
-   * not passable, MAP-30). Accepted: `blueprints["building:<anchor>"] = { kind, tile: anchor, rotation, delivered: {},
+   * buildings of the kind >= maxPerBase) -> requiresIndoorFloor (hvac outside or missing floor). Accepted: `blueprints["building:<anchor>"] = { kind, tile: anchor, rotation, delivered: {},
    * workDone: 0 }` and lastPlacement = [that key]. Rejected: the same map object. dirtyFlags unchanged.
    * PR-AC MAP-82: `naturalObject` only for a footprint object without `clearForBuild`; an accepted placement applies
    * the placeBlueprints auto-clear rule to every footprint tile (row-major).
@@ -551,4 +545,13 @@ export interface MapFortificationApi {
 
   /** MAP-81 render info of a fortification tile; null when the tile holds no fortification (or is out of range). */
   getFortTileInfo(map: MapState, tile: TileIndex, buildConfig: BuildConfig): FortTileInfo | null;
+}
+
+export interface FunctionalRoomApi {
+  classifyFunctionalRoom(indoor: boolean, hasFullFloor: boolean,
+    fixtures: readonly { readonly kind: import('./structures').RoomFixture; readonly protected: boolean }[]
+  ): import('./structures').FunctionalRoomRole;
+  computeFunctionalRooms(map: MapState, thermalValues: Readonly<Float32Array>, netByTile: Readonly<Int32Array>,
+    lighting: { readonly tilesPerLamp: number; readonly powerPerLamp: number }
+  ): import('./structures').FunctionalRoomCache;
 }

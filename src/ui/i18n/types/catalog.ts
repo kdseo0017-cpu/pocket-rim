@@ -8,7 +8,7 @@ import type { ItemCategory, ItemKindId } from '../../../sim/items/types';
 import type { MalnutritionStage } from '../../../sim/needs/types';
 import type { FoodPolicy } from '../../../sim/orders/types';
 import type { ColonistActivity, PowerLensState } from '../../../render/types';
-import type { IllnessKind, RoomTempStatus, WeatherKind } from '../../../sim/temp/types';
+import type { WeatherKind } from '../../../sim/temp/types';
 import type { SevereInjuryId } from '../../../sim/health/types';
 import type { MoodBand, MoodFactorId } from '../../../sim/mood/types';
 import type {
@@ -106,8 +106,7 @@ export interface Catalog {
   readonly lenses: Readonly<Record<LensId, LabelTip>>;
   readonly buildingSheet: Readonly<Record<BuildingSheetTextKey, string>>;
   readonly roomSheet: Readonly<Record<RoomSheetTextKey, string>>;
-  readonly roomStatus: Readonly<Record<RoomTempStatus, string>>;
-  readonly illnesses: Readonly<Record<IllnessKind, string>>;
+  readonly climateWarnings: Readonly<Record<NonNullable<import('../../types').TempBadge>, string>>;
   readonly weather: Readonly<Record<WeatherKind, string>>;
   /** Power lens legend. */
   readonly powerLensStates: Readonly<Record<PowerLensState, string>>;

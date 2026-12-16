@@ -3,7 +3,7 @@ import { FACILITY_CATEGORY_IDS, LENS_IDS, VIEW_CONFIG, ZOOM_PRESET_IDS } from '.
 import { POWER_LENS_STATES } from '../render/types';
 import { SEVERE_INJURY_IDS } from '../sim/health/types';
 import { BUILDING_KIND_IDS, MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
-import { ILLNESS_KINDS, WEATHER_KINDS } from '../sim/temp/types';
+import { WEATHER_KINDS } from '../sim/temp/types';
 import { BILL_MODES, RECIPE_IDS } from '../sim/food/types';
 import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../sim/items/types';
 import { FOOD_POLICIES, MALNUTRITION_STAGES } from '../sim/needs/types';
@@ -71,7 +71,7 @@ const COMMAND_REJECT_REASONS = [
   'unknownBuilding',
   'notApplicable',
   'notBroken',
-  'invalidTemperature',
+  'hvacCooldown',
   'invalidWeather',
   'invalidFoodPolicy',
   'invalidBill',
@@ -113,11 +113,10 @@ const BUILDING_REJECT_REASONS = [
   'layerOccupied',
   'blueprintExists',
   'maxPerBase',
-  'embedSideBlocked',
+  'requiresIndoorFloor',
   // W2-4 WLD-115 (world command guard, not a map reason)
   'researchLocked',
 ] as const;
-const ROOM_STATUSES = ['ok', 'warn', 'danger'] as const;
 const EVENT_KINDS = [
   'commandRejected',
   'blueprintPlaced',
@@ -143,9 +142,8 @@ const EVENT_KINDS = [
   'generatorOverheatWarning',
   'generatorOverheated',
   'batteryLow',
-  'batteryShorted',
   'weatherChanged',
-  'temperatureIllness',
+  'weatherForecast',
   'mealEaten',
   'cropDied',
   'mealCooked',
@@ -187,8 +185,6 @@ const ICON_IDS: readonly IconId[] = [
   'repair',
   'targetUp',
   'targetDown',
-  'hypothermia',
-  'heatstroke',
   'room',
   'weatherRain',
   'weatherHeatwave',
@@ -353,7 +349,7 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expect(KO.templates.speedTip).toContain('{next}');
     expect(KO.templates.colonistName).toContain('{n}');
     for (const key of ['{used}', '{total}', '{stored}', '{capacity}', '{hours}']) expect(KO.templates.powerTip).toContain(key);
-    for (const key of ['{outdoor}', '{count}']) expect(KO.templates.tempTip).toContain(key);
+    for (const key of ['{outdoor}']) expect(KO.templates.tempTip).toContain(key);
     expect(KO.templates.tileCount).toContain('{n}');
     expect(KO.templates.celsius).toContain('{t}');
   });
@@ -377,8 +373,7 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
     expectStrings(KO.templates, TEMPLATE_KEYS);
     expectStrings(KO.buildingSheet, BUILDING_SHEET_TEXT_KEYS);
     expectStrings(KO.roomSheet, ROOM_SHEET_TEXT_KEYS);
-    expectStrings(KO.roomStatus, ROOM_STATUSES);
-    expectStrings(KO.illnesses, ILLNESS_KINDS);
+    expectStrings(KO.climateWarnings, ['discomfort', 'cold', 'hot']);
     expectStrings(KO.weather, WEATHER_KINDS);
     expectStrings(KO.powerLensStates, POWER_LENS_STATES);
     expectStrings(KO.buildingRejected, BUILDING_REJECT_REASONS);
@@ -436,8 +431,6 @@ describe('W2-2 catalog (P1a-04 / P1a-06, ARCH-17): complete, chip labels <= 4 ch
     expectStrings(KO.buildingHeaderStatus, [
       'broken',
       'off',
-      'ventOpen',
-      'ventClosed',
       'noFuel',
       'generating',
       'idle',

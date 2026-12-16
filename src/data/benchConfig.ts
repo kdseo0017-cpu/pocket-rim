@@ -38,14 +38,12 @@ export const BENCH_CONFIG: Sim15dBenchConfig = {
  * BNC-10~14 (PR-W3-0.5) layer-1 power stress sweep — `npm run sim:power` (docs/BALANCE_BENCH.md §3).
  *
  * [F] director 2026-12-07: 3 physics axes efficiency × selfDischarge × solarPeak around the PWR-16 values
- *     (0.80 / 0.015 / ⚡16), battery count 1 → 2 → 4 (ceiling convergence), raid-warning prep = 8 h of generator
+ *     (1 / 0.02 / ⚡160), battery count 1 → 2 → 4 (ceiling convergence), raid-warning prep = 8 h of generator
  *     overdrive + 절전, dawn 05:00 / evening 18:00 samples.
  * [T] Claude proposal (2026-12-07, retuned in phase 2 after the first measured table — every change goes in the PR
  *     body): a winter-night base after the shelter pack is gone — 1 wood generator (kept fuelled), 2 solar panels,
- *     5 heaters all day, a stove at each meal hour (overhaul R0 deletes the 3 lamps 18~22); 14 days, the first 3 days ignored; the warning on
- *     the last day at 14:00 (8 prepared hours up to 22:00); 절전 = stoves (heaters stay on, ORD-21).
- *     Chosen so that the shipped cell (η 0.80 · k 0.015 · ⚡16 · 1 battery) keeps a dawn low above 0 without an
- *     outage while the weakest cells show night outages (BALANCE_BENCH §3-3 — measured again in phase 2).
+ *     5 hvacs all day, a stove at each meal hour (overhaul R0 deletes the 3 lamps 18~22); 14 days, the first 3 days ignored; the warning on
+ *     the last day at 14:00 (8 prepared hours up to 22:00); 절전 = stoves (hvacs stay on, ORD-21).
  */
 export const POWER_SWEEP_CONFIG: PowerSweepConfig = {
   days: 14,
@@ -56,16 +54,16 @@ export const POWER_SWEEP_CONFIG: PowerSweepConfig = {
   solarPanels: 2,
   generators: 1,
   loads: [
-    { kind: 'heater', count: 5, fromHour: 0, toHour: 0 },
+    { kind: 'hvac', count: 5, fromHour: 0, toHour: 0 },
     { kind: 'electricStove', count: 1, fromHour: 7, toHour: 8 },
     { kind: 'electricStove', count: 1, fromHour: 12, toHour: 13 },
     { kind: 'electricStove', count: 1, fromHour: 18, toHour: 19 },
   ],
   prep: { day: 14, startHour: 14, hours: 8, shedKinds: ['electricStove'] },
   axes: {
-    efficiency: [0.7, 0.8, 0.9],
+    efficiency: [0.8, 0.9, 1],
     selfDischargePerHour: [0.01, 0.015, 0.02],
-    solarPeak: [12, 16, 20],
+    solarPeak: [120, 160, 200],
     batteryCount: [1, 2, 4],
   },
 };

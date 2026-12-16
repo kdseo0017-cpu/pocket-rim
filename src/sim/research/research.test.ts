@@ -43,7 +43,7 @@ function frozen(s: ResearchState): ResearchState {
   return Object.freeze(s);
 }
 
-const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dirty: false, temperatureOutOfRange: false };
+const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dirty: false };
 
 describe('RES config spec (fixed values live only here)', () => {
   it('[F] RES-01 the 12 nodes: order, group and cost (director W2-4)', () => {
@@ -63,7 +63,7 @@ describe('RES config spec (fixed values live only here)', () => {
     ]);
     expect(Object.keys(cfg.nodes).sort()).toEqual([...RESEARCH_NODE_IDS].sort());
     expect(RESEARCH_NODE_IDS.map((id) => cfg.nodes[id].cost)).toEqual([
-      60, 70, 70, 80, 100, 150, 150, 140, 180, 180, 160, 180,
+      60, 70, 70, 40, 100, 150, 150, 140, 180, 180, 160, 180,
     ]);
     expect(RESEARCH_GROUP_IDS).toEqual(['intro', 'power', 'week3Prep']);
     expect(RESEARCH_NODE_IDS.map((id) => cfg.nodes[id].group)).toEqual([
@@ -80,11 +80,11 @@ describe('RES config spec (fixed values live only here)', () => {
       'week3Prep',
       'week3Prep',
     ]);
-    // RES-01 totals: 1,520 RP; the 11 nodes researchable in week 2 (wind locked) = 1,370 RP.
+    // RES-01 totals: 1,480 RP; the 11 nodes researchable in week 2 (wind locked) = 1,330 RP.
     const total = RESEARCH_NODE_IDS.reduce((sum, id) => sum + cfg.nodes[id].cost, 0);
     const open = RESEARCH_NODE_IDS.filter((id) => !cfg.nodes[id].milestoneLocked).reduce((sum, id) => sum + cfg.nodes[id].cost, 0);
-    expect(total).toBe(1520);
-    expect(open).toBe(1370);
+    expect(total).toBe(1480);
+    expect(open).toBe(1330);
   });
 
   it('[F] RES-02 prerequisites (GDD §3-6-2; t2BasicArmor = 해석 W2-4 1A) and RES-03 the wind milestone lock', () => {
@@ -130,7 +130,7 @@ describe('RES config spec (fixed values live only here)', () => {
   });
 
   it('[F] RES-20 speed, research bench kinds; [T] session 2 h; RES-31 work assignment (overhaul R0: no darkness / light)', () => {
-    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, dirtyMultiplier: 0.85, temperatureMultiplier: 0.9 });
+    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, dirtyMultiplier: 0.85 });
     expect(cfg.benchKinds).toEqual(['researchBench']);
     expect('light' in cfg).toBe(false);
     // [T 2 (1~4)] Claude proposal (WLD-114).
@@ -191,7 +191,7 @@ describe('RES data invariants', () => {
       BUILDING_KIND_IDS.filter((k) => BUILD_CONFIG.buildings[k].requiredResearch === node);
     expect(unlocks('woodFiredPower')).toEqual(['woodGenerator']);
     expect(unlocks('solarPower')).toEqual(['solarPanel', 'battery']);
-    expect(unlocks('climateControl')).toEqual(['cooler', 'heater', 'vent']);
+    expect(unlocks('climateControl')).toEqual(['hvac']);
     expect(unlocks('electricCooking')).toEqual(['electricStove']);
     expect(unlocks('warningRadar')).toEqual(['alarmRadar']);
     // Structures: the week-2 five stay tier 0 with no requiredResearch field (GDD §3-6-2); PR-W3-2A MAP-56 adds the
@@ -375,12 +375,8 @@ describe('RES-20 rate formula', () => {
     expect(api.getResearchRatePerHour(NO_PENALTY, cfg)).toBeCloseTo(base, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, workSpeed: 1.8 }, cfg)).toBeCloseTo(base * 1.8, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, dirty: true }, cfg)).toBeCloseTo(base * cfg.speed.dirtyMultiplier, 10);
-    expect(api.getResearchRatePerHour({ ...NO_PENALTY, temperatureOutOfRange: true }, cfg)).toBeCloseTo(
-      base * cfg.speed.temperatureMultiplier,
-      10,
-    );
-    const worst = cfg.speed.dirtyMultiplier * cfg.speed.temperatureMultiplier;
-    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dirty: true, temperatureOutOfRange: true }, cfg)).toBeCloseTo(
+    const worst = cfg.speed.dirtyMultiplier;
+    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dirty: true }, cfg)).toBeCloseTo(
       base * 0.6 * worst,
       10,
     );
@@ -426,15 +422,15 @@ describe('RES-24 progress and completion', () => {
     expect(over.completedNodeId).toBe('electricCooking');
   });
 
-  it('RES-12 A 50 RP -> switch to B -> back to A keeps the 50 RP', () => {
+  it('RES-12 A partial RP -> switch to B -> back to A keeps the partial RP', () => {
     let s = api.setActiveResearchNode(EMPTY, 'climateControl');
-    s = api.addResearchProgress(s, 50, cfg).state;
+    s = api.addResearchProgress(s, cfg.nodes.climateControl.cost / 2, cfg).state;
     s = api.setActiveResearchNode(s, 'woodFiredPower');
     s = api.addResearchProgress(s, 10, cfg).state;
     s = api.setActiveResearchNode(s, 'climateControl');
-    expect(api.getResearchProgress(s, 'climateControl', cfg)).toBe(50);
+    expect(api.getResearchProgress(s, 'climateControl', cfg)).toBe(cfg.nodes.climateControl.cost / 2);
     expect(api.getResearchProgress(s, 'woodFiredPower', cfg)).toBe(10);
-    s = api.addResearchProgress(s, cfg.nodes.climateControl.cost - 50, cfg).state;
+    s = api.addResearchProgress(s, cfg.nodes.climateControl.cost / 2, cfg).state;
     expect(s.completed).toEqual(['climateControl']);
     expect(s.progressById).toEqual({ woodFiredPower: 10 });
   });

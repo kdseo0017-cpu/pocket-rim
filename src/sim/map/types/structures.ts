@@ -111,7 +111,7 @@ export const CARDINAL_DIRS: readonly CardinalDir[] = ['north', 'east', 'south', 
 /**
  * PR-S S2 MAP-76 outward-mask bit of each side (structural, not balance): N(y−1) 1 · E(x+1) 2 · S(y+1) 4 · W(x−1) 8 —
  * the same bit order as the `kit/wall` connection mask (MAP-81 `connect`). NOT the PTH-09 `exitBlocked` order
- * (up 0 · left 1 · right 2 · down 3); MAP-80 converts.
+ * (up 0 · left 1 · right 2 · down 3); MAP-100 converts.
  */
 export const CARDINAL_BIT: Readonly<Record<CardinalDir, number>> = { north: 1, east: 2, south: 4, west: 8 };
 
@@ -144,6 +144,8 @@ export interface DirtyFlags {
   readonly nav: boolean;
   readonly room: boolean;
   readonly power: boolean;
+  readonly hvac: boolean;
+  readonly safeZone: boolean;
 }
 
 /**
@@ -151,10 +153,10 @@ export interface DirtyFlags {
  * building (wall / door) -> nav + room + power, floor -> nav + power, roof -> room, wire -> power.
  */
 export const STRUCTURE_LAYER_DIRTY: Readonly<Record<StructureLayer, DirtyFlags>> = {
-  building: { nav: true, room: true, power: true },
-  floor: { nav: true, room: false, power: true },
-  roof: { nav: false, room: true, power: false },
-  wire: { nav: false, room: false, power: true },
+  building: { nav: true, room: true, power: true, hvac: true, safeZone: true },
+  floor: { nav: true, room: false, power: true, hvac: true, safeZone: false },
+  roof: { nav: false, room: true, power: false, hvac: true, safeZone: false },
+  wire: { nav: false, room: false, power: true, hvac: true, safeZone: false },
 };
 
 /**
@@ -255,3 +257,18 @@ export const NAV_FACTIONS: readonly NavFaction[] = ['colonist', 'enemy'];
  */
 export type TileTraversal = 'open' | 'breakable' | 'blocked';
 export const TILE_TRAVERSALS: readonly TileTraversal[] = ['open', 'breakable', 'blocked'];
+
+/** MAP-100. Derived only. Medical beds are classifier inputs until R4. */
+export type FunctionalRoomRole = 'none' | 'kitchen' | 'bedroom' | 'infirmary' | 'lab';
+export type RoomFixture = 'electricStove' | 'bed' | 'medicalBed' | 'researchBench' | 'hvac' | 'freezerRack' | 'other';
+export interface DerivedRoomMeta extends Pick<RoomInfo, 'indoor' | 'tileCount'> {
+  readonly roomId: number;
+  readonly firstTile: TileIndex;
+  readonly hasFullFloor: boolean;
+  readonly role: FunctionalRoomRole;
+  readonly lampCount: number;
+  readonly lightPowerDraw: number;
+  /** -1 if disconnected. */
+  readonly powerNetId: number;
+}
+export type FunctionalRoomCache = Readonly<Record<number, DerivedRoomMeta>>;

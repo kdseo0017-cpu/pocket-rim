@@ -8,7 +8,7 @@
  *
  * Layout (seed 1: hatch (70, 56), canyon mouth (122, 57)):
  * - room = interior 12 x 8 around the hatch (dx -5..+6, dy -4..+3) + wall ring + one east door, floor + roof inside:
- *   4 beds · research bench · electric stove · heater · 2x4 combat locker · 2 batteries inside,
+ *   4 beds · research bench · electric stove · hvac · 2x4 combat locker · 2 batteries inside,
  *   2 solar panels + the alarm radar outside the south wall (walls conduct power, PWR-01).
  * - PR-S S2 (WLD-140 revised, 2026-12-14): the canyon-mouth line + firing platforms are gone. Defence = a closed
  *   2-tile wooden rampart ring around the base (inner ground dx -10..+11, dy -9..+9 → ring dx -12..+13, dy -11..+11),
@@ -38,7 +38,7 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
     't2LightArms',
     't2BasicArmor',
   ],
-  batteryStored: 105,
+  batteryStored: 1050,
   storage: {
     wood: 120,
     stone: 80,
@@ -63,7 +63,7 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
       { kind: 'bed', dx: -2, dy: -4, rotation: 0 },
       { kind: 'researchBench', dx: 2, dy: -4, rotation: 0 },
       { kind: 'electricStove', dx: 5, dy: -4, rotation: 0 },
-      { kind: 'heater', dx: -4, dy: 2, rotation: 0 },
+      { kind: 'hvac', dx: -4, dy: 2, rotation: 0 },
       { kind: 'combatLocker', dx: 2, dy: -1, rotation: 0 },
       { kind: 'battery', dx: 5, dy: 2, rotation: 0 },
       { kind: 'battery', dx: 6, dy: 2, rotation: 0 },

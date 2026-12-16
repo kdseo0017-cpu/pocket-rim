@@ -107,10 +107,10 @@ describe('PR-2.5B-1 facilityLook: read-only state snapshot of a completed buildi
     expect(NO_FILL.length).toBeGreaterThan(0);
     // 12 week-2 kinds + the PR-W3-1 combat locker (director 2026-12-08) + the PR-W3-2A alarm radar (MAP-58),
     // minus the lamp and the table (overhaul R0).
-    expect(BUILDING_KIND_IDS).toHaveLength(12);
+    expect(BUILDING_KIND_IDS).toHaveLength(10);
   });
 
-  it('rotation and enabled are copied from the instance for all 12 kinds', () => {
+  it('rotation and enabled are copied from the instance for all 10 kinds', () => {
     for (const kind of BUILDING_KIND_IDS) {
       for (const rotation of ROTATIONS) {
         for (const enabled of [true, false]) {
@@ -593,25 +593,15 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
     expect(lookOf(placed(soil, withFloor)).onSoil).toBe(false);
   });
 
-  it("thermal: getTemperatureFeel of the colonist tile ('comfort' boundaries included); 'comfort' when dead", () => {
-    const roomId = W0.map.rooms.length;
-    const roomAt = (tempC: number): WorldState => ({
-      ...W0,
-      map: {
-        ...W0.map,
-        roomIdByTile: W0.map.roomIdByTile.map((id, i) => (i === HOME ? roomId : id)),
-        rooms: [...W0.map.rooms, { id: roomId, tileCount: 1, roofedCount: 1, indoor: true }],
-      },
-      climate: { ...W0.climate, roomTemps: { ...W0.climate.roomTemps, [String(roomId)]: tempC } },
-    });
-    const { min, max } = cfg.temp.comfort;
-    expect(lookOf(roomAt(min - 3)).thermal).toBe('cold');
-    expect(lookOf(roomAt(max + 3)).thermal).toBe('hot');
-    expect(lookOf(roomAt(min)).thermal).toBe('comfort');
-    expect(lookOf(roomAt(max)).thermal).toBe('comfort');
-    expect(lookOf(roomAt((min + max) / 2)).thermal).toBe('comfort');
-    const cold = roomAt(min - 8);
-    expect(lookOf({ ...cold, lifeById: { ...cold.lifeById, [C1]: 'incapacitated' } }).thermal).toBe('cold');
+  it('thermal emote follows exposure and current weather', () => {
+    const exposed = { ...W0, healthById: { ...W0.healthById, [C1]: {
+      ...must(W0.healthById[C1]), climateExposure: cfg.temp.exposure.threshold,
+    } } };
+    for (const kind of ['heatwave', 'coldSnap'] as const) {
+      const climate = { weather: { rain: null, anomaly: { kind, startTick: 0, endTick: 1 } } };
+      expect(lookOf({ ...W0, climate }).thermal).toBe('comfort');
+      expect(lookOf({ ...exposed, climate }).thermal).toBe(kind === 'heatwave' ? 'hot' : 'cold');
+    }
   });
 
   it('mood emote: alert (critical band or an alert factor) > tired (a tired factor) > happy (above base mood) > calm', () => {

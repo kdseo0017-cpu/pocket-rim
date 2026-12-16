@@ -25,7 +25,7 @@ import type {
   DefenderPreset,
   WaveMember,
 } from './types';
-import { arenaDeps, blankMap, cfg, hcfg, makeGrid, openGrid, structureMaxHp, tileAt, withBatteries } from './testHelpers';
+import { arenaDeps, battery, blankMap, cfg, hcfg, makeGrid, openGrid, structureMaxHp, tileAt, withBatteries } from './testHelpers';
 
 const W = 24;
 const H = 9;
@@ -47,7 +47,7 @@ const setup = (patch: Partial<CombatArenaSetup> = {}): CombatArenaSetup => ({
   raidId: 1,
   map: withBatteries(blankMap(W, H), [{ x: 0, y: 0 }]),
   grid: openGrid(W, H),
-  startingEnergy: 100,
+  startingEnergy: battery.capacity,
   loadout,
   wave,
   ...patch,
@@ -331,8 +331,8 @@ describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
     shot(15, 'c1', 'e1', false, 0),
     shot(20, 'c3', 'e1', true, 32),
     down(20, 'e1', 'enemy', true),
-    pulse(25, 'weakPulse', 25, ['e2', 'e3']),
-    pulse(30, 'strongPulse', 70, ['e2']),
+    pulse(25, 'weakPulse', cfg.support.pulses.weakPulse.cost, ['e2', 'e3']),
+    pulse(30, 'strongPulse', cfg.support.pulses.strongPulse.cost, ['e2']),
     shot(40, 'c3', 'e2', true, 40),
     down(44, 'e2', 'enemy', true),
     { tick: 48, event: { kind: 'structureAttacked', payload: { enemyId: 'e3', tile: 6, damage: 20, hpLeft: 10 } } },
@@ -355,8 +355,8 @@ describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
       alliesDowned: 1,
       enemiesKilled: 2,
       enemiesExited: 1,
-      energySpent: 25 + 70,
-      pulseEfficiency: { weakPulse: (2 * D) / 25, strongPulse: (1 * D) / 70 },
+      energySpent: cfg.support.pulses.weakPulse.cost + cfg.support.pulses.strongPulse.cost,
+      pulseEfficiency: { weakPulse: (2 * D) / cfg.support.pulses.weakPulse.cost, strongPulse: D / cfg.support.pulses.strongPulse.cost },
       structuresDestroyed: 1,
     });
   });

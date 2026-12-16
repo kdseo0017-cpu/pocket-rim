@@ -67,19 +67,20 @@ export interface PowerSlots {
   readonly heat: number;
   /** Battery: stored energy in 🔋 = ⚡·game hours (default 0). */
   readonly stored: number;
-  /** Durability 0..1 (default 1). Rain shorts damage it (PWR-30); repair restores it to 1 (PWR-31). */
+  /** Durability 0..1 (default 1). Repair restores it to 1 (PWR-31). */
   readonly durability: number;
-  /** Protective shutdown that needs a repair: generator overheat (PWR-14) or battery rain short (PWR-30). Default false. */
+  /** Protective shutdown that needs a repair: generator overheat (PWR-14). Default false. */
   readonly broken: boolean;
   /** A repair was designated (PWR-31). Default false. */
   readonly repairRequested: boolean;
-  /** Consumer: received power at the last hourly balance (default false). */
+  /** Consumer: received power at the last dispatch (default false). */
   readonly powered: boolean;
-  /** Consumer: cut off by load shedding at the last hourly balance (default false). */
+  /** Consumer: cut off by load shedding at the last dispatch (default false). */
   readonly shed: boolean;
   /** Consumer: earliest tick at which a shed consumer may be powered again (PWR-23, default 0). */
   readonly restartTick: number;
-  /** Producer: ⚡ produced at the last hourly balance (default 0). */
+  readonly hvacCooldownUntilTick: number;
+  /** Producer: ⚡ produced at the last dispatch (default 0). */
   readonly output: number;
 }
 
@@ -118,8 +119,7 @@ export type PowerEventDraft =
   | {
       readonly kind: 'batteryLow';
       readonly payload: At & { readonly buildingId: BuildingId; readonly stored: number; readonly capacity: number };
-    }
-  | { readonly kind: 'batteryShorted'; readonly payload: At & { readonly buildingId: BuildingId } };
+    };
 
 export type PowerEventKind = PowerEventDraft['kind'];
 
@@ -138,7 +138,7 @@ export interface FuelGeneratorSpec {
   /** [T] auto-refuel starts when fuel < fuelCapacity * refuelBelowRatio. */
   readonly refuelBelowRatio: number;
   readonly overdrive: {
-    /** [T 1.4] output multiplier (⚡10 -> ⚡14, +40%). */
+    /** [T 1.4] output multiplier (⚡100 -> ⚡140, +40%). */
     readonly outputMultiplier: number;
     /** [T 2] fuel burn multiplier. */
     readonly fuelMultiplier: number;
@@ -151,7 +151,7 @@ export interface FuelGeneratorSpec {
   readonly heatWarnRatio: number;
 }
 
-/** PWR-13 solar panel. Peak output = the building's `powerDelta` (⚡16). */
+/** PWR-13 solar panel. Peak output = the building's `powerDelta` (⚡160). */
 export interface SolarSpec {
   /** [T 6] first hour of daylight (factor 0 at this hour). */
   readonly sunriseHour: number;
@@ -164,13 +164,13 @@ export interface SolarSpec {
  * Natural equilibrium ceiling under a steady surplus S ⚡: E_eq = efficiency × S / selfDischargePerHour (PWR-16).
  */
 export interface BatterySpec {
-  /** [T 120] 🔋 (⚡·game hours). */
+  /** [F 1200] 🔋 (⚡·game hours). */
   readonly capacity: number;
-  /** [T 0.80] charge efficiency η (stored += energy × efficiency). Discharge is lossless. */
+  /** [F 1] charge efficiency η (stored += energy × efficiency). Discharge is lossless. */
   readonly efficiency: number;
   /**
-   * [T 0.015] self-discharge ('누전') k per game hour: at every hourly balance, before charge / discharge, every
-   * battery of the kind (on, off or broken) keeps `stored × (1 − k)`, snapped to [0, capacity] (PWR-16 / PWR-20 c).
+   * [F 0.02] self-discharge ('누전') k per game hour: prorated over each integration step, before charge / discharge, every
+   * battery of the kind (on, off or broken) keeps `stored × (1 − k × dtHours)`, snapped to [0, capacity] (PWR-16 / PWR-20 c).
    * An empty battery loses nothing.
    */
   readonly selfDischargePerHour: number;
@@ -178,7 +178,7 @@ export interface BatterySpec {
   readonly lowWarnRatio: number;
   /**
    * [F 0.20] PWR-35 base-support reserve: a combat `[기지 지원]` discharge never takes a working battery below
-   * `capacity × supportReserveRatio` (battery 120 → at most 96 🔋 per battery for combat).
+   * `capacity × supportReserveRatio` (battery 1200 → at most 960 🔋 per battery for combat).
    */
   readonly supportReserveRatio: number;
 }
@@ -191,7 +191,7 @@ export interface PowerConfig {
   readonly boundarySnapEpsilon: number;
   /** PWR-10 shelter battery pack (OQ-121). */
   readonly shelterBattery: {
-    /** [F 10] ⚡ supplied to the hatch net while time is left. */
+    /** [F 100] ⚡ supplied to the hatch net while time is left. */
     readonly output: number;
     /** [F 360] game hours (15 days = 135,000 ticks), fixed, never recharged. */
     readonly durationHours: number;
@@ -201,11 +201,17 @@ export interface PowerConfig {
   readonly fuelGenerators: Readonly<Partial<Record<BuildingKindId, FuelGeneratorSpec>>>;
   readonly solarPanels: Readonly<Partial<Record<BuildingKindId, SolarSpec>>>;
   readonly batteries: Readonly<Partial<Record<BuildingKindId, BatterySpec>>>;
+  readonly lighting: {
+    readonly startHour: number;
+    readonly endHour: number;
+    readonly tilesPerLamp: number;
+    readonly powerPerLamp: number;
+    readonly darkWorkMultiplier: number;
+  };
   readonly loadShed: {
     /** [T 1] game hours a shed consumer stays off before it may restart (OQ-108). */
     readonly restartCooldownHours: number;
-    /** OQ-120: kinds protected to the last among consumers at the same distance (cooler, heater). */
-    readonly protectedKinds: readonly BuildingKindId[];
+    readonly priority: Readonly<Record<PriorityKey, ShedPriority>>;
     /** [F] OQ-120: kinds whose anchor is a net's load-shedding reference tile (the power panel, ARCH-18). */
     readonly referenceKinds: readonly BuildingKindId[];
   };
@@ -220,12 +226,10 @@ export interface PowerConfig {
   readonly autoRefuelDefault: boolean;
 }
 
-/** PWR-30 rain short (weatherConfig values the power hour needs). */
+/** Rain solar effect (weatherConfig values the power hour needs). */
 export interface RainPowerEffects {
   /** [T 0.8] solar output multiplier while raining (OQ-110 ③). */
   readonly solarMultiplier: number;
-  /** [T 0.3] durability lost by a rain short (OQ-110 ①). */
-  readonly batteryShortDamage: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,7 +335,7 @@ export interface PowerApi {
    */
   computePowerGrid(map: MapState, buildConfig: BuildConfig, config: PowerConfig): PowerGrid;
 
-  /** PWR-04: the building's role (fuelGenerator / solar / battery from PowerConfig, consumer = powerDelta < 0). */
+  /** PWR-04: the building's role (fuelGenerator / solar / battery from PowerConfig, consumer = dynamic hvac or powerDelta < 0). */
   getPowerRole(kind: BuildingKindId, config: PowerConfig, buildConfig: BuildConfig): PowerRole;
 
   /** PWR-05 typed slots with defaults (see PowerSlots). Never throws. */
@@ -354,8 +358,7 @@ export interface PowerApi {
 
   /**
    * PWR-22: the load-shedding order of `buildingIds` (consumers of one net), first = shed first:
-   * Manhattan distance from `referenceTile` to the building's anchor tile, descending; ties: kinds NOT in
-   * `protectedKinds` before protected ones (OQ-120: cooler / heater last); then larger anchor tile index first
+   * Priority descending, Manhattan distance descending, then larger anchor tile index first
    * (row-major reverse: larger y, then larger x). Unknown ids are dropped. Pure (input not sorted in place).
    */
   getShedOrder(
@@ -365,7 +368,7 @@ export interface PowerApi {
     config: PowerConfig,
   ): readonly BuildingId[];
 
-  /** PWR-20 one hourly balance of every net (see docs/spec/power.md §4). */
+  /** PWR-20 hourly test / bench adapter. Production uses dispatchPower. */
   runPowerHour(input: PowerHourInput, config: PowerHourConfig): PowerHourResult;
 
   /**
@@ -396,4 +399,42 @@ export interface PowerApi {
     config: PowerConfig,
     buildConfig: BuildConfig,
   ): PowerSummary;
+}
+
+/** PWR-41. The tile is the distance tie-breaker. */
+export type PowerConsumerTarget =
+  | { readonly kind: 'building'; readonly buildingId: BuildingId; readonly tile: TileIndex }
+  | { readonly kind: 'tileModule'; readonly tile: TileIndex; readonly structureKind: 'freezerRack' | 'mushroomRack' }
+  | { readonly kind: 'roomLight'; readonly roomId: number; readonly tile: TileIndex };
+export type ShedPriority = 0 | 1 | 2 | 3 | 4 | 5;
+export type PriorityKey = 'combatLockerCombat' | 'oldWorldRelay' | 'autoTurret' | 'alarmRadar' | 'hvac'
+  | 'freezerRack' | 'mushroomRack' | 'electricStove' | 'researchBench' | 'combatLockerCraft' | 'roomLight';
+export interface PowerConsumer {
+  readonly target: PowerConsumerTarget;
+  readonly priority: ShedPriority;
+  readonly demand: number;
+}
+export type PowerDispatchMode = 'integrate' | 'dispatchOnly';
+export type RoomLightCache = Readonly<Record<number, { readonly powered: boolean; readonly restartTick: number }>>;
+export interface PowerDispatchInput extends Omit<PowerHourInput, 'raining'> {
+  readonly mode: PowerDispatchMode;
+  readonly ticksPerStep: number;
+  readonly weather: import('../temp/types').WeatherKind;
+  readonly hvac: import('../temp/types').HvacCoverageCache;
+  readonly rooms: import('../map/types').FunctionalRoomCache;
+  readonly lights: RoomLightCache;
+  readonly combatPowerMode: boolean;
+}
+export interface PowerDispatchResult extends PowerHourResult {
+  readonly lights: RoomLightCache;
+  readonly hvacDirty: boolean;
+}
+export interface RealtimePowerApi {
+  dispatchPower(input: PowerDispatchInput, config: {
+    readonly power: PowerConfig; readonly build: BuildConfig; readonly weather: import('../temp/types').WeatherConfig;
+  }): PowerDispatchResult;
+  loadShed(consumers: readonly PowerConsumer[], available: number, referenceTile: TileIndex,
+    width: number): readonly PowerConsumerTarget[];
+  darknessMultiplier(hour: number, lit: boolean, activity: 'domestic' | 'combat' | 'firstAid' | 'treatment',
+    lighting: PowerConfig['lighting']): number;
 }

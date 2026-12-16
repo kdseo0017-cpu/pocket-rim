@@ -11,16 +11,9 @@ import type { BuildingInstance, BuildingKindId, DirtyFlags, StructureKind, TileP
 import { computeRegions } from '../pathfinding';
 import { computePowerGrid, readPowerSlots, runPowerHour, writePowerSlots } from '../power';
 import {
-  hourOfDay as tempHourOfDay,
-  advanceTemperatureIllness,
   advanceWeatherHour,
   getWeatherKind,
-  illnessStage,
-  inheritRoomTemperatures,
   isRaining,
-  normalizeTargetTemperature,
-  outdoorTemperature,
-  runTemperatureHour,
 } from '../temp';
 import {
   appendEventLog,
@@ -93,7 +86,6 @@ describe('overhaul R0 WLD-164 calendar hourOfDay', () => {
       const h = hourOfDay(tick, WORLD_CONFIG);
       expect(h >= 0 && h < 24, String(tick)).toBe(true);
       expect(Math.floor(h), String(tick)).toBe(getGameTime(tick, WORLD_CONFIG).hour);
-      expect(h, String(tick)).toBe(tempHourOfDay(tick, WORLD_CONFIG)); // same formula as the former TMP-10 copy
     }
     expect(hourOfDay(-375, WORLD_CONFIG)).toBe(WORLD_CONFIG.startHour - 1);
   });
@@ -244,24 +236,24 @@ describe('WLD-70/72 selective cache rebuild (dirty flags)', () => {
     // PR-R MAP-72 / WLD-152 (2단계 fixture fix): the roof stands on a completed support wall within rangeTiles, so the
     // nav recompute below has no roof to collapse (a collapse would turn the room rebuild on as well).
     const lone = withBuilt(W0, 'roof', [at(2, 2)], false);
-    const fell = step(withFlags(lone, { nav: true, room: false, power: false })).world;
+    const fell = step(withFlags(lone, { nav: true, room: false, power: false, hvac: false, safeZone: false })).world;
     expect(fell.map.structures.roof[idxOf(at(2, 2))]).toBeNull();
     expect(fell.map.roomIdByTile).not.toBe(lone.map.roomIdByTile);
     const roofed = withBuilt(withBuilt(W0, 'wall', [at(2, 5)], false), 'roof', [at(2, 2)], false);
-    const onlyRoom = step(withFlags(roofed, { nav: false, room: true, power: false })).world;
+    const onlyRoom = step(withFlags(roofed, { nav: false, room: true, power: false, hvac: true, safeZone: false })).world;
     expect(onlyRoom.nav).toBe(roofed.nav);
     expect(onlyRoom.powerGrid).toBe(roofed.powerGrid);
     expect(onlyRoom.map.roomIdByTile).not.toBe(roofed.map.roomIdByTile);
     expect(onlyRoom.map.dirtyFlags).toEqual(CLEAN);
 
-    const onlyNav = step(withFlags(roofed, { nav: true, room: false, power: false })).world;
+    const onlyNav = step(withFlags(roofed, { nav: true, room: false, power: false, hvac: false, safeZone: false })).world;
     expect(onlyNav.nav).not.toBe(roofed.nav);
     expect(onlyNav.nav).toEqual(buildNav(roofed.map, cfg));
     expect(onlyNav.map.roomIdByTile).toBe(roofed.map.roomIdByTile);
     expect(onlyNav.map.rooms).toBe(roofed.map.rooms);
     expect(onlyNav.powerGrid).toBe(roofed.powerGrid);
 
-    const onlyPower = step(withFlags(roofed, { nav: false, room: false, power: true })).world;
+    const onlyPower = step(withFlags(roofed, { nav: false, room: false, power: true, hvac: true, safeZone: false })).world;
     expect(onlyPower.nav).toBe(roofed.nav);
     expect(onlyPower.map.roomIdByTile).toBe(roofed.map.roomIdByTile);
     expect(onlyPower.powerGrid).not.toBe(roofed.powerGrid);
@@ -350,21 +342,12 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
   /** A 3x3 room (interior dx 3..5, dy 3..5) walled by a ring at dx / dy 2..6. */
   const RING: readonly TilePos[] = Array.from({ length: 5 }, (_, i) => [at(2 + i, 2), at(2 + i, 6), at(2, 2 + i), at(6, 2 + i)]).flat();
   const INTERIOR: readonly TilePos[] = Array.from({ length: 9 }, (_, k) => at(3 + (k % 3), 3 + Math.floor(k / 3)));
-  /** The room, roofed, wired to the hatch through its walls, with a heater inside. */
-  const heatedRoom = (): WorldState => {
-    let w = withBuilt(W0, 'wall', RING, false);
-    w = withBuilt(w, 'roof', INTERIOR, false);
-    w = withBuilt(w, 'wire', [at(1, 0), at(1, 1), at(1, 2)], false);
-    return withCompleted(w, [{ kind: 'heater', pos: at(3, 3) }]);
-  };
-
-  it('WLD-20 createWorld: powerGrid derived from the map, empty weather, indoor rooms at the tick-0 outdoor temperature', () => {
+  it('WLD-20 createWorld: powerGrid derived from the map, empty weather, empty thermal buffer', () => {
     expect(W0.powerGrid).toEqual(computePowerGrid(W0.map, cfg.build, cfg.power));
     const hatchNet = must(W0.powerGrid.nets[must(W0.powerGrid.netByTile[W0.map.hatchIndex])]);
     expect(hatchNet.hasHatch).toBe(true);
     expect(W0.climate.weather).toEqual({ rain: null, anomaly: null });
-    const out0 = outdoorTemperature(0, W0.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    expect(W0.climate.roomTemps).toEqual(inheritRoomTemperatures(W0.map, {}, W0.map, out0));
+    expect(W0.thermalBuffer.values.every(v => v === 0)).toBe(true);
   });
 
   it('PWR-20 the power bucket runs runPowerHour at its offset: the shelter battery powers a wired consumer, a lone one is shed', () => {
@@ -391,17 +374,17 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(step(r.world).world.map.buildingsById).toBe(r.world.map.buildingsById);
   });
 
-  it('WLD-12 W2-1 building commands: rejections in order, then toggles, repair designation and normalized targets', () => {
+  it('WLD-12 W2-1 building commands: rejections in order, then toggles, repair designation', () => {
     let w = withCompleted(W0, [
       { kind: 'woodGenerator', pos: at(2, 2) },
-      { kind: 'heater', pos: at(5, 2) },
+      { kind: 'battery', pos: at(5, 2) },
       // Overhaul R0: bed = the unpowered building (was the table), alarm radar = the plain consumer (was the lamp).
       { kind: 'bed', pos: at(2, -3) },
       { kind: 'alarmRadar', pos: at(5, -2) },
     ]);
     expect(Object.values(w.map.buildingsById).map((b) => [b.id, b.kind])).toEqual([
       [1, 'woodGenerator'],
-      [2, 'heater'],
+      [2, 'battery'],
       [3, 'bed'],
       [4, 'alarmRadar'],
     ]);
@@ -416,9 +399,6 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
       { type: 'setGeneratorAutoRefuel', buildingId: 2, autoRefuel: false },
       { type: 'setGeneratorAutoRefuel', buildingId: 1, autoRefuel: false },
       { type: 'designateRepair', buildingId: 1 },
-      { type: 'setTargetTemperature', buildingId: 4, target: 20 },
-      { type: 'setTargetTemperature', buildingId: 2, target: Number.NaN },
-      { type: 'setTargetTemperature', buildingId: 2, target: 99 },
       { type: 'debugSetWeather', weather: 'snow' as never, hours: 2 },
       { type: 'debugSetWeather', weather: 'rain', hours: 0 },
       { type: 'debugSetWeather', weather: 'rain', hours: 1.5 },
@@ -429,8 +409,6 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
       ['setGeneratorOverdrive', 'notApplicable'],
       ['setGeneratorAutoRefuel', 'notApplicable'],
       ['designateRepair', 'notBroken'],
-      ['setTargetTemperature', 'notApplicable'],
-      ['setTargetTemperature', 'invalidTemperature'],
       ['debugSetWeather', 'invalidWeather'],
       ['debugSetWeather', 'invalidTicks'],
       ['debugSetWeather', 'invalidTicks'],
@@ -440,10 +418,9 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(must(after[4]).enabled).toBe(false);
     expect(slotsOf(r.world, 4)).toMatchObject({ powered: false, shed: false, output: 0 });
     expect(slotsOf(r.world, 1)).toMatchObject({ overdrive: true, autoRefuel: false, repairRequested: false });
-    expect(must(after[2]).state.targetTemp).toBe(normalizeTargetTemperature(99, cfg.temp));
     expect(r.world.climate).toBe(w.climate);
 
-    // A broken building accepts designateRepair; vents are switchable without power (open / closed).
+    // A broken building accepts designateRepair.
     const broken = withSlots(r.world, 1, { broken: true });
     const rep = step(broken, [{ type: 'designateRepair', buildingId: 1 }]);
     expect(slotsOf(rep.world, 1)).toMatchObject({ broken: true, repairRequested: true });
@@ -490,7 +467,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     for (let t = 0; t < tempOffset; t++) w = stepWorld(w, [], always).world;
     expect(w.tick).toBe(tempOffset);
     expect(w.climate.weather).toEqual({ rain: null, anomaly: null });
-    const oracle = advanceWeatherHour(w.climate.weather, tempOffset, w.rng.storyteller, tph, always.weather);
+    const oracle = advanceWeatherHour(w.climate.weather, tempOffset, w.rng.storyteller, cfg.world, always.weather);
     const r = stepWorld(w, [], always);
     expect(r.world.climate.weather).toEqual(oracle.weather);
     expect(r.world.rng.storyteller).toEqual(oracle.rng);
@@ -502,39 +479,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     for (const id of ['mapGen', 'combat', 'colonist'] as const) expect(r.world.rng[id]).toEqual(w.rng[id]);
   });
 
-  it('TMP-22/23 the temp bucket exchanges indoor rooms with the outdoors and runs powered heaters (runTemperatureHour oracle)', () => {
-    const w = heatedRoom();
-    const roomId = must(w.map.roomIdByTile[idxOf(at(4, 4))]);
-    expect(w.map.rooms.find((room) => room.id === roomId)?.indoor).toBe(true);
-    const heater = buildingOf(w, 'heater');
-    expect(w.powerGrid.netByTile[idxOf(at(3, 3))]).toBe(w.powerGrid.netByTile[w.map.hatchIndex]);
-    const before = run(w, tempOffset).world;
-    expect(slotsOf(before, heater.id)).toMatchObject({ powered: true, shed: false });
-    const r = step(before);
-    const outdoor = outdoorTemperature(tempOffset, r.world.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    const expected = runTemperatureHour(
-      { map: before.map, roomTemps: before.climate.roomTemps, outdoorTemp: outdoor, runningDeviceIds: [heater.id] },
-      { temp: cfg.temp, build: cfg.build },
-    );
-    expect(r.world.climate.roomTemps).toEqual(expected);
-    expect(must(expected[String(roomId)])).toBeGreaterThan(outdoor);
-
-    // Switched off, the heater is unpowered at once and the next temp bucket only exchanges with the outdoors.
-    const off = step(r.world, [{ type: 'setBuildingEnabled', buildingId: heater.id, enabled: false }]).world;
-    expect(slotsOf(off, heater.id)).toMatchObject({ powered: false });
-    const prev = run(off, tempOffset + tph - off.tick).world;
-    expect(prev.tick).toBe(tempOffset + tph);
-    const next = step(prev);
-    const outdoor2 = outdoorTemperature(tempOffset + tph, next.world.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    expect(next.world.climate.roomTemps).toEqual(
-      runTemperatureHour(
-        { map: prev.map, roomTemps: prev.climate.roomTemps, outdoorTemp: outdoor2, runningDeviceIds: [] },
-        { temp: cfg.temp, build: cfg.build },
-      ),
-    );
-  });
-
-  it('TMP-26/27 roomFormed: the rebuild that closes an indoor room reports it once; it starts at the outdoor temperature', () => {
+  it('TMP-26/27 roomFormed: the rebuild that closes an indoor room reports it once', () => {
     const walled = withBuilt(W0, 'wall', RING, false);
     const r = step(withBuilt(walled, 'roof', INTERIOR, true));
     const roomId = must(r.world.map.roomIdByTile[idxOf(at(4, 4))]);
@@ -542,68 +487,10 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(noIds(formed)).toEqual([
       { tick: 0, kind: 'roomFormed', causeKey: 'labor', payload: { roomId, tileCount: INTERIOR.length, ...at(3, 3) } },
     ]);
-    const outdoor = outdoorTemperature(0, W0.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    // TMP-26 is a per-tile mean: equal to the outdoor temperature up to floating-point rounding (no exact override).
-    expect(r.world.climate.roomTemps).toEqual(inheritRoomTemperatures(walled.map, walled.climate.roomTemps, r.world.map, outdoor));
-    expect(Object.keys(r.world.climate.roomTemps)).toEqual([String(roomId)]);
-    expect(must(r.world.climate.roomTemps[String(roomId)])).toBeCloseTo(outdoor, 9);
     expect(r.world.eventLog).toContainEqual(must(formed[0]));
     // Rebuilding the same rooms forms nothing and keeps the temperature (TMP-26 mean of the previous value).
     const again = step({ ...r.world, map: { ...r.world.map, dirtyFlags: ALL_DIRTY } });
     expect(eventsOf(again.events, 'roomFormed')).toEqual([]);
-    const outdoor1 = outdoorTemperature(1, W0.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    expect(again.world.climate.roomTemps).toEqual(
-      inheritRoomTemperatures(r.world.map, r.world.climate.roomTemps, again.world.map, outdoor1),
-    );
-    expect(must(again.world.climate.roomTemps[String(roomId)])).toBeCloseTo(must(r.world.climate.roomTemps[String(roomId)]), 9);
-  });
-
-  it('TMP-30/32 + HLT-16 outdoors in a cold snap colonists gain hypothermia each temp bucket, report stages and are incapacitated — never dead (overhaul R1 WLD-170, causeKey temp)', () => {
-    const cold: SimConfig = {
-      ...cfg,
-      weather: { ...cfg.weather, anomalyRampHours: 1, anomalies: { ...cfg.weather.anomalies, coldSnap: { offsetC: -40 } } },
-    };
-    const start = stepWorld(W0, [{ type: 'debugSetWeather', weather: 'coldSnap', hours: 48 }], cold);
-    const weather = start.world.climate.weather;
-    let w = start.world;
-    const events: SimEvent[] = [...start.events];
-    // Oracle: nobody is indoors (no rooms on the start map), so each colonist feels the outdoor temperature.
-    let oracle = must(W0.healthById.c1);
-    for (let k = 0; k < 2; k++) {
-      const bucket = tempOffset + k * tph;
-      while (w.tick <= bucket) {
-        const r = stepWorld(w, [], cold);
-        events.push(...r.events);
-        w = r.world;
-      }
-      oracle = advanceTemperatureIllness(oracle, outdoorTemperature(bucket, weather, cfg.world, cfg.temp, cold.weather), 1, cfg.temp);
-      for (const id of w.colonistIds) expect(must(w.healthById[id]).hypothermia).toBeCloseTo(oracle.hypothermia, 12);
-    }
-    expect(oracle.hypothermia).toBeGreaterThan(0);
-    for (let guard = 0; guard < 24 * tph && w.colonistIds.some((id) => w.lifeById[id] !== 'incapacitated'); guard++) {
-      const r = stepWorld(w, [], cold);
-      events.push(...r.events);
-      w = r.world;
-    }
-    expect(w.colonistIds.every((id) => w.lifeById[id] === 'incapacitated')).toBe(true);
-    const downed = eventsOf(events, 'colonistIncapacitated');
-    expect(downed).toHaveLength(w.colonistIds.length);
-    for (const e of downed) {
-      expect(e.causeKey).toBe('temp');
-      expect(e.payload.causes).toContain('hypothermia');
-    }
-    const c1 = eventsOf(events, 'temperatureIllness').filter((e) => e.payload.colonistId === 'c1');
-    expect(c1.map((e) => [e.payload.illness, e.payload.stage])).toEqual([
-      ['hypothermia', 1],
-      ['hypothermia', 2],
-      ['hypothermia', 3],
-    ]);
-    for (const e of c1) {
-      expect(e.causeKey).toBe('temp');
-      expect(illnessStage(e.payload.severity, cfg.temp)).toBe(e.payload.stage);
-    }
-    expect(w.eventLog.filter((e) => e.kind === 'colonistIncapacitated')).toHaveLength(w.colonistIds.length);
-    expect(w.eventLog.filter((e) => e.kind === 'colonyDefeated')).toHaveLength(1);
   });
 
   it('PWR-15/WLD-55 refuel: an idle hauler carries shelter wood to an auto-refuel generator below its threshold', () => {
@@ -655,7 +542,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(r.ticks).toBeGreaterThanOrEqual(cfg.power.repair.workTicks / Math.max(...cfg.work.skillSpeedByLevel));
   });
 
-  it('WLD-30 rain: a colonist stepping onto an unroofed tile moves at outdoorMoveMultiplier x speed; under a roof at full speed', () => {
+  it('WLD-30 rain: a colonist stepping onto an unroofed tile moves at full speed; under a roof at full speed', () => {
     const goal = at(5, 0);
     const raining = (w: WorldState): WorldState => ({
       ...w,
@@ -670,7 +557,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     const clear = moved(W0);
     expect(clear).toBeGreaterThan(0);
     expect(clear).toBeLessThan(0.5);
-    expect(moved(raining(W0))).toBeCloseTo(clear * cfg.weather.rain.outdoorMoveMultiplier, 9);
+    expect(moved(raining(W0))).toBeCloseTo(clear, 9);
     const roofTiles = Array.from({ length: 21 }, (_, k) => at(-1 + (k % 7), -1 + Math.floor(k / 7)));
     expect(moved(raining(withBuilt(W0, 'roof', roofTiles, false)))).toBeCloseTo(clear, 9);
   });

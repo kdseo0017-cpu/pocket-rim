@@ -45,8 +45,8 @@ export type MoodFactorId =
   | 'hungry'
   | 'starving'
   | 'malnourished'
-  | 'cold'
-  | 'hot'
+  | 'climateDiscomfort'
+  | 'climateDisaster'
   | 'pain'
   | 'workPassion'
   | 'workGenius';
@@ -61,8 +61,8 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'hungry',
   'starving',
   'malnourished',
-  'cold',
-  'hot',
+  'climateDiscomfort',
+  'climateDisaster',
   'pain',
   'workPassion',
   'workGenius',
@@ -72,9 +72,9 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
 export type MoodBand = 'good' | 'warn' | 'critical';
 export const MOOD_BANDS: readonly MoodBand[] = ['good', 'warn', 'critical'];
 
-/** MOOD-13 felt temperature of the colonist's tile against tempConfig.comfort (boundaries = comfortable). */
-export type TemperatureFeel = 'cold' | 'comfortable' | 'hot';
-export const TEMPERATURE_FEELS: readonly TemperatureFeel[] = ['cold', 'comfortable', 'hot'];
+/** MOOD-13 exposure warning by weather. */
+export type TemperatureFeel = 'climateDiscomfort' | 'comfortable' | 'climateDisaster';
+export const TEMPERATURE_FEELS: readonly TemperatureFeel[] = ['climateDiscomfort', 'comfortable', 'climateDisaster'];
 
 // ---------------------------------------------------------------------------
 // State (plain JSON, saved — WLD-89)
@@ -110,7 +110,7 @@ export interface MoodFactorInput {
   readonly malnutritionStage: MalnutritionStage;
   /** NDS-30 isWellFed. */
   readonly wellFed: boolean;
-  /** MOOD-13 felt temperature of the colonist's tile. */
+  /** MOOD-13 exposure warning. */
   readonly temperature: TemperatureFeel;
   /** HLT-09 getPainLevel. */
   readonly painLevel: PainLevel;
@@ -152,10 +152,10 @@ export interface MoodFactorValues {
   readonly starving: number;
   /** [F 0 / -8 / -14] per NDS-42 stage (a 0 value lists no factor). */
   readonly malnourished: Readonly<Record<Exclude<MalnutritionStage, 'none'>, number>>;
-  /** [T -4 (-2~-8)] felt temperature 'cold'. */
-  readonly cold: number;
-  /** [T -4 (-2~-8)] felt temperature 'hot'. */
-  readonly hot: number;
+  /** [F] exposure warning 'climateDiscomfort'. */
+  readonly climateDiscomfort: number;
+  /** [F] exposure warning 'climateDisaster'. */
+  readonly climateDisaster: number;
   /** [T -3 / -6 / -10] per HLT-09 pain level. */
   readonly pain: Readonly<Record<Exclude<PainLevel, 'none'>, number>>;
   /** [F +4] current job skill talent 'passion' (★). */
@@ -208,18 +208,13 @@ export interface MoodApi {
    */
   recordMoodMemory(state: MoodState, memoryId: MoodMemoryId, tick: number, config: MoodRuntimeConfig): MoodState;
 
-  /**
-   * MOOD-13: celsius < comfort.min -> 'cold'; celsius > comfort.max -> 'hot'; else 'comfortable' (boundaries
-   * inclusive). `comfort` is tempConfig.comfort (passed by the world — this domain does not import temp).
-   */
-  getTemperatureFeel(celsius: number, comfort: { readonly min: number; readonly max: number }): TemperatureFeel;
 
   /**
    * MOOD-10~16 active factors in MOOD_FACTOR_IDS order, value !== 0 only:
    * wellRested / sleptOnFloor / ateFineMeal / ateRawFood / ateWithoutTable = memory active at input.tick;
    * tired = 0 < rest < tired.restBelow; exhausted = rest === 0; wellFed = input.wellFed;
    * hungry / starving = hungerState; malnourished = malnourished[stage] (stage 'none' or value 0 -> absent);
-   * cold / hot = temperature; pain = pain[painLevel] ('none' -> absent);
+   * climateDiscomfort / climateDisaster = temperature; pain = pain[painLevel] ('none' -> absent);
    * workPassion = workTalent 'passion'; workGenius = workTalent 'genius'.
    */
   getMoodFactors(input: MoodFactorInput, config: MoodConfig): readonly MoodFactor[];

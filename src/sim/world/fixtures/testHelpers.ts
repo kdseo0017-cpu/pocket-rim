@@ -120,14 +120,13 @@ export const lateBase = (): WorldState => {
 };
 
 /**
- * A W2-1 worst-case base: the late base + 20 buildings with every power slot (and a target temperature) filled with
- * long floats, 3 zones, a 60-tile wire line, food items, a full 200-event log of milestone kinds, rain and a
- * temperature for every indoor room.
+ * A W2-1 worst-case base: the late base + 20 buildings with every power slot filled with
+ * long floats, 3 zones, a 60-tile wire line, food items, a full 200-event log of milestone kinds, rain.
  */
 export const w2Base = (): WorldState => {
   let w = lateBase();
   let map = w.map;
-  const kinds = ['bed', 'researchBench', 'electricStove', 'battery', 'heater', 'woodGenerator', 'solarPanel'] as const;
+  const kinds = ['bed', 'researchBench', 'electricStove', 'battery', 'alarmRadar', 'woodGenerator', 'solarPanel'] as const;
   let placed = 0;
   for (let k = 0; placed < 20 && k < 400; k++) {
     const kind = kinds[k % kinds.length] ?? 'bed';
@@ -160,7 +159,7 @@ export const w2Base = (): WorldState => {
           shed: false,
           restartTick: 1_234_567,
           output: 9.876543210123,
-          targetTemp: 21,
+          hvacCooldownUntilTick: 0,
         },
       },
     ]),
@@ -168,14 +167,7 @@ export const w2Base = (): WorldState => {
   map = { ...map, buildingsById, dirtyFlags: CLEAN, ...computeRooms(map, cfg.map, cfg.build) };
   w = { ...w, map, nav: buildNav(map, cfg) };
   w = withBuilt(w, 'wire', Array.from({ length: 60 }, (_, k) => at(-30 + k, 26)), false);
-  const roomTemps = Object.fromEntries(
-    w.map.rooms.filter((r) => r.indoor).map((r) => [String(r.id), 18.5 + r.id * 0.0123456789012]),
-  );
-  // Every indoor room of the late base gets a temperature (the count depends on the seed map: natural objects —
-  // the 2x2 orbital beam node footprints included — are skipped, leaving those rooms unroofed).
-  expect(Object.keys(roomTemps)).toHaveLength(w.map.rooms.filter((r) => r.indoor).length);
-  expect(Object.keys(roomTemps).length).toBeGreaterThan(1);
-  w = { ...w, climate: { weather: { rain: { untilTick: 1_234_567 }, anomaly: null }, roomTemps } };
+  w = { ...w, climate: { weather: { rain: { untilTick: 1_234_567 }, anomaly: null } } };
   for (let k = 0; k < 30; k++) w = withItem(w, k % 2 === 0 ? 'rice' : 'simpleMeal', k % 2 === 0 ? 75 : 10, idxOf(at(-30 + k, 41)), 1 - k / 97);
   const log: SimEvent[] = Array.from({ length: cfg.world.eventLog.maxEntries }, (_, k): SimEvent => {
     const base = { id: 100_000 + k, tick: 1_000_000 + k * 40 };
@@ -186,9 +178,9 @@ export const w2Base = (): WorldState => {
       case 0:
         return { ...base, kind: 'buildingCompleted', causeKey: 'labor', payload: { building: 'electricStove', buildingId: 1000 + k, x, y, colonistId } };
       case 1:
-        return { ...base, kind: 'powerShed', causeKey: 'power', payload: { building: 'heater', buildingId: 1000 + k, x, y } };
+        return { ...base, kind: 'powerShed', causeKey: 'power', payload: { building: 'alarmRadar', buildingId: 1000 + k, x, y } };
       case 2:
-        return { ...base, kind: 'temperatureIllness', causeKey: 'temp', payload: { colonistId, illness: 'hypothermia', stage: 1 + (k % 3), severity: 0.2500001234 + k / 1000 } };
+        return { ...base, kind: 'weatherForecast', causeKey: 'temp', payload: { kind: 'coldSnap', startTick: base.tick + 100, endTick: base.tick + 200 } };
       default:
         return { ...base, kind: 'roomFormed', causeKey: 'labor', payload: { roomId: k, tileCount: 25, x, y } };
     }

@@ -43,7 +43,7 @@ const C1: ColonistId = must(W0.colonistIds[0]);
 const PEACE: WorldState = withoutRaids(W0);
 
 /** Rain never slows anyone in the integration tests below (the WLD-30 rain rule is tested in world.test.ts). */
-const C: SimConfig = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, outdoorMoveMultiplier: 1 } } };
+const C: SimConfig = cfg;
 const NEUTRAL_MOVEMENT: MovementConfig = { ...cfg.movement, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } };
 const NEUTRAL: SimConfig = { ...C, movement: NEUTRAL_MOVEMENT };
 

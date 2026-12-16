@@ -163,7 +163,7 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
     expect(r.world.map.objects[wall]).toBe('debris');
     expect(r.world.map.structureHp).toEqual({});
     expect(enemyOf(r.world, 'e1').tile).toBe(idxOf(OUT));
-    expect(r.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
+    expect(r.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false, hvac: false, safeZone: false });
     expect(r.world.nav.passable[wall]).toBe(1);
     expect(hasKind(r.events, 'breachDetonated')).toBe(false);
     // The enemy walks through the gap afterwards (CMB-37 movement over the rebuilt enemy flow).
@@ -372,7 +372,7 @@ describe('WLD-152 roof collapse in the dirty recompute', () => {
     expect(r.world.eventLog.some((x) => x.kind === 'roofCollapsed')).toBe(true);
     expect(r.world.map.structures.roof[idxOf(lonely)]).toBeNull();
     expect(r.world.map.structures.roof[idxOf(kept)]).toBe('roof');
-    expect(r.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
+    expect(r.world.map.dirtyFlags).toEqual({ nav: false, room: false, power: false, hvac: false, safeZone: false });
     // Nobody is hurt by a collapse.
     expect(r.world.healthById).toEqual(w.healthById);
   });

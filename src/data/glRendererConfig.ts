@@ -343,7 +343,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     blobStrength: 0.55,
   },
   lights: {
-    heater: { tone: 'hazard', radiusTiles: 1.3, intensity: 0.4, liftTiles: 0.3 },
+    hvac: { tone: 'hazard', radiusTiles: 1.3, intensity: 0.4, liftTiles: 0.3 },
     electricStove: { tone: 'hazard', radiusTiles: 1.0, intensity: 0.3, liftTiles: 0.3 },
     alarmRadar: { tone: 'alarm', radiusTiles: 0.9, intensity: 0.45, liftTiles: 0.8 },
     solarPanel: { tone: 'cool', radiusTiles: 0.8, intensity: 0.12, liftTiles: 0.2 },

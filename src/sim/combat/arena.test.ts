@@ -39,7 +39,7 @@ const setup = (patch: Partial<CombatArenaSetup> = {}): CombatArenaSetup => ({
   raidId: 3,
   map: batteryMap(),
   grid: openGrid(W, H),
-  startingEnergy: 150,
+  startingEnergy: battery.capacity * 1.25,
   loadout,
   wave,
   ...patch,
@@ -86,7 +86,7 @@ describe('CMB-71 createCombatArenaWorld', () => {
     const base = batteryMap();
     const world = createCombatArenaWorld(setup(), arenaDeps);
     expect(stored(world.map, 1)).toBe(battery.capacity);
-    expect(stored(world.map, 4)).toBe(150 - battery.capacity);
+    expect(stored(world.map, 4)).toBe(battery.capacity / 4);
     expect(world.map.buildingsById[2]).toEqual(base.buildingsById[2]);
     expect(world.map.buildingsById[3]).toEqual(base.buildingsById[3]);
     const zero = createCombatArenaWorld(setup({ startingEnergy: 0 }), arenaDeps);

@@ -50,7 +50,15 @@ export type SavedMap = Omit<
 };
 
 /** WLD-81 / WLD-160: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
-export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid' | 'combatNav'> & { readonly map: SavedMap };
+export type SavedWorld = Omit<WorldState,
+  'nav' | 'map' | 'powerGrid' | 'combatNav' | 'thermalBuffer' | 'hvacCoverage' | 'functionalRooms' | 'roomLights'
+> & {
+  readonly map: SavedMap;
+  /** Sparse quantized values 1..1000. Active bits are derived. */
+  readonly thermalBuffer: SparseLayer<number>;
+  /** Keyed by the minimum room tile, independent of room numbering. */
+  readonly lightRestartByTile: SparseLayer<number>;
+};
 
 export interface SaveFile {
   readonly saveFormat: typeof SAVE_FORMAT;

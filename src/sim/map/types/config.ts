@@ -187,11 +187,7 @@ export interface BuildingSpec {
   readonly passable: boolean;
   /** MAP-40: true => every footprint tile is a room boundary. */
   readonly roomBoundary: boolean;
-  /**
-   * OQ-122 wall-embedded 1x1 device (cooler, vent): works on its front (facing) and back tiles and doubles as a
-   * room boundary. MAP-53: both side tiles must be inside the grid and passable.
-   */
-  readonly wallEmbedded: boolean;
+  readonly requiresIndoorFloor?: boolean;
   /** OQ-120: footprint tiles conduct power to their 4 neighbours (read by W2-1). */
   readonly conductsPower: boolean;
   /** Power per game hour: > 0 generates, < 0 consumes, 0 none (⚡, OQ-108; read by W2-1). */
@@ -214,7 +210,7 @@ export interface BuildingSpec {
   readonly maxHp: number;
   /** PR-R MAP-50 / MAP-74: an enemy walks through without breaking it. Missing = `passable` (beds stay walkable). */
   readonly enemyPassable?: boolean;
-  /** PR-R MAP-72 ②: true = every footprint tile is a roof support (wall-embedded cooler · vent). Missing = false. */
+  /** PR-R MAP-72 ②: true = every footprint tile is a roof support. Missing = false. */
   readonly roofSupport?: boolean;
 }
 

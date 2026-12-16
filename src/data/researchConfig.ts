@@ -4,14 +4,14 @@ import type { ResearchSimConfig } from '../sim/world/types';
  * Research values (RES, W2-4). SSOT: `docs/spec/research.md` §6.
  *
  * [F] fixed by the director (W2-4 kickoff, OQ-112 / OQ-125):
- * - 12 nodes, costs in RP: electricCooking 60 · woodFiredPower 70 · basicCrafting 70 · climateControl 80 ·
+ * - 12 nodes, costs in RP: electricCooking 60 · woodFiredPower 70 · basicCrafting 70 · climateControl 40 ·
  *   componentCrafting 100 · solarPower 150 · windPower 150 (week-4 milestone lock) · baseDefense 140 ·
  *   warningRadar 180 · t2LightArms 180 (GDD 200 -> director 180, armor split) · t2BasicArmor 160 · medicineRefining 180
  * - prerequisites (GDD §3-6-2): componentCrafting <- basicCrafting; solar / wind <- woodFiredPower;
  *   baseDefense <- basicCrafting; warningRadar / t2LightArms / medicineRefining <- componentCrafting;
  *   t2BasicArmor <- componentCrafting (해석 W2-4 1A: same as the arms node it was split from)
  * - speed: 12.5 RP per game hour at work speed 1.00 (GDD §3-6-1: 100 RP per 8-hour day); dirty ×0.85,
- *   temperature outside comfort ×0.90 (multiplicative; overhaul R0 deletes the RES-22 dark ×0.85)
+ *   R2 darkness and exposure apply once to the incoming work speed.
  * - research bench kinds ['researchBench'] (GDD §3-6-1)
  * - unlocked buildings are NOT listed here: `buildConfig.buildings.<kind>.requiredResearch` is the single source
  *   (RES-04, ARCH-18)
@@ -55,7 +55,7 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
     },
     climateControl: {
       group: 'intro',
-      cost: 80,
+      cost: 40,
       prerequisites: [],
       milestoneLocked: false,
       upcomingUnlockKeys: [],
@@ -129,7 +129,6 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
   speed: {
     baseRpPerHour: 12.5,
     dirtyMultiplier: 0.85,
-    temperatureMultiplier: 0.9,
   },
   benchKinds: ['researchBench'],
   job: {

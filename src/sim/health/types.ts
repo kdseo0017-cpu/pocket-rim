@@ -54,15 +54,13 @@ export type InjuryArmorSlot = 'body' | 'helmet';
 
 /**
  * HLT-48 down conditions, in this fixed reporting order. R1: 'legDestroyed' · 'bloodLoss' · 'painShock' deleted;
- * 'hpDepleted' (hp <= 0) added; hypothermia / heatstroke moved here from the deleted death causes (transitional, R2).
+ * 'hpDepleted' (hp <= 0) added; climate exposure never incapacitates.
  */
-export type IncapacitationCause = 'hpDepleted' | 'starvation' | 'exhaustion' | 'hypothermia' | 'heatstroke';
+export type IncapacitationCause = 'hpDepleted' | 'starvation' | 'exhaustion';
 export const INCAPACITATION_CAUSES: readonly IncapacitationCause[] = [
   'hpDepleted',
   'starvation',
   'exhaustion',
-  'hypothermia',
-  'heatstroke',
 ];
 
 /**
@@ -91,11 +89,7 @@ export interface HealthState {
   readonly malnutrition: number;
   /** NDS-43 exhaustion progress, 0..1. Driven by the needs domain; health only reads it (HLT-48). */
   readonly exhaustion: number;
-  /** TMP-30 hypothermia progress, 0..1. Transitional: R2 replaces it with climateExposure and deletes it. */
-  readonly hypothermia: number;
-  /** TMP-30 heatstroke progress, 0..1. Transitional: R2 replaces it with climateExposure and deletes it. */
-  readonly heatstroke: number;
-  /** HLT-53 single climate-exposure gauge slot (SSOT Q1-3). R1: created at 0, read and written by nothing (R2). */
+  /** HLT-53 single climate-exposure gauge slot (SSOT Q1-3). TMP-51. */
   readonly climateExposure: number;
   /**
    * HLT-44 treatment bonus ratio from the last tender: medicine level × recovery.medicineBonusPerLevel.
@@ -138,6 +132,8 @@ export interface HealthContext {
 
 /** Environmental input for time advancement (HLT-45). */
 export interface HealthEnvironment {
+  /** TMP-51 recovery only, default 1. Never scales bleeding. */
+  readonly healingMultiplier?: number;
   readonly faction: HealthFaction;
   readonly rest: HealthRestKind;
 }
@@ -239,9 +235,7 @@ export interface HealthConfig {
     readonly starvation: number;
     /** [F 1] exhaustion >= this => down ('exhaustion'). */
     readonly exhaustion: number;
-    /** [F 1] hypothermia / heatstroke >= this => down; the wake rule needs both below it. */
-    readonly temperature: number;
-    /** [F 30] wake needs hp >= this. */
+      /** [F 30] wake needs hp >= this. */
     readonly wakeMinHp: number;
     /** [F 0.70] wake needs malnutrition < this. */
     readonly wakeMalnutritionBelow: number;
@@ -274,7 +268,7 @@ export interface HealthConfig {
 
 export interface HealthApi {
   /**
-   * HLT-41: hp = maxHp, bleedRatePerHour 0, severeInjury null, malnutrition · exhaustion · hypothermia · heatstroke ·
+   * HLT-41: hp = maxHp, bleedRatePerHour 0, severeInjury null, malnutrition · exhaustion ·
    * climateExposure 0, medicineBonus 0.
    */
   createHealthState(config: HealthConfig): HealthState;
@@ -290,7 +284,7 @@ export interface HealthApi {
    * 4. HLT-43 ('colonist' only): when severeInjury is null and (hpBefore > b and hpAfter <= b, b = maxHp ×
    *    severeInjury.triggerHpRatio) or (hpBefore > 0 and hpAfter <= 0): 'thermal' → 'deepBurn';
    *    'physical' → pickSevereInjury(hit.armor, hit.injuryRoll, config). An existing tag is never replaced.
-   * malnutrition · exhaustion · hypothermia · heatstroke · climateExposure are copied unchanged.
+   * malnutrition · exhaustion ·  climateExposure are copied unchanged.
    */
   applyDamage(
     state: HealthState,
@@ -330,9 +324,8 @@ export interface HealthApi {
    * painSuppressed = traits has 'berserker' and (activity === 'combat' or (hoursSinceCombatEnded !== null and
    * hoursSinceCombatEnded < traits.berserker.painGraceHours)).
    * 'colonist': alive true; incapacitated per HLT-48 — not downed → any down condition (hp <= 0, malnutrition >=
-   * incapacitation.starvation, exhaustion >= incapacitation.exhaustion, hypothermia or heatstroke >=
-   * incapacitation.temperature); downed → NOT (hp >= wakeMinHp ∧ bleed = 0 ∧ malnutrition < wakeMalnutritionBelow ∧
-   * exhaustion < wakeExhaustionBelow ∧ hypothermia < temperature ∧ heatstroke < temperature).
+   * incapacitation.starvation, exhaustion >= incapacitation.exhaustion); downed → NOT (hp >= wakeMinHp ∧ bleed = 0 ∧ malnutrition < wakeMalnutritionBelow ∧
+   * exhaustion < wakeExhaustionBelow).
    * injuryEffect = severeInjury.effect[tag] (zeros without one), with moveSpeed · fireRate · accuracy · damageTaken
    * zeroed while painSuppressed.
    * 'enemy': alive = hp > 0, incapacitated false, causes [], injuryEffect zeros.

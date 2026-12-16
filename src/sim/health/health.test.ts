@@ -105,7 +105,7 @@ describe('R1 contract & config', () => {
     expect(HEALTH_DAMAGE_KINDS).toEqual(['physical', 'thermal']);
     expect(SEVERE_INJURY_IDS).toEqual(['leg', 'arm', 'rib', 'vision', 'concussion', 'deepBurn']);
     expect(PHYSICAL_SEVERE_INJURY_IDS).toEqual(['leg', 'arm', 'rib', 'vision', 'concussion']);
-    expect(INCAPACITATION_CAUSES).toEqual(['hpDepleted', 'starvation', 'exhaustion', 'hypothermia', 'heatstroke']);
+    expect(INCAPACITATION_CAUSES).toEqual(['hpDepleted', 'starvation', 'exhaustion']);
     expect(HEALTH_REST_KINDS).toEqual(['none', 'awake', 'floor', 'bed']);
   });
 
@@ -132,7 +132,6 @@ describe('R1 contract & config', () => {
     expect(cfg.incapacitation).toEqual({
       starvation: 1,
       exhaustion: 1,
-      temperature: 1,
       wakeMinHp: 30,
       wakeMalnutritionBelow: 0.7,
       wakeExhaustionBelow: 0.5,
@@ -159,8 +158,6 @@ describe('HLT-41 createHealthState', () => {
       severeInjury: null,
       malnutrition: 0,
       exhaustion: 0,
-      hypothermia: 0,
-      heatstroke: 0,
       climateExposure: 0,
       medicineBonus: 0,
     });
@@ -236,10 +233,10 @@ describe('HLT-42 applyDamage', () => {
   });
 
   it('progress gauges are copied unchanged and the input is never mutated', () => {
-    const s = frozen(st({ malnutrition: 0.4, exhaustion: 0.3, hypothermia: 0.2, heatstroke: 0.1, climateExposure: 0.05 }));
+    const s = frozen(st({ malnutrition: 0.4, exhaustion: 0.3, climateExposure: 0.05 }));
     const r = applyDamage(s, hit(15), NO_TRAITS, IDLE, cfg);
     expect(r).not.toBe(s);
-    expect([r.malnutrition, r.exhaustion, r.hypothermia, r.heatstroke, r.climateExposure]).toEqual([0.4, 0.3, 0.2, 0.1, 0.05]);
+    expect([r.malnutrition, r.exhaustion, r.climateExposure]).toEqual([0.4, 0.3, 0.05]);
     expect(s.hp).toBe(cfg.maxHp);
   });
 });
@@ -482,9 +479,9 @@ describe('HLT-45 advanceHealth (DAG invariant ②)', () => {
   });
 
   it('gauges, the bleed rate and medicineBonus are unchanged; the input is not mutated', () => {
-    const s = frozen(st({ hp: 40, malnutrition: 0.5, exhaustion: 0.2, hypothermia: 0.1, medicineBonus: 0.12 }));
+    const s = frozen(st({ hp: 40, malnutrition: 0.5, exhaustion: 0.2, climateExposure: 0.1, medicineBonus: 0.12 }));
     const r = advanceHealth(s, 1, BED, cfg);
-    expect([r.malnutrition, r.exhaustion, r.hypothermia, r.bleedRatePerHour, r.medicineBonus]).toEqual([0.5, 0.2, 0.1, 0, 0.12]);
+    expect([r.malnutrition, r.exhaustion, r.climateExposure, r.bleedRatePerHour, r.medicineBonus]).toEqual([0.5, 0.2, 0.1, 0, 0.12]);
     expect(s.hp).toBe(40);
   });
 });
@@ -560,8 +557,6 @@ describe('HLT-48 incapacitation latch (DAG invariant ①)', () => {
       [{ hp: cfg.minHp }, 'hpDepleted'],
       [{ malnutrition: I.starvation }, 'starvation'],
       [{ exhaustion: I.exhaustion }, 'exhaustion'],
-      [{ hypothermia: I.temperature }, 'hypothermia'],
-      [{ heatstroke: I.temperature }, 'heatstroke'],
     ];
     for (const [over, cause] of cases) {
       const r = evaluateHealth(st(over), NO_TRAITS, IDLE, cfg);
@@ -572,8 +567,8 @@ describe('HLT-48 incapacitation latch (DAG invariant ①)', () => {
   });
 
   it('several causes are reported in INCAPACITATION_CAUSES order', () => {
-    const r = evaluateHealth(st({ hp: -5, heatstroke: 1, malnutrition: 1, exhaustion: 1, hypothermia: 1 }), NO_TRAITS, IDLE, cfg);
-    expect(r.incapacitationCauses).toEqual(['hpDepleted', 'starvation', 'exhaustion', 'hypothermia', 'heatstroke']);
+    const r = evaluateHealth(st({ hp: -5, malnutrition: 1, exhaustion: 1, climateExposure: 1 }), NO_TRAITS, IDLE, cfg);
+    expect(r.incapacitationCauses).toEqual(['hpDepleted', 'starvation', 'exhaustion']);
   });
 
   it('downed: wakes only when every wake condition holds', () => {
@@ -590,8 +585,6 @@ describe('HLT-48 incapacitation latch (DAG invariant ①)', () => {
       { bleedRatePerHour: 0.1 },
       { malnutrition: I.wakeMalnutritionBelow },
       { exhaustion: I.wakeExhaustionBelow },
-      { hypothermia: I.temperature },
-      { heatstroke: I.temperature },
     ];
     for (const b of blockers) {
       expect(evaluateHealth({ ...ready, ...b }, NO_TRAITS, DOWNED, cfg).incapacitated).toBe(true);
@@ -617,7 +610,7 @@ describe('HLT-48 incapacitation latch (DAG invariant ①)', () => {
       s = applyDamage(s, hit(37, i % 3 === 0 ? 'thermal' : 'physical', rolls[i % 4]), NO_TRAITS, IDLE, cfg);
       s = advanceHealth(s, 3, FLOOR, cfg);
     }
-    s = { ...s, malnutrition: 1, exhaustion: 1, hypothermia: 1, heatstroke: 1 };
+    s = { ...s, malnutrition: 1, exhaustion: 1, climateExposure: 1 };
     expect(s.hp).toBe(cfg.minHp);
     const r = evaluateHealth(s, NO_TRAITS, DOWNED, cfg);
     expect(r.alive).toBe(true);

@@ -49,7 +49,7 @@ export interface RaidPresetConfig {
   readonly enemyKinds: readonly EnemyKindId[];
   /** [F] completed research in completion order (the director's five nodes + their prerequisites + the placed kinds'). */
   readonly research: readonly ResearchNodeId[];
-  /** [T 105] 🔋 stored in each battery (2 × 105 = 210, director 200~220). */
+  /** [T 1050] 🔋 stored in each battery (2 × 1050 = 2100, director 2000~2200). */
   readonly batteryStored: number;
   /** [T] shelter storage (materials + food + emergency smoke). Missing materials = 0. */
   readonly storage: Readonly<Partial<Record<ResourceId | ItemKindId, number>>>;

@@ -222,10 +222,7 @@ describe('WLD-170 / invariant ① colonists never die — active | incapacitated
     const I = H.incapacitation;
     const cases: readonly (readonly [Partial<HealthState>, readonly string[], string])[] = [
       [{ malnutrition: I.starvation }, ['starvation'], 'food'],
-      [{ hypothermia: I.temperature }, ['hypothermia'], 'temp'],
-      [{ heatstroke: I.temperature }, ['heatstroke'], 'temp'],
       [{ exhaustion: I.exhaustion }, ['exhaustion'], 'injury'],
-      [{ malnutrition: I.starvation, hypothermia: I.temperature }, ['starvation', 'hypothermia'], 'food'],
     ];
     // Empty hunger / rest gauges: malnutrition and exhaustion would otherwise recover a little this very tick (NDS).
     const starving = withNeeds(B, { hunger: 0, rest: 0 }, [C1]);
@@ -566,8 +563,6 @@ describe('WLD-175 save health shape check (R0 five-part saves → invalidSave, n
     bleedingTended: false,
     malnutrition: 0,
     exhaustion: 0,
-    hypothermia: 0,
-    heatstroke: 0,
     climateExposure: 0,
   };
   const expectInvalid = (raw: unknown, label: string): void => {

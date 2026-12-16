@@ -29,7 +29,7 @@ export const STORYTELLER_CONFIG: StorytellerConfig = {
     perColonist: 40,
     perDay: 8,
     perAssetValue: 0.08,
-    perAvgSupply: 3,
+    perAvgSupply: 0.3,
     variance: 0.12,
     powerWindowHours: 72,
     // [T] 1 · 1 · 2 · 10 (OQ-334); textile [T 1] = a common material like wood / stone (PR-W3-2A 1B).

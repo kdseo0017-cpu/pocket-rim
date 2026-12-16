@@ -179,8 +179,8 @@ export function withItem(
 }
 
 
-export const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
-export const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true };
+export const CLEAN: DirtyFlags = { nav: false, room: false, power: false, hvac: false, safeZone: false };
+export const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true, hvac: true, safeZone: true };
 
 /** Writes completed structures directly (test setup). dirty=false also rebuilds rooms + nav + the power grid. */
 export function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly TilePos[], dirty: boolean): WorldState {

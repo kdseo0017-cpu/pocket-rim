@@ -49,11 +49,11 @@ function steady(heaters: number, patch: Partial<PowerSweepConfig> = {}): PowerSw
     ...MINI,
     solarPanels: 0,
     generators: 1,
-    loads: [{ kind: 'heater', count: heaters, fromHour: 0, toHour: 0 }],
+    loads: [{ kind: 'electricStove', count: heaters, fromHour: 0, toHour: 0 }],
     ...patch,
   };
 }
-const steadySurplus = (heaters: number): number => delta(SW.generatorKind) + heaters * delta('heater');
+const steadySurplus = (heaters: number): number => delta(SW.generatorKind) + heaters * delta('electricStove');
 /** Stored after n balances from empty with a steady surplus S (PWR-16: leak before the charge). */
 const closed = (n: number, s: number, cell: PowerSweepCell): number =>
   (cell.efficiency * s * (1 - (1 - cell.selfDischargePerHour) ** n)) / cell.selfDischargePerHour;
@@ -89,7 +89,7 @@ describe('BNC config spec (pinned once here)', () => {
     const loadKinds = SW.loads.map((l) => l.kind);
     for (const kind of SW.prep.shedKinds) {
       expect(loadKinds).toContain(kind);
-      expect(cfg.power.loadShed.protectedKinds).not.toContain(kind);
+      expect(kind).not.toBe('hvac');
     }
     expect(SW.sampling.warmupDays).toBeLessThan(SW.days);
     expect((SW.prep.day - 1) * HPD + SW.prep.startHour + SW.prep.hours).toBeLessThanOrEqual(SW.days * HPD);
@@ -204,7 +204,7 @@ describe('BNC-10/12/13 runPowerSweepCell (synthetic net: no shelter pack, genera
     const heaters = 3;
     const sweep = steady(heaters, { prep: { ...MINI.prep, shedKinds: [] } });
     const S = steadySurplus(heaters);
-    const S2 = delta(SW.generatorKind) * gen.overdrive.outputMultiplier + heaters * delta('heater');
+    const S2 = delta(SW.generatorKind) * gen.overdrive.outputMultiplier + heaters * delta('electricStove');
     const H = sweep.prep.hours;
     expect(H * gen.overdrive.heatPerHour).toBeLessThan(1); // premise: no overheat shutdown inside the prep
     const start = (sweep.prep.day - 1) * HPD + sweep.prep.startHour; // balances before the first prepared one
@@ -227,7 +227,7 @@ describe('BNC-10/12/13 runPowerSweepCell (synthetic net: no shelter pack, genera
       ...MINI,
       solarPanels: 0,
       generators: 0,
-      loads: [{ kind: 'heater', count: 1, fromHour: MINI.sampling.nightStartHour, toHour: MINI.sampling.nightEndHour }],
+      loads: [{ kind: 'electricStove', count: 1, fromHour: MINI.sampling.nightStartHour, toHour: MINI.sampling.nightEndHour }],
     };
     const r = api.runPowerSweepCell({ ...BASE_CELL, batteryCount: 0 }, dark, cfg);
     expect(r.capacity).toBe(0);

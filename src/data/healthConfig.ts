@@ -15,7 +15,7 @@ import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
  *   concussion (morale −10, sleep drain +40%) and deep burn (morale −6, exposure ×2) wait for R4 / R2 → 0 here
  * - recovery while not bleeding: awake +2/h (0 with a severe injury) · floor sleep >= +1/h · bed +4/h · medicine +3%/Lv
  * - severe injury cured at hp >= 80; wake needs hp >= 30 ∧ no bleeding ∧ malnutrition < 0.70 ∧ exhaustion < 0.50
- * - starvation / exhaustion / hypothermia / heatstroke at 1.0 → incapacitated, never death (global principle 5)
+ * - starvation / exhaustion at 1.0 → incapacitated, never death (global principle 5)
  * - tough −25% damage taken (old HLT-04, moved onto single HP — HLT-50 interpretation)
  * - vagrant raider retreats after losing 60% of its HP (old OQ-009 ratio on single HP)
  *
@@ -65,7 +65,6 @@ export const HEALTH_CONFIG: HealthConfig = {
   incapacitation: {
     starvation: 1,
     exhaustion: 1,
-    temperature: 1,
     wakeMinHp: 30,
     wakeMalnutritionBelow: 0.7,
     wakeExhaustionBelow: 0.5,

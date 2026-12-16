@@ -76,12 +76,12 @@ const restored = (id: number): SimEvent => ({
   causeKey: 'power',
   payload: { x: 1, y: 1, buildingId: 1, building: 'alarmRadar' },
 });
-const illness = (id: number, colonistId: ColonistId): SimEvent => ({
+const forecast = (id: number): SimEvent => ({
   id,
   tick: id,
-  kind: 'temperatureIllness',
+  kind: 'weatherForecast',
   causeKey: 'temp',
-  payload: { colonistId, illness: 'hypothermia', stage: 1, severity: 0.2 },
+  payload: { kind: 'coldSnap', startTick: id + 1, endTick: id + 2 },
 });
 const spoiled = (id: number, x = 50, y = 60): SimEvent => ({
   id,
@@ -186,7 +186,7 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
   });
 
   it('C2 one chip per causeKey: count, highest level, latestId (non-chip events ignored)', () => {
-    const log = [shed(1), shelterLow(2), restored(3), shed(4), shelterLow(5), illness(6, C2), illness(7, C3)];
+    const log = [shed(1), shelterLow(2), restored(3), shed(4), shelterLow(5), forecast(6), forecast(7)];
     const chips = ui.causeChips(withLog(log), {}, view);
     expect(chips.map((c) => c.causeKey)).toEqual(['power', 'temp']);
     const power = chipOf(chips, 'power');
@@ -195,12 +195,12 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
     expect(power.latestId).toBe(5);
     const temp = chipOf(chips, 'temp');
     expect(temp.count).toBe(2);
-    expect(temp.level).toBe(levelOf('temperatureIllness'));
+    expect(temp.level).toBe(levelOf('weatherForecast'));
     expect(temp.latestId).toBe(7);
   });
 
-  it('C3 grouping follows each event causeKey: a cold death is temp, starvation food, a wound injury', () => {
-    const log = [died(1, C1, ['hypothermia'], 'temp'), died(2, C2, ['starvation'], 'food'), died(3, C3, ['hpDepleted'], 'injury')];
+  it('C3 grouping follows each event causeKey: a forecast is temp, starvation food, a wound injury', () => {
+    const log = [forecast(1), died(2, C2, ['starvation'], 'food'), died(3, C3, ['hpDepleted'], 'injury')];
     const chips = ui.causeChips(withLog(log), {}, view);
     expect(chips.map((c) => [c.causeKey, c.count, c.targetEventId])).toEqual([
       ['injury', 1, 3],
@@ -211,7 +211,7 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
 
   it('C4 order = level desc, then latestId desc; at most maxVisible chips', () => {
     // power red @5, injury red @2, temp yellow @9, mood yellow @4, food green @10.
-    const log = [incapacitated(2, C1), moodCritical(4, C2), shed(5), illness(9, C3), spoiled(10)];
+    const log = [incapacitated(2, C1), moodCritical(4, C2), shed(5), forecast(9), spoiled(10)];
     expect(levelOf('foodSpoiled')).toBe('green');
     const all = [...CHIP_CAUSE_KEYS];
     const chips = ui.causeChips(withLog(log), {}, view);
@@ -231,7 +231,7 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
   });
 
   it('C6 swipe-hide watermark: the hidden chip returns only with a newer event, counting only newer events', () => {
-    const log = [shed(3), shelterLow(7), illness(8, C1)];
+    const log = [shed(3), shelterLow(7), forecast(8)];
     const before = ui.causeChips(withLog(log), {}, view);
     const power = chipOf(before, 'power');
     const empty: ChipDismissals = {};
@@ -251,7 +251,7 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
   });
 
   it('C7 pure: world, log and dismissals untouched', () => {
-    const world = withLog([shed(1), illness(2, C1), died(3, C2)]);
+    const world = withLog([shed(1), forecast(2), died(3, C2)]);
     const dismissals: ChipDismissals = { food: 1 };
     const frozenLog = JSON.stringify(world.eventLog);
     const frozenDismissals = JSON.stringify(dismissals);
@@ -277,17 +277,17 @@ describe('WLD-118 focus, tap, long press (UX-05: jump + lens only, no prescripti
     expect(ui.eventFocus(moodCritical(6, C3), W0)).toEqual({ at: posOf(C3), colonistId: C3 });
     // No position at all (shelter battery) or an unknown colonist: the hatch.
     expect(ui.eventFocus(shelterLow(7), W0)).toEqual({ at: HATCH_AT, colonistId: null });
-    expect(ui.eventFocus(illness(8, 'c999'), W0)).toEqual({ at: HATCH_AT, colonistId: null });
+    expect(ui.eventFocus(forecast(8), W0)).toEqual({ at: HATCH_AT, colonistId: null });
   });
 
   it('F2 tap = camera jump + lensByCause + colonist selection, and nothing else (no command / prescription)', () => {
-    const log = [shed(1, 4, 6), illness(2, C1), cropDied(3, 11, 12), moodCritical(4, C2), incapacitated(5, C3)];
+    const log = [shed(1, 4, 6), forecast(2), cropDied(3, 11, 12), moodCritical(4, C2), incapacitated(5, C3)];
     const world = withLog(log);
     const chips = ui.causeChips({ ...world }, {}, { ...view, causeChips: { ...chipsCfg, maxVisible: CHIP_CAUSE_KEYS.length } });
     expect(chips).toHaveLength(CHIP_CAUSE_KEYS.length);
     const expectations: ReadonlyArray<readonly [ChipCauseKey, { x: number; y: number }, ColonistId | null]> = [
       ['power', { x: 4.5, y: 6.5 }, null],
-      ['temp', posOf(C1), C1],
+      ['temp', HATCH_AT, null],
       ['food', { x: 11.5, y: 12.5 }, null],
       ['mood', posOf(C2), C2],
       ['injury', posOf(C3), C3],

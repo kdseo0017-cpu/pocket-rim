@@ -191,8 +191,8 @@ describe('static architecture checks', () => {
     expect(violations(filesUnder('render'), colourLiteral, allow)).toEqual([]);
   });
 
-  it('ARCH-15 (PR-2.5B-1): canvas text only in the temperature lens number label (render/visuals/lens.ts)', () => {
-    const allow = (p: string): boolean => p === 'render/visuals/lens.ts' || p === 'render/testHelpers.ts';
+  it('ARCH-15 (PR-2.5B-1): no canvas text in production', () => {
+    const allow = (p: string): boolean => p === 'render/testHelpers.ts';
     expect(violations(filesUnder('render'), /\b(fillText|strokeText)\b/, allow)).toEqual([]);
   });
 

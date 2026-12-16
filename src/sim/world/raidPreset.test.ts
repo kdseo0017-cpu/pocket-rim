@@ -1,6 +1,6 @@
 /**
  * PR-W3-3A WLD-140 "습격 직전 완성 기지" preset (docs/spec/world.md WLD-140). Values are read from RAID_PRESET_CONFIG /
- * SIM_CONFIG; the director's ranges (day 5~6, 🔋 200~220, arrival 30~45 s, 5~6 raiders incl. a commander, the five
+ * SIM_CONFIG; the director's ranges (day 5~6, 🔋 2000~2200, arrival 30~45 s, 5~6 raiders incl. a commander, the five
  * research nodes) are fixed here once as the scene spec.
  * PR-S S2 (WLD-140 revised): the defence is a closed 2-tile wooden rampart ring + an east 2x2 wooden gate (MAP-75 / 77),
  * no firing platform (MAP-56), formation slots on the east outer row; the world is a Save v13 world (WLD-98).
@@ -126,7 +126,7 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(W.map.structures.floor[fromHatch(x0, y0)]).toBe('floor');
     expect(W.map.structures.roof[fromHatch(x1, y1)]).toBe('roof');
     expect(W.map.objects[W.map.hatchIndex]).toBe('shelterHatch');
-    expect(W.map.dirtyFlags).toEqual({ nav: false, room: false, power: false });
+    expect(W.map.dirtyFlags).toEqual({ nav: false, room: false, power: false, hvac: false, safeZone: false });
     expect(W.map.blueprints).toEqual({});
   });
 
@@ -153,12 +153,12 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(buildings.filter((b) => b.kind === 'battery')).toHaveLength(2);
   });
 
-  it('charges the batteries to 200~220 🔋 in total and the alarm radar is operating', () => {
+  it('charges the batteries to 2000~2200 🔋 in total and the alarm radar is operating', () => {
     const batteries = Object.values(W.map.buildingsById).filter((b) => b.kind === 'battery');
     const total = batteries.reduce((sum, b) => sum + readPowerSlots(b, cfg.power).stored, 0);
     expect(total).toBe(P.batteryStored * batteries.length);
-    expect(total).toBeGreaterThanOrEqual(200);
-    expect(total).toBeLessThanOrEqual(220);
+    expect(total).toBeGreaterThanOrEqual(2000);
+    expect(total).toBeLessThanOrEqual(2200);
     for (const b of batteries) expect(readPowerSlots(b, cfg.power).stored).toBeLessThanOrEqual(cfg.power.batteries.battery?.capacity ?? 0);
     expect(isAlarmRadarOperating(W, cfg)).toBe(true);
   });
@@ -309,7 +309,7 @@ describe('WLD-140 createRaidPresetWorld', () => {
 
   it('throws blockedTile when the layout needs a tile that cannot be cleared (the hatch)', () => {
     expect(() =>
-      createRaidPresetWorld(cfg, { ...P, base: { ...P.base, buildings: [{ kind: 'heater', dx: 0, dy: 0, rotation: 0 }] } }),
+      createRaidPresetWorld(cfg, { ...P, base: { ...P.base, buildings: [{ kind: 'hvac', dx: 0, dy: 0, rotation: 0 }] } }),
     ).toThrow('blockedTile');
   });
 });

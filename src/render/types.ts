@@ -28,7 +28,6 @@ import type {
   TilePos,
 } from '../sim/map/types';
 import { MAP_OBJECT_IDS } from '../sim/map/types';
-import type { RoomTempStatus } from '../sim/temp/types';
 import type { BaseSupportKind, EnemyKindId } from '../sim/combat/types';
 import type { ColonistId, EnemyId, LifeState, SimConfig, Vec2, WorldState } from '../sim/world/types';
 
@@ -911,19 +910,15 @@ export interface VisualRegistry {
     readonly burst: (env: DrawEnv, at: Vec2, kind: 'breach' | 'kill' | 'commander', seed: number, t: number) => void;
   };
   /**
-   * Layer 5 — W2-1 lens overlays (UX-04), drawn after `preview` / `selection` / `path`. The simplified (strategic)
-   * registry draws colour only: its `roomLabel` draws nothing. (The wall-embedded front / back arrows were removed by
-   * the director's "direction by shape" rule, 2026-12-13: the cooler / vent art shows its sides itself.)
+   * Layer 5 — lens overlays (UX-04), no text.
    */
   readonly lens: {
     /** Power lens: one visible conducting tile of a net with `status`. */
     readonly netTile: (env: DrawEnv, x: number, y: number, status: PowerNetStatus) => void;
     /** Power lens: a building mark over its footprint bounding box (top-left x, y; size w x h). */
     readonly building: (env: DrawEnv, x: number, y: number, w: number, h: number, state: PowerLensState) => void;
-    /** Temperature lens: one visible tile of an indoor room, tinted by band. */
-    readonly roomTile: (env: DrawEnv, x: number, y: number, band: TempBand) => void;
-    /** Temperature lens: the room's number label at its label tile (shows Math.round(tempC); no unit text). */
-    readonly roomLabel: (env: DrawEnv, x: number, y: number, tempC: number, band: TempBand) => void;
+    /** White perimeter on protected tiles, warning tint on unprotected indoor tiles. */
+    readonly roomTile: (env: DrawEnv, x: number, y: number, protectedTile: boolean, edges: number) => void;
   };
 }
 
@@ -967,20 +962,9 @@ export interface PowerLensOverlay {
   readonly buildings: readonly PowerLensBuilding[];
 }
 
-export interface TempLensRoom {
-  readonly roomId: number;
-  /** Tile that carries the number label (base zoom; strategic zoom shows the colour only). */
-  readonly labelTile: TileIndex;
-  /** Unrounded room temperature (the label shows Math.round). */
-  readonly tempC: number;
-  readonly band: TempBand;
-  readonly status: RoomTempStatus;
-}
-
-/** UX-04 temperature lens: every indoor room tinted by band, number label at labelTile. */
 export interface TempLensOverlay {
   readonly kind: 'temp';
-  readonly rooms: readonly TempLensRoom[];
+  readonly thermalValues: Readonly<Float32Array>;
 }
 
 export type LensOverlay = PowerLensOverlay | TempLensOverlay;

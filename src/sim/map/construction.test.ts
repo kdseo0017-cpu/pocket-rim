@@ -357,17 +357,17 @@ describe('MAP-30/31 passability & tile speed', () => {
 
 describe('MAP-28 change flags', () => {
   it('MAP-28 mergeDirtyFlags is a field-wise OR and returns the first object when nothing is added', () => {
-    const a: DirtyFlags = { nav: false, room: true, power: false };
-    expect(mergeDirtyFlags(a, { nav: true, room: false, power: false })).toEqual({ nav: true, room: true, power: false });
+    const a: DirtyFlags = { nav: false, room: true, power: false, hvac: true, safeZone: false };
+    expect(mergeDirtyFlags(a, { nav: true, room: false, power: false, hvac: false, safeZone: false })).toEqual({ nav: true, room: true, power: false, hvac: true, safeZone: false });
     expect(mergeDirtyFlags(a, CLEAN)).toBe(a);
-    expect(mergeDirtyFlags(a, { nav: false, room: true, power: false })).toBe(a);
+    expect(mergeDirtyFlags(a, { nav: false, room: true, power: false, hvac: true, safeZone: false })).toBe(a);
   });
 
   it('MAP-28 completing a structure raises only its layer flags: floor nav + power, roof room, wire power', () => {
     const expected: Record<string, DirtyFlags> = {
-      floor: { nav: true, room: false, power: true },
-      roof: { nav: false, room: true, power: false },
-      wire: { nav: false, room: false, power: true },
+      floor: { nav: true, room: false, power: true, hvac: true, safeZone: false },
+      roof: { nav: false, room: true, power: false, hvac: true, safeZone: false },
+      wire: { nav: false, room: false, power: true, hvac: true, safeZone: false },
       wall: ALL_DIRTY,
       door: ALL_DIRTY,
       // PR-W3-2A MAP-56 defence structures live on the building layer (same flags as wall / door).
@@ -390,12 +390,12 @@ describe('MAP-28 change flags', () => {
   });
 
   it('MAP-28 flags accumulate (never cleared by map functions)', () => {
-    const roomDirty = deepFreeze({ ...W2, dirtyFlags: { nav: false, room: true, power: false } });
+    const roomDirty = deepFreeze({ ...W2, dirtyFlags: { nav: false, room: true, power: false, hvac: true, safeZone: false } });
     const m = placeBlueprints(roomDirty, 'wire', [{ x: 3, y: 3 }], mcfg, bcfg).map;
     expect(completeBlueprint(m, blueprintKey('wire', ix(3, 3)), bcfg).dirtyFlags).toEqual({
       nav: false,
       room: true,
-      power: true,
+      power: true, hvac: true, safeZone: false,
     });
   });
 
@@ -405,9 +405,9 @@ describe('MAP-28 change flags', () => {
       return completeBlueprint(placed.map, placed.placed ?? '', cfg).dirtyFlags;
     };
     expect(complete(bcfg, 'woodGenerator')).toEqual(ALL_DIRTY); // impassable
-    expect(complete(bcfg, 'bed')).toEqual(CLEAN); // passable furniture: no cache changes
-    expect(complete(withSpec('heater', { passable: true }), 'heater')).toEqual({ nav: false, room: false, power: true });
-    expect(complete(withSpec('bed', { roomBoundary: true }), 'bed')).toEqual({ nav: false, room: true, power: false });
+    expect(complete(bcfg, 'bed')).toEqual({ ...CLEAN, hvac: true }); // refresh room role
+    expect(complete(withSpec('alarmRadar', { passable: true }), 'alarmRadar')).toEqual({ nav: false, room: false, power: true, hvac: true, safeZone: false });
+    expect(complete(withSpec('bed', { roomBoundary: true }), 'bed')).toEqual({ nav: false, room: true, power: false, hvac: true, safeZone: false });
   });
 
   it('MAP-28 demolish raises the OR of the removed layers; a lone roof only room, a lone wire only power', () => {

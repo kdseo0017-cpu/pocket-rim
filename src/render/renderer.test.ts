@@ -136,7 +136,6 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
       netTile: (_e, x, y, status) => calls.push({ layer: 'overlay', what: 'netTile', x, y, extra: status }),
       building: (_e, x, y, w, h, state) => calls.push({ layer: 'overlay', what: 'lensBuilding', x, y, extra: { w, h, state } }),
       roomTile: (_e, x, y, band) => calls.push({ layer: 'overlay', what: 'roomTile', x, y, extra: band }),
-      roomLabel: (_e, x, y, tempC, band) => calls.push({ layer: 'overlay', what: 'roomLabel', x, y, extra: { tempC, band } }),
     },
   };
 }
@@ -615,17 +614,14 @@ describe('W2-1 lens overlays (UX-04)', () => {
     expect(calls.filter((c) => c.what === 'netTile')).toHaveLength(6);
   });
 
-  it('temperature lens: every visible tile of each listed room, then one label per room', () => {
-    const roomTile = idx(at(-2, -2));
-    const roomId = must(WORLD.map.roomIdByTile[roomTile]);
-    const calls = draw(lensFrame({ kind: 'temp', rooms: [{ roomId, labelTile: roomTile, tempC: 7.6, band: 'cold', status: 'danger' }] }));
-    expect(calls.filter((c) => c.what === 'roomTile').map((c) => [c.x, c.y, c.extra])).toEqual([[at(-2, -2).x, at(-2, -2).y, 'cold']]);
-    expect(calls.filter((c) => c.what === 'roomLabel').map((c) => [c.x, c.y, c.extra])).toEqual([
-      [at(-2, -2).x, at(-2, -2).y, { tempC: 7.6, band: 'cold' }],
-    ]);
-    expect(calls.some((c) => c.what === 'netTile')).toBe(false);
-    // Rooms that are not listed are not tinted.
-    expect(draw(lensFrame({ kind: 'temp', rooms: [] })).filter((c) => c.what === 'roomTile' || c.what === 'roomLabel')).toEqual([]);
+  it('UX-04 thermal lens draws protection without labels', () => {
+    const tile = idx(at(-2, -2));
+    const values = new Float32Array(WIDTH * W0.map.height);
+    const drawTile = () => draw(lensFrame({ kind: 'temp', thermalValues: values }))
+      .filter(c => c.what === 'roomTile' && c.x === at(-2, -2).x && c.y === at(-2, -2).y);
+    expect(drawTile().map(c => c.extra)).toEqual([false]);
+    values[tile] = 1;
+    expect(drawTile().map(c => c.extra)).toEqual([true]);
   });
 
 

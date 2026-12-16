@@ -48,8 +48,7 @@ export interface WorldApi {
   /**
    * WLD-20. seed = `seed >>> 0`, tick 0, not paused, speed = speedOptions[0], dirtyFlags all false with rooms + nav
    * computed, storageFreshness {}, nextEventSeq 1, eventLog [], powerGrid = computePowerGrid(map, build, power),
-   * climate = { weather: { rain: null, anomaly: null }, roomTemps } with every indoor room at the tick-0 outdoor
-   * temperature (TMP-26 inheritRoomTemperatures(rooms, {}, rooms, outdoor)).
+   * Clear weather and a zero thermal buffer at tick 0.
    * W2-2: storage = config.world.startingStorage (preservedMeal 15 included), needsById = createNeedsState() per
    * colonist, foodPolicyById {}, cropsByTile {}, berryRegrowByTile {},
    * billsByBuildingId {}, nextBillSeq 1.
@@ -64,20 +63,13 @@ export interface WorldApi {
 
   /**
    * WLD-10/11: exactly one tick (plus WLD-14 skipped ticks). Every simulated tick ends with the WLD-70 stage-6
-   * selective rebuild, so the returned world has dirtyFlags all false whenever >= 1 tick was simulated. Stage 6 also
+   * selective rebuild, except deferred HVAC invalidation after load shedding. Stage 6 also
    * numbers the tick's events (WLD-18) and appends the non-excluded ones to eventLog (WLD-19); the returned `events`
    * carry their ids (all of them, excluded kinds included).
    *
-   * W2-1 stage 2, in this order (`tick` = the tick being simulated):
-   *   a. WLD-70 selective rebuild (also at stage 6): room -> computeRooms, then climate.roomTemps =
-   *      inheritRoomTemperatures(old rooms, roomTemps, new rooms, outdoorTemperature(tick)) and one `roomFormed` per
-   *      findFormedRooms (ascending id); nav -> buildNav; power -> powerGrid = computePowerGrid.
-   *   b. `power` bucket due (WLD-17): runPowerHour({ map, grid: powerGrid, tick, hourOfDay: getGameTime(tick).hour,
-   *      raining: isRaining(climate.weather, tick), ticksPerGameHour }) -> map.buildingsById + its events in order.
-   *   c. `temp` bucket due: advanceWeatherHour(weather, tick, rng.storyteller) (+ weatherChanged); outdoor =
-   *      outdoorTemperature(tick, new weather); roomTemps = runTemperatureHour with runningDeviceIds = heaters /
-   *      coolers that are enabled, powered and not broken (ascending id); then runColonistTemperatureHour for every
-   *      colonist (colonistIds order — overhaul R1: nobody is dead, tile = getColonistTile) -> healthById + events.
+   * WLD-180: commands dispatch at zero dt. Rebuild dirty caches before the realtime buckets.
+   * Power integrates at offset 0, residual heat and exposure at offset 5. Weather rolls hourly.
+   * A shed hvac only invalidates coverage for the next tick, never the current dispatch.
    */
   stepWorld(world: WorldState, commands: readonly SimCommand[], config: SimConfig): StepResult;
 
@@ -206,7 +198,7 @@ export interface WorldApi {
    * - anything else (format sentinel with another version, no integer version) → Error('invalidSave').
    * Content checks (invalidSave): `world` and `world.map` plain objects; `world.seed` an integer in [0, 2^32);
    * `world.rng` a plain object holding every RNG_STREAM_IDS stream as `{ s: uint32 }` (a missing stream is invalid —
-   * no derivation); `world.climate`, `climate.weather`, `climate.roomTemps` plain objects; `world.research` with array
+   * no derivation); `world.climate`, `climate.weather`, `world.thermalBuffer` plain objects; `world.research` with array
    * `completed` and object `progressById`; `world.moodById` a plain object; the combat-world fields (validateCombatWorldSave
    * — former WLD-96); `map.structureHp` (former WLD-97: canonical in-grid tile keys naming an HP feature, finite values
    * > 0). The fortification / known-kind / autoClear checks need the config and live in deserializeSave.
@@ -264,7 +256,7 @@ export interface ColonistActivity {
 
 /** FOOD-41 spoilage conditions of a tile. */
 export interface TileFoodClimate {
-  /** roomTemps[room] for a tile of an indoor room, else the outdoor temperature at world.tick. */
+  /** R2 transitional crop / spoilage input, independent of any room heat solver. */
   readonly tempC: number;
   /** 'shelter' for map.hatchIndex storage is decided by the caller; here: 'roofed' when the tile has a roof, else 'outdoor'. */
   readonly exposure: FoodExposure;
@@ -337,8 +329,6 @@ export interface AiWorldApi {
 export interface ResearchBenchConditions {
   /** RES-21 food getStoveHygiene(map, bench, ...) === 'dirty' (FOOD-35 reused: soil floor in the room / footprint). */
   readonly dirty: boolean;
-  /** RES-23 temperatureAt(bench anchor) < temp.comfort.min || > temp.comfort.max (boundaries comfortable). */
-  readonly temperatureOutOfRange: boolean;
 }
 
 export interface ResearchMoodWorldApi {
@@ -357,7 +347,7 @@ export interface ResearchMoodWorldApi {
 
   /**
    * WLD-116 MoodFactorInput of a living colonist at world.tick: rest, getHungerState, getMalnutritionStage(health
-   * malnutrition), isWellFed, getTemperatureFeel(temperatureAt(colonist tile), temp.comfort), getPainLevel(health),
+   * malnutrition), isWellFed, climate exposure warning, getPainLevel(health),
    * getColonistWorkTalent, moodById[id].memoryUntilTick. null for an unknown colonist (incapacitated included — overhaul R1: nobody is dead).
    */
   getColonistMoodFactorInput(world: WorldState, colonistId: ColonistId, config: SimConfig): MoodFactorInput | null;

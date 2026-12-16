@@ -74,6 +74,11 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     const expected = jsonRecord<JsonRecord & { map: JsonRecord }>(built);
     delete expected.nav;
     delete expected.powerGrid;
+    delete expected.hvacCoverage;
+    delete expected.functionalRooms;
+    delete expected.roomLights;
+    expected.thermalBuffer = {};
+    expected.lightRestartByTile = {};
     // The TypedArray caches become plain objects through JSON; the oracle needs the plain-array layers only.
     expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle({ ...expected.map, structures: json(built.map.structures) }) });
     expect(save.world.seed).toBe(SEED);
@@ -223,7 +228,7 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     const v1w = jsonRecord<JsonRecord & { research: JsonRecord }>(serializeWorld(W0).world);
     const research = v1w.research;
     const withWorld = (patch: JsonRecord): JsonRecord => ({ ...v1w, ...patch });
-    const climate = { weather: { rain: { untilTick: 2450 }, anomaly: null }, roomTemps: { 0: 17.5 } };
+    const climate = { weather: { rain: { untilTick: 2450 }, anomaly: null } };
     const progress = { completed: ['basicCrafting'], progressById: { woodFiredPower: 12.5 }, activeId: 'woodFiredPower' };
     for (const world of [withWorld({ climate }), withWorld({ research: progress })]) {
       expect(json(checkSave({ saveFormat: SAVE_FORMAT, schemaVersion: CURRENT_SCHEMA_VERSION, world }).world)).toEqual(world);
@@ -231,9 +236,9 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     const bad: readonly [string, JsonRecord][] = [
       ['climate a number', withWorld({ climate: 3 })],
       ['climate null', withWorld({ climate: null })],
-      ['climate without weather', withWorld({ climate: { roomTemps: {} } })],
-      ['climate weather null', withWorld({ climate: { weather: null, roomTemps: {} } })],
-      ['climate roomTemps an array', withWorld({ climate: { weather: { rain: null, anomaly: null }, roomTemps: [] } })],
+      ['climate without weather', withWorld({ climate: {  } })],
+      ['climate weather null', withWorld({ climate: { weather: null } })],
+      ['climate malformed anomaly', withWorld({ climate: { weather: { rain: null, anomaly: [] } } })],
       ['research null', withWorld({ research: null })],
       ['research an array', withWorld({ research: [] })],
       ['research completed an object', withWorld({ research: { ...research, completed: {} } })],

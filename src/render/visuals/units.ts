@@ -127,7 +127,6 @@ function strokeOutline(pt: Pt): void {
 }
 
 function torsoColour(life: ColonistLook['life'], a: ColonistAppearance): string {
-  if (life === 'dead') return PALETTE.dead;
   if (life === 'incapacitated') return PALETTE.incapacitated;
   return a.shirtColour;
 }
@@ -556,25 +555,13 @@ function drawLifeMark(pt: Pt, body: BodyTypeSpec, life: ColonistLook['life']): v
   const arm = Math.min(w * 0.3, h * 0.4);
   const ctx = pt.ctx;
 
-  if (life === 'incapacitated') {
-    ctx.strokeStyle = PALETTE.downMark;
-    ctx.lineWidth = s * 0.06;
-    ctx.beginPath();
-    ctx.moveTo(X(pt, -arm), Y(pt, cy));
-    ctx.lineTo(X(pt, arm), Y(pt, cy));
-    ctx.moveTo(X(pt, 0), Y(pt, cy - arm));
-    ctx.lineTo(X(pt, 0), Y(pt, cy + arm));
-    ctx.stroke();
-    return;
-  }
-
-  ctx.strokeStyle = PALETTE.hazardBlack;
+  ctx.strokeStyle = PALETTE.downMark;
   ctx.lineWidth = s * 0.06;
   ctx.beginPath();
-  ctx.moveTo(X(pt, -arm), Y(pt, cy - arm));
-  ctx.lineTo(X(pt, arm), Y(pt, cy + arm));
-  ctx.moveTo(X(pt, arm), Y(pt, cy - arm));
-  ctx.lineTo(X(pt, -arm), Y(pt, cy + arm));
+  ctx.moveTo(X(pt, -arm), Y(pt, cy));
+  ctx.lineTo(X(pt, arm), Y(pt, cy));
+  ctx.moveTo(X(pt, 0), Y(pt, cy - arm));
+  ctx.lineTo(X(pt, 0), Y(pt, cy + arm));
   ctx.stroke();
 }
 

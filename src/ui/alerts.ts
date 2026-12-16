@@ -1,6 +1,6 @@
 /**
- * W2-5 P1a-02 cause chips (UX-04 / UX-05) and the colonistDied emergency banner + auto pause (UX-05 / UX-06).
- * docs/spec/world.md WLD-117~119.
+ * W2-5 P1a-02 cause chips (UX-04 / UX-05) and the 개편 R1 defeat banner + auto pause (UX-05 / UX-06).
+ * docs/spec/world.md WLD-117~118, WLD-176.
  *
  * Pure (ARCH-01 / ARCH-12 / ARCH-17): no input mutation, no randomness, no clocks, no globals. Every number comes from
  * `view` / `config`; every text comes from the KO catalog. Contract: `AlertsUiApi` in ./types.
@@ -8,6 +8,7 @@
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
+import { isColonyDefeated } from '../sim/world';
 import type { SimCommand, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
 import { formatTemplate } from './hudModel';
 import { KO } from './i18n/ko';
@@ -17,10 +18,7 @@ import type {
   CauseChipModel,
   CauseChipTap,
   ChipDismissals,
-  DeathAlert,
-  DeathBannerModel,
-  DeathBannerState,
-  EmergencyReaction,
+  DefeatBannerModel,
 } from './types';
 
 /** red (index 0) > yellow > green: lower index = higher level. */
@@ -147,11 +145,6 @@ export function dismissCauseChip(dismissals: ChipDismissals, chip: CauseChipMode
   };
 }
 
-/** WLD-119 the empty banner state `{ queue: [] }` (a new object each call). */
-export function emptyDeathBanner(): DeathBannerState {
-  return { queue: [] };
-}
-
 /** WLD-119 / UX-06 time controls of an emergency: 1× first (when the speed differs), then pause (when running). */
 export function emergencyTimeCommands(time: Pick<WorldState, 'paused' | 'speed'>, config: WorldConfig): SimCommand[] {
   const s1 = config.speedOptions[0];
@@ -163,53 +156,16 @@ export function emergencyTimeCommands(time: Pick<WorldState, 'paused' | 'speed'>
   return commands;
 }
 
-/** WLD-119 every new colonistDied of `events` joins the queue; when at least one did, add the emergency commands. */
-export function reactToFrameEvents(
-  banner: DeathBannerState,
-  events: readonly SimEvent[],
-  world: WorldState,
-  config: WorldConfig,
-): EmergencyReaction {
-  const seen = new Set<number>(banner.queue.map((alert) => alert.eventId));
-  const added: DeathAlert[] = [];
-
-  for (const event of events) {
-    if (event.kind !== 'colonistDied') continue;
-    if (seen.has(event.id)) continue;
-    seen.add(event.id);
-    added.push({
-      eventId: event.id,
-      tick: event.tick,
-      colonistId: event.payload.colonistId,
-      causes: event.payload.causes,
-      at: eventFocus(event, world).at,
-    });
-  }
-
-  if (added.length === 0) return { banner, commands: [] };
-  return {
-    banner: { queue: [...banner.queue, ...added] },
-    commands: emergencyTimeCommands(world, config),
-  };
+/** WLD-176 a frame with a colonyDefeated event: 1× + pause (the same commands as an emergency). */
+export function defeatFrameCommands(events: readonly SimEvent[], world: WorldState, config: WorldConfig): SimCommand[] {
+  if (!events.some((event) => event.kind === 'colonyDefeated')) return [];
+  return emergencyTimeCommands(world, config);
 }
 
-/** WLD-119 [확인]: drops the head (no command); an empty banner is returned unchanged. */
-export function dismissDeathAlert(banner: DeathBannerState): DeathBannerState {
-  if (banner.queue.length === 0) return banner;
-  return { queue: banner.queue.slice(1) };
-}
-
-/** WLD-119 the shown banner, null when the queue is empty. */
-export function deathBannerModel(banner: DeathBannerState, world: WorldState): DeathBannerModel | null {
-  const alert = banner.queue[0];
-  if (alert === undefined) return null;
-
-  const index = world.colonistIds.indexOf(alert.colonistId);
-  const name =
-    index < 0 ? alert.colonistId : formatTemplate(KO.templates.colonistName, { n: index + 1 });
-  const causeText = alert.causes.map((cause) => KO.deathCauses[cause]).join(' · ');
-
-  return { alert, name, causeText, more: banner.queue.length - 1 };
+/** WLD-176 the banner while every colonist is incapacitated (a derived query, so a loaded defeated save shows it). */
+export function defeatBannerModel(world: WorldState): DefeatBannerModel | null {
+  if (!isColonyDefeated(world)) return null;
+  return { title: KO.alerts.texts.defeatTitle, colonistCount: world.colonistIds.length };
 }
 
 const _api: AlertsUiApi = {
@@ -218,10 +174,8 @@ const _api: AlertsUiApi = {
   causeChipTap,
   causeChipTip,
   dismissCauseChip,
-  emptyDeathBanner,
   emergencyTimeCommands,
-  reactToFrameEvents,
-  dismissDeathAlert,
-  deathBannerModel,
+  defeatFrameCommands,
+  defeatBannerModel,
 };
 void _api;

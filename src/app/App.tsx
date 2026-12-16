@@ -21,7 +21,7 @@ import { spellCardForPulse, withCardRangeCircle } from '../ui/combatScreen';
 import { supportAimLabel } from '../ui/aimLabel';
 import { SupportAimLabel } from '../ui/hud/SupportAimLabel';
 import { ContextBar, PlacementHint } from '../ui/hud/ContextBar';
-import { DeathBanner } from '../ui/hud/DeathBanner';
+import { DefeatBanner } from '../ui/hud/DefeatBanner';
 import { ModeButtons } from '../ui/hud/ModeButtons';
 import { ResourceBar } from '../ui/hud/ResourceBar';
 import { Roster } from '../ui/hud/Roster';
@@ -157,11 +157,6 @@ export function App(): React.JSX.Element {
     if (session.jumpCameraTo(tap.at)) sel.setFollowId(null);
     if (tap.selectColonistId !== null) sel.selectColonist(tap.selectColonistId);
     if (tap.lens !== null) session.setActiveLens(tap.lens);
-  };
-
-  const handleBannerJump = (): void => {
-    session.handleBannerJump();
-    sel.setFollowId(null);
   };
 
   /** AI-36 [해치 개방]: confirm -> replace -> alerts -> interaction -> camera -> close (day 1 06:00, unpaused, 1x). */
@@ -365,15 +360,15 @@ export function App(): React.JSX.Element {
             />
           </div>
           <PlacementHint reason={sel.placementReason} />
-          <DeathBanner
-            model={session.deathBannerModel}
-            onJump={handleBannerJump}
-            onConfirm={session.handleBannerConfirm}
-            longPressMs={VIEW_CONFIG.longPressMs}
+          {/* 개편 R1 WLD-176: hidden while the hub is open ([불러오기] opens ≡ › 시스템 › 저장 over the field). */}
+          <DefeatBanner
+            model={session.hubOpen ? null : session.defeatBannerModel}
+            onNewGame={session.handleNewGame}
+            onLoad={session.handleDefeatLoad}
           />
           <RaidResultCard
             model={combat.result}
-            stacked={session.deathBannerModel !== null}
+            stacked={session.defeatBannerModel !== null}
             onClose={combat.handleResultClose}
           />
           <DismissConfirm

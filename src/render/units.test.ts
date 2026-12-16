@@ -88,7 +88,7 @@ function lineCount(shapes: readonly Shape[]): number {
 }
 
 describe('PR-2.5B-2 detailed colonist: invariants over every appearance / state combination', () => {
-  const LIVES: readonly LifeState[] = ['active', 'incapacitated', 'dead'];
+  const LIVES: readonly LifeState[] = ['active', 'incapacitated'];
   const ACTIVITIES: readonly ColonistActivity[] = ['idle', 'moving', 'working', 'hauling'];
 
   function check(l: ColonistLook, label: string, px = PX, t = 0): void {
@@ -242,11 +242,11 @@ describe('PR-2.5B-2 detailed colonist: #2A211C outline, dot eyes, ID-hash blink'
 });
 
 describe('PR-2.5B-2 detailed colonist: week-1 states kept (life marks, hauling marker, working arc)', () => {
-  it('active: paints the shirt colour; never PALETTE.incapacitated / dead / downMark', () => {
+  it('active: paints the shirt colour; never PALETTE.incapacitated / downMark', () => {
     const a = appearance();
     const colours = paintedColours(draw(look({ appearance: a })));
     expect(colours.has(a.shirtColour)).toBe(true);
-    for (const token of [PALETTE.incapacitated, PALETTE.dead, PALETTE.downMark]) expect(colours.has(token), token).toBe(false);
+    for (const token of [PALETTE.incapacitated, PALETTE.downMark]) expect(colours.has(token), token).toBe(false);
   });
 
   it("incapacitated: PALETTE.incapacitated torso + a '+' of two downMark strokes; no shirt colour, emote, tool or thermal effect", () => {
@@ -263,23 +263,6 @@ describe('PR-2.5B-2 detailed colonist: week-1 states kept (life marks, hauling m
         expect(colours.has(PALETTE.incapacitated), label).toBe(true);
         expect(colours.has(a.shirtColour), label).toBe(false);
         expect(lineCount(shapesIn(calls, [PALETTE.downMark])), label).toBeGreaterThanOrEqual(2);
-        expect(paints(calls, EMOTE_TOKENS), `${label}: emote`).toBe(false);
-        expect(paints(calls, TOOL_TOKENS), `${label}: tool`).toBe(false);
-        expect(paints(calls, THERMAL_TOKENS), `${label}: thermal`).toBe(false);
-      }
-    }
-  });
-
-  it("dead: PALETTE.dead torso + an 'x' of two hazardBlack strokes; no shirt colour, emote, tool or thermal effect", () => {
-    for (const bodyType of BODY_TYPE_IDS) {
-      const a = appearance({ bodyType });
-      for (const t of SAMPLES) {
-        const calls = draw(look({ appearance: a, life: 'dead', moodEmote: 'happy', thermal: 'hot', tool: 'wrench' }), PX, t);
-        const colours = paintedColours(calls);
-        const label = `${bodyType} t${t}`;
-        expect(colours.has(PALETTE.dead), label).toBe(true);
-        expect(colours.has(a.shirtColour), label).toBe(false);
-        expect(lineCount(shapesIn(calls, [PALETTE.hazardBlack])), label).toBeGreaterThanOrEqual(2);
         expect(paints(calls, EMOTE_TOKENS), `${label}: emote`).toBe(false);
         expect(paints(calls, TOOL_TOKENS), `${label}: tool`).toBe(false);
         expect(paints(calls, THERMAL_TOKENS), `${label}: thermal`).toBe(false);
@@ -402,7 +385,7 @@ describe('PR-2.5B-2 detailed colonist: liveliness (job tools, foot dust, thermal
 describe('PR-2.5B-2 Layer 3 colonist shadow (the one shadow, sized by body type)', () => {
   it('one PALETTE.shadow ellipse with rx = shadowRx * s and 0 < ry < rx, for every body type and life state', () => {
     for (const bodyType of BODY_TYPE_IDS) {
-      for (const life of ['active', 'incapacitated', 'dead'] as const) {
+      for (const life of ['active', 'incapacitated'] as const) {
         for (const px of [10, PX]) {
           const l = look({ appearance: appearance({ bodyType }), life });
           const calls = record(px, (env) => VISUALS.shadow.colonist(env, POS, l));

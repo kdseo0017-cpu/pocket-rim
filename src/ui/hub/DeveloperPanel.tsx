@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { HostConfig } from '../../data/hostConfig';
-import { BODY_PART_IDS } from '../../sim/health/types';
-import type { BodyPartId } from '../../sim/health/types';
+import { HEALTH_DAMAGE_KINDS } from '../../sim/health/types';
+import type { HealthDamageKind } from '../../sim/health/types';
 import type { ResearchNodeId } from '../../sim/research/types';
 import { RESEARCH_NODE_IDS } from '../../sim/research/types';
 import { RESOURCE_IDS } from '../../sim/map/types';
@@ -22,7 +22,8 @@ export function DeveloperPanel(props: {
 }): React.JSX.Element {
   const [seed, setSeed] = useState(props.world.seed);
   const [colonist, setColonist] = useState<string>(props.world.colonistIds[0] ?? '');
-  const [part, setPart] = useState<BodyPartId>('eye');
+  const [amount, setAmount] = useState<number>(props.host.debug.damageAmount);
+  const [damageKind, setDamageKind] = useState<HealthDamageKind>('physical');
   const [researchNode, setResearchNode] = useState<ResearchNodeId | null>(RESEARCH_NODE_IDS[0] ?? null);
 
   const onSeedChange = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -34,8 +35,13 @@ export function DeveloperPanel(props: {
     setColonist(event.target.value);
   };
 
-  const onPartChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-    setPart(event.target.value as BodyPartId);
+  const onAmountChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    const value = Number(event.target.value);
+    setAmount(Number.isFinite(value) ? Math.max(0, value) : props.host.debug.damageAmount);
+  };
+
+  const onDamageKindChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+    setDamageKind(event.target.value as HealthDamageKind);
   };
 
   const onResearchNodeChange = (event: ChangeEvent<HTMLSelectElement>): void => {
@@ -52,8 +58,8 @@ export function DeveloperPanel(props: {
     props.onCommand({
       type: 'debugDamageColonist',
       colonistId: colonist,
-      part,
-      amount: props.host.debug.damageAmount,
+      amount,
+      damageKind,
     });
   };
 
@@ -135,16 +141,20 @@ export function DeveloperPanel(props: {
           </select>
         </label>
         <label className="sheet-field">
-          <span>{KO.debug.bodyPart}</span>
-          <select value={part} onChange={onPartChange}>
-            {BODY_PART_IDS.map((p) => (
-              <option key={p} value={p}>
-                {KO.bodyParts[p]}
+          <span>{KO.debug.damageAmount}</span>
+          <input type="number" min={0} value={amount} data-debug="damageAmount" onChange={onAmountChange} />
+        </label>
+        <label className="sheet-field">
+          <span>{KO.debug.damage}</span>
+          <select value={damageKind} data-debug="damageKind" onChange={onDamageKindChange}>
+            {HEALTH_DAMAGE_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind === 'physical' ? KO.debug.physicalDamage : KO.debug.thermalDamage}
               </option>
             ))}
           </select>
         </label>
-        <button type="button" className="sheet-button" disabled={colonist === ''} onClick={onDamage}>
+        <button type="button" className="sheet-button" data-debug="damage" disabled={colonist === '' || amount <= 0} onClick={onDamage}>
           {KO.debug.damage}
         </button>
       </section>

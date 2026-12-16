@@ -5,7 +5,7 @@ import { SIM_CONFIG } from '../data/worldConfig';
 import { ATLAS_60 } from '../render/gl/atlas/manifest60';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
 import { AMMO_KIND_IDS } from '../sim/combat/types';
-import { getBleedRatePerHour, isBleedOutImminent, scaleHealthConfig } from '../sim/health';
+import { scaleHealthConfig } from '../sim/health';
 import { writePowerSlots } from '../sim/power';
 import { createRaidPresetWorld, createWorld, readAmmoStock, stepWorld } from '../sim/world';
 import type { ColonistId, SimCommand, SimEvent, WorldState } from '../sim/world/types';
@@ -71,11 +71,11 @@ function withBatteries(world: WorldState, stored: number): WorldState {
   return { ...world, map: { ...world.map, buildingsById } };
 }
 
-/** Torso hits through the existing debug command until the colonist's eHP share drops below `below`. */
+/** Physical hits through the debug command (개편 R1 WLD-172) until the colonist's eHP share drops below `below`. */
 function woundUntil(world: WorldState, id: ColonistId, below: number): WorldState {
   let w = world;
   for (let i = 0; i < 40 && colonistHpRatio(w, id, cfg) >= below; i++) {
-    w = stepWorld(w, [{ type: 'debugDamageColonist', colonistId: id, part: 'torso', amount: 5 }], cfg).world;
+    w = stepWorld(w, [{ type: 'debugDamageColonist', colonistId: id, amount: 5, damageKind: 'physical' }], cfg).world;
   }
   return w;
 }
@@ -205,22 +205,17 @@ describe('C. colonist cards — order, HP band, crisis, waiting', () => {
     const lightHealth = light.healthById[id];
     if (lightCard === undefined || lightHealth === undefined) throw new Error('no card');
     expect(lightCard.hpRatio).toBeGreaterThanOrEqual(view.combatHud.crisisHpBelow);
-    expect(lightCard.bleeding).toBe(getBleedRatePerHour(lightHealth, cfg.health) > 0);
+    expect(lightCard.bleeding).toBe(lightHealth.bleedRatePerHour > 0);
     expect(lightCard.crisis).toBe(lightCard.bleeding);
     expect(lightCard.bleeding).toBe(true);
-    expect(isBleedOutImminent(lightHealth, cfg.health)).toBe(false);
   });
 
-  it('a downed or dead colonist is never in crisis and cannot take a work order', () => {
+  it('a downed colonist is never in crisis and cannot take a work order (개편 R1: no dead state)', () => {
     const id = first(MUSTERED);
     const hurt = woundUntil(MUSTERED, id, view.combatHud.crisisHpBelow);
-    for (const life of ['incapacitated', 'dead'] as const) {
-      const w: WorldState = { ...hurt, lifeById: { ...hurt.lifeById, [id]: life } };
-      const card = colonistCardModels(w, cfg, view)[0];
-      expect(card).toMatchObject({ life, crisis: false, canWork: false, waiting: false });
-    }
-    const dead: WorldState = { ...hurt, lifeById: { ...hurt.lifeById, [id]: 'dead' } };
-    expect(colonistCardModels(dead, cfg, view)[0]?.smokeCharges).toBe(0);
+    const w: WorldState = { ...hurt, lifeById: { ...hurt.lifeById, [id]: 'incapacitated' } };
+    const card = colonistCardModels(w, cfg, view)[0];
+    expect(card).toMatchObject({ life: 'incapacitated', crisis: false, canWork: false, waiting: false });
   });
 
   it('"대기": a mustered, able colonist without a formation spot; never while not mustered', () => {
@@ -332,13 +327,13 @@ describe('C. wrench work order — existing commands only', () => {
     expect(workOrderTarget(MUSTERED, cfg, actor, at).kind).toBe('move');
   });
 
-  it('nothing: the actor itself, a dead colonist, off the map, no tile, or an unable actor', () => {
+  it('nothing: the actor itself, off the map, no tile, or an unable actor (개편 R1: a downed ally is a rescue target)', () => {
     const actor = first(MUSTERED);
     const other = second(MUSTERED);
     const none = { kind: null, targetId: null, command: null };
     expect(workOrderTarget(MUSTERED, cfg, actor, tileOf(MUSTERED, actor))).toEqual(none);
-    const dead: WorldState = { ...MUSTERED, lifeById: { ...MUSTERED.lifeById, [other]: 'dead' } };
-    expect(workOrderTarget(dead, cfg, actor, tileOf(MUSTERED, other))).toEqual(none);
+    const downedAlly: WorldState = { ...MUSTERED, lifeById: { ...MUSTERED.lifeById, [other]: 'incapacitated' } };
+    expect(workOrderTarget(downedAlly, cfg, actor, tileOf(MUSTERED, other))).toEqual({ kind: 'rescue', targetId: other, command: null });
     expect(workOrderTarget(MUSTERED, cfg, actor, { x: -1, y: 0 })).toEqual(none);
     expect(workOrderTarget(MUSTERED, cfg, actor, { x: MUSTERED.map.width, y: 0 })).toEqual(none);
     expect(workOrderTarget(MUSTERED, cfg, actor, null)).toEqual(none);

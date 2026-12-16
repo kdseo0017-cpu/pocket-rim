@@ -376,7 +376,7 @@ describe('PR-2.5B-2 colonistAppearances: deterministic composite outfit (Save v9
       jobById: { ...W0.jobById, [C1]: cookJob(7, 'work') },
       needsById: { ...W0.needsById, [C1]: { ...must(W0.needsById[C1]), hunger: 3, rest: 4 } },
       moodById: { ...W0.moodById, [C1]: { ...must(W0.moodById[C1]), mood: 5 } },
-      lifeById: { ...W0.lifeById, [C2]: 'dead' },
+      lifeById: { ...W0.lifeById, [C2]: 'incapacitated' },
       rng: { ...W0.rng },
     };
     expect(colonistAppearances(moved)).toEqual(before);
@@ -612,13 +612,12 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
     expect(lookOf(roomAt((min + max) / 2)).thermal).toBe('comfort');
     const cold = roomAt(min - 8);
     expect(lookOf({ ...cold, lifeById: { ...cold.lifeById, [C1]: 'incapacitated' } }).thermal).toBe('cold');
-    expect(lookOf({ ...cold, lifeById: { ...cold.lifeById, [C1]: 'dead' } }).thermal).toBe('comfort');
   });
 
   it('mood emote: alert (critical band or an alert factor) > tired (a tired factor) > happy (above base mood) > calm', () => {
     const base = cfg.mood.baseMood;
     const critical = cfg.mood.band.warnAtOrAbove - 1;
-    const tune = (mood: number, needs: Partial<{ hunger: number; rest: number }> = {}, life: 'active' | 'incapacitated' | 'dead' = 'active'): WorldState => ({
+    const tune = (mood: number, needs: Partial<{ hunger: number; rest: number }> = {}, life: 'active' | 'incapacitated' = 'active'): WorldState => ({
       ...W0,
       moodById: { ...W0.moodById, [C1]: { ...must(W0.moodById[C1]), mood } },
       needsById: { ...W0.needsById, [C1]: { ...must(W0.needsById[C1]), ...needs } },
@@ -639,7 +638,6 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
     expect(lookOf(tune(critical, { rest: tiredRest })).moodEmote).toBe('alert');
     expect(lookOf(tune(base + 20, { hunger: 0, rest: tiredRest })).moodEmote).toBe('alert');
     expect(lookOf(tune(critical, {}, 'incapacitated')).moodEmote).toBe('calm');
-    expect(lookOf(tune(base + 20, {}, 'dead')).moodEmote).toBe('calm');
   });
 
   it("tool: appearance.tool only while active and 'working'", () => {

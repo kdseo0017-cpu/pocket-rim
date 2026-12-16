@@ -61,14 +61,15 @@
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
  *   - tapping a natural object (view state, nothing selected) opens the object sheet; its verb designates and closes it
  *   - rotate hint: shown for a coarse-pointer portrait phone, never for a fine-pointer portrait desktop window
- *   - W2-5 P1a-02 / WLD-117~119 (alert scenario, fresh page: 개발자 › +1일 × 8 = hunger -> mood + food chips, then torso
- *     damage on colonist 1 until death = injury chip + central death banner; one more +1일 = two starvation deaths, `+2`):
- *     states `alerts` (3 chips + banner) and `alerts-multi` (`+2`) are measured like every other state — the banner
- *     ([data-hud="alert"], an emergency overlay outside the 20% field budget) must stay inside the safe area, without
- *     overflow, its icon-only buttons >= 44 px; interactions: exactly the 3 chips food / injury / mood, the death left the
- *     game paused at 1x, chip long-press tooltip, [현장 점프] keeps the banner, food chip tap lights no lens (R0), injury
- *     chip tap opens the colonist sheet, a horizontal swipe hides the mood chip, [확인] walks the queue (+2, +1, none)
- *     and the pause stays
+ *   - W2-5 P1a-02 / WLD-117~118 + 개편 R1 WLD-176 (alert scenario, fresh page, no day skip — seed 1's day-2 raid would
+ *     already down everyone: one physical hit of maxHp on colonist 1 = down -> injury chip, no banner; then the same
+ *     hit on the other colonists = everyone incapacitated -> the "전원 행동불능 — 패배" banner): states `alerts` (chip, no
+ *     banner) and `defeat` (banner) are measured like every other state — the banner card ([data-hud="alert"], an
+ *     emergency overlay outside the 20% field budget) must stay inside the safe area, without overflow; interactions:
+ *     exactly the injury chip, chip long-press tooltip, injury chip tap opens the colonist sheet, a horizontal swipe
+ *     hides the chip (food-chip lens = null is pinned by alerts.test.ts); the defeat left the game paused at 1x, both
+ *     banner buttons >= 44 px, [불러오기] opens ≡ › 시스템 › 저장 (banner hidden under the hub) and closing the hub
+ *     brings the banner back, [새 게임] opens the start screen
  *   - W2-6 P1a-07 / AI-36 / AI-37 start screen [해치 개방] (data-hud="setup", a full-screen overlay outside the 20% field
  *     budget): states `setup` (fresh `?seed=1&setup=1`), `setup-locked` (slot 1 locked + one [다시 뽑기]) and
  *     `setup-newgame` (`?seed=1` field -> ≡ › 시스템 › 저장 › [새 게임], [닫기] shown) are measured with their own rules —
@@ -344,10 +345,10 @@ const SEL = {
   facilitySheet: '[data-sheet="facility"]',
   food: '.hud-top-left-row2 [data-hud-button] >> nth=1',
   chips: '[data-hud-chips] [data-chip-cause]',
-  banner: '[data-death-banner]',
-  bannerJump: '[data-death-banner] [data-hud-button] >> nth=0',
-  bannerConfirm: '[data-death-banner] [data-hud-button] >> nth=1',
-  bannerMore: '[data-death-banner] [data-death-more]',
+  banner: '[data-defeat-banner]',
+  bannerNewGame: '[data-defeat-banner] [data-defeat-action="newGame"]',
+  bannerLoad: '[data-defeat-banner] [data-defeat-action="load"]',
+  setupScreen: '[data-hud="setup"]',
   colonistSheet: '[data-sheet="target"][data-target-kind="colonist"]',
 };
 /** CoC build UI card row (director 2026-12-13): the category tab each audited card lives in. */
@@ -374,10 +375,8 @@ function boxesOverlap(a, b) {
   return a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 }
 
-/** W2-5 alert scenario: developer +1 day presses until hunger raises the mood / food chips (seed 1: day 8). */
-const HUNGER_SKIP_DAYS = 8;
-/** Developer torso hits (10 damage each) at most, until colonist 1 dies. */
-const MAX_DAMAGE_HITS = 30;
+/** 개편 R1 WLD-172 developer hit size: maxHp (healthConfig 100) — one physical hit downs a healthy colonist. */
+const DOWN_HIT_AMOUNT = 100;
 
 async function newPage(browser, vp, options = {}) {
   const context = await browser.newContext({
@@ -748,22 +747,24 @@ async function skipDays(page, days) {
 }
 
 /**
- * W2-5 WLD-117~119 phase 1: hunger days (mood + food chips), then torso hits on colonist 1 until the death banner
- * appears (injury chip); closes the hub. Phase 2 (`more`): one more day starves the two others (`+2`).
+ * W2-5 / 개편 R1 phase 1 (`first`): one physical maxHp hit downs colonist 1 (injury chip, no banner). Phase 2 (`defeat`): the same hit on every other colonist (WLD-171 defeat banner). Closes the
+ * hub.
  */
 async function deathScenario(page, phase) {
   await openDeveloperPage(page);
+  const damage = page.locator(`${SEL.hubSheet} section`, { has: page.locator('select option[value="physical"]') });
+  const hit = async (index) => {
+    await damage.locator('select').nth(0).selectOption({ index });
+    await damage.locator('select').nth(1).selectOption('physical');
+    await damage.locator('input[data-debug="damageAmount"]').fill(String(DOWN_HIT_AMOUNT));
+    await damage.locator('[data-debug="damage"]').click();
+    await page.waitForTimeout(150);
+  };
   if (phase === 'first') {
-    await skipDays(page, HUNGER_SKIP_DAYS);
-    const damage = page.locator(`${SEL.hubSheet} section`, { has: page.locator('select option[value="torso"]') });
-    await damage.locator('select').nth(0).selectOption({ index: 0 });
-    await damage.locator('select').nth(1).selectOption('torso');
-    for (let i = 0; i < MAX_DAMAGE_HITS && (await count(page, SEL.banner)) === 0; i++) {
-      await damage.getByRole('button').last().click();
-      await page.waitForTimeout(120);
-    }
+    await hit(0);
   } else {
-    await skipDays(page, 1);
+    const n = await damage.locator('select').nth(0).locator('option').count();
+    for (let i = 1; i < n; i++) await hit(i);
   }
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
@@ -773,13 +774,13 @@ async function deathScenario(page, phase) {
   }
 }
 
-/** W2-5: measured states `alerts` (3 chips + banner) and `alerts-multi` (banner `+2`) on a fresh page. */
+/** W2-5 / 개편 R1: measured states `alerts` (3 chips, no banner) and `defeat` (the defeat banner) on a fresh page. */
 async function alertStates(browser, vp, insets, scale) {
   const { context, page } = await newPage(browser, vp, { insets, scale });
   const tag = insets === null ? 'plain' : 'notch';
   const zero = { top: 0, right: 0, bottom: 0, left: 0 };
   const states = [];
-  const snap = async (name) => {
+  const snap = async (name, wantBanner) => {
     if (scale === 1) {
       const m = await page.evaluate(measure, {
         insets: insets ?? zero,
@@ -789,20 +790,20 @@ async function alertStates(browser, vp, insets, scale) {
         minTarget: MIN_TARGET,
         rosterMinWidth: ROSTER_MIN_WIDTH,
       });
-      const present = (await count(page, SEL.banner)) === 1 && (await count(page, SEL.chips)) > 0;
+      const present = (await count(page, SEL.banner)) === (wantBanner ? 1 : 0) && (await count(page, SEL.chips)) > 0;
       states.push({ state: name, insets: tag, field: true, alertPresent: present, ...m });
     }
     if (SHOTS && scale === 2) await page.screenshot({ path: `${SHOTS}/${vp.width}x${vp.height}-${tag}-${name}.png` });
   };
   await deathScenario(page, 'first');
-  await snap('alerts');
-  await deathScenario(page, 'more');
-  await snap('alerts-multi');
+  await snap('alerts', false);
+  await deathScenario(page, 'defeat');
+  await snap('defeat', true);
   await context.close();
   return states;
 }
 
-/** W2-5 WLD-117~119 interaction checks (plain insets). */
+/** W2-5 WLD-117~118 chip checks + 개편 R1 WLD-176 defeat banner checks (plain insets). */
 async function alertChecks(browser, vp) {
   const { context, page } = await newPage(browser, vp);
   const out = {};
@@ -811,62 +812,58 @@ async function alertChecks(browser, vp) {
     page.locator(SEL.chips).evaluateAll((els) => els.map((e) => e.getAttribute('data-chip-cause')));
   await deathScenario(page, 'first');
   const causes = await chipCauses();
-  out.chips = { causes, pass: [...causes].sort().join(',') === 'food,injury,mood' };
-  out.emergencyPause = { paused: await pressed(page, SEL.pause), speed: await speedLabel() };
-  out.emergencyPause.pass = out.emergencyPause.paused && out.emergencyPause.speed.startsWith('현재 1×');
-  out.chipTooltip = await longPressTooltip(page, page.locator(`${SEL.chips}[data-chip-cause="mood"]`));
-  await page.locator(SEL.bannerJump).click();
-  await page.waitForTimeout(200);
-  out.bannerJump = { bannerAfter: await count(page, SEL.banner) };
-  out.bannerJump.pass = out.bannerJump.bannerAfter === 1;
-  await page.locator(`${SEL.chips}[data-chip-cause="food"]`).click();
-  await page.waitForTimeout(250);
-  await page.keyboard.press('Escape'); // close the colonist sheet the food chip may have opened (incapacitated colonist)
-  await page.waitForTimeout(150);
-  // Overhaul R0: the zone lens is gone — a food chip tap lights no lens (lensByCause.food = null).
-  await page.locator(SEL.lens).click();
-  await page.waitForTimeout(150);
-  out.foodChipLens = { power: await pressed(page, SEL.lensPower), temp: await pressed(page, SEL.lensTemp) };
-  out.foodChipLens.pass = !out.foodChipLens.power && !out.foodChipLens.temp;
-  await page.keyboard.press('Escape'); // lens bar closed
-  await page.waitForTimeout(200);
+  out.chips = { causes, banner: await count(page, SEL.banner) };
+  out.chips.pass = causes.join(',') === 'injury' && out.chips.banner === 0;
+  out.chipTooltip = await longPressTooltip(page, page.locator(`${SEL.chips}[data-chip-cause="injury"]`));
   await page.locator(`${SEL.chips}[data-chip-cause="injury"]`).click();
   await page.waitForTimeout(250);
   out.injuryChipSheet = { colonistSheet: await count(page, SEL.colonistSheet) };
   out.injuryChipSheet.pass = out.injuryChipSheet.colonistSheet === 1;
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
-  const mood = await page.locator(`${SEL.chips}[data-chip-cause="mood"]`).boundingBox();
-  if (mood !== null) {
-    const c = { x: mood.x + mood.width / 2, y: mood.y + mood.height / 2 };
+  const chip = await page.locator(`${SEL.chips}[data-chip-cause="injury"]`).boundingBox();
+  if (chip !== null) {
+    const c = { x: chip.x + chip.width / 2, y: chip.y + chip.height / 2 };
     await mouseDrag(page, c, { x: c.x - 60, y: c.y }, { steps: 6 });
     await page.waitForTimeout(250);
   }
   const afterSwipe = await chipCauses();
-  out.swipeHide = { causes: afterSwipe, pass: !afterSwipe.includes('mood') && afterSwipe.length === 2 };
-  await deathScenario(page, 'more');
-  const mores = [];
-  for (let i = 0; i < 4 && (await count(page, SEL.banner)) > 0; i++) {
-    mores.push((await count(page, SEL.bannerMore)) > 0 ? ((await page.locator(SEL.bannerMore).innerText()) ?? '') : '');
-    await page.locator(SEL.bannerConfirm).click();
-    await page.waitForTimeout(200);
-  }
-  out.bannerQueue = {
-    mores,
-    bannerAfter: await count(page, SEL.banner),
-    pausedAfter: await pressed(page, SEL.pause),
+  out.swipeHide = { causes: afterSwipe, pass: afterSwipe.length === 0 };
+  await deathScenario(page, 'defeat');
+  out.defeatBanner = { banner: await count(page, SEL.banner) };
+  out.defeatBanner.pass = out.defeatBanner.banner === 1;
+  out.defeatPause = { paused: await pressed(page, SEL.pause), speed: await speedLabel() };
+  out.defeatPause.pass = out.defeatPause.paused && out.defeatPause.speed.startsWith('현재 1×');
+  const boxes = await Promise.all([SEL.bannerNewGame, SEL.bannerLoad].map((sel) => page.locator(sel).boundingBox()));
+  out.defeatButtons = { sizes: boxes.map((b) => (b === null ? null : [Math.round(b.width), Math.round(b.height)])) };
+  out.defeatButtons.pass = boxes.every((b) => b !== null && b.width >= MIN_TARGET && b.height >= MIN_TARGET);
+  await page.locator(SEL.bannerLoad).click();
+  await page.waitForTimeout(250);
+  const savePage = page.locator(`${SEL.hubSheet} [data-hub-page="save"]`);
+  out.defeatLoad = {
+    hub: await count(page, SEL.hubSheet),
+    savePage: (await savePage.count()) > 0 && (await savePage.getAttribute('aria-pressed')) === 'true',
+    bannerUnderHub: await count(page, SEL.banner),
   };
-  out.bannerQueue.pass =
-    mores.join(',') === '+2,+1,' && out.bannerQueue.bannerAfter === 0 && out.bannerQueue.pausedAfter;
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  out.defeatLoad.bannerAfterClose = await count(page, SEL.banner);
+  out.defeatLoad.pass =
+    out.defeatLoad.hub === 1 && out.defeatLoad.savePage && out.defeatLoad.bannerUnderHub === 0 && out.defeatLoad.bannerAfterClose === 1;
+  await page.locator(SEL.bannerNewGame).click();
+  await page.waitForTimeout(300);
+  out.defeatNewGame = { setup: await count(page, SEL.setupScreen) };
+  out.defeatNewGame.pass = out.defeatNewGame.setup > 0;
   out.pass = [
     out.chips,
-    out.emergencyPause,
     out.chipTooltip,
-    out.bannerJump,
-    out.foodChipLens,
     out.injuryChipSheet,
     out.swipeHide,
-    out.bannerQueue,
+    out.defeatBanner,
+    out.defeatPause,
+    out.defeatButtons,
+    out.defeatLoad,
+    out.defeatNewGame,
   ].every((c) => c.pass);
   await context.close();
   return out;
@@ -1560,7 +1557,7 @@ async function fastUntil(page, done) {
   const until = Date.now() + RAID_WAIT_MS;
   while (Date.now() < until) {
     if (await done()) return true;
-    // A colonist death pauses at 1× (WLD-119); the audit resumes so the raid can play out.
+    // A colony defeat pauses at 1× (WLD-176); the audit resumes so the raid can play out.
     if (await pressed(page, SEL.pause)) await page.locator(SEL.pause).click();
     const speed = (await label(page, SEL.speed)) ?? '';
     // Check again right before the click: a raid start between the check above and this click drops to 1× (UX-06),

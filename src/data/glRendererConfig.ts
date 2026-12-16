@@ -198,7 +198,6 @@ export interface GlRendererConfig {
     readonly recoilTiles: number;
     /** Distance (tiles) within which a shot's `from` belongs to a unit. */
     readonly shooterMatchTiles: number;
-    readonly deadTiltRad: number;
     readonly downTiltRad: number;
     /** Procedural ('procedural' individuals) walk hop and sway. */
     readonly hopTiles: number;
@@ -322,7 +321,6 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     recoilMs: 90,
     recoilTiles: 0.05,
     shooterMatchTiles: 0.6,
-    deadTiltRad: 1.45,
     downTiltRad: 1.1,
     hopTiles: 0.06,
     hopPeriodMs: 300,

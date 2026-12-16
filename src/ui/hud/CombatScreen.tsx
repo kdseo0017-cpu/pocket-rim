@@ -241,11 +241,7 @@ function ColonistColumn(props: {
   const name = colonistName(card.index);
   const scarf = props.atlas === null ? null : scarfColour(props.atlas, card.index, props.view);
   const tipLine =
-    card.life === 'dead'
-      ? formatTemplate(texts.deadTip, { name })
-      : card.life === 'incapacitated'
-        ? formatTemplate(texts.downTip, { name })
-        : formatTemplate(texts.cardTip, { name });
+    card.life === 'incapacitated' ? formatTemplate(texts.downTip, { name }) : formatTemplate(texts.cardTip, { name });
   const able = card.life === 'active';
   const buttons = KO.combatScreen.buttons;
   const smokeLine = card.smokeCharges > 0 ? buttons.smoke.tip : texts.noticeSmokeEmpty;
@@ -336,7 +332,7 @@ function ColonistColumn(props: {
           {card.waiting ? <span className="combat-card-tag waiting">{texts.waiting}</span> : null}
           {card.life !== 'active' ? (
             <span className="combat-card-down">
-              <Icon id={card.life === 'dead' ? 'death' : 'injury'} size={22} />
+              <Icon id="injury" size={22} />
             </span>
           ) : null}
         </button>

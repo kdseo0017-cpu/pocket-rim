@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { SCHEDULE_PRESET_IDS } from '../../sim/ai/types';
-import { BODY_PART_IDS } from '../../sim/health/types';
 import type { ColonistId, SimCommand, SimConfig, WorkTypeId, WorldState } from '../../sim/world/types';
 import { colonistActivity } from '../../render/look';
 import { colonistProfileModel, defaultHubColonist, scheduleModel, workGridModel, workPriorityTapCommands } from '../colonyHub';
@@ -12,6 +11,7 @@ import type { ColonistsPageId } from '../types';
 import type { GridWorkTypeId } from '../i18n/types';
 import type { ScheduleSlot } from '../../sim/ai/types';
 import '../panels.css';
+import { HealthLine } from '../sheets/HealthLine';
 import { MoodBlock } from '../sheets/MoodBlock';
 import { NeedsBlock } from '../sheets/NeedsBlock';
 
@@ -20,17 +20,13 @@ function colonistName(world: WorldState, id: ColonistId): string {
   return formatTemplate(KO.templates.colonistName, { n: index + 1 });
 }
 
-function livingColonists(world: WorldState): readonly ColonistId[] {
-  return world.colonistIds.filter((id) => world.lifeById[id] !== 'dead');
-}
-
 function PersonalTab(props: {
   readonly world: WorldState;
   readonly config: SimConfig;
   readonly selectedColonist: ColonistId | null;
   readonly onCommands: (commands: readonly SimCommand[]) => void;
 }): React.JSX.Element | null {
-  const living = livingColonists(props.world);
+  const living = props.world.colonistIds;
   const [chosen, setChosen] = useState<ColonistId | null>(() => defaultHubColonist(props.world, props.selectedColonist));
   const shown = chosen !== null && living.includes(chosen) ? chosen : (living[0] ?? null);
   if (shown === null) return null;
@@ -70,12 +66,7 @@ function PersonalTab(props: {
       {health !== undefined ? (
         <>
           <h2 className="sheet-section-title">{KO.colonistSheet.health}</h2>
-          {BODY_PART_IDS.map((part) => (
-            <div key={part} className="target-sheet-row">
-              <span className="target-sheet-row-label">{KO.bodyParts[part]}</span>
-              <span className="target-sheet-row-value">{`${Math.ceil(health.partHp[part])}/${props.config.health.parts[part].maxHp}`}</span>
-            </div>
-          ))}
+          <HealthLine health={health} life={props.world.lifeById[shown] ?? 'active'} config={props.config.health} />
         </>
       ) : null}
       <NeedsBlock world={props.world} colonistId={shown} config={props.config} onCommands={props.onCommands} />

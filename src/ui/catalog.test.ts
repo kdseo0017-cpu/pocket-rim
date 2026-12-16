@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACILITY_CATEGORY_IDS, LENS_IDS, VIEW_CONFIG, ZOOM_PRESET_IDS } from '../data/viewConfig';
 import { POWER_LENS_STATES } from '../render/types';
-import { BODY_PART_IDS } from '../sim/health/types';
+import { SEVERE_INJURY_IDS } from '../sim/health/types';
 import { BUILDING_KIND_IDS, MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
 import { ILLNESS_KINDS, WEATHER_KINDS } from '../sim/temp/types';
 import { BILL_MODES, RECIPE_IDS } from '../sim/food/types';
@@ -50,7 +50,7 @@ import {
 } from '../sim/research/types';
 import { PRODUCTION_PAGE_IDS, RESEARCH_PAGE_IDS } from './types';
 import { CHIP_CAUSE_KEYS } from '../data/viewConfig';
-import { ALERT_TEXT_KEYS, BANNER_BUTTON_IDS } from './i18n/types';
+import { ALERT_TEXT_KEYS, BANNER_BUTTON_IDS, HEALTH_LINE_TEXT_KEYS } from './i18n/types';
 import type { IconId } from './types';
 import { START_LOCK_ICONS, TALENT_GLYPHS } from './icons';
 import { START_SETUP_BUTTON_IDS, START_SETUP_TEXT_KEYS } from './i18n/types';
@@ -131,7 +131,7 @@ const EVENT_KINDS = [
   'roofCollapsed',
   'itemsStored',
   'colonistIncapacitated',
-  'colonistDied',
+  'colonyDefeated',
   'buildingCompleted',
   'roomFormed',
   'buildingRepaired',
@@ -249,7 +249,7 @@ const ICON_IDS: readonly IconId[] = [
   'outwardSouth',
   'outwardWest',
 ];
-const LIFE_STATES = ['active', 'incapacitated', 'dead'] as const;
+const LIFE_STATES = ['active', 'incapacitated'] as const;
 const ACTIVITIES = ['idle', 'moving', 'working', 'hauling'] as const;
 
 const MAX = VIEW_CONFIG.hud.menuLabelMaxChars;
@@ -359,7 +359,8 @@ describe('ARCH-17 ko.ts catalog: complete, labels <= 4 characters', () => {
   });
 
   it('string groups cover every key the simulation / save layer can return', () => {
-    expectStrings(KO.bodyParts, BODY_PART_IDS);
+    expectStrings(KO.severeInjuries, SEVERE_INJURY_IDS);
+    expectStrings(KO.healthLine, HEALTH_LINE_TEXT_KEYS);
     expectStrings(KO.debug, DEBUG_TEXT_KEYS);
     expectStrings(KO.save, SAVE_TEXT_KEYS);
     expectStrings(KO.settings, SETTINGS_TEXT_KEYS);
@@ -557,36 +558,24 @@ describe('W2-4 catalog (RES-30/32/40/41, MOOD-40/41, ARCH-17): complete, labels 
 });
 
 describe('W2-5 catalog (P1a-02 cause chips, WLD-119 death banner, ARCH-17): complete, labels <= 4 characters', () => {
-  const DEATH_CAUSES = [
-    'headDestroyed',
-    'torsoDestroyed',
-    'bloodLoss',
-    'hypothermia',
-    'heatstroke',
-    'starvation',
-    'legDestroyed',
-    'painShock',
-    'exhaustion',
-  ] as const;
-
-  it('chip causes / banner buttons: label + tip; alert texts; every DeathCause has a name', () => {
+  it('chip causes / banner buttons: label + tip; alert texts', () => {
     expectLabelTips(KO.alerts.chips, CHIP_CAUSE_KEYS);
     expectLabelTips(KO.alerts.bannerButtons, BANNER_BUTTON_IDS);
     expectStrings(KO.alerts.texts, ALERT_TEXT_KEYS);
-    expectStrings(KO.deathCauses, DEATH_CAUSES);
   });
 
-  it('chip labels 전력 · 온도 · 식량 · 무드 · 부상; banner buttons 현장 · 확인; templates keep their placeholders', () => {
+  it('chip labels 전력 · 온도 · 식량 · 무드 · 부상; 개편 R1 defeat banner 새 게임 · 불러오기; templates keep their placeholders', () => {
     expect(CHIP_CAUSE_KEYS.map((c) => KO.alerts.chips[c].label)).toEqual(['전력', '온도', '식량', '무드', '부상']);
-    expect(BANNER_BUTTON_IDS.map((b) => KO.alerts.bannerButtons[b].label)).toEqual(['현장', '확인']);
+    expect(BANNER_BUTTON_IDS.map((b) => KO.alerts.bannerButtons[b].label)).toEqual(['새 게임', '불러오기']);
     for (const key of ['{cause}', '{n}', '{event}']) expect(KO.alerts.texts.chipTip).toContain(key);
-    expect(KO.alerts.texts.deathTitle).toContain('{name}');
+    expect(KO.alerts.texts.defeatTitle).toBe('전원 행동불능 — 패배');
   });
 
-  it('death cause names reuse the illness words (저체온 · 열사병) and stay short (<= 6 characters)', () => {
-    expect(KO.deathCauses.hypothermia).toBe(KO.illnesses.hypothermia);
-    expect(KO.deathCauses.heatstroke).toBe(KO.illnesses.heatstroke);
-    for (const cause of DEATH_CAUSES) expect(chars(KO.deathCauses[cause]), cause).toBeLessThanOrEqual(6);
+  it('개편 R1 HLT-52 health line wording: 출혈 중 · 행동불능 · 출혈 악화 중 · 회복 중 {pct}%; hp keeps {hp}', () => {
+    expect(KO.healthLine.hp).toContain('{hp}');
+    expect(KO.healthLine.bleeding).toBe('출혈 중');
+    expect(KO.healthLine.downBleeding).toBe('행동불능 · 출혈 악화 중');
+    expect(KO.healthLine.downRecovering).toBe('행동불능 · 회복 중 {pct}%');
   });
 });
 
@@ -712,7 +701,7 @@ describe('Combat screen HUD v4 catalog (UX-12 v4, director 2026-12-13, ARCH-17):
     expect(t.timerEngaged).toBe('교전 {clock}');
     expect(t.timerAssault).toBe('돌격까지 {clock}');
     expect(t.timerArrival).toContain('{clock}');
-    for (const text of [t.cardTip, t.crisisTip, t.downTip, t.deadTip, t.workHint]) expect(text, text).toContain('{name}');
+    for (const text of [t.cardTip, t.crisisTip, t.downTip, t.workHint]) expect(text, text).toContain('{name}');
     expect(t.spellCost).toContain('{cost}');
     expect(t.spellCooling).toContain('{s}');
     expect(t.ammoStockTip).toContain('{n}');

@@ -74,11 +74,11 @@ describe('P1a-01 [식량 n일] food indicator', () => {
     expect(ui.foodIndicator(empty, cfg, view)).toMatchObject({ nutrition: 0, days: 0, level: 'red' });
   });
 
-  it('dead colonists do not eat; nobody alive -> days null, green', () => {
-    const oneDead: WorldState = { ...BASE, lifeById: { ...BASE.lifeById, c1: 'dead' } };
-    expect(ui.foodIndicator(oneDead, cfg, view).dailyNeed).toBe(daily(2));
-    const allDead: WorldState = { ...BASE, lifeById: Object.fromEntries(BASE.colonistIds.map((id) => [id, 'dead' as const])) };
-    expect(ui.foodIndicator(allDead, cfg, view)).toMatchObject({ dailyNeed: 0, days: null, level: 'green' });
+  it('개편 R1: every colonist eats (a downed one too); no colonists -> days null, green', () => {
+    const oneDown: WorldState = { ...BASE, lifeById: { ...BASE.lifeById, c1: 'incapacitated' } };
+    expect(ui.foodIndicator(oneDown, cfg, view).dailyNeed).toBe(daily(3));
+    const nobody: WorldState = { ...BASE, colonistIds: [] };
+    expect(ui.foodIndicator(nobody, cfg, view)).toMatchObject({ dailyNeed: 0, days: null, level: 'green' });
   });
 });
 
@@ -160,8 +160,9 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
     expect(ui.rosterBadge(withNeeds(12, 1), 'c1', cfg, view)).toEqual({ kind: 'rest' });
     // hypothermia 0.5 (u = 0.5) ties hunger 7.5 (u = 0.5): temp wins
     expect(ui.rosterBadge(withNeeds(N.hunger.hungryBelow / 2, 100, 0.5), 'c1', cfg, view)).toEqual({ kind: 'temp', illness: 'hypothermia' });
-    const dead: WorldState = { ...withNeeds(0, 0), lifeById: { ...BASE.lifeById, c1: 'dead' } };
-    expect(ui.rosterBadge(dead, 'c1', cfg, view)).toBeNull();
+    // 개편 R1: a downed colonist keeps its badge (no dead state).
+    const downed: WorldState = { ...withNeeds(0, 0), lifeById: { ...BASE.lifeById, c1: 'incapacitated' } };
+    expect(ui.rosterBadge(downed, 'c1', cfg, view)).toEqual(ui.rosterBadge(withNeeds(0, 0), 'c1', cfg, view));
   });
 });
 

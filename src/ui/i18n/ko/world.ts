@@ -13,7 +13,8 @@ export const KO_WORLD: Pick<
   | 'buildingRejected'
   | 'lifeStates'
   | 'activities'
-  | 'bodyParts'
+  | 'severeInjuries'
+  | 'healthLine'
   | 'commandRejected'
   | 'placementRejected'
   | 'designationRejected'
@@ -75,8 +76,7 @@ export const KO_WORLD: Pick<
   },
   lifeStates: {
     active: '활동',
-    incapacitated: '쓰러짐',
-    dead: '사망',
+    incapacitated: '행동불능',
   },
   activities: {
     idle: '대기',
@@ -84,12 +84,19 @@ export const KO_WORLD: Pick<
     working: '작업',
     hauling: '운반',
   },
-  bodyParts: {
-    eye: '눈',
-    head: '머리',
-    torso: '몸통',
-    arm: '팔',
-    leg: '다리',
+  severeInjuries: {
+    leg: '다리 골절',
+    arm: '팔 골절',
+    rib: '늑골 골절',
+    vision: '시야 손상',
+    concussion: '뇌진탕',
+    deepBurn: '심부 화상',
+  },
+  healthLine: {
+    hp: 'HP {hp}',
+    bleeding: '출혈 중',
+    downBleeding: '행동불능 · 출혈 악화 중',
+    downRecovering: '행동불능 · 회복 중 {pct}%',
   },
   commandRejected: {
     unknownColonist: '정착민을 찾을 수 없어요',
@@ -155,8 +162,8 @@ export const KO_WORLD: Pick<
     // PR-R WLD-152 — placeholder copy.
     roofCollapsed: '받칠 벽이 없어진 지붕이 무너졌어요',
     itemsStored: '자원을 보관했어요',
-    colonistIncapacitated: '정착민이 쓰러졌어요',
-    colonistDied: '정착민이 죽었어요',
+    colonistIncapacitated: '정착민이 행동불능이 됐어요',
+    colonyDefeated: '전원 행동불능 — 패배',
     buildingCompleted: '설비를 완성했어요',
     roomFormed: '새 방이 생겼어요',
     buildingRepaired: '설비를 고쳤어요',

@@ -242,8 +242,6 @@ export const PALETTE = {
   downMark: '#E03838',
   /** Incapacitated body (detailed torso / simplified circle, DB Simple LOD "쓰러짐 #8B8B8B"). */
   incapacitated: '#8B8B8B',
-  /** Dead body (detailed torso / simplified circle); its 'x' mark is PALETTE.hazardBlack. */
-  dead: '#4a4a4a',
 
   // [T] liveliness effects (DB "생동감 연출"): foot dust (s >= art.footDustMinTilePx), cold breath / blush, hot sweat.
   unitDust: 'rgba(176,156,116,0.55)',

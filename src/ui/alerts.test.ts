@@ -1,13 +1,13 @@
 /**
- * W2-5 P1a-02 cause chips (UX-04 / UX-05) and the colonistDied emergency banner + auto pause (UX-05 / UX-06).
- * docs/spec/world.md WLD-117~119. View models only (rendering is checked by viewport-audit in phase 2).
+ * W2-5 P1a-02 cause chips (UX-04 / UX-05) and the 개편 R1 defeat banner + auto pause (UX-05 / UX-06).
+ * docs/spec/world.md WLD-117~118, WLD-176 (replaces the WLD-119 death queue). View models only (rendering is checked by viewport-audit in phase 2).
  * Expected values are derived from config / the catalog; the [F] values are pinned once in the config spec block.
  */
 import { describe, expect, it } from 'vitest';
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS, VIEW_CONFIG } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel } from '../data/viewConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
-import type { DeathCause } from '../sim/health/types';
+import type { IncapacitationCause } from '../sim/health/types';
 import type { BuildingInstance } from '../sim/map/types';
 import { createWorld } from '../sim/world';
 import { EVENT_LOG_EXCLUDED_KINDS } from '../sim/world/types';
@@ -16,7 +16,7 @@ import * as alertsModule from './alerts';
 import { formatTemplate } from './hudModel';
 import { CAUSE_CHIP_ICONS, ICONS } from './icons';
 import { KO } from './i18n/ko';
-import type { AlertsUiApi, CauseChipModel, ChipDismissals, DeathBannerState } from './types';
+import type { AlertsUiApi, CauseChipModel, ChipDismissals } from './types';
 
 /** W2-5 phase-1 contract: src/ui/alerts.ts is a placeholder until phase 2. */
 const ui = alertsModule as unknown as AlertsUiApi;
@@ -116,15 +116,24 @@ const incapacitated = (id: number, colonistId: ColonistId): SimEvent => ({
   tick: id,
   kind: 'colonistIncapacitated',
   causeKey: 'injury',
-  payload: { colonistId, causes: ['bloodLoss'] },
+  payload: { colonistId, causes: ['hpDepleted'] },
 });
+/** 개편 R1 WLD-170: a down with explicit causes / cause key (the old colonistDied helper's place in the chip tests). */
 const died = (
   id: number,
   colonistId: ColonistId,
-  causes: readonly DeathCause[] = ['bloodLoss'],
+  causes: readonly IncapacitationCause[] = ['hpDepleted'],
   causeKey: 'injury' | 'temp' | 'food' = 'injury',
   tick: number = id,
-): SimEvent => ({ id, tick, kind: 'colonistDied', causeKey, payload: { colonistId, causes } });
+): SimEvent => ({ id, tick, kind: 'colonistIncapacitated', causeKey, payload: { colonistId, causes } });
+/** 개편 R1 WLD-171 colonyDefeated. */
+const defeated = (id: number, colonistCount: number): SimEvent => ({
+  id,
+  tick: id,
+  kind: 'colonyDefeated',
+  causeKey: 'injury',
+  payload: { colonistCount },
+});
 const labor = (id: number): SimEvent => ({
   id,
   tick: id,
@@ -149,7 +158,7 @@ describe('W2-5 config spec (UX-04 / UX-05, WLD-117~118): pinned once here', () =
     expect(chipsCfg.lensByCause).toEqual({ power: 'power', temp: 'temp', food: null, mood: null, injury: null });
   });
 
-  it('[T] chip kinds: problems / crises only, every one kept by the event log (WLD-19), deaths and incapacitation red', () => {
+  it('[T] chip kinds: problems / crises only, every one kept by the event log (WLD-19), defeat and incapacitation red', () => {
     const kinds = Object.keys(chipsCfg.levelByKind) as SimEventKind[];
     expect(kinds.length).toBeGreaterThan(0);
     for (const kind of kinds) {
@@ -160,7 +169,7 @@ describe('W2-5 config spec (UX-04 / UX-05, WLD-117~118): pinned once here', () =
     for (const kind of ['powerRestored', 'buildingRepaired', 'weatherChanged', 'researchCompleted', 'buildingCompleted', 'roomFormed'] as const) {
       expect(chipsCfg.levelByKind[kind], kind).toBeUndefined();
     }
-    expect(chipsCfg.levelByKind.colonistDied).toBe('red');
+    expect(chipsCfg.levelByKind.colonyDefeated).toBe('red');
     expect(chipsCfg.levelByKind.colonistIncapacitated).toBe('red');
   });
 
@@ -191,7 +200,7 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
   });
 
   it('C3 grouping follows each event causeKey: a cold death is temp, starvation food, a wound injury', () => {
-    const log = [died(1, C1, ['hypothermia'], 'temp'), died(2, C2, ['starvation'], 'food'), died(3, C3, ['bloodLoss'], 'injury')];
+    const log = [died(1, C1, ['hypothermia'], 'temp'), died(2, C2, ['starvation'], 'food'), died(3, C3, ['hpDepleted'], 'injury')];
     const chips = ui.causeChips(withLog(log), {}, view);
     expect(chips.map((c) => [c.causeKey, c.count, c.targetEventId])).toEqual([
       ['injury', 1, 3],
@@ -300,9 +309,13 @@ describe('WLD-118 focus, tap, long press (UX-05: jump + lens only, no prescripti
   });
 });
 
-describe('WLD-119 colonistDied emergency banner + auto pause (UX-05 / UX-06; stepWorld itself never pauses)', () => {
+describe('WLD-176 defeat banner + auto pause (UX-05 / UX-06; stepWorld itself never pauses)', () => {
   const running = (speed: number): Pick<WorldState, 'paused' | 'speed'> => ({ paused: false, speed });
   const pausedAt = (speed: number): Pick<WorldState, 'paused' | 'speed'> => ({ paused: true, speed });
+  const allDown = (world: WorldState): WorldState => ({
+    ...world,
+    lifeById: Object.fromEntries(world.colonistIds.map((id) => [id, 'incapacitated' as const])),
+  });
 
   it('E1 emergencyTimeCommands: back to 1× (speedOptions[0]) first, then pause; nothing when already paused at 1×', () => {
     expect(ui.emergencyTimeCommands(running(SMAX), cfg.world)).toEqual([{ type: 'setSpeed', speed: S1 }, { type: 'togglePause' }]);
@@ -311,81 +324,40 @@ describe('WLD-119 colonistDied emergency banner + auto pause (UX-05 / UX-06; ste
     expect(ui.emergencyTimeCommands(pausedAt(S1), cfg.world)).toEqual([]);
   });
 
-  it('E2 a frame without colonistDied: same banner object, no command', () => {
-    const banner = ui.emptyDeathBanner();
-    expect(banner).toEqual({ queue: [] });
-    const reaction = ui.reactToFrameEvents(banner, [shed(1), incapacitated(2, C1)], { ...W0, speed: SMAX }, cfg.world);
-    expect(reaction.banner).toBe(banner);
-    expect(reaction.commands).toEqual([]);
-  });
-
-  it('E3 one death at 12×: queued with its position, 1× + pause commands, banner name / cause from the catalog', () => {
+  it('E2 a frame without colonyDefeated (downs included): no command', () => {
     const world: WorldState = { ...W0, speed: SMAX, paused: false };
-    const event = died(17, C2, ['bloodLoss', 'hypothermia'], 'temp', 900);
-    const reaction = ui.reactToFrameEvents(ui.emptyDeathBanner(), [shed(16), event], world, cfg.world);
-    expect(reaction.banner.queue).toEqual([
-      { eventId: 17, tick: 900, colonistId: C2, causes: ['bloodLoss', 'hypothermia'], at: posOf(C2) },
-    ]);
-    expect(reaction.commands).toEqual(ui.emergencyTimeCommands(world, cfg.world));
-    expect(reaction.commands).toEqual([{ type: 'setSpeed', speed: S1 }, { type: 'togglePause' }]);
-    const model = ui.deathBannerModel(reaction.banner, world);
-    expect(model).toEqual({
-      alert: reaction.banner.queue[0],
-      name: formatTemplate(KO.templates.colonistName, { n: W0.colonistIds.indexOf(C2) + 1 }),
-      causeText: `${KO.deathCauses.bloodLoss} · ${KO.deathCauses.hypothermia}`,
-      more: 0,
+    expect(ui.defeatFrameCommands([shed(1), incapacitated(2, C1), died(3, C2)], world, cfg.world)).toEqual([]);
+  });
+
+  it('E3 a frame with colonyDefeated at 12×: 1× + pause, exactly emergencyTimeCommands(world)', () => {
+    const world: WorldState = { ...allDown(W0), speed: SMAX, paused: false };
+    const events = [died(16, C3), defeated(17, W0.colonistIds.length)];
+    const commands = ui.defeatFrameCommands(events, world, cfg.world);
+    expect(commands).toEqual(ui.emergencyTimeCommands(world, cfg.world));
+    expect(commands).toEqual([{ type: 'setSpeed', speed: S1 }, { type: 'togglePause' }]);
+    // Already paused at 1× (a later frame): nothing more.
+    expect(ui.defeatFrameCommands(events, { ...world, speed: S1, paused: true }, cfg.world)).toEqual([]);
+  });
+
+  it('E4 banner model = derived query: shown while every colonist is incapacitated (a loaded defeated save too), else null', () => {
+    expect(ui.defeatBannerModel(W0)).toBeNull();
+    const oneLeft: WorldState = { ...allDown(W0), lifeById: { ...allDown(W0).lifeById, [C2]: 'active' } };
+    expect(ui.defeatBannerModel(oneLeft)).toBeNull();
+    expect(ui.defeatBannerModel(allDown(W0))).toEqual({
+      title: KO.alerts.texts.defeatTitle,
+      colonistCount: W0.colonistIds.length,
     });
+    expect(KO.alerts.texts.defeatTitle).toBe('전원 행동불능 — 패배');
+    // No colonists at all is not a defeat (WLD-171).
+    expect(ui.defeatBannerModel({ ...W0, colonistIds: [] })).toBeNull();
   });
 
-  it('E4 several deaths in one frame: all queued in order (none dropped), one set of commands, [확인] walks the queue', () => {
-    const world: WorldState = { ...W0, speed: S6, paused: false };
-    const events = [died(30, C1, ['starvation'], 'food', 5000), died(31, C2, ['starvation'], 'food', 5000), died(32, C3, ['starvation'], 'food', 5000)];
-    const reaction = ui.reactToFrameEvents(ui.emptyDeathBanner(), events, world, cfg.world);
-    expect(reaction.banner.queue.map((a) => a.colonistId)).toEqual([C1, C2, C3]);
-    expect(reaction.commands).toEqual([{ type: 'setSpeed', speed: S1 }, { type: 'togglePause' }]);
-    let banner: DeathBannerState = reaction.banner;
-    const seen: Array<readonly [ColonistId, number]> = [];
-    for (let model = ui.deathBannerModel(banner, world); model !== null; model = ui.deathBannerModel(banner, world)) {
-      seen.push([model.alert.colonistId, model.more]);
-      expect(model.causeText).toBe(KO.deathCauses.starvation);
-      banner = ui.dismissDeathAlert(banner);
-    }
-    expect(seen).toEqual([
-      [C1, 2],
-      [C2, 1],
-      [C3, 0],
-    ]);
-    expect(banner.queue).toEqual([]);
-    // [확인] on an empty banner changes nothing.
-    expect(ui.dismissDeathAlert(banner)).toBe(banner);
-  });
-
-  it('E5 deaths arriving in a later frame while the banner is open join behind it; a repeated event id is not queued twice', () => {
-    const world: WorldState = { ...W0, speed: S1, paused: false };
-    const first = ui.reactToFrameEvents(ui.emptyDeathBanner(), [died(40, C1)], world, cfg.world);
-    // The world is now paused at 1× (the commands were applied); a second death would add no command.
-    const pausedWorld: WorldState = { ...world, paused: true };
-    const second = ui.reactToFrameEvents(first.banner, [died(41, C2)], pausedWorld, cfg.world);
-    expect(second.banner.queue.map((a) => a.eventId)).toEqual([40, 41]);
-    expect(second.commands).toEqual([]);
-    const repeated = ui.reactToFrameEvents(second.banner, [died(41, C2)], world, cfg.world);
-    expect(repeated.banner).toBe(second.banner);
-    expect(repeated.commands).toEqual([]);
-  });
-
-  it('E6 pure: banner, events and world untouched; [확인] returns a new state without the head', () => {
-    const world: WorldState = { ...W0, speed: SMAX };
-    const banner = ui.emptyDeathBanner();
-    const events = [died(50, C3)];
-    const frozen = JSON.stringify([banner, events, world.paused, world.speed]);
-    const reaction = ui.reactToFrameEvents(banner, events, world, cfg.world);
-    expect(JSON.stringify([banner, events, world.paused, world.speed])).toBe(frozen);
-    const queued = reaction.banner;
-    const queuedFrozen = JSON.stringify(queued);
-    const next = ui.dismissDeathAlert(queued);
-    expect(JSON.stringify(queued)).toBe(queuedFrozen);
-    expect(next).not.toBe(queued);
-    expect(next.queue).toEqual([]);
-    expect(ui.deathBannerModel(next, world)).toBeNull();
+  it('E5 pure: events and world untouched', () => {
+    const world: WorldState = { ...allDown(W0), speed: SMAX };
+    const events = [defeated(50, 3)];
+    const frozen = JSON.stringify([events, world.paused, world.speed, world.lifeById]);
+    ui.defeatFrameCommands(events, world, cfg.world);
+    ui.defeatBannerModel(world);
+    expect(JSON.stringify([events, world.paused, world.speed, world.lifeById])).toBe(frozen);
   });
 });

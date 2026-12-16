@@ -490,11 +490,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     const individual = colonistIndividual(atlas, look.index, raidActive);
     if (individual === null) continue;
     const tilt =
-      look.life === 'dead'
-        ? look.facing * gl.units.deadTiltRad
-        : look.life === 'incapacitated'
-          ? look.facing * gl.units.downTiltRad
-          : 0;
+      look.life === 'incapacitated' ? look.facing * gl.units.downTiltRad : 0;
     drawUnit({
       id: look.id,
       individual,
@@ -555,7 +551,7 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
   }
 
   // Blood decals ------------------------------------------------------------------------------------------------------
-  for (const bleeding of bleedingColonists(currWorld, cfg.sim, cfg.juice.bleedRefRatePerHour)) {
+  for (const bleeding of bleedingColonists(currWorld, cfg.juice.bleedRefRatePerHour)) {
     const pos = positions[bleeding.id];
     if (pos === undefined) continue;
     const seed = currWorld.colonistIds.indexOf(bleeding.id) + 1;

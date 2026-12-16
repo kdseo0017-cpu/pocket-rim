@@ -295,8 +295,8 @@ export interface ColonistCardModel {
   readonly id: ColonistId;
   /** Index in world.colonistIds (portrait individual = atlas roster.colonists[index mod length]). */
   readonly index: number;
-  readonly life: 'active' | 'incapacitated' | 'dead';
-  /** CMB-31 remaining eHP / combat.morale.colonistBaseEhp, clamped to [0, 1]; 0 when dead. */
+  readonly life: 'active' | 'incapacitated';
+  /** CMB-31 remaining eHP / combat.morale.colonistBaseEhp, clamped to [0, 1] (개편 R1 HLT-40 hp / maxHp). */
   readonly hpRatio: number;
   readonly hpBand: HpBand;
   /** HLT bleed rate > 0 (the red bleed warning). */

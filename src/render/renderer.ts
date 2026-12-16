@@ -209,7 +209,7 @@ export function renderFrame(
     if (pos !== undefined) registry.shadow.enemy(env, pos, look);
   }
   // PR-W3-3A blood dots under bleeding colonists (seeded by the colonist index — stable dots).
-  for (const bleeding of bleedingColonists(currWorld, sim, JUICE_CONFIG.bleedRefRatePerHour)) {
+  for (const bleeding of bleedingColonists(currWorld, JUICE_CONFIG.bleedRefRatePerHour)) {
     const pos = positions[bleeding.id];
     if (pos !== undefined) registry.bleed(env, pos, bleeding.intensity, currWorld.colonistIds.indexOf(bleeding.id) + 1);
   }

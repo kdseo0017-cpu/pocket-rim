@@ -74,7 +74,8 @@ const withMood = (w: WorldState, id: ColonistId, patch: Partial<MoodState>): Wor
   ...w,
   moodById: { ...w.moodById, [id]: { ...must(w.moodById[id]), ...patch } },
 });
-const dead = (w: WorldState, id: ColonistId): WorldState => ({ ...w, lifeById: { ...w.lifeById, [id]: 'dead' } });
+/** 개편 R1: colonists never die — a downed colonist keeps its research priority and mood. */
+const down = (w: WorldState, id: ColonistId): WorldState => ({ ...w, lifeById: { ...w.lifeById, [id]: 'incapacitated' } });
 
 function withBuilding(w: WorldState, kind: BuildingKindId, pos: TilePos): { world: WorldState; id: number } {
   const r = placeBuildingBlueprint(w.map, kind, pos, 0, cfg.map, cfg.build);
@@ -215,7 +216,7 @@ describe('RES-30 연구 tab model', () => {
     expect(ui.researchTabModel(none, cfg).header.noResearcher).toBe(true);
     const one = prio(none, 'c2', cfg.work.priorityRange.max);
     expect(ui.researchTabModel(one, cfg).header.noResearcher).toBe(false);
-    expect(ui.researchTabModel(dead(one, 'c2'), cfg).header.noResearcher).toBe(true);
+    expect(ui.researchTabModel(down(one, 'c2'), cfg).header.noResearcher).toBe(false);
   });
 
   it('RES-30 row tap: available -> setActiveResearch; every other status (and an unknown id) -> []', () => {
@@ -377,10 +378,9 @@ describe('MOOD-40 roster ring band', () => {
     expect(bandOracle(warnAtOrAbove - 0.01)).toBe('critical');
   });
 
-  it('MOOD-40 incapacitated still shows its band; dead / unknown -> null (the death mark wins)', () => {
+  it('MOOD-40 incapacitated still shows its band; unknown -> null', () => {
     const down: WorldState = { ...withMood(BASE, 'c3', { mood: 0 }), lifeById: { ...BASE.lifeById, c3: 'incapacitated' } };
     expect(ui.rosterMoodBand(down, 'c3', cfg)).toBe('critical');
-    expect(ui.rosterMoodBand(dead(BASE, 'c2'), 'c2', cfg)).toBeNull();
     expect(ui.rosterMoodBand(BASE, 'c9', cfg)).toBeNull();
   });
 });
@@ -435,8 +435,8 @@ describe('MOOD-41 colonist mood block', () => {
     expect(m.band).toBe('critical');
   });
 
-  it('MOOD-41 dead / unknown -> null; inputs are never mutated', () => {
-    expect(ui.colonistMoodModel(dead(BASE, 'c1'), 'c1', cfg)).toBeNull();
+  it('MOOD-41 unknown -> null, a downed colonist still has a model; inputs are never mutated', () => {
+    expect(ui.colonistMoodModel(down(BASE, 'c1'), 'c1', cfg)).not.toBeNull();
     expect(ui.colonistMoodModel(BASE, 'c9', cfg)).toBeNull();
     const w = withMood(BASE, 'c2', { mood: 33.3 });
     deepFreeze(w.moodById);

@@ -10,7 +10,7 @@ import type { RangeCircleMark } from '../render/types';
 import { colonistIndividual } from '../render/gl/spriteIds';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
 import type { BaseSupportKind } from '../sim/combat/types';
-import { getBleedRatePerHour, scaleHealthConfig } from '../sim/health';
+import { scaleHealthConfig } from '../sim/health';
 import type { TilePos } from '../sim/map/types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
 import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
@@ -193,13 +193,12 @@ export function assaultTimer(world: WorldState, assaultTick: number, config: Pic
 // C. Colonist cards
 // ---------------------------------------------------------------------------
 
-/** CMB-31 remaining eHP of a colonist / colonistBaseEhp, clamped to [0, 1]; 0 when dead or unknown. */
+/** CMB-31 remaining eHP of a colonist / colonistBaseEhp, clamped to [0, 1]; 0 when unknown (개편 R1: never dead). */
 export function colonistHpRatio(world: WorldState, id: ColonistId, config: Pick<SimConfig, 'combat' | 'health'>): number {
   const health = world.healthById[id];
   const base = config.combat.morale.colonistBaseEhp;
   if (health === undefined || base <= 0) return 0;
-  const alive = (world.lifeById[id] ?? 'active') !== 'dead';
-  return Math.min(1, Math.max(0, getRemainingEhp(health, alive, base, config.health) / base));
+  return Math.min(1, Math.max(0, getRemainingEhp(health, true, base, config.health) / base));
 }
 
 /** 3-colour HP band (viewConfig.combatHud.hpBar). */
@@ -218,8 +217,7 @@ export function colonistCardModels(world: WorldState, config: Pick<SimConfig, 'c
     const life = world.lifeById[id] ?? 'active';
     const health = world.healthById[id];
     const hpRatio = colonistHpRatio(world, id, config);
-    const alive = life !== 'dead' && health !== undefined;
-    const bleeding = alive && getBleedRatePerHour(health, config.health) > 0;
+    const bleeding = health !== undefined && health.bleedRatePerHour > 0;
     const active = life === 'active';
     return {
       id,
@@ -231,7 +229,7 @@ export function colonistCardModels(world: WorldState, config: Pick<SimConfig, 'c
       crisis: active && (hpRatio < view.combatHud.crisisHpBelow || bleeding),
       covered: false,
       waiting: formation.active && active && !deployed.has(id),
-      smokeCharges: life === 'dead' ? 0 : (world.combat.colonistById[id]?.smokeCharges ?? 0),
+      smokeCharges: world.combat.colonistById[id]?.smokeCharges ?? 0,
       canWork: active,
     };
   });
@@ -317,11 +315,10 @@ export function workOrderTarget(
   for (const id of world.colonistIds) {
     if (id === actorId || !onTile(id)) continue;
     const life = world.lifeById[id] ?? 'active';
-    if (life === 'dead') return none;
     if (life === 'incapacitated') return { kind: 'rescue', targetId: id, command: null };
     const health = world.healthById[id];
     const hurt =
-      colonistHpRatio(world, id, config) < 1 || (health !== undefined && getBleedRatePerHour(health, config.health) > 0);
+      colonistHpRatio(world, id, config) < 1 || (health !== undefined && health.bleedRatePerHour > 0);
     if (hurt) return { kind: 'treat', targetId: id, command: null };
   }
   const deployed = world.battleFormation.deployment.some((entry) => entry.colonistId === actorId);

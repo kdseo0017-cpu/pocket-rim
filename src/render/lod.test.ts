@@ -324,12 +324,11 @@ describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and 
     expect(radius('slim')).toBeCloseTo(radius('petite'), 9);
   });
 
-  it('B-05 colonist (incapacitated / dead): one circle of PALETTE.incapacitated (#8B8B8B) / PALETTE.dead, never the shirt colour', () => {
+  it('B-05 colonist (incapacitated): one circle of PALETTE.incapacitated (#8B8B8B), never the shirt colour (개편 R1: no dead state)', () => {
     expect(PALETTE.incapacitated).toBe('#8B8B8B');
     for (const bodyType of BODY_TYPE_IDS) {
       for (const [life, colour] of [
         ['incapacitated', PALETTE.incapacitated],
-        ['dead', PALETTE.dead],
       ] as const) {
         const a = appearanceFixture({ bodyType });
         const calls = record(PX, (env) => simple.colonist(env, { x: X0 + 0.5, y: Y0 + 0.5 }, colonistLookFixture({ appearance: a, life })));

@@ -86,7 +86,7 @@ function midRoll(armor: InjuryArmor, index: number): number {
   const w = weights(armor);
   const total = w.reduce((a, b) => a + b, 0);
   const before = w.slice(0, index).reduce((a, b) => a + b, 0);
-  return (before + w[index] / 2) / total;
+  return (before + (w[index] ?? 0) / 2) / total;
 }
 
 // ---------------------------------------------------------------------------

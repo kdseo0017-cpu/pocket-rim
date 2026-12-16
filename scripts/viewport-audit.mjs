@@ -2018,16 +2018,16 @@ const COMBAT = {
   pause: '[data-combat-time] [data-hud-button] >> nth=0',
 };
 
-/** Opens the preset, optionally wounds colonists (developer torso hits) first, then musters from the sheet. */
+/** Opens the preset, optionally wounds colonists (developer physical hits of HostConfig.debug.damageAmount) first, then musters from the sheet. */
 async function openCombatScreen(browser, vp, insets, scale, wounds = []) {
   const { context, page } = await newPage(browser, vp, { insets, scale, url: RAID_URL });
   await page.waitForSelector(RAID.hero);
   if (wounds.length > 0) {
     await openDeveloperPage(page);
-    const damage = page.locator(`${SEL.hubSheet} section`, { has: page.locator('select option[value="torso"]') });
+    const damage = page.locator(`${SEL.hubSheet} section`, { has: page.locator('select option[value="physical"]') });
     for (const { index, hits } of wounds) {
       await damage.locator('select').nth(0).selectOption({ index });
-      await damage.locator('select').nth(1).selectOption('torso');
+      await damage.locator('select').nth(1).selectOption('physical');
       for (let i = 0; i < hits; i++) {
         await damage.getByRole('button').last().click();
         await page.waitForTimeout(60);
@@ -2044,7 +2044,7 @@ async function openCombatScreen(browser, vp, insets, scale, wounds = []) {
   return { context, page };
 }
 
-/** Developer torso hits that put a preset colonist into crisis (bleeding, below the crisis HP line). */
+/** Developer physical hits (damageAmount each) that put a preset colonist into crisis (bleeding, below the crisis HP line). */
 const CRISIS_HITS = 6;
 
 /**

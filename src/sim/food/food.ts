@@ -1,6 +1,6 @@
 /**
- * FOOD pure implementation. Overhaul R3 (FOOD-50~56) contract — R3 1B: the new functions are MINIMAL COMPILE STUBS
- * (fixed defaults that keep the world compiling); the R3 stage 2 implements them against the RED tests in food.test.ts.
+ * FOOD pure implementation. Overhaul R3 (FOOD-50~56): crop condition / growth, binary spoilage, 4 recipes with
+ * required kinds, the colony-wide 4-row meal target and the kitchen speed bonus.
  * The Legacy functions (bills / hygiene / failure roll) stay only for their stage-2-deleted callers.
  *
  * Every function is pure (inputs are never mutated) and deterministic. All balance values are read from the config
@@ -30,25 +30,36 @@ import type {
   RecipeId,
   StoveHygiene,
 } from './types';
+import { RECIPE_IDS } from './types';
 
-/** FOOD-50 STUB (R3 stage 2). */
-export function cropCondition(_weather: WeatherKind, _tilePowered: boolean | null, _config: FoodConfig): CropCondition {
+/** FOOD-50 unpowered tile-power consumer beats a weather anomaly; else normal. */
+export function cropCondition(weather: WeatherKind, tilePowered: boolean | null, config: FoodConfig): CropCondition {
+  if (tilePowered === false) return 'unpowered';
+  if (config.farming.anomalyWeathers.includes(weather)) return 'weatherAnomaly';
   return 'normal';
 }
 
-/** FOOD-50 STUB (R3 stage 2). */
-export function cropGrowthFactor(_crop: GrowingCropId, _condition: CropCondition, _config: FoodConfig): number {
-  return 0;
+/** FOOD-50 growth factor table lookup (ARCH-18). */
+export function cropGrowthFactor(crop: GrowingCropId, condition: CropCondition, config: FoodConfig): number {
+  return config.crops[crop].factorByCondition[condition];
 }
 
-/** FOOD-50 STUB (R3 stage 2): no growth. */
-export function advanceCropHour(state: CropState, _condition: CropCondition, _config: FoodConfig): CropState {
-  return state;
+/** FOOD-50 one game hour of growth: clamp to [0, 1] with the boundary snap; same object when unchanged. */
+export function advanceCropHour(state: CropState, condition: CropCondition, config: FoodConfig): CropState {
+  const spec = config.crops[state.crop];
+  const factor = spec.factorByCondition[condition];
+  if (factor === 0) return state;
+  const eps = config.boundarySnapEpsilon;
+  let growth = state.growth + factor / (spec.growDays * 24);
+  if (growth >= 1 - eps) growth = 1;
+  else if (growth <= eps) growth = 0;
+  if (growth === state.growth) return state;
+  return { crop: state.crop, growth };
 }
 
-/** FOOD-50 STUB (R3 stage 2). */
-export function getHarvestYield(_crop: GrowingCropId, _config: FoodConfig): number {
-  return 0;
+/** FOOD-50 units dropped by one harvest. */
+export function getHarvestYield(crop: GrowingCropId, config: FoodConfig): number {
+  return config.crops[crop].harvestYield;
 }
 
 /** FOOD-51 sow work (every crop). */
@@ -67,9 +78,12 @@ export function isBerryReady(regrowByTile: Readonly<Record<string, number>>, til
   return regrowAt === undefined || tick >= regrowAt;
 }
 
-/** FOOD-53 STUB (R3 stage 2): no spoilage. */
-export function spoilagePerHour(_kind: ItemKindId, _cooled: boolean, _config: FoodRuntimeConfig): number {
-  return 0;
+/** FOOD-53 binary spoilage: 0 when cooled or non-perishable, else 1 / shelf life. */
+export function spoilagePerHour(kind: ItemKindId, cooled: boolean, config: FoodRuntimeConfig): number {
+  if (cooled) return 0;
+  const shelfLife = config.food.spoilage.shelfLifeHours[config.item.items[kind].spoilageGroup];
+  if (shelfLife === null) return 0;
+  return 1 / shelfLife;
 }
 
 /** Freshness order: numbers ascending, nulls after every number (FOOD-33). */
@@ -80,14 +94,14 @@ function compareFreshness(a: number | null, b: number | null): number {
   return a - b;
 }
 
-/** FOOD-33 picks the ingredients of one cook (R3 stage 2 adds the `required` kinds — pre-R3 body below). */
+/** FOOD-33 / FOOD-54 picks the ingredients of one cook: `required` kinds first, then the preference order. */
 export function chooseIngredients(
   recipe: RecipeId,
   candidates: readonly IngredientCandidate[],
   config: FoodConfig,
 ): readonly IngredientPick[] | null {
   const spec = config.recipes[recipe];
-  const { count, distinctKinds, allowed } = spec.ingredients;
+  const { count, distinctKinds, allowed, required } = spec.ingredients;
 
   const ranked = candidates
     .map((candidate, index) => ({ candidate, index }))
@@ -100,9 +114,17 @@ export function chooseIngredients(
     );
 
   const picks: IngredientPick[] = [];
+  const takenKinds = new Set<ItemKindId>();
+  const takenByIndex = new Map<number, number>();
+  for (const kind of required) {
+    const found = ranked.find(({ candidate }) => candidate.kind === kind);
+    if (found === undefined) return null;
+    picks.push({ index: found.index, amount: 1 });
+    takenKinds.add(kind);
+    takenByIndex.set(found.index, (takenByIndex.get(found.index) ?? 0) + 1);
+  }
 
   if (distinctKinds) {
-    const takenKinds = new Set<ItemKindId>();
     for (const { candidate, index } of ranked) {
       if (picks.length >= count) break;
       if (takenKinds.has(candidate.kind)) continue;
@@ -112,29 +134,36 @@ export function chooseIngredients(
     return picks.length === count ? picks : null;
   }
 
-  let remaining = count;
+  let remaining = count - picks.length;
   for (const { candidate, index } of ranked) {
     if (remaining <= 0) break;
-    const take = Math.min(remaining, candidate.amount);
+    const take = Math.min(remaining, candidate.amount - (takenByIndex.get(index) ?? 0));
+    if (take <= 0) continue;
     picks.push({ index, amount: take });
     remaining -= take;
   }
   return remaining === 0 ? picks : null;
 }
 
-/** FOOD-56 STUB (R3 stage 2): never assigns. */
-export function chooseMealToCook(_input: MealPickInput, _config: FoodConfig): RecipeId | null {
+/** FOOD-56 (DAG invariant ③) first row in RECIPE_IDS order still short of its target that this stove can cook. */
+export function chooseMealToCook(input: MealPickInput, config: FoodConfig): RecipeId | null {
+  for (const recipe of RECIPE_IDS) {
+    if (input.stock[recipe] + input.inProgress[recipe] >= input.targets[recipe]) continue;
+    if (!input.ingredientsReady[recipe]) continue;
+    if (config.recipes[recipe].requiresKitchen && !input.kitchen) continue;
+    return recipe;
+  }
   return null;
 }
 
-/** FOOD-56 STUB (R3 stage 2). */
-export function isValidMealTarget(_target: number, _config: FoodConfig): boolean {
-  return false;
+/** FOOD-56 integer in [0, maxTarget]. */
+export function isValidMealTarget(target: number, config: FoodConfig): boolean {
+  return Number.isInteger(target) && target >= 0 && target <= config.cooking.maxTarget;
 }
 
-/** FOOD-55 STUB (R3 stage 2). */
-export function cookWorkMultiplier(_kitchen: boolean, _config: FoodConfig): number {
-  return 1;
+/** FOOD-55 kitchen work speed multiplier. */
+export function cookWorkMultiplier(kitchen: boolean, config: FoodConfig): number {
+  return kitchen ? 1 + config.cooking.kitchenSpeedBonus : 1;
 }
 
 // ---------------------------------------------------------------------------

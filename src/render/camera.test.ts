@@ -160,7 +160,7 @@ describe('ARCH-16 camera: pan / pinch / clamp', () => {
   });
 });
 
-describe('[T] view config spec (160×120 presets, PR-D 2026-12-02 — the only place these values are fixed)', () => {
+describe('[T] view config spec (presets, PR-D 2026-12-02; map 120×90 since overhaul R0 — the only place these values are fixed)', () => {
   it('zoom presets / range / LOD / inertia / double tap values', () => {
     expect(view.zoomPresets).toEqual({ tactical: 32, base: 20, strategic: 'fitMapWidth' });
     expect(view.minZoom).toBe(4.5);
@@ -177,14 +177,14 @@ describe('[T] view config spec (160×120 presets, PR-D 2026-12-02 — the only p
     expect(view.doubleTapMs).toBe(300);
   });
 
-  it('[F] director intent on both reference viewports of the 160×120 map', () => {
-    expect(GAME_MAP).toEqual({ width: 160, height: 120 });
-    const fit = { 852: 5.325, 780: 4.875 } as const;
+  it('[F] director intent on both reference viewports of the 120×90 map (overhaul R0 MAP-90)', () => {
+    expect(GAME_MAP).toEqual({ width: 120, height: 90 });
+    const fit = { 852: 7.1, 780: 6.5 } as const;
     for (const vp of VIEWPORTS) {
       const z = (id: (typeof ZOOM_PRESET_IDS)[number]): number => presetZoom(id, GAME_MAP, vp, view);
       // tactical: defence line + enemy marksmen, at least 22 tiles across
       expect(vp.width / z('tactical')).toBeGreaterThanOrEqual(22);
-      // strategic: the map width fills the screen width exactly (no side bars): 852 -> 5.325, 780 -> 4.875 px
+      // strategic: the map width fills the screen width exactly (no side bars): 852 -> 7.1, 780 -> 6.5 px
       expect(z('strategic')).toBeCloseTo(fit[vp.width as 852 | 780], 12);
       expect(GAME_MAP.width * z('strategic')).toBeCloseTo(vp.width, 9);
       // minZoom 4.5 accepts the fit-width zoom of both reference viewports (no clamping)

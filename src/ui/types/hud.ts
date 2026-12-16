@@ -14,7 +14,7 @@ export type SignalLevel = 'green' | 'yellow' | 'red';
  * top-right [렌즈][≡] (UX-04) · tool tray [되돌리기][확정][비우기] (UX-07).
  * W2-1: top-left temperature group / ⚡ row hit boxes (UX-02: tap = lens, long press = tooltip + lens preview),
  * lens bar [전력][온도] (UX-04), build tray [설비 ▸] catalog and [회전] while placing (UX-07).
- * W2-2: `[식량 n일]` status item (statusFood, P1a-01), lens bar [구역] (lensZone), build tray [구역 ▸] (zones, P1a-03).
+ * W2-2: `[식량 n일]` status item (statusFood, P1a-01). Overhaul R0: lens bar [구역] and build tray [구역 ▸] deleted.
  */
 export type HudButtonId =
   | 'modeBuild'
@@ -34,8 +34,6 @@ export type HudButtonId =
   | 'facility'
   | 'rotate'
   | 'statusFood'
-  | 'lensZone'
-  | 'zones'
   /** CoC build UI (director 2026-12-13) bottom-centre context buttons: placement [비우기], wall [줄 선택] [제거]. */
   | 'placeClear'
   | 'lineSelect'
@@ -61,8 +59,6 @@ export const HUD_BUTTON_IDS: readonly HudButtonId[] = [
   'facility',
   'rotate',
   'statusFood',
-  'lensZone',
-  'zones',
   'placeClear',
   'lineSelect',
   'lineRemove',
@@ -137,8 +133,8 @@ export type IconId =
   | 'outwardEast'
   | 'outwardSouth'
   | 'outwardWest'
-  | 'lensZone'
-  | 'zones'
+  /** Hub [창고] tab (was the [구역] stockpile tool icon; the tool is gone with zones in overhaul R0). */
+  | 'stockpile'
   | 'food'
   | 'hunger'
   | 'rest'

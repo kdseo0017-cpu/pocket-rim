@@ -145,10 +145,9 @@ export function buildCombatBenchArena(
   bench: CombatBenchConfig,
 ): CombatBenchArena {
   const fresh = startMap(seed, config);
-  const canyon = fresh.canyon;
-  if (canyon === null) throw new Error('buildCombatBenchArena: the world map has no canyon');
   const a = bench.arena;
-  const mouth = canyon.mouthTile;
+  const hatchPos = toTilePos(fresh.width, fresh.hatchIndex);
+  const mouth = toIndex(fresh.width, hatchPos.x + a.anchorFromHatch.dx, hatchPos.y + a.anchorFromHatch.dy);
   const formation = a.formationOffsets.slice(0, a.defenders).map((o) => offsetTile(fresh, mouth, o));
   const cheeseTiles = a.cheeseLayout.map((o) => offsetTile(fresh, mouth, o));
   const standardTiles = a.standardLayout.map((o) => offsetTile(fresh, mouth, o));
@@ -169,7 +168,7 @@ export function buildCombatBenchArena(
   // cheese / standard structures written as completed building-layer structures.
   const layoutTiles = variant === 'cheese' ? cheeseTiles : variant === 'standard' ? standardTiles : [];
   if (layoutTiles.length > 0) {
-    const kind: StructureKind = (variant === 'cheese' ? 'barricade' : 'sandbag') as StructureKind;
+    const kind: StructureKind = 'barricade';
     const building = [...map.structures.building];
     for (const t of layoutTiles) building[t] = kind;
     map = { ...map, structures: { ...map.structures, building } };
@@ -188,7 +187,12 @@ export function buildCombatBenchArena(
     smokeCharges: L.smokeCharges,
   }));
 
-  const entrance = [...canyon.entranceTiles].sort((x, y) => x - y);
+  const mouthRow = hatchPos.y + a.anchorFromHatch.dy;
+  const entrance: TileIndex[] = [];
+  for (let y = Math.max(0, mouthRow - a.entranceHalfHeight); y <= Math.min(fresh.height - 1, mouthRow + a.entranceHalfHeight); y++) {
+    const t = toIndex(fresh.width, fresh.width - 1, y);
+    if (isTilePassable(map, t, config.map, config.build)) entrance.push(t);
+  }
   const kinds: EnemyKindId[] = [...composeWaveKinds(a.waveBudget, config.combat, config.storyteller)];
   if (COMMANDER_VARIANTS.includes(variant) && kinds.length > 0) {
     const support = kinds.findIndex((k) => config.combat.enemies[k].line === 'support');

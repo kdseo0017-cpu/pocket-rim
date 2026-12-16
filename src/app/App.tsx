@@ -481,14 +481,6 @@ export function App(): React.JSX.Element {
               }
             />
           ) : null}
-          <VersionDialog
-            open={save.versionDialogOpen}
-            onCancel={save.closeVersionDialog}
-            onNewGame={() => {
-              save.closeVersionDialog();
-              session.handleNewGame();
-            }}
-          />
         </>
       ) : (
         <StartSetup
@@ -501,6 +493,16 @@ export function App(): React.JSX.Element {
           onQuickRaid={handleQuickRaid}
         />
       )}
+      {/* Overhaul R0 WLD-161/162: also at boot (old "save:" slots were reset), so over the start screen too. */}
+      <VersionDialog
+        open={save.versionDialogOpen}
+        onCancel={save.closeVersionDialog}
+        onNewGame={() => {
+          save.closeVersionDialog();
+          // Already on the start screen (the boot case): the new game is the one being set up.
+          if (session.setupModel === null) session.handleNewGame();
+        }}
+      />
       {session.portrait ? (
         <div className="rotate-hint">
           <Icon id="rotate" size={48} />

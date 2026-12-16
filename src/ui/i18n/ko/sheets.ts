@@ -1,7 +1,7 @@
 import type { Catalog } from '../types';
 
 /**
- * Korean target-sheet, items, zones, stove, food policy, and needs catalog entries (ARCH-17).
+ * Korean target-sheet, items, stove, food policy, and needs catalog entries (ARCH-17; overhaul R0: zone strings deleted).
  */
 export const KO_SHEETS: Pick<
   Catalog,
@@ -12,8 +12,6 @@ export const KO_SHEETS: Pick<
   | 'colonistSheet'
   | 'items'
   | 'itemCategories'
-  | 'stockpilePriorities'
-  | 'stockpilePresets'
   | 'recipes'
   | 'billModes'
   | 'stoveHygiene'
@@ -95,17 +93,6 @@ export const KO_SHEETS: Pick<
     preservedFood: '보존식',
     equipment: '휴대품',
   },
-  stockpilePriorities: {
-    low: '낮음',
-    normal: '보통',
-    high: '높음',
-  },
-  stockpilePresets: {
-    all: { label: '전체', tip: '모든 물자를 받아요' },
-    freezer: { label: '냉동고', tip: '식재료·조리식을 높은 우선순위로 받아요' },
-    yard: { label: '야적장', tip: '자재만 받아요' },
-    kitchen: { label: '주방', tip: '식재료·조리식을 받아요' },
-  },
   recipes: {
     simpleMeal: '간편식',
     fineMeal: '일반식',
@@ -149,22 +136,6 @@ export const KO_SHEETS: Pick<
     unpowered: '전력 없음',
   },
   needsFoodSheet: {
-    stockpileZone: '창고 구역',
-    growingZone: '재배 구역',
-    priority: '우선순위',
-    preset: '프리셋',
-    customPreset: '사용자 설정',
-    categories: '분류',
-    items: '품목',
-    tiles: '칸',
-    usedTiles: '사용 중',
-    deleteZone: '구역 삭제',
-    crop: '작물',
-    fallow: '휴경',
-    planted: '심음',
-    mature: '다 자람',
-    growth: '성장',
-    frost: '냉해',
     hygiene: '위생',
     bills: '조리 지시',
     addBill: '지시 추가',
@@ -191,7 +162,6 @@ export const KO_SHEETS: Pick<
     wellFed: { label: '든든함', tip: '배불리 먹었어요' },
     ateFineMeal: { label: '특식', tip: '맛있는 특식을 먹었어요' },
     ateRawFood: { label: '날것', tip: '익히지 않은 음식을 먹었어요' },
-    ateWithoutTable: { label: '식탁없음', tip: '식탁 없이 먹었어요' },
     hungry: { label: '배고픔', tip: '배가 고파요' },
     starving: { label: '굶주림', tip: '먹을 것이 바닥났어요' },
     malnourished: { label: '영양실조', tip: '영양이 부족해 몸이 약해졌어요' },

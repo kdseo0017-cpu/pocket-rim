@@ -5,7 +5,6 @@ import type {
   ResourceAmounts,
   TileIndex,
   TilePos,
-  ZoneId,
 } from '../../sim/map/types';
 import type { ColonistId } from '../../sim/world/types';
 
@@ -21,9 +20,7 @@ export type TargetRef =
   | { readonly kind: 'colonist'; readonly id: ColonistId }
   | { readonly kind: 'object'; readonly tile: TileIndex }
   | { readonly kind: 'building'; readonly id: BuildingId }
-  | { readonly kind: 'room'; readonly roomId: number }
-  /** W2-2 P1a-04: a stockpile / growing zone sheet. */
-  | { readonly kind: 'zone'; readonly id: ZoneId };
+  | { readonly kind: 'room'; readonly roomId: number };
 
 /** Slim sheet height: half open (summary + verbs) / full open (details). */
 export type SheetDetent = 'half' | 'full';
@@ -65,11 +62,6 @@ export type ViewTapResult =
   | { readonly kind: 'openObject'; readonly tile: TileIndex }
   | { readonly kind: 'openBuilding'; readonly id: BuildingId }
   | { readonly kind: 'openRoom'; readonly roomId: number }
-  /**
-   * W2-2: the tapped tile belongs to a zone. Order: colonist -> building -> object -> zone -> room (a zone is ground
-   * paint, so anything standing on it wins; it still wins over the room around it). Same zone again -> deselect.
-   */
-  | { readonly kind: 'openZone'; readonly id: ZoneId }
   | { readonly kind: 'deselect' }
   | { readonly kind: 'none' };
 
@@ -84,8 +76,6 @@ export interface ViewTapInput {
   readonly buildingId: BuildingId | null;
   /** Indoor room of the tapped tile (roomIdByTile >= 0 and rooms[id].indoor), else null. */
   readonly roomId: number | null;
-  /** W2-2: zone holding the tapped tile, else null. Absent = null (callers before W2-2). */
-  readonly zoneId?: ZoneId | null;
   /** Current sheet target. */
   readonly target: TargetRef | null;
 }

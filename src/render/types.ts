@@ -22,13 +22,10 @@ import type {
   MapObjectId,
   MapState,
   Rotation,
-  StockpilePriority,
   StructureKind,
   TerrainId,
   TileIndex,
   TilePos,
-  ZoneId,
-  ZoneKind,
 } from '../sim/map/types';
 import { MAP_OBJECT_IDS } from '../sim/map/types';
 import type { RoomTempStatus } from '../sim/temp/types';
@@ -645,22 +642,6 @@ export const GROUND_RESOURCE_GROUP_BY_ITEM: Readonly<Record<ItemKindId, GroundRe
   emergencySmoke: 'parts',
 };
 
-/**
- * B-07 zone lens: which sides of one zone tile are the zone's OUTER boundary. A side is outer when the neighbouring
- * tile in that direction lies outside the map or is not a tile of the same zone (same `ZoneLensMark.zoneId`) in the
- * zone lens overlay — a neighbouring tile of another zone, even of the same kind, is outer. Never wraps across rows.
- */
-export interface ZoneEdgeMask {
-  /** Neighbour (x, y - 1). */
-  readonly top: boolean;
-  /** Neighbour (x + 1, y). */
-  readonly right: boolean;
-  /** Neighbour (x, y + 1). */
-  readonly bottom: boolean;
-  /** Neighbour (x - 1, y). */
-  readonly left: boolean;
-}
-
 export interface DrawEnv {
   readonly ctx: CanvasRenderingContext2D;
   readonly projection: Projection;
@@ -944,23 +925,6 @@ export interface VisualRegistry {
     readonly roomTile: (env: DrawEnv, x: number, y: number, band: TempBand) => void;
     /** Temperature lens: the room's number label at its label tile (shows Math.round(tempC); no unit text). */
     readonly roomLabel: (env: DrawEnv, x: number, y: number, tempC: number, band: TempBand) => void;
-    /**
-     * W2-2 zone lens (UX-04, P1a-01/03): one visible zone tile — stockpile tinted by priority, growing tinted by crop
-     * (null crop = fallow). The simplified (strategic) registry draws the same colours (ARCH-16).
-     * PR-2.5B-1 (B-07): `edges` = the tile's outer zone boundary sides. The detailed registry keeps the face fill and,
-     * when s = lengthToScreen(1) >= ViewConfig.art.zoneBorderMinTilePx, adds a dashed line along each outer side only
-     * (stockpile PALETTE.zoneStockpileBorder, growing PALETTE.zoneGrowingBorder); the simplified registry draws the face
-     * fill only.
-     */
-    readonly zoneTile: (
-      env: DrawEnv,
-      x: number,
-      y: number,
-      zone: ZoneKind,
-      priority: StockpilePriority | null,
-      crop: GrowingCropId | null,
-      edges: ZoneEdgeMask,
-    ) => void;
   };
 }
 
@@ -1020,28 +984,7 @@ export interface TempLensOverlay {
   readonly rooms: readonly TempLensRoom[];
 }
 
-/** W2-2 zone lens tile (structurally a subset of the UI's ZoneLensTile, so the app passes those through). */
-export interface ZoneLensMark {
-  readonly tile: TileIndex;
-  /** PR-2.5B-1 (B-07): the zone the tile belongs to — outer edges are computed per zone (ZoneEdgeMask). */
-  readonly zoneId: ZoneId;
-  readonly kind: ZoneKind;
-  /** Stockpile priority, null for a growing zone. */
-  readonly priority: StockpilePriority | null;
-  /** Growing crop (null = fallow), null for a stockpile. */
-  readonly crop: GrowingCropId | null;
-}
-
-/**
- * UX-04 zone lens (W2-2): every listed tile drawn through registry.lens.zoneTile when visible, with its ZoneEdgeMask
- * computed from ALL listed tiles (culled neighbours still count as same-zone tiles).
- */
-export interface ZoneLensOverlay {
-  readonly kind: 'zone';
-  readonly tiles: readonly ZoneLensMark[];
-}
-
-export type LensOverlay = PowerLensOverlay | TempLensOverlay | ZoneLensOverlay;
+export type LensOverlay = PowerLensOverlay | TempLensOverlay;
 
 export interface OverlayState {
   readonly preview: readonly PreviewMark[];

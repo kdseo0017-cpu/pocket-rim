@@ -15,20 +15,19 @@ import { STRUCTURE_LAYERS } from "../map/types";
 import { computePowerGrid } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
-import { migrateSave } from "./saveMigrations";
+import { checkSave } from "./saveEnvelope";
 import type { SimConfig, WorldState } from "./types";
 
 export {
   decodeRle,
   encodeRle,
-  fillSaveDefaults,
   serializeWorld,
 } from "./saveCodec";
-export { migrateSave } from "./saveMigrations";
+export { checkSave, readSaveEnvelope } from "./saveEnvelope";
 
 /**
  * PR-R WLD-97: config normalisation of the structure HP record — entries at or above the feature's maxHp are dropped
- * (the configured maxHp may have shrunk; invariant 0 < hp < maxHp). migrateSave already checked the keys and values;
+ * (the configured maxHp may have shrunk; invariant 0 < hp < maxHp). checkSave already checked the keys and values;
  * a key whose feature the config does not know is still invalidSave. The same map is returned when nothing drops.
  */
 function normalizeStructureHp(map: MapState, config: SimConfig): MapState {
@@ -139,7 +138,7 @@ function validateFortificationSave(
 
 /** WLD-82/83: decode the saved map layers and rebuild the derived caches. */
 export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
-  const saved = migrateSave(raw).world;
+  const saved = checkSave(raw).world;
   const savedMap = saved.map;
   const { width, height } = savedMap;
   if (
@@ -164,10 +163,7 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     if (!isPlainObject(sparse)) throw new Error("invalidSave");
     decodedStructures[layer] = decodeSparseLayer(sparse, length);
   }
-  if (
-    !isPlainObject(savedMap.buildingsById) ||
-    !isPlainObject(savedMap.zonesById)
-  ) {
+  if (!isPlainObject(savedMap.buildingsById)) {
     throw new Error("invalidSave");
   }
 

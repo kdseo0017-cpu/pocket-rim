@@ -5,7 +5,6 @@ import { NEED_LAYER_IDS, OCCUPATION_BUCKET_IDS, SKILL_IDS } from './types';
 import type {
   AiConfig,
   AiRuntimeConfig,
-  EmergencyWakeInput,
   GeneratedColonist,
   NeedLayerId,
   NeedLayerInput,
@@ -37,7 +36,7 @@ export function getScheduleSlot(preset: SchedulePresetId, hour: number, config: 
 
 /** AI-20: every need layer that is on, highest first. No food check (the world applies AI-24). */
 export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): readonly NeedLayerId[] {
-  const { needs, severities, policy, tick, preset, slot } = input;
+  const { needs, severities, policy, tick, slot } = input;
   const ai = config.ai;
   const preempt = ai.preempt;
   const mealOk = wantsToEat(
@@ -51,10 +50,7 @@ export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): r
       (needs.hunger === 0 ||
         (severities.malnutrition >= preempt.criticalMalnutritionAtOrAbove &&
           needs.hunger < preempt.criticalHungerBelow)),
-    criticalSleep:
-      preset === 'emergencyWork'
-        ? severities.exhaustion >= preempt.emergencyExhaustionAtOrAbove
-        : needs.rest === 0,
+    criticalSleep: needs.rest === 0,
     warningMeal: mealOk && needs.hunger < preempt.warningHungerBelow,
     normalMeal: mealOk,
     normalSleep:
@@ -77,24 +73,12 @@ export function isSoftPreemptProtected(job: PreemptJobView): boolean {
       return job.stage === 'work';
     case 'haul':
       return job.stage === 'toStorage';
-    case 'unload':
-      return job.stage === 'toSlot';
     case 'deliver':
     case 'refuel':
       return job.stage === 'toSite';
     default:
       return false;
   }
-}
-
-/** AI-21: an `emergency` sleep ends outside the sleep slot once rested and no longer exhausted. */
-export function shouldEndEmergencySleep(input: EmergencyWakeInput, config: AiConfig): boolean {
-  const preempt = config.preempt;
-  return (
-    input.slot !== 'sleep' &&
-    input.rest >= preempt.emergencyWakeRestAtOrAbove &&
-    input.exhaustion < preempt.emergencyExhaustionAtOrAbove
-  );
 }
 
 /** AI-30: `skill.talents[talent].levelCap`. */
@@ -133,35 +117,6 @@ export function gainSkillXp(
   }
 
   return { level, xp };
-}
-
-/** AI-34: one needsMood bucket of decay (returns the input itself when exempt). */
-export function decaySkillHour(
-  progress: SkillProgress,
-  talent: SkillTalent,
-  worked: boolean,
-  config: AiConfig,
-): SkillProgress {
-  const spec = config.skill.talents[talent];
-  const decay = spec.decay;
-  if (decay === null || worked || progress.level < decay.fromLevel) {
-    return progress;
-  }
-
-  const xp = progress.xp - decay.xpPerHour;
-  if (xp >= 0) {
-    return { level: progress.level, xp };
-  }
-
-  const level = progress.level - 1;
-  const next = xpToNext(level, config);
-  return {
-    level,
-    xp:
-      level < decay.fromLevel
-        ? Math.floor(next * config.skill.decayFloorRatio)
-        : Math.max(0, next + xp),
-  };
 }
 
 /** AI-33: add `skill` to `worked`, kept in SKILL_IDS order without duplicates. */

@@ -5,7 +5,7 @@
  */
 
 import type { GlAmbientKey, GlRendererConfig } from '../../data/glRendererConfig';
-import { hourOfDay } from '../../sim/temp';
+import { hourOfDay } from '../../sim/world/calendar';
 import type { CalendarConfig } from '../../sim/world/types';
 import type { GlAmbient } from './drawTypes';
 

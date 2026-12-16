@@ -2,7 +2,7 @@
  * Full player-facing text Catalog interface (ARCH-17).
  */
 
-import type { ChipCauseKey, FacilityCategoryId, LensId, StockpilePresetId, ZoomPresetId } from '../../../data/viewConfig';
+import type { ChipCauseKey, FacilityCategoryId, LensId, ZoomPresetId } from '../../../data/viewConfig';
 import type { BillMode, RecipeId, StoveHygiene } from '../../../sim/food/types';
 import type { ItemCategory, ItemKindId } from '../../../sim/items/types';
 import type { MalnutritionStage } from '../../../sim/needs/types';
@@ -23,7 +23,6 @@ import type {
   MapObjectId,
   PlacementRejectReason,
   ResourceId,
-  StockpilePriority,
 } from '../../../sim/map/types';
 import type { CommandRejectReason, LifeState, SimEventKind, WorldBuildingRejectReason } from '../../../sim/world/types';
 import type { SaveErrorKey } from '../../../save/types';
@@ -129,13 +128,10 @@ export interface Catalog {
   readonly designationRejected: Readonly<Record<DesignationRejectReason, string>>;
   readonly events: Readonly<Record<SimEventKind, string>>;
   readonly app: Readonly<Record<AppTextKey, string>>;
-  /** W2-2 item names (stockpile item filters, bills, food events) in ITEM_KIND_IDS order. */
+  /** W2-2 item names (bills, food events, hub stock) in ITEM_KIND_IDS order. */
   readonly items: Readonly<Record<ItemKindId, string>>;
-  /** W2-2 stockpile filter categories (MAP-60). */
+  /** W2-2 item categories (hub stock groups). */
   readonly itemCategories: Readonly<Record<ItemCategory, string>>;
-  readonly stockpilePriorities: Readonly<Record<StockpilePriority, string>>;
-  /** OQ-126 stockpile presets (sheet chips): label <= 4 characters. */
-  readonly stockpilePresets: Readonly<Record<StockpilePresetId, LabelTip>>;
   readonly recipes: Readonly<Record<RecipeId, string>>;
   readonly billModes: Readonly<Record<BillMode, string>>;
   readonly stoveHygiene: Readonly<Record<StoveHygiene, string>>;

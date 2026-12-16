@@ -18,19 +18,13 @@ export interface RngDraw<T> {
 }
 
 /**
- * Independent domain streams (WLD-03). Order matters: it defines each stream's seed index k. New streams are only
- * appended (W2-2: `food` k = 5, cooking hygiene failures FOOD-36), so older streams keep their seeds.
+ * Independent domain streams (WLD-03, overhaul R0 WLD-163). Order matters: it defines each stream's seed index k.
+ * R0 keeps four: `colonist` (k = 3) carries the colonist-side rolls (until R3 the cooking hygiene failure FOOD-36,
+ * formerly the `food` stream); `wildlife` / `social` / `food` are deleted. New streams are only appended.
  */
-export type RngStreamId = 'mapGen' | 'combat' | 'storyteller' | 'wildlife' | 'social' | 'food';
+export type RngStreamId = 'mapGen' | 'combat' | 'storyteller' | 'colonist';
 
-export const RNG_STREAM_IDS: readonly RngStreamId[] = [
-  'mapGen',
-  'combat',
-  'storyteller',
-  'wildlife',
-  'social',
-  'food',
-];
+export const RNG_STREAM_IDS: readonly RngStreamId[] = ['mapGen', 'combat', 'storyteller', 'colonist'];
 
 export type RngStreams = Readonly<Record<RngStreamId, RngState>>;
 

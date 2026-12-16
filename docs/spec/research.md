@@ -152,7 +152,7 @@
   - 출처: 디렉터 W2-4 확정(`[F]` 공식·배율), `GDD §3-6-1`(기준치), `해석(W2-4 1A)`(`intellectual` = `research` 스킬 · 틱 환산) · 상태: 구현 (W2-4 2단계)
 - **`RES-21` 불결 판정 (`dirty`)** — `OQ-123` 바닥재 기반 경량 위생을 **그대로 재사용**한다: 연구대 건물에 `FOOD-35` `getStoveHygiene`(실외 = 점유 타일, 실내 방 = 방의 모든 타일, 바닥 구조물 없는 `dirtyTerrains [F soil]` 칸이 하나라도 있으면 `dirty`)을 적용한 결과가 `dirty`이면 참. 판정 함수는 건물 종류와 무관하게 발자국·방만 읽으므로 새 규칙을 만들지 않는다(`1B`에서 이름만 일반화할지는 계약 판단 — 동작 불변).
   - 출처: 디렉터 W2-4 확정(`OQ-123` 재사용), `FOOD-35` · 상태: 구현 (W2-4 2단계)
-- **`RES-22` 어둠 판정 (`dark`)** — 연구대 **기준 타일**(anchor, `MAP-51`)이 밝으면 `dark = false`. 밝음(`isTileLit`, 월드 `researchWorld.ts`, 파생):
+- ~~**`RES-22` 어둠 판정 (`dark`)**~~ **[개편 R0로 삭제]** — 연구대 **기준 타일**(anchor, `MAP-51`)이 밝으면 `dark = false`. 밝음(`isTileLit`, 월드 `researchWorld.ts`, 파생):
   1. **동작 중 조명** = 완공 설비 중 종류가 `researchConfig.light.sourceKinds [F ['lamp']]`에 있고 `enabled` AND 고장 아님 AND `powered`(`PWR-05` 슬롯 — 조리대 `WLD-109`의 "전력 공급 AND 고장 아님 AND 활성"과 같은 판정)인 것. 조명은 `1×1` 바닥 스탠드 전등(`lamp`, `buildConfig` 불변 — 벽 조명은 3~4주차 확장 후보).
   2. **반경** = 연구대 기준 타일 `(bx, by)`와 조명 기준 타일 `(lx, ly)` 사이 **유클리드 원형 반경** `dx² + dy² ≤ researchConfig.light.radius² [T 5 (3~8)]`(`dx = lx − bx`, `dy = ly − by`, 경계 포함).
   3. 기준 타일이 **실내 방**(`MAP-40` `indoor`)에 속하면: **같은 방**(`roomIdByTile` 동일 — 벽이 공간을 가른다)에 기준 타일이 있고 반경 안인 동작 중 조명이 1개 이상이면 밝음, 아니면 어둠(지붕 75% 이상 실내는 햇빛이 들지 않는다). **같은 방이라도 반경 밖이면 어둠**(큰 방 한쪽 끝 전등이 반대쪽 연구대를 밝히지 않는다).
@@ -208,6 +208,10 @@
 | `debugCompleteResearch(활성 노드)` | 완료 처리 + 활성 해제 + 연구 작업 취소 | `RES-13` |
 | 잠긴 설비 배치 + 다른 배치 사유(겹침 등) 동시 | `researchLocked`가 먼저(맵 검증 전에 거부) | `WLD-115` |
 | 연구 작업 중 욕구 소프트 선점 | 연구는 보호 단계가 아니다 — `AI-23` 보호 6종에 없음, 즉시 선점 가능 | `AI-23` |
+
+### 4-6. 개편 R0 (2026-12-15)
+
+- **`RES-22` 삭제** — 전등(`lamp`) 건물이 없어지므로 월드의 어둠 판정과 설정 `research.light`를 지우고 월드는 늘 `dark: false`를 넘긴다(연구 도메인 계약 `ResearchRateInput.dark`·배율 설정은 R4 연구 속도 재정렬 때 정리 — `해석(개편 R0 1A)`). 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q9-3 · Q10-3("`dark ×0.85` 개별 페널티 삭제"). 전용 연구실 +25%·야간 어둠 −15% 전역 규칙은 R2·R4.
 
 ## 5. 수식
 

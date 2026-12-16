@@ -12,7 +12,7 @@ import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
  *
  * [T] tunable initial values (v0.6 table — PR #3 `data/combat_constants.json` — and PR-W3-1 1B candidates, OQ-333):
  * - point blank <= 2 tiles, +2%p per shooting level, armour K 100, penetration cap 0.60, smoke −50% / −15%
- * - cover: sandbag 0.45, barricade 0.60, platform 0.25 (+15% accuracy — PR-S S2: now the RAMPART TOP's stand cover,
+ * - cover: barricade 0.60 (overhaul R0 deletes the sandbag 0.45), platform 0.25 (+15% accuracy — PR-S S2: now the RAMPART TOP's stand cover,
  *   inherited from the removed firing platform as a temporary value; S3 re-decides the rampart bonus bundle),
  *   debris 0.40, furniture 0.25, tree 0.30,
  *   ruin 0.45
@@ -53,7 +53,6 @@ export const COMBAT_CONFIG: CombatConfig = {
     fromSmokeAccuracyPenalty: 0.15,
   },
   cover: {
-    sandbag: 0.45,
     barricade: 0.6,
     platform: 0.25,
     platformAccuracyBonus: 0.15,
@@ -262,7 +261,7 @@ export const COMBAT_CONFIG: CombatConfig = {
   // PR-W3-2A CMB-05 grid table (1B classification — OQ-334). Rows absent = empty tile.
   // - sight: walls, doors, wall-embedded buildings (cooler / vent), impassable natural objects (rock, steel vein,
   //   bedrock). Passable objects (orbital beam node, hatch) and ruins do not block sight.
-  // - cover: sandbag / barricade / debris / tree / ruin; impassable non-embedded buildings = furniture.
+  // - cover: barricade / debris / tree / ruin (overhaul R0 deletes the sandbag); impassable non-embedded buildings = furniture.
   // - platform: PR-S S2 the rampart top (standPlatform — the firing platform row is removed, OQ-336 decision 8). Ramparts
   //   and gates block sight, so only a shooter standing ON the outer row sees outside (CMB-10 excludes both ends).
   //   PR-R: no breachable column — enemy break HP comes from BuildConfig maxHp (CMB-05).
@@ -270,8 +269,6 @@ export const COMBAT_CONFIG: CombatConfig = {
     structures: {
       wall: { blocksSight: true, cover: null, standPlatform: false },
       door: { blocksSight: true, cover: null, standPlatform: false },
-      // PR-R: sandbags stay walkable for enemies too (MAP-74 'open') — never attacked (CMB-47).
-      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false },
       barricade: { blocksSight: false, cover: 'barricade', standPlatform: false },
       // PR-S S2 CMB-05: rampart = sight blocker you stand on (firing step), gate = sight blocker (closed leaves).
       rampartWood: RAMPART,
@@ -291,8 +288,6 @@ export const COMBAT_CONFIG: CombatConfig = {
       vent: WALL_EMBEDDED,
       electricStove: FURNITURE,
       researchBench: FURNITURE,
-      lamp: FURNITURE,
-      table: FURNITURE,
       combatLocker: FURNITURE,
       alarmRadar: FURNITURE,
     },

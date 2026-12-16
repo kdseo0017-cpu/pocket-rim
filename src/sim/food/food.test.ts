@@ -336,7 +336,7 @@ describe('FOOD-35 stove hygiene (soil without a floor = dirty)', () => {
 });
 
 describe('FOOD-36 cooking failure roll (food stream, WLD-03 k = 5)', () => {
-  const rng: RngState = createRngStreams(20261203).food;
+  const rng: RngState = createRngStreams(20261203).colonist;
 
   it('a clean stove never draws', () => {
     const r = api.rollCookingFailure('normal', rng, cfg);

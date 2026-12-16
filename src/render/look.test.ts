@@ -105,8 +105,9 @@ describe('PR-2.5B-1 facilityLook: read-only state snapshot of a completed buildi
     expect(BATTERIES.length).toBeGreaterThan(0);
     expect(NON_CONSUMERS.length).toBeGreaterThan(0);
     expect(NO_FILL.length).toBeGreaterThan(0);
-    // 12 week-2 kinds + the PR-W3-1 combat locker (director 2026-12-08) + the PR-W3-2A alarm radar (MAP-58).
-    expect(BUILDING_KIND_IDS).toHaveLength(14);
+    // 12 week-2 kinds + the PR-W3-1 combat locker (director 2026-12-08) + the PR-W3-2A alarm radar (MAP-58),
+    // minus the lamp and the table (overhaul R0).
+    expect(BUILDING_KIND_IDS).toHaveLength(12);
   });
 
   it('rotation and enabled are copied from the instance for all 12 kinds', () => {
@@ -650,7 +651,7 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
     expect(lookOf({ ...working, lifeById: { ...working.lifeById, [C1]: 'incapacitated' } }).tool).toBeNull();
     const hauling: WorldState = {
       ...W0,
-      jobById: { ...W0.jobById, [C1]: { kind: 'haul', reservedKey: null, itemId: 'i1', destination: { kind: 'storage' }, slotKey: null, stage: 'toStorage' } },
+      jobById: { ...W0.jobById, [C1]: { kind: 'haul', reservedKey: null, itemId: 'i1', stage: 'toStorage' } },
     };
     expect(lookOf(hauling).tool).toBeNull();
   });

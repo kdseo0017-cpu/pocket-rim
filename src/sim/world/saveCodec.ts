@@ -1,7 +1,7 @@
 import type { StructureKind, StructureLayer } from '../map/types';
 import { STRUCTURE_LAYERS } from '../map/types';
 import type { RleLayer, SaveFile, SparseLayer, WorldState } from './types';
-import { CURRENT_SCHEMA_VERSION } from './types';
+import { CURRENT_SCHEMA_VERSION, SAVE_FORMAT } from './types';
 
 /** Copy of `value` without `keys` (never mutates the input). */
 export function omit<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Omit<T, K> {
@@ -57,20 +57,6 @@ export function decodeRle<T>(layer: unknown, length: number): T[] {
   return out;
 }
 
-/** WLD-84 shallow default filler; existing values (null / 0 / false / objects) are kept. Pure. */
-export function fillSaveDefaults<T extends object>(
-  value: Readonly<Record<string, unknown>>,
-  defaults: T,
-): Record<string, unknown> & T {
-  const out: Record<string, unknown> = { ...value };
-  for (const key of Object.keys(defaults)) {
-    if (!(key in out) || out[key] === undefined) {
-      out[key] = (defaults as Record<string, unknown>)[key];
-    }
-  }
-  return out as Record<string, unknown> & T;
-}
-
 /** WLD-81 sparse structure layer: `String(tileIndex) -> kind` for non-null cells, ascending tile order. */
 function encodeSparseLayer(layer: readonly (StructureKind | null)[]): SparseLayer<StructureKind> {
   const out: Record<string, StructureKind> = {};
@@ -105,6 +91,7 @@ export function decodeSparseLayer(layer: Record<string, unknown>, length: number
 /** WLD-81. v3 save: derived caches dropped, terrain / objects run-length encoded, structures sparse. */
 export function serializeWorld(world: WorldState): SaveFile {
   return {
+    saveFormat: SAVE_FORMAT,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     world: {
       // WLD-80 / WLD-130: derived caches are never saved (combatNav is rebuilt during a raid).

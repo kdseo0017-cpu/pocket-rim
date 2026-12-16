@@ -44,15 +44,15 @@ import type {
 // WLD-108 / 109 job candidate generation
 // ---------------------------------------------------------------------------
 
-/** One sow / harvestCrop / cook candidate before `jobs.ts` folds it into a job (WLD-108 / 109). */
+/** One cook candidate before `jobs.ts` folds it into a job (WLD-109; overhaul R0 WLD-167 deletes sow / harvestCrop). */
 export interface FarmWorkCandidate {
-  readonly kind: 'sow' | 'harvestCrop' | 'cook';
+  readonly kind: 'cook';
   readonly workType: WorkTypeId;
   readonly priority: number;
   readonly target: TileIndex;
   readonly reservationKey: TargetKey;
   readonly distance: number;
-  /** sow: the zone crop. */
+  /** Always null since overhaul R0 deleted sow (kept for the candidate shape). */
   readonly crop: GrowingCropId | null;
   /** cook: stove building, bill, recipe and resolved ingredient list. */
   readonly buildingId: BuildingId | null;
@@ -141,9 +141,8 @@ function chooseCookIngredients(
 }
 
 /**
- * WLD-108 / 109: sow / harvestCrop / cook candidates for one colonist's region (jobs.ts ranks them together with
- * the other work). Sowing needs a growing zone with a crop, an empty tile and no `crop:<tile>` reservation; a mature
- * crop (growth >= 1) needs a harvest job; a stove must be a `food.stoves` kind, enabled, powered and not broken, with
+ * WLD-109: cook candidates for one colonist's region (jobs.ts ranks them together with the other work; overhaul R0
+ * WLD-167 deletes sow / harvestCrop). A stove must be a `food.stoves` kind, enabled, powered and not broken, with
  * the list's first active bill whose ingredients `chooseIngredients` can resolve (WLD-109, FOOD-31/32/33).
  */
 export function collectFarmCandidates(
@@ -155,42 +154,6 @@ export function collectFarmCandidates(
 ): FarmWorkCandidate[] {
   const out: FarmWorkCandidate[] = [];
   const width = world.map.width;
-  const growing = config.work.growing;
-  const growingPriority = priorities[growing.workType];
-
-  if (growingPriority > 0) {
-    const zones = Object.values(world.map.zonesById).sort((a, b) => a.id - b.id);
-    for (const zone of zones) {
-      if (zone.kind !== 'growing' || zone.crop === null) continue;
-      for (const tile of zone.tiles) {
-        if (world.cropsByTile[String(tile)] !== undefined) continue;
-        const reservationKey = 'crop:' + tile;
-        if (world.reservations[reservationKey] !== undefined) continue;
-        if (world.nav.regionByTile[tile] !== region) continue;
-        out.push(
-          farmCandidate('sow', growing.workType, growingPriority, tile, reservationKey, tileDistance(width, colonistTile, tile), {
-            crop: zone.crop,
-          }),
-        );
-      }
-    }
-
-    const cropTiles = Object.keys(world.cropsByTile)
-      .map((key) => Number(key))
-      .filter((tile) => Number.isInteger(tile))
-      .sort((a, b) => a - b);
-    for (const tile of cropTiles) {
-      const crop = world.cropsByTile[String(tile)];
-      if (crop === undefined || crop.growth < 1) continue;
-      const reservationKey = 'crop:' + tile;
-      if (world.reservations[reservationKey] !== undefined) continue;
-      if (world.nav.regionByTile[tile] !== region) continue;
-      out.push(
-        farmCandidate('harvestCrop', growing.workType, growingPriority, tile, reservationKey, tileDistance(width, colonistTile, tile)),
-      );
-    }
-  }
-
   const cooking = config.work.cooking;
   const cookingPriority = priorities[cooking.workType];
   if (cookingPriority > 0) {
@@ -267,7 +230,7 @@ export function resolveCook(
   const building: BuildingInstance | undefined = world.map.buildingsById[buildingId];
   if (building === undefined) return null;
   const hygiene = getStoveHygiene(world.map, building, config.food, config.build);
-  const roll = rollCookingFailure(hygiene, world.rng.food, config.food);
+  const roll = rollCookingFailure(hygiene, world.rng.colonist, config.food);
   const spec = config.food.recipes[recipe];
   return { hygiene, failed: roll.failed, product: spec.product, amount: spec.productAmount, rng: roll.rng };
 }
@@ -323,8 +286,6 @@ function jobTakesGroundItem(job: Job, itemId: string): boolean {
 
 function jobTakesStorageKind(job: Job, kind: ItemKindId): boolean {
   switch (job.kind) {
-    case 'unload':
-      return job.stage === 'toStorage' && job.itemKind === kind;
     case 'eat':
       return job.stage === 'travel' && job.source.kind === 'storage' && job.itemKind === kind;
     case 'cook':
@@ -390,11 +351,6 @@ export function runFoodBucket(
           causeKey: 'food',
           payload: { crop: crop.crop, x: pos.x, y: pos.y },
         });
-        result = cancelJobsWhere(
-          result,
-          (job) =>
-            (job.kind === 'harvestCrop' || job.kind === 'sow') && job.target === tile,
-        );
       } else {
         cropsByTile[String(tile)] = hour.crop;
         result = { ...result, cropsByTile };

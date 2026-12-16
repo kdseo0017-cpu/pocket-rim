@@ -43,7 +43,7 @@ function frozen(s: ResearchState): ResearchState {
   return Object.freeze(s);
 }
 
-const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dirty: false, dark: false, temperatureOutOfRange: false };
+const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dirty: false, temperatureOutOfRange: false };
 
 describe('RES config spec (fixed values live only here)', () => {
   it('[F] RES-01 the 12 nodes: order, group and cost (director W2-4)', () => {
@@ -129,12 +129,10 @@ describe('RES config spec (fixed values live only here)', () => {
     });
   });
 
-  it('[F] RES-20 speed, research bench / light kinds; [T] light radius 5 and session 2 h; RES-31 work assignment', () => {
-    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, dirtyMultiplier: 0.85, darkMultiplier: 0.85, temperatureMultiplier: 0.9 });
+  it('[F] RES-20 speed, research bench kinds; [T] session 2 h; RES-31 work assignment (overhaul R0: no darkness / light)', () => {
+    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, dirtyMultiplier: 0.85, temperatureMultiplier: 0.9 });
     expect(cfg.benchKinds).toEqual(['researchBench']);
-    expect(cfg.light.sourceKinds).toEqual(['lamp']);
-    // [T 5 (3~8)] director W2-4 1B (RES-22: same space + Euclidean radius).
-    expect(cfg.light.radius).toBe(5);
+    expect('light' in cfg).toBe(false);
     // [T 2 (1~4)] Claude proposal (WLD-114).
     expect(cfg.job.sessionHours).toBe(2);
     expect(WORK_CONFIG.research).toEqual({ workType: 'research', skill: 'research' });
@@ -142,9 +140,7 @@ describe('RES config spec (fixed values live only here)', () => {
 });
 
 describe('RES data invariants', () => {
-  it('RES-01 the [T] ranges hold (light radius 3~8, session 1~4 h) and every cost is a positive integer', () => {
-    expect(cfg.light.radius).toBeGreaterThanOrEqual(3);
-    expect(cfg.light.radius).toBeLessThanOrEqual(8);
+  it('RES-01 the [T] ranges hold (session 1~4 h) and every cost is a positive integer', () => {
     expect(cfg.job.sessionHours).toBeGreaterThanOrEqual(1);
     expect(cfg.job.sessionHours).toBeLessThanOrEqual(4);
     for (const id of RESEARCH_NODE_IDS) {
@@ -179,7 +175,7 @@ describe('RES data invariants', () => {
     expect(cycles).toEqual([]);
   });
 
-  it('RES-04 buildConfig.requiredResearch is the single unlock source: every non-null id is a node; tier 0 = 5 kinds', () => {
+  it('RES-04 buildConfig.requiredResearch is the single unlock source: every non-null id is a node; tier 0 = 3 kinds (overhaul R0 deletes the lamp and the table)', () => {
     const unknown = BUILDING_KIND_IDS.filter((kind) => {
       const req = BUILD_CONFIG.buildings[kind].requiredResearch;
       return req !== null && !(RESEARCH_NODE_IDS as readonly string[]).includes(req);
@@ -188,9 +184,7 @@ describe('RES data invariants', () => {
     expect(BUILDING_KIND_IDS.filter((k) => BUILD_CONFIG.buildings[k].requiredResearch === null)).toEqual([
       'powerPanel',
       'researchBench',
-      'lamp',
       'bed',
-      'table',
     ]);
     // Derived unlock lists (BUILDING_KIND_IDS order), director W2-4 0-tier / OQ-125 battery = solar.
     const unlocks = (node: ResearchNodeId): BuildingKindId[] =>
@@ -211,7 +205,6 @@ describe('RES data invariants', () => {
       door: 'absent',
       roof: 'absent',
       wire: 'absent',
-      sandbag: null,
       barricade: 'baseDefense',
       // PR-S S2 MAP-75: wood / stone ramparts and gates are buildable from the start (no research), the steel tier needs
       // baseDefense (2026-12-14 correction, revamp spec Q10 "baseDefense: T2 강철 방벽"); the firing platform is gone.
@@ -228,10 +221,9 @@ describe('RES data invariants', () => {
     );
   });
 
-  it('RES-22 the lamp stays a 1x1 floor lamp (buildConfig unchanged) and bench / light kinds are real buildings', () => {
-    expect(BUILD_CONFIG.buildings.lamp.size).toEqual({ w: 1, h: 1 });
-    expect(BUILD_CONFIG.buildings.lamp.wallEmbedded).toBe(false);
-    for (const kind of [...cfg.benchKinds, ...cfg.light.sourceKinds]) expect(BUILDING_KIND_IDS).toContain(kind);
+  it('RES-22 (overhaul R0: darkness rule deleted, no lamp) — the bench kinds are real buildings', () => {
+    expect(BUILDING_KIND_IDS).not.toContain('lamp' as never);
+    for (const kind of cfg.benchKinds) expect(BUILDING_KIND_IDS).toContain(kind);
   });
 
   it('RES-05 every upcoming key is declared once and the week tag is null iff there is no key', () => {
@@ -379,17 +371,16 @@ describe('RES-14 isBuildingUnlocked', () => {
 describe('RES-20 rate formula', () => {
   const base = cfg.speed.baseRpPerHour;
 
-  it('base × work speed, each multiplier alone and all three together (multiplicative)', () => {
+  it('base × work speed, each multiplier alone and both together (multiplicative)', () => {
     expect(api.getResearchRatePerHour(NO_PENALTY, cfg)).toBeCloseTo(base, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, workSpeed: 1.8 }, cfg)).toBeCloseTo(base * 1.8, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, dirty: true }, cfg)).toBeCloseTo(base * cfg.speed.dirtyMultiplier, 10);
-    expect(api.getResearchRatePerHour({ ...NO_PENALTY, dark: true }, cfg)).toBeCloseTo(base * cfg.speed.darkMultiplier, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, temperatureOutOfRange: true }, cfg)).toBeCloseTo(
       base * cfg.speed.temperatureMultiplier,
       10,
     );
-    const worst = cfg.speed.dirtyMultiplier * cfg.speed.darkMultiplier * cfg.speed.temperatureMultiplier;
-    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dirty: true, dark: true, temperatureOutOfRange: true }, cfg)).toBeCloseTo(
+    const worst = cfg.speed.dirtyMultiplier * cfg.speed.temperatureMultiplier;
+    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dirty: true, temperatureOutOfRange: true }, cfg)).toBeCloseTo(
       base * 0.6 * worst,
       10,
     );

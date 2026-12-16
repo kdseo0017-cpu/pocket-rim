@@ -11,7 +11,6 @@ import type {
   MapConfig,
   MovementConfig,
   ResourceId,
-  StockpilePriority,
 } from '../../map/types';
 import type { MoodConfig } from '../../mood/types';
 import type { NeedsActivity, NeedsConfig } from '../../needs/types';
@@ -32,9 +31,23 @@ import type { SkillId, WorkTypeId } from './entities';
 export type HourlyBucketId = 'power' | 'temp' | 'food' | 'needsMood' | 'storyteller';
 export const HOURLY_BUCKET_IDS: readonly HourlyBucketId[] = ['power', 'temp', 'food', 'needsMood', 'storyteller'];
 
+/**
+ * Overhaul R0 WLD-165 25-tick realtime buckets (R2 thermal / R4 morale / R5 power plug in; nothing calls them in R0).
+ */
+export type RealtimeBucketId = 'power' | 'thermal' | 'morale';
+export const REALTIME_BUCKET_IDS: readonly RealtimeBucketId[] = ['power', 'thermal', 'morale'];
+
 export interface WorldConfig {
   /** [F 375] ARCH-04. */
   readonly ticksPerGameHour: number;
+  /**
+   * WLD-165. `ticksPerStep` [F 25] divides ticksPerGameHour (375 / 25 = 15 steps an hour); `offsets` [T power 0 ·
+   * thermal 5 · morale 10] are distinct integers in [0, ticksPerStep).
+   */
+  readonly realtime: {
+    readonly ticksPerStep: number;
+    readonly offsets: Readonly<Record<RealtimeBucketId, number>>;
+  };
   /** [T] WLD-17 tick offset of each bucket inside the hour: distinct integers in [0, ticksPerGameHour). */
   readonly hourlyOffsets: Readonly<Record<HourlyBucketId, number>>;
   /** WLD-19 event log retention: both limits apply (age AND count). */
@@ -56,26 +69,21 @@ export interface WorldConfig {
   readonly speedOptions: readonly number[];
   /** Every material plus (W2-2) the starting food: preservedMeal [F 15] (shelter emergency food, NDS-23). */
   readonly startingStorage: Readonly<Record<ResourceId, number>> & Readonly<Partial<Record<ItemKindId, number>>>;
-  /** WLD-102~105 storage destinations (OQ-126, W2-2). */
+  /** WLD-102 hatch storage rules (W2-2). */
   readonly storage: StorageRulesConfig;
 }
 
-/** WLD-102~105 (OQ-126 결정 2026-12-02 + 아키텍트 보완 4항). */
+/** WLD-102 hatch storage rules (overhaul R0 WLD-166: stockpile priorities and cooldowns deleted). */
 export interface StorageRulesConfig {
-  /** [F] effective priority rank of each stockpile priority (low 1 / normal 2 / high 3). 0 = not stored (WLD-102). */
-  readonly priorityRank: Readonly<Record<StockpilePriority, number>>;
-  /** [F 'low'] the shelter hatch storage's fixed priority (OQ-126). */
-  readonly hatchPriority: StockpilePriority;
   /** [F 8] hatch virtual slots: Σ ceil(storage[kind] / maxStack) over the stored kinds (claims included) <= this. */
   readonly hatchVirtualSlots: number;
-  /** [F 15] ticks between two stockpile -> stockpile haul assignments (any kind). Not for hatch moves (보완 ②). */
-  readonly stockpileHaulGlobalCooldownTicks: number;
-  /** [F 60] ticks between two stockpile -> stockpile haul assignments of the same item kind (보완 ②). */
-  readonly stockpileHaulSameKindCooldownTicks: number;
 }
 
 /** WLD-17 minimal hourly-bucket contract. */
 export type HourlyConfig = Pick<WorldConfig, 'ticksPerGameHour' | 'hourlyOffsets'>;
+
+/** WLD-165 minimal realtime-bucket contract. */
+export type RealtimeConfig = Pick<WorldConfig, 'realtime'>;
 
 /** WLD-16 minimal calendar contract (also satisfied by the host config, which copies these values). */
 export type CalendarConfig = Pick<WorldConfig, 'ticksPerGameHour' | 'hoursPerGameDay' | 'startHour'>;
@@ -140,15 +148,6 @@ export interface WorkConfig {
 export interface ResearchWorldConfig {
   /** [F ['researchBench']] completed buildings of these kinds are research benches (WLD-114). */
   readonly benchKinds: readonly BuildingKindId[];
-  readonly light: {
-    /** [F ['lamp']] RES-22 light sources (working = enabled AND powered AND not broken). */
-    readonly sourceKinds: readonly BuildingKindId[];
-    /**
-     * [T 5 (3~8)] RES-22 (director W2-4 1B): a working source lights the bench anchor when its anchor is in the same
-     * space (same indoor room / both outdoor) and dx² + dy² <= radius² (Euclidean, boundary included).
-     */
-    readonly radius: number;
-  };
   readonly job: {
     /** [T 2 (1~4)] WLD-114 a research job ends after sessionHours × tph ticks of work stage (re-assigned at stage 3). */
     readonly sessionHours: number;
@@ -158,18 +157,8 @@ export interface ResearchWorldConfig {
 /** W2-4 the whole `research` config object (src/data/researchConfig.ts). */
 export type ResearchSimConfig = ResearchConfig & ResearchWorldConfig;
 
-/** W2-4 world-side mood settings (WLD-113 dining tables, building kinds — ARCH-01 keeps them out of sim/mood). */
-export interface MoodWorldConfig {
-  readonly table: {
-    /** [F ['table']] completed buildings of these kinds are dining tables. */
-    readonly kinds: readonly BuildingKindId[];
-    /** [F 25] Manhattan distance (inclusive) from the food source tile to the table's nearest access tile. */
-    readonly maxManhattan: number;
-  };
-}
-
 /** W2-4 the whole `mood` config object (src/data/moodConfig.ts). */
-export type MoodSimConfig = MoodConfig & MoodWorldConfig;
+export type MoodSimConfig = MoodConfig;
 
 /** Every config the world needs, injected as an argument (ARCH-03). */
 /** WLD-139 (PR-W3-2A) combat world settings (src/data/combatWorldConfig.ts). */
@@ -228,9 +217,9 @@ export interface SimConfig {
   readonly food: FoodConfig;
   /** AI (src/data/aiConfig.ts, W2-3): schedules, need layers, skills, colonist generation. */
   readonly ai: AiConfig;
-  /** RES (src/data/researchConfig.ts, W2-4): nodes, speed, benches, light, session. */
+  /** RES (src/data/researchConfig.ts, W2-4): nodes, speed, benches, session (overhaul R0: no light / dark rule). */
   readonly research: ResearchSimConfig;
-  /** MOOD (src/data/moodConfig.ts, W2-4): factors, convergence, bands, memories, dining tables. */
+  /** MOOD (src/data/moodConfig.ts, W2-4): factors, convergence, bands, memories (overhaul R0: no dining tables). */
   readonly mood: MoodSimConfig;
   /** CMB (src/data/combatConfig.ts, PR-W3-2A WLD-139). */
   readonly combat: CombatConfig;

@@ -513,7 +513,6 @@ describe('WLD-114 research jobs (W2-4)', () => {
       (S.baseRpPerHour *
         speed *
         (c.dirty ? S.dirtyMultiplier : 1) *
-        (c.dark ? S.darkMultiplier : 1) *
         (c.temperatureOutOfRange ? S.temperatureMultiplier : 1)) /
       tph
     );

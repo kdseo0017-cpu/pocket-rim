@@ -14,7 +14,7 @@ import { JUICE_CONFIG } from '../data/juiceConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { isRepairLockedByCombat } from '../sim/combat';
 import { getBlueprintFootprint, getOrbitalBeamNodeFootprints, isBuildingKind } from '../sim/map';
-import type { BlueprintKind, BuildConfig, MapConfig, MapState, TileIndex, ZoneId } from '../sim/map/types';
+import type { BlueprintKind, BuildConfig, MapConfig } from '../sim/map/types';
 import { STRUCTURE_LAYERS } from '../sim/map/types';
 import type { PowerConfig } from '../sim/power/types';
 import type { ColonistId, Vec2, WorldState } from '../sim/world/types';
@@ -33,7 +33,6 @@ import type {
   TerrainCache,
   TileBounds,
   VisualRegistry,
-  ZoneEdgeMask,
 } from './types';
 
 function clamp01(value: number): number {
@@ -69,18 +68,6 @@ function sameNeighborMask<T>(
   if (y === height - 1 ? edgeMatches : cells[(y + 1) * width + x] === value) mask |= 4;
   if (x === 0 ? edgeMatches : cells[y * width + (x - 1)] === value) mask |= 8;
   return mask;
-}
-
-/** Smooth proximity [0, 1] to the eastern canyon approach centerline for subtle trail dusting. */
-function canyonTrailFactor(map: MapState, x: number, y: number): number {
-  const canyon = map.canyon;
-  if (canyon === null) return 0;
-  if (x < canyon.x0 - 3 || y < canyon.y0 || y > canyon.y1) return 0;
-  const midY = (canyon.y0 + canyon.y1) * 0.5;
-  const dist = Math.abs(y - midY);
-  if (dist > 2.2) return 0;
-  const edgeFade = x < canyon.x0 ? (x - (canyon.x0 - 4)) / 4 : 1;
-  return clamp01((1 - dist / 2.4) * edgeFade);
 }
 
 interface DepthEntry {
@@ -155,9 +142,8 @@ export function renderFrame(
               let cliffMask = 0;
               if (y > 0 && map.objects[(y - 1) * map.width + x] === 'bedrock') cliffMask |= 1;
               if (x > 0 && map.objects[y * map.width + (x - 1)] === 'bedrock') cliffMask |= 8;
-              const trail = terrain === 'rockFloor' ? canyonTrailFactor(map, x, y) : 0;
-              if (soilEdgeMask !== 0 || cliffMask !== 0 || trail > 0) {
-                overlay(env, x, y, soilEdgeMask, cliffMask, trail);
+              if (soilEdgeMask !== 0 || cliffMask !== 0) {
+                overlay(env, x, y, soilEdgeMask, cliffMask, 0);
               }
             }
           }
@@ -487,7 +473,7 @@ export function renderFrame(
         }
         registry.lens.building(env, minX, minY, maxX - minX + 1, maxY - minY + 1, building.state);
       }
-    } else if (lens.kind === 'temp') {
+    } else {
       const bandByRoom = new Map<number, TempBand>();
       for (const room of lens.rooms) bandByRoom.set(room.roomId, room.band);
       if (bounds !== null) {
@@ -509,27 +495,6 @@ export function renderFrame(
           room.tempC,
           room.band,
         );
-      }
-    } else {
-      // B-07: the mask is computed from ALL listed tiles (culled / off-screen neighbours still count as inside);
-      // only the draw itself is culled.
-      const zoneByTile = new Map<TileIndex, ZoneId>();
-      for (const mark of lens.tiles) zoneByTile.set(mark.tile, mark.zoneId);
-      const isOuterSide = (nx: number, ny: number, zoneId: ZoneId): boolean => {
-        if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) return true;
-        return zoneByTile.get(ny * map.width + nx) !== zoneId;
-      };
-      for (const mark of lens.tiles) {
-        const x = tileX(map.width, mark.tile);
-        const y = tileY(map.width, mark.tile);
-        if (!isVisible(bounds, x, y)) continue;
-        const edges: ZoneEdgeMask = {
-          top: isOuterSide(x, y - 1, mark.zoneId),
-          right: isOuterSide(x + 1, y, mark.zoneId),
-          bottom: isOuterSide(x, y + 1, mark.zoneId),
-          left: isOuterSide(x - 1, y, mark.zoneId),
-        };
-        registry.lens.zoneTile(env, x, y, mark.kind, mark.priority, mark.crop, edges);
       }
     }
   }

@@ -34,11 +34,25 @@ const deps = { config: cfg.combat, powerConfig: cfg.power, buildConfig: cfg.buil
 
 const plain = (a: ArrayLike<number | boolean>): number[] => Array.from(a, (v) => Number(v));
 const passable = (map: MapState, i: TileIndex): boolean => isTilePassable(map, i, cfg.map, cfg.build);
+/** Overhaul R0: the arena anchor = hatch + arena.anchorFromHatch (the old canyon mouth stand-in). */
+const anchorOf = (map: MapState): { x: number; y: number } => {
+  const h = toTilePos(map.width, map.hatchIndex);
+  return { x: h.x + CB.arena.anchorFromHatch.dx, y: h.y + CB.arena.anchorFromHatch.dy };
+};
 const mouthTileOf = (map: MapState, o: TileOffset): TileIndex => {
-  const m = toTilePos(map.width, (map.canyon as NonNullable<MapState['canyon']>).mouthTile);
+  const m = anchorOf(map);
   return toIndex(map.width, m.x + o.dx, m.y + o.dy);
 };
-const entranceOf = (map: MapState): TileIndex[] => [...(map.canyon as NonNullable<MapState['canyon']>).entranceTiles].sort((a, b) => a - b);
+/** Passable east-edge tiles within entranceHalfHeight rows of the anchor row (ascending). */
+const entranceOf = (map: MapState): TileIndex[] => {
+  const row = anchorOf(map).y;
+  const out: TileIndex[] = [];
+  for (let y = Math.max(0, row - CB.arena.entranceHalfHeight); y <= Math.min(map.height - 1, row + CB.arena.entranceHalfHeight); y++) {
+    const t = toIndex(map.width, map.width - 1, y);
+    if (passable(map, t)) out.push(t);
+  }
+  return out;
+};
 const hatchGoals = (map: MapState): TileIndex[] => {
   const h = toTilePos(map.width, map.hatchIndex);
   return [
@@ -92,7 +106,7 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
     });
     // 가속 W2 시험 (2026-12-13): the tempo reference re-pinned after the temporary long-fight enemy health ×3.5
     // (7-seed baseline means; PR-GAIT M1 was 1697/7 · 796/21, PR-W3-3B 1917/7 · 296/7, PR-W3-2A 1280/7 · 460/7).
-    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 1506 / 7, meanTtkTicks: 139 });
+    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 2051 / 7, meanTtkTicks: 1141 / 7 });
     expect(CB.kpi.pulseBalanceTarget).toBeNull();
   });
 
@@ -100,7 +114,7 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
     expect(CB.arena.formationOffsets.length).toBeGreaterThanOrEqual(CB.arena.defenders);
     for (const seed of CB.seeds) {
       const map = createWorld(seed, cfg).map;
-      expect(map.canyon, `seed ${seed}`).not.toBeNull();
+      expect(entranceOf(map).length, `seed ${seed}`).toBeGreaterThan(0);
       const formation = CB.arena.formationOffsets.slice(0, CB.arena.defenders).map((o) => mouthTileOf(map, o));
       const cheese = CB.arena.cheeseLayout.map((o) => mouthTileOf(map, o));
       const standard = CB.arena.standardLayout.map((o) => mouthTileOf(map, o));
@@ -226,26 +240,23 @@ describe('BNC-20 buildCombatBenchArena', () => {
     }
   });
 
-  it('cheese / standard layouts: barricade maze (enemy-breakable, PR-R CMB-46) / sandbag row (walk-through); the rest unchanged', () => {
+  it('cheese / standard layouts: barricade maze / barricade row (overhaul R0 MAP-92: sandbags deleted, enemy-breakable CMB-46); the rest unchanged', () => {
     const base = arena('baseline');
     const cheese = arena('cheese');
     const standard = arena('standard');
     const fresh = createWorld(SEED, cfg).map;
     for (const o of CB.arena.cheeseLayout) expect(cheese.setup.map.structures.building[mouthTileOf(fresh, o)]).toBe('barricade');
-    for (const o of CB.arena.standardLayout) expect(standard.setup.map.structures.building[mouthTileOf(fresh, o)]).toBe('sandbag');
+    for (const o of CB.arena.standardLayout) expect(standard.setup.map.structures.building[mouthTileOf(fresh, o)]).toBe('barricade');
     for (const o of [...CB.arena.cheeseLayout, ...CB.arena.standardLayout]) expect(base.setup.map.structures.building[mouthTileOf(fresh, o)]).toBeNull();
     expect(cheese.setup.wave).toEqual(base.setup.wave);
     expect(standard.setup.loadout).toEqual(base.setup.loadout);
     expect(cheese.options).toEqual(base.options);
     expect(standard.options).toEqual(base.options);
-    // PR-R (CMB-40 🗑): no width test — the maze barricades are breakable for enemies (their maxHp, CMB-05 / 46) and the
-    // sandbag row stays walk-through for both factions (MAP-74 enemy 'open').
-    for (const o of CB.arena.cheeseLayout) {
-      expect(cheese.setup.grid.enemyBreakMaxHp[mouthTileOf(fresh, o)]).toBe(cfg.build.structures.barricade.maxHp);
-    }
-    for (const o of CB.arena.standardLayout) {
+    // PR-R (CMB-40 🗑): no width test — the barricades are breakable for enemies (their maxHp, CMB-05 / 46).
+    for (const o of [...CB.arena.cheeseLayout, ...CB.arena.standardLayout]) {
       const t = mouthTileOf(fresh, o);
-      expect([Number(standard.setup.grid.passable[t]), standard.setup.grid.enemyBreakMaxHp[t]]).toEqual([1, 0]);
+      const grid = (CB.arena.cheeseLayout.includes(o) ? cheese : standard).setup.grid;
+      expect([Number(grid.passable[t]), grid.enemyBreakMaxHp[t]]).toEqual([0, cfg.build.structures.barricade.maxHp]);
     }
   });
 
@@ -433,8 +444,11 @@ describe('BNC-23 runCombatBench', () => {
 });
 
 describe('PR-GAIT BNC-20 arena enemy speed = base × run (OQ-335 decision 2, required item 3)', () => {
-  /** Pre-PR-GAIT baseline tempo (OQ-334 1st tuning, main f26bd69) — a measured regression constant, not a tunable. */
-  const PRE_GAIT_TEMPO = { engagementTicks: 1917 / 7, meanTtkTicks: 296 / 7 };
+  /**
+   * Pre-PR-GAIT baseline tempo — a measured regression constant, not a tunable. Overhaul R0 re-measured it on the new
+   * 120×90 open map (OQ-336 re-pin): 2322/7 · 399/7 (was 1917/7 · 296/7 on the canyon map, main f26bd69).
+   */
+  const PRE_GAIT_TEMPO = { engagementTicks: 2322 / 7, meanTtkTicks: 399 / 7 };
   const tempoOf = (config: typeof cfg): Readonly<Record<string, number | null>> => {
     const r = bench.runCombatBench({ variants: ['baseline'] }, config, CB, () => 0);
     return must(r.kpis.find((k) => k.id === 'tempo')).values;

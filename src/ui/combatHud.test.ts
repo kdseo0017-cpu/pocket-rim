@@ -12,7 +12,6 @@ import {
   alliesWiped,
   ammoOptionsModel,
   ammoTipDetail,
-  canyonMouthCentre,
   combatTipsModel,
   combatControlsModel,
   combatFocus,
@@ -38,6 +37,12 @@ import {
 } from './combatHud';
 
 const cfg = SIM_CONFIG;
+
+/** Overhaul R0 (MAP-91): the open map has no canyon mouth — the hatch centre is the fallback focus. */
+const hatchCentre = (w: WorldState): { x: number; y: number } => ({
+  x: (w.map.hatchIndex % w.map.width) + 0.5,
+  y: Math.floor(w.map.hatchIndex / w.map.width) + 0.5,
+});
 const tps = cfg.world.ticksPerRealSecond1x;
 
 /** Fixtures (built once): a plain start world, the raid preset one step in (warning), and the first combat tick. */
@@ -134,7 +139,8 @@ describe('PR-W3-3A UX-04 raid banner', () => {
       warningLeft: (planned.arrivalTick - WARNING.tick) / (planned.arrivalTick - planned.radarWarningTick),
       enemies: planned.enemyKinds.length,
       commanderAlive: null,
-      at: canyonMouthCentre(WARNING),
+      // Overhaul R0 (MAP-91): no canyon mouth — the warning banner points at the hatch centre.
+      at: hatchCentre(WARNING),
     });
     expect(banner?.enemies).toBe(RAID_PRESET_CONFIG.enemyKinds.length);
   });
@@ -192,11 +198,11 @@ describe('PR-W3-3A camera focus points', () => {
     const y = slots.reduce((s, slot) => s + slot.tile.y + 0.5, 0) / slots.length;
     expect(defenseFocus(WARNING)).toEqual({ x, y });
     const empty: WorldState = { ...WARNING, battleFormation: { ...WARNING.battleFormation, preset: [] } };
-    expect(defenseFocus(empty)).toEqual(canyonMouthCentre(WARNING));
+    expect(defenseFocus(empty)).toEqual(hatchCentre(WARNING));
   });
 
-  it('combat focus = raider centroid in combat, else the canyon mouth', () => {
-    expect(combatFocus(WARNING)).toEqual(canyonMouthCentre(WARNING));
+  it('combat focus = raider centroid in combat, else the hatch', () => {
+    expect(combatFocus(WARNING)).toEqual(hatchCentre(WARNING));
     expect(combatFocus(COMBAT)).toEqual(enemyCentroid(COMBAT));
   });
 });
@@ -292,8 +298,7 @@ describe('PR-W3-3A [기지 지원] popup model', () => {
     if (kind === undefined) return;
     const at = { x: 3, y: 4 };
     expect(supportCommand(kind, at)).toEqual({ type: 'activateBaseSupport', kind, center: { x: 3, y: 4 } });
-    const mouth = canyonMouthCentre(COMBAT);
-    if (mouth === null) return;
+    const mouth = hatchCentre(COMBAT);
     const step = stepWorld(COMBAT, [supportCommand(kind, { x: Math.floor(mouth.x), y: Math.floor(mouth.y) })], cfg);
     const used = step.events.find((e) => e.kind === 'baseSupportUsed');
     expect(used?.kind === 'baseSupportUsed' ? used.payload.spent : null).toBe(cfg.combat.support.pulses[kind].cost);

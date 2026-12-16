@@ -6,8 +6,7 @@
 
 import { VIEW_CONFIG } from '../../data/viewConfig';
 import type { ItemKindId } from '../../sim/items/types';
-import type { BlueprintKind, BuildingKindId, DesignationKind, TerrainId } from '../../sim/map/types';
-import type { GrowingCropId, StockpilePriority, ZoneKind } from '../../sim/map/types';
+import type { BlueprintKind, BuildingKindId, DesignationKind, GrowingCropId, TerrainId } from '../../sim/map/types';
 import type { Vec2 } from '../../sim/world/types';
 import type {
   ColonistLook,
@@ -29,7 +28,6 @@ import {
   PALETTE,
   RESOURCE_GROUP_SIMPLE_COLOURS,
 } from './palette';
-import { zoneFill } from './lens';
 import { formationSlot, juice, smoke, supportAim } from './combat';
 import { handleArrow, lineHighlight, makePlacementGhost, placementTile, rangeCircle } from './overlays';
 import { enemySimple } from './enemies';
@@ -107,11 +105,10 @@ const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
 
 // PR-W3-3A: the defence structures (MAP-56) have their own flat colours. PR-S S2: ramparts by tier, gates one colour.
 const buildings: Readonly<
-  Record<'wall' | 'door' | 'sandbag' | 'barricade' | 'rampartWood' | 'rampartStone' | 'rampartSteel' | 'gateWood' | 'gateStone' | 'gateSteel', TileDrawer>
+  Record<'wall' | 'door' | 'barricade' | 'rampartWood' | 'rampartStone' | 'rampartSteel' | 'gateWood' | 'gateStone' | 'gateSteel', TileDrawer>
 > = {
   wall: block(PALETTE.wallTop),
   door: block(PALETTE.doorTop),
-  sandbag: block(PALETTE.sandbagSimple),
   barricade: block(PALETTE.barricadeSimple),
   rampartWood: block(PALETTE.rampartWoodSimple),
   rampartStone: block(PALETTE.rampartStoneSimple),
@@ -347,20 +344,6 @@ function lensRoomLabel(_env: DrawEnv, _x: number, _y: number, _tempC: number, _b
   // Strategic zoom shows the room colour only (UX-11): no text.
 }
 
-function lensZoneTile(
-  env: DrawEnv,
-  x: number,
-  y: number,
-  zone: ZoneKind,
-  priority: StockpilePriority | null,
-  crop: GrowingCropId | null,
-): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  env.ctx.fillStyle = zoneFill(zone, priority, crop);
-  env.ctx.fillRect(p.sx, p.sy, s, s);
-}
-
 /** PR-W3-3A: no raider shadow / blood dots in the strategic overview. */
 const noopEnemy = (_env: DrawEnv, _pos: Vec2): void => {};
 const noopBleed = (_env: DrawEnv, _pos: Vec2): void => {};
@@ -408,6 +391,5 @@ export const VISUALS_SIMPLE: VisualRegistry = {
     building: lensBuilding,
     roomTile: lensRoomTile,
     roomLabel: lensRoomLabel,
-    zoneTile: lensZoneTile,
   },
 };

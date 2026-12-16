@@ -8,19 +8,16 @@
 
 import {
   blueprintKey,
-  createZone,
   designate,
   getUpgradeTarget,
   placeBlueprints,
   placeUpgradeBlueprints,
   toIndex,
 } from '../sim/map';
-import { VIEW_CONFIG } from '../data/viewConfig';
 import { isBuildingUnlocked } from '../sim/research';
 import { CARDINAL_BIT, STRUCTURE_LAYERS } from '../sim/map/types';
-import type { OutwardChoice, TileIndex, TilePos } from '../sim/map/types';
+import type { OutwardChoice, TilePos } from '../sim/map/types';
 import type { SimConfig, SimCommand, WorldState } from '../sim/world/types';
-import { defaultZoneSettings } from './needsFood';
 import { TOOL_SPECS } from './tools';
 import type { PreviewTile, SelectionShape, ToolId } from './types';
 
@@ -155,29 +152,6 @@ export function previewTiles(
     }));
   }
 
-  if (action.kind === 'zone') {
-    const settings = defaultZoneSettings(action.zone, VIEW_CONFIG);
-    const added = new Set(createZone(world.map, settings, tiles, config.map, config.build).added);
-    return tiles.map((tile) => ({
-      x: tile.x,
-      y: tile.y,
-      valid: added.has(toIndex(world.map.width, tile.x, tile.y)),
-    }));
-  }
-
-  if (action.kind === 'zoneErase') {
-    const zoned = new Set<TileIndex>();
-    for (const zone of Object.values(world.map.zonesById)) {
-      for (const tile of zone.tiles) zoned.add(tile);
-    }
-    return tiles.map((tile) => {
-      if (tile.x < 0 || tile.y < 0 || tile.x >= world.map.width || tile.y >= world.map.height) {
-        return { x: tile.x, y: tile.y, valid: false };
-      }
-      return { x: tile.x, y: tile.y, valid: zoned.has(toIndex(world.map.width, tile.x, tile.y)) };
-    });
-  }
-
   return tiles.map((tile) => previewCancel(world, tile));
 }
 
@@ -217,9 +191,5 @@ export function toolCommands(tool: ToolId, tiles: readonly TilePos[], outward?: 
         { type: 'cancelBlueprints', tiles },
         { type: 'cancelDesignations', tiles },
       ];
-    // W2-2 phase-1 compile stub: zone tools go through needsFood.zoneToolCommands (phase 2).
-    case 'zone':
-    case 'zoneErase':
-      return [];
   }
 }

@@ -391,7 +391,7 @@ describe('MOOD-41 colonist mood block', () => {
     let w: WorldState = { ...BASE, tick };
     w = withMood(w, 'c1', {
       mood: 41.6,
-      memoryUntilTick: { ...NO_MEMORIES, ateFineMeal: tick + 2 * tph + 1, ateWithoutTable: tick + 1 },
+      memoryUntilTick: { ...NO_MEMORIES, ateFineMeal: tick + 2 * tph + 1, sleptOnFloor: tick + 1 },
     });
     const m = must(ui.colonistMoodModel(w, 'c1', cfg));
     const factors = worldApi.getColonistMoodFactors(w, 'c1', cfg);
@@ -410,7 +410,7 @@ describe('MOOD-41 colonist mood block', () => {
       value: cfg.mood.factors.ateFineMeal,
       hoursLeft: 3,
     });
-    expect(must(m.factors.find((f) => f.id === 'ateWithoutTable')).hoursLeft).toBe(1);
+    expect(must(m.factors.find((f) => f.id === 'sleptOnFloor')).hoursLeft).toBe(1);
     const memoryIds: readonly string[] = MOOD_MEMORY_IDS;
     for (const f of m.factors) if (!memoryIds.includes(f.id)) expect(f.hoursLeft, f.id).toBeNull();
   });

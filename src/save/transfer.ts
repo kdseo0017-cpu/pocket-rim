@@ -5,8 +5,8 @@ import { SaveError } from './types';
 
 /** Maps a `deserializeSave` failure to its player-facing key (ARCH-13/17). */
 export function toSaveError(error: unknown): SaveError {
-  if (error instanceof Error && error.message === 'saveVersionMismatch') {
-    return new SaveError('saveVersionMismatch');
+  if (error instanceof Error && error.message === 'legacySaveReset') {
+    return new SaveError('legacySaveReset');
   }
   return new SaveError('invalidSave');
 }

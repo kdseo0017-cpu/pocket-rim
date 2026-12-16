@@ -7,7 +7,7 @@ import type { LensId, ZoomPresetId } from '../../data/viewConfig';
 import { createGameRuntime } from '../../host/runtime';
 import type { GameRuntime, HudSnapshot } from '../../host/types';
 import { createWebPorts, requestPersistentStorage } from '../../platform';
-import type { AudioPort, HapticPort, StoragePort } from '../../platform';
+import type { AudioPort, HapticPort, PrefsPort } from '../../platform';
 import { centerOn, createCamera, setZoomPreset as applyZoomPreset } from '../../render';
 import type { CameraState, LensOverlay, Viewport } from '../../render';
 import { createSaveSlots } from '../../save';
@@ -28,7 +28,6 @@ import { initialHubNav, selectHubPage, selectHubTab } from '../../ui/colonyHub';
 import { nextSpeed } from '../../ui/hudModel';
 import { powerLensOverlay, tempLensOverlay } from '../../ui/powerTemp';
 import { startSetupModel } from '../../ui/startSetup';
-import { zoneLensOverlay } from '../../ui/needsFood';
 import type { HubNav, HubPageId, HubTabId, StartSetupModel } from '../../ui/types';
 import type {
   CauseChipModel,
@@ -47,11 +46,8 @@ interface Session {
   readonly simConfig: SimConfig;
   readonly haptic: HapticPort;
   readonly audio: AudioPort;
-  readonly storage: StoragePort;
+  readonly prefs: PrefsPort;
 }
-
-/** PR-W3-3B device preference (outside the save — ARCH-18 storage port): '1' = sound muted. */
-const AUDIO_MUTED_KEY = 'pref:audioMuted';
 
 function hatchCentre(world: WorldState): Vec2 {
   const width = world.map.width;
@@ -159,39 +155,34 @@ export function useGameSession(): GameSession {
       simConfig,
       haptic: ports.haptic,
       audio: ports.audio,
-      storage: ports.storage,
+      prefs: ports.prefs,
     };
   }
-  const { runtime, slots, entry, simConfig, haptic, audio, storage } = sessionRef.current;
-  const [muted, setMuted] = useState(() => audio.isMuted());
+  const { runtime, slots, entry, simConfig, haptic, audio, prefs } = sessionRef.current;
+  // Overhaul R0 WLD-162: the sound preference lives in PrefsPort (pocketRim_prefs, survives every save reset).
+  const [muted, setMuted] = useState(() => {
+    const off = !prefs.load().soundEnabled;
+    audio.setMuted(off);
+    return off;
+  });
 
   useEffect(() => {
-    let alive = true;
-    storage
-      .getItem(AUDIO_MUTED_KEY)
-      .then((value) => {
-        if (!alive || value === null) return;
-        audio.setMuted(value === '1');
-        setMuted(value === '1');
-      })
-      .catch(() => undefined);
     // Autoplay policy (iOS Safari / Chrome): audio may only start inside a gesture; unlock is cheap once running and
     // also recovers a context the OS suspended (call, other app).
     const unlock = (): void => audio.unlock();
     window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
     window.addEventListener('keydown', unlock, { capture: true });
     return () => {
-      alive = false;
       window.removeEventListener('pointerdown', unlock, { capture: true });
       window.removeEventListener('keydown', unlock, { capture: true });
     };
-  }, [audio, storage]);
+  }, [audio]);
 
   const toggleMuted = (): void => {
     const next = !audio.isMuted();
     audio.setMuted(next);
     setMuted(next);
-    void storage.setItem(AUDIO_MUTED_KEY, next ? '1' : '0').catch(() => undefined);
+    prefs.save({ ...prefs.load(), soundEnabled: !next });
   };
 
   useEffect(() => {
@@ -243,7 +234,6 @@ export function useGameSession(): GameSession {
   const lensOverlay = useMemo(() => {
     if (shownLens === 'power') return powerLensOverlay(world, SIM_CONFIG);
     if (shownLens === 'temp') return tempLensOverlay(world, SIM_CONFIG);
-    if (shownLens === 'zone') return { kind: 'zone' as const, tiles: zoneLensOverlay(world).tiles };
     return null;
   }, [shownLens, worldMap, worldClimate, worldPowerGrid, gameHour]);
 

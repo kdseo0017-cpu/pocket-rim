@@ -43,12 +43,8 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
     case 'repairStructure':
       return config.work.construction.workType;
     case 'haul':
-    case 'unload':
     case 'refuel':
       return config.work.hauling.workType;
-    case 'sow':
-    case 'harvestCrop':
-      return config.work.growing.workType;
     case 'cook':
       return config.work.cooking.workType;
     case 'research':
@@ -75,9 +71,6 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
     case 'repair':
     case 'repairStructure':
       return config.work.construction.skill;
-    case 'sow':
-    case 'harvestCrop':
-      return config.work.growing.skill;
     case 'cook':
       return config.work.cooking.skill;
     case 'research':
@@ -87,7 +80,6 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
     case 'rescue':
     case 'deliver':
     case 'haul':
-    case 'unload':
     case 'refuel':
     case 'eat':
     case 'sleep':

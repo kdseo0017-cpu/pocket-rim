@@ -5,11 +5,11 @@ import { MemoryStorageAdapter } from '../platform/memoryStorage';
 import type { StoragePort } from '../platform/ports';
 import { STORAGE_UNAVAILABLE } from '../platform/ports';
 import { createWorld, serializeWorld, stepWorld } from '../sim/world';
-import { CURRENT_SCHEMA_VERSION } from '../sim/world/types';
+import { CURRENT_SCHEMA_VERSION, SAVE_FORMAT } from '../sim/world/types';
 import type { WorldState } from '../sim/world/types';
 import { createSaveSlots } from './saveSlots';
 import { exportFileName, exportSaveJson, importSaveJson } from './transfer';
-import { SaveError } from './types';
+import { LEGACY_SAVE_KEY_PREFIX, SAVE_KEY_PREFIX, SaveError } from './types';
 import type { SaveErrorKey, SlotRef } from './types';
 
 const AUTO = HOST_CONFIG.saves.autoSlotCount;
@@ -98,8 +98,10 @@ describe('ARCH-13/18 save slots: 3 rolling auto + 2 manual', () => {
     const { storage, slots } = setup();
     await slots.saveAuto(W0);
     await slots.saveManual(1, W0);
-    expect(await storage.listKeys('save:')).toEqual(['save:auto-0', 'save:manual-1']);
-    const stored = JSON.parse((await storage.getItem('save:auto-0')) ?? 'null');
+    expect(SAVE_KEY_PREFIX).toBe('pocketRim_v2_save:');
+    expect(await storage.listKeys('')).toEqual(['pocketRim_v2_save:auto-0', 'pocketRim_v2_save:manual-1']);
+    const stored = JSON.parse((await storage.getItem('pocketRim_v2_save:auto-0')) ?? 'null');
+    expect(stored.save.saveFormat).toBe(SAVE_FORMAT);
     expect(stored.save).toEqual(JSON.parse(JSON.stringify(serializeWorld(W0))));
     expect(stored.meta.kind).toBe('auto');
   });
@@ -117,7 +119,7 @@ describe('ARCH-13/18 save slots: 3 rolling auto + 2 manual', () => {
     await slots.saveAuto(worldAt(1));
     await slots.saveAuto(worldAt(2));
     await slots.saveAuto(worldAt(3));
-    await storage.setItem('save:auto-1', 'not json at all');
+    await storage.setItem(`${SAVE_KEY_PREFIX}auto-1`, 'not json at all');
     const list = await slots.list();
     expect(list[1]).toEqual({ kind: 'auto', index: 1, meta: null, corrupt: true });
     await expectSaveError(slots.load({ kind: 'auto', index: 1 }), 'invalidSave');
@@ -125,15 +127,39 @@ describe('ARCH-13/18 save slots: 3 rolling auto + 2 manual', () => {
     expect(meta.index).toBe(1);
   });
 
-  it('PR-S S2 WLD-98: an older or newer schema version -> saveVersionMismatch (no conversion)', async () => {
-    for (const version of [CURRENT_SCHEMA_VERSION - 1, CURRENT_SCHEMA_VERSION + 1]) {
+  it('overhaul R0 WLD-161: an old (pre-overhaul) save in a current slot -> legacySaveReset; a v2 envelope with another version -> invalidSave', async () => {
+    const ref: SlotRef = { kind: 'manual', index: 0 };
+    for (const legacyVersion of [1, 12, 13]) {
       const { storage, slots } = setup();
-      const ref: SlotRef = { kind: 'manual', index: 0 };
       await slots.saveManual(0, W0);
-      const stored = JSON.parse((await storage.getItem('save:manual-0')) ?? 'null');
-      await storage.setItem('save:manual-0', JSON.stringify({ ...stored, save: { ...stored.save, schemaVersion: version } }));
-      await expectSaveError(slots.load(ref), 'saveVersionMismatch');
+      const stored = JSON.parse((await storage.getItem(`${SAVE_KEY_PREFIX}manual-0`)) ?? 'null');
+      const { saveFormat: _dropped, ...legacy } = stored.save;
+      await storage.setItem(`${SAVE_KEY_PREFIX}manual-0`, JSON.stringify({ ...stored, save: { ...legacy, schemaVersion: legacyVersion } }));
+      await expectSaveError(slots.load(ref), 'legacySaveReset');
     }
+    for (const version of [CURRENT_SCHEMA_VERSION + 1, 13]) {
+      const { storage, slots } = setup();
+      await slots.saveManual(0, W0);
+      const stored = JSON.parse((await storage.getItem(`${SAVE_KEY_PREFIX}manual-0`)) ?? 'null');
+      await storage.setItem(`${SAVE_KEY_PREFIX}manual-0`, JSON.stringify({ ...stored, save: { ...stored.save, schemaVersion: version } }));
+      await expectSaveError(slots.load(ref), 'invalidSave');
+    }
+  });
+
+  it('overhaul R0 WLD-161: resetLegacySaves removes every "save:" key only — current slots and pocketRim_prefs survive', async () => {
+    const { storage, slots } = setup();
+    expect(LEGACY_SAVE_KEY_PREFIX).toBe('save:');
+    expect(await slots.resetLegacySaves()).toBeNull();
+    await slots.saveAuto(W0);
+    await storage.setItem('save:auto-0', JSON.stringify({ meta: { seq: 1, tick: 0 }, save: { schemaVersion: 13, world: {} } }));
+    await storage.setItem('save:manual-1', 'not json');
+    await storage.setItem('pocketRim_prefs', '{"version":1,"soundEnabled":false}');
+    await storage.setItem('pref:audioMuted', 'true');
+    expect(await slots.resetLegacySaves()).toEqual({ kind: 'legacySaveReset' });
+    expect(await storage.listKeys('')).toEqual(['pocketRim_prefs', 'pocketRim_v2_save:auto-0', 'pref:audioMuted']);
+    expect(await storage.getItem('pocketRim_prefs')).toBe('{"version":1,"soundEnabled":false}');
+    expect(await slots.resetLegacySaves()).toBeNull();
+    expect((await slots.list()).filter((s) => s.meta !== null).length).toBe(1);
   });
 
   it('storage failures surface as SaveError storageUnavailable', async () => {
@@ -147,6 +173,7 @@ describe('ARCH-13/18 save slots: 3 rolling auto + 2 manual', () => {
     await expectSaveError(slots.load({ kind: 'auto', index: 0 }), 'storageUnavailable');
     await expectSaveError(slots.saveManual(0, W0), 'storageUnavailable');
     await expectSaveError(slots.saveAuto(W0), 'storageUnavailable');
+    await expectSaveError(slots.resetLegacySaves(), 'storageUnavailable');
   });
 });
 
@@ -161,12 +188,15 @@ describe('ARCH-13 JSON export / import', () => {
     expectSaveErrorSync(() => importSaveJson('{{{'), 'invalidSave');
     expectSaveErrorSync(() => importSaveJson('[]'), 'invalidSave');
     expectSaveErrorSync(() => importSaveJson('null'), 'invalidSave');
-    // PR-S S2 WLD-98: the version is checked before the content — an old envelope is a mismatch even without a world.
-    expectSaveErrorSync(() => importSaveJson('{"schemaVersion":1}'), 'saveVersionMismatch');
-    expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION })), 'invalidSave');
-    for (const version of [CURRENT_SCHEMA_VERSION - 1, CURRENT_SCHEMA_VERSION + 1]) {
-      expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: version, world: {} })), 'saveVersionMismatch');
+    // Overhaul R0 WLD-161: an old envelope (no v2 sentinel, integer version >= 1) is legacySaveReset before any content check.
+    for (const version of [1, 9, 13]) {
+      expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: version })), 'legacySaveReset');
+      expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: version, world: {} })), 'legacySaveReset');
     }
+    expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: 0, world: {} })), 'invalidSave');
+    expectSaveErrorSync(() => importSaveJson(JSON.stringify({ schemaVersion: '13', world: {} })), 'invalidSave');
+    expectSaveErrorSync(() => importSaveJson(JSON.stringify({ saveFormat: SAVE_FORMAT, schemaVersion: CURRENT_SCHEMA_VERSION })), 'invalidSave');
+    expectSaveErrorSync(() => importSaveJson(JSON.stringify({ saveFormat: SAVE_FORMAT, schemaVersion: 2, world: {} })), 'invalidSave');
   });
 
   it('export file name carries the tick', () => {

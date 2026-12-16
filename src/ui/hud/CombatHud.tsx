@@ -14,7 +14,7 @@ import { useLongPress } from './useLongPress';
  * UX-04 raid banner (top of the top-right stack, under [렌즈][≡]): icons + numbers only (ARCH-15).
  * Warning: siren inside the remaining-time ring + whole seconds to the arrival (digits only — a `m:ss` colon would be
  * a lettered button glyph, UX-16 audit) + raider count. Combat: raiders left + commander alive / down.
- * Tap = camera jump (canyon mouth / raiders); long press = tooltip (UX-15).
+ * Tap = camera jump (raiders, else the hatch); long press = tooltip (UX-15).
  */
 export function RaidBanner(props: {
   readonly model: RaidBannerModel | null;

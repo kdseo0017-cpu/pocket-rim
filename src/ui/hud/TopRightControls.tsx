@@ -13,13 +13,11 @@ const ZOOM_ICONS: Readonly<Record<ZoomPresetId, IconId>> = {
 const LENS_ICONS: Readonly<Record<LensId, IconId>> = {
   power: 'lensPower',
   temp: 'lensTemp',
-  zone: 'lensZone',
 };
 
 const LENS_TIPS: Readonly<Record<LensId, string>> = {
   power: KO.hudButtons.lensPower.tip,
   temp: KO.hudButtons.lensTemp.tip,
-  zone: KO.hudButtons.lensZone.tip,
 };
 
 export function TopRightControls(props: {

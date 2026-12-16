@@ -3,9 +3,7 @@
  * Positions only via `env.projection`; colours are presentation constants from the palette.
  */
 
-import type { GrowingCropId, StockpilePriority, ZoneKind } from '../../sim/map/types';
-import type { DrawEnv, PowerLensState, PowerNetStatus, TempBand, VisualRegistry, ZoneEdgeMask } from '../types';
-import { VIEW_CONFIG } from '../../data/viewConfig';
+import type { DrawEnv, PowerLensState, PowerNetStatus, TempBand, VisualRegistry } from '../types';
 import { PALETTE } from './palette';
 
 const NET_FILL: Readonly<Record<PowerNetStatus, string>> = {
@@ -75,67 +73,9 @@ function drawRoomLabel(env: DrawEnv, x: number, y: number, tempC: number, _band:
   ctx.restore();
 }
 
-function drawZoneTile(
-  env: DrawEnv,
-  x: number,
-  y: number,
-  zone: ZoneKind,
-  priority: StockpilePriority | null,
-  crop: GrowingCropId | null,
-  edges: ZoneEdgeMask,
-): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  const ctx = env.ctx;
-  ctx.fillStyle = zoneFill(zone, priority, crop);
-  ctx.fillRect(p.sx, p.sy, s, s);
-  if (s < VIEW_CONFIG.art.zoneBorderMinTilePx) return;
-  if (!edges.top && !edges.right && !edges.bottom && !edges.left) return;
-  ctx.strokeStyle = zone === 'stockpile' ? PALETTE.zoneStockpileBorder : PALETTE.zoneGrowingBorder;
-  const lw = s * 0.08;
-  ctx.lineWidth = lw;
-  ctx.setLineDash([s * 0.18, s * 0.12]);
-  const half = lw / 2;
-  ctx.beginPath();
-  if (edges.top) {
-    ctx.moveTo(p.sx, p.sy + half);
-    ctx.lineTo(p.sx + s, p.sy + half);
-  }
-  if (edges.bottom) {
-    ctx.moveTo(p.sx, p.sy + s - half);
-    ctx.lineTo(p.sx + s, p.sy + s - half);
-  }
-  if (edges.left) {
-    ctx.moveTo(p.sx + half, p.sy);
-    ctx.lineTo(p.sx + half, p.sy + s);
-  }
-  if (edges.right) {
-    ctx.moveTo(p.sx + s - half, p.sy);
-    ctx.lineTo(p.sx + s - half, p.sy + s);
-  }
-  ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-export function zoneFill(
-  zone: ZoneKind,
-  priority: StockpilePriority | null,
-  crop: GrowingCropId | null,
-): string {
-  if (zone === 'stockpile') {
-    if (priority === 'high') return PALETTE.zoneStockpileHigh;
-    if (priority === 'low') return PALETTE.zoneStockpileLow;
-    return PALETTE.zoneStockpileNormal;
-  }
-  if (crop === 'rice') return PALETTE.zoneGrowingRice;
-  if (crop === 'sweetPotato') return PALETTE.zoneGrowingSweetPotato;
-  return PALETTE.zoneGrowingFallow;
-}
-
 export const lens: VisualRegistry['lens'] = {
   netTile: drawNetTile,
   building: drawLensBuilding,
   roomTile: drawRoomTile,
   roomLabel: drawRoomLabel,
-  zoneTile: drawZoneTile,
 };

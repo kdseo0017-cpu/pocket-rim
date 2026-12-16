@@ -9,8 +9,6 @@
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS, ENEMY_AI_STATES, ENEMY_KIND_IDS } from '../combat/types';
 import { isPlainObject } from './saveCodec';
 
-const SHELTER_MODES: readonly string[] = ['auto', 'manual'];
-
 function fail(): never {
   throw new Error('invalidSave');
 }
@@ -59,7 +57,8 @@ function validateFormation(value: unknown): void {
 
 function validateShelter(value: unknown): void {
   const s = record(value);
-  check(typeof s.active === 'boolean' && SHELTER_MODES.includes(s.mode as string));
+  // ORD-61 (overhaul R0): no `mode` field — the safe zone is always automatic.
+  check(typeof s.active === 'boolean');
   for (const pos of list(s.safeZone)) check(isTilePos(pos));
 }
 

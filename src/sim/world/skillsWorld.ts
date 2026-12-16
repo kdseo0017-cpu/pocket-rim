@@ -1,10 +1,10 @@
 /**
- * W2-3 skill XP / decay (AI-33 / AI-34). The pure rules live in `src/sim/ai`; this module only reads and writes the
+ * W2-3 skill XP (AI-33; the AI-34 decay is deleted by overhaul R0). The pure rules live in `src/sim/ai`; this module only reads and writes the
  * world skill tables (ARCH-01, ARCH-03 keeps unchanged tables by reference where easy).
  */
-import { addWorkedSkill, decaySkillHour, gainSkillXp, getWorkTickXp, SKILL_IDS } from '../ai';
-import type { SkillId, SkillTalent, SkillXp } from '../ai/types';
-import type { ColonistId, SimConfig, Skills, WorldState } from './types';
+import { addWorkedSkill, gainSkillXp, getWorkTickXp } from '../ai';
+import type { SkillId, SkillTalent } from '../ai/types';
+import type { ColonistId, SimConfig, WorldState } from './types';
 
 /** AI-33: one work-stage progress tick of `skill` for one colonist. */
 export function trainSkill(
@@ -39,63 +39,17 @@ export function trainSkill(
   };
 }
 
-/** AI-34: one needsMood bucket of skill decay, then empty every colonist's worked-skill list. */
-export function decaySkillsHour(world: WorldState, config: SimConfig): WorldState {
-  let skillsById = world.skillsById;
-  let skillXpById = world.skillXpById;
-  let skillsChanged = false;
-  let xpChanged = false;
-
-  for (const colonistId of world.colonistIds) {
-    if ((world.lifeById[colonistId] ?? 'active') === 'dead') continue;
-    const skills = skillsById[colonistId];
-    const xpTable = skillXpById[colonistId];
-    if (skills === undefined || xpTable === undefined) continue;
-
-    const talents = world.skillTalentsById[colonistId];
-    const worked = world.workedSkillsById[colonistId] ?? [];
-    let skillCopy: Record<SkillId, number> | null = null;
-    let xpCopy: Record<SkillId, number> | null = null;
-
-    for (const skill of SKILL_IDS) {
-      const level = skills[skill];
-      const xp = xpTable[skill] ?? 0;
-      const talent: SkillTalent = talents?.[skill] ?? 'none';
-      const progress = decaySkillHour({ level, xp }, talent, worked.includes(skill), config.ai);
-      if (progress.level !== level) {
-        skillCopy ??= { ...skills };
-        skillCopy[skill] = progress.level;
-      }
-      if (progress.xp !== xp) {
-        xpCopy ??= { ...xpTable };
-        xpCopy[skill] = progress.xp;
-      }
-    }
-
-    if (skillCopy !== null) {
-      skillsById = { ...skillsById, [colonistId]: skillCopy as Skills };
-      skillsChanged = true;
-    }
-    if (xpCopy !== null) {
-      skillXpById = { ...skillXpById, [colonistId]: xpCopy as SkillXp };
-      xpChanged = true;
-    }
-  }
-
-  let workedSkillsById: Record<ColonistId, readonly SkillId[]> = { ...world.workedSkillsById };
-  let workedChanged = false;
+/**
+ * Overhaul R0 (AI-34 decay deleted): at the needsMood bucket every colonist's worked-skill list is emptied, so it keeps
+ * meaning "skills worked during the last game hour" (kept for the R4 talent mood). Same object when nothing changes.
+ */
+export function clearWorkedSkillsHour(world: WorldState): WorldState {
+  let workedSkillsById: Record<ColonistId, readonly SkillId[]> | null = null;
   for (const colonistId of world.colonistIds) {
     const worked = world.workedSkillsById[colonistId] ?? [];
     if (worked.length === 0) continue;
+    workedSkillsById ??= { ...world.workedSkillsById };
     workedSkillsById[colonistId] = [];
-    workedChanged = true;
   }
-
-  if (!skillsChanged && !xpChanged && !workedChanged) return world;
-  return {
-    ...world,
-    skillsById: skillsChanged ? skillsById : world.skillsById,
-    skillXpById: xpChanged ? skillXpById : world.skillXpById,
-    workedSkillsById: workedChanged ? workedSkillsById : world.workedSkillsById,
-  };
+  return workedSkillsById === null ? world : { ...world, workedSkillsById };
 }

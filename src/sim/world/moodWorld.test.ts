@@ -19,7 +19,6 @@ import {
   runUntil,
   step,
   withBuildings,
-  withDemolished,
   withMood,
   withNeeds,
   withSkill,
@@ -71,13 +70,11 @@ describe('WLD-21 / WLD-116 moodById table', () => {
 
 describe('MOOD-17 memories recorded by the world (stage 4)', () => {
   /** c1 hungry (normal meal), c1 a few tiles from the hatch, the shelter holding only `food`. */
-  const hungry = (food: Partial<Record<'rice' | 'wildBerry' | 'preservedMeal' | 'fineMeal', number>>, table: boolean) => {
+  const hungry = (food: Partial<Record<'rice' | 'wildBerry' | 'preservedMeal' | 'fineMeal', number>>) => {
     let w = withStorage(solo(W0), { preservedMeal: 0, ...food });
     w = withNeeds(w, { hunger: 22 }, ['c1']);
     w = { ...w, positionById: { ...w.positionById, c1: centerOf(at(-3, 1)) } };
-    if (!table) return { world: w, tableId: null };
-    const b = withBuildings(w, [{ kind: 'table', pos: at(3, 3) }]);
-    return { world: b.world, tableId: must(b.ids[0]) };
+    return { world: w };
   };
 
   it('fixture: raw rice maps to ateRawFood, fine meals to ateFineMeal; berries / preserved meals to no meal memory', () => {
@@ -87,52 +84,32 @@ describe('MOOD-17 memories recorded by the world (stage 4)', () => {
     expect(M.mealMemoryByItem.preservedMeal).toBeUndefined();
   });
 
-  it('at a table: the item memory ends hours × tph after the last unit; no ateWithoutTable', () => {
-    const { world } = hungry({ rice: 6 }, true);
+  it('the item memory ends hours × tph after the last unit (overhaul R0: no dining table, no ateWithoutTable)', () => {
+    const { world } = hungry({ rice: 6 });
     const r = runUntil(world, (_x, ev) => mealOf(ev) !== undefined, 4000);
     const meal = must(mealOf(r.events));
     expect(memOf(r.world, 'ateRawFood')).toBe(meal.tick + hoursOf('ateRawFood'));
-    expect(memOf(r.world, 'ateWithoutTable')).toBeNull();
+    expect('ateWithoutTable' in moodOf(r.world).memoryUntilTick).toBe(false);
   });
 
-  it('without a table: the item memory AND ateWithoutTable (both refreshed per unit, last unit wins)', () => {
-    const { world } = hungry({ rice: 6 }, false);
-    const r = runUntil(world, (_x, ev) => mealOf(ev) !== undefined, 4000);
-    const meal = must(mealOf(r.events));
-    expect(memOf(r.world, 'ateRawFood')).toBe(meal.tick + hoursOf('ateRawFood'));
-    expect(memOf(r.world, 'ateWithoutTable')).toBe(meal.tick + hoursOf('ateWithoutTable'));
-  });
-
-  it('a fine meal without a table records ateFineMeal and ateWithoutTable (MOOD 4-7 row)', () => {
-    const { world } = hungry({ fineMeal: 2 }, false);
+  it('a fine meal records ateFineMeal (MOOD 4-7 row)', () => {
+    const { world } = hungry({ fineMeal: 2 });
     const r = runUntil(world, (_x, ev) => mealOf(ev) !== undefined, 4000);
     const meal = must(mealOf(r.events));
     expect(memOf(r.world, 'ateFineMeal')).toBe(meal.tick + hoursOf('ateFineMeal'));
-    expect(memOf(r.world, 'ateWithoutTable')).toBe(meal.tick + hoursOf('ateWithoutTable'));
   });
 
-  it('a preserved meal or berries without a table record only ateWithoutTable (no meal memory item)', () => {
+  it('a preserved meal or berries record no memory (no meal memory item, no table memory)', () => {
     for (const food of [{ preservedMeal: 2 }, { wildBerry: 6 }]) {
-      const { world } = hungry(food, false);
+      const { world } = hungry(food);
       const r = runUntil(world, (_x, ev) => mealOf(ev) !== undefined, 4000);
-      const meal = must(mealOf(r.events));
-      expect(moodOf(r.world).memoryUntilTick).toEqual({ ...NO_MEMORIES, ateWithoutTable: meal.tick + hoursOf('ateWithoutTable') });
+      expect(mealOf(r.events)).toBeDefined();
+      expect(moodOf(r.world).memoryUntilTick).toEqual(NO_MEMORIES);
     }
   });
 
-  it('the table demolished before arrival: eaten anyway, recorded as without a table (WLD-113)', () => {
-    const { world, tableId } = hungry({ rice: 6 }, true);
-    const carrying = runUntil(world, (x) => {
-      const j = jobOf(x);
-      return j?.kind === 'eat' && j.stage === 'toTable';
-    }, 2000).world;
-    const r = runUntil(withDemolished(carrying, must(tableId)), (_x, ev) => mealOf(ev) !== undefined, 4000);
-    const meal = must(mealOf(r.events));
-    expect(memOf(r.world, 'ateWithoutTable')).toBe(meal.tick + hoursOf('ateWithoutTable'));
-  });
-
   it('a unit cancelled mid-way records nothing (the unit was not eaten)', () => {
-    const { world } = hungry({ rice: 6 }, false);
+    const { world } = hungry({ rice: 6 });
     const eating = runUntil(world, (x) => {
       const j = jobOf(x);
       return j?.kind === 'eat' && j.stage === 'eat';
@@ -204,13 +181,14 @@ describe('MOOD-24 hourly update in the needsMood bucket (after AI-34)', () => {
   /** Target < critical.enterBelow: starving, severe malnutrition and three negative memories, nothing positive. */
   const grim = (mood: number, criticalLatched: boolean): WorldState => {
     let w = atBucket(withStorage(solo(W0), { preservedMeal: 0 }));
-    w = withNeeds(w, { hunger: 0 } satisfies Partial<NeedsState>, ['c1']);
+    // Overhaul R0 removed ateWithoutTable (−3): 'tired' keeps the target below the critical line.
+    w = withNeeds(w, { hunger: 0, rest: M.factors.tired.restBelow - 1 } satisfies Partial<NeedsState>, ['c1']);
     w = withHealth(w, 'c1', { malnutrition: N.malnutrition.stages.severe.from + 0.05 });
     const far = w.tick + 100 * tph;
     return withMood(w, 'c1', {
       mood,
       criticalLatched,
-      memoryUntilTick: { ...NO_MEMORIES, sleptOnFloor: far, ateRawFood: far, ateWithoutTable: far },
+      memoryUntilTick: { ...NO_MEMORIES, sleptOnFloor: far, ateRawFood: far },
     });
   };
 

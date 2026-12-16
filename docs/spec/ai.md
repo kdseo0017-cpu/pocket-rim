@@ -211,7 +211,7 @@
   - **상한 버퍼 (디렉터 2026-12-04):** 상한 레벨(`cap[재능]`)에서도 XP를 계속 쌓되 `capBuffer = xpToNext[cap − 1]`까지만 보관한다(`xp = min(xp + gain, capBuffer)`; 상한에 막 올라선 틱의 나머지도 같은 상한으로 자른다). 일반 6 = 16,000 · 열정 9 = 27,000 · 천재 12 = 68,000. 상한을 넘는 레벨은 생기지 않는다(생겨도 상한으로 취급 — 방어).
   - **필요 XP 표** `aiConfig.skill.xpToNext [T]` (인덱스 `L` = `L → L+1`): `[1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000]`(초반 15일 튜토리얼 · 70~100일 2막 완주 페이싱).
   - 출처: 디렉터 `OQ-104` 최종안(v3) + 상한 버퍼 결정(2026-12-04, 1A 검수 질문), `해석(W2-3)`(적립 시점 = 진척 1회·대상 작업 표) · 상태: 구현 (W2-3 #21)
-- **`AI-34` 매시 감쇠** — `needsMood` 버킷 틱(`WLD-17`)의 ⑤단계(건강 평가 `WLD-61` 뒤)에서 사망하지 않은 정착민마다 `SKILL_IDS` 순으로:
+- ~~**`AI-34` 매시 감쇠**~~ **[개편 R0로 삭제]** — `needsMood` 버킷 틱(`WLD-17`)의 ⑤단계(건강 평가 `WLD-61` 뒤)에서 사망하지 않은 정착민마다 `SKILL_IDS` 순으로:
   - **면제:** ① 재능에 감쇠가 없음(`none`) ② 그 스킬이 `workedSkillsById[id]`에 있음(직전 버킷 이후 1틱 이상 작업) ③ `level < decay.fromLevel`(`passion` 8 · `genius` 10).
   - **감쇠:** `xp −= decay.xpPerHour`(`passion` 30 · `genius` 60). `xp < 0`이면 `level −= 1`, 그리고 새 레벨이 `fromLevel` 미만이면 **`xp = ⌊xpToNext[level] × decayFloorRatio [F 0.9]⌋`**(7레벨 19,800 · 9레벨 29,700에서 정지 — 이후 면제 ③), 아니면 `xp = max(0, xpToNext[level] + xp)`(연속 차감, 예: 열정 9 → 8. `max(0, …)`는 튜닝 방어 — 한 버킷에 최대 1레벨만 내려간다).
   - 그다음 모든 정착민(`colonistIds`)의 `workedSkillsById[id]`를 `[]`로 비운다(이미 비어 있으면 같은 배열).
@@ -319,6 +319,11 @@
 | `needsMood` 버킷 + 그 시간에 그 스킬로 1틱 이상 작업 | 그 스킬 감쇠 면제, 버킷 후 목록 비움 | `AI-34` |
 | 열정 8레벨 0 XP에서 −30 | 7레벨 19,800 XP에서 정지 | `AI-34` |
 | 열정 9레벨(상한) 버퍼 20 XP에서 −30 | 8레벨 26,990 XP(연속 차감) | `AI-33`·`34` |
+
+### 4-9. 개편 R0 (2026-12-15)
+
+- **일과 프리셋 `emergencyWork` 삭제 (`AI-02`·`AI-21` 개정)** — 비상 근무령(`ORD-10`~`12`)이 사라져 이 프리셋으로 들어갈 길이 없고, 설계도 §4-3 PR-R0 ③ 불변식 4(`src/sim/**`에 `emergencyWork` 심볼 0건)를 지키려고 프리셋 `'emergencyWork'`와 그 분기(`criticalSleep`의 탈진 기준 · `SleepJob.emergency` · `EatJob.resumeSleepEmergency` · 비상 기상)를 지운다. 남는 프리셋: `standard` · `nightShift` · `conserve`. `criticalSleep = rest = 0`. 일과표 자체는 R4에서 정리(`해석(개편 R0 1B)`).
+- **`AI-34` 삭제** — 매시 스킬 감쇠(`decaySkillsHour`·`decaySkillHour`와 설정 `decay`)를 지운다. `workedSkillsById`는 재능 무드 판정용으로 그대로 기록한다. 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q6-1. XP 곡선 가속(0.65~0.70×)은 R4.
 
 ## 5. 수식
 

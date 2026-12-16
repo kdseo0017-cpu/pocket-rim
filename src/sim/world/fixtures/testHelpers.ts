@@ -6,17 +6,13 @@ import type { ItemKindId } from '../../items/types';
 import {
   completeBlueprint,
   computeRooms,
-  createZone,
   placeBuildingBlueprint,
 } from '../../map';
 import type { MapState, TilePos } from '../../map';
 import type { MoodState } from '../../mood/types';
 import { RESEARCH_NODE_IDS } from '../../research/types';
 import { computePowerGrid } from '../../power';
-import { createRngStreams } from '../../rng';
-import { createClimateState } from '../../temp';
-import { buildNav, serializeWorld, spawnColonist } from '../index';
-import { EVENT_LOG_EXCLUDED_KINDS } from '../types';
+import { buildNav, spawnColonist } from '../index';
 import type { SimEvent, WorldState } from '../types';
 import {
   CLEAN,
@@ -86,375 +82,9 @@ export const compactMapOracle = (map: JsonRecord): JsonRecord => {
   return out;
 };
 
-export const mapValues = (record: unknown, f: (v: JsonRecord) => unknown): JsonRecord =>
-  Object.fromEntries(Object.entries(record as Record<string, JsonRecord>).map(([k, v]) => [k, f(v)]));
-
-/**
- * WLD-85 test-side oracle: the v4 form of a v3 saved world (independent of the implementation). gridDirty ->
- * dirtyFlags, + wire layer / buildings / zones, blueprint rotation 0, item `resource` -> `itemKind` + freshness null,
- * + storageFreshness / nextEventSeq / eventLog.
- */
-export const v4WorldOracle = (w3: JsonRecord): JsonRecord => {
-  const map: JsonRecord = { ...(w3.map as JsonRecord) };
-  const g = map.gridDirty === true;
-  delete map.gridDirty;
-  map.dirtyFlags = { nav: g, room: g, power: g };
-  map.structures = { ...(map.structures as JsonRecord), wire: {} };
-  map.buildingsById = {};
-  map.nextBuildingSeq = 1;
-  map.zonesById = {};
-  map.nextZoneSeq = 1;
-  map.blueprints = mapValues(map.blueprints, (b) => ({ ...b, rotation: 0 }));
-  const toItem = (stack: JsonRecord): JsonRecord => {
-    const { resource, ...rest } = stack;
-    return { ...rest, itemKind: resource, freshness: null };
-  };
-  return {
-    ...w3,
-    map,
-    items: mapValues(w3.items, toItem),
-    carryById: mapValues(w3.carryById, (c) => (c === null ? null : toItem(c))),
-    storageFreshness: {},
-    nextEventSeq: 1,
-    eventLog: [],
-  };
-};
-
-/**
- * WLD-85 test-side oracle: the v5 form of a v4 saved world — + empty climate, eventLog without the
- * EVENT_LOG_EXCLUDED_KINDS entries (order kept).
- */
-export const v5WorldOracle = (w4: JsonRecord): JsonRecord => ({
-  ...w4,
-  climate: { weather: { rain: null, anomaly: null }, roomTemps: {} },
-  eventLog: (w4.eventLog as JsonRecord[]).filter((e) => !(EVENT_LOG_EXCLUDED_KINDS as readonly unknown[]).includes(e.kind)),
-});
-
-/** NDS-01 createNeedsState() (test-side literal). */
-export const FRESH_NEEDS = { hunger: 100, rest: 100, recreation: 100, wellFedUntilTick: null, lastMealStartTick: null };
-
-/** WLD-86 W2-2 world defaults of a migrated v5 save (test-side literal). */
-export const V6_DEFAULTS = {
-  foodPolicyById: {},
-  rationOverride: { mode: 'none' },
-  cropsByTile: {},
-  berryRegrowByTile: {},
-  billsByBuildingId: {},
-  nextBillSeq: 1,
-  stockpileHaul: { lastTick: null, lastTickByKind: {} },
-} as const;
-
-/**
- * WLD-86 test-side oracle: the v6 form of a v5 saved world — needs for every colonist, W2-2 defaults, health need
- * severities 0, job sources / haul destinations, the `food` stream from the seed (WLD-84). Storage is not topped up.
- */
-export const v6WorldOracle = (w5: JsonRecord): JsonRecord => {
-  const job = (j: JsonRecord | null): JsonRecord | null => {
-    if (j === null) return null;
-    if (j.kind === 'deliver' || j.kind === 'refuel') return { source: { kind: 'storage' }, ...j };
-    if (j.kind === 'haul') return { destination: { kind: 'storage' }, slotKey: null, ...j };
-    return j;
-  };
-  const present = (w5.needsById ?? {}) as JsonRecord;
-  return {
-    ...V6_DEFAULTS,
-    ...w5,
-    needsById: Object.fromEntries((w5.colonistIds as string[]).map((id) => [id, present[id] ?? FRESH_NEEDS])),
-    healthById: mapValues(w5.healthById, (h) => ({ malnutrition: 0, exhaustion: 0, ...h })),
-    jobById: mapValues(w5.jobById, (j) => job(j as JsonRecord | null)),
-    rng: { food: json(createRngStreams(w5.seed as number).food), ...(w5.rng as JsonRecord) },
-  };
-};
-
-/** AI-30/33 per-colonist defaults of a migrated v6 save (test-side literals, WLD-87). */
-export const NONE_TALENTS = Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])) as unknown as SkillTalents;
-export const ZERO_XP = Object.fromEntries(SKILL_IDS.map((s) => [s, 0])) as unknown as SkillXp;
-
-/** WLD-87 W2-3 world tables (all absent from a v6 save). */
+/** WLD-87 / WLD-89 world tables that travel as plain JSON (W2-3 autonomous work AI, W2-4 research + mood). */
 export const V7_KEYS = ['schedulePresetById', 'skillTalentsById', 'skillXpById', 'profileById', 'workedSkillsById'] as const;
-
-/**
- * WLD-87 test-side oracle: the v7 form of a v6 saved world — schedulePresetById {} (sparse), and for every colonist
- * without an entry: talents all 'none', XP all 0, profile null, worked skills []; sleep jobs emergency false, eat jobs
- * resumeSleepEmergency false. Skill levels, the RNG streams and every other field are kept.
- */
-export const v7WorldOracle = (w6: JsonRecord): JsonRecord => {
-  const ids = w6.colonistIds as string[];
-  const fill = (key: string, value: unknown): JsonRecord => ({
-    ...Object.fromEntries(ids.map((id) => [id, value])),
-    ...((w6[key] ?? {}) as JsonRecord),
-  });
-  const job = (j: JsonRecord | null): JsonRecord | null => {
-    if (j === null) return null;
-    if (j.kind === 'sleep') return { emergency: false, ...j };
-    if (j.kind === 'eat') return { resumeSleepEmergency: false, ...j };
-    return j;
-  };
-  return {
-    ...w6,
-    schedulePresetById: (w6.schedulePresetById ?? {}) as JsonRecord,
-    skillTalentsById: fill('skillTalentsById', NONE_TALENTS),
-    skillXpById: fill('skillXpById', ZERO_XP),
-    profileById: fill('profileById', null),
-    workedSkillsById: fill('workedSkillsById', []),
-    jobById: mapValues(w6.jobById, (j) => job(j as JsonRecord | null)),
-  };
-};
-
-/**
- * WLD-88 legacy v7 strings (test side; the implementation keeps its own copies in save.ts). A v7 map stores the
- * 1x1 legacy power sites under LEGACY_V7_NODE_LIST_KEY and as LEGACY_V7_NODE_ID object tiles.
- */
-export const LEGACY_V7_NODE_LIST_KEY = 'geyserIndices';
-export const LEGACY_V7_NODE_ID = 'geyser';
-
-/**
- * WLD-88 test-side oracle: the v8 form of a v7 saved world — the legacy list moves unchanged to
- * map.orbitalBeamNodeAnchors, legacy object values (RLE) become 'orbitalBeamNode' with the runs kept, nothing else.
- */
-export const v8WorldOracle = (w7: JsonRecord): JsonRecord => {
-  const map: JsonRecord = { ...(w7.map as JsonRecord) };
-  map.orbitalBeamNodeAnchors = map[LEGACY_V7_NODE_LIST_KEY];
-  delete map[LEGACY_V7_NODE_LIST_KEY];
-  const objects = map.objects as { values: unknown[]; runs: number[] };
-  map.objects = { values: objects.values.map((v) => (v === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : v)), runs: objects.runs };
-  return { ...w7, map };
-};
-
-/** WLD-88: a pre-v8 plain objects layer as a v8 load restores it — legacy ids renamed in place, nothing widened. */
-export const v8Objects = (objects: readonly unknown[]): unknown[] =>
-  objects.map((o) => (o === LEGACY_V7_NODE_ID ? 'orbitalBeamNode' : o));
-
-// ---------------------------------------------------------------------------
-// W2-4 Save v9 (WLD-89) — test-side oracles, independent of the implementation
-// ---------------------------------------------------------------------------
-
-/** WLD-89 the two W2-4 world tables (absent from a v8 save). */
 export const V9_KEYS = ['research', 'moodById'] as const;
-
-/** RES-10 a fresh research state (what v8 -> v9 writes). */
-export const FRESH_RESEARCH = { completed: [], progressById: {}, activeId: null } as const;
-
-/** MOOD-01 every memory slot empty. */
-export const NO_MOOD_MEMORIES: MoodState['memoryUntilTick'] = {
-  wellRested: null,
-  sleptOnFloor: null,
-  ateFineMeal: null,
-  ateRawFood: null,
-  ateWithoutTable: null,
-};
-
-/** MOOD-01 a fresh mood (base mood from config, unlatched, no memory) — what v8 -> v9 writes per colonist. */
-export const FRESH_MOOD: MoodState = { mood: cfg.mood.baseMood, criticalLatched: false, memoryUntilTick: NO_MOOD_MEMORIES };
-
-/**
- * WLD-89 test-side oracle: the v9 form of a v8 saved world — research { [], {}, null } and moodById {} when absent,
- * a fresh mood for every colonist without one, and every non-null eat job gets table null + plannedUnits 1 (present
- * values kept, fillSaveDefaults). No research completion is inferred (locked kinds already built stay, RES-14).
- */
-export const v9WorldOracle = (w8: JsonRecord): JsonRecord => {
-  const ids = w8.colonistIds as string[];
-  return {
-    ...w8,
-    research: (w8.research ?? json(FRESH_RESEARCH)) as JsonRecord,
-    moodById: { ...Object.fromEntries(ids.map((id) => [id, json(FRESH_MOOD)])), ...((w8.moodById ?? {}) as JsonRecord) },
-    jobById: mapValues(w8.jobById, (j) => (j !== null && j.kind === 'eat' ? { table: null, plannedUnits: 1, ...j } : j)),
-  };
-};
-
-/**
- * The v8 form of a current world (test-side downgrade of the W2-4 fields, WLD-89). Only for worlds a v8 save could hold:
- * no research job and no eat job in stage 'toTable' (checked).
- */
-export const v8World = (w: WorldState): JsonRecord => {
-  const world = jsonRecord<JsonRecord>(serializeWorld(w).world);
-  for (const key of V9_KEYS) delete world[key];
-  world.jobById = mapValues(world.jobById, (j) => {
-    if (j === null) return null;
-    if (j.kind === 'research' || (j.kind === 'eat' && j.stage === 'toTable')) throw new Error('v8World: a W2-4-only job');
-    if (j.kind !== 'eat') return j;
-    const { table: _t, plannedUnits: _p, ...rest } = j;
-    return rest;
-  });
-  return world;
-};
-
-/** The world as a pre-v9 save restores it (WLD-89): no research, fresh moods, eat jobs without a table, 1 planned unit. */
-export const withV9Defaults = (w: WorldState): WorldState => ({
-  ...w,
-  research: { completed: [], progressById: {}, activeId: null },
-  moodById: Object.fromEntries(w.colonistIds.map((id) => [id, FRESH_MOOD])),
-  jobById: Object.fromEntries(
-    Object.entries(w.jobById).map(([id, j]) => [id, j !== null && j.kind === 'eat' ? { ...j, table: null, plannedUnits: 1 } : j]),
-  ),
-});
-
-// ---------------------------------------------------------------------------
-// PR-W3-0 Save v10 (WLD-95) — test-side oracles, independent of the implementation
-// ---------------------------------------------------------------------------
-
-/** WLD-95 the two map layout meta keys (absent from a v9 save). */
-export const V10_MAP_KEYS = ['layout', 'canyon'] as const;
-
-/**
- * WLD-95 test-side oracle: the v10 form of a v9 saved world — map.layout 'legacy' and map.canyon null when absent
- * (fillSaveDefaults: a present value, null included, is kept), nothing else (no canyon / bedrock is generated).
- * The other downgrade helpers here (v8World ... legacyWorld) keep map.layout / map.canyon of the current world (a
- * present value survives every migration step); only v9World strips them, and the real fixtures have none.
- */
-export const v10WorldOracle = (w9: JsonRecord): JsonRecord => {
-  const map = { ...(w9.map as JsonRecord) };
-  if (map.layout === undefined) map.layout = 'legacy';
-  if (map.canyon === undefined) map.canyon = null;
-  return { ...w9, map };
-};
-
-/** The v9 form of a current world (test-side downgrade of the WLD-95 map keys). */
-export const v9World = (w: WorldState): JsonRecord & { map: JsonRecord } => {
-  const world = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(w).world);
-  for (const key of V10_MAP_KEYS) delete world.map[key];
-  return world;
-};
-
-/** The world as a v9 save restores it (WLD-95): the map becomes a legacy layout without canyon meta, nothing else. */
-export const withV10Defaults = (w: WorldState): WorldState => ({ ...w, map: { ...w.map, layout: 'legacy', canyon: null } });
-
-/** The v7 form of a (plain JSON) map: anchors under the legacy key, every node tile as the legacy id (array or RLE). */
-export const v7Map = (map: JsonRecord): JsonRecord => {
-  const out: JsonRecord = { ...map, [LEGACY_V7_NODE_LIST_KEY]: map.orbitalBeamNodeAnchors };
-  delete out.orbitalBeamNodeAnchors;
-  const rename = (v: unknown): unknown => (v === 'orbitalBeamNode' ? LEGACY_V7_NODE_ID : v);
-  const objects = map.objects;
-  out.objects = Array.isArray(objects)
-    ? objects.map(rename)
-    : { ...(objects as JsonRecord), values: ((objects as JsonRecord).values as unknown[]).map(rename) };
-  return out;
-};
-
-/** The v7 form of a current world (test-side downgrade of the WLD-89 fields, then of the WLD-88 map fields). */
-export const v7World = (w: WorldState): JsonRecord => {
-  const world = v8World(w);
-  world.map = v7Map(world.map as JsonRecord);
-  return world;
-};
-
-/** The v6 form of a current world (test-side downgrade of the W2-3 fields, WLD-87). */
-export const v6World = (w: WorldState): JsonRecord => {
-  const world = v7World(w);
-  for (const key of V7_KEYS) delete world[key];
-  world.jobById = mapValues(world.jobById, (j) => {
-    if (j === null) return null;
-    const { emergency: _e, resumeSleepEmergency: _r, ...rest } = j as JsonRecord;
-    return rest;
-  });
-  return world;
-};
-
-/** The world as a pre-v7 save restores it (WLD-87): standard schedules, talents 'none', XP 0, no profile, nothing worked. */
-export const withV7Defaults = (w: WorldState): WorldState => ({
-  ...w,
-  schedulePresetById: {},
-  skillTalentsById: Object.fromEntries(w.colonistIds.map((id) => [id, NONE_TALENTS])),
-  skillXpById: Object.fromEntries(w.colonistIds.map((id) => [id, ZERO_XP])),
-  profileById: Object.fromEntries(w.colonistIds.map((id) => [id, null])),
-  workedSkillsById: Object.fromEntries(w.colonistIds.map((id) => [id, []])),
-});
-
-/** The v5 form of a current world (test-side downgrade of the W2-2 fields; storage food removed like a v5 start). */
-export const v5World = (w: WorldState): JsonRecord => {
-  const world = v6World(w);
-  for (const key of [...Object.keys(V6_DEFAULTS), 'needsById']) delete world[key];
-  world.healthById = mapValues(world.healthById, (h) => {
-    const { malnutrition: _m, exhaustion: _e, ...rest } = h;
-    return rest;
-  });
-  world.jobById = mapValues(world.jobById, (j) => {
-    if (j === null) return null;
-    const { source: _s, destination: _d, slotKey: _k, ...rest } = j as JsonRecord;
-    return rest;
-  });
-  const { food: _f, ...rng } = world.rng as JsonRecord;
-  world.rng = rng;
-  const { preservedMeal: _p, ...storage } = world.storage as JsonRecord;
-  world.storage = storage;
-  return world;
-};
-
-/**
- * The world as an older save restores it: no event history (v4 adds the log empty, WLD-85), no climate (v5), fresh
- * needs and W2-2 defaults, no shelter food (v6 does not top storage up, WLD-86).
- */
-export const withoutEventLog = (w: WorldState): WorldState => {
-  const { preservedMeal: _p, ...storage } = w.storage;
-  return {
-    ...withV9Defaults(withV7Defaults(w)),
-    ...V6_DEFAULTS,
-    eventLog: [],
-    nextEventSeq: 1,
-    climate: createClimateState(),
-    needsById: Object.fromEntries(w.colonistIds.map((id) => [id, FRESH_NEEDS])),
-    storage,
-    rng: { ...w.rng, food: createRngStreams(w.seed).food },
-  };
-};
-
-/**
- * A week-1-feature world shaped like an older save (test-side downgrade of the v4 fields): v3 = compact layers +
- * seed, v2 = array layers without seed / caches, v1 = the full week-1 world with plain-array caches.
- */
-export const legacyWorld = (w: WorldState, version: 1 | 2 | 3): JsonRecord => {
-  const world = jsonRecord<JsonRecord & { map: JsonRecord }>(w);
-  world.map = v7Map(world.map);
-  const v5 = v5World(w);
-  for (const key of [...Object.keys(V6_DEFAULTS), 'needsById', ...V7_KEYS, ...V9_KEYS]) delete world[key];
-  world.healthById = v5.healthById;
-  world.jobById = v5.jobById;
-  world.rng = v5.rng;
-  world.storage = v5.storage;
-  delete world.climate;
-  delete world.powerGrid;
-  delete world.storageFreshness;
-  delete world.nextEventSeq;
-  delete world.eventLog;
-  const toResource = (stack: JsonRecord): JsonRecord => {
-    const { itemKind, freshness: _f, ...rest } = stack;
-    return { ...rest, resource: itemKind };
-  };
-  world.items = mapValues(world.items, toResource);
-  world.carryById = mapValues(world.carryById, (c) => (c === null ? null : toResource(c)));
-  const map = world.map;
-  const flags = w.map.dirtyFlags;
-  delete map.dirtyFlags;
-  map.gridDirty = flags.nav || flags.room || flags.power;
-  for (const key of ['buildingsById', 'nextBuildingSeq', 'buildingIdByTile', 'zonesById', 'nextZoneSeq']) delete map[key];
-  const structures = { ...(map.structures as JsonRecord) };
-  delete structures.wire;
-  map.structures = structures;
-  map.blueprints = mapValues(map.blueprints, (b) => {
-    const { rotation: _r, ...rest } = b;
-    return rest;
-  });
-  map.roomIdByTile = Array.from(w.map.roomIdByTile);
-  world.nav = {
-    width: w.nav.width,
-    height: w.nav.height,
-    passable: Array.from(w.nav.passable, (p) => p === 1),
-    moveCost: Array.from(w.nav.moveCost),
-    regionByTile: Array.from(w.nav.regionByTile),
-  };
-  if (version === 3) {
-    delete world.nav;
-    world.map = compactMapOracle(map);
-    return world;
-  }
-  delete world.seed;
-  if (version === 2) {
-    delete world.nav;
-    delete map.roomIdByTile;
-    delete map.rooms;
-  }
-  return world;
-};
 
 export const RESOURCE_ORDER: readonly ItemKindId[] = ['wood', 'stone', 'steel', 'parts'];
 
@@ -497,7 +127,7 @@ export const lateBase = (): WorldState => {
 export const w2Base = (): WorldState => {
   let w = lateBase();
   let map = w.map;
-  const kinds = ['bed', 'table', 'researchBench', 'electricStove', 'battery', 'lamp', 'heater', 'woodGenerator', 'solarPanel'] as const;
+  const kinds = ['bed', 'researchBench', 'electricStove', 'battery', 'heater', 'woodGenerator', 'solarPanel'] as const;
   let placed = 0;
   for (let k = 0; placed < 20 && k < 400; k++) {
     const kind = kinds[k % kinds.length] ?? 'bed';
@@ -508,12 +138,10 @@ export const w2Base = (): WorldState => {
     placed++;
   }
   expect(placed).toBe(20);
-  const zoneRect = (x0: number, y0: number): TilePos[] =>
+  const blockRect = (x0: number, y0: number): TilePos[] =>
     Array.from({ length: 100 }, (_, k) => at(x0 + (k % 10), y0 + Math.floor(k / 10)));
-  map = createZone(map, { kind: 'stockpile', priority: 'high', allowedCategories: ['material', 'rawFood'], deniedItems: [] }, zoneRect(30, -10), cfg.map, cfg.build).map;
-  map = createZone(map, { kind: 'stockpile', priority: 'normal', allowedCategories: ['cookedMeal'], deniedItems: ['fineMeal'] }, zoneRect(30, 2), cfg.map, cfg.build).map;
-  map = createZone(map, { kind: 'growing', crop: 'rice' }, zoneRect(-42, -10), cfg.map, cfg.build).map;
-  expect(Object.keys(map.zonesById)).toHaveLength(3);
+  // Overhaul R0: zones are deleted; the crop block below stays a 10x10 tile rectangle (cropsByTile is still saved).
+  const cropTiles = blockRect(-42, -10).map((p) => idxOf(p));
   const buildingsById = Object.fromEntries(
     Object.entries(map.buildingsById).map(([id, b], k) => [
       id,
@@ -565,10 +193,9 @@ export const w2Base = (): WorldState => {
         return { ...base, kind: 'roomFormed', causeKey: 'labor', payload: { roomId: k, tileCount: 25, x, y } };
     }
   });
-  // W2-2 worst case: long-float needs for 8 colonists, a crop on every growing tile, 10 bills on the stove, 40 regrowing
-  // bushes, personal policies, an active override and both haul cooldown records.
+  // W2-2 worst case: long-float needs for 8 colonists, a crop on every tile of a 10x10 block, 10 bills on the stove,
+  // 40 regrowing bushes and personal policies.
   const stove = must(Object.values(w.map.buildingsById).find((b) => b.kind === 'electricStove'));
-  const growing = must(Object.values(w.map.zonesById).find((z) => z.kind === 'growing'));
   return {
     ...w,
     eventLog: log,
@@ -591,9 +218,8 @@ export const w2Base = (): WorldState => {
       w.colonistIds.map((id) => [id, { ...must(w.healthById[id]), malnutrition: 0.123456789012, exhaustion: 0.012345678901 }]),
     ),
     foodPolicyById: Object.fromEntries(w.colonistIds.map((id) => [id, 'ration' as const])),
-    rationOverride: { mode: 'survival' },
     cropsByTile: Object.fromEntries(
-      growing.tiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000, frost: 0.0123456789012 }]),
+      cropTiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000, frost: 0.0123456789012 }]),
     ),
     berryRegrowByTile: Object.fromEntries(Array.from({ length: 40 }, (_, k) => [String(idxOf(at(-40 + k, -45))), 1_250_000 + k])),
     billsByBuildingId: {
@@ -606,7 +232,6 @@ export const w2Base = (): WorldState => {
       })),
     },
     nextBillSeq: 11,
-    stockpileHaul: { lastTick: 1_234_560, lastTickByKind: { wood: 1_234_500, rice: 1_234_560, simpleMeal: 1_234_000 } },
   };
 };
 
@@ -641,7 +266,7 @@ export const w3Base = (): WorldState => {
 /**
  * WLD-89 W2-4 worst case: the W2-3 worst base plus 6 of the 12 research nodes completed and 5 in progress (long-float
  * RP), one active, every colonist (8) at a long-float mood with all 5 memories active (large tick values), two research
- * jobs (bench reservations) and one table meal on its way (stage 'toTable', table and plannedUnits set).
+ * jobs (bench reservations) and one meal on its way (stage 'travel').
  * Shape-only (save size / round trip): the jobs are written directly, not simulated.
  */
 export const w4Base = (): WorldState => {
@@ -655,7 +280,6 @@ export const w4Base = (): WorldState => {
     sleptOnFloor: bigTick + 2,
     ateFineMeal: bigTick + 3,
     ateRawFood: bigTick + 4,
-    ateWithoutTable: bigTick + 5,
   };
   const benchIds = [90_001, 90_002];
   const jobById: Record<string, WorldState['jobById'][string]> = { ...w.jobById };
@@ -669,13 +293,10 @@ export const w4Base = (): WorldState => {
     reservedKey: null,
     source: { kind: 'storage' },
     itemKind: 'fineMeal',
-    stage: 'toTable',
-    table: { buildingId: 90_003, tile: idxOf(at(5, 5)) },
-    plannedUnits: 3,
+    stage: 'travel',
     progress: 0,
     unitsEaten: 0,
     resumeSleep: false,
-    resumeSleepEmergency: false,
   };
   return {
     ...w,
@@ -688,168 +309,5 @@ export const w4Base = (): WorldState => {
       ids.map((id, k) => [id, { mood: 37.123456789012345 + k, criticalLatched: k % 2 === 0, memoryUntilTick: memories }]),
     ),
     jobById,
-  };
-};
-
-// ---------------------------------------------------------------------------
-// PR-W3-2A Save v11 (WLD-96) — test-side oracles, independent of the implementation
-// ---------------------------------------------------------------------------
-
-/** WLD-130 the five combat-world keys added by v11 (absent from a v10 save). */
-export const V11_WORLD_KEYS = ['storyteller', 'battleFormation', 'shelter', 'shelterLinkedToMuster', 'combat'] as const;
-
-/** WLD-130 / WLD-96 default ColonistCombatState (combatWorld.colonistLoadout [F] pistol + workwear). */
-export const V11_DEFAULT_COLONIST_COMBAT = {
-  weapon: 'pistol',
-  armor: ['workwear'],
-  combatOutfit: null,
-  smokeCharges: 0,
-  prdStreak: 0,
-  nextShotTick: 0,
-  gearSwapTicksLeft: null,
-} as const;
-
-/** WLD-96 default combat block for the given colonists (STY-01 / ORD / WLD-130 literals). */
-export const v11DefaultCombat = (colonistIds: readonly string[]): JsonRecord => ({
-  raid: null,
-  enemies: [],
-  nextEnemySeq: 1,
-  smokeAreas: [],
-  supportReadyAtTick: { weakPulse: 0, strongPulse: 0 },
-  lastHitTickByTile: {},
-  ammoKind: 'standard',
-  gate: null,
-  colonistById: Object.fromEntries(colonistIds.map((id) => [id, jsonRecord(V11_DEFAULT_COLONIST_COMBAT)])),
-});
-
-const PRE_V11_ALL_CATEGORIES = ['material', 'rawFood', 'cookedMeal', 'preservedFood'];
-
-/**
- * WLD-96 test-side oracle: the v11 form of a v10 saved world — ② the five combat-world keys when absent (a present
- * value is kept), ③ storage.textile 0 when absent (no kit retroactively), ④ 'equipment' appended to stockpiles that
- * allowed all four pre-v11 categories. Nothing else.
- */
-export const v11WorldOracle = (w10: JsonRecord): JsonRecord => {
-  const out: JsonRecord = { ...w10 };
-  const colonistIds = Array.isArray(w10.colonistIds) ? (w10.colonistIds as string[]) : [];
-  const defaults: JsonRecord = {
-    storyteller: { nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] },
-    battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
-    shelter: { active: false, mode: 'auto', safeZone: [] },
-    shelterLinkedToMuster: false,
-    combat: v11DefaultCombat(colonistIds),
-  };
-  for (const key of V11_WORLD_KEYS) if (out[key] === undefined) out[key] = defaults[key];
-  const storage = w10.storage as JsonRecord | undefined;
-  if (storage !== undefined && storage.textile === undefined) out.storage = { ...storage, textile: 0 };
-  const map = w10.map as JsonRecord | undefined;
-  const zones = map?.zonesById as Record<string, JsonRecord> | undefined;
-  if (map !== undefined && zones !== undefined) {
-    out.map = {
-      ...map,
-      zonesById: Object.fromEntries(
-        Object.entries(zones).map(([id, z]) => {
-          const allowed = z.allowedCategories as string[] | undefined;
-          const wasAll = z.kind === 'stockpile' && allowed !== undefined && PRE_V11_ALL_CATEGORIES.every((c) => allowed.includes(c));
-          return [id, wasAll && !allowed.includes('equipment') ? { ...z, allowedCategories: [...allowed, 'equipment'] } : z];
-        }),
-      ),
-    };
-  }
-  return out;
-};
-
-/** The v10 form of a current world (test-side downgrade of the WLD-96 keys: the five keys and storage.textile). */
-export const v10World = (w: WorldState): JsonRecord & { map: JsonRecord } => {
-  const world = jsonRecord<JsonRecord & { map: JsonRecord }>(serializeWorld(w).world);
-  for (const key of V11_WORLD_KEYS) delete world[key];
-  const storage = { ...(world.storage as JsonRecord) };
-  delete storage.textile;
-  world.storage = storage;
-  return world;
-};
-
-/**
- * The world as a v10 save restores it (WLD-96): default combat world (one default ColonistCombatState per colonist),
- * storage.textile 0 and the pre-v11 'all' stockpiles widened to 'equipment'.
- */
-export const withV11Defaults = (w: WorldState): WorldState => {
-  const zonesById = Object.fromEntries(
-    Object.entries(w.map.zonesById).map(([id, z]) => {
-      if (z.kind !== 'stockpile') return [id, z];
-      const wasAll = PRE_V11_ALL_CATEGORIES.every((c) => (z.allowedCategories as readonly string[]).includes(c));
-      return [id, wasAll && !z.allowedCategories.includes('equipment') ? { ...z, allowedCategories: [...z.allowedCategories, 'equipment' as const] } : z];
-    }),
-  );
-  return {
-    ...w,
-    storyteller: { nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] },
-    battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
-    shelter: { active: false, mode: 'auto', safeZone: [] },
-    shelterLinkedToMuster: false,
-    combat: v11DefaultCombat(w.colonistIds) as unknown as WorldState['combat'],
-    storage: { ...w.storage, textile: 0 },
-    map: { ...w.map, zonesById },
-  };
-};
-
-// ---------------------------------------------------------------------------
-// PR-R Save v12 (WLD-97) — test-side oracles, independent of the implementation
-// ---------------------------------------------------------------------------
-
-const isRecord = (v: unknown): v is JsonRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** WLD-97 / WLD-133: the v12 default combat block = the v11 one without the gate key (the gate is gone). */
-export const v12DefaultCombat = (colonistIds: readonly string[]): JsonRecord => {
-  const combat = v11DefaultCombat(colonistIds);
-  delete combat.gate;
-  return combat;
-};
-
-/**
- * WLD-97 test-side oracle: the v12 form of a v11 saved world — ② map.structureHp {} when absent (a present value is
- * kept — fillSaveDefaults), ③ the combat.gate key deleted whatever its value, ④ map.dirtyFlags.room = true (the first
- * simulated tick after load collapses the out-of-range roofs, WLD-152). Nothing else.
- */
-export const v12WorldOracle = (w11: JsonRecord): JsonRecord => {
-  const out: JsonRecord = { ...w11 };
-  const map = w11.map;
-  if (isRecord(map)) {
-    out.map = {
-      ...map,
-      structureHp: map.structureHp === undefined ? {} : map.structureHp,
-      dirtyFlags: { ...(map.dirtyFlags as JsonRecord), room: true },
-    };
-  }
-  const combat = w11.combat;
-  if (isRecord(combat)) {
-    const next: JsonRecord = { ...combat };
-    delete next.gate;
-    out.combat = next;
-  }
-  return out;
-};
-
-/** The v11 form of a current world (test-side downgrade of WLD-97: no map.structureHp, combat.gate null). */
-export const v11World = (w: WorldState): JsonRecord & { map: JsonRecord; combat: JsonRecord } => {
-  const world = jsonRecord<JsonRecord & { map: JsonRecord; combat: JsonRecord }>(serializeWorld(w).world);
-  const map: JsonRecord = { ...world.map };
-  delete map.structureHp;
-  world.map = map;
-  world.combat = { ...world.combat, gate: null };
-  return world;
-};
-
-/**
- * The world as a v11 save restores it (WLD-97): structureHp {} when absent (every feature at full HP — interpretation
- * f), no gate key, the room flag on (the first tick's recompute collapses the out-of-range roofs — WLD-152).
- */
-export const withV12Defaults = (w: WorldState): WorldState => {
-  const combat: Record<string, unknown> = { ...w.combat };
-  delete combat.gate;
-  return {
-    ...w,
-    combat: combat as unknown as WorldState['combat'],
-    map: { ...w.map, structureHp: w.map.structureHp ?? {}, dirtyFlags: { ...w.map.dirtyFlags, room: true } },
   };
 };

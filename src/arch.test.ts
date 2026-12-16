@@ -219,6 +219,16 @@ describe('static architecture checks', () => {
     expect(violations(FILES, platformApi, (p) => p.startsWith('platform/'))).toEqual([]);
   });
 
+  it('overhaul R0 invariant 2 (WLD-162): the pocketRim_prefs key and the PrefsPort adapter live only in src/platform', () => {
+    expect(violations(FILES, /pocketRim_prefs|\bWebPrefsAdapter\b/, (p) => p.startsWith('platform/'))).toEqual([]);
+    expect(filesUnder('platform').some(([p]) => p === 'platform/webPrefs.ts')).toBe(true);
+  });
+
+  it('overhaul R0 invariant 4: no zone / canyon / emergency-order symbol left in src/sim', () => {
+    const legacy = /\b(zonesById|nextZoneSeq|Zone|ZoneId|ZoneSettings|CanyonMeta|CanyonEntry|MapLayout|emergencyWork|powerSaving|rationOverride|RationOverrideState|decaySkillsHour|sandbag|ateWithoutTable)\b/;
+    expect(violations(filesUnder('sim'), legacy)).toEqual([]);
+  });
+
   it('ARCH-04: requestAnimationFrame only in the host runtime and the app entry wiring', () => {
     const allow = (p: string): boolean => p.startsWith('host/') || p.startsWith('app/') || p === 'main.tsx';
     expect(violations(FILES, /\b(requestAnimationFrame|cancelAnimationFrame)\b/, allow)).toEqual([]);

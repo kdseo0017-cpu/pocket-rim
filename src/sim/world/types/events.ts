@@ -13,9 +13,6 @@ import type {
   PlacementRejectReason,
   StructureKind,
   TileIndex,
-  ZoneId,
-  ZoneKind,
-  ZoneTileRejectReason,
 } from '../../map/types';
 import type { PowerEventDraft } from '../../power/types';
 import type { ResearchNodeId } from '../../research/types';
@@ -74,11 +71,6 @@ export type SimEvent =
     >
   | EventBase<'blueprintCancelled', 'labor', { readonly structure: BlueprintKind; readonly x: number; readonly y: number }>
   | EventBase<
-      'zoneTileRejected',
-      'labor',
-      { readonly zoneId: ZoneId | null; readonly x: number; readonly y: number; readonly reason: ZoneTileRejectReason }
-    >
-  | EventBase<
       'designationRejected',
       'labor',
       { readonly designation: DesignationKind; readonly x: number; readonly y: number; readonly reason: DesignationRejectReason }
@@ -108,8 +100,6 @@ export type SimEvent =
     >
   /** TMP-27: a newly closed indoor room (no tile was indoor before); x, y = its smallest tile. */
   | EventBase<'roomFormed', 'labor', { readonly roomId: number; readonly tileCount: number; readonly x: number; readonly y: number }>
-  /** A createZone command succeeded with `tileCount` accepted tiles. */
-  | EventBase<'zoneCreated', 'labor', { readonly zoneId: ZoneId; readonly zone: ZoneKind; readonly tileCount: number }>
   /** PWR-31: a repair job finished; x, y = the building's anchor tile. */
   | EventBase<
       'buildingRepaired',
@@ -140,20 +130,6 @@ export type SimEvent =
     >
   /** WLD-106 (W2-2): a meal finished (`units` eaten from one source). */
   | EventBase<'mealEaten', 'food', { readonly colonistId: ColonistId; readonly itemKind: FoodItemId; readonly units: number }>
-  /** WLD-108: a crop was sown on (x, y). */
-  | EventBase<'cropSown', 'labor', { readonly crop: GrowingCropId; readonly x: number; readonly y: number; readonly colonistId: ColonistId }>
-  /** WLD-108: a mature crop was harvested; `amount` units of its item dropped on (x, y) (0 = nothing dropped). */
-  | EventBase<
-      'cropHarvested',
-      'labor',
-      {
-        readonly crop: GrowingCropId;
-        readonly x: number;
-        readonly y: number;
-        readonly amount: number;
-        readonly colonistId: ColonistId;
-      }
-    >
   /** FOOD-12: frost killed the crop on (x, y) (food bucket). */
   | EventBase<'cropDied', 'food', { readonly crop: GrowingCropId; readonly x: number; readonly y: number }>
   /** WLD-109: a cook finished; `amount` units of `product` dropped on (x, y) next to the stove. */
@@ -252,14 +228,11 @@ export const EVENT_LOG_EXCLUDED_KINDS: readonly SimEventKind[] = [
   'blueprintRejected',
   'buildingRejected',
   'blueprintCancelled',
-  'zoneTileRejected',
   'designationRejected',
   'harvestCompleted',
   'structureCompleted',
   'itemsStored',
   'mealEaten',
-  'cropSown',
-  'cropHarvested',
   'mealCooked',
   // PR-W3-2A WLD-138: one per shot — returned by stepWorld, never logged (keeps the milestone log readable).
   'shotResolved',

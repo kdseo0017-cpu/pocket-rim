@@ -148,7 +148,6 @@ export function createRaidPresetWorld(
     ...config,
     world: { ...config.world, colonistCount: preset.colonistCount },
   });
-  if (start.map.canyon === null) fail("noCanyon");
   const width = start.map.width;
   const hatch = toTilePos(width, start.map.hatchIndex);
   const indexOf = (p: TilePos): TileIndex => toIndex(width, p.x, p.y);
@@ -196,7 +195,6 @@ export function createRaidPresetWorld(
   const courtyard = rectTiles(hatch, ringInner).filter(
     (t) => indexOf(t) !== start.map.hatchIndex,
   );
-  const sandbags = fromHatch(preset.defense.sandbags);
   const barricades = fromHatch(preset.defense.barricades);
 
   // The hatch (harvest null) is never cleared: a ring / building / defence tile on it fails with 'blockedTile'.
@@ -208,7 +206,6 @@ export function createRaidPresetWorld(
     ...courtyard,
     ...rampartTiles,
     ...gateTiles,
-    ...sandbags,
     ...barricades,
   ];
   let map = clearObjects(start.map, [...new Set(built.map(indexOf))], config);
@@ -223,7 +220,6 @@ export function createRaidPresetWorld(
   // (auto, enclosure mode with the completed gate in the barrier → the outer row faces out).
   map = buildStructures(map, "gateWood", gateTiles, config);
   map = buildStructures(map, "rampartWood", rampartTiles, config);
-  map = buildStructures(map, "sandbag", sandbags, config);
   map = buildStructures(map, "barricade", barricades, config);
   for (const spec of preset.base.buildings) {
     const placed = placeBuildingBlueprint(

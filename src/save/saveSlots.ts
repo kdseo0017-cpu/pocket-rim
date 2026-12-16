@@ -2,12 +2,11 @@ import { SIM_CONFIG } from '../data/worldConfig';
 import type { StoragePort } from '../platform/ports';
 import { deserializeSave, serializeWorld } from '../sim/world/save';
 import { CURRENT_SCHEMA_VERSION } from '../sim/world/types';
-import type { WorldState } from '../sim/world/types';
-import { SaveError } from './types';
+import type { LegacySaveReset, WorldState } from '../sim/world/types';
+import { LEGACY_SAVE_KEY_PREFIX, SAVE_KEY_PREFIX, SaveError } from './types';
 import type { SaveSlots, SaveSlotsOptions, SlotKind, SlotMeta, SlotRef, SlotSummary, StoredSlot } from './types';
 import { toSaveError } from './transfer';
 
-const DEFAULT_KEY_PREFIX = 'save:';
 const FIRST_SEQ = 1;
 
 interface SlotRead {
@@ -49,7 +48,7 @@ async function readSlot(storage: StoragePort, key: string): Promise<SlotRead> {
 
 /** Rolling auto slots + manual slots over a StoragePort (ARCH-13/18). */
 export function createSaveSlots(options: SaveSlotsOptions): SaveSlots {
-  const prefix = options.keyPrefix ?? DEFAULT_KEY_PREFIX;
+  const prefix = options.keyPrefix ?? SAVE_KEY_PREFIX;
   const autoCount = options.autoSlotCount;
   const manualCount = options.manualSlotCount;
 
@@ -152,5 +151,16 @@ export function createSaveSlots(options: SaveSlotsOptions): SaveSlots {
     }
   }
 
-  return { list, saveAuto, saveManual, load, remove };
+  /** WLD-162: deletes every pre-overhaul slot ("save:" keys); other keys (current slots, preferences) stay. */
+  async function resetLegacySaves(): Promise<LegacySaveReset | null> {
+    try {
+      const keys = await options.storage.listKeys(LEGACY_SAVE_KEY_PREFIX);
+      for (const key of keys) await options.storage.removeItem(key);
+      return keys.length > 0 ? { kind: 'legacySaveReset' } : null;
+    } catch {
+      throw new SaveError('storageUnavailable');
+    }
+  }
+
+  return { list, saveAuto, saveManual, load, remove, resetLegacySaves };
 }

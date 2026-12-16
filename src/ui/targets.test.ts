@@ -155,17 +155,17 @@ describe('PR-AC MAP-82 ⑦ / UX-10 object sheet [취소] under a blueprint (revi
   });
 
   it('a building blueprint footprint covering the plant counts too (tapped on a non-anchor tile)', () => {
-    // Search a 2x2 table anchor whose footprint holds the bush and is otherwise placeable.
+    // Search a 2x2 wood generator anchor (overhaul R0 deleted the table) whose footprint holds the bush and is otherwise placeable.
     let found: { world: WorldState; anchor: TileIndex } | null = null;
     for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
       const anchor = { x: pos(BUSH).x + dx, y: pos(BUSH).y + dy };
-      const r = placeBuildingBlueprint(W0.map, 'table', anchor, 0, cfg.map, cfg.build);
+      const r = placeBuildingBlueprint(W0.map, 'woodGenerator', anchor, 0, cfg.map, cfg.build);
       if (r.rejected === null && anchor.x + anchor.y * WIDTH !== BUSH) {
         found = { world: { ...W0, map: r.map }, anchor: anchor.y * WIDTH + anchor.x };
         break;
       }
     }
-    if (found === null) throw new Error('setup: no table placement over the bush (non-anchor)');
+    if (found === null) throw new Error('setup: no wood generator placement over the bush (non-anchor)');
     const m = objectSheetModel(found.world, BUSH, cfg) as ObjectSheetModel;
     expect(m.awaitedByBlueprint).toBe(true);
     const after = stepWorld(found.world, objectSheetCommands(m, 'cancel', WIDTH), cfg).world;
@@ -215,20 +215,6 @@ describe('view-state tap (UX-10 + OQ-124: a target tap switches the sheet, an em
     expect(viewTap({ ...none, objectTile: TREE, target: C1 })).toEqual({ kind: 'openObject', tile: TREE });
     expect(viewTap({ ...none, buildingId: 7, target: C1 })).toEqual({ kind: 'openBuilding', id: 7 });
     expect(viewTap({ ...none, roomId: 3, target: C1 })).toEqual({ kind: 'openRoom', roomId: 3 });
-  });
-
-  it('W2-2 a zone tile opens its zone sheet: after colonist / building / object, before room; the same zone closes it', () => {
-    const Z4: TargetRef = { kind: 'zone', id: 4 };
-    expect(viewTap({ ...none, zoneId: 4, roomId: 3, target: null })).toEqual({ kind: 'openZone', id: 4 });
-    expect(viewTap({ ...none, buildingId: 7, zoneId: 4, target: null })).toEqual({ kind: 'openBuilding', id: 7 });
-    expect(viewTap({ ...none, objectTile: TREE, zoneId: 4, target: null })).toEqual({ kind: 'openObject', tile: TREE });
-    expect(viewTap({ ...none, picked: 'c2', zoneId: 4, target: null })).toEqual({ kind: 'selectColonist', id: 'c2' });
-    expect(viewTap({ ...none, zoneId: 4, target: Z4 })).toEqual({ kind: 'deselect' });
-    expect(viewTap({ ...none, zoneId: 5, target: Z4 })).toEqual({ kind: 'openZone', id: 5 });
-    expect(viewTap({ ...none, zoneId: 4, target: C1 })).toEqual({ kind: 'openZone', id: 4 });
-    // Absent / null zoneId (callers before W2-2) behaves as before.
-    expect(viewTap({ ...none, zoneId: null, target: Z4 })).toEqual({ kind: 'deselect' });
-    expect(viewTap({ ...none, target: null })).toEqual({ kind: 'none' });
   });
 
   it('T2 a completed building opens its sheet (before the object and room underneath); the same building closes it', () => {

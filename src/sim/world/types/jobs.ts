@@ -1,6 +1,6 @@
 import type { RecipeId } from '../../food/types';
-import type { FoodItemId, ItemKindId } from '../../items/types';
-import type { BlueprintKey, BuildingId, DesignationKey, GrowingCropId, ResourceId, TileIndex } from '../../map/types';
+import type { FoodItemId } from '../../items/types';
+import type { BlueprintKey, BuildingId, DesignationKey, ResourceId, TileIndex } from '../../map/types';
 import type { ColonistId, ItemId, TargetKey } from './entities';
 
 /**
@@ -10,9 +10,6 @@ import type { ColonistId, ItemId, TargetKey } from './entities';
  * item claims), never stored.
  */
 export type SupplySource = { readonly kind: 'storage' } | { readonly kind: 'item'; readonly itemId: ItemId };
-
-/** WLD-103 haul destination: the shelter hatch storage or one stockpile tile (`slot:<tile>` reserved, WLD-104). */
-export type HaulDestination = { readonly kind: 'storage' } | { readonly kind: 'slot'; readonly tile: TileIndex };
 
 /**
  * Jobs (finite state machine per colonist, WLD-41~52).
@@ -26,15 +23,14 @@ export type HaulDestination = { readonly kind: 'storage' } | { readonly kind: 's
  *   repairStructure (travel)  -> access tiles of the damaged feature (structure tile / building footprint) (PR-R)
  *   move                      -> [goal]
  * W2-2 (WLD-100~112): a supply stage whose source is `{ kind: 'item' }` goes to [item.tile] instead of the hatch;
- *   haul / unload toStorage -> [map.hatchIndex] or [destination tile] (slot);
+ *   haul toStorage            -> [map.hatchIndex] (overhaul R0 WLD-166: the hatch is the only haul destination);
  *   eat travel                -> [map.hatchIndex] (storage source) or [item.tile];
  *   sleep travel              -> [bed anchor tile] (bed) or [the colonist's own tile] (floor, no travel);
  *   sow / harvestCrop travel  -> [target] (the growing tile itself is passable soil);
  *   cook fetch                -> the current ingredient source; cook toStove / work -> access tiles of the stove.
  * W2-4 (WLD-113 / WLD-114):
- *   eat toTable               -> [table.tile] (the chosen access tile of the dining table);
  *   research (travel / work)  -> access tiles of the research bench footprint.
- * `reservedKey` is the reservation the job holds (null = none). A haul job may hold a second one, `slotKey`.
+ * `reservedKey` is the reservation the job holds (null = none).
  */
 export interface HarvestJob {
   readonly kind: 'harvest';
@@ -68,37 +64,13 @@ export interface DeliverJob {
   readonly stage: 'toStorage' | 'toSite';
 }
 
-/**
- * Ground stack -> a storage destination (WLD-103). Before W2-2 the destination was always the hatch; v5 saves migrate
- * to `destination: { kind: 'storage' }, slotKey: null`.
- */
+/** Ground stack -> the shelter hatch storage (WLD-103, overhaul R0 WLD-166: the hatch is the only destination). */
 export interface HaulJob {
   readonly kind: 'haul';
   /** `item:<itemId>` until pick-up, then null. */
   readonly reservedKey: TargetKey | null;
   readonly itemId: ItemId;
-  /** WLD-103 where the stack goes. */
-  readonly destination: HaulDestination;
-  /** WLD-104 `slot:<tile>` while destination is a slot (held from assignment to drop-off), else null. */
-  readonly slotKey: TargetKey | null;
   readonly stage: 'toItem' | 'toStorage';
-}
-
-/**
- * WLD-105 (W2-2): shelter hatch storage -> a stockpile slot of strictly higher effective priority (OQ-126: the hatch is
- * fixed 'low' = 1). Work type = WorkConfig.hauling.workType. While stage === 'toStorage' (walking to the hatch) `amount`
- * counts as a storage claim of `itemKind`; at the hatch the units (with storageFreshness) move into carryById.
- */
-export interface UnloadJob {
-  readonly kind: 'unload';
-  /** `slot:<tile>` of the destination (held until drop-off). */
-  readonly reservedKey: TargetKey;
-  readonly itemKind: ItemKindId;
-  /** Claimed units (integer >= 1, <= min(carryCapacity, maxStack room of the slot)). */
-  readonly amount: number;
-  /** Destination stockpile tile. */
-  readonly tile: TileIndex;
-  readonly stage: 'toStorage' | 'toSlot';
 }
 
 export interface MoveJob {
@@ -154,12 +126,6 @@ export interface RepairStructureJob {
   readonly stage: 'travel' | 'work';
 }
 
-/** WLD-113 (W2-4) the dining table a meal walks to: the building and the access tile (MAP-54) the colonist eats on. */
-export interface EatTable {
-  readonly buildingId: BuildingId;
-  readonly tile: TileIndex;
-}
-
 /**
  * WLD-106 / NDS-25 (W2-2) eat: walk to the food source, then eat units one by one. At the start of each unit (stage
  * 'eat') one unit leaves the source (storage count or ground stack) into carryById ({ itemKind, amount: 1, freshness });
@@ -167,14 +133,6 @@ export interface EatTable {
  * follows while continueEating and the same source still holds unclaimed `itemKind`. A job cancelled mid-unit
  * (cancelJob, WLD-51) drops the held unit on the colonist's tile like any carried stack (no nutrition, never lost).
  * While stage === 'travel' one unit counts as a claim on `source`.
- *
- * W2-4 (WLD-113) table meals: when `table !== null` (warning / normal meal layers 2-1 / 2-2 only — a critical meal
- * 1-2 never uses a table) the colonist picks up min(plannedUnits, available) units at once at the source (into
- * carryById), walks to `table.tile` (stage 'toTable', carrying), then eats them one by one from the carried stack;
- * leftovers are dropped on that tile at the end (WLD-93). While stage === 'travel' the claim on `source` is
- * `plannedUnits`. No reservation (tables are shared). If the path to `table.tile` is blocked (at pick-up or while
- * 'toTable'), the meal switches to stage 'eat' with table = null on the spot (eating from the carried stack,
- * ateWithoutTable). `table === null` keeps the W2-2 flow above (one unit at a time from the source).
  */
 export interface EatJob {
   readonly kind: 'eat';
@@ -182,36 +140,20 @@ export interface EatJob {
   readonly reservedKey: null;
   readonly source: SupplySource;
   readonly itemKind: FoodItemId;
-  /** W2-4: 'toTable' = carrying the planned units to `table.tile` (WLD-113). */
-  readonly stage: 'travel' | 'toTable' | 'eat';
-  /**
-   * WLD-113 (W2-4) the dining table chosen at assignment, or null (no table within mood.table.maxManhattan, a critical
-   * meal, or the blocked-path / demolished-table fallback). v8 saves migrate to null (WLD-89).
-   */
-  readonly table: EatTable | null;
-  /**
-   * WLD-113 (W2-4) units to pick up at once for a table meal: min(available, max(1, ceil((meal.satisfiedBelow - hunger)
-   * / nutrition[itemKind])), work.carryCapacity, items.kinds[itemKind].maxStack), integer >= 1. Also the travel claim.
-   * v8 saves migrate to 1 (WLD-89).
-   */
-  readonly plannedUnits: number;
+  /** (Overhaul R0 deletes the WLD-113 dining-table stage 'toTable'.) */
+  readonly stage: 'travel' | 'eat';
   /** Ticks spent on the current unit (0 .. eatTicksPerUnit). */
   readonly progress: number;
   /** Units finished in this meal. */
   readonly unitsEaten: number;
   /** AI-22 (W2-3, was NDS-24): a sleeper woke up for this critical meal -> a sleep job follows it. */
   readonly resumeSleep: boolean;
-  /**
-   * AI-22 (W2-3): the `emergency` flag of the sleep this meal interrupted; the sleep job that follows the meal inherits
-   * it. false when resumeSleep is false. v6 saves migrate to false (WLD-87).
-   */
-  readonly resumeSleepEmergency: boolean;
 }
 
 /**
  * WLD-107 / NDS-11 (W2-2) sleep in a bed (`bed:<buildingId>` reserved) or on the floor where the colonist stands.
  * W2-3: started by the AI-20 sleep layers; once asleep it runs to rest 100 (AI-21 full-rest lock) unless layer 0, a
- * critical meal (AI-22) or the emergency wake ends it.
+ * critical meal (AI-22) ends it (overhaul R0: the emergency sleep / wake is deleted with the emergencyWork preset).
  */
 export interface SleepJob {
   readonly kind: 'sleep';
@@ -221,33 +163,6 @@ export interface SleepJob {
   /** Bed anchor tile, or the colonist's tile when sleeping on the floor. */
   readonly target: TileIndex;
   readonly stage: 'travel' | 'sleep';
-  /**
-   * AI-21 (W2-3): started by criticalSleep (1-3) while the effective preset was 'emergencyWork' (kept when the preset
-   * changes later). Such a sleep also ends (stage 4) when shouldEndEmergencySleep: slot !== 'sleep' AND rest >= 25 AND
-   * exhaustion < 0.85. v6 saves migrate to false (WLD-87).
-   */
-  readonly emergency: boolean;
-}
-
-/** WLD-108 / FOOD-14 (W2-2) sow the growing zone's crop on one empty soil tile. Work type + skill = WorkConfig.growing. */
-export interface SowJob {
-  readonly kind: 'sow';
-  /** `crop:<tile>`. */
-  readonly reservedKey: TargetKey;
-  readonly target: TileIndex;
-  readonly crop: GrowingCropId;
-  readonly stage: 'travel' | 'work';
-  readonly workDone: number;
-}
-
-/** WLD-108 / FOOD-13 (W2-2) harvest one mature crop (growth >= 1). Work type + skill = WorkConfig.growing. */
-export interface HarvestCropJob {
-  readonly kind: 'harvestCrop';
-  /** `crop:<tile>`. */
-  readonly reservedKey: TargetKey;
-  readonly target: TileIndex;
-  readonly stage: 'travel' | 'work';
-  readonly workDone: number;
 }
 
 /** WLD-109 one ingredient taken by a cook job (FOOD-33 pick resolved to a source). */
@@ -336,11 +251,8 @@ export type Job =
   | RefuelJob
   | RepairJob
   | RepairStructureJob
-  | UnloadJob
   | EatJob
   | SleepJob
-  | SowJob
-  | HarvestCropJob
   | CookJob
   | ResearchJob
   | TendJob
@@ -352,7 +264,7 @@ export type JobKind = Job['kind'];
  * rule (`getGaitMode`). Derived, never saved.
  * - `urgent` (급함 — 플레이어가 기다리는 이동 · 생명 이동): every `move` (move order, muster slot / locker gear-swap
  *   legs, drafted moves, evacuation into the safe zone — all the same `move` job), every `rescue` stage, `tend` travel.
- * - `leisure` (휴식 — 쉬러 가는 길): `eat` travel / toTable, `sleep` travel.
+ * - `leisure` (휴식 — 쉬러 가는 길): `eat` travel, `sleep` travel.
  * - `work` (작업): the travel stages of every other job kind; also no job, and any non-travel stage (`isTravelStage`
  *   false — e.g. eat 'eat', sleep 'sleep', tend 'work').
  * Implementations classify with an exhaustive `switch` over `Job['kind']` (no `default`), so a new job kind fails the

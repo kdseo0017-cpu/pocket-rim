@@ -16,18 +16,11 @@ import { readPowerSlots } from '../power';
 import type { CombatNavCache, SimConfig, WorldCombatState, WorldState } from './types';
 
 /**
- * WLD-131 spawn (and exit) tiles: the canyon entrance tiles (ascending); a legacy map without canyon meta uses the
- * passable east-edge tiles (x = W - 1), else every passable edge tile (row-major); none when nothing is passable.
+ * Overhaul R0 WLD-169 spawn (and exit) tiles: every passable map-edge tile (x = 0 / W - 1 or y = 0 / H - 1),
+ * ascending (row-major); none when nothing is passable. The canyon-entrance branch is deleted with the canyon map.
  */
 export function listRaidSpawnTiles(map: MapState, config: SimConfig): readonly TileIndex[] {
-  if (map.canyon !== null) return [...map.canyon.entranceTiles].sort((a, b) => a - b);
   const passable = (i: TileIndex): boolean => isTilePassable(map, i, config.map, config.build);
-  const east: TileIndex[] = [];
-  for (let y = 0; y < map.height; y++) {
-    const i = toIndex(map.width, map.width - 1, y);
-    if (passable(i)) east.push(i);
-  }
-  if (east.length > 0) return east;
   const edge: TileIndex[] = [];
   for (let i = 0; i < map.width * map.height; i++) {
     const x = i % map.width;

@@ -60,12 +60,6 @@ export function combatPhase(world: WorldState): CombatPhase {
   return 'peace';
 }
 
-/** Centre of the canyon mouth tile (MAP-19 F), null on a map without a canyon. */
-export function canyonMouthCentre(world: WorldState): Vec2 | null {
-  const canyon = world.map.canyon ?? null;
-  return canyon === null ? null : tileCentre(world.map.width, canyon.mouthTile);
-}
-
 /** Mean tile centre of the raiders on the map, null when there are none. */
 export function enemyCentroid(world: WorldState): Vec2 | null {
   const enemies = world.combat.enemies;
@@ -80,15 +74,15 @@ export function enemyCentroid(world: WorldState): Vec2 | null {
   return { x: x / enemies.length, y: y / enemies.length };
 }
 
-/** Where combat camera jumps / the aim preview go: raider centroid, else canyon mouth, else the hatch. */
+/** Where combat camera jumps / the aim preview go: raider centroid, else the hatch (overhaul R0: no canyon mouth). */
 export function combatFocus(world: WorldState): Vec2 {
-  return enemyCentroid(world) ?? canyonMouthCentre(world) ?? tileCentre(world.map.width, world.map.hatchIndex);
+  return enemyCentroid(world) ?? tileCentre(world.map.width, world.map.hatchIndex);
 }
 
-/** The defence line: centroid of the formation preset slots, else the canyon mouth, else the hatch (UX-12 camera). */
+/** The defence line: centroid of the formation preset slots, else the hatch (UX-12 camera). */
 export function defenseFocus(world: WorldState): Vec2 {
   const slots = world.battleFormation.preset;
-  if (slots.length === 0) return canyonMouthCentre(world) ?? tileCentre(world.map.width, world.map.hatchIndex);
+  if (slots.length === 0) return tileCentre(world.map.width, world.map.hatchIndex);
   let x = 0;
   let y = 0;
   for (const slot of slots) {
@@ -102,7 +96,7 @@ export function defenseFocus(world: WorldState): Vec2 {
 export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'world' | 'combat'>): RaidBannerModel | null {
   const phase = combatPhase(world);
   if (phase === 'peace') return null;
-  const mouth = canyonMouthCentre(world) ?? tileCentre(world.map.width, world.map.hatchIndex);
+  const mouth = tileCentre(world.map.width, world.map.hatchIndex);
   if (phase === 'warning') {
     const planned = world.storyteller.plannedRaid;
     if (planned === null) return null;

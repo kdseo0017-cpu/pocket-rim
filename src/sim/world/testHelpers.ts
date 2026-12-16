@@ -7,7 +7,6 @@ import {
   completeBlueprint,
   completeHarvest,
   computeRooms,
-  createZone,
   designate,
   getAccessTiles,
   getBuildingFootprint,
@@ -24,8 +23,6 @@ import type {
   StructureKind,
   TileIndex,
   TilePos,
-  ZoneId,
-  ZoneSettings,
 } from '../map';
 import type { SchedulePresetId, SkillTalent, SkillId } from '../ai/types';
 import type { MoodState } from '../mood/types';
@@ -125,15 +122,13 @@ export function runUntil(
 
 
 /**
- * Reservation keys a job holds: `reservedKey` plus, for a haul job, its WLD-104 `slotKey` (W2-2: a haul toward a
- * stockpile slot holds `item:<id>` until pick-up and `slot:<tile>` until drop-off), and for a WLD-137 rescue
+ * Reservation keys a job holds: `reservedKey` plus, for a WLD-137 rescue
  * (PR-W3-2A) its target bed `bed:<id>` next to `patient:<id>`.
  */
 export function jobKeys(job: Job | null | undefined): TargetKey[] {
   if (job === null || job === undefined) return [];
   const keys: TargetKey[] = [];
   if (job.reservedKey !== null) keys.push(job.reservedKey);
-  if (job.kind === 'haul' && job.slotKey !== null) keys.push(job.slotKey);
   if (job.kind === 'rescue') keys.push('bed:' + job.bedId);
   return keys;
 }
@@ -257,33 +252,6 @@ export function withBuildings(
   }
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
   return { world: { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) }, ids };
-}
-
-/** A zone created directly through MAP-61 createZone (every tile must be accepted). */
-export function withZone(w: WorldState, settings: ZoneSettings, tiles: readonly TilePos[]): { world: WorldState; zoneId: ZoneId } {
-  const r = createZone(w.map, settings, tiles, cfg.map, cfg.build);
-  expect(r.rejected).toEqual([]);
-  return { world: { ...w, map: r.map }, zoneId: must(r.zoneId) };
-}
-
-/** A stockpile zone (default: normal priority, every category, nothing denied). */
-export function withStockpile(
-  w: WorldState,
-  tiles: readonly TilePos[],
-  patch: Partial<Omit<Extract<ZoneSettings, { kind: 'stockpile' }>, 'kind'>> = {},
-): { world: WorldState; zoneId: ZoneId } {
-  return withZone(
-    w,
-    {
-      kind: 'stockpile',
-      priority: 'normal',
-      // = the 'all' preset (PR-W3-2A adds the equipment category).
-      allowedCategories: ['material', 'rawFood', 'cookedMeal', 'preservedFood', 'equipment'],
-      deniedItems: [],
-      ...patch,
-    },
-    tiles,
-  );
 }
 
 export function withNeeds(w: WorldState, patch: Partial<NeedsState>, ids: readonly ColonistId[] = w.colonistIds): WorldState {

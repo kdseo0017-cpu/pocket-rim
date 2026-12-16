@@ -30,11 +30,10 @@ const BASE = makeMap(ROWS);
 const maxHpOf = (kind: StructureKind): number => bcfg.structures[kind].maxHp ?? Number.NaN;
 const withHp = (map: MapState, hp: Record<string, number>): MapState => deepFreeze({ ...map, structureHp: hp });
 
-/** Wall (2,2), door (3,2), sandbag (4,2), barricade (5,2), wooden rampart (6,2), wooden gate (7,2), floor + roof + wire on (2,2). */
+/** Wall (2,2), door (3,2), barricade (5,2), wooden rampart (6,2), wooden gate (7,2), floor + roof + wire on (2,2). */
 const STRUCT = withStructures(BASE, [
   ['wall', 2, 2],
   ['door', 3, 2],
-  ['sandbag', 4, 2],
   ['barricade', 5, 2],
   ['rampartWood', 6, 2],
   ['gateWood', 7, 2],
@@ -100,7 +99,7 @@ describe('PR-R config spec — structure HP registry (MAP-20 / 50 / 56 / 70 / 72
   it('[T] initial values (PR-R 1A table — OQ-336 added decision A-5, no director confirmation needed)', () => {
     expect(bcfg.structures.wall.maxHp).toBe(300);
     expect(bcfg.structures.door.maxHp).toBe(180);
-    expect(bcfg.structures.sandbag.maxHp).toBe(250);
+    expect(STRUCTURE_KINDS).not.toContain('sandbag'); // overhaul R0 MAP-92: sandbag removed
     expect(bcfg.structures.barricade.maxHp).toBe(600);
     expect(STRUCTURE_KINDS).not.toContain('firingPlatform'); // PR-S S2 MAP-56: firing platform removed
     for (const kind of BUILDING_KIND_IDS) expect(bcfg.buildings[kind].maxHp, kind).toBe(150);
@@ -111,7 +110,7 @@ describe('PR-R config spec — structure HP registry (MAP-20 / 50 / 56 / 70 / 72
 
 describe('MAP-70 getStructureHealthAt — the HP feature of a tile', () => {
   it('a building-layer structure: key = its tile, full HP when there is no entry, the entry otherwise', () => {
-    for (const [kind, x] of [['wall', 2], ['door', 3], ['sandbag', 4], ['barricade', 5], ['rampartWood', 6], ['gateWood', 7]] as const) {
+    for (const [kind, x] of [['wall', 2], ['door', 3], ['barricade', 5], ['rampartWood', 6], ['gateWood', 7]] as const) {
       expect(getStructureHealthAt(STRUCT, ix(x, 2), bcfg), kind).toEqual({ key: String(ix(x, 2)), hp: maxHpOf(kind), maxHp: maxHpOf(kind) });
     }
     const damaged = withHp(STRUCT, { [String(ix(2, 2))]: 12.5 });
@@ -204,8 +203,8 @@ describe('MAP-71 damageStructureAt — damage, sparse record, destruction into d
     expect(Object.keys(r.map.blueprints)).toEqual(roofKey);
   });
 
-  it('a door, a barricade and a sandbag are destroyed the same way (kind = the structure kind)', () => {
-    for (const [kind, x] of [['door', 3], ['barricade', 5], ['sandbag', 4]] as const) {
+  it('a door and a barricade are destroyed the same way (kind = the structure kind)', () => {
+    for (const [kind, x] of [['door', 3], ['barricade', 5]] as const) {
       const r = damageStructureAt(STRUCT, ix(x, 2), maxHpOf(kind) + 1, mcfg, bcfg);
       expect(r.destroyed, kind).toEqual({ key: String(ix(x, 2)), kind, tiles: [ix(x, 2)] });
       expect(r.map.objects[ix(x, 2)], kind).toBe('debris');
@@ -289,7 +288,7 @@ describe('MAP-74 getTileTraversal — per-faction tile classes', () => {
     for (const tile of batteryTiles(FULL)) expect(t(tile)).toBe('blocked');
   });
 
-  it('enemy: wall / barricade / impassable building / DOOR / rampart / gate = breakable; sandbag / bed = open; rock = blocked', () => {
+  it('enemy: wall / barricade / impassable building / DOOR / rampart / gate = breakable; empty (4,2) / bed = open; rock = blocked', () => {
     const t = (i: number): string => getTileTraversal(FULL, i, 'enemy', mcfg, bcfg);
     expect(t(at(0, 0))).toBe('open');
     expect(t(at(2, 2))).toBe('breakable');

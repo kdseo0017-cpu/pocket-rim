@@ -24,13 +24,13 @@ import type { HungerState, MalnutritionStage } from '../needs/types';
 // ---------------------------------------------------------------------------
 
 /** MOOD-02 short memories (stored as end ticks). MOOD_MEMORY_IDS order = the saved key order. */
-export type MoodMemoryId = 'wellRested' | 'sleptOnFloor' | 'ateFineMeal' | 'ateRawFood' | 'ateWithoutTable';
+/** (Overhaul R0 MOOD-40: `ateWithoutTable` is deleted with the dining table.) */
+export type MoodMemoryId = 'wellRested' | 'sleptOnFloor' | 'ateFineMeal' | 'ateRawFood';
 export const MOOD_MEMORY_IDS: readonly MoodMemoryId[] = [
   'wellRested',
   'sleptOnFloor',
   'ateFineMeal',
   'ateRawFood',
-  'ateWithoutTable',
 ];
 
 /** MOOD-10 the 16 week-2 factors. MOOD_FACTOR_IDS order = display and summing order. */
@@ -42,7 +42,6 @@ export type MoodFactorId =
   | 'wellFed'
   | 'ateFineMeal'
   | 'ateRawFood'
-  | 'ateWithoutTable'
   | 'hungry'
   | 'starving'
   | 'malnourished'
@@ -59,7 +58,6 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'wellFed',
   'ateFineMeal',
   'ateRawFood',
-  'ateWithoutTable',
   'hungry',
   'starving',
   'malnourished',
@@ -148,8 +146,6 @@ export interface MoodFactorValues {
   readonly ateFineMeal: number;
   /** [T -3 (-2~-5)] memory. */
   readonly ateRawFood: number;
-  /** [T -3 (-2~-5)] memory. */
-  readonly ateWithoutTable: number;
   /** [T -4] hungerState 'hungry' (moved from needsConfig.hunger.hungryMood). */
   readonly hungry: number;
   /** [T -10] hungerState 'starving' (moved from needsConfig.hunger.starvingMood). */

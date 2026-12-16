@@ -8,12 +8,12 @@
  *
  * Layout (seed 1: hatch (70, 56), canyon mouth (122, 57)):
  * - room = interior 12 x 8 around the hatch (dx -5..+6, dy -4..+3) + wall ring + one east door, floor + roof inside:
- *   4 beds · lamp · research bench · electric stove · table · heater · 2x4 combat locker · 2 batteries inside,
+ *   4 beds · research bench · electric stove · heater · 2x4 combat locker · 2 batteries inside,
  *   2 solar panels + the alarm radar outside the south wall (walls conduct power, PWR-01).
  * - PR-S S2 (WLD-140 revised, 2026-12-14): the canyon-mouth line + firing platforms are gone. Defence = a closed
  *   2-tile wooden rampart ring around the base (inner ground dx -10..+11, dy -9..+9 → ring dx -12..+13, dy -11..+11),
  *   a 2x2 wooden gate on the east side at the door row (dx 12..13, dy 0..1), a second cover line inside the gate
- *   (barricades + sandbags west of it, the dy 0..1 lane left open) and one formation slot per colonist on the east
+ *   (barricades west of it, the dy 0..1 lane left open — overhaul R0 WLD-168 deletes the sandbags) and one formation slot per colonist on the east
  *   outer row (the firing spots). Placed with outward 'auto' (MAP-77) → outer faces out, the gate opens east.
  */
 import type { RaidPresetConfig } from '../sim/world/types';
@@ -61,10 +61,8 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
       { kind: 'bed', dx: -4, dy: -4, rotation: 0 },
       { kind: 'bed', dx: -3, dy: -4, rotation: 0 },
       { kind: 'bed', dx: -2, dy: -4, rotation: 0 },
-      { kind: 'lamp', dx: 0, dy: -4, rotation: 0 },
       { kind: 'researchBench', dx: 2, dy: -4, rotation: 0 },
       { kind: 'electricStove', dx: 5, dy: -4, rotation: 0 },
-      { kind: 'table', dx: -5, dy: -1, rotation: 0 },
       { kind: 'heater', dx: -4, dy: 2, rotation: 0 },
       { kind: 'combatLocker', dx: 2, dy: -1, rotation: 0 },
       { kind: 'battery', dx: 5, dy: 2, rotation: 0 },
@@ -83,22 +81,20 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
   defense: {
     ringInner: { x0: -10, y0: -9, x1: 11, y1: 9 },
     ringThickness: 2,
-    gates: [{ x0: 12, y0: 0, x1: 13, y1: 1 }],
-    sandbags: [
-      { dx: 10, dy: -3 },
-      { dx: 10, dy: -2 },
-      { dx: 10, dy: 3 },
-      { dx: 10, dy: 4 },
-    ],
+    // Overhaul R0 WLD-168: the defence faces north — on the open map the raid always enters from the first passable
+    // tiles of the north edge (WLD-169 ascending spawn tiles, k mod n), so the gate, the cover line and the firing
+    // spots moved from the east (old canyon mouth) to the north band of the ring.
+    gates: [{ x0: 0, y0: -11, x1: 1, y1: -10 }],
     barricades: [
-      { dx: 9, dy: -1 },
-      { dx: 9, dy: 2 },
+      { dx: -1, dy: -8 },
+      { dx: 2, dy: -8 },
     ],
+    // East of the gate only: the muster walk from the east door climbs the ring once and never crosses the gate.
     formationSlots: [
-      { dx: 13, dy: -3 },
-      { dx: 13, dy: -2 },
-      { dx: 13, dy: 3 },
-      { dx: 13, dy: 4 },
+      { dx: 3, dy: -11 },
+      { dx: 4, dy: -11 },
+      { dx: 5, dy: -11 },
+      { dx: 6, dy: -11 },
     ],
   },
 };

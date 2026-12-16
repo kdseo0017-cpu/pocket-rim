@@ -1,6 +1,6 @@
 /**
- * PR-S S2 WLD-98: what the save panel shows for a failed save action (pure — the hook only applies it).
- * saveVersionMismatch (an old or newer save — not converted, director 2026-12-14) opens the "새 버전 — 새 게임" dialog
+ * PR-S S2 WLD-98 / overhaul R0 WLD-161: what the save panel shows for a failed save action (pure — the hook only
+ * applies it). legacySaveReset (a pre-overhaul save — never converted) opens the "새 버전 — 새 게임" dialog
  * instead of an error line; any other SaveError shows its message; anything else = storage unavailable.
  */
 import { SaveError } from '../save/types';
@@ -10,7 +10,7 @@ export type SaveFailureView = { readonly kind: 'versionDialog' } | { readonly ki
 
 export function saveFailureView(error: unknown): SaveFailureView {
   if (error instanceof SaveError) {
-    return error.key === 'saveVersionMismatch' ? { kind: 'versionDialog' } : { kind: 'message', text: KO.saveErrors[error.key] };
+    return error.key === 'legacySaveReset' ? { kind: 'versionDialog' } : { kind: 'message', text: KO.saveErrors[error.key] };
   }
   return { kind: 'message', text: KO.saveErrors.storageUnavailable };
 }

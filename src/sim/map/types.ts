@@ -12,8 +12,9 @@
  */
 
 export * from './types/structures';
+export * from './types/crops';
 export * from './types/buildings';
-export * from './types/zones';
 export * from './types/state';
 export * from './types/config';
+export * from './types/radial';
 export * from './types/api';

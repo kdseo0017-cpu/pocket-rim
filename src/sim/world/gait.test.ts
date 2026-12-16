@@ -124,7 +124,11 @@ const deadHealth = (): HealthState => {
   return { ...h, partHp: { ...h.partHp, head: 0 } };
 };
 
-const entranceTile = (w: WorldState): number => must(must(w.map.canyon).entranceTiles[0]);
+/** Overhaul R0 WLD-169: the first passable east-edge tile on the hatch row (an open map spawn tile). */
+const entranceTile = (w: WorldState): number => {
+  const y = Math.floor(w.map.hatchIndex / w.map.width);
+  return y * w.map.width + (w.map.width - 1);
+};
 
 // One job sample per kind and stage. `Record<JobKind, …>` makes a new job kind fail the type check here as well.
 const T = idxOf(at(3, 0));
@@ -140,12 +144,11 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
   ],
   eat: [
     [eatJob('travel'), 'leisure'],
-    [eatJob('toTable'), 'leisure'],
     [eatJob('eat'), 'work'],
   ],
   sleep: [
-    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'travel', emergency: false }, 'leisure'],
-    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'sleep', emergency: false }, 'work'],
+    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'travel' }, 'leisure'],
+    [{ kind: 'sleep', reservedKey: 'bed:1', bedId: 1, target: T, stage: 'sleep' }, 'work'],
   ],
   harvest: [
     [{ kind: 'harvest', reservedKey: `harvest:${T}`, target: T, stage: 'travel' }, 'work'],
@@ -160,10 +163,6 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
     [haulJob('toItem'), 'work'],
     [haulJob('toStorage'), 'work'],
   ],
-  unload: [
-    [{ kind: 'unload', reservedKey: `slot:${T}`, itemKind: 'wood', amount: 1, tile: T, stage: 'toStorage' }, 'work'],
-    [{ kind: 'unload', reservedKey: `slot:${T}`, itemKind: 'wood', amount: 1, tile: T, stage: 'toSlot' }, 'work'],
-  ],
   refuel: [
     [
       { kind: 'refuel', reservedKey: 'refuel:1', buildingId: 1, amount: 1, source: { kind: 'storage' }, stage: 'toStorage' },
@@ -174,8 +173,6 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
   repair: [[{ kind: 'repair', reservedKey: 'repair:1', buildingId: 1, stage: 'travel', workDone: 0 }, 'work']],
   // PR-R WLD-151 / WLD-142: structure repair walks like any work trip.
   repairStructure: [[{ kind: 'repairStructure', reservedKey: `structureRepair:${T}`, key: String(T), stage: 'travel' }, 'work']],
-  sow: [[{ kind: 'sow', reservedKey: `crop:${T}`, target: T, crop: 'rice', stage: 'travel', workDone: 0 }, 'work']],
-  harvestCrop: [[{ kind: 'harvestCrop', reservedKey: `crop:${T}`, target: T, stage: 'travel', workDone: 0 }, 'work']],
   cook: [
     [cookJob('fetch'), 'work'],
     [cookJob('toStove'), 'work'],
@@ -184,19 +181,16 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
   research: [[{ kind: 'research', reservedKey: 'bench:1', benchId: 1, stage: 'travel', sessionTicks: 0 }, 'work']],
 };
 
-function eatJob(stage: 'travel' | 'toTable' | 'eat'): Job {
+function eatJob(stage: 'travel' | 'eat'): Job {
   return {
     kind: 'eat',
     reservedKey: null,
     source: { kind: 'storage' },
     itemKind: 'preservedMeal',
     stage,
-    table: stage === 'toTable' ? { buildingId: 1, tile: T } : null,
-    plannedUnits: 1,
     progress: 0,
     unitsEaten: 0,
     resumeSleep: false,
-    resumeSleepEmergency: false,
   };
 }
 
@@ -214,7 +208,7 @@ function deliverJob(stage: 'toStorage' | 'toSite'): Job {
 }
 
 function haulJob(stage: 'toItem' | 'toStorage'): Job {
-  return { kind: 'haul', reservedKey: 'item:i1', itemId: 'i1', destination: { kind: 'storage' }, slotKey: null, stage };
+  return { kind: 'haul', reservedKey: 'item:i1', itemId: 'i1', stage };
 }
 
 function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {
@@ -232,7 +226,7 @@ function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {
 }
 
 const ALL_SAMPLES: readonly (readonly [Job, TravelCharacter])[] = Object.values(SAMPLES).flat();
-const LEISURE: readonly Job[] = [eatJob('travel'), eatJob('toTable'), SAMPLES.sleep[0]![0]];
+const LEISURE: readonly Job[] = [eatJob('travel'), SAMPLES.sleep[0]![0]];
 
 /** WLD-142 ② rows 2 / 4 / 5 (no raid, no stroll-forbidding condition). */
 const PEACE_GAIT: Readonly<Record<TravelCharacter, GaitMode>> = { urgent: 'run', leisure: 'stroll', work: 'walk' };
@@ -327,7 +321,7 @@ describe('WLD-30 getGaitTilesPerTick (the shared base × gait helper)', () => {
 });
 
 describe('WLD-142 ① travel character', () => {
-  it('null → work; move / rescue / tend travel → urgent; eat travel·toTable / sleep travel → leisure; the rest → work', () => {
+  it('null → work; move / rescue / tend travel → urgent; eat travel / sleep travel → leisure (overhaul R0: no toTable stage); the rest → work', () => {
     expect(getTravelCharacter(null)).toBe('work');
     for (const [job, character] of ALL_SAMPLES) {
       expect(getTravelCharacter(job), `${job.kind} ${'stage' in job ? job.stage : ''}`).toBe(character);
@@ -349,7 +343,7 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(raid, { urgent: 'run', leisure: 'run', work: 'run' });
     // also with every stroll-forbidding condition off and on
     expectGaits(withNeeds(raid, { hunger: 100, rest: 100 }, [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
-    expectGaits(withSchedule(raid, 'emergencyWork', [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
+    expectGaits(withSchedule(raid, 'conserve', [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
   });
 
   it('raid warning by the detector tick (always issued): rest trips walk, work walks, muster / draft / evacuation / medic run', () => {
@@ -371,13 +365,10 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(withLoggedWarning(planned, raidId + 7), PEACE_GAIT);
   });
 
-  it('emergency work schedule (AI-02 effective preset): rest trips walk; the other presets keep stroll', () => {
-    expectGaits(withSchedule(PEACE, 'emergencyWork', [C1]), FORBIDDEN_GAIT);
+  it('overhaul R0: no schedule preset forbids strolling any more (the emergencyWork preset is deleted)', () => {
     for (const preset of ['standard', 'nightShift', 'conserve'] as const) {
       expectGaits(withSchedule(PEACE, preset, [C1]), PEACE_GAIT);
     }
-    // another colonist's schedule does not matter
-    expectGaits(withSchedule(PEACE, 'emergencyWork', W0.colonistIds.filter((id) => id !== C1)), PEACE_GAIT);
   });
 
   it('hunger critical = hunger < ai.preempt.warningHungerBelow (boundary stays stroll); both eat and sleep trips walk', () => {

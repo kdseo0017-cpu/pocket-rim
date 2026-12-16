@@ -33,7 +33,10 @@ export interface SaveSlotsController {
   readonly handleImportFile: (file: File) => void;
   readonly handleNewMap: (seed: number) => void;
   readonly handleRandomMap: () => void;
-  /** PR-S S2 WLD-98: a load failed with saveVersionMismatch — the "새 버전 — 새 게임" dialog is open. */
+  /**
+   * The "새 버전 — 새 게임" dialog is open: a load / import met a pre-overhaul save (WLD-161 LegacySaveReset), or at
+   * boot the pre-overhaul "save:" slots were found and deleted (WLD-162 resetLegacySaves).
+   */
   readonly versionDialogOpen: boolean;
   readonly closeVersionDialog: () => void;
 }
@@ -150,6 +153,20 @@ export function useSaveSlots({
   const handleRandomMap = (): void => {
     handleNewMap(randomSeed(Math.random));
   };
+
+  // Overhaul R0 WLD-162: once per boot, delete the pre-overhaul slots; if there were any, tell the player (WLD-161).
+  useEffect(() => {
+    let alive = true;
+    slots
+      .resetLegacySaves()
+      .then((reset) => {
+        if (alive && reset !== null) setVersionDialogOpen(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [slots]);
 
   useEffect(() => {
     if (!hubOpen || hubPage !== 'save') return;

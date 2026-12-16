@@ -85,7 +85,6 @@ export function getResearchRatePerHour(input: ResearchRateInput, config: Researc
     config.speed.baseRpPerHour *
     input.workSpeed *
     (input.dirty ? config.speed.dirtyMultiplier : 1) *
-    (input.dark ? config.speed.darkMultiplier : 1) *
     (input.temperatureOutOfRange ? config.speed.temperatureMultiplier : 1)
   );
 }

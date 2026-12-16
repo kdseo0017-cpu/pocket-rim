@@ -94,11 +94,10 @@ const expectTile = (map: MapState, grid: PlainGrid, i: number, label: string): v
 };
 
 describe('CMB-05 grid table (config spec — interpretation PR-W3-2A 1A/1B)', () => {
-  it('structures: walls / doors / gates block sight; sandbag / barricade cover; ramparts = sight block + stand platform (PR-S S2: no firing platform row)', () => {
+  it('structures: walls / doors / gates block sight; barricade cover (overhaul R0 deletes the sandbag); ramparts = sight block + stand platform (PR-S S2: no firing platform row)', () => {
     expect(cfg.grid.structures).toEqual({
       wall: { blocksSight: true, cover: null, standPlatform: false },
       door: { blocksSight: true, cover: null, standPlatform: false },
-      sandbag: { blocksSight: false, cover: 'sandbag', standPlatform: false },
       barricade: { blocksSight: false, cover: 'barricade', standPlatform: false },
       rampartWood: { blocksSight: true, cover: null, standPlatform: true },
       rampartStone: { blocksSight: true, cover: null, standPlatform: true },
@@ -142,7 +141,6 @@ describe('CMB-05 buildCombatGrid', () => {
   const structures: readonly [StructureKind, number, number][] = [
     ['wall', 1, 3],
     ['door', 2, 3],
-    ['sandbag', 3, 3],
     ['barricade', 4, 3],
     ['rampartWood', 5, 3],
     ['gateWood', 5, 7],
@@ -185,8 +183,6 @@ describe('CMB-05 buildCombatGrid', () => {
     expect([grid.passable[at(1, 3)], grid.blocksSight[at(1, 3)], grid.enemyBreakMaxHp[at(1, 3)]]).toEqual([0, 1, hp('wall')]);
     // PR-R door (interpretation c′): colonists walk through, enemies must break it (door maxHp)
     expect([grid.passable[at(2, 3)], grid.blocksSight[at(2, 3)], grid.enemyBreakMaxHp[at(2, 3)]]).toEqual([1, 1, hp('door')]);
-    // sandbag: walkable cover — enemies walk over it too (MAP-74 'open'), never attacked
-    expect([grid.passable[at(3, 3)], grid.cover[at(3, 3)], grid.enemyBreakMaxHp[at(3, 3)]]).toEqual([1, cfg.cover.sandbag, 0]);
     // barricade: impassable, see-through cover, enemies break it
     expect([grid.passable[at(4, 3)], grid.blocksSight[at(4, 3)], grid.cover[at(4, 3)], grid.enemyBreakMaxHp[at(4, 3)]]).toEqual([
       0,

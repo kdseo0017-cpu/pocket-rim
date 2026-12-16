@@ -19,9 +19,9 @@
  * (--safe-top/right/bottom/left, which default to env(safe-area-inset-*)) are overridden with the landscape
  * iPhone insets confirmed on device for OQ-117 (2026-12-02: left/right 59 px, bottom 21 px).
  *
- * Per viewport x inset mode x HUD state (view / colonist sheet with the W2-2 needs block / lens bar / power / temp / zone
- * lens / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
- * W2-2 [구역 ▸] tools + zone selection / stockpile and growing zone sheets (half, full) / command / W2-3 hub 정착민 › 개인 ·
+ * Per viewport x inset mode x HUD state (view / colonist sheet with the W2-2 needs block / lens bar / power / temp lens
+ * (overhaul R0: no zone lens / tools / sheets) / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
+ * command / W2-3 hub 정착민 › 개인 ·
  * 작업 · 일과 / 물자 › 재고 / hub save page / hub
  * developer page / W2-4 locked catalog tile tooltip (RES-32) / hub 연구 (fresh, a selected node) · 생산 (empty state, then a
  * built electric stove card with two bills — RES-40/41) / the colonist sheet and 정착민 › 개인 carry the mood block (MOOD-41)
@@ -55,10 +55,9 @@
  *   - W2-1: lens toggles (power / temp, after the presets) light one lens at a time and close the bar; the [설비]
  *     tray button opens the facility catalog half-sheet; picking a living / temp facility auto-lights the temp lens
  *     and placing it shows [회전]
- *   - W2-2: [구역 ▸] switches the build tray to the zone tools (structure tools hidden) and back; a pending selection
- *     hides the category buttons and [되돌리기]; painted stockpile / growing zones open their zone sheets on tap; the
- *     food indicator's long-press tooltip shows and its tap opens 관리 허브 › 물자 › 재고 (W2-3, UX-02 / AI-43; the zone lens stays
- *     off) (UX-02 / UX-04 / UX-07 / UX-10)
+  *   - the
+ *     food indicator's long-press tooltip shows and its tap opens 관리 허브 › 물자 › 재고 (W2-3, UX-02 / AI-43; no lens
+ *     lights) (UX-02 / UX-04 / UX-07 / UX-10)
  *   - [기지 복귀] chip appears only when the hatch is off screen and brings the camera back
  *   - tapping a natural object (view state, nothing selected) opens the object sheet; its verb designates and closes it
  *   - rotate hint: shown for a coarse-pointer portrait phone, never for a fine-pointer portrait desktop window
@@ -67,7 +66,7 @@
  *     states `alerts` (3 chips + banner) and `alerts-multi` (`+2`) are measured like every other state — the banner
  *     ([data-hud="alert"], an emergency overlay outside the 20% field budget) must stay inside the safe area, without
  *     overflow, its icon-only buttons >= 44 px; interactions: exactly the 3 chips food / injury / mood, the death left the
- *     game paused at 1x, chip long-press tooltip, [현장 점프] keeps the banner, food chip tap lights the zone lens, injury
+ *     game paused at 1x, chip long-press tooltip, [현장 점프] keeps the banner, food chip tap lights no lens (R0), injury
  *     chip tap opens the colonist sheet, a horizontal swipe hides the mood chip, [확인] walks the queue (+2, +1, none)
  *     and the pause stays
  *   - W2-6 P1a-07 / AI-36 / AI-37 start screen [해치 개방] (data-hud="setup", a full-screen overlay outside the 20% field
@@ -148,22 +147,6 @@ const MIN_TARGET = 44;
 /** ARCH-15 / UX-03: roster portrait hit boxes may narrow to 36~40 px wide (height stays MIN_TARGET). */
 const ROSTER_MIN_WIDTH = 36;
 const MAX_RATIO = 0.2;
-/**
- * UX-16 temporary exception (director 2026-12-15, siege S2 `[방어 ▸]`; removed with the UI overhaul): only the 780x360
- * build tray at its widest (9 slots) may cover up to EXCEPTION_MAX_RATIO of the field (measured 20.7~20.8%). Matched
- * exactly by viewport x insets x state name; every other viewport / state keeps MAX_RATIO.
- */
-const EXCEPTION_MAX_RATIO = 0.21;
-const EXCEPTION_LABEL = '예외(UX-16 임시)';
-const RATIO_EXCEPTIONS = ['plain', 'notch'].flatMap((insets) =>
-  ['build-undo', 'facility-catalog', 'facility-catalog-locked'].map((state) => ({ viewport: '780x360', insets, state })),
-);
-/** The field HUD ratio cap for one measured state (UX-16 + its temporary exception list). */
-function ratioCap(s) {
-  return RATIO_EXCEPTIONS.some((e) => e.viewport === s.viewport && e.insets === s.insets && e.state === s.state)
-    ? EXCEPTION_MAX_RATIO
-    : MAX_RATIO;
-}
 /** OQ-117 values confirmed on device (UX-16, 2026-12-02): landscape iPhone notch / home bar insets, top band budget. */
 const NOTCH = { top: 0, right: 59, bottom: 21, left: 59 };
 const TOP_BAND_MAX = 52;
@@ -359,11 +342,7 @@ const SEL = {
   lineSelect: '.context-bar .context-lineSelect',
   lineRemove: '.context-bar .context-lineRemove',
   facilitySheet: '[data-sheet="facility"]',
-  lensZone: '.hud-lens-bar [data-hud-button] >> nth=5',
   food: '.hud-top-left-row2 [data-hud-button] >> nth=1',
-  zones: '.tool-tray .tool-zones',
-  zoneTools: '.tool-tray .tool-zone',
-  zoneSheet: '[data-sheet="target"][data-target-kind="zone"]',
   chips: '[data-hud-chips] [data-chip-cause]',
   banner: '[data-death-banner]',
   bannerJump: '[data-death-banner] [data-hud-button] >> nth=0',
@@ -376,7 +355,7 @@ const CARD_TAB = {
   heater: 'livingTemp',
   cooler: 'livingTemp',
   bed: 'livingTemp',
-  lamp: 'livingTemp',
+  powerPanel: 'power',
   electricStove: 'production',
 };
 
@@ -530,34 +509,6 @@ async function confirmIfValid(page) {
   return true;
 }
 
-/** Taps around `p` (view state) until a zone sheet opens; other sheets are closed again. */
-async function openZoneSheet(page, p) {
-  for (const [dx, dy] of [[0, 0], [-12, 0], [12, 0], [0, -12], [0, 12], [-24, 0], [24, 0]]) {
-    await page.mouse.click(p.x + dx, p.y + dy);
-    await page.waitForTimeout(150);
-    if ((await count(page, SEL.zoneSheet)) > 0) return true;
-    if ((await count(page, SEL.targetSheet)) > 0) {
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(120);
-    }
-  }
-  return false;
-}
-
-/**
- * W2-2 zone rectangles (canvas fractions): soil next to the hatch on seed 1, clear of the HUD at both viewports.
- * PR-W3-0: on the seed-1 canyon map an inner rock outcrop sits west of the hatch, so the stockpile moved south-west
- * of the hatch room (the growing rectangle is still on soil).
- */
-const ZONE_RECTS = {
-  stockpile: [0.36, 0.66, 0.44, 0.76],
-  growing: [0.22, 0.62, 0.32, 0.74],
-};
-const rectPoints = (box, [x0, y0, x1, y1]) => [
-  { x: box.x + box.width * x0, y: box.y + box.height * y0 },
-  { x: box.x + box.width * x1, y: box.y + box.height * y1 },
-];
-const midpoint = ([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 // ---------------------------------------------------------------------------
 // States
@@ -613,16 +564,6 @@ async function measureStates(browser, vp, insets, scale) {
   await page.waitForTimeout(150);
   await page.locator(SEL.lensTemp).click(); // toggle off
   await page.waitForTimeout(150);
-  // W2-2 zone lens (UX-04 / P1a-01): the third lens toggle.
-  await page.locator(SEL.lens).click();
-  await page.waitForTimeout(150);
-  await page.locator(SEL.lensZone).click();
-  await page.waitForTimeout(250);
-  await snap('lens-zone', true);
-  await page.locator(SEL.lens).click();
-  await page.waitForTimeout(150);
-  await page.locator(SEL.lensZone).click(); // toggle off
-  await page.waitForTimeout(150);
   // Object sheet.
   const obj = await openObjectSheet(page);
   if (obj.found) await snap('object-sheet', true);
@@ -639,7 +580,7 @@ async function measureStates(browser, vp, insets, scale) {
   );
   await page.waitForTimeout(300);
   await snap('build-selection', true);
-  // W2-2: confirm the walls -> the widest build tray (structure tools + [구역 ▸] + [설비] + [되돌리기]).
+  // W2-2: confirm the walls -> the widest build tray (structure tools + [방어 ▸] + [설비] + [되돌리기]; overhaul R0: no [구역 ▸]).
   const wallsPlaced = await confirmIfValid(page);
   if (wallsPlaced) await snap('build-undo', true);
   else {
@@ -664,41 +605,6 @@ async function measureStates(browser, vp, insets, scale) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
-  // W2-2 [구역 ▸] category (UX-07 / P1a-03) and the stockpile / growing zone sheets (UX-10 / P1a-04). Paused, so no
-  // colonist walks onto a zone before it is tapped.
-  await page.locator(SEL.pause).click();
-  await page.waitForTimeout(120);
-  await toViewState(page);
-  await page.locator(SEL.build).click();
-  await page.waitForTimeout(200);
-  await page.locator(SEL.zones).click(); // selects the first zone tool (stockpile)
-  await page.waitForTimeout(250);
-  await snap('zone-tools', true);
-  const stockpileRect = rectPoints(box, ZONE_RECTS.stockpile);
-  await mouseDrag(page, stockpileRect[0], stockpileRect[1]);
-  await page.waitForTimeout(300);
-  await snap('zone-selection', true);
-  const zones = { stockpilePainted: await confirmIfValid(page) };
-  await page.locator(SEL.zoneTools).nth(1).click(); // growing
-  await page.waitForTimeout(200);
-  const growingRect = rectPoints(box, ZONE_RECTS.growing);
-  await mouseDrag(page, growingRect[0], growingRect[1]);
-  await page.waitForTimeout(300);
-  zones.growingPainted = await confirmIfValid(page);
-  await toViewState(page);
-  for (const [name, rect] of [['stockpile', stockpileRect], ['growing', growingRect]]) {
-    zones[`${name}Sheet`] = await openZoneSheet(page, midpoint(rect));
-    if (!zones[`${name}Sheet`]) continue;
-    await snap(`${name}-sheet`, true);
-    const zoneExpand = page.locator(`${SEL.zoneSheet} button`).first();
-    await zoneExpand.click();
-    await page.waitForTimeout(200);
-    await snap(`${name}-sheet-full`, true);
-    await toViewState(page);
-  }
-  zones.pass = zones.stockpilePainted && zones.growingPainted && zones.stockpileSheet && zones.growingSheet;
-  await page.locator(SEL.pause).click();
-  await page.waitForTimeout(120);
   // Command mode.
   await page.locator(SEL.command).click();
   await page.waitForTimeout(250);
@@ -746,7 +652,7 @@ async function measureStates(browser, vp, insets, scale) {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   await context.close();
-  return { states, objectSheet: obj, zones, production };
+  return { states, objectSheet: obj, production };
 }
 
 /**
@@ -917,11 +823,12 @@ async function alertChecks(browser, vp) {
   await page.waitForTimeout(250);
   await page.keyboard.press('Escape'); // close the colonist sheet the food chip may have opened (incapacitated colonist)
   await page.waitForTimeout(150);
+  // Overhaul R0: the zone lens is gone — a food chip tap lights no lens (lensByCause.food = null).
   await page.locator(SEL.lens).click();
   await page.waitForTimeout(150);
-  out.foodChipLens = { zoneLens: await pressed(page, SEL.lensZone) };
-  out.foodChipLens.pass = out.foodChipLens.zoneLens;
-  await page.locator(SEL.lensZone).click(); // zone lens off, bar closed
+  out.foodChipLens = { power: await pressed(page, SEL.lensPower), temp: await pressed(page, SEL.lensTemp) };
+  out.foodChipLens.pass = !out.foodChipLens.power && !out.foodChipLens.temp;
+  await page.keyboard.press('Escape'); // lens bar closed
   await page.waitForTimeout(200);
   await page.locator(`${SEL.chips}[data-chip-cause="injury"]`).click();
   await page.waitForTimeout(250);
@@ -968,7 +875,7 @@ async function alertChecks(browser, vp) {
 function judge(s) {
   const ok =
     s.tooSmall.length === 0 &&
-    (!s.field || s.hudRatioPct <= ratioCap(s) * 100) &&
+    (!s.field || s.hudRatioPct <= MAX_RATIO * 100) &&
     s.buttonTextChars === 0 &&
     s.heroOk &&
     s.statusTextChars === 0 &&
@@ -1224,8 +1131,8 @@ async function interactionChecks(browser, vp) {
   await page.mouse.click(fbox.x + fbox.width * 0.5, fbox.y + fbox.height * 0.5);
   await page.waitForTimeout(250);
   const rotateShown = (await count(page, SEL.rotate)) > 0;
-  // A fixed-direction kind (lamp: rotatable false) hides [회전] but keeps [비우기].
-  await pickCard(page, 'lamp');
+  // A fixed-direction kind (power panel: rotatable false; overhaul R0 deleted the lamp) hides [회전] but keeps [비우기].
+  await pickCard(page, 'powerPanel');
   await page.waitForTimeout(200);
   const rotateHiddenFixed = (await count(page, SEL.rotate)) === 0 && (await count(page, SEL.placeClear)) > 0;
   await page.keyboard.press('Escape');
@@ -1234,8 +1141,9 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(150);
   await page.locator(SEL.lens).click();
   await page.waitForTimeout(150);
-  const autoTempLens = await pressed(page, SEL.lensTemp);
-  if (autoTempLens) await page.locator(SEL.lensTemp).click();
+  // The last card picked is the power panel (전력 tab) -> the power lens is the auto lens now.
+  const autoTempLens = await pressed(page, SEL.lensPower);
+  if (autoTempLens) await page.locator(SEL.lensPower).click();
   else await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   out.facilityFlow = {
@@ -1250,8 +1158,8 @@ async function interactionChecks(browser, vp) {
     pass: catalogOpen && lockedTap && catalogStays && ghostSpawned && dockClear && rotateShown && rotateHiddenFixed && autoTempLens,
   };
 
-  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 (replaces the W2-2 zone-lens toggle) and
-  // leaves the zone lens off; ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
+  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 and lights no lens (overhaul R0: no
+  // zone lens); ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
   await page.locator(SEL.hub).click();
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(250);
@@ -1272,7 +1180,7 @@ async function interactionChecks(browser, vp) {
   const foodHubClosed = (await count(page, SEL.hubSheet)) === 0;
   await page.locator(SEL.lens).click();
   await page.waitForTimeout(150);
-  const foodLensOff = !(await pressed(page, SEL.lensZone));
+  const foodLensOff = !(await pressed(page, SEL.lensPower)) && !(await pressed(page, SEL.lensTemp));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   out.foodIndicator = {
@@ -1284,44 +1192,9 @@ async function interactionChecks(browser, vp) {
     pass: firstPersonal && foodHubOpen && foodInventory && foodHubClosed && foodLensOff,
   };
 
-  // W2-2 [구역 ▸] (UX-07): the 3 zone tools replace the 5 structure tools, the zone lens lights, a pending selection hides the
-  // category buttons, and [구역 ▸] again returns to the structure tools.
+  // Overhaul R0: the deleted [구역 ▸] flow used to end in the view state; keep that reset (the facility flow above
+  // leaves build mode on, which hides the roster behind the resource bar).
   await toViewState(page);
-  await page.locator(SEL.build).click();
-  await page.waitForTimeout(200);
-  const structureTools = await count(page, '.tool-tray [data-hud-button]');
-  await page.locator(SEL.zones).click();
-  await page.waitForTimeout(200);
-  const zoneToolCount = await count(page, SEL.zoneTools);
-  const trayInZones = await count(page, '.tool-tray [data-hud-button]');
-  const zonesActive = await pressed(page, SEL.zones);
-  await page.locator(SEL.lens).click();
-  await page.waitForTimeout(150);
-  const autoZoneLens = await pressed(page, SEL.lensZone);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(150);
-  const zbox = await canvasBox(page);
-  const zrect = rectPoints(zbox, ZONE_RECTS.stockpile);
-  await mouseDrag(page, zrect[0], zrect[1]);
-  await page.waitForTimeout(250);
-  const pendingHidesCategories =
-    (await count(page, SEL.confirm)) > 0 && (await count(page, SEL.zones)) === 0 && (await count(page, SEL.facility)) === 0;
-  if ((await count(page, SEL.clear)) > 0) await page.locator(SEL.clear).first().click();
-  await page.waitForTimeout(150);
-  await page.locator(SEL.zones).click();
-  await page.waitForTimeout(200);
-  const backToStructure = (await count(page, SEL.zoneTools)) === 0 && (await count(page, '.tool-tray [data-hud-button]')) === structureTools;
-  await toViewState(page);
-  out.zoneTray = {
-    structureTools,
-    zoneToolCount,
-    trayInZones,
-    zonesActive,
-    autoZoneLens,
-    pendingHidesCategories,
-    backToStructure,
-    pass: zoneToolCount === 3 && trayInZones === structureTools - 2 && zonesActive && autoZoneLens && pendingHidesCategories && backToStructure,
-  };
 
   // Speed gear 1 -> 3 -> 6 -> 12 -> 1 and its tooltip text; speed tap while paused keeps the pause (OQ-114).
   const speedLabels = [await label(page, SEL.speed)];
@@ -1528,7 +1401,6 @@ async function interactionChecks(browser, vp) {
     out.lensToggles,
     out.facilityFlow,
     out.foodIndicator,
-    out.zoneTray,
     out.speedGear,
     out.hub,
     out.researchMood,
@@ -2764,7 +2636,6 @@ const renderer = await rendererCheck(browser);
 const report = [];
 const interactions = [];
 const objectSheets = [];
-const zoneFlows = [];
 const productionFlows = [];
 const alertFlows = [];
 const setupFlows = [];
@@ -2780,11 +2651,9 @@ for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
   for (const insets of [null, NOTCH]) {
     for (const scale of SHOTS ? [1, 2] : [1]) {
       progress(`${vp.width}x${vp.height} ${insets === null ? 'plain' : 'notch'} x${scale}: states`);
-      const { states, objectSheet, zones, production } = await measureStates(browser, vp, insets, scale);
+      const { states, objectSheet, production } = await measureStates(browser, vp, insets, scale);
       if (scale === 1) objectSheets.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...objectSheet });
       if (scale === 1) {
-        zoneFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...zones });
-        if (!zones.pass) failed = true;
         productionFlows.push({ viewport: `${vp.width}x${vp.height}`, insets: insets === null ? 'plain' : 'notch', ...production });
         if (!production.pass) failed = true;
       }
@@ -2794,10 +2663,6 @@ for (const vp of ONLY_COMBAT ? [] : VIEWPORTS) {
         ...(await raidStates(browser, vp, insets, scale)),
       ]) {
         s.pass = s.profile === 'combat' ? judgeCombat(s) : judge(s);
-        if (s.profile !== 'combat' && ratioCap(s) !== MAX_RATIO) {
-          s.ratioException = EXCEPTION_LABEL;
-          progress(`${EXCEPTION_LABEL} ${s.viewport} ${s.insets} ${s.state}: HUD ${s.hudRatioPct}% (cap ${EXCEPTION_MAX_RATIO * 100}%)`);
-        }
         if (!s.pass) failed = true;
         report.push(s);
       }
@@ -2861,13 +2726,11 @@ console.log(
       minTarget: MIN_TARGET,
       rosterMinWidth: ROSTER_MIN_WIDTH,
       maxRatioPct: MAX_RATIO * 100,
-      ratioExceptions: { label: EXCEPTION_LABEL, maxRatioPct: EXCEPTION_MAX_RATIO * 100, states: RATIO_EXCEPTIONS },
       topBandMaxPx: TOP_BAND_MAX,
       notchInsets: NOTCH,
       heroLabels: HERO_LABELS,
       results: report,
       objectSheets,
-      zoneFlows,
       productionFlows,
       alertFlows,
       setupFlows,

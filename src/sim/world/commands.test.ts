@@ -6,11 +6,8 @@ import {
   blueprintKey,
   completeBlueprint,
   computeRooms,
-  deleteZone,
   getBuildingFootprint,
   placeBuildingBlueprint,
-  setZoneSettings,
-  toTilePos,
 } from '../map';
 import type { BuildingKindId } from '../map';
 import { RESEARCH_NODE_IDS } from '../research/types';
@@ -19,17 +16,15 @@ import {
   buildNav,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { ColonistId, Job, SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
+import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
 import {
   CLEAN,
   HATCH,
   W0,
-  WIDTH,
   at,
   centerOf,
   cfg,
   eventsOf,
-  expectReservationInvariant,
   idxOf,
   manhattan,
   nearestTree,
@@ -45,7 +40,6 @@ import {
   withPriorities,
   withResearch,
   withStorage,
-  withZone,
   withoutWork,
 } from './testHelpers';
 
@@ -136,46 +130,51 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
 
 
 describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (common blueprint path)', () => {
-  const table = cfg.build.buildings.table;
+  // Overhaul R0 (MAP-92) deleted the 2x2 table: the 2x2 non-rotatable wood generator stands in (its research node is
+  // marked complete so placement is not researchLocked; it costs steel + parts instead of wood).
+  const BIG: BuildingKindId = 'woodGenerator';
+  const table = cfg.build.buildings[BIG];
+  const WG = withResearch(W0, { completed: [must(table.requiredResearch) as ResearchNodeId] });
   const anchor = at(2, -1); // footprint (2..3, -1..0) inside the start clearing
 
   it('WLD-53 placeBuilding: blueprintPlaced at the anchor; a rejected building reports buildingRejected with its reason', () => {
-    const r = step(W0, [
-      { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 },
-      { type: 'placeBuilding', building: 'table', x: 0, y: 0, rotation: 1 },
+    const r = step(WG, [
+      { type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 },
+      { type: 'placeBuilding', building: BIG, x: 0, y: 0, rotation: 1 },
     ]);
     expect(noIds(r.events).slice(0, 2)).toEqual([
-      { tick: 0, kind: 'blueprintPlaced', causeKey: 'labor', payload: { structure: 'table', ...anchor } },
+      { tick: 0, kind: 'blueprintPlaced', causeKey: 'labor', payload: { structure: BIG, ...anchor } },
       {
         tick: 0,
         kind: 'buildingRejected',
         causeKey: 'labor',
-        payload: { building: 'table', x: 0, y: 0, rotation: 1, reason: 'invalidRotation' },
+        payload: { building: BIG, x: 0, y: 0, rotation: 1, reason: 'invalidRotation' },
       },
     ]);
     expect(r.world.map.lastPlacement).toEqual([blueprintKey('building', idxOf(anchor))]);
   });
 
   it('WLD-41/49/50/53 colonists deliver and build a 2x2 building from tiles around its footprint; caches rebuilt that tick', () => {
-    const extra = { type: 'debugAddResource', resource: 'wood', amount: 100 } as const;
+    const extra = { type: 'debugAddResource', resource: 'steel', amount: 100 } as const;
     const r = runUntil(
-      W0,
+      WG,
       (_w, ev) => eventsOf(ev, 'buildingCompleted').length > 0,
       4000,
-      [extra, { type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }],
+      [extra, { type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 }],
     );
     const done = eventsOf(r.events, 'buildingCompleted')[0];
     const builder = must(done).payload.colonistId;
     // W2-1: a building finishes with buildingCompleted (logged milestone), never structureCompleted.
-    expect(must(done).payload).toMatchObject({ building: 'table', buildingId: 1, ...anchor });
+    expect(must(done).payload).toMatchObject({ building: BIG, buildingId: 1, ...anchor });
     expect(must(done).causeKey).toBe('labor');
     expect(eventsOf(r.events, 'structureCompleted')).toEqual([]);
     expect(r.world.eventLog).toContainEqual(done);
-    const footprint = must(getBuildingFootprint(r.world.map, 'table', anchor, 0, cfg.build));
+    const footprint = must(getBuildingFootprint(r.world.map, BIG, anchor, 0, cfg.build));
     expect(Object.values(r.world.map.buildingsById)).toEqual([
-      { id: 1, kind: 'table', anchorTile: idxOf(anchor), rotation: 0, enabled: true, state: {} },
+      { id: 1, kind: BIG, anchorTile: idxOf(anchor), rotation: 0, enabled: true, state: {} },
     ]);
-    expect(r.world.storage.wood).toBe(WORLD_CONFIG.startingStorage.wood + 100 - (table.cost.wood ?? 0));
+    expect(r.world.storage.steel).toBe(WORLD_CONFIG.startingStorage.steel + 100 - (table.cost.steel ?? 0));
+    expect(r.world.storage.parts).toBe(WORLD_CONFIG.startingStorage.parts - (table.cost.parts ?? 0));
     // The builder worked from an access tile (MAP-54), never from the footprint.
     const builderTile = tileOfColonist(r.world, builder);
     expect(footprint).not.toContain(builderTile);
@@ -187,12 +186,13 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
   });
 
   it('WLD-33 an impassable building pushes colonists / items on its footprint to the nearest access tile (ties: lowest index)', () => {
-    // A fully delivered table blueprint one work tick from completion; c2 stands on its bottom-right tile and an
+    // A fully delivered wood-generator blueprint one work tick from completion; c2 stands on its bottom-right tile and an
     // item lies on its top-left tile; only c1 may work.
-    let w = step(W0, [{ type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }]).world;
-    w = { ...W0, map: w.map };
+    let w = step(WG, [{ type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 }]).world;
+    w = { ...WG, map: w.map };
     const key = blueprintKey('building', idxOf(anchor));
-    let map = addDelivery(w.map, key, 'wood', table.cost.wood ?? 0);
+    let map = addDelivery(w.map, key, 'steel', table.cost.steel ?? 0);
+    map = addDelivery(map, key, 'parts', table.cost.parts ?? 0);
     map = addBlueprintWork(map, key, table.workTicks - 0.01);
     w = { ...w, map };
     w = withPriorities(w, Object.fromEntries(WORK_TYPE_IDS.map((t) => [t, 0])) as Partial<WorkPriorities>, ['c2', 'c3']);
@@ -207,27 +207,27 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
   });
 
   it('WLD-71/53 cancelling a building blueprint from any footprint tile refunds its deliveries at the anchor', () => {
-    let w = step(W0, [{ type: 'placeBuilding', building: 'table', ...anchor, rotation: 0 }]).world;
+    let w = step(WG, [{ type: 'placeBuilding', building: BIG, ...anchor, rotation: 0 }]).world;
     const key = blueprintKey('building', idxOf(anchor));
-    w = { ...w, map: addDelivery(w.map, key, 'wood', 7) };
+    w = { ...w, map: addDelivery(w.map, key, 'steel', 7) };
     const r = step(w, [{ type: 'cancelBlueprints', tiles: [{ x: anchor.x + 1, y: anchor.y + 1 }] }]);
     expect(r.world.map.blueprints[key]).toBeUndefined();
     expect(noIds(eventsOf(r.events, 'blueprintCancelled'))).toEqual([
-      { tick: 1, kind: 'blueprintCancelled', causeKey: 'labor', payload: { structure: 'table', ...anchor } },
+      { tick: 1, kind: 'blueprintCancelled', causeKey: 'labor', payload: { structure: BIG, ...anchor } },
     ]);
-    expect(Object.values(r.world.items).filter((i) => i.itemKind === 'wood').map((i) => [i.amount, i.tile])).toContainEqual([
+    expect(Object.values(r.world.items).filter((i) => i.itemKind === 'steel').map((i) => [i.amount, i.tile])).toContainEqual([
       7,
       idxOf(anchor),
     ]);
-    const undo = step(step(W0, [{ type: 'placeBuilding', building: 'bed', ...anchor, rotation: 1 }]).world, [{ type: 'undoLastPlacement' }]);
+    const undo = step(step(WG, [{ type: 'placeBuilding', building: 'bed', ...anchor, rotation: 1 }]).world, [{ type: 'undoLastPlacement' }]);
     expect(undo.world.map.blueprints).toEqual({});
   });
 
   it('WLD-47/53 demolishing a building: designate any footprint tile, colonists remove it and the refund drops at the anchor', () => {
-    const placed = placeBuildingBlueprint(W0.map, 'table', anchor, 0, cfg.map, cfg.build);
+    const placed = placeBuildingBlueprint(WG.map, BIG, anchor, 0, cfg.map, cfg.build);
     let map = completeBlueprint(placed.map, must(placed.placed), cfg.build);
     map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
-    const w: WorldState = { ...W0, map, nav: buildNav(map, cfg) };
+    const w: WorldState = { ...WG, map, nav: buildNav(map, cfg) };
     const r = runUntil(
       w,
       (cur) => Object.keys(cur.map.buildingsById).length === 0,
@@ -235,59 +235,21 @@ describe('WLD-53 buildings: place, deliver, build, displace, cancel, demolish (c
       [{ type: 'designateHarvest', designation: 'demolish', tiles: [{ x: anchor.x + 1, y: anchor.y }] }],
     );
     expect(eventsOf(r.events, 'harvestCompleted')[0]?.payload).toMatchObject({ designation: 'demolish', ...anchor });
-    const refund = Math.floor((table.cost.wood ?? 0) * cfg.build.demolish.refundRatio);
-    const woodMoved =
-      Object.values(r.world.items).filter((i) => i.itemKind === 'wood').reduce((a, i) => a + i.amount, 0) +
-      (r.world.storage.wood - W0.storage.wood);
-    expect(woodMoved).toBe(refund);
+    const refund = Math.floor((table.cost.steel ?? 0) * cfg.build.demolish.refundRatio);
+    const steelMoved =
+      Object.values(r.world.items).filter((i) => i.itemKind === 'steel').reduce((a, i) => a + i.amount, 0) +
+      (r.world.storage.steel - WG.storage.steel);
+    expect(steelMoved).toBe(refund);
     expect(r.world.nav.passable[idxOf(anchor)]).toBe(1);
   });
 });
 
-describe('WLD-54 zone commands', () => {
-  const STOCK = { kind: 'stockpile', priority: 'normal', allowedCategories: ['material'], deniedItems: [] } as const;
-
-  it('WLD-54 createZone / addZoneTiles / removeZoneTiles / deleteZone; tile rejections as zoneTileRejected', () => {
-    const r = step(W0, [{ type: 'createZone', zone: STOCK, tiles: [at(2, 2), at(3, 2), { x: -1, y: 0 }] }]);
-    expect(r.world.map.zonesById[1]).toMatchObject({ id: 1, kind: 'stockpile', tiles: [idxOf(at(2, 2)), idxOf(at(3, 2))] });
-    expect(noIds(eventsOf(r.events, 'zoneTileRejected'))).toEqual([
-      { tick: 0, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: null, x: -1, y: 0, reason: 'outOfBounds' } },
-    ]);
-    // W2-1: zoneCreated (logged) after the command's tile rejections, with the accepted tile count.
-    expect(r.events.map((e) => e.kind)).toEqual(['zoneTileRejected', 'zoneCreated']);
-    expect(noIds(eventsOf(r.events, 'zoneCreated'))).toEqual([
-      { tick: 0, kind: 'zoneCreated', causeKey: 'labor', payload: { zoneId: 1, zone: 'stockpile', tileCount: 2 } },
-    ]);
-    expect(r.world.eventLog.map((e) => e.kind)).toEqual(['zoneCreated']);
-    const add = step(r.world, [{ type: 'addZoneTiles', zoneId: 1, tiles: [at(4, 2), at(2, 2)] }]);
-    expect(add.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(2, 2)), idxOf(at(3, 2)), idxOf(at(4, 2))]);
-    expect(noIds(eventsOf(add.events, 'zoneTileRejected'))).toEqual([
-      { tick: 1, kind: 'zoneTileRejected', causeKey: 'labor', payload: { zoneId: 1, ...at(2, 2), reason: 'zoneOccupied' } },
-    ]);
-    const rem = step(add.world, [{ type: 'removeZoneTiles', zoneId: 1, tiles: [at(2, 2)] }]);
-    expect(rem.world.map.zonesById[1]?.tiles).toEqual([idxOf(at(3, 2)), idxOf(at(4, 2))]);
-    const del = step(rem.world, [{ type: 'deleteZone', zoneId: 1 }]);
-    expect(del.world.map.zonesById).toEqual({});
-    // Zones never touch the change flags or the caches.
-    expect(del.world.nav).toBe(W0.nav);
-    expect(del.world.map.roomIdByTile).toBe(W0.map.roomIdByTile);
-  });
-
-  it('WLD-54 invalid settings and unknown zones are rejected as commands and change nothing', () => {
-    const bad = step(W0, [
-      { type: 'createZone', zone: { kind: 'growing', crop: 'wildBerry' } as never, tiles: [at(2, 2)] },
-      { type: 'addZoneTiles', zoneId: 9, tiles: [at(2, 2)] },
-      { type: 'removeZoneTiles', zoneId: 9, tiles: [at(2, 2)] },
-      { type: 'deleteZone', zoneId: 9 },
-    ]);
-    expect(bad.world.map.zonesById).toEqual({});
-    expect(bad.world.map).toBe(W0.map);
-    expect(eventsOf(bad.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
-      ['createZone', 'invalidZoneSettings'],
-      ['addZoneTiles', 'unknownZone'],
-      ['removeZoneTiles', 'unknownZone'],
-      ['deleteZone', 'unknownZone'],
-    ]);
+describe('WLD-54 zone commands (deleted by overhaul R0, WLD-167)', () => {
+  it('createZone / addZoneTiles / removeZoneTiles / deleteZone / setZoneSettings are no longer world commands', () => {
+    const gone = ['createZone', 'addZoneTiles', 'removeZoneTiles', 'deleteZone', 'setZoneSettings'];
+    const r = step(W0, gone.map((type) => ({ type, zoneId: 1, tiles: [at(2, 2)] }) as unknown as SimCommand));
+    expect(r.world.map).toBe(W0.map);
+    expect('zonesById' in r.world.map).toBe(false);
   });
 });
 
@@ -421,7 +383,7 @@ describe('AI-11 setSchedulePreset', () => {
     const tree = nearestTree(W0.map);
     const solo = withPriorities(W0, { growing: 0 }, ['c2', 'c3']);
     const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
-    const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'emergencyWork' }]);
+    const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'conserve' }]);
     expect(r.world.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: w1.jobById.c1?.reservedKey });
   });
 });
@@ -739,74 +701,3 @@ describe('OQ-127 / RES-41 setBillMode and moveBill (W2-4 1B)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// W2-4.5 ② zone delete / tile removal / crop change cancels sow jobs aimed at tiles that are no longer a growing tile of
-// the job's crop (stage 1, WLD-51), and sowWork re-checks it every work tick. Red until phase 2.
-// ---------------------------------------------------------------------------
-
-describe('W2-4.5 ② growing-zone edits cancel stale sow jobs (WLD-54 / WLD-108)', () => {
-  const GROWING = cfg.work.growing.workType;
-  const PAUSE: SimCommand = { type: 'togglePause' };
-  const FIELD = [at(-4, -3), at(-3, -3)];
-  type SowJob = Extract<Job, { kind: 'sow' }>;
-  const sowJobs = (w: WorldState): { id: ColonistId; job: SowJob }[] =>
-    w.colonistIds.flatMap((id) => {
-      const j = w.jobById[id];
-      return j !== null && j !== undefined && j.kind === 'sow' ? [{ id, job: j }] : [];
-    });
-  const cropKeys = (w: WorldState): string[] => Object.keys(w.reservations).filter((k) => k.startsWith('crop:'));
-  /** c1 alone farms (growing only) a two-tile rice field west of the hatch; returned once c1 holds a sow job. */
-  const farming = (): { world: WorldState; zoneId: number } => {
-    const w0 = withPriorities(withoutWork(W0, W0.colonistIds), { [GROWING]: 1 }, ['c1']);
-    const z = withZone(w0, { kind: 'growing', crop: 'rice' }, FIELD);
-    return { world: runUntil(z.world, (x) => sowJobs(x).length > 0, 50).world, zoneId: z.zoneId };
-  };
-
-  it('deleteZone: the sow job on its tiles is cancelled in the command stage (crop:<tile> released), nothing is sown', () => {
-    const { world, zoneId } = farming();
-    const r = step(world, [PAUSE, { type: 'deleteZone', zoneId }]);
-    expect(sowJobs(r.world)).toEqual([]);
-    expect(cropKeys(r.world)).toEqual([]);
-    expectReservationInvariant(r.world);
-    const live = run(world, 600, [{ type: 'deleteZone', zoneId }]);
-    expect(eventsOf(live.events, 'cropSown')).toEqual([]);
-    expect(live.world.cropsByTile).toEqual({});
-  });
-
-  it('removeZoneTiles: only the sow job aimed at a removed tile is cancelled', () => {
-    const { world, zoneId } = farming();
-    const job = must(sowJobs(world)[0]).job;
-    const r = step(world, [PAUSE, { type: 'removeZoneTiles', zoneId, tiles: [toTilePos(WIDTH, job.target)] }]);
-    expect(sowJobs(r.world)).toEqual([]);
-    expect(r.world.reservations[job.reservedKey]).toBeUndefined();
-    const other = must(FIELD.find((p) => idxOf(p) !== job.target));
-    const kept = step(world, [PAUSE, { type: 'removeZoneTiles', zoneId, tiles: [other] }]);
-    expect(sowJobs(kept.world).map((s) => s.job)).toEqual([job]);
-  });
-
-  it('setZoneSettings: a crop change (or crop null) cancels sow jobs of the old crop; the same crop keeps them', () => {
-    const { world, zoneId } = farming();
-    for (const crop of ['sweetPotato', null] as const) {
-      const r = step(world, [PAUSE, { type: 'setZoneSettings', zoneId, settings: { kind: 'growing', crop } }]);
-      expect(sowJobs(r.world)).toEqual([]);
-      expect(cropKeys(r.world)).toEqual([]);
-      expectReservationInvariant(r.world);
-    }
-    const same = step(world, [PAUSE, { type: 'setZoneSettings', zoneId, settings: { kind: 'growing', crop: 'rice' } }]);
-    expect(sowJobs(same.world)).toHaveLength(1);
-  });
-
-  it('sowWork guard: a target that stopped being a growing tile of job.crop (direct map edit) is cancelled, never sown', () => {
-    const { world, zoneId } = farming();
-    const working = runUntil(world, (x) => sowJobs(x)[0]?.job.stage === 'work', 600).world;
-    const job = must(sowJobs(working)[0]).job;
-    const edited: WorldState = { ...working, map: deleteZone(working.map, zoneId) };
-    expect(sowJobs(step(edited).world)).toEqual([]); // cancelled at the next work tick
-    const gone = run(edited, 3000);
-    expect(eventsOf(gone.events, 'cropSown')).toEqual([]);
-    expect(gone.world.cropsByTile[String(job.target)]).toBeUndefined();
-    const recropped = step({ ...working, map: setZoneSettings(working.map, zoneId, { kind: 'growing', crop: 'sweetPotato' }) });
-    expect(sowJobs(recropped.world).filter((s) => s.job.crop === 'rice')).toEqual([]);
-    expect(eventsOf(recropped.events, 'cropSown')).toEqual([]);
-  });
-});

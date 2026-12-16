@@ -1,4 +1,3 @@
-import { shouldEndEmergencySleep } from '../ai';
 import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
@@ -6,7 +5,6 @@ import { recordMoodMemory } from '../mood';
 import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { readPowerSlots } from '../power';
-import { getColonistScheduleSlot } from './aiWorld';
 import { resolveCook } from './farmFood';
 import { startSleepJob } from './jobNeeds';
 import { cancelJob, dropItem, releaseReservation, setJob, setMovementPath, tileOf } from './jobPrimitives';
@@ -46,80 +44,15 @@ export function startEatUnit(
   return setJob(result, colonistId, { ...job, stage: 'eat', progress: 0 });
 }
 
-/**
- * WLD-113 (W2-4): start eating at the current tile (arrival at `table.tile`, or the blocked-path fallback). A table
- * demolished before arrival is dropped (table = null -> ateWithoutTable). The first unit records the NDS-22 meal start.
- */
-export function startEatingAt(
-  world: WorldState,
-  colonistId: ColonistId,
-  job: Extract<Job, { kind: 'eat' }>,
-  tick: number,
-): WorldState {
-  const table =
-    job.table !== null && world.map.buildingsById[job.table.buildingId] !== undefined
-      ? job.table
-      : null;
-  let result: WorldState = world;
-  if (job.unitsEaten === 0) {
-    const needs = result.needsById[colonistId];
-    if (needs !== undefined) {
-      result = { ...result, needsById: { ...result.needsById, [colonistId]: startMeal(needs, tick) } };
-    }
-  }
-  return setJob(result, colonistId, { ...job, stage: 'eat', table, progress: 0 });
-}
-
-/**
- * WLD-113 (W2-4): at the source with a table job, pick up min(plannedUnits, available) units at once (first freshness),
- * then walk to `table.tile`. Already on the tile / no route -> eat there at once (no table on a fallback).
- */
-function arriveTableSource(
-  world: WorldState,
-  colonistId: ColonistId,
-  job: Extract<Job, { kind: 'eat' }>,
-  tick: number,
-): WorldState {
-  const table = job.table;
-  if (table === null) return startEatUnit(world, colonistId, job, tick);
-
-  let takenWorld = world;
-  let amount = 0;
-  let freshness: number | null = null;
-  while (amount < job.plannedUnits) {
-    const taken = takeFoodUnit(takenWorld, job.source, job.itemKind);
-    if (taken === null) break;
-    takenWorld = taken.world;
-    if (amount === 0) freshness = taken.freshness;
-    amount++;
-  }
-  if (amount === 0) return cancelJob(world, colonistId);
-
-  let result: WorldState = {
-    ...takenWorld,
-    carryById: {
-      ...takenWorld.carryById,
-      [colonistId]: { itemKind: job.itemKind, amount, freshness },
-    },
-  };
-
-  const here = tileOf(result, colonistId);
-  if (here === table.tile) return startEatingAt(result, colonistId, job, tick);
-  const path = findPathToAny(result.nav, here, [table.tile]);
-  if (path.length === 0) return startEatingAt(result, colonistId, { ...job, table: null }, tick);
-  return setMovementPath(setJob(result, colonistId, { ...job, stage: 'toTable' }), colonistId, path);
-}
-
-/** WLD-106 / WLD-113: eat arrival — W2-2 (no table) unit take, or the W2-4 table flow / table-tile start. */
+/** WLD-106: eat arrival — take one unit at the source (overhaul R0 deletes the WLD-113 table meal). */
 export function arriveEat(
   world: WorldState,
   colonistId: ColonistId,
   job: Extract<Job, { kind: 'eat' }>,
   tick: number,
 ): WorldState {
-  if (job.stage === 'toTable') return startEatingAt(world, colonistId, job, tick);
   if (job.stage !== 'travel') return world;
-  return arriveTableSource(world, colonistId, job, tick);
+  return startEatUnit(world, colonistId, job, tick);
 }
 
 /** WLD-109: one cook ingredient leaves its source (storage count or ground stack) into the job's fetched list. */
@@ -227,7 +160,7 @@ export function arriveCook(
   return result;
 }
 
-/** MOOD-17: the meal item memory and, without a table, ateWithoutTable for one consumed unit (refreshed per unit). */
+/** MOOD-17: the meal item memory for one consumed unit (refreshed per unit). */
 function recordMealMemories(
   world: WorldState,
   colonistId: ColonistId,
@@ -241,14 +174,13 @@ function recordMealMemories(
   let recorded = mood;
   const memoryId = config.mood.mealMemoryByItem[job.itemKind];
   if (memoryId !== undefined) recorded = recordMoodMemory(recorded, memoryId, tick, runtime);
-  if (job.table === null) recorded = recordMoodMemory(recorded, 'ateWithoutTable', tick, runtime);
   if (recorded === mood) return world;
   return { ...world, moodById: { ...world.moodById, [colonistId]: recorded } };
 }
 
 /**
- * WLD-106 / WLD-113 / NDS-25: eat the held unit after `meal.eatTicksPerUnit` ticks, then continue or finish the meal.
- * A table meal eats from the carried stack and drops leftovers; a W2-2 job takes the next unit from the source.
+ * WLD-106 / NDS-25: eat the held unit after `meal.eatTicksPerUnit` ticks, then continue or finish the meal: the next
+ * unit comes from the source.
  */
 export function eatWork(
   world: WorldState,
@@ -284,41 +216,22 @@ export function eatWork(
   );
   const units = job.unitsEaten + 1;
 
-  // W2-4 carried-stack mode: the units were picked up at once (a table job that fell back keeps plannedUnits > 1).
-  if (job.table !== null || job.plannedUnits > 1) {
-    const remaining = carry.amount - 1;
-    if (remaining > 0 && continueEating(eaten.needs, config.needs)) {
+  result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
+  // WLD-106 (W2-4.5): the W2-2 flow takes the next unit only while standing on the source tile (no remote eating).
+  const sourceTile = job.source.kind === 'storage' ? result.map.hatchIndex : result.items[job.source.itemId]?.tile;
+  const atSource = sourceTile !== undefined && tileOf(result, colonistId) === sourceTile;
+  // WLD-106 / NDS-25: another unit follows while hungry and the same source still holds unclaimed food.
+  if (atSource && continueEating(eaten.needs, config.needs) && sourceHasFood(result, job.source, job.itemKind, config)) {
+    const next = takeFoodUnit(result, job.source, job.itemKind);
+    if (next !== null) {
       result = {
-        ...result,
+        ...next.world,
         carryById: {
-          ...result.carryById,
-          [colonistId]: { itemKind: carry.itemKind, amount: remaining, freshness: carry.freshness },
+          ...next.world.carryById,
+          [colonistId]: { itemKind: job.itemKind, amount: 1, freshness: next.freshness },
         },
       };
       return setJob(result, colonistId, { ...job, progress: 0, unitsEaten: units });
-    }
-    if (remaining > 0) {
-      result = dropItem(result, carry.itemKind, remaining, tileOf(result, colonistId), carry.freshness);
-    }
-    result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
-  } else {
-    result = { ...result, carryById: { ...result.carryById, [colonistId]: null } };
-    // WLD-106 (W2-4.5): the W2-2 flow takes the next unit only while standing on the source tile (no remote eating).
-    const sourceTile = job.source.kind === 'storage' ? result.map.hatchIndex : result.items[job.source.itemId]?.tile;
-    const atSource = sourceTile !== undefined && tileOf(result, colonistId) === sourceTile;
-    // WLD-106 / NDS-25: another unit follows while hungry and the same source still holds unclaimed food.
-    if (atSource && continueEating(eaten.needs, config.needs) && sourceHasFood(result, job.source, job.itemKind, config)) {
-      const next = takeFoodUnit(result, job.source, job.itemKind);
-      if (next !== null) {
-        result = {
-          ...next.world,
-          carryById: {
-            ...next.world.carryById,
-            [colonistId]: { itemKind: job.itemKind, amount: 1, freshness: next.freshness },
-          },
-        };
-        return setJob(result, colonistId, { ...job, progress: 0, unitsEaten: units });
-      }
     }
   }
 
@@ -329,13 +242,11 @@ export function eatWork(
     payload: { colonistId, itemKind: job.itemKind, units },
   });
   result = setJob(result, colonistId, null);
-  // AI-22: a critical-meal sleeper goes back to sleep, inheriting the interrupted sleep's emergency flag.
-  return job.resumeSleep
-    ? startSleepJob(result, colonistId, config, job.resumeSleepEmergency)
-    : result;
+  // AI-22: a critical-meal sleeper goes back to sleep.
+  return job.resumeSleep ? startSleepJob(result, colonistId, config) : result;
 }
 
-/** WLD-107 / NDS-11 / AI-21: sleep until rest 100, or leave an emergency sleep early. */
+/** WLD-107 / NDS-11 / AI-21: sleep until rest 100. */
 export function sleepWork(
   world: WorldState,
   colonistId: ColonistId,
@@ -364,20 +275,6 @@ export function sleepWork(
       }
     }
     return cancelJob(result, colonistId);
-  }
-  if (job.emergency) {
-    const health = world.healthById[colonistId];
-    if (health !== undefined) {
-      const slot = getColonistScheduleSlot(world, colonistId, config);
-      if (
-        shouldEndEmergencySleep(
-          { rest: needs.rest, exhaustion: health.exhaustion, slot },
-          config.ai,
-        )
-      ) {
-        return cancelJob(world, colonistId);
-      }
-    }
   }
   return world;
 }
@@ -416,8 +313,8 @@ export function cookWork(
   const completion = resolveCook(trained, job.buildingId, job.recipe, config);
   if (completion === null) return cancelJob(trained, colonistId);
   let result = trained;
-  if (completion.rng !== trained.rng.food) {
-    result = { ...result, rng: { ...result.rng, food: completion.rng } };
+  if (completion.rng !== trained.rng.colonist) {
+    result = { ...result, rng: { ...result.rng, colonist: completion.rng } };
   }
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);

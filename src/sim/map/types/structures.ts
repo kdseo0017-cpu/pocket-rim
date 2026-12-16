@@ -61,7 +61,7 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
 
 /**
  * MAP-20. Properties live in `BuildConfig.structures` (ARCH-18). `wire` = outdoor power wire (MAP-55).
- * PR-W3-2A MAP-56 defence structures on the `building` layer: `sandbag` 방호 토낭 (passable cover),
+ * PR-W3-2A MAP-56 defence structures on the `building` layer (overhaul R0 deletes `sandbag`):
  * `barricade` 강화 방호벽 (impassable cover, enemies break it — PR-R MAP-74).
  * PR-S S2 (OQ-336 decision 8): the firing platform `firingPlatform` is removed (the rampart top replaces it, CMB-12).
  * PR-S S2 MAP-75 (OQ-336 decisions 6 · 7): ramparts 방벽 and gates 성문, one kind per material tier (wood → wood +
@@ -74,7 +74,6 @@ export type StructureKind =
   | 'floor'
   | 'roof'
   | 'wire'
-  | 'sandbag'
   | 'barricade'
   | 'rampartWood'
   | 'rampartStone'
@@ -88,7 +87,6 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'floor',
   'roof',
   'wire',
-  'sandbag',
   'barricade',
   'rampartWood',
   'rampartStone',

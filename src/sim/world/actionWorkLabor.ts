@@ -1,4 +1,4 @@
-import { getHarvestWork, getHarvestYield, getSowWork, isBerryReady } from '../food';
+import { isBerryReady } from '../food';
 import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import {
@@ -18,7 +18,7 @@ import {
 import { readPowerSlots, writePowerSlots } from '../power';
 import { addResearchProgress, getResearchRatePerHour } from '../research';
 import { displace } from './actionMove';
-import { cancelJob, dropItem, isGrowingZoneTile, releaseReservation, setJob, withMap } from './jobPrimitives';
+import { cancelJob, dropItem, releaseReservation, setJob, withMap } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
 import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
@@ -294,100 +294,4 @@ export function researchWork(
     return setJob(result, colonistId, null);
   }
   return setJob(result, colonistId, { ...job, sessionTicks });
-}
-
-/** WLD-108 / FOOD-14: sow progress until `getSowWork`, then plant the zone crop (cropSown). */
-export function sowWork(
-  world: WorldState,
-  colonistId: ColonistId,
-  job: Extract<Job, { kind: 'sow' }>,
-  config: SimConfig,
-  tick: number,
-  events: SimEventDraft[],
-): WorldState {
-  const health = world.healthById[colonistId];
-  const skills = world.skillsById[colonistId];
-  if (health === undefined || skills === undefined) return cancelJob(world, colonistId);
-  // WLD-108 / WLD-54: the target must still be a growing tile of the job's crop (defends against direct map edits).
-  if (!isGrowingZoneTile(world, job.target, job.crop)) return cancelJob(world, colonistId);
-  if (world.cropsByTile[String(job.target)] !== undefined) return cancelJob(world, colonistId);
-
-  const speed = getWorkSpeedWithModifiers(
-    skills[config.work.growing.skill],
-    getCapacities(health, config.health),
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
-  const trained = trainSkill(world, colonistId, config.work.growing.skill, config);
-  const workDone = job.workDone + speed;
-  if (workDone < getSowWork(job.crop, config.food)) {
-    return setJob(trained, colonistId, { ...job, workDone });
-  }
-
-  let result: WorldState = {
-    ...trained,
-    cropsByTile: {
-      ...world.cropsByTile,
-      [String(job.target)]: { crop: job.crop, growth: 0, frost: 0 },
-    },
-  };
-  result = releaseReservation(result, job.reservedKey);
-  result = setJob(result, colonistId, null);
-  const pos = toTilePos(result.map.width, job.target);
-  events.push({
-    tick,
-    kind: 'cropSown',
-    causeKey: 'labor',
-    payload: { crop: job.crop, x: pos.x, y: pos.y, colonistId },
-  });
-  return result;
-}
-
-/** WLD-108 / FOOD-13: harvest progress until `getHarvestWork`, then drop the yield and clear the crop. */
-export function harvestCropWork(
-  world: WorldState,
-  colonistId: ColonistId,
-  job: Extract<Job, { kind: 'harvestCrop' }>,
-  config: SimConfig,
-  tick: number,
-  events: SimEventDraft[],
-): WorldState {
-  const crop = world.cropsByTile[String(job.target)];
-  const health = world.healthById[colonistId];
-  const skills = world.skillsById[colonistId];
-  if (crop === undefined || crop.growth < 1 || health === undefined || skills === undefined) {
-    return cancelJob(world, colonistId);
-  }
-
-  const speed = getWorkSpeedWithModifiers(
-    skills[config.work.growing.skill],
-    getCapacities(health, config.health),
-    getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
-    config.work,
-  );
-  const trained = trainSkill(world, colonistId, config.work.growing.skill, config);
-  const workDone = job.workDone + speed;
-  if (workDone < getHarvestWork(crop.crop, config.food)) {
-    return setJob(trained, colonistId, { ...job, workDone });
-  }
-
-  const item = config.food.crops[crop.crop].item;
-  const amount = getHarvestYield(crop, config.food);
-  let result = trained;
-  if (amount > 0) {
-    result = dropItem(result, item, amount, job.target, initialFreshness(item, config.item));
-  }
-  const cropsByTile = { ...result.cropsByTile };
-  delete cropsByTile[String(job.target)];
-  result = { ...result, cropsByTile };
-  result = releaseReservation(result, job.reservedKey);
-  result = setJob(result, colonistId, null);
-  const pos = toTilePos(result.map.width, job.target);
-  events.push({
-    tick,
-    kind: 'cropHarvested',
-    causeKey: 'labor',
-    payload: { crop: crop.crop, x: pos.x, y: pos.y, amount, colonistId },
-  });
-  return result;
 }

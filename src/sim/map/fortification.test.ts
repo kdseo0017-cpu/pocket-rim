@@ -217,7 +217,7 @@ describe('PR-S S2 config spec — MAP-75 rampart / gate registry ([T] values pin
 describe('MAP-75 / MAP-78 tier · next tier · cumulative cost and work', () => {
   it('getFortificationTier = 1 + chain length; ordinary structures are tier 1', () => {
     expect(FORT_KINDS.map((k) => getFortificationTier(k, bcfg))).toEqual([1, 2, 3, 1, 2, 3]);
-    for (const kind of ['wall', 'door', 'sandbag', 'floor'] as const) expect(getFortificationTier(kind, bcfg), kind).toBe(1);
+    for (const kind of ['wall', 'door', 'barricade', 'floor'] as const) expect(getFortificationTier(kind, bcfg), kind).toBe(1);
   });
 
   it('getUpgradeTarget: wood → stone → steel → null (both families); ordinary structures → null', () => {

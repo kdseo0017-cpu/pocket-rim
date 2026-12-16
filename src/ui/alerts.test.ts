@@ -60,7 +60,7 @@ const shed = (id: number, x = 10, y = 12): SimEvent => ({
   tick: id,
   kind: 'powerShed',
   causeKey: 'power',
-  payload: { x, y, buildingId: 1, building: 'lamp' },
+  payload: { x, y, buildingId: 1, building: 'alarmRadar' },
 });
 const shelterLow = (id: number): SimEvent => ({
   id,
@@ -74,7 +74,7 @@ const restored = (id: number): SimEvent => ({
   tick: id,
   kind: 'powerRestored',
   causeKey: 'power',
-  payload: { x: 1, y: 1, buildingId: 1, building: 'lamp' },
+  payload: { x: 1, y: 1, buildingId: 1, building: 'alarmRadar' },
 });
 const illness = (id: number, colonistId: ColonistId): SimEvent => ({
   id,
@@ -142,11 +142,11 @@ const chipOf = (chips: readonly CauseChipModel[], cause: ChipCauseKey): CauseChi
 };
 
 describe('W2-5 config spec (UX-04 / UX-05, WLD-117~118): pinned once here', () => {
-  it('[F] at most 3 chips; causes power · temp · food · mood · injury; tap lenses power / temp / zone / none / none', () => {
+  it('[F] at most 3 chips; causes power · temp · food · mood · injury; tap lenses power / temp / none / none / none (overhaul R0: no zone lens)', () => {
     expect(chipsCfg.maxVisible).toBe(3);
     expect(CHIP_CAUSE_KEYS).toEqual(['power', 'temp', 'food', 'mood', 'injury']);
     expect(CHIP_LEVELS).toEqual(['red', 'yellow', 'green']);
-    expect(chipsCfg.lensByCause).toEqual({ power: 'power', temp: 'temp', food: 'zone', mood: null, injury: null });
+    expect(chipsCfg.lensByCause).toEqual({ power: 'power', temp: 'temp', food: null, mood: null, injury: null });
   });
 
   it('[T] chip kinds: problems / crises only, every one kept by the event log (WLD-19), deaths and incapacitation red', () => {
@@ -157,7 +157,7 @@ describe('W2-5 config spec (UX-04 / UX-05, WLD-117~118): pinned once here', () =
       expect(CHIP_LEVELS).toContain(chipsCfg.levelByKind[kind]);
     }
     // Normal completions, recoveries, weather changes and research never become chips (UX-05 / UX-11).
-    for (const kind of ['powerRestored', 'buildingRepaired', 'weatherChanged', 'researchCompleted', 'buildingCompleted', 'roomFormed', 'zoneCreated'] as const) {
+    for (const kind of ['powerRestored', 'buildingRepaired', 'weatherChanged', 'researchCompleted', 'buildingCompleted', 'roomFormed'] as const) {
       expect(chipsCfg.levelByKind[kind], kind).toBeUndefined();
     }
     expect(chipsCfg.levelByKind.colonistDied).toBe('red');

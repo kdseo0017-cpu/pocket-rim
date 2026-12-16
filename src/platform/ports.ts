@@ -82,6 +82,8 @@ export interface PlatformPorts {
   readonly storage: StoragePort;
   readonly audio: AudioPort;
   readonly haptic: HapticPort;
+  /** Overhaul R0 WLD-162: player preferences (web: localStorage `pocketRim_prefs`). */
+  readonly prefs: PrefsPort;
 }
 
 /** Message of every Error a StoragePort implementation rejects with. */
@@ -94,4 +96,47 @@ export const STORAGE_UNAVAILABLE = 'storageUnavailable';
  */
 export interface PersistentStorageEnv {
   readonly navigator?: { readonly storage?: { readonly persist?: () => Promise<boolean> } };
+}
+
+// ---------------------------------------------------------------------------
+// Overhaul R0 WLD-162: player preferences (never part of a save; survive every save reset / delete / import)
+// ---------------------------------------------------------------------------
+
+/** WLD-162 localStorage key of the web preferences (read / written only inside src/platform). */
+export const PREFS_STORAGE_KEY = 'pocketRim_prefs';
+
+export interface Prefs {
+  readonly version: 1;
+  readonly soundEnabled: boolean;
+  readonly hapticsEnabled: boolean;
+  readonly leftHanded: boolean;
+  readonly autoPause: { readonly raid: boolean; readonly criticalMorale: boolean };
+}
+
+/** WLD-162 defaults: every missing / broken field falls back to its value here. */
+export const DEFAULT_PREFS: Prefs = {
+  version: 1,
+  soundEnabled: true,
+  hapticsEnabled: true,
+  leftHanded: false,
+  autoPause: { raid: true, criticalMorale: true },
+};
+
+/**
+ * WLD-162 synchronous preferences store. Never throws:
+ * - `load()`: the stored value when it is a JSON object with `version === 1`, each of the four booleans and the two
+ *   `autoPause` booleans taken from it when it is a boolean, else that field's DEFAULT_PREFS value (a non-object
+ *   `autoPause` → both defaults); a missing key, unreadable storage, invalid JSON, a non-object or another `version`
+ *   → DEFAULT_PREFS. Always a fresh object (never the DEFAULT_PREFS reference).
+ * - `save(prefs)`: writes `JSON.stringify(prefs)` under PREFS_STORAGE_KEY; a storage failure is swallowed.
+ */
+export interface PrefsPort {
+  load(): Prefs;
+  save(prefs: Prefs): void;
+}
+
+/** WLD-162 the slice of `window.localStorage` the web adapter uses (injected for tests). */
+export interface LocalStorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }

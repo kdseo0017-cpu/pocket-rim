@@ -35,7 +35,6 @@ export const KO_HUB: Pick<
     standard: { label: '표준', tip: '낮에 일하고 밤에 자요' },
     nightShift: { label: '야간', tip: '밤에 일하고 낮에 자요' },
     conserve: { label: '휴양', tip: '덜 일하고 더 쉬어요' },
-    emergencyWork: { label: '비상', tip: '4시간만 자고 일해요 · 탈진 주의' },
   },
   scheduleSlots: {
     sleep: '수면',

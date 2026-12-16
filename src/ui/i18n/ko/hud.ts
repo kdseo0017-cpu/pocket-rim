@@ -36,9 +36,6 @@ export const KO_HUD: Pick<
     deconstruct: { label: '해체', tip: '폐허를 분해해 자원을 얻어요' },
     demolish: { label: '철거', tip: '지은 구조물을 허물어요' },
     forage: { label: '채집', tip: '산딸기 덤불에서 열매를 따요 (3일 뒤 다시 열려요)' },
-    stockpile: { label: '창고', tip: '드래그해서 창고 구역을 지정해요' },
-    growing: { label: '재배', tip: '드래그해서 흙 위에 재배 구역을 지정해요' },
-    zoneErase: { label: '구역해제', tip: '드래그한 칸을 구역에서 빼요' },
     cancel: { label: '취소', tip: '청사진과 지정을 지워요' },
   },
   modes: {
@@ -64,8 +61,6 @@ export const KO_HUD: Pick<
     facility: { label: '설비', tip: '설비 카탈로그를 열어요' },
     rotate: { label: '회전', tip: '배치할 설비를 돌려요 (90°)' },
     statusFood: { label: '식량', tip: '남은 식량으로 버틸 날 수 — 누르면 구역 렌즈' },
-    lensZone: { label: '구역', tip: '구역 렌즈: 창고·재배 구역' },
-    zones: { label: '구역', tip: '창고·재배 구역 도구를 열어요' },
     placeClear: { label: '비우기', tip: '배치 그림을 치워요' },
     lineSelect: { label: '줄 선택', tip: '마지막에 누른 칸이 있는 일직선 줄을 골라요 · 한 번 더 누르면 방향 전환' },
     lineRemove: { label: '제거', tip: '고른 줄의 선택·청사진을 지우고 지어진 것은 철거를 지시해요' },
@@ -130,7 +125,6 @@ export const KO_HUD: Pick<
   lenses: {
     power: { label: '전력', tip: '전력망 렌즈' },
     temp: { label: '온도', tip: '온도 렌즈' },
-    zone: { label: '구역', tip: '구역 렌즈' },
   },
   templates: {
     speedTip: '현재 {current}× · 누르면 {next}×',
@@ -191,7 +185,7 @@ export const KO_HUD: Pick<
   },
   saveErrors: {
     invalidSave: '깨진 저장 파일이에요',
-    saveVersionMismatch: '버전이 다른 저장 파일이에요',
+    legacySaveReset: '예전 버전 저장 파일이에요',
     slotEmpty: '빈 슬롯이에요',
     storageUnavailable: '저장소를 쓸 수 없어요',
   },

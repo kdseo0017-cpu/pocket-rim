@@ -61,7 +61,6 @@ export function getMoodFactors(input: MoodFactorInput, config: MoodConfig): read
     wellFed: input.wellFed ? f.wellFed : null,
     ateFineMeal: isMoodMemoryActive(memories, 'ateFineMeal', input.tick) ? f.ateFineMeal : null,
     ateRawFood: isMoodMemoryActive(memories, 'ateRawFood', input.tick) ? f.ateRawFood : null,
-    ateWithoutTable: isMoodMemoryActive(memories, 'ateWithoutTable', input.tick) ? f.ateWithoutTable : null,
     hungry: input.hungerState === 'hungry' ? f.hungry : null,
     starving: input.hungerState === 'starving' ? f.starving : null,
     malnourished: input.malnutritionStage === 'none' ? null : f.malnourished[input.malnutritionStage],

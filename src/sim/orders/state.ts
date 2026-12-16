@@ -10,20 +10,14 @@ import { ORDER_IDS } from './types';
 
 /** Whether one order is currently active (ORD-03). */
 function isOrderActive(state: OrdersState, id: OrderId): boolean {
-  if (id === 'rationOverride') {
-    return state.rationOverride.mode !== 'none';
-  }
   return state[id].active;
 }
 
 /** Every order starts inactive with an empty preset / zone. */
 export function createOrdersState(): OrdersState {
   return {
-    emergencyWork: { active: false, previousPresetId: null },
-    powerSaving: { active: false, manualOnExemptions: [], cutOffDeviceIds: [] },
     battleFormation: { preset: [], active: false, deployment: [], drafted: [] },
-    shelter: { active: false, mode: 'auto', safeZone: [] },
-    rationOverride: { mode: 'none' },
+    shelter: { active: false, safeZone: [] },
   };
 }
 

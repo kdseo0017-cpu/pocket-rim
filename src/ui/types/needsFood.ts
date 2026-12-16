@@ -1,27 +1,15 @@
-import type { StockpilePresetId, ViewConfig, ZoneToolId } from '../../data/viewConfig';
+import type { ViewConfig } from '../../data/viewConfig';
 import type { BillMode, RecipeId, StoveHygiene } from '../../sim/food/types';
-import type { ItemCategory, ItemKindId } from '../../sim/items/types';
-import type {
-  BuildingId,
-  BuildingKindId,
-  GrowingCropId,
-  StockpilePriority,
-  StockpileSettings,
-  TileIndex,
-  TilePos,
-  ZoneId,
-  ZoneKind,
-  ZoneSettings,
-} from '../../sim/map/types';
+import type { BuildingId, BuildingKindId } from '../../sim/map/types';
 import type { MalnutritionStage } from '../../sim/needs/types';
 import type { FoodPolicy } from '../../sim/orders/types';
 import type { IllnessKind } from '../../sim/temp/types';
-import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/world/types';
+import type { ColonistId, SimConfig, WorldState } from '../../sim/world/types';
 import type { SignalLevel } from './hud';
 import type { BuildingSheetModel } from './powerTemp';
 
 // ---------------------------------------------------------------------------
-// W2-2 needs / food / stockpile HUD, lens and sheets (src/ui/needsFood.ts) — P1a-01 / 03 / 04 / 06
+// W2-2 needs / food HUD and sheets (src/ui/needsFood.ts) — P1a-01 / 03 / 06 (overhaul R0: zone lens / sheets deleted)
 // ---------------------------------------------------------------------------
 
 /**
@@ -35,65 +23,6 @@ export interface FoodIndicatorModel {
   readonly dailyNeed: number;
   /** days === null -> 'green'; days >= signals.foodDays.yellowBelowDays green, >= redBelowDays yellow, else red. */
   readonly level: SignalLevel;
-}
-
-/** UX-04 zone lens: one entry per zone tile, ascending zone id then ascending tile. */
-export interface ZoneLensTile {
-  readonly tile: TileIndex;
-  readonly zoneId: ZoneId;
-  readonly kind: ZoneKind;
-  /** Stockpile priority, null for a growing zone. */
-  readonly priority: StockpilePriority | null;
-  /** Growing crop (null = 휴경 / fallow), null for a stockpile. */
-  readonly crop: GrowingCropId | null;
-}
-
-export interface ZoneLensOverlay {
-  readonly tiles: readonly ZoneLensTile[];
-}
-
-/** P1a-04 stockpile sheet (half: presets + priority + category toggles + delete; full: per-item accordion). */
-export interface StockpileSheetModel {
-  readonly zoneId: ZoneId;
-  readonly priority: StockpilePriority;
-  /** First preset (STOCKPILE_PRESET_IDS order) whose categories equal allowedCategories, deniedItems is empty and
-   *  whose priority is null or equal to the zone's; null when none matches. */
-  readonly preset: StockpilePresetId | null;
-  readonly tileCount: number;
-  /** Zone tiles holding a ground stack. */
-  readonly usedTiles: number;
-  /** ITEM_CATEGORIES order. */
-  readonly categories: readonly { readonly category: ItemCategory; readonly allowed: boolean }[];
-  /** ITEM_KIND_IDS order: allowed = category allowed && not denied. */
-  readonly items: readonly { readonly itemKind: ItemKindId; readonly category: ItemCategory; readonly allowed: boolean }[];
-}
-
-/** One stockpile sheet edit (applyStockpileEdit). */
-export type StockpileSheetEdit =
-  | { readonly kind: 'preset'; readonly preset: StockpilePresetId }
-  | { readonly kind: 'priority'; readonly priority: StockpilePriority }
-  | { readonly kind: 'category'; readonly category: ItemCategory; readonly allowed: boolean }
-  | { readonly kind: 'item'; readonly itemKind: ItemKindId; readonly allowed: boolean };
-
-/** OQ-126 보완 ③ UI-side debounce of zone filter edits: the last settings per zone and when to send them. */
-export interface ZoneSettingsQueue {
-  /** Ascending zoneId, at most one entry per zone. */
-  readonly pending: readonly { readonly zoneId: ZoneId; readonly settings: ZoneSettings; readonly dueMs: number }[];
-}
-
-/** P1a-04 growing zone sheet (벼 / 고구마 / 휴경 + growth / frost summary + delete). */
-export interface GrowingSheetModel {
-  readonly zoneId: ZoneId;
-  readonly crop: GrowingCropId | null;
-  readonly tileCount: number;
-  /** Zone tiles with a crop. */
-  readonly planted: number;
-  /** Planted tiles with growth >= 1. */
-  readonly mature: number;
-  /** Math.round(100 × mean growth of the planted tiles), 0 when none. */
-  readonly growthPct: number;
-  /** Math.round(100 × max frost of the planted tiles), 0 when none. */
-  readonly frostPct: number;
 }
 
 /** P1a-04 one bill row of the stove sheet. */
@@ -180,40 +109,10 @@ export type BuildingHeaderStatus =
 /** src/ui/needsFood.ts contract (phase 2 implements it; tests cast the module). */
 export interface NeedsFoodUiApi {
   foodIndicator(world: WorldState, config: SimConfig, view: ViewConfig): FoodIndicatorModel;
-  zoneLensOverlay(world: WorldState): ZoneLensOverlay;
-  /** null for an unknown zone or a growing zone. */
-  stockpileSheetModel(world: WorldState, zoneId: ZoneId, config: SimConfig, view: ViewConfig): StockpileSheetModel | null;
-  /**
-   * preset -> { ...settings, allowedCategories: preset.categories, deniedItems: [], priority: preset.priority ??
-   * settings.priority }; priority -> priority replaced; category -> category added (canonical order) / removed, and
-   * deniedItems loses the kinds of that category; item allowed=false -> added to deniedItems (registry order; when its
-   * category is not allowed nothing changes); item allowed=true -> removed from deniedItems and, if its category was
-   * not allowed, the category is added and every other kind of that category is denied. Pure.
-   */
-  applyStockpileEdit(settings: StockpileSettings, edit: StockpileSheetEdit, view: ViewConfig): StockpileSettings;
-  /** Replaces the zone's pending entry with `settings`, due at nowMs + view.zoneFilterDebounceMs. Pure. */
-  queueZoneSettings(queue: ZoneSettingsQueue, zoneId: ZoneId, settings: ZoneSettings, nowMs: number, view: ViewConfig): ZoneSettingsQueue;
-  /** Entries with dueMs <= nowMs become setZoneSettings commands (ascending zoneId) and leave the queue. Pure. */
-  flushZoneSettings(queue: ZoneSettingsQueue, nowMs: number): { readonly queue: ZoneSettingsQueue; readonly commands: readonly SimCommand[] };
-  /** null for an unknown zone or a stockpile. */
-  growingSheetModel(world: WorldState, zoneId: ZoneId, config: SimConfig): GrowingSheetModel | null;
   /** null for an unknown building or a kind without food.stoves entry. */
   stoveSheetModel(world: WorldState, buildingId: BuildingId, config: SimConfig): StoveSheetModel | null;
   /** null for an unknown colonist. */
   colonistNeedsModel(world: WorldState, colonistId: ColonistId, config: SimConfig): ColonistNeedsModel | null;
   rosterBadge(world: WorldState, colonistId: ColonistId, config: SimConfig, view: ViewConfig): RosterBadge;
   buildingHeaderStatus(model: BuildingSheetModel): BuildingHeaderStatus;
-  /**
-   * AI-44 (W2-3) the one helper for a new zone's settings (zone tool preview in selection.ts + zoneToolCommands):
-   * stockpile -> { kind: 'stockpile', priority: view.zoneDefaults.stockpile.priority, allowedCategories:
-   * [...view.stockpilePresets[view.zoneDefaults.stockpile.preset].categories], deniedItems: [] };
-   * growing -> { kind: 'growing', crop: view.zoneDefaults.growingCrop }. Fresh arrays every call.
-   */
-  defaultZoneSettings(kind: ZoneKind, view: ViewConfig): ZoneSettings;
-  /**
-   * [구역] tools: stockpile / growing -> [createZone { zone: defaultZoneSettings(tool, view), tiles }] (AI-44: the
-   * injected `view`, never VIEW_CONFIG directly); zoneErase -> one removeZoneTiles per zone that holds >= 1 painted
-   * tile (ascending zoneId, its painted tiles in input order). No tiles -> [].
-   */
-  zoneToolCommands(tool: ZoneToolId, tiles: readonly TilePos[], world: WorldState, view: ViewConfig): readonly SimCommand[];
 }

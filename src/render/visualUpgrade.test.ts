@@ -21,8 +21,8 @@ const X0 = 8;
 const Y0 = 10;
 
 describe('PR-W3-3V C-01 connected cover and repair-lock feedback', () => {
-  it('sandbag and barricade: all 16 neighbor masks stay inside the tile, palette-only, no transforms/shadow', () => {
-    for (const kind of ['sandbag', 'barricade'] as const) {
+  it('barricade (overhaul R0 deleted the sandbag): all 16 neighbor masks stay inside the tile, palette-only, no transforms/shadow', () => {
+    for (const kind of ['barricade'] as const) {
       const drawer = VISUALS.buildings[kind];
       expect(drawer).toBeDefined();
       if (drawer === undefined) continue;

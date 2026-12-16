@@ -259,7 +259,7 @@ describe('PTH-08 flow field', () => {
     expect([...c.nextTile]).toEqual([...a.nextTile]);
   });
 
-  it('PTH-08 generated canyon map: every entrance tile reaches the hatch', () => {
+  it('PTH-08 generated open map (overhaul R0 MAP-91): every passable edge tile reaches the hatch', () => {
     const { map } = generateMap(createRng(1), MAP_CONFIG);
     const n = map.width * map.height;
     const passable: boolean[] = [];
@@ -269,9 +269,13 @@ describe('PTH-08 flow field', () => {
       moveCost.push(1 / getTileSpeed(map, i, MOVEMENT_CONFIG));
     }
     const grid: PathGrid = Object.freeze({ width: map.width, height: map.height, passable, moveCost });
-    expect(map.canyon).not.toBeNull();
-    const entrance = map.canyon?.entranceTiles ?? [];
-    expect(entrance.length).toBe(MAP_CONFIG.canyon.width);
+    const entrance: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const x = i % map.width;
+      const y = (i - x) / map.width;
+      if ((x === 0 || y === 0 || x === map.width - 1 || y === map.height - 1) && passable[i]) entrance.push(i);
+    }
+    expect(entrance.length).toBe(2 * (map.width + map.height) - 4);
     const field = computeFlowField(grid, [map.hatchIndex]);
     for (const t of entrance) {
       expect(Number.isFinite(field.distance[t]), `entrance ${t}`).toBe(true);

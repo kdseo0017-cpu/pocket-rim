@@ -706,6 +706,9 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         kind: 'haul',
         reservedKey: best.reservationKey,
         itemId: best.itemId,
+        // R3 1B COMPILE STUB: the hatch only (stage 2: shelf destinations + slotKey, WLD-191).
+        destination: { kind: 'storage' },
+        slotKey: null,
         stage: 'toItem',
       };
       return applyAssignment(

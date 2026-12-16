@@ -1,10 +1,12 @@
 import type { BuildingKindId } from './buildings';
+import type { GrowingCropId } from './crops';
 import type {
   FortificationRole,
   MapObjectId,
   MapZoneId,
   ObjectDesignationKind,
   ResourceAmounts,
+  RoomFixture,
   StructureKind,
   StructureLayer,
   TerrainId,
@@ -133,6 +135,28 @@ export interface MapConfig {
   };
 }
 
+/**
+ * Overhaul R3 WLD-191 shelf tile (물류안 A, no filter UI): the rank a stack on this tile gets per class, null = the class
+ * is never hauled here (and a stack of that class on this tile has rank 0). `cooling` = binary spoilage 0× while
+ * `world.coolingBuffer[tile] > 0` (FOOD-53). Freezer rack { 3, null, true } · storage rack { 1, 2, false }.
+ */
+export interface ShelfSpec {
+  readonly perishableRank: number | null;
+  readonly nonPerishableRank: number | null;
+  readonly cooling: boolean;
+}
+
+/**
+ * Overhaul R3 PWR-60 per-tile power consumer (`tileModule`). `demand` ⚡ per game hour per tile; `shedKey` =
+ * `PowerConfig.loadShed.priority` key (freezer 2 · mushroom 3); `manualToggle` = the player can switch it off
+ * (`setTileModuleEnabled`).
+ */
+export interface TilePowerSpec {
+  readonly demand: number;
+  readonly shedKey: 'freezerRack' | 'mushroomRack';
+  readonly manualToggle: boolean;
+}
+
 export interface StructureSpec {
   readonly layer: StructureLayer;
   readonly cost: ResourceAmounts;
@@ -153,8 +177,9 @@ export interface StructureSpec {
   /** PR-W3-2A MAP-20 / OQ-303: true = defence structure, excluded from the storyteller base assets (STY-30). */
   readonly defense?: boolean;
   /**
-   * PR-R MAP-20 / MAP-70 maximum HP (integer >= 1). REQUIRED for every `building`-layer structure (config test);
-   * never set on floor / roof / wire (they have no HP — interpretation a).
+   * PR-R MAP-20 / MAP-70 maximum HP (integer >= 1). REQUIRED for every `building`-layer structure (config test)
+   * except `fieldSite` ones (overhaul R3 MAP-110: fields have NO maxHp — never attacked, no structureHp entry, enemy
+   * break cost 0); never set on floor / roof / wire (they have no HP — interpretation a).
    */
   readonly maxHp?: number;
   /**
@@ -175,6 +200,19 @@ export interface StructureSpec {
    * fortification role and layer; at most one kind upgrades a given kind; no cycles (config test). Missing = tier 1.
    */
   readonly upgradeOf?: StructureKind;
+  /** Overhaul R3 MAP-110 / FOOD-50: the crop that grows on this tile (sow → grow → harvest, FOOD-51). */
+  readonly crop?: GrowingCropId;
+  /**
+   * Overhaul R3 MAP-110 / 111: a field — placed instantly without a blueprint (cost {} · work 0), soil only, never on a
+   * floor / roof, no maxHp, demolished instantly, crop switched by `setFieldCrop` (0 ticks).
+   */
+  readonly fieldSite?: true;
+  /** Overhaul R3 WLD-190 / 191 shelf tile (rack). */
+  readonly shelf?: ShelfSpec;
+  /** Overhaul R3 PWR-60 per-tile power consumer. Requires `conductsPower` (config test). */
+  readonly tilePower?: TilePowerSpec;
+  /** Overhaul R3 MAP-100 fixture role of this tile (freezer rack `freezerRack`, storage / mushroom rack `other`). */
+  readonly roomFixture?: RoomFixture;
 }
 
 /** MAP-50 building registry entry (ARCH-18: logic reads these properties, never the id). */

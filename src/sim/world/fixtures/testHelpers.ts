@@ -280,6 +280,7 @@ export const w4Base = (): WorldState => {
   const memories: MoodState['memoryUntilTick'] = {
     wellRested: bigTick + 1,
     sleptOnFloor: bigTick + 2,
+    ateLuxuryMeal: bigTick + 5,
     ateFineMeal: bigTick + 3,
     ateRawFood: bigTick + 4,
   };

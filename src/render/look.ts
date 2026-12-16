@@ -58,9 +58,12 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return 'moving';
     case 'harvest':
     case 'build':
+    case 'sow':
+    case 'harvestCrop':
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'deliver':
     case 'haul':
+    case 'unload':
     case 'refuel':
       return 'hauling';
     case 'repair':

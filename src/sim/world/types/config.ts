@@ -73,10 +73,28 @@ export interface WorldConfig {
   readonly storage: StorageRulesConfig;
 }
 
-/** WLD-102 hatch storage rules (overhaul R0 WLD-166: stockpile priorities and cooldowns deleted). */
+/**
+ * WLD-102 hatch storage rules (overhaul R0 WLD-166: stockpile priorities and cooldowns deleted) + overhaul R3 물류안 A
+ * (WLD-191 ranks / cooldown, WLD-193 freezer cold hold). Rack ranks live in `StructureSpec.shelf`.
+ */
 export interface StorageRulesConfig {
   /** [F 8] hatch virtual slots: Σ ceil(storage[kind] / maxStack) over the stored kinds (claims included) <= this. */
   readonly hatchVirtualSlots: number;
+  /**
+   * WLD-191 [F] ranks of the non-shelf places per class: hatch perishable 2 · non-perishable 1; every other tile
+   * (ground, field, mushroom rack, a shelf that refuses the class) 0. Perishable = spoilageGroup !== 'none'.
+   */
+  readonly rank: {
+    readonly hatch: { readonly perishable: number; readonly nonPerishable: number };
+    readonly ground: { readonly perishable: number; readonly nonPerishable: number };
+  };
+  /** WLD-191 [F] (pre-R0 G5) srcRank >= 1 moves: overall [F 15] ticks and per item kind [F 60] ticks since the last one. */
+  readonly cooldownTicks: { readonly global: number; readonly perKind: number };
+  /**
+   * WLD-193 freezer rack cold hold, game hours (the gauge moves by stepHours / hours per realtime power step):
+   * fill [T 1] while powered, drain [T 5] while not (SSOT "4~6h 보냉 유예" middle).
+   */
+  readonly cooling: { readonly fillHours: number; readonly drainHours: number };
 }
 
 /** WLD-17 minimal hourly-bucket contract. */

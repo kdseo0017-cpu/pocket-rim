@@ -1,6 +1,5 @@
 import type { AmmoKindId } from '../../combat/types';
 import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
-import type { FoodExposure } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { BuildingId, GaitMode, MapState, MovementConfig, TileIndex } from '../../map/types';
@@ -254,14 +253,6 @@ export interface ColonistActivity {
   readonly sleepSurface: SleepSurface | null;
 }
 
-/** FOOD-41 spoilage conditions of a tile. */
-export interface TileFoodClimate {
-  /** R2 transitional crop / spoilage input, independent of any room heat solver. */
-  readonly tempC: number;
-  /** 'shelter' for map.hatchIndex storage is decided by the caller; here: 'roofed' when the tile has a roof, else 'outdoor'. */
-  readonly exposure: FoodExposure;
-}
-
 export interface NeedsFoodWorldApi {
   /**
    * NDS-20 (overhaul R0 ORD-60): foodPolicyById[id] ?? config.needs.defaultPolicy (no override).
@@ -284,9 +275,6 @@ export interface NeedsFoodWorldApi {
 
   /** WLD-102 hatch virtual slots in use: Σ over kinds with storage[kind] > 0 of ceil(storage[kind] / maxStack). */
   getHatchSlotsUsed(world: WorldState, config: SimConfig): number;
-
-  /** FOOD-41 temperature + exposure of a tile (see TileFoodClimate). */
-  getTileFoodClimate(world: WorldState, tile: TileIndex, config: SimConfig): TileFoodClimate;
 }
 
 // ---------------------------------------------------------------------------
@@ -464,4 +452,42 @@ export interface GaitWorldApi {
    * a single stroll → walk.
    */
   getGaitMode(world: WorldState, colonistId: ColonistId, config: SimConfig): GaitMode;
+}
+
+// ---------------------------------------------------------------------------
+// Overhaul R3 물류안 A · 2진 부패 · 4행 조리 목표 (foodLogistics.md WLD-190~193, FOOD-53 / 56). Pure derivations.
+// computeShelfIndex / getStorageRank / isTileCooled live in ./shelfIndex.ts, inProgressCookCount in ./farmFood.ts;
+// all re-exported from ./index.ts.
+// ---------------------------------------------------------------------------
+
+/**
+ * WLD-190 derived shelf index (`world.shelfIndex`, never saved; rebuilt when a building-layer flag is raised and on
+ * load). Each list: hatch Manhattan distance ascending, then tile index ascending.
+ */
+export interface ShelfIndexCache {
+  /** Tiles whose building-layer structure has `shelf.cooling === true` (freezer racks). */
+  readonly freezerTiles: Readonly<Int32Array>;
+  /** Tiles whose building-layer structure has `shelf.cooling === false` (storage racks). */
+  readonly storageTiles: Readonly<Int32Array>;
+}
+
+/** WLD-191 a place an item can be: the shelter hatch storage, or a map tile (ground / shelf). */
+export type StoragePlace = { readonly kind: 'storage' } | { readonly kind: 'tile'; readonly tile: TileIndex };
+
+export interface FoodLogisticsWorldApi {
+  /** WLD-190 the shelf index of `map` (see ShelfIndexCache). Pure. */
+  computeShelfIndex(map: MapState, config: SimConfig): ShelfIndexCache;
+
+  /**
+   * WLD-191 rank of an item of `kind` at `place`: class = perishable iff item spoilageGroup !== 'none'.
+   * storage -> storage.rank.hatch[class]; a tile whose building-layer structure has `shelf` -> that shelf's rank of
+   * the class, or 0 when it is null; any other tile -> storage.rank.ground[class].
+   */
+  getStorageRank(map: MapState, place: StoragePlace, kind: ItemKindId, config: SimConfig): number;
+
+  /** FOOD-53 the tile's structure has `shelf.cooling` and `world.coolingBuffer.values[tile] > 0`. */
+  isTileCooled(world: WorldState, tile: TileIndex, config: SimConfig): boolean;
+
+  /** FOOD-56 number of current cook jobs (jobById, any stage) whose recipe is `recipe`. */
+  inProgressCookCount(world: WorldState, recipe: import('../../food/types').RecipeId): number;
 }

@@ -22,7 +22,6 @@ import type { BuildingId, BuildingInstance, GrowingCropId, TileIndex } from '../
 import { readPowerSlots } from '../power';
 import type { RngState } from '../rng/types';
 import { cancelJob, tileOf } from './jobPrimitives';
-import { getTileFoodClimate } from './needsWorld';
 import { getSupplyClaims, listSupplySources, tileDistance } from './supply';
 import type {
   CarriedStack,
@@ -335,26 +334,14 @@ export function runFoodBucket(
     for (const tile of cropTiles) {
       const crop = cropsByTile[String(tile)];
       if (crop === undefined) continue;
-      const climate = getTileFoodClimate(result, tile, config);
-      const hour = advanceCropHour(crop, climate.tempC, config.food);
+      // R3 1B COMPILE STUB: condition 'normal' (stage 2: cropCondition from weather / tile power, FOOD-50).
+      const next = advanceCropHour(crop, 'normal', config.food);
       if (!changed) {
         cropsByTile = { ...cropsByTile };
         changed = true;
       }
-      if (hour.died || hour.crop === null) {
-        delete cropsByTile[String(tile)];
-        result = { ...result, cropsByTile };
-        const pos = toTilePos(result.map.width, tile);
-        events.push({
-          tick,
-          kind: 'cropDied',
-          causeKey: 'food',
-          payload: { crop: crop.crop, x: pos.x, y: pos.y },
-        });
-      } else {
-        cropsByTile[String(tile)] = hour.crop;
-        result = { ...result, cropsByTile };
-      }
+      cropsByTile[String(tile)] = next;
+      result = { ...result, cropsByTile };
     }
   }
 
@@ -383,8 +370,8 @@ export function runFoodBucket(
     let itemsChanged = false;
     for (const item of ground) {
       if (item.freshness === null) continue;
-      const climate = getTileFoodClimate(result, item.tile, config);
-      const loss = spoilagePerHour(item.itemKind, climate.tempC, climate.exposure, {
+      // R3 1B COMPILE STUB: cooled = false (stage 2: freezer rack + coolingBuffer, FOOD-53).
+      const loss = spoilagePerHour(item.itemKind, false, {
         food: config.food,
         item: config.item,
       });
@@ -417,8 +404,7 @@ export function runFoodBucket(
       const position = result.positionById[colonistId];
       if (position === undefined) continue;
       const tile = toIndex(result.map.width, Math.floor(position.x), Math.floor(position.y));
-      const climate = getTileFoodClimate(result, tile, config);
-      const loss = spoilagePerHour(carry.itemKind, climate.tempC, climate.exposure, {
+      const loss = spoilagePerHour(carry.itemKind, false, {
         food: config.food,
         item: config.item,
       });
@@ -454,7 +440,6 @@ export function runFoodBucket(
       if (job === null || job.kind !== 'cook') continue;
       const stove = result.map.buildingsById[job.buildingId];
       if (stove === undefined) continue;
-      const climate = getTileFoodClimate(result, stove.anchorTile, config);
       const survivors: CookIngredient[] = [];
       const spoiledHere: CookIngredient[] = [];
       let changed = false;
@@ -465,7 +450,7 @@ export function runFoodBucket(
           survivors.push(ingredient);
           continue;
         }
-        const loss = spoilagePerHour(ingredient.itemKind, climate.tempC, climate.exposure, {
+        const loss = spoilagePerHour(ingredient.itemKind, false, {
           food: config.food,
           item: config.item,
         });
@@ -517,7 +502,7 @@ export function runFoodBucket(
       if (count <= 0) continue;
       const old = storageFreshness[kind];
       if (old === undefined) continue;
-      const loss = spoilagePerHour(kind, 0, 'shelter', { food: config.food, item: config.item });
+      const loss = spoilagePerHour(kind, false, { food: config.food, item: config.item });
       if (!(loss > 0)) continue;
       const freshness = snapFreshness(old - loss, config.food.boundarySnapEpsilon);
       if (freshness <= 0) {
@@ -564,4 +549,9 @@ export function runFoodBucket(
   }
 
   return result;
+}
+
+/** FOOD-56 STUB (R3 stage 2): number of current cook jobs of `recipe`. */
+export function inProgressCookCount(_world: WorldState, _recipe: RecipeId): number {
+  return 0;
 }

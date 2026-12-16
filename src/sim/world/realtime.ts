@@ -98,6 +98,7 @@ export function runPower(
       mode,
       ticksPerStep: config.world.realtime.ticksPerStep,
       weather,
+      tileModules: world.tileModulePower,
       hvac,
       rooms: world.functionalRooms,
       lights: world.roomLights,

@@ -94,6 +94,12 @@ const COMMAND_REJECT_REASONS = [
   'coolingDown',
   'insufficientEnergy',
   'invalidAmount',
+  // Overhaul R3 FOOD-51 / PWR-60 / FOOD-56 (setFieldCrop / setTileModuleEnabled / setMealTarget)
+  'invalidCrop',
+  'notField',
+  'notToggleable',
+  'invalidMeal',
+  'invalidTarget',
 ] as const;
 const PLACEMENT_REJECT_REASONS = [
   'outOfBounds',
@@ -104,6 +110,8 @@ const PLACEMENT_REJECT_REASONS = [
   // PR-S S2 MAP-21 / MAP-78
   'notUpgradable',
   'alreadyDesignated',
+  // Overhaul R3 MAP-111
+  'fieldSiteInvalid',
 ] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
 const BUILDING_REJECT_REASONS = [

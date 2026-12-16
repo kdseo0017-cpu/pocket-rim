@@ -173,7 +173,7 @@ describe('PR-AC MAP-82 ⑦ / UX-10 object sheet [취소] under a blueprint (revi
     expect(after.map.designations[String(BUSH)]).toBeUndefined();
   });
 
-  it('no blueprint, a rock, or debris under a blueprint (not clearForBuild): awaitedByBlueprint false, [취소] = designations only', () => {
+  it('no blueprint or a rock: awaitedByBlueprint false; debris under a blueprint (clearForBuild since R3 MAP-112): awaited', () => {
     const chopped = { ...W0, map: designate(W0.map, 'chop', [pos(TREE)], cfg.map).map };
     const tree = objectSheetModel(chopped, TREE, cfg) as ObjectSheetModel;
     expect(tree.awaitedByBlueprint).toBe(false);
@@ -188,10 +188,9 @@ describe('PR-AC MAP-82 ⑦ / UX-10 object sheet [취소] under a blueprint (revi
       ...W0,
       map: { ...W0.map, objects, blueprints: { [key]: { kind: 'floor', tile: empty, rotation: 0, delivered: {}, workDone: 0 } } },
     };
-    expect(cfg.map.objects.debris.clearForBuild).not.toBe(true); // setup guard
+    expect(cfg.map.objects.debris.clearForBuild).toBe(true); // setup guard (R3 MAP-112)
     const debris = objectSheetModel(debrisWorld, empty, cfg) as ObjectSheetModel;
-    expect(debris.awaitedByBlueprint).toBe(false);
-    expect(objectSheetCommands(debris, 'cancel', WIDTH)).toEqual([{ type: 'cancelDesignations', tiles: [pos(empty)] }]);
+    expect(debris.awaitedByBlueprint).toBe(true);
   });
 });
 

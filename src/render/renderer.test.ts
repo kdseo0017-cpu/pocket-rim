@@ -552,6 +552,8 @@ describe('colonist look (work / haul state display)', () => {
         reservedKey: null,
         itemId: 'i1',
         stage: 'toStorage',
+        destination: { kind: 'storage' },
+        slotKey: null,
       }),
     ).toBe('hauling');
   });
@@ -716,12 +718,12 @@ describe('CoC build UI overlays (director 2026-12-13): placement, handles, line 
 
 describe('W2-2 crops and berry bushes (FOOD-10~20)', () => {
   const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
-  it('a crop is drawn on the floor layer with its growth / frost; tiles without a crop draw none', () => {
+  it('a crop is drawn on the floor layer with its growth (R3: no frost gauge); tiles without a crop draw none', () => {
     const tile = at(3, 3);
-    const w: WorldState = { ...CURR, cropsByTile: { [String(idx(tile))]: { crop: 'rice', growth: 0.5, frost: 0.25 } } };
+    const w: WorldState = { ...CURR, cropsByTile: { [String(idx(tile))]: { crop: 'rice', growth: 0.5 } } };
     const calls = draw(frame({ prevWorld: w, currWorld: w }));
     expect(calls.filter((c) => c.what === 'crop').map((c) => [c.layer, c.x, c.y, c.extra])).toEqual([
-      ['floor', tile.x, tile.y, { crop: 'rice', growth: 0.5, frost: 0.25 }],
+      ['floor', tile.x, tile.y, { crop: 'rice', growth: 0.5 }],
     ]);
     expect(draw(frame()).some((c) => c.what === 'crop')).toBe(false);
   });

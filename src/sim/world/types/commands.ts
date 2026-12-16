@@ -7,6 +7,7 @@ import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  GrowingCropId,
   OutwardChoice,
   ResourceId,
   StructureKind,
@@ -134,7 +135,14 @@ export type SimCommand =
   /** WLD-135 / CMB-51 base-support discharge pulse. */
   | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
   /** WLD-135 / CMB-25 shared colonist ammo kind. */
-  | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId };
+  | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId }
+  // --- Overhaul R3 (foodLogistics.md) ---
+  /** MAP-111 tab switch of field tiles to the field kind that grows `crop` (0 ticks, structure key only). */
+  | { readonly type: 'setFieldCrop'; readonly tiles: readonly TilePos[]; readonly crop: GrowingCropId }
+  /** PWR-60 manual ON / OFF of `tilePower.manualToggle` tiles (mushroom rack). */
+  | { readonly type: 'setTileModuleEnabled'; readonly tiles: readonly TilePos[]; readonly enabled: boolean }
+  /** FOOD-56 one row of the colony-wide 4-row meal target. */
+  | { readonly type: 'setMealTarget'; readonly meal: RecipeId; readonly target: number };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -181,6 +189,12 @@ export type SimCommandType = SimCommand['type'];
  *   setAmmoKind: invalidAmmo (not in AMMO_KIND_IDS) -> ammoOutOfStock (PR-W3-3B CMB-27: a stocked kind with less than 1
  *     round in readAmmoStock — an unstocked kind is never out of stock).
  *   musterBattleFormation / dismissBattleFormation / setShelterActive: never rejected (ORD-33 / 34 no-ops).
+ * Overhaul R3 (whole command, atomic — any bad tile rejects all; an unchanged result = the same world object, no event):
+ *   setFieldCrop: invalidCrop (no `fieldSite` structure kind has `crop`) -> outOfBounds (a tile outside the map) ->
+ *     notField (a tile whose building-layer structure is not `fieldSite`).
+ *   setTileModuleEnabled: outOfBounds -> notToggleable (a tile whose structure has no `tilePower.manualToggle`).
+ *   setMealTarget: invalidMeal (not in RECIPE_IDS) -> invalidTarget (isValidMealTarget false).
+ *   addBill / setBillTarget / removeBill / setBillMode / moveBill: @deprecated — R3 stage 2 deletes them.
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -211,4 +225,10 @@ export type CommandRejectReason =
   | 'invalidAmmo'
   /** PR-W3-3B WLD-135 / CMB-27. */
   | 'ammoOutOfStock'
+  /** Overhaul R3. */
+  | 'invalidCrop'
+  | 'notField'
+  | 'notToggleable'
+  | 'invalidMeal'
+  | 'invalidTarget'
   | PulseRejectReason;

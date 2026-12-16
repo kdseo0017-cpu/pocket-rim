@@ -469,7 +469,8 @@ function balance(
     }
   }
 
-  return { buildingsById: buildings, events, lights, hvacDirty };
+  // R3 1B COMPILE STUB: tile modules are not dispatched yet (stage 2: PWR-60 consumers in the single loadShed pass).
+  return { buildingsById: buildings, events, lights, hvacDirty, tileModules: {} };
 }
 
 /** PWR-40. HUD summary derived from the last balance. */

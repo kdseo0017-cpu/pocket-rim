@@ -73,6 +73,12 @@ export interface MapState {
    * destruction (MAP-71). Saved (v13~, WLD-98).
    */
   readonly facingByTile: Readonly<Record<DesignationKey, number>>;
+  /**
+   * Overhaul R3 PWR-60 tile modules the player switched OFF (`setTileModuleEnabled`, only `tilePower.manualToggle`
+   * kinds): key = `String(tile)`, value always `true` (missing = ON). Removed with the structure. Saved (WLD-195 —
+   * any other value is invalidSave).
+   */
+  readonly disabledTileModules: Readonly<Record<DesignationKey, true>>;
   /** Room cache (MAP-40, MAP-42), valid when dirtyFlags.room === false. Derived, never saved. */
   readonly roomIdByTile: Readonly<Int32Array>;
   /** Doors without an outside neighbour, derived during the outside flood fill. */

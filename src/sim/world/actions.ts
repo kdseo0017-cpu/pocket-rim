@@ -30,6 +30,13 @@ function arrive(
       return arriveDeliver(world, colonistId, job, config);
     case 'haul':
       return arriveHaul(world, colonistId, job, config, tick, events);
+    // R3 1B COMPILE STUB: unload arrival (hatch pick-up → shelf drop) is R3 stage 2 (WLD-191).
+    case 'unload':
+      return world;
+    case 'sow':
+    case 'harvestCrop':
+      if (job.stage !== 'travel') return world;
+      return setJob(world, colonistId, { ...job, stage: 'work' });
     case 'refuel':
       return arriveRefuel(world, colonistId, job, config);
     case 'repair':

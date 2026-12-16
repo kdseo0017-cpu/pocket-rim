@@ -553,6 +553,7 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     // PR-R MAP-70: every feature starts at full HP (sparse record of damaged ones).
     structureHp: {},
     facingByTile: {},
+    disabledTileModules: {},
     enclosedDoors: [],
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],

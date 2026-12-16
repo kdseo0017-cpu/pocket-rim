@@ -228,7 +228,8 @@ describe('config spec values', () => {
     // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
     // PR-W3-2A MAP-56: the defence structures do not conduct. PR-S S2 MAP-75 (OQ-336 decision 9): every rampart / gate
     // tier conducts from the wooden tier on.
-    expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel']);
+    expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel', 'freezerRack', 'mushroomRack']);
+    // Overhaul R3 MAP-110 [F]: fields and the storage rack do not conduct; the freezer / mushroom racks do (tilePower).
     expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'combatLocker']);
     // PR-W3-1: the combat locker unlocks with basicCrafting (research.md RES-05 기초 제작 → 전투 사물함).
     expect(b.combatLocker.requiredResearch).toBe('basicCrafting');

@@ -126,10 +126,17 @@ export const KO_WORLD: Pick<
     coolingDown: '아직 다시 쓸 수 없어요',
     insufficientEnergy: '축전기 비축이 모자라요',
     invalidAmount: '잘못된 양이에요',
+    // Overhaul R3 (FOOD-51 / PWR-60 / FOOD-56)
+    invalidCrop: '심을 수 없는 작물이에요',
+    notField: '밭이 아니에요',
+    notToggleable: '켜고 끌 수 없는 설비예요',
+    invalidMeal: '알 수 없는 식사예요',
+    invalidTarget: '잘못된 목표 수예요',
   },
   placementRejected: {
     outOfBounds: '맵 밖이에요',
     naturalObject: '자연 지형 위에는 지을 수 없어요',
+    fieldSiteInvalid: '밭은 흙·풀 위에만 놓을 수 있어요',
     layerOccupied: '이미 지어져 있어요',
     blueprintExists: '이미 청사진이 있어요',
     // PR-S S2 MAP-78 upgrade rejections

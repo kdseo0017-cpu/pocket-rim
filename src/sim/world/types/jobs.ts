@@ -1,6 +1,6 @@
 import type { RecipeId } from '../../food/types';
-import type { FoodItemId } from '../../items/types';
-import type { BlueprintKey, BuildingId, DesignationKey, ResourceId, TileIndex } from '../../map/types';
+import type { FoodItemId, ItemKindId } from '../../items/types';
+import type { BlueprintKey, BuildingId, DesignationKey, GrowingCropId, ResourceId, TileIndex } from '../../map/types';
 import type { ColonistId, ItemId, TargetKey } from './entities';
 
 /**
@@ -10,6 +10,12 @@ import type { ColonistId, ItemId, TargetKey } from './entities';
  * item claims), never stored.
  */
 export type SupplySource = { readonly kind: 'storage' } | { readonly kind: 'item'; readonly itemId: ItemId };
+
+/**
+ * Overhaul R3 WLD-191 haul destination (물류안 A): the shelter hatch storage or one shelf tile (rack, `slot:<tile>`
+ * reserved from assignment to drop-off — WLD-104 arrival rules). Always destRank > srcRank.
+ */
+export type HaulDestination = { readonly kind: 'storage' } | { readonly kind: 'shelf'; readonly tile: TileIndex };
 
 /**
  * Jobs (finite state machine per colonist, WLD-41~52).
@@ -64,13 +70,38 @@ export interface DeliverJob {
   readonly stage: 'toStorage' | 'toSite';
 }
 
-/** Ground stack -> the shelter hatch storage (WLD-103, overhaul R0 WLD-166: the hatch is the only destination). */
+/**
+ * Ground stack -> a higher-ranked place (overhaul R3 WLD-191: the hatch or a shelf tile, destRank > srcRank; a ground
+ * stack on a rack is a source too). Stage names kept: 'toStorage' = carrying to the destination.
+ */
 export interface HaulJob {
   readonly kind: 'haul';
   /** `item:<itemId>` until pick-up, then null. */
   readonly reservedKey: TargetKey | null;
   readonly itemId: ItemId;
+  /** Overhaul R3 WLD-191 where the stack goes. */
+  readonly destination: HaulDestination;
+  /** Overhaul R3 WLD-191 `slot:<tile>` while destination is a shelf (held from assignment to drop-off), else null. */
+  readonly slotKey: TargetKey | null;
   readonly stage: 'toItem' | 'toStorage';
+}
+
+/**
+ * Overhaul R3 WLD-191 (restores pre-R0 WLD-105): shelter hatch storage -> a shelf tile of higher rank (perishable
+ * food -> freezer rack, non-perishable -> storage rack). Work type = WorkConfig.hauling.workType. While stage ===
+ * 'toStorage' (walking to the hatch) `amount` counts as a storage claim of `itemKind`; at the hatch the units (with
+ * storageFreshness) move into carryById. Subject to the logistics cooldown (srcRank >= 1).
+ */
+export interface UnloadJob {
+  readonly kind: 'unload';
+  /** `slot:<tile>` of the destination (held until drop-off). */
+  readonly reservedKey: TargetKey;
+  readonly itemKind: ItemKindId;
+  /** Claimed units (integer >= 1, <= min(carryCapacity, maxStack room of the shelf tile)). */
+  readonly amount: number;
+  /** Destination shelf tile. */
+  readonly tile: TileIndex;
+  readonly stage: 'toStorage' | 'toSlot';
 }
 
 export interface MoveJob {
@@ -165,6 +196,33 @@ export interface SleepJob {
   readonly stage: 'travel' | 'sleep';
 }
 
+/**
+ * Overhaul R3 FOOD-51 (restores pre-R0 WLD-108) sow the tile's `StructureSpec.crop` on an empty crop tile (field or
+ * mushroom rack). Work type + skill = WorkConfig.growing; work = getSowWork. Completion writes { crop, growth: 0 }.
+ */
+export interface SowJob {
+  readonly kind: 'sow';
+  /** `crop:<tile>`. */
+  readonly reservedKey: TargetKey;
+  readonly target: TileIndex;
+  readonly crop: GrowingCropId;
+  readonly stage: 'travel' | 'work';
+  readonly workDone: number;
+}
+
+/**
+ * Overhaul R3 FOOD-51 (restores pre-R0 WLD-108) harvest one mature crop (growth >= 1): harvestYield units dropped on
+ * the tile (freshness 1.0), the crop entry removed. Work type + skill = WorkConfig.growing.
+ */
+export interface HarvestCropJob {
+  readonly kind: 'harvestCrop';
+  /** `crop:<tile>`. */
+  readonly reservedKey: TargetKey;
+  readonly target: TileIndex;
+  readonly stage: 'travel' | 'work';
+  readonly workDone: number;
+}
+
 /** WLD-109 one ingredient taken by a cook job (FOOD-33 pick resolved to a source). */
 export interface CookIngredient {
   readonly source: SupplySource;
@@ -187,6 +245,7 @@ export interface CookJob {
   /** `stove:<buildingId>` (one cook per stove). */
   readonly reservedKey: TargetKey;
   readonly buildingId: BuildingId;
+  /** @deprecated Legacy (bills) — R3 stage 2 deletes it (FOOD-56: the recipe comes from chooseMealToCook). */
   readonly billId: number;
   readonly recipe: RecipeId;
   readonly ingredients: readonly CookIngredient[];
@@ -247,12 +306,15 @@ export type Job =
   | BuildJob
   | DeliverJob
   | HaulJob
+  | UnloadJob
   | MoveJob
   | RefuelJob
   | RepairJob
   | RepairStructureJob
   | EatJob
   | SleepJob
+  | SowJob
+  | HarvestCropJob
   | CookJob
   | ResearchJob
   | TendJob

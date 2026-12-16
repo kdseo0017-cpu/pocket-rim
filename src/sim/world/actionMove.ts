@@ -70,8 +70,14 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
         const item = world.items[job.itemId];
         return item === undefined ? null : [item.tile];
       }
-      return [world.map.hatchIndex];
+      return job.destination.kind === 'shelf' ? [job.destination.tile] : [world.map.hatchIndex];
     }
+    case 'unload':
+      return job.stage === 'toStorage' ? [world.map.hatchIndex] : [job.tile];
+    // FOOD-51: the crop tile itself is passable (field / rack).
+    case 'sow':
+    case 'harvestCrop':
+      return [job.target];
     case 'refuel': {
       const building = world.map.buildingsById[job.buildingId];
       if (building === undefined) return null;

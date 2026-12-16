@@ -639,7 +639,7 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
     expect(lookOf({ ...working, lifeById: { ...working.lifeById, [C1]: 'incapacitated' } }).tool).toBeNull();
     const hauling: WorldState = {
       ...W0,
-      jobById: { ...W0.jobById, [C1]: { kind: 'haul', reservedKey: null, itemId: 'i1', stage: 'toStorage' } },
+      jobById: { ...W0.jobById, [C1]: { kind: 'haul', reservedKey: null, itemId: 'i1', stage: 'toStorage', destination: { kind: 'storage' }, slotKey: null } },
     };
     expect(lookOf(hauling).tool).toBeNull();
   });

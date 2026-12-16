@@ -547,8 +547,11 @@ export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
   rice: PALETTE.riceRipe,
   sweetPotato: PALETTE.potatoSkin,
   wildBerry: PALETTE.berryRed,
+  // R3 1B COMPILE STUB: placeholder colours until the R3 stage-2 minimal visual pass.
+  mushroom: '#C9B79C',
   simpleMeal: PALETTE.facStewWarm,
   fineMeal: '#E88A38',
+  luxuryMeal: '#E8C15A',
   preservedMeal: '#5CA650',
   emergencySmoke: PALETTE.facRulerYellow,
 };
@@ -586,6 +589,7 @@ export const OBJECT_SIMPLE_COLOURS: Readonly<Record<TileObjectId, string>> = {
 export const CROP_SIMPLE_COLOURS: Readonly<Record<GrowingCropId, string>> = {
   rice: PALETTE.riceRipe,
   sweetPotato: PALETTE.potatoSkin,
+  mushroom: '#C9B79C', // R3 1B COMPILE STUB
 };
 
 /** B-06 Simple LOD: s/2 square marker colour per ground resource group. */

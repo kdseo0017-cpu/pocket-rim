@@ -564,6 +564,11 @@ function evaluate(world: WorldState, config: SimConfig, policy: BasePolicyConfig
     gateWood: new Set(),
     gateStone: new Set(),
     gateSteel: new Set(),
+    riceField: new Set(),
+    sweetPotatoField: new Set(),
+    storageRack: new Set(),
+    freezerRack: new Set(),
+    mushroomRack: new Set(),
   };
   if (site !== null) planStructures(world, config, policy, designations, plannedStructures, site);
 

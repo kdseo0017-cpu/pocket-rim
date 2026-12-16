@@ -59,8 +59,8 @@ const wallKey = (x: number, y: number): string => blueprintKey('building', ix(x,
 const TREE_BLOCK = [ix(1, 1), ix(2, 1), ix(1, 2), ix(2, 2)];
 
 describe('MAP-82 config (clearForBuild)', () => {
-  it('MAP-82 [director 2026-12-15] clearForBuild = tree and berryBush only', () => {
-    expect(MAP_OBJECT_IDS.filter((id) => mcfg.objects[id].clearForBuild === true)).toEqual(['tree', 'berryBush']);
+  it('MAP-82 [director 2026-12-15] + MAP-112 [R3 Q9-4] clearForBuild = tree, berryBush and debris only', () => {
+    expect(MAP_OBJECT_IDS.filter((id) => mcfg.objects[id].clearForBuild === true)).toEqual(['tree', 'berryBush', 'debris']);
   });
 
   it('MAP-82 every clearForBuild object is passable and has a harvest; trees chop, bushes forage', () => {
@@ -124,8 +124,8 @@ describe('MAP-21 / MAP-82 structure blueprints over plants', () => {
     expect(r.map.designations).toEqual({ [String(RW + 1)]: auto(CHOP, RW + 1) });
   });
 
-  it('MAP-21 / 82 rock hill, steel vein, ruin, bedrock, hatch, beam node and debris stay naturalObject — no designation', () => {
-    const tiles = [p(1, 4), p(3, 4), p(5, 4), p(7, 4), p(9, 4), p(0, 6), p(1, 7), p(11, 0)];
+  it('MAP-21 / 82 rock hill, steel vein, ruin, bedrock, hatch and beam node stay naturalObject — no designation', () => {
+    const tiles = [p(1, 4), p(3, 4), p(5, 4), p(7, 4), p(9, 4), p(0, 6), p(1, 7)];
     const r = placeBlueprints(PLANTS, 'wall', tiles, mcfg, bcfg);
     expect(r.placed).toEqual([]);
     expect(r.rejected).toEqual(tiles.map((tile) => ({ tile, reason: 'naturalObject' })));
@@ -312,13 +312,22 @@ describe('MAP-82 ⑥ isBlueprintAwaitingClear', () => {
     expect(isBlueprintAwaitingClear(completeHarvest(m, ix(2, 2), mcfg, bcfg).map, bp, mcfg, bcfg)).toBe(false);
   });
 
-  it('MAP-82 ⑥ debris (not clearForBuild) under a floor blueprint left by a destruction does not hold construction', () => {
+  it('MAP-112 ⑥ debris (clearForBuild since R3) under a floor blueprint left by a destruction holds construction until cleared', () => {
     const key = blueprintKey('floor', ix(11, 0));
     const m = deepFreeze({
       ...PLANTS,
       blueprints: { [key]: { kind: 'floor' as const, tile: ix(11, 0), rotation: 0 as const, delivered: {}, workDone: 0 } },
     });
-    expect(isBlueprintAwaitingClear(m, must(m.blueprints[key]), mcfg, bcfg)).toBe(false);
+    expect(isBlueprintAwaitingClear(m, must(m.blueprints[key]), mcfg, bcfg)).toBe(true);
+    const cleared = deepFreeze({ ...m, objects: m.objects.map((o, i) => (i === ix(11, 0) ? null : o)) });
+    expect(isBlueprintAwaitingClear(cleared, must(m.blueprints[key]), mcfg, bcfg)).toBe(false);
+  });
+
+  it('MAP-112 a wall blueprint on debris is placed with an autoClear deconstruct (work = debris harvest work)', () => {
+    const r = placeBlueprints(PLANTS, 'wall', [p(11, 0)], mcfg, bcfg);
+    expect(r.placed).toEqual([wallKey(11, 0)]);
+    expect(r.map.designations[String(ix(11, 0))]).toEqual({ kind: 'deconstruct', tile: ix(11, 0), workDone: 0, autoClear: true });
+    expect(must(mcfg.objects.debris.harvest).workTicks).toBe(100);
   });
 });
 

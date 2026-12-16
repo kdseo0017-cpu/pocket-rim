@@ -1,4 +1,5 @@
 import { coverage } from "./realtime";
+import { computeShelfIndex } from './shelfIndex';
 import type { RoomLightCache } from "../power/types";
 import {
   computeFunctionalRooms,
@@ -208,6 +209,16 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     thermalBuffer.activeBits[t >>> 5] =
       thermalBuffer.activeBits[t >>> 5]! | (1 << (t & 31));
   }
+  // Overhaul R3 WLD-195: the cold hold is rebuilt like thermalBuffer (values + active bits).
+  const coolingBuffer = {
+    values: new Float32Array(length),
+    activeBits: new Uint32Array(Math.ceil(length / 32)),
+  };
+  for (const [key, value] of Object.entries(saved.coolingBuffer)) {
+    const t = Number(key);
+    coolingBuffer.values[t] = value;
+    coolingBuffer.activeBits[t >>> 5] = coolingBuffer.activeBits[t >>> 5]! | (1 << (t & 31));
+  }
   const powerGrid = computePowerGrid(map, config.build, config.power);
   const functionalRooms = computeFunctionalRooms(
     map,
@@ -236,6 +247,8 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     nav: buildNav(map, config),
     powerGrid,
     thermalBuffer,
+    coolingBuffer,
+    shelfIndex: computeShelfIndex(map, config),
     roomLights,
     functionalRooms,
     hvacCoverage,

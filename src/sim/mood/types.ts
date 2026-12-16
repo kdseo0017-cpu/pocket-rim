@@ -25,10 +25,12 @@ import type { HungerState, MalnutritionStage } from '../needs/types';
 
 /** MOOD-02 short memories (stored as end ticks). MOOD_MEMORY_IDS order = the saved key order. */
 /** (Overhaul R0 MOOD-40: `ateWithoutTable` is deleted with the dining table.) */
-export type MoodMemoryId = 'wellRested' | 'sleptOnFloor' | 'ateFineMeal' | 'ateRawFood';
+/** Overhaul R3 FOOD-56: `ateLuxuryMeal` 호화식 memory (SSOT Q4-2 value moved early; the 5-step morale is R4). */
+export type MoodMemoryId = 'wellRested' | 'sleptOnFloor' | 'ateLuxuryMeal' | 'ateFineMeal' | 'ateRawFood';
 export const MOOD_MEMORY_IDS: readonly MoodMemoryId[] = [
   'wellRested',
   'sleptOnFloor',
+  'ateLuxuryMeal',
   'ateFineMeal',
   'ateRawFood',
 ];
@@ -40,6 +42,7 @@ export type MoodFactorId =
   | 'tired'
   | 'exhausted'
   | 'wellFed'
+  | 'ateLuxuryMeal'
   | 'ateFineMeal'
   | 'ateRawFood'
   | 'hungry'
@@ -56,6 +59,7 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'tired',
   'exhausted',
   'wellFed',
+  'ateLuxuryMeal',
   'ateFineMeal',
   'ateRawFood',
   'hungry',
@@ -142,6 +146,8 @@ export interface MoodFactorValues {
   readonly exhausted: number;
   /** [F +5] NDS-30 buff (moved from needsConfig.wellFed.mood, W2-4 1B). */
   readonly wellFed: number;
+  /** Overhaul R3 [T +20] memory (SSOT Q4-2 호화식 +20 / 24h, FOOD-56). */
+  readonly ateLuxuryMeal: number;
   /** [T +4 (+2~+6)] memory. */
   readonly ateFineMeal: number;
   /** [T -3 (-2~-5)] memory. */

@@ -114,7 +114,11 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
         null,
       ],
       [{ kind: 'repair', reservedKey: 'k', buildingId: 1, stage: 'work', workDone: 0 }, W.construction.workType, W.construction.skill],
-      [{ kind: 'haul', reservedKey: null, itemId: 'i1', stage: 'toItem' }, W.hauling.workType, null],
+      [{ kind: 'haul', reservedKey: null, itemId: 'i1', destination: { kind: 'storage' }, slotKey: null, stage: 'toItem' }, W.hauling.workType, null],
+      // R3 WLD-191 / FOOD-51.
+      [{ kind: 'unload', reservedKey: 'slot:5', itemKind: 'rice', amount: 1, tile: 5, stage: 'toStorage' }, W.hauling.workType, null],
+      [{ kind: 'sow', reservedKey: 'crop:5', target: 5, crop: 'rice', stage: 'work', workDone: 0 }, W.growing.workType, W.growing.skill],
+      [{ kind: 'harvestCrop', reservedKey: 'crop:5', target: 5, stage: 'work', workDone: 0 }, W.growing.workType, W.growing.skill],
       [{ kind: 'refuel', reservedKey: 'k', buildingId: 1, amount: 1, source: { kind: 'storage' }, stage: 'toStorage' }, W.hauling.workType, null],
       [
         { kind: 'cook', reservedKey: 'k', buildingId: 1, billId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage: 'fetch', workDone: 0 },

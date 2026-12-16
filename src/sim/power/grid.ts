@@ -108,6 +108,8 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
       tileCount: queue.length,
       firstTile: start,
       buildingIds,
+      // R3 1B COMPILE STUB: stage 2 lists the net's tilePower structure tiles (PWR-60).
+      tileModuleTiles: [],
       hasHatch,
       referenceTile,
     });

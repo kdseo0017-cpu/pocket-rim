@@ -76,6 +76,27 @@ const FORTIFICATION_BASE = {
   roofSupport: true,
 } as const satisfies Partial<StructureSpec>;
 
+/** Overhaul R3 MAP-110 field tile [F]: cost {} · work 0 · no maxHp · not conducting (SSOT Q2-1). */
+const FIELD_BASE = {
+  layer: 'building',
+  cost: {},
+  workTicks: 0,
+  skillHurdle: 0,
+  passable: true,
+  roomBoundary: false,
+  conductsPower: false,
+  fieldSite: true,
+} as const;
+
+/** Overhaul R3 MAP-110 rack tile: passable shelf on the building layer, maxHp [T 80]. */
+const RACK_BASE = {
+  layer: 'building',
+  skillHurdle: 0,
+  passable: true,
+  roomBoundary: false,
+  maxHp: 80,
+} as const;
+
 export const BUILD_CONFIG: BuildConfig = {
   structures: {
     wall: {
@@ -181,6 +202,38 @@ export const BUILD_CONFIG: BuildConfig = {
       cost: gateCost(RAMPART_STEEL_COST),
       workTicks: 160,
       maxHp: 6000,
+    },
+    // Overhaul R3 MAP-110 1×1 module tiles (row drag placement, building layer, passable, not a room boundary).
+    // Fields [F]: cost {} · work 0 · no maxHp (never attacked) · no power — placed instantly (MAP-111).
+    riceField: { ...FIELD_BASE, crop: 'rice' },
+    sweetPotatoField: { ...FIELD_BASE, crop: 'sweetPotato' },
+    // Racks: cost / work / HP [T] (message AF 1A), conduct / power / research [F] (SSOT Q2-1 · Q10-3).
+    storageRack: {
+      ...RACK_BASE,
+      cost: { wood: 10 },
+      workTicks: 60,
+      conductsPower: false,
+      shelf: { perishableRank: 1, nonPerishableRank: 2, cooling: false },
+      roomFixture: 'other',
+    },
+    freezerRack: {
+      ...RACK_BASE,
+      cost: { steel: 10, parts: 1 },
+      workTicks: 120,
+      conductsPower: true,
+      requiredResearch: 'climateControl',
+      shelf: { perishableRank: 3, nonPerishableRank: null, cooling: true },
+      tilePower: { demand: 4, shedKey: 'freezerRack', manualToggle: false },
+      roomFixture: 'freezerRack',
+    },
+    mushroomRack: {
+      ...RACK_BASE,
+      cost: { wood: 10, steel: 5 },
+      workTicks: 100,
+      conductsPower: true,
+      crop: 'mushroom',
+      tilePower: { demand: 10, shedKey: 'mushroomRack', manualToggle: true },
+      roomFixture: 'other',
     },
   },
   buildings: {

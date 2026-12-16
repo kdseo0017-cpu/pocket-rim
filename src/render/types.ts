@@ -634,8 +634,10 @@ export const GROUND_RESOURCE_GROUP_BY_ITEM: Readonly<Record<ItemKindId, GroundRe
   rice: 'rawFood',
   sweetPotato: 'rawFood',
   wildBerry: 'rawFood',
+  mushroom: 'rawFood',
   simpleMeal: 'meal',
   fineMeal: 'meal',
+  luxuryMeal: 'meal',
   preservedMeal: 'meal',
   emergencySmoke: 'parts',
 };

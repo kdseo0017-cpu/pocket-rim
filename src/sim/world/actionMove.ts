@@ -1,4 +1,3 @@
-import { getCapacities } from '../health';
 import {
   classifyFortEdge,
   getAccessTiles,
@@ -16,7 +15,7 @@ import { isRaining } from '../temp';
 import {
   cancelJob,
   centerOfTile,
-  colonistStatus,
+  colonistInjuryEffect,
   manhattan,
   tileIndexAt,
   tileOf,
@@ -188,8 +187,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   const firstTile = initialPath[0];
   if (health === undefined || initialPosition === undefined || firstTile === undefined) return world;
 
-  const status = colonistStatus(health, config);
-  const capacities = getCapacities(health, config.health);
+  const injury = colonistInjuryEffect(world, colonistId, health, config);
   let tileSpeed = getTileSpeed(world.map, firstTile, config.movement);
   if (isRaining(world.climate.weather, tick) && (world.map.structures.roof[firstTile] ?? null) === null) {
     tileSpeed *= config.weather.rain.outdoorMoveMultiplier;
@@ -197,7 +195,7 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
   // WLD-30 / NDS-42 (ARCH-11): the malnutrition move % is a derived multiplier, never stored.
   const movePercent = getColonistNeedsEffects(world, colonistId, config)?.moveSpeedPct ?? 0;
   let budget = applyPercentModifier(
-    getMoveSpeed(status.painPenalty, capacities, tileSpeed, getGaitMode(world, colonistId, config), config.movement),
+    getMoveSpeed(injury.moveSpeed, tileSpeed, getGaitMode(world, colonistId, config), config.movement),
     movePercent,
   );
   if (!(budget > 0)) return world;

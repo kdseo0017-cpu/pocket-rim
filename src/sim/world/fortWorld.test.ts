@@ -420,10 +420,8 @@ describe('WLD-156 the rampart tile under a colonist is destroyed → the colonis
     }
   }
   const C2 = must(IDS[1]);
-  const downed = (): HealthState => ({
-    ...createHealthState(cfg.health),
-    bloodLoss: cfg.health.blood.maxBloodLoss * cfg.health.blood.incapacitationRatio + 1,
-  });
+  /** Overhaul R1: a colonist down at hp 0 (no bleed). */
+  const downed = (): HealthState => ({ ...createHealthState(cfg.health), hp: 0 });
 
   it('the colonist on the broken tile stays on it (no step-down / teleport) and is not hurt; the upgrade blueprint is refunded', () => {
     // C1 down on the ring tile (4, 0) so the raider breaks the tile instead of shooting C1 (CMB target choice).
@@ -448,7 +446,9 @@ describe('WLD-156 the rampart tile under a colonist is destroyed → the colonis
     expect(eventsOf(r.events, 'structureDestroyed').length).toBeGreaterThan(0);
     // not moved to the inner ground (3, 0) — exactly where it was, on the debris; no new injury
     expect(r.world.positionById[C1]).toEqual(w.positionById[C1]);
-    expect(must(r.world.healthById[C1]).partHp).toEqual(must(w.healthById[C1]).partHp);
+    // overhaul R1: not hurt — hp never falls (floor recovery may add a little), no injury tag
+    expect(must(r.world.healthById[C1]).hp).toBeGreaterThanOrEqual(must(w.healthById[C1]).hp);
+    expect(must(r.world.healthById[C1]).severeInjury).toBe(must(w.healthById[C1]).severeInjury);
     // the upgrade blueprint was cancelled and its delivered stone dropped on the tile (WLD-71)
     expect(r.world.map.blueprints[upgradeKey]).toBeUndefined();
     const dropped = Object.values(r.world.items).filter((it) => it.tile === idxOf(at(4, 0)) && it.itemKind === 'stone');
@@ -470,7 +470,7 @@ describe('WLD-156 the rampart tile under a colonist is destroyed → the colonis
     expect(r.world.movementById[C2]?.edgeWait).toBeUndefined();
     expect(must(r.world.positionById[C2]).x).toBeGreaterThan(must(before.positionById[C2]).x);
     expect(r.world.jobById[C2]?.kind).toBe(before.jobById[C2]?.kind);
-    expect(must(r.world.healthById[C2]).partHp).toEqual(must(before.healthById[C2]).partHp);
+    expect(must(r.world.healthById[C2]).hp).toBe(must(before.healthById[C2]).hp);
   });
 
   it('clearEdgeWaitsOnBrokenRampart: drops waits whose from or to is the broken tile, keeps paths and other waits; non-ramparts change nothing', () => {

@@ -53,7 +53,7 @@ try {
     runs.push(run);
     const r = run.result;
     process.stderr.write(
-      `seed ${seed}: ${r.alive}/${r.colonists} alive, ${r.deaths.length} deaths, save ${r.saveBytes} B, ` +
+      `seed ${seed}: ${r.active}/${r.colonists} active, ${r.incapacitations.length} incapacitations, save ${r.saveBytes} B, ` +
         `${run.timing.msPerTick.toFixed(3)} ms/tick (${(run.timing.totalMs / 1000).toFixed(1)} s)\n`,
     );
   }

@@ -1,16 +1,10 @@
 import { evaluateHealth } from '../health';
-import type { HealthContext, HealthState, HealthStatus } from '../health/types';
+import type { HealthContext, HealthState, HealthStatus, SevereInjuryEffect } from '../health/types';
 import { isTilePassable, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map/types';
 import type { ItemKindId } from '../items/types';
 import type { ColonistId, GroundItem, Job, SimConfig, TargetKey, Vec2, WorldState } from './types';
 
-/** Every colonist is evaluated with the same neutral context (WLD-61). */
-const COLONIST_HEALTH_CONTEXT: HealthContext = {
-  faction: 'colonist',
-  activity: 'other',
-  hoursSinceCombatEnded: null,
-};
 
 // ---------------------------------------------------------------------------
 // Geometry helpers
@@ -59,16 +53,34 @@ export function manhattan(width: number, a: TileIndex, b: TileIndex): number {
 // Health helpers
 // ---------------------------------------------------------------------------
 
-export function colonistStatus(health: HealthState, config: SimConfig): HealthStatus {
-  return evaluateHealth(health, [], COLONIST_HEALTH_CONTEXT, config.health);
+/**
+ * WLD-170 (overhaul R1) health context of a colonist: drafted → 'combat' activity, the HLT-48 latch = the world's
+ * current lifeById ('incapacitated' → downed).
+ */
+export function colonistHealthContext(world: WorldState, colonistId: ColonistId): HealthContext {
+  return {
+    faction: 'colonist',
+    activity: world.battleFormation.drafted.includes(colonistId) ? 'combat' : 'other',
+    hoursSinceCombatEnded: null,
+    downed: (world.lifeById[colonistId] ?? 'active') === 'incapacitated',
+  };
 }
 
-/** WLD-61 `able`: alive and not incapacitated. */
+/** WLD-170: evaluateHealth of a colonist with its world context (no traits are assigned yet). */
+export function colonistStatus(world: WorldState, colonistId: ColonistId, health: HealthState, config: SimConfig): HealthStatus {
+  return evaluateHealth(health, [], colonistHealthContext(world, colonistId), config.health);
+}
+
+/** WLD-174: the colonist's severe-injury effect (HLT-51) — work speed · move speed penalties. */
+export function colonistInjuryEffect(world: WorldState, colonistId: ColonistId, health: HealthState, config: SimConfig): SevereInjuryEffect {
+  return colonistStatus(world, colonistId, health, config).injuryEffect;
+}
+
+/** WLD-170 `able`: not incapacitated (colonists never die). */
 export function isColonistAble(world: WorldState, colonistId: ColonistId, config: SimConfig): boolean {
   const health = world.healthById[colonistId];
   if (health === undefined) return false;
-  const status = colonistStatus(health, config);
-  return status.alive && !status.incapacitated;
+  return !colonistStatus(world, colonistId, health, config).incapacitated;
 }
 
 // ---------------------------------------------------------------------------

@@ -386,7 +386,8 @@ describe('v1 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-8
     const tiles = Array.from({ length: 12 }, (_, k) => toIndex(width, width - 3 - (k % 4), Math.floor(base.map.height / 2) - 6 + k));
     const wounded = (k: number) => {
       const h = createHealthState(cfg.health);
-      return { ...h, partHp: { ...h.partHp, torso: h.partHp.torso - 7.123456789 - k, arm: h.partHp.arm - 3.987654321 }, bloodLoss: 123.456789 + k };
+      // overhaul R1 single HP: odd fractional hp / bleed values so the JSON size is the worst case
+      return { ...h, hp: h.hp - 7.123456789 - k, bleedRatePerHour: 12.3456789 + k };
     };
     const enemies = tiles.map((t, k) =>
       sampleEnemy(`e${k + 1}`, t, {

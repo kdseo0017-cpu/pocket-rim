@@ -11,7 +11,7 @@
  */
 
 import {
-  computeArmorByPart,
+  computeArmorProfile,
   createRepairBlockedEvent,
   createSmokeArea,
   createWaveMorale,
@@ -59,7 +59,7 @@ import type { PlannedRaid, StorytellerDeps } from '../storyteller/types';
 import { isDrafted } from './combatGating';
 import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
-import { colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import { colonistHealthContext, colonistStatus, dropItem, tileOf } from './jobPrimitives';
 import { clearEdgeWaitsOnBrokenRampart, refundCancelledBlueprints } from './fortWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
@@ -71,8 +71,7 @@ export const COMBAT_DEBRIS_OBJECT: MapObjectId = 'debris';
 /** CMB-22: every week-3 target is a 'bio' human — colonists included (spec constant, not a balance number). */
 const COLONIST_TAGS: readonly EmpTargetTag[] = ['bio'];
 
-const ENEMY_CONTEXT: HealthContext = { faction: 'enemy', activity: 'combat', hoursSinceCombatEnded: null };
-const COLONIST_COMBAT_CONTEXT: HealthContext = { faction: 'colonist', activity: 'combat', hoursSinceCombatEnded: null };
+const ENEMY_CONTEXT: HealthContext = { faction: 'enemy', activity: 'combat', hoursSinceCombatEnded: null, downed: false };
 
 function combatDraft(tick: number, draft: CombatEventDraft): SimEventDraft {
   return { tick, ...draft, causeKey: 'combat' } as SimEventDraft;
@@ -111,14 +110,13 @@ function withStorytellerRng(world: WorldState, rng: RngState): WorldState['rng']
   return rng === world.rng.storyteller ? world.rng : { ...world.rng, storyteller: rng };
 }
 
-/** Living, non-incapacitated colonists and their tiles (colonistIds order). */
+/** Non-incapacitated colonists (WLD-171 — colonists never die) and their tiles (colonistIds order). */
 function ableColonists(world: WorldState, config: SimConfig): { readonly id: ColonistId; readonly tile: TileIndex }[] {
   const out: { id: ColonistId; tile: TileIndex }[] = [];
   for (const id of world.colonistIds) {
     const health = world.healthById[id];
     if (health === undefined) continue;
-    const status = colonistStatus(health, config);
-    if (!status.alive || status.incapacitated) continue;
+    if (colonistStatus(world, id, health, config).incapacitated) continue;
     const tile = tileOf(world, id);
     if (tile >= 0) out.push({ id, tile });
   }
@@ -361,7 +359,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     for (const id of result.colonistIds) {
       const health = result.healthById[id];
       if (health === undefined) continue;
-      const status = colonistStatus(health, config);
+      const status = colonistStatus(result, id, health, config);
       list.push({ id, faction: 'colonist', tile: tileOf(result, id), alive: status.alive, incapacitated: status.incapacitated, commander: false });
     }
     for (const e of result.combat.enemies) {
@@ -378,7 +376,8 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       readonly weapon: WeaponId;
       readonly ammo: AmmoKindId;
       readonly shootingLevel: number;
-      readonly painAccuracyPenalty: number;
+      readonly injuryAccuracyPenalty: number;
+      readonly fireRatePenalty: number;
       readonly disrupted: boolean;
       readonly prdStreak: number;
       readonly nextShotTick: number;
@@ -406,7 +405,8 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
             weapon: snapshot.weapon,
             ammo: snapshot.ammo,
             shootingLevel: snapshot.shootingLevel,
-            painAccuracyPenalty: snapshot.painAccuracyPenalty,
+            injuryAccuracyPenalty: snapshot.injuryAccuracyPenalty,
+            fireRatePenalty: snapshot.fireRatePenalty,
             disrupted: snapshot.disrupted,
             prdStreak: snapshot.prdStreak,
           },
@@ -420,13 +420,13 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
             id: picked.id,
             tile: picked.tile,
             tags: isColonistTarget ? COLONIST_TAGS : config.combat.enemies[(enemyTarget as WorldEnemy).kind].tags,
-            armorByPart: computeArmorByPart(armor, config.combat),
+            armor: computeArmorProfile(armor, config.combat),
             giant: !isColonistTarget && config.combat.enemies[(enemyTarget as WorldEnemy).kind].giant,
           },
           health: targetHealth,
           healthConfig: targetHealthConfig,
           traits: [],
-          context: isColonistTarget ? COLONIST_COMBAT_CONTEXT : ENEMY_CONTEXT,
+          context: isColonistTarget ? colonistHealthContext(result, picked.id) : ENEMY_CONTEXT,
         },
       },
       rng,
@@ -478,8 +478,8 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     const health = result.healthById[id];
     const combat = result.combat.colonistById[id];
     if (health === undefined || combat === undefined) continue;
-    const status = colonistStatus(health, config);
-    if (!status.alive || status.incapacitated) continue;
+    const status = colonistStatus(result, id, health, config);
+    if (status.incapacitated) continue;
     // PR-S S2 WLD-155 (revamp spec v1.0.1 Q8-1): preparing to climb or descend (1 s) — no fire this tick (the cycle is
     // not advanced). A descending colonist still stands on the rampart, so its cover / accuracy bonus stays (CMB-12).
     const wait = result.movementById[id]?.edgeWait;
@@ -492,7 +492,8 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       weapon: combat.weapon,
       ammo: usesFallback ? config.combatWorld.fallbackAmmo : kind,
       shootingLevel: result.skillsById[id]?.shooting ?? 0,
-      painAccuracyPenalty: status.painPenalty.accuracy,
+      injuryAccuracyPenalty: status.injuryEffect.accuracy,
+      fireRatePenalty: status.injuryEffect.fireRate,
       disrupted: false,
       prdStreak: combat.prdStreak,
       nextShotTick: combat.nextShotTick,
@@ -532,7 +533,8 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       weapon: roster.weapon,
       ammo: roster.ammo,
       shootingLevel: roster.shootingLevel,
-      painAccuracyPenalty: status.painPenalty.accuracy,
+      injuryAccuracyPenalty: 0,
+      fireRatePenalty: 0,
       disrupted: tick < current.disruptedUntilTick,
       prdStreak: 0,
       nextShotTick: current.nextShotTick,
@@ -556,7 +558,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     const tile = tileOf(result, id);
     const deploy = shouldAutoDeploySmoke({
       hitThisTick: true,
-      incapacitated: colonistStatus(health, config).incapacitated,
+      incapacitated: colonistStatus(result, id, health, config).incapacitated,
       smokeCharges: combat.smokeCharges,
       autoReflexEnabled: true,
       tile,
@@ -578,14 +580,14 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
   return rng === world.rng.combat ? result : { ...result, rng: { ...result.rng, combat: rng } };
 }
 
-/** WLD-132 ④ enemy bleeding: the same advanceHealth (no part recovery), h = 1 / ticksPerGameHour. */
+/** WLD-132 ④ / WLD-170 enemy bleeding: advanceHealth with rest 'none' (enemies never recover), h = 1 / ticksPerGameHour. */
 export function advanceEnemyBleeding(world: WorldState, config: SimConfig): WorldState {
   if (world.combat.enemies.length === 0) return world;
   const healthConfigOf = enemyHealthConfigs(config);
   const hours = 1 / config.world.ticksPerGameHour;
   let changed = false;
   const enemies = world.combat.enemies.map((e) => {
-    const health = advanceHealth(e.health, hours, { inBed: false }, healthConfigOf(e.kind));
+    const health = advanceHealth(e.health, hours, { faction: 'enemy', rest: 'none' }, healthConfigOf(e.kind));
     if (health === e.health) return e;
     changed = true;
     return { ...e, health };
@@ -660,7 +662,8 @@ function runStorytellerStage(world: WorldState, config: SimConfig, tick: number,
   let result = world;
   const deps = storytellerDeps(config);
   if (isHourlyDue(tick, 'storyteller', config.world)) {
-    const living = result.colonistIds.filter((id) => (result.lifeById[id] ?? 'active') !== 'dead').length;
+    // WLD-170: colonists never die — the storyteller counts every colonist.
+    const living = result.colonistIds.length;
     const supply = getPowerSummary(result.map, tick, config.world.ticksPerGameHour, config.power, config.build).supply;
     const step = runStorytellerHour(
       result.storyteller,

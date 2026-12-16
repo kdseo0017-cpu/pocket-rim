@@ -380,7 +380,7 @@ export const VIEW_CONFIG: ViewConfig = {
       cookingFailed: 'green',
       moodCritical: 'yellow',
       colonistIncapacitated: 'red',
-      colonistDied: 'red',
+      colonyDefeated: 'red',
     },
     lensByCause: { power: 'power', temp: 'temp', food: null, mood: null, injury: null },
   },

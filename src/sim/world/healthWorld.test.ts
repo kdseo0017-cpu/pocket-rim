@@ -28,7 +28,7 @@ import {
 } from './index';
 import { LIFE_STATES } from './types';
 import type { ColonistId, LifeState, SimCommand, SimEvent, WorldEnemy, WorldState } from './types';
-import { at, cfg, eventsOf, idxOf, must, run, runUntil, step, tileOfColonist, W0, withBuildings, withPriorities, withSkill } from './testHelpers';
+import { at, cfg, eventsOf, idxOf, must, run, runUntil, step, tileOfColonist, W0, withBuildings, withNeeds, withPriorities, withSkill } from './testHelpers';
 
 // ---------------------------------------------------------------------------
 // Local setup helpers (state writers / oracles only)
@@ -227,8 +227,10 @@ describe('WLD-170 / invariant ① colonists never die — active | incapacitated
       [{ exhaustion: I.exhaustion }, ['exhaustion'], 'injury'],
       [{ malnutrition: I.starvation, hypothermia: I.temperature }, ['starvation', 'hypothermia'], 'food'],
     ];
+    // Empty hunger / rest gauges: malnutrition and exhaustion would otherwise recover a little this very tick (NDS).
+    const starving = withNeeds(B, { hunger: 0, rest: 0 }, [C1]);
     for (const [patch, causes, causeKey] of cases) {
-      const r = step(withHealth(B, C1, patch));
+      const r = step(withHealth(starving, C1, patch));
       const label = JSON.stringify(patch);
       expect(r.world.lifeById[C1], label).toBe('incapacitated');
       expect(r.world.colonistIds, label).toEqual(B.colonistIds);

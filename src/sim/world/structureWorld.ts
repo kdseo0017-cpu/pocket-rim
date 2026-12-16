@@ -8,11 +8,10 @@
  *   (roofCollapsed), unsupported roof blueprints are cancelled (WLD-71 refund + WLD-51 holder cancel).
  */
 
-import { getCapacities } from '../health';
 import { collapseUnsupportedRoofs, repairStructureAt } from '../map';
 import type { BuildingId, DesignationKey, TileIndex } from '../map/types';
 import { refundCancelledBlueprints } from './fortWorld';
-import { cancelJob, releaseReservation, setJob, withMap } from './jobPrimitives';
+import { cancelJob, colonistInjuryEffect, releaseReservation, setJob, withMap } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
 import { trainSkill } from './skillsWorld';
 import { getWorkSpeedWithModifiers } from './speeds';
@@ -114,7 +113,7 @@ export function structureRepairWork(
 
   const speed = getWorkSpeedWithModifiers(
     skills[config.work.construction.skill],
-    getCapacities(health, config.health),
+    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );

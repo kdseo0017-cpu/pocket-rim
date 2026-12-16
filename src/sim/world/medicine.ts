@@ -1,21 +1,21 @@
 /**
- * PR-W3-2A WLD-137 emergency medicine: tend (stop the bleeding) and rescue (carry an incapacitated colonist to the
- * nearest free bed). Work type 'doctor'. SSOT: docs/spec/world.md §4-14 WLD-137.
+ * PR-W3-2A WLD-137 emergency medicine, overhaul R1 WLD-173 (single HP): tend (stop the bleeding — HLT-44) and rescue
+ * (carry an incapacitated colonist to the nearest free bed). Work type 'doctor'. SSOT: docs/spec/world.md WLD-137 / 173.
  *
- * - Patients: tend = bleeding (HLT-11 > 0), untended colonist that is incapacitated or not drafted;
+ * - Patients: tend = bleedRatePerHour > 0, colonist that is incapacitated or not drafted;
  *   rescue = incapacitated colonist not lying on a bed, with a free bed (no other patient, not reserved).
  * - Doctors: not drafted, able, doctor priority ≠ 0, never the patient himself (no self-tend).
- * - Order inside the doctor work (QoL #6 Stabilize Here): ① tend of a bleed-out-imminent patient (HLT-30 — such a
- *   patient is not a rescue target: tended where he lies first) ② rescue ③ other tends; ties by colonistIds order.
+ * - Order inside the doctor work (Stabilize Here, SSOT Q5-4): ① tend of a downed bleeding patient (not a rescue target:
+ *   tended where he lies first) ② rescue ③ other tends; ties by colonistIds order.
  * - Reservations: `patient:<id>` (one doctor per patient) and, for a rescue, `bed:<id>` (shared with sleep — WLD-107).
  */
 
-import { getBleedRatePerHour, isBleedOutImminent, tendWounds } from '../health';
+import { tendWounds } from '../health';
 import { getBuildingFootprint, isTilePassable, toTilePos } from '../map';
 import type { BuildingId, TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
 import { isDrafted } from './combatGating';
-import { cancelJob, centerOfTile, colonistStatus, neighboursOf, setJob, setMovementPath, tileOf } from './jobPrimitives';
+import { cancelJob, centerOfTile, neighboursOf, setJob, setMovementPath, tileOf } from './jobPrimitives';
 import type { ColonistId, RescueJob, SimConfig, TargetKey, TendJob, WorkTypeId, WorldState } from './types';
 
 /** WLD-137 the work type of tend / rescue (contract id, like the other job → work type mappings). */
@@ -74,18 +74,18 @@ function bedHasPatient(world: WorldState, bedId: BuildingId, config: SimConfig):
   });
 }
 
-function needsTend(world: WorldState, patientId: ColonistId, config: SimConfig): boolean {
+const isIncapacitated = (world: WorldState, id: ColonistId): boolean => (world.lifeById[id] ?? 'active') === 'incapacitated';
+
+/** WLD-173 tend target: bleeding, and incapacitated or not drafted. */
+function needsTend(world: WorldState, patientId: ColonistId): boolean {
   const health = world.healthById[patientId];
-  if (health === undefined || health.bleedingTended) return false;
-  const status = colonistStatus(health, config);
-  if (!status.alive) return false;
-  if (!status.incapacitated && isDrafted(world, patientId)) return false;
-  return getBleedRatePerHour(health, config.health) > 0;
+  if (health === undefined || !(health.bleedRatePerHour > 0)) return false;
+  return isIncapacitated(world, patientId) || !isDrafted(world, patientId);
 }
 
-function isImminent(world: WorldState, patientId: ColonistId, config: SimConfig): boolean {
-  const health = world.healthById[patientId];
-  return health !== undefined && isBleedOutImminent(health, config.health);
+/** WLD-173 Stabilize Here ①: a downed patient who is bleeding. */
+function isDownedBleeding(world: WorldState, patientId: ColonistId): boolean {
+  return isIncapacitated(world, patientId) && needsTend(world, patientId);
 }
 
 /** Tend work tiles: the patient tile and its passable 4-neighbours. */
@@ -154,25 +154,23 @@ export function findDoctorTask(world: WorldState, doctorId: ColonistId, config: 
   const patients = world.colonistIds.filter(
     (id) => id !== doctorId && world.reservations[patientKey(id)] === undefined,
   );
-  // ① tend of a bleed-out-imminent patient (Stabilize Here).
+  // ① tend of a downed bleeding patient where he lies (Stabilize Here, WLD-173).
   for (const id of patients) {
-    if (!needsTend(world, id, config) || !isImminent(world, id, config)) continue;
+    if (!isDownedBleeding(world, id)) continue;
     const task = tendTask(world, doctorTile, id, config);
     if (task !== null) return task;
   }
-  // ② rescue of an incapacitated patient not on a bed (imminent patients are tended first).
+  // ② rescue of an incapacitated patient not on a bed (downed bleeding patients are tended first — ①).
   for (const id of patients) {
-    if ((world.lifeById[id] ?? 'active') !== 'incapacitated') continue;
-    const health = world.healthById[id];
-    if (health === undefined || !colonistStatus(health, config).alive) continue;
+    if (!isIncapacitated(world, id) || world.healthById[id] === undefined) continue;
     if (isPatientOnBed(world, id, config)) continue;
-    if (needsTend(world, id, config) && isImminent(world, id, config)) continue;
+    if (isDownedBleeding(world, id)) continue;
     const task = rescueTask(world, doctorTile, id, config);
     if (task !== null) return task;
   }
   // ③ every other tend.
   for (const id of patients) {
-    if (!needsTend(world, id, config)) continue;
+    if (!needsTend(world, id)) continue;
     const task = tendTask(world, doctorTile, id, config);
     if (task !== null) return task;
   }
@@ -201,16 +199,16 @@ function rePath(world: WorldState, colonistId: ColonistId, goals: readonly TileI
 
 /** Tend arrival: next to (or on) the patient → work; the patient moved → follow; nothing left to tend → done. */
 export function arriveTend(world: WorldState, colonistId: ColonistId, job: TendJob, config: SimConfig): WorldState {
-  if (!needsTend(world, job.patientId, config)) return cancelJob(world, colonistId);
+  if (!needsTend(world, job.patientId)) return cancelJob(world, colonistId);
   const goals = tendGoals(world, job.patientId, config);
   if (goals === null) return cancelJob(world, colonistId);
   if (!goals.includes(tileOf(world, colonistId))) return rePath(world, colonistId, goals);
   return setJob(world, colonistId, { ...job, stage: 'work' });
 }
 
-/** Tend work: +1 per tick up to combatWorld.tendWorkTicks, then tendWounds (HLT-14) and the job ends. */
+/** Tend work: +1 per tick up to combatWorld.tendWorkTicks, then tendWounds (HLT-44, the doctor's medicine level) and the job ends. */
 export function tendWork(world: WorldState, colonistId: ColonistId, job: TendJob, config: SimConfig): WorldState {
-  if (!needsTend(world, job.patientId, config)) return cancelJob(world, colonistId);
+  if (!needsTend(world, job.patientId)) return cancelJob(world, colonistId);
   const goals = tendGoals(world, job.patientId, config);
   if (goals === null) return cancelJob(world, colonistId);
   if (!goals.includes(tileOf(world, colonistId))) {
@@ -220,20 +218,22 @@ export function tendWork(world: WorldState, colonistId: ColonistId, job: TendJob
   if (workDone < config.combatWorld.tendWorkTicks) return setJob(world, colonistId, { ...job, workDone });
   const health = world.healthById[job.patientId];
   if (health === undefined) return cancelJob(world, colonistId);
-  const tended = { ...world, healthById: { ...world.healthById, [job.patientId]: tendWounds(health) } };
+  const medicineLevel = world.skillsById[colonistId]?.medicine ?? 0;
+  const tended = {
+    ...world,
+    healthById: { ...world.healthById, [job.patientId]: tendWounds(health, medicineLevel, config.health) },
+  };
   return cancelJob(tended, colonistId);
 }
 
-function rescueStillValid(world: WorldState, job: RescueJob, config: SimConfig): boolean {
-  const health = world.healthById[job.patientId];
-  if (health === undefined) return false;
-  const status = colonistStatus(health, config);
-  return status.alive && status.incapacitated && world.map.buildingsById[job.bedId] !== undefined;
+function rescueStillValid(world: WorldState, job: RescueJob): boolean {
+  if (world.healthById[job.patientId] === undefined) return false;
+  return isIncapacitated(world, job.patientId) && world.map.buildingsById[job.bedId] !== undefined;
 }
 
 /** Rescue arrival: at the patient → pick up (toBed); at the bed anchor → lay down and finish. */
 export function arriveRescue(world: WorldState, colonistId: ColonistId, job: RescueJob, config: SimConfig): WorldState {
-  if (!rescueStillValid(world, job, config)) return cancelJob(world, colonistId);
+  if (!rescueStillValid(world, job)) return cancelJob(world, colonistId);
   const goals = rescueGoals(world, job);
   if (goals === null) return cancelJob(world, colonistId);
   const here = tileOf(world, colonistId);

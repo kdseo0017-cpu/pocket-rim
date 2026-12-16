@@ -1,4 +1,3 @@
-import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
 import { recordMoodMemory } from '../mood';
@@ -7,7 +6,7 @@ import { findPathToAny } from '../pathfinding';
 import { readPowerSlots } from '../power';
 import { resolveCook } from './farmFood';
 import { startSleepJob } from './jobNeeds';
-import { cancelJob, dropItem, releaseReservation, setJob, setMovementPath, tileOf } from './jobPrimitives';
+import { cancelJob, colonistInjuryEffect, dropItem, releaseReservation, setJob, setMovementPath, tileOf } from './jobPrimitives';
 import {
   getColonistFoodPolicy,
   getColonistNeedsEffects,
@@ -300,7 +299,7 @@ export function cookWork(
 
   const speed = getWorkSpeedWithModifiers(
     skills[config.work.cooking.skill],
-    getCapacities(health, config.health),
+    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );

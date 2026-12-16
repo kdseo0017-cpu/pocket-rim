@@ -104,9 +104,10 @@ describe('BNC-20 combat bench config spec (pinned once here)', () => {
       shootingLevel: 5,
       smokeCharges: 1,
     });
+    // 개편 R1 (OQ-336 re-pin): single-HP health + simple-sum armour → 2367/7 · 1017/7 (R0 2051/7 · 1141/7).
     // 가속 W2 시험 (2026-12-13): the tempo reference re-pinned after the temporary long-fight enemy health ×3.5
     // (7-seed baseline means; PR-GAIT M1 was 1697/7 · 796/21, PR-W3-3B 1917/7 · 296/7, PR-W3-2A 1280/7 · 460/7).
-    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 2051 / 7, meanTtkTicks: 1141 / 7 });
+    expect(CB.kpi.tempoBaseline).toEqual({ engagementTicks: 2367 / 7, meanTtkTicks: 1017 / 7 });
     expect(CB.kpi.pulseBalanceTarget).toBeNull();
   });
 
@@ -447,8 +448,9 @@ describe('PR-GAIT BNC-20 arena enemy speed = base × run (OQ-335 decision 2, req
   /**
    * Pre-PR-GAIT baseline tempo — a measured regression constant, not a tunable. Overhaul R0 re-measured it on the new
    * 120×90 open map (OQ-336 re-pin): 2322/7 · 399/7 (was 1917/7 · 296/7 on the canyon map, main f26bd69).
+   * Overhaul R1 re-measured it under single-HP health + simple-sum armour (OQ-336 re-pin): 1647/7 · 1171/21.
    */
-  const PRE_GAIT_TEMPO = { engagementTicks: 2322 / 7, meanTtkTicks: 399 / 7 };
+  const PRE_GAIT_TEMPO = { engagementTicks: 1647 / 7, meanTtkTicks: 1171 / 21 };
   const tempoOf = (config: typeof cfg): Readonly<Record<string, number | null>> => {
     const r = bench.runCombatBench({ variants: ['baseline'] }, config, CB, () => 0);
     return must(r.kpis.find((k) => k.id === 'tempo')).values;

@@ -12,7 +12,7 @@ import type { ColonistId, SimCommand, SimCommandType, SimConfig, WorldState } fr
 import type {
   PowerHourSample,
   Sim15dBenchConfig,
-  Sim15dDeath,
+  Sim15dIncapacitation,
   Sim15dOptions,
   Sim15dResult,
   Sim15dRun,
@@ -49,7 +49,7 @@ function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() =>
   const colonists = created.colonistIds.length;
   let world: WorldState = { ...created, paused: false };
 
-  const deaths: Sim15dDeath[] = [];
+  const incapacitations: Sim15dIncapacitation[] = [];
   const powerSamples: PowerHourSample[] = [];
   let commandsIssued = 0;
   const commandsByType: Partial<Record<SimCommandType, number>> = {};
@@ -84,8 +84,8 @@ function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() =>
     }
 
     for (const event of stepped.events) {
-      if (event.kind === 'colonistDied') {
-        deaths.push({ tick: event.tick, colonistId: event.payload.colonistId, causes: event.payload.causes });
+      if (event.kind === 'colonistIncapacitated') {
+        incapacitations.push({ tick: event.tick, colonistId: event.payload.colonistId, causes: event.payload.causes });
       } else if (event.kind === 'commandRejected' || event.kind === 'buildingRejected') {
         commandsRejected += 1;
       }
@@ -95,11 +95,10 @@ function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() =>
   const finishedAt = now === null ? 0 : now();
   const totalMs = finishedAt - startedAt;
 
-  const livingIds: ColonistId[] = [];
-  for (const colonistId of world.colonistIds) {
-    if (world.lifeById[colonistId] !== 'dead') livingIds.push(colonistId);
-  }
+  // WLD-177 (overhaul R1): nobody dies — food days and mood cover every colonist; `active` counts lifeById active.
+  const livingIds: readonly ColonistId[] = world.colonistIds;
   const alive = livingIds.length;
+  const active = world.colonistIds.filter((id) => world.lifeById[id] === 'active').length;
 
   const nutritionTable = config.needs.nutrition as Readonly<Record<string, number>>;
   const storageByKind = world.storage as Readonly<Record<string, number | undefined>>;
@@ -138,9 +137,9 @@ function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() =>
     ticks,
     finalTick: world.tick,
     colonists,
-    alive,
-    deaths,
-    zeroDeaths: deaths.length === 0,
+    active,
+    incapacitations,
+    zeroIncapacitations: incapacitations.length === 0,
     foodNutrition,
     foodDays,
     power: getPowerSummary(world.map, world.tick, ticksPerGameHour, config.power, config.build),
@@ -172,20 +171,20 @@ export function timeSim15d(
   return { result, timing };
 }
 
-/** WLD-122: pass only when every run has zero deaths and fits the save budget. */
+/** WLD-122: pass only when every run has zero incapacitations (WLD-177) and fits the save budget. */
 export function summarizeSim15d(
   runs: readonly Sim15dRun[],
   bench: Sim15dBenchConfig,
 ): Sim15dSummary {
   const failedSeeds: number[] = [];
-  let totalDeaths = 0;
+  let totalIncapacitations = 0;
   let maxSaveBytes = 0;
   let worstMsPerTick = 0;
 
   for (const run of runs) {
     const { result, timing } = run;
-    if (!result.zeroDeaths || result.saveBytes > bench.saveBudgetBytes) failedSeeds.push(result.seed);
-    totalDeaths += result.deaths.length;
+    if (!result.zeroIncapacitations || result.saveBytes > bench.saveBudgetBytes) failedSeeds.push(result.seed);
+    totalIncapacitations += result.incapacitations.length;
     if (result.saveBytes > maxSaveBytes) maxSaveBytes = result.saveBytes;
     if (timing.msPerTick > worstMsPerTick) worstMsPerTick = timing.msPerTick;
   }
@@ -193,29 +192,29 @@ export function summarizeSim15d(
   return {
     passed: runs.length > 0 && failedSeeds.length === 0,
     failedSeeds,
-    totalDeaths,
+    totalIncapacitations,
     maxSaveBytes,
     worstMsPerTick,
   };
 }
 
 const REPORT_HEADER =
-  'seed        alive     deaths   foodDays  power(sup/dem/shed)  mood(avg/min)  research  saveBytes  ms/tick  cmds  rejected';
+  'seed        active    downs    foodDays  power(sup/dem/shed)  mood(avg/min)  research  saveBytes  ms/tick  cmds  rejected';
 
 function formatRunLine(run: Sim15dRun): string {
   const { result, timing } = run;
-  const deathText =
-    result.deaths.length === 0
+  const downText =
+    result.incapacitations.length === 0
       ? '0'
-      : `${result.deaths.length}(${result.deaths.flatMap((death) => death.causes).join('+')})`;
+      : `${result.incapacitations.length}(${result.incapacitations.flatMap((down) => down.causes).join('+')})`;
   const moodText =
     result.mood === null ? '-' : `${result.mood.average.toFixed(1)}/${result.mood.min.toFixed(1)}`;
   const powerText = `${result.power.supply}/${result.power.demand}/${result.power.shedCount}`;
 
   return [
     String(result.seed).padEnd(11),
-    `${result.alive}/${result.colonists}`.padEnd(9),
-    deathText.padEnd(8),
+    `${result.active}/${result.colonists}`.padEnd(9),
+    downText.padEnd(8),
     (result.foodDays === null ? '-' : String(result.foodDays)).padEnd(9),
     powerText.padEnd(20),
     moodText.padEnd(14),
@@ -235,7 +234,7 @@ export function formatSim15dReport(
   const lines: string[] = [REPORT_HEADER];
   for (const run of runs) lines.push(formatRunLine(run));
   lines.push(
-    `${summary.passed ? 'PASS' : 'FAIL'} runs=${runs.length} deaths=${summary.totalDeaths} ` +
+    `${summary.passed ? 'PASS' : 'FAIL'} runs=${runs.length} downs=${summary.totalIncapacitations} ` +
       `maxSave=${summary.maxSaveBytes} worst ms/tick=${summary.worstMsPerTick.toFixed(3)} ` +
       `failed=[${summary.failedSeeds.join(', ')}]`,
   );

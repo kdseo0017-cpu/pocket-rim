@@ -1,5 +1,4 @@
 import { isBerryReady } from '../food';
-import { getCapacities } from '../health';
 import { initialFreshness } from '../items';
 import {
   addBlueprintWork,
@@ -18,7 +17,7 @@ import {
 import { readPowerSlots, writePowerSlots } from '../power';
 import { addResearchProgress, getResearchRatePerHour } from '../research';
 import { displace } from './actionMove';
-import { cancelJob, dropItem, releaseReservation, setJob, withMap } from './jobPrimitives';
+import { cancelJob, colonistInjuryEffect, dropItem, releaseReservation, setJob, withMap } from './jobPrimitives';
 import { getColonistNeedsEffects } from './needsWorld';
 import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
@@ -44,7 +43,7 @@ export function harvestWork(
   const skill = config.work.designationWork[designation.kind].skill;
   const speed = getWorkSpeedWithModifiers(
     skills[skill],
-    getCapacities(health, config.health),
+    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
@@ -133,7 +132,7 @@ export function buildWork(
 
   const speed = getWorkSpeedWithModifiers(
     skills[config.work.construction.skill],
-    getCapacities(health, config.health),
+    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
@@ -191,7 +190,7 @@ export function repairWork(
 
   const speed = getWorkSpeedWithModifiers(
     skills[config.work.construction.skill],
-    getCapacities(health, config.health),
+    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );
@@ -261,7 +260,7 @@ export function researchWork(
 
   const workSpeed = getWorkSpeedWithModifiers(
     skills[config.work.research.skill],
-    getCapacities(health, config.health),
+    colonistInjuryEffect(world, colonistId, health, config).workSpeed,
     getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
     config.work,
   );

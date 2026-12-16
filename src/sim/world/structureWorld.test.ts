@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EnemyKindId } from '../combat/types';
-import { getCapacities, createHealthState, scaleHealthConfig } from '../health';
+import { createHealthState, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
 import { toTilePos } from '../map';
 import type { BuildingId, TileIndex, TilePos } from '../map';
@@ -303,7 +303,7 @@ describe('WLD-151 automatic structure repair (construction work, no material)', 
     }, 600).world;
     const one = step(working).world;
     const two = step(one).world;
-    const speed = getWorkSpeed(must(one.skillsById[id]).construction, getCapacities(must(one.healthById[id]), cfg.health), cfg.work);
+    const speed = getWorkSpeed(must(one.skillsById[id]).construction, 0, cfg.work); // overhaul R1: no severe injury → no penalty
     const perTick = (speed * WALL_HP * cfg.build.structureRepair.speedRatio) / cfg.build.structures.wall.workTicks;
     const hpOf = (x: WorldState): number => x.map.structureHp[key] ?? WALL_HP;
     expect(hpOf(two) - hpOf(one)).toBeCloseTo(perTick, 6);

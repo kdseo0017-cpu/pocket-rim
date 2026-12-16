@@ -67,16 +67,10 @@ describe('MAP-72 computeRoofSupportMask / isRoofSupported', () => {
     expect(isRoofSupported(mask, W * H)).toBe(false);
   });
 
-  it('supports: wall · door · every rampart / gate tier (PR-S S2 MAP-72 / 75) · cooler / vent footprint · rockHill · steelVein · bedrock', () => {
+  it('supports: wall · door · every rampart / gate tier (PR-S S2 MAP-72 / 75) · rockHill · steelVein · bedrock', () => {
     for (const kind of ['wall', 'door', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel'] as const) {
       const map = withOne(kind);
       expect(Array.from(computeRoofSupportMask(map, mcfg, bcfg)), kind).toEqual(oracleMask(map, [ix(SX, CY)]));
-    }
-    for (const kind of ['cooler', 'vent'] as const) {
-      const map = withBuilding(BLANK, kind, SX, CY);
-      const footprint = Array.from(map.buildingIdByTile).flatMap((id, i) => (id >= 0 ? [i] : []));
-      expect(footprint.length, kind).toBeGreaterThan(0);
-      expect(Array.from(computeRoofSupportMask(map, mcfg, bcfg)), kind).toEqual(oracleMask(map, footprint));
     }
     for (const ch of ['R', 'V', 'X'] as const) {
       const rows = blankRows(W, H);
@@ -91,7 +85,7 @@ describe('MAP-72 computeRoofSupportMask / isRoofSupported', () => {
     for (const kind of ['barricade', 'floor', 'roof', 'wire'] as const) {
       expect(Array.from(computeRoofSupportMask(withOne(kind), mcfg, bcfg)), kind).toEqual(none);
     }
-    for (const kind of ['battery', 'heater', 'bed', 'researchBench'] as const) {
+    for (const kind of ['battery', 'bed', 'researchBench'] as const) {
       expect(Array.from(computeRoofSupportMask(withBuilding(BLANK, kind, SX, CY), mcfg, bcfg)), kind).toEqual(none);
     }
     for (const ch of ['T', 'U', 'B'] as const) {
@@ -189,7 +183,7 @@ describe('MAP-73 collapseUnsupportedRoofs', () => {
     expect(r.map.structures.roof[ix(...farA)]).toBeNull();
     expect(r.map.structures.roof[ix(...farB)]).toBeNull();
     expect(Object.keys(r.map.blueprints).sort()).toEqual([`building:${ix(1, 1)}`, `roof:${nearBp}`].sort());
-    expect(r.map.dirtyFlags).toEqual({ ...CLEAN, room: true });
+    expect(r.map.dirtyFlags).toEqual({ ...CLEAN, room: true, hvac: true });
     // Other layers untouched (floor / wire under a collapsed roof stay).
     expect(r.map.structures.floor[ix(...farA)]).toBe('floor');
     expect(r.map.structures.wire[ix(...farA)]).toBe('wire');

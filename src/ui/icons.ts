@@ -277,20 +277,12 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M4 8H18V18H4Z', 'M18 11H21V15H18', 'M7 11V15 M10 11V15 M13 11V15'],
     filled: false,
   },
-  cooler: {
-    paths: ['M3 4H21V20H3Z', 'M12 7V17', 'M7 9L17 15', 'M17 9L7 15'],
-    filled: false,
-  },
-  heater: {
+  hvac: {
     paths: [
       'M4 18H20',
       'M6 14C8 11 10 11 12 14C14 17 16 17 18 14',
       'M6 9C8 6 10 6 12 9C14 12 16 12 18 9',
     ],
-    filled: false,
-  },
-  vent: {
-    paths: ['M4 5H20V19H4Z', 'M7 9H17 M7 12H17 M7 15H17'],
     filled: false,
   },
   electricStove: {
@@ -382,18 +374,6 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
   },
   targetDown: {
     paths: ['M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15', 'M12 8V16 M9 13L12 16L15 13'],
-    filled: false,
-  },
-  hypothermia: {
-    paths: ['M12 3V15 M8 11L12 15L16 11', 'M4 7L20 17', 'M20 7L4 17'],
-    filled: false,
-  },
-  heatstroke: {
-    paths: [
-      'M12 8a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z',
-      'M12 2V5 M12 17V20 M2 11H5 M19 11H22',
-      'M4 4L6 6 M18 16L20 18 M20 4L18 6 M6 16L4 18',
-    ],
     filled: false,
   },
   room: {

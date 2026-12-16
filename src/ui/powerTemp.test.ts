@@ -14,13 +14,8 @@ import type { BuildingInstance, BuildingKindId, DirtyFlags, MapState, StructureK
 import { computePowerGrid, getPowerRole, getPowerSummary, readPowerSlots, writePowerSlots } from '../sim/power';
 import type { PowerSlots } from '../sim/power';
 import {
-  computeRoomThermals,
-  getDeviceTarget,
-  getIndoorSummary,
   getWeatherKind,
-  getRoomStatus,
   outdoorTemperature,
-  outdoorTrend,
 } from '../sim/temp';
 import { buildNav, createWorld } from '../sim/world';
 import type { WorldState } from '../sim/world/types';
@@ -34,7 +29,6 @@ import {
   powerLensOverlay,
   roomSheetModel,
   tempBadge,
-  tempBand,
   tempIndicator,
   tempLensOverlay,
 } from './powerTemp';
@@ -45,7 +39,7 @@ const tph = cfg.world.ticksPerGameHour;
 const W0 = createWorld(20261203, cfg);
 const WIDTH = W0.map.width;
 const HATCH: TilePos = { x: W0.map.hatchIndex % WIDTH, y: Math.floor(W0.map.hatchIndex / WIDTH) };
-const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
+const CLEAN: DirtyFlags = { nav: false, room: false, power: false, hvac: false, safeZone: false };
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error('unexpected empty value');
@@ -83,11 +77,6 @@ function withSlots(w: WorldState, id: number, patch: Partial<PowerSlots>): World
   const b = must(w.map.buildingsById[id]);
   return { ...w, map: { ...w.map, buildingsById: { ...w.map.buildingsById, [id]: writePowerSlots(b, patch) } } };
 }
-function withState(w: WorldState, id: number, patch: Readonly<Record<string, unknown>>): WorldState {
-  const b = must(w.map.buildingsById[id]);
-  const next = { ...b, state: { ...b.state, ...patch } } as BuildingInstance;
-  return { ...w, map: { ...w.map, buildingsById: { ...w.map.buildingsById, [id]: next } } };
-}
 function withEnabled(w: WorldState, id: number, enabled: boolean): WorldState {
   const b = must(w.map.buildingsById[id]);
   return { ...w, map: { ...w.map, buildingsById: { ...w.map.buildingsById, [id]: { ...b, enabled } } } };
@@ -99,15 +88,15 @@ const INTERIOR: readonly TilePos[] = Array.from({ length: 9 }, (_, k) => at(3 + 
 function baseWorld(): WorldState {
   let w = withStructures(W0, 'wall', RING);
   w = withStructures(w, 'roof', INTERIOR);
+  w = withStructures(w, 'floor', INTERIOR);
   w = withStructures(w, 'wire', [at(1, 0), at(1, 1), at(1, 2)]);
   return withBuildings(w, [
-    { kind: 'heater', pos: at(3, 3) },
+    { kind: 'hvac', pos: at(3, 3) },
     // Overhaul R0 deleted the lamp / table: alarm radar = the plain 1x1 consumer, bed = the role-none furniture.
     { kind: 'alarmRadar', pos: at(5, 3) },
     { kind: 'bed', pos: at(4, 4) },
     { kind: 'woodGenerator', pos: at(-5, -5) },
     { kind: 'battery', pos: at(-2, 3) },
-    { kind: 'vent', pos: at(-4, 3) },
     { kind: 'powerPanel', pos: at(0, 1) },
   ]);
 }
@@ -162,40 +151,19 @@ describe('UX-02 power indicator ⚡ used / total (PWR-40)', () => {
 });
 
 describe('UX-02 temperature group (TMP-10/12/40)', () => {
-  it('tempBand against the comfort range (inclusive)', () => {
-    const { min, max } = cfg.temp.comfort;
-    expect(tempBand(min - 0.01, cfg.temp)).toBe('cold');
-    expect(tempBand(min, cfg.temp)).toBe('comfort');
-    expect(tempBand(max, cfg.temp)).toBe('comfort');
-    expect(tempBand(max + 0.01, cfg.temp)).toBe('hot');
-  });
-
-  it('outdoor value, trend and band come from the temp domain; no off-target room => hidden dot', () => {
+  it('weather and display temperature only', () => {
     for (const tick of [0, 5 * tph, 13 * tph + 7]) {
       const w = { ...W0, tick };
       const raw = outdoorTemperature(tick, w.climate.weather, cfg.world, cfg.temp, cfg.weather);
       const m = tempIndicator(w, cfg);
       expect(m.outdoorC).toBe(Math.round(raw));
-      expect(m.trend).toBe(outdoorTrend(tick, w.climate.weather, cfg.world, cfg.temp, cfg.weather));
-      expect(m.band).toBe(tempBand(raw, cfg.temp));
       expect(m.weather).toBe(getWeatherKind(w.climate.weather, tick));
     }
     const rainy = { ...W0, climate: { ...W0.climate, weather: { rain: { untilTick: 100 }, anomaly: null } } };
     expect(tempIndicator(rainy, cfg).weather).toBe('rain');
     expect(tempIndicator({ ...rainy, tick: 100 }, cfg).weather).toBe('clear');
-    const m = tempIndicator(W0, cfg);
-    expect([m.indoorWarn, m.indoorDanger, m.indoorCount, m.indoorLevel]).toEqual([0, 0, 0, null]);
-  });
-
-  it('indoor dot: yellow for warn rooms, red as soon as one room is in danger; count = warn + danger', () => {
-    const { min } = cfg.temp.comfort;
-    const warn = { ...BASE, climate: { ...BASE.climate, roomTemps: { [String(ROOM_ID)]: min - 1 } } };
-    const out = outdoorTemperature(warn.tick, warn.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    expect(getIndoorSummary(warn.map, warn.climate.roomTemps, out, cfg.temp)).toEqual({ warn: 1, danger: 0 });
-    expect(tempIndicator(warn, cfg)).toMatchObject({ indoorWarn: 1, indoorDanger: 0, indoorCount: 1, indoorLevel: 'yellow' });
-    const cold = min - cfg.temp.roomStatus.dangerMargin - 1;
-    const danger = { ...BASE, climate: { ...BASE.climate, roomTemps: { [String(ROOM_ID)]: cold } } };
-    expect(tempIndicator(danger, cfg)).toMatchObject({ indoorWarn: 0, indoorDanger: 1, indoorCount: 1, indoorLevel: 'red' });
+    expect(tempIndicator(W0, cfg)).not.toHaveProperty('trend');
+    expect(tempIndicator(W0, cfg)).not.toHaveProperty('indoorCount');
   });
 });
 
@@ -210,7 +178,7 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
     const spec = must(cfg.power.fuelGenerators.woodGenerator);
     const m = sheet(BASE, 'woodGenerator');
     const slots = readPowerSlots(buildingOf(BASE, 'woodGenerator'), cfg.power);
-    expect(m).toMatchObject({ kind: 'woodGenerator', role: 'fuelGenerator', canToggle: true, isVent: false, battery: null, target: null });
+    expect(m).toMatchObject({ kind: 'woodGenerator', role: 'fuelGenerator', canToggle: true, battery: null });
     expect(m.anchor).toBe(idxOf(at(-5, -5)));
     expect(m.generator).toEqual({
       fuel: slots.fuel,
@@ -228,9 +196,9 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
     expect(sheet(hot, 'woodGenerator').generator?.fuel).toBe(3);
   });
 
-  it('battery: stored / capacity; consumer: draw and power state; vent: toggle without power; furniture: no toggle', () => {
+  it('battery: stored / capacity; consumer: draw and power state; furniture: no toggle', () => {
     const bat = sheet(withSlots(BASE, id('battery'), { stored: 40 }), 'battery');
-    expect(bat).toMatchObject({ role: 'battery', canToggle: true, generator: null, target: null });
+    expect(bat).toMatchObject({ role: 'battery', canToggle: true, generator: null });
     expect(bat.battery).toEqual({ stored: 40, capacity: must(cfg.power.batteries.battery).capacity });
 
     const lamp = sheet(withSlots(BASE, id('alarmRadar'), { powered: false, shed: true }), 'alarmRadar');
@@ -238,25 +206,9 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
     expect(lamp.consumption).toBe(-cfg.build.buildings.alarmRadar.powerDelta);
     expect(lamp.output).toBe(0);
 
-    const vent = sheet(withEnabled(BASE, id('vent'), false), 'vent');
-    expect(vent).toMatchObject({ canToggle: true, isVent: true, enabled: false, target: null });
-
     for (const kind of ['bed', 'powerPanel'] as const) {
-      expect(sheet(BASE, kind)).toMatchObject({ role: 'none', canToggle: false, isVent: false });
+      expect(sheet(BASE, kind)).toMatchObject({ role: 'none', canToggle: false });
     }
-  });
-
-  it('heater: target = getDeviceTarget, ± limited by targetRange; broken / repair flags', () => {
-    const heater = buildingOf(BASE, 'heater');
-    const m = sheet(BASE, 'heater');
-    expect(m.target).toBe(getDeviceTarget(heater, cfg.temp));
-    expect([m.canTargetUp, m.canTargetDown]).toEqual([true, true]);
-    const top = sheet(withState(BASE, heater.id, { targetTemp: cfg.temp.targetRange.max }), 'heater');
-    expect([top.target, top.canTargetUp, top.canTargetDown]).toEqual([cfg.temp.targetRange.max, false, true]);
-    const bottom = sheet(withState(BASE, heater.id, { targetTemp: cfg.temp.targetRange.min }), 'heater');
-    expect([bottom.canTargetUp, bottom.canTargetDown]).toEqual([true, false]);
-    const broken = sheet(withSlots(BASE, heater.id, { broken: true, repairRequested: true }), 'heater');
-    expect([broken.broken, broken.repairRequested]).toEqual([true, true]);
   });
 
   it('commands: one SimCommand per applicable verb, [] otherwise', () => {
@@ -270,30 +222,16 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
       { type: 'setGeneratorAutoRefuel', buildingId: genId, autoRefuel: !must(gen.generator).autoRefuel },
     ]);
     expect(buildingSheetCommands(gen, 'repair', cfg)).toEqual([]);
-    expect(buildingSheetCommands(gen, 'targetUp', cfg)).toEqual([]);
 
-    const heaterId = id('heater');
-    const heater = sheet(BASE, 'heater');
-    const step = cfg.temp.targetRange.step;
-    expect(buildingSheetCommands(heater, 'targetUp', cfg)).toEqual([
-      { type: 'setTargetTemperature', buildingId: heaterId, target: must(heater.target) + step },
-    ]);
-    expect(buildingSheetCommands(heater, 'targetDown', cfg)).toEqual([
-      { type: 'setTargetTemperature', buildingId: heaterId, target: must(heater.target) - step },
-    ]);
-    expect(buildingSheetCommands(heater, 'toggleOverdrive', cfg)).toEqual([]);
-    const top = sheet(withState(BASE, heaterId, { targetTemp: cfg.temp.targetRange.max }), 'heater');
-    expect(buildingSheetCommands(top, 'targetUp', cfg)).toEqual([]);
+    const hvacId = id('hvac');
+    const hvac = sheet(BASE, 'hvac');
+    expect(buildingSheetCommands(hvac, 'toggleOverdrive', cfg)).toEqual([]);
 
-    const broken = sheet(withSlots(BASE, heaterId, { broken: true }), 'heater');
-    expect(buildingSheetCommands(broken, 'repair', cfg)).toEqual([{ type: 'designateRepair', buildingId: heaterId }]);
-    const requested = sheet(withSlots(BASE, heaterId, { broken: true, repairRequested: true }), 'heater');
+    const broken = sheet(withSlots(BASE, hvacId, { broken: true }), 'hvac');
+    expect(buildingSheetCommands(broken, 'repair', cfg)).toEqual([{ type: 'designateRepair', buildingId: hvacId }]);
+    const requested = sheet(withSlots(BASE, hvacId, { broken: true, repairRequested: true }), 'hvac');
     expect(buildingSheetCommands(requested, 'repair', cfg)).toEqual([]);
 
-    const ventOff = sheet(withEnabled(BASE, id('vent'), false), 'vent');
-    expect(buildingSheetCommands(ventOff, 'toggleEnabled', cfg)).toEqual([
-      { type: 'setBuildingEnabled', buildingId: id('vent'), enabled: true },
-    ]);
     expect(buildingSheetCommands(sheet(BASE, 'bed'), 'toggleEnabled', cfg)).toEqual([]);
   });
 
@@ -308,24 +246,10 @@ describe('W2-1 building sheet (UX-10 generator / device / battery / vent)', () =
 });
 
 describe('W2-1 room sheet + temperature lens (UX-10 방 바닥, UX-04)', () => {
-  it('room sheet: size, temperature (roomTemps ?? outdoor), status and TMP-21 insulation', () => {
-    const out = outdoorTemperature(BASE.tick, BASE.climate.weather, cfg.world, cfg.temp, cfg.weather);
-    const thermal = must(computeRoomThermals(BASE.map, cfg.temp, cfg.build).find((t) => t.roomId === ROOM_ID));
-    const m = must(roomSheetModel(BASE, ROOM_ID, cfg));
-    const temp = BASE.climate.roomTemps[String(ROOM_ID)] ?? out;
-    expect(m).toEqual({
-      roomId: ROOM_ID,
-      tileCount: 9,
-      tempC: temp,
-      band: tempBand(temp, cfg.temp),
-      status: getRoomStatus(BASE.map, ROOM_ID, BASE.climate.roomTemps, out, cfg.temp),
-      exposedEdges: thermal.exposedEdges,
-      insulatedEdges: thermal.insulatedEdges,
-      doorEdges: thermal.doorEdges,
-      conductance: thermal.conductance,
-    });
-    const set = { ...BASE, climate: { ...BASE.climate, roomTemps: { [String(ROOM_ID)]: 31.5 } } };
-    expect(must(roomSheetModel(set, ROOM_ID, cfg)).tempC).toBe(31.5);
+  it('room sheet retains size without simulated degrees', () => {
+    const room = must(roomSheetModel(BASE, ROOM_ID, cfg));
+    expect(room.tileCount).toBe(INTERIOR.length);
+    expect(room).not.toHaveProperty('tempC');
   });
 
   it('no room sheet for outdoor rooms and unknown ids', () => {
@@ -333,20 +257,15 @@ describe('W2-1 room sheet + temperature lens (UX-10 방 바닥, UX-04)', () => {
     expect(BASE.map.roomIdByTile[idxOf(at(-3, -3))]).toBe(-1);
     const unroofed = { ...BASE, map: { ...BASE.map, rooms: BASE.map.rooms.map((r) => (r.id === ROOM_ID ? { ...r, indoor: false } : r)) } };
     expect(roomSheetModel(unroofed, ROOM_ID, cfg)).toBeNull();
-    expect(tempLensOverlay(unroofed, cfg).rooms.map((r) => r.roomId)).not.toContain(ROOM_ID);
     expect(roomSheetModel(BASE, -1, cfg)).toBeNull();
     expect(roomSheetModel(BASE, 99999, cfg)).toBeNull();
   });
 
-  it('temperature lens: every indoor room (ascending id), label at the tile nearest the centroid', () => {
+  it('temperature lens reads tile buffers directly', () => {
     const lens = tempLensOverlay(BASE, cfg);
     expect(lens.kind).toBe('temp');
-    const indoor = BASE.map.rooms.filter((r) => r.indoor).map((r) => r.id);
-    expect(lens.rooms.map((r) => r.roomId)).toEqual(indoor);
-    const room = must(lens.rooms.find((r) => r.roomId === ROOM_ID));
-    const sheet = must(roomSheetModel(BASE, ROOM_ID, cfg));
-    expect(room).toEqual({ roomId: ROOM_ID, labelTile: idxOf(at(4, 4)), tempC: sheet.tempC, band: sheet.band, status: sheet.status });
-    expect(tempLensOverlay(W0, cfg).rooms.filter((r) => !W0.map.rooms[r.roomId]?.indoor)).toEqual([]);
+    expect(lens.thermalValues).toBe(BASE.thermalBuffer.values);
+    expect(lens).not.toHaveProperty('rooms');
   });
 });
 
@@ -370,7 +289,6 @@ describe('W2-1 power lens (UX-04: net + generation / consumption / shed / short)
       .sort((a, b) => a - b);
     expect(lens.buildings.map((b) => b.id)).toEqual(withRole);
     expect(withRole).not.toContain(id('bed'));
-    expect(withRole).not.toContain(id('vent'));
     const gen = buildingOf(BASE, 'woodGenerator');
     const genMark = must(lens.buildings.find((b) => b.id === gen.id));
     expect(genMark.anchor).toBe(gen.anchorTile);
@@ -386,23 +304,18 @@ describe('W2-1 power lens (UX-04: net + generation / consumption / shed / short)
     expect(stateOf(withSlots(BASE, id('alarmRadar'), { powered: false, shed: true }), 'alarmRadar')).toBe('shed');
     expect(stateOf(withEnabled(withSlots(BASE, id('alarmRadar'), { powered: true }), id('alarmRadar'), false), 'alarmRadar')).toBe('off');
     expect(stateOf(withSlots(BASE, id('battery'), { broken: true }), 'battery')).toBe('broken');
-    expect(stateOf(withEnabled(withSlots(BASE, id('heater'), { broken: true }), id('heater'), false), 'heater')).toBe('broken');
+    expect(stateOf(withEnabled(withSlots(BASE, id('hvac'), { broken: true }), id('hvac'), false), 'hvac')).toBe('broken');
   });
 });
 
-describe('UX-03 / UX-11 roster temperature badge (HLT-16, TMP-30 stages)', () => {
+describe('UX-03 / UX-11 climate badge', () => {
   const healthy = createHealthState(cfg.health);
-  const first = must(cfg.temp.illness.stageThresholds[0]);
-
-  it('null until an illness reaches stage 1; the more severe one wins, ties favour hypothermia', () => {
-    expect(tempBadge(healthy, cfg.temp)).toBeNull();
-    expect(tempBadge({ ...healthy, hypothermia: first - 0.001 }, cfg.temp)).toBeNull();
-    expect(tempBadge({ ...healthy, hypothermia: first }, cfg.temp)).toBe('hypothermia');
-    expect(tempBadge({ ...healthy, heatstroke: first }, cfg.temp)).toBe('heatstroke');
-    expect(tempBadge({ ...healthy, hypothermia: first, heatstroke: first + 0.1 }, cfg.temp)).toBe('heatstroke');
-    expect(tempBadge({ ...healthy, hypothermia: first + 0.1, heatstroke: first }, cfg.temp)).toBe('hypothermia');
-    expect(tempBadge({ ...healthy, hypothermia: first, heatstroke: first }, cfg.temp)).toBe('hypothermia');
-    expect(tempBadge({ ...healthy, hypothermia: first - 0.001, heatstroke: first }, cfg.temp)).toBe('heatstroke');
+  it('one weather-specific badge from the exposure threshold', () => {
+    const full = { ...healthy, climateExposure: cfg.temp.exposure.threshold };
+    expect(tempBadge(healthy, cfg.temp, 'coldSnap')).toBeNull();
+    expect(tempBadge(full, cfg.temp, 'coldSnap')).toBe('cold');
+    expect(tempBadge(full, cfg.temp, 'heatwave')).toBe('hot');
+    expect(tempBadge(full, cfg.temp, 'clear')).toBe('discomfort');
   });
 });
 
@@ -446,16 +359,15 @@ describe('UX-07 facility catalog + placement preview', () => {
     expect(edge.reason).toBe('outOfBounds');
     expect(edge.tiles).toEqual(Array.from({ length: h }, (_, y) => ({ x: WIDTH - 1, y, valid: false })));
     expect(w).toBeGreaterThan(1);
-    expect(facilityPreview(W0, 'heater', at(-3, -3), 1, cfg).reason).toBe('invalidRotation');
+    expect(facilityPreview(W0, 'hvac', at(-3, -3), 1, cfg).reason).toBe('invalidRotation');
   });
 
-  it('wall-embedded devices: a valid gap in the wall, no front / back marks (CoC build UI — direction by shape)', () => {
-    // Gap in the top wall, front facing up (rotation 0): front / back stay inside the object-free start clearing
-    // (MAP-05) for any seed — PR-W3-0 moved the hatch, and a gap on the ring's edge column faced a zone ruin.
-    const gap = at(4, 2);
-    expect(Math.max(Math.abs(gap.x - HATCH.x), Math.abs(gap.y - 1 - HATCH.y))).toBeLessThanOrEqual(cfg.map.hatch.clearRadius);
-    const walls = withStructures(W0, 'wall', RING.filter((t) => t.x !== gap.x || t.y !== gap.y));
-    const p = facilityPreview(walls, 'cooler', gap, 0, cfg);
+  it('hvac requires an indoor floor', () => {
+    const pos = at(4, 4);
+    expect(facilityPreview(W0, 'hvac', pos, 0, cfg).reason).toBe('requiresIndoorFloor');
+    const roofed = withStructures(withStructures(W0, 'wall', RING), 'roof', INTERIOR);
+    expect(facilityPreview(roofed, 'hvac', pos, 0, cfg).valid).toBe(false);
+    const p = facilityPreview(withStructures(roofed, 'floor', INTERIOR), 'hvac', pos, 0, cfg);
     expect(p.valid).toBe(true);
     expect(Object.keys(p).sort()).toEqual(['reason', 'tiles', 'valid']);
   });

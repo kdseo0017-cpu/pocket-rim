@@ -6,7 +6,7 @@
  * (RES-24).
  *
  * ARCH-01: this domain imports only its own modules (`./x`) — never `../world`, `../map`, `../power`, `../food` or
- * `../temp`. The world derives every condition (work speed, dirty / temperature flags) and passes plain
+ * `../temp`. The world derives every condition (work speed, dirty flag) and passes plain
  * booleans / numbers. Building kinds are plain strings here (`requiredResearch` is MAP-50 metadata the world reads);
  * the world-only research settings (bench kinds, session length) are typed on the world side
  * (`ResearchWorldConfig`, src/sim/world/types/config.ts).
@@ -150,8 +150,6 @@ export interface ResearchRateInput {
   readonly workSpeed: number;
   /** RES-21 the bench fails FOOD-35 hygiene (soil floor in its room / footprint). */
   readonly dirty: boolean;
-  /** RES-23 the bench anchor temperature is outside tempConfig.comfort (boundaries = comfortable). */
-  readonly temperatureOutOfRange: boolean;
 }
 
 /** RES-24 result of one progress step. */
@@ -190,8 +188,6 @@ export interface ResearchSpeedConfig {
   readonly baseRpPerHour: number;
   /** [F 0.85] RES-21 dirty bench. */
   readonly dirtyMultiplier: number;
-  /** [F 0.90] RES-23 temperature outside the comfort range. */
-  readonly temperatureMultiplier: number;
 }
 
 /** The pure research domain's config (the world adds `ResearchWorldConfig` on top, same `research` object). */
@@ -251,7 +247,7 @@ export interface ResearchApi {
 
   /**
    * RES-20 RP per game hour = speed.baseRpPerHour × workSpeed × (dirty ? dirtyMultiplier : 1)
-   *   × (temperatureOutOfRange ? temperatureMultiplier : 1) (overhaul R0: the RES-22 dark multiplier is deleted).
+   *   (R2 darkness and exposure are already included in workSpeed).
    */
   getResearchRatePerHour(input: ResearchRateInput, config: ResearchConfig): number;
 

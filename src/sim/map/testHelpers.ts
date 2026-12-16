@@ -20,8 +20,8 @@ import type {
 export const mcfg = MAP_CONFIG;
 export const bcfg = BUILD_CONFIG;
 
-export const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
-export const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true };
+export const CLEAN: DirtyFlags = { nav: false, room: false, power: false, hvac: false, safeZone: false };
+export const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true, hvac: true, safeZone: true };
 
 /** Deep-freezes plain objects / arrays; TypedArray caches cannot be frozen and are skipped. */
 export function deepFreeze<T>(value: T): T {
@@ -95,6 +95,7 @@ export function makeMap(rows: readonly string[], extra: Partial<MapState> = {}):
     dirtyFlags: CLEAN,
     structureHp: {},
     facingByTile: {},
+    enclosedDoors: [],
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
     ...extra,

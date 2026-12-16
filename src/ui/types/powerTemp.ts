@@ -1,5 +1,4 @@
 import type { LensId } from '../../data/viewConfig';
-import type { TempBand } from '../../render/types';
 import type {
   BuildingId,
   BuildingKindId,
@@ -7,7 +6,7 @@ import type {
   TileIndex,
 } from '../../sim/map/types';
 import type { PowerRole } from '../../sim/power/types';
-import type { IllnessKind, RoomTempStatus, TemperatureTrend, WeatherKind } from '../../sim/temp/types';
+import type { WeatherKind } from '../../sim/temp/types';
 import type { SignalLevel } from './hud';
 import type { PreviewTile } from './tools';
 
@@ -39,22 +38,11 @@ export interface PowerIndicatorModel {
 export interface TempIndicatorModel {
   /** Math.round(outdoorTemperature(world.tick, world.climate.weather, ...)). */
   readonly outdoorC: number;
-  /** outdoorTrend(world.tick, world.climate.weather, ...). */
-  readonly trend: TemperatureTrend;
-  /** tempBand of the unrounded outdoor temperature. */
-  readonly band: TempBand;
-  /** getWeatherKind(world.climate.weather, world.tick) (UX-11 rain / anomaly icon; 'clear' shows none). */
+  /** getWeatherKind(world.climate.weather, world.tick) (UX-11 weather icon). */
   readonly weather: WeatherKind;
-  /** getIndoorSummary(world.map, world.climate.roomTemps, outdoor, config.temp). */
-  readonly indoorWarn: number;
-  readonly indoorDanger: number;
-  /** Indoor summary dot: null (hidden) when warn + danger === 0, 'red' when danger > 0, else 'yellow'. */
-  readonly indoorLevel: SignalLevel | null;
-  /** warn + danger (the number next to the dot). */
-  readonly indoorCount: number;
 }
 
-/** Generator / electric device / battery / vent sheet (UX-10, W2-1). */
+/** Generator / electric device / battery sheet (UX-10, W2-1). */
 export interface BuildingSheetModel {
   readonly id: BuildingId;
   readonly kind: BuildingKindId;
@@ -62,10 +50,8 @@ export interface BuildingSheetModel {
   /** getPowerRole(kind). */
   readonly role: PowerRole;
   readonly enabled: boolean;
-  /** [전원] is shown: role !== 'none' or the kind is in config.temp.vents. */
+  /** [전원] is shown: role !== 'none'. */
   readonly canToggle: boolean;
-  /** The kind is in config.temp.vents ([전원] reads 열림 / 닫힘, no power). */
-  readonly isVent: boolean;
   /** readPowerSlots(building) values. */
   readonly powered: boolean;
   readonly shed: boolean;
@@ -88,37 +74,18 @@ export interface BuildingSheetModel {
   } | null;
   /** battery only (spec = config.power.batteries[kind]), else null. */
   readonly battery: { readonly stored: number; readonly capacity: number } | null;
-  /** Kinds in config.temp.heaters / coolers: getDeviceTarget(building); else null. */
-  readonly target: number | null;
-  /** target !== null && target < config.temp.targetRange.max. */
-  readonly canTargetUp: boolean;
-  /** target !== null && target > config.temp.targetRange.min. */
-  readonly canTargetDown: boolean;
 }
 
 /** Building sheet verbs: [전원] [과출력] [자동급유] [수리] and target ±. */
-export type BuildingSheetAction = 'toggleEnabled' | 'toggleOverdrive' | 'toggleAutoRefuel' | 'repair' | 'targetUp' | 'targetDown';
+export type BuildingSheetAction = 'toggleEnabled' | 'toggleOverdrive' | 'toggleAutoRefuel' | 'repair';
 
-/** Room sheet (UX-10 방 바닥, W2-1): temperature, size in tiles, insulation (TMP-21). */
+/** Room sheet (UX-10 방 바닥, W2-1): size in tiles. */
 export interface RoomSheetModel {
   readonly roomId: number;
   readonly tileCount: number;
-  /** roomTemps[id] ?? outdoor temperature (unrounded). */
-  readonly tempC: number;
-  readonly band: TempBand;
-  /** getRoomStatus. */
-  readonly status: RoomTempStatus;
-  /** computeRoomThermals entry of the room. */
-  readonly exposedEdges: number;
-  readonly insulatedEdges: number;
-  readonly doorEdges: number;
-  readonly conductance: number;
 }
 
-/**
- * Facility placement preview (UX-07): footprint marks + the dry-run verdict. CoC build UI (director 2026-12-13): the
- * wall-embedded front / back side markers were removed ("direction by shape" — the cooler / vent art shows its sides).
- */
+/** UX-07 blueprint preview. */
 export interface FacilityPreview {
   /** In-grid tiles of the rotated footprint rectangle anchored at `anchor` (row-major), each with valid === `valid`. */
   readonly tiles: readonly PreviewTile[];
@@ -127,7 +94,7 @@ export interface FacilityPreview {
   readonly reason: BuildingPlacementRejectReason | null;
 }
 
-/** UX-03 / UX-11 roster badge: the temperature illness that is visibly progressing. */
-export type TempBadge = IllnessKind | null;
+/** UX-03 / UX-11 roster badge: climate exposure warning. */
+export type TempBadge = 'discomfort' | 'cold' | 'hot' | null;
 
 export type { LensId };

@@ -3,16 +3,9 @@ import type { HealthRestKind, HealthState, IncapacitationCause } from '../health
 import { computeRooms } from '../map';
 import type { MapState } from '../map/types';
 import { toTilePos } from '../map';
-import { computePowerGrid, readPowerSlots, runPowerHour } from '../power';
-import {
-  advanceWeatherHour,
-  findFormedRooms,
-  inheritRoomTemperatures,
-  isRaining,
-  outdoorTemperature,
-  runColonistTemperatureHour,
-  runTemperatureHour,
-} from '../temp';
+import { computePowerGrid } from '../power';
+import { advanceWeatherHour, findFormedRooms, getWeatherKind } from '../temp';
+import { deriveRooms, refreshCoverage, runPower, runThermal } from './realtime';
 import { runColonistActions } from './actions';
 import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
 import { withoutCombatNav } from './combatWorld';
@@ -24,11 +17,11 @@ import {
   runEnemyPhase,
   runShotPhase,
 } from './combatStep';
-import { getGameTime } from './calendar';
+
 import { applyCommands } from './commands';
-import { buildNav, getColonistTile } from './create';
+import { buildNav } from './create';
 import { appendEventLog } from './events';
-import { isHourlyDue } from './hourly';
+import { isHourlyDue, isRealtimeDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import { advanceMoodWorldHour, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
 import { advanceNeedsWorld } from './needsWorld';
@@ -77,7 +70,12 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
     const health = world.healthById[colonistId];
     if (health === undefined) continue;
     if (health.bleedRatePerHour <= 0 && health.hp >= config.health.maxHp && health.severeInjury === null) continue;
-    const env = { faction: 'colonist', rest: colonistRestKind(world, colonistId, config) } as const;
+    const env = {
+      healingMultiplier:
+        health.climateExposure >= config.temp.exposure.threshold ? config.temp.exposure.healingMultiplier : 1,
+      faction: 'colonist',
+      rest: colonistRestKind(world, colonistId, config),
+    } as const;
     const advanced = advanceHealth(health, hours, env, config.health);
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
@@ -88,10 +86,10 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
   return { ...world, healthById };
 }
 
-/** WLD-170 cause key of a colonistIncapacitated event: starvation → food, else hypothermia / heatstroke → temp, else injury. */
-function incapacitationCauseKey(causes: readonly IncapacitationCause[]): 'food' | 'temp' | 'injury' {
+/** WLD-170 cause key of a colonistIncapacitated event: starvation → food, else injury. */
+function incapacitationCauseKey(causes: readonly IncapacitationCause[]): 'food' | 'injury' {
   if (causes.includes('starvation')) return 'food';
-  if (causes.includes('hypothermia') || causes.includes('heatstroke')) return 'temp';
+
   return 'injury';
 }
 
@@ -100,12 +98,7 @@ function incapacitationCauseKey(causes: readonly IncapacitationCause[]): 'food' 
  * active → incapacitated (a wake has no event), release jobs of the incapacitated, and emit colonyDefeated once when
  * the active count goes from ≥ 1 to 0.
  */
-function refreshLifeStates(
-  world: WorldState,
-  config: SimConfig,
-  tick: number,
-  events: SimEventDraft[],
-): WorldState {
+function refreshLifeStates(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
   let result = world;
   const activeBefore = world.colonistIds.filter((id) => (world.lifeById[id] ?? 'active') === 'active').length;
 
@@ -121,7 +114,12 @@ function refreshLifeStates(
       result = { ...result, lifeById: { ...result.lifeById, [colonistId]: life } };
       if (life === 'incapacitated') {
         const causes = status.incapacitationCauses;
-        events.push({ tick, kind: 'colonistIncapacitated', causeKey: incapacitationCauseKey(causes), payload: { colonistId, causes } });
+        events.push({
+          tick,
+          kind: 'colonistIncapacitated',
+          causeKey: incapacitationCauseKey(causes),
+          payload: { colonistId, causes },
+        });
       }
     }
 
@@ -134,7 +132,12 @@ function refreshLifeStates(
 
   const activeAfter = result.colonistIds.filter((id) => (result.lifeById[id] ?? 'active') === 'active').length;
   if (result.colonistIds.length > 0 && activeBefore > 0 && activeAfter === 0) {
-    events.push({ tick, kind: 'colonyDefeated', causeKey: 'injury', payload: { colonistCount: result.colonistIds.length } });
+    events.push({
+      tick,
+      kind: 'colonyDefeated',
+      causeKey: 'injury',
+      payload: { colonistCount: result.colonistIds.length },
+    });
   }
 
   return result;
@@ -160,33 +163,23 @@ function smallestTileByRoom(roomIdByTile: Readonly<Int32Array>): Record<number, 
  * WLD-70/72: recompute only the derived caches whose dirty flag is on, then clear every flag. PR-R WLD-152: with the
  * nav or room flag on, the unsupported roofs collapse first (their room flag joins the same recompute).
  */
-function rebuildDerivedCaches(
-  input: WorldState,
-  config: SimConfig,
-  tick: number,
-  events: SimEventDraft[],
-): WorldState {
+function rebuildDerivedCaches(input: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
   if (!hasDirtyCache(input.map)) return input;
 
   const world = collapseRoofsInRecompute(input, config, tick, events);
   const flags = world.map.dirtyFlags;
   let map: MapState = {
     ...world.map,
-    dirtyFlags: { nav: false, room: false, power: false },
+    dirtyFlags: { nav: false, room: false, power: false, hvac: false, safeZone: false },
   };
   let nav = world.nav;
   let powerGrid = world.powerGrid;
-  let climate = world.climate;
 
   if (flags.room) {
     const prev = { roomIdByTile: world.map.roomIdByTile, rooms: world.map.rooms };
     const next = computeRooms(map, config.map, config.build);
     map = { ...map, ...next };
-    const outdoor = outdoorTemperature(tick, climate.weather, config.world, config.temp, config.weather);
-    climate = {
-      ...climate,
-      roomTemps: inheritRoomTemperatures(prev, climate.roomTemps, next, outdoor),
-    };
+
     const smallest = smallestTileByRoom(next.roomIdByTile);
     for (const room of findFormedRooms(prev, next)) {
       const tile = smallest[room.id];
@@ -204,100 +197,27 @@ function rebuildDerivedCaches(
   if (flags.power) powerGrid = computePowerGrid(map, config.build, config.power);
 
   // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
-  const rebuilt = { ...world, map, nav, powerGrid, climate };
+  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid }, config);
   return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }
 
-/** WLD-17 power bucket: one hourly balance on the current map / grid. */
-function runPowerBucket(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
-  const result = runPowerHour(
-    {
-      map: world.map,
-      grid: world.powerGrid,
-      tick,
-      hourOfDay: getGameTime(tick, config.world).hour,
-      raining: isRaining(world.climate.weather, tick),
-      ticksPerGameHour: config.world.ticksPerGameHour,
-    },
-    { power: config.power, build: config.build, rain: config.weather.rain },
-  );
-
-  const withBuildings =
-    result.buildingsById === world.map.buildingsById
-      ? world
-      : { ...world, map: { ...world.map, buildingsById: result.buildingsById } };
-  for (const draft of result.events) {
-    events.push({ tick, ...draft, causeKey: 'power' });
-  }
-  return withBuildings;
-}
-
-/** WLD-17 temp bucket: weather, indoor room temperatures, then colonist temperature illness. */
 function runTempBucket(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
-  const ticksPerGameHour = config.world.ticksPerGameHour;
   const weatherHour = advanceWeatherHour(
     world.climate.weather,
     tick,
     world.rng.storyteller,
-    ticksPerGameHour,
+    config.world,
     config.weather,
   );
   for (const draft of weatherHour.events) {
     events.push({ tick, ...draft, causeKey: 'temp' });
   }
-  const rng =
-    weatherHour.rng === world.rng.storyteller ? world.rng : { ...world.rng, storyteller: weatherHour.rng };
+  const rng = weatherHour.rng === world.rng.storyteller ? world.rng : { ...world.rng, storyteller: weatherHour.rng };
 
-  const outdoor = outdoorTemperature(
-    tick,
-    weatherHour.weather,
-    config.world,
-    config.temp,
-    config.weather,
-  );
-  const runningDeviceIds = Object.values(world.map.buildingsById)
-    .filter((building) => {
-      if (
-        config.temp.heaters[building.kind] === undefined &&
-        config.temp.coolers[building.kind] === undefined
-      ) {
-        return false;
-      }
-      const slots = readPowerSlots(building, config.power);
-      return building.enabled && slots.powered && !slots.broken;
-    })
-    .map((building) => building.id)
-    .sort((a, b) => a - b);
-
-  const roomTemps = runTemperatureHour(
-    {
-      map: world.map,
-      roomTemps: world.climate.roomTemps,
-      outdoorTemp: outdoor,
-      runningDeviceIds,
-    },
-    { temp: config.temp, build: config.build },
-  );
-
-  const entries = [];
-  for (const colonistId of world.colonistIds) {
-    const health = world.healthById[colonistId];
-    if (health === undefined) continue;
-    entries.push({ colonistId, tile: getColonistTile(world, colonistId), health });
-  }
-  const illnessHour = runColonistTemperatureHour(entries, world.map, roomTemps, outdoor, config.temp);
-  for (const draft of illnessHour.events) {
-    events.push({ tick, ...draft, causeKey: 'temp' });
-  }
-
-  let healthById = world.healthById;
-  if (illnessHour.updates.length > 0) {
-    const copy = { ...world.healthById };
-    for (const update of illnessHour.updates) copy[update.colonistId] = update.health;
-    healthById = copy;
-  }
-
-  return { ...world, rng, climate: { weather: weatherHour.weather, roomTemps }, healthById };
+  const next = { ...world, rng, climate: { weather: weatherHour.weather } };
+  return getWeatherKind(world.climate.weather, tick - 1) !== getWeatherKind(next.climate.weather, tick)
+    ? refreshCoverage(next, config)
+    : next;
 }
 
 function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
@@ -310,11 +230,13 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   // Stage 2a (WLD-70/72): rebuild derived caches after a map change.
   result = rebuildDerivedCaches(result, config, tick, events);
 
-  // Stage 2b (WLD-17): hourly power balance.
-  if (isHourlyDue(tick, 'power', config.world)) result = runPowerBucket(result, config, tick, events);
-
-  // Stage 2c (WLD-17): hourly weather / room / colonist temperatures.
+  // Weather transitions must precede dispatch when the two schedules coincide.
+  if (result.map.dirtyFlags.hvac) result = refreshCoverage(result, config);
   if (isHourlyDue(tick, 'temp', config.world)) result = runTempBucket(result, config, tick, events);
+  else if (getWeatherKind(result.climate.weather, tick - 1) !== getWeatherKind(result.climate.weather, tick))
+    result = refreshCoverage(result, config);
+  if (isRealtimeDue(tick, 'power', config.world)) result = runPower(result, config, events, 'integrate');
+  if (isRealtimeDue(tick, 'thermal', config.world)) result = runThermal(result, config);
 
   // Stage 2d (WLD-17 / WLD-112): hourly crops / berry regrowth / spoilage.
   if (isHourlyDue(tick, 'food', config.world)) result = runFoodBucket(result, config, tick, events);
@@ -367,6 +289,7 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
     result = advanceMoodWorldHour(result, config, tick, events);
   }
 
+  // A shed-only hvac flag survives this stage until the next tick.
   // Stage 6 (WLD-70/72): reflect this tick's map completions before returning.
   result = rebuildDerivedCaches(result, config, tick, events);
 
@@ -392,11 +315,7 @@ function flushEvents(
 }
 
 /** WLD-10/11/14: stage 1 commands, then exactly one simulated tick plus accepted debug skips. */
-export function stepWorld(
-  world: WorldState,
-  commands: readonly SimCommand[],
-  config: SimConfig,
-): StepResult {
+export function stepWorld(world: WorldState, commands: readonly SimCommand[], config: SimConfig): StepResult {
   // MOOD-17: a command (e.g. a move order) can cancel a floor sleep; remember the sleepers first.
   const floorSleepingBefore = floorSleepers(world);
   const applied = applyCommands(world, commands, config);

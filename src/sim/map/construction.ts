@@ -615,7 +615,7 @@ export function completeHarvest(
       ruinTextile,
       ruinClusterByTile,
       designations,
-      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true }),
+      dirtyFlags: mergeDirtyFlags(map.dirtyFlags, { nav: true, room: true, power: true, hvac: true, safeZone: true }),
     },
     yields,
   };

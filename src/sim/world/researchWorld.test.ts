@@ -7,7 +7,6 @@ import {
   W0,
   at,
   cfg,
-  idxOf,
   must,
   rect,
   ringOf,
@@ -18,7 +17,6 @@ import {
 // W2-4 1B contracts: the world gains these queries in phase 2 (the cast keeps typecheck green).
 const api = worldModule as unknown as ResearchMoodWorldApi;
 
-const { comfort } = cfg.temp;
 
 /**
  * North of the hatch (object-free dx -6..7, dy -6..-1): a wall ring, roof over the interior (dx -5..6, dy -5..-2,
@@ -34,11 +32,6 @@ function northRoom(opts: { readonly split?: boolean; readonly floor?: boolean } 
   return w;
 }
 
-const roomIdOf = (w: WorldState, p: TilePos): number => w.map.roomIdByTile[idxOf(p)] ?? -1;
-const withRoomTemp = (w: WorldState, p: TilePos, celsius: number): WorldState => ({
-  ...w,
-  climate: { ...w.climate, roomTemps: { ...w.climate.roomTemps, [String(roomIdOf(w, p))]: celsius } },
-});
 
 describe('RES-22 darkness (deleted by overhaul R0)', () => {
   it('RES-22 no isTileLit query, no light config and no dark condition remain', () => {
@@ -51,7 +44,7 @@ describe('RES-22 darkness (deleted by overhaul R0)', () => {
 describe('RES-21~23 getResearchBenchConditions (judged at the bench anchor)', () => {
   /** A floored north room, a bench anchored at `benchAt` (2×1, rotation 0), a heater (not a bench kind) at (-5, -5). */
   const benchRoom = (benchAt: TilePos, floor = true): { world: WorldState; benchId: BuildingId; otherId: BuildingId } => {
-    const other = withBuildings(northRoom({ floor }), [{ kind: 'heater', pos: at(-5, -5) }]);
+    const other = withBuildings(northRoom({ floor }), [{ kind: 'alarmRadar', pos: at(-5, -5) }]);
     const b = withBuildings(other.world, [{ kind: 'researchBench', pos: benchAt }]);
     return { world: b.world, benchId: must(b.ids[0]), otherId: must(other.ids[0]) };
   };
@@ -64,8 +57,8 @@ describe('RES-21~23 getResearchBenchConditions (judged at the bench anchor)', ()
 
   it('a floored, comfortable room: no penalty (overhaul R0: no dark condition)', () => {
     const { world, benchId } = benchRoom(at(-3, -5));
-    const w = withRoomTemp(world, at(-3, -5), (comfort.min + comfort.max) / 2);
-    expect(api.getResearchBenchConditions(w, benchId, cfg)).toEqual({ dirty: false, temperatureOutOfRange: false });
+    const w = world;
+    expect(api.getResearchBenchConditions(w, benchId, cfg)).toEqual({ dirty: false });
   });
 
   it('RES-21 dirty = FOOD-35 getStoveHygiene(bench) === dirty (soil floor in the room)', () => {
@@ -82,13 +75,4 @@ describe('RES-21~23 getResearchBenchConditions (judged at the bench anchor)', ()
     expect(must(api.getResearchBenchConditions(out.world, must(out.ids[0]), cfg)).dirty).toBe(true);
   });
 
-  it('RES-23 temperatureOutOfRange: comfort bounds are comfortable; just outside on either side is not', () => {
-    const { world, benchId } = benchRoom(at(-3, -5));
-    const judge = (celsius: number): boolean =>
-      must(api.getResearchBenchConditions(withRoomTemp(world, at(-3, -5), celsius), benchId, cfg)).temperatureOutOfRange;
-    expect(judge(comfort.min)).toBe(false);
-    expect(judge(comfort.max)).toBe(false);
-    expect(judge(comfort.min - 0.5)).toBe(true);
-    expect(judge(comfort.max + 0.5)).toBe(true);
-  });
 });

@@ -6,9 +6,7 @@ export type BuildingKindId =
   | 'woodGenerator'
   | 'solarPanel'
   | 'battery'
-  | 'cooler'
-  | 'heater'
-  | 'vent'
+  | 'hvac'
   | 'electricStove'
   | 'researchBench'
   /** (Overhaul R0: `lamp` and `table` are deleted.) */
@@ -18,16 +16,14 @@ export type BuildingKindId =
    * Gear swap = WLD-134.
    */
   | 'combatLocker'
-  /** PR-W3-2A MAP-58 alarm radar ⚡[T 2] (OQ-307): raid warning 6~8 game hours ahead while operating (STY-21). */
+  /** PR-W3-2A MAP-58 alarm radar ⚡20 (OQ-307): raid warning 6~8 game hours ahead while operating (STY-21). */
   | 'alarmRadar';
 export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'powerPanel',
   'woodGenerator',
   'solarPanel',
   'battery',
-  'cooler',
-  'heater',
-  'vent',
+  'hvac',
   'electricStove',
   'researchBench',
   'bed',
@@ -56,7 +52,7 @@ export type BuildingPlacementRejectReason =
   | 'layerOccupied'
   | 'blueprintExists'
   | 'maxPerBase'
-  | 'embedSideBlocked';
+  | 'requiresIndoorFloor';
 
 export interface Blueprint {
   readonly kind: BlueprintKind;

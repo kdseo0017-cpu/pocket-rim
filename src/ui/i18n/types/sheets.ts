@@ -20,7 +20,7 @@ export const OBJECT_SHEET_TEXT_KEYS: readonly ObjectSheetTextKey[] = [
 export type ColonistSheetTextKey = 'health' | 'following';
 export const COLONIST_SHEET_TEXT_KEYS: readonly ColonistSheetTextKey[] = ['health', 'following'];
 
-/** Building sheet words (W2-1 generator / device / battery / vent sheet). */
+/** Building sheet words (W2-1 generator / device / battery sheet). */
 export type BuildingSheetTextKey =
   | 'output'
   | 'consumption'

@@ -7,7 +7,7 @@ export const KO_WORLD: Pick<
   Catalog,
   | 'objects'
   | 'buildings'
-  | 'illnesses'
+  | 'climateWarnings'
   | 'weather'
   | 'powerLensStates'
   | 'buildingRejected'
@@ -36,19 +36,14 @@ export const KO_WORLD: Pick<
     woodGenerator: { label: '발전기', tip: '목재를 태워 전력을 만들어요' },
     solarPanel: { label: '태양광', tip: '낮에만 전력을 만들어요' },
     battery: { label: '배터리', tip: '남는 전력을 저장해요. 가만히 둬도 조금씩 누전돼요' },
-    cooler: { label: '냉각기', tip: '벽에 설치해 앞쪽 방을 식혀요' },
-    heater: { label: '난방기', tip: '방을 데워요' },
-    vent: { label: '환풍구', tip: '양쪽 공간의 공기를 섞어요' },
+    hvac: { label: '공조기', tip: '실내 바닥에 설치해 기후 노출을 막아요' },
     electricStove: { label: '조리대', tip: '전기로 요리해요' },
     researchBench: { label: '연구대', tip: '연구를 진행해요' },
     bed: { label: '침대', tip: '잠을 자는 곳이에요' },
     combatLocker: { label: '사물함', tip: '전투 대형 소집 때 여기서 전투복으로 갈아입어요' },
     alarmRadar: { label: '레이더', tip: '전력이 들어오면 습격을 몇 시간 앞서 알려줘요' },
   },
-  illnesses: {
-    hypothermia: '저체온',
-    heatstroke: '열사병',
-  },
+  climateWarnings: { discomfort: '불쾌', hot: '더위', cold: '추위' },
   weather: {
     clear: '맑음',
     rain: '비',
@@ -59,7 +54,7 @@ export const KO_WORLD: Pick<
     producing: '발전',
     consuming: '소비',
     shed: '차단',
-    broken: '고장·합선',
+    broken: '고장',
     off: '꺼짐',
     idle: '대기',
     battery: '배터리',
@@ -71,7 +66,7 @@ export const KO_WORLD: Pick<
     layerOccupied: '이미 무언가 있어요',
     blueprintExists: '이미 청사진이 있어요',
     maxPerBase: '더 지을 수 없어요',
-    embedSideBlocked: '앞뒤가 막혀 있어요',
+    requiresIndoorFloor: '실내 바닥에 설치하세요',
     researchLocked: '연구가 필요해요',
   },
   lifeStates: {
@@ -109,7 +104,7 @@ export const KO_WORLD: Pick<
     unknownBuilding: '설비를 찾을 수 없어요',
     notApplicable: '이 설비에는 쓸 수 없어요',
     notBroken: '고장 나지 않았어요',
-    invalidTemperature: '잘못된 온도예요',
+    hvacCooldown: '공조기 재가동 대기 중이에요',
     invalidWeather: '알 수 없는 날씨예요',
     invalidFoodPolicy: '알 수 없는 식사 방침이에요',
     invalidBill: '잘못된 조리 지시예요',
@@ -175,9 +170,9 @@ export const KO_WORLD: Pick<
     generatorOverheatWarning: '발전기가 과열되고 있어요',
     generatorOverheated: '발전기가 과열로 멈췄어요',
     batteryLow: '배터리가 얼마 남지 않았어요',
-    batteryShorted: '비에 젖어 배터리가 합선됐어요',
+    weatherForecast: '이상 기후가 예보됐어요',
     weatherChanged: '날씨가 바뀌었어요',
-    temperatureIllness: '정착민이 온도 때문에 아파요',
+
     mealEaten: '식사를 마쳤어요',
     cropDied: '작물이 얼어 죽었어요',
     mealCooked: '요리를 마쳤어요',

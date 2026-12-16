@@ -549,10 +549,11 @@ export function generateMap(rng: RngState, config: MapConfig): MapGenResult {
     hatchIndex,
     orbitalBeamNodeAnchors,
     lastPlacement: [],
-    dirtyFlags: { nav: true, room: true, power: true },
+    dirtyFlags: { nav: true, room: true, power: true, hvac: true, safeZone: true },
     // PR-R MAP-70: every feature starts at full HP (sparse record of damaged ones).
     structureHp: {},
     facingByTile: {},
+    enclosedDoors: [],
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

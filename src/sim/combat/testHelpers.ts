@@ -178,9 +178,10 @@ export function blankMap(width: number, height: number): MapState {
     hatchIndex: 0,
     orbitalBeamNodeAnchors: [],
     lastPlacement: [],
-    dirtyFlags: { nav: false, room: false, power: false },
+    dirtyFlags: { nav: false, room: false, power: false, hvac: false, safeZone: false },
     structureHp: {},
     facingByTile: {},
+    enclosedDoors: [],
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };

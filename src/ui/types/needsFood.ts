@@ -3,7 +3,6 @@ import type { BillMode, RecipeId, StoveHygiene } from '../../sim/food/types';
 import type { BuildingId, BuildingKindId } from '../../sim/map/types';
 import type { MalnutritionStage } from '../../sim/needs/types';
 import type { FoodPolicy } from '../../sim/orders/types';
-import type { IllnessKind } from '../../sim/temp/types';
 import type { ColonistId, SimConfig, WorldState } from '../../sim/world/types';
 import type { SignalLevel } from './hud';
 import type { BuildingSheetModel } from './powerTemp';
@@ -76,27 +75,25 @@ export interface ColonistNeedsModel {
 
 /**
  * P1a-06 roster badge (UX-03: only the worst one). Candidates with an urgency u in (0, 1]:
- * temp: tempBadge(health) !== null -> u = that illness severity; hunger: hunger < needs.hunger.hungryBelow ->
+ * temp: tempBadge(health) !== null -> u = climateExposure; hunger: hunger < needs.hunger.hungryBelow ->
  * u = 1 - hunger / hungryBelow; rest: rest < view.rosterBadges.restBelow -> u = 1 - rest / restBelow.
  * The highest u wins; ties in the order temp > hunger > rest. No candidate (or dead) -> null.
  */
 export type RosterBadge =
-  | { readonly kind: 'temp'; readonly illness: IllnessKind }
+  | { readonly kind: 'temp'; readonly warning: NonNullable<import('./powerTemp').TempBadge> }
   | { readonly kind: 'hunger' }
   | { readonly kind: 'rest' }
   | null;
 
 /**
  * W2-1 memo (P1a-04): building sheet header status by role, first match: broken -> 'broken'; canToggle && !enabled ->
- * (isVent ? 'ventClosed' : 'off'); isVent -> 'ventOpen'; fuelGenerator -> generator.fuel <= 0 ? 'noFuel' :
+ * 'off'; fuelGenerator -> generator.fuel <= 0 ? 'noFuel' :
  * output > 0 ? 'generating' : 'idle'; solar -> output > 0 ? 'generating' : 'idle'; battery -> 'storing';
  * consumer -> shed ? 'shed' : powered ? 'powered' : 'unpowered'; role 'none' -> null (no power header: bed, table, ...).
  */
 export type BuildingHeaderStatus =
   | 'broken'
   | 'off'
-  | 'ventOpen'
-  | 'ventClosed'
   | 'noFuel'
   | 'generating'
   | 'idle'

@@ -320,7 +320,7 @@ describe('WLD-30~33/52 movement', () => {
     const goal = at(6, 0);
     for (let dx = 1; dx <= 6; dx++) expect(getTileSpeed(W0.map, idxOf(at(dx, 0)), MOVEMENT_CONFIG)).toBe(1);
     // a rain-free config (no raid is due in the start world's first ticks), so v is the plain run speed every tick
-    const dry = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, outdoorMoveMultiplier: 1 } } };
+    const dry = cfg;
     const v = cfg.movement.baseTilesPerTick * cfg.movement.gaitMultiplier.run;
     const arrival = Math.ceil(6 / v - 1e-9);
     const go = (w: WorldState, cmds: readonly SimCommand[] = []): WorldState => stepWorld(w, cmds, dry).world;
@@ -428,7 +428,10 @@ describe('WLD-170 bleeding (overhaul R1 single HP)', () => {
     w = run(w, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(w.healthById.c1?.bleedRatePerHour).toBeCloseTo(10 * cfg.health.bleed.perPhysicalDamage, 9);
     expect(w.healthById.c1?.hp).toBeCloseTo(cfg.health.maxHp - 10 - 10 * cfg.health.bleed.perPhysicalDamage, 6);
-    expect(w.healthById.c2).toBe(W0.healthById.c2);
+    expect(w.healthById.c2).toEqual({
+      ...W0.healthById.c2,
+      climateExposure: expect.closeTo(cfg.temp.exposure.perHour, 10),
+    });
     // Regression (WLD-173): with doctor work on, another colonist tends the wound and the bleeding stops.
     const tended = run(step(W0, [hit]).world, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(tended.healthById.c1?.bleedRatePerHour).toBe(0);

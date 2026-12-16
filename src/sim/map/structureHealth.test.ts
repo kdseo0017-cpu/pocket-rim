@@ -83,9 +83,9 @@ describe('PR-R config spec — structure HP registry (MAP-20 / 50 / 56 / 70 / 72
     }
   });
 
-  it('roof supports: wall · door · ramparts · gates · cooler · vent · rockHill · steelVein · bedrock — nothing else', () => {
+  it('roof supports: wall · door · ramparts · gates · rockHill · steelVein · bedrock — nothing else', () => {
     expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].roofSupport === true)).toEqual(['wall', 'door', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel']);
-    expect(BUILDING_KIND_IDS.filter((k) => bcfg.buildings[k].roofSupport === true)).toEqual(['cooler', 'vent']);
+    expect(BUILDING_KIND_IDS.filter((k) => bcfg.buildings[k].roofSupport === true)).toEqual([]);
     const objects = Object.entries(mcfg.objects)
       .filter(([, o]) => (o as { roofSupport?: boolean }).roofSupport === true)
       .map(([id]) => id)

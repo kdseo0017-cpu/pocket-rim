@@ -35,7 +35,6 @@ export const W2_LONG_FIGHT_ENEMY_HEALTH = 3.5;
 
 /** CMB-05 shared rows (PR-W3-2A): impassable player furniture / wall-embedded building / impassable natural object. */
 const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false };
-const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
 const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
 /** PR-S S2 CMB-05 rampart: blocks sight, and whoever stands on it gets the stand cover / accuracy bonus (cover.platform). */
 const RAMPART: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: true };
@@ -246,8 +245,8 @@ export const COMBAT_CONFIG: CombatConfig = {
   },
   support: {
     pulses: {
-      weakPulse: { cost: 25, radius: 3, cooldownTicks: 150 },
-      strongPulse: { cost: 70, radius: 6, cooldownTicks: 450 },
+      weakPulse: { cost: 250, radius: 3, cooldownTicks: 150 },
+      strongPulse: { cost: 700, radius: 6, cooldownTicks: 450 },
     },
     disruption: {
       accuracyPenalty: 0.3,
@@ -259,7 +258,7 @@ export const COMBAT_CONFIG: CombatConfig = {
     durationTicks: 60,
   },
   // PR-W3-2A CMB-05 grid table (1B classification — OQ-334). Rows absent = empty tile.
-  // - sight: walls, doors, wall-embedded buildings (cooler / vent), impassable natural objects (rock, steel vein,
+  // - sight: walls, doors, impassable natural objects (rock, steel vein,
   //   bedrock). Passable objects (orbital beam node, hatch) and ruins do not block sight.
   // - cover: barricade / debris / tree / ruin (overhaul R0 deletes the sandbag); impassable non-embedded buildings = furniture.
   // - platform: PR-S S2 the rampart top (standPlatform — the firing platform row is removed, OQ-336 decision 8). Ramparts
@@ -283,9 +282,7 @@ export const COMBAT_CONFIG: CombatConfig = {
       woodGenerator: FURNITURE,
       solarPanel: FURNITURE,
       battery: FURNITURE,
-      cooler: WALL_EMBEDDED,
-      heater: FURNITURE,
-      vent: WALL_EMBEDDED,
+      hvac: FURNITURE,
       electricStove: FURNITURE,
       researchBench: FURNITURE,
       combatLocker: FURNITURE,

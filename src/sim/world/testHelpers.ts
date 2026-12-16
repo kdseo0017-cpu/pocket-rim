@@ -1,3 +1,4 @@
+import { deriveRooms } from './realtime';
 import { expect } from 'vitest';
 import { SIM_CONFIG } from '../../data/worldConfig';
 import { evaluateHealth } from '../health';
@@ -179,8 +180,8 @@ export function withItem(
 }
 
 
-export const CLEAN: DirtyFlags = { nav: false, room: false, power: false };
-export const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true };
+export const CLEAN: DirtyFlags = { nav: false, room: false, power: false, hvac: false, safeZone: false };
+export const ALL_DIRTY: DirtyFlags = { nav: true, room: true, power: true, hvac: true, safeZone: true };
 
 /** Writes completed structures directly (test setup). dirty=false also rebuilds rooms + nav + the power grid. */
 export function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly TilePos[], dirty: boolean): WorldState {
@@ -194,7 +195,10 @@ export function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly Ti
   };
   if (dirty) return { ...w, map };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
-  return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
+  return deriveRooms(
+    { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+    cfg,
+  );
 }
 
 
@@ -253,7 +257,13 @@ export function withBuildings(
     ids.push(id);
   }
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
-  return { world: { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) }, ids };
+  return {
+    world: deriveRooms(
+      { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+      cfg,
+    ),
+    ids,
+  };
 }
 
 export function withNeeds(w: WorldState, patch: Partial<NeedsState>, ids: readonly ColonistId[] = w.colonistIds): WorldState {
@@ -390,5 +400,8 @@ export function withDemolished(w: WorldState, id: BuildingId): WorldState {
   const d = designate(w.map, 'demolish', [toTilePos(WIDTH, b.anchorTile)], cfg.map);
   let map = completeHarvest(d.map, b.anchorTile, cfg.map, cfg.build).map;
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
-  return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
+  return deriveRooms(
+    { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+    cfg,
+  );
 }

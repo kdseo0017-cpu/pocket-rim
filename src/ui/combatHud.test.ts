@@ -356,12 +356,12 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
       shot('enemy-2', true),
       ev({
         kind: 'baseSupportUsed',
-        payload: { supportKind: 'weakPulse', spent: 25, remainingAvailable: 0, centerTile: 0, affectedIds: [] },
+        payload: { supportKind: 'weakPulse', spent: cfg.combat.support.pulses.weakPulse.cost, remainingAvailable: 0, centerTile: 0, affectedIds: [] },
       } as never),
     ];
     const open = reduceRaidTally(null, events, WARNING, cfg);
     expect(open).toEqual({
-      tally: { raidId: 7, killed: 1, injuredIds: [a], energySpent: 25, loot: lootSum(['raiderShooter']) },
+      tally: { raidId: 7, killed: 1, injuredIds: [a], energySpent: cfg.combat.support.pulses.weakPulse.cost, loot: lootSum(['raiderShooter']) },
       result: null,
     });
     const closed = reduceRaidTally(
@@ -380,7 +380,7 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
         kind: 'repelled',
         killed: 2,
         injured: 1,
-        energySpent: 25,
+        energySpent: cfg.combat.support.pulses.weakPulse.cost,
         loot: lootList(lootSum(['raiderShooter', 'raiderShooter'])),
       },
     });
@@ -403,7 +403,7 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
     const wiped: WorldState = { ...WARNING, lifeById };
     expect(alliesWiped(wiped)).toBe(true);
     expect(alliesWiped(WARNING)).toBe(false);
-    const tally = { raidId: 7, killed: 3, injuredIds: [a, b], energySpent: 70, loot: lootSum(['raiderCommander']) };
+    const tally = { raidId: 7, killed: 3, injuredIds: [a, b], energySpent: cfg.combat.support.pulses.strongPulse.cost, loot: lootSum(['raiderCommander']) };
     expect(reduceRaidTally(tally, [], wiped, cfg)).toEqual({
       tally: null,
       result: {
@@ -411,7 +411,7 @@ describe('PR-W3-3A raid result tally (UX-14 one-line result banner)', () => {
         kind: 'wiped',
         killed: 3,
         injured: 2,
-        energySpent: 70,
+        energySpent: cfg.combat.support.pulses.strongPulse.cost,
         loot: lootList(lootSum(['raiderCommander'])),
       },
     });

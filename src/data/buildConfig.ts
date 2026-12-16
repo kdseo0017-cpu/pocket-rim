@@ -10,14 +10,14 @@ import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/typ
  * Structural rules (contract, not balance): wall/door = building layer and room boundary, only the
  * wall blocks movement, the roof needs no material ("지붕 지정"), the wire has its own layer.
  * OQ-120 (2026-12-02): walls, floors, doors, wires and powered buildings conduct power; roofs and beds
- * do not. OQ-122: cooler / vent are wall-embedded 1x1 room boundaries working on their front / back tiles.
+ * do not.
  *
  * GDD (Block 1 power table, research tree; ⚡ values are GDD 잠정 기준):
- * - power panel 1x1, one per base, ⚡0, tier 0 / research bench (기초 연구대) ⚡0 tier 0 / bed tier 0 / vent ⚡0
+ * - power panel 1x1, one per base, ⚡0, tier 0 / research bench (기초 연구대) ⚡0 tier 0 / bed tier 0
  *   (overhaul R0 deletes the lamp, the table and the sandbag)
- * - wood generator ⚡+10 (목재 화력 발전) / solar panel ⚡+16 daytime peak (태양광 발전) / battery ⚡0
- *   (unlocked with 태양광 발전 — 풍력 is week 4, OQ-125) / cooler, heater ⚡-3 and vent (냉·난방 공조) /
- *   electric stove ⚡-3 (전기 조리)
+ * - wood generator ⚡+100 (목재 화력 발전) / solar panel ⚡+160 daytime peak (태양광 발전) / battery ⚡0
+ *   (unlocked with 태양광 발전 — 풍력 is week 4, OQ-125) / hvac (냉·난방 공조) /
+ *   electric stove ⚡-30 (전기 조리)
  *
  * [T] Tunable initial values (Claude proposal, director confirmation pending):
  * - wall: stone 5, work 150 / door: wood 10, work 200 / floor: stone 2, work 60 / roof: none, work 40 /
@@ -32,7 +32,7 @@ import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/typ
  *   (≈ 6 s) · barricade 600 (2x wall, ≈ 20 s) · (firing platform 150 — removed in S2) · every building 150 (half a
  *   wall; one HP pool per building). Floor / roof / wire have no HP (interpretation a). Rampart / gate values = S2.
  * - door enemyPassable false: colonists walk through, enemies must break it (interpretation c′).
- * - roof supports: wall · door · the wall-embedded cooler / vent (+ the rock objects in mapConfig); range [T 6]
+ * - roof supports: wall · door (+ the rock objects in mapConfig); range [T 6]
  *   Euclidean tiles (OQ-336 decision 5).
  * - structure repair speed ratio [T 2] (full repair = half the build work, interpretation d / WLD-151).
  *
@@ -189,7 +189,6 @@ export const BUILD_CONFIG: BuildConfig = {
       rotatable: false,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
       powerDelta: 0,
       cost: { steel: 10 },
@@ -204,9 +203,8 @@ export const BUILD_CONFIG: BuildConfig = {
       rotatable: false,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
-      powerDelta: 10,
+      powerDelta: 100,
       cost: { steel: 40, parts: 2 },
       workTicks: 400,
       skillHurdle: 0,
@@ -219,9 +217,8 @@ export const BUILD_CONFIG: BuildConfig = {
       rotatable: false,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
-      powerDelta: 16,
+      powerDelta: 160,
       cost: { steel: 30, parts: 2 },
       workTicks: 300,
       skillHurdle: 0,
@@ -234,7 +231,6 @@ export const BUILD_CONFIG: BuildConfig = {
       rotatable: true,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
       powerDelta: 0,
       cost: { steel: 30, parts: 3 },
@@ -244,30 +240,17 @@ export const BUILD_CONFIG: BuildConfig = {
       maxPerBase: null,
       maxHp: 150,
     },
-    cooler: {
-      size: { w: 1, h: 1 },
-      rotatable: true,
-      passable: false,
-      roomBoundary: true,
-      wallEmbedded: true,
-      conductsPower: true,
-      powerDelta: -3,
-      cost: { steel: 20, parts: 1 },
-      workTicks: 250,
-      skillHurdle: 0,
-      requiredResearch: 'climateControl',
-      maxPerBase: null,
-      maxHp: 150,
-      roofSupport: true,
-    },
-    heater: {
+    hvac: {
+      roomFixture: 'hvac',
+      dynamicLoad: 'hvac',
       size: { w: 1, h: 1 },
       rotatable: false,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
-      powerDelta: -3,
+      requiresIndoorFloor: true,
+      // Dynamic demand is supplied by HvacCoverageCache.
+      powerDelta: 0,
       cost: { steel: 20, parts: 1 },
       workTicks: 200,
       skillHurdle: 0,
@@ -275,30 +258,14 @@ export const BUILD_CONFIG: BuildConfig = {
       maxPerBase: null,
       maxHp: 150,
     },
-    vent: {
-      size: { w: 1, h: 1 },
-      rotatable: true,
-      passable: false,
-      roomBoundary: true,
-      wallEmbedded: true,
-      conductsPower: true,
-      powerDelta: 0,
-      cost: { steel: 10 },
-      workTicks: 120,
-      skillHurdle: 0,
-      requiredResearch: 'climateControl',
-      maxPerBase: null,
-      maxHp: 150,
-      roofSupport: true,
-    },
     electricStove: {
+      roomFixture: 'electricStove',
       size: { w: 2, h: 1 },
       rotatable: true,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
-      powerDelta: -3,
+      powerDelta: -30,
       cost: { steel: 30, parts: 2 },
       workTicks: 300,
       skillHurdle: 0,
@@ -307,11 +274,11 @@ export const BUILD_CONFIG: BuildConfig = {
       maxHp: 150,
     },
     researchBench: {
+      roomFixture: 'researchBench',
       size: { w: 2, h: 1 },
       rotatable: true,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
       powerDelta: 0,
       cost: { wood: 40, steel: 10 },
@@ -322,11 +289,11 @@ export const BUILD_CONFIG: BuildConfig = {
       maxHp: 150,
     },
     bed: {
+      roomFixture: 'bed',
       size: { w: 1, h: 2 },
       rotatable: true,
       passable: true,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: false,
       powerDelta: 0,
       cost: { wood: 30 },
@@ -345,7 +312,6 @@ export const BUILD_CONFIG: BuildConfig = {
       rotatable: true,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: false,
       powerDelta: 0,
       cost: { steel: 40 },
@@ -362,9 +328,8 @@ export const BUILD_CONFIG: BuildConfig = {
       rotatable: false,
       passable: false,
       roomBoundary: false,
-      wallEmbedded: false,
       conductsPower: true,
-      powerDelta: -2,
+      powerDelta: -20,
       cost: { steel: 30, parts: 3 },
       workTicks: 300,
       skillHurdle: 0,

@@ -218,6 +218,7 @@ function measure(args) {
       for (const b of clone.querySelectorAll('[data-hud-button], .tooltip')) b.remove();
       return (clone.textContent ?? '')
         .replace(new RegExp(statusDayClock, 'g'), '')
+        .replace(/-?[0-9]+°C|[0-9]+h/g, '') // UX-02 기온과 예고 시간
         .replace(/[\d\s:/+\-.\u2014]/g, ''); // '—' = "no value" placeholder of a numeric slot (food days with no eaters)
     })
     .join('');
@@ -353,8 +354,7 @@ const SEL = {
 };
 /** CoC build UI card row (director 2026-12-13): the category tab each audited card lives in. */
 const CARD_TAB = {
-  heater: 'livingTemp',
-  cooler: 'livingTemp',
+  hvac: 'livingTemp',
   bed: 'livingTemp',
   powerPanel: 'power',
   electricStove: 'production',
@@ -593,7 +593,7 @@ async function measureStates(browser, vp, insets, scale) {
   await snap('facility-catalog', true);
   // W2-4 RES-32: on a fresh game the climate facilities are research-locked; a tap only shows the tooltip (forced:
   // the locked tile is aria-disabled). The placement below uses the always-unlocked bed (rotatable, 생활/온도).
-  await pickCard(page, 'cooler', { force: true });
+  await pickCard(page, 'hvac', { force: true });
   await page.waitForTimeout(200);
   await snap('facility-catalog-locked', true);
   await pickCard(page, 'bed');
@@ -1099,11 +1099,11 @@ async function interactionChecks(browser, vp) {
   await page.locator(SEL.facility).click();
   await page.waitForTimeout(250);
   const catalogOpen = (await count(page, SEL.facilitySheet)) > 0;
-  // W2-4 RES-32: a locked tile (heater, climateControl not researched) keeps the catalog open, selects no facility
+  // W2-4 RES-32: a locked tile (hvac, climateControl not researched) keeps the catalog open, selects no facility
   // (no [회전]) and shows its tooltip; the always-unlocked bed (생활/온도) then runs the W2-1 flow.
   await page.locator(`${SEL.facilitySheet} .build-cards-tab[data-category="livingTemp"]`).click();
   await page.waitForTimeout(120);
-  const lockedTile = page.locator(`${SEL.facilitySheet} .facility-tile[data-building="heater"]`);
+  const lockedTile = page.locator(`${SEL.facilitySheet} .facility-tile[data-building="hvac"]`);
   const lockedMarked = (await lockedTile.getAttribute('data-locked')) === 'true';
   await lockedTile.click({ force: true });
   await page.waitForTimeout(200);
@@ -1111,7 +1111,7 @@ async function interactionChecks(browser, vp) {
     lockedMarked &&
     (await count(page, SEL.facilitySheet)) > 0 &&
     (await count(page, SEL.rotate)) === 0 &&
-    (await count(page, `${SEL.facilitySheet} .facility-tile[data-building="heater"] .tooltip`)) === 1;
+    (await count(page, `${SEL.facilitySheet} .facility-tile[data-building="hvac"] .tooltip`)) === 1;
   // CoC build UI (2026-12-13): a card puts the ghost on the map at once ([비우기] [회전] at the bottom centre) and the
   // card row stays open (switch buildings like the CoC layout editor); the row never covers [확정] / the context bar.
   await pickCard(page, 'bed');

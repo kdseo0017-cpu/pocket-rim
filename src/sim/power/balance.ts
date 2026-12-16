@@ -1,11 +1,14 @@
-import { getBuildingFootprint, toTilePos } from '../map';
+import { toTilePos } from '../map';
 import type {
-  BuildingId,
-  BuildingInstance,
-  BuildConfig,
-  MapState,
-  TileIndex,
-} from '../map/types';
+  RealtimeLoads,
+  PowerConsumer,
+  PowerDispatchInput,
+  PowerDispatchResult,
+  RealtimePowerApi,
+  PriorityKey,
+  RoomLightCache,
+} from './types';
+import type { BuildingId, BuildingInstance, BuildConfig, MapState, TileIndex } from '../map/types';
 import { getPowerRole, readPowerSlots, writePowerSlots } from './slots';
 import { snapToBound, snapToBounds } from './snap';
 import type {
@@ -19,15 +22,44 @@ import type {
   SolarSpec,
 } from './types';
 
+function isNight(hour: number, lighting: PowerConfig['lighting']) {
+  return hour >= lighting.startHour || hour < lighting.endHour;
+}
+
+export const darknessMultiplier: RealtimePowerApi['darknessMultiplier'] = (hour, lit, activity, lighting) =>
+  activity === 'domestic' && !lit && isNight(hour, lighting) ? lighting.darkWorkMultiplier : 1;
+
+export const loadShed: RealtimePowerApi['loadShed'] = (loads, supply, reference, width) => {
+  let need = loads.reduce((sum, load) => sum + load.demand, 0);
+  if (need <= supply) return [];
+  const distance = (tile: number) =>
+    Math.abs((tile % width) - (reference % width)) + Math.abs(Math.floor(tile / width) - Math.floor(reference / width));
+  const order = [...loads].sort(
+    (a, b) =>
+      b.priority - a.priority || distance(b.target.tile) - distance(a.target.tile) || b.target.tile - a.target.tile,
+  );
+  const shed = [];
+  for (const load of order) {
+    shed.push(load.target);
+    need -= load.demand;
+    if (need <= supply) break;
+  }
+  return shed;
+};
+
+function consumer(b: BuildingInstance, c: PowerConfig, demand: number): PowerConsumer {
+  return {
+    target: { kind: 'building', buildingId: b.id, tile: b.anchorTile },
+    priority: c.loadShed.priority[b.kind as PriorityKey],
+    demand,
+  };
+}
+
 type ApplySlots = (building: BuildingInstance, patch: Partial<PowerSlots>) => BuildingInstance;
 type Coords = (building: BuildingInstance) => { readonly x: number; readonly y: number };
 
 /** PWR-10. Whole game hours elapsed since `tick` 0, clamped at 0. */
-export function shelterBatteryHoursLeft(
-  tick: number,
-  ticksPerGameHour: number,
-  config: PowerConfig,
-): number {
+export function shelterBatteryHoursLeft(tick: number, ticksPerGameHour: number, config: PowerConfig): number {
   const elapsed = ticksPerGameHour > 0 ? Math.floor(tick / ticksPerGameHour) : 0;
   return Math.max(0, config.shelterBattery.durationHours - elapsed);
 }
@@ -40,51 +72,38 @@ export function solarFactor(hour: number, spec: SolarSpec): number {
   return Math.sin((Math.PI * (hour - spec.sunriseHour)) / span);
 }
 
-/**
- * PWR-22. Load-shedding order, first shed first: farthest from the reference tile, then unprotected kinds
- * before `protectedKinds`, then larger anchor tile index. Unknown ids are dropped; the input is not sorted.
- */
+export const dispatchPower: RealtimePowerApi['dispatchPower'] = (input, config) => {
+  const kind = input.weather;
+  const anomaly = kind === 'heatwave' || kind === 'coldSnap' ? config.weather.anomalies[kind] : null;
+  const solar = anomaly?.solarMultiplier ?? (kind === 'rain' ? config.weather.rain.solarMultiplier : 1);
+  return balance(input, config, solar, anomaly?.overdriveHeatMultiplier ?? 1);
+};
+
+/** PWR-41. Higher priority number, then greater distance, then larger tile index. */
 export function getShedOrder(
   buildingIds: readonly BuildingId[],
   referenceTile: TileIndex,
   map: MapState,
   config: PowerConfig,
 ): readonly BuildingId[] {
-  const width = map.width;
-  const reference = toTilePos(width, referenceTile);
-  const known = buildingIds.filter((id) => map.buildingsById[id] !== undefined);
-
-  const distance = (building: BuildingInstance): number => {
-    const pos = toTilePos(width, building.anchorTile);
-    return Math.abs(pos.x - reference.x) + Math.abs(pos.y - reference.y);
-  };
-
-  const isProtected = (building: BuildingInstance): boolean =>
-    config.loadShed.protectedKinds.includes(building.kind);
-
-  return [...known].sort((a, b) => {
-    const buildingA = map.buildingsById[a] as BuildingInstance;
-    const buildingB = map.buildingsById[b] as BuildingInstance;
-
-    const distanceA = distance(buildingA);
-    const distanceB = distance(buildingB);
-    if (distanceA !== distanceB) return distanceB - distanceA;
-
-    const protectedA = isProtected(buildingA) ? 1 : 0;
-    const protectedB = isProtected(buildingB) ? 1 : 0;
-    if (protectedA !== protectedB) return protectedA - protectedB;
-
-    return buildingB.anchorTile - buildingA.anchorTile;
-  });
+  return loadShed(
+    buildingIds.flatMap((id) => (map.buildingsById[id] ? [consumer(map.buildingsById[id]!, config, 1)] : [])),
+    0,
+    referenceTile,
+    map.width,
+  ).flatMap((t) => (t.kind === 'building' ? [t.buildingId] : []));
 }
 
-/** PWR-12 / PWR-14. Runs one hour of a fuel generator and returns its output. */
-function runFuelGeneratorHour(
+/** PWR-12 / PWR-14. Dispatches a generator for one interval. Only dt > 0 changes fuel or heat. */
+function dispatchGenerator(
   building: BuildingInstance,
-  config: PowerHourConfig,
+  config: BalanceConfig,
   apply: ApplySlots,
   events: PowerEventDraft[],
   coords: Coords,
+  dt: number,
+  period: number,
+  heatFactor: number,
 ): number {
   const spec = config.power.fuelGenerators[building.kind];
   if (spec === undefined) return 0;
@@ -94,22 +113,26 @@ function runFuelGeneratorHour(
   const { x, y } = coords(building);
 
   if (!building.enabled || slots.broken) {
-    const heat = Math.max(0, slots.heat - spec.heatRecoveryPerHour);
+    const heat = Math.max(0, slots.heat - spec.heatRecoveryPerHour * dt);
     apply(building, { output: 0, heat });
     return 0;
   }
 
   const overdrive = slots.overdrive;
-  const need = spec.fuelPerHour * (overdrive ? spec.overdrive.fuelMultiplier : 1);
+  const need = spec.fuelPerHour * period * (overdrive ? spec.overdrive.fuelMultiplier : 1);
   const burned = Math.min(Math.max(0, slots.fuel), need);
   const fraction = need > 0 ? burned / need : 0;
   const output = base * (overdrive ? spec.overdrive.outputMultiplier : 1) * fraction;
+  if (!dt) {
+    apply(building, { output });
+    return output;
+  }
   const fuel = snapToBound(Math.max(0, slots.fuel - burned), 0, config.power.boundarySnapEpsilon);
 
   const ranOverdrive = overdrive && burned > 0;
   const heat = ranOverdrive
-    ? Math.min(1, slots.heat + spec.overdrive.heatPerHour)
-    : Math.max(0, slots.heat - spec.heatRecoveryPerHour);
+    ? Math.min(1, slots.heat + spec.overdrive.heatPerHour * dt * heatFactor)
+    : Math.max(0, slots.heat - spec.heatRecoveryPerHour * dt);
 
   if (heat >= 1) {
     apply(building, { fuel, heat, output, broken: true });
@@ -129,12 +152,12 @@ function runFuelGeneratorHour(
   return output;
 }
 
-/** PWR-13. Runs one hour of a solar panel and returns its output. */
-function runSolarHour(
+/** PWR-13. Instantaneous solar output at a continuous hour. */
+function dispatchSolar(
   building: BuildingInstance,
-  config: PowerHourConfig,
+  config: BalanceConfig,
   hourOfDay: number,
-  raining: boolean,
+  solarMultiplier: number,
   apply: ApplySlots,
 ): number {
   const spec = config.power.solarPanels[building.kind];
@@ -143,10 +166,7 @@ function runSolarHour(
   const slots = readPowerSlots(building, config.power);
   let output = 0;
   if (building.enabled && !slots.broken) {
-    output =
-      config.build.buildings[building.kind].powerDelta *
-      solarFactor(hourOfDay, spec) *
-      (raining ? config.rain.solarMultiplier : 1);
+    output = config.build.buildings[building.kind].powerDelta * solarFactor(hourOfDay, spec) * solarMultiplier;
   }
   apply(building, { output });
   return output;
@@ -154,7 +174,22 @@ function runSolarHour(
 
 /** PWR-20. One hourly balance of every net. */
 export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): PowerHourResult {
-  const { map, grid, tick, hourOfDay, raining } = input;
+  const { buildingsById, events } = balance(input, config, input.raining ? config.rain.solarMultiplier : 1, 1);
+  return { buildingsById, events };
+}
+type BalanceConfig = Pick<PowerHourConfig, 'power' | 'build'>;
+function balance(
+  input: PowerHourInput | PowerDispatchInput,
+  config: BalanceConfig,
+  solarMultiplier: number,
+  heatFactor: number,
+): PowerDispatchResult {
+  const rt = 'mode' in input ? input : undefined;
+  const period = rt ? rt.ticksPerStep / rt.ticksPerGameHour : 1;
+  const dt = rt?.mode === 'dispatchOnly' ? 0 : period;
+  const lights: Record<number, RoomLightCache[number]> = {};
+  let hvacDirty = false;
+  const { map, grid, tick, hourOfDay } = input;
   const ticksPerGameHour = input.ticksPerGameHour;
   const power = config.power;
   const buildConfig = config.build;
@@ -173,48 +208,23 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
 
   // 1. Shelter battery pack events (PWR-10).
   const hoursLeft = shelterBatteryHoursLeft(tick, ticksPerGameHour, power);
-  const elapsedHours =
-    ticksPerGameHour > 0 ? Math.floor(tick / ticksPerGameHour) : 0;
-  if (power.shelterBattery.warnHoursLeft.includes(hoursLeft)) {
+  const elapsedHours = ticksPerGameHour > 0 ? Math.floor(tick / ticksPerGameHour) : 0;
+  if (dt && tick % ticksPerGameHour === 0 && power.shelterBattery.warnHoursLeft.includes(hoursLeft)) {
     events.push({ kind: 'shelterBatteryLow', payload: { hoursLeft } });
   }
-  if (elapsedHours === power.shelterBattery.durationHours) {
+  if (dt && tick % ticksPerGameHour === 0 && elapsedHours === power.shelterBattery.durationHours) {
     events.push({ kind: 'shelterBatteryDepleted', payload: {} });
   }
 
-  // 2. Rain shorts (PWR-30), batteries in ascending id.
-  if (raining) {
-    const ordered = Object.values(map.buildingsById).sort((a, b) => a.id - b.id);
-    for (const original of ordered) {
-      const building = buildings[original.id];
-      if (building === undefined) continue;
-      if (getPowerRole(building.kind, power, buildConfig) !== 'battery') continue;
-
-      const slots = readPowerSlots(building, power);
-      if (slots.broken) continue;
-
-      const footprint =
-        getBuildingFootprint(
-          map,
-          building.kind,
-          toTilePos(map.width, building.anchorTile),
-          building.rotation,
-          buildConfig,
-        ) ?? [];
-      const exposed = footprint.some((tile) => (map.structures.roof[tile] ?? null) === null);
-      if (!exposed) continue;
-
-      apply(building, {
-        stored: 0,
-        durability: Math.max(0, slots.durability - config.rain.batteryShortDamage),
-        broken: true,
-      });
-      const { x, y } = coords(building);
-      events.push({ kind: 'batteryShorted', payload: { buildingId: building.id, x, y } });
-    }
+  const retryAt = tick + Math.ceil(power.loadShed.restartCooldownHours * ticksPerGameHour);
+  const light = power.lighting;
+  for (const room of Object.values(rt?.rooms ?? {})) {
+    const restartTick = rt?.lights[room.roomId]?.restartTick ?? 0;
+    const powered =
+      room.indoor && room.powerNetId >= 0 && !rt?.combatPowerMode && tick >= restartTick && isNight(hourOfDay, light);
+    if (powered || restartTick > tick)
+      lights[room.roomId] = { powered, restartTick: restartTick > tick ? restartTick : 0 };
   }
-
-  // 3. Every net in id order.
   for (const net of grid.nets) {
     // a. Generation.
     let generation = 0;
@@ -225,16 +235,16 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
       if (building === undefined) continue;
       const role = getPowerRole(building.kind, power, buildConfig);
       if (role === 'fuelGenerator') {
-        generation += runFuelGeneratorHour(building, config, apply, events, coords);
+        generation += dispatchGenerator(building, config, apply, events, coords, dt, period, heatFactor);
       } else if (role === 'solar') {
-        generation += runSolarHour(building, config, hourOfDay, raining, apply);
+        generation += dispatchSolar(building, config, hourOfDay, solarMultiplier, apply);
       }
     }
 
     const demandOf = (id: BuildingId): number => {
       const building = buildings[id];
       if (building === undefined) return 0;
-      return -buildConfig.buildings[building.kind].powerDelta;
+      return rt?.hvac.demandByHvacId[id] ?? -buildConfig.buildings[building.kind].powerDelta;
     };
 
     // b. Consumers: disabled off, locked (restarting) off, everyone else a candidate.
@@ -248,12 +258,12 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
       const building = buildings[id];
       if (building === undefined) continue;
       const slots = readPowerSlots(building, power);
-      if (!building.enabled) {
-        apply(building, { powered: false, shed: false });
-        continue;
-      }
       if (slots.shed && slots.restartTick > tick) {
         apply(building, { powered: false });
+        continue;
+      }
+      if (!building.enabled || slots.broken || (rt && buildConfig.buildings[building.kind].dynamicLoad === 'hvac' && !demandOf(id))) {
+        apply(building, { powered: false, shed: false });
         continue;
       }
       candidates.push(id);
@@ -282,21 +292,22 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
 
     // c. Self-discharge (PWR-16 / PWR-20 c): every battery of the net (on, off or broken) leaks before the
     //    balance. An empty battery loses nothing and is not written (keeps its object).
-    for (const id of net.buildingIds) {
-      const building = buildings[id];
-      if (building === undefined) continue;
-      if (getPowerRole(building.kind, power, buildConfig) !== 'battery') continue;
-      const spec = power.batteries[building.kind];
-      if (spec === undefined) continue;
-      const slots = readPowerSlots(building, power);
-      const next = snapToBounds(
-        slots.stored * (1 - spec.selfDischargePerHour),
-        0,
-        spec.capacity,
-        power.boundarySnapEpsilon,
-      );
-      if (next !== slots.stored) apply(building, { stored: next });
-    }
+    if (dt)
+      for (const id of net.buildingIds) {
+        const building = buildings[id];
+        if (building === undefined) continue;
+        if (getPowerRole(building.kind, power, buildConfig) !== 'battery') continue;
+        const spec = power.batteries[building.kind];
+        if (spec === undefined) continue;
+        const slots = readPowerSlots(building, power);
+        const next = snapToBounds(
+          slots.stored * (1 - spec.selfDischargePerHour * dt),
+          0,
+          spec.capacity,
+          power.boundarySnapEpsilon,
+        );
+        if (next !== slots.stored) apply(building, { stored: next });
+      }
 
     // c. E = post-leak stored energy of the working batteries (PWR-20 d uses this).
     let storedAfterLeak = 0;
@@ -307,36 +318,47 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
     }
 
     // d. Load shedding.
-    const shedThisHour: BuildingId[] = [];
-    if (remainingDemand > generation + storedAfterLeak) {
-      const order = getShedOrder(candidates, net.referenceTile, map, power);
-      for (const id of order) {
-        if (remainingDemand <= generation + storedAfterLeak) break;
-        const building = buildings[id];
-        if (building === undefined) continue;
-        const slots = readPowerSlots(building, power);
-        if (slots.shed) {
-          apply(building, { powered: false });
-        } else {
-          apply(building, {
-            powered: false,
-            shed: true,
-            restartTick: tick + power.loadShed.restartCooldownHours * ticksPerGameHour,
-          });
-          const { x, y } = coords(building);
-          events.push({
-            kind: 'powerShed',
-            payload: { buildingId: id, building: building.kind, x, y },
-          });
-        }
-        remainingDemand -= demandOf(id);
-        shedThisHour.push(id);
+    const shedIds: BuildingId[] = [];
+    const loads = candidates.map((id) => consumer(buildings[id]!, power, demandOf(id)));
+    for (const room of Object.values(rt?.rooms ?? {})) {
+      if (room.powerNetId !== net.id || !lights[room.roomId]?.powered) continue;
+      loads.push({
+        priority: power.loadShed.priority.roomLight,
+        target: { kind: 'roomLight', roomId: room.roomId, tile: room.firstTile },
+        demand: room.lightPowerDraw,
+      });
+      remainingDemand += room.lightPowerDraw;
+    }
+    for (const t of loadShed(loads, generation + storedAfterLeak / period, net.referenceTile, map.width)) {
+      if (t.kind === 'roomLight') {
+        lights[t.roomId] = {
+          powered: false,
+          restartTick: retryAt,
+        };
+        remainingDemand -= rt!.rooms[t.roomId]!.lightPowerDraw;
+        continue;
       }
+      if (t.kind !== 'building') continue;
+      const id = t.buildingId;
+      const building = buildings[id];
+      if (building === undefined) continue;
+      if (buildConfig.buildings[building.kind].dynamicLoad === 'hvac') hvacDirty = true;
+      const slots = readPowerSlots(building, power);
+      apply(building, { powered: false, shed: true, restartTick: retryAt });
+      if (!slots.shed) {
+        const { x, y } = coords(building);
+        events.push({
+          kind: 'powerShed',
+          payload: { buildingId: id, building: building.kind, x, y },
+        });
+      }
+      remainingDemand -= demandOf(id);
+      shedIds.push(id);
     }
 
     const restored: BuildingId[] = [];
     for (const id of candidates) {
-      if (shedThisHour.includes(id)) continue;
+      if (shedIds.includes(id)) continue;
       const building = buildings[id];
       if (building === undefined) continue;
       const wasShed = readPowerSlots(building, power).shed;
@@ -354,7 +376,7 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
     }
 
     // e. Charge / discharge by water-filling.
-    const delta = generation - remainingDemand;
+    const delta = (generation - remainingDemand) * dt;
     if (delta > 0 && workingBatteries.length > 0) {
       const headroomOf = (id: BuildingId): number => {
         const building = buildings[id];
@@ -436,10 +458,7 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
           if (building === undefined) continue;
           storedAfter += readPowerSlots(building, power).stored;
         }
-        if (
-          storedBefore / capacity > lowSpec.lowWarnRatio &&
-          storedAfter / capacity <= lowSpec.lowWarnRatio
-        ) {
+        if (storedBefore / capacity > lowSpec.lowWarnRatio && storedAfter / capacity <= lowSpec.lowWarnRatio) {
           const { x, y } = coords(lowest);
           events.push({
             kind: 'batteryLow',
@@ -450,7 +469,7 @@ export function runPowerHour(input: PowerHourInput, config: PowerHourConfig): Po
     }
   }
 
-  return { buildingsById: buildings, events };
+  return { buildingsById: buildings, events, lights, hvacDirty };
 }
 
 /** PWR-40. HUD summary derived from the last balance. */
@@ -460,6 +479,7 @@ export function getPowerSummary(
   ticksPerGameHour: number,
   config: PowerConfig,
   buildConfig: BuildConfig,
+  realtime?: RealtimeLoads,
 ): PowerSummary {
   const hoursLeft = shelterBatteryHoursLeft(tick, ticksPerGameHour, config);
   let supply = hoursLeft > 0 ? config.shelterBattery.output : 0;
@@ -477,7 +497,9 @@ export function getPowerSummary(
     if (slots.broken) brokenCount++;
 
     if (role === 'consumer') {
-      if (slots.powered) demand += -buildConfig.buildings[building.kind].powerDelta;
+      if (slots.powered)
+        demand +=
+          realtime?.hvacCoverage.demandByHvacId[building.id] ?? -buildConfig.buildings[building.kind].powerDelta;
       if (slots.shed) shedCount++;
     } else if (role === 'battery') {
       if (building.enabled && !slots.broken) {
@@ -487,6 +509,13 @@ export function getPowerSummary(
     }
   }
 
+  if (realtime) {
+    for (const room of Object.values(realtime.functionalRooms)) {
+      const light = realtime.roomLights[room.roomId];
+      if (light?.powered) demand += room.lightPowerDraw;
+      else if (light) shedCount++;
+    }
+  }
   return {
     supply,
     demand,

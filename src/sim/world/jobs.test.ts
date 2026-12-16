@@ -504,8 +504,7 @@ describe('WLD-114 research jobs (W2-4)', () => {
     return (
       (S.baseRpPerHour *
         speed *
-        (c.dirty ? S.dirtyMultiplier : 1) *
-        (c.temperatureOutOfRange ? S.temperatureMultiplier : 1)) /
+        (c.dirty ? S.dirtyMultiplier : 1)) /
       tph
     );
   };
@@ -542,6 +541,20 @@ describe('WLD-114 research jobs (W2-4)', () => {
     expect(must(researchJob(next)).sessionTicks).toBe(must(researchJob(w)).sessionTicks + 1);
     expect(must(next.skillXpById.c1).research).toBeGreaterThan(xpBefore);
     expect(next.workedSkillsById.c1).toContain('research');
+  });
+
+  it('R2 연구 작업에 야간 어둠과 기후 노출을 각각 한 번만 적용한다', () => {
+    const w = working(lab().world);
+    const before = w.research.progressById[ROOT] ?? 0;
+    const gain = (world: WorldState) => (step(world).world.research.progressById[ROOT] ?? 0) - before;
+    const day = gain(w);
+    expect(day).toBeGreaterThan(0);
+    const night = { ...w, tick: (cfg.power.lighting.startHour - cfg.world.startHour) * tph + 1 };
+    expect(gain(night)).toBeCloseTo(day * cfg.power.lighting.darkWorkMultiplier, 9);
+    const healthById = { ...w.healthById, c1: { ...must(w.healthById.c1), climateExposure: cfg.temp.exposure.threshold } };
+    expect(gain({ ...night, healthById })).toBeCloseTo(
+      day * cfg.power.lighting.darkWorkMultiplier * cfg.temp.exposure.workMultiplier, 9,
+    );
   });
 
   it('WLD-114 the session ends after sessionHours × tph work ticks (reservation released), then the bench is chosen again', () => {

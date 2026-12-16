@@ -42,7 +42,7 @@ function withFort(w: WorldState, entries: readonly (readonly [StructureKind, Til
     if (cfg.build.structures[kind].fortification !== undefined) facingByTile[String(idxOf(p))] = facing;
     objects[idxOf(p)] = null;
   }
-  let map: MapState = { ...w.map, objects, structures: { ...w.map.structures, building }, facingByTile, dirtyFlags: { nav: false, room: false, power: false } };
+  let map: MapState = { ...w.map, objects, structures: { ...w.map.structures, building }, facingByTile, dirtyFlags: { nav: false, room: false, power: false, hvac: false, safeZone: false } };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
   return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
 }
@@ -315,7 +315,7 @@ describe('WLD-154 / MAP-79 a rampart finished or removed on a route already plan
       building[idxOf(p)] = null;
       delete facingByTile[String(idxOf(p))];
     }
-    let map: MapState = { ...w.map, structures: { ...w.map.structures, building }, facingByTile, dirtyFlags: { nav: false, room: false, power: false } };
+    let map: MapState = { ...w.map, structures: { ...w.map.structures, building }, facingByTile, dirtyFlags: { nav: false, room: false, power: false, hvac: false, safeZone: false } };
     map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
     return { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) };
   };
@@ -350,7 +350,7 @@ describe('WLD-154 / MAP-79 a rampart finished or removed on a route already plan
     const w0 = placed(B, [at(7, 0), ...OTHERS_IN]);
     const ordered = step(w0, [{ type: 'moveColonist', colonistId: C1, ...at(1, 0) }]).world;
     const built = withFort(ordered, ring(true));
-    const w: WorldState = { ...built, nav: ordered.nav, map: { ...built.map, dirtyFlags: { nav: true, room: true, power: true } } };
+    const w: WorldState = { ...built, nav: ordered.nav, map: { ...built.map, dirtyFlags: { nav: true, room: true, power: true, hvac: true, safeZone: true } } };
     const r = run(w, 30).world;
     expect(Array.from(must(r.nav.exitBlocked))).toEqual(Array.from(computeColonistExitBlocked(r.map, cfg.build)));
     const path = must(r.movementById[C1]).path;

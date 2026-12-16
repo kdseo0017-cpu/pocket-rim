@@ -18,7 +18,7 @@ import {
   type FoodPolicy,
   type NeedsEffects,
 } from '../needs';
-import { outdoorTemperature, temperatureAt } from '../temp';
+
 import { getSupplyClaims, listSupplySources, tileDistance } from './supply';
 import type {
   ColonistActivity,
@@ -294,20 +294,13 @@ export function getSleepPlan(
 // FOOD-41 tile food climate
 // ---------------------------------------------------------------------------
 
-/** FOOD-41: temperature + exposure of a tile (indoor room temperature, else the outdoor one; roof = 'roofed'). */
+/** FOOD-41: food climate of a tile (food-only ambient temperature until R3; roof = 'roofed'). */
 export function getTileFoodClimate(
   world: WorldState,
   tile: TileIndex,
   config: SimConfig,
 ): TileFoodClimate {
-  const outdoor = outdoorTemperature(
-    world.tick,
-    world.climate.weather,
-    config.world,
-    config.temp,
-    config.weather,
-  );
-  const tempC = temperatureAt(world.map, tile, world.climate.roomTemps, outdoor);
+const tempC = config.temp.foodRoomC;
   const exposure: FoodExposure = (world.map.structures.roof[tile] ?? null) !== null ? 'roofed' : 'outdoor';
   return { tempC, exposure };
 }

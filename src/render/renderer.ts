@@ -29,7 +29,7 @@ import type {
   ColonistLookConfig,
   DrawEnv,
   RenderFrame,
-  TempBand,
+
   TerrainCache,
   TileBounds,
   VisualRegistry,
@@ -474,34 +474,29 @@ export function renderFrame(
         registry.lens.building(env, minX, minY, maxX - minX + 1, maxY - minY + 1, building.state);
       }
     } else {
-      const bandByRoom = new Map<number, TempBand>();
-      for (const room of lens.rooms) bandByRoom.set(room.roomId, room.band);
+
       if (bounds !== null) {
         for (let y = bounds.minY; y <= bounds.maxY; y++) {
           for (let x = bounds.minX; x <= bounds.maxX; x++) {
-            const roomId = map.roomIdByTile[y * map.width + x];
-            if (roomId !== undefined && roomId >= 0) {
-              const band = bandByRoom.get(roomId);
-              if (band !== undefined) registry.lens.roomTile(env, x, y, band);
-            }
+const t = y * map.width + x,
+  values = lens.thermalValues;
+const safe = values[t]! > 0;
+if (!safe && !map.rooms[map.roomIdByTile[t]!]?.indoor) continue;
+const edges =
+  Number(!(values[t - map.width]! > 0)) |
+  (!x || !values[t - 1] ? 2 : 0) |
+  (x === map.width - 1 || !values[t + 1] ? 4 : 0) |
+  (!values[t + map.width] ? 8 : 0);
+registry.lens.roomTile(env, x, y, safe, edges);
           }
         }
       }
-      for (const room of lens.rooms) {
-        registry.lens.roomLabel(
-          env,
-          tileX(map.width, room.labelTile),
-          tileY(map.width, room.labelTile),
-          room.tempC,
-          room.band,
-        );
-      }
+
     }
   }
 
   // 5c. CoC build UI (director 2026-12-13): the facility being placed — floor, translucent ghost art — then the arrow
   // handles (placement move arrows, wall / wire line handles), over the lens so an auto lens never hides them. The
-  // wall-embedded front / back arrows are gone: the cooler / vent art shows its sides ("direction by shape").
   const placement = frame.overlay.placement;
   if (placement !== null) {
     for (let dy = 0; dy < placement.h; dy++) {

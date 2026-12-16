@@ -172,23 +172,20 @@ describe('config spec values', () => {
     expect(Object.keys(bcfg.buildings).sort()).toEqual([...BUILDING_KIND_IDS].sort());
   });
 
-  it('MAP-50 building registry: integer footprints, wall-embedded devices are rotatable 1x1 impassable room boundaries', () => {
+  it('MAP-50 building registry: integer footprints, no embedded devices', () => {
     for (const id of BUILDING_KIND_IDS) {
       const b = bcfg.buildings[id];
       expect(Number.isInteger(b.size.w) && b.size.w >= 1, id).toBe(true);
       expect(Number.isInteger(b.size.h) && b.size.h >= 1, id).toBe(true);
       expect(b.workTicks, id).toBeGreaterThan(0);
       expect(b.maxPerBase === null || (Number.isInteger(b.maxPerBase) && b.maxPerBase >= 1), id).toBe(true);
-      if (b.wallEmbedded) {
-        expect(b.size, id).toEqual({ w: 1, h: 1 });
-        expect(b, id).toMatchObject({ rotatable: true, passable: false, roomBoundary: true });
-      }
+      expect(b).not.toHaveProperty('wallEmbedded');
       // A non-square footprint must be rotatable (it has two orientations).
       if (b.size.w !== b.size.h) expect(b.rotatable, id).toBe(true);
     }
   });
 
-  it('director W2-0 building list (2026-12-02): sizes, one power panel per base, wall-embedded cooler / vent', () => {
+  it('director W2-0 building list (2026-12-02): sizes, one power panel per base, floor hvac', () => {
     const b = bcfg.buildings;
     const sizes = Object.fromEntries(BUILDING_KIND_IDS.map((id) => [id, [b[id].size.w, b[id].size.h]]));
     expect(sizes).toEqual({
@@ -196,9 +193,7 @@ describe('config spec values', () => {
       woodGenerator: [2, 2],
       solarPanel: [2, 2],
       battery: [1, 2],
-      cooler: [1, 1],
-      heater: [1, 1],
-      vent: [1, 1],
+      hvac: [1, 1],
       electricStove: [2, 1],
       researchBench: [2, 1],
       bed: [1, 2],
@@ -208,10 +203,7 @@ describe('config spec values', () => {
       alarmRadar: [1, 1],
     });
     expect(b.powerPanel.maxPerBase).toBe(1);
-    for (const id of ['cooler', 'vent'] as const) {
-      expect(b[id]).toMatchObject({ wallEmbedded: true, roomBoundary: true, rotatable: true, conductsPower: true });
-    }
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].wallEmbedded)).toEqual(['cooler', 'vent']);
+    expect(b.hvac).toMatchObject({ requiresIndoorFloor: true, roomBoundary: false, rotatable: false, conductsPower: true });
     // PR-W3-2A MAP-58: one alarm radar per base [T 1].
     expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel', 'alarmRadar']);
     expect(b.alarmRadar.maxPerBase).toBe(1);
@@ -222,18 +214,16 @@ describe('config spec values', () => {
     const delta = Object.fromEntries(BUILDING_KIND_IDS.map((id) => [id, b[id].powerDelta]));
     expect(delta).toEqual({
       powerPanel: 0,
-      woodGenerator: 10,
-      solarPanel: 16,
+      woodGenerator: 100,
+      solarPanel: 160,
       battery: 0,
-      cooler: -3,
-      heater: -3,
-      vent: 0,
-      electricStove: -3,
+      hvac: 0,
+      electricStove: -30,
       researchBench: 0,
       bed: 0,
       combatLocker: 0,
       // PR-W3-2A MAP-58 [T -2 (-2~-3)] (OQ-307).
-      alarmRadar: -2,
+      alarmRadar: -20,
     });
     // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
     // PR-W3-2A MAP-56: the defence structures do not conduct. PR-S S2 MAP-75 (OQ-336 decision 9): every rampart / gate
@@ -250,8 +240,6 @@ describe('config spec values', () => {
     expect(BUILDING_KIND_IDS).not.toContain('lamp' as never);
     expect(BUILDING_KIND_IDS).not.toContain('table' as never);
     expect(b.battery.requiredResearch).toBe(b.solarPanel.requiredResearch);
-    expect(b.cooler.requiredResearch).toBe(b.heater.requiredResearch);
-    expect(b.vent.requiredResearch).toBe(b.heater.requiredResearch);
   });
 
   it('[T] PR-W3-0.5 (director 2026-12-07): the battery costs steel 30 + parts 3 (range 3~4, act-1 battery-spam brake)', () => {
@@ -264,8 +252,6 @@ describe('config spec values', () => {
     expect(BUILDING_KIND_IDS.filter((id) => b[id].passable)).toEqual(['bed']);
     expect(BUILDING_KIND_IDS.filter((id) => b[id].rotatable)).toEqual([
       'battery',
-      'cooler',
-      'vent',
       'electricStove',
       'researchBench',
       'bed',

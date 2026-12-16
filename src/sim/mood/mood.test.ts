@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MOOD_CONFIG } from '../../data/moodConfig';
 import { NEEDS_CONFIG } from '../../data/needsConfig';
-import { TEMP_CONFIG } from '../../data/tempConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
 import * as moodModule from './index';
 import { MOOD_BANDS, MOOD_FACTOR_IDS, MOOD_MEMORY_IDS, TEMPERATURE_FEELS } from './types';
@@ -12,7 +11,6 @@ const api = moodModule as unknown as MoodApi;
 const cfg = MOOD_CONFIG;
 const tph = WORLD_CONFIG.ticksPerGameHour;
 const rt: MoodRuntimeConfig = { mood: cfg, ticksPerGameHour: tph };
-const comfort = TEMP_CONFIG.comfort;
 /** Every food item (needsConfig.nutrition is keyed by FoodItemId). */
 const FOOD_ITEM_IDS: readonly string[] = Object.keys(NEEDS_CONFIG.nutrition);
 
@@ -20,7 +18,6 @@ const MOOD_API_FUNCTIONS: readonly (keyof MoodApi)[] = [
   'createMoodState',
   'isMoodMemoryActive',
   'recordMoodMemory',
-  'getTemperatureFeel',
   'getMoodFactors',
   'getMoodTarget',
   'convergeMood',
@@ -82,8 +79,8 @@ describe('MOOD config spec (fixed values live only here)', () => {
       hungry: -4, // [T] director W2-2 (moved from needsConfig.hunger.hungryMood)
       starving: -10, // [T] director W2-2 (moved from needsConfig.hunger.starvingMood)
       malnourished: { mild: 0, severe: -8, critical: -14 }, // [F] director W2-4 (critical -8 -> -14)
-      cold: -4, // [T -4 (-2~-8)]
-      hot: -4, // [T -4 (-2~-8)]
+      climateDiscomfort: -6,
+      climateDisaster: -10,
       pain: { minor: -3, moderate: -6, extreme: -10 }, // [T]
       workPassion: 4, // [F]
       workGenius: 8, // [F]
@@ -113,15 +110,15 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'hungry',
       'starving',
       'malnourished',
-      'cold',
-      'hot',
+      'climateDiscomfort',
+      'climateDisaster',
       'pain',
       'workPassion',
       'workGenius',
     ]);
     expect(MOOD_MEMORY_IDS).toEqual(['wellRested', 'sleptOnFloor', 'ateFineMeal', 'ateRawFood']);
     expect(MOOD_BANDS).toEqual(['good', 'warn', 'critical']);
-    expect(TEMPERATURE_FEELS).toEqual(['cold', 'comfortable', 'hot']);
+    expect(TEMPERATURE_FEELS).toEqual(['climateDiscomfort', 'comfortable', 'climateDisaster']);
   });
 });
 
@@ -218,12 +215,6 @@ describe('MOOD-01/02 state and memories', () => {
 describe('MOOD-10 factor table', () => {
   const f = cfg.factors;
 
-  it('MOOD-13 getTemperatureFeel: below min cold, above max hot, both boundaries comfortable', () => {
-    expect(api.getTemperatureFeel(comfort.min - 0.01, comfort)).toBe('cold');
-    expect(api.getTemperatureFeel(comfort.min, comfort)).toBe('comfortable');
-    expect(api.getTemperatureFeel(comfort.max, comfort)).toBe('comfortable');
-    expect(api.getTemperatureFeel(comfort.max + 0.01, comfort)).toBe('hot');
-  });
 
   it('every factor at once comes out in MOOD_FACTOR_IDS order (exclusive pairs: one of each)', () => {
     const t = 1000;
@@ -240,7 +231,7 @@ describe('MOOD-10 factor table', () => {
         hungerState: 'starving',
         malnutritionStage: 'critical',
         wellFed: true,
-        temperature: 'hot',
+        temperature: 'climateDisaster',
         painLevel: 'extreme',
         workTalent: 'genius',
         memoryUntilTick: allMemories,
@@ -256,14 +247,14 @@ describe('MOOD-10 factor table', () => {
       { id: 'ateRawFood', value: f.ateRawFood },
       { id: 'starving', value: f.starving },
       { id: 'malnourished', value: f.malnourished.critical },
-      { id: 'hot', value: f.hot },
+      { id: 'climateDisaster', value: f.climateDisaster },
       { id: 'pain', value: f.pain.extreme },
       { id: 'workGenius', value: f.workGenius },
     ]);
     // The other side of each exclusive pair.
     expect(
-      ids(api.getMoodFactors(input({ rest: 1, hungerState: 'hungry', temperature: 'cold', workTalent: 'passion' }), cfg)),
-    ).toEqual(['tired', 'hungry', 'cold', 'workPassion']);
+      ids(api.getMoodFactors(input({ rest: 1, hungerState: 'hungry', temperature: 'climateDiscomfort', workTalent: 'passion' }), cfg)),
+    ).toEqual(['tired', 'hungry', 'climateDiscomfort', 'workPassion']);
   });
 
   it('MOOD-11 rest boundaries: 0 -> exhausted only; 0 < rest < restBelow -> tired only; restBelow -> none', () => {
@@ -306,8 +297,8 @@ describe('MOOD-10 factor table', () => {
   });
 
   it('a zero-valued factor is never listed (config tuned to 0)', () => {
-    const zero = { ...cfg, factors: { ...cfg.factors, cold: 0, workPassion: 0 } };
-    expect(api.getMoodFactors(input({ temperature: 'cold', workTalent: 'passion' }), zero)).toEqual([]);
+    const zero = { ...cfg, factors: { ...cfg.factors, climateDiscomfort: 0, workPassion: 0 } };
+    expect(api.getMoodFactors(input({ temperature: 'climateDiscomfort', workTalent: 'passion' }), zero)).toEqual([]);
   });
 });
 

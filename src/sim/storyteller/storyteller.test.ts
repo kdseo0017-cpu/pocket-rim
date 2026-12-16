@@ -93,7 +93,7 @@ describe('STY §6 config spec (the only place these values are pinned)', () => {
         perColonist: 40,
         perDay: 8,
         perAssetValue: 0.08,
-        perAvgSupply: 3,
+        perAvgSupply: 0.3,
         variance: 0.12,
         powerWindowHours: 72,
         assetValuePerResource: { wood: 1, stone: 1, steel: 2, parts: 10, textile: 1 },

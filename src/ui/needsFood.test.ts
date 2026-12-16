@@ -146,10 +146,10 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
   });
 
   it('rosterBadge: the most urgent of temp / hunger / rest; ties temp > hunger > rest; dead -> null', () => {
-    const withNeeds = (hunger: number, rest: number, hypothermia = 0): WorldState => ({
+    const withNeeds = (hunger: number, rest: number, climateExposure = 0): WorldState => ({
       ...BASE,
       needsById: { ...BASE.needsById, c1: { ...FRESH, hunger, rest } },
-      healthById: { ...BASE.healthById, c1: { ...must(BASE.healthById.c1), hypothermia } },
+      healthById: { ...BASE.healthById, c1: { ...must(BASE.healthById.c1), climateExposure } },
     });
     expect(ui.rosterBadge(BASE, 'c1', cfg, view)).toBeNull();
     expect(ui.rosterBadge(withNeeds(N.hunger.hungryBelow - 3, 100), 'c1', cfg, view)).toEqual({ kind: 'hunger' });
@@ -158,8 +158,7 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
     expect(ui.rosterBadge(withNeeds(0, 5), 'c1', cfg, view)).toEqual({ kind: 'hunger' });
     // rest 1 (u = 0.9) beats hunger 12 (u = 0.2)
     expect(ui.rosterBadge(withNeeds(12, 1), 'c1', cfg, view)).toEqual({ kind: 'rest' });
-    // hypothermia 0.5 (u = 0.5) ties hunger 7.5 (u = 0.5): temp wins
-    expect(ui.rosterBadge(withNeeds(N.hunger.hungryBelow / 2, 100, 0.5), 'c1', cfg, view)).toEqual({ kind: 'temp', illness: 'hypothermia' });
+    expect(ui.rosterBadge(withNeeds(0, 100, cfg.temp.exposure.threshold), 'c1', cfg, view)).toEqual({ kind: 'temp', warning: 'discomfort' });
     // 개편 R1: a downed colonist keeps its badge (no dead state).
     const downed: WorldState = { ...withNeeds(0, 0), lifeById: { ...BASE.lifeById, c1: 'incapacitated' } };
     expect(ui.rosterBadge(downed, 'c1', cfg, view)).toEqual(ui.rosterBadge(withNeeds(0, 0), 'c1', cfg, view));
@@ -174,7 +173,6 @@ describe('W2-1 memo: building sheet header status by role', () => {
     role: 'consumer',
     enabled: true,
     canToggle: true,
-    isVent: false,
     powered: true,
     shed: false,
     broken: false,
@@ -183,18 +181,13 @@ describe('W2-1 memo: building sheet header status by role', () => {
     consumption: 1,
     generator: null,
     battery: null,
-    target: null,
-    canTargetUp: false,
-    canTargetDown: false,
   };
   const gen = { fuel: 10, fuelCapacity: 50, heat: 0, heatWarn: false, overdrive: false, autoRefuel: true };
 
-  it('first match: broken, off / vent closed, vent open, generator, solar, battery, consumer, none', () => {
+  it('first match: broken, off, generator, solar, battery, consumer, none', () => {
     const cases: [Partial<BuildingSheetModel>, ReturnType<NeedsFoodUiApi['buildingHeaderStatus']>][] = [
       [{ broken: true, enabled: false }, 'broken'],
       [{ enabled: false }, 'off'],
-      [{ kind: 'vent', role: 'none', isVent: true, enabled: false }, 'ventClosed'],
-      [{ kind: 'vent', role: 'none', isVent: true }, 'ventOpen'],
       [{ kind: 'woodGenerator', role: 'fuelGenerator', generator: { ...gen, fuel: 0 }, output: 0 }, 'noFuel'],
       [{ kind: 'woodGenerator', role: 'fuelGenerator', generator: gen, output: 10 }, 'generating'],
       [{ kind: 'woodGenerator', role: 'fuelGenerator', generator: gen, output: 0 }, 'idle'],

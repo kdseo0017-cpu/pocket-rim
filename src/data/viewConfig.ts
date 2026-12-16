@@ -343,7 +343,7 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
-    livingTemp: { kinds: ['heater', 'cooler', 'vent', 'bed'], lens: 'temp' },
+    livingTemp: { kinds: ['hvac', 'bed'], lens: 'temp' },
     production: { kinds: ['electricStove', 'researchBench', 'combatLocker'], lens: null },
     // CoC build UI (2026-12-13): the 방어 tab exists now, so the alarm radar (MAP-58) moves out of 생산. Its auto lens
     // (UX-07 방어 -> 정문 검증) waits for the gate-check lens (P1b), so null for now.
@@ -373,8 +373,7 @@ export const VIEW_CONFIG: ViewConfig = {
       generatorOverheatWarning: 'yellow',
       generatorOverheated: 'red',
       batteryLow: 'yellow',
-      batteryShorted: 'red',
-      temperatureIllness: 'yellow',
+      weatherForecast: 'yellow',
       cropDied: 'yellow',
       foodSpoiled: 'green',
       cookingFailed: 'green',

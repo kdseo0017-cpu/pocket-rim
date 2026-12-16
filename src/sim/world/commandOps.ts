@@ -4,7 +4,7 @@ import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
 import { completeResearchNode, getResearchSelectRejection, setActiveResearchNode } from '../research';
-import { WEATHER_KINDS, getWeatherKind, normalizeTargetTemperature, setWeather } from '../temp';
+import { WEATHER_KINDS, getWeatherKind, setWeather } from '../temp';
 import { getJobWorkType } from './aiWorld';
 import { reject, withBuilding } from './commandUtils';
 import { cancelJob } from './jobPrimitives';
@@ -33,10 +33,7 @@ export function applyFoodPolicyCommand(
 
 export function applyBillCommand(
   world: WorldState,
-  command: Extract<
-    SimCommand,
-    { type: 'addBill' | 'setBillTarget' | 'removeBill' | 'setBillMode' | 'moveBill' }
-  >,
+  command: Extract<SimCommand, { type: 'addBill' | 'setBillTarget' | 'removeBill' | 'setBillMode' | 'moveBill' }>,
   config: SimConfig,
   events: SimEventDraft[],
 ): WorldState {
@@ -98,7 +95,10 @@ export function applyBillCommand(
   }
 
   if (command.type === 'setBillMode') {
-    if (!BILL_MODES.includes(command.mode) || !isValidBill(building.kind, bill.recipe, command.mode, command.target, config.food)) {
+    if (
+      !BILL_MODES.includes(command.mode) ||
+      !isValidBill(building.kind, bill.recipe, command.mode, command.target, config.food)
+    ) {
       reject(world, command.type, 'invalidBill', events);
       return world;
     }
@@ -144,7 +144,6 @@ export function applyBuildingCommand(
     | { type: 'setGeneratorOverdrive' }
     | { type: 'setGeneratorAutoRefuel' }
     | { type: 'designateRepair' }
-    | { type: 'setTargetTemperature' }
   >,
   config: SimConfig,
   events: SimEventDraft[],
@@ -158,13 +157,24 @@ export function applyBuildingCommand(
   switch (command.type) {
     case 'setBuildingEnabled': {
       const role = getPowerRole(building.kind, config.power, config.build);
-      if (role === 'none' && config.temp.vents[building.kind] === undefined) {
+      if (role === 'none') {
         reject(world, command.type, 'notApplicable', events);
         return world;
       }
       if (building.enabled === command.enabled) return world;
       let next: BuildingInstance = { ...building, enabled: command.enabled };
-      if (!command.enabled && role !== 'none') {
+      if (config.build.buildings[building.kind].dynamicLoad === 'hvac') {
+        if (command.enabled && world.tick < readPowerSlots(building, config.power).hvacCooldownUntilTick) {
+          reject(world, command.type, 'hvacCooldown', events);
+          return world;
+        }
+        if (!command.enabled)
+          next = writePowerSlots(next, {
+            hvacCooldownUntilTick:
+              world.tick + Math.ceil(config.temp.hvac.cooldownHours * config.world.ticksPerGameHour),
+          });
+      }
+      if (!command.enabled) {
         next = writePowerSlots(next, { powered: false, shed: false, output: 0 });
       }
       return withBuilding(world, building.id, next);
@@ -189,22 +199,6 @@ export function applyBuildingCommand(
         return world;
       }
       return withBuilding(world, building.id, writePowerSlots(building, { repairRequested: true }));
-    }
-    case 'setTargetTemperature': {
-      if (config.temp.heaters[building.kind] === undefined && config.temp.coolers[building.kind] === undefined) {
-        reject(world, command.type, 'notApplicable', events);
-        return world;
-      }
-      const normalized = normalizeTargetTemperature(command.target, config.temp);
-      if (normalized === null) {
-        reject(world, command.type, 'invalidTemperature', events);
-        return world;
-      }
-      if (building.state.targetTemp === normalized) return world;
-      return withBuilding(world, building.id, {
-        ...building,
-        state: { ...building.state, targetTemp: normalized },
-      });
     }
   }
 }

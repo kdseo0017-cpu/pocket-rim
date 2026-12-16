@@ -1,16 +1,12 @@
 import type { BuildingInstance, BuildingKindId, BuildConfig, BuildingStateValue } from '../map/types';
 import type { PowerConfig, PowerRole, PowerSlots } from './types';
 
-/** PWR-04. Role from the registries (never from the kind id itself). */
-export function getPowerRole(
-  kind: BuildingKindId,
-  config: PowerConfig,
-  buildConfig: BuildConfig,
-): PowerRole {
+/** PWR-04. HVAC has dynamic demand. Other roles come from the power and build registries. */
+export function getPowerRole(kind: BuildingKindId, config: PowerConfig, buildConfig: BuildConfig): PowerRole {
   if (config.fuelGenerators[kind] !== undefined) return 'fuelGenerator';
   if (config.solarPanels[kind] !== undefined) return 'solar';
   if (config.batteries[kind] !== undefined) return 'battery';
-  if (buildConfig.buildings[kind].powerDelta < 0) return 'consumer';
+  if (buildConfig.buildings[kind].dynamicLoad === 'hvac' || buildConfig.buildings[kind].powerDelta < 0) return 'consumer';
   return 'none';
 }
 
@@ -36,6 +32,7 @@ export function readPowerSlots(building: BuildingInstance, config: PowerConfig):
     repairRequested: booleanSlot(state['repairRequested'], false),
     powered: booleanSlot(state['powered'], false),
     shed: booleanSlot(state['shed'], false),
+    hvacCooldownUntilTick: numberSlot(state.hvacCooldownUntilTick, 0),
     restartTick: numberSlot(state['restartTick'], 0),
     output: numberSlot(state['output'], 0),
   };

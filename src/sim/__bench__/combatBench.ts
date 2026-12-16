@@ -135,7 +135,7 @@ function buildPulsePlan(
  */
 function startMap(seed: number, config: SimConfig): MapState {
   const generated = generateMap(createRngStreams(seed).mapGen, config.map).map;
-  return { ...generated, ...computeRooms(generated, config.map, config.build), dirtyFlags: { nav: false, room: false, power: false } };
+  return { ...generated, ...computeRooms(generated, config.map, config.build), dirtyFlags: { nav: false, room: false, power: false,hvac:false,safeZone:false } };
 }
 
 export function buildCombatBenchArena(

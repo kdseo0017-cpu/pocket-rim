@@ -19,7 +19,6 @@ import type { CombatGrid, CombatTileTraits } from './types';
 import { cfg, gridFingerprint, tileAt } from './testHelpers';
 
 const FURNITURE: CombatTileTraits = { blocksSight: false, cover: 'furniture', standPlatform: false };
-const WALL_EMBEDDED: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
 const NATURAL_SIGHT_BLOCK: CombatTileTraits = { blocksSight: true, cover: null, standPlatform: false };
 
 /** Numeric copy of a grid (the contract allows boolean | number cells — ArrayLike). */
@@ -112,10 +111,10 @@ describe('CMB-05 grid table (config spec — interpretation PR-W3-2A 1A/1B)', ()
     }
   });
 
-  it('buildings: impassable wall-embedded → sight block; other impassable → furniture cover; passable → no row', () => {
+  it('buildings: impassable → furniture cover; passable → no row', () => {
     for (const kind of BUILDING_KIND_IDS) {
       const spec = BUILD_CONFIG.buildings[kind];
-      const want = spec.passable ? undefined : spec.wallEmbedded ? WALL_EMBEDDED : FURNITURE;
+      const want = spec.passable ? undefined : FURNITURE;
       expect(cfg.grid.buildings[kind], kind).toEqual(want);
     }
   });
@@ -148,17 +147,14 @@ describe('CMB-05 buildCombatGrid', () => {
     ['roof', 6, 3],
     ['wire', 7, 3],
   ];
-  const impassable1x1 = BUILDING_KIND_IDS.find((k) => {
-    const s = BUILD_CONFIG.buildings[k];
-    return !s.passable && !s.wallEmbedded && s.size.w === 1 && s.size.h === 1 && s.maxPerBase === null;
-  })!;
-  const embedded = BUILDING_KIND_IDS.find((k) => BUILD_CONFIG.buildings[k].wallEmbedded)!;
+  const impassable1x1 = 'powerPanel';
+  const radar = 'alarmRadar';
   const passableKind = BUILDING_KIND_IDS.find((k) => BUILD_CONFIG.buildings[k].passable)!;
   const large: BuildingKindId = 'combatLocker';
   let map = withStructures(base, structures);
   map = withObject(map, 9, 3, 'debris');
   map = withBuilding(map, impassable1x1, 1, 5);
-  map = withBuilding(map, embedded, 4, 5);
+  map = withBuilding(map, radar, 4, 5);
   map = withBuilding(map, passableKind, 6, 5);
   map = withBuilding(map, large, 9, 4, 1); // rotated 2x4 → 4 wide x 2 high
   map = deepFreeze(map);
@@ -218,7 +214,7 @@ describe('CMB-05 buildCombatGrid', () => {
     for (const x of [11, 13]) {
       expect([grid.passable[at(x, 1)], grid.blocksSight[at(x, 1)], grid.cover[at(x, 1)]], `x ${x}`).toEqual([1, 0, 0]);
     }
-    // furniture / wall-embedded / passable building
+    // furniture / passable building
     expect([grid.passable[at(1, 5)], grid.cover[at(1, 5)], grid.enemyBreakMaxHp[at(1, 5)], grid.blocksSight[at(1, 5)]]).toEqual([
       0,
       cfg.cover.furniture,
@@ -226,9 +222,9 @@ describe('CMB-05 buildCombatGrid', () => {
       0,
     ]);
     expect([grid.blocksSight[at(4, 5)], grid.enemyBreakMaxHp[at(4, 5)], grid.cover[at(4, 5)]]).toEqual([
-      1,
-      BUILD_CONFIG.buildings[embedded].maxHp,
       0,
+      BUILD_CONFIG.buildings[radar].maxHp,
+      cfg.cover.furniture,
     ]);
     // a walkable building (bed) stays walkable for enemies too (enemyPassable missing = passable)
     expect([grid.passable[at(6, 5)], grid.cover[at(6, 5)], grid.enemyBreakMaxHp[at(6, 5)]]).toEqual([1, 0, 0]);

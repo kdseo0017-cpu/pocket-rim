@@ -1,3 +1,5 @@
+import { isRealtimeDue } from './hourly';
+import { manualOff, runPower, refreshCoverage } from './realtime';
 import { computeArmorProfile } from '../combat';
 import { applyDamage } from '../health';
 import { initialFreshness } from '../items';
@@ -38,6 +40,7 @@ export function applyCommands(
   let result = world;
   const events: SimEventDraft[] = [];
   let skipTicks = 0;
+  let dispatch = false;
 
   for (const command of commands) {
     switch (command.type) {
@@ -72,13 +75,26 @@ export function applyCommands(
       case 'setBuildingEnabled':
       case 'setGeneratorOverdrive':
       case 'setGeneratorAutoRefuel':
-      case 'designateRepair':
-      case 'setTargetTemperature':
-        result = applyBuildingCommand(result, command, config, events);
+      case 'designateRepair': {
+        const next = applyBuildingCommand(result, command, config, events);
+        if (next !== result) {
+          const off =
+            command.type === 'setBuildingEnabled' &&
+            !command.enabled &&
+            config.build.buildings[next.map.buildingsById[command.buildingId]!.kind].dynamicLoad === 'hvac';
+          result = off ? manualOff(result, next, config) : next;
+          dispatch = true;
+        }
         break;
-      case 'debugSetWeather':
-        result = applyDebugSetWeather(result, command, config, events);
+      }
+      case 'debugSetWeather': {
+        const next = applyDebugSetWeather(result, command, config, events);
+        if (next !== result) {
+          result = refreshCoverage(next, config);
+          dispatch = true;
+        }
         break;
+      }
       case 'setWorkPriority':
         result = applyWorkPriorityCommand(result, command, config, events);
         break;
@@ -134,13 +150,7 @@ export function applyCommands(
         const maxStack = config.item.items[kind].maxStack;
         const freshness = initialFreshness(kind, config.item);
         for (let left = overflow; left > 0; left -= maxStack) {
-          result = dropItem(
-            result,
-            kind,
-            Math.min(left, maxStack),
-            result.map.hatchIndex,
-            freshness,
-          );
+          result = dropItem(result, kind, Math.min(left, maxStack), result.map.hatchIndex, freshness);
         }
         break;
       }
@@ -169,7 +179,8 @@ export function applyCommands(
           result = {
             ...result,
             rng: { ...result.rng, combat: roll.rng },
-            healthById: damaged === health ? result.healthById : { ...result.healthById, [command.colonistId]: damaged },
+            healthById:
+              damaged === health ? result.healthById : { ...result.healthById, [command.colonistId]: damaged },
           };
         }
         break;
@@ -177,5 +188,10 @@ export function applyCommands(
     }
   }
 
+  // Evaluate the final switch positions once. A scheduled dispatch already sees them.
+  const integratesNow = (!result.paused || skipTicks > 0) && isRealtimeDue(result.tick, 'power', config.world);
+  if (dispatch && !integratesNow) {
+    result = runPower(result, config, events, 'dispatchOnly');
+  }
   return { world: result, events, skipTicks };
 }

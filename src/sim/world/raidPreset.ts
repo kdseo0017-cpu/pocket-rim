@@ -29,8 +29,8 @@ import type {
   TilePos,
 } from "../map/types";
 import { assignFormationSlot } from "../orders";
-import { computePowerGrid, writePowerSlots } from "../power";
-import { inheritRoomTemperatures, outdoorTemperature } from "../temp";
+import { computePowerGrid, getPowerRole, writePowerSlots } from "../power";
+import { deriveRooms } from "./realtime";
 import { buildNav, createWorld } from "./create";
 import { centerOfTile } from "./jobPrimitives";
 import type {
@@ -42,7 +42,13 @@ import type {
   WorldState,
 } from "./types";
 
-const CLEAN_FLAGS: DirtyFlags = { nav: false, room: false, power: false };
+const CLEAN_FLAGS: DirtyFlags = {
+  nav: false,
+  room: false,
+  power: false,
+  hvac: false,
+  safeZone: false,
+};
 
 function fail(reason: RaidPresetError): never {
   throw new Error(reason);
@@ -216,6 +222,7 @@ export function createRaidPresetWorld(
   map = buildStructures(map, "wall", walls, config);
   map = buildStructures(map, "door", doors, config);
   map = buildStructures(map, "roof", inside, config);
+  map = { ...map, ...computeRooms(map, config.map, config.build) };
   // PR-S S2 MAP-77: the gate first (auto, open-line mode → the side with the most outward faces = east), then the ring
   // (auto, enclosure mode with the completed gate in the barrier → the outer row faces out).
   map = buildStructures(map, "gateWood", gateTiles, config);
@@ -237,12 +244,12 @@ export function createRaidPresetWorld(
   // ③ power slots: batteries charged, every consumer powered (= what the hourly balance writes for a supplied grid).
   const buildingsById = { ...map.buildingsById };
   for (const building of Object.values(map.buildingsById)) {
-    const delta = config.build.buildings[building.kind].powerDelta;
+    const role = getPowerRole(building.kind, config.power, config.build);
     if (building.kind === "battery") {
       buildingsById[building.id] = writePowerSlots(building, {
         stored: preset.batteryStored,
       });
-    } else if (delta < 0) {
+    } else if (role === "consumer") {
       buildingsById[building.id] = writePowerSlots(building, { powered: true });
     }
   }
@@ -258,22 +265,6 @@ export function createRaidPresetWorld(
   const tick =
     ((preset.day - 1) * hoursPerGameDay + (preset.hour - startHour)) *
     ticksPerGameHour;
-  const outdoor = outdoorTemperature(
-    tick,
-    start.climate.weather,
-    config.world,
-    config.temp,
-    config.weather,
-  );
-  const climate = {
-    ...start.climate,
-    roomTemps: inheritRoomTemperatures(
-      start.map,
-      start.climate.roomTemps,
-      map,
-      outdoor,
-    ),
-  };
 
   // ⑤ colonists: start tiles, combat outfit (WLD-134 — swapped at the locker on muster), formation slots (ORD-30).
   const positionById = { ...start.positionById };
@@ -338,27 +329,30 @@ export function createRaidPresetWorld(
     lastRaidEndedTick: tick - hoursPerGameDay * ticksPerGameHour,
   };
 
-  return {
-    ...start,
-    tick,
-    map,
-    nav: buildNav(map, config),
-    powerGrid: computePowerGrid(map, config.build, config.power),
-    climate,
-    positionById,
-    storage: storage as WorldState["storage"],
-    storageFreshness,
-    research: {
-      completed: [...preset.research],
-      progressById: {},
-      activeId: null,
+  return deriveRooms(
+    {
+      ...start,
+      tick,
+      map,
+      nav: buildNav(map, config),
+      powerGrid: computePowerGrid(map, config.build, config.power),
+
+      positionById,
+      storage: storage as WorldState["storage"],
+      storageFreshness,
+      research: {
+        completed: [...preset.research],
+        progressById: {},
+        activeId: null,
+      },
+      battleFormation,
+      storyteller,
+      combat: {
+        ...start.combat,
+        colonistById,
+        ammoStock: { ...preset.ammoStock },
+      },
     },
-    battleFormation,
-    storyteller,
-    combat: {
-      ...start.combat,
-      colonistById,
-      ammoStock: { ...preset.ammoStock },
-    },
-  };
+    config,
+  );
 }

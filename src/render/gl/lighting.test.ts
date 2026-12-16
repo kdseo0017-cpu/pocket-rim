@@ -16,7 +16,7 @@ import type { GlAmbientKey, GlRendererConfig } from '../../data/glRendererConfig
 import { GL_RENDERER_CONFIG } from '../../data/glRendererConfig';
 import { POWER_CONFIG } from '../../data/powerConfig';
 import { SIM_CONFIG } from '../../data/worldConfig';
-import { hourOfDay } from '../../sim/temp';
+import { hourOfDay } from '../../sim/world/calendar';
 import { getGameTime } from '../../sim/world';
 import type { GlAmbient } from './drawTypes';
 import { ambientAt, fallbackToneHues, frameHour, glintPhase } from './lighting';

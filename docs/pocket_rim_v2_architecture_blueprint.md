@@ -81,7 +81,7 @@
 | **방벽·성문 코어 (`[S2]`)** | `src/sim/map/fortification.ts`, `src/sim/world/fortWorld.ts` *(PR #58)* | **100% 재사용.** 3단계 방벽·성문(`rampartWood/Stone/Steel`, `gateWood/Stone/Steel`), `MapState.facingByTile`, `classifyFortEdge`, `MovementState.edgeWait`(1s/1s, 사격 중지·엄폐 유지·명령 취소)를 그대로 유지하고 `PR-R6`에서 스펠·2단 대피령·`[엄폐]`/`[지혈]`을 얹는다. |
 | **구조물 체력 & 지붕 지지** | [`src/sim/map/structureHealth.ts`](../src/sim/map/structureHealth.ts) | 희소 `structureHp`·`collapseUnsupportedRoofs`·`getTileTraversal` 유지. `invulnerable` 플래그와 `GenRadial` LUT 공유만 얹는다. |
 | **전투 돌파 격자 & PRD/FSM** | [`breach.ts`](../src/sim/combat/breach.ts), [`grid.ts`](../src/sim/combat/grid.ts), [`prd.ts`](../src/sim/combat/prd.ts), [`fsm.ts`](../src/sim/combat/fsm.ts) | `enemyBreakMaxHp`·`buildEnemyPathGrid`·`AST-22` PRD 그대로 유지. 단일 HP 피해 및 `[엄폐]`/3종 스펠만 연결. |
-| **RLE / 희소 세이브 코덱** | [`src/sim/world/saveCodec.ts`](../src/sim/world/saveCodec.ts) | `encodeRle`/`decodeRle`·`encodeSparseLayer` 100% 유지. `thermalBuffer`/`coolingBuffer`용 희소 양자화 인코더만 추가. |
+| **RLE / 희소 세이브 코덱** | [`src/sim/world/saveCodec.ts`](../src/sim/world/saveCodec.ts) | `encodeRle`/`decodeRle`·`encodeSparseLayer` 100% 유지. `thermalBuffer`/`coolingBuffer`용 희소 인코더만 추가. |
 | **파생 공급 점유 장부** | [`src/sim/world/supply.ts`](../src/sim/world/supply.ts) | `getSupplyClaims`(비저장 파생 청구표) 패턴 유지. 구역 선형 스캔만 제거하고 `O(1)` 랙 타일 랭크 + `SupplyCrate` 출고 소스로 교체. |
 | **WebGL2 렌더러 & 라이트맵** | [`glWorld.ts`](../src/render/gl/glWorld.ts), [`lighting.ts`](../src/render/gl/lighting.ts) + `[Z]` 방벽 아틀라스 | 인스턴싱 드로우리스트·주야간 앰비언트·라이트맵 100% 유지. `hourOfDay` import만 `sim/world/calendar`로 변경, 방 자동 실내등·배전반 암전 블룸만 연동. |
 | **호스트 루프 & 플랫폼 포트** | [`runtime.ts`](../src/host/runtime.ts), [`ports.ts`](../src/platform/ports.ts) | 8ms `speedGuard`·60fps 보간 루프·`StoragePort`/`AudioPort`/`HapticPort` 100% 유지. `PrefsPort` 1종만 추가. |
@@ -309,7 +309,7 @@ export interface WorldStateV2 {
   // ── 기후·식량·물류·중계기·상단·전투 ──────────────────────────────────────────────────
   readonly climate: {
     readonly weather: WeatherState;                      // clear | rain | heatwave | coldSnap (12h 예고 포함)
-    readonly thermalBuffer: TileBufferState;             // W*H Float32Array + Active Bitset (저장 시 희소 0..1000)
+    readonly thermalBuffer: TileBufferState;             // W*H Float32Array + Active Bitset (저장 시 희소 Float32 원값)
     readonly coolingBuffer: TileBufferState;             // freezerRack 보냉 유예 (저장 시 희소 0..1000)
   };
   readonly mealTargets: Readonly<Record<'luxuryMeal' | 'normalMeal' | 'simpleMeal' | 'preservedMeal', number>>;

@@ -42,7 +42,7 @@ export type SparseLayer<T> = Readonly<Record<string, T>>;
  */
 export type SavedMap = Omit<
   MapState,
-  'roomIdByTile' | 'rooms' | 'buildingIdByTile' | 'terrain' | 'objects' | 'structures'
+  'roomIdByTile' | 'enclosedDoors' | 'rooms' | 'buildingIdByTile' | 'terrain' | 'objects' | 'structures'
 > & {
   readonly terrain: RleLayer<TerrainId>;
   readonly objects: RleLayer<MapObjectId | null>;
@@ -50,7 +50,15 @@ export type SavedMap = Omit<
 };
 
 /** WLD-81 / WLD-160: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
-export type SavedWorld = Omit<WorldState, 'nav' | 'map' | 'powerGrid' | 'combatNav'> & { readonly map: SavedMap };
+export type SavedWorld = Omit<WorldState,
+  'nav' | 'map' | 'powerGrid' | 'combatNav' | 'thermalBuffer' | 'hvacCoverage' | 'functionalRooms' | 'roomLights'
+> & {
+  readonly map: SavedMap;
+  /** Sparse original Float32 values (0,1]. Active bits are derived. */
+  readonly thermalBuffer: SparseLayer<number>;
+  /** Keyed by the minimum room tile, independent of room numbering. */
+  readonly lightRestartByTile: SparseLayer<number>;
+};
 
 export interface SaveFile {
   readonly saveFormat: typeof SAVE_FORMAT;

@@ -34,8 +34,7 @@ export function createHealthState(config: HealthConfig): HealthState {
     severeInjury: null,
     malnutrition: 0,
     exhaustion: 0,
-    hypothermia: 0,
-    heatstroke: 0,
+
     climateExposure: 0,
     medicineBonus: 0,
   };
@@ -129,7 +128,7 @@ export function advanceHealth(
     if (env.rest === 'bed') rate = rec.bedPerHour;
     else if (env.rest === 'floor') rate = Math.max(activity, rec.floorSleepMinPerHour);
     else if (env.rest === 'awake') rate = activity;
-    hp = Math.min(config.maxHp, hp + rate * (1 + state.medicineBonus) * hours);
+    hp = Math.min(config.maxHp, hp + rate * (env.healingMultiplier ?? 1) * (1 + state.medicineBonus) * hours);
   }
 
   for (const bound of [config.minHp, 0, config.maxHp]) {
@@ -186,8 +185,7 @@ export function evaluateHealth(
     hpDepleted: state.hp <= 0,
     starvation: state.malnutrition >= inc.starvation,
     exhaustion: state.exhaustion >= inc.exhaustion,
-    hypothermia: state.hypothermia >= inc.temperature,
-    heatstroke: state.heatstroke >= inc.temperature,
+
   };
   const causes = INCAPACITATION_CAUSES.filter((c) => conditions[c]);
   let incapacitated: boolean;
@@ -196,9 +194,7 @@ export function evaluateHealth(
       state.hp >= inc.wakeMinHp &&
       state.bleedRatePerHour === 0 &&
       state.malnutrition < inc.wakeMalnutritionBelow &&
-      state.exhaustion < inc.wakeExhaustionBelow &&
-      state.hypothermia < inc.temperature &&
-      state.heatstroke < inc.temperature;
+state.exhaustion < inc.wakeExhaustionBelow;
     incapacitated = !woke;
   } else {
     incapacitated = causes.length > 0;

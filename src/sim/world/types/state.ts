@@ -23,7 +23,7 @@ import type { PowerGrid } from '../../power/types';
 import type { ResearchState } from '../../research/types';
 import type { RngStreams } from '../../rng/types';
 import type { StorytellerState } from '../../storyteller/types';
-import type { ClimateState } from '../../temp/types';
+import type { ClimateState, HvacCoverageCache, TileBufferState } from '../../temp/types';
 import type {
   CarriedStack,
   ColonistId,
@@ -214,8 +214,12 @@ export interface WorldState {
    * Derived, never saved (rebuilt on load, ARCH-13). Never mutated in place.
    */
   readonly powerGrid: PowerGrid;
-  /** TMP-01 weather + indoor room temperatures. Saved. */
+  /** TMP-52 saved weather, including pending forecasts. */
   readonly climate: ClimateState;
+  readonly thermalBuffer: TileBufferState;
+  readonly hvacCoverage: HvacCoverageCache;
+  readonly functionalRooms: import('../../map/types').FunctionalRoomCache;
+  readonly roomLights: import('../../power/types').RoomLightCache;
   /** NDS-01 (W2-2) needs per colonist (every colonist in colonistIds has one). Saved. */
   readonly needsById: Readonly<Record<ColonistId, NeedsState>>;
   /**

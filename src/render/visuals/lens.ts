@@ -3,7 +3,7 @@
  * Positions only via `env.projection`; colours are presentation constants from the palette.
  */
 
-import type { DrawEnv, PowerLensState, PowerNetStatus, TempBand, VisualRegistry } from '../types';
+import type { DrawEnv, PowerLensState, PowerNetStatus, VisualRegistry } from '../types';
 import { PALETTE } from './palette';
 
 const NET_FILL: Readonly<Record<PowerNetStatus, string>> = {
@@ -19,12 +19,6 @@ const BUILDING_COLOUR: Readonly<Record<PowerLensState, string>> = {
   off: PALETTE.lensOff,
   idle: PALETTE.lensIdle,
   battery: PALETTE.lensBattery,
-};
-
-const ROOM_FILL: Readonly<Record<TempBand, string>> = {
-  cold: PALETTE.lensCold,
-  comfort: PALETTE.lensComfort,
-  hot: PALETTE.lensHot,
 };
 
 function drawNetTile(env: DrawEnv, x: number, y: number, status: PowerNetStatus): void {
@@ -49,33 +43,25 @@ function drawLensBuilding(env: DrawEnv, x: number, y: number, w: number, h: numb
   ctx.fillRect(p.sx, p.sy, dot, dot);
 }
 
-function drawRoomTile(env: DrawEnv, x: number, y: number, band: TempBand): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  env.ctx.fillStyle = ROOM_FILL[band];
-  env.ctx.fillRect(p.sx, p.sy, s, s);
-}
-
-function drawRoomLabel(env: DrawEnv, x: number, y: number, tempC: number, _band: TempBand): void {
-  const p = env.projection.tileToScreen(x, y);
-  const s = env.projection.lengthToScreen(1);
-  const ctx = env.ctx;
-  const text = String(Math.round(tempC));
-  ctx.save();
-  ctx.font = `bold ${s * 0.55}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = s * 0.1;
-  ctx.strokeStyle = PALETTE.lensLabelOutline;
-  ctx.strokeText(text, p.sx + s / 2, p.sy + s / 2);
+export function drawRoomTile(env: DrawEnv, x: number, y: number, safe: boolean, edges: number) {
+  const { sx, sy } = env.projection.tileToScreen(x, y),
+    s = env.projection.lengthToScreen(1),
+    ctx = env.ctx;
+  if (!safe) {
+    ctx.fillStyle = PALETTE.lensHot;
+    ctx.fillRect(sx, sy, s, s);
+    return;
+  }
+  const w = Math.max(1, s * 0.08);
   ctx.fillStyle = PALETTE.lensLabelText;
-  ctx.fillText(text, p.sx + s / 2, p.sy + s / 2);
-  ctx.restore();
+  if (edges & 1) ctx.fillRect(sx, sy, s, w);
+  if (edges & 2) ctx.fillRect(sx, sy, w, s);
+  if (edges & 4) ctx.fillRect(sx + s - w, sy, w, s);
+  if (edges & 8) ctx.fillRect(sx, sy + s - w, s, w);
 }
 
 export const lens: VisualRegistry['lens'] = {
   netTile: drawNetTile,
   building: drawLensBuilding,
   roomTile: drawRoomTile,
-  roomLabel: drawRoomLabel,
 };

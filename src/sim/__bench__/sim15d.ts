@@ -73,7 +73,7 @@ function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() =>
     // BNC-01: one sample per game hour, taken right after the step that simulated tick t.
     if (t % ticksPerGameHour === 0) {
       const time = getGameTime(t, config.world);
-      const summary = getPowerSummary(world.map, t, ticksPerGameHour, config.power, config.build);
+      const summary = getPowerSummary(world.map, t, ticksPerGameHour, config.power, config.build, world);
       powerSamples.push({
         day: time.day,
         hour: time.hour,
@@ -142,7 +142,7 @@ function simulate(options: Sim15dOptions, receivedConfig: SimConfig, now: (() =>
     zeroIncapacitations: incapacitations.length === 0,
     foodNutrition,
     foodDays,
-    power: getPowerSummary(world.map, world.tick, ticksPerGameHour, config.power, config.build),
+    power: getPowerSummary(world.map, world.tick, ticksPerGameHour, config.power, config.build, world),
     powerSamples,
     mood,
     researchCompleted: world.research.completed.length,

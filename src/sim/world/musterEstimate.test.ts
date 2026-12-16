@@ -139,7 +139,7 @@ describe('PR-W3-3B estimateMusterTicks (UX-08 전투 준비 시트)', () => {
   });
 
   it('PR-GAIT M4 (OQ-335 required item 2): on a dry day the ETA matches the actual muster within 2% (not +30% long)', () => {
-    const dry: SimConfig = { ...cfg, weather: { ...cfg.weather, rain: { ...cfg.weather.rain, outdoorMoveMultiplier: 1 } } };
+    const dry: SimConfig = cfg;
     const slots = P.battleFormation.preset.map((s) => ({ id: s.colonistId, tile: toIndex(P.map.width, s.tile.x, s.tile.y) }));
     const formed = (w: WorldState): boolean =>
       slots.every(

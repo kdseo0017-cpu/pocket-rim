@@ -38,14 +38,14 @@ function RosterPortrait(props: {
     props.badge === null
       ? null
       : props.badge.kind === 'temp'
-        ? KO.illnesses[props.badge.illness]
+        ? KO.climateWarnings[props.badge.warning]
         : KO.rosterBadges[props.badge.kind];
   const tipText =
     badgeText === null ? label : `${label} · ${badgeText}`;
   const moodText = props.moodBand === null ? null : `${KO.moodBlock.mood} ${KO.moodBands[props.moodBand]}`;
   const fullTipText = moodText === null ? tipText : `${tipText} · ${moodText}`;
-  const badgeIcon = props.badge === null ? null : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
-  const badgeClass = props.badge === null ? '' : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
+  const badgeIcon = props.badge === null ? null : props.badge.kind === 'temp' ? 'thermometer' : props.badge.kind;
+  const badgeClass = props.badge === null ? '' : props.badge.kind === 'temp' ? props.badge.warning : props.badge.kind;
   const lifeClass = props.life === 'incapacitated' ? ' life-incapacitated' : '';
   return (
     <button

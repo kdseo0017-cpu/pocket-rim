@@ -119,8 +119,8 @@ describe('[F]/[T] combat.md §6 values', () => {
     expect(cfg.repairLock).toEqual({ ticks: 40 });
     expect(cfg.support).toEqual({
       pulses: {
-        weakPulse: { cost: 25, radius: 3, cooldownTicks: 150 },
-        strongPulse: { cost: 70, radius: 6, cooldownTicks: 450 },
+        weakPulse: { cost: 250, radius: 3, cooldownTicks: 150 },
+        strongPulse: { cost: 700, radius: 6, cooldownTicks: 450 },
       },
       disruption: { accuracyPenalty: 0.3, durationTicks: 30 },
     });

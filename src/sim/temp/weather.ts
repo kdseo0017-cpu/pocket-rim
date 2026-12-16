@@ -5,6 +5,7 @@
  * storyteller stream only (OQ-110); inputs are never mutated.
  */
 
+import { hourOfDay } from '../world/calendar';
 import { nextChance, nextInt } from '../rng';
 import type { RngState } from '../rng/types';
 import type {
@@ -13,7 +14,6 @@ import type {
   TempCalendar,
   TempConfig,
   TempEventDraft,
-  TemperatureTrend,
   WeatherConfig,
   WeatherHourResult,
   WeatherKind,
@@ -22,7 +22,7 @@ import type {
 
 /** TMP-01 an empty climate: clear sky, no indoor temperatures. */
 export function createClimateState(): ClimateState {
-  return { weather: { rain: null, anomaly: null }, roomTemps: {} };
+  return { weather: { rain: null, anomaly: null } };
 }
 
 /** TMP-02 the weather kind at `tick`. */
@@ -47,9 +47,10 @@ export function advanceWeatherHour(
   weather: WeatherState,
   tick: number,
   rng: RngState,
-  ticksPerGameHour: number,
+  calendar: TempCalendar,
   config: WeatherConfig,
 ): WeatherHourResult {
+  const { ticksPerGameHour } = calendar;
   const rain = weather.rain !== null && tick >= weather.rain.untilTick ? null : weather.rain;
   const anomaly = weather.anomaly !== null && tick >= weather.anomaly.endTick ? null : weather.anomaly;
 
@@ -60,16 +61,34 @@ export function advanceWeatherHour(
 
   let nextRng = rng;
   let nextWeather = current;
+  let forecast: AnomalyState | undefined;
   if (current.rain === null && current.anomaly === null) {
-    const chance = nextChance(rng, config.rain.chancePerHour);
-    nextRng = chance.rng;
-    if (chance.value) {
-      const duration = nextInt(nextRng, config.rain.durationHours.min, config.rain.durationHours.max);
-      nextRng = duration.rng;
-      nextWeather = { rain: { untilTick: tick + duration.value * ticksPerGameHour }, anomaly: null };
+    const startTick = tick + config.forecastHours * ticksPerGameHour;
+    if (startTick / ticksPerGameHour + calendar.startHour >= (config.firstAnomalyDay - 1) * calendar.hoursPerGameDay) {
+      const roll = nextChance(nextRng, config.anomalyChancePerHour);
+      nextRng = roll.rng;
+      if (roll.value) {
+        const kind = nextInt(nextRng, 0, 1);
+        const duration = nextInt(kind.rng, config.anomalyDurationHours.min, config.anomalyDurationHours.max);
+        forecast = {
+          kind: kind.value ? 'coldSnap' : 'heatwave',
+          startTick,
+          endTick: startTick + duration.value * ticksPerGameHour,
+        };
+        nextWeather = { rain: null, anomaly: forecast };
+        nextRng = duration.rng;
+      }
+    }
+    if (!forecast) {
+      const chance = nextChance(nextRng, config.rain.chancePerHour);
+      nextRng = chance.rng;
+      if (chance.value) {
+        const duration = nextInt(nextRng, config.rain.durationHours.min, config.rain.durationHours.max);
+        nextRng = duration.rng;
+        nextWeather = { rain: { untilTick: tick + duration.value * ticksPerGameHour }, anomaly: null };
+      }
     }
   }
-
   const events: TempEventDraft[] = [];
   const before = getWeatherKind(weather, tick - 1);
   const after = getWeatherKind(nextWeather, tick);
@@ -77,6 +96,7 @@ export function advanceWeatherHour(
     events.push({ kind: 'weatherChanged', payload: { weather: after } });
   }
 
+  if (forecast) events.push({ kind: 'weatherForecast', payload: forecast });
   return { weather: nextWeather, rng: nextRng, events };
 }
 
@@ -98,27 +118,15 @@ export function setWeather(
   };
 }
 
-/** TMP-11 anomaly offset at `tick` (6-hour linear ramps at both ends). */
+/** TMP-11 anomaly offset at `tick`. */
 export function anomalyOffset(
   anomaly: AnomalyState | null,
   tick: number,
-  ticksPerGameHour: number,
+  _ticksPerGameHour: number,
   config: WeatherConfig,
 ): number {
   if (anomaly === null || tick < anomaly.startTick || tick >= anomaly.endTick) return 0;
-  const ramp = config.anomalyRampHours * ticksPerGameHour;
-  const rise = (tick - anomaly.startTick) / ramp;
-  const fall = (anomaly.endTick - tick) / ramp;
-  return config.anomalies[anomaly.kind].offsetC * Math.min(1, rise, fall);
-}
-
-/** TMP-10 continuous hour of day in [0, 24). */
-export function hourOfDay(tick: number, calendar: TempCalendar): number {
-  const ticksPerGameHour = calendar.ticksPerGameHour;
-  const dayTicks = calendar.hoursPerGameDay * ticksPerGameHour;
-  const raw = (tick + calendar.startHour * ticksPerGameHour) % dayTicks;
-  const positive = ((raw % dayTicks) + dayTicks) % dayTicks;
-  return positive / ticksPerGameHour;
+  return config.anomalies[anomaly.kind].offsetC;
 }
 
 /** TMP-10/11 outdoor temperature (daily cosine plus the anomaly offset). */
@@ -132,24 +140,6 @@ export function outdoorTemperature(
   const curve = temp.outdoor;
   const hour = hourOfDay(tick, calendar);
   const base =
-    curve.meanC +
-    curve.amplitudeC * Math.cos((2 * Math.PI * (hour - curve.peakHour)) / calendar.hoursPerGameDay);
+    curve.meanC + curve.amplitudeC * Math.cos((2 * Math.PI * (hour - curve.peakHour)) / calendar.hoursPerGameDay);
   return base + anomalyOffset(weather.anomaly, tick, calendar.ticksPerGameHour, weatherConfig);
-}
-
-/** TMP-12 the outdoor trend over the configured lookahead window. */
-export function outdoorTrend(
-  tick: number,
-  weather: WeatherState,
-  calendar: TempCalendar,
-  temp: TempConfig,
-  weatherConfig: WeatherConfig,
-): TemperatureTrend {
-  const aheadTick = tick + temp.trend.lookaheadHours * calendar.ticksPerGameHour;
-  const now = outdoorTemperature(tick, weather, calendar, temp, weatherConfig);
-  const ahead = outdoorTemperature(aheadTick, weather, calendar, temp, weatherConfig);
-  const diff = ahead - now;
-  if (diff > temp.trend.thresholdC) return 'rising';
-  if (diff < -temp.trend.thresholdC) return 'falling';
-  return 'steady';
 }

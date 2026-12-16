@@ -94,8 +94,6 @@ export type IconId =
   | 'repair'
   | 'targetUp'
   | 'targetDown'
-  | 'hypothermia'
-  | 'heatstroke'
   | 'room'
   | 'weatherRain'
   | 'weatherHeatwave'

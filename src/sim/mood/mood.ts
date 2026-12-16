@@ -17,7 +17,7 @@ import type {
   MoodHourResult,
   MoodRuntimeConfig,
   MoodBand,
-  TemperatureFeel,
+
 } from './types';
 
 /** MOOD-01: base mood, unlatched, every `MOOD_MEMORY_IDS` key present and inactive. */
@@ -43,11 +43,7 @@ export function recordMoodMemory(state: MoodState, memoryId: MoodMemoryId, tick:
 }
 
 /** MOOD-13: felt temperature against `comfort` (both boundaries are comfortable). */
-export function getTemperatureFeel(celsius: number, comfort: { readonly min: number; readonly max: number }): TemperatureFeel {
-  if (celsius < comfort.min) return 'cold';
-  if (celsius > comfort.max) return 'hot';
-  return 'comfortable';
-}
+
 
 /** MOOD-10~16: active factors in `MOOD_FACTOR_IDS` order, zero-valued factors omitted. */
 export function getMoodFactors(input: MoodFactorInput, config: MoodConfig): readonly MoodFactor[] {
@@ -64,8 +60,8 @@ export function getMoodFactors(input: MoodFactorInput, config: MoodConfig): read
     hungry: input.hungerState === 'hungry' ? f.hungry : null,
     starving: input.hungerState === 'starving' ? f.starving : null,
     malnourished: input.malnutritionStage === 'none' ? null : f.malnourished[input.malnutritionStage],
-    cold: input.temperature === 'cold' ? f.cold : null,
-    hot: input.temperature === 'hot' ? f.hot : null,
+    climateDiscomfort: input.temperature === 'climateDiscomfort' ? f.climateDiscomfort : null,
+    climateDisaster: input.temperature === 'climateDisaster' ? f.climateDisaster : null,
     pain: input.painLevel === 'none' ? null : f.pain[input.painLevel],
     workPassion: input.workTalent === 'passion' ? f.workPassion : null,
     workGenius: input.workTalent === 'genius' ? f.workGenius : null,
@@ -141,7 +137,7 @@ const _api: MoodApi = {
   createMoodState,
   isMoodMemoryActive,
   recordMoodMemory,
-  getTemperatureFeel,
+
   getMoodFactors,
   getMoodTarget,
   convergeMood,

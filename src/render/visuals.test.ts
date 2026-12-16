@@ -199,9 +199,7 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       woodGenerator: '#B86E3B',
       solarPanel: '#2B5380',
       battery: '#439E5C',
-      cooler: '#4CB6EB',
-      heater: '#E06035',
-      vent: '#C4C9C2',
+      hvac: '#E06035',
       bed: '#8F7B5E',
       electricStove: '#747C82',
       researchBench: '#9E8560',
@@ -265,7 +263,7 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Master DB "크기·회전": the six kinds marked 회전 face their rotation; the other six are 고정. */
-const ROTATING_KINDS: readonly BuildingKindId[] = ['battery', 'cooler', 'vent', 'bed', 'electricStove', 'researchBench'];
+const ROTATING_KINDS: readonly BuildingKindId[] = ['battery', 'bed', 'electricStove', 'researchBench'];
 // PR-W3-3A (MAP-58): the 2x4 combat locker rotates (its footprint is not square); the 1x1 alarm radar is fixed. No
 // placeholder-art kind is left: every building kind has its own drawer.
 const COMBAT_ROTATING_KINDS: readonly BuildingKindId[] = ['combatLocker'];
@@ -280,9 +278,7 @@ const KEY_TOKENS: Readonly<Partial<Record<BuildingKindId, readonly string[]>>> =
   woodGenerator: [PALETTE.facLogBark, PALETTE.facLogCut, PALETTE.facStackBand], // B-01b logs + chimney red band
   solarPanel: [PALETTE.facSolarCell, PALETTE.facSolarGrid], // B-01c navy 2x3 cell grid
   battery: [PALETTE.facBatteryBody], // B-01d
-  cooler: [PALETTE.facCoolBlue], // B-02a
-  heater: [PALETTE.facHeatCoil], // B-02b three orange coils
-  vent: [PALETTE.facApplianceTop], // B-02c off-white frame
+  hvac: [PALETTE.facHeatCoil], // B-02b three orange coils
   bed: [PALETTE.facBedPillow, PALETTE.facBedBlanket], // B-02e pillow + olive blanket
   electricStove: [PALETTE.facStoveTop, PALETTE.facStewWarm], // B-03a burner + stew pot
   researchBench: [PALETTE.facBoardLight, PALETTE.facPaperCream, PALETTE.facMeterNeedle], // B-03b
@@ -328,7 +324,7 @@ const STATE_LOOKS: Readonly<Record<'running' | 'off' | 'overdrive' | 'broken', P
   broken: { broken: true },
 };
 
-describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rotation, four signals', () => {
+describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 10 kinds, rotation, four signals', () => {
   it('every kind x rotation x state stays inside its rotated footprint (through the projection), palette colours only, no text / image / gradient / transform / shadowBlur', () => {
     for (const kind of BUILDING_KIND_IDS) {
       for (const rotation of ROTATIONS) {
@@ -368,9 +364,9 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 12 kinds, rota
     }
   });
 
-  it('the 12 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
+  it('the 10 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
     const artKinds = BUILDING_KIND_IDS;
-    expect(artKinds).toHaveLength(12);
+    expect(artKinds).toHaveLength(10);
     const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
     expect(new Set([...byKind.values()].map(fullSignature)).size).toBe(artKinds.length);
     for (const a of artKinds) {

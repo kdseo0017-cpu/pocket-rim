@@ -15,7 +15,7 @@ import type { MoodSimConfig } from '../sim/world/types';
  * [T] tunable initial values:
  * - director W2-2 (moved from needsConfig, W2-4 1B): hungry -4, starving -10
  * - Claude proposal (OQ-102: missing factors are one [T] table): sleptOnFloor -4, tired -4, exhausted -10,
- *   ateFineMeal +4, ateRawFood -3, cold -4 (overhaul R0 deletes ateWithoutTable), hot -4, pain -3 / -6 / -10,
+ *   ateFineMeal +4, ateRawFood -3, climateDiscomfort -6 (overhaul R0 deletes ateWithoutTable), climateDisaster -10, pain -3 / -6 / -10,
  *   memories wellRested / sleptOnFloor 12 h, meal memories 8 h
  */
 export const MOOD_CONFIG: MoodSimConfig = {
@@ -35,8 +35,8 @@ export const MOOD_CONFIG: MoodSimConfig = {
     hungry: -4,
     starving: -10,
     malnourished: { mild: 0, severe: -8, critical: -14 },
-    cold: -4,
-    hot: -4,
+    climateDiscomfort: -6,
+    climateDisaster: -10,
     pain: { minor: -3, moderate: -6, extreme: -10 },
     workPassion: 4,
     workGenius: 8,

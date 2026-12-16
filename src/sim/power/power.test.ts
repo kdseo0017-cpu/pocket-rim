@@ -36,13 +36,14 @@ import type { PowerConfig, PowerEventDraft, PowerHourConfig, PowerHourInput, Pow
 
 /**
  * Overhaul R0 (MAP-92) deleted the lamp (1x1, −1 ⚡, not load-shed protected). These tests keep its role with a
- * fixture stand-in: the alarm radar (1x1, unprotected consumer) with its power delta set to the old lamp value −1.
+ * fixture stand-in: the alarm radar (1x1, unprotected consumer) with its power delta set to a scaled fixture value −10.
  * Fixture choice only — the real radar keeps its own delta.
  */
-const LAMP: BuildingKindId = 'alarmRadar';
+const LAMP = 'alarmRadar' as const;
 const BUILD_CONFIG = {
   ...BUILD_CONFIG_REAL,
-  buildings: { ...BUILD_CONFIG_REAL.buildings, [LAMP]: { ...BUILD_CONFIG_REAL.buildings[LAMP], powerDelta: -1 } },
+  buildings: { ...BUILD_CONFIG_REAL.buildings, [LAMP]: { ...BUILD_CONFIG_REAL.buildings[LAMP], powerDelta: -10 },
+    electricStove: { ...BUILD_CONFIG_REAL.buildings.electricStove, size: { w: 1, h: 1 } } },
 };
 
 const W = 12;
@@ -81,9 +82,10 @@ function blankMap(): MapState {
     hatchIndex: idx(1, 1),
     orbitalBeamNodeAnchors: [],
     lastPlacement: [],
-    dirtyFlags: { nav: false, room: false, power: false },
+    dirtyFlags: { nav: false, room: false, power: false, hvac: false, safeZone: false },
     structureHp: {},
     facingByTile: {},
+    enclosedDoors: [],
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],
   };
@@ -154,33 +156,31 @@ function hatchNetBase(): MapState {
 
 describe('PWR config spec (fixed values live only here)', () => {
   it('PWR [F] values: shelter battery, outputs, overdrive, battery, shedding, rain', () => {
-    expect(POWER_CONFIG.shelterBattery.output).toBe(10);
+    expect(POWER_CONFIG.shelterBattery.output).toBe(100);
     expect(POWER_CONFIG.shelterBattery.durationHours).toBe(360);
     expect(POWER_CONFIG.shelterBattery.durationHours * TPH).toBe(135_000);
     expect(POWER_CONFIG.shelterBattery.warnHoursLeft).toEqual([72, 24]);
-    expect(delta('woodGenerator')).toBe(10);
-    expect(delta('solarPanel')).toBe(16);
+    expect(delta('woodGenerator')).toBe(100);
+    expect(delta('solarPanel')).toBe(160);
     expect(gen.overdrive.outputMultiplier).toBe(1.4);
     expect(gen.overdrive.fuelMultiplier).toBe(2);
     expect(gen.heatWarnRatio).toBe(0.8);
     expect(gen.fuelItem).toBe('wood');
-    expect(bat.capacity).toBe(120);
+    expect(bat.capacity).toBe(1200);
     expect(bat.lowWarnRatio).toBe(0.2);
     expect(POWER_CONFIG.loadShed.restartCooldownHours).toBe(1);
-    expect(POWER_CONFIG.loadShed.protectedKinds).toEqual(['cooler', 'heater']);
     expect(POWER_CONFIG.loadShed.referenceKinds).toEqual(['powerPanel']);
     expect(WEATHER_CONFIG.rain.solarMultiplier).toBe(0.8);
-    expect(WEATHER_CONFIG.rain.batteryShortDamage).toBe(0.3);
   });
 
-  it('PR-W3-0.5 battery physics (director 2026-12-07, OQ-108 revised): η 0.80, self-discharge 1.5%/h, support reserve 20%', () => {
-    expect(bat.efficiency).toBe(0.8);
-    expect(bat.selfDischargePerHour).toBe(0.015);
+  it('PR-W3-0.5 battery physics (director 2026-12-07, OQ-108 revised): η 1, self-discharge 2%/h, support reserve 20%', () => {
+    expect(bat.efficiency).toBe(1);
+    expect(bat.selfDischargePerHour).toBe(0.02);
     expect(bat.supportReserveRatio).toBe(0.2);
-    // OQ-320 revised: at most 96 🔋 of one full battery is usable by the combat [기지 지원].
-    expect(bat.capacity * (1 - bat.supportReserveRatio)).toBeCloseTo(96, 9);
-    // Natural ceiling E_eq = η × S / k: a steady 1 ⚡ surplus settles near 53.3 🔋 (below one battery's capacity).
-    expect((bat.efficiency * 1) / bat.selfDischargePerHour).toBeCloseTo(160 / 3, 9);
+    // OQ-320 revised: at most 960 🔋 of one full battery is usable by the combat [기지 지원].
+    expect(bat.capacity * (1 - bat.supportReserveRatio)).toBeCloseTo(960, 9);
+    // Natural ceiling E_eq = η × S / k: a steady 1 ⚡ surplus settles near 50 🔋 (below one battery's capacity).
+    expect((bat.efficiency * 1) / bat.selfDischargePerHour).toBeCloseTo(50, 9);
   });
 });
 
@@ -282,11 +282,9 @@ describe('PWR-04/05 roles and slots', () => {
     expect(role('solarPanel')).toBe('solar');
     expect(role('battery')).toBe('battery');
     expect(role(LAMP)).toBe('consumer');
-    expect(role('cooler')).toBe('consumer');
-    expect(role('heater')).toBe('consumer');
+    expect(role('hvac')).toBe('consumer');
     expect(role('electricStove')).toBe('consumer');
     expect(role('powerPanel')).toBe('none');
-    expect(role('vent')).toBe('none');
     expect(role('bed')).toBe('none');
   });
 
@@ -304,6 +302,7 @@ describe('PWR-04/05 roles and slots', () => {
       powered: false,
       shed: false,
       restartTick: 0,
+      hvacCooldownUntilTick: 0,
       output: 0,
     });
     const w = writePowerSlots(b, { fuel: 7 });
@@ -350,15 +349,15 @@ describe('PWR-13 solar daylight curve', () => {
 });
 
 // Load-shedding layout on the hatch net (reference = panel at (1, 2)):
-//   A lamp (3,2) d2 · B heater (5,2) d4 · C lamp (7,0) d8 · D heater (9,2) d8 · E lamp (10,0) d11
+//   A lamp (3,2) d2 · B stove (5,2) d4 · C lamp (7,0) d8 · D stove (9,2) d8 · E lamp (10,0) d11
 //   F lamp (6,2) d5 · G lamp (4,0) d5
 function shedMap(): MapState {
   return withBuildings(hatchNetBase(), [
     { kind: 'powerPanel', x: 1, y: 2 }, // 1
     { kind: LAMP, x: 3, y: 2 }, // 2 A
-    { kind: 'heater', x: 5, y: 2 }, // 3 B
+    { kind: 'electricStove', x: 5, y: 2 }, // 3 B
     { kind: LAMP, x: 7, y: 0 }, // 4 C
-    { kind: 'heater', x: 9, y: 2 }, // 5 D
+    { kind: 'electricStove', x: 9, y: 2 }, // 5 D
     { kind: LAMP, x: 10, y: 0 }, // 6 E
     { kind: LAMP, x: 6, y: 2 }, // 7 F
     { kind: LAMP, x: 4, y: 0 }, // 8 G
@@ -366,11 +365,11 @@ function shedMap(): MapState {
 }
 
 describe('PWR-22 load-shedding order (OQ-120)', () => {
-  it('farthest first; equal distance: unprotected before cooler / heater, then larger tile index first', () => {
+  it('priority first; equal priority: farthest first, then larger tile index first', () => {
     const m = shedMap();
-    expect(getShedOrder([2, 3, 4, 5, 6, 7, 8], idx(1, 2), m, POWER_CONFIG)).toEqual([6, 4, 5, 7, 8, 3, 2]);
+    expect(getShedOrder([2, 3, 4, 5, 6, 7, 8], idx(1, 2), m, POWER_CONFIG)).toEqual([5, 3, 6, 4, 7, 8, 2]);
     const ids = [8, 7, 6, 5, 4, 3, 2];
-    expect(getShedOrder(ids, idx(1, 2), m, POWER_CONFIG)).toEqual([6, 4, 5, 7, 8, 3, 2]);
+    expect(getShedOrder(ids, idx(1, 2), m, POWER_CONFIG)).toEqual([5, 3, 6, 4, 7, 8, 2]);
     expect(ids).toEqual([8, 7, 6, 5, 4, 3, 2]); // not sorted in place
     expect(getShedOrder([2, 99], idx(1, 2), m, POWER_CONFIG)).toEqual([2]);
   });
@@ -381,8 +380,8 @@ describe('PWR-20 hourly balance', () => {
     const m = shedMap();
     const r = runPowerHour(input(m, { tick: SHELTER_GONE + 1 * TPH }), cfg);
     const shed = r.events.filter((e) => e.kind === 'powerShed');
-    expect(shed.map((e) => (e.payload as { buildingId: number }).buildingId)).toEqual([6, 4, 5, 7, 8, 3, 2]);
-    expect(shed[0]).toEqual({ kind: 'powerShed', payload: { buildingId: 6, building: LAMP, x: 10, y: 0 } });
+    expect(shed.map((e) => (e.payload as { buildingId: number }).buildingId)).toEqual([5, 3, 6, 4, 7, 8, 2]);
+    expect(shed[0]).toEqual({ kind: 'powerShed', payload: { buildingId: 5, building: 'electricStove', x: 9, y: 2 } });
     const t = SHELTER_GONE + TPH;
     for (const id of [2, 3, 4, 5, 6, 7, 8]) {
       const s = slots(m, r.buildingsById, id);
@@ -394,13 +393,13 @@ describe('PWR-20 hourly balance', () => {
 
   it('sheds only until the remaining demand fits; the rest is powered', () => {
     const m = shedMap();
-    // Supply = shelter 10; demand = 5 lamps + 2 heaters.
-    const demand = -5 * delta(LAMP) - 2 * delta('heater');
-    expect(demand).toBe(11);
+    // Supply = shelter 100; demand = 5 radar fixtures + 2 stoves.
+    const demand = -5 * delta(LAMP) - 2 * delta('electricStove');
+    expect(demand - POWER_CONFIG.shelterBattery.output).toBe(-delta(LAMP));
     const r = runPowerHour(input(m), cfg);
     expect(kinds(r.events)).toEqual(['powerShed']);
-    expect(slots(m, r.buildingsById, 6).shed).toBe(true);
-    for (const id of [2, 3, 4, 5, 7, 8]) {
+    expect(slots(m, r.buildingsById, 5).shed).toBe(true);
+    for (const id of [2, 3, 4, 6, 7, 8]) {
       expect(slots(m, r.buildingsById, id).powered).toBe(true);
       expect(slots(m, r.buildingsById, id).shed).toBe(false);
     }
@@ -417,20 +416,20 @@ describe('PWR-20 hourly balance', () => {
     // With a 2-hour cooldown E (shed at tick 0 with cooldown 1 -> restartTick 375) ... use the stored restartTick:
     const locked: MapState = {
       ...map2,
-      buildingsById: { ...map2.buildingsById, 6: writePowerSlots(map2.buildingsById[6]!, { restartTick: 2 * TPH }) },
+      buildingsById: { ...map2.buildingsById, 5: writePowerSlots(map2.buildingsById[5]!, { restartTick: 2 * TPH }) },
     };
     const r1 = runPowerHour(input(locked, { tick: TPH }), longCooldown);
     expect(kinds(r1.events)).toEqual([]);
-    expect(slots(locked, r1.buildingsById, 6).shed).toBe(true);
-    expect(slots(locked, r1.buildingsById, 6).powered).toBe(false);
+    expect(slots(locked, r1.buildingsById, 5).shed).toBe(true);
+    expect(slots(locked, r1.buildingsById, 5).powered).toBe(false);
     // Disabled lamp A: not powered, not shed.
     expect(slots(locked, r1.buildingsById, 2).powered).toBe(false);
     expect(slots(locked, r1.buildingsById, 2).shed).toBe(false);
 
     const r2 = runPowerHour(input(map2, { tick: TPH }), cfg); // restartTick 375 <= 375
-    expect(r2.events).toEqual([{ kind: 'powerRestored', payload: { buildingId: 6, building: LAMP, x: 10, y: 0 } }]);
-    expect(slots(map2, r2.buildingsById, 6).powered).toBe(true);
-    expect(slots(map2, r2.buildingsById, 6).shed).toBe(false);
+    expect(r2.events).toEqual([{ kind: 'powerRestored', payload: { buildingId: 5, building: 'electricStove', x: 9, y: 2 } }]);
+    expect(slots(map2, r2.buildingsById, 5).powered).toBe(true);
+    expect(slots(map2, r2.buildingsById, 5).shed).toBe(false);
   });
 
   it('surplus charges working batteries equally (water-filling), deficit discharges them equally', () => {
@@ -452,11 +451,11 @@ describe('PWR-20 hourly balance', () => {
         { kind: 'battery', x: 4, y: 2, state: { stored: 80 } },
       ]),
       [
-        { kind: 'heater', x: 6, y: 2 },
+        { kind: 'electricStove', x: 6, y: 2 },
         { kind: LAMP, x: 7, y: 2 },
       ],
     );
-    const need = -delta('heater') - delta(LAMP);
+    const need = -delta('electricStove') - delta(LAMP);
     const r = runPowerHour(input(draining, { tick: SHELTER_GONE + TPH }), cfg);
     // Leak first, then the deficit is water-filled from the lower battery up (discharge is lossless).
     expect(slots(draining, r.buildingsById, 1).stored).toBeCloseTo(0, 9);
@@ -470,12 +469,12 @@ describe('PWR-20 hourly balance', () => {
     const start = bat.capacity * 0.25;
     const m = withBuildings(hatchNetBase(), [
       { kind: 'battery', x: 2, y: 2, state: { stored: start } },
-      { kind: 'heater', x: 5, y: 2 },
-      { kind: 'heater', x: 6, y: 2 },
-      { kind: 'heater', x: 7, y: 2 },
+      { kind: 'electricStove', x: 5, y: 2 },
+      { kind: 'electricStove', x: 6, y: 2 },
+      { kind: 'electricStove', x: 7, y: 2 },
       { kind: LAMP, x: 8, y: 2 },
     ]);
-    const need = -3 * delta('heater') - delta(LAMP);
+    const need = -3 * delta('electricStove') - delta(LAMP);
     const r = runPowerHour(input(m, { tick: SHELTER_GONE + TPH }), cfg);
     expect(r.events).toHaveLength(1);
     expect(r.events[0]?.kind).toBe('batteryLow');
@@ -503,7 +502,6 @@ describe('PWR-20 hourly balance', () => {
     const r2 = runPowerHour(input(od), cfg);
     const s2 = slots(od, r2.buildingsById, 1);
     expect(s2.output).toBeCloseTo(delta('woodGenerator') * gen.overdrive.outputMultiplier, 9);
-    expect(s2.output).toBeCloseTo(14, 9);
     expect(s2.fuel).toBeCloseTo(gen.fuelCapacity - gen.fuelPerHour * gen.overdrive.fuelMultiplier, 9);
     expect(s2.heat).toBeCloseTo(gen.overdrive.heatPerHour, 9);
   });
@@ -558,30 +556,9 @@ describe('PWR-20 hourly balance', () => {
     expect(out({ hourOfDay: 12 }, off)).toBe(0);
   });
 
-  it('rain shorts a battery with an unroofed footprint tile: stored 0, durability -30%, broken (OQ-110 ①)', () => {
+  it('rain does not damage an unroofed battery', () => {
     const m = withBuildings(hatchNetBase(), [{ kind: 'battery', x: 2, y: 2, state: { stored: 80 } }]);
-    const r = runPowerHour(input(m, { raining: true }), cfg);
-    expect(r.events[0]).toEqual({ kind: 'batteryShorted', payload: { buildingId: 1, x: 2, y: 2 } });
-    const s = slots(m, r.buildingsById, 1);
-    expect(s.stored).toBe(0);
-    expect(s.broken).toBe(true);
-    expect(s.durability).toBeCloseTo(1 - WEATHER_CONFIG.rain.batteryShortDamage, 9);
-
-    // Half-roofed is still exposed; fully roofed is safe; no rain is safe.
-    const half = withStructures(m, 'roof', 'roof', [[2, 2]]);
-    expect(kinds(runPowerHour(input(half, { raining: true }), cfg).events)).toContain('batteryShorted');
-    const roofed = withStructures(half, 'roof', 'roof', [[2, 3]]);
-    const safe = runPowerHour(input(roofed, { raining: true }), cfg);
-    expect(kinds(safe.events)).not.toContain('batteryShorted');
-    expect(slots(roofed, safe.buildingsById, 1).stored).toBeCloseTo(leak(80) + POWER_CONFIG.shelterBattery.output * ETA, 9);
-    expect(kinds(runPowerHour(input(m), cfg).events)).not.toContain('batteryShorted');
-
-    // A broken battery is not shorted again and takes no charge.
-    const brokenMap: MapState = { ...m, buildingsById: r.buildingsById };
-    const r2 = runPowerHour(input(brokenMap, { raining: true, tick: TPH }), cfg);
-    expect(kinds(r2.events)).toEqual([]);
-    expect(slots(brokenMap, r2.buildingsById, 1).stored).toBe(0);
-    expect(slots(brokenMap, r2.buildingsById, 1).durability).toBeCloseTo(1 - WEATHER_CONFIG.rain.batteryShortDamage, 9);
+    expect(runPowerHour(input(m, { raining: true }), cfg)).toEqual(runPowerHour(input(m), cfg));
   });
 
   it('is pure: inputs untouched, nothing to change keeps the same buildingsById object', () => {
@@ -605,15 +582,15 @@ describe('PWR-20 hourly balance', () => {
 // ---------------------------------------------------------------------------
 
 describe('PWR-16 battery physics (PR-W3-0.5): efficiency η, self-discharge k before the balance, ceiling η·S/k', () => {
-  /** Hatch net with one battery (id 1) and three heaters: a steady surplus S = shelter output − 3 heaters. */
+  /** Hatch net with one battery (id 1) and three stoves: a steady surplus S = shelter output − 3 stoves. */
   const steadyNet = (stored: number): MapState =>
     withBuildings(hatchNetBase(), [
       { kind: 'battery', x: 2, y: 2, state: { stored } }, // 1
-      { kind: 'heater', x: 5, y: 2 },
-      { kind: 'heater', x: 6, y: 2 },
-      { kind: 'heater', x: 7, y: 2 },
+      { kind: 'electricStove', x: 5, y: 2 },
+      { kind: 'electricStove', x: 6, y: 2 },
+      { kind: 'electricStove', x: 7, y: 2 },
     ]);
-  const S = POWER_CONFIG.shelterBattery.output + 3 * delta('heater');
+  const S = POWER_CONFIG.shelterBattery.output + 3 * delta('electricStove');
   const E_EQ = (ETA * S) / K;
 
   /** Stored of battery 1 after each of `hours` balances (tick 0 every hour: the shelter pack keeps S constant). */
@@ -729,10 +706,10 @@ describe('PWR-35 base support discharge (PR-W3-0.5): fixed 🔋 from working bat
     const one = bank([{ kind: 'battery', x: 2, y: 2, state: { stored: bat.capacity } }]);
     expect(avail(one)).toBeCloseTo(bat.capacity - R, 9);
     const two = bank([
-      { kind: 'battery', x: 2, y: 2, state: { stored: 70 } },
-      { kind: 'battery', x: 8, y: 6, state: { stored: 40 } }, // another net: support is map-wide
+      { kind: 'battery', x: 2, y: 2, state: { stored: 700 } },
+      { kind: 'battery', x: 8, y: 6, state: { stored: 400 } }, // another net: support is map-wide
     ]);
-    expect(avail(two)).toBeCloseTo(70 + 40 - 2 * R, 9);
+    expect(avail(two)).toBeCloseTo(700 + 400 - 2 * R, 9);
     expect(avail(bank([{ kind: 'battery', x: 2, y: 2, state: { stored: R / 2 } }]))).toBe(0);
     // Off / broken batteries count neither their energy nor their capacity.
     const mixed = bank([
@@ -854,7 +831,7 @@ describe('PWR-40 HUD summary', () => {
     const sum = getPowerSummary(after, 0, TPH, POWER_CONFIG, BUILD_CONFIG);
     expect(sum).toEqual({
       supply: POWER_CONFIG.shelterBattery.output + 10,
-      demand: 10,
+      demand: -delta('electricStove') - 5 * delta(LAMP),
       stored: 30,
       capacity: bat.capacity,
       shedCount: 1,

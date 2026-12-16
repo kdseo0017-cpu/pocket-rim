@@ -28,6 +28,7 @@ import {
   PALETTE,
   RESOURCE_GROUP_SIMPLE_COLOURS,
 } from './palette';
+import { foodTileBuildings } from './foodTiles';
 import { formationSlot, juice, smoke, supportAim } from './combat';
 import { handleArrow, lineHighlight, makePlacementGhost, placementTile, rangeCircle } from './overlays';
 import { enemySimple } from './enemies';
@@ -105,7 +106,19 @@ const orbitalBeamNode: FootprintDrawer = (env, x, y, w, h) => {
 
 // PR-W3-3A: the defence structures (MAP-56) have their own flat colours. PR-S S2: ramparts by tier, gates one colour.
 const buildings: Readonly<
-  Record<'wall' | 'door' | 'barricade' | 'rampartWood' | 'rampartStone' | 'rampartSteel' | 'gateWood' | 'gateStone' | 'gateSteel', TileDrawer>
+  Record<
+    | 'wall'
+    | 'door'
+    | 'barricade'
+    | 'rampartWood'
+    | 'rampartStone'
+    | 'rampartSteel'
+    | 'gateWood'
+    | 'gateStone'
+    | 'gateSteel'
+    | keyof typeof foodTileBuildings,
+    TileDrawer
+  >
 > = {
   wall: block(PALETTE.wallTop),
   door: block(PALETTE.doorTop),
@@ -116,6 +129,8 @@ const buildings: Readonly<
   gateWood: block(PALETTE.gateSimple),
   gateStone: block(PALETTE.gateSimple),
   gateSteel: block(PALETTE.gateSimple),
+  // Overhaul R3: the 1×1 field / rack outlines are the same in both LODs (crop / stacks stay visible).
+  ...foodTileBuildings,
 };
 
 const floor: TileDrawer = (env, x, y) => {
@@ -132,7 +147,7 @@ const indoorRoom: TileDrawer = (env, x, y) => {
   env.ctx.fillRect(p.sx, p.sy, s, s);
 };
 
-function simpleCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number): void {
+function simpleCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number): void {
   const p = env.projection.tileToScreen(x, y);
   const s = env.projection.lengthToScreen(1);
   const ripe = growth >= 1;
@@ -140,14 +155,6 @@ function simpleCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, gro
   const size = s / 2;
   env.ctx.fillStyle = colour;
   env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
-  const f = Math.min(Math.max(frost, 0), 1);
-  if (f > 0) {
-    env.ctx.save();
-    env.ctx.globalAlpha = f * 0.6;
-    env.ctx.fillStyle = PALETTE.frostTint;
-    env.ctx.fillRect(p.sx + s / 2 - size / 2, p.sy + s / 2 - size / 2, size, size);
-    env.ctx.restore();
-  }
 }
 
 const berryBushRegrowing: TileDrawer = marker(PALETTE.treeCanopy);

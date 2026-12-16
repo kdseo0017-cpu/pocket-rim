@@ -47,7 +47,7 @@ export type FallbackDraw =
       readonly look: FacilityLook;
     }
   | { readonly kind: 'item'; readonly item: ItemKindId; readonly amount: number }
-  | { readonly kind: 'crop'; readonly crop: GrowingCropId; readonly growth: number; readonly frost: number }
+  | { readonly kind: 'crop'; readonly crop: GrowingCropId; readonly growth: number }
   | { readonly kind: 'beamNode' };
 
 /**

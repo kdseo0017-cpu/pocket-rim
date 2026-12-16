@@ -66,7 +66,17 @@ export const PALETTE = {
   riceRipe: '#E8D27D',
   potatoSkin: '#A8386B',
   potatoLeaf: '#3E7A2E',
-  frostTint: 'rgba(198,232,250,0.42)',
+  /**
+   * Overhaul R3 (MAP-110) minimal-frame tile colours (message AF decision 4 — flat colours, no new art): field edge per
+   * crop, rack frames, mushroom / luxury meal markers. Frost tint is deleted with the frost gauge (FOOD-50).
+   */
+  fieldRiceEdge: '#B8A45A',
+  fieldPotatoEdge: '#8A4A5E',
+  storageRackFrame: '#8A8E8C',
+  freezerRackFrame: '#7FB6D9',
+  mushroomRackFrame: '#9C8C74',
+  mushroomCap: '#C9B79C',
+  luxuryMealGold: '#E8C15A',
   /** Simple LOD colours of B-04b / B-04c (the others reuse their detailed tokens). */
   steelVeinSimple: '#6D7B87',
   ruinSimple: '#8F897E',
@@ -547,11 +557,11 @@ export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
   rice: PALETTE.riceRipe,
   sweetPotato: PALETTE.potatoSkin,
   wildBerry: PALETTE.berryRed,
-  // R3 1B COMPILE STUB: placeholder colours until the R3 stage-2 minimal visual pass.
-  mushroom: '#C9B79C',
+  // Overhaul R3 minimal frame (flat placeholder tokens until the graphics overhaul).
+  mushroom: PALETTE.mushroomCap,
   simpleMeal: PALETTE.facStewWarm,
   fineMeal: '#E88A38',
-  luxuryMeal: '#E8C15A',
+  luxuryMeal: PALETTE.luxuryMealGold,
   preservedMeal: '#5CA650',
   emergencySmoke: PALETTE.facRulerYellow,
 };
@@ -589,7 +599,7 @@ export const OBJECT_SIMPLE_COLOURS: Readonly<Record<TileObjectId, string>> = {
 export const CROP_SIMPLE_COLOURS: Readonly<Record<GrowingCropId, string>> = {
   rice: PALETTE.riceRipe,
   sweetPotato: PALETTE.potatoSkin,
-  mushroom: '#C9B79C', // R3 1B COMPILE STUB
+  mushroom: PALETTE.mushroomCap,
 };
 
 /** B-06 Simple LOD: s/2 square marker colour per ground resource group. */

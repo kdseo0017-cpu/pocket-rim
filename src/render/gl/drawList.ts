@@ -338,9 +338,8 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
       const planted = currWorld.cropsByTile[String(i)];
       if (planted !== undefined) {
         const growth = Math.round(clamp01(planted.growth) * 10) / 10;
-        const frost = 0; // R3 1B COMPILE STUB: CropState has no frost any more (stage 2 drops the frost draw field)
-        const draw: FallbackDraw = { kind: 'crop', crop: planted.crop, growth, frost };
-        decals.push(fallbackSprite(`c|${planted.crop}|${growth}|${frost}`, draw, x, y, 1, 1, fb.variants));
+        const draw: FallbackDraw = { kind: 'crop', crop: planted.crop, growth };
+        decals.push(fallbackSprite(`c|${planted.crop}|${growth}`, draw, x, y, 1, 1, fb.variants));
       }
     }
   }

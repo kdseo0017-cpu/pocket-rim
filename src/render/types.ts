@@ -713,9 +713,9 @@ export interface VisualRegistry {
   readonly indoorRoom: TileDrawer;
   /**
    * Layer 2 — W2-2 growing crop on a tile (FOOD-10~12, world.cropsByTile), drawn after floors / wires / indoor tint:
-   * growth 0..1 (>= 1 = ready to harvest), frost 0..1 (frost-bitten tint).
+   * growth 0..1 (>= 1 = ready to harvest). Overhaul R3: no frost gauge (FOOD-50).
    */
-  readonly crop: (env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number) => void;
+  readonly crop: (env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number) => void;
   /**
    * Layer 2 (after floors / wires / indoor tint / crops) — one orbital beam node, a flush ground pad (MAP-10). The renderer
    * calls it exactly once per footprint of getOrbitalBeamNodeFootprints that intersects the view (ARCH-16: never once per

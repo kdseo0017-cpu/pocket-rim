@@ -74,7 +74,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     floor: tile('floor', 'floor'),
     wire: tile('floor', 'wire'),
     indoorRoom: tile('floor', 'indoorRoom'),
-    crop: (_e, x, y, crop, growth, frost) => calls.push({ layer: 'floor', what: 'crop', x, y, extra: { crop, growth, frost } }),
+    crop: (_e, x, y, crop, growth) => calls.push({ layer: 'floor', what: 'crop', x, y, extra: { crop, growth } }),
     orbitalBeamNode: (_e, x, y, w, h) => calls.push({ layer: 'floor', what: 'orbitalBeamNode', x, y, extra: { w, h } }),
     shadow: {
       object: tile('shadow', 'shadowObject'),

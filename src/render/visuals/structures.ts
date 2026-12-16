@@ -13,6 +13,7 @@ import { POWER_FACILITY_ART } from './facilities/power';
 import { PRODUCTION_FACILITY_ART } from './facilities/production';
 import { COMBAT_FACILITY_ART } from './facilities/combat';
 import { drawBarricade } from './defense';
+import { foodTileBuildings } from './foodTiles';
 import { fortificationBuildings } from './fortification';
 import { PALETTE } from './palette';
 
@@ -238,6 +239,7 @@ export const buildings = {
   door: drawDoor,
   barricade: drawBarricade,
   ...fortificationBuildings,
+  ...foodTileBuildings,
 } as const satisfies Readonly<Record<string, TileDrawer>>;
 
 export const roof: TileDrawer = drawRoof;

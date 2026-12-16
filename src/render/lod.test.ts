@@ -232,7 +232,7 @@ describe('PR-2.5B-1 simplified (strategic) registry: v4.0 Simple LOD shapes and 
 
   it('B-04f/g ripe crops: a centred s/2 marker of the crop colour', () => {
     for (const crop of GROWING_CROP_IDS) {
-      const calls = record(PX, (env) => simple.crop(env, X0, Y0, crop, 1, 0));
+      const calls = record(PX, (env) => simple.crop(env, X0, Y0, crop, 1));
       const box = screenBox(PX, X0, Y0, 1, 1);
       const shapes = paintedShapes(calls);
       expect(shapes[0], crop).toEqual({

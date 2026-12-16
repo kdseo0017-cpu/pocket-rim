@@ -108,7 +108,7 @@ function checkInvariants(w: WorldState): void {
     const status = evaluateHealth(
       must(w.healthById[id]),
       [],
-      { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null },
+      { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null, downed: w.lifeById[id] === 'incapacitated' },
       cfg.health,
     );
     if (!status.alive || status.incapacitated || w.jobById[id]?.reservedKey !== key) {

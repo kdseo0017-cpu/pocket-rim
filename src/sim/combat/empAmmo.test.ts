@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { WORLD_CONFIG } from '../../data/worldConfig';
 import {
   applyDisruption,
-  computeArmorByPart,
+  computeArmorProfile,
   computeHitDamage,
   createCombatArenaRunState,
   createCombatArenaWorld,
@@ -27,8 +27,7 @@ describe('CMB-27 EMP round damage (CMB-20)', () => {
         weapon,
         ammo,
         effectiveCover: 0.25,
-        part: 'torso',
-        target: { id: 't', tile: 0, tags: ['bio'], armorByPart: computeArmorByPart(['lightArmor'], cfg), giant: false },
+        target: { id: 't', tile: 0, tags: ['bio'], armor: computeArmorProfile(['lightArmor'], cfg), giant: false },
       },
       cfg,
     );

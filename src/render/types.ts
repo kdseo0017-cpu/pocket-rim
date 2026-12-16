@@ -797,8 +797,7 @@ export interface VisualRegistry {
    *   strokes and no unitEye fill.
    * - facing: look.facing mirrors every x offset about p.x (sign of the offsets, never ctx.scale / transforms).
    * - life: 'incapacitated' paints the torso PALETTE.incapacitated (never shirtColour) + a '+' of two PALETTE.downMark
-   *   strokes; 'dead' paints the torso PALETTE.dead (never shirtColour) + an 'x' of two PALETTE.hazardBlack strokes.
-   *   Neither shows an emote, a tool or a thermal effect.
+   *   strokes (개편 R1: no 'dead' life state). It shows no emote, tool or thermal effect.
    * - hauling: activity 'hauling' with carrying !== null -> a filled square of RESOURCE_COLOURS[carrying] wholly above
    *   the top of the head (kept from week 1).
    * - working: activity 'working' -> the spinning PALETTE.workingArc stroke arc (env.timeMs, kept from week 1); plus the
@@ -818,7 +817,7 @@ export interface VisualRegistry {
    * Simplified (strategic LOD): life 'active' -> a body circle of appearance.shirtColour centred at p with radius
    * max(body.simpleR * s, ViewConfig.lod.unitMinRadiusPx) + a two-tone head circle (appearance.skinColour + hatColour
    * for a HAT_HEADGEAR_IDS headgear, else hairColour) inside it; 'incapacitated' -> one circle of PALETTE.incapacitated
-   * of the same radius; 'dead' -> one circle of PALETTE.dead of the same radius (the death mark kept from week 1);
+   * of the same radius;
    * look.selected adds the selection ring (radius x 2).
    */
   readonly colonist: (env: DrawEnv, pos: Vec2, look: ColonistLook) => void;

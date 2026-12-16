@@ -13,14 +13,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MOVEMENT_CONFIG } from '../../data/movementConfig';
-import { applyDamage, createHealthState, getCapacities } from '../health';
+import { createHealthState } from '../health';
 import type { HealthState } from '../health/types';
 import { GAIT_MODES, getTileSpeed } from '../map';
 import type { GaitMode, MovementConfig } from '../map/types';
 import type { PlannedRaid } from '../storyteller/types';
 import * as worldModule from './index';
 import { getGaitMode, getGaitTilesPerTick, getTravelCharacter, isRaidWarningIssued, stepWorld } from './index';
-import { colonistStatus } from './jobPrimitives';
 import { TRAVEL_CHARACTERS } from './types';
 import type {
   ColonistId,
@@ -119,10 +118,10 @@ function withActiveRaid(w: WorldState, raidId: number, enemies: readonly WorldEn
   };
 }
 
-const deadHealth = (): HealthState => {
-  const h = createHealthState(cfg.health);
-  return { ...h, partHp: { ...h.partHp, head: 0 } };
-};
+/** Overhaul R1 HLT-49: an enemy at hp 0 is dead. */
+const deadHealth = (): HealthState => ({ ...createHealthState(cfg.health), hp: 0 });
+/** Overhaul R1: a colonist at 25% hp with a broken leg (HLT-51 move penalty), not bleeding. */
+const legHurt = (): HealthState => ({ ...createHealthState(cfg.health), hp: cfg.health.maxHp / 4, severeInjury: 'leg' });
 
 /** Overhaul R0 WLD-169: the first passable east-edge tile on the hatch row (an open map spawn tile). */
 const entranceTile = (w: WorldState): number => {
@@ -385,11 +384,11 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(withNeeds(PEACE, { hunger: 0, rest: 0 }, W0.colonistIds.filter((id) => id !== C1)), PEACE_GAIT);
   });
 
-  it('principle ⑦: injuries never change the gait (pain, a hurt leg, even incapacitation) — only the speed (WLD-30)', () => {
-    const hurt = applyDamage(createHealthState(cfg.health), 'leg', cfg.health.parts.leg.maxHp * 0.6, [], cfg.health);
-    expect(getCapacities(hurt, cfg.health).moving).toBeLessThan(1);
+  it('principle ⑦: injuries never change the gait (pain, a broken leg, even incapacitation) — only the speed (WLD-30)', () => {
+    const hurt = legHurt();
+    expect(cfg.health.severeInjury.effect.leg.moveSpeed).toBeGreaterThan(0);
     expectGaits(withHealth(PEACE, hurt), PEACE_GAIT);
-    const downed = applyDamage(createHealthState(cfg.health), 'leg', cfg.health.parts.leg.maxHp, [], cfg.health);
+    const downed: HealthState = { ...createHealthState(cfg.health), hp: 0 };
     expectGaits(withHealth(PEACE, downed), PEACE_GAIT);
   });
 
@@ -496,16 +495,15 @@ describe('WLD-30 / WLD-142 stage-4 movement moves at the gait speed (principle �
     }
   });
 
-  it('principle ⑦: a hurt colonist still runs a move order, slowed by pain and moving capacity only', () => {
-    const hurt = applyDamage(createHealthState(cfg.health), 'leg', cfg.health.parts.leg.maxHp * 0.6, [], cfg.health);
-    const status = colonistStatus(hurt, cfg);
-    expect(status.incapacitated).toBe(false);
-    const moving = getCapacities(hurt, cfg.health).moving;
-    expect(moving).toBeLessThan(1);
+  it('principle ⑦: a hurt colonist still runs a move order, slowed by the severe-injury move penalty only (WLD-174)', () => {
+    const hurt = legHurt();
+    const penalty = cfg.health.severeInjury.effect.leg.moveSpeed;
+    expect(penalty).toBeGreaterThan(0);
     const w = withHealth(withoutWork(PEACE, PEACE.colonistIds), hurt);
     const t = tickOf(w, C, [{ type: 'moveColonist', colonistId: C1, ...at(6, 0) }]);
     expect(getGaitMode(t.world, C1, C)).toBe('run');
-    expect(t.dx).toBeCloseTo(speedOf('run') * (1 - status.painPenalty.moveSpeed) * moving, 12);
+    expect(t.world.lifeById[C1]).toBe('active');
+    expect(t.dx).toBeCloseTo(speedOf('run') * (1 - penalty), 12);
   });
 
   it('principle ⑥: hunger crossing the warning line mid-trip switches stroll → walk once and never back', () => {

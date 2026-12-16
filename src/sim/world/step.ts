@@ -1,5 +1,5 @@
-import { advanceHealth, getBleedRatePerHour, recoverPartHp } from '../health';
-import type { HealthConfig, HealthState } from '../health/types';
+import { advanceHealth } from '../health';
+import type { HealthRestKind, HealthState, IncapacitationCause } from '../health/types';
 import { computeRooms } from '../map';
 import type { MapState } from '../map/types';
 import { toTilePos } from '../map';
@@ -31,7 +31,7 @@ import { appendEventLog } from './events';
 import { isHourlyDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
 import { advanceMoodWorldHour, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
-import { advanceNeedsWorld, getColonistNeedsEffects } from './needsWorld';
+import { advanceNeedsWorld } from './needsWorld';
 import { isPatientOnBed, syncCarriedPatients } from './medicine';
 import { clearWorkedSkillsHour } from './skillsWorld';
 import { runFoodBucket } from './farmFood';
@@ -51,15 +51,24 @@ interface SimulatedTick {
   readonly events: readonly SimEventDraft[];
 }
 
-/** HLT-27: a part with 0 < HP < max HP (the only case recoverPartHp changes). */
-function hasRecoverablePart(health: HealthState, config: HealthConfig): boolean {
-  for (const [part, hp] of Object.entries(health.partHp) as Array<[keyof HealthState['partHp'], number]>) {
-    if (hp > 0 && hp < config.parts[part].maxHp) return true;
+/**
+ * WLD-174 (overhaul R1) rest kind of a colonist's health environment: `bed` = the sleep stage of a sleep job in a bed or
+ * an incapacitated colonist lying on a bed tile; `floor` = the sleep stage on the floor or an incapacitated colonist off
+ * a bed; `awake` = everything else.
+ */
+export function colonistRestKind(world: WorldState, colonistId: ColonistId, config: SimConfig): HealthRestKind {
+  const job = world.jobById[colonistId] ?? null;
+  if (job !== null && job.kind === 'sleep' && job.stage === 'sleep') return job.bedId !== null ? 'bed' : 'floor';
+  if ((world.lifeById[colonistId] ?? 'active') === 'incapacitated') {
+    return isPatientOnBed(world, colonistId, config) ? 'bed' : 'floor';
   }
-  return false;
+  return 'awake';
 }
 
-/** WLD-60: bleed / recover per game tick; untouched health objects keep their reference. */
+/**
+ * WLD-170: bleed / recover per game tick (advanceHealth, h = 1 / ticksPerGameHour); untouched health objects keep
+ * their reference (advanceHealth returns the same object when nothing changes).
+ */
 function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
   const hours = 1 / config.world.ticksPerGameHour;
   const updates: Array<readonly [ColonistId, HealthState]> = [];
@@ -67,22 +76,9 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
   for (const colonistId of world.colonistIds) {
     const health = world.healthById[colonistId];
     if (health === undefined) continue;
-    const bleeding = getBleedRatePerHour(health, config.health) > 0 || health.bloodLoss > 0;
-    const recovering = hasRecoverablePart(health, config.health);
-    if (!bleeding && !recovering) continue;
-
-    // HLT-15 / WLD-107: a bed sleeper recovers faster; the well-fed buff (NDS-30) multiplies the recovery.
-    // WLD-137: an incapacitated colonist lying on a bed is in bed too.
-    const job = world.jobById[colonistId] ?? null;
-    const inBed =
-      (job !== null && job.kind === 'sleep' && job.stage === 'sleep' && job.bedId !== null) ||
-      isPatientOnBed(world, colonistId, config);
-    const recoveryMultiplier =
-      getColonistNeedsEffects(world, colonistId, config)?.bloodRecoveryMultiplier ?? 1;
-    const env = { inBed, recoveryMultiplier };
-    let advanced = bleeding ? advanceHealth(health, hours, env, config.health) : health;
-    // HLT-27 (PR-W3-2A): part HP recovery right after the bleeding, same environment.
-    if (hasRecoverablePart(advanced, config.health)) advanced = recoverPartHp(advanced, hours, env, config.health);
+    if (health.bleedRatePerHour <= 0 && health.hp >= config.health.maxHp && health.severeInjury === null) continue;
+    const env = { faction: 'colonist', rest: colonistRestKind(world, colonistId, config) } as const;
+    const advanced = advanceHealth(health, hours, env, config.health);
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
 
@@ -92,7 +88,18 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
   return { ...world, healthById };
 }
 
-/** WLD-61: refresh life states, emit transitions and release jobs of the unavailable. */
+/** WLD-170 cause key of a colonistIncapacitated event: starvation → food, else hypothermia / heatstroke → temp, else injury. */
+function incapacitationCauseKey(causes: readonly IncapacitationCause[]): 'food' | 'temp' | 'injury' {
+  if (causes.includes('starvation')) return 'food';
+  if (causes.includes('hypothermia') || causes.includes('heatstroke')) return 'temp';
+  return 'injury';
+}
+
+/**
+ * WLD-170 / 171: refresh life states (HLT-48 latch = the previous lifeById), emit colonistIncapacitated on
+ * active → incapacitated (a wake has no event), release jobs of the incapacitated, and emit colonyDefeated once when
+ * the active count goes from ≥ 1 to 0.
+ */
 function refreshLifeStates(
   world: WorldState,
   config: SimConfig,
@@ -100,31 +107,21 @@ function refreshLifeStates(
   events: SimEventDraft[],
 ): WorldState {
   let result = world;
+  const activeBefore = world.colonistIds.filter((id) => (world.lifeById[id] ?? 'active') === 'active').length;
 
   for (const colonistId of result.colonistIds) {
     const health = result.healthById[colonistId];
     if (health === undefined) continue;
 
-    const status = colonistStatus(health, config);
-    const life: LifeState = !status.alive ? 'dead' : status.incapacitated ? 'incapacitated' : 'active';
+    const status = colonistStatus(result, colonistId, health, config);
+    const life: LifeState = status.incapacitated ? 'incapacitated' : 'active';
     const previous = result.lifeById[colonistId] ?? 'active';
 
     if (life !== previous) {
       result = { ...result, lifeById: { ...result.lifeById, [colonistId]: life } };
-      if (life === 'dead') {
-        const causes = status.deathCauses;
-        const temperature = causes.includes('hypothermia') || causes.includes('heatstroke');
-        // HLT-28 (W2-2): starvation is a 'food' cause, every other death an 'injury' one.
-        const causeKey = temperature ? 'temp' : causes.includes('starvation') ? 'food' : 'injury';
-        events.push({ tick, kind: 'colonistDied', causeKey, payload: { colonistId, causes } });
-      } else if (life === 'incapacitated') {
+      if (life === 'incapacitated') {
         const causes = status.incapacitationCauses;
-        events.push({
-          tick,
-          kind: 'colonistIncapacitated',
-          causeKey: causes.includes('starvation') ? 'food' : 'injury',
-          payload: { colonistId, causes },
-        });
+        events.push({ tick, kind: 'colonistIncapacitated', causeKey: incapacitationCauseKey(causes), payload: { colonistId, causes } });
       }
     }
 
@@ -133,6 +130,11 @@ function refreshLifeStates(
       const carry = result.carryById[colonistId] ?? null;
       if (job !== null || carry !== null) result = cancelJob(result, colonistId);
     }
+  }
+
+  const activeAfter = result.colonistIds.filter((id) => (result.lifeById[id] ?? 'active') === 'active').length;
+  if (result.colonistIds.length > 0 && activeBefore > 0 && activeAfter === 0) {
+    events.push({ tick, kind: 'colonyDefeated', causeKey: 'injury', payload: { colonistCount: result.colonistIds.length } });
   }
 
   return result;
@@ -279,7 +281,6 @@ function runTempBucket(world: WorldState, config: SimConfig, tick: number, event
 
   const entries = [];
   for (const colonistId of world.colonistIds) {
-    if ((world.lifeById[colonistId] ?? 'active') === 'dead') continue;
     const health = world.healthById[colonistId];
     if (health === undefined) continue;
     entries.push({ colonistId, tile: getColonistTile(world, colonistId), health });

@@ -183,7 +183,6 @@ function unitRadius(env: DrawEnv): number {
 }
 
 function bodyColour(look: ColonistLook): string {
-  if (look.life === 'dead') return PALETTE.dead;
   if (look.life === 'incapacitated') return PALETTE.incapacitated;
   return look.appearance.shirtColour;
 }

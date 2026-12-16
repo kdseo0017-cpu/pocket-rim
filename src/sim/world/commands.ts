@@ -1,5 +1,7 @@
+import { computeArmorProfile } from '../combat';
 import { applyDamage } from '../health';
 import { initialFreshness } from '../items';
+import { nextFloat } from '../rng';
 import {
   applyBlueprintCommand,
   applyUpgradeCommand,
@@ -18,7 +20,7 @@ import {
   applyWorkPriorityCommand,
 } from './commandOps';
 import { reject, type CommandApplication } from './commandUtils';
-import { dropItem } from './jobPrimitives';
+import { colonistHealthContext, dropItem } from './jobPrimitives';
 import { hatchRoomFor } from './supply';
 import type { SimCommand, SimConfig, SimEventDraft, WorldState } from './types';
 
@@ -52,7 +54,6 @@ export function applyCommands(
         break;
       case 'placeBuilding':
         result = applyPlaceBuilding(result, command, config, events);
-        break;
         break;
       case 'setFoodPolicy':
         result = applyFoodPolicyCommand(result, command, events);
@@ -155,10 +156,21 @@ export function applyCommands(
         if (health === undefined) {
           reject(result, command.type, 'unknownColonist', events);
         } else {
-          const damaged = applyDamage(health, command.part, command.amount, [], config.health);
-          if (damaged !== health) {
-            result = { ...result, healthById: { ...result.healthById, [command.colonistId]: damaged } };
-          }
+          // WLD-172 (overhaul R1): amount + damage kind; the colonist's slot armour; one combat-stream injury roll.
+          const roll = nextFloat(result.rng.combat);
+          const armor = computeArmorProfile(result.combat.colonistById[command.colonistId]?.armor ?? [], config.combat);
+          const damaged = applyDamage(
+            health,
+            { amount: command.amount, kind: command.damageKind, armor: armor.slotPhysical, injuryRoll: roll.value },
+            [],
+            colonistHealthContext(result, command.colonistId),
+            config.health,
+          );
+          result = {
+            ...result,
+            rng: { ...result.rng, combat: roll.rng },
+            healthById: damaged === health ? result.healthById : { ...result.healthById, [command.colonistId]: damaged },
+          };
         }
         break;
       }

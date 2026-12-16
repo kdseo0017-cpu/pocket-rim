@@ -63,7 +63,8 @@ function withSkill(w: WorldState, id: ColonistId, skill: SkillId, level: number,
   };
 }
 
-const dead = (w: WorldState, id: ColonistId): WorldState => ({ ...w, lifeById: { ...w.lifeById, [id]: 'dead' } });
+/** 개편 R1: colonists never die — a downed colonist stays in every list. */
+const down = (w: WorldState, id: ColonistId): WorldState => ({ ...w, lifeById: { ...w.lifeById, [id]: 'incapacitated' } });
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object') {
@@ -170,15 +171,13 @@ describe('AI-40 hub navigation (tabs 정착민 · 연구 · 생산 · 물자 · 
 // ---------------------------------------------------------------------------
 
 describe('AI-41 정착민 › 개인', () => {
-  it('AI-41 default colonist: the selected living one, else the first living one, else null', () => {
+  it('AI-41 default colonist: the selected known one, else the first one, else null (개편 R1: downed ones included)', () => {
     expect(ui.defaultHubColonist(BASE, 'c2')).toBe('c2');
     expect(ui.defaultHubColonist(BASE, null)).toBe('c1');
     expect(ui.defaultHubColonist(BASE, 'c9')).toBe('c1');
-    expect(ui.defaultHubColonist(dead(BASE, 'c2'), 'c2')).toBe('c1');
-    expect(ui.defaultHubColonist(dead(BASE, 'c1'), null)).toBe('c2');
-    const down: WorldState = { ...BASE, lifeById: { ...BASE.lifeById, c3: 'incapacitated' } };
-    expect(ui.defaultHubColonist(down, 'c3')).toBe('c3');
-    expect(ui.defaultHubColonist(dead(dead(dead(BASE, 'c1'), 'c2'), 'c3'), 'c1')).toBeNull();
+    expect(ui.defaultHubColonist(down(BASE, 'c3'), 'c3')).toBe('c3');
+    expect(ui.defaultHubColonist(down(down(down(BASE, 'c1'), 'c2'), 'c3'), 'c1')).toBe('c1');
+    expect(ui.defaultHubColonist({ ...BASE, colonistIds: [] }, null)).toBeNull();
   });
 
   it('AI-41 identity: occupation key / age / flaw badge; an old save without a profile shows —', () => {
@@ -257,14 +256,14 @@ describe('AI-41 정착민 › 작업 grid', () => {
     expect(active2).toEqual(['cooking', 'construction', 'growing', 'hauling', 'cleaning']);
   });
 
-  it('AI-41 rows = living colonists in colonistIds order, priorities in column order', () => {
+  it('AI-41 rows = every colonist (downed included) in colonistIds order, priorities in column order', () => {
     const w: WorldState = {
-      ...dead(BASE, 'c2'),
+      ...down(BASE, 'c2'),
       workPrioritiesById: { ...BASE.workPrioritiesById, c3: { ...must(BASE.workPrioritiesById.c3), cooking: 1, research: 0 } },
     };
     const m = ui.workGridModel(w, cfg);
-    expect(m.rows.map((r) => r.colonistId)).toEqual(['c1', 'c3']);
-    const c3 = must(m.rows[1]);
+    expect(m.rows.map((r) => r.colonistId)).toEqual(['c1', 'c2', 'c3']);
+    const c3 = must(m.rows[2]);
     expect(c3.priorities).toEqual(columns.map((t) => must(w.workPrioritiesById.c3)[t]));
     expect(c3.priorities[columns.indexOf('cooking')]).toBe(1);
     expect(c3.priorities[columns.indexOf('research')]).toBe(0);
@@ -295,11 +294,11 @@ describe('AI-41 정착민 › 작업 grid', () => {
     ]);
   });
 
-  it('AI-41 locked columns, firefighting, unknown and dead colonists ignore taps', () => {
+  it('AI-41 locked columns, firefighting and unknown colonists ignore taps; a downed colonist still takes one', () => {
     const locked: readonly WorkTypeId[] = ['patient', 'doctor', 'hunting', 'crafting', 'cleaning', 'firefighting'];
     for (const t of locked) expect(ui.workPriorityTapCommands(BASE, 'c1', t, cfg), t).toEqual([]);
     expect(ui.workPriorityTapCommands(BASE, 'c9', 'cooking', cfg)).toEqual([]);
-    expect(ui.workPriorityTapCommands(dead(BASE, 'c1'), 'c1', 'cooking', cfg)).toEqual([]);
+    expect(ui.workPriorityTapCommands(down(BASE, 'c1'), 'c1', 'cooking', cfg)).toEqual(ui.workPriorityTapCommands(BASE, 'c1', 'cooking', cfg));
   });
 });
 
@@ -308,14 +307,15 @@ describe('AI-41 정착민 › 작업 grid', () => {
 // ---------------------------------------------------------------------------
 
 describe('AI-42 정착민 › 일과', () => {
-  it('AI-42 rows: effective preset + its 24 slots (living colonists); current hour marker', () => {
+  it('AI-42 rows: effective preset + its 24 slots (every colonist, downed included); current hour marker', () => {
     const tick = 7 * cfg.world.ticksPerGameHour + 12;
-    const w: WorldState = { ...dead(BASE, 'c3'), tick, schedulePresetById: { c2: 'nightShift' } };
+    const w: WorldState = { ...down(BASE, 'c3'), tick, schedulePresetById: { c2: 'nightShift' } };
     const m = ui.scheduleModel(w, cfg);
     expect(m.currentHour).toBe(getGameTime(tick, cfg.world).hour);
     expect(m.rows).toEqual([
       { colonistId: 'c1', preset: AI_CONFIG.defaultPreset, slots: AI_CONFIG.presets[AI_CONFIG.defaultPreset] },
       { colonistId: 'c2', preset: 'nightShift', slots: AI_CONFIG.presets.nightShift },
+      { colonistId: 'c3', preset: AI_CONFIG.defaultPreset, slots: AI_CONFIG.presets[AI_CONFIG.defaultPreset] },
     ]);
     for (const r of m.rows) expect(r.slots).toHaveLength(cfg.world.hoursPerGameDay);
   });

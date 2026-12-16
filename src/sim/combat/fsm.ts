@@ -23,6 +23,7 @@ import type {
   TargetCandidate,
   TargetPolicy,
   TargetShooter,
+  WeaponId,
 } from './types';
 
 /** CMB-37 enemy state transition, first matching rule wins (retreat → target → assault path → approach → pressure). */
@@ -87,6 +88,11 @@ export function selectTarget(
   return best;
 }
 
+/** CMB-18 (overhaul R1, SSOT Q4-1) cycle after firing: max(1, round(cycleTicks / (1 − fireRatePenalty))). */
+export function getShotCycleTicks(weapon: WeaponId, fireRatePenalty: number, config: CombatConfig): number {
+  return Math.max(1, Math.round(config.weapons[weapon].cycleTicks / (1 - fireRatePenalty)));
+}
+
 /** CMB-18 up to `shotsPerCycle` consecutive shots at one target, damage applied at once, stop on down / blocked. */
 export function resolveShotCycle(input: ShotCycleInput, rng: RngState, config: CombatConfig): ShotCycleResult {
   const shooter = input.shot.shooter;
@@ -120,7 +126,6 @@ export function resolveShotCycle(input: ShotCycleInput, rng: RngState, config: C
       { ...input.shot, shooter: { ...shooter, prdStreak }, target: tg.target },
       currentRng,
       config,
-      tg.healthConfig,
     );
     if (!result.fired) break;
 
@@ -130,13 +135,24 @@ export function resolveShotCycle(input: ShotCycleInput, rng: RngState, config: C
     events.push(result.event);
     if (result.hit) targetHit = true;
     if (result.damage !== null && result.damage.healthKind !== null) {
-      health = applyDamage(health, result.damage.part, result.damage.amount, tg.traits, tg.healthConfig, result.damage.healthKind);
+      health = applyDamage(
+        health,
+        {
+          amount: result.damage.amount,
+          kind: result.damage.healthKind,
+          armor: tg.target.armor.slotPhysical,
+          injuryRoll: result.damage.injuryRoll,
+        },
+        tg.traits,
+        tg.context,
+        tg.healthConfig,
+      );
     }
   }
 
   return {
     shotsFired,
-    nextShotTick: shotsFired > 0 ? input.tick + weapon.cycleTicks : input.nextShotTick,
+    nextShotTick: shotsFired > 0 ? input.tick + getShotCycleTicks(shooter.weapon, shooter.fireRatePenalty, config) : input.nextShotTick,
     prdStreak,
     targetHealth: health,
     targetHit,

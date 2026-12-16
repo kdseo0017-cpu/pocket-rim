@@ -9,7 +9,7 @@ import type { MalnutritionStage } from '../../../sim/needs/types';
 import type { FoodPolicy } from '../../../sim/orders/types';
 import type { ColonistActivity, PowerLensState } from '../../../render/types';
 import type { IllnessKind, RoomTempStatus, WeatherKind } from '../../../sim/temp/types';
-import type { BodyPartId, DeathCause } from '../../../sim/health/types';
+import type { SevereInjuryId } from '../../../sim/health/types';
 import type { MoodBand, MoodFactorId } from '../../../sim/mood/types';
 import type {
   ResearchGroupId,
@@ -46,6 +46,7 @@ import type {
   AlertTextKey,
   AppTextKey,
   BannerButtonId,
+  HealthLineTextKey,
   CombatButtonId,
   CombatScreenButtonId,
   CombatScreenTextKey,
@@ -117,7 +118,10 @@ export interface Catalog {
   readonly lifeStates: Readonly<Record<LifeState, string>>;
   readonly activities: Readonly<Record<ColonistActivity, string>>;
   readonly templates: Readonly<Record<TemplateKey, string>>;
-  readonly bodyParts: Readonly<Record<BodyPartId, string>>;
+  /** 개편 R1 HLT-43 severe-injury names (one-line health text, developer panel). */
+  readonly severeInjuries: Readonly<Record<SevereInjuryId, string>>;
+  /** 개편 R1 HLT-52 one-line health text (colonist sheet, roster tip, combat card). */
+  readonly healthLine: Readonly<Record<HealthLineTextKey, string>>;
   readonly debug: Readonly<Record<DebugTextKey, string>>;
   readonly save: Readonly<Record<SaveTextKey, string>>;
   /** PR-W3-3B ≡ › 시스템 › 설정. */
@@ -176,8 +180,6 @@ export interface Catalog {
     readonly bannerButtons: Readonly<Record<BannerButtonId, LabelTip>>;
     readonly texts: Readonly<Record<AlertTextKey, string>>;
   };
-  /** W2-5 WLD-119 death causes (HLT-17 / HLT-21 / HLT-28) shown by the emergency banner. */
-  readonly deathCauses: Readonly<Record<DeathCause, string>>;
   /**
    * PR-W3-3A minimal combat HUD: icon buttons, the UX-08 hero labels (전투준비 / 소집해제, OQ-118), pulse / ammo names
    * and the popup / banner texts.

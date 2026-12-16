@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as foodModule from '../food';
 import type { FoodApi, RecipeId } from '../food/types';
-import { getCapacities } from '../health';
 import type { ItemKindId } from '../items/types';
 import { toTilePos } from '../map';
 import type { TilePos } from '../map';
@@ -133,11 +132,9 @@ describe('WLD-101/111 needs advance every tick', () => {
     }
   });
 
-  it('getColonistActivity: idle / unknown / dead / incapacitated / sleeping in a bed / carrying / chopping', () => {
+  it('getColonistActivity: idle / unknown / incapacitated / sleeping in a bed / carrying / chopping (overhaul R1: no dead)', () => {
     expect(api.getColonistActivity(W0, 'c1', cfg)).toEqual({ activity: 'idle', sleepSurface: null });
     expect(api.getColonistActivity(W0, 'c9', cfg)).toBeNull();
-    const dead: WorldState = { ...W0, lifeById: { ...W0.lifeById, c1: 'dead' } };
-    expect(api.getColonistActivity(dead, 'c1', cfg)).toBeNull();
     const down: WorldState = { ...W0, lifeById: { ...W0.lifeById, c1: 'incapacitated' } };
     expect(api.getColonistActivity(down, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'floor' });
     const sleeping: WorldState = {
@@ -323,7 +320,7 @@ describe('WLD-106 eating (NDS-20~25)', () => {
 });
 
 describe('WLD-107 sleeping (NDS-11)', () => {
-  it('in a bed: bed:<id> reserved, activity sleep / bed, blood recovers with the bed multiplier, wakes at 100', () => {
+  it('in a bed: bed:<id> reserved, activity sleep / bed, hp recovers at the bed rate (WLD-174), wakes at 100', () => {
     const b = withBuildings(solo(W0), [{ kind: 'bed', pos: at(2, -3) }]);
     const bedId = must(b.ids[0]);
     const w = withNeeds(b.world, { rest: N.rest.sleepAtOrBelow - 5 }, ['c1']);
@@ -332,10 +329,9 @@ describe('WLD-107 sleeping (NDS-11)', () => {
     expect(asleep.world.reservations[`bed:${bedId}`]).toBe('c1');
     expect(api.getColonistActivity(asleep.world, 'c1', cfg)).toEqual({ activity: 'sleep', sleepSurface: 'bed' });
 
-    const bleeding = withHealth(asleep.world, 'c1', { bloodLoss: 10 });
-    const once = step(bleeding).world;
-    const per = (cfg.health.blood.naturalRecoveryPerHour * cfg.health.blood.bedRestRecoveryMultiplier) / tph;
-    expect(must(once.healthById.c1).bloodLoss).toBeCloseTo(10 - per, 9);
+    const hurt = withHealth(asleep.world, 'c1', { hp: cfg.health.maxHp / 2 });
+    const once = step(hurt).world;
+    expect(must(once.healthById.c1).hp).toBeCloseTo(cfg.health.maxHp / 2 + cfg.health.recovery.bedPerHour / tph, 9);
 
     const woke = runUntil(asleep.world, (x) => jobOf(x)?.kind !== 'sleep', 10 * tph);
     expect(needsOf(woke.world).rest).toBeGreaterThan(99.9);
@@ -393,29 +389,23 @@ describe('NDS-40~44 / HLT-28 starvation and exhaustion in the world', () => {
     expect(must(r.world.healthById.c1).malnutrition).toBeCloseTo(1 / N.malnutrition.hoursToFull, 6);
   });
 
-  it('malnutrition reaching 0.85 incapacitates (causeKey food); reaching 1 kills (starvation)', () => {
+  it('overhaul R1: malnutrition reaching 1 incapacitates (causeKey food) — never kills', () => {
     const base = withNeeds(withStorage(solo(W0), STARVED), { hunger: 0 }, ['c1']);
     const incap = runUntil(
-      withHealth(base, 'c1', { malnutrition: cfg.health.needs.starvationIncapacitation - 1e-4 }),
+      withHealth(base, 'c1', { malnutrition: cfg.health.incapacitation.starvation - 1e-4 }),
       (_x, ev) => eventsOf(ev, 'colonistIncapacitated').length > 0,
       20,
     );
     const e = must(eventsOf(incap.events, 'colonistIncapacitated')[0]);
     expect(e.causeKey).toBe('food');
     expect(e.payload).toEqual({ colonistId: 'c1', causes: ['starvation'] });
-
-    const died = runUntil(
-      withHealth(base, 'c1', { malnutrition: cfg.health.needs.starvationLethal - 1e-4 }),
-      (_x, ev) => eventsOf(ev, 'colonistDied').length > 0,
-      20,
-    );
-    const d = must(eventsOf(died.events, 'colonistDied')[0]);
-    expect(d.causeKey).toBe('food');
-    expect(d.payload.causes).toEqual(['starvation']);
+    const later = run(incap.world, tph).world;
+    expect(later.lifeById.c1).toBe('incapacitated');
+    expect(later.colonistIds).toContain('c1');
   });
 
   it('exhaustion 1 at rest 0 incapacitates (causeKey injury)', () => {
-    const w = withHealth(withNeeds(solo(W0), { rest: 0 }, ['c1']), 'c1', { exhaustion: cfg.health.needs.exhaustionIncapacitation });
+    const w = withHealth(withNeeds(solo(W0), { rest: 0 }, ['c1']), 'c1', { exhaustion: cfg.health.incapacitation.exhaustion });
     const r = step(w);
     const e = must(eventsOf(r.events, 'colonistIncapacitated')[0]);
     expect(e.causeKey).toBe('injury');
@@ -435,8 +425,7 @@ describe('NDS-40~44 / HLT-28 starvation and exhaustion in the world', () => {
     const key = String(idxOf(tree));
     const before = must(working.map.designations[key]).workDone;
     const after = must(step(working).world.map.designations[key]).workDone;
-    const caps = getCapacities(must(working.healthById.c1), cfg.health);
-    const base = getWorkSpeed(must(working.skillsById.c1).plants, caps, cfg.work);
+    const base = getWorkSpeed(must(working.skillsById.c1).plants, 0, cfg.work);
     expect(after - before).toBeCloseTo(Math.max(cfg.work.minWorkSpeed, base * (1 + severe.workSpeedPct / 100)), 9);
   });
 });

@@ -1,260 +1,270 @@
 /**
- * Health domain contract (headless). SSOT: `docs/spec/health.md` (HLT-xx).
+ * Health domain contract (headless). SSOT: `docs/spec/health.md` (HLT-40~53, overhaul R1).
  *
- * This module only needs the minimal health state of one creature (colonist or human enemy —
- * both use the same 5-part model, HLT-01/HLT-21).
- * It deliberately knows nothing about Pawn, UI, rendering, mood or mental breaks.
- * All balance numbers live in `src/data/healthConfig.ts` and are passed in as `HealthConfig`.
+ * Overhaul R1 replaces the 5-part HP model (HLT-01~30, deleted) with a single HP pool, a bleeding DoT and at most one
+ * severe-injury tag per colonist (SSOT `pocket_rim_overhaul_lock.md` global principle 5 · Q3-3 · Q5).
+ * Colonists never die: HP floors at minHp (−100) and every lethal path became incapacitation (HLT-48).
+ * Human enemies die at HP <= 0, never go negative and never get a severe injury (HLT-49).
  *
- * All functions are pure: they never mutate their inputs and return new objects.
+ * This module only needs the minimal health state of one creature. It knows nothing about Pawn, UI, rendering, mood
+ * or mental breaks. All balance numbers live in `src/data/healthConfig.ts` and are passed in as `HealthConfig`.
+ * Health never draws random numbers: the severe-injury roll arrives in `HealthHit.injuryRoll` (CMB-17, ARCH-05).
+ *
+ * All functions are pure: they never mutate their inputs and return new objects (or the same object when nothing
+ * changes, where documented).
  */
 
 // ---------------------------------------------------------------------------
 // Identifiers
 // ---------------------------------------------------------------------------
 
-export type BodyPartId = 'eye' | 'head' | 'torso' | 'arm' | 'leg';
-
-export const BODY_PART_IDS: readonly BodyPartId[] = ['eye', 'head', 'torso', 'arm', 'leg'];
-
-/** Functional capacity provided by a body part (HLT-07, HLT-23). */
-export type CapacityId = 'sight' | 'consciousness' | 'manipulation' | 'moving';
-
-/** What happens when a body part reaches 0 HP. */
-export type DestroyedEffect = 'death' | 'permanentLoss';
-
 export type PainLevel = 'none' | 'minor' | 'moderate' | 'extreme';
 
 /** Only health-related traits. Mood/mental traits do NOT belong here. */
 export type HealthTrait = 'tough' | 'berserker';
 
-/** What the creature is currently doing (only what the health rules care about). */
-export type HealthActivity = 'combat' | 'hunting' | 'other';
+/** What the creature is currently doing (only what the health rules care about). R1: 'hunting' deleted (SSOT Q11). */
+export type HealthActivity = 'combat' | 'other';
 
 /**
- * Who the creature is (HLT-21).
- * - 'colonist': incapacitation conditions incapacitate.
- * - 'enemy' (human enemy): incapacitation conditions kill immediately.
+ * Who the creature is.
+ * - 'colonist': HP floors at minHp, incapacitation latch (HLT-48), severe injuries (HLT-43), natural recovery.
+ * - 'enemy' (human enemy): dies at hp <= 0, HP floors at 0, no severe injury, no recovery (HLT-49).
  */
 export type HealthFaction = 'colonist' | 'enemy';
 
 /**
- * Reporting order:
- *   headDestroyed, torsoDestroyed, bloodLoss, hypothermia, heatstroke, starvation   (HLT-17 / HLT-28, every faction)
- *   then, for 'enemy' only, every incapacitation condition not already listed, in
- *   IncapacitationCause order: legDestroyed, bloodLoss, painShock, starvation, exhaustion   (HLT-21)
- * ('exhaustion' is a death cause only through that enemy rule: a colonist never dies of exhaustion.)
+ * HLT-42 damage kind handed to applyDamage. Owned here; the combat domain re-exports it (ARCH-01).
+ * R1: 'burn' renamed 'thermal' (SSOT Q5-2 "열/화염 피해").
+ * 'physical' adds bleeding; 'thermal' never changes the bleed rate and always yields 'deepBurn' as its severe injury.
  */
-export type DeathCause =
-  | 'headDestroyed'
-  | 'torsoDestroyed'
-  | 'bloodLoss'
-  | 'hypothermia'
-  | 'heatstroke'
-  | 'starvation'
-  | 'legDestroyed'
-  | 'painShock'
-  | 'exhaustion';
+export type HealthDamageKind = 'physical' | 'thermal';
+export const HEALTH_DAMAGE_KINDS: readonly HealthDamageKind[] = ['physical', 'thermal'];
 
-/** Fixed reporting order: legDestroyed, bloodLoss, painShock, starvation, exhaustion (W2-2 HLT-28 appended). */
-export type IncapacitationCause = 'legDestroyed' | 'bloodLoss' | 'painShock' | 'starvation' | 'exhaustion';
+/** HLT-43 severe-injury tags (SSOT Q5-2). A colonist has at most one at a time. */
+export type SevereInjuryId = 'leg' | 'arm' | 'rib' | 'vision' | 'concussion' | 'deepBurn';
+export const SEVERE_INJURY_IDS: readonly SevereInjuryId[] = ['leg', 'arm', 'rib', 'vision', 'concussion', 'deepBurn'];
+
+/** Tags a physical hit can roll, in the fixed weighted-pick order of HLT-43. */
+export type PhysicalSevereInjuryId = Exclude<SevereInjuryId, 'deepBurn'>;
+export const PHYSICAL_SEVERE_INJURY_IDS: readonly PhysicalSevereInjuryId[] = ['leg', 'arm', 'rib', 'vision', 'concussion'];
+
+/** Armor slot that softens a severe-injury weight (SSOT Q5-2: body armor → rib, helmet → vision · concussion). */
+export type InjuryArmorSlot = 'body' | 'helmet';
 
 /**
- * HLT-29 (PR-W3-2A, OQ-318) damage kind handed to applyDamage. Owned here; the combat domain re-exports it (ARCH-01).
- * 'physical' = the pre-PR-W3-2A behaviour; 'burn' = same HP loss, keeps bleedingTended and records burnLoss.
+ * HLT-48 down conditions, in this fixed reporting order. R1: 'legDestroyed' · 'bloodLoss' · 'painShock' deleted;
+ * 'hpDepleted' (hp <= 0) added; hypothermia / heatstroke moved here from the deleted death causes (transitional, R2).
  */
-export type HealthDamageKind = 'physical' | 'burn';
-export const HEALTH_DAMAGE_KINDS: readonly HealthDamageKind[] = ['physical', 'burn'];
+export type IncapacitationCause = 'hpDepleted' | 'starvation' | 'exhaustion' | 'hypothermia' | 'heatstroke';
+export const INCAPACITATION_CAUSES: readonly IncapacitationCause[] = [
+  'hpDepleted',
+  'starvation',
+  'exhaustion',
+  'hypothermia',
+  'heatstroke',
+];
+
+/**
+ * HLT-45 rest kind for natural recovery (the world derives it — WLD-174).
+ * 'bed' = sleeping in a bed or downed on a bed tile · 'floor' = sleeping on the floor or downed off a bed ·
+ * 'awake' = anything else · 'none' = no recovery (enemies).
+ */
+export type HealthRestKind = 'none' | 'awake' | 'floor' | 'bed';
+export const HEALTH_REST_KINDS: readonly HealthRestKind[] = ['none', 'awake', 'floor', 'bed'];
 
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
 
 export interface HealthState {
-  /** Current HP per body part, in [0, config.parts[id].maxHp]. Fractional values allowed. */
-  readonly partHp: Readonly<Record<BodyPartId, number>>;
-  /** Accumulated blood loss, in [0, config.blood.maxBloodLoss]. */
-  readonly bloodLoss: number;
-  /** True once wounds were tended (bleeding stopped). Any new damage > 0 resets it to false. */
-  readonly bleedingTended: boolean;
-  /** Hypothermia severity, 0..1 (1 = 100%). Driven by an external temperature system. */
-  readonly hypothermia: number;
-  /** Heatstroke severity, 0..1 (1 = 100%). Driven by an external temperature system. */
-  readonly heatstroke: number;
-  /** HLT-28 (W2-2) malnutrition severity, 0..1. Driven by the needs domain (NDS-40/41). */
-  readonly malnutrition: number;
-  /** HLT-28 (W2-2) sleep exhaustion severity, 0..1. Driven by the needs domain (NDS-43). */
-  readonly exhaustion: number;
   /**
-   * HLT-29 (PR-W3-2A) sparse per-part HP lost to burns (never bleeds). Absent / missing part = 0. createHealthState
-   * does not write it (old states and saves compare equal). Invariant: burnLoss[p] <= maxHp[p] − partHp[p].
+   * HLT-40 single HP. Colonist range [config.minHp, config.maxHp] (−100..100); enemy range [0, maxHp].
+   * Colonist hp <= 0 is a down condition (HLT-48); enemy hp <= 0 is death (HLT-49). Fractional values allowed.
    */
-  readonly burnLoss?: Readonly<Partial<Record<BodyPartId, number>>>;
+  readonly hp: number;
+  /** HLT-42 bleed rate in HP per game hour, [0, config.bleed.maxRatePerHour]. Only tendWounds sets it back to 0. */
+  readonly bleedRatePerHour: number;
+  /** HLT-43 severe-injury tag (colonists only, at most one) or null. */
+  readonly severeInjury: SevereInjuryId | null;
+  /** NDS-40/41 malnutrition progress, 0..1. Driven by the needs domain; health only reads it (HLT-48). */
+  readonly malnutrition: number;
+  /** NDS-43 exhaustion progress, 0..1. Driven by the needs domain; health only reads it (HLT-48). */
+  readonly exhaustion: number;
+  /** TMP-30 hypothermia progress, 0..1. Transitional: R2 replaces it with climateExposure and deletes it. */
+  readonly hypothermia: number;
+  /** TMP-30 heatstroke progress, 0..1. Transitional: R2 replaces it with climateExposure and deletes it. */
+  readonly heatstroke: number;
+  /** HLT-53 single climate-exposure gauge slot (SSOT Q1-3). R1: created at 0, read and written by nothing (R2). */
+  readonly climateExposure: number;
+  /**
+   * HLT-44 treatment bonus ratio from the last tender: medicine level × recovery.medicineBonusPerLevel.
+   * Multiplies natural recovery (HLT-45). A new physical hit resets it to 0 (HLT-42).
+   */
+  readonly medicineBonus: number;
 }
 
-/** Situational input for evaluation (supplied by the caller each tick). */
+/** HLT-43 physical armor of the struck creature per slot (CMB-21 `ArmorProfile.slotPhysical`). */
+export interface InjuryArmor {
+  readonly body: number;
+  readonly helmet: number;
+}
+
+/** HLT-42 one hit handed to applyDamage (the combat domain computes amount and draws injuryRoll — CMB-17/20). */
+export interface HealthHit {
+  /** Final damage after the combat formula, >= 0. `<= 0` is a no-op. */
+  readonly amount: number;
+  readonly kind: HealthDamageKind;
+  /** Slot physical armor of the struck creature — only softens severe-injury weights (HLT-43). */
+  readonly armor: InjuryArmor;
+  /** Uniform roll in [0, 1) from the 'combat' stream (CMB-17); used only by a physical severe-injury pick. */
+  readonly injuryRoll: number;
+}
+
+/** Situational input for evaluation and damage (supplied by the caller). */
 export interface HealthContext {
   readonly faction: HealthFaction;
   readonly activity: HealthActivity;
   /**
-   * Hours since the creature's last combat ended.
-   * `null` = no recent combat. Ignored while `activity === 'combat'`.
+   * Hours since the creature's last combat ended. `null` = no recent combat. Ignored while `activity === 'combat'`.
    */
   readonly hoursSinceCombatEnded: number | null;
-}
-
-/** Environmental input for time advancement. */
-export interface HealthEnvironment {
-  /** Resting in a bed accelerates natural blood recovery (W2-2: the world passes true while the colonist sleeps in a bed). */
-  readonly inBed: boolean;
   /**
-   * HLT-15 (W2-2) extra natural-recovery multiplier, e.g. the well-fed buff (needsConfig.wellFed.bloodRecoveryMultiplier
-   * 1.25). Absent = 1.
+   * HLT-48 latch input: whether the caller currently holds the creature as incapacitated (world:
+   * `lifeById[id] === 'incapacitated'`). Ignored for 'enemy'.
    */
-  readonly recoveryMultiplier?: number;
+  readonly downed: boolean;
 }
 
-export type Capacities = Readonly<Record<CapacityId, number>>;
+/** Environmental input for time advancement (HLT-45). */
+export interface HealthEnvironment {
+  readonly faction: HealthFaction;
+  readonly rest: HealthRestKind;
+}
 
 /**
- * Fractions to subtract from a stat (0.1 = -10%). Applied by consumers through the modifier
- * pipeline (ARCH-11); health only reports them.
+ * HLT-51 severe-injury effect sizes (fractions; 0.25 = −25%). Health only reports them (ARCH-11); consumers apply:
+ * moveSpeed → WLD-30 `× (1 − moveSpeed)`, workSpeed → WLD-46 `× (1 − workSpeed)`, fireRate → CMB-18 cycle
+ * `max(1, round(cycleTicks / (1 − fireRate)))`, accuracy → CMB-13 additive `− accuracy` (percentage points),
+ * damageTaken → HLT-42 `× (1 + damageTaken)`.
  */
-export interface PainPenalty {
-  readonly accuracy: number;
+export interface SevereInjuryEffect {
   readonly moveSpeed: number;
+  readonly workSpeed: number;
+  readonly fireRate: number;
+  readonly accuracy: number;
+  readonly damageTaken: number;
 }
 
-/** Derived, read-only snapshot. Never stored; recompute from HealthState. */
+/** Derived, read-only snapshot (ARCH-11). Never stored; recompute from HealthState. */
 export interface HealthStatus {
+  /** Colonist: always true (HLT-48). Enemy: hp > 0 (HLT-49). */
   readonly alive: boolean;
-  /** Empty when alive. Ordered as documented on `DeathCause`. */
-  readonly deathCauses: readonly DeathCause[];
-  /** Always false when dead, and always false for 'enemy' (they die instead). */
+  /** Colonist HLT-48 latch result. Always false for 'enemy'. */
   readonly incapacitated: boolean;
-  /** Empty when dead or 'enemy'. Ordered as documented on `IncapacitationCause`. */
+  /**
+   * Colonist down conditions that currently hold, in INCAPACITATION_CAUSES order (may be empty while a downed colonist
+   * is still below the wake conditions). Always empty for 'enemy'.
+   */
   readonly incapacitationCauses: readonly IncapacitationCause[];
-  readonly painPoints: number;
-  /** Reported as-is even when pain is ignored. */
+  /** HLT-46, reported as-is even when pain is suppressed. */
   readonly painLevel: PainLevel;
-  /**
-   * True when the berserker rule currently ignores pain completely (HLT-19): no pain shock AND no
-   * moderate pain penalty. Reported regardless of the pain level.
-   */
-  readonly painShockSuppressed: boolean;
-  /**
-   * Moderate pain penalty (HLT-25).
-   * painShockSuppressed => { accuracy: 0, moveSpeed: 0 }.
-   * Otherwise painPoints >= pain.thresholds.moderate (i.e. level 'moderate' or 'extreme')
-   *   => config.pain.moderatePenalty; below => { accuracy: 0, moveSpeed: 0 }.
-   */
-  readonly painPenalty: PainPenalty;
-  /** 0 when bleeding is tended. */
+  /** HLT-47 berserker in combat (or within the grace hours after it): pain morale ignored, combat effects zeroed. */
+  readonly painSuppressed: boolean;
   readonly bleedRatePerHour: number;
-  /** Each capacity in [0, 1]. Never affected by traits. */
-  readonly capacities: Capacities;
-  /** Parts with destroyedEffect 'permanentLoss' that are at 0 HP, in BODY_PART_IDS order. */
-  readonly permanentLosses: readonly BodyPartId[];
+  readonly severeInjury: SevereInjuryId | null;
+  /** HLT-51 effect of severeInjury (all 0 without one); combat fields 0 while painSuppressed (HLT-47). */
+  readonly injuryEffect: SevereInjuryEffect;
 }
 
 // ---------------------------------------------------------------------------
 // Config (values live in src/data/healthConfig.ts)
 // ---------------------------------------------------------------------------
 
-/**
- * Share of hits assigned to this part (HLT-24). Each column sums to 1 over all parts.
- * The roll itself is done by the combat domain with the 'combat' PRNG stream; health only stores data.
- */
-export interface HitWeight {
-  /** Effective cover rate 0 (or point-blank 1~2 tiles). */
-  readonly exposed: number;
-  /** Effective cover rate > 0. */
-  readonly covered: number;
-}
-
-export interface BodyPartConfig {
-  readonly maxHp: number;
-  /** Blood loss per hour per lost HP while untended. */
-  readonly bleedWeight: number;
-  /** Pain points per lost HP. */
-  readonly painPerLostHp: number;
-  readonly destroyedEffect: DestroyedEffect;
-  /** Capacity this part provides (capacity = hp / maxHp; min across parts if shared). */
-  readonly capacity: CapacityId | null;
-  /** If true, the creature is incapacitated while this part is at 0 HP. */
-  readonly incapacitatesWhenDestroyed: boolean;
-  readonly hitWeight: HitWeight;
-}
-
 export interface HealthConfig {
   /**
-   * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
-   * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: `bloodLoss` (0, blood.maxBloodLoss) — HLT-15.
+   * W2-4.5 [F 1e-9] IEEE 754 boundary snap: after advanceHealth a value |hp − b| <= ε for b ∈ {minHp, 0, maxHp} is
+   * written as b exactly (HLT-45).
    */
   readonly boundarySnapEpsilon: number;
-  readonly parts: Readonly<Record<BodyPartId, BodyPartConfig>>;
-  readonly blood: {
-    /** 100% blood loss = death. */
-    readonly maxBloodLoss: number;
-    /** bloodLoss >= maxBloodLoss * ratio => incapacitated. */
-    readonly incapacitationRatio: number;
-    /** Recovery per hour once bleeding is tended (or there is nothing to bleed). */
-    readonly naturalRecoveryPerHour: number;
-    /** Recovery multiplier while resting in bed. */
-    readonly bedRestRecoveryMultiplier: number;
+  /** HLT-40/41 [T 100] full HP (colonists and human enemies alike; heavy raiders scale it — HLT-49). */
+  readonly maxHp: number;
+  /** HLT-42 [F −100] colonist HP floor (SSOT Q5-1). Enemies floor at 0. */
+  readonly minHp: number;
+  /** HLT-42 bleeding (SSOT Q5-1). */
+  readonly bleed: {
+    /** [F 0.6] bleed rate added per HP of effective physical damage (HP/h per HP). */
+    readonly perPhysicalDamage: number;
+    /** [F 60] bleed rate cap (HP/h). */
+    readonly maxRatePerHour: number;
   };
+  /** HLT-46 pain bands on single HP (SSOT Q5-2). */
   readonly pain: {
-    /** Inclusive lower bounds in pain points: minor <= moderate <= extreme. */
-    readonly thresholds: {
-      readonly minor: number;
-      readonly moderate: number;
-      readonly extreme: number;
-    };
-    /** Stat penalty while pain >= thresholds.moderate (HLT-25). */
-    readonly moderatePenalty: PainPenalty;
+    /** [F 75] hp < this => at least 'minor'. */
+    readonly minorBelowHp: number;
+    /** [F 50] hp <= this => at least 'moderate'. */
+    readonly moderateAtOrBelowHp: number;
+    /** [F 25] hp <= this => 'extreme'. */
+    readonly extremeAtOrBelowHp: number;
   };
-  readonly temperature: {
-    /** Severity >= this value (1 = 100%) => death. */
-    readonly lethalSeverity: number;
+  /** HLT-43 / HLT-45 / HLT-51 severe injury (SSOT Q5-2 · Q5-4). */
+  readonly severeInjury: {
+    /** [F 0.3] trigger boundary = maxHp × this. */
+    readonly triggerHpRatio: number;
+    /** [F 80] severeInjury is cured once hp >= this (HLT-45). */
+    readonly cureHp: number;
+    /** [F 25] K in `w = base × K / (K + slot armor)`. */
+    readonly armorConstant: number;
+    /** [F] base weights: leg 1.0 · arm 1.0 · rib 1.0 · vision 0.5 · concussion 0.5. */
+    readonly baseWeight: Readonly<Record<PhysicalSevereInjuryId, number>>;
+    /** [F] softening slot: leg · arm null (no softening) · rib 'body' · vision · concussion 'helmet'. */
+    readonly armorSlot: Readonly<Record<PhysicalSevereInjuryId, InjuryArmorSlot | null>>;
+    /** [F] HLT-51 effect sizes per tag (concussion · deepBurn all 0 in R1 — R2/R4). */
+    readonly effect: Readonly<Record<SevereInjuryId, SevereInjuryEffect>>;
   };
-  /** HLT-28 (W2-2) need-driven severities (inclusive thresholds, 1 = 100%). */
-  readonly needs: {
-    /** [F 0.85] malnutrition >= this => incapacitated ('starvation'). */
-    readonly starvationIncapacitation: number;
-    /** [F 1] malnutrition >= this => death ('starvation'). */
-    readonly starvationLethal: number;
-    /** [F 1] exhaustion >= this => incapacitated ('exhaustion'). */
-    readonly exhaustionIncapacitation: number;
+  /** HLT-44 / HLT-45 natural recovery while not bleeding (SSOT Q5-4). Colonists only. */
+  readonly recovery: {
+    /** [F 2] awake (activity) rate, HP/h — 0 while a severe injury is present. */
+    readonly awakePerHour: number;
+    /** [F 1] floor-sleep minimum, HP/h: floor rate = max(activity rate, this). */
+    readonly floorSleepMinPerHour: number;
+    /** [F 4] bed rate, HP/h (also with a severe injury). */
+    readonly bedPerHour: number;
+    /** [F 0.03] treatment bonus per medicine level of the tender (+3%/Lv). */
+    readonly medicineBonusPerLevel: number;
+  };
+  /** HLT-48 colonist incapacitation latch (SSOT Q3-3 · Q5-4). */
+  readonly incapacitation: {
+    /** [F 1] malnutrition >= this => down ('starvation'). */
+    readonly starvation: number;
+    /** [F 1] exhaustion >= this => down ('exhaustion'). */
+    readonly exhaustion: number;
+    /** [F 1] hypothermia / heatstroke >= this => down; the wake rule needs both below it. */
+    readonly temperature: number;
+    /** [F 30] wake needs hp >= this. */
+    readonly wakeMinHp: number;
+    /** [F 0.70] wake needs malnutrition < this. */
+    readonly wakeMalnutritionBelow: number;
+    /** [F 0.50] wake needs exhaustion < this. */
+    readonly wakeExhaustionBelow: number;
   };
   readonly traits: {
     readonly tough: {
-      /** Fraction of incoming damage removed (0.25 = -25%). */
+      /** HLT-50 [F 0.25] fraction of incoming damage removed. */
       readonly damageReduction: number;
     };
     readonly berserker: {
-      /** Pain stays ignored while hoursSinceCombatEnded < this (HLT-19). */
-      readonly painShockGraceHours: number;
+      /** HLT-47 [T 1.5] pain stays suppressed while hoursSinceCombatEnded < this. */
+      readonly painGraceHours: number;
     };
   };
   readonly enemyScaling: {
-    /** Heavy raider multiplier for every part maxHp and every pain threshold (HLT-21). */
+    /** HLT-49 [T 2.5] heavy raider maxHp multiplier. */
     readonly heavyRaider: number;
   };
   readonly enemyRetreat: {
-    /** Vagrant variant retreats at this fraction of the incapacitation thresholds (HLT-21). */
+    /** HLT-49 [F 0.6] vagrant retreats once hp <= maxHp × (1 − this). */
     readonly vagrancyThresholdRatio: number;
-  };
-  /** HLT-27 (PR-W3-2A, OQ-313) part HP recovery while bleeding has stopped. */
-  readonly recovery: {
-    /** [T 0.02] fraction of the part's maxHp recovered per game hour. */
-    readonly partHpRatioPerHour: number;
-    /** [T 2] multiplier while resting in bed (same axis as blood.bedRestRecoveryMultiplier). */
-    readonly bedRestMultiplier: number;
-  };
-  /** HLT-30 (PR-W3-2A, QoL #6 Stabilize Here). */
-  readonly stabilize: {
-    /** [T 4] bleed-out is imminent when the hours left until bloodLoss reaches maxBloodLoss are <= this. */
-    readonly imminentBleedOutHours: number;
   };
 }
 
@@ -263,74 +273,69 @@ export interface HealthConfig {
 // ---------------------------------------------------------------------------
 
 export interface HealthApi {
-  /** Full HP, 0 blood loss, bleedingTended=false, temperatures 0, malnutrition 0, exhaustion 0. */
+  /**
+   * HLT-41: hp = maxHp, bleedRatePerHour 0, severeInjury null, malnutrition · exhaustion · hypothermia · heatstroke ·
+   * climateExposure 0, medicineBonus 0.
+   */
   createHealthState(config: HealthConfig): HealthState;
 
   /**
-   * Deals damage to one part. `amount <= 0` returns an equal, unchanged state.
-   * 1. effective = amount * (1 - config.traits.tough.damageReduction) if 'tough', else amount.
-   * 2. Head two-hit guarantee (HLT-22): if part === 'head', the head is at full HP
-   *    (partHp.head >= parts.head.maxHp) and effective >= partHp.head, then
-   *    head = 1 and torso = max(0, torso - (effective - (parts.head.maxHp - 1))).
-   * 3. Otherwise the part's HP = max(0, hp - effective).
-   * Any effective damage > 0 sets bleedingTended=false.
-   * PR-W3-2A HLT-03 / HLT-29 (OQ-318): `kind` defaults to 'physical' (the behaviour above). 'burn' applies the same
-   * HP loss but keeps bleedingTended unchanged and adds the actual HP decrease of every part it lowered (the
-   * two-hit-guarantee spill-over counts as torso burn) to burnLoss, capped at that part's lost HP.
+   * HLT-42 one hit. `hit.amount <= 0` returns the same object.
+   * 1. effective = amount × (traits has 'tough' ? 1 − traits.tough.damageReduction : 1) × (1 + injuryEffect.damageTaken),
+   *    injuryEffect = the current tag's effect as evaluateHealth(state, traits, context) reports it (berserker in combat
+   *    → 0, HLT-47).
+   * 2. hp = max(floor, hp − effective); floor = minHp for 'colonist', 0 for 'enemy'.
+   * 3. 'physical': bleedRatePerHour = min(bleed.maxRatePerHour, bleed + effective × bleed.perPhysicalDamage) and
+   *    medicineBonus = 0. 'thermal': bleedRatePerHour and medicineBonus unchanged.
+   * 4. HLT-43 ('colonist' only): when severeInjury is null and (hpBefore > b and hpAfter <= b, b = maxHp ×
+   *    severeInjury.triggerHpRatio) or (hpBefore > 0 and hpAfter <= 0): 'thermal' → 'deepBurn';
+   *    'physical' → pickSevereInjury(hit.armor, hit.injuryRoll, config). An existing tag is never replaced.
+   * malnutrition · exhaustion · hypothermia · heatstroke · climateExposure are copied unchanged.
    */
   applyDamage(
     state: HealthState,
-    part: BodyPartId,
-    amount: number,
+    hit: HealthHit,
     traits: readonly HealthTrait[],
+    context: HealthContext,
     config: HealthConfig,
-    kind?: HealthDamageKind,
   ): HealthState;
 
-  /** Stops bleeding (bleedingTended=true). */
-  tendWounds(state: HealthState): HealthState;
+  /**
+   * HLT-43 weighted pick over PHYSICAL_SEVERE_INJURY_IDS: w(i) = baseWeight[i] × K / (K + armor[armorSlot[i]])
+   * (slot null → baseWeight[i]), K = severeInjury.armorConstant; t = injuryRoll × Σw; the first id whose running sum
+   * exceeds t (none by floating-point residue → the last id).
+   */
+  pickSevereInjury(armor: InjuryArmor, injuryRoll: number, config: HealthConfig): PhysicalSevereInjuryId;
+
+  /** HLT-44: bleedRatePerHour = 0, medicineBonus = medicineLevel × recovery.medicineBonusPerLevel. HP unchanged. */
+  tendWounds(state: HealthState, medicineLevel: number, config: HealthConfig): HealthState;
 
   /**
-   * sum((maxHp - hp) * bleedWeight); 0 if bleedingTended.
-   * PR-W3-2A HLT-11: the bleeding loss of a part is max(0, (maxHp − hp) − burnLoss[part]).
+   * HLT-45. `hours <= 0` returns the same object.
+   * - bleedRatePerHour > 0: hp = max(floor, hp − bleed × hours) (floor per env.faction as HLT-42); no recovery.
+   * - bleedRatePerHour = 0 and 'colonist': hp = min(maxHp, hp + rate × (1 + medicineBonus) × hours) where
+   *   rate = bed → recovery.bedPerHour · floor → max(activity, recovery.floorSleepMinPerHour) · awake → activity ·
+   *   none → 0, activity = severeInjury ? 0 : recovery.awakePerHour.
+   * - 'enemy': no recovery.
+   * Then hp within boundarySnapEpsilon of minHp · 0 · maxHp is snapped to it, and severeInjury becomes null when
+   * hp >= severeInjury.cureHp. Returns the same object when nothing changed. Bleed rate and progress gauges unchanged.
    */
-  getBleedRatePerHour(state: HealthState, config: HealthConfig): number;
+  advanceHealth(state: HealthState, hours: number, env: HealthEnvironment, config: HealthConfig): HealthState;
 
-  /** sum((maxHp - hp) * painPerLostHp) across all parts (stacking). */
-  getPainPoints(state: HealthState, config: HealthConfig): number;
-
-  /** Maps pain points to a level using inclusive thresholds. */
+  /** HLT-46: hp <= extremeAtOrBelowHp → extreme · hp <= moderateAtOrBelowHp → moderate · hp < minorBelowHp → minor · none. */
   getPainLevel(state: HealthState, config: HealthConfig): PainLevel;
 
-  /** capacity = hp / maxHp of the providing part (min if several), in [0, 1]. No provider => 1. */
-  getCapacities(state: HealthState, config: HealthConfig): Capacities;
-
   /**
-   * Advances time.
-   * - hours <= 0 or the creature is dead by an HLT-17 cause (head/torso destroyed, blood loss 100%,
-   *   hypothermia/heatstroke 100%) => unchanged. Faction is not known here.
-   * - bleeding (untended and rate > 0) => bloodLoss += rate * hours, clamped to maxBloodLoss.
-   * - otherwise => bloodLoss -= naturalRecoveryPerHour * (inBed ? bedRestRecoveryMultiplier : 1) *
-   *   (env.recoveryMultiplier ?? 1) * hours, clamped to 0.
-   * Part HP, temperature severities and need severities (malnutrition / exhaustion) are not changed.
-   * The HLT-17 death check above includes malnutrition >= needs.starvationLethal (HLT-28).
-   */
-  advanceHealth(
-    state: HealthState,
-    hours: number,
-    env: HealthEnvironment,
-    config: HealthConfig,
-  ): HealthState;
-
-  /**
-   * Full derived status. See HealthStatus / DeathCause for field semantics.
-   * Pain is ignored (painShockSuppressed) when the creature has 'berserker', activity !== 'hunting'
-   * and (activity === 'combat' or hoursSinceCombatEnded !== null && hoursSinceCombatEnded < grace).
-   * Incapacitation conditions: a part with incapacitatesWhenDestroyed at 0 HP (legDestroyed),
-   * bloodLoss >= maxBloodLoss * incapacitationRatio (bloodLoss), extreme pain while pain is not
-   * ignored (painShock), malnutrition >= needs.starvationIncapacitation (starvation, HLT-28),
-   * exhaustion >= needs.exhaustionIncapacitation (exhaustion, HLT-28).
-   * Death (HLT-17 + HLT-28): ... heatstroke, then malnutrition >= needs.starvationLethal (starvation).
+   * Full derived status (HealthStatus).
+   * painSuppressed = traits has 'berserker' and (activity === 'combat' or (hoursSinceCombatEnded !== null and
+   * hoursSinceCombatEnded < traits.berserker.painGraceHours)).
+   * 'colonist': alive true; incapacitated per HLT-48 — not downed → any down condition (hp <= 0, malnutrition >=
+   * incapacitation.starvation, exhaustion >= incapacitation.exhaustion, hypothermia or heatstroke >=
+   * incapacitation.temperature); downed → NOT (hp >= wakeMinHp ∧ bleed = 0 ∧ malnutrition < wakeMalnutritionBelow ∧
+   * exhaustion < wakeExhaustionBelow ∧ hypothermia < temperature ∧ heatstroke < temperature).
+   * injuryEffect = severeInjury.effect[tag] (zeros without one), with moveSpeed · fireRate · accuracy · damageTaken
+   * zeroed while painSuppressed.
+   * 'enemy': alive = hp > 0, incapacitated false, causes [], injuryEffect zeros.
    */
   evaluateHealth(
     state: HealthState,
@@ -339,35 +344,12 @@ export interface HealthApi {
     config: HealthConfig,
   ): HealthStatus;
 
-  /**
-   * Health config for a scaled enemy, e.g. a heavy raider with `config.enemyScaling.heavyRaider`
-   * (HLT-21). Every parts[p].maxHp and every pain.thresholds value is multiplied by `multiplier`;
-   * everything else is copied unchanged. The input config is not mutated.
-   */
+  /** HLT-49: a copy with maxHp × multiplier; everything else unchanged. The input is not mutated. */
   scaleHealthConfig(config: HealthConfig, multiplier: number): HealthConfig;
 
-  /**
-   * Vagrant raider variant retreat check (HLT-21): true when
-   *   painPoints >= pain.thresholds.extreme * r
-   *   or bloodLoss >= blood.maxBloodLoss * blood.incapacitationRatio * r,
-   * with r = config.enemyRetreat.vagrancyThresholdRatio (inclusive). Pure numeric check: traits,
-   * activity and alive/dead are not considered.
-   */
+  /** HLT-49 vagrant retreat: hp <= maxHp × (1 − enemyRetreat.vagrancyThresholdRatio) (inclusive). */
   shouldVagrantRetreat(state: HealthState, config: HealthConfig): boolean;
 
-  /**
-   * HLT-27 (PR-W3-2A) part HP recovery, separate from advanceHealth. Unchanged unless hours > 0, the creature is not
-   * dead by an HLT-17 / HLT-28 cause and getBleedRatePerHour === 0. Then every part with 0 < hp < maxHp:
-   *   hp = min(maxHp, hp + maxHp × recovery.partHpRatioPerHour × (inBed ? recovery.bedRestMultiplier : 1)
-   *        × (env.recoveryMultiplier ?? 1) × hours), snapped to maxHp within boundarySnapEpsilon.
-   * Parts at 0 HP never recover. burnLoss[p] = min(burnLoss[p], maxHp − newHp) (normal loss heals first); a part whose
-   * burn loss reaches 0 is dropped from burnLoss and an empty burnLoss is removed.
-   */
-  recoverPartHp(state: HealthState, hours: number, env: HealthEnvironment, config: HealthConfig): HealthState;
-
-  /** HLT-30 rate = getBleedRatePerHour > 0 ? (blood.maxBloodLoss − bloodLoss) / rate : null (game hours). */
-  getHoursUntilBleedOut(state: HealthState, config: HealthConfig): number | null;
-
-  /** HLT-30 getHoursUntilBleedOut !== null and <= stabilize.imminentBleedOutHours (inclusive). */
-  isBleedOutImminent(state: HealthState, config: HealthConfig): boolean;
+  /** HLT-52: clamp((hp − minHp) / (incapacitation.wakeMinHp − minHp), 0, 1). */
+  getDownRecoveryProgress(state: HealthState, config: HealthConfig): number;
 }

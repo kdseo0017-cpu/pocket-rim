@@ -36,7 +36,7 @@
 | [`ARCH-06`](../ARCHITECTURE.md) 파이프라인 | ④ 식사 단위 완료·수면 종료 시 기억 기록(`MOOD-17`) → ⑤ 건강 평가 → `needsMood` 버킷이면 스킬 감쇠(`AI-34`) **다음** 무드 매시 갱신(`MOOD-24`) → ⑥ `moodCritical` 이벤트 |
 | [`ARCH-11`](../ARCHITECTURE.md) 파생 | **활성 요인 목록·목표 무드·밴드는 저장하지 않는다**(`WLD-80`) — 저장은 현재 무드·래치·기억 종료 틱뿐. UI도 같은 순수 함수로 매번 계산한다. 같은 요인은 겹치지 않고 갱신(`OQ-102` 비스택/갱신) |
 | [`ARCH-12`](../ARCHITECTURE.md) 이벤트 | `moodCritical { colonistId, mood }`(원인 `mood`) |
-| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | Save v9(`WLD-89`): `moodById` 평면 JSON, 구 세이브는 `fillSaveDefaults`로 무드 50·래치 `false`·기억 전부 `null` |
+| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): `moodById` 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161`) |
 | [`ARCH-15`](../ARCHITECTURE.md) 모바일 UI | 링 3색 + 숫자 + 요인 칩(`라벨 ±N`), 문장 대신 색·숫자 |
 | [`ARCH-17`](../ARCHITECTURE.md) 문자열 분리 | 요인 **ID**만 시뮬레이션에, 한글 라벨은 `src/ui/i18n/ko/sheets.ts` |
 | [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 요인 값·조건 경계·기억 지속·식품 → 기억 매핑·밴드 경계·수렴 속도는 전부 `moodConfig` 표 |
@@ -84,7 +84,7 @@
   | 11 | `malnourished` | 영양실조 단계(`NDS-42`): 경미 0 · **중증 −8** · **위중 −14** (0이면 목록에서 뺀다) | 0 / −8 / −14 | `[F]` | 디렉터 W2-4 (위중 −8 → **−14** 개정) |
   | 12 | `cold` \| | 체감 온도 `cold` (정착민 타일 온도 `< tempConfig.comfort.min [F 10] °C`) | −4 | `[T −4 (−2~−8)]` | `GDD §2-3`(추움/더움) · Claude 제안 |
   | 13 | `hot` | 체감 온도 `hot` (`> comfort.max [F 30] °C`) | −4 | `[T −4 (−2~−8)]` | `GDD §2-3` · Claude 제안 |
-  | 14 | `pain` | 통증 단계(`HLT-09`): 경미 −3 · 중등도 −6 · 극심 −10 (`none`이면 없음) | −3 / −6 / −10 | `[T]` 각 `(−2~−5 / −4~−10 / −8~−15)` | `GDD §2-3`(통증 3단계) · Claude 제안 |
+  | 14 | `pain` | 통증 단계(~~`HLT-09`~~ `HLT-46` — 개편 R1: HP < 75 경미 · ≤ 50 중등 · ≤ 25 극심): 경미 −3 · 중등도 −6 · 극심 −10 (`none`이면 없음) | −3 / −6 / −10 | `[T]` 각 `(−2~−5 / −4~−10 / −8~−15)` | `GDD §2-3`(통증 3단계) · Claude 제안 |
   | 15 | `workPassion` \| | `workTalent = passion` (`★`) | **+4** | `[F]` | 디렉터 W2-4, `GDD §2-1`(열정 작업 +4) |
   | 16 | `workGenius` | `workTalent = genius` (`✨`) | **+8** | `[F]` | 디렉터 W2-4 |
 
@@ -95,8 +95,8 @@
   - 출처: 디렉터 W2-4 확정(간편식·보존식·야생 베리 0 · 영양실조 −8/−14), 디렉터 W2-2(배고픔·굶주림·포만), `GDD §3-4`, `해석(W2-4 1A)`(수치 단일 원천 이관 · 허기 상태 함수) · 상태: 구현 (W2-4 2단계)
 - **`MOOD-13` 온도 요인** — 월드가 정착민 **현재 타일**(`⌊x⌋, ⌊y⌋`) 온도 `T = temperatureAt(…)`(`TMP-25`)를 `tempConfig.comfort`와 비교해 `cold`(`T < min`) / `comfortable`(`min ≤ T ≤ max`, 경계 포함) / `hot`(`T > max`)으로 넘긴다. 온도 질환 게이지(`TMP-30`, 건강)와 별개의 무드 요인이며 질환 단계와 무관하게 판정한다.
   - 출처: `GDD §2-3`(추움/일반/더움), `TMP-25`·`TMP-30`(같은 쾌적 범위), `해석(W2-4 1A)` · 상태: 구현 (W2-4 2단계)
-- **`MOOD-14` 통증 요인** — `getPainLevel(health)`(`HLT-09`: `none` / `minor` 경미 / `moderate` 중등도 / `extreme` 극심). 광전사 통증 무시(`HLT-19`)는 특성 시스템 도입 전이라 적용하지 않는다(행동불능 판정과 무관한 무드 요인).
-  - 출처: `GDD §2-3`(통증 3단계), `HLT-09` · 상태: 구현 (W2-4 2단계)
+- **`MOOD-14` 통증 요인** — `getPainLevel(health)`(~~`HLT-09`~~ `HLT-46`(개편 R1 — 단일 HP 구간, 시그니처 `getPainLevel(state, config)` 그대로): `none` / `minor` 경미 / `moderate` 중등도 / `extreme` 극심). 광전사 통증 무시(~~`HLT-19`~~ `HLT-47`)는 특성 시스템 도입 전이라 적용하지 않는다(행동불능 판정과 무관한 무드 요인).
+  - 출처: `GDD §2-3`(통증 3단계), ~~`HLT-09`~~ `HLT-46` · 상태: 구현 (W2-4 2단계, 개편 R1은 건강 쪽 구간만 바뀜 — 무드 코드 변경 없음)
 - **`MOOD-15` 작업 재능 요인** — `workTalent` = 정착민의 **현재 작업**(`jobById[id]`, 단계 무관 — 이동 중 포함)이 쓰는 스킬(`AI-33` 대상 작업 표 + `research` → `research`, `RES-25`)의 재능(`skillTalentsById[id][skill]`). 스킬 없는 작업(운반·하역·투입·급유·식사·수면·이동)이거나 작업이 없으면 `null`. `none` → 요인 없음, `passion` → `workPassion +4`, `genius` → `workGenius +8`.
   - 출처: 디렉터 W2-4 확정(현재 수행 중 작업 스킬 `★ +4` · `✨ +8`), `GDD §2-1`, `해석(W2-4 1A)`(판정 시점 = 매시 버킷 틱의 현재 작업 · 단계 무관) · 상태: 구현 (W2-4 2단계)
 - **`MOOD-16` 마법 디버프 0개 원칙** — 아래는 **요인 자체가 없다**(값 `[F 0]`, `moodConfig`에도 항목을 두지 않는다). 대신 실제 결과(피로·허기·영양실조)가 `tired`·`exhausted`·`hungry`·`starving`·`malnourished`로 간접 반영된다.
@@ -121,7 +121,7 @@
   - 출처: 디렉터 W2-4 확정 · 상태: 구현 (W2-4 2단계)
 - **`MOOD-23` `moodCritical` 경고 · 히스테리시스** — 매시 갱신 직후: `criticalLatched = false` AND `mood < criticalBelow [F 25]` → `moodCritical { colonistId, mood }` 1회(원인 `mood`, 마일스톤 — 기록장 제외 목록에 넣지 않음) + `criticalLatched = true`. `criticalLatched = true` AND `mood ≥ resetAtOrAbove [F 30]` → `criticalLatched = false`(이벤트 없음). 그 사이(`25 ≤ mood < 30` 래치 중, `< 25` 래치 중)는 재발행하지 않는다. 정신 붕괴 행동은 없다(4주차, `MOOD-30`) — 2주차의 `< 25`는 경고만.
   - 출처: 디렉터 W2-4 확정(`< 25` 진입 1회 · `≥ 30` 회복 전 재발행 금지), `GDD §2-3`(붕괴 임계 25%) · 상태: 구현 (W2-4 2단계)
-- **`MOOD-24` 매시 갱신 (`advanceMoodHour`)** — `needsMood` 버킷 틱의 ⑤단계, **건강 평가(`WLD-61`) → 스킬 감쇠(`AI-34`) 다음**, 사망하지 않은 정착민마다(`colonistIds` 순, 행동불능 포함): ① 월드가 `MoodFactorInput` 구성 → `getMoodFactors` → `MOOD-20` 목표 ② `MOOD-21` 수렴 ③ `MOOD-23` 래치·이벤트 ④ 만료 기억(`until ≤ tick`) `null` 정리. 바뀐 것이 없으면 같은 `MoodState` 객체. 요인 입력은 그 시점 상태(④단계 식사·수면·욕구 진행 반영 후)를 읽는다.
+- **`MOOD-24` 매시 갱신 (`advanceMoodHour`)** — `needsMood` 버킷 틱의 ⑤단계, **건강 평가(~~`WLD-61`~~ `WLD-170`) → 스킬 감쇠(`AI-34`) 다음**, ~~사망하지 않은~~ 모든(개편 R1: 사망 없음) 정착민마다(`colonistIds` 순, 행동불능 포함): ① 월드가 `MoodFactorInput` 구성 → `getMoodFactors` → `MOOD-20` 목표 ② `MOOD-21` 수렴 ③ `MOOD-23` 래치·이벤트 ④ 만료 기억(`until ≤ tick`) `null` 정리. 바뀐 것이 없으면 같은 `MoodState` 객체. 요인 입력은 그 시점 상태(④단계 식사·수면·욕구 진행 반영 후)를 읽는다.
   - 출처: 디렉터 W2-4 확정(`needsMood` 버킷 · `AI-34`와 같은 버킷 안 순서 명시), `ARCH-06` 5단계(욕구·무드), `해석(W2-4 1A)`(감쇠 다음 · 행동불능 포함 · 정리 순서) · 상태: 구현 (W2-4 2단계)
 
 ### 4-4. 2주차 범위 외 절단선 (`MOOD-30`)

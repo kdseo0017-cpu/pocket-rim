@@ -17,7 +17,9 @@ export type DebugTextKey =
   | 'addResource'
   | 'damage'
   | 'colonist'
-  | 'bodyPart'
+  | 'damageAmount'
+  | 'physicalDamage'
+  | 'thermalDamage'
   | 'fps'
   | 'tick'
   | 'reservations'
@@ -36,7 +38,9 @@ export const DEBUG_TEXT_KEYS: readonly DebugTextKey[] = [
   'addResource',
   'damage',
   'colonist',
-  'bodyPart',
+  'damageAmount',
+  'physicalDamage',
+  'thermalDamage',
   'fps',
   'tick',
   'reservations',
@@ -117,16 +121,23 @@ export const ROSTER_BADGE_TEXT_KEYS: readonly RosterBadgeTextKey[] = ['hunger', 
 export type AppTextKey = 'title' | 'rotateDevice' | 'close';
 export const APP_TEXT_KEYS: readonly AppTextKey[] = ['title', 'rotateDevice', 'close'];
 
-/** W2-5 WLD-119 emergency banner buttons: icon only on the field (ARCH-15) — label = aria / tooltip head (<= 4). */
-export type BannerButtonId = 'jump' | 'confirm';
-export const BANNER_BUTTON_IDS: readonly BannerButtonId[] = ['jump', 'confirm'];
+/** 개편 R1 WLD-176 defeat banner buttons ([새 게임] · [불러오기]) — label shown, tip = long press. */
+export type BannerButtonId = 'newGame' | 'load';
+export const BANNER_BUTTON_IDS: readonly BannerButtonId[] = ['newGame', 'load'];
+
+/**
+ * 개편 R1 HLT-52 one-line health text: hp {hp} (active colonist HP), bleeding (출혈 중), downBleeding (행동불능 ·
+ * 출혈 악화 중), downRecovering {pct} (행동불능 · 회복 중 n%).
+ */
+export type HealthLineTextKey = 'hp' | 'bleeding' | 'downBleeding' | 'downRecovering';
+export const HEALTH_LINE_TEXT_KEYS: readonly HealthLineTextKey[] = ['hp', 'bleeding', 'downBleeding', 'downRecovering'];
 
 /**
  * W2-5 alert texts (WLD-118 / 119): chipTip {cause} {n} {event} (chip long press: cause label, count, the target
- * event's KO.events text); deathTitle {name} (banner head).
+ * event's KO.events text); defeatTitle (개편 R1 WLD-176 defeat banner head).
  */
-export type AlertTextKey = 'chipTip' | 'deathTitle';
-export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'deathTitle'];
+export type AlertTextKey = 'chipTip' | 'defeatTitle';
+export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle'];
 
 /**
  * W2-6 AI-37 start-screen buttons. reroll / confirm show their label (letters without spaces <= 4: 다시 뽑기 · 해치 개방,
@@ -304,7 +315,6 @@ export type CombatScreenTextKey =
   | 'cardTip'
   | 'crisisTip'
   | 'downTip'
-  | 'deadTip'
   | 'noticeCover'
   | 'noticeSmoke'
   | 'noticeSmokeEmpty'
@@ -334,7 +344,6 @@ export const COMBAT_SCREEN_TEXT_KEYS: readonly CombatScreenTextKey[] = [
   'cardTip',
   'crisisTip',
   'downTip',
-  'deadTip',
   'noticeCover',
   'noticeSmoke',
   'noticeSmokeEmpty',

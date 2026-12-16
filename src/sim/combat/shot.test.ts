@@ -1,58 +1,47 @@
 /**
- * CMB-16 / 17 / 20~22 / 24 / 25 — part roll, damage formula, defence tracks, EMP tags, emergency strike, resolveShot
- * (PR-W3-1 1B RED).
+ * CMB-17 / 18 / 20~22 / 24 / 25 — armour profile, damage formula, defence tracks, EMP tags, emergency strike,
+ * resolveShot with the injury roll, shot cycle ticks (PR-W3-1 1B RED; overhaul R1: CMB-16 part roll deleted).
  */
 import { describe, expect, it } from 'vitest';
-import { BODY_PART_IDS } from '../health/types';
-import { createRng, nextFloat, nextWeighted } from '../rng';
+import { createRng, nextFloat } from '../rng';
 import {
-  computeArmorByPart,
+  computeArmorProfile,
   computeHitChance,
   computeHitDamage,
   getDefenseTrack,
   getEffectiveCover,
   getHealthDamageKind,
+  getShotCycleTicks,
   resolveEmpEffect,
   resolveShot,
   rollHitOutcome,
-  rollHitPart,
   selectAttackWeapon,
 } from './index';
-import type { ArmorByPart, CombatConfig, HitDamageInput, ShotInput } from './types';
-import { cfg, gridFingerprint, hcfg, makeGrid, NO_ARMOR, seeds, shooter, target, tileAt } from './testHelpers';
+import { WEAPON_IDS } from './types';
+import type { CombatConfig, HitDamageInput, ShotInput } from './types';
+import { armorProfile, cfg, gridFingerprint, hcfg, makeGrid, NO_ARMOR, seeds, shooter, target, tileAt } from './testHelpers';
 
 const K = cfg.damage.armorConstant;
-const exposedWeights = BODY_PART_IDS.map((p) => hcfg.parts[p].hitWeight.exposed);
-const coveredWeights = BODY_PART_IDS.map((p) => hcfg.parts[p].hitWeight.covered);
 
-describe('CMB-16 rollHitPart — one nextWeighted over BODY_PART_IDS, exposed / covered column', () => {
-  it('cover 0 → exposed column, cover > 0 → covered column; exactly one draw', () => {
-    for (const rng of seeds(200)) {
-      const e = nextWeighted(rng, exposedWeights);
-      const c = nextWeighted(rng, coveredWeights);
-      expect(rollHitPart(0, rng, hcfg)).toEqual({ part: BODY_PART_IDS[e.value], rng: e.rng });
-      expect(rollHitPart(cfg.cover.barricade, rng, hcfg)).toEqual({ part: BODY_PART_IDS[c.value], rng: c.rng });
-      expect(rollHitPart(0.01, rng, hcfg)).toEqual({ part: BODY_PART_IDS[c.value], rng: c.rng });
-    }
-  });
-});
-
-describe('CMB-21 computeArmorByPart / getDefenseTrack', () => {
-  it('sums the pieces covering each part, per track', () => {
-    expect(computeArmorByPart([], cfg)).toEqual(NO_ARMOR);
-    expect(computeArmorByPart(['workwear'], cfg)).toEqual(NO_ARMOR);
+describe('CMB-21 computeArmorProfile / getDefenseTrack (overhaul R1 — simple sum)', () => {
+  it('defense = Σ every worn piece per track; slotPhysical = physical Σ per slot', () => {
+    expect(computeArmorProfile([], cfg)).toEqual(NO_ARMOR);
+    expect(computeArmorProfile(['workwear'], cfg)).toEqual(NO_ARMOR);
     const body = cfg.armor.lightArmor.defense;
     const helm = cfg.armor.lightHelmet.defense;
-    expect(computeArmorByPart(['lightArmor', 'lightHelmet'], cfg)).toEqual({
-      eye: helm,
-      head: helm,
-      torso: body,
-      arm: body,
-      leg: body,
+    expect(computeArmorProfile(['lightArmor', 'lightHelmet'], cfg)).toEqual({
+      defense: { physical: body.physical + helm.physical, heat: body.heat + helm.heat },
+      slotPhysical: { body: body.physical, helmet: helm.physical },
     });
-    const doubled = computeArmorByPart(['lightArmor', 'workwear', 'lightArmor'], cfg);
-    expect(doubled.torso).toEqual({ physical: 2 * body.physical, heat: 2 * body.heat });
-    expect(doubled.head).toEqual({ physical: 0, heat: 0 });
+    expect(computeArmorProfile(['lightHelmet'], cfg)).toEqual({
+      defense: helm,
+      slotPhysical: { body: 0, helmet: helm.physical },
+    });
+    const doubled = computeArmorProfile(['lightArmor', 'workwear', 'lightArmor'], cfg);
+    expect(doubled).toEqual({
+      defense: { physical: 2 * body.physical, heat: 2 * body.heat },
+      slotPhysical: { body: 2 * body.physical, helmet: 0 },
+    });
   });
 
   it('physical → physical armour, thermal → heat shielding, emp → no track', () => {
@@ -62,10 +51,30 @@ describe('CMB-21 computeArmorByPart / getDefenseTrack', () => {
   });
 });
 
+describe('CMB-18 getShotCycleTicks (overhaul R1 — arm fracture fire-rate penalty)', () => {
+  it('no penalty → the weapon cycleTicks', () => {
+    for (const w of WEAPON_IDS) expect(getShotCycleTicks(w, 0, cfg), w).toBe(cfg.weapons[w].cycleTicks);
+  });
+
+  it('penalty → max(1, round(cycleTicks / (1 − penalty)))', () => {
+    const pen = hcfg.severeInjury.effect.arm.fireRate;
+    for (const w of WEAPON_IDS) {
+      const c = cfg.weapons[w].cycleTicks;
+      expect(getShotCycleTicks(w, pen, cfg), w).toBe(Math.max(1, Math.round(c / (1 - pen))));
+    }
+  });
+
+  it('a penalty never shortens the cycle', () => {
+    for (const w of WEAPON_IDS) {
+      expect(getShotCycleTicks(w, hcfg.severeInjury.effect.arm.fireRate, cfg), w).toBeGreaterThanOrEqual(cfg.weapons[w].cycleTicks);
+    }
+  });
+});
+
 describe('CMB-22 health damage kind and EMP tags', () => {
-  it('physical → physical, thermal → burn, emp → null', () => {
+  it('physical → physical, thermal → thermal (overhaul R1 rename), emp → null', () => {
     expect(getHealthDamageKind('physical')).toBe('physical');
-    expect(getHealthDamageKind('thermal')).toBe('burn');
+    expect(getHealthDamageKind('thermal')).toBe('thermal');
     expect(getHealthDamageKind('emp')).toBeNull();
   });
 
@@ -80,12 +89,11 @@ describe('CMB-22 health damage kind and EMP tags', () => {
 });
 
 describe('CMB-20 computeHitDamage', () => {
-  const armor = (physical: number, heat = 0): ArmorByPart => ({ ...NO_ARMOR, torso: { physical, heat } });
+  const armor = (physical: number, heat = 0) => armorProfile(physical, heat);
   const hit = (patch: Partial<HitDamageInput> = {}): HitDamageInput => ({
     weapon: 'pistol',
     ammo: 'standard',
     effectiveCover: 0,
-    part: 'torso',
     target: target(),
     ...patch,
   });
@@ -97,7 +105,7 @@ describe('CMB-20 computeHitDamage', () => {
   it('base × ammo × (1 − c(1 − coverIgnore)) × K / (K + def(1 − pen)) × giant', () => {
     const c = cfg.cover.barricade;
     const def = cfg.armor.lightArmor.defense.physical;
-    expect(computeHitDamage(hit({ effectiveCover: c, target: target({ armorByPart: armor(def) }) }), cfg)).toBeCloseTo(
+    expect(computeHitDamage(hit({ effectiveCover: c, target: target({ armor: armor(def) }) }), cfg)).toBeCloseTo(
       cfg.weapons.pistol.damage * (1 - c) * (K / (K + def)),
       12,
     );
@@ -105,7 +113,7 @@ describe('CMB-20 computeHitDamage', () => {
     const pen = Math.min(cfg.damage.penetrationCap, rifle.penetration + cfg.ammo.armorPiercing.penetrationBonus);
     expect(
       computeHitDamage(
-        hit({ weapon: 'huntingRifle', ammo: 'armorPiercing', effectiveCover: c, target: target({ armorByPart: armor(def), giant: true }) }),
+        hit({ weapon: 'huntingRifle', ammo: 'armorPiercing', effectiveCover: c, target: target({ armor: armor(def), giant: true }) }),
         cfg,
       ),
     ).toBeCloseTo(
@@ -114,9 +122,13 @@ describe('CMB-20 computeHitDamage', () => {
     );
   });
 
-  it('defence is read for the hit part only', () => {
+  it('overhaul R1: defence is the summed track of the whole profile (slotPhysical is not read)', () => {
     const def = 40;
-    expect(computeHitDamage(hit({ part: 'head', target: target({ armorByPart: armor(def) }) }), cfg)).toBe(cfg.weapons.pistol.damage);
+    const lopsided = armorProfile(def, 0, { body: 0, helmet: 0 });
+    expect(computeHitDamage(hit({ target: target({ armor: lopsided }) }), cfg)).toBeCloseTo(
+      cfg.weapons.pistol.damage * (K / (K + def)),
+      12,
+    );
   });
 
   it('penetration is capped; ammo multiplier applies; giant multiplier only from the weapon', () => {
@@ -126,7 +138,7 @@ describe('CMB-20 computeHitDamage', () => {
     };
     const def = 50;
     const p = cfg.weapons.pistol;
-    expect(computeHitDamage(hit({ ammo: 'armorPiercing', target: target({ armorByPart: armor(def) }) }), ammoHeavy)).toBeCloseTo(
+    expect(computeHitDamage(hit({ ammo: 'armorPiercing', target: target({ armor: armor(def) }) }), ammoHeavy)).toBeCloseTo(
       p.damage * 1.5 * (K / (K + def * (1 - cfg.damage.penetrationCap))),
       12,
     );
@@ -140,7 +152,7 @@ describe('CMB-20 computeHitDamage', () => {
     };
     const def = 25;
     const strike = (ammo: 'standard' | 'armorPiercing') =>
-      computeHitDamage(hit({ weapon: 'emergencyStrike', ammo, target: target({ armorByPart: armor(def) }) }), ammoHeavy);
+      computeHitDamage(hit({ weapon: 'emergencyStrike', ammo, target: target({ armor: armor(def) }) }), ammoHeavy);
     expect(strike('armorPiercing')).toBeCloseTo(strike('standard'), 12);
     expect(strike('standard')).toBeCloseTo(cfg.weapons.emergencyStrike.damage * (K / (K + def)), 12);
   });
@@ -149,8 +161,8 @@ describe('CMB-20 computeHitDamage', () => {
     const thermal: CombatConfig = { ...cfg, weapons: { ...cfg.weapons, pistol: { ...cfg.weapons.pistol, damageKind: 'thermal' } } };
     const emp: CombatConfig = { ...cfg, weapons: { ...cfg.weapons, pistol: { ...cfg.weapons.pistol, damageKind: 'emp' } } };
     const a = armor(80, 10);
-    expect(computeHitDamage(hit({ target: target({ armorByPart: a }) }), thermal)).toBeCloseTo(cfg.weapons.pistol.damage * (K / (K + 10)), 12);
-    expect(computeHitDamage(hit({ target: target({ armorByPart: a }) }), emp)).toBe(0);
+    expect(computeHitDamage(hit({ target: target({ armor: a }) }), thermal)).toBeCloseTo(cfg.weapons.pistol.damage * (K / (K + 10)), 12);
+    expect(computeHitDamage(hit({ target: target({ armor: a }) }), emp)).toBe(0);
   });
 });
 
@@ -171,7 +183,7 @@ describe('CMB-17 resolveShot', () => {
   const at = (x: number, y: number): number => tileAt(W, x, y);
   const shot = (patch: Partial<ShotInput> = {}): ShotInput => ({
     shooter: shooter({ tile: at(0, 1), prdStreak: 2 }),
-    target: target({ tile: at(9, 1), armorByPart: computeArmorByPart(['lightArmor', 'lightHelmet'], cfg) }),
+    target: target({ tile: at(9, 1), armor: computeArmorProfile(['lightArmor', 'lightHelmet'], cfg) }),
     grid: makeGrid(['.'.repeat(W), '........B' + '.'.repeat(W - 9), '.'.repeat(W)]),
     smokeAreas: [],
     tick: 0,
@@ -181,20 +193,20 @@ describe('CMB-17 resolveShot', () => {
 
   it('blocked shots are not fired and draw nothing (rng and counter returned as-is)', () => {
     const rng = createRng(3);
-    const out = resolveShot(shot({ target: target({ tile: at(cfg.weapons.pistol.rangeTiles + 1, 0) }) }), rng, cfg, hcfg);
+    const out = resolveShot(shot({ target: target({ tile: at(cfg.weapons.pistol.rangeTiles + 1, 0) }) }), rng, cfg);
     expect(out).toEqual({ fired: false, blocker: 'outOfRange', rng, prdStreak: 2 });
     expect(out.rng).toBe(rng);
-    const blocked = resolveShot(shot({ grid }), rng, cfg, hcfg);
+    const blocked = resolveShot(shot({ grid }), rng, cfg);
     expect(blocked).toEqual({ fired: false, blocker: 'noLineOfSight', rng, prdStreak: 2 });
   });
 
-  it('fired: cover → p → one hit roll → one part roll on a hit → damage, with a shotResolved draft', () => {
+  it('fired: cover → p → one hit roll → one injury-roll nextFloat on a hit → damage, with a shotResolved draft', () => {
     let hits = 0;
     let misses = 0;
     for (const rng of seeds(120)) {
       for (const faction of ['colonist', 'enemy'] as const) {
         const input = shot({ shooter: shooter({ tile: at(0, 1), prdStreak: 2, faction }) });
-        const out = resolveShot(input, rng, cfg, hcfg);
+        const out = resolveShot(input, rng, cfg);
         if (!out.fired) throw new Error('expected a fired shot');
         const cover = getEffectiveCover(input.grid, input.shooter.tile, input.target.tile, cfg);
         const p = computeHitChance(
@@ -210,14 +222,12 @@ describe('CMB-17 resolveShot', () => {
         expect(out.prdStreak).toBe(roll.prdStreak);
         if (roll.hit) {
           hits++;
-          const part = rollHitPart(cover, roll.rng, hcfg);
-          const amount = computeHitDamage(
-            { weapon: 'pistol', ammo: 'standard', effectiveCover: cover, part: part.part, target: input.target },
-            cfg,
-          );
-          expect(out.part).toBe(part.part);
-          expect(out.damage).toEqual({ part: part.part, amount, damageKind: 'physical', healthKind: 'physical' });
-          expect(out.rng).toEqual(part.rng);
+          const injury = nextFloat(roll.rng);
+          const amount = computeHitDamage({ weapon: 'pistol', ammo: 'standard', effectiveCover: cover, target: input.target }, cfg);
+          expect(out.damage).toEqual({ amount, damageKind: 'physical', healthKind: 'physical', injuryRoll: injury.value });
+          expect(out.damage!.injuryRoll).toBeGreaterThanOrEqual(0);
+          expect(out.damage!.injuryRoll).toBeLessThan(1);
+          expect(out.rng).toEqual(injury.rng);
           expect(out.event).toEqual({
             kind: 'shotResolved',
             payload: {
@@ -226,14 +236,12 @@ describe('CMB-17 resolveShot', () => {
               weapon: 'pistol',
               p: out.p,
               hit: true,
-              part: part.part,
               damage: amount,
               prdStreak: faction === 'colonist' ? 2 : null,
             },
           });
         } else {
           misses++;
-          expect(out.part).toBeNull();
           expect(out.damage).toBeNull();
           expect(out.rng).toEqual(roll.rng);
           expect(out.event).toEqual({
@@ -244,7 +252,6 @@ describe('CMB-17 resolveShot', () => {
               weapon: 'pistol',
               p: out.p,
               hit: false,
-              part: null,
               damage: 0,
               prdStreak: faction === 'colonist' ? 2 : null,
             },
@@ -256,27 +263,40 @@ describe('CMB-17 resolveShot', () => {
     expect(misses).toBeGreaterThan(0);
   });
 
-  it('point blank ignores the cover for both the part column and the damage', () => {
+  it('point blank ignores the cover for the damage; the injury roll is still one nextFloat after the hit roll', () => {
     const input = shot({ shooter: shooter({ tile: at(7, 1) }) });
     for (const rng of seeds(60)) {
-      const out = resolveShot(input, rng, cfg, hcfg);
+      const out = resolveShot(input, rng, cfg);
       if (!out.fired) throw new Error('expected a fired shot');
       expect(out.effectiveCover).toBe(0);
       if (out.hit) {
         const after = nextFloat(rng).rng;
-        expect(out.part).toBe(BODY_PART_IDS[nextWeighted(after, exposedWeights).value]);
+        expect(out.damage!.injuryRoll).toBe(nextFloat(after).value);
+        expect(out.damage!.amount).toBeCloseTo(
+          computeHitDamage({ weapon: 'pistol', ammo: 'standard', effectiveCover: 0, target: input.target }, cfg),
+          12,
+        );
       }
+    }
+  });
+
+  it('a hit consumes exactly two draws, a miss one (same per-shot consumption as the old part roll)', () => {
+    for (const rng of seeds(60)) {
+      const out = resolveShot(shot(), rng, cfg);
+      if (!out.fired) throw new Error('expected a fired shot');
+      const one = nextFloat(rng).rng;
+      expect(out.rng).toEqual(out.hit ? nextFloat(one).rng : one);
     }
   });
 
   it('PRD OFF resets the colonist counter; prdEnabled does not change an enemy shot', () => {
     for (const rng of seeds(40)) {
-      const off = resolveShot(shot({ prdEnabled: false }), rng, cfg, hcfg);
+      const off = resolveShot(shot({ prdEnabled: false }), rng, cfg);
       if (!off.fired) throw new Error('expected a fired shot');
       expect(off.prdStreak).toBe(0);
       const enemy = shooter({ tile: at(0, 1), faction: 'enemy', prdStreak: 0 });
-      expect(resolveShot(shot({ shooter: enemy, prdEnabled: false }), rng, cfg, hcfg)).toEqual(
-        resolveShot(shot({ shooter: enemy, prdEnabled: true }), rng, cfg, hcfg),
+      expect(resolveShot(shot({ shooter: enemy, prdEnabled: false }), rng, cfg)).toEqual(
+        resolveShot(shot({ shooter: enemy, prdEnabled: true }), rng, cfg),
       );
     }
   });
@@ -285,7 +305,7 @@ describe('CMB-17 resolveShot', () => {
     const input = shot();
     const before = JSON.stringify({ ...input, grid: gridFingerprint(input.grid) });
     const rng = createRng(99);
-    expect(resolveShot(input, rng, cfg, hcfg)).toEqual(resolveShot(input, rng, cfg, hcfg));
+    expect(resolveShot(input, rng, cfg)).toEqual(resolveShot(input, rng, cfg));
     expect(JSON.stringify({ ...input, grid: gridFingerprint(input.grid) })).toBe(before);
     expect(rng).toEqual(createRng(99));
   });

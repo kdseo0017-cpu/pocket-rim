@@ -1,397 +1,238 @@
 /**
- * Headless health simulation.
+ * Headless health simulation — overhaul R1 single HP (HLT-40~53).
  *
  * Pure functions only: inputs are never mutated, new objects are returned.
  * Every balance number comes from the `HealthConfig` argument.
+ *
+ * R1 1B: minimal compile stub. Every function keeps the `HealthApi` signature and returns a neutral value
+ * (the input state, zeros, `false`); the bodies are implemented in stage 2 against `health.test.ts`.
  */
 
 import type {
-  HealthDamageKind,
-  BodyPartId,
-  Capacities,
-  CapacityId,
-  DeathCause,
   HealthConfig,
   HealthContext,
   HealthEnvironment,
+  HealthHit,
   HealthState,
   HealthStatus,
   HealthTrait,
   IncapacitationCause,
+  InjuryArmor,
   PainLevel,
+  PhysicalSevereInjuryId,
+  SevereInjuryEffect,
 } from './types';
-import { BODY_PART_IDS } from './types';
+import { INCAPACITATION_CAUSES, PHYSICAL_SEVERE_INJURY_IDS } from './types';
 
-const FULL_CAPACITIES: Capacities = { sight: 1, consciousness: 1, manipulation: 1, moving: 1 };
+const ZERO_EFFECT: SevereInjuryEffect = { moveSpeed: 0, workSpeed: 0, fireRate: 0, accuracy: 0, damageTaken: 0 };
 
-const NO_PAIN_PENALTY = { accuracy: 0, moveSpeed: 0 } as const;
-
-/** Lost HP for one part (maxHp - currentHp). */
-function lostHp(state: HealthState, part: BodyPartId, config: HealthConfig): number {
-  return config.parts[part].maxHp - state.partHp[part];
-}
-
-function hasTrait(traits: readonly HealthTrait[], trait: HealthTrait): boolean {
-  return traits.includes(trait);
-}
-
-/** W2-4.5 ⑥: write `value` as `lo` / `hi` exactly when within ε (IEEE 754 residue), else leave it unchanged. */
-function snapToBounds(value: number, lo: number, hi: number, eps: number): number {
-  if (Math.abs(value - lo) <= eps) return lo;
-  if (Math.abs(value - hi) <= eps) return hi;
-  return value;
-}
-
-/** Death causes in the fixed reporting order documented on `DeathCause`. */
-export function computeDeathCauses(state: HealthState, config: HealthConfig): DeathCause[] {
-  const causes: DeathCause[] = [];
-
-  if (state.partHp.head <= 0 && config.parts.head.destroyedEffect === 'death') {
-    causes.push('headDestroyed');
-  }
-  if (state.partHp.torso <= 0 && config.parts.torso.destroyedEffect === 'death') {
-    causes.push('torsoDestroyed');
-  }
-  if (state.bloodLoss >= config.blood.maxBloodLoss) {
-    causes.push('bloodLoss');
-  }
-  if (state.hypothermia >= config.temperature.lethalSeverity) {
-    causes.push('hypothermia');
-  }
-  if (state.heatstroke >= config.temperature.lethalSeverity) {
-    causes.push('heatstroke');
-  }
-  if (state.malnutrition >= config.needs.starvationLethal) {
-    causes.push('starvation');
-  }
-
-  return causes;
-}
-
-/** Incapacitation conditions in the fixed reporting order documented on `IncapacitationCause`. */
-function computeIncapacitationCauses(
-  state: HealthState,
-  painLevel: PainLevel,
-  painShockSuppressed: boolean,
-  config: HealthConfig,
-): IncapacitationCause[] {
-  const causes: IncapacitationCause[] = [];
-
-  const hasDestroyedIncapacitatingPart = BODY_PART_IDS.some(
-    (part) => config.parts[part].incapacitatesWhenDestroyed && state.partHp[part] <= 0,
-  );
-  if (hasDestroyedIncapacitatingPart) {
-    causes.push('legDestroyed');
-  }
-  if (state.bloodLoss >= config.blood.maxBloodLoss * config.blood.incapacitationRatio) {
-    causes.push('bloodLoss');
-  }
-  if (painLevel === 'extreme' && !painShockSuppressed) {
-    causes.push('painShock');
-  }
-  if (state.malnutrition >= config.needs.starvationIncapacitation) {
-    causes.push('starvation');
-  }
-  if (state.exhaustion >= config.needs.exhaustionIncapacitation) {
-    causes.push('exhaustion');
-  }
-
-  return causes;
-}
-
+/** HLT-41. */
 export function createHealthState(config: HealthConfig): HealthState {
-  const partHp = {} as Record<BodyPartId, number>;
-  for (const part of BODY_PART_IDS) {
-    partHp[part] = config.parts[part].maxHp;
-  }
-
   return {
-    partHp,
-    bloodLoss: 0,
-    bleedingTended: false,
-    hypothermia: 0,
-    heatstroke: 0,
-    // W2-2 phase-1 contract alignment (HLT-28 HealthState fields).
+    hp: config.maxHp,
+    bleedRatePerHour: 0,
+    severeInjury: null,
     malnutrition: 0,
     exhaustion: 0,
+    hypothermia: 0,
+    heatstroke: 0,
+    climateExposure: 0,
+    medicineBonus: 0,
   };
 }
 
-/** HLT-29: add the actual HP decrease of each part (prev -> next) to burnLoss, capped at that part's lost HP. */
-function accumulateBurnLoss(
-  prev: HealthState,
-  nextPartHp: Readonly<Record<BodyPartId, number>>,
-  config: HealthConfig,
-): HealthState['burnLoss'] {
-  const burnLoss: Partial<Record<BodyPartId, number>> = { ...prev.burnLoss };
-  for (const part of BODY_PART_IDS) {
-    const decrease = prev.partHp[part] - nextPartHp[part];
-    if (decrease > 0) {
-      const lost = config.parts[part].maxHp - nextPartHp[part];
-      burnLoss[part] = Math.min(lost, (burnLoss[part] ?? 0) + decrease);
-    }
-  }
-  return burnLoss;
+function hpFloor(faction: HealthContext['faction'], config: HealthConfig): number {
+  return faction === 'colonist' ? config.minHp : 0;
 }
 
-/** HLT-03 / HLT-14 / HLT-29: burn keeps the tended state and records burnLoss; physical reopens bleeding. */
+/** HLT-42 / HLT-43 / HLT-50. */
 export function applyDamage(
   state: HealthState,
-  part: BodyPartId,
-  amount: number,
+  hit: HealthHit,
   traits: readonly HealthTrait[],
+  context: HealthContext,
   config: HealthConfig,
-  kind: HealthDamageKind = 'physical',
 ): HealthState {
-  if (amount <= 0) {
-    return state;
+  if (hit.amount <= 0) return state;
+  const injuryEffect = evaluateHealth(state, traits, context, config).injuryEffect;
+  const toughFactor = traits.includes('tough') ? 1 - config.traits.tough.damageReduction : 1;
+  const effective = hit.amount * toughFactor * (1 + injuryEffect.damageTaken);
+  const hpBefore = state.hp;
+  const hpAfter = Math.max(hpFloor(context.faction, config), hpBefore - effective);
+
+  let bleedRatePerHour = state.bleedRatePerHour;
+  let medicineBonus = state.medicineBonus;
+  if (hit.kind === 'physical') {
+    bleedRatePerHour = Math.min(
+      config.bleed.maxRatePerHour,
+      state.bleedRatePerHour + effective * config.bleed.perPhysicalDamage,
+    );
+    medicineBonus = 0;
   }
 
-  const reduced = hasTrait(traits, 'tough')
-    ? amount * (1 - config.traits.tough.damageReduction)
-    : amount;
-
-  if (reduced <= 0) {
-    return state;
-  }
-
-  const isBurn = kind === 'burn';
-  const bleedingTended = isBurn ? state.bleedingTended : false;
-
-  const headMaxHp = config.parts.head.maxHp;
-  let nextPartHp: Record<BodyPartId, number>;
-  if (
-    part === 'head' &&
-    state.partHp.head >= headMaxHp &&
-    reduced >= state.partHp.head
-  ) {
-    nextPartHp = {
-      ...state.partHp,
-      head: 1,
-      torso: Math.max(0, state.partHp.torso - (reduced - (headMaxHp - 1))),
-    };
-  } else {
-    nextPartHp = {
-      ...state.partHp,
-      [part]: Math.max(0, state.partHp[part] - reduced),
-    };
-  }
-
-  if (!isBurn) {
-    return { ...state, partHp: nextPartHp, bleedingTended };
-  }
-  return {
-    ...state,
-    partHp: nextPartHp,
-    bleedingTended,
-    burnLoss: accumulateBurnLoss(state, nextPartHp, config),
-  };
-}
-
-export function tendWounds(state: HealthState): HealthState {
-  return {
-    ...state,
-    bleedingTended: true,
-  };
-}
-
-export function getBleedRatePerHour(state: HealthState, config: HealthConfig): number {
-  if (state.bleedingTended) {
-    return 0;
-  }
-
-  let rate = 0;
-  for (const part of BODY_PART_IDS) {
-    const bleedingLoss = Math.max(0, lostHp(state, part, config) - (state.burnLoss?.[part] ?? 0));
-    rate += bleedingLoss * config.parts[part].bleedWeight;
-  }
-  return rate;
-}
-
-export function getPainPoints(state: HealthState, config: HealthConfig): number {
-  let points = 0;
-  for (const part of BODY_PART_IDS) {
-    points += lostHp(state, part, config) * config.parts[part].painPerLostHp;
-  }
-  return points;
-}
-
-export function getPainLevel(state: HealthState, config: HealthConfig): PainLevel {
-  const points = getPainPoints(state, config);
-  const { extreme, moderate, minor } = config.pain.thresholds;
-
-  if (points >= extreme) {
-    return 'extreme';
-  }
-  if (points >= moderate) {
-    return 'moderate';
-  }
-  if (points >= minor) {
-    return 'minor';
-  }
-  return 'none';
-}
-
-export function getCapacities(state: HealthState, config: HealthConfig): Capacities {
-  const capacities: Record<CapacityId, number> = { ...FULL_CAPACITIES };
-
-  for (const part of BODY_PART_IDS) {
-    const partConfig = config.parts[part];
-    const capacityId = partConfig.capacity;
-    if (capacityId === null) {
-      continue;
+  let severeInjury = state.severeInjury;
+  if (context.faction === 'colonist' && severeInjury === null) {
+    const boundary = config.maxHp * config.severeInjury.triggerHpRatio;
+    const crossed = (hpBefore > boundary && hpAfter <= boundary) || (hpBefore > 0 && hpAfter <= 0);
+    if (crossed) {
+      severeInjury = hit.kind === 'thermal' ? 'deepBurn' : pickSevereInjury(hit.armor, hit.injuryRoll, config);
     }
-
-    const value = Math.min(1, Math.max(0, state.partHp[part] / partConfig.maxHp));
-    capacities[capacityId] = Math.min(capacities[capacityId], value);
   }
 
-  return capacities;
+  return { ...state, hp: hpAfter, bleedRatePerHour, medicineBonus, severeInjury };
 }
 
+/** HLT-43. */
+export function pickSevereInjury(armor: InjuryArmor, injuryRoll: number, config: HealthConfig): PhysicalSevereInjuryId {
+  const cfg = config.severeInjury;
+  const k = cfg.armorConstant;
+  const entries = PHYSICAL_SEVERE_INJURY_IDS.map((id) => {
+    const slot = cfg.armorSlot[id];
+    const base = cfg.baseWeight[id];
+    return { id, weight: slot === null ? base : (base * k) / (k + armor[slot]) };
+  });
+  const total = entries.reduce((a, e) => a + e.weight, 0);
+  const t = injuryRoll * total;
+  let running = 0;
+  for (const e of entries) {
+    running += e.weight;
+    if (running > t) return e.id;
+  }
+  return entries[entries.length - 1]!.id;
+}
+
+/** HLT-44. */
+export function tendWounds(state: HealthState, medicineLevel: number, config: HealthConfig): HealthState {
+  return {
+    ...state,
+    bleedRatePerHour: 0,
+    medicineBonus: medicineLevel * config.recovery.medicineBonusPerLevel,
+  };
+}
+
+/** HLT-45. */
 export function advanceHealth(
   state: HealthState,
   hours: number,
   env: HealthEnvironment,
   config: HealthConfig,
 ): HealthState {
-  if (hours <= 0 || computeDeathCauses(state, config).length > 0) {
-    return state;
+  if (hours <= 0) return state;
+  const floor = hpFloor(env.faction, config);
+  let hp = state.hp;
+  if (state.bleedRatePerHour > 0) {
+    hp = Math.max(floor, hp - state.bleedRatePerHour * hours);
+  } else if (env.faction === 'colonist') {
+    const rec = config.recovery;
+    const activity = state.severeInjury !== null ? 0 : rec.awakePerHour;
+    let rate = 0;
+    if (env.rest === 'bed') rate = rec.bedPerHour;
+    else if (env.rest === 'floor') rate = Math.max(activity, rec.floorSleepMinPerHour);
+    else if (env.rest === 'awake') rate = activity;
+    hp = Math.min(config.maxHp, hp + rate * (1 + state.medicineBonus) * hours);
   }
 
-  const bleedRate = getBleedRatePerHour(state, config);
-
-  let bloodLoss: number;
-  if (bleedRate > 0) {
-    bloodLoss = Math.min(config.blood.maxBloodLoss, state.bloodLoss + bleedRate * hours);
-  } else {
-    const multiplier =
-      (env.inBed ? config.blood.bedRestRecoveryMultiplier : 1) * (env.recoveryMultiplier ?? 1);
-    const recovered = config.blood.naturalRecoveryPerHour * multiplier * hours;
-    bloodLoss = Math.max(0, state.bloodLoss - recovered);
+  for (const bound of [config.minHp, 0, config.maxHp]) {
+    if (Math.abs(hp - bound) <= config.boundarySnapEpsilon) {
+      hp = bound;
+      break;
+    }
   }
-  bloodLoss = snapToBounds(bloodLoss, 0, config.blood.maxBloodLoss, config.boundarySnapEpsilon);
 
-  return {
-    ...state,
-    bloodLoss,
-  };
+  let severeInjury = state.severeInjury;
+  if (severeInjury !== null && hp >= config.severeInjury.cureHp) severeInjury = null;
+
+  if (hp === state.hp && severeInjury === state.severeInjury) return state;
+  return { ...state, hp, severeInjury };
 }
 
+/** HLT-46. */
+export function getPainLevel(state: HealthState, config: HealthConfig): PainLevel {
+  if (state.hp <= config.pain.extremeAtOrBelowHp) return 'extreme';
+  if (state.hp <= config.pain.moderateAtOrBelowHp) return 'moderate';
+  if (state.hp < config.pain.minorBelowHp) return 'minor';
+  return 'none';
+}
+
+/** HLT-47 / HLT-48 / HLT-49 / HLT-51. */
 export function evaluateHealth(
   state: HealthState,
   traits: readonly HealthTrait[],
   context: HealthContext,
   config: HealthConfig,
 ): HealthStatus {
-  const baseDeath = computeDeathCauses(state, config);
-
-  const painPoints = getPainPoints(state, config);
   const painLevel = getPainLevel(state, config);
-
-  const painShockSuppressed =
-    hasTrait(traits, 'berserker') &&
-    context.activity !== 'hunting' &&
+  const painSuppressed =
+    traits.includes('berserker') &&
     (context.activity === 'combat' ||
       (context.hoursSinceCombatEnded !== null &&
-        context.hoursSinceCombatEnded < config.traits.berserker.painShockGraceHours));
-
-  const incapConditions = computeIncapacitationCauses(
-    state,
-    painLevel,
-    painShockSuppressed,
-    config,
-  );
-
-  let deathCauses: DeathCause[];
-  let incapacitationCauses: IncapacitationCause[];
+        context.hoursSinceCombatEnded < config.traits.berserker.painGraceHours));
 
   if (context.faction === 'enemy') {
-    deathCauses = [...baseDeath];
-    for (const cause of incapConditions) {
-      if (!deathCauses.includes(cause)) {
-        deathCauses.push(cause);
-      }
-    }
-    incapacitationCauses = [];
-  } else {
-    deathCauses = baseDeath;
-    incapacitationCauses = deathCauses.length === 0 ? incapConditions : [];
-  }
-
-  const alive = deathCauses.length === 0;
-  const incapacitated =
-    context.faction === 'colonist' && alive && incapacitationCauses.length > 0;
-
-  const painPenalty = painShockSuppressed
-    ? NO_PAIN_PENALTY
-    : painPoints >= config.pain.thresholds.moderate
-      ? {
-          accuracy: config.pain.moderatePenalty.accuracy,
-          moveSpeed: config.pain.moderatePenalty.moveSpeed,
-        }
-      : NO_PAIN_PENALTY;
-
-  const permanentLosses: BodyPartId[] = [];
-  for (const part of BODY_PART_IDS) {
-    const partConfig = config.parts[part];
-    if (partConfig.destroyedEffect === 'permanentLoss' && state.partHp[part] <= 0) {
-      permanentLosses.push(part);
-    }
-  }
-
-  return {
-    alive,
-    deathCauses,
-    incapacitated,
-    incapacitationCauses,
-    painPoints,
-    painLevel,
-    painShockSuppressed,
-    painPenalty,
-    bleedRatePerHour: getBleedRatePerHour(state, config),
-    capacities: getCapacities(state, config),
-    permanentLosses,
-  };
-}
-
-/**
- * Health config for a scaled enemy (HLT-21): every part maxHp and every pain threshold is
- * multiplied by `multiplier`; everything else is copied unchanged. Pure.
- */
-export function scaleHealthConfig(config: HealthConfig, multiplier: number): HealthConfig {
-  const parts = {} as Record<BodyPartId, (typeof config.parts)[BodyPartId]>;
-  for (const part of BODY_PART_IDS) {
-    parts[part] = {
-      ...config.parts[part],
-      maxHp: config.parts[part].maxHp * multiplier,
+    return {
+      alive: state.hp > 0,
+      incapacitated: false,
+      incapacitationCauses: [],
+      painLevel,
+      painSuppressed,
+      bleedRatePerHour: state.bleedRatePerHour,
+      severeInjury: state.severeInjury,
+      injuryEffect: ZERO_EFFECT,
     };
   }
 
+  const inc = config.incapacitation;
+  const conditions: Record<IncapacitationCause, boolean> = {
+    hpDepleted: state.hp <= 0,
+    starvation: state.malnutrition >= inc.starvation,
+    exhaustion: state.exhaustion >= inc.exhaustion,
+    hypothermia: state.hypothermia >= inc.temperature,
+    heatstroke: state.heatstroke >= inc.temperature,
+  };
+  const causes = INCAPACITATION_CAUSES.filter((c) => conditions[c]);
+  let incapacitated: boolean;
+  if (context.downed) {
+    const woke =
+      state.hp >= inc.wakeMinHp &&
+      state.bleedRatePerHour === 0 &&
+      state.malnutrition < inc.wakeMalnutritionBelow &&
+      state.exhaustion < inc.wakeExhaustionBelow &&
+      state.hypothermia < inc.temperature &&
+      state.heatstroke < inc.temperature;
+    incapacitated = !woke;
+  } else {
+    incapacitated = causes.length > 0;
+  }
+
+  const base = state.severeInjury === null ? ZERO_EFFECT : config.severeInjury.effect[state.severeInjury];
+  const injuryEffect: SevereInjuryEffect = painSuppressed
+    ? { moveSpeed: 0, workSpeed: base.workSpeed, fireRate: 0, accuracy: 0, damageTaken: 0 }
+    : base;
+
   return {
-    ...config,
-    parts,
-    pain: {
-      ...config.pain,
-      thresholds: {
-        minor: config.pain.thresholds.minor * multiplier,
-        moderate: config.pain.thresholds.moderate * multiplier,
-        extreme: config.pain.thresholds.extreme * multiplier,
-      },
-    },
+    alive: true,
+    incapacitated,
+    incapacitationCauses: causes,
+    painLevel,
+    painSuppressed,
+    bleedRatePerHour: state.bleedRatePerHour,
+    severeInjury: state.severeInjury,
+    injuryEffect,
   };
 }
 
-/**
- * Vagrant raider retreat check (HLT-21). Pure numeric check against the given config's
- * thresholds; traits, activity and alive/dead are not considered.
- */
-export function shouldVagrantRetreat(state: HealthState, config: HealthConfig): boolean {
-  const ratio = config.enemyRetreat.vagrancyThresholdRatio;
+/** HLT-49. */
+export function scaleHealthConfig(config: HealthConfig, multiplier: number): HealthConfig {
+  return { ...config, maxHp: config.maxHp * multiplier };
+}
 
-  return (
-    getPainPoints(state, config) >= config.pain.thresholds.extreme * ratio ||
-    state.bloodLoss >=
-      config.blood.maxBloodLoss * config.blood.incapacitationRatio * ratio
-  );
+/** HLT-49. */
+export function shouldVagrantRetreat(state: HealthState, config: HealthConfig): boolean {
+  return state.hp <= config.maxHp * (1 - config.enemyRetreat.vagrancyThresholdRatio);
+}
+
+/** HLT-52. */
+export function getDownRecoveryProgress(state: HealthState, config: HealthConfig): number {
+  const span = config.incapacitation.wakeMinHp - config.minHp;
+  return Math.min(1, Math.max(0, (state.hp - config.minHp) / span));
 }

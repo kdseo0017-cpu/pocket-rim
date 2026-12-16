@@ -7,7 +7,6 @@ import { SIM_CONFIG, WORLD_CONFIG } from '../../data/worldConfig';
 import * as aiModule from '../ai';
 import type { AiApi, ColonistProfile, SkillTalents } from '../ai/types';
 import { createHealthState } from '../health';
-import type { BodyPartId } from '../health';
 import {
   generateMap,
   getTileSpeed,
@@ -285,40 +284,32 @@ describe('WLD-21/22 entity helpers', () => {
   });
 });
 
-describe('WLD-30/46 derived speeds (ARCH-11)', () => {
-  const full = { sight: 1, consciousness: 1, manipulation: 1, moving: 1 };
-
-  it('WLD-30 move speed = base x (1 - pain) x moving x tile speed', () => {
-    expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, 'walk', MOVEMENT_CONFIG)).toBe(MOVEMENT_CONFIG.baseTilesPerTick);
-    expect(getMoveSpeed({ accuracy: 0.1, moveSpeed: 0.1 }, { ...full, moving: 0.5 }, 1.1, 'walk', MOVEMENT_CONFIG)).toBeCloseTo(
-      MOVEMENT_CONFIG.baseTilesPerTick * 0.9 * 0.5 * 1.1,
-      12,
-    );
+describe('WLD-30/46 derived speeds (ARCH-11, overhaul R1 WLD-174)', () => {
+  it('WLD-30 move speed = base x (1 - injury move penalty) x tile speed', () => {
+    expect(getMoveSpeed(0, 1, 'walk', MOVEMENT_CONFIG)).toBe(MOVEMENT_CONFIG.baseTilesPerTick);
+    expect(getMoveSpeed(0.1, 1.1, 'walk', MOVEMENT_CONFIG)).toBeCloseTo(MOVEMENT_CONFIG.baseTilesPerTick * 0.9 * 1.1, 12);
   });
 
-  it('WLD-30 (PR-GAIT) gait multiplier: base x gaitMultiplier[gait] x (1 - pain) x moving x tile speed, in that order', () => {
+  it('WLD-30 (PR-GAIT) gait multiplier: base x gaitMultiplier[gait] x (1 - injury) x tile speed, in that order', () => {
     const g = MOVEMENT_CONFIG.gaitMultiplier;
     const base = MOVEMENT_CONFIG.baseTilesPerTick;
     for (const gait of ['stroll', 'walk', 'run'] as const) {
-      expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, gait, MOVEMENT_CONFIG)).toBe(base * g[gait]);
+      expect(getMoveSpeed(0, 1, gait, MOVEMENT_CONFIG)).toBe(base * g[gait]);
       // principle ⑦: injuries slow the same gait (one product, no other rule)
-      expect(getMoveSpeed({ accuracy: 0.1, moveSpeed: 0.2 }, { ...full, moving: 0.5 }, 0.7, gait, MOVEMENT_CONFIG)).toBe(
-        base * g[gait] * (1 - 0.2) * 0.5 * 0.7,
-      );
+      expect(getMoveSpeed(0.2, 0.7, gait, MOVEMENT_CONFIG)).toBe(base * g[gait] * (1 - 0.2) * 0.7);
     }
     const neutral = { ...MOVEMENT_CONFIG, gaitMultiplier: { stroll: 1, walk: 1, run: 1 } };
-    expect(getMoveSpeed({ accuracy: 0, moveSpeed: 0 }, full, 1, 'run', neutral)).toBe(base);
+    expect(getMoveSpeed(0, 1, 'run', neutral)).toBe(base);
   });
 
-  it('WLD-46 work speed = max(min, table[level] x manipulation x consciousness)', () => {
+  it('WLD-46 work speed = max(min, table[level] x (1 - injury work penalty))', () => {
     const t = WORK_CONFIG.skillSpeedByLevel;
-    expect(getWorkSpeed(5, full, WORK_CONFIG)).toBe(t[5]);
-    expect(getWorkSpeed(10, { ...full, manipulation: 0.5 }, WORK_CONFIG)).toBeCloseTo((t[10] ?? 0) * 0.5, 12);
-    expect(getWorkSpeed(8, { ...full, manipulation: 0.5, consciousness: 0.5 }, WORK_CONFIG)).toBeCloseTo((t[8] ?? 0) * 0.25, 12);
-    expect(getWorkSpeed(10, { ...full, manipulation: 0 }, WORK_CONFIG)).toBe(WORK_CONFIG.minWorkSpeed);
+    expect(getWorkSpeed(5, 0, WORK_CONFIG)).toBe(t[5]);
+    expect(getWorkSpeed(10, 0.5, WORK_CONFIG)).toBeCloseTo((t[10] ?? 0) * 0.5, 12);
+    expect(getWorkSpeed(10, 1, WORK_CONFIG)).toBe(WORK_CONFIG.minWorkSpeed);
     // W2-3 13-entry table (AI-30): a genius at level 12 works at 2.12x.
-    expect(getWorkSpeed(12, full, WORK_CONFIG)).toBe(t[12]);
-    expect(getWorkSpeed(11, full, WORK_CONFIG)).toBe(t[11]);
+    expect(getWorkSpeed(12, 0, WORK_CONFIG)).toBe(t[12]);
+    expect(getWorkSpeed(11, 0, WORK_CONFIG)).toBe(t[11]);
   });
 });
 
@@ -366,7 +357,7 @@ describe('WLD-30~33/52 movement', () => {
       reason: 'unreachable',
     });
     const downed = step(W0, [
-      { type: 'debugDamageColonist', colonistId: 'c1', part: 'leg', amount: cfg.health.parts.leg.maxHp },
+      { type: 'debugDamageColonist', colonistId: 'c1', amount: cfg.health.maxHp, damageKind: 'physical' },
     ]).world;
     expect(reasons(downed, { type: 'moveColonist', colonistId: 'c1', ...at(1, 0) })).toMatchObject({
       reason: 'colonistUnavailable',
@@ -428,18 +419,19 @@ describe('WLD-30~33/52 movement', () => {
 });
 
 
-describe('WLD-60 bleeding', () => {
-  it('WLD-60 untended torso wound bleeds weight x lost HP per game hour (375 ticks)', () => {
-    const part: BodyPartId = 'torso';
+describe('WLD-170 bleeding (overhaul R1 single HP)', () => {
+  it('an untended physical wound bleeds amount x perPhysicalDamage HP per game hour (375 ticks), no recovery meanwhile', () => {
+    const hit: SimCommand = { type: 'debugDamageColonist', colonistId: 'c1', amount: 10, damageKind: 'physical' };
     // PR-W3-2A WLD-137: nobody tends the wound here (doctor work off) — the untended bleeding is under test.
     const noDoctors = withPriorities(W0, { doctor: 0 });
-    let w = step(noDoctors, [{ type: 'debugDamageColonist', colonistId: 'c1', part, amount: 10 }]).world;
+    let w = step(noDoctors, [hit]).world;
     w = run(w, WORLD_CONFIG.ticksPerGameHour - 1).world;
-    expect(w.healthById.c1?.bloodLoss).toBeCloseTo(10 * cfg.health.parts.torso.bleedWeight, 6);
+    expect(w.healthById.c1?.bleedRatePerHour).toBeCloseTo(10 * cfg.health.bleed.perPhysicalDamage, 9);
+    expect(w.healthById.c1?.hp).toBeCloseTo(cfg.health.maxHp - 10 - 10 * cfg.health.bleed.perPhysicalDamage, 6);
     expect(w.healthById.c2).toBe(W0.healthById.c2);
-    // Regression (WLD-137): with doctor work on, another colonist tends the wound and the bleeding stops.
-    const tended = run(step(W0, [{ type: 'debugDamageColonist', colonistId: 'c1', part, amount: 10 }]).world, WORLD_CONFIG.ticksPerGameHour - 1).world;
-    expect(tended.healthById.c1?.bleedingTended).toBe(true);
+    // Regression (WLD-173): with doctor work on, another colonist tends the wound and the bleeding stops.
+    const tended = run(step(W0, [hit]).world, WORLD_CONFIG.ticksPerGameHour - 1).world;
+    expect(tended.healthById.c1?.bleedRatePerHour).toBe(0);
   });
 });
 

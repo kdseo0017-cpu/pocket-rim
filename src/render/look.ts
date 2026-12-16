@@ -7,7 +7,7 @@ import { getPowerRole, readPowerSlots } from '../sim/power';
 import type { BuildingId, BuildingInstance } from '../sim/map/types';
 import type { ColonistId, Job, WorldEnemy, WorldState } from '../sim/world/types';
 import { getRemainingEhp } from '../sim/combat';
-import { getBleedRatePerHour, scaleHealthConfig } from '../sim/health';
+import { scaleHealthConfig } from '../sim/health';
 import type { TileIndex } from '../sim/map/types';
 import type {
   ColonistActivity,
@@ -230,12 +230,8 @@ export function colonistLooks(world: WorldState, selectedId: ColonistId | null, 
     const onSoil =
       tile >= 0 && world.map.terrain[tile] === 'soil' && (world.map.structures.floor[tile] ?? null) === null;
 
-    let thermal: TempBand = 'comfort';
-    if (life !== 'dead') {
-      const tempC = getTileFoodClimate(world, tile, config).tempC;
-      const feel = getTemperatureFeel(tempC, config.temp.comfort);
-      thermal = feel === 'comfortable' ? 'comfort' : feel;
-    }
+    const feel = getTemperatureFeel(getTileFoodClimate(world, tile, config).tempC, config.temp.comfort);
+    const thermal: TempBand = feel === 'comfortable' ? 'comfort' : feel;
 
     let moodEmote: MoodEmote = 'calm';
     if (life === 'active') {
@@ -349,20 +345,18 @@ export function enemyLooks(world: WorldState, config: EnemyLookConfig): EnemyLoo
 }
 
 /**
- * Colonists bleeding right now (HLT bleed rate > 0, life not 'dead'), with an intensity in (0, 1] = rate / refRate
+ * Colonists bleeding right now (HLT-42 bleed rate > 0; downed colonists included), with an intensity in (0, 1] = rate / refRate
  * (clamped). `refRatePerHour` is the render scale of a heavy bleed (ViewConfig).
  */
 export function bleedingColonists(
   world: WorldState,
-  config: Pick<ColonistLookConfig, 'health'>,
   refRatePerHour: number,
 ): readonly { readonly id: ColonistId; readonly intensity: number }[] {
   const out: { id: ColonistId; intensity: number }[] = [];
   for (const id of world.colonistIds) {
-    if ((world.lifeById[id] ?? 'active') === 'dead') continue;
     const health = world.healthById[id];
     if (health === undefined) continue;
-    const rate = getBleedRatePerHour(health, config.health);
+    const rate = health.bleedRatePerHour;
     if (rate > 0) out.push({ id, intensity: Math.min(1, Math.max(rate / refRatePerHour, 0.05)) });
   }
   return out;

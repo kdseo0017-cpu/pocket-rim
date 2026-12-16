@@ -46,7 +46,7 @@ function RosterPortrait(props: {
   const fullTipText = moodText === null ? tipText : `${tipText} · ${moodText}`;
   const badgeIcon = props.badge === null ? null : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
   const badgeClass = props.badge === null ? '' : props.badge.kind === 'temp' ? props.badge.illness : props.badge.kind;
-  const lifeClass = props.life === 'dead' ? ' life-dead' : props.life === 'incapacitated' ? ' life-incapacitated' : '';
+  const lifeClass = props.life === 'incapacitated' ? ' life-incapacitated' : '';
   return (
     <button
       type="button"

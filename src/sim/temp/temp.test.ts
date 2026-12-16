@@ -503,7 +503,7 @@ describe('TMP-30/31/32 illness and targets', () => {
     const hot = advanceTemperatureIllness({ ...healthy(), hypothermia: 0.01 }, max + 5, 1, TEMP_CONFIG);
     expect(hot.heatstroke).toBeCloseTo(5 * ill.heatstrokePerDegreeHour, 12);
     expect(hot.hypothermia).toBe(0);
-    expect(cold.partHp).toEqual(h.partHp);
+    expect(cold.hp).toBe(h.hp); // overhaul R1: single HP untouched by illness
   });
 
   it('inside the range (bounds included) both recover; results clamp to [0, 1]; unchanged keeps the object', () => {

@@ -39,7 +39,6 @@ export function getColonistMoodFactorInput(
   config: SimConfig,
 ): MoodFactorInput | null {
   if (!world.colonistIds.includes(colonistId)) return null;
-  if ((world.lifeById[colonistId] ?? 'active') === 'dead') return null;
 
   const needs = world.needsById[colonistId];
   const health = world.healthById[colonistId];
@@ -96,7 +95,6 @@ export function advanceMoodWorldHour(
   let anyChanged = false;
 
   for (const colonistId of world.colonistIds) {
-    if ((world.lifeById[colonistId] ?? 'active') === 'dead') continue;
     const mood = world.moodById[colonistId];
     if (mood === undefined) continue;
 

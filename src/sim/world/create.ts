@@ -268,6 +268,11 @@ export function getColonistTile(world: WorldState, colonistId: ColonistId): numb
   return tileOf(world, colonistId);
 }
 
+/** WLD-171 (overhaul R1) derived query: colonists exist and every one is incapacitated. */
+export function isColonyDefeated(world: WorldState): boolean {
+  return world.colonistIds.length > 0 && world.colonistIds.every((id) => world.lifeById[id] === 'incapacitated');
+}
+
 /** WLD-70/73: movement graph cache derived from the current map (TypedArrays). */
 export function buildNav(map: MapState, config: SimConfig): NavCache {
   const size = map.width * map.height;

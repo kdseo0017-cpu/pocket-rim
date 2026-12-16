@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORK_CONFIG } from '../../data/workConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
-import { getCapacities } from '../health';
 import {
   blueprintKey,
   computeRooms,
@@ -177,7 +176,7 @@ describe('WLD-45~50 work loop', () => {
     expect(harvest[0]?.payload).toEqual({ designation: 'chop', ...tree, colonistId: 'c1' });
     const speed = getWorkSpeed(
       must(W0.skillsById.c1).plants,
-      getCapacities(must(W0.healthById.c1), cfg.health),
+      0, // overhaul R1 WLD-174: no severe injury → no work penalty
       WORK_CONFIG,
     );
     let sum = 0;
@@ -347,8 +346,8 @@ describe('WLD-51 reservation release invariant', () => {
 
   it('WLD-51/61 incapacitation releases reservations and drops the carried stack', () => {
     expect(carrying.reservations).toEqual({ [key]: 'c1' });
-    const legHp = cfg.health.parts.leg.maxHp;
-    const damage: SimCommand = { type: 'debugDamageColonist', colonistId: 'c1', part: 'leg', amount: legHp };
+    // Overhaul R1: a physical hit of maxHp takes the full colonist to hp 0 (hpDepleted).
+    const damage: SimCommand = { type: 'debugDamageColonist', colonistId: 'c1', amount: cfg.health.maxHp, damageKind: 'physical' };
     // Regression (PR-W3-2A WLD-137): with doctor work on, the only new reservation is a doctor's `patient:c1` —
     // never one held by the incapacitated colonist.
     const doctored = step(carrying, [damage]).world;
@@ -362,18 +361,11 @@ describe('WLD-51 reservation release invariant', () => {
     expect(r.world.reservations).toEqual({});
     expect(stoneItems(r.world)).toEqual([[WALL_STONE, tileOfColonist(r.world, 'c1')]]);
     expect(noIds(eventsOf(r.events, 'colonistIncapacitated'))).toEqual([
-      { tick: 1, kind: 'colonistIncapacitated', causeKey: 'injury', payload: { colonistId: 'c1', causes: ['legDestroyed'] } },
+      { tick: 1, kind: 'colonistIncapacitated', causeKey: 'injury', payload: { colonistId: 'c1', causes: ['hpDepleted'] } },
     ]);
     const next = step(r.world).world;
     expect(next.reservations[key]).toBe('c2');
     expectReservationInvariant(next);
-  });
-
-  it('WLD-51/61 death releases reservations', () => {
-    const r = step(carrying, [{ type: 'debugDamageColonist', colonistId: 'c1', part: 'torso', amount: 1000 }]);
-    expect(r.world.lifeById.c1).toBe('dead');
-    expect(r.world.reservations).toEqual({});
-    expect(eventsOf(r.events, 'colonistDied')[0]?.payload).toEqual({ colonistId: 'c1', causes: ['torsoDestroyed'] });
   });
 
   // Pausing in the same step isolates stage 1: unpaused, stage 3 re-assigns freed targets in the same tick.
@@ -508,7 +500,7 @@ describe('WLD-114 research jobs (W2-4)', () => {
   /** RES-20 RP per tick for `id` at its bench, from config (oracle — conditions from the world query). */
   const rpPerTick = (w: WorldState, id: ColonistId, benchId: number): number => {
     const c = must(rmApi.getResearchBenchConditions(w, benchId, cfg));
-    const speed = getWorkSpeed(must(w.skillsById[id]).research, getCapacities(must(w.healthById[id]), cfg.health), WORK_CONFIG);
+    const speed = getWorkSpeed(must(w.skillsById[id]).research, 0, WORK_CONFIG);
     return (
       (S.baseRpPerHour *
         speed *

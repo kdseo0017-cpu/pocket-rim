@@ -315,8 +315,9 @@ describe('PR-W3-3A formation slot marks and the colonist draft toggle (ORD-38)',
     if (slot === undefined || id === undefined) return;
     const standing: WorldState = { ...WARNING, positionById: { ...WARNING.positionById, [id]: { x: slot.tile.x + 0.5, y: slot.tile.y + 0.5 } } };
     expect(formationSlotMarks(standing)[0]?.occupied).toBe(true);
-    const dead: WorldState = { ...standing, lifeById: { ...standing.lifeById, [id]: 'dead' } };
-    expect(formationSlotMarks(dead)[0]?.occupied).toBe(false);
+    // 개편 R1: a downed colonist on the slot still occupies it (no dead state to skip).
+    const downed: WorldState = { ...standing, lifeById: { ...standing.lifeById, [id]: 'incapacitated' } };
+    expect(formationSlotMarks(downed)[0]?.occupied).toBe(true);
   });
 
   it('the toggle reads drafted state, is enabled only for an active colonist, and builds setColonistDrafted', () => {

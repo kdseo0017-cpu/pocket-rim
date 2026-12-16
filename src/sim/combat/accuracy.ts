@@ -42,7 +42,7 @@ export function getShotBlocker(
   return null;
 }
 
-/** CMB-13 nominal hit chance p: 0 when blocked, else the clamped product of skill, platform, smoke, pain, disruption. */
+/** CMB-13 nominal hit chance p: 0 when blocked, else (base + skill − injury) × platform × smoke × disruption, clamped. */
 export function computeHitChance(input: HitChanceInput, config: CombatConfig): number {
   const { shooter, targetTile, grid, smokeAreas, tick } = input;
 
@@ -55,11 +55,11 @@ export function computeHitChance(input: HitChanceInput, config: CombatConfig): n
   const skill = spec.usesShootingSkill
     ? (shooter.shootingLevel - config.accuracy.skillBaselineLevel) * config.accuracy.skillAccuracyPerLevel
     : 0;
+  const injury = shooter.injuryAccuracyPenalty;
   const platform = 1 + Number(grid.standAccuracyBonus[shooter.tile] ?? 0);
   const smoke = getSmokeAccuracyMultiplier(grid.width, shooter.tile, targetTile, smokeAreas, tick, config);
-  const pain = 1 - shooter.painAccuracyPenalty;
   const disruption = shooter.disrupted ? 1 - config.support.disruption.accuracyPenalty : 1;
 
-  const p = (base + skill) * platform * smoke * pain * disruption;
+  const p = (base + skill - injury) * platform * smoke * disruption;
   return Math.min(1, Math.max(0, p));
 }

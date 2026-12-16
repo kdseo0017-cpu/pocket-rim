@@ -558,7 +558,7 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
     expect(must(again.world.climate.roomTemps[String(roomId)])).toBeCloseTo(must(r.world.climate.roomTemps[String(roomId)]), 9);
   });
 
-  it('TMP-30/32 + HLT-16 outdoors in a cold snap colonists gain hypothermia each temp bucket, report stages and die (causeKey temp)', () => {
+  it('TMP-30/32 + HLT-16 outdoors in a cold snap colonists gain hypothermia each temp bucket, report stages and are incapacitated — never dead (overhaul R1 WLD-170, causeKey temp)', () => {
     const cold: SimConfig = {
       ...cfg,
       weather: { ...cfg.weather, anomalyRampHours: 1, anomalies: { ...cfg.weather.anomalies, coldSnap: { offsetC: -40 } } },
@@ -580,15 +580,15 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
       for (const id of w.colonistIds) expect(must(w.healthById[id]).hypothermia).toBeCloseTo(oracle.hypothermia, 12);
     }
     expect(oracle.hypothermia).toBeGreaterThan(0);
-    for (let guard = 0; guard < 24 * tph && w.colonistIds.some((id) => w.lifeById[id] !== 'dead'); guard++) {
+    for (let guard = 0; guard < 24 * tph && w.colonistIds.some((id) => w.lifeById[id] !== 'incapacitated'); guard++) {
       const r = stepWorld(w, [], cold);
       events.push(...r.events);
       w = r.world;
     }
-    expect(w.colonistIds.every((id) => w.lifeById[id] === 'dead')).toBe(true);
-    const died = eventsOf(events, 'colonistDied');
-    expect(died).toHaveLength(w.colonistIds.length);
-    for (const e of died) {
+    expect(w.colonistIds.every((id) => w.lifeById[id] === 'incapacitated')).toBe(true);
+    const downed = eventsOf(events, 'colonistIncapacitated');
+    expect(downed).toHaveLength(w.colonistIds.length);
+    for (const e of downed) {
       expect(e.causeKey).toBe('temp');
       expect(e.payload.causes).toContain('hypothermia');
     }
@@ -602,7 +602,8 @@ describe('W2-1 power / temperature / weather integration (PWR, TMP, WLD-12/13/17
       expect(e.causeKey).toBe('temp');
       expect(illnessStage(e.payload.severity, cfg.temp)).toBe(e.payload.stage);
     }
-    expect(w.eventLog.filter((e) => e.kind === 'colonistDied')).toHaveLength(w.colonistIds.length);
+    expect(w.eventLog.filter((e) => e.kind === 'colonistIncapacitated')).toHaveLength(w.colonistIds.length);
+    expect(w.eventLog.filter((e) => e.kind === 'colonyDefeated')).toHaveLength(1);
   });
 
   it('PWR-15/WLD-55 refuel: an idle hauler carries shelter wood to an auto-refuel generator below its threshold', () => {

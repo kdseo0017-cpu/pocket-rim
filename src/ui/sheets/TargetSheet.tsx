@@ -1,4 +1,3 @@
-import { BODY_PART_IDS } from '../../sim/health/types';
 import { RESOURCE_IDS } from '../../sim/map/types';
 import type { ColonistId, SimCommand, SimConfig, WorldState } from '../../sim/world/types';
 import { colonistActivity, colonistAppearances } from '../../render/look';
@@ -20,6 +19,7 @@ import type {
   TargetRef,
 } from '../types';
 import { Icon } from '../Icon';
+import { HealthLine } from './HealthLine';
 import { MoodBlock } from './MoodBlock';
 import { StoveSection } from './StoveSection';
 import { NeedsBlock } from './NeedsBlock';
@@ -369,7 +369,8 @@ export function TargetSheet(props: {
     const health = props.world.healthById[id];
     if (health === undefined) return null;
     const color = colonistAppearances(props.world)[id]?.shirtColour;
-    const stateText = `${KO.lifeStates[props.world.lifeById[id] ?? 'active']} · ${KO.activities[colonistActivity(props.world.jobById[id] ?? null)]}`;
+    const life = props.world.lifeById[id] ?? 'active';
+    const stateText = `${KO.lifeStates[life]} · ${KO.activities[colonistActivity(props.world.jobById[id] ?? null)]}`;
     return (
       <div data-sheet="target" data-target-kind="colonist" className={`target-sheet detent-${detent}`}>
         <div className="target-sheet-header">
@@ -387,12 +388,7 @@ export function TargetSheet(props: {
           <div className="target-sheet-body">
             <MoodBlock world={props.world} colonistId={id} config={props.config} />
             <h2 className="sheet-section-title">{KO.colonistSheet.health}</h2>
-            {BODY_PART_IDS.map((part) => (
-              <div key={part} className="target-sheet-row">
-                <span className="target-sheet-row-label">{KO.bodyParts[part]}</span>
-                <span className="target-sheet-row-value">{`${Math.ceil(health.partHp[part])}/${props.config.health.parts[part].maxHp}`}</span>
-              </div>
-            ))}
+            <HealthLine health={health} life={life} config={props.config.health} />
             <NeedsBlock
               world={props.world}
               colonistId={id}
@@ -402,6 +398,7 @@ export function TargetSheet(props: {
           </div>
         ) : (
           <div className="target-sheet-body">
+            <HealthLine health={health} life={life} config={props.config.health} />
             <MoodBlock world={props.world} colonistId={id} config={props.config} compact />
             <NeedsBlock
               world={props.world}

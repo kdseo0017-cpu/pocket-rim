@@ -28,24 +28,36 @@ const DAYS = B.smokeDays;
 
 const noop: Sim15dPolicy = () => [];
 
+/** Overhaul R1 WLD-172: a physical hit far past the HP floor (maxHp − minHp, ×10) — the colonist is down, never dead. */
+const DOWNING_AMOUNT = (cfg.health.maxHp - cfg.health.minHp) * 10;
+
 /**
- * Kills the first colonist at hour 2 (a test policy may use debug commands; the base policy never does).
- * HLT-22 head two-hit guarantee: a huge hit on a full head stops it at 1 HP and the overflow destroys the torso, so the
- * death cause is torsoDestroyed (W2-5 phase 2 fix — phase 1 expected headDestroyed).
+ * Downs the first colonist at hour 2 (a test policy may use debug commands; the base policy never does).
+ * Overhaul R1 (WLD-177): colonists never die — the old killAtHour2 (head two-hit → torsoDestroyed) is an
+ * incapacitation with cause hpDepleted.
  */
-const killAtHour2: Sim15dPolicy = (world) => {
+const downAtHour2: Sim15dPolicy = (world) => {
   if (world.tick !== 2 * tph) return [];
   const c1 = world.colonistIds[0] as ColonistId;
-  return [{ type: 'debugDamageColonist', colonistId: c1, part: 'head', amount: cfg.health.parts.head.maxHp * 10 }];
+  return [{ type: 'debugDamageColonist', colonistId: c1, amount: DOWNING_AMOUNT, damageKind: 'physical' }];
 };
+
+/** Overhaul R1 (WLD-171 / 177): downs every colonist at hour 2 — a colony defeat; the headless run goes on. */
+const downAllAtHour2: Sim15dPolicy = (world) =>
+  world.tick !== 2 * tph
+    ? []
+    : world.colonistIds.map((colonistId) => ({ type: 'debugDamageColonist', colonistId, amount: DOWNING_AMOUNT, damageKind: 'physical' }) as const);
 
 function expectResultMatchesWorld(result: Sim15dResult, world: WorldState): void {
   expect(result.finalTick).toBe(world.tick);
   expect(world.paused).toBe(false);
-  const living = world.colonistIds.filter((id) => world.lifeById[id] !== 'dead');
-  expect(result.alive).toBe(living.length);
-  expect(result.alive + result.deaths.length).toBe(result.colonists);
-  expect(result.zeroDeaths).toBe(result.deaths.length === 0);
+  // Overhaul R1 WLD-177: active = colonists whose lifeById is active; nobody leaves colonistIds (no death).
+  expect(world.colonistIds).toHaveLength(result.colonists);
+  const active = world.colonistIds.filter((id) => world.lifeById[id] === 'active');
+  expect(result.active).toBe(active.length);
+  expect(result.zeroIncapacitations).toBe(result.incapacitations.length === 0);
+  // Food days denominator and the mood average / min cover every colonist (incapacitated ones too).
+  const living = world.colonistIds;
   expect(result.researchCompleted).toBe(world.research.completed.length);
   expect(result.saveBytes).toBe(JSON.stringify(serializeWorld(world)).length);
   expect(result.power).toEqual(getPowerSummary(world.map, world.tick, tph, cfg.power, cfg.build));
@@ -101,16 +113,22 @@ describe('WLD-122 bench config spec (pinned once here)', () => {
   });
 });
 
-describe('WLD-120 the headless core keeps running after a death (stepWorld never pauses itself)', () => {
-  it('a colonistDied step leaves the world unpaused and the next step advances the tick', () => {
+describe('WLD-120 / 177 the headless core keeps running after a colony defeat (stepWorld never pauses itself)', () => {
+  it('a colonyDefeated step leaves the world unpaused and the next step advances the tick', () => {
     const w0: WorldState = { ...createWorld(SMOKE_SEED, cfg), paused: false };
-    const c1 = w0.colonistIds[0] as ColonistId;
-    const kill: SimCommand = { type: 'debugDamageColonist', colonistId: c1, part: 'head', amount: cfg.health.parts.head.maxHp * 10 };
-    const r1 = stepWorld(w0, [kill], cfg);
-    expect(r1.events.some((e) => e.kind === 'colonistDied' && e.payload.colonistId === c1)).toBe(true);
+    const downAll: SimCommand[] = w0.colonistIds.map((colonistId) => ({
+      type: 'debugDamageColonist',
+      colonistId,
+      amount: DOWNING_AMOUNT,
+      damageKind: 'physical',
+    }));
+    const r1 = stepWorld(w0, downAll, cfg);
+    expect(r1.events.filter((e) => e.kind === 'colonyDefeated')).toHaveLength(1);
+    expect(r1.world.colonistIds).toEqual(w0.colonistIds);
     expect(r1.world.paused).toBe(false);
     const r2 = stepWorld(r1.world, [], cfg);
     expect(r2.world.tick).toBe(r1.world.tick + 1);
+    expect(r2.events.some((e) => e.kind === 'colonyDefeated')).toBe(false);
   });
 });
 
@@ -123,7 +141,7 @@ describe('WLD-120 runSim15d (runner contract)', () => {
     expect(r.ticks).toBe(ticksOf(DAYS));
     expect(r.finalTick).toBe(ticksOf(DAYS));
     expect(r.colonists).toBe(cfg.world.colonistCount);
-    expect(r.deaths).toEqual([]);
+    expect(r.incapacitations).toEqual([]);
     expect(r.commandsIssued).toBe(0);
     expect(r.commandsByType).toEqual({});
     expect(r.commandsRejected).toBe(0);
@@ -144,15 +162,26 @@ describe('WLD-120 runSim15d (runner contract)', () => {
     expect(out.world.research.activeId).toBe('electricCooking');
   });
 
-  it('R3 deaths are recorded with their tick (commands reach the step of that hour) and the run continues to the end', () => {
-    const out = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: killAtHour2 }, cfg);
+  it('R3 incapacitations are recorded with their tick (commands reach the step of that hour) and the run continues to the end', () => {
+    const out = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: downAtHour2 }, cfg);
     const r = out.result;
     const c1 = out.world.colonistIds[0] as ColonistId;
-    expect(r.deaths).toEqual([{ tick: 2 * tph, colonistId: c1, causes: ['torsoDestroyed'] }]);
-    expect(r.zeroDeaths).toBe(false);
-    expect(r.alive).toBe(cfg.world.colonistCount - 1);
+    // Overhaul R1: only the first transition is pinned — doctors may tend him later and a wake has no event (WLD-170).
+    expect(r.incapacitations[0]).toEqual({ tick: 2 * tph, colonistId: c1, causes: ['hpDepleted'] });
+    expect(r.zeroIncapacitations).toBe(false);
     expect(r.finalTick).toBe(ticksOf(DAYS));
     expect(r.commandsByType).toEqual({ debugDamageColonist: 1 });
+    expectResultMatchesWorld(r, out.world);
+  });
+
+  it('R3b WLD-177 a colony defeat (every colonist down at hour 2) does not stop the run', () => {
+    const out = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: downAllAtHour2 }, cfg);
+    const r = out.result;
+    expect(r.incapacitations.slice(0, cfg.world.colonistCount)).toEqual(
+      out.world.colonistIds.map((colonistId) => ({ tick: 2 * tph, colonistId, causes: ['hpDepleted'] })),
+    );
+    expect(r.zeroIncapacitations).toBe(false);
+    expect(r.finalTick).toBe(ticksOf(DAYS));
     expectResultMatchesWorld(r, out.world);
   });
 
@@ -176,7 +205,7 @@ describe('WLD-121 base W2 policy (smoke): deterministic, pure, standard commands
     expect(c.result.seed).toBe(OTHER_SEED);
     expect(JSON.stringify(serializeWorld(c.world))).not.toBe(JSON.stringify(serializeWorld(a.world)));
     expectResultMatchesWorld(a.result, a.world);
-    expect(a.result.deaths).toEqual([]);
+    expect(a.result.incapacitations).toEqual([]);
     expect(a.result.saveBytes).toBeLessThanOrEqual(B.saveBudgetBytes);
   });
 
@@ -249,26 +278,30 @@ describe('WLD-120 / 122 timing, verdict, report', () => {
     expect(run.result).toEqual(bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: noop }, cfg).result);
   });
 
-  it('T2 summarize: passes only when every run has zero deaths and fits the save budget', () => {
+  it('T2 summarize: passes only when every run has zero incapacitations and fits the save budget (WLD-177)', () => {
     const base = bench.runSim15d({ seed: SMOKE_SEED, days: DAYS, policy: noop }, cfg).result;
     const run = (seed: number, over: Partial<Sim15dResult> = {}, msPerTick = 0.1): Sim15dRun => ({
       result: { ...base, seed, ...over },
       timing: { totalMs: msPerTick * base.ticks, msPerTick },
     });
-    const death = [{ tick: 9, colonistId: 'c1', causes: ['starvation'] as const }];
+    const downed = [{ tick: 9, colonistId: 'c1', causes: ['starvation'] as const }];
     const ok = [run(1), run(2, {}, 0.3)];
     expect(bench.summarizeSim15d(ok, B)).toEqual({
       passed: true,
       failedSeeds: [],
-      totalDeaths: 0,
+      totalIncapacitations: 0,
       maxSaveBytes: base.saveBytes,
       worstMsPerTick: 0.3,
     });
-    const bad = [run(1), run(2, { deaths: death, zeroDeaths: false, alive: base.alive - 1 }), run(3, { saveBytes: B.saveBudgetBytes + 1 })];
+    const bad = [
+      run(1),
+      run(2, { incapacitations: downed, zeroIncapacitations: false, active: base.active - 1 }),
+      run(3, { saveBytes: B.saveBudgetBytes + 1 }),
+    ];
     expect(bench.summarizeSim15d(bad, B)).toEqual({
       passed: false,
       failedSeeds: [2, 3],
-      totalDeaths: 1,
+      totalIncapacitations: 1,
       maxSaveBytes: B.saveBudgetBytes + 1,
       worstMsPerTick: 0.1,
     });
@@ -317,6 +350,6 @@ describe('BNC-04 (PR-W3-2A) layer 1 runs with raids off (two-layer split) — re
     expect(out.world.combat.enemies).toEqual([]);
     expect(out.world.eventLog.some((e) => e.kind === 'raidWarning' || e.kind === 'raidStarted')).toBe(false);
     expect(st.supplySamples).toHaveLength(Math.min(DAYS * hpd, cfg.storyteller.budget.powerWindowHours));
-    expect(out.result.zeroDeaths).toBe(true);
+    expect(out.result.zeroIncapacitations).toBe(true);
   });
 });

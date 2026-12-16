@@ -321,7 +321,6 @@ export function formationSlotMarks(world: WorldState): FormationSlotMark[] {
   if (!formation.active && combatPhase(world) === 'peace') return [];
   const occupied = new Set<string>();
   for (const id of world.colonistIds) {
-    if ((world.lifeById[id] ?? 'active') === 'dead') continue;
     const pos = world.positionById[id];
     if (pos !== undefined) occupied.add(`${Math.floor(pos.x)},${Math.floor(pos.y)}`);
   }

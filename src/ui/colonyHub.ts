@@ -61,15 +61,10 @@ export function currentHubPage(nav: HubNav): HubPageId {
   return nav.pageByTab[nav.tab];
 }
 
-/** AI-41 colonist shown by 개인: the selected one when living, else the first living one, else null. */
+/** AI-41 colonist shown by 개인: the selected one when known, else the first one, else null (개편 R1: no deaths). */
 export function defaultHubColonist(world: WorldState, selected: ColonistId | null): ColonistId | null {
-  if (selected !== null && world.colonistIds.includes(selected) && world.lifeById[selected] !== 'dead') {
-    return selected;
-  }
-  for (const id of world.colonistIds) {
-    if (world.lifeById[id] !== 'dead') return id;
-  }
-  return null;
+  if (selected !== null && world.colonistIds.includes(selected)) return selected;
+  return world.colonistIds[0] ?? null;
 }
 
 /** AI-41 개인 identity + skills; null for an unknown colonist. Missing entries read as none / 0 / null. */
@@ -115,13 +110,12 @@ function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
   return active;
 }
 
-/** AI-41 작업 grid: columns = workTypeOrder without firefighting; rows = living colonists. */
+/** AI-41 작업 grid: columns = workTypeOrder without firefighting; rows = every colonist. */
 export function workGridModel(world: WorldState, config: SimConfig): WorkGridModel {
   const columns = config.work.workTypeOrder.filter((workType) => workType !== 'firefighting');
   const active = activeWorkTypes(config);
   const rows: WorkGridRow[] = [];
   for (const id of world.colonistIds) {
-    if (world.lifeById[id] === 'dead') continue;
     const priorities = world.workPrioritiesById[id];
     rows.push({
       colonistId: id,
@@ -131,7 +125,7 @@ export function workGridModel(world: WorldState, config: SimConfig): WorkGridMod
   return { columns: columns.map((workType) => ({ workType, active: active.has(workType) })), rows };
 }
 
-/** AI-41 cell tap: an active column of a living colonist -> [setWorkPriority next]; otherwise []. */
+/** AI-41 cell tap: an active column of a known colonist -> [setWorkPriority next]; otherwise []. */
 export function workPriorityTapCommands(
   world: WorldState,
   colonistId: ColonistId,
@@ -139,18 +133,16 @@ export function workPriorityTapCommands(
   config: SimConfig,
 ): readonly SimCommand[] {
   if (!world.colonistIds.includes(colonistId)) return [];
-  if (world.lifeById[colonistId] === 'dead') return [];
   if (!activeWorkTypes(config).has(workType)) return [];
   const { min, max } = config.work.priorityRange;
   const current = world.workPrioritiesById[colonistId]?.[workType] ?? config.work.defaultPriority;
   return [{ type: 'setWorkPriority', colonistId, workType, priority: current >= max ? min : current + 1 }];
 }
 
-/** AI-42 일과 rows (living colonists) + the current hour marker. */
+/** AI-42 일과 rows (every colonist) + the current hour marker. */
 export function scheduleModel(world: WorldState, config: SimConfig): ScheduleModel {
   const rows: ScheduleRowModel[] = [];
   for (const id of world.colonistIds) {
-    if (world.lifeById[id] === 'dead') continue;
     const preset = world.schedulePresetById[id] ?? config.ai.defaultPreset;
     rows.push({ colonistId: id, preset, slots: config.ai.presets[preset] });
   }

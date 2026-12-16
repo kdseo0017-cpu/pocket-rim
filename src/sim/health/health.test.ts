@@ -6,837 +6,699 @@ import {
   applyDamage,
   createHealthState,
   evaluateHealth,
-  getBleedRatePerHour,
-  getCapacities,
+  getDownRecoveryProgress,
   getPainLevel,
-  getPainPoints,
+  pickSevereInjury,
   scaleHealthConfig,
   shouldVagrantRetreat,
   tendWounds,
 } from './index';
-import { BODY_PART_IDS } from './types';
+import {
+  HEALTH_DAMAGE_KINDS,
+  HEALTH_REST_KINDS,
+  INCAPACITATION_CAUSES,
+  PHYSICAL_SEVERE_INJURY_IDS,
+  SEVERE_INJURY_IDS,
+} from './types';
 import type {
-  BodyPartId,
   HealthApi,
-  HealthConfig,
   HealthContext,
+  HealthDamageKind,
+  HealthEnvironment,
+  HealthHit,
   HealthState,
   HealthTrait,
+  InjuryArmor,
+  PhysicalSevereInjuryId,
+  SevereInjuryId,
 } from './types';
 
 // ---------------------------------------------------------------------------
-// Test helpers (no implementation logic — only state construction)
+// Test helpers (state construction only — no rule logic)
 // ---------------------------------------------------------------------------
 
 const cfg = HEALTH_CONFIG;
 const NO_TRAITS: readonly HealthTrait[] = [];
+const TOUGH: readonly HealthTrait[] = ['tough'];
 const BERSERKER: readonly HealthTrait[] = ['berserker'];
-const IDLE: HealthContext = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null };
-const COMBAT: HealthContext = { faction: 'colonist', activity: 'combat', hoursSinceCombatEnded: null };
-const ENEMY_IDLE: HealthContext = { ...IDLE, faction: 'enemy' };
-const ENEMY_COMBAT: HealthContext = { ...COMBAT, faction: 'enemy' };
-const NO_BED = { inBed: false } as const;
-const BED = { inBed: true } as const;
-const NO_PENALTY = { accuracy: 0, moveSpeed: 0 } as const;
-const FULL_CAPACITIES = { sight: 1, consciousness: 1, manipulation: 1, moving: 1 } as const;
+const IDLE: HealthContext = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null, downed: false };
+const COMBAT: HealthContext = { ...IDLE, activity: 'combat' };
+const DOWNED: HealthContext = { ...IDLE, downed: true };
+const ENEMY: HealthContext = { ...IDLE, faction: 'enemy' };
+const NO_ARMOR: InjuryArmor = { body: 0, helmet: 0 };
+const AWAKE: HealthEnvironment = { faction: 'colonist', rest: 'awake' };
+const FLOOR: HealthEnvironment = { faction: 'colonist', rest: 'floor' };
+const BED: HealthEnvironment = { faction: 'colonist', rest: 'bed' };
+const NO_REST: HealthEnvironment = { faction: 'colonist', rest: 'none' };
+const ENEMY_ENV: HealthEnvironment = { faction: 'enemy', rest: 'none' };
 
-/** Builds a state by specifying LOST hp per part (not current hp). */
-function stateWith(
-  opts: {
-    lost?: Partial<Record<BodyPartId, number>>;
-    bloodLoss?: number;
-    bleedingTended?: boolean;
-    hypothermia?: number;
-    heatstroke?: number;
-  },
-  config: HealthConfig = cfg,
-): HealthState {
-  const base = createHealthState(config);
-  const partHp = { ...base.partHp };
-  for (const [part, lost] of Object.entries(opts.lost ?? {}) as [BodyPartId, number][]) {
-    partHp[part] = config.parts[part].maxHp - lost;
-  }
-  return {
-    ...base,
-    partHp,
-    bloodLoss: opts.bloodLoss ?? base.bloodLoss,
-    bleedingTended: opts.bleedingTended ?? base.bleedingTended,
-    hypothermia: opts.hypothermia ?? base.hypothermia,
-    heatstroke: opts.heatstroke ?? base.heatstroke,
-  };
+/** Colonist trigger boundary of HLT-43 (maxHp × triggerHpRatio). */
+const BOUNDARY = cfg.maxHp * cfg.severeInjury.triggerHpRatio;
+
+function st(over: Partial<HealthState> = {}): HealthState {
+  return { ...createHealthState(cfg), ...over };
 }
 
-function deepFreeze<T extends object>(obj: T): T {
-  for (const value of Object.values(obj)) {
-    if (value !== null && typeof value === 'object') deepFreeze(value as object);
-  }
-  return Object.freeze(obj);
+function hit(amount: number, kind: HealthDamageKind = 'physical', injuryRoll = 0, armor: InjuryArmor = NO_ARMOR): HealthHit {
+  return { amount, kind, armor, injuryRoll };
 }
 
-/** Structured deep copy for plain JSON data (configs/states). */
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-
-const bloodIncapAt = cfg.blood.maxBloodLoss * cfg.blood.incapacitationRatio;
-const maxHp = (part: BodyPartId): number => cfg.parts[part].maxHp;
-const moderatePenalty = cfg.pain.moderatePenalty;
-
-/** Lost HP split evenly over arm + leg so that total pain equals `points` (never exceeds part max HP for points <= extreme). */
-function painLost(points: number, config: HealthConfig = cfg): Partial<Record<BodyPartId, number>> {
-  return {
-    arm: points / 2 / config.parts.arm.painPerLostHp,
-    leg: points / 2 / config.parts.leg.painPerLostHp,
-  };
+/** Deep-frozen copy so any mutation attempt throws in strict mode. */
+function frozen(s: HealthState): HealthState {
+  return Object.freeze({ ...s });
 }
 
-/** Arm + leg wounds whose combined pain is exactly the extreme threshold, without destroying either part. */
-const EXTREME_PAIN_LOST = painLost(cfg.pain.thresholds.extreme) as Record<'arm' | 'leg', number>;
-/** Arm + leg wounds whose combined pain is exactly the moderate threshold. */
-const MODERATE_PAIN_LOST = painLost(cfg.pain.thresholds.moderate) as Record<'arm' | 'leg', number>;
+/**
+ * Spec oracle for HLT-43 weights (w = base × K / (K + slot armor)), written from the spec text — used only to place
+ * rolls inside each band, never to compute an expected tag directly.
+ */
+function weights(armor: InjuryArmor): number[] {
+  const K = cfg.severeInjury.armorConstant;
+  return PHYSICAL_SEVERE_INJURY_IDS.map((id) => {
+    const slot = cfg.severeInjury.armorSlot[id];
+    const base = cfg.severeInjury.baseWeight[id];
+    return slot === null ? base : (base * K) / (K + armor[slot]);
+  });
+}
+
+/** Roll that lands in the middle of band `index` for `armor`. */
+function midRoll(armor: InjuryArmor, index: number): number {
+  const w = weights(armor);
+  const total = w.reduce((a, b) => a + b, 0);
+  const before = w.slice(0, index).reduce((a, b) => a + b, 0);
+  return (before + (w[index] ?? 0) / 2) / total;
+}
 
 // ---------------------------------------------------------------------------
+// §6 contract & config — the ONLY place confirmed values are pinned
+// ---------------------------------------------------------------------------
 
-describe('contract & config', () => {
-  it('module implements HealthApi and default config matches the confirmed [F] spec', () => {
+describe('R1 contract & config', () => {
+  it('module implements HealthApi', () => {
     const api: HealthApi = health;
-    expect(typeof api.evaluateHealth).toBe('function');
-    expect(typeof api.scaleHealthConfig).toBe('function');
-    expect(typeof api.shouldVagrantRetreat).toBe('function');
-
-    expect(cfg.blood.maxBloodLoss).toBe(1500);
-    expect(bloodIncapAt).toBe(1050);
-    expect({
-      eye: cfg.parts.eye.bleedWeight,
-      head: cfg.parts.head.bleedWeight,
-      arm: cfg.parts.arm.bleedWeight,
-      leg: cfg.parts.leg.bleedWeight,
-      torso: cfg.parts.torso.bleedWeight,
-    }).toEqual({ eye: 0, head: 0.5, arm: 1, leg: 2, torso: 3 });
-    expect(cfg.parts.head.destroyedEffect).toBe('death');
-    expect(cfg.parts.torso.destroyedEffect).toBe('death');
-    expect(cfg.parts.eye.destroyedEffect).toBe('permanentLoss');
-    expect(cfg.parts.arm.destroyedEffect).toBe('permanentLoss');
-    expect(cfg.parts.leg.destroyedEffect).toBe('permanentLoss');
-    expect(cfg.parts.leg.incapacitatesWhenDestroyed).toBe(true);
-    expect({
-      eye: cfg.parts.eye.capacity,
-      head: cfg.parts.head.capacity,
-      torso: cfg.parts.torso.capacity,
-      arm: cfg.parts.arm.capacity,
-      leg: cfg.parts.leg.capacity,
-    }).toEqual({ eye: 'sight', head: 'consciousness', torso: null, arm: 'manipulation', leg: 'moving' });
-    expect(cfg.temperature.lethalSeverity).toBe(1);
-    expect(cfg.traits.tough.damageReduction).toBe(0.25);
-    expect(cfg.enemyRetreat.vagrancyThresholdRatio).toBe(0.6);
+    expect(typeof api.applyDamage).toBe('function');
+    expect(typeof api.pickSevereInjury).toBe('function');
+    expect(typeof api.getDownRecoveryProgress).toBe('function');
   });
 
-  it('[T] initial values follow GDD v0.9 (tuning a value only updates this test)', () => {
-    const per = <K extends 'maxHp' | 'painPerLostHp'>(key: K) =>
-      BODY_PART_IDS.map((part) => cfg.parts[part][key]);
-    // order: eye, head, torso, arm, leg
-    expect(per('maxHp')).toEqual([15, 40, 120, 60, 60]);
-    expect(per('painPerLostHp')).toEqual([2.0, 1.5, 1.0, 0.8, 0.8]);
-    expect(cfg.pain.thresholds).toEqual({ minor: 25, moderate: 50, extreme: 90 });
-    expect(cfg.pain.moderatePenalty).toEqual({ accuracy: 0.1, moveSpeed: 0.1 });
-    expect(BODY_PART_IDS.map((part) => cfg.parts[part].hitWeight)).toEqual([
-      { exposed: 0.05, covered: 0.01 },
-      { exposed: 0.1, covered: 0.04 },
-      { exposed: 0.45, covered: 0.55 },
-      { exposed: 0.2, covered: 0.3 },
-      { exposed: 0.2, covered: 0.1 },
-    ]);
+  it('identifier lists keep the documented order', () => {
+    expect(HEALTH_DAMAGE_KINDS).toEqual(['physical', 'thermal']);
+    expect(SEVERE_INJURY_IDS).toEqual(['leg', 'arm', 'rib', 'vision', 'concussion', 'deepBurn']);
+    expect(PHYSICAL_SEVERE_INJURY_IDS).toEqual(['leg', 'arm', 'rib', 'vision', 'concussion']);
+    expect(INCAPACITATION_CAUSES).toEqual(['hpDepleted', 'starvation', 'exhaustion', 'hypothermia', 'heatstroke']);
+    expect(HEALTH_REST_KINDS).toEqual(['none', 'awake', 'floor', 'bed']);
+  });
+
+  it('SSOT Q5 [F] values and the [T] defaults', () => {
+    expect(cfg.maxHp).toBe(100);
+    expect(cfg.minHp).toBe(-100);
+    expect(cfg.bleed).toEqual({ perPhysicalDamage: 0.6, maxRatePerHour: 60 });
+    expect(cfg.pain).toEqual({ minorBelowHp: 75, moderateAtOrBelowHp: 50, extremeAtOrBelowHp: 25 });
+    expect(cfg.severeInjury.triggerHpRatio).toBe(0.3);
+    expect(cfg.severeInjury.cureHp).toBe(80);
+    expect(cfg.severeInjury.armorConstant).toBe(25);
+    expect(cfg.severeInjury.baseWeight).toEqual({ leg: 1, arm: 1, rib: 1, vision: 0.5, concussion: 0.5 });
+    expect(cfg.severeInjury.armorSlot).toEqual({ leg: null, arm: null, rib: 'body', vision: 'helmet', concussion: 'helmet' });
+    const zero = { moveSpeed: 0, workSpeed: 0, fireRate: 0, accuracy: 0, damageTaken: 0 };
+    expect(cfg.severeInjury.effect).toEqual({
+      leg: { ...zero, moveSpeed: 0.25 },
+      arm: { ...zero, workSpeed: 0.15, fireRate: 0.12 },
+      rib: { ...zero, damageTaken: 0.2, moveSpeed: 0.1 },
+      vision: { ...zero, accuracy: 0.15 },
+      concussion: zero,
+      deepBurn: zero,
+    });
+    expect(cfg.recovery).toEqual({ awakePerHour: 2, floorSleepMinPerHour: 1, bedPerHour: 4, medicineBonusPerLevel: 0.03 });
+    expect(cfg.incapacitation).toEqual({
+      starvation: 1,
+      exhaustion: 1,
+      temperature: 1,
+      wakeMinHp: 30,
+      wakeMalnutritionBelow: 0.7,
+      wakeExhaustionBelow: 0.5,
+    });
+    expect(cfg.traits).toEqual({ tough: { damageReduction: 0.25 }, berserker: { painGraceHours: 1.5 } });
     expect(cfg.enemyScaling.heavyRaider).toBe(2.5);
-    expect(cfg.blood.naturalRecoveryPerHour).toBe(50);
-    expect(cfg.blood.bedRestRecoveryMultiplier).toBe(2);
-    // berserker grace: [T 1.5 (1~2)] game hours
-    expect(cfg.traits.berserker.painShockGraceHours).toBe(1.5);
-    expect(cfg.traits.berserker.painShockGraceHours).toBeGreaterThanOrEqual(1);
-    expect(cfg.traits.berserker.painShockGraceHours).toBeLessThanOrEqual(2);
+    expect(cfg.enemyRetreat.vagrancyThresholdRatio).toBe(0.6);
+    expect(cfg.boundarySnapEpsilon).toBe(1e-9);
   });
 
-  it('hit distribution: each column (exposed / covered) sums to 100%', () => {
-    const sum = (col: 'exposed' | 'covered') =>
-      BODY_PART_IDS.reduce((acc, part) => acc + cfg.parts[part].hitWeight[col], 0);
-    expect(sum('exposed')).toBeCloseTo(1, 10);
-    expect(sum('covered')).toBeCloseTo(1, 10);
-  });
-
-  it('GDD v0.9 regression: eye + arm destroyed together = 78 pain (moderate, no shock)', () => {
-    const s = stateWith({ lost: { eye: maxHp('eye'), arm: maxHp('arm') } });
-    expect(getPainPoints(s, cfg)).toBe(78);
-    const st = evaluateHealth(s, NO_TRAITS, IDLE, cfg);
-    expect(st.painLevel).toBe('moderate');
-    expect(st.incapacitated).toBe(false);
-    expect(st.incapacitationCauses).toEqual([]);
-    expect(st.painPenalty).toEqual(moderatePenalty);
+  it('the 5-part model is gone from the config (HLT-01~30 deleted)', () => {
+    const keys = Object.keys(cfg);
+    for (const gone of ['parts', 'blood', 'temperature', 'needs', 'stabilize']) expect(keys).not.toContain(gone);
   });
 });
 
-describe('createHealthState', () => {
-  it('starts at full health with nothing wrong', () => {
-    const s = createHealthState(cfg);
-    expect(s.partHp).toEqual({
-      eye: maxHp('eye'),
-      head: maxHp('head'),
-      torso: maxHp('torso'),
-      arm: maxHp('arm'),
-      leg: maxHp('leg'),
+// ---------------------------------------------------------------------------
+
+describe('HLT-41 createHealthState', () => {
+  it('full HP, no bleeding, no injury, every gauge 0', () => {
+    expect(createHealthState(cfg)).toEqual({
+      hp: cfg.maxHp,
+      bleedRatePerHour: 0,
+      severeInjury: null,
+      malnutrition: 0,
+      exhaustion: 0,
+      hypothermia: 0,
+      heatstroke: 0,
+      climateExposure: 0,
+      medicineBonus: 0,
     });
-    expect(s.bloodLoss).toBe(0);
-    expect(s.bleedingTended).toBe(false);
-    expect(s.hypothermia).toBe(0);
-    expect(s.heatstroke).toBe(0);
-
-    const st = evaluateHealth(s, NO_TRAITS, IDLE, cfg);
-    expect(st.alive).toBe(true);
-    expect(st.deathCauses).toEqual([]);
-    expect(st.incapacitated).toBe(false);
-    expect(st.incapacitationCauses).toEqual([]);
-    expect(st.painPoints).toBe(0);
-    expect(st.painLevel).toBe('none');
-    expect(st.painShockSuppressed).toBe(false);
-    expect(st.painPenalty).toEqual(NO_PENALTY);
-    expect(st.bleedRatePerHour).toBe(0);
-    expect(st.capacities).toEqual(FULL_CAPACITIES);
-    expect(st.permanentLosses).toEqual([]);
-  });
-});
-
-describe('applyDamage', () => {
-  it('reduces the target part HP and never mutates the input state', () => {
-    const before = deepFreeze(createHealthState(cfg));
-    const after = applyDamage(before, 'arm', 12, NO_TRAITS, cfg);
-    expect(after.partHp.arm).toBe(maxHp('arm') - 12);
-    expect(after.partHp.leg).toBe(maxHp('leg'));
-    expect(before.partHp.arm).toBe(maxHp('arm'));
-    expect(after).not.toBe(before);
   });
 
-  it('clamps HP at 0 and treats zero/negative damage as a no-op', () => {
-    const s = createHealthState(cfg);
-    expect(applyDamage(s, 'leg', 999, NO_TRAITS, cfg).partHp.leg).toBe(0);
-    expect(applyDamage(s, 'leg', 0, NO_TRAITS, cfg)).toEqual(s);
-    expect(applyDamage(s, 'leg', -5, NO_TRAITS, cfg)).toEqual(s);
-    expect(applyDamage(s, 'head', 0, NO_TRAITS, cfg)).toEqual(s);
-    expect(applyDamage(s, 'head', -5, NO_TRAITS, cfg)).toEqual(s);
-  });
-
-  it("'tough' takes 25% less damage", () => {
-    const s = createHealthState(cfg);
-    expect(applyDamage(s, 'torso', 8, NO_TRAITS, cfg).partHp.torso).toBe(maxHp('torso') - 8);
-    expect(applyDamage(s, 'torso', 8, ['tough'], cfg).partHp.torso).toBe(maxHp('torso') - 6);
-    // reduced overkill is still clamped at 0 (on a non-head part)
-    expect(applyDamage(s, 'leg', maxHp('leg') * 2, ['tough'], cfg).partHp.leg).toBe(0);
-  });
-
-  it('tending stops bleeding, and new damage reopens it', () => {
-    const wounded = applyDamage(createHealthState(cfg), 'leg', 10, NO_TRAITS, cfg);
-    expect(getBleedRatePerHour(wounded, cfg)).toBe(20);
-
-    const tended = tendWounds(wounded);
-    expect(tended.bleedingTended).toBe(true);
-    expect(getBleedRatePerHour(tended, cfg)).toBe(0);
-
-    const reopened = applyDamage(tended, 'arm', 1, NO_TRAITS, cfg);
-    expect(reopened.bleedingTended).toBe(false);
-    expect(getBleedRatePerHour(reopened, cfg)).toBe(21);
-  });
-});
-
-describe('head two-hit guarantee (HLT-22)', () => {
-  const head = maxHp('head');
-  const torso = maxHp('torso');
-  /** Torso HP after a guarded head hit of `effective` damage: overflow = effective - (head max - 1). */
-  const torsoAfter = (effective: number) => Math.max(0, torso - (effective - (head - 1)));
-
-  it('a lethal hit on a full-HP head stops at 1 HP and the overflow goes to the torso', () => {
-    const s = createHealthState(cfg);
-    const big = head + 20;
-    const hit = applyDamage(s, 'head', big, NO_TRAITS, cfg);
-    expect(hit.partHp.head).toBe(1);
-    expect(hit.partHp.torso).toBe(torsoAfter(big));
-    expect(hit.partHp.torso).toBe(torso - 21);
-    expect(evaluateHealth(hit, NO_TRAITS, IDLE, cfg).alive).toBe(true);
-
-    // boundary: exactly max HP of damage => head 1, overflow 1
-    const exact = applyDamage(s, 'head', head, NO_TRAITS, cfg);
-    expect(exact.partHp.head).toBe(1);
-    expect(exact.partHp.torso).toBe(torso - 1);
-
-    // non-lethal hit: no transfer at all
-    const small = applyDamage(s, 'head', head - 1, NO_TRAITS, cfg);
-    expect(small.partHp.head).toBe(1);
-    expect(small.partHp.torso).toBe(torso);
-  });
-
-  it('the second hit kills: the guarantee only applies while the head is at full HP', () => {
-    const first = applyDamage(createHealthState(cfg), 'head', head * 3, NO_TRAITS, cfg);
-    expect(first.partHp.head).toBe(1);
-
-    const second = applyDamage(first, 'head', 1, NO_TRAITS, cfg);
-    expect(second.partHp.head).toBe(0);
-    expect(second.partHp.torso).toBe(first.partHp.torso); // no transfer on the second hit
-    const st = evaluateHealth(second, NO_TRAITS, IDLE, cfg);
-    expect(st.alive).toBe(false);
-    expect(st.deathCauses).toEqual(['headDestroyed']);
-
-    // a head that is even slightly below max is not protected
-    const scratched = stateWith({ lost: { head: 0.5 } });
-    const killed = applyDamage(scratched, 'head', head * 3, NO_TRAITS, cfg);
-    expect(killed.partHp.head).toBe(0);
-    expect(killed.partHp.torso).toBe(torso);
-  });
-
-  it('overflow is clamped at 0 on the torso: a huge hit kills through the torso, head stays at 1', () => {
-    const hit = applyDamage(createHealthState(cfg), 'head', head + torso * 2, NO_TRAITS, cfg);
-    expect(hit.partHp.head).toBe(1);
-    expect(hit.partHp.torso).toBe(0);
-    expect(evaluateHealth(hit, NO_TRAITS, IDLE, cfg).deathCauses).toEqual(['torsoDestroyed']);
-  });
-
-  it("is judged after 'tough' reduction", () => {
-    const s = createHealthState(cfg);
-    const keep = 1 - cfg.traits.tough.damageReduction;
-
-    // raw damage that would be lethal without tough but is not after the reduction
-    const raw = head / keep - 4; // effective = head - 4 * keep < head
-    const soft = applyDamage(s, 'head', raw, ['tough'], cfg);
-    expect(soft.partHp.head).toBeCloseTo(head - raw * keep, 10);
-    expect(soft.partHp.head).toBeGreaterThan(1);
-    expect(soft.partHp.torso).toBe(torso);
-
-    // lethal even after reduction: the overflow uses the reduced amount
-    const big = 100;
-    const hard = applyDamage(s, 'head', big, ['tough'], cfg);
-    expect(hard.partHp.head).toBe(1);
-    expect(hard.partHp.torso).toBe(torsoAfter(big * keep));
-    expect(hard.partHp.torso).toBe(torso - 36);
-  });
-
-  it('a guarded hit reopens bleeding and does not mutate the input', () => {
-    const tended = deepFreeze(tendWounds(createHealthState(cfg)));
-    const hit = applyDamage(tended, 'head', head * 2, NO_TRAITS, cfg);
-    expect(hit.bleedingTended).toBe(false);
-    expect(tended.partHp.head).toBe(head);
-    expect(tended.partHp.torso).toBe(torso);
-  });
-});
-
-describe('body parts', () => {
-  it('head or torso at 0 HP is instant death; at 1 HP still alive', () => {
-    const alive = evaluateHealth(stateWith({ lost: { head: maxHp('head') - 1 } }), NO_TRAITS, IDLE, cfg);
-    expect(alive.alive).toBe(true);
-
-    const headDead = evaluateHealth(stateWith({ lost: { head: maxHp('head') } }), NO_TRAITS, IDLE, cfg);
-    expect(headDead.alive).toBe(false);
-    expect(headDead.deathCauses).toEqual(['headDestroyed']);
-    expect(headDead.incapacitated).toBe(false);
-    expect(headDead.incapacitationCauses).toEqual([]);
-
-    const torsoState = applyDamage(createHealthState(cfg), 'torso', maxHp('torso'), NO_TRAITS, cfg);
-    const torsoDead = evaluateHealth(torsoState, NO_TRAITS, IDLE, cfg);
-    expect(torsoDead.alive).toBe(false);
-    expect(torsoDead.deathCauses).toEqual(['torsoDestroyed']);
-  });
-
-  it('destroyed eye/arm are permanent losses of sight/manipulation but not incapacitating by themselves', () => {
-    const eye = evaluateHealth(stateWith({ lost: { eye: maxHp('eye') } }), NO_TRAITS, IDLE, cfg);
-    expect(eye.alive).toBe(true);
-    expect(eye.incapacitated).toBe(false);
-    expect(eye.permanentLosses).toEqual(['eye']);
-    expect(eye.capacities).toEqual({ ...FULL_CAPACITIES, sight: 0 });
-
-    const arm = evaluateHealth(stateWith({ lost: { arm: maxHp('arm') } }), NO_TRAITS, IDLE, cfg);
-    expect(arm.incapacitated).toBe(false);
-    expect(arm.permanentLosses).toEqual(['arm']);
-    expect(arm.capacities).toEqual({ ...FULL_CAPACITIES, manipulation: 0 });
-
-    const both = stateWith({ lost: { eye: maxHp('eye'), arm: maxHp('arm') } });
-    expect(evaluateHealth(both, NO_TRAITS, IDLE, cfg).permanentLosses).toEqual(['eye', 'arm']);
-  });
-
-  it('destroyed leg is a permanent loss of moving and incapacitates', () => {
-    const s = stateWith({ lost: { leg: maxHp('leg') }, bleedingTended: true });
-    const st = evaluateHealth(s, NO_TRAITS, IDLE, cfg);
-    expect(st.alive).toBe(true);
-    expect(st.permanentLosses).toEqual(['leg']);
-    expect(st.capacities.moving).toBe(0);
-    expect(st.incapacitated).toBe(true);
-    expect(st.incapacitationCauses).toEqual(['legDestroyed']);
-    expect(getCapacities(stateWith({ lost: { leg: maxHp('leg') / 2 } }), cfg).moving).toBe(0.5);
-  });
-
-  it('consciousness = head HP / max HP (HLT-23), unaffected by bleeding or pain', () => {
-    expect(getCapacities(createHealthState(cfg), cfg)).toEqual(FULL_CAPACITIES);
-    expect(getCapacities(stateWith({ lost: { head: maxHp('head') / 2 } }), cfg)).toEqual({
-      ...FULL_CAPACITIES,
-      consciousness: 0.5,
-    });
-
-    const guarded = applyDamage(createHealthState(cfg), 'head', maxHp('head') * 2, NO_TRAITS, cfg);
-    expect(getCapacities(guarded, cfg).consciousness).toBe(1 / maxHp('head'));
-
-    // heavy bleeding and extreme pain elsewhere do not touch consciousness
-    const wrecked = stateWith({ lost: EXTREME_PAIN_LOST, bloodLoss: bloodIncapAt });
-    expect(evaluateHealth(wrecked, NO_TRAITS, IDLE, cfg).capacities.consciousness).toBe(1);
-  });
-});
-
-describe('bleeding', () => {
-  it('rate = sum(lost HP x weight[eye 0, head 0.5, arm 1, leg 2, torso 3])', () => {
-    const s = stateWith({ lost: { eye: 5, head: 4, torso: 2, arm: 10, leg: 5 } });
-    // 5*0 + 4*0.5 + 2*3 + 10*1 + 5*2 = 0 + 2 + 6 + 10 + 10
-    expect(getBleedRatePerHour(s, cfg)).toBe(28);
-    expect(evaluateHealth(s, NO_TRAITS, IDLE, cfg).bleedRatePerHour).toBe(28);
-    // eye-only wounds never bleed
-    expect(getBleedRatePerHour(stateWith({ lost: { eye: 9 } }), cfg)).toBe(0);
-  });
-
-  it('untended bleeding accumulates over time and is clamped at max blood loss', () => {
-    const s = stateWith({ lost: { leg: 10 } }); // 20 / h
-    expect(advanceHealth(s, 3, NO_BED, cfg).bloodLoss).toBe(60);
-
-    const nearMax = stateWith({ lost: { leg: 10 }, bloodLoss: 1490 });
-    expect(advanceHealth(nearMax, 5, NO_BED, cfg).bloodLoss).toBe(1500);
-  });
-
-  it('70% blood loss (1050) incapacitates and 100% (1500) kills — inclusive boundaries', () => {
-    const at = (bloodLoss: number) =>
-      evaluateHealth(stateWith({ bloodLoss, bleedingTended: true }), NO_TRAITS, IDLE, cfg);
-
-    expect(at(1049.99).incapacitated).toBe(false);
-    expect(at(1050).incapacitated).toBe(true);
-    expect(at(1050).incapacitationCauses).toEqual(['bloodLoss']);
-    expect(at(1499.99).alive).toBe(true);
-    expect(at(1500).alive).toBe(false);
-    expect(at(1500).deathCauses).toEqual(['bloodLoss']);
-  });
-
-  it('recovers naturally once tended (or nothing bleeds), faster in bed, never below 0', () => {
-    const r = cfg.blood.naturalRecoveryPerHour;
-    const m = cfg.blood.bedRestRecoveryMultiplier;
-    const tended = stateWith({ lost: { torso: 10 }, bloodLoss: 500, bleedingTended: true });
-
-    expect(advanceHealth(tended, 2, NO_BED, cfg).bloodLoss).toBe(500 - r * 2);
-    expect(advanceHealth(tended, 2, BED, cfg).bloodLoss).toBe(500 - r * m * 2);
-    expect(advanceHealth(stateWith({ bloodLoss: 30, bleedingTended: true }), 2, NO_BED, cfg).bloodLoss).toBe(0);
-
-    // untended but no wounds => bleed rate 0 => recovers as well
-    const unwounded = stateWith({ bloodLoss: 500, bleedingTended: false });
-    expect(advanceHealth(unwounded, 1, NO_BED, cfg).bloodLoss).toBe(500 - r);
-  });
-
-  it('time does not advance for the dead or for non-positive hours', () => {
-    const dead = stateWith({ bloodLoss: 1500, bleedingTended: true });
-    expect(advanceHealth(dead, 10, BED, cfg)).toEqual(dead);
-
-    const bleeding = stateWith({ lost: { leg: 10 }, bloodLoss: 100 });
-    expect(advanceHealth(bleeding, 0, NO_BED, cfg)).toEqual(bleeding);
-    expect(advanceHealth(bleeding, -1, NO_BED, cfg)).toEqual(bleeding);
-  });
-});
-
-describe('pain', () => {
-  it('maps pain points to levels with inclusive thresholds', () => {
-    const { minor, moderate, extreme } = cfg.pain.thresholds;
-    const level = (points: number) => getPainLevel(stateWith({ lost: painLost(points) }), cfg);
-
-    expect(level(0)).toBe('none');
-    expect(level(minor - 0.01)).toBe('none');
-    expect(level(minor)).toBe('minor');
-    expect(level(moderate - 0.01)).toBe('minor');
-    expect(level(moderate)).toBe('moderate');
-    expect(level(extreme - 0.01)).toBe('moderate');
-    expect(level(extreme)).toBe('extreme');
-  });
-
-  it('stacks across parts; extreme pain causes pain-shock incapacitation', () => {
-    const armOnly = stateWith({ lost: { arm: EXTREME_PAIN_LOST.arm } });
-    const legOnly = stateWith({ lost: { leg: EXTREME_PAIN_LOST.leg } });
-    const both = stateWith({ lost: EXTREME_PAIN_LOST });
-
-    expect(getPainLevel(armOnly, cfg)).not.toBe('extreme');
-    expect(getPainLevel(legOnly, cfg)).not.toBe('extreme');
-    expect(getPainPoints(both, cfg)).toBe(getPainPoints(armOnly, cfg) + getPainPoints(legOnly, cfg));
-    // eye pain weight is applied per lost HP
-    expect(getPainPoints(stateWith({ lost: { eye: 4 } }), cfg)).toBe(4 * cfg.parts.eye.painPerLostHp);
-
-    const st = evaluateHealth(both, NO_TRAITS, IDLE, cfg);
-    expect(st.painLevel).toBe('extreme');
-    expect(st.incapacitated).toBe(true);
-    expect(st.incapacitationCauses).toEqual(['painShock']);
-
-    // pain comes from lost HP, not from bleeding: tending does NOT remove pain shock
-    expect(evaluateHealth(tendWounds(both), NO_TRAITS, IDLE, cfg).incapacitationCauses).toEqual(['painShock']);
-  });
-
-  it('moderate pain (>= moderate threshold) costs accuracy and move speed; minor pain costs nothing (HLT-25)', () => {
-    const { moderate } = cfg.pain.thresholds;
-    const penaltyAt = (points: number) =>
-      evaluateHealth(stateWith({ lost: painLost(points) }), NO_TRAITS, IDLE, cfg).painPenalty;
-
-    expect(penaltyAt(0)).toEqual(NO_PENALTY);
-    expect(penaltyAt(cfg.pain.thresholds.minor)).toEqual(NO_PENALTY);
-    expect(penaltyAt(moderate - 0.01)).toEqual(NO_PENALTY);
-    expect(penaltyAt(moderate)).toEqual(moderatePenalty);
-    // extreme is above the moderate threshold: the penalty still applies (on top of pain shock)
-    const extreme = evaluateHealth(stateWith({ lost: EXTREME_PAIN_LOST }), NO_TRAITS, IDLE, cfg);
-    expect(extreme.painPenalty).toEqual(moderatePenalty);
-    expect(extreme.incapacitationCauses).toEqual(['painShock']);
-  });
-});
-
-describe('temperature illness', () => {
-  it('hypothermia or heatstroke at 100% is death; just below is alive', () => {
-    const ev = (s: HealthState) => evaluateHealth(s, NO_TRAITS, IDLE, cfg);
-
-    expect(ev(stateWith({ hypothermia: 0.999 })).alive).toBe(true);
-    expect(ev(stateWith({ hypothermia: 1 })).deathCauses).toEqual(['hypothermia']);
-    expect(ev(stateWith({ heatstroke: 0.999 })).alive).toBe(true);
-    expect(ev(stateWith({ heatstroke: 1 })).deathCauses).toEqual(['heatstroke']);
-    expect(ev(stateWith({ hypothermia: 1, lost: { head: maxHp('head') } })).deathCauses).toEqual([
-      'headDestroyed',
-      'hypothermia',
-    ]);
-  });
-});
-
-describe("'berserker'", () => {
-  const extreme = stateWith({ lost: EXTREME_PAIN_LOST });
-  const moderate = stateWith({ lost: MODERATE_PAIN_LOST });
-
-  it('ignores pain shock in combat but keeps capacity loss and other incapacitation; others do not', () => {
-    const b = evaluateHealth(extreme, BERSERKER, COMBAT, cfg);
-    expect(b.painLevel).toBe('extreme');
-    expect(b.painShockSuppressed).toBe(true);
-    expect(b.incapacitated).toBe(false);
-    expect(b.capacities.manipulation).toBeLessThan(1);
-    expect(b.capacities.moving).toBeLessThan(1);
-    expect(b.capacities).toEqual(getCapacities(extreme, cfg));
-
-    const normal = evaluateHealth(extreme, NO_TRAITS, COMBAT, cfg);
-    expect(normal.painShockSuppressed).toBe(false);
-    expect(normal.incapacitationCauses).toEqual(['painShock']);
-
-    // destroyed leg + heavy blood loss + extreme pain: berserker only drops painShock
-    const wrecked = stateWith({ lost: { arm: EXTREME_PAIN_LOST.arm, leg: maxHp('leg') }, bloodLoss: 1100 });
-    expect(getPainLevel(wrecked, cfg)).toBe('extreme');
-    expect(evaluateHealth(wrecked, BERSERKER, COMBAT, cfg).incapacitationCauses).toEqual([
-      'legDestroyed',
-      'bloodLoss',
-    ]);
-    expect(evaluateHealth(wrecked, NO_TRAITS, COMBAT, cfg).incapacitationCauses).toEqual([
-      'legDestroyed',
-      'bloodLoss',
-      'painShock',
-    ]);
-  });
-
-  it('ignores the moderate pain penalty too while pain is ignored (HLT-19, OQ-013)', () => {
-    const b = evaluateHealth(moderate, BERSERKER, COMBAT, cfg);
-    expect(b.painLevel).toBe('moderate');
-    expect(b.painShockSuppressed).toBe(true);
-    expect(b.painPenalty).toEqual(NO_PENALTY);
-    // capacity loss from the wounds stays
-    expect(b.capacities).toEqual(getCapacities(moderate, cfg));
-    expect(b.capacities.manipulation).toBeLessThan(1);
-
-    // extreme pain in combat: no shock and no penalty
-    expect(evaluateHealth(extreme, BERSERKER, COMBAT, cfg).painPenalty).toEqual(NO_PENALTY);
-
-    // a non-berserker in combat pays the penalty
-    expect(evaluateHealth(moderate, NO_TRAITS, COMBAT, cfg).painPenalty).toEqual(moderatePenalty);
-  });
-
-  it('does not apply while hunting, even inside the post-combat grace period', () => {
-    const hunting: HealthContext = { faction: 'colonist', activity: 'hunting', hoursSinceCombatEnded: 0.1 };
-    const st = evaluateHealth(extreme, BERSERKER, hunting, cfg);
-    expect(st.painShockSuppressed).toBe(false);
-    expect(st.incapacitationCauses).toEqual(['painShock']);
-    expect(evaluateHealth(moderate, BERSERKER, hunting, cfg).painPenalty).toEqual(moderatePenalty);
-  });
-
-  it('keeps ignoring pain until the grace period after combat has fully elapsed', () => {
-    const grace = cfg.traits.berserker.painShockGraceHours;
-    const after = (s: HealthState, h: number | null) =>
-      evaluateHealth(s, BERSERKER, { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: h }, cfg);
-
-    expect(after(extreme, 0).incapacitated).toBe(false);
-    expect(after(extreme, grace - 0.01).incapacitated).toBe(false);
-    expect(after(extreme, grace - 0.01).painShockSuppressed).toBe(true);
-    expect(after(extreme, grace).painShockSuppressed).toBe(false);
-    expect(after(extreme, grace).incapacitationCauses).toEqual(['painShock']);
-    expect(after(extreme, null).incapacitationCauses).toEqual(['painShock']);
-
-    expect(after(moderate, grace - 0.01).painPenalty).toEqual(NO_PENALTY);
-    expect(after(moderate, grace).painPenalty).toEqual(moderatePenalty);
-    expect(after(moderate, null).painPenalty).toEqual(moderatePenalty);
-  });
-
-  it('reports pain as ignored in combat even with no pain at all', () => {
-    const st = evaluateHealth(createHealthState(cfg), BERSERKER, COMBAT, cfg);
-    expect(st.painShockSuppressed).toBe(true);
-    expect(st.painPenalty).toEqual(NO_PENALTY);
-  });
-});
-
-describe('human enemies (HLT-21)', () => {
-  it('an incapacitation condition kills an enemy immediately; the same state only incapacitates a colonist', () => {
-    const leg = stateWith({ lost: { leg: maxHp('leg') }, bleedingTended: true });
-    const enemy = evaluateHealth(leg, NO_TRAITS, ENEMY_IDLE, cfg);
-    expect(enemy.alive).toBe(false);
-    expect(enemy.deathCauses).toEqual(['legDestroyed']);
-    expect(enemy.incapacitated).toBe(false);
-    expect(enemy.incapacitationCauses).toEqual([]);
-
-    const colonist = evaluateHealth(leg, NO_TRAITS, IDLE, cfg);
-    expect(colonist.alive).toBe(true);
-    expect(colonist.incapacitationCauses).toEqual(['legDestroyed']);
-  });
-
-  it('blood loss kills an enemy at the incapacitation threshold (inclusive) and is listed once', () => {
-    const at = (bloodLoss: number) =>
-      evaluateHealth(stateWith({ bloodLoss, bleedingTended: true }), NO_TRAITS, ENEMY_IDLE, cfg);
-    expect(at(bloodIncapAt - 0.01).alive).toBe(true);
-    expect(at(bloodIncapAt).alive).toBe(false);
-    expect(at(bloodIncapAt).deathCauses).toEqual(['bloodLoss']);
-    expect(at(cfg.blood.maxBloodLoss).deathCauses).toEqual(['bloodLoss']);
-  });
-
-  it('extreme pain kills an enemy unless a berserker ignores it', () => {
-    const extreme = stateWith({ lost: EXTREME_PAIN_LOST });
-    expect(evaluateHealth(extreme, NO_TRAITS, ENEMY_COMBAT, cfg).deathCauses).toEqual(['painShock']);
-
-    const berserker = evaluateHealth(extreme, BERSERKER, ENEMY_COMBAT, cfg);
-    expect(berserker.alive).toBe(true);
-    expect(berserker.incapacitated).toBe(false);
-    expect(berserker.painShockSuppressed).toBe(true);
-  });
-
-  it('death causes: HLT-17 causes first, then the incapacitation conditions not already listed', () => {
-    // leg alone is below extreme pain; hypothermia is an HLT-17 cause
-    const s = stateWith({ lost: { leg: maxHp('leg') }, bloodLoss: 1100, hypothermia: 1 });
-    expect(getPainLevel(s, cfg)).not.toBe('extreme');
-    expect(evaluateHealth(s, NO_TRAITS, ENEMY_IDLE, cfg).deathCauses).toEqual([
-      'hypothermia',
-      'legDestroyed',
-      'bloodLoss',
-    ]);
-    // a colonist with the same state reports only the HLT-17 cause
-    expect(evaluateHealth(s, NO_TRAITS, IDLE, cfg).deathCauses).toEqual(['hypothermia']);
-
-    const all = stateWith({ lost: { ...EXTREME_PAIN_LOST, leg: maxHp('leg') }, bloodLoss: cfg.blood.maxBloodLoss, hypothermia: 1 });
-    expect(evaluateHealth(all, NO_TRAITS, ENEMY_IDLE, cfg).deathCauses).toEqual([
-      'bloodLoss',
-      'hypothermia',
-      'legDestroyed',
-      'painShock',
-    ]);
-  });
-
-  it('wounds below every incapacitation condition leave an enemy alive (same pain penalty as colonists)', () => {
-    const s = stateWith({ lost: { eye: maxHp('eye'), arm: maxHp('arm') } });
-    const st = evaluateHealth(s, NO_TRAITS, ENEMY_IDLE, cfg);
-    expect(st.alive).toBe(true);
-    expect(st.deathCauses).toEqual([]);
-    expect(st.permanentLosses).toEqual(['eye', 'arm']);
-    expect(st.painPenalty).toEqual(moderatePenalty);
-  });
-});
-
-describe('heavy raider scaling (HLT-21)', () => {
-  const k = cfg.enemyScaling.heavyRaider;
-
-  it('multiplies every part max HP and every pain threshold; everything else is unchanged', () => {
-    const heavy = scaleHealthConfig(cfg, k);
-    for (const part of BODY_PART_IDS) {
-      expect(heavy.parts[part]).toEqual({ ...cfg.parts[part], maxHp: cfg.parts[part].maxHp * k });
-    }
-    expect(heavy.pain.thresholds).toEqual({
-      minor: cfg.pain.thresholds.minor * k,
-      moderate: cfg.pain.thresholds.moderate * k,
-      extreme: cfg.pain.thresholds.extreme * k,
-    });
-    expect(heavy.pain.moderatePenalty).toEqual(cfg.pain.moderatePenalty);
-    expect(heavy.blood).toEqual(cfg.blood);
-    expect(heavy.temperature).toEqual(cfg.temperature);
-    expect(heavy.traits).toEqual(cfg.traits);
-    expect(heavy.enemyScaling).toEqual(cfg.enemyScaling);
-    expect(heavy.enemyRetreat).toEqual(cfg.enemyRetreat);
-  });
-
-  it('does not mutate the input config; multiplier 1 is an equal copy', () => {
-    const frozen = deepFreeze(clone(cfg));
-    expect(() => scaleHealthConfig(frozen, k)).not.toThrow();
-    expect(frozen).toEqual(cfg);
-    expect(scaleHealthConfig(cfg, 1)).toEqual(cfg);
-  });
-
-  it('a heavy raider shrugs off wounds that would kill a normal raider', () => {
-    const heavy = scaleHealthConfig(cfg, k);
-    const s = createHealthState(heavy);
-    expect(s.partHp.torso).toBe(cfg.parts.torso.maxHp * k);
-
-    // leg damage that destroys a normal leg
-    const normal = applyDamage(createHealthState(cfg), 'leg', maxHp('leg'), NO_TRAITS, cfg);
-    expect(evaluateHealth(normal, NO_TRAITS, ENEMY_COMBAT, cfg).alive).toBe(false);
-    const tough = applyDamage(s, 'leg', maxHp('leg'), NO_TRAITS, heavy);
-    expect(evaluateHealth(tough, NO_TRAITS, ENEMY_COMBAT, heavy).alive).toBe(true);
-
-    // the same wounds: extreme pain for a normal raider, not for a heavy one (scaled thresholds)
-    const extreme = cfg.pain.thresholds.extreme;
-    expect(getPainLevel(stateWith({ lost: painLost(extreme) }), cfg)).toBe('extreme');
-    const hurt = stateWith({ lost: painLost(extreme) }, heavy);
-    expect(getPainPoints(hurt, heavy)).toBe(extreme);
-    expect(getPainLevel(hurt, heavy)).not.toBe('extreme');
-  });
-});
-
-describe('vagrant raider retreat (HLT-21)', () => {
-  const r = cfg.enemyRetreat.vagrancyThresholdRatio;
-  const painAt = cfg.pain.thresholds.extreme * r;
-  const bloodAt = cfg.blood.maxBloodLoss * cfg.blood.incapacitationRatio * r;
-
-  it('retreats once pain reaches 60% of the extreme threshold (inclusive)', () => {
-    expect(shouldVagrantRetreat(createHealthState(cfg), cfg)).toBe(false);
-    expect(shouldVagrantRetreat(stateWith({ lost: painLost(painAt - 0.01) }), cfg)).toBe(false);
-    expect(shouldVagrantRetreat(stateWith({ lost: painLost(painAt) }), cfg)).toBe(true);
-  });
-
-  it('retreats once blood loss reaches 60% of the incapacitation threshold (inclusive)', () => {
-    expect(shouldVagrantRetreat(stateWith({ bloodLoss: bloodAt - 0.01 }), cfg)).toBe(false);
-    expect(shouldVagrantRetreat(stateWith({ bloodLoss: bloodAt }), cfg)).toBe(true);
-  });
-
-  it('either condition alone is enough; uses the thresholds of the given (scaled) config', () => {
-    const both = stateWith({ lost: painLost(painAt - 0.01), bloodLoss: bloodAt - 0.01 });
-    expect(shouldVagrantRetreat(both, cfg)).toBe(false);
-
+  it('uses the scaled maxHp of a heavy raider config', () => {
     const heavy = scaleHealthConfig(cfg, cfg.enemyScaling.heavyRaider);
-    const hurt = stateWith({ lost: painLost(painAt) }, heavy);
-    expect(shouldVagrantRetreat(hurt, heavy)).toBe(false);
-  });
-
-  it('does not mutate the input state', () => {
-    const s = deepFreeze(stateWith({ lost: painLost(painAt), bloodLoss: 10 }));
-    expect(() => shouldVagrantRetreat(s, cfg)).not.toThrow();
+    expect(createHealthState(heavy).hp).toBe(cfg.maxHp * cfg.enemyScaling.heavyRaider);
   });
 });
 
 // ---------------------------------------------------------------------------
-// W2-2 HLT-28 need-driven severities (malnutrition / exhaustion) + HLT-15 recovery multiplier
+
+describe('HLT-42 applyDamage', () => {
+  it('physical: HP drops by the damage and the bleed rate grows by damage × perPhysicalDamage', () => {
+    const r = applyDamage(st(), hit(20), NO_TRAITS, IDLE, cfg);
+    expect(r.hp).toBeCloseTo(cfg.maxHp - 20, 9);
+    expect(r.bleedRatePerHour).toBeCloseTo(20 * cfg.bleed.perPhysicalDamage, 9);
+  });
+
+  it('bleeding stacks over hits and is capped at maxRatePerHour', () => {
+    const nearCap = st({ hp: 90, bleedRatePerHour: cfg.bleed.maxRatePerHour - 1 });
+    const r = applyDamage(nearCap, hit(10), NO_TRAITS, IDLE, cfg);
+    expect(r.bleedRatePerHour).toBe(cfg.bleed.maxRatePerHour);
+    const a = applyDamage(st(), hit(10), NO_TRAITS, IDLE, cfg);
+    const b = applyDamage(a, hit(10), NO_TRAITS, IDLE, cfg);
+    expect(b.bleedRatePerHour).toBeCloseTo(20 * cfg.bleed.perPhysicalDamage, 9);
+  });
+
+  it('thermal: same HP loss, bleed rate unchanged (DAG invariant ②)', () => {
+    const s = st({ bleedRatePerHour: 7 });
+    const r = applyDamage(s, hit(20, 'thermal'), NO_TRAITS, IDLE, cfg);
+    expect(r.hp).toBeCloseTo(cfg.maxHp - 20, 9);
+    expect(r.bleedRatePerHour).toBe(7);
+  });
+
+  it('colonist HP floors at minHp, enemy HP floors at 0 (no negative enemy HP)', () => {
+    const huge = cfg.maxHp * 10;
+    expect(applyDamage(st(), hit(huge), NO_TRAITS, IDLE, cfg).hp).toBe(cfg.minHp);
+    expect(applyDamage(st({ hp: cfg.minHp + 5 }), hit(huge, 'thermal'), NO_TRAITS, IDLE, cfg).hp).toBe(cfg.minHp);
+    expect(applyDamage(st(), hit(huge), NO_TRAITS, ENEMY, cfg).hp).toBe(0);
+  });
+
+  it('amount <= 0 returns the same object', () => {
+    const s = st({ hp: 60, bleedRatePerHour: 3 });
+    expect(applyDamage(s, hit(0), NO_TRAITS, IDLE, cfg)).toBe(s);
+    expect(applyDamage(s, hit(-5), NO_TRAITS, IDLE, cfg)).toBe(s);
+  });
+
+  it('a physical hit resets medicineBonus; a thermal hit keeps it', () => {
+    const treated = st({ hp: 90, medicineBonus: 0.3 });
+    expect(applyDamage(treated, hit(5), NO_TRAITS, IDLE, cfg).medicineBonus).toBe(0);
+    expect(applyDamage(treated, hit(5, 'thermal'), NO_TRAITS, IDLE, cfg).medicineBonus).toBe(0.3);
+  });
+
+  it('HLT-50 tough removes damageReduction of the damage — bleeding and HP use the reduced amount', () => {
+    const r = applyDamage(st(), hit(20), TOUGH, IDLE, cfg);
+    const eff = 20 * (1 - cfg.traits.tough.damageReduction);
+    expect(r.hp).toBeCloseTo(cfg.maxHp - eff, 9);
+    expect(r.bleedRatePerHour).toBeCloseTo(eff * cfg.bleed.perPhysicalDamage, 9);
+  });
+
+  it('a rib injury increases damage taken by its damageTaken effect', () => {
+    const r = applyDamage(st({ hp: 90, severeInjury: 'rib' }), hit(10), NO_TRAITS, IDLE, cfg);
+    const eff = 10 * (1 + cfg.severeInjury.effect.rib.damageTaken);
+    expect(r.hp).toBeCloseTo(90 - eff, 9);
+    expect(r.bleedRatePerHour).toBeCloseTo(eff * cfg.bleed.perPhysicalDamage, 9);
+  });
+
+  it('HLT-47 a berserker in combat ignores the rib damage increase', () => {
+    const r = applyDamage(st({ hp: 90, severeInjury: 'rib' }), hit(10), BERSERKER, COMBAT, cfg);
+    expect(r.hp).toBeCloseTo(80, 9);
+  });
+
+  it('progress gauges are copied unchanged and the input is never mutated', () => {
+    const s = frozen(st({ malnutrition: 0.4, exhaustion: 0.3, hypothermia: 0.2, heatstroke: 0.1, climateExposure: 0.05 }));
+    const r = applyDamage(s, hit(15), NO_TRAITS, IDLE, cfg);
+    expect(r).not.toBe(s);
+    expect([r.malnutrition, r.exhaustion, r.hypothermia, r.heatstroke, r.climateExposure]).toEqual([0.4, 0.3, 0.2, 0.1, 0.05]);
+    expect(s.hp).toBe(cfg.maxHp);
+  });
+});
+
 // ---------------------------------------------------------------------------
 
-describe('HLT-28 starvation / exhaustion (W2-2)', () => {
-  const needs = cfg.needs;
-  const withNeeds = (malnutrition: number, exhaustion: number): HealthState => ({
-    ...createHealthState(cfg),
-    malnutrition,
-    exhaustion,
+describe('HLT-43 severe injury (DAG invariant ③)', () => {
+  it('the first hit that crosses the 30% boundary adds exactly one tag', () => {
+    const above = st({ hp: BOUNDARY + 10 });
+    const r = applyDamage(above, hit(15), NO_TRAITS, IDLE, cfg);
+    expect(r.hp).toBeLessThanOrEqual(BOUNDARY);
+    expect(r.severeInjury).not.toBeNull();
   });
 
-  it('[F] config: starvation incapacitates at 0.85 and kills at 1; exhaustion incapacitates at 1', () => {
-    expect(needs).toEqual({ starvationIncapacitation: 0.85, starvationLethal: 1, exhaustionIncapacitation: 1 });
+  it('landing exactly on the boundary counts (<=)', () => {
+    const r = applyDamage(st({ hp: BOUNDARY + 1 }), hit(1), NO_TRAITS, IDLE, cfg);
+    expect(r.hp).toBeCloseTo(BOUNDARY, 9);
+    expect(r.severeInjury).not.toBeNull();
   });
 
-  it('createHealthState: malnutrition 0, exhaustion 0', () => {
-    const s = createHealthState(cfg);
-    expect(s.malnutrition).toBe(0);
-    expect(s.exhaustion).toBe(0);
+  it('no tag while staying above the boundary, or when already at/below it without crossing 0', () => {
+    expect(applyDamage(st(), hit(cfg.maxHp - BOUNDARY - 1), NO_TRAITS, IDLE, cfg).severeInjury).toBeNull();
+    expect(applyDamage(st({ hp: BOUNDARY }), hit(5), NO_TRAITS, IDLE, cfg).severeInjury).toBeNull();
+    expect(applyDamage(st({ hp: 0 }), hit(5), NO_TRAITS, IDLE, cfg).severeInjury).toBeNull();
   });
 
-  it('malnutrition below the incapacitation threshold: fine; at it (inclusive): incapacitated by starvation', () => {
-    const below = evaluateHealth(withNeeds(needs.starvationIncapacitation - 1e-9, 0), NO_TRAITS, IDLE, cfg);
-    expect(below.incapacitated).toBe(false);
-    const at = evaluateHealth(withNeeds(needs.starvationIncapacitation, 0), NO_TRAITS, IDLE, cfg);
-    expect(at.alive).toBe(true);
-    expect(at.incapacitated).toBe(true);
-    expect(at.incapacitationCauses).toEqual(['starvation']);
+  it('the down hit (hp > 0 → hp <= 0) adds a tag even below the boundary', () => {
+    const r = applyDamage(st({ hp: BOUNDARY - 5 }), hit(BOUNDARY), NO_TRAITS, IDLE, cfg);
+    expect(r.hp).toBeLessThanOrEqual(0);
+    expect(r.severeInjury).not.toBeNull();
   });
 
-  it('malnutrition at the lethal threshold: dead by starvation (HLT-17 order: after heatstroke)', () => {
-    const st = evaluateHealth(withNeeds(needs.starvationLethal, 0), NO_TRAITS, IDLE, cfg);
-    expect(st.alive).toBe(false);
-    expect(st.deathCauses).toEqual(['starvation']);
-    const both = evaluateHealth({ ...withNeeds(needs.starvationLethal, 0), heatstroke: 1 }, NO_TRAITS, IDLE, cfg);
-    expect(both.deathCauses).toEqual(['heatstroke', 'starvation']);
+  it('one hit crossing both the boundary and 0 still adds one tag', () => {
+    const r = applyDamage(st({ hp: 50 }), hit(80), NO_TRAITS, IDLE, cfg);
+    expect(SEVERE_INJURY_IDS).toContain(r.severeInjury);
   });
 
-  it('exhaustion at the threshold: incapacitated (a colonist never dies of it); order with starvation', () => {
-    const ex = evaluateHealth(withNeeds(0, needs.exhaustionIncapacitation), NO_TRAITS, IDLE, cfg);
-    expect(ex.alive).toBe(true);
-    expect(ex.incapacitationCauses).toEqual(['exhaustion']);
-    const both = evaluateHealth(withNeeds(needs.starvationIncapacitation, needs.exhaustionIncapacitation), NO_TRAITS, IDLE, cfg);
-    expect(both.incapacitationCauses).toEqual(['starvation', 'exhaustion']);
-    expect(evaluateHealth(withNeeds(0, needs.exhaustionIncapacitation - 1e-9), NO_TRAITS, IDLE, cfg).incapacitated).toBe(false);
+  it('an existing tag is never replaced (thermal crossing 0 on a leg injury keeps leg)', () => {
+    const r = applyDamage(st({ hp: 10, severeInjury: 'leg' }), hit(20, 'thermal'), NO_TRAITS, IDLE, cfg);
+    expect(r.hp).toBeLessThanOrEqual(0);
+    expect(r.severeInjury).toBe('leg');
+    const r2 = applyDamage(st({ hp: BOUNDARY + 5, severeInjury: 'vision' }), hit(10, 'physical', 0), NO_TRAITS, IDLE, cfg);
+    expect(r2.severeInjury).toBe('vision');
   });
 
-  it('HLT-21 enemy: starvation / exhaustion incapacitation kills (appended in IncapacitationCause order)', () => {
-    const st = evaluateHealth(withNeeds(needs.starvationIncapacitation, needs.exhaustionIncapacitation), NO_TRAITS, ENEMY_IDLE, cfg);
-    expect(st.alive).toBe(false);
-    expect(st.deathCauses).toEqual(['starvation', 'exhaustion']);
+  it('thermal damage always yields deepBurn (no roll)', () => {
+    for (const roll of [0, 0.5, 0.999]) {
+      const r = applyDamage(st({ hp: BOUNDARY + 5 }), hit(10, 'thermal', roll), NO_TRAITS, IDLE, cfg);
+      expect(r.severeInjury).toBe('deepBurn');
+    }
   });
 
-  it('advanceHealth: a starved-dead creature is unchanged; need severities are never changed by time', () => {
-    const dead = withNeeds(needs.starvationLethal, 0.3);
-    expect(advanceHealth({ ...dead, bloodLoss: 10 }, 1, NO_BED, cfg)).toEqual({ ...dead, bloodLoss: 10 });
-    const alive = { ...withNeeds(0.5, 0.25), bloodLoss: 10 };
-    const next = advanceHealth(alive, 0.1, NO_BED, cfg);
-    expect(next.malnutrition).toBe(0.5);
-    expect(next.exhaustion).toBe(0.25);
+  it('physical damage uses pickSevereInjury(hit.armor, hit.injuryRoll)', () => {
+    const armor: InjuryArmor = { body: 25, helmet: 0 };
+    for (const roll of [0, 0.3, 0.6, 0.85, 0.999]) {
+      const r = applyDamage(st({ hp: BOUNDARY + 5 }), hit(10, 'physical', roll, armor), NO_TRAITS, IDLE, cfg);
+      expect(r.severeInjury).toBe(pickSevereInjury(armor, roll, cfg));
+    }
   });
 
-  it('HLT-15 recoveryMultiplier scales natural blood recovery (default 1); bed multiplier stacks', () => {
-    const s: HealthState = { ...createHealthState(cfg), bloodLoss: 50 };
-    const per = cfg.blood.naturalRecoveryPerHour;
-    const h = 10 / per; // small enough not to clamp at 0
-    expect(advanceHealth(s, h, NO_BED, cfg).bloodLoss).toBeCloseTo(50 - per * h, 9);
-    expect(advanceHealth(s, h, { inBed: false, recoveryMultiplier: 1.25 }, cfg).bloodLoss).toBeCloseTo(50 - per * 1.25 * h, 9);
-    expect(advanceHealth(s, h / 4, { inBed: true, recoveryMultiplier: 1.25 }, cfg).bloodLoss).toBeCloseTo(
-      50 - per * cfg.blood.bedRestRecoveryMultiplier * 1.25 * (h / 4),
+  it('enemies never get a tag', () => {
+    const r = applyDamage(st({ hp: BOUNDARY + 5 }), hit(10), NO_TRAITS, ENEMY, cfg);
+    expect(r.severeInjury).toBeNull();
+  });
+
+  it('bleeding DoT crossing the boundary and 0 adds no tag', () => {
+    let s = st({ hp: BOUNDARY + 5, bleedRatePerHour: 30 });
+    s = advanceHealth(s, 2, AWAKE, cfg);
+    expect(s.hp).toBeLessThanOrEqual(0);
+    expect(s.severeInjury).toBeNull();
+  });
+
+  it('after a cure, crossing the boundary again rolls again', () => {
+    const cured = st({ hp: cfg.severeInjury.cureHp, severeInjury: null });
+    const r = applyDamage(cured, hit(cfg.severeInjury.cureHp - BOUNDARY), NO_TRAITS, IDLE, cfg);
+    expect(r.severeInjury).not.toBeNull();
+  });
+
+  describe('pickSevereInjury weighted pick', () => {
+    it('with no armor each band maps to its tag in leg, arm, rib, vision, concussion order', () => {
+      PHYSICAL_SEVERE_INJURY_IDS.forEach((id, i) => {
+        expect(pickSevereInjury(NO_ARMOR, midRoll(NO_ARMOR, i), cfg)).toBe(id);
+      });
+    });
+
+    it('literal bands without armor: total 4 → leg [0,.25) arm [.25,.5) rib [.5,.75) vision [.75,.875) concussion', () => {
+      const cases: [number, PhysicalSevereInjuryId][] = [
+        [0, 'leg'],
+        [0.2499, 'leg'],
+        [0.25, 'arm'],
+        [0.5, 'rib'],
+        [0.75, 'vision'],
+        [0.875, 'concussion'],
+        [0.9999999, 'concussion'],
+      ];
+      for (const [roll, id] of cases) expect(pickSevereInjury(NO_ARMOR, roll, cfg)).toBe(id);
+    });
+
+    it('slot armor equal to K halves that slot weights (body → rib, helmet → vision · concussion)', () => {
+      const K = cfg.severeInjury.armorConstant;
+      // body = K: weights 1, 1, 0.5, 0.5, 0.5 → total 3.5; rib band = [2/3.5, 2.5/3.5)
+      const body: InjuryArmor = { body: K, helmet: 0 };
+      expect(pickSevereInjury(body, 2 / 3.5 + 1e-9, cfg)).toBe('rib');
+      expect(pickSevereInjury(body, 2.5 / 3.5 + 1e-9, cfg)).toBe('vision');
+      // helmet = K: weights 1, 1, 1, 0.25, 0.25 → total 3.5; vision band = [3/3.5, 3.25/3.5)
+      const helmet: InjuryArmor = { body: 0, helmet: K };
+      expect(pickSevereInjury(helmet, 3 / 3.5 + 1e-9, cfg)).toBe('vision');
+      expect(pickSevereInjury(helmet, 3.25 / 3.5 + 1e-9, cfg)).toBe('concussion');
+      expect(pickSevereInjury(helmet, 2.99 / 3.5, cfg)).toBe('rib');
+    });
+
+    it('leg and arm are never softened by armor', () => {
+      const heavy: InjuryArmor = { body: 1000, helmet: 1000 };
+      // leg + arm keep weight 1 each; rib / vision / concussion shrink to ≈ 0.05 together → total ≈ 2.05
+      expect(pickSevereInjury(heavy, 0.45, cfg)).toBe('leg');
+      expect(pickSevereInjury(heavy, 0.55, cfg)).toBe('arm');
+      expect(pickSevereInjury(heavy, 0.9, cfg)).toBe('arm');
+    });
+
+    it('every band is reachable with armor too', () => {
+      const armor: InjuryArmor = { body: 25, helmet: 50 };
+      PHYSICAL_SEVERE_INJURY_IDS.forEach((id, i) => {
+        expect(pickSevereInjury(armor, midRoll(armor, i), cfg)).toBe(id);
+      });
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('HLT-44 tendWounds', () => {
+  it('stops the bleeding, records the tender bonus, leaves HP alone', () => {
+    const s = frozen(st({ hp: 40, bleedRatePerHour: 18 }));
+    const r = tendWounds(s, 10, cfg);
+    expect(r.bleedRatePerHour).toBe(0);
+    expect(r.medicineBonus).toBeCloseTo(10 * cfg.recovery.medicineBonusPerLevel, 9);
+    expect(r.hp).toBe(40);
+    expect(s.bleedRatePerHour).toBe(18);
+  });
+
+  it('medicine level 0 gives no bonus', () => {
+    expect(tendWounds(st({ bleedRatePerHour: 5 }), 0, cfg).medicineBonus).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('HLT-45 advanceHealth (DAG invariant ②)', () => {
+  it('hours <= 0 returns the same object', () => {
+    const s = st({ hp: 50, bleedRatePerHour: 10 });
+    expect(advanceHealth(s, 0, AWAKE, cfg)).toBe(s);
+    expect(advanceHealth(s, -1, AWAKE, cfg)).toBe(s);
+  });
+
+  it('bleeding drains bleed × hours and the bleed rate stays', () => {
+    const r = advanceHealth(st({ hp: 80, bleedRatePerHour: 12 }), 0.5, AWAKE, cfg);
+    expect(r.hp).toBeCloseTo(80 - 6, 9);
+    expect(r.bleedRatePerHour).toBe(12);
+  });
+
+  it('while bleeding natural recovery is exactly 0 — in bed, treated, every rest kind', () => {
+    for (const env of [AWAKE, FLOOR, BED, NO_REST]) {
+      for (const bleed of [1e-6, 0.5, 60]) {
+        const s = st({ hp: 20, bleedRatePerHour: bleed, medicineBonus: 0.36 });
+        const r = advanceHealth(s, 1, env, cfg);
+        expect(r.hp).toBeCloseTo(20 - bleed, 9);
+      }
+    }
+  });
+
+  it('a downed colonist keeps worsening to minHp and stops there', () => {
+    const r = advanceHealth(st({ hp: -90, bleedRatePerHour: 60 }), 1, FLOOR, cfg);
+    expect(r.hp).toBe(cfg.minHp);
+  });
+
+  it('an enemy bleeds down to 0, never below', () => {
+    const r = advanceHealth(st({ hp: 5, bleedRatePerHour: 60 }), 1, ENEMY_ENV, cfg);
+    expect(r.hp).toBe(0);
+  });
+
+  it('recovery rates by rest kind without an injury', () => {
+    const h = 0.5;
+    const base = st({ hp: 50 });
+    expect(advanceHealth(base, h, AWAKE, cfg).hp).toBeCloseTo(50 + cfg.recovery.awakePerHour * h, 9);
+    expect(advanceHealth(base, h, FLOOR, cfg).hp).toBeCloseTo(
+      50 + Math.max(cfg.recovery.awakePerHour, cfg.recovery.floorSleepMinPerHour) * h,
       9,
     );
+    expect(advanceHealth(base, h, BED, cfg).hp).toBeCloseTo(50 + cfg.recovery.bedPerHour * h, 9);
+    expect(advanceHealth(base, h, NO_REST, cfg)).toBe(base);
+  });
+
+  it('with a severe injury: awake 0, floor the minimum, bed unchanged', () => {
+    const h = 0.5;
+    const hurt = st({ hp: 50, severeInjury: 'arm' });
+    expect(advanceHealth(hurt, h, AWAKE, cfg).hp).toBe(50);
+    expect(advanceHealth(hurt, h, FLOOR, cfg).hp).toBeCloseTo(50 + cfg.recovery.floorSleepMinPerHour * h, 9);
+    expect(advanceHealth(hurt, h, BED, cfg).hp).toBeCloseTo(50 + cfg.recovery.bedPerHour * h, 9);
+  });
+
+  it('the tender medicine bonus multiplies recovery', () => {
+    const r = advanceHealth(st({ hp: 50, medicineBonus: 0.3 }), 1, BED, cfg);
+    expect(r.hp).toBeCloseTo(50 + cfg.recovery.bedPerHour * 1.3, 9);
+  });
+
+  it('recovery is capped at maxHp; a full colonist is returned as the same object', () => {
+    expect(advanceHealth(st({ hp: cfg.maxHp - 0.1 }), 10, BED, cfg).hp).toBe(cfg.maxHp);
+    const full = st();
+    expect(advanceHealth(full, 1, BED, cfg)).toBe(full);
+  });
+
+  it('enemies never recover', () => {
+    const s = st({ hp: 30 });
+    expect(advanceHealth(s, 5, ENEMY_ENV, cfg)).toBe(s);
+    expect(advanceHealth(s, 5, { faction: 'enemy', rest: 'bed' }, cfg).hp).toBe(30);
+  });
+
+  it('a downed colonist below 0 recovers once the bleeding stops', () => {
+    const r = advanceHealth(st({ hp: -50 }), 1, FLOOR, cfg);
+    expect(r.hp).toBeGreaterThan(-50);
+  });
+
+  it('the severe injury is cured once hp reaches cureHp', () => {
+    const cure = cfg.severeInjury.cureHp;
+    const h = 1 / cfg.recovery.bedPerHour; // +1 HP in bed
+    expect(advanceHealth(st({ hp: cure - 1, severeInjury: 'leg' }), h, BED, cfg).severeInjury).toBeNull();
+    expect(advanceHealth(st({ hp: cure - 1.01, severeInjury: 'leg' }), h, BED, cfg).severeInjury).toBe('leg');
+  });
+
+  it('an injury above cureHp (no recovery needed) is cleared as well', () => {
+    const r = advanceHealth(st({ hp: cfg.maxHp, severeInjury: 'rib' }), 0.1, AWAKE, cfg);
+    expect(r.severeInjury).toBeNull();
+  });
+
+  it('boundary snap: a residue within ε of 0 / minHp / maxHp is written exactly', () => {
+    const r = advanceHealth(st({ hp: 0.5, bleedRatePerHour: 60 }), 0.5 / 60, AWAKE, cfg);
+    expect(r.hp).toBe(0);
+    const r2 = advanceHealth(st({ hp: cfg.minHp + 1e-12, bleedRatePerHour: 1e-3 }), 1e-12, AWAKE, cfg);
+    expect(r2.hp).toBe(cfg.minHp);
+  });
+
+  it('gauges, the bleed rate and medicineBonus are unchanged; the input is not mutated', () => {
+    const s = frozen(st({ hp: 40, malnutrition: 0.5, exhaustion: 0.2, hypothermia: 0.1, medicineBonus: 0.12 }));
+    const r = advanceHealth(s, 1, BED, cfg);
+    expect([r.malnutrition, r.exhaustion, r.hypothermia, r.bleedRatePerHour, r.medicineBonus]).toEqual([0.5, 0.2, 0.1, 0, 0.12]);
+    expect(s.hp).toBe(40);
   });
 });
 
 // ---------------------------------------------------------------------------
-// W2-4.5 ⑥ IEEE 754 boundary snap (HealthConfig.boundarySnapEpsilon): bloodLoss reaching maxBloodLoss / 0 through
-// repeated 0.1 steps (the hours are chosen so rate × hours is the double 0.1). Red until phase 2.
+
+describe('HLT-46 pain level', () => {
+  it('bands on single HP: < 75 minor, <= 50 moderate, <= 25 extreme (negative HP included)', () => {
+    const P = cfg.pain;
+    const cases: [number, string][] = [
+      [cfg.maxHp, 'none'],
+      [P.minorBelowHp, 'none'],
+      [P.minorBelowHp - 0.01, 'minor'],
+      [P.moderateAtOrBelowHp + 0.01, 'minor'],
+      [P.moderateAtOrBelowHp, 'moderate'],
+      [P.extremeAtOrBelowHp + 0.01, 'moderate'],
+      [P.extremeAtOrBelowHp, 'extreme'],
+      [0, 'extreme'],
+      [cfg.minHp, 'extreme'],
+    ];
+    for (const [hp, level] of cases) expect(getPainLevel(st({ hp }), cfg)).toBe(level);
+  });
+
+  it('evaluateHealth reports the same pain level', () => {
+    expect(evaluateHealth(st({ hp: 40 }), NO_TRAITS, IDLE, cfg).painLevel).toBe('moderate');
+  });
+});
+
 // ---------------------------------------------------------------------------
 
-describe('W2-4.5 ⑥ HLT-15 bloodLoss boundary snap (0, maxBloodLoss)', () => {
-  const max = cfg.blood.maxBloodLoss;
+describe('HLT-47 berserker', () => {
+  const G = cfg.traits.berserker.painGraceHours;
 
-  it('untended bleeding adding 0.1 three times from max − 0.3 reaches exactly max and kills (HLT-15 inclusive)', () => {
-    const s = stateWith({ lost: { leg: 10 }, bloodLoss: max - 0.3 });
-    const rate = getBleedRatePerHour(s, cfg);
-    const hours = 0.1 / rate;
-    let raw = s.bloodLoss;
-    for (let i = 0; i < 3; i++) raw = Math.min(max, raw + rate * hours);
-    expect(raw).toBeLessThan(max); // premise: max − 2.27e-13 without the snap
-    expect(max - raw).toBeLessThanOrEqual(cfg.boundarySnapEpsilon);
-
-    let state = s;
-    for (let i = 0; i < 3; i++) state = advanceHealth(state, hours, NO_BED, cfg);
-    expect(state.bloodLoss).toBe(max);
-    expect(evaluateHealth(state, NO_TRAITS, IDLE, cfg).deathCauses).toContain('bloodLoss');
+  it('suppressed in combat and within the grace hours after it; not otherwise', () => {
+    const s = st({ hp: 20 });
+    expect(evaluateHealth(s, BERSERKER, COMBAT, cfg).painSuppressed).toBe(true);
+    expect(evaluateHealth(s, BERSERKER, { ...IDLE, hoursSinceCombatEnded: G - 0.01 }, cfg).painSuppressed).toBe(true);
+    expect(evaluateHealth(s, BERSERKER, { ...IDLE, hoursSinceCombatEnded: G }, cfg).painSuppressed).toBe(false);
+    expect(evaluateHealth(s, BERSERKER, IDLE, cfg).painSuppressed).toBe(false);
+    expect(evaluateHealth(s, NO_TRAITS, COMBAT, cfg).painSuppressed).toBe(false);
   });
 
-  it('natural recovery removing 0.1 ten times from 1 reaches exactly 0', () => {
-    const s = stateWith({ bloodLoss: 1, bleedingTended: true });
-    const hours = 0.1 / cfg.blood.naturalRecoveryPerHour;
-    let raw = 1;
-    for (let i = 0; i < 10; i++) raw = Math.max(0, raw - cfg.blood.naturalRecoveryPerHour * hours);
-    expect(raw).toBeGreaterThan(0); // premise: 1.3877787807814457e-16
-
-    let state = s;
-    for (let i = 0; i < 10; i++) state = advanceHealth(state, hours, NO_BED, cfg);
-    expect(state.bloodLoss).toBe(0);
+  it('pain level is still reported while suppressed', () => {
+    expect(evaluateHealth(st({ hp: 20 }), BERSERKER, COMBAT, cfg).painLevel).toBe('extreme');
   });
 
-  it('bloodLoss farther than epsilon from a boundary is left untouched', () => {
-    const eps = cfg.boundarySnapEpsilon;
-    const s = stateWith({ lost: { leg: 10 }, bloodLoss: max - 1 - 10 * eps });
-    const rate = getBleedRatePerHour(s, cfg);
-    expect(advanceHealth(s, 1 / rate, NO_BED, cfg).bloodLoss).toBeLessThan(max);
+  it('combat effect fields are zeroed while suppressed; workSpeed stays', () => {
+    const arm = evaluateHealth(st({ hp: 50, severeInjury: 'arm' }), BERSERKER, COMBAT, cfg).injuryEffect;
+    expect(arm).toEqual({ moveSpeed: 0, workSpeed: cfg.severeInjury.effect.arm.workSpeed, fireRate: 0, accuracy: 0, damageTaken: 0 });
+    const rib = evaluateHealth(st({ hp: 50, severeInjury: 'rib' }), BERSERKER, COMBAT, cfg).injuryEffect;
+    expect(rib.moveSpeed).toBe(0);
+    expect(rib.damageTaken).toBe(0);
+  });
+
+  it('a berserker still goes down at hp <= 0', () => {
+    expect(evaluateHealth(st({ hp: 0 }), BERSERKER, COMBAT, cfg).incapacitated).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('HLT-48 incapacitation latch (DAG invariant ①)', () => {
+  it('active colonist: hp 1 and malnutrition 0.99 are not down yet', () => {
+    const r = evaluateHealth(st({ hp: 1, malnutrition: 0.99 }), NO_TRAITS, IDLE, cfg);
+    expect(r.incapacitated).toBe(false);
+    expect(r.incapacitationCauses).toEqual([]);
+  });
+
+  it('each down condition alone, with its cause', () => {
+    const I = cfg.incapacitation;
+    const cases: [Partial<HealthState>, string][] = [
+      [{ hp: 0 }, 'hpDepleted'],
+      [{ hp: cfg.minHp }, 'hpDepleted'],
+      [{ malnutrition: I.starvation }, 'starvation'],
+      [{ exhaustion: I.exhaustion }, 'exhaustion'],
+      [{ hypothermia: I.temperature }, 'hypothermia'],
+      [{ heatstroke: I.temperature }, 'heatstroke'],
+    ];
+    for (const [over, cause] of cases) {
+      const r = evaluateHealth(st(over), NO_TRAITS, IDLE, cfg);
+      expect(r.incapacitated).toBe(true);
+      expect(r.incapacitationCauses).toEqual([cause]);
+      expect(r.alive).toBe(true);
+    }
+  });
+
+  it('several causes are reported in INCAPACITATION_CAUSES order', () => {
+    const r = evaluateHealth(st({ hp: -5, heatstroke: 1, malnutrition: 1, exhaustion: 1, hypothermia: 1 }), NO_TRAITS, IDLE, cfg);
+    expect(r.incapacitationCauses).toEqual(['hpDepleted', 'starvation', 'exhaustion', 'hypothermia', 'heatstroke']);
+  });
+
+  it('downed: wakes only when every wake condition holds', () => {
+    const I = cfg.incapacitation;
+    const ready = st({
+      hp: I.wakeMinHp,
+      bleedRatePerHour: 0,
+      malnutrition: I.wakeMalnutritionBelow - 0.01,
+      exhaustion: I.wakeExhaustionBelow - 0.01,
+    });
+    expect(evaluateHealth(ready, NO_TRAITS, DOWNED, cfg).incapacitated).toBe(false);
+    const blockers: Partial<HealthState>[] = [
+      { hp: I.wakeMinHp - 0.01 },
+      { bleedRatePerHour: 0.1 },
+      { malnutrition: I.wakeMalnutritionBelow },
+      { exhaustion: I.wakeExhaustionBelow },
+      { hypothermia: I.temperature },
+      { heatstroke: I.temperature },
+    ];
+    for (const b of blockers) {
+      expect(evaluateHealth({ ...ready, ...b }, NO_TRAITS, DOWNED, cfg).incapacitated).toBe(true);
+    }
+  });
+
+  it('downed and recovering above 0: still incapacitated with no current cause', () => {
+    const r = evaluateHealth(st({ hp: 10 }), NO_TRAITS, DOWNED, cfg);
+    expect(r.incapacitated).toBe(true);
+    expect(r.incapacitationCauses).toEqual([]);
+  });
+
+  it('hysteresis: hp 20 is active when not downed and incapacitated when downed', () => {
+    const s = st({ hp: 20 });
+    expect(evaluateHealth(s, NO_TRAITS, IDLE, cfg).incapacitated).toBe(false);
+    expect(evaluateHealth(s, NO_TRAITS, DOWNED, cfg).incapacitated).toBe(true);
+  });
+
+  it('no damage, bleeding, starvation or temperature ever kills a colonist', () => {
+    let s = st();
+    const rolls = [0, 0.3, 0.6, 0.9];
+    for (let i = 0; i < 40; i++) {
+      s = applyDamage(s, hit(37, i % 3 === 0 ? 'thermal' : 'physical', rolls[i % 4]), NO_TRAITS, IDLE, cfg);
+      s = advanceHealth(s, 3, FLOOR, cfg);
+    }
+    s = { ...s, malnutrition: 1, exhaustion: 1, hypothermia: 1, heatstroke: 1 };
+    expect(s.hp).toBe(cfg.minHp);
+    const r = evaluateHealth(s, NO_TRAITS, DOWNED, cfg);
+    expect(r.alive).toBe(true);
+    expect(r.incapacitated).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('HLT-49 human enemies', () => {
+  it('alive iff hp > 0, never incapacitated, no causes, zero injury effect', () => {
+    const zero = { moveSpeed: 0, workSpeed: 0, fireRate: 0, accuracy: 0, damageTaken: 0 };
+    const alive = evaluateHealth(st({ hp: 0.01, malnutrition: 1 }), NO_TRAITS, ENEMY, cfg);
+    expect(alive.alive).toBe(true);
+    expect(alive.incapacitated).toBe(false);
+    expect(alive.incapacitationCauses).toEqual([]);
+    expect(alive.injuryEffect).toEqual(zero);
+    const dead = evaluateHealth(st({ hp: 0 }), NO_TRAITS, { ...ENEMY, downed: true }, cfg);
+    expect(dead.alive).toBe(false);
+    expect(dead.incapacitated).toBe(false);
+  });
+
+  it('an enemy killed by damage sits at hp 0 with no tag', () => {
+    const r = applyDamage(st({ hp: 10 }), hit(500), NO_TRAITS, ENEMY, cfg);
+    expect(r.hp).toBe(0);
+    expect(r.severeInjury).toBeNull();
+    expect(evaluateHealth(r, NO_TRAITS, ENEMY, cfg).alive).toBe(false);
+  });
+
+  it('scaleHealthConfig multiplies maxHp only and does not mutate the input', () => {
+    const k = cfg.enemyScaling.heavyRaider;
+    const before = JSON.stringify(cfg);
+    const heavy = scaleHealthConfig(cfg, k);
+    expect(heavy.maxHp).toBe(cfg.maxHp * k);
+    expect({ ...heavy, maxHp: cfg.maxHp }).toEqual(cfg);
+    expect(JSON.stringify(cfg)).toBe(before);
+  });
+
+  it('vagrant retreat once hp <= maxHp × (1 − ratio), inclusive; scaled config scales the line', () => {
+    const line = cfg.maxHp * (1 - cfg.enemyRetreat.vagrancyThresholdRatio);
+    expect(shouldVagrantRetreat(st({ hp: line + 0.01 }), cfg)).toBe(false);
+    expect(shouldVagrantRetreat(st({ hp: line }), cfg)).toBe(true);
+    const heavy = scaleHealthConfig(cfg, cfg.enemyScaling.heavyRaider);
+    expect(shouldVagrantRetreat(st({ hp: line }), heavy)).toBe(true);
+    expect(shouldVagrantRetreat(st({ hp: line + 1 }), heavy)).toBe(true);
+    expect(shouldVagrantRetreat(st({ hp: heavy.maxHp * (1 - cfg.enemyRetreat.vagrancyThresholdRatio) + 1 }), heavy)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('HLT-51 injury effects', () => {
+  it('each tag reports its config effect; no tag reports zeros', () => {
+    for (const id of SEVERE_INJURY_IDS) {
+      const r = evaluateHealth(st({ hp: 50, severeInjury: id as SevereInjuryId }), NO_TRAITS, IDLE, cfg);
+      expect(r.severeInjury).toBe(id);
+      expect(r.injuryEffect).toEqual(cfg.severeInjury.effect[id]);
+    }
+    expect(evaluateHealth(st(), NO_TRAITS, IDLE, cfg).injuryEffect).toEqual({
+      moveSpeed: 0,
+      workSpeed: 0,
+      fireRate: 0,
+      accuracy: 0,
+      damageTaken: 0,
+    });
+  });
+
+  it('evaluateHealth mirrors the bleed rate', () => {
+    expect(evaluateHealth(st({ bleedRatePerHour: 9 }), NO_TRAITS, IDLE, cfg).bleedRatePerHour).toBe(9);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('HLT-52 down recovery progress', () => {
+  it('linear from minHp (0) to wakeMinHp (1), clamped', () => {
+    const lo = cfg.minHp;
+    const hi = cfg.incapacitation.wakeMinHp;
+    expect(getDownRecoveryProgress(st({ hp: lo }), cfg)).toBe(0);
+    expect(getDownRecoveryProgress(st({ hp: hi }), cfg)).toBe(1);
+    expect(getDownRecoveryProgress(st({ hp: cfg.maxHp }), cfg)).toBe(1);
+    expect(getDownRecoveryProgress(st({ hp: (lo + hi) / 2 }), cfg)).toBeCloseTo(0.5, 9);
   });
 });

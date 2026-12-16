@@ -8,7 +8,15 @@ import { applyDamage, createHealthState, evaluateHealth } from '../health';
 import type { HealthContext, HealthState } from '../health/types';
 import type { FlowField } from '../pathfinding/types';
 import type { RngState } from '../rng/types';
-import { decideEnemyState, planPressureAdvance, resolveShot, resolveShotCycle, selectTarget, stepEnemyPressure } from './index';
+import {
+  decideEnemyState,
+  getShotCycleTicks,
+  planPressureAdvance,
+  resolveShot,
+  resolveShotCycle,
+  selectTarget,
+  stepEnemyPressure,
+} from './index';
 import { ENEMY_AI_STATES, TARGET_POLICIES } from './types';
 import type {
   CombatEventDraft,
@@ -165,7 +173,8 @@ describe('CMB-38 selectTarget', () => {
 
 describe('CMB-18 resolveShotCycle', () => {
   const grid = openGrid(W, 1);
-  const ENEMY: HealthContext = { faction: 'enemy', activity: 'combat', hoursSinceCombatEnded: null };
+  const ENEMY: HealthContext = { faction: 'enemy', activity: 'combat', hoursSinceCombatEnded: null, downed: false };
+  const COLONIST: HealthContext = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null, downed: false };
   const cycle = (weapon: WeaponId, patch: Partial<ShotCycleInput> = {}, health?: HealthState): ShotCycleInput => ({
     tick: 100,
     nextShotTick: 100,
@@ -203,7 +212,7 @@ describe('CMB-18 resolveShotCycle', () => {
     for (let k = 0; k < cfg.weapons[input.shot.shooter.weapon].shotsPerCycle; k++) {
       const status = evaluateHealth(health, tg.traits, tg.context, tg.healthConfig);
       if (!status.alive || status.incapacitated) break;
-      const res = resolveShot({ ...input.shot, shooter: { ...input.shot.shooter, prdStreak: prd }, target: tg.target }, r, cfg, tg.healthConfig);
+      const res = resolveShot({ ...input.shot, shooter: { ...input.shot.shooter, prdStreak: prd }, target: tg.target }, r, cfg);
       if (!res.fired) break;
       fired += 1;
       r = res.rng;
@@ -211,12 +220,21 @@ describe('CMB-18 resolveShotCycle', () => {
       events.push(res.event);
       if (res.hit) hit = true;
       if (res.damage !== null && res.damage.healthKind !== null) {
-        health = applyDamage(health, res.damage.part, res.damage.amount, tg.traits, tg.healthConfig, res.damage.healthKind);
+        health = applyDamage(
+          health,
+          { amount: res.damage.amount, kind: res.damage.healthKind, armor: tg.target.armor.slotPhysical, injuryRoll: res.damage.injuryRoll },
+          tg.traits,
+          tg.context,
+          tg.healthConfig,
+        );
       }
     }
     return {
       shotsFired: fired,
-      nextShotTick: fired > 0 ? input.tick + cfg.weapons[input.shot.shooter.weapon].cycleTicks : input.nextShotTick,
+      nextShotTick:
+        fired > 0
+          ? input.tick + getShotCycleTicks(input.shot.shooter.weapon, input.shot.shooter.fireRatePenalty, cfg)
+          : input.nextShotTick,
       prdStreak: prd,
       targetHealth: health,
       targetHit: hit,
@@ -256,8 +274,8 @@ describe('CMB-18 resolveShotCycle', () => {
   });
 
   it('a target that goes down mid-burst gets no further shots', () => {
-    // head at 1 HP (not full → no two-hit guarantee): a head hit kills, so some bursts stop early
-    const fragile: HealthState = { ...createHealthState(hcfg), partHp: { ...createHealthState(hcfg).partHp, head: 1 } };
+    // overhaul R1: an enemy at 1 HP dies on any hit, so every burst whose first hit lands stops early
+    const fragile: HealthState = { ...createHealthState(hcfg), hp: 1 };
     const status = evaluateHealth(fragile, [], ENEMY, hcfg);
     expect(status.alive && !status.incapacitated).toBe(true);
     let early = 0;
@@ -281,11 +299,50 @@ describe('CMB-18 resolveShotCycle', () => {
   });
 
   it('an already incapacitated or dead target draws nothing', () => {
-    const dead: HealthState = { ...createHealthState(hcfg), partHp: { ...createHealthState(hcfg).partHp, torso: 0 } };
+    const dead: HealthState = { ...createHealthState(hcfg), hp: 0 };
     const rng = seeds(1)[0]!;
     const got = resolveShotCycle(cycle('pistol', {}, dead), rng, cfg);
     expect(got.shotsFired).toBe(0);
     expect(got.rng).toEqual(rng);
     expect(got.nextShotTick).toBe(100);
+    // overhaul R1: a downed colonist (latched, still below the wake line) is not shot either
+    const downed = cycle('pistol', {}, { ...createHealthState(hcfg), hp: 20 });
+    const latched = resolveShotCycle({ ...downed, target: { ...downed.target, context: { ...COLONIST, downed: true } } }, rng, cfg);
+    expect(latched.shotsFired).toBe(0);
+    expect(latched.rng).toEqual(rng);
+  });
+
+  it('overhaul R1: a colonist target that drops to hp <= 0 mid-burst is incapacitated — the burst stops, HP floors at minHp', () => {
+    const base = cycle('carbine', {}, { ...createHealthState(hcfg), hp: 1 });
+    const input: ShotCycleInput = { ...base, target: { ...base.target, context: COLONIST } };
+    let early = 0;
+    for (const rng of seeds(80)) {
+      const got = resolveShotCycle(input, rng, cfg);
+      expect(got).toEqual(oracle(input, rng));
+      expect(got.targetHealth.hp).toBeGreaterThanOrEqual(hcfg.minHp);
+      if (got.targetHit) {
+        expect(evaluateHealth(got.targetHealth, [], COLONIST, hcfg).alive).toBe(true);
+        expect(got.shotsFired).toBeLessThanOrEqual(cfg.weapons.carbine.shotsPerCycle);
+      }
+      if (got.shotsFired < cfg.weapons.carbine.shotsPerCycle) early += 1;
+    }
+    expect(early).toBeGreaterThan(0);
+  });
+
+  it('overhaul R1: the hit passes the target slot armour and the shot injury roll to applyDamage', () => {
+    const armor = { defense: { physical: 50, heat: 20 }, slotPhysical: { body: 25, helmet: 25 } };
+    const base = cycle('pistol', {}, { ...createHealthState(hcfg), hp: 35 });
+    const input: ShotCycleInput = { ...base, target: { ...base.target, target: target({ tile: t(4), armor }), context: COLONIST } };
+    for (const rng of seeds(60)) expect(resolveShotCycle(input, rng, cfg)).toEqual(oracle(input, rng));
+  });
+
+  it('overhaul R1: an arm-fractured shooter waits getShotCycleTicks(weapon, fireRatePenalty)', () => {
+    const pen = hcfg.severeInjury.effect.arm.fireRate;
+    const base = cycle('pistol');
+    const input: ShotCycleInput = { ...base, shot: { ...base.shot, shooter: shooter({ tile: t(0), weapon: 'pistol', fireRatePenalty: pen }) } };
+    const got = resolveShotCycle(input, seeds(1)[0]!, cfg);
+    expect(got.shotsFired).toBe(1);
+    expect(got.nextShotTick).toBe(100 + getShotCycleTicks('pistol', pen, cfg));
+    expect(got.nextShotTick).toBeGreaterThan(100 + cfg.weapons.pistol.cycleTicks);
   });
 });

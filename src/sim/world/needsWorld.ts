@@ -64,7 +64,6 @@ export function getColonistActivity(
 ): ColonistActivity | null {
   if (world.healthById[colonistId] === undefined) return null;
   const life = world.lifeById[colonistId] ?? 'active';
-  if (life === 'dead') return null;
   if (life === 'incapacitated') return { activity: 'sleep', sleepSurface: 'floor' };
 
   const job = world.jobById[colonistId] ?? null;
@@ -328,7 +327,6 @@ export function advanceNeedsWorld(world: WorldState, config: SimConfig): WorldSt
   let healthChanged = false;
 
   for (const colonistId of world.colonistIds) {
-    if ((world.lifeById[colonistId] ?? 'active') === 'dead') continue;
     const needs = world.needsById[colonistId];
     const health = world.healthById[colonistId];
     if (needs === undefined || health === undefined) continue;

@@ -54,8 +54,10 @@ export const WORK_TYPE_IDS: readonly WorkTypeId[] = [
   'research',
 ];
 
-/** Last evaluated life state (WLD-61). */
-export type LifeState = 'active' | 'incapacitated' | 'dead';
+/** Last evaluated life state (WLD-170, the HLT-48 latch). */
+/** WLD-170 (overhaul R1): colonists never die — 'dead' is deleted (SSOT global principle 5, DAG invariant ①). */
+export type LifeState = 'active' | 'incapacitated';
+export const LIFE_STATES: readonly LifeState[] = ['active', 'incapacitated'];
 
 // ---------------------------------------------------------------------------
 // Entity tables

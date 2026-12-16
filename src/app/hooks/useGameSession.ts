@@ -18,11 +18,9 @@ import { defenseFocus } from '../../ui/combatHud';
 import { hubCloseCommands, hubOpenCommands } from '../../ui/hub';
 import {
   causeChips,
-  deathBannerModel,
+  defeatBannerModel,
+  defeatFrameCommands,
   dismissCauseChip,
-  dismissDeathAlert,
-  emptyDeathBanner,
-  reactToFrameEvents,
 } from '../../ui/alerts';
 import { initialHubNav, selectHubPage, selectHubTab } from '../../ui/colonyHub';
 import { nextSpeed } from '../../ui/hudModel';
@@ -32,8 +30,7 @@ import type { HubNav, HubPageId, HubTabId, StartSetupModel } from '../../ui/type
 import type {
   CauseChipModel,
   ChipDismissals,
-  DeathBannerModel,
-  DeathBannerState,
+  DefeatBannerModel,
 } from '../../ui/types/alerts';
 import type { CanvasApi } from '../GameCanvas';
 import type { AppEntry } from '../types';
@@ -99,11 +96,12 @@ export interface GameSession {
   readonly centerCameraOnHatch: () => boolean;
   readonly resetCameraForWorld: (next: WorldState) => void;
   readonly causeChips: readonly CauseChipModel[];
-  readonly deathBannerModel: DeathBannerModel | null;
+  /** 개편 R1 WLD-176 the defeat banner while every colonist is incapacitated (derived from the world). */
+  readonly defeatBannerModel: DefeatBannerModel | null;
   readonly jumpCameraTo: (at: Vec2) => boolean;
   readonly handleChipDismiss: (chip: CauseChipModel) => void;
-  readonly handleBannerJump: () => void;
-  readonly handleBannerConfirm: () => void;
+  /** WLD-176 [불러오기]: open ≡ › 시스템 › 저장. */
+  readonly handleDefeatLoad: () => void;
   readonly resetAlerts: () => void;
   readonly handleOpenHub: () => void;
   readonly handleOpenInventory: () => void;
@@ -208,8 +206,6 @@ export function useGameSession(): GameSession {
   const [hatchVisible, setHatchVisible] = useState(true);
   const [portrait, setPortrait] = useState(computePortrait);
   const [dismissals, setDismissals] = useState<ChipDismissals>({});
-  const [deathBanner, setDeathBanner] = useState<DeathBannerState>(emptyDeathBanner);
-  const bannerRef = useRef<DeathBannerState>(deathBanner);
 
   const cameraRef = useRef<CameraState | null>(null);
   const viewportRef = useRef<Viewport>({ width: 0, height: 0 });
@@ -325,6 +321,11 @@ export function useGameSession(): GameSession {
     setLensOpen(false);
   };
 
+  const handleDefeatLoad = (): void => {
+    setHubNav((nav) => selectHubPage(nav, 'save'));
+    handleOpenHub();
+  };
+
   const handleOpenInventory = (): void => {
     setHubNav((nav) => selectHubPage(nav, 'inventory'));
     handleOpenHub();
@@ -388,13 +389,9 @@ export function useGameSession(): GameSession {
   useEffect(() => {
     const off = runtime.onEvents((events) => {
       const current = runtime.getFrame().currWorld;
-      const reaction = reactToFrameEvents(bannerRef.current, events, current, SIM_CONFIG.world);
-      if (reaction.banner !== bannerRef.current) {
-        bannerRef.current = reaction.banner;
-        setDeathBanner(reaction.banner);
-      }
-      if (reaction.commands.length > 0) {
-        reaction.commands.forEach((c) => runtime.dispatch(c));
+      const commands = defeatFrameCommands(events, current, SIM_CONFIG.world);
+      if (commands.length > 0) {
+        commands.forEach((c) => runtime.dispatch(c));
         if (hubBeforeRef.current !== null) {
           hubBeforeRef.current = { paused: true, speed: SIM_CONFIG.world.speedOptions[0] ?? current.speed };
         }
@@ -404,7 +401,7 @@ export function useGameSession(): GameSession {
   }, [runtime]);
 
   const causeChipModels = useMemo(() => causeChips(world, dismissals, VIEW_CONFIG), [world, dismissals]);
-  const deathBannerModelValue = deathBannerModel(deathBanner, world);
+  const defeatBannerModelValue = useMemo(() => defeatBannerModel(world), [world]);
 
   const jumpCameraTo = (at: Vec2): boolean => {
     apiRef.current?.stopInertia();
@@ -424,20 +421,8 @@ export function useGameSession(): GameSession {
     setDismissals((d) => dismissCauseChip(d, chip));
   };
 
-  const handleBannerJump = (): void => {
-    const head = bannerRef.current.queue[0];
-    if (head !== undefined) jumpCameraTo(head.at);
-  };
-
-  const handleBannerConfirm = (): void => {
-    bannerRef.current = dismissDeathAlert(bannerRef.current);
-    setDeathBanner(bannerRef.current);
-  };
-
   const resetAlerts = (): void => {
     setDismissals({});
-    bannerRef.current = emptyDeathBanner();
-    setDeathBanner(bannerRef.current);
   };
 
   const handleCommand = (command: SimCommand): void => {
@@ -518,11 +503,10 @@ export function useGameSession(): GameSession {
     centerCameraOnHatch,
     resetCameraForWorld,
     causeChips: causeChipModels,
-    deathBannerModel: deathBannerModelValue,
+    defeatBannerModel: defeatBannerModelValue,
     jumpCameraTo,
     handleChipDismiss,
-    handleBannerJump,
-    handleBannerConfirm,
+    handleDefeatLoad,
     resetAlerts,
     handleOpenHub,
     handleOpenInventory,

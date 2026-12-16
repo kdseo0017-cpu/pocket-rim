@@ -79,7 +79,7 @@ export function researchTabModel(world: WorldState, config: SimConfig): Research
   const noBench = !Object.values(world.map.buildingsById).some((building) => benchKinds.includes(building.kind));
   const researchWorkType = config.work.research.workType;
   const noResearcher = !world.colonistIds.some(
-    (id) => world.lifeById[id] !== 'dead' && (world.workPrioritiesById[id]?.[researchWorkType] ?? 0) > 0,
+    (id) => (world.workPrioritiesById[id]?.[researchWorkType] ?? 0) > 0,
   );
 
   const header: ResearchHeaderModel = { activeId, progress, cost, ratio, noBench, noResearcher };
@@ -174,10 +174,9 @@ export function billModeCommands(
   return [{ type: 'setBillMode', buildingId, billId, mode, target }];
 }
 
-/** MOOD-40 roster ring colour: getMoodBand(current mood); null for an unknown or dead colonist. */
+/** MOOD-40 roster ring colour: getMoodBand(current mood); null for an unknown colonist. */
 export function rosterMoodBand(world: WorldState, colonistId: ColonistId, config: SimConfig): MoodBand | null {
   if (!world.colonistIds.includes(colonistId)) return null;
-  if (world.lifeById[colonistId] === 'dead') return null;
   const mood = world.moodById[colonistId];
   if (mood === undefined) return null;
   return getMoodBand(mood.mood, config.mood);
@@ -190,7 +189,6 @@ export function colonistMoodModel(
   config: SimConfig,
 ): ColonistMoodModel | null {
   if (!world.colonistIds.includes(colonistId)) return null;
-  if (world.lifeById[colonistId] === 'dead') return null;
   const state = world.moodById[colonistId];
   if (state === undefined) return null;
   const target = getColonistMoodTarget(world, colonistId, config);

@@ -34,10 +34,7 @@ export function foodIndicator(world: WorldState, config: SimConfig, view: ViewCo
     }
     nutrition += per * amount;
   }
-  let living = 0;
-  for (const id of world.colonistIds) {
-    if (world.lifeById[id] !== 'dead') living += 1;
-  }
+  const living = world.colonistIds.length;
   const dailyNeed =
     living * 24 * (100 / config.needs.hunger.hoursToEmpty) * config.needs.hunger.tierMultiplier.light;
   const days = dailyNeed > 0 ? Math.floor(nutrition / dailyNeed) : null;
@@ -128,7 +125,6 @@ export function rosterBadge(
   config: SimConfig,
   view: ViewConfig,
 ): RosterBadge {
-  if (world.lifeById[colonistId] === 'dead') return null;
   const needs = world.needsById[colonistId];
   const health = world.healthById[colonistId];
   if (needs === undefined || health === undefined) return null;

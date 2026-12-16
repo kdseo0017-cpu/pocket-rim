@@ -14,7 +14,7 @@ import type { BuildingSheetModel } from './powerTemp';
 
 /**
  * P1a-01 `[식량 n일]`. nutrition = Σ over food kinds of needs.nutrition[kind] × (storage[kind] + every ground stack of
- * that kind). dailyNeed = living (lifeById !== 'dead') colonists × 24 × (100 / needs.hunger.hoursToEmpty) ×
+ * that kind). dailyNeed = every colonist (개편 R1: none die) × 24 × (100 / needs.hunger.hoursToEmpty) ×
  * tierMultiplier.light. days = dailyNeed > 0 ? floor(nutrition / dailyNeed) : null.
  */
 export interface FoodIndicatorModel {

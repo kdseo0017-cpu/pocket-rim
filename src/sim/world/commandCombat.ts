@@ -103,14 +103,13 @@ function withFormation(world: WorldState, next: WorldState['battleFormation']): 
   return result;
 }
 
-/** WLD-134 muster candidates: living colonists in colonistIds order. */
+/** WLD-134 muster candidates: every colonist in colonistIds order (WLD-170 — nobody dies). */
 export function musterCandidates(world: WorldState, config: SimConfig): MusterCandidate[] {
   const candidates: MusterCandidate[] = [];
   for (const id of world.colonistIds) {
     const health = world.healthById[id];
     if (health === undefined) continue;
-    const status = colonistStatus(health, config);
-    if (!status.alive) continue;
+    const status = colonistStatus(world, id, health, config);
     const combat = world.combat.colonistById[id];
     const outfit = combat?.combatOutfit ?? null;
     candidates.push({

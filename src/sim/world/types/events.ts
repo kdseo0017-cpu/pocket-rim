@@ -1,6 +1,6 @@
 import type { CombatEventDraft, EnemyKindId } from '../../combat/types';
 import type { RecipeId } from '../../food/types';
-import type { DeathCause, IncapacitationCause } from '../../health/types';
+import type { IncapacitationCause } from '../../health/types';
 import type { FoodItemId, ItemKindId } from '../../items/types';
 import type {
   BlueprintKind,
@@ -113,21 +113,22 @@ export type SimEvent =
       }
     >
   | EventBase<'itemsStored', 'labor', { readonly itemKind: ItemKindId; readonly amount: number; readonly colonistId: ColonistId }>
-  /** causeKey 'food' when `causes` contains 'starvation' (W2-2, HLT-28), else 'injury'. */
+  /**
+   * WLD-170 (overhaul R1) active → incapacitated in stage 5. causeKey 'food' when `causes` contains 'starvation', else
+   * 'temp' when it contains 'hypothermia' or 'heatstroke', else 'injury'. Waking up (incapacitated → active) emits
+   * nothing. (`colonistDied` is deleted — colonists never die, SSOT global principle 5.)
+   */
   | EventBase<
       'colonistIncapacitated',
-      'injury' | 'food',
+      'injury' | 'food' | 'temp',
       { readonly colonistId: ColonistId; readonly causes: readonly IncapacitationCause[] }
     >
   /**
-   * causeKey 'temp' when `causes` contains 'hypothermia' or 'heatstroke' (TMP-30 / HLT-16), else 'food' when it contains
-   * 'starvation' (W2-2, HLT-28), else 'injury'.
+   * WLD-171 (overhaul R1) the stage-5 life update took the active colonist count from >= 1 to 0 (colonistIds not
+   * empty). Emitted once per such transition, after that tick's colonistIncapacitated events. The core keeps running
+   * (`paused` untouched); the app pauses and shows the defeat banner (WLD-176).
    */
-  | EventBase<
-      'colonistDied',
-      'injury' | 'temp' | 'food',
-      { readonly colonistId: ColonistId; readonly causes: readonly DeathCause[] }
-    >
+  | EventBase<'colonyDefeated', 'injury', { readonly colonistCount: number }>
   /** WLD-106 (W2-2): a meal finished (`units` eaten from one source). */
   | EventBase<'mealEaten', 'food', { readonly colonistId: ColonistId; readonly itemKind: FoodItemId; readonly units: number }>
   /** FOOD-12: frost killed the crop on (x, y) (food bucket). */

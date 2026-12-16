@@ -72,11 +72,11 @@ async function open(browser, vp, wounds = []) {
     await page.locator(`${S.hubSheet} [data-hub-page="developer"]`).click();
     await page.waitForTimeout(150);
     const damage = page.locator(`${S.hubSheet} section`, {
-      has: page.locator('select option[value="torso"]'),
+      has: page.locator('select option[value="physical"]'),
     });
     for (const { index, hits } of wounds) {
       await damage.locator('select').nth(0).selectOption({ index });
-      await damage.locator('select').nth(1).selectOption('torso');
+      await damage.locator('select').nth(1).selectOption('physical');
       for (let i = 0; i < hits; i++) {
         await damage.getByRole('button').last().click();
         await page.waitForTimeout(60);
@@ -219,7 +219,7 @@ if (want(1)) {
   await context.close();
 }
 
-// 2) A colonist in crisis (developer torso hits before the muster).
+// 2) A colonist in crisis (developer physical hits before the muster).
 if (want(2)) {
   ({ context, page } = await open(browser, BIG, [{ index: 0, hits: 6 }]));
   const crisis = await shot(page, await dockClip(page, BIG, '[data-combat-card]'));

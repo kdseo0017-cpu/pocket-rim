@@ -17,8 +17,8 @@
 
 - **포함 (순수 함수, `world`를 모름):**
   - 사선(LOS)·방향성 유효 엄폐율·초근접 엄폐 무효(`CMB-10`~`12`).
-  - 무기별 3구간 거리 앵커 명목 명중률 + 사격 스킬·단상·연막·통증·장비 교란 수정자 파이프라인(`CMB-13`·`14`).
-  - 명중 판정: **플레이어 측 PRD / 적 순수 추첨**(`CMB-15`, `AST-20`~`23` 구현 위치), 부위 추첨(`CMB-16`), 사격 1발 해석(`CMB-17`).
+  - 무기별 3구간 거리 앵커 명목 명중률 + 사격 스킬·단상·연막·~~통증~~·중상(개편 R1)·장비 교란 수정자 파이프라인(`CMB-13`·`14`).
+  - 명중 판정: **플레이어 측 PRD / 적 순수 추첨**(`CMB-15`, `AST-20`~`23` 구현 위치), ~~부위 추첨(`CMB-16`)~~ 중상 추첨값(개편 R1 — `CMB-17`), 사격 1발 해석(`CMB-17`).
   - 피해 공식·방어 2트랙·3속성·EMP 태그 판정·3주차 무기/탄종/방어구 레지스트리(`CMB-20`~`26`) · EMP탄(`CMB-27`, `PR-W3-3B`).
   - 1막 적 로스터·잔여 eHP·웨이브 사기·지휘병·자동 소탕·습격 결과·적 압박(`CMB-30`~`36`).
   - 꼼수 방지 B안: ~~폭 3칸 경로 판정·미끼 기둥·접촉식 3칸 폭파·~~전투 잔해·수리 잠금(`CMB-43`·`44` — **`PR-R`: `CMB-40`~`42` 폐지**).
@@ -26,13 +26,13 @@
   - `[기지 지원]` 축전기 방전 펄스(약/강) — `PWR-35` 직접 호출, 장비 교란, 개인 휴대품 연막 자동 반사(`CMB-50`~`53`).
   - ~~정문 9타일 반원 판정(`CMB-60`)~~(**`PR-R` 폐지**), 측정 훅 이벤트 6종·2층 아레나 진입점(`CMB-70`·`71`).
 - **제외 (다른 도메인·후속 PR):**
-  - 피해를 `HealthState`에 적용 — `HLT` `applyDamage`(호출은 `world`). `CMB`는 `{ 부위, 피해량, 건강 피해 종류 }`만 낸다. `applyDamage(…, kind)` 인자 추가(`OQ-318`)는 `world` 연결 PR(`PR-W3-2`)의 `HLT` 1B로 함께 한다.
+  - 피해를 `HealthState`에 적용 — `HLT` `applyDamage`(호출은 `world`). `CMB`는 ~~`{ 부위, 피해량, 건강 피해 종류 }`~~ `{ 피해량, 건강 피해 종류, 중상 추첨값 }`(개편 R1)만 낸다. `applyDamage(…, kind)` 인자 추가(`OQ-318`)는 `world` 연결 PR(`PR-W3-2`)의 `HLT` 1B로 함께 한다.
   - 엄폐·사선 격자(`CombatGrid`)를 지도에서 만드는 일 — `world`(`PR-W3-2`). 방호 토낭·강화 방호벽·사격 단상의 건설 등록(`buildConfig`)도 `PR-W3-2`.
   - 적 FSM 전체(접근·견제·돌격·공성·퇴각 전이), 표적 선택 효용 점수, 엄폐 위치 점수(`ARCH-07`) — `PR-W3-2`. 이 PR은 그 부품인 압박 타이머(`CMB-36`)만.
   - 웨이브 예산·구성·지휘병 섞임 비율 — `STY`(`PR-W3-2`). 자석 조준(`AST-10`~`16`) — `PR-W3-3`.
   - 관통(수렵소총 2명 확정 관통 — 4주차 `OQ-331`), 열연화(4주차), 방어막·은색 EMP 차폐·정화 기계(2막) — **훅 자리만**(`CMB-23`).
 - **경계 입력:** `CombatGrid`(통행·시야 차단·엄폐·서 있는 칸 엄폐/명중 보너스·~~폭파 가능 구조물~~ **적이 부숴야 지나가는 칸의 최대 체력 `enemyBreakMaxHp`(`PR-R`)**), 사격자/대상 최소 스냅샷, 연막 영역 목록, 틱, `combat` 스트림 `RngState`, `MapState`(펄스 방전·아레나 축전기), `HealthConfig`(피격 분배·통증), `PowerConfig`·`BuildConfig`(`PWR-35`).
-- **경계 출력:** 사격 판정 결과(명중·부위·피해·PRD 카운터·새 `RngState`), 사기·소탕·결과 판정, 압박 전진 여부·경로, ~~폭파 타일~~ **적 돌파 비용 격자 · 구조물 공격 결과(`PR-R`)**, 펄스 결과(새 `buildingsById`·쿨타임·교란 대상), 연막 영역, `CombatEventDraft`(`world`가 `causeKey: 'combat'`로 승격).
+- **경계 출력:** 사격 판정 결과(명중·~~부위~~·피해·중상 추첨값·PRD 카운터·새 `RngState`), 사기·소탕·결과 판정, 압박 전진 여부·경로, ~~폭파 타일~~ **적 돌파 비용 격자 · 구조물 공격 결과(`PR-R`)**, 펄스 결과(새 `buildingsById`·쿨타임·교란 대상), 연막 영역, `CombatEventDraft`(`world`가 `causeKey: 'combat'`로 승격).
 
 ## 2. 적용 아키텍처 패턴 (`ARCH-xx`)
 
@@ -42,11 +42,11 @@
 | [`ARCH-02`](../ARCHITECTURE.md) 최소 계약 | Pawn 전체가 아니라 `ShooterSnapshot`·`ShotTarget`·`MoraleMember` 같은 계산용 최소 스냅샷만 받는다 |
 | [`ARCH-03`](../ARCHITECTURE.md) 불변성·수치 분리 | 입력 불변(배열·맵·상태). 모든 수치는 `combatConfig` 주입(사거리·피해·확률·틱·반경) |
 | [`ARCH-04`](../ARCHITECTURE.md) 10 TPS | 전투 시간은 전부 **틱**(1 실시간초(1×) = 10틱)으로 config에 둔다 |
-| [`ARCH-05`](../ARCHITECTURE.md) 시드 PRNG | `combat` 스트림만 쓴다. 발당 명중 1회 + (명중 시) 부위 1회(§7) |
+| [`ARCH-05`](../ARCHITECTURE.md) 시드 PRNG | `combat` 스트림만 쓴다. 발당 명중 1회 + (명중 시) ~~부위~~ 중상 추첨값 1회(§7, 개편 R1) |
 | [`ARCH-06`](../ARCHITECTURE.md) 파이프라인 | §4-2 |
 | [`ARCH-07`](../ARCHITECTURE.md) 적 FSM | 압박 타이머(`CMB-36`)는 FSM 전이 조건의 순수 부품 |
 | [`ARCH-09`](../ARCHITECTURE.md) 4방향 고정 순서 | ~~폭 3칸 경로 BFS 이웃 순서~~ **(`PR-R`) 적 돌파 비용 격자의 흐름장(`PTH-08`·`12`)** — 이웃 순서 `상 → 좌 → 우 → 하`, 흐름장은 `dirtyFlags.nav` 때만 재계산 |
-| [`ARCH-11`](../ARCHITECTURE.md) 수정자 파이프라인 | 명목 명중률 = 기본값 → 합연산(스킬) → 곱연산(단상·연막·통증·교란) → `[0, 1]` 클램프. 비중첩 효과(교란)는 만료 틱 `max`로 갱신 |
+| [`ARCH-11`](../ARCHITECTURE.md) 수정자 파이프라인 | 명목 명중률 = 기본값 → 합연산(스킬 · 중상 명중 감소 — 개편 R1) → 곱연산(단상·연막·~~통증~~·교란) → `[0, 1]` 클램프. 비중첩 효과(교란)는 만료 틱 `max`로 갱신 |
 | [`ARCH-12`](../ARCHITECTURE.md) Command·Event | 이벤트 초안 7종(측정 훅 6종 이름)은 식별자·원인 키만(`CMB-70`) |
 | [`ARCH-13`](../ARCHITECTURE.md) 평면 JSON | 아레나·사기·압박·쿨타임·연막 상태는 평면 객체/배열. 세이브 필드 편입은 `PR-W3-2` |
 | [`ARCH-17`](../ARCHITECTURE.md) 키 전용 | 무기·적·거부 사유·결과는 키만, 표시 문자열 없음 |
@@ -59,8 +59,8 @@
 | 타입 / 필드 | 의미 | 단위·범위 | 저장/파생 |
 |---|---|---|---|
 | `CombatGrid` (`passable`·`blocksSight`·`cover`·`standCover`·`standAccuracyBonus`·~~`breachable`~~ **`enemyBreakMaxHp`**) | 전투 판정용 지도 스냅샷: 통행(정착민 기준 `MAP-30`), 시야 차단, **뒤에 선 대상에게 주는 엄폐율**, **그 칸에 선 사람의 엄폐율**, 그 칸에 선 사격자 명중 보너스, ~~폭파 가능한 플레이어 구조물~~ **(`PR-R`) 적이 부숴야 지나가는 칸의 최대 체력(0 = 아님, `CMB-46`)** | 타일 배열(row-major), 비율 `0~1` | 파생 (`world`가 Dirty 시 생성 — `PR-W3-2`) |
-| `ShooterSnapshot` | 사격자 id·진영·타일·무기·탄종·사격 레벨·통증 명중 감소·교란 여부·PRD 카운터 | — | 파생 |
-| `ShotTarget` | 대상 id·타일·EMP 태그·부위별 방어·거인 여부 | — | 파생 |
+| `ShooterSnapshot` | 사격자 id·진영·타일·무기·탄종·사격 레벨·~~통증 명중 감소~~ 중상 명중 감소(`%p`)·중상 연사 감소(개편 R1)·교란 여부·PRD 카운터 | — | 파생 |
+| `ShotTarget` | 대상 id·타일·EMP 태그·~~부위별 방어~~ 방어 프로필(트랙 합 · 슬롯 물리 방어, 개편 R1)·거인 여부 | — | 파생 |
 | `SmokeArea` | 연막 중심 타일·반경·만료 틱 | 타일·틱 | 저장 (`PR-W3-2`) |
 | `prdStreak` (`m`) | 정착민별 직전 명중 이후 연속 빗나감 | 정수 `≥ 0` | 저장 (`AST-22`, `PR-W3-2`) |
 | `WaveMoraleState` | 습격 id·웨이브 시작 전투력·처치한 지휘병 id 목록·퇴각 발동 여부 | eHP | 저장 (`PR-W3-2`) |
@@ -111,8 +111,8 @@
      - `D₀ < d < nearTiles` → `pointBlank`에서 `near`로 선형 보간 (`t = (d − D₀) / (nearTiles − D₀)`)
      - `nearTiles ≤ d ≤ R` → `near`에서 `far`로 선형 보간 (`t = (d − nearTiles) / (R − nearTiles)`)
      - 설정 전제: `R > D₀`인 무기는 `D₀ < nearTiles < R`. `R ≤ D₀`(비상 타격)이면 항상 `pointBlank`.
-  2. **합연산:** 무기 `usesShootingSkill`이면 `+ (사격 레벨 − skillBaselineLevel [T 5]) × skillAccuracyPerLevel [T 0.02]`(`%p`). 비상 타격은 스킬 무관(`OQ-310` 고정 스탯).
-  3. **곱연산:** `× (1 + standAccuracyBonus[S])`(~~사격 단상~~ **`PR-S` S2: 방벽 위**) `× 연막 배율(CMB-14)` `× (1 − 통증 명중 감소)`(`HLT-25` `painPenalty.accuracy`) `× (1 − 교란 명중 감소)`(`CMB-52`, 교란 중일 때).
+  2. **합연산:** 무기 `usesShootingSkill`이면 `+ (사격 레벨 − skillBaselineLevel [T 5]) × skillAccuracyPerLevel [T 0.02]`(`%p`). 비상 타격은 스킬 무관(`OQ-310` 고정 스탯). **[개편 R1 추가]** `− injuryAccuracyPenalty`(`%p` — 시야 손상 `HLT-51` `effect.vision.accuracy`, 그 밖 0. berserker 전투 중이면 0 — `HLT-47`). 비상 타격에도 적용한다.
+  3. **곱연산:** `× (1 + standAccuracyBonus[S])`(~~사격 단상~~ **`PR-S` S2: 방벽 위**) `× 연막 배율(CMB-14)` ~~`× (1 − 통증 명중 감소)`(`HLT-25` `painPenalty.accuracy`)~~(개편 R1로 삭제 — 통증은 사기 전용, SSOT Q5-3) `× (1 − 교란 명중 감소)`(`CMB-52`, 교란 중일 때).
   4. **클램프** `[0, 1]`.
   - 사격 불가(사거리 밖 또는 사선 막힘)면 `p = 0`이고 사격하지 않는다(`CMB-17`).
   - 출처: `OQ-301`(3구간 앵커 + 선형 보간, 사격 5레벨 기준), `GDD §4-1`(단상 +15%·연막·통증 −10%), `ARCH-11`, `해석(PR-W3-1)`(스킬 `%p` 합연산·나머지 곱연산·교란 `−30%` = `× 0.70` — `OQ-320` 남은 세부 결정) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `computeHitChance`)
@@ -124,23 +124,24 @@
   - **적:** `f < p`(`AST-23`), 카운터 없음.
   - `p = 0` → 항상 빗나감, `p = 1` → 항상 명중 — 어느 쪽이든 난수 1회 소비.
   - 출처: `OQ-302`, [`assist.md`](assist.md) `AST-20`~`23`(구현 위치 = `src/sim/combat/prd.ts` — `해석(PR-W3-1)`: `src/sim/assist` 신설은 자석 조준과 함께 `PR-W3-3`) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `solvePrdConstant`·`rollHitOutcome`)
-- **`CMB-16` 부위 추첨** — 명중하면 `combat` 스트림에서 `nextWeighted` 1회로 부위를 뽑는다. 가중치 = `healthConfig.parts[부위].hitWeight`의 **`exposed` 열(유효 엄폐율 `c = 0`) / `covered` 열(`c > 0`)**, 순서 `BODY_PART_IDS`(눈·머리·몸통·팔·다리). 양 진영 모두 순수 추첨(PRD 없음). 유효 엄폐 시 치명 부위 완화(머리 10% → 4%, 눈 5% → 1%)는 이 열 전환으로 나온다.
-  - 출처: `OQ-006`·`HLT-24`(비율 `healthConfig`, 추첨 `CMB`, 재추첨 없음), `AST-20` · 상태: ✅ 구현 (`PR-W3-1` 2단계, `rollHitPart`)
-- **`CMB-17` 사격 1발 해석 `resolveShot`** — 순서: ① 거리·사거리·사선 → 사격 불가면 `{ fired: false }`, 난수 소비 0, PRD 카운터 불변 ② 유효 엄폐(`CMB-11`) ③ `p`(`CMB-13`) ④ 명중 판정(`CMB-15`) ⑤ 명중 시 부위(`CMB-16`) ⑥ 피해(`CMB-20`). 결과에 `shotResolved` 초안(`CMB-70`)을 담는다. 같은 입력·같은 `RngState`면 같은 결과(결정론), 입력 불변.
+- ~~**`CMB-16` 부위 추첨**~~ **[개편 R1로 삭제 — 5부위 폐지, 중상은 `HLT-43` 가중 추첨]** — 명중하면 `combat` 스트림에서 `nextWeighted` 1회로 부위를 뽑는다. 가중치 = `healthConfig.parts[부위].hitWeight`의 **`exposed` 열(유효 엄폐율 `c = 0`) / `covered` 열(`c > 0`)**, 순서 `BODY_PART_IDS`(눈·머리·몸통·팔·다리). 양 진영 모두 순수 추첨(PRD 없음). 유효 엄폐 시 치명 부위 완화(머리 10% → 4%, 눈 5% → 1%)는 이 열 전환으로 나온다.
+  - 출처: `OQ-006`·`HLT-24`(비율 `healthConfig`, 추첨 `CMB`, 재추첨 없음), `AST-20` · 상태: ~~✅ 구현 (`PR-W3-1` 2단계, `rollHitPart`)~~ 개편 R1로 삭제
+- **`CMB-17` 사격 1발 해석 `resolveShot`** — 순서: ① 거리·사거리·사선 → 사격 불가면 `{ fired: false }`, 난수 소비 0, PRD 카운터 불변 ② 유효 엄폐(`CMB-11`) ③ `p`(`CMB-13`) ④ 명중 판정(`CMB-15`) ⑤ 명중 시 ~~부위(`CMB-16`)~~ **중상 추첨값 `injuryRoll` = `combat` 스트림 `nextFloat()` 1회**(개편 R1 — 옛 부위 추첨 자리, 같은 소비 수) ⑥ 피해(`CMB-20`). 결과 피해 `{ amount, damageKind, healthKind, injuryRoll }`를 호출자(`world`·아레나)가 `applyDamage`(`HLT-42`)의 `HealthHit`으로 넘긴다(방어 = 대상 `ArmorProfile.slotPhysical`). 결과에 `shotResolved` 초안(`CMB-70`)을 담는다. 같은 입력·같은 `RngState`면 같은 결과(결정론), 입력 불변.
   - 출처: `OQ-302`(1발 = 명중 1회 · 부위 1회), `ARCH-05`·`12`, `해석(PR-W3-1)`(사격 불가 시 난수 미소비) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `resolveShot`)
 
-- **`CMB-18` 사격 사이클 (월드·아레나 공통, `PR-W3-2A`)** — 전투원마다 `nextShotTick`(생성 시 0). 사격 가능한 전투원(정착민 = 징집 · 행동 가능 / 적 = `CMB-37` 사격 상태)이 `tick ≥ nextShotTick`이고 `CMB-38` 표적이 있으면 그 틱에 무기 `shotsPerCycle`발을 **연속으로** `resolveShot`(`CMB-17`)한다 — 발마다 사거리·사선·엄폐를 다시 보고, 표적이 죽거나 행동불능이 되면 남은 발은 쏘지 않는다(난수 소비 없음). 1발 이상 쐈으면 `nextShotTick = tick + cycleTicks`. 표적이 없으면 `nextShotTick`은 그대로(다음 표적이 생긴 틱에 바로 쏜다). 같은 틱의 사격 순서 = 정착민(`colonistIds` 순) → 적(id 순). 피해는 쏜 즉시 적용한다(같은 틱 뒤 사격자는 갱신된 상태를 본다). 탄약 소비는 3주차에 없다(무제한 — `CMB-20` 탄종 배율만). **예외: 재고 탄종**(`stocked`, `PR-W3-3B` EMP탄 — `CMB-27`)은 월드 공용 재고에서 쏜 만큼 빠진다(`world.md` `WLD-135`).
+- **`CMB-18` 사격 사이클 (월드·아레나 공통, `PR-W3-2A`)** — 전투원마다 `nextShotTick`(생성 시 0). 사격 가능한 전투원(정착민 = 징집 · 행동 가능 / 적 = `CMB-37` 사격 상태)이 `tick ≥ nextShotTick`이고 `CMB-38` 표적이 있으면 그 틱에 무기 `shotsPerCycle`발을 **연속으로** `resolveShot`(`CMB-17`)한다 — 발마다 사거리·사선·엄폐를 다시 보고, 표적이 죽거나 행동불능이 되면 남은 발은 쏘지 않는다(난수 소비 없음). 1발 이상 쐈으면 `nextShotTick = tick + cycleTicks` — **[개편 R1]** 사격자 `fireRatePenalty`(팔 골절 `HLT-51` `effect.arm.fireRate`, 그 밖 0)가 있으면 `cycleTicks' = max(1, round(cycleTicks / (1 − fireRatePenalty)))`. 표적이 없으면 `nextShotTick`은 그대로(다음 표적이 생긴 틱에 바로 쏜다). 같은 틱의 사격 순서 = 정착민(`colonistIds` 순) → 적(id 순). 피해는 쏜 즉시 적용한다(같은 틱 뒤 사격자는 갱신된 상태를 본다). 탄약 소비는 3주차에 없다(무제한 — `CMB-20` 탄종 배율만). **예외: 재고 탄종**(`stocked`, `PR-W3-3B` EMP탄 — `CMB-27`)은 월드 공용 재고에서 쏜 만큼 빠진다(`world.md` `WLD-135`).
   - 출처: `CMB-17`·`24`(사이클 · 연사), 디렉터 `PR-W3-2A` 지시(사격 CMB-17), `해석(PR-W3-2A 1A)`(사이클 시작 틱 연사 · 표적 사망 시 중단 · 사격 순서 · 탄약 무제한) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN)
 
 #### 피해·방어·3속성·무기 (`CMB-20`~`27`)
 
 - **`CMB-20` 피해 공식 (명중 1발)** —
   `피해 = 기본 피해 × 탄종 피해 배율 × (1 − c × (1 − 무기 엄폐 무시)) × K / (K + max(0, 방어 × (1 − 관통))) × 거인 배율`
-  - `c` = 유효 엄폐율(`CMB-11`), `K = armorConstant [T 100]`, `관통 = min(penetrationCap [T 0.60], 무기 관통 + 탄종 관통 보너스)`, 방어 = 맞은 부위·피해 트랙의 방어(`CMB-21`), 거인 배율 = 대상이 거인이면 무기 `giantMultiplier`, 아니면 1. 파쇄(`× (1 − 파쇄)`)는 2막 무기와 함께 — 3주차 계약에 없다.
+  - `c` = 유효 엄폐율(`CMB-11`), `K = armorConstant [T 100]`, `관통 = min(penetrationCap [T 0.60], 무기 관통 + 탄종 관통 보너스)`, 방어 = ~~맞은 부위·~~피해 트랙의 방어(`CMB-21` — 개편 R1: 장착 방어구 전부의 합), 거인 배율 = 대상이 거인이면 무기 `giantMultiplier`, 아니면 1. 파쇄(`× (1 − 파쇄)`)는 2막 무기와 함께 — 3주차 계약에 없다.
   - 탄약을 쓰지 않는 무기(`ammoPerShot = 0`, 비상 타격)는 탄종 보정을 받지 않는다(배율 1·보너스 0).
   - 출처: `GDD §4-1` 단일 피해 공식(v0.6 표 `damageFormula`), `OQ-302`('× 명중' = 1/0), `해석(PR-W3-1)`(엄폐 무시는 피해 감쇄에만 — 부위 열 전환은 `c` 그대로) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `computeHitDamage`)
-- **`CMB-21` 방어 2트랙 · 부위 방어** — 피해 트랙: `physical` → **물리 방어**, `thermal` → **열 차폐**, `emp` → 트랙 없음(`CMB-22`). 부위 방어 = 그 부위를 덮는 방어구들의 해당 트랙 값 합(`computeArmorByPart`). 방어구 `covers`: 몸 방어구 = 몸통·팔·다리, 헬멧 = 머리·눈.
-  - 출처: 디렉터 `PR-W3-1` 지시(방어 2트랙), v0.6 표(`armor.covers`·물리/에너지 2값), `해석(PR-W3-1)`(v0.6 `energy` 트랙 = 열 차폐로 이름 변경, 합산) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `computeArmorByPart`·`getDefenseTrack`)
+- **`CMB-21` 방어 2트랙 · ~~부위 방어~~ 단순 합산 (개편 R1 개정)** — 피해 트랙: `physical` → **물리 방어**, `thermal` → **열 차폐**, `emp` → 트랙 없음(`CMB-22`). ~~부위 방어 = 그 부위를 덮는 방어구들의 해당 트랙 값 합(`computeArmorByPart`). 방어구 `covers`: 몸 방어구 = 몸통·팔·다리, 헬멧 = 머리·눈.~~ **방어 프로필 `computeArmorProfile(armor, config)`** = `{ defense: 트랙마다 장착 방어구 전부의 값 합, slotPhysical: { body: 몸 슬롯 물리 방어 합, helmet: 헬멧 슬롯 물리 방어 합 } }`. 방어구 `slot`: `body`(작업복·경량 방어구) · `helmet`(경량 헬멧). `slotPhysical`은 중상 가중치 경감(`HLT-43`)에만 쓴다.
+  - **개편 R1 출처:** SSOT Q5-1 "방어구 = 방탄복 + 헬멧 단순 합산", Q5-2 "중상 가중치 × 25/(25 + 해당 슬롯 방어도)" · `해석(R1)`(슬롯 방어도 = 물리 트랙)
+  - 출처: 디렉터 `PR-W3-1` 지시(방어 2트랙), v0.6 표(`armor.covers`·물리/에너지 2값), `해석(PR-W3-1)`(v0.6 `energy` 트랙 = 열 차폐로 이름 변경, 합산) · 상태: ✅ 구현 (`PR-W3-1` 2단계, ~~`computeArmorByPart`~~ `computeArmorProfile`(개편 R1 `1B`)·`getDefenseTrack`)
 - **`CMB-22` 3속성 · EMP 태그 판정** — 피해 종류 `DamageKind` = `physical`(물리) · `thermal`(열) · `emp`(전자기).
   - **건강 피해 종류:** `physical → 'physical'`, `thermal → 'burn'`(`OQ-318`: 출혈 0 · 지혈 유지 — `HLT` 1B), `emp → 없음`.
   - **EMP 태그 판정 `resolveEmpEffect(tags)`** — 우선순위 `empShield → 'immune'`(은색 EMP 차폐) > `shield → 'shieldDamage'`(방어막) > `machine → 'machineDamage'`(정화 기계) > `bio → 'disrupt'`(생체: **HP 피해 없음 · 장비 교란만**). 3주차 대상은 전부 `bio`이며 `shieldDamage`·`machineDamage`·`immune`의 수치는 2막.
@@ -153,8 +154,8 @@
   - 출처: `OQ-310`(권총 = 돌격 열 · 물리 · 관통 0 · 탄약 1/발, 비상 타격 1타일 물리 고정), `OQ-327`(돌격 초근접 = 산탄총/기관단총), 디렉터 `PR-W3-1` 지시(근접무기 삭제) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `selectAttackWeapon` · 레지스트리 `combatConfig.weapons`)
 - **`CMB-25` 공용 탄종 스왑** — `combatConfig.ammo`: 표준탄 `standard`(관통 +0, 피해 ×1.0) · 철갑탄 `armorPiercing`(관통 **+0.20 `%p`**, 피해 ×1.0) · EMP탄 `emp`(`PR-W3-3B` — `CMB-27`). 탄종은 사격자 스냅샷의 `ammo`로 고르며(수동 스왑 Command는 `PR-W3-2`), 자동 사용 정책(`OQ-401`)은 4주차, 초합금탄은 2막.
   - 출처: v0.6 표(`ammo`), 디렉터 `PR-W3-1` 지시(표준·철갑, 초합금 2막) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `computeHitDamage` 탄종 보정) · 수동 스왑 Command는 `PR-W3-2`
-- **`CMB-26` 3주차 방어구 레지스트리** — `combatConfig.armor`: 작업복 `workwear`(T1, 0/0) · 경량 방어구 `lightArmor`(T2, 물리 `[T 25]`/열 `[T 10]`) · 경량 헬멧 `lightHelmet`(T2, `[T 25]`/`[T 10]`). 무게 디버프(작업·이동)는 `world` 수정자(`PR-W3-2`).
-  - 출처: v0.6 표, `research.md`(`t2BasicArmor` 경량 방어구·헬멧) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `combatConfig.armor` → `computeArmorByPart`) · 무게 디버프는 `PR-W3-2`
+- **`CMB-26` 3주차 방어구 레지스트리** — `combatConfig.armor`: 작업복 `workwear`(T1, 0/0) · 경량 방어구 `lightArmor`(T2, 물리 `[T 25]`/열 `[T 10]`) · 경량 헬멧 `lightHelmet`(T2, `[T 25]`/`[T 10]`). 무게 디버프(작업·이동)는 `world` 수정자(`PR-W3-2`). **[개편 R1]** 각 방어구에 슬롯 `slot`(`workwear`·`lightArmor` = `body`, `lightHelmet` = `helmet`)을 둔다(`covers` 삭제).
+  - 출처: v0.6 표, `research.md`(`t2BasicArmor` 경량 방어구·헬멧) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `combatConfig.armor` → ~~`computeArmorByPart`~~ `computeArmorProfile` — 개편 R1) · 무게 디버프는 `PR-W3-2`
 - **`CMB-27` EMP탄 (`PR-W3-3B`)** — 세 번째 공용 탄종 `emp`: 피해 배율 `[T 0.55]` · 관통 보너스 `[T 0]` · **명중 시 교란** · **재고 탄종**.
   - **탄종 표 필드 (모든 탄종):** `disruptTicks`(명중 1발의 교란 틱, 0 = 없음) · `stocked`(`true` = 월드 공용 재고에서 쏜다, `false` = 무제한). 표준탄·철갑탄 = `0`·`false`.
   - **명중 교란 `getAmmoHitDisruptTicks(weapon, ammo, tags, config)`:** 무기가 탄약을 쓰고(`ammoPerShot > 0` — 비상 타격 제외, `CMB-20`과 같은 기준) 대상 태그 판정(`CMB-22`)이 `'disrupt'`(3주차 = `bio` 전부)이면 탄종 `disruptTicks`, 아니면 0.
@@ -165,19 +166,19 @@
 
 #### 1막 적 로스터 · 사기 · 압박 (`CMB-30`~`36`)
 
-- **`CMB-30` 1막 적 로스터** — `combatConfig.enemies`(전부 `bio` 인간, 5부위 `HLT-21`):
+- **`CMB-30` 1막 적 로스터** — `combatConfig.enemies`(전부 `bio` 인간, ~~5부위 `HLT-21`~~ 단일 HP `HLT-49` — 개편 R1):
   | id | 계열 | 무기 | 퇴각 규칙 | 지휘병 | 비고 |
   |---|---|---|---|---|---|
-  | `vagrantRaider` | 사격 | 권총 | **개별**(`HLT-21` 부랑 60%) | — | 1막 극초반 부랑 약탈자 |
+  | `vagrantRaider` | 사격 | 권총 | **개별**(~~`HLT-21`~~ `HLT-49` 부랑 60%) | — | 1막 극초반 부랑 약탈자 |
   | `raiderAssault` | 돌격 | 기관단총 | 웨이브 | — | 돌격병 |
   | `raiderShooter` | 사격 | 카빈 | 웨이브 | — | 약탈 소총수 |
   | `raiderSupport` | 지원 | 권총 | 웨이브 | — | 지원 효과는 ⚠ 미결(`OQ-332`) |
   | `raiderCommander` | 지원 | 권총 | 웨이브 | ✅ | 지원 변형 지휘병 — 일부 웨이브 한정(`STY`) · **경량 방어구·헬멧 · `healthScale` 1.6**(`PR-W3-3B` `OQ-334` 1차 튜닝) |
   - 각 행: `line`·`weapon`·`ammo`·`armor`·`shootingLevel`·`baseEhp [T 95]`·`healthScale`(3주차 1 — 지휘병만 `[T 1.6]`(`PR-W3-3B` `OQ-334` — 지휘병 Δ 목표 띠), 중장 약탈자 `[T 2.5]`는 1막 후반 로스터에서)·`tags`·`retreat`·`commander`·`threatRank`(`AST-16`, 클수록 위협 높음).
   - 출처: 디렉터 `PR-W3-1` 지시(부랑 + 돌격·사격·지원 3계열 + 지원 변형 지휘병), `OQ-309`·`327`·`330`, `HLT-21`, `해석(PR-W3-1)`(계열별 무기·레벨·위협 순위 초기값 — §6) · 상태: ✅ 설정 (`combatConfig.enemies`) · 아레나 전투원 생성에서 사용(`CMB-71`)
-- **`CMB-31` 잔여 eHP · 전투력** — 적 1명 잔여 eHP = 살아 있으면 `baseEhp × max(0, 1 − 통증 점수 / 극심 통증 임계)`, 죽었으면 0. 통증 점수·임계는 그 적의 (배율 적용) `HealthConfig` 기준(`HLT-08`). 웨이브 전투력 = 생존 적 잔여 eHP 합. 아군 전투력 = 행동 가능 정착민 수 × `colonistBaseEhp [T 95]`.
+- **`CMB-31` 잔여 eHP · 전투력** — 적 1명 잔여 eHP = 살아 있으면 ~~`baseEhp × max(0, 1 − 통증 점수 / 극심 통증 임계)`~~ **`baseEhp × clamp(hp / maxHp, 0, 1)`**(개편 R1 — 그 적의 배율 적용 `maxHp`), 죽었으면 0. ~~통증 점수·임계는 그 적의 (배율 적용) `HealthConfig` 기준(`HLT-08`).~~ 웨이브 전투력 = 생존 적 잔여 eHP 합. 아군 전투력 = 행동 가능 정착민 수 × `colonistBaseEhp [T 95]`.
   - 출처: `OQ-305`(전투력 = 잔여 eHP 합 · 아군 = 행동 가능 수 × 기준 eHP), v0.6 근거(eHP 95 = 극심 통증 / 엄폐 가중 통증), `해석(PR-W3-1)`(잔여 eHP = 통증 진행도 — 1B 기준안) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `getRemainingEhp`)
-- **`CMB-32` 웨이브 사기 · 퇴각** — `WaveMoraleState`(습격 시작 시 `initialPower = Σ baseEhp`). 사상 손실 `= 1 − 현재 전투력 / initialPower`, 지휘병 손실 `= 처치한 지휘병 수 × commanderKillMoraleLoss [T 0.20 (0.20~0.25)]`(`%p`), 사기 손실 `= min(1, 사상 + 지휘병)`. **사기 손실 `≥ retreatMoraleLoss [F 0.60]`이면 퇴각**(`retreat = 'wave'`인 적 전원). 부랑 약탈자는 개별 규칙(`HLT-21`)으로도 퇴각한다(둘 중 먼저).
+- **`CMB-32` 웨이브 사기 · 퇴각** — `WaveMoraleState`(습격 시작 시 `initialPower = Σ baseEhp`). 사상 손실 `= 1 − 현재 전투력 / initialPower`, 지휘병 손실 `= 처치한 지휘병 수 × commanderKillMoraleLoss [T 0.20 (0.20~0.25)]`(`%p`), 사기 손실 `= min(1, 사상 + 지휘병)`. **사기 손실 `≥ retreatMoraleLoss [F 0.60]`이면 퇴각**(`retreat = 'wave'`인 적 전원). 부랑 약탈자는 개별 규칙(~~`HLT-21`~~ `HLT-49` `shouldVagrantRetreat` — 개편 R1: `hp ≤ maxHp × (1 − 0.6)`)으로도 퇴각한다(둘 중 먼저).
   - 출처: `OQ-305`(사기 60% 손실 · 잔여 eHP 손실 = 사기 손실 기준안), `OQ-330` 개정(−20~25%), `해석(PR-W3-1)`(지휘병 손실 = `%p` 합산 · 지휘병마다 1회) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `evaluateWaveMorale`)
 - **`CMB-33` 지휘병 처치** — 지휘병(`commander: true`)이 죽으면 그 id를 `commanderKillIds`에 1회만 기록하고 `commanderKilled` 초안(`moraleLossAdded = commanderKillMoraleLoss`)을 낸다. 이미 기록된 id·지휘병이 아닌 적이면 변화 없음·초안 없음.
   - 출처: `OQ-330` 개정, `BALANCE_BENCH` §5 · 상태: ✅ 구현 (`PR-W3-1` 2단계, `recordCommanderKill`)
@@ -189,7 +190,7 @@
   - 출처: `OQ-328`(6초 → 2타일, 6초 = 60틱, 2타일 = 흐름장 2칸), `해석(PR-W3-1)`(리셋 = 대상 확보 또는 전진 발동 · 전진 중 대상 생기면 정지·사격) · 상태: ✅ 구현 (`PR-W3-1` 2단계, `stepEnemyPressure`·`planPressureAdvance`·`hasShootableTarget`)
 
 - **`CMB-37` 적 FSM (`ARCH-07`, `PR-W3-2A`)** — 적 상태 `EnemyAiState` = `approach`(접근) · `skirmish`(교전) · `assault`(압박 전진) · `retreat`(퇴각, 종결). 2막 `siege`는 예약. 전이는 순수 함수 `decideEnemyState(input, config)`가 정한다(입력: 현재 상태 · 사격 가능 표적 유무 `CMB-36` · 압박 상태 · 퇴각 여부 · 남은 전진 경로). 판정 순서(먼저 맞는 것):
-  1. 퇴각 조건(웨이브 퇴각 `CMB-32` 발동 + 그 적의 `retreat = 'wave'`, 또는 개별 퇴각 `HLT-21` 부랑 60%) → `retreat`.
+  1. 퇴각 조건(웨이브 퇴각 `CMB-32` 발동 + 그 적의 `retreat = 'wave'`, 또는 개별 퇴각 ~~`HLT-21`~~ `HLT-49` 부랑 60%) → `retreat`.
   2. 사격 가능 표적 있음 → `skirmish`(사격 `CMB-18`, 압박 리셋 `CMB-36`).
   3. `assault`이고 남은 전진 경로가 있음 → `assault`(경로 1칸씩 이동).
   4. `approach` → `approach`(흐름장 이동).
@@ -200,7 +201,7 @@
     - 접근 · 압박 전진 · 퇴각은 모두 **적 돌파 비용 격자**(`CMB-46`)의 흐름장 1장씩(접근 = 목표 칸, 출구 = 스폰 칸)을 따른다. 목표 칸 = **쉘터 해치의 4방향 이웃 중 적 격자에서 통행 가능한 칸**(`MAP-74` 적 `open` 또는 `breakable` — 해치 4방을 벽으로 막아도 목표가 비지 않는다, 정문 폐지 — [`world.md`](world.md) `WLD-133` 개정).
     - 이동할 다음 칸(흐름장 `nextTile` 또는 전진 경로 첫 칸)이 **현재 지도에서** 적 `breakable`(`MAP-74`)이면 그 칸에 들어가지 않고 **그 칸의 지물을 공격**한다(`CMB-47`). FSM 상태는 바뀌지 않는다(새 상태 없음 — 접근 · 전진 · 퇴각 중 어느 상태든 같은 규칙). 퇴각 중 구조물 공격은 '사격'이 아니다(퇴각 중 사격 금지와 별개 — 해석).
     - 판정 순서는 그대로다: 사격 가능 표적이 있으면 `skirmish`(사격)가 구조물 공격보다 먼저다(`CMB-37` 2).
-  - **행동불능·사망:** 적은 행동불능 = 사망(`HLT-21`)이므로 즉시 제거하고 시신 대신 전리품을 떨군다(`WLD-131`).
+  - **행동불능·사망:** 적은 ~~행동불능 = 사망(`HLT-21`)~~ `hp ≤ 0` = 즉사(`HLT-49`, 개편 R1)이므로 즉시 제거하고 시신 대신 전리품을 떨군다(`WLD-131`).
   - 출처: `ARCH-07`(FSM + Utility · 판별 유니온 · 순수 함수), `CMB-32`·`36`·`40`~`42`, 디렉터 `PR-W3-2A` 지시(흐름장 접근 · 사격 · 압박 6초 → 2타일 · 접촉식 3칸 폭파 · 사기 60%·지휘병 처치 퇴각), `해석(PR-W3-2A 1A)`(4상태 · 판정 순서 · 퇴각 중 사격 없음 · 이탈 = 제거 · 폭파 흐름장) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN) / 적 대칭 뛰기: `OQ-335` 결정 2 · 계약·RED 테스트 (`PR-GAIT` `1B` — 진척 = `getGaitTilesPerTick('run', movement) × 칸 속도`) — 구현 2단계
 - **`CMB-38` 표적 선택 (Utility, `PR-W3-2A`)** — `selectTarget(shooter, candidates, grid, config, policy = 'nearest')`(연막은 명중률만 깎고 사선을 막지 않으므로 인자에서 뺀다 — `CMB-14`, `1B` 보정): 후보 = 적대 진영 · 생존 · 행동불능 아님 · 사격 가능(`d ≤ rangeTiles`, `CMB-10` 사선 열림). `nearest` = 거리 `d` 최소, 동률이면 입력 순서 앞. 아레나 벤치 정책(`BNC-22`) `prioritizeCommander` = 후보에 지휘병이 있으면 지휘병 중 최근접, `ignoreCommander` = 지휘병을 후보에서 뺌. 월드 정착민·적은 `nearest`(자석 조준 `AST-16`은 UI 포커스 — `PR-W3-3`).
   - 출처: `ARCH-07`(Utility 점수 = 순수 함수), `BALANCE_BENCH` §4(지휘병 Δ), `해석(PR-W3-2A 1A)`(최근접 · 입력 순서 동률 · 벤치 정책 3종) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `fsm.test.ts` GREEN)
@@ -287,7 +288,7 @@
   | ~~`breachDetonated`~~ 🗑 (`PR-R`) | ~~`enemyId` · `tiles`~~ | ~~`CMB-42` 비지 않은 결과~~ |
   | `structureAttacked` (`PR-R`) | `enemyId` · `tile` · `damage`(실제 깎인 양) · `hpLeft`(파괴면 0) | `CMB-47` 공격 사이클마다 |
   | `structureDestroyed` (`PR-R`) | `enemyId` · `kind`(구조물 · 설비 종류) · `tiles`(잔해가 된 칸, row-major) | `CMB-47` 체력 0 |
-  | `shotResolved` | `shooterId` · `targetId` · `weapon` · `p` · `hit` · `part` · `damage` · `prdStreak`(이번 발에 쓴 `m`, 적 = `null`) | `CMB-17` 발사한 발마다 |
+  | `shotResolved` | `shooterId` · `targetId` · `weapon` · `p` · `hit` · ~~`part`~~(개편 R1로 삭제) · `damage` · `prdStreak`(이번 발에 쓴 `m`, 적 = `null`) | `CMB-17` 발사한 발마다 |
   | `repairBlockedByCombat` | `tile` · `buildingId`(구조물 = `null`) · `unlockAtTick` | `CMB-44` |
   - 출처: [`BALANCE_BENCH.md`](../BALANCE_BENCH.md) §5(측정 훅 6종 이벤트), `ARCH-12` · 상태: ✅ 구현 (`PR-W3-1` 2단계 — 타입 + 각 규칙 함수가 초안 생성) · `world` 승격(`causeKey: 'combat'`)은 `PR-W3-2`
   - **`PR-R` 개정:** `breachDetonated`를 지우고 `structureAttacked` · `structureDestroyed`를 더한다. 화면 · 소리의 폭파 연출(`src/render/juice.ts` · `src/app/audioCues.ts`)과 문구(`src/ui/i18n`)는 `structureDestroyed`에 다시 잇는다(이벤트 이름이 바뀐 데 따른 최소 수정 — 메시지 R).
@@ -303,7 +304,7 @@
   2. ~~폭파로 격자가 바뀌었으면 격자·`breachRequired`·흐름장 재계산(`CMB-05`·`40`).~~ **(`PR-R`) 구조물 파괴로 격자가 바뀌었으면 적 돌파 비용 격자(`CMB-46`, `openCost` = 1) · 흐름장(접근 · 출구) 재계산.**
   3. 적 FSM(`CMB-37`) — 이동·압박·~~폭파~~ **구조물 공격(`CMB-47`, `PR-R`)**. **아레나 구조물 체력 (`PR-R` 해석):** 아레나에는 `MapState` 구조물이 없으므로 실행 상태에 희소 기록 `structureHp: Record<string, number>`(key = 칸, 없으면 `grid.enemyBreakMaxHp[칸]`)을 두고, **칸마다 따로** 체력을 센다(아레나 격자는 설비 묶음을 모른다 — 벤치 배치는 1칸 구조물뿐). 0 이하면 그 1칸을 잔해 행(`grid.objects.debris`)으로 바꾼다. 아레나의 `structureDestroyed.kind`는 **`'wall'`로 고정**한다(아레나는 지도 구조물을 모르고 칸별 최대 체력만 안다 — 집계 `CMB-73`은 개수만 센다, `PR-R 1B` 해석). 적의 틱당 이동 진척 = `options.tilesPerTick`(아레나 바닥은 타일 배율을 보지 않는다 — 현행 유지). 벤치 아레나는 `tilesPerTick = movement.baseTilesPerTick × movement.gaitMultiplier.run`으로 월드 적 이동(`CMB-37` 뛰기)과 맞춘다(`BALANCE_BENCH` `BNC-20`, `PR-GAIT`). **아레나 정착민은 자기 칸에 고정**(이동·의료 없음 — 사격·연막만).
   4. 사격(`CMB-18`, 표적 정책 `options.targetPolicy`) → 연막 자동 반사(`CMB-53`, 이번 틱 명중 피격자).
-  5. 출혈(`advanceHealth`, `h = 1 / options.ticksPerGameHour` — 아레나 옵션으로 받는다, `1B` 보정) → 건강 평가 → 사기·지휘병·소탕(`CMB-32`~`34`) → 종료 판정.
+  5. 출혈(`advanceHealth`, `h = 1 / options.ticksPerGameHour` — 아레나 옵션으로 받는다, `1B` 보정 · **개편 R1:** `env = { faction, rest: 'none' }` — 아레나는 회복 없음) → 건강 평가(**개편 R1:** `context.downed = false` — 아레나에는 래치가 없고 지혈도 없어, 물리 피해로 다운한 정착민은 출혈 중이라 `hp ≤ 0`에 머문다. `해석(R1)`) → 사기·지휘병·소탕(`CMB-32`~`34`) → 종료 판정.
   6. 이벤트 초안을 타임라인 `{ tick, event }`에 덧붙이고 `tick + 1`. 아레나 전용 표식 `CombatArenaMark`(전투 이벤트 종류가 아님)도 같은 타임라인에 넣는다: `combatantDown { id, faction, dead }`(이 틱에 행동불능·사망으로 바뀐 전투원 — `CMB-73` 처치·쓰러짐·TTK의 입력) · `enemyExited { id }`(퇴각 중 `options.exitTiles`에 닿아 판에서 빠진 적). `1B` 보정(계약 `CombatArenaTimelineEntry`).
   - **종료:** 적이 모두 사망·이탈 → `decideRaidOutcome`(`CMB-35`), 정착민이 모두 행동불능·사망 → `'defeated'`, `tick ≥ options.maxTicks` → `'timeout'`. 결과 타입 `CombatArenaOutcome = RaidOutcome | 'defeated' | 'timeout'`. `runCombatArena(setup, options, deps)` = 생성 후 종료까지 반복 → `CombatArenaRun { final, timeline, outcome, ticks }`.
   - 출처: `BALANCE_BENCH` §1 ③(2층 전투 아레나 독립 진행), 디렉터 `PR-W3-2A` 지시(`createCombatArenaWorld` 위 `stepCombatArena`·`runCombatArena`), `해석(PR-W3-2A 1A)`(정착민 고정 · 펄스 스크립트 · 종료 3종 · 실행 상태 분리) · 상태: ✅ 구현 (`PR-W3-2A` 2단계 — `arenaRun.test.ts` GREEN)
@@ -416,7 +417,7 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 |---|---|---|---|---|---|
 | 명중 판정 (정착민 PRD ON) | `0~1` → `P(m)` 비교 | 균등 | `combat` | 발사한 1발마다 1회 | `CMB-15`, `AST-21` |
 | 명중 판정 (정착민 PRD OFF · 적) | `0~1` → `p` 비교 | 균등 | `combat` | 발사한 1발마다 1회 | `CMB-15`, `AST-23` |
-| 부위 추첨 | 5부위 | 가중 추첨(`hitWeight` 열) | `combat` | 명중한 1발마다 1회 | `CMB-16`, `HLT-24` |
+| ~~부위 추첨~~ 중상 추첨값 (개편 R1) | ~~5부위~~ `[0, 1)` | ~~가중 추첨(`hitWeight` 열)~~ 균등 `nextFloat` — 쓰는 곳은 `HLT-43` | `combat` | 명중한 1발마다 1회 | `CMB-17`, `HLT-43` |
 
 - 사격 불가(사거리 밖·사선 막힘)인 시도는 난수를 쓰지 않는다. 그 밖의 `CMB` 함수(엄폐·사기·압박·폭파·펄스·정문·아레나 생성)는 난수를 쓰지 않는다.
 - **(`PR-R`)** 적 구조물 공격(`CMB-47`) · 돌파 비용 격자(`CMB-46`)는 난수를 쓰지 않는다(`combat` 스트림 소비 순서는 정착민 · 적 사격만으로 정해진다).

@@ -111,7 +111,7 @@ describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
   it('WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected', () => {
     expect(step(W0, [{ type: 'debugAddResource', resource: 'steel', amount: 5 }]).world.storage.steel).toBe(25);
     expect(step(W0, [{ type: 'debugAddResource', resource: 'steel', amount: -999 }]).world.storage.steel).toBe(0);
-    const r = step(W0, [{ type: 'debugDamageColonist', colonistId: 'c9', part: 'leg', amount: 5 }]);
+    const r = step(W0, [{ type: 'debugDamageColonist', colonistId: 'c9', amount: 5, damageKind: 'physical' }]);
     expect(r.events[0]?.payload).toEqual({ command: 'debugDamageColonist', reason: 'unknownColonist' });
   });
 

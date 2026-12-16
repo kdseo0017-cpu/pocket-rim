@@ -56,7 +56,7 @@
 | `WorldState.nav` | 이동 그래프 캐시(통과 `Uint8Array`·진입 비용 `Float32Array`·연결 영역 `Int32Array`, `WLD-73` — **`PR-R`: 연결 영역 = 강연결 성분 `PTH-10` + 지역 그래프 `regionGraph` `PTH-11`**) | — | 파생(세이브 v2부터 제외, 로드 시 재계산 — `WLD-81/82`) |
 | `WorldState.colonistIds` | 생성 순서(모든 순회 기준) | `c1, c2, …` | 저장 |
 | `positionById[id]` | 연속 좌표 `(x, y)` | 타일 | 저장 |
-| `healthById` / `lifeById` | `HealthState` / 마지막 평가 상태 `active`·`incapacitated`·`dead` | — | 저장 |
+| `healthById` / `lifeById` | `HealthState`(단일 HP — [`health.md`](health.md) `HLT-40`) / 마지막 평가 상태 `active`·`incapacitated`(~~`dead`~~ — 개편 R1로 삭제, `WLD-170`) | — | 저장 |
 | `skillsById` / `workPrioritiesById` | 7대 스킬 레벨 **0~12**(W2-3, `AI-30`) / 작업 열별 우선순위 0~4 (0 = 안 함) | — | 저장 |
 | W2-3 정착민 테이블 | `schedulePresetById`(희소) · `skillTalentsById` · `skillXpById` · `profileById` · `workedSkillsById` — 의미는 [`ai.md`](ai.md) §3 | — | 저장 (v7~) |
 | W2-4 `research` | 기지 공용 연구 상태 `{ completed, progressById, activeId }` — 의미는 [`research.md`](research.md) §3 | — | 저장 (v9~) |
@@ -92,7 +92,7 @@
   - 출처: `ARCH-06`, `해석(1주차 PR)`(같은 단계 안 순서), `해석(PR-B, 2026-12-01)`(⑥ 재생성 — 틱 경계 캐시 최신 보장, `WLD-83`), 디렉터 W2-1 지시(② 매시 버킷), `해석(W2-3)`(선점·XP·감쇠 위치 — [`ai.md`](ai.md) §4-6) · 상태: 구현 (`stepWorld` 6단계, W2-3 선점·XP·감쇠 #21)
 - **`WLD-12` 명령(`SimCommand`)** **[개편 R0 개정 → `WLD-167`]** — `moveColonist` · `placeBlueprints` · **`placeBuilding`(W2-0 `WLD-53`)** · **`createZone` · `addZoneTiles` · `removeZoneTiles` · `deleteZone`(W2-0 `WLD-54`)** · `cancelBlueprints` · `undoLastPlacement` · `designateHarvest` · `cancelDesignations` · `setSpeed` · `togglePause` · `debugAddResource` · `debugSkipTicks` · `debugDamageColonist` **· `setBuildingEnabled` · `setGeneratorOverdrive` · `setGeneratorAutoRefuel` · `designateRepair` · `setTargetTemperature` · `debugSetWeather`(W2-1)**. 모두 평면 JSON. 처리할 수 없는 명령은 상태를 바꾸지 않고 `commandRejected`(사유 키) 이벤트를 낸다. 타일 단위 거부(`MAP-21`·`MAP-24`)는 각각 `blueprintRejected`·`designationRejected`로 보고한다. **W2-1 설비·온도·날씨 명령:** `setBuildingEnabled`(설비 전원 켜기/끄기 — 통풍구는 열기/닫기, `PWR-24`) · `setGeneratorOverdrive`(과출력 켜기/끄기, `PWR-14`) · `setGeneratorAutoRefuel`(자동 급유 켜기/끄기, `PWR-15`) · `designateRepair`(고장 설비 수리 지정, `PWR-31`) · `setTargetTemperature`(냉·난방기 목표 온도, `TMP-31`) · `debugSetWeather`(날씨 강제, `TMP-06`). 거부 판정 순서: 전부 `unknownBuilding`(설비 없음)이 먼저, 그 다음 `setBuildingEnabled`는 역할이 `none`이고 통풍구(`temp.vents`)도 아니면 `notApplicable` / `setGeneratorOverdrive`·`setGeneratorAutoRefuel`는 연료 발전기가 아니면 `notApplicable` / `designateRepair`는 고장(`broken`)이 아니면 `notBroken` / `setTargetTemperature`는 냉·난방기가 아니면 `notApplicable`, 그 다음 정규화(`normalizeTargetTemperature`)가 `null`이면 `invalidTemperature` / `debugSetWeather`는 날씨 종류가 `WEATHER_KINDS`에 없으면 `invalidWeather`, 그 다음 시간이 1 이상 정수가 아니면 `invalidTicks`. `debugSetWeather { weather, hours }`의 끝 = `tick + hours × tph` 이상 첫 `temp` 버킷 틱(그래서 만료 보고도 버킷에서 나온다 — `해석(W2-1)`). **W2-2 욕구·식량·적치 명령:** `setZoneSettings { zoneId, settings }`(구역 설정 교체, `MAP-62`) · `setFoodPolicy { colonistId, policy }`(개인 배급 정책, `NDS-20`) · `setRationOverride { mode }`(배급령 `none`·`feast`·`survival`, `ORD-50`~`52`) · `addBill { buildingId, recipe, mode, target }` · `setBillTarget { buildingId, billId, target }` · `removeBill { buildingId, billId }`(조리 지시, `FOOD-32`). 거부 판정 순서: `setZoneSettings` `unknownZone` → `invalidZoneSettings`(`isValidZoneSettings` 실패 또는 구역 종류 변경) / `setFoodPolicy` `unknownColonist` → `invalidFoodPolicy` / `setRationOverride` `invalidRationMode` / `addBill` `unknownBuilding` → `notApplicable`(`food.stoves`에 없는 건물) → `invalidBill`(`isValidBill` 실패) → `tooManyBills`(이미 `maxBills`개) / `setBillTarget` `unknownBuilding` → `unknownBill` → `invalidBill` / `removeBill` `unknownBuilding` → `unknownBill`. `addBill`은 `nextBillSeq`를 id로 쓰고 1 올린다(`done = 0`, 목록 끝에 추가). `removeBill`은 그 지시를 조리 중인 작업을 취소한다(`WLD-51`). **W2-3 자율 작업 명령 ([`ai.md`](ai.md)):** `setWorkPriority { colonistId, workType, priority }`(`AI-10`) · `setSchedulePreset { colonistId, preset }`(`AI-11`). 거부 판정 순서: `setWorkPriority` `unknownColonist` → `invalidWorkType` → `invalidPriority` / `setSchedulePreset` `unknownColonist` → `invalidSchedulePreset`. 둘 다 같은 값이면 같은 월드 객체. `setWorkPriority(0)`이 현재 작업의 작업 열이면 즉시 `cancelJob`(`AI-10`). **W2-4 연구 명령 ([`research.md`](research.md), `commandOps.ts`):** `setActiveResearch { nodeId | null }`(`RES-12` — `null` = 해제 + 연구 작업 전부 `cancelJob`, 전환은 RP 유지·작업 유지) · `debugCompleteResearch { nodeId }`(`RES-13`, 개발자 패널). 거부 판정 순서(둘 다): `unknownResearch` → `alreadyResearched` → `lockedByMilestone` → `prerequisitesMissing`. 같은 값이면 같은 월드 객체. **W2-4 `1B` 지시 명령 (`OQ-127` 확정, [`research.md`](research.md) `RES-41`):** `setBillMode { buildingId, billId, mode, target }`(모드·목표를 함께 교체, `done` 유지, 유효성 `isValidBill`) · `moveBill { buildingId, billId, toIndex }`(같은 설비 지시 목록 안 순서 이동, 범위 밖 `toIndex`는 `0 .. length − 1` 클램프). 거부 판정 순서(둘 다): `unknownBuilding` → `unknownBill` → `invalidBill`(`setBillTarget`과 같음 — `moveBill`은 `toIndex`가 정수가 아닐 때). 같은 결과면 같은 월드 객체, 조리 중 작업은 유지, Save 스키마 불변. **`placeBuilding`의 연구 잠금 거부는 `commandRejected`가 아니라 `buildingRejected { reason: 'researchLocked' }`(`WLD-115`).**
   - 출처: `GDD §6-1`, `§6-4`(디버그 패널), `ARCH-12`, 디렉터 W2-4 확정(활성 연구 선택·전환), 디렉터 `OQ-127` 확정(W2-4 `1B`) · 상태: 구현 (`applyCommands`, W2-3 명령 2종 #21) / W2-4 명령 4종 미구현
-- **`WLD-13` 이벤트(`SimEvent`)** — `{ id, causeId?, tick, kind, causeKey, payload }` (W2-0: `id`·`causeId`는 `WLD-18`). `tick`은 그 이벤트를 낸 스텝이 시뮬레이션한 틱 번호(증가 전 값). `causeKey ∈ { power, temp, food, injury, mood, combat, labor, system }`: 건설·수확·운반·**설비 완공·방 형성·구역 생성** = `labor`, 쓰러짐·사망 = `injury`, 명령 거부 = `system`. **W2-1 추가 이벤트:** `buildingCompleted`(설비 완공 — 설비에는 `structureCompleted` 대신 이것, `x, y` = 앵커 타일) · `roomFormed`(새로 닫힌 실내 방 1건, `TMP-27`) · `zoneCreated`(구역 생성 성공) · `buildingRepaired`(수리 완료, 원인 `power`, `PWR-31`) · 전력 매시 이벤트(`shelterBatteryLow`·`shelterBatteryDepleted`·`powerShed`·`powerRestored`·`generatorOutOfFuel`·`generatorOverheatWarning`·`generatorOverheated`·`batteryLow`·`batteryShorted`, 원인 `power`) · 날씨·질환 이벤트(`weatherChanged`·`temperatureIllness`, 원인 `temp`). `colonistDied`의 원인 키는 `causes`에 저체온증·열사병이 있으면 `temp`, 아니면 `injury`. 이벤트 순서 = 발생 순서. **W2-2 추가 이벤트:** `mealEaten`(식사 1회 완료 — 같은 공급원에서 먹은 단위 수, 원인 `food`) · `cropSown`·`cropHarvested`(파종·수확, 원인 `labor`) · `cropDied`(서리 사망, `food`) · `mealCooked`·`cookingFailed`(조리 완료·실패, `food`) · `foodSpoiled`(부패 소멸, `where` = `ground`·`carried`·`storage`, `food`). `colonistIncapacitated`의 원인 키는 원인에 굶주림(영양실조 0.85)이 있으면 `food`, 아니면 `injury`(탈진 포함), `colonistDied`는 저체온증·열사병 → `temp`, 아니면 굶주림(`starvation`) → `food`, 아니면 `injury`(`HLT-28`). **W2-4 추가 이벤트:** `researchCompleted { nodeId }`(연구 완료, 원인 `labor`, `RES-24`) · `moodCritical { colonistId, mood }`(무드 `< 25` 진입 1회, 원인 `mood`, `MOOD-23`). 둘 다 **마일스톤**(기록장 제외 목록 `WLD-19`에 넣지 않는다 — 14종 유지).
+- **`WLD-13` 이벤트(`SimEvent`)** — `{ id, causeId?, tick, kind, causeKey, payload }` (W2-0: `id`·`causeId`는 `WLD-18`). `tick`은 그 이벤트를 낸 스텝이 시뮬레이션한 틱 번호(증가 전 값). `causeKey ∈ { power, temp, food, injury, mood, combat, labor, system }`: 건설·수확·운반·**설비 완공·방 형성·구역 생성** = `labor`, 쓰러짐·사망 = `injury`, 명령 거부 = `system`. **W2-1 추가 이벤트:** `buildingCompleted`(설비 완공 — 설비에는 `structureCompleted` 대신 이것, `x, y` = 앵커 타일) · `roomFormed`(새로 닫힌 실내 방 1건, `TMP-27`) · `zoneCreated`(구역 생성 성공) · `buildingRepaired`(수리 완료, 원인 `power`, `PWR-31`) · 전력 매시 이벤트(`shelterBatteryLow`·`shelterBatteryDepleted`·`powerShed`·`powerRestored`·`generatorOutOfFuel`·`generatorOverheatWarning`·`generatorOverheated`·`batteryLow`·`batteryShorted`, 원인 `power`) · 날씨·질환 이벤트(`weatherChanged`·`temperatureIllness`, 원인 `temp`). ~~`colonistDied`의 원인 키는 `causes`에 저체온증·열사병이 있으면 `temp`, 아니면 `injury`.~~ (개편 R1로 삭제 — 사망 이벤트 없음, `colonistIncapacitated` 원인 키·`colonyDefeated`는 `WLD-170`·`171`) 이벤트 순서 = 발생 순서. **W2-2 추가 이벤트:** `mealEaten`(식사 1회 완료 — 같은 공급원에서 먹은 단위 수, 원인 `food`) · `cropSown`·`cropHarvested`(파종·수확, 원인 `labor`) · `cropDied`(서리 사망, `food`) · `mealCooked`·`cookingFailed`(조리 완료·실패, `food`) · `foodSpoiled`(부패 소멸, `where` = `ground`·`carried`·`storage`, `food`). `colonistIncapacitated`의 원인 키는 원인에 굶주림(영양실조 0.85)이 있으면 `food`, 아니면 `injury`(탈진 포함), `colonistDied`는 저체온증·열사병 → `temp`, 아니면 굶주림(`starvation`) → `food`, 아니면 `injury`(`HLT-28`). **W2-4 추가 이벤트:** `researchCompleted { nodeId }`(연구 완료, 원인 `labor`, `RES-24`) · `moodCritical { colonistId, mood }`(무드 `< 25` 진입 1회, 원인 `mood`, `MOOD-23`). 둘 다 **마일스톤**(기록장 제외 목록 `WLD-19`에 넣지 않는다 — 14종 유지).
   - 출처: `ARCH-12`, `해석(이 PR)`(`labor`·`system` 원인 키 추가), 디렉터 W2-1 지시(설비·방·전력·온도 이벤트) · 상태: 구현 (`stepWorld` 6단계)
 - **`WLD-14` 디버그 시간 스킵** — `debugSkipTicks { ticks: n }`(정수 ≥ 1, 아니면 거부)는 이번 스텝의 정규 틱(일시정지면 생략) 뒤에 **명령 없는 틱 n회**를 일시정지 여부와 무관하게 추가로 시뮬레이션한다. 모든 이벤트를 이어 붙여 반환한다.
   - 출처: `GDD §6-4`(날짜 스킵), `해석(이 PR)` · 상태: 구현 (`stepWorld`)
@@ -118,7 +118,7 @@
 
 ### 4-4. 이동
 
-- **`WLD-30` 이동 속도** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과. **W2-2:** 영양실조 단계의 이동 %(`NDS-42`, `getNeedsEffects().moveSpeedPct`)를 곱한다: `v × (1 + moveSpeedPct / 100)`(`ARCH-11` 파생 — `needs.md` §2 소비처 표).
+- **`WLD-30` 이동 속도** **[개편 R1 개정 → `WLD-174`: `(1 − painPenalty.moveSpeed) × capacities.moving` 자리에 `(1 − injuryEffect.moveSpeed)`]** — `v = baseTilesPerTick × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)` (타일/틱). `baseTilesPerTick` `[T 0.25]` = 2.5 타일/실시간초(1×). `painPenalty`·`moving`은 그 틱 `evaluateHealth`·`getCapacities` 결과. **W2-2:** 영양실조 단계의 이동 %(`NDS-42`, `getNeedsEffects().moveSpeedPct`)를 곱한다: `v × (1 + moveSpeedPct / 100)`(`ARCH-11` 파생 — `needs.md` §2 소비처 표).
   - 출처: `OQ-109`(2026-11-30), `HLT-25`, `MAP-31` · 상태: 구현 (`getMoveSpeed`)
 - **`WLD-30` 걸음 배율 (`PR-GAIT`, `OQ-335`)** — 위 속도에 그 틱의 걸음 모드(`WLD-142` `getGaitMode`) 배율 `movement.gaitMultiplier[mode]`를 곱한다: `v = baseTilesPerTick × gaitMultiplier[mode] × (1 − painPenalty.moveSpeed) × capacities.moving × tileSpeed(다음 웨이포인트)`, 그다음 영양실조 %·빗물 감속은 지금과 같다. 계약(`1B`): `getMoveSpeed(painPenalty, capacities, tileSpeed, gait, config)` = `getGaitTilesPerTick(gait, config) × (1 − pain) × moving × tileSpeed`(이 순서로 곱한다), `getGaitTilesPerTick(gait, config) = baseTilesPerTick × gaitMultiplier[gait]` — 정착민 이동·적 이동(`CMB-37`)·소집 추정(`WLD-141`)·벤치 아레나(`BNC-20`) 4곳이 같은 헬퍼를 쓴다. 배율 = **쉬는 걸음 `stroll` `[T 0.8]` · 보통 걸음 `walk` `[F 1.0]`(현행 속도 그대로) · 뛰기 `run` `[T 1.3]`**(`1.25`와의 최종 선택은 길 B 3차 속도 비교 GIF·[`ART_PIPELINE.md`](../ART_PIPELINE.md) W2 실기·벤치 뒤 디렉터 결정 — `src/data/movementConfig.ts` 한 곳만 바꾼다).
   - **부상(원칙 ⑦):** 통증·이동 능력·영양실조·빗물은 **같은 걸음 안에서 속도만** 낮춘다 — 걸음 모드는 건강을 보지 않는다(`WLD-142`). 다친 정착민이 뛰면 "느리게 뛰는" 것이지 보통 걸음으로 바뀌지 않는다.
@@ -189,7 +189,7 @@
   - 출처: `해석(이 PR)` · 상태: 구현 (`assignJobs`, `runColonistActions`)
 - **`WLD-45` 한 틱에 이동 또는 작업** — 4단계에서 정착민마다 ① 경로가 남아 있으면 이동(`WLD-31`)하고, 이동으로 경로가 비면 같은 틱에 도착 처리 ② 틱 시작부터 경로가 비어 있고 이동형 단계(`travel`·`toStorage`·`toSite`·`toItem`·`move`)면 곧바로 도착 처리(할당 시 이미 목적지에 있던 경우) ③ 틱 시작부터 경로가 비어 있고 `work` 단계면 작업 진척 1회(`workDone += 작업 속도`), `workDone ≥ 필요 작업량`(`MAP-25`)이면 완료. 도착 처리: `travel → work` 전환(진척은 다음 틱부터), 운반·투입은 집기/넣기와 다음 구간 경로 계산(`WLD-48`, `WLD-49`), `move`는 작업 종료. 도착 처리한 틱에는 더 움직이지 않는다.
   - 출처: `ARCH-06`(4단계), `해석(이 PR)` · 상태: 구현 (`runColonistActions`, `stepWorld` 4단계)
-- **`WLD-46` 작업 속도** — `max(minWorkSpeed [T 0.1], skillSpeedByLevel[레벨] × (1 + Σ% 보정) × capacities.manipulation × capacities.consciousness)`. `skillSpeedByLevel` `[T]` **13칸(W2-3, `OQ-105` 연장)** = `0.20 + 0.16 × 레벨`(0레벨 0.20 → 5레벨 1.00 → 10레벨 1.80 → 12레벨 2.12, `AI-30`). 1주차 `Σ% 보정 = 0`. **W2-2:** `Σ% 보정`에 영양실조 단계의 작업 %(`NDS-42`, `getNeedsEffects().workSpeedPct` — 경미 −10 / 중증 −25 / 위중 −50)를 더한다(`ARCH-11`, 파생). 조리 속도도 같은 식(`workConfig.cooking` 스킬).
+- **`WLD-46` 작업 속도** **[개편 R1 개정 → `WLD-174`: `capacities.manipulation × capacities.consciousness` 자리에 `(1 − injuryEffect.workSpeed)`]** — `max(minWorkSpeed [T 0.1], skillSpeedByLevel[레벨] × (1 + Σ% 보정) × capacities.manipulation × capacities.consciousness)`. `skillSpeedByLevel` `[T]` **13칸(W2-3, `OQ-105` 연장)** = `0.20 + 0.16 × 레벨`(0레벨 0.20 → 5레벨 1.00 → 10레벨 1.80 → 12레벨 2.12, `AI-30`). 1주차 `Σ% 보정 = 0`. **W2-2:** `Σ% 보정`에 영양실조 단계의 작업 %(`NDS-42`, `getNeedsEffects().workSpeedPct` — 경미 −10 / 중증 −25 / 위중 −50)를 더한다(`ARCH-11`, 파생). 조리 속도도 같은 식(`workConfig.cooking` 스킬).
   - 출처: `OQ-105`(2026-11-30, W2-3 13칸 연장), `ARCH-11` · 상태: 구현 (`getWorkSpeed`) · 13칸 표 반영 (W2-3 `1B` 설정)
 - **`WLD-47` 수확 완료** — `completeHarvest`(`MAP-26`) 산출을 `RESOURCE_IDS` 순으로 대상 타일(설비 철거면 기준 타일)에 자원별 바닥 아이템 1묶음씩(개수 > 0만, 신선도 = `initialFreshness` `WLD-93`) 떨어뜨린다. 예약 해제, 작업 종료, `harvestCompleted` 이벤트. **W2-4.5 ① (철거 유령 정리):** 설비 철거(`demolish`)가 완공 설비를 제거한 **같은 틱**에, 그 설비를 대상으로 하는 모든 작업(`repair`·`refuel`·`cook` = `buildingId`, `sleep` = `bedId`, `research` = `benchId`)을 정착민마다 `cancelJob`(`WLD-51`)하고 `billsByBuildingId[String(id)]`를 삭제한다(고아 지시가 세이브에 남지 않음 — Save v9 형태 불변). (상태: 구현 — W2-4.5 2단계)
   - **`PR-AC` 개정 (2026-12-15, `WLD-158` ②):** `autoClear` 채집 지정의 완료는 `FOOD-20` 채집 규칙 대신 `WLD-158` ②를 따른다(덤불 제거 · 익었을 때만 열매 · 재성장 기록 삭제).
@@ -216,11 +216,11 @@
 
 ### 4-6. 건강 연동
 
-- **`WLD-60` 출혈 진행** — 4단계 끝에 생존 정착민마다 `advanceHealth(hours = 1 / ticksPerGameHour)`. 출혈 속도 0이고 혈액 손실 0이면 건너뛰어 같은 객체를 유지한다(`ARCH-03`).
+- ~~**`WLD-60` 출혈 진행**~~ (개편 R1로 삭제 → `WLD-170`) — 4단계 끝에 생존 정착민마다 `advanceHealth(hours = 1 / ticksPerGameHour)`. 출혈 속도 0이고 혈액 손실 0이면 건너뛰어 같은 객체를 유지한다(`ARCH-03`).
   - 출처: `HLT-09~12`, `ARCH-04` · 상태: 구현 (`stepWorld` 4단계)
-- **`WLD-61` 쓰러짐·사망 처리** — 5단계에서 `evaluateHealth(context = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null })`. 이전 `lifeById`와 비교해 `incapacitated`로 바뀌면 `colonistIncapacitated`, `dead`로 바뀌면 `colonistDied`(원인 목록 포함), 그리고 `WLD-51` 해제. 3·4단계는 그 시점 평가가 생존·비행동불능인 정착민만 처리한다.
+- ~~**`WLD-61` 쓰러짐·사망 처리**~~ (개편 R1로 삭제 → `WLD-170`·`171`) — 5단계에서 `evaluateHealth(context = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null })`. 이전 `lifeById`와 비교해 `incapacitated`로 바뀌면 `colonistIncapacitated`, `dead`로 바뀌면 `colonistDied`(원인 목록 포함), 그리고 `WLD-51` 해제. 3·4단계는 그 시점 평가가 생존·비행동불능인 정착민만 처리한다.
   - 출처: `HLT-15~18`, `ARCH-08` · 상태: 구현 (`stepWorld` 5단계)
-- **`WLD-62` 디버그 피해** — `debugDamageColonist { colonistId, part, amount }` → `applyDamage(…, traits = [])`.
+- ~~**`WLD-62` 디버그 피해**~~ (개편 R1로 삭제 → `WLD-172`) — `debugDamageColonist { colonistId, part, amount }` → `applyDamage(…, traits = [])`.
   - 출처: `GDD §6-4`(디버그 패널) · 상태: 구현 (`applyCommands`)
 
 ### 4-7. 맵 연동 · 창고
@@ -258,7 +258,7 @@
 
 - **`WLD-100` 공급원과 주장 (파생, 저장 안 함)** **[개편 R0 개정 → `WLD-166`]** — 건설·급유 투입, 조리 재료, 음식은 **해치 창고**와 **모든 바닥 묶음**(적치 구역 안·밖, 구역 필터 거부 여부 무관 — 디렉터 결정 2026-12-03, 1단계 전수 검수 보정)에서 가져온다. 단, 운반 작업이 집으려고 예약한 묶음(`item:<id>` 예약이 걸린 묶음, `WLD-103`)은 공급원이 아니다. 주장(`getSupplyClaims`)은 작업에서 파생: `deliver`·`refuel`·`unload`의 `toStorage` 단계 수량, `eat`의 `travel` 단계 1단위, `cook`의 아직 집지 않은 재료, **수리 작업의 `power.repair.cost`(단계 무관, 완료 시 소비 — W2-1 메모)**. 공급원별 가용량 = 개수 − 주장. 여러 공급원이 있으면 정착민 타일에서 **맨해튼 거리**가 가까운 곳, 동률이면 창고 → 바닥 묶음 `seq` 순. 수리 비용은 창고 주장만 한다.
   - 출처: 디렉터 W2-2 지시(§C "해치와 적치 구역 바닥 아이템 양쪽에서 공급", W2-1 메모 `storageClaims` + 수리 비용), **디렉터 결정 2026-12-03(구역 밖 바닥 묶음도 직접 공급원)**, `ARCH-08`, `해석(W2-2)`(거리·동률·수리 비용은 창고만·운반 예약 묶음 제외) · 상태: 구현 (`getSupplyClaims`)
-- **`WLD-101` 욕구 활동 유도** — `getColonistActivity`(첫 일치): 없음·사망 → `null` / 행동불능 → `sleep`·`floor`(쓰러져 누움) / `sleep` 작업의 `sleep` 단계 → `sleep`(침대면 `bed`, 아니면 `floor`) / **`eat` 작업의 `eat` 단계 → `eat`(먹는 1단위를 들고 있어도, `WLD-106`)** / 묶음을 들고 있음 → `haul` / 이동 경로가 남음 → `move` / 작업 없음 → `idle` / 작업 단계별: 채집·벌목·채광 등 지정 작업 → `workConfig.designationWork[지정].activity`, 건설 → `construct`, 수리 → `repair`, 파종·수확 → `plant`, 조리 → `cook`, 식사 → `eat`, 투입·운반·하역·급유 → `haul`, **연구 → `research`(W2-4, `needsConfig.activityTier.research = light`)**, 그 밖(수면 이동 도착 등) → `idle`. 식탁으로 가는 `toTable` 단계(W2-4 `WLD-113`)는 묶음을 들고 있으므로 `haul`. 단계 배율은 `NDS-04`.
+- **`WLD-101` 욕구 활동 유도** — `getColonistActivity`(첫 일치): 없음~~·사망~~ → `null`(개편 R1: 사망 없음) / 행동불능 → `sleep`·`floor`(쓰러져 누움) / `sleep` 작업의 `sleep` 단계 → `sleep`(침대면 `bed`, 아니면 `floor`) / **`eat` 작업의 `eat` 단계 → `eat`(먹는 1단위를 들고 있어도, `WLD-106`)** / 묶음을 들고 있음 → `haul` / 이동 경로가 남음 → `move` / 작업 없음 → `idle` / 작업 단계별: 채집·벌목·채광 등 지정 작업 → `workConfig.designationWork[지정].activity`, 건설 → `construct`, 수리 → `repair`, 파종·수확 → `plant`, 조리 → `cook`, 식사 → `eat`, 투입·운반·하역·급유 → `haul`, **연구 → `research`(W2-4, `needsConfig.activityTier.research = light`)**, 그 밖(수면 이동 도착 등) → `idle`. 식탁으로 가는 `toTable` 단계(W2-4 `WLD-113`)는 묶음을 들고 있으므로 `haul`. 단계 배율은 `NDS-04`.
   - 출처: 디렉터 W2-2 지시(활동 4단계), `해석(W2-2)`(유도 순서·행동불능 = 바닥 수면) · 상태: 구현 (`getColonistActivity`)
 
 **적치 · 운반 (`WLD-102`~`105`, `OQ-126`)**
@@ -280,7 +280,7 @@
   - 출처: 디렉터 W2-2 지시(침대 8h·바닥 수면·`inBed` 배선), `해석(W2-2)`(침대 선택·바닥 즉시), 디렉터 W2-3 확정(`AI-21`) · 상태: 구현 (`assignJobs`, `runColonistActions`, W2-3 조건 #21)
 - **`WLD-110` 욕구 선점** — **W2-3 개정: 이 규칙은 [`ai.md`](ai.md) `AI-20`~`25`(0층~3층 선점 계층 · 수면 100% 완충 잠금 · 비상 위급 수면 탈출 · 소프트 선점 마무리 보호 6종 · 전 정책 치명 식사 기상 · 식량 부재 순수 폴백)로 대체된다. 아래 W2-2 본문 중 유지되는 것: 판정 위치(③단계 할당 직전·`colonistIds` 순), `cancelJob`으로 선점(지정·청사진 유지), `move`·`eat` 작업 비선점.** (W2-2 본문) 3단계 할당 직전, 활동 중 정착민마다(`colonistIds` 순): 식사 조건 + 음식 있음(`WLD-106`의 선택, 같은 `allowFallback` 규칙) → 진행 중 작업(식사 제외, 수면은 이동 단계만)을 `cancelJob`하고 식사 / 아니면 수면 조건 → 일 작업을 취소하고 수면. 우선순위 **식사 > 수면 > 일**. 잠든 정착민은 `NDS-24`(절식·허기 0)만 깨운다. 취소된 일의 지정·청사진은 남는다. **플레이어 이동 명령(`move` 작업)은 선점하지 않는다** — 직접 명령이 우선이고, 도착해 작업이 끝난 다음 할당에서 욕구를 판정한다(배고픈 정착민도 조작 가능).
   - 출처: 디렉터 W2-2 지시, `ARCH-08`, `해석(W2-2)`(선점 위치·순서·이동 명령 비선점 — 워커 E2 구현을 검수에서 채택), 디렉터 W2-3 확정 개정([`ai.md`](ai.md) `AI-20`~`25`) · 상태: 구현 (W2-3 개정 `preemptForNeeds` #21 — `AI-20`~`25`)
-- **`WLD-111` 욕구 진행** — 4단계 끝(출혈 진행 `WLD-60` 뒤, 5단계 건강 평가 전)에 **살아 있는 모든 정착민**(쓰러진 정착민 포함)마다 `advanceNeedsTick({ needs, severities: { malnutrition, exhaustion }, activity, sleepSurface, tick })`(`NeedsTickInput`) → `needsById` 갱신, 결과 `malnutrition`·`exhaustion`은 `healthById`에 쓴다(5단계 `HLT-28` 판정 입력). 작업·이동 속도와 혈액 회복은 `getNeedsEffects`로 파생(`WLD-46`·`WLD-30`·`HLT-15`). `NDS-44`의 "입력 상태"는 이 호출 시점의 값(같은 틱 4단계 식사·수면 반영 후)이다 — 같은 틱에 허기 0에서 식사를 마치면 그 틱은 회복 쪽으로 계산된다(차이 최대 1틱분).
+- **`WLD-111` 욕구 진행** — 4단계 끝(출혈 진행 `WLD-60` 뒤, 5단계 건강 평가 전)에 **모든 정착민**(쓰러진 정착민 포함 — 개편 R1: 사망 없음)마다 `advanceNeedsTick({ needs, severities: { malnutrition, exhaustion }, activity, sleepSurface, tick })`(`NeedsTickInput`) → `needsById` 갱신, 결과 `malnutrition`·`exhaustion`은 `healthById`에 쓴다(5단계 `HLT-28` 판정 입력). 작업·이동 속도와 혈액 회복은 `getNeedsEffects`로 파생(`WLD-46`·`WLD-30`·`HLT-15`). `NDS-44`의 "입력 상태"는 이 호출 시점의 값(같은 틱 4단계 식사·수면 반영 후)이다 — 같은 틱에 허기 0에서 식사를 마치면 그 틱은 회복 쪽으로 계산된다(차이 최대 1틱분).
   - 출처: 디렉터 W2-2 지시, `ARCH-06`·`ARCH-11`, `해석(W2-2)`(매 틱·쓰러진 정착민 포함·입력 시점 = 4단계 끝) · 상태: 구현 (`stepWorld` 4단계)
 
 **재배 · 조리 · 식량 버킷 (`WLD-108`·`109`·`112`)**
@@ -315,7 +315,7 @@
 - **`WLD-116` 무드 연동** — 
   - **정착민 테이블:** `spawnColonist`가 `moodById[id] = createMoodState()`(`MOOD-01`), `removeColonist`가 삭제(`WLD-21`).
   - **기억 기록(④, `MOOD-17`):** 식사 단위 섭취 완료마다 `mood.mealMemoryByItem[품목]`의 기억 + 식탁 없이 먹었으면(`table = null`이거나 도착 시 식탁 철거) `ateWithoutTable`; `sleep` 단계에 1틱 이상 있던 수면 작업이 끝나면 침대 + `shouldWake` → `wellRested`, 바닥 → `sleptOnFloor`(종료 사유 무관).
-  - **매시 갱신(⑤, `needsMood` 버킷, `AI-34` 다음):** 사망하지 않은 정착민마다(`colonistIds` 순) `MoodFactorInput` 구성 — `rest`·`hungerState = getHungerState(needs)`·`malnutritionStage = getMalnutritionStage(health.malnutrition)`(`NDS-42`)·`wellFed = isWellFed(needs, tick)`·`temperature` = 정착민 타일 `temperatureAt`(`TMP-25`)과 `temp.comfort` 비교·`painLevel = getPainLevel(health)`(`HLT-09`)·`workTalent` = 현재 작업 스킬의 재능(`MOOD-15`)·기억 — → `getMoodFactors` → `advanceMoodHour` → `moodById` 갱신, 위기 진입이면 `moodCritical { colonistId, mood }`(원인 `mood`).
+  - **매시 갱신(⑤, `needsMood` 버킷, `AI-34` 다음):** 모든 정착민마다(개편 R1: 사망 없음, `colonistIds` 순) `MoodFactorInput` 구성 — `rest`·`hungerState = getHungerState(needs)`·`malnutritionStage = getMalnutritionStage(health.malnutrition)`(`NDS-42`)·`wellFed = isWellFed(needs, tick)`·`temperature` = 정착민 타일 `temperatureAt`(`TMP-25`)과 `temp.comfort` 비교·`painLevel = getPainLevel(health)`(`HLT-09`)·`workTalent` = 현재 작업 스킬의 재능(`MOOD-15`)·기억 — → `getMoodFactors` → `advanceMoodHour` → `moodById` 갱신, 위기 진입이면 `moodCritical { colonistId, mood }`(원인 `mood`).
   - **UI 조회:** `getColonistMoodFactors(world, id, config)`·`getColonistMoodTarget`은 같은 입력 구성을 쓰는 순수 파생(저장 없음, `ARCH-11`).
   - 출처: 디렉터 W2-4 확정(`needsMood` 버킷 · `AI-34`와 같은 버킷 안 순서), `해석(W2-4 1A)`(입력 구성 · 기억 기록 위치) · 상태: 구현 (W2-4 2단계)
 
@@ -327,7 +327,7 @@
   - **집계 대상:** `world.eventLog`(이미 24게임시간·200건으로 잘린 마일스톤 기록장 — 칩은 기록장에서 빠지면 저절로 사라진다)의 이벤트 중 ① `kind`가 `view.causeChips.levelByKind`에 있고 ② `causeKey`가 `CHIP_CAUSE_KEYS [F power · temp · food · mood · injury]`에 있고 ③ `id > (dismissals[causeKey] ?? 0)`인 것. 정상 완료·`labor`·`system`·회복(`powerRestored`)·수리(`buildingRepaired`)·날씨 변화(`weatherChanged` — 이상기후는 좌상단 지표 아이콘, `UX-11`)·연구 완료는 칩이 되지 않는다. `combat`은 3주차(`P1b`).
   - **묶음:** 같은 `causeKey`(이벤트의 값 그대로 — 같은 `colonistDied`도 원인에 따라 `temp`/`food`/`injury`)끼리 칩 1개. `count` = 건수(숫자 배지), `level` = 묶인 이벤트 `levelByKind`의 최고값(`red` > `yellow` > `green` = 위험 · 경고 · 일반), `latestId` = 최대 이벤트 `id`, **대상(`target`) = 최고 `level` → 같으면 최대 `id`** 인 이벤트(그 `kind`·`eventFocus`).
   - **정렬·상한:** `level` 내림차순 → `latestId` 내림차순, 앞에서 `view.causeChips.maxVisible [F 3]`개(`UX-04`). 칩 안에는 **글자 0개** — 아이콘(`CAUSE_CHIP_ICONS`, `src/ui/icons.ts`) + 숫자 + 3색만(`ARCH-15`).
-  - **`levelByKind` [T] (Claude 제안):** 위험(`red`) = `shelterBatteryDepleted`·`powerShed`·`generatorOverheated`·`batteryShorted`·`colonistIncapacitated`·`colonistDied` / 경고(`yellow`) = `shelterBatteryLow`·`generatorOutOfFuel`·`generatorOverheatWarning`·`batteryLow`·`temperatureIllness`·`cropDied`·`moodCritical`(2주차는 경고만, `MOOD-23`) / 일반(`green`) = `foodSpoiled`·`cookingFailed`. 모든 칩 종류는 `EVENT_LOG_EXCLUDED_KINDS`에 없어야 한다(기록장에 남아야 집계된다).
+  - **`levelByKind` [T] (Claude 제안):** 위험(`red`) = `shelterBatteryDepleted`·`powerShed`·`generatorOverheated`·`batteryShorted`·`colonistIncapacitated`·~~`colonistDied`~~(개편 R1로 삭제) / 경고(`yellow`) = `shelterBatteryLow`·`generatorOutOfFuel`·`generatorOverheatWarning`·`batteryLow`·`temperatureIllness`·`cropDied`·`moodCritical`(2주차는 경고만, `MOOD-23`) / 일반(`green`) = `foodSpoiled`·`cookingFailed`. 모든 칩 종류는 `EVENT_LOG_EXCLUDED_KINDS`에 없어야 한다(기록장에 남아야 집계된다).
   - 순수 함수: 입력(월드·기록장·숨김표) 불변.
   - 출처: 디렉터 W2-5 지시(최대 3개 · `causeKey` 5종 · 아이콘+숫자+3색 · 정상 완료/일반 `labor` 제외), `UX-04`·`UX-05`·`ARCH-12`·`ARCH-15`, `해석(W2-5 1단계)`(집계 대상 = `eventLog` · 대상 이벤트 선택 · 종류별 3색 표 · 정렬 동률) · 상태: 구현 (W2-5 2단계)
 - **`WLD-118` 칩 조작 — 탭 · 길게 누르기 · 밀어서 숨김 (`UX-05`·`UX-15`)**
@@ -336,7 +336,7 @@
   - **길게 누르기 = 툴팁만**(`ARCH-15`): `formatTemplate(KO.alerts.texts.chipTip, { cause: 칩 라벨, n: count, event: KO.events[target.kind] })`.
   - **밀어서 숨김 `dismissCauseChip`:** `dismissals[causeKey] = max(기존, chip.latestId)`(새 객체). 그보다 큰 `id`의 칩 이벤트가 생기면 칩이 다시 나타나며, 이때 **숨김 이후 이벤트만** 센다(건수·색·대상 모두). 숨김표는 세션 UI 상태 — 저장하지 않고, 월드 교체(새 맵·불러오기) 때 비운다.
   - 출처: 디렉터 W2-5 지시(탭 = 현장 점프 + 렌즈 자동 점등, 무드/부상 = 정착민 점프 + 선택, 길게 누르기 = 툴팁, 숨김 후 큰 `id` 재등장), `UX-05`·`UX-15`, `해석(W2-5 1단계)`(좌표 결정 순서 · 숨김 후 집계 범위 · 정착민 선택은 원인과 무관하게 대상 이벤트가 정착민일 때) · 상태: 구현 (W2-5 2단계)
-- **`WLD-119` `colonistDied` 중앙 긴급 배너 · 자동 일시정지 (`UX-05`·`UX-06`)**
+- ~~**`WLD-119` `colonistDied` 중앙 긴급 배너 · 자동 일시정지 (`UX-05`·`UX-06`)**~~ (개편 R1로 삭제 → `WLD-176` 전원 행동불능 패배 배너. 아래 옛 문장은 기록용)
   - **코어 경계:** `stepWorld`는 사망해도 `paused`를 바꾸지 않는다(헤드리스 테스트·`WLD-120` 시뮬레이터가 사망 뒤에도 계속 돈다 — 회귀 테스트 `sim15d.test.ts` › `WLD-120 the headless core keeps running after a death`). 일시정지는 **앱 세션 레이어**의 일이다.
   - **감지 `reactToFrameEvents(banner, events, world, config.world)`:** 호스트 프레임 이벤트(`runtime.onEvents`) 중 `colonistDied`를 순서대로 `DeathAlert { eventId, tick, colonistId, causes, at = eventFocus(e, world).at }`로 큐 뒤에 붙인다(이미 큐에 있는 `eventId`는 건너뜀 — 큐에 새로 붙은 것이 없으면 **같은 배너 객체**와 명령 `[]`). 새로 붙은 것이 1개 이상이면 `commands = emergencyTimeCommands(world)`. `world` = 그 프레임 뒤 호스트 현재 월드.
   - **시간 명령 `emergencyTimeCommands`:** 배속이 `speedOptions[0]`(1×)이 아니면 `setSpeed 1×`, 그다음 실행 중이면 `togglePause`(이미 1× 일시정지면 `[]`). 순서는 허브 복귀(`hubCloseCommands`)와 같다. 앱(`useGameSession.ts`)은 받은 명령을 즉시 `runtime.dispatch`한다 — 같은 프레임에 이미 돈 따라잡기 틱은 되돌리지 않고 **다음 `stepWorld`부터** 멈춘다.
@@ -345,7 +345,7 @@
   - 출처: 디렉터 W2-5 지시(코어 강제 정지 금지 · 앱 레이어 `setPaused(true)` + `setSpeed(1)` · 이름 + 원인 + `[현장 점프]` + `[확인]` · 다중 사망 큐), `UX-05`(긴급 7종 중 비전투 `사망`)·`UX-06`(긴급 알림 시 1×), `해석(W2-5 1단계)`(`setPaused` 명령 대신 현재 상태 기준 `togglePause` — 코어 명령 계약 불변 · 따라잡기 틱 · 버튼 아이콘 전용 · `[현장 점프]`는 배너를 닫지 않음 · 중복 `eventId` 무시) · 상태: 구현 (W2-5 2단계)
 - **`WLD-120` 15일 배치 시뮬레이터 실행기 (`ARCH-14`)** — `runSim15d({ seed, days, policy }, config)`:
   - `createWorld(seed)`를 `paused = false`로 시작해 정확히 `days × hoursPerGameDay × ticksPerGameHour`번 `stepWorld`(15일 = **135,000틱**). 게임 시각 경계(`tick % ticksPerGameHour === 0`)마다 그 틱을 시뮬레이션하는 스텝 **직전에** `policy(world, config)`를 불러 받은 명령을 그 스텝에 넘긴다(그 밖의 스텝은 명령 없음).
-  - **결과 `Sim15dResult`(결정론 — 벽시계 값 없음):** `ticks`·`finalTick`(= `ticks`), 시작 인원, 생존 인원(`lifeById ≠ dead`), 사망 목록(`colonistDied` 순서대로 `tick`·`colonistId`·`causes`)·`zeroDeaths`, 최종 식량(`P1a-01` 식량 지표와 같은 영양 합·일수 공식), 최종 전력(`PWR-40` `getPowerSummary`), 생존자 무드 평균·최소, 완료 연구 수, 최종 Save v9 크기(`JSON.stringify(serializeWorld(world)).length`, ASCII = 바이트, `WLD-81`), 정책 명령 수·종류별 수, 통째 거부 수(`commandRejected` + `buildingRejected`).
+  - **결과 `Sim15dResult`(결정론 — 벽시계 값 없음):** `ticks`·`finalTick`(= `ticks`), 시작 인원, ~~생존 인원(`lifeById ≠ dead`), 사망 목록(`colonistDied` …)·`zeroDeaths`~~ **[개편 R1 → `WLD-177`: 활동 인원 · 행동불능 목록 · `zeroIncapacitations`]**, 최종 식량(`P1a-01` 식량 지표와 같은 영양 합·일수 공식), 최종 전력(`PWR-40` `getPowerSummary`), 생존자 무드 평균·최소, 완료 연구 수, 최종 Save v9 크기(`JSON.stringify(serializeWorld(world)).length`, ASCII = 바이트, `WLD-81`), 정책 명령 수·종류별 수, 통째 거부 수(`commandRejected` + `buildingRejected`).
   - **`PR-W3-0.5` 추가 — 시간별 전력 샘플 `powerSamples` ([`BALANCE_BENCH.md`](../BALANCE_BENCH.md) `BNC-01`):** 틱 `t`(`t % ticksPerGameHour === 0`)를 시뮬레이션한 스텝 **직후**마다 `getPowerSummary(그 스텝 뒤 지도, t)`의 `stored`·`capacity`·`shedCount`와 `getGameTime(t)`의 `day`·`hour`를 1개씩 기록한다(`days × hoursPerGameDay`개, 순서대로). CLI는 `BENCH_CONFIG.powerWindow`로 `summarizePowerSamples`(새벽 05:00 최저 `🔋` · 저녁 18:00 `🔋` · 야간 정전 시간)를 출력한다. 상태: **구현 (`PR-W3-0.5` 2단계, 2026-12-08 — `sim15d.ts` 샘플 수집 · `scripts/sim-15d.mjs` 전력 샘플 요약 절, `sim15d.test.ts` BNC-01 스모크 GREEN)**.
   - **계측 `timeSim15d(options, config, now)`:** `now()`를 정확히 2번(첫 정책 호출 전·마지막 스텝 뒤) 불러 `totalMs`·`msPerTick = totalMs ÷ ticks`. `src/sim`은 시계를 읽지 않는다(`ARCH-01` — `now`는 CLI가 `performance.now`로 주입).
   - 출처: 디렉터 W2-5 지시(15게임일 · 7시드 · 0사망 · 생존/식량/전력/무드/연구/ms/tick/Save 크기 표), `ARCH-14`, `해석(W2-5 1단계)`(정책 호출 시점 = 매 게임시 경계 · 결과 항목 정의 · 거부 집계 범위) · 상태: 구현 (W2-5 2단계)
@@ -359,7 +359,7 @@
     - 결과 표(시드별 생존·사망·최종 Save 크기·`msPerTick`)를 PR 본문에 남긴다. 이 협곡 실행은 3주차 ±15% 측정 기준선 맵([`OQ-311`](OPEN_QUESTIONS.md#oq-311))에서의 첫 무습격 기준 확인이다.
   - 출처: 디렉터 W2-5 지시(최소 내정 = 실내 침실·전등·연구대·식탁·목재 발전기·전기 조리대·재배/채집·연구 진행, 표준 명령만), `해석(W2-5 1단계)`(목표 순서 · `BasePolicyConfig` 항목과 `[T]` 초기값 · 거부 0 요구), 사용자 PR-W3-0 지시(`WLD-121` 7시드×15일 협곡 재검증 기준 갱신), `해석(PR-W3-0 1A)`(같은 시드·정책 `[T]`만 조정·결과 표 기록) · 상태: 구현 (W2-5 2단계) / PR-W3-0 협곡 재검증 통과 (2단계: 7시드 × 15일 0사망 · 최대 Save 65,417 B)
 - **`WLD-122` 벤치 설정 · 판정 · CLI** — `BENCH_CONFIG`: `seeds [F]` 서로 다른 uint32 7개(`1 · 42 · 777 · 2026 · 20261130 · 20261206 · 3141592653`), `days [F 15]`, `smokeDays [T 1]`, `saveBudgetBytes [F 200,000]`(`WLD-81`).
-  - **판정 `summarizeSim15d(runs, bench)`:** `passed` = 실행이 1개 이상이고 모두 `zeroDeaths` AND `saveBytes ≤ saveBudgetBytes`. `failedSeeds`(실행 순서)·총 사망·최대 Save 크기·최악 `msPerTick`.
+  - **판정 `summarizeSim15d(runs, bench)`:** `passed` = 실행이 1개 이상이고 모두 ~~`zeroDeaths`~~ `zeroIncapacitations`(개편 R1, `WLD-177`) AND `saveBytes ≤ saveBudgetBytes`. `failedSeeds`(실행 순서)·총 사망·최대 Save 크기·최악 `msPerTick`.
   - **표 `formatSim15dReport(runs, summary)`:** 개발자 CLI용 ASCII 표(머리 1줄 + 실행마다 시드로 시작하는 1줄 + 마지막 줄 `PASS`/`FAIL`) — `ARCH-17`(한글은 `src/ui/i18n`만).
   - **CLI:** `package.json` `"sim:15d"` → `scripts/sim-15d.mjs`(Vite `ssrLoadModule` 등으로 `src/sim/__bench__/sim15d`를 불러 7시드 실행·표 출력, 실패 시 종료코드 1). `npm test`에는 넣지 않는다(풀 벤치는 수 분).
   - 출처: 디렉터 W2-5 지시(7시드 · Save ≤ 200KB · `npm test` 분리), `ARCH-14`, `해석(W2-5 1단계)`(시드 값 · 스모크 1일 · 표 형식) · 상태: 구현 (W2-5 2단계)
@@ -380,7 +380,7 @@
   - 출처: 디렉터 `PR-W3-2A` 지시(활성 습격 · 적 엔티티 · 연막 · 정착민별 PRD · `[기지 지원]` 쿨타임 · 구조물 피격 틱 · 스토리텔러), `해석(PR-W3-2A 1A)`(필드 묶음 · 적 id 형식 · 파생 캐시 범위) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`WLD-131` 습격 수명주기** **[개편 R0 개정 → `WLD-169`]** — 5단계 끝(`WLD-136` 스토리텔러 단계)에서:
   - **개시:** `launchPlannedRaid`(`STY-50`)가 습격을 내주면 `enemyKinds` 순서대로 적을 만든다 — 스폰 칸 = 협곡 입구 `map.canyon.entranceTiles`(오름차순, `k`번째 적 → `k mod n`번째 칸, 같은 칸 겹침 허용), 협곡 메타가 없는 구 지도(`legacy`)는 동쪽 가장자리(`x = W − 1`)의 통행 가능 칸, 그것도 없으면 가장자리 전체의 통행 가능 칸(row-major). 스폰 칸이 하나도 없으면 습격을 건너뛰고(적 0명, 이벤트 없음) 곧바로 다음 간격을 뽑는다(`STY-11`). 적 건강 = 로스터 `healthScale ≠ 1`이면 `scaleHealthConfig` 적용 설정으로 만건강(`CMB-71`과 같음), `aiState 'approach'`, `nextShotTick = tick`. `raid = { raidId, startedAtTick: tick, morale: { raidId, initialPower: Σ baseEhp, commanderKillIds: [], retreatTriggered: false }, mopUpTriggered: false }`, 이벤트 `raidStarted`.
-  - **적 사망:** 5단계 건강 평가에서 적(`HLT-21` 진영 `enemy`)이 사망이면 제거하고 `recordCommanderKill`(`CMB-33`), 이벤트 `enemyKilled { raidId, enemyId, kind, x, y }`, 그 칸에 전리품 `combatWorld.loot[kind]`(**디렉터 2026-12-09 직물 순환·차등:** 부랑자 강철 2·직물 1 / 돌격·사수·지원 강철 3·직물 1 / 지휘병 강철 4·직물 2·부품 1 — 원안 `[T]` 강철 3·지휘병 + 부품 1)을 일반 바닥 묶음으로 떨군다 — **QoL #2 Allow Tool:** 바닥 아이템에는 금지 상태가 없으므로(`WLD-91`) 전리품은 떨어진 즉시 운반 대상이다.
+  - **적 사망:** 5단계 건강 평가에서 적(~~`HLT-21`~~ `HLT-49` 진영 `enemy` — 개편 R1: `hp ≤ 0`)이 사망이면 제거하고 `recordCommanderKill`(`CMB-33`), 이벤트 `enemyKilled { raidId, enemyId, kind, x, y }`, 그 칸에 전리품 `combatWorld.loot[kind]`(**디렉터 2026-12-09 직물 순환·차등:** 부랑자 강철 2·직물 1 / 돌격·사수·지원 강철 3·직물 1 / 지휘병 강철 4·직물 2·부품 1 — 원안 `[T]` 강철 3·지휘병 + 부품 1)을 일반 바닥 묶음으로 떨군다 — **QoL #2 Allow Tool:** 바닥 아이템에는 금지 상태가 없으므로(`WLD-91`) 전리품은 떨어진 즉시 운반 대상이다.
   - **이탈:** 퇴각 적이 출구 칸에 닿으면 제거하고 이벤트 `enemyEscaped { raidId, enemyId, kind }`.
   - **종료:** `raid ≠ null`이고 적이 0명이 된 틱에 `decideRaidOutcome(morale, mopUpTriggered)`(`CMB-35`) → 이벤트 `raidEnded` → `scheduleNextRaid(tick)`(`STY-11`) → `raid = null`, `smokeAreas = []`, `combatNav = null`. **잔해(`debris`)는 지우지 않는다**(디렉터 2026-12-09 `OQ-317` 개정 — 해석 #29 변경).
   - **잔해 수동 철거 (디렉터 2026-12-09):** 잔해 칸의 해체 지정(`designateHarvest { designation: 'deconstruct' }`)은 언제나 받는다(`MAP-57`). 단 `raid ≠ null`인 동안 잔해(`debris`) 칸의 `designation` 작업은 **후보에서 빠지고, 진행 중이면 진척하지 않는다**(전투 중 철거 금지 — 피격 수리 잠금 `WLD-138`과 같은 방식). 습격이 끝나면 다음 틱부터 평소 해체 작업으로 철거한다(환급 없음 — 수확량 `{}`).
@@ -390,7 +390,7 @@
   - ② `dirtyFlags.nav` 재계산 직후 습격 중이면 `combatNav` 재생성: `buildCombatGrid`(`CMB-05`) → ~~`breachRequired = !wideRouteExists(grid, 스폰 칸, 목표 칸)`(`CMB-40`) → 흐름장 3장(`PTH-08`): 접근 = `nav` 격자 · 목표 칸, 폭파 = 폭파 가능 칸을 통행 가능으로 본 격자 · 목표 칸, 출구 = `nav` 격자 · 스폰 칸. **목표 칸** = 정문이 있으면 정문 칸, 없으면 쉘터 해치의 4방향 통행 가능 이웃.~~ **(`PR-R`) 적 격자 `buildEnemyPathGrid(grid, nav.moveCost, config.combat)`(`CMB-46`) → 흐름장 2장(`PTH-08`): 접근 = 적 격자 · 목표 칸, 출구 = 적 격자 · 스폰 칸. 목표 칸 = 쉘터 해치의 4방향 이웃 중 적 격자에서 통행 가능한 칸(`MAP-74` 적 `open` 또는 `breakable` — 정문 폐지 `WLD-133`).**
   - ③ 작업 할당 직전: 적 FSM(`CMB-37`, id 순 — 이동·압박 전진·~~접촉 폭파 `CMB-42`. 폭파 칸의 플레이어 구조물·설비 제거 + `debris` 배치 + `nav`·`room` 깃발 → 다음 틱 ②에서 격자 갱신~~ **(`PR-R`) 구조물 공격 `CMB-47` → `damageStructureAt`(`MAP-71`), 파괴면 잔해 · 깃발 · 같은 틱 유령 정리(`WLD-150`) → 같은 틱 6단계 재계산(`WLD-70` — 지붕 붕괴 `WLD-152` 포함) → 다음 틱 ②에서 `combatNav` 재생성**), 정착민 전투 이동(`WLD-134` 환복·배치), 대피 제한(`WLD-137`).
   - ④ 정착민 이동·작업 진척 뒤, 출혈 진행(`WLD-60`) **전에** 사격(`CMB-18` — 정착민 `colonistIds` 순 → 적 id 순, 표적 `CMB-38` `nearest`) → 이번 틱 명중 피격 정착민의 연막 자동 반사(`CMB-53`, PRD·자동 반사는 3주차 항상 ON). 사격 결과마다 `shotResolved`, 대상의 유효 엄폐가 `0`보다 크고 그 앞칸(`CMB-11`)에 플레이어 구조물·설비가 있으면 `lastHitTickByTile[앞칸] = tick`. 그다음 출혈 진행 — 정착민(`WLD-60` + 부위 HP 회복 `HLT-27`)과 **적**(같은 `advanceHealth`, 회복 없음). 같은 틱 피격 출혈은 피해 후 HP 기준(`OQ-312`).
-  - ⑤ 건강 평가(`WLD-61` 정착민 · 적 `HLT-21`) → 적 사망·이탈 처리(`WLD-131`) → 사기·퇴각(`CMB-32`)·자동 소탕(`CMB-34` — 발동하면 `mopUpTriggered = true`, 이후 정착민 사격 표적 제한 없음) → 습격 종료 판정(`WLD-131`) → 스토리텔러(`WLD-136`) → 만료 연막 제거.
+  - ⑤ 건강 평가(~~`WLD-61`~~ `WLD-170` 정착민 · 적 ~~`HLT-21`~~ `HLT-49`) → 전원 행동불능 패배(`WLD-171`) → 적 사망·이탈 처리(`WLD-131`) → 사기·퇴각(`CMB-32`)·자동 소탕(`CMB-34` — 발동하면 `mopUpTriggered = true`, 이후 정착민 사격 표적 제한 없음) → 습격 종료 판정(`WLD-131`) → 스토리텔러(`WLD-136`) → 만료 연막 제거.
   - ⑥ 전투 이벤트 초안 승격(`WLD-138`).
   - **`PR-R` 개정 (2026-12-13):** ④의 엄폐 앞칸 피격 기록은 그대로다 — 구조물 체력은 깎지 않는다(`CMB-48` 노린 공격만). 아래 2단계 해석의 '접촉 폭파' 문장은 구조물 공격으로 읽는다(이동할 다음 칸이 현재 지도에서 적 `breakable`일 때만 공격, 부순 틱에는 들어가지 않음 — `CMB-47`).
   - **`해석(PR-W3-2A 2단계)`:** 파생 `combatNav`의 무효화는 **키 삭제**다(`null` 대입 아님) — 저장 상태에는 키가 없으므로(`WLD-80`) 진행 중 월드와 저장→로드 월드가 구조적으로 같다. 적은 이동할 다음 칸이 현재 지도에서 통행 불가일 때만 접촉 폭파를 시도하고, 폭파한 틱에는 그 칸으로 들어가지 않는다(다음 틱 ②에서 격자 갱신 뒤 진입). 마지막 적이 같은 틱에 죽으면 자동 소탕은 발동하지 않는다(결과 `repelled`/`retreated`). 정착민 EMP 태그 = `bio`(`CMB-22` — 3주차 대상은 전부 생체).
@@ -418,6 +418,7 @@
 - **`WLD-137` 비전투원 · 의료 (대피 실행 · 응급 지혈 · 이송)** —
   - **대피 실행(`ORD-48`):** 대피령이 켜져 있고 안전 구역이 비어 있지 않으면, 징집되지 않은 생존·비행동불능 정착민은 안전 구역 밖 작업을 후보에서 빼고(진행 중이면 해제), 구역 밖에 있으면 가장 가까운 안전 구역 칸으로 이동한다(경로 길이, 동률 row-major). 구역 안의 작업·욕구 행동은 평소대로.
   - **걸음 (`PR-GAIT`, `WLD-142`):** 대피 이동(구역 밖 → 안)은 `move` 잡이라 뛰기, 지혈 이동(`tend` `travel`)·이송(`rescue` 전 구간)도 뛰기. 구역 안의 식사·수면 이동은 다른 금지 조건이 없으면 쉬는 걸음이다.
+  - **[개편 R1 개정 → `WLD-173`]** 지혈 대상 = `bleedRatePerHour > 0`, 완료 = `tendWounds(health, 수행자 medicine 레벨)`, 순서 ① = 출혈 중인 다운 환자, 침대 위 환자 = 휴식 `bed`(`WLD-174`). 아래 옛 문장의 `HLT-11`·`14`·`15`·`27`·`30`·`inBed`는 이 개정으로 대체된다.
   - **응급 지혈 `tend`(작업 종류 `doctor`):** 대상 = 출혈 중(`HLT-11` > 0) · 미지혈 정착민(행동불능이거나 비징집). 수행자 = 비징집 · 행동 가능 · `doctor` 우선순위 ≠ 0인 다른 정착민(자기 자신 제외). 작업 위치 = 환자 칸 또는 4방향 이웃, 소요 `combatWorld.tendWorkTicks [T 30]`, 완료 시 `tendWounds`(`HLT-14`).
   - **이송 `rescue`(작업 종류 `doctor`):** 대상 = 침대 위가 아닌 행동불능 정착민. 비어 있는(다른 환자가 없고 예약되지 않은) 침대 중 환자에게서 경로가 가장 짧은 것으로 옮긴다 — 수행자가 환자 칸에 닿으면 들어 올리고(환자 위치 = 수행자 위치), 침대 칸에 닿으면 내려놓는다. 빈 침대가 없으면 이송 후보가 아니다. 침대 칸에 누운 행동불능 정착민은 건강 환경 `inBed = true`(`HLT-15`·`27`).
   - **Stabilize Here (QoL #6):** `doctor` 작업 안 순서 = ① 출혈사 임박(`HLT-30`) 환자의 지혈 ② 이송 ③ 그 밖의 지혈. 임박 환자는 **이송 대상에서 빠진다**(먼저 현장 지혈). 같은 순위는 `colonistIds` 순.
@@ -620,10 +621,10 @@
 | 동시에 성립하는 조건 | 결과 | 근거 |
 |---|---|---|
 | 두 정착민이 같은 대상을 원함 | `colonistIds` 앞 정착민이 예약, 뒤 정착민은 다음 후보 | `WLD-43` |
-| 같은 틱에 피해 명령으로 쓰러짐 + 작업 진행 | 3·4단계에서 제외, 5단계에서 예약 해제 | `WLD-61` |
+| 같은 틱에 피해 명령으로 쓰러짐 + 작업 진행 | 3·4단계에서 제외, 5단계에서 예약 해제 | ~~`WLD-61`~~ `WLD-170` |
 | 같은 틱에 이동 도착 + 작업 | 도착 처리만, 작업 진척은 다음 틱 | `WLD-45` |
 | 일시정지 + 디버그 스킵 | 정규 틱 생략, 스킵 틱 n회는 진행 | `WLD-14` |
-| 사망과 행동불능 동시 | 사망(`colonistDied`)만 | `HLT-18` |
+| ~~사망과 행동불능 동시~~ | ~~사망(`colonistDied`)만~~ — 개편 R1로 삭제(사망 없음) | ~~`HLT-18`~~ |
 | 먹고 싶고 자고 싶고 일도 있다 (W2-2 → **W2-3 개정**) | 선점 계층 `1-2` 치명 식사 > `1-3` 위급 수면 > `2-1` 경고 식사 > `2-2` 일반 식사 > `2-3` 일반 수면 > `2-4` 오락 휴식 > 3층 일. 강제 계층은 일을 즉시 `cancelJob`(지정 유지), 소프트 계층은 마무리 보호 단계를 기다린다 — 세부 충돌표 [`ai.md`](ai.md) §4-7 | `AI-20`~`25` (`WLD-110` 대체) |
 | 같은 묶음을 운반·식사·조리가 동시에 원함 (W2-2) | 주장(`WLD-100`) 합이 개수를 넘지 않게, `colonistIds` 앞 정착민 먼저. 공급 주장이 걸린 묶음은 운반 후보가 아니고(`WLD-103`), 운반 예약(`item:<id>`)이 걸린 묶음은 공급원이 아니다(`WLD-100`) | `WLD-100`·`103` |
 | 같은 적치 칸으로 운반 2건 (W2-2) | 칸 예약(`slot:<tile>`)이 있는 칸은 목적지가 아님 → 다음 칸 | `WLD-103`·`104` |
@@ -635,12 +636,13 @@
 | 같은 틱 정착민·적 사격 (`PR-W3-2A`) | 정착민(`colonistIds` 순) → 적(id 순), 피해 즉시 적용 | `WLD-132`, `CMB-18` |
 | 같은 틱 습격 종료 + 다음 습격 도착 틱 (`PR-W3-2A`) | 종료 처리 → 다음 간격 추첨 → 계획된 습격은 `STY-50` 미룸 규칙 | `WLD-131`·`136` |
 | 징집 + 진행 중 작업·식사·수면 (`PR-W3-2A`) | 작업·예약 해제, 욕구 선점 제외 | `WLD-134` |
-| 출혈사 임박 환자 + 빈 침대 있음 (`PR-W3-2A`) | 이송 전에 현장 지혈 먼저 | `WLD-137`, `HLT-30` |
+| ~~출혈사 임박 환자~~ 출혈 중인 다운 환자 + 빈 침대 있음 (`PR-W3-2A` · 개편 R1) | 이송 전에 현장 지혈 먼저 | `WLD-173` |
+| 같은 틱 마지막 정착민 다운 (개편 R1) | 5단계 `colonistIncapacitated` 뒤 `colonyDefeated` 1건 | `WLD-170`·`171` |
 | 피격 잠금 칸에 건설·수리 작업 (`PR-W3-2A`) | 후보 제외·진척 없음, 진행 중이었으면 `repairBlockedByCombat` | `WLD-138`, `CMB-44` |
 | 습격 진행 중 + 식사·수면 이동 (`PR-GAIT`) | 뛰기(습격 진행이 먼저 — 쉬는 걸음 금지) | `WLD-142` ② 줄 1 |
 | 습격 예고 중 + 허기 정상 식사 이동 (`PR-GAIT`) | 보통 걸음(예고 = 쉬는 걸음 금지 조건) | `WLD-142` ② 줄 3 |
 | 습격 예고 중 + 일반 작업 이동 (`PR-GAIT`) | 보통 걸음(예고는 작업을 뛰게 하지 않는다) — 소집·징집·대피·지혈·이송만 뛰기 | `WLD-142` ② 줄 2·5 |
-| 다친 정착민 + 이동 명령 (`PR-GAIT`) | 뛰기 그대로, 속도만 통증·이동 능력만큼 감소 | `WLD-30`, `WLD-142` |
+| 다친 정착민 + 이동 명령 (`PR-GAIT`) | 뛰기 그대로, 속도만 ~~통증·이동 능력~~ 중상 이동 페널티만큼 감소(개편 R1) | `WLD-174`, `WLD-142` |
 
 ### 4-20. 개편 R0 — 세이브 v1 새 출발 · 난수 4스트림 · 25틱 스케줄러 · 레거시 절단 연동 (2026-12-15)
 
@@ -666,6 +668,32 @@
   - **2단계 정정 (2026-12-15, 해석):** 성문 · 안쪽 바리케이드를 동쪽(옛 협곡 입구 방향)에서 **북쪽 띠**로, 사격 자리(포메이션 슬롯)를 북쪽 바깥 줄의 **성문 동쪽 4칸**(dx 3~6)으로 옮겼다. 출입 문은 동쪽 그대로 둬서 소집 경로가 성문을 건너지 않고 고리를 한 번만 오른다(설정값만 변경 — 빌더 규칙 불변). 개활지에서는 `WLD-169` 오름차순 + `k mod n` 때문에 습격이 늘 북쪽 가장자리 첫 통과 칸들에서 출발하는데, 동쪽을 보던 방어선은 북쪽에서 벽을 부수고 들어온 적을 보지 못해 교전 없이 정착민이 탈진으로 쓰러졌다(`viewport-audit` `raid-result` 실패로 발견). 회귀 테스트: 소집 후 하루 안에 정착민 사격 · 적 처치 · 습격 종료.
 - **`WLD-169` 습격 출발 칸 = 사방 외곽** — `listRaidSpawnTiles(map)` = 맵 가장자리(`x = 0 · W−1` 또는 `y = 0 · H−1`)의 통과 가능 타일 전부, 오름차순(협곡 입구 분기 삭제).
   - 출처: 설계도 ④ 힌트 3.
+
+### 4-21. 개편 R1 — 단일 HP · 행동불능 통일 · 전원 행동불능 패배 (`WLD-170`~`177`)
+
+> SSOT 글로벌 대원칙 5 · Q3-3 · Q5, DAG `PR-R1` 불변식 ①~④. 건강 규칙 자체는 [`health.md`](health.md) `HLT-40`~`53`.
+
+- **`WLD-170` 생명 상태 2종 · 출혈/회복 · 래치** — `LifeState = 'active' | 'incapacitated'`(정착민은 죽지 않는다 — 불변식 ①).
+  - **4단계 끝(출혈·회복):** 모든 정착민마다 `advanceHealth(h = 1 / ticksPerGameHour, env = { faction: 'colonist', rest })`(`rest`는 `WLD-174`), 모든 적마다 `env = { faction: 'enemy', rest: 'none' }`. 출혈 0이고 회복할 것도 없으면(`hp = maxHp`이고 중상 없음) 같은 객체를 유지한다(`ARCH-03`).
+  - **가능 여부(3·4단계):** `evaluateHealth(context = { faction: 'colonist', activity: 징집 ? 'combat' : 'other', hoursSinceCombatEnded: null, downed: lifeById === 'incapacitated' })`의 `incapacitated`가 거짓이면 행동 가능 — 같은 틱 안에서 `hp ≤ 0`이 된 정착민은 곧바로 표적·행동에서 빠진다.
+  - **5단계:** 위 평가로 `lifeById`를 고친다. `active → incapacitated`이면 `colonistIncapacitated { colonistId, causes }`(원인 키 = `causes`에 `starvation`이 있으면 `food`, 아니면 `hypothermia`·`heatstroke`가 있으면 `temp`, 아니면 `injury`), `incapacitated → active`(기상)는 이벤트 없이 상태만 바꾼다. `active`가 아니면 `WLD-51` 해제.
+  - **사격 스냅숏(`WLD-132 ④`):** 정착민 `injuryAccuracyPenalty = injuryEffect.accuracy`, `fireRatePenalty = injuryEffect.fireRate`(`CMB-13`·`18`), 적은 0.
+  - **스토리텔러 인원(`WLD-136`):** 사망이 없으므로 `colonistIds.length`.
+  - 출처: SSOT 대원칙 5, Q3-3, DAG 불변식 ①, `해석(R1)`(래치 = `lifeById` · 기상 무이벤트 · 원인 키 순서 · 징집 = `combat` 활동) · 상태: `1B` 계약
+- **`WLD-171` 전원 행동불능 패배 `colonyDefeated`** — 5단계 `WLD-170` 직후, `colonistIds`가 비어 있지 않고 그 갱신 **전** 활동 정착민이 1명 이상이었는데 갱신 **후** 0명이면 `colonyDefeated { colonistCount }`(원인 키 `injury`, 마일스톤)을 1건 낸다. 코어는 `paused`를 바꾸지 않는다(앱이 멈춘다 — `WLD-176`). 파생 질의 `isColonyDefeated(world)` = 정착민이 1명 이상이고 `lifeById`가 전부 `incapacitated`. 적은 행동불능 정착민을 표적·접근 대상에서 뺀다(`CMB-38` `selectTarget`의 `incapacitated` 후보 제외 · `ableColonists`).
+  - 출처: SSOT 대원칙 5 · Q3-3 "즉시 기지 함락", DAG 불변식 ④, `해석(R1)`(이벤트는 전이 순간 1회 · 화면 판정은 파생 질의 — 불러온 패배 세이브도 배너) · 상태: `1B`
+- **`WLD-172` 디버그 피해** — `debugDamageColonist { colonistId, amount, damageKind: 'physical' | 'thermal' }` → `applyDamage(health, { amount, kind: damageKind, armor: computeArmorProfile(정착민 방어구).slotPhysical, injuryRoll }, traits = [], context(WLD-170), config.health)`. `injuryRoll` = `combat` 스트림 `nextFloat` 1회(명령이 거부되지 않으면 항상 1회). 거부: `unknownColonist`.
+  - 출처: DAG `PR-R1` 힌트("part 인자 대신 피해량 + damageKind"), `GDD §6-4` · `해석(R1)`(방어구 반영 · 추첨값 스트림) · 상태: `1B`
+- **`WLD-173` 의료 (지혈 · 이송) 개정** — `WLD-137`의 대상·순서를 단일 HP로 바꾼다. **지혈** 대상 = `bleedRatePerHour > 0`이고(행동불능이거나 비징집) 다른 정착민. 완료 = `tendWounds(health, 수행자 skills.medicine, config.health)`(`HLT-44`). **이송** 대상 = 침대 위가 아닌 행동불능 정착민(빈 침대 규칙 그대로). **순서(Stabilize Here, SSOT Q5-4 ①②④):** ① 출혈 중인 다운 환자의 현장 지혈 ② 이송(출혈 중인 다운 환자는 빠짐 — 먼저 ①) ③ 그 밖의 지혈. 간호 급식(③ `feed`)·의료 5계층은 `R4`.
+  - 출처: SSOT Q5-4 "의료 우선순위", 운영 지시("tend는 지혈(출혈 0)로, rescue는 그대로") · 상태: `1B`
+- **`WLD-174` 휴식 형태 · 속도 연결** — 건강 환경 `rest`: `bed` = 침대로 간 `sleep` 작업의 `sleep` 단계, 또는 침대 칸에 누운 행동불능 정착민 / `floor` = 바닥 `sleep` 단계, 또는 침대 밖 행동불능 정착민 / `awake` = 그 밖. **이동(`WLD-30`)** `v = getGaitTilesPerTick(gait) × (1 − injuryEffect.moveSpeed) × tileSpeed` → 영양실조 %·빗물 그대로. **작업(`WLD-46`)** `max(minWorkSpeed, table[레벨] × (1 + Σ%) × (1 − injuryEffect.workSpeed))`. 계약: `getMoveSpeed(injuryMovePenalty, tileSpeed, gait, config)`, `getWorkSpeed(skillLevel, injuryWorkPenalty, config)`, `getWorkSpeedWithModifiers(skillLevel, injuryWorkPenalty, percent, config)`. 포만 회복 배율(`NDS-30` `bloodRecoveryMultiplier`)은 더 읽지 않는다(포만은 `R4` 삭제).
+  - 출처: SSOT Q5-2 효과 · Q5-4 회복 속도, `해석(R1)`(휴식 형태 매핑 · 기능 4종 자리 대체) · 상태: `1B`
+- **`WLD-175` 세이브 건강 모양 검사** — `readSaveEnvelope`(`WLD-161`)의 내용 검사에 더한다: `healthById`·`lifeById`가 평면 객체이고, `healthById`의 모든 값과 `combat.enemies[*].health`가 `hp`·`bleedRatePerHour`·`malnutrition`·`exhaustion`·`hypothermia`·`heatstroke`·`climateExposure`·`medicineBonus` 유한 수 + `severeInjury ∈ SEVERE_INJURY_IDS ∪ {null}`을 가지며, `lifeById` 값이 `active`·`incapacitated`뿐이어야 한다. 아니면 `invalidSave`(예외로 막힘 — 크래시 없음). 개편 R0 세이브(5부위 `partHp`)는 이 검사로 버려진다. `schemaVersion 1` 유지(DAG §3).
+  - 출처: 운영 지시("건강 모양 검사를 v1 불러오기 검사에 넣어 invalidSave로"), `WLD-161` · 상태: `1B`
+- **`WLD-176` 전원 행동불능 패배 배너 (`UX-05`·`UX-06`, `WLD-119` 대체)** — 앱 세션: 프레임 이벤트에 `colonyDefeated`가 있으면 `emergencyTimeCommands(world)`(1× + 일시정지 — 옛 `WLD-119`와 같은 시간 명령)를 보낸다. 화면: `isColonyDefeated(world)`이면 중앙 모달 배너 "전원 행동불능 — 패배" + 버튼 **[새 게임]** · **[불러오기]**(닫기 버튼 없음 — 배너가 시뮬 조작을 막는다). 옛 사망 큐(`DeathAlert`·`deathBannerModel`·`dismissDeathAlert`)는 삭제.
+  - 출처: SSOT 대원칙 5, 운영 지시("DeathBanner는 전원 행동불능 — 패배 배너로, 게임을 멈추고 [새 게임] · [불러오기]") · 상태: `1B`
+- **`WLD-177` 15일 배치 판정 개정** — `Sim15dResult`: ~~`alive`·`deaths`·`zeroDeaths`~~ → `active`(마지막 `lifeById = active` 수) · `incapacitations`(`colonistIncapacitated` 순서대로 `tick`·`colonistId`·`causes`) · `zeroIncapacitations`. 식량 일수 분모·무드 평균·최소는 모든 정착민. `summarizeSim15d`: `passed` = 모두 `zeroIncapacitations` ∧ Save 예산, ~~`totalDeaths`~~ → `totalIncapacitations`. 헤드리스 코어는 패배 뒤에도 계속 돈다(회귀 테스트 이름 `… keeps running after a colony defeat`).
+  - 출처: `WLD-120`·`122`, `해석(R1)`(사망 1건 = 실패 → 행동불능 1건 = 실패로 1:1 치환) · 상태: `1B`
 
 ## 5. 수식
 
@@ -846,7 +874,7 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-49` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `deliver: a blueprint next to the hatch is still delivered from the hatch without moving` | ✅ 커버 |
 | `WLD-50` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> nav rebuilt next tick` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` | ✅ 커버 |
-| `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations` | ✅ 커버 |
+| `WLD-51` | ~~`world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations`~~ (개편 R1로 삭제 — 사망 없음) | 삭제 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/52 a move order cancels the job and drops what it carries` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
 | `WLD-51` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51 cancelDesignations cancels the harvest job` | ✅ 커버 |
@@ -854,10 +882,10 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-51` | `world.test.ts` › `WLD-32/48/49/51 second leg unreachable after the first leg (regression)` › `haul: hatch sealed off during the trip to the item -> no remote storing, item kept, job cancelled` | ✅ 커버 |
 | `WLD-52` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/52 a move order cancels the job and drops what it carries` | ✅ 커버 |
 | `WLD-52` | `world.test.ts` › `WLD-30~33/52 movement` › `WLD-52 moveColonist rejections` | ✅ 커버 |
-| `WLD-60` | `world.test.ts` › `WLD-60 bleeding` › `WLD-60 untended torso wound bleeds weight x lost HP per game hour (375 ticks)` | ✅ 커버 |
-| `WLD-61` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` | ✅ 커버 |
-| `WLD-61` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations` | ✅ 커버 |
-| `WLD-62` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` (다리 피해 → 행동불능), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected` | ⚠ 간접 커버 |
+| `WLD-60` | ~~`world.test.ts` › `WLD-60 bleeding` › `WLD-60 untended torso wound bleeds weight x lost HP per game hour (375 ticks)`~~ (개편 R1로 삭제 → `healthWorld.test.ts`) | 삭제 |
+| `WLD-61` | ~~`world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack`~~ (개편 R1로 삭제 → `healthWorld.test.ts`) | 삭제 |
+| `WLD-61` | ~~`world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 death releases reservations`~~ (개편 R1로 삭제 → `healthWorld.test.ts`) | 삭제 |
+| `WLD-62` | ~~`world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/61 incapacitation releases reservations and drops the carried stack` (다리 피해 → 행동불능), `WLD-12 debug commands: add resource (clamped at 0), unknown colonist rejected`~~ (개편 R1로 삭제 → `healthWorld.test.ts`) | 삭제 |
 | `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-49/50/70 deliver -> build -> structure completed -> caches rebuilt at the end of the same tick` | ✅ 커버 |
 | `WLD-70` | `world.test.ts` › `WLD-45~50 work loop` › `WLD-70 a world that enters a tick dirty is rebuilt in stage 2` | ✅ 커버 |
 | `WLD-71` | `world.test.ts` › `WLD-51 reservation release invariant` › `WLD-51/71 cancelBlueprints and undo cancel jobs that reserve them` | ✅ 커버 |
@@ -1038,6 +1066,19 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-98` | `saveV13.test.ts` › `autoClear` 왕복 보존 · `autoClear`가 `true`가 아니면 `invalidSave` | ✅ 통과 |
 | `WLD-152`·`158` ③ (검수 수정) | `autoClearWorld.test.ts` › 나무 위 지붕 청사진의 유일한 받침 벽이 사라짐 → 지붕 청사진 취소 · 자동 벌목 회수 · 그 벌목 작업 취소(예약 없음) | ✅ 통과 (검수 수정) |
 | `MAP-82` ⑦ · `UX-10` (검수 수정) | `ui/targets.test.ts` › 청사진 아래 나무 · 덤불의 대상 시트 `[취소]` = `cancelBlueprints` + `cancelDesignations`(월드에 적용하면 청사진 · 지정 모두 없음), 청사진 없는 식물 · 바위 · 잔해 아래 청사진은 지정만 취소 | ✅ 통과 (검수 수정) |
+
+**개편 R1 (2026-12-16) — `1B` RED 테스트 (2단계 구현 뒤 통과):**
+
+| 규칙 ID | 테스트 | 상태 |
+|---|---|---|
+| `WLD-170` · 불변식 ① | `healthWorld.test.ts`(신규) › `LIFE_STATES` = 2종 · 큰 디버그 피해 → 행동불능(`hpDepleted`·`injury`) · `hp = minHp` · 명단 유지 · 방치 출혈 → `−100`에서 멈춤 · 굶주림/저체온/열사병/탈진 문턱 → 행동불능(원인 키 `food > temp > injury`) · 래치 · 기상 무이벤트 | `1B` RED |
+| 불변식 ② | `healthWorld.test.ts` › 출혈 중 HP 매 틱 감소(회복 0) · 침대 위 다운 출혈 = `출혈 / tph`만 감소 · 지혈 뒤 회복 재개 · 열 피해는 출혈 불변 | `1B` RED |
+| `WLD-172` · 불변식 ③ | `healthWorld.test.ts` › 경계 넘는 물리 피해 = `applyDamage`(정착민 방어구 칸 · `combat` 추첨 1회)와 같은 중상 · 열 → `deepBurn` · 경계 안쪽 피해 = 태그 없음 · `unknownColonist` 무추첨 · 출혈 DoT로는 태그 없음 · 기존 태그 유지 | `1B` RED |
+| `WLD-171` · 불변식 ④ | `healthWorld.test.ts` › 한 틱 전원 다운 → `colonistIncapacitated × n` 뒤 `colonyDefeated` 1건 · `paused` 불변 · 코어 계속 · 1명 남으면 패배 없음 · 이미 패배한 세이브 = 새 이벤트 없음 · 적은 행동불능 정착민을 쏘지 않음 | `1B` RED |
+| `WLD-173` | `healthWorld.test.ts` › 지혈 = 출혈 0 · `medicineBonus = 레벨 × 0.03` · 자기 지혈 없음 · Stabilize Here(현장 지혈 → 이송) · 순서 ①→③ · ②→③ | `1B` RED (옛 `combatWorld.test.ts` `WLD-137 emergency medicine` 대체) |
+| `WLD-174` | `healthWorld.test.ts` › `getWorkSpeed`·`getWorkSpeedWithModifiers`·`getMoveSpeed` 새 시그니처 · 다운 침대 `4/h` · 바닥 `max(활동, 1)` · 중상 시 바닥 `1` · 지혈 보너스 배율 · 깨어 있는 활동 회복 `2/h`(중상이면 0) | `1B` RED |
+| `WLD-175` | `healthWorld.test.ts` › 현재 모양 왕복 · R0 5부위 건강 · 빠진 필드 · `hp` null/문자 · `severeInjury` 범위 밖 · `lifeById 'dead'` · 적 R0 건강 → `invalidSave` | `1B` RED |
+| `WLD-177` | `sim15d.test.ts` › `active`·`incapacitations`·`zeroIncapacitations` · 식량/무드 분모 전원 · `… keeps running after a colony defeat` · 전원 다운 정책도 끝까지 · 요약 `totalIncapacitations` | `1B` RED |
 
 ## 10. 미결 사항
 

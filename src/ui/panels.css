@@ -1313,3 +1313,40 @@
 .version-dialog-new {
   background: #2f80ed;
 }
+
+/* 개편 R1 one-line health (HLT-52): bar + text, colour by tone (ok / bleeding / down). */
+.health-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 13px;
+}
+
+.health-line-bar {
+  flex: none;
+  width: 64px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+.health-line-fill {
+  display: block;
+  height: 100%;
+  background: #6fcf97;
+}
+
+.health-line[data-health-line='bleeding'] .health-line-fill {
+  background: #eb5757;
+}
+
+.health-line[data-health-line='down'] .health-line-fill {
+  background: #f2c94c;
+}
+
+.health-line[data-health-line='bleeding'] .health-line-text,
+.health-line[data-health-line='down'] .health-line-text {
+  color: #ffb4a8;
+}

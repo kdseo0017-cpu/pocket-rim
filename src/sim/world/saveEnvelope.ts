@@ -4,11 +4,52 @@
  * The content checks that still matter for v1 moved here from the deleted saveMigrations.ts (WLD-96 combat world,
  * WLD-97 structure HP, WLD-85/89 climate / research / mood); the canyon / layout check is gone (MAP-91).
  */
+import { SEVERE_INJURY_IDS } from '../health/types';
 import { RNG_STREAM_IDS } from '../rng/types';
 import { isPlainObject, isUint32 } from './saveCodec';
 import { validateCombatWorldSave } from './saveValidateCombat';
 import type { SaveEnvelope, SaveFile, SavedWorld } from './types';
-import { CURRENT_SCHEMA_VERSION, SAVE_FORMAT } from './types';
+import { CURRENT_SCHEMA_VERSION, LIFE_STATES, SAVE_FORMAT } from './types';
+
+/** WLD-175 (overhaul R1) the finite-number fields of a saved single-HP HealthState. */
+const HEALTH_NUMBER_FIELDS = [
+  'hp',
+  'bleedRatePerHour',
+  'malnutrition',
+  'exhaustion',
+  'hypothermia',
+  'heatstroke',
+  'climateExposure',
+  'medicineBonus',
+] as const;
+
+function isSavedHealth(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  for (const field of HEALTH_NUMBER_FIELDS) {
+    const v = value[field];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+  }
+  const tag = value.severeInjury;
+  return tag === null || (typeof tag === 'string' && (SEVERE_INJURY_IDS as readonly string[]).includes(tag));
+}
+
+/**
+ * WLD-175: healthById / lifeById are plain objects, every colonist and enemy health has the single-HP shape and every
+ * life state is active / incapacitated. An overhaul R0 save (five-part partHp) fails here → invalidSave.
+ */
+function validateHealthSave(world: Record<string, unknown>): void {
+  const healthById = world.healthById;
+  const lifeById = world.lifeById;
+  if (!isPlainObject(healthById) || !isPlainObject(lifeById)) throw new Error('invalidSave');
+  for (const health of Object.values(healthById)) if (!isSavedHealth(health)) throw new Error('invalidSave');
+  for (const life of Object.values(lifeById)) {
+    if (typeof life !== 'string' || !(LIFE_STATES as readonly string[]).includes(life)) throw new Error('invalidSave');
+  }
+  const combat = world.combat;
+  const enemies = isPlainObject(combat) ? combat.enemies : undefined;
+  if (!Array.isArray(enemies)) throw new Error('invalidSave');
+  for (const enemy of enemies) if (!isPlainObject(enemy) || !isSavedHealth(enemy.health)) throw new Error('invalidSave');
+}
 
 /** Integer in `[0, max)`; strings such as `'5'` and `1.5` are not integers. */
 function isIndexBelow(value: unknown, max: number): value is number {
@@ -86,6 +127,9 @@ function checkSavedWorld(world: Record<string, unknown>): SavedWorld {
 
   // Former WLD-97: the structure HP record.
   validateStructureHpSave(map);
+
+  // Overhaul R1 WLD-175: the single-HP health shape.
+  validateHealthSave(world);
 
   return { ...world, rng: streams } as unknown as SavedWorld;
 }

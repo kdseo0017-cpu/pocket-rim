@@ -8,10 +8,12 @@ import {
   getUpgradeTarget,
   isBuildingKind,
   isTilePassable,
+  mergeDirtyFlags,
   placeBlueprints,
   placeBuildingBlueprint,
   placeUpgradeBlueprints,
   RESOURCE_IDS,
+  STRUCTURE_LAYER_DIRTY,
   toIndex,
   toTilePos,
   undoLastPlacement,
@@ -308,6 +310,36 @@ export function applyPlaceBuilding(
   return result;
 }
 
+/**
+ * Overhaul R3 MAP-111: a demolish designation on a field ends at once — the field structure and its crop entry go, the
+ * designation is removed, no refund (other layers on the tile stay).
+ */
+function demolishFieldsAtOnce(world: WorldState, added: readonly number[], config: SimConfig): WorldState {
+  const fields = added.filter((tile) => {
+    const kind = world.map.structures.building[tile] ?? null;
+    return kind !== null && config.build.structures[kind].fieldSite === true;
+  });
+  if (fields.length === 0) return world;
+  const building = [...world.map.structures.building];
+  const designations = { ...world.map.designations };
+  const cropsByTile = { ...world.cropsByTile };
+  for (const tile of fields) {
+    building[tile] = null;
+    delete designations[String(tile)];
+    delete cropsByTile[String(tile)];
+  }
+  return {
+    ...world,
+    cropsByTile,
+    map: {
+      ...world.map,
+      structures: { ...world.map.structures, building },
+      designations,
+      dirtyFlags: mergeDirtyFlags(world.map.dirtyFlags, STRUCTURE_LAYER_DIRTY.building),
+    },
+  };
+}
+
 export function applyDesignationCommand(
   world: WorldState,
   command: Extract<
@@ -325,6 +357,7 @@ export function applyDesignationCommand(
       config.map,
     );
     let result = withMap(world, designated.map);
+    if (command.designation === "demolish") result = demolishFieldsAtOnce(result, designated.added, config);
     for (const rejected of designated.rejected) {
       events.push({
         tick: result.tick,

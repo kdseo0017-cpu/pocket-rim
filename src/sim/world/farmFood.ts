@@ -66,12 +66,19 @@ function farmCandidate(
   return { kind, workType, priority, target, reservationKey, distance, crop: null, buildingId: null, recipe: null, ingredients: null, ...patch };
 }
 
-/** FOOD-56 stock of a meal = hatch storage + every ground stack (racks included). */
+/**
+ * FOOD-56 stock of a meal = hatch storage + every ground stack (racks included) + stacks being carried between them
+ * (haul / unload — interpretation R3: a stack in transit is still stock, so a haul never triggers an extra cook).
+ */
 function mealStock(world: WorldState, kind: ItemKindId): number {
   let total = world.storage[kind] ?? 0;
   for (const item of Object.values(world.items)) {
     if (item === undefined || item.itemKind !== kind) continue;
     total += item.amount;
+  }
+  for (const id of world.colonistIds) {
+    const carry = world.carryById[id] ?? null;
+    if (carry !== null && carry.itemKind === kind) total += carry.amount;
   }
   return total;
 }

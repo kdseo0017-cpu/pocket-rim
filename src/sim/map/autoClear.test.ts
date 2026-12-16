@@ -90,7 +90,10 @@ describe('MAP-21 / MAP-82 structure blueprints over plants', () => {
   });
 
   it('MAP-82 every first-tier structure kind is accepted over a tree (wall, door, floor, wire, barricade, rampart, gate)', () => {
-    const kinds = STRUCTURE_KINDS.filter((k) => bcfg.structures[k].upgradeOf === undefined && k !== 'roof');
+    // Overhaul R3 MAP-111: fields have no blueprint and refuse any object (their own test in world/foodLogistics).
+    const kinds = STRUCTURE_KINDS.filter(
+      (k) => bcfg.structures[k].upgradeOf === undefined && k !== 'roof' && bcfg.structures[k].fieldSite !== true,
+    );
     expect(kinds.length).toBeGreaterThan(0);
     for (const kind of kinds) {
       const r = placeBlueprints(PLANTS, kind, [p(8, 1)], mcfg, bcfg);

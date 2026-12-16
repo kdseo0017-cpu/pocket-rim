@@ -44,6 +44,29 @@ function tileIndex(map: MapState, tile: TilePos): number | null {
   return tile.y * map.width + tile.x;
 }
 
+/**
+ * Overhaul R3 MAP-111 `fieldSiteInvalid`: a field on non-soil terrain or under a floor / roof (built or blueprinted), or
+ * a floor / roof blueprint over a field tile.
+ */
+function isFieldSiteInvalid(
+  map: MapState,
+  kind: StructureKind,
+  index: number,
+  blueprints: Readonly<Record<BlueprintKey, Blueprint>>,
+  buildConfig: BuildConfig,
+): boolean {
+  const spec = buildConfig.structures[kind];
+  if (spec.fieldSite === true) {
+    if (map.terrain[index] !== 'soil') return true;
+    return (['floor', 'roof'] as const).some(
+      (layer) => (map.structures[layer][index] ?? null) !== null || blueprints[blueprintKey(layer, index)] !== undefined,
+    );
+  }
+  if (spec.layer !== 'floor' && spec.layer !== 'roof') return false;
+  const here = map.structures.building[index] ?? null;
+  return here !== null && buildConfig.structures[here].fieldSite === true;
+}
+
 /** MAP-21 blueprint placement. */
 export function placeBlueprints(
   map: MapState,
@@ -61,6 +84,7 @@ export function placeBlueprints(
   const rejected: TileRejection<PlacementRejectReason>[] = [];
   const upgradeTier = buildConfig.structures[kind].upgradeOf !== undefined;
   const isFortification = buildConfig.structures[kind].fortification !== undefined;
+  const fieldSite = buildConfig.structures[kind].fieldSite === true;
   const acceptedTiles: number[] = [];
 
   for (const tile of tiles) {
@@ -74,8 +98,13 @@ export function placeBlueprints(
       continue;
     }
     // MAP-82 ①: a clearForBuild object (tree / berry bush) passes on — it gets an auto clear designation below.
-    if (blocksBlueprint(map, index, mapConfig)) {
+    // Overhaul R3 MAP-111: a field has no blueprint, so any object rejects it (no automatic clearing).
+    if (blocksBlueprint(map, index, mapConfig) || (fieldSite && (map.objects[index] ?? null) !== null)) {
       rejected.push({ tile, reason: 'naturalObject' });
+      continue;
+    }
+    if (isFieldSiteInvalid(map, kind, index, blueprints, buildConfig)) {
+      rejected.push({ tile, reason: 'fieldSiteInvalid' });
       continue;
     }
     if ((layerArray[index] ?? null) !== null) {
@@ -99,12 +128,27 @@ export function placeBlueprints(
       rejected.push({ tile, reason: 'roofUnsupported' });
       continue;
     }
-    blueprints[key] = { kind, tile: index, rotation: 0, delivered: {}, workDone: 0 };
+    if (!fieldSite) blueprints[key] = { kind, tile: index, rotation: 0, delivered: {}, workDone: 0 };
     placed.push(key);
     acceptedTiles.push(index);
   }
 
   if (placed.length === 0) return { map, placed, rejected };
+  if (fieldSite) {
+    // Overhaul R3 MAP-111: fields are written at once (cost {} · work 0), Undo-able through lastPlacement.
+    const building = [...map.structures.building];
+    for (const index of acceptedTiles) building[index] = kind;
+    return {
+      map: {
+        ...map,
+        structures: { ...map.structures, building },
+        dirtyFlags: mergeDirtyFlags(map.dirtyFlags, STRUCTURE_LAYER_DIRTY.building),
+        lastPlacement: placed,
+      },
+      placed,
+      rejected,
+    };
+  }
   // MAP-82 ② / ③: one auto clear designation per accepted plant tile (input order).
   const designations = issueAutoClearDesignations(map, acceptedTiles, mapConfig);
   if (isFortification) {
@@ -176,21 +220,38 @@ export function cancelBlueprints(
 export function undoLastPlacement(map: MapState, buildConfig: BuildConfig): CancelBlueprintsResult {
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   const cancelled: Blueprint[] = [];
+  let building: (StructureKind | null)[] | null = null;
 
   for (const key of map.lastPlacement) {
     const blueprint = blueprints[key];
     if (blueprint !== undefined) {
       cancelled.push(blueprint);
       delete blueprints[key];
+      continue;
+    }
+    // Overhaul R3 MAP-111: an instantly placed field is removed by Undo (no refund — it cost nothing).
+    const index = Number(key.slice(key.indexOf(':') + 1));
+    const here = map.structures.building[index] ?? null;
+    if (key === blueprintKey('building', index) && here !== null && buildConfig.structures[here].fieldSite === true) {
+      building ??= [...map.structures.building];
+      building[index] = null;
     }
   }
 
+  const base: MapState =
+    building === null
+      ? map
+      : {
+          ...map,
+          structures: { ...map.structures, building },
+          dirtyFlags: mergeDirtyFlags(map.dirtyFlags, STRUCTURE_LAYER_DIRTY.building),
+        };
   if (cancelled.length === 0) {
     if (map.lastPlacement.length === 0) return { map, cancelled, withdrawn: [] };
-    return { map: { ...map, lastPlacement: [] }, cancelled, withdrawn: [] };
+    return { map: { ...base, lastPlacement: [] }, cancelled, withdrawn: [] };
   }
-  const { designations, withdrawn } = withdrawAutoClear({ ...map, blueprints }, cancelled, buildConfig);
-  return { map: { ...map, blueprints, designations, lastPlacement: [] }, cancelled, withdrawn };
+  const { designations, withdrawn } = withdrawAutoClear({ ...base, blueprints }, cancelled, buildConfig);
+  return { map: { ...base, blueprints, designations, lastPlacement: [] }, cancelled, withdrawn };
 }
 
 /**

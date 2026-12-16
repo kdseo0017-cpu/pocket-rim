@@ -8,7 +8,7 @@ import { buildCombatGrid } from '../combat';
 import { RECIPE_IDS } from '../food/types';
 import type { RecipeId } from '../food/types';
 import type { ItemKindId } from '../items/types';
-import { blueprintKey, getStructureHealthAt, toTilePos } from '../map';
+import { blueprintKey, getStructureHealthAt, placeBlueprints, toTilePos } from '../map';
 import type { StructureKind, TileIndex, TilePos } from '../map';
 import { emptyBuffer } from '../temp';
 import type { TileBufferState } from '../temp/types';
@@ -187,7 +187,8 @@ describe('MAP-111 fields are placed at once (no blueprint, cost 0, work 0)', () 
     for (const p of tiles) expect(kindAt(r.world, p)).toBe('riceField');
     expect(Object.keys(r.world.map.blueprints).filter((k) => tiles.some((p) => k === blueprintKey('building', idxOf(p))))).toEqual([]);
     expect(r.world.storage).toEqual(BASE.storage);
-    expect(r.world.map.dirtyFlags.nav).toBe(true); // MAP-28 building-layer flags
+    // MAP-28 building-layer flags (raised by the placement itself; the step's stage 6 rebuild clears them).
+    expect(placeBlueprints(BASE.map, 'riceField', tiles, cfg.map, cfg.build).map.dirtyFlags.nav).toBe(true);
     const undone = step(r.world, [{ type: 'undoLastPlacement' }]).world;
     for (const p of tiles) expect(kindAt(undone, p)).toBeNull();
   });
@@ -196,7 +197,9 @@ describe('MAP-111 fields are placed at once (no blueprint, cost 0, work 0)', () 
     const rock = rockTile(BASE);
     const [floored, roofed, field] = soilRow(BASE, 3);
     let w = withBuilt(BASE, 'floor', [must(floored)], false);
-    w = step(w, [{ type: 'placeBlueprints', structure: 'roof', tiles: [must(roofed)] }]).world;
+    // a roof blueprint over the tile (written directly: an unsupported roof could not be placed on open soil)
+    const roofKey = blueprintKey('roof', idxOf(must(roofed)));
+    w = { ...w, map: { ...w.map, blueprints: { ...w.map.blueprints, [roofKey]: { kind: 'roof', tile: idxOf(must(roofed)), rotation: 0, delivered: {}, workDone: 0 } } } };
     w = withBuilt(w, 'riceField', [must(field)], false);
     const r = step(w, [
       { type: 'placeBlueprints', structure: 'riceField', tiles: [rock] },

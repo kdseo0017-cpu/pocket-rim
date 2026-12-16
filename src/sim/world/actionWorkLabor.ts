@@ -24,7 +24,8 @@ import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getWorkSpeedWithModifiers } from './speeds';
-import type { ColonistId, Job, SimConfig, SimEventDraft, WorldState } from './types';
+import { storageRackStacks } from './supply';
+import type { ColonistId, GroundItem, Job, SimConfig, SimEventDraft, WorldState } from './types';
 
 export function harvestWork(
   world: WorldState,
@@ -207,16 +208,30 @@ export function repairWork(
     return setJob(trained, colonistId, { ...job, workDone });
   }
 
+  // WLD-192: the hatch pays first, the rest comes from storage-rack stacks in shelf index order (remote deduction).
   const cost = config.power.repair.cost;
-  const affordable = RESOURCE_IDS.every(
-    (resource) => (world.storage[resource] ?? 0) >= (cost[resource] ?? 0),
-  );
+  const affordable = RESOURCE_IDS.every((resource) => {
+    const rack = storageRackStacks(world, resource).reduce((sum, stack) => sum + stack.amount, 0);
+    return (world.storage[resource] ?? 0) + rack >= (cost[resource] ?? 0);
+  });
   if (!affordable) return cancelJob(trained, colonistId);
 
   let storage = world.storage;
+  let items: Record<string, GroundItem> = trained.items;
   for (const resource of RESOURCE_IDS) {
-    const amount = cost[resource] ?? 0;
-    if (amount > 0) storage = { ...storage, [resource]: (storage[resource] ?? 0) - amount };
+    let left = cost[resource] ?? 0;
+    if (!(left > 0)) continue;
+    const fromHatch = Math.min(left, storage[resource] ?? 0);
+    if (fromHatch > 0) storage = { ...storage, [resource]: (storage[resource] ?? 0) - fromHatch };
+    left -= fromHatch;
+    for (const stack of storageRackStacks(world, resource)) {
+      if (!(left > 0)) break;
+      const take = Math.min(left, stack.amount);
+      items = { ...items };
+      if (take === stack.amount) delete items[stack.id];
+      else items[stack.id] = { ...stack, amount: stack.amount - take };
+      left -= take;
+    }
   }
   const repaired = writePowerSlots(building, {
     broken: false,
@@ -227,6 +242,7 @@ export function repairWork(
   let result: WorldState = {
     ...trained,
     storage,
+    items,
     map: { ...world.map, buildingsById: { ...world.map.buildingsById, [building.id]: repaired } },
   };
   result = releaseReservation(result, job.reservedKey);

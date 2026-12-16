@@ -131,6 +131,8 @@ export function jobKeys(job: Job | null | undefined): TargetKey[] {
   const keys: TargetKey[] = [];
   if (job.reservedKey !== null) keys.push(job.reservedKey);
   if (job.kind === 'rescue') keys.push('bed:' + job.bedId);
+  // Overhaul R3 WLD-191: a haul to a shelf also holds `slot:<tile>`.
+  if (job.kind === 'haul' && job.slotKey !== null) keys.push(job.slotKey);
   return keys;
 }
 

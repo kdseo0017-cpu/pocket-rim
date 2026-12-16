@@ -9,6 +9,7 @@ import { deriveRooms, refreshCoverage, runPower, runThermal } from './realtime';
 import { runColonistActions } from './actions';
 import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
 import { withoutCombatNav } from './combatWorld';
+import { isBlueprintDebrisFrozen, isDebrisFrozen } from './combatGating';
 import { collapseRoofsInRecompute } from './structureWorld';
 import {
   advanceEnemyBleeding,
@@ -144,6 +145,20 @@ function refreshLifeStates(world: WorldState, config: SimConfig, tick: number, e
   return result;
 }
 
+function releaseDebrisFrozenJobs(world: WorldState, config: SimConfig): WorldState {
+  if (world.combat.raid === null) return world;
+  let result = world;
+  for (const colonistId of world.colonistIds) {
+    const job = result.jobById[colonistId] ?? null;
+    if (job === null) continue;
+    const frozen =
+      (job.kind === 'harvest' && isDebrisFrozen(result, job.target)) ||
+      ((job.kind === 'deliver' || job.kind === 'build') && isBlueprintDebrisFrozen(result, job.blueprintKey, config));
+    if (frozen) result = cancelJob(result, colonistId);
+  }
+  return result;
+}
+
 function hasDirtyCache(map: MapState): boolean {
   const flags = map.dirtyFlags;
   return flags.nav || flags.room || flags.power;
@@ -272,6 +287,10 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   // Stage 3 (WLD-132 ③): enemy FSM, then colonist combat movement (gear swap / slot / evacuation).
   const enemyPhase = runEnemyPhase(result, config, tick, events);
   result = runColonistCombatMoves(enemyPhase.world, config);
+
+  // Overhaul R3 MAP-112 (DAG hint 2): while a raid is active, jobs on raid-time debris (its deconstruct, a deliver /
+  // build of a blueprint over it) are released, so nobody waits on them through the raid.
+  result = releaseDebrisFrozenJobs(result, config);
 
   // Stage 3 (WLD-41~43); WLD-137: an evacuating colonist never heads out of the safe zone.
   result = assignJobs(result, config);

@@ -56,7 +56,8 @@ describe('W2-2 UI module (P1a-01/03/04/06)', () => {
     expect(view.signals.foodDays).toEqual({ yellowBelowDays: 3, redBelowDays: 1 });
     for (const gone of ['zoneTools', 'stockpilePresets', 'zoneFilterDebounceMs', 'zoneDefaults']) expect(gone in view, gone).toBe(false);
     expect(view.rosterBadges).toEqual({ restBelow: 10 });
-    expect(view.stoveBills).toEqual({ defaultTarget: 5, step: 1 });
+    expect('stoveBills' in view).toBe(false); // R3 FOOD-56: bills deleted
+    expect(view.mealTargets).toEqual({ step: 1 });
   });
 });
 
@@ -82,34 +83,24 @@ describe('P1a-01 [식량 n일] food indicator', () => {
   });
 });
 
-describe('P1a-04 stove sheet', () => {
-  it('stove: power, hygiene, recipes, bill rows (stock + active), canAddBill; null for other buildings', () => {
+describe('P1a-04 stove sheet (R3: power + kitchen only)', () => {
+  it('stove: power, kitchen (functional room role), recipes; no bills / hygiene; null for other buildings', () => {
     const b = withBuilding(BASE, 'electricStove', at(2, 0));
     const stove = must(b.world.map.buildingsById[b.id]);
     const powered: WorldState = {
       ...b.world,
       map: { ...b.world.map, buildingsById: { ...b.world.map.buildingsById, [b.id]: writePowerSlots(stove, { powered: true }) } },
-      storage: { ...b.world.storage, simpleMeal: 3 },
-      billsByBuildingId: {
-        [String(b.id)]: [
-          { id: 1, recipe: 'simpleMeal', mode: 'doUntilX', target: 5, done: 0 },
-          { id: 2, recipe: 'fineMeal', mode: 'doX', target: 2, done: 2 },
-          { id: 3, recipe: 'preservedMeal', mode: 'forever', target: 0, done: 7 },
-        ],
-      },
     };
-    const w = withItem(powered, 'simpleMeal', 4, idxOf(at(5, 5)), 1);
-    const m = must(ui.stoveSheetModel(w, b.id, cfg));
-    expect(m).toMatchObject({ id: b.id, kind: 'electricStove', powered: true, hygiene: 'dirty', canAddBill: true });
-    expect(m.recipes).toEqual(must(cfg.food.stoves.electricStove).recipes);
-    expect(m.bills).toEqual([
-      { id: 1, recipe: 'simpleMeal', mode: 'doUntilX', target: 5, done: 0, stock: 7, active: false },
-      { id: 2, recipe: 'fineMeal', mode: 'doX', target: 2, done: 2, stock: 0, active: false },
-      { id: 3, recipe: 'preservedMeal', mode: 'forever', target: 0, done: 7, stock: must(w.storage.preservedMeal), active: true },
-    ]);
+    const m = must(ui.stoveSheetModel(powered, b.id, cfg));
+    expect(m).toEqual({
+      id: b.id,
+      kind: 'electricStove',
+      powered: true,
+      kitchen: false,
+      recipes: must(cfg.food.stoves.electricStove).recipes,
+    });
     const unpowered = must(ui.stoveSheetModel(b.world, b.id, cfg));
     expect(unpowered.powered).toBe(false);
-    expect(unpowered.bills).toEqual([]);
     const bed = withBuilding(BASE, 'bed', at(-3, -3));
     expect(ui.stoveSheetModel(bed.world, bed.id, cfg)).toBeNull();
     expect(ui.stoveSheetModel(BASE, 99, cfg)).toBeNull();

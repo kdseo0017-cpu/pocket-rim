@@ -521,7 +521,7 @@ describe('colonist look (work / haul state display)', () => {
     expect(sleep('travel')).toBe('moving');
     expect(sleep('sleep')).toBe('idle');
     const cook = (stage: 'fetch' | 'toStove' | 'work') =>
-      colonistActivity({ kind: 'cook', reservedKey: 'stove:1', buildingId: 1, billId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage, workDone: 0 });
+      colonistActivity({ kind: 'cook', reservedKey: 'stove:1', buildingId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage, workDone: 0 });
     expect(cook('fetch')).toBe('moving');
     expect(cook('toStove')).toBe('moving');
     expect(cook('work')).toBe('working');
@@ -839,7 +839,7 @@ describe('PR-2.5B-1 renderer wiring: facility look snapshot (B-01~B-03)', () => 
     kind: 'cook',
     reservedKey: 'stove:904',
     buildingId: 904,
-    billId: 1,
+   
     recipe: 'simpleMeal',
     ingredients: [],
     fetched: 0,

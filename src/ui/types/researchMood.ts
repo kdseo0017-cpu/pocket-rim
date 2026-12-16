@@ -1,6 +1,6 @@
 import type { FacilityCategoryId, ViewConfig } from '../../data/viewConfig';
-import type { BillMode } from '../../sim/food/types';
-import type { BuildingId, BuildingKindId } from '../../sim/map/types';
+import type { RecipeId } from '../../sim/food/types';
+import type { BuildingKindId } from '../../sim/map/types';
 import type { MoodBand, MoodFactorId } from '../../sim/mood/types';
 import type {
   ResearchGroupId,
@@ -66,11 +66,27 @@ export interface ResearchTabModel {
 /** RES-40 one production card: the W2-2 stove sheet model unchanged + 1-based order numbers of its bills. */
 export interface ProductionCardModel {
   readonly stove: StoveSheetModel;
-  /** [1, 2, …, stove.bills.length] — list order = cooking priority (WLD-109 first active bill). */
-  readonly order: readonly number[];
+}
+
+/**
+ * Overhaul R3 FOOD-56 one row of the colony-wide 4-row meal target (RECIPE_IDS order = the order cooks are picked:
+ * luxury → fine → simple → preserved).
+ */
+export interface MealTargetRowModel {
+  readonly meal: RecipeId;
+  /** world mealStock(meal product): hatch + ground / rack stacks + carried stacks. */
+  readonly stock: number;
+  /** world.mealTargets[meal]. */
+  readonly target: number;
+  /** inProgressCookCount(meal). */
+  readonly cooking: number;
+  /** food.recipes[meal].requiresKitchen. */
+  readonly kitchenOnly: boolean;
 }
 
 export interface ProductionTabModel {
+  /** FOOD-56 always 4 rows, RECIPE_IDS order. */
+  readonly targets: readonly MealTargetRowModel[];
   /** Completed buildings of a food.stoves kind: kinds in BUILDING_KIND_IDS order, then building id ascending. */
   readonly cards: readonly ProductionCardModel[];
   /**
@@ -128,15 +144,10 @@ export interface ResearchMoodUiApi {
   /** RES-40 the 생산 tab. */
   productionTabModel(world: WorldState, config: SimConfig): ProductionTabModel;
   /**
-   * RES-41 ▲ (delta -1) / ▼ (delta +1): [moveBill toIndex = index + delta] when the bill exists and index + delta is
-   * inside the list; else [] (the button is hidden at the ends).
+   * Overhaul R3 FOOD-56 row -/+ : [setMealTarget meal clamp(target + delta × view.mealTargets.step, 0, maxTarget)];
+   * an unchanged target -> [] (RES-41 bill order / mode commands are deleted with bills).
    */
-  billMoveCommands(world: WorldState, buildingId: BuildingId, billId: number, delta: -1 | 1): readonly SimCommand[];
-  /**
-   * RES-41 mode chip: [setBillMode mode target] with target = mode === 'forever' ? 0 : max(1, the bill's target)
-   * (FOOD-32 valid); the bill already in `mode`, or no such bill -> [].
-   */
-  billModeCommands(world: WorldState, buildingId: BuildingId, billId: number, mode: BillMode): readonly SimCommand[];
+  mealTargetCommands(world: WorldState, meal: RecipeId, delta: -1 | 1, config: SimConfig, view: ViewConfig): readonly SimCommand[];
   /** MOOD-40 roster ring colour: getMoodBand(current mood); null for an unknown or dead colonist (death mark wins). */
   rosterMoodBand(world: WorldState, colonistId: ColonistId, config: SimConfig): MoodBand | null;
   /** MOOD-41 mood block; null for an unknown or dead colonist. */

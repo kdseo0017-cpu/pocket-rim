@@ -17,6 +17,22 @@ export const TOOL_SPECS: Readonly<Record<ToolId, ToolSpec>> = {
   floor: { id: 'floor', action: { kind: 'blueprint', structure: 'floor' }, shape: 'filled', modes: ['build'] },
   roof: { id: 'roof', action: { kind: 'blueprint', structure: 'roof' }, shape: 'filled', modes: ['build'] },
   wire: { id: 'wire', action: { kind: 'blueprint', structure: 'wire' }, shape: 'filled', modes: ['build'] },
+  // Overhaul R3 MAP-110 card-row tile tools (modes []): a drag fills the rectangle (fields appear at once, MAP-111).
+  riceField: { id: 'riceField', action: { kind: 'blueprint', structure: 'riceField' }, shape: 'filled', modes: [] },
+  sweetPotatoField: {
+    id: 'sweetPotatoField',
+    action: { kind: 'blueprint', structure: 'sweetPotatoField' },
+    shape: 'filled',
+    modes: [],
+  },
+  storageRack: { id: 'storageRack', action: { kind: 'blueprint', structure: 'storageRack' }, shape: 'filled', modes: [] },
+  freezerRack: { id: 'freezerRack', action: { kind: 'blueprint', structure: 'freezerRack' }, shape: 'filled', modes: [] },
+  mushroomRack: {
+    id: 'mushroomRack',
+    action: { kind: 'blueprint', structure: 'mushroomRack' },
+    shape: 'filled',
+    modes: [],
+  },
   mine: { id: 'mine', action: { kind: 'designate', designation: 'mine' }, shape: 'filled', modes: ['designate'] },
   chop: { id: 'chop', action: { kind: 'designate', designation: 'chop' }, shape: 'filled', modes: ['designate'] },
   deconstruct: {

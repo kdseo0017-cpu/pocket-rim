@@ -7,9 +7,9 @@
  */
 
 import type { FacilityCategoryId, ViewConfig } from '../data/viewConfig';
-import type { BillMode } from '../sim/food/types';
+import { RECIPE_IDS } from '../sim/food/types';
+import type { RecipeId } from '../sim/food/types';
 import { BUILDING_KIND_IDS } from '../sim/map/types';
-import type { BuildingId } from '../sim/map/types';
 import { getMoodBand } from '../sim/mood';
 import { MOOD_MEMORY_IDS } from '../sim/mood/types';
 import type { MoodBand, MoodFactorId, MoodMemoryId } from '../sim/mood/types';
@@ -21,12 +21,13 @@ import {
 } from '../sim/research';
 import { RESEARCH_GROUP_IDS, RESEARCH_NODE_IDS } from '../sim/research/types';
 import type { ResearchNodeId } from '../sim/research/types';
-import { getColonistMoodFactors, getColonistMoodTarget } from '../sim/world';
+import { getColonistMoodFactors, getColonistMoodTarget, inProgressCookCount, mealStock } from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, WorldState } from '../sim/world/types';
 import { stoveSheetModel } from './needsFood';
 import type {
   ColonistMoodModel,
   FacilityCatalogEntryModel,
+  MealTargetRowModel,
   MoodFactorChipModel,
   MoodTrend,
   ProductionCardModel,
@@ -122,8 +123,7 @@ export function productionTabModel(world: WorldState, config: SimConfig): Produc
     for (const buildingId of buildingIds) {
       const stove = stoveSheetModel(world, buildingId, config);
       if (stove === null) continue;
-      const order = stove.bills.map((_bill, index) => index + 1);
-      cards.push({ stove, order });
+      cards.push({ stove });
     }
   }
 
@@ -141,37 +141,29 @@ export function productionTabModel(world: WorldState, config: SimConfig): Produc
     emptyHint = { needsResearch };
   }
 
-  return { cards, emptyHint };
+  const targets: MealTargetRowModel[] = RECIPE_IDS.map((meal) => ({
+    meal,
+    stock: mealStock(world, config.food.recipes[meal].product),
+    target: world.mealTargets[meal],
+    cooking: inProgressCookCount(world, meal),
+    kitchenOnly: config.food.recipes[meal].requiresKitchen,
+  }));
+
+  return { targets, cards, emptyHint };
 }
 
-/** RES-41 ▲ / ▼: moveBill index + delta when the bill exists and the target index is inside the list. */
-export function billMoveCommands(
+/** FOOD-56 row -/+ : setMealTarget clamped to [0, maxTarget]; an unchanged target -> []. */
+export function mealTargetCommands(
   world: WorldState,
-  buildingId: BuildingId,
-  billId: number,
+  meal: RecipeId,
   delta: -1 | 1,
+  config: SimConfig,
+  view: ViewConfig,
 ): readonly SimCommand[] {
-  const bills = world.billsByBuildingId[String(buildingId)] ?? [];
-  const index = bills.findIndex((bill) => bill.id === billId);
-  if (index < 0) return [];
-  const toIndex = index + delta;
-  if (toIndex < 0 || toIndex > bills.length - 1) return [];
-  return [{ type: 'moveBill', buildingId, billId, toIndex }];
-}
-
-/** RES-41 mode chip: setBillMode with a valid target; the same mode or a missing bill -> []. */
-export function billModeCommands(
-  world: WorldState,
-  buildingId: BuildingId,
-  billId: number,
-  mode: BillMode,
-): readonly SimCommand[] {
-  const bills = world.billsByBuildingId[String(buildingId)] ?? [];
-  const bill = bills.find((candidate) => candidate.id === billId);
-  if (bill === undefined) return [];
-  if (bill.mode === mode) return [];
-  const target = mode === 'forever' ? 0 : Math.max(1, bill.target);
-  return [{ type: 'setBillMode', buildingId, billId, mode, target }];
+  const current = world.mealTargets[meal];
+  const next = Math.min(config.food.cooking.maxTarget, Math.max(0, current + delta * view.mealTargets.step));
+  if (next === current) return [];
+  return [{ type: 'setMealTarget', meal, target: next }];
 }
 
 /** MOOD-40 roster ring colour: getMoodBand(current mood); null for an unknown colonist. */
@@ -246,8 +238,7 @@ const _api: ResearchMoodUiApi = {
   researchNodeTapCommands,
   researchStopCommands,
   productionTabModel,
-  billMoveCommands,
-  billModeCommands,
+  mealTargetCommands,
   rosterMoodBand,
   colonistMoodModel,
   facilityCatalogEntries,

@@ -1,8 +1,10 @@
 import type {
   BuildingId,
+  GrowingCropId,
   MapObjectId,
   ObjectDesignationKind,
   ResourceAmounts,
+  StructureKind,
   TileIndex,
   TilePos,
 } from '../../sim/map/types';
@@ -20,7 +22,9 @@ export type TargetRef =
   | { readonly kind: 'colonist'; readonly id: ColonistId }
   | { readonly kind: 'object'; readonly tile: TileIndex }
   | { readonly kind: 'building'; readonly id: BuildingId }
-  | { readonly kind: 'room'; readonly roomId: number };
+  | { readonly kind: 'room'; readonly roomId: number }
+  /** Overhaul R3 (MAP-110): a 1×1 field / rack tile (tileSheetModel !== null). */
+  | { readonly kind: 'tile'; readonly tile: TileIndex };
 
 /** Slim sheet height: half open (summary + verbs) / full open (details). */
 export type SheetDetent = 'half' | 'full';
@@ -50,6 +54,28 @@ export interface ObjectSheetModel {
   readonly awaitedByBlueprint: boolean;
 }
 
+/**
+ * Overhaul R3 field / rack tile sheet (foodLogistics.md "UI 최소 틀"): a tile whose building-layer structure has
+ * `fieldSite`, `crop`, `tilePower` or `shelf` (ARCH-18 — properties, never ids).
+ */
+export interface TileSheetModel {
+  readonly tile: TileIndex;
+  readonly kind: StructureKind;
+  /** MAP-111 fieldSite: the crops of every fieldSite kind (STRUCTURE_KINDS order) — the [벼] [고구마] buttons; else []. */
+  readonly fieldCrops: readonly GrowingCropId[];
+  /** The structure's `crop` (field / mushroom rack), else null. */
+  readonly crop: GrowingCropId | null;
+  /** floor(100 × cropsByTile growth) when planted, null when empty or not a crop tile. */
+  readonly growthPct: number | null;
+  /**
+   * PWR-60 tilePower: powered = tileModulePower[tile].powered (no entry = false); enabled = not in
+   * map.disabledTileModules; manualToggle = the [켜기] [끄기] buttons. null without tilePower.
+   */
+  readonly power: { readonly powered: boolean; readonly enabled: boolean; readonly manualToggle: boolean } | null;
+  /** FOOD-53 shelf.cooling: floor(100 × coolingBuffer[tile]), else null. */
+  readonly coolingPct: number | null;
+}
+
 /** Verbs of the object sheet: designate this tile / designate the whole ruin cluster / cancel the designation. */
 export type ObjectSheetAction = 'designate' | 'designateCluster' | 'cancel';
 
@@ -62,6 +88,7 @@ export type ViewTapResult =
   | { readonly kind: 'openObject'; readonly tile: TileIndex }
   | { readonly kind: 'openBuilding'; readonly id: BuildingId }
   | { readonly kind: 'openRoom'; readonly roomId: number }
+  | { readonly kind: 'openTile'; readonly tile: TileIndex }
   | { readonly kind: 'deselect' }
   | { readonly kind: 'none' };
 
@@ -76,6 +103,8 @@ export interface ViewTapInput {
   readonly buildingId: BuildingId | null;
   /** Indoor room of the tapped tile (roomIdByTile >= 0 and rooms[id].indoor), else null. */
   readonly roomId: number | null;
+  /** Overhaul R3: index of the tapped tile when tileSheetModel !== null (field / rack), else null. */
+  readonly structureTile: TileIndex | null;
   /** Current sheet target. */
   readonly target: TargetRef | null;
 }

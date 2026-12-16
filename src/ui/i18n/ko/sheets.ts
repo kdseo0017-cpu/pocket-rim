@@ -12,8 +12,7 @@ export const KO_SHEETS: Pick<
   | 'items'
   | 'itemCategories'
   | 'recipes'
-  | 'billModes'
-  | 'stoveHygiene'
+  | 'tileSheet'
   | 'foodPolicies'
   | 'malnutritionStages'
   | 'rosterBadges'
@@ -96,14 +95,16 @@ export const KO_SHEETS: Pick<
     fineMeal: '일반식',
     preservedMeal: '보존식',
   },
-  billModes: {
-    doX: '개수만큼',
-    doUntilX: '재고 유지',
-    forever: '계속',
-  },
-  stoveHygiene: {
-    normal: '깨끗함',
-    dirty: '불결함',
+  tileSheet: {
+    crop: '작물',
+    growth: '{pct}% 자람',
+    empty: '비어 있음 — 심을 차례',
+    switchCrop: '작물 바꾸기 (다른 작물이면 자란 정도가 0이 돼요)',
+    power: '전원',
+    on: '켜기',
+    off: '끄기',
+    manualOff: '꺼 둠',
+    cooling: '냉기 {pct}%',
   },
   foodPolicies: {
     feast: { label: '특식', tip: '배고프기 전에 조리식만 먹어요 — 포만 버프' },
@@ -133,13 +134,11 @@ export const KO_SHEETS: Pick<
     unpowered: '전력 없음',
   },
   needsFoodSheet: {
-    hygiene: '위생',
-    bills: '조리 지시',
-    addBill: '지시 추가',
-    removeBill: '지시 삭제',
-    billTarget: '목표',
+    kitchen: '주방',
+    kitchenOn: '전용 주방 — 빨리 만들고 호화식도 돼요',
+    kitchenOff: '전용 주방 아님',
+    targetsHint: '무엇을 몇 개 만들지는 ≡ › 생산에서 정해요',
     stock: '재고',
-    done: '완료',
     needs: '욕구',
     hunger: '허기',
     rest: '휴식',

@@ -81,13 +81,12 @@ export const ROOM_SHEET_TEXT_KEYS: readonly RoomSheetTextKey[] = [
  */
 export type NeedsFoodSheetTextKey =
   /** Overhaul R0: the zone sheet strings (stockpile / growing) are deleted with zones. */
-  | 'hygiene'
-  | 'bills'
-  | 'addBill'
-  | 'removeBill'
-  | 'billTarget'
+  /** Overhaul R3: stove bill / hygiene strings deleted (FOOD-56 4-row target lives in the 생산 tab). */
+  | 'kitchen'
+  | 'kitchenOn'
+  | 'kitchenOff'
+  | 'targetsHint'
   | 'stock'
-  | 'done'
   | 'needs'
   | 'hunger'
   | 'rest'
@@ -99,13 +98,11 @@ export type NeedsFoodSheetTextKey =
   | 'foodPolicy'
   | 'overridden';
 export const NEEDS_FOOD_SHEET_TEXT_KEYS: readonly NeedsFoodSheetTextKey[] = [
-  'hygiene',
-  'bills',
-  'addBill',
-  'removeBill',
-  'billTarget',
+  'kitchen',
+  'kitchenOn',
+  'kitchenOff',
+  'targetsHint',
   'stock',
-  'done',
   'needs',
   'hunger',
   'rest',
@@ -182,8 +179,33 @@ export const RESEARCH_TAB_TEXT_KEYS: readonly ResearchTabTextKey[] = [
 ];
 
 /** RES-40 / RES-41 production tab texts. */
-export type ProductionTabTextKey = 'noFacility' | 'addBill' | 'moveUp' | 'moveDown' | 'order';
-export const PRODUCTION_TAB_TEXT_KEYS: readonly ProductionTabTextKey[] = ['noFacility', 'addBill', 'moveUp', 'moveDown', 'order'];
+/** Overhaul R3 (FOOD-56): bill order strings deleted; the 4-row meal target texts. Template: stockTarget {stock} {target}. */
+export type ProductionTabTextKey = 'noFacility' | 'targets' | 'targetsHint' | 'stockTarget' | 'cooking' | 'kitchenOnly';
+export const PRODUCTION_TAB_TEXT_KEYS: readonly ProductionTabTextKey[] = [
+  'noFacility',
+  'targets',
+  'targetsHint',
+  'stockTarget',
+  'cooking',
+  'kitchenOnly',
+];
+
+/**
+ * Overhaul R3 tile structure sheet (field / rack tap, MAP-111 / PWR-60 / FOOD-53). Templates: growth {pct},
+ * cooling {pct}.
+ */
+export type TileSheetTextKey = 'crop' | 'growth' | 'empty' | 'switchCrop' | 'power' | 'on' | 'off' | 'manualOff' | 'cooling';
+export const TILE_SHEET_TEXT_KEYS: readonly TileSheetTextKey[] = [
+  'crop',
+  'growth',
+  'empty',
+  'switchCrop',
+  'power',
+  'on',
+  'off',
+  'manualOff',
+  'cooling',
+];
 
 /** MOOD-41 mood block texts (colonist sheet + 정착민 › 개인). Template: hoursLeft {h}. */
 export type MoodBlockTextKey = 'mood' | 'target' | 'nothingSpecial' | 'critical' | 'hoursLeft';

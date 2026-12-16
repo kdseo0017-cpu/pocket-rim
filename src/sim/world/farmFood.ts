@@ -70,7 +70,7 @@ function farmCandidate(
  * FOOD-56 stock of a meal = hatch storage + every ground stack (racks included) + stacks being carried between them
  * (haul / unload — interpretation R3: a stack in transit is still stock, so a haul never triggers an extra cook).
  */
-function mealStock(world: WorldState, kind: ItemKindId): number {
+export function mealStock(world: WorldState, kind: ItemKindId): number {
   let total = world.storage[kind] ?? 0;
   for (const item of Object.values(world.items)) {
     if (item === undefined || item.itemKind !== kind) continue;

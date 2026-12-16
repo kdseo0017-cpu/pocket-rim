@@ -200,7 +200,8 @@ describe('view-state tap (UX-10 + OQ-124: a target tap switches the sheet, an em
   const B7: TargetRef = { kind: 'building', id: 7 };
   const R3: TargetRef = { kind: 'room', roomId: 3 };
   const tile = pos(TREE);
-  const none = { picked: null, tile, objectTile: null, buildingId: null, roomId: null } as const;
+  const none = { picked: null, tile, objectTile: null, buildingId: null, roomId: null, structureTile: null } as const;
+  const FIELD: TargetRef = { kind: 'tile', tile: 42 };
 
   it('T1 tapping a colonist selects it from any sheet; tapping the selected colonist again deselects it', () => {
     for (const target of [null, C1, OBJ, B7, R3]) {
@@ -221,6 +222,15 @@ describe('view-state tap (UX-10 + OQ-124: a target tap switches the sheet, an em
     expect(viewTap({ ...none, buildingId: 7, target: OBJ })).toEqual({ kind: 'openBuilding', id: 7 });
     expect(viewTap({ ...none, buildingId: 8, target: B7 })).toEqual({ kind: 'openBuilding', id: 8 });
     expect(viewTap({ ...none, buildingId: 7, roomId: 3, target: B7 })).toEqual({ kind: 'deselect' });
+  });
+
+  it('T2b (R3) a field / rack tile opens the tile sheet before an object / room; the same tile again closes it', () => {
+    expect(viewTap({ ...none, structureTile: 42, roomId: 3, target: null })).toEqual({ kind: 'openTile', tile: 42 });
+    expect(viewTap({ ...none, structureTile: 42, target: OBJ })).toEqual({ kind: 'openTile', tile: 42 });
+    expect(viewTap({ ...none, structureTile: 43, target: FIELD })).toEqual({ kind: 'openTile', tile: 43 });
+    expect(viewTap({ ...none, structureTile: 42, roomId: 3, target: FIELD })).toEqual({ kind: 'deselect' });
+    expect(viewTap({ ...none, buildingId: 7, structureTile: 42, target: null })).toEqual({ kind: 'openBuilding', id: 7 });
+    expect(viewTap({ ...none, target: FIELD })).toEqual({ kind: 'deselect' });
   });
 
   it('T3 an object opens its sheet from any sheet; the same object again closes it', () => {

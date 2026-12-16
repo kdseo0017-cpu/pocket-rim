@@ -8,7 +8,6 @@ import { CHIP_CAUSE_KEYS, CHIP_LEVELS, VIEW_CONFIG } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel } from '../data/viewConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import type { IncapacitationCause } from '../sim/health/types';
-import type { BuildingInstance } from '../sim/map/types';
 import { createWorld } from '../sim/world';
 import { EVENT_LOG_EXCLUDED_KINDS } from '../sim/world/types';
 import type { ColonistId, SimEvent, SimEventKind, WorldState } from '../sim/world/types';
@@ -34,17 +33,6 @@ const HATCH_AT = { x: (W0.map.hatchIndex % WIDTH) + 0.5, y: Math.floor(W0.map.ha
 const [C1, C2, C3] = W0.colonistIds as readonly [ColonistId, ColonistId, ColonistId];
 const posOf = (id: ColonistId): { x: number; y: number } => W0.positionById[id] as { x: number; y: number };
 
-const STOVE_ID = 5;
-const STOVE_TILE = { x: 30, y: 40 };
-const STOVE: BuildingInstance = {
-  id: STOVE_ID,
-  kind: 'electricStove',
-  anchorTile: STOVE_TILE.y * WIDTH + STOVE_TILE.x,
-  rotation: 0,
-  enabled: true,
-  state: {},
-};
-const W_STOVE: WorldState = { ...W0, map: { ...W0.map, buildingsById: { ...W0.map.buildingsById, [STOVE_ID]: STOVE } } };
 
 const withLog = (events: readonly SimEvent[], base: WorldState = W0): WorldState => ({ ...base, eventLog: events });
 const LEVEL_RANK: Readonly<Record<ChipLevel, number>> = { red: 3, yellow: 2, green: 1 };
@@ -89,20 +77,6 @@ const spoiled = (id: number, x = 50, y = 60): SimEvent => ({
   kind: 'foodSpoiled',
   causeKey: 'food',
   payload: { itemKind: 'wood', amount: 3, where: 'ground', x, y },
-});
-const cropDied = (id: number, x = 44, y = 33): SimEvent => ({
-  id,
-  tick: id,
-  kind: 'cropDied',
-  causeKey: 'food',
-  payload: { crop: 'rice', x, y },
-});
-const cookFailed = (id: number, buildingId: number, colonistId: ColonistId): SimEvent => ({
-  id,
-  tick: id,
-  kind: 'cookingFailed',
-  causeKey: 'food',
-  payload: { buildingId, recipe: 'simpleMeal', colonistId },
 });
 const moodCritical = (id: number, colonistId: ColonistId): SimEvent => ({
   id,
@@ -265,14 +239,8 @@ describe('WLD-117 cause chips from world.eventLog (P1a-02)', () => {
 describe('WLD-118 focus, tap, long press (UX-05: jump + lens only, no prescription)', () => {
   it('F1 eventFocus order: payload tile -> building anchor -> colonist position -> hatch centre', () => {
     expect(ui.eventFocus(shed(1, 7, 9), W0)).toEqual({ at: { x: 7.5, y: 9.5 }, colonistId: null });
-    expect(ui.eventFocus(cropDied(2, 44, 33), W0)).toEqual({ at: { x: 44.5, y: 33.5 }, colonistId: null });
-    // cookingFailed names both the stove and the cook: the stove (site) wins.
-    expect(ui.eventFocus(cookFailed(3, STOVE_ID, C1), W_STOVE)).toEqual({
-      at: { x: STOVE_TILE.x + 0.5, y: STOVE_TILE.y + 0.5 },
-      colonistId: null,
-    });
-    // The stove is gone: the cook is the next step.
-    expect(ui.eventFocus(cookFailed(4, 999, C1), W_STOVE)).toEqual({ at: posOf(C1), colonistId: C1 });
+    expect(ui.eventFocus(spoiled(2, 44, 33), W0)).toEqual({ at: { x: 44.5, y: 33.5 }, colonistId: null });
+    // (R3: cookingFailed — the only event naming a stove without a tile — is deleted; the building-anchor step stays.)
     expect(ui.eventFocus(died(5, C2), W0)).toEqual({ at: posOf(C2), colonistId: C2 });
     expect(ui.eventFocus(moodCritical(6, C3), W0)).toEqual({ at: posOf(C3), colonistId: C3 });
     // No position at all (shelter battery) or an unknown colonist: the hatch.
@@ -281,7 +249,7 @@ describe('WLD-118 focus, tap, long press (UX-05: jump + lens only, no prescripti
   });
 
   it('F2 tap = camera jump + lensByCause + colonist selection, and nothing else (no command / prescription)', () => {
-    const log = [shed(1, 4, 6), forecast(2), cropDied(3, 11, 12), moodCritical(4, C2), incapacitated(5, C3)];
+    const log = [shed(1, 4, 6), forecast(2), spoiled(3, 11, 12), moodCritical(4, C2), incapacitated(5, C3)];
     const world = withLog(log);
     const chips = ui.causeChips({ ...world }, {}, { ...view, causeChips: { ...chipsCfg, maxVisible: CHIP_CAUSE_KEYS.length } });
     expect(chips).toHaveLength(CHIP_CAUSE_KEYS.length);

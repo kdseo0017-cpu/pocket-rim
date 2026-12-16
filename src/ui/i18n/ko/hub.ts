@@ -169,9 +169,10 @@ export const KO_HUB: Pick<
   },
   productionTab: {
     noFacility: '생산 설비가 없어요',
-    addBill: '+지시',
-    moveUp: '우선순위를 올려요',
-    moveDown: '우선순위를 내려요',
-    order: '순번',
+    targets: '조리 목표',
+    targetsHint: '재고와 조리 중인 수가 목표보다 적으면 위에서부터 요리해요',
+    stockTarget: '{stock} / {target}',
+    cooking: '조리 중',
+    kitchenOnly: '전용 주방 화로에서만',
   },
 };

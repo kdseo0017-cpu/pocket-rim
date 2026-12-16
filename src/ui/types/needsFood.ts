@@ -1,5 +1,5 @@
 import type { ViewConfig } from '../../data/viewConfig';
-import type { BillMode, RecipeId, StoveHygiene } from '../../sim/food/types';
+import type { RecipeId } from '../../sim/food/types';
 import type { BuildingId, BuildingKindId } from '../../sim/map/types';
 import type { MalnutritionStage } from '../../sim/needs/types';
 import type { FoodPolicy } from '../../sim/orders/types';
@@ -24,31 +24,19 @@ export interface FoodIndicatorModel {
   readonly level: SignalLevel;
 }
 
-/** P1a-04 one bill row of the stove sheet. */
-export interface BillRowModel {
-  readonly id: number;
-  readonly recipe: RecipeId;
-  readonly mode: BillMode;
-  readonly target: number;
-  readonly done: number;
-  /** Product units in storage + on the ground (doUntilX reads it). */
-  readonly stock: number;
-  /** isBillActive(bill, stock). */
-  readonly active: boolean;
-}
-
-/** P1a-04 electric stove sheet: power / hygiene + bills + [+지시] (recipes × modes) + delete. */
+/**
+ * P1a-04 electric stove sheet. Overhaul R3: bills / hygiene / [+지시] are deleted (FOOD-56 — what to cook is the
+ * colony-wide 4-row target in the 생산 tab); the sheet shows power and the dedicated-kitchen state only.
+ */
 export interface StoveSheetModel {
   readonly id: BuildingId;
   readonly kind: BuildingKindId;
   /** readPowerSlots(building).powered && building.enabled && !broken. */
   readonly powered: boolean;
-  readonly hygiene: StoveHygiene;
+  /** FOOD-55 isKitchenStove (functional room role `kitchen`): faster cooking, luxury meals allowed. */
+  readonly kitchen: boolean;
   /** food.stoves[kind].recipes. */
   readonly recipes: readonly RecipeId[];
-  readonly bills: readonly BillRowModel[];
-  /** bills.length < food.stoves[kind].maxBills. */
-  readonly canAddBill: boolean;
 }
 
 /** P1a-04 colonist sheet needs block (hunger / rest gauges, malnutrition / well-fed, 1-tap policy). */

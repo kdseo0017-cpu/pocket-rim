@@ -1,18 +1,17 @@
 import { getWeatherKind } from '../sim/temp';
 /**
- * W2-2 food indicator, stove sheet, colonist needs, roster badge, and building header status models (P1a-01 / 04 / 06).
+ * W2-2 food indicator, stove sheet (R3: power + kitchen only), colonist needs, roster badge, and building header status models (P1a-01 / 04 / 06).
  * Pure (ARCH-03/04): no input mutation, no randomness, no clocks.
  */
 
 import type { ViewConfig } from '../data/viewConfig';
-import { getStoveHygiene, isBillActive } from '../sim/food';
 import type { BuildingId } from '../sim/map/types';
 import { getMalnutritionStage, isWellFed } from '../sim/needs';
 import { readPowerSlots } from '../sim/power';
+import { isKitchenStove } from '../sim/world';
 import type { ColonistId, SimConfig, WorldState } from '../sim/world/types';
 import { tempBadge } from './powerTemp';
 import type {
-  BillRowModel,
   BuildingHeaderStatus,
   BuildingSheetModel,
   ColonistNeedsModel,
@@ -54,31 +53,12 @@ export function stoveSheetModel(world: WorldState, buildingId: BuildingId, confi
   const spec = config.food.stoves[building.kind];
   if (spec === undefined) return null;
   const slots = readPowerSlots(building, config.power);
-  const bills = world.billsByBuildingId[String(buildingId)] ?? [];
-  const rows: BillRowModel[] = bills.map((bill) => {
-    const product = config.food.recipes[bill.recipe].product;
-    let stock = world.storage[product] ?? 0;
-    for (const item of Object.values(world.items)) {
-      if (item.itemKind === product) stock += item.amount;
-    }
-    return {
-      id: bill.id,
-      recipe: bill.recipe,
-      mode: bill.mode,
-      target: bill.target,
-      done: bill.done,
-      stock,
-      active: isBillActive(bill, stock),
-    };
-  });
   return {
     id: building.id,
     kind: building.kind,
     powered: slots.powered && building.enabled && !slots.broken,
-    hygiene: getStoveHygiene(world.map, building, config.food, config.build),
+    kitchen: isKitchenStove(world, building),
     recipes: spec.recipes,
-    bills: rows,
-    canAddBill: rows.length < spec.maxBills,
   };
 }
 

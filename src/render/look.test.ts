@@ -82,7 +82,7 @@ const cookJob = (buildingId: BuildingId, stage: 'fetch' | 'toStove' | 'work'): J
   kind: 'cook',
   reservedKey: `stove:${buildingId}`,
   buildingId,
-  billId: 1,
+ 
   recipe: 'simpleMeal',
   ingredients: [],
   fetched: 0,

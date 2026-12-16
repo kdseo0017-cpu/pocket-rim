@@ -2,6 +2,8 @@ import type { TempConfig } from '../sim/temp/types';
 
 /** TMP-50~51. Units are game hours, tiles and ⚡. */
 export const TEMP_CONFIG: TempConfig = {
+  foodRoomC: 20,
+  bufferEpsilon: 0.000001,
   outdoor: { meanC: 18.5, amplitudeC: 6.5, peakHour: 14 },
   hvac: {
     tilesPerUnit: 60,

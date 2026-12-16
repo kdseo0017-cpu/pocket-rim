@@ -56,6 +56,8 @@ export interface RoomSnapshot {
   readonly rooms: readonly RoomInfo[];
 }
 export interface TempConfig {
+  readonly foodRoomC: number;
+  readonly bufferEpsilon: number;
   readonly outdoor: { readonly meanC: number; readonly amplitudeC: number; readonly peakHour: number };
   readonly hvac: {
     readonly tilesPerUnit: number;

@@ -54,7 +54,7 @@ export type SavedWorld = Omit<WorldState,
   'nav' | 'map' | 'powerGrid' | 'combatNav' | 'thermalBuffer' | 'hvacCoverage' | 'functionalRooms' | 'roomLights'
 > & {
   readonly map: SavedMap;
-  /** Sparse quantized values 1..1000. Active bits are derived. */
+  /** Sparse original Float32 values (0,1]. Active bits are derived. */
   readonly thermalBuffer: SparseLayer<number>;
   /** Keyed by the minimum room tile, independent of room numbering. */
   readonly lightRestartByTile: SparseLayer<number>;

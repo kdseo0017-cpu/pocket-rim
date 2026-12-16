@@ -254,16 +254,16 @@ it('TMP-51 5번 오프셋에서 해치 위 심부 화상도 노출되며 경고�
 
 it('WLD-180 schema 1 희소 잔열과 비트 재구축, 이전 판·잘못된 타일 거절', () => {
   const values = new Float32Array(W0.map.width * W0.map.height);
-  values[31] = 0.5;
+  values[31] = 1 / 7;
   const activeBits = new Uint32Array(Math.ceil(values.length / 32));
   activeBits[0] = 1 << 31;
   const save = serializeWorld({ ...W0, thermalBuffer: { values, activeBits } });
   expect(save.schemaVersion).toBe(1);
-  expect(save.world.thermalBuffer).toEqual({ 31: 500 });
+  expect(save.world.thermalBuffer).toEqual({ 31: values[31] });
   expect(save.world).not.toHaveProperty('hvacCoverage');
   expect(save.world).not.toHaveProperty('functionalRooms');
   expect(deserializeSave(JSON.parse(JSON.stringify(save)), cfg).thermalBuffer).toEqual({ values, activeBits });
-  for (const thermalBuffer of [undefined, [], { 31: -1 }, { 31: 1001 }, { 31: 0.5 }, { [values.length]: 1 }]) {
+  for (const thermalBuffer of [undefined, [], { 31: -1 }, { 31: 1001 }, { 31: 1.01 }, { [values.length]: 1 }]) {
     expect(() => deserializeSave({ ...save, world: { ...save.world, thermalBuffer } }, cfg)).toThrow('invalidSave');
   }
 });

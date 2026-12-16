@@ -42,7 +42,7 @@
 | [`ARCH-08`](../ARCHITECTURE.md) 예약 잠금표 | 연구대 1대에 1명: `bench:<buildingId>` 예약(`WLD-40` 확장). 활성 연구 해제·완료·연구대 철거 시 `cancelJob`으로 즉시 해제 |
 | [`ARCH-11`](../ARCHITECTURE.md) 파생 | 노드 상태·해금 설비 목록·RP/h는 파생(저장 금지). 저장은 완료 목록·누적 RP·활성 ID뿐 |
 | [`ARCH-12`](../ARCHITECTURE.md) 명령·이벤트 | `setActiveResearch`·`debugCompleteResearch` 평면 JSON 명령, `researchCompleted` 이벤트, 거부는 `commandRejected`(사유 키) / `buildingRejected`(`researchLocked`) |
-| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | Save v9(`WLD-89`): `research` 평면 JSON, 구 세이브는 `fillSaveDefaults`(`WLD-84`)로만 채움 |
+| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): `research` 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161` — ~~`fillSaveDefaults`(`WLD-84`)~~ 개편 R0로 삭제) |
 | [`ARCH-15`](../ARCHITECTURE.md) 모바일 UI | 허브 탭 라벨 `연구`·`생산`(4자 이하), 행·버튼 44px 터치 판정, 상태는 배지·아이콘·숫자 |
 | [`ARCH-17`](../ARCHITECTURE.md) 문자열 분리 | 시뮬레이션은 노드 **ID**·상태 **코드**·후속 해금 **키**만, 한글 이름·설명은 `src/ui/i18n/ko/hub.ts` |
 | [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 노드 표(비용·선행·잠금·후속 키)·속도 배율·연구대 종류·조명 설비 종류는 `researchConfig`, 해금 설비는 `buildConfig.buildings.<id>.requiredResearch` **한 곳**에서만 읽는다(`RES-04`) |
@@ -211,7 +211,7 @@
 
 ### 4-6. 개편 R0 (2026-12-15)
 
-- **`RES-22` 삭제** — 전등(`lamp`) 건물이 없어지므로 월드의 어둠 판정과 설정 `research.light`를 지우고 월드는 늘 `dark: false`를 넘긴다(연구 도메인 계약 `ResearchRateInput.dark`·배율 설정은 R4 연구 속도 재정렬 때 정리 — `해석(개편 R0 1A)`). 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q9-3 · Q10-3("`dark ×0.85` 개별 페널티 삭제"). 전용 연구실 +25%·야간 어둠 −15% 전역 규칙은 R2·R4.
+- **`RES-22` 삭제** — 전등(`lamp`) 건물이 없어지므로 월드의 어둠 판정과 설정 `research.light`, 연구 도메인 계약 `ResearchRateInput.dark`·어둠 배율 설정(`×0.85`)을 **모두 지웠다**(개편 R0 구현 그대로 — 연구 속도 = 기본 × 온도 배율만. 개편 R1 문구 정리: 옛 "R4에서 정리" 문구가 코드와 달랐음). 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q9-3 · Q10-3("`dark ×0.85` 개별 페널티 삭제"). 전용 연구실 +25%·야간 어둠 −15% 전역 규칙은 R2·R4.
 
 ## 5. 수식
 

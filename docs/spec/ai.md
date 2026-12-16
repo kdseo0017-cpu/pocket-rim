@@ -41,7 +41,7 @@
 | [`ARCH-08`](../ARCHITECTURE.md) 예약 잠금표 | 선점 중단·우선순위 0 전환은 `cancelJob`(`WLD-51`)으로 예약·칸 예약을 즉시 해제 |
 | [`ARCH-11`](../ARCHITECTURE.md) 파생 | 작업 속도(`WLD-46`)는 `skillSpeedByLevel` 13칸에서 파생(저장 금지). 일과 슬롯도 파생(프리셋만 저장) |
 | [`ARCH-12`](../ARCHITECTURE.md) 명령 | `setWorkPriority`·`setSchedulePreset` 평면 JSON `SimCommand`, 실패 시 `commandRejected`(사유 키) |
-| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v7(`WLD-87`): 새 필드는 평면 JSON, 구 세이브는 `fillSaveDefaults`(`WLD-84`)로만 채운다 |
+| [`ARCH-13`](../ARCHITECTURE.md) 세이브 | 세이브 v1(`WLD-160`): 새 필드는 평면 JSON. 옛 세이브는 변환하지 않는다(`WLD-161` — ~~`fillSaveDefaults`(`WLD-84`)~~ 개편 R0로 삭제) |
 | [`ARCH-15`](../ARCHITECTURE.md) 모바일 UI | 허브 탭·서브페이지 라벨 4자 이하, 셀·버튼 44px 터치 판정, 문장 대신 아이콘·숫자·색 |
 | [`ARCH-17`](../ARCHITECTURE.md) 문자열 분리 | 시뮬레이션은 직업명 **키**·단점 **id**만 저장, 한글 라벨은 `src/ui/i18n/ko.ts` |
 | [`ARCH-18`](../ARCHITECTURE.md) 데이터 주도 | 프리셋 24칸 표·직업 버킷 8종·12칸 XP 표·13칸 속도 표·재능 표·감쇠율·생성 가중치는 전부 `src/data/` 표 |
@@ -108,7 +108,7 @@
 
   | 계층 | 키 | 켜지는 조건 | 선점 강도 | 잠든 정착민 깨움 |
   |---|---|---|---|---|
-  | `0층` | — | 행동불능·사망(`WLD-61`) · (3주차 징집) | 절대 (모든 작업 해제) | 예 |
+  | `0층` | — | 행동불능~~·사망~~(~~`WLD-61`~~ `WLD-170` — 개편 R1: 사망 없음) · (3주차 징집) | 절대 (모든 작업 해제) | 예 |
   | `1-1` | — | 환자·지혈 — 3주차 자리 예약, `W2-3` 미활성 | — | — |
   | `1-2` | `criticalMeal` | `식사 가능` AND (`hunger = 0` OR (`malnutrition ≥ criticalMalnutritionAtOrAbove [F 0.40]` AND `hunger < criticalHungerBelow [F 15]`)) | 강제 | **예 (전 정책, `AI-22`)** |
   | `1-3` | `criticalSleep` | 비상 아닌 프리셋: `rest = 0` / `emergencyWork`: `exhaustion ≥ emergencyExhaustionAtOrAbove [F 0.85]` | 강제 | — (수면 유지) |
@@ -147,7 +147,7 @@
 - **`AI-24` 보정 ③ 식량 부재 순수 폴백** — 식사 계층에서 식사 계획(`WLD-106` `getEatPlan`, `chooseFood` 포함)이 `null`이거나 경로가 없으면, 그 계층을 건너뛰고 **같은 틱에** 다음 계층(`1-3`·`2-3`·`2-4`·`3층`)으로 내려간다. 재평가 캐시·쿨다운·"음식 없음" 기록을 저장하지 않고 매 틱 다시 판정한다. 같은 틱 안에서 식사 3계층은 식사 계획 1회 계산을 공유해도 된다(틱을 넘기지 않음).
   - 출처: 디렉터 W2-3 확정(보정 ③), `ARCH-03` · 상태: 구현 (W2-3 #21) (현행 `preemptForNeeds`도 캐시 없이 폴백한다 — 계약으로 고정)
 - **`AI-25` 계층 적용 절차** — 정착민마다(`colonistIds` 순, 앞 정착민의 결과·예약을 본다):
-  1. 활동 불가(쓰러짐·사망)는 건너뛴다(`0층`은 `WLD-61`이 이미 해제).
+  1. 활동 불가(쓰러짐~~·사망~~)는 건너뛴다(`0층`은 ~~`WLD-61`~~ `WLD-170`이 이미 해제).
   2. 현재 작업이 `move`(플레이어 명령) 또는 `eat`(식사 중)이면 손대지 않는다(`WLD-110` 유지 — 직접 명령 우선, 식사는 끝까지).
   3. 잠듦(`sleep` 작업 `sleep` 단계): `criticalMeal`이 켜지고 음식이 있으면 `AI-22`, 아니면 그대로 잔다.
   4. 그 밖에는 `getNeedLayers` 순서대로 첫 **성립** 계층 `T`를 찾는다(식사 계층은 음식이 있어야 성립, 수면·오락 휴식은 항상 성립). 그다음 현재 작업과 비교한다:

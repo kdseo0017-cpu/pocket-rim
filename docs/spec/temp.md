@@ -13,7 +13,7 @@
 ## 1. 범위
 
 - **포함:** 실외 일교차 곡선, 이상기후 오프셋(6시간 선형 전이)과 6시간 추세, 매시 날씨 추첨(`storyteller` 스트림), 방 열 프로필(단일벽·이중벽·문 손실)과 실외 열 교환, 냉·난방기·환풍기, 방 온도 승계·형성 판정, 타일 온도 조회, 온도 질환(저체온증·열사병) 누적·회복과 단계 보고, 실내 요약 상태.
-- **제외 (다른 도메인 소관):** 사망·행동불능 판정 → `HLT` ([`health.md`](health.md) `HLT-16`, 이 도메인은 진행도만 갱신). 전력 수지·차단 → `PWR` ([`power.md`](power.md)). 방 판정 자체·dirty 깃발 → `MAP` ([`map.md`](map.md)). 작업 할당 → `WLD` ([`world.md`](world.md)).
+- **제외 (다른 도메인 소관):** ~~사망·~~행동불능 판정 → `HLT` ([`health.md`](health.md) ~~`HLT-16`~~ `HLT-48` — 개편 R1: 저체온·열사병 `≥ 1`은 사망이 아니라 행동불능, 이 도메인은 진행도만 갱신). 전력 수지·차단 → `PWR` ([`power.md`](power.md)). 방 판정 자체·dirty 깃발 → `MAP` ([`map.md`](map.md)). 작업 할당 → `WLD` ([`world.md`](world.md)).
 - **경계 입력:** `MAP-40` 방 캐시가 최신인 지도, 방 온도표, 실외 온도, 가동 설비 id 목록, 정착민 타일·건강.
 - **경계 출력:** 새 방 온도표 + 날씨·질환 `SimEvent` 초안, 타일 온도·실내 요약 조회값.
 
@@ -97,7 +97,7 @@
   - 출처: `OQ-122`(2026-12-02 결정: 칸 수 가중평균 승계) · 상태: 구현 (`inheritRoomTemperatures`)
 - **`TMP-27` 형성된 방** — `next`의 실내 방 중 타일 하나도 `prev`의 실내 방에 속하지 않은 방, id 오름차순(월드는 이것을 `roomFormed` 마일스톤 이벤트로 바꾼다).
   - 출처: `OQ-122`(2026-12-02 결정), `해석(W2-1)`(정렬) · 상태: 구현 (`findFormedRooms`)
-- **`TMP-30` 온도 질환 (`OQ-101`, `HLT-16`)** — 게임시간당(`hours`를 모든 속도에 곱함) 주위 온도 `T`에서: `T < comfort.min`이면 저체온증 `+= (min − T) × hypothermiaPerDegreeHour × hours`, 열사병 `−= recoveryPerHour × hours`, `T > comfort.max`이면 열사병 `+= (T − max) × heatstrokePerDegreeHour × hours`, 저체온증 `−= 회복`, `min ≤ T ≤ max`이면 둘 다 `−= 회복`. 둘 다 `[0, 1]`로 클램프. 점진 회복이며 즉시 초기화하지 않는다. 둘 다 바뀌지 않으면 같은 객체. `≥ 1` 사망은 `HLT-16`(`evaluateHealth`, 파이프라인 5단계).
+- **`TMP-30` 온도 질환 (`OQ-101`, ~~`HLT-16`~~ `HLT-48`)** — 게임시간당(`hours`를 모든 속도에 곱함) 주위 온도 `T`에서: `T < comfort.min`이면 저체온증 `+= (min − T) × hypothermiaPerDegreeHour × hours`, 열사병 `−= recoveryPerHour × hours`, `T > comfort.max`이면 열사병 `+= (T − max) × heatstrokePerDegreeHour × hours`, 저체온증 `−= 회복`, `min ≤ T ≤ max`이면 둘 다 `−= 회복`. 둘 다 `[0, 1]`로 클램프. 점진 회복이며 즉시 초기화하지 않는다. 둘 다 바뀌지 않으면 같은 객체. `≥ 1` 사망은 `HLT-16`(`evaluateHealth`, 파이프라인 5단계).
   `illnessStage(s)` = `stageThresholds` 중 `≤ s`인 개수.
   - 출처: `OQ-101`(2026-11-30 결정: 누적·점진 회복 게이지) · 상태: 구현 (`advanceTemperatureIllness`, `illnessStage`)
 - **`TMP-31` 목표 온도** — `getDeviceTarget` = `state.targetTemp`가 유한수이면 그 값, 아니면 `heaters`/`coolers[kind].defaultTarget`. `normalizeTargetTemperature(v)` = 비유한수면 `null`, 아니면 `clamp(round(v / step) × step, min, max)`.
@@ -125,7 +125,7 @@
 | 없는 방 온도 항목 | 실외 온도로 읽는다 | `TMP-20`, `TMP-25` |
 | 같은 시간 여러 설비 | id 오름차순, 앞선 설비 결과가 뒤 설비 입력 | `TMP-23` |
 | 환풍기 앞/뒤가 같은 방 | `A ≠ B` 조건 불성립 → 효과 없음 | `TMP-23` |
-| 질환 `≥ 1` | 이 도메인은 진행도만, 사망 판정은 5단계 `HLT-16` | `TMP-30` |
+| 질환 `≥ 1` | 이 도메인은 진행도만, ~~사망~~ 행동불능 판정은 5단계 ~~`HLT-16`~~ `HLT-48`(개편 R1 — 게이지 교체는 `R2`) | `TMP-30` |
 | 편안 범위 경계 (`= min`·`= max`) | 범위 안 — 둘 다 회복 | `TMP-30` |
 
 ## 5. 수식

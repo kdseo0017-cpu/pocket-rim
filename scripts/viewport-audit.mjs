@@ -217,8 +217,8 @@ function measure(args) {
       const clone = g.cloneNode(true);
       for (const b of clone.querySelectorAll('[data-hud-button], .tooltip')) b.remove();
       return (clone.textContent ?? '')
-        .replace(/-?[0-9]+°C|[0-9]+h/g, '') // UX-02 기온과 예고 시간
         .replace(new RegExp(statusDayClock, 'g'), '')
+        .replace(/-?[0-9]+°C|[0-9]+h/g, '') // UX-02 기온과 예고 시간
         .replace(/[\d\s:/+\-.\u2014]/g, ''); // '—' = "no value" placeholder of a numeric slot (food days with no eaters)
     })
     .join('');

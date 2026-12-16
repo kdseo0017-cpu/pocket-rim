@@ -734,7 +734,7 @@ textarea {
 
 .cause-chip-count {
   font-size: 14px;
-  line-height: 1;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 

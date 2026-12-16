@@ -1,5 +1,7 @@
 # Pocket Rim — 도메인 구현 명세(SSOT) 규약 (`docs/spec/`)
 
+> **개편 R2** 전력·공조·노출·날씨·조명·기능실 및 연동 규칙은 [실시간 명세](realtime.md)가 우선한다.
+
 > **이 폴더의 역할:** 상위 기획서(GDD, Google Docs `pocket rim idea` **MVP v0.9**)를
 > Claude Code(계약·테스트), DeepSeek 워커(구현), Antigravity(독립 검수)가 **같은 기준으로 판정**할 수 있게
 > 규칙 ID·공식·수치 표기·경계 조건·수용 테스트로 옮겨 적은 **도메인별 구현 명세의 단일 진실 원천(SSOT)** 이다.

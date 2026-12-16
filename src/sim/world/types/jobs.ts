@@ -245,8 +245,6 @@ export interface CookJob {
   /** `stove:<buildingId>` (one cook per stove). */
   readonly reservedKey: TargetKey;
   readonly buildingId: BuildingId;
-  /** @deprecated Legacy (bills) — R3 stage 2 deletes it (FOOD-56: the recipe comes from chooseMealToCook). */
-  readonly billId: number;
   readonly recipe: RecipeId;
   readonly ingredients: readonly CookIngredient[];
   /** Ingredients already picked up (0 .. ingredients.length). */

@@ -376,7 +376,6 @@ export const VIEW_CONFIG: ViewConfig = {
       weatherForecast: 'yellow',
       cropDied: 'yellow',
       foodSpoiled: 'green',
-      cookingFailed: 'green',
       moodCritical: 'yellow',
       colonistIncapacitated: 'red',
       colonyDefeated: 'red',

@@ -132,8 +132,6 @@ export function assembleStartWorld(
     foodPolicyById: {},
     cropsByTile: {},
     berryRegrowByTile: {},
-    billsByBuildingId: {},
-    nextBillSeq: 1,
     // W2-3 phase-1 compile stub replaced in phase 2: spawnColonist fills talents / XP / profile / worked skills (WLD-21).
     schedulePresetById: {},
     skillTalentsById: {},

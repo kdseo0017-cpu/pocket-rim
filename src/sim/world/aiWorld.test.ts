@@ -121,7 +121,7 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
       [{ kind: 'harvestCrop', reservedKey: 'crop:5', target: 5, stage: 'work', workDone: 0 }, W.growing.workType, W.growing.skill],
       [{ kind: 'refuel', reservedKey: 'k', buildingId: 1, amount: 1, source: { kind: 'storage' }, stage: 'toStorage' }, W.hauling.workType, null],
       [
-        { kind: 'cook', reservedKey: 'k', buildingId: 1, billId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage: 'fetch', workDone: 0 },
+        { kind: 'cook', reservedKey: 'k', buildingId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage: 'fetch', workDone: 0 },
         W.cooking.workType,
         W.cooking.skill,
       ],

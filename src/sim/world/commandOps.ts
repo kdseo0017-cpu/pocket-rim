@@ -1,5 +1,4 @@
 import { SCHEDULE_PRESET_IDS } from '../ai/types';
-import { BILL_MODES, isValidBill } from '../food';
 import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
@@ -29,111 +28,6 @@ export function applyFoodPolicyCommand(
     ...world,
     foodPolicyById: { ...world.foodPolicyById, [command.colonistId]: command.policy },
   };
-}
-
-export function applyBillCommand(
-  world: WorldState,
-  command: Extract<SimCommand, { type: 'addBill' | 'setBillTarget' | 'removeBill' | 'setBillMode' | 'moveBill' }>,
-  config: SimConfig,
-  events: SimEventDraft[],
-): WorldState {
-  const building = world.map.buildingsById[command.buildingId];
-  if (building === undefined) {
-    reject(world, command.type, 'unknownBuilding', events);
-    return world;
-  }
-
-  if (command.type === 'addBill') {
-    const stove = config.food.stoves[building.kind];
-    if (stove === undefined) {
-      reject(world, command.type, 'notApplicable', events);
-      return world;
-    }
-    if (!isValidBill(building.kind, command.recipe, command.mode, command.target, config.food)) {
-      reject(world, command.type, 'invalidBill', events);
-      return world;
-    }
-    const key = String(command.buildingId);
-    const bills = world.billsByBuildingId[key] ?? [];
-    if (bills.length >= stove.maxBills) {
-      reject(world, command.type, 'tooManyBills', events);
-      return world;
-    }
-    const bill = {
-      id: world.nextBillSeq,
-      recipe: command.recipe,
-      mode: command.mode,
-      target: command.target,
-      done: 0,
-    };
-    return {
-      ...world,
-      billsByBuildingId: { ...world.billsByBuildingId, [key]: [...bills, bill] },
-      nextBillSeq: world.nextBillSeq + 1,
-    };
-  }
-
-  const key = String(command.buildingId);
-  const bills = world.billsByBuildingId[key] ?? [];
-  const index = bills.findIndex((bill) => bill.id === command.billId);
-  if (index < 0) {
-    reject(world, command.type, 'unknownBill', events);
-    return world;
-  }
-  const bill = bills[index] as (typeof bills)[number];
-
-  if (command.type === 'setBillTarget') {
-    if (!isValidBill(building.kind, bill.recipe, bill.mode, command.target, config.food)) {
-      reject(world, command.type, 'invalidBill', events);
-      return world;
-    }
-    if (bill.target === command.target) return world;
-    const updated = bills.map((entry, entryIndex) =>
-      entryIndex === index ? { ...entry, target: command.target } : entry,
-    );
-    return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: updated } };
-  }
-
-  if (command.type === 'setBillMode') {
-    if (
-      !BILL_MODES.includes(command.mode) ||
-      !isValidBill(building.kind, bill.recipe, command.mode, command.target, config.food)
-    ) {
-      reject(world, command.type, 'invalidBill', events);
-      return world;
-    }
-    if (bill.mode === command.mode && bill.target === command.target) return world;
-    const updated = bills.map((entry, entryIndex) =>
-      entryIndex === index ? { ...entry, mode: command.mode, target: command.target } : entry,
-    );
-    return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: updated } };
-  }
-
-  if (command.type === 'moveBill') {
-    if (!Number.isInteger(command.toIndex)) {
-      reject(world, command.type, 'invalidBill', events);
-      return world;
-    }
-    const to = Math.min(Math.max(command.toIndex, 0), bills.length - 1);
-    if (to === index) return world;
-    const moved = bills.filter((_, entryIndex) => entryIndex !== index);
-    moved.splice(to, 0, bill);
-    return { ...world, billsByBuildingId: { ...world.billsByBuildingId, [key]: moved } };
-  }
-
-  const remaining = bills.filter((_, entryIndex) => entryIndex !== index);
-  let result: WorldState = {
-    ...world,
-    billsByBuildingId: { ...world.billsByBuildingId, [key]: remaining },
-  };
-  // WLD-51: cancel the cook job working on the removed bill (at most one per stove).
-  for (const colonistId of world.colonistIds) {
-    const job = result.jobById[colonistId];
-    if (job === undefined || job === null || job.kind !== 'cook') continue;
-    if (job.buildingId !== command.buildingId || job.billId !== command.billId) continue;
-    result = cancelJob(result, colonistId);
-  }
-  return result;
 }
 
 export function applyBuildingCommand(

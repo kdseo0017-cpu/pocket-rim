@@ -52,14 +52,6 @@ export function cleanupRemovedFeature(world: WorldState, feature: RemovedFeature
     const job = result.jobById[colonistId] ?? null;
     if (job !== null && isAimedAt(job, feature)) result = cancelJob(result, colonistId);
   }
-  if (feature.buildingId !== null) {
-    const billKey = String(feature.buildingId);
-    if (result.billsByBuildingId[billKey] !== undefined) {
-      const billsByBuildingId = { ...result.billsByBuildingId };
-      delete billsByBuildingId[billKey];
-      result = { ...result, billsByBuildingId };
-    }
-  }
   return result;
 }
 

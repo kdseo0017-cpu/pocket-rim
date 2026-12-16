@@ -920,7 +920,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         kind: 'cook',
         reservedKey: best.reservationKey,
         buildingId: best.buildingId,
-        billId: 0,
         recipe: best.recipe,
         ingredients: best.ingredients,
         fetched: 0,

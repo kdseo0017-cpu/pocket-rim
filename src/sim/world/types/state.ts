@@ -11,7 +11,7 @@ import type {
   WaveMoraleState,
   WeaponId,
 } from '../../combat/types';
-import type { Bill, CropState, MealTargets } from '../../food/types';
+import type { CropState, MealTargets } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { MapState, ResourceId } from '../../map/types';
@@ -234,13 +234,6 @@ export interface WorldState {
    * again. Entries whose tick has passed are removed by the food bucket. Saved.
    */
   readonly berryRegrowByTile: Readonly<Record<string, number>>;
-  /**
-   * @deprecated Legacy FOOD-32 bill lists — R3 stage 2 deletes this field and its save key (WLD-195; FOOD-56
-   * mealTargets replace bills).
-   */
-  readonly billsByBuildingId: Readonly<Record<string, readonly Bill[]>>;
-  /** @deprecated Legacy FOOD-32 — R3 stage 2 deletes it (WLD-195). */
-  readonly nextBillSeq: number;
   /**
    * Overhaul R3 FOOD-56 colony-wide 4-row meal target (integers 0..food.cooking.maxTarget). createWorld writes
    * food.cooking.defaultTargets. The in-progress count is derived from the cook jobs (`inProgressCookCount`), never

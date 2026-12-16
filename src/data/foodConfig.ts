@@ -16,7 +16,7 @@ import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
  *
  * [T] tunable (Claude, R3 interpretation): forage 4 berries (director 2026-12-03 scale); 1 product per cook;
  * 4-row target defaults luxury 0 · fine 6 · simple 3 · preserved 0, max 30.
- * Legacy (R3 stage 2 deletes): stoves.maxBills, cooking.dirtyFailChance / dirtyTerrains.
+ * cooking.dirtyTerrains: FOOD-35 hygiene, now read only by RES-21 (research bench); bills / cooking failure deleted.
  */
 const RAW_FOODS = ['rice', 'sweetPotato', 'wildBerry', 'mushroom'] as const;
 
@@ -86,13 +86,12 @@ export const FOOD_CONFIG: FoodConfig = {
     },
   },
   stoves: {
-    electricStove: { recipes: ['luxuryMeal', 'fineMeal', 'simpleMeal', 'preservedMeal'], maxBills: 10 },
+    electricStove: { recipes: ['luxuryMeal', 'fineMeal', 'simpleMeal', 'preservedMeal'] },
   },
   cooking: {
     kitchenSpeedBonus: 0.3,
     maxTarget: 30,
     defaultTargets: { luxuryMeal: 0, fineMeal: 6, simpleMeal: 3, preservedMeal: 0 },
-    dirtyFailChance: 0.2,
     dirtyTerrains: ['soil'],
   },
 };

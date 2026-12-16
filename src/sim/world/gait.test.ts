@@ -227,7 +227,7 @@ function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {
     kind: 'cook',
     reservedKey: 'stove:1',
     buildingId: 1,
-    billId: 1,
+   
     recipe: 'simpleMeal',
     ingredients: [{ source: { kind: 'storage' }, itemKind: 'rice', amount: 1, freshness: null }],
     fetched: 0,

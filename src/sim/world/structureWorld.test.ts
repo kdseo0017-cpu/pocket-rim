@@ -194,7 +194,7 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
     expect(a.world.positionById[C1]).toEqual(b.world.positionById[C1]);
   });
 
-  it('WLD-150 same-tick ghost cleanup: a destroyed stove loses its bills and every job on it (structure repair included); reservations released', () => {
+  it('WLD-150 same-tick ghost cleanup: a destroyed stove loses every job on it (structure repair included); reservations released', () => {
     // An electric stove set into the north side of the sealed ring (the cheapest crossing — CMB-46).
     const placed = withBuildings(withBuilt(B, 'wall', [], false), [{ kind: 'electricStove', pos: NORTH }]);
     const stoveId = must(placed.ids[0]);
@@ -210,8 +210,7 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
       jobById: { ...w.jobById, [C2]: { kind: 'repairStructure', reservedKey: `structureRepair:${key}`, key, stage: 'travel' } },
       reservations: { ...w.reservations, [`structureRepair:${key}`]: C2 },
     };
-    const first = step(w, [{ type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 1 }]);
-    expect(first.world.billsByBuildingId[String(stoveId)]?.length).toBe(1);
+    const first = step(w);
     expect(first.world.jobById[C2]?.kind).toBe('repairStructure');
     const r = step(first.world);
     expect(eventsOf(r.events, 'structureDestroyed').map((x) => x.payload)).toEqual([
@@ -219,7 +218,6 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
     ]);
     expect(r.world.map.buildingsById[stoveId]).toBeUndefined();
     for (const t of stoveTiles) expect(r.world.map.objects[t]).toBe('debris');
-    expect(r.world.billsByBuildingId[String(stoveId)]).toBeUndefined();
     for (const id of r.world.colonistIds) {
       const job = r.world.jobById[id];
       expect(job?.kind === 'repairStructure' && job.key === key, id).toBe(false);

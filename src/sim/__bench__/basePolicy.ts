@@ -7,7 +7,7 @@
  * Order of work per call: research -> room site -> shelter structures -> interior buildings -> harvesting (overhaul R0:
  * the growing-zone step is deleted with zones). Output commands follow the WLD-121 deterministic order:
  * setActiveResearch, designateHarvest (mine, chop, deconstruct, forage), placeBlueprints (wall, door, floor, roof,
- * wire), placeBuilding (beds, bench, stove, generator), addBill.
+ * wire), placeBuilding (beds, bench, stove, generator), setMealTarget (R3 — FOOD-32 bills deleted).
  */
 
 import { isBerryReady } from '../food';
@@ -335,15 +335,8 @@ function planInteriorBuildings(
     const completedId = findCompletedBuilding(world, entry.kind, anchorIndex);
     if (completedId !== null) {
       if (entry.kind === 'electricStove') {
-        const bills = world.billsByBuildingId[String(completedId)] ?? [];
-        if (bills.length === 0) {
-          bill = {
-            type: 'addBill',
-            buildingId: completedId,
-            recipe: policy.stoveBill.recipe,
-            mode: 'doUntilX',
-            target: policy.stoveBill.target,
-          };
+        if (world.mealTargets[policy.stoveBill.recipe] !== policy.stoveBill.target) {
+          bill = { type: 'setMealTarget', meal: policy.stoveBill.recipe, target: policy.stoveBill.target };
         }
       }
       continue;

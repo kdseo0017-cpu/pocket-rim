@@ -129,7 +129,7 @@ describe('WLD-100 derived supply claims', () => {
         kind: 'cook',
         reservedKey: 'stove:5',
         buildingId: 5,
-        billId: 1,
+       
         recipe: 'fineMeal',
         ingredients: [
           { source: { kind: 'item', itemId: riceId }, itemKind: 'rice', amount: 1, freshness: 1 },

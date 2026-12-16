@@ -9,13 +9,13 @@
  * Data-driven (ARCH-18): crops, recipes and stoves are registry entries; logic reads their properties, never ids.
  * Every function is pure (inputs never mutated) and deterministic; no function draws a random number any more.
  *
- * `Legacy` section: bills / stove hygiene / cooking failure are deleted by R3 (FOOD-54~56 replace them). They stay
- * declared only until the R3 stage 2 removes their world / UI callers — new code must not use them.
+ * Bills (FOOD-32) and cooking failure (FOOD-36) are deleted by R3 (FOOD-54~56 replace them). Only the FOOD-35 room
+ * hygiene check stays, because the research bench (RES-21 dirty → slower research) reuses it; it no longer affects
+ * cooking.
  */
 
 import type { FoodItemId, ItemConfig, ItemKindId, SpoilageGroup } from '../items/types';
 import type { BuildConfig, BuildingInstance, BuildingKindId, GrowingCropId, MapState, TerrainId } from '../map/types';
-import type { RngState } from '../rng/types';
 import type { WeatherKind } from '../temp/types';
 
 export type { GrowingCropId } from '../map/types';
@@ -96,8 +96,6 @@ export interface RecipeSpec {
 /** FOOD-31 a building that cooks (ARCH-18: read from this table, never from the building id). */
 export interface StoveSpec {
   readonly recipes: readonly RecipeId[];
-  /** @deprecated Legacy (bills) — deleted by R3 stage 2. */
-  readonly maxBills: number;
 }
 
 export interface FoodConfig {
@@ -137,9 +135,7 @@ export interface FoodConfig {
     readonly maxTarget: number;
     /** FOOD-56 [T luxury 0 · fine 6 · simple 3 · preserved 0] `world.mealTargets` of a new world. */
     readonly defaultTargets: MealTargets;
-    /** @deprecated Legacy (FOOD-36 cooking failure) — deleted by R3 stage 2. */
-    readonly dirtyFailChance: number;
-    /** @deprecated Legacy (FOOD-35 hygiene) — deleted by R3 stage 2. */
+    /** FOOD-35 terrains that make a room "dirty" without a floor — read only by RES-21 (research bench), not cooking. */
     readonly dirtyTerrains: readonly TerrainId[];
   };
 }
@@ -244,37 +240,10 @@ export interface FoodApi {
   cookWorkMultiplier(kitchen: boolean, config: FoodConfig): number;
 }
 
-// ---------------------------------------------------------------------------
-// Legacy — deleted by R3 stage 2 (bills FOOD-32, hygiene FOOD-35, failure FOOD-36). Do not use in new code.
-// ---------------------------------------------------------------------------
-
-/** @deprecated FOOD-32 bill modes (R3 FOOD-56 replaces bills). */
-export type BillMode = 'doX' | 'doUntilX' | 'forever';
-/** @deprecated */
-export const BILL_MODES: readonly BillMode[] = ['doX', 'doUntilX', 'forever'];
-
-/** @deprecated FOOD-35 stove hygiene (R3 deletes it). */
+/** FOOD-35 room hygiene (R3: no longer affects cooking; RES-21 research bench reuses it). */
 export type StoveHygiene = 'normal' | 'dirty';
 
-/** @deprecated FOOD-32 one cooking bill (R3 FOOD-56 replaces bills). */
-export interface Bill {
-  readonly id: number;
-  readonly recipe: RecipeId;
-  readonly mode: BillMode;
-  readonly target: number;
-  readonly done: number;
-}
-
-/** @deprecated FOOD-36 result of the hygiene roll (R3 deletes cooking failure). */
-export interface CookRollResult {
-  readonly failed: boolean;
-  readonly rng: RngState;
-}
-
-/** @deprecated Legacy functions kept only for their R3-stage-2-deleted callers. */
-export interface FoodLegacyApi {
-  isBillActive(bill: Bill, productStock: number): boolean;
-  isValidBill(stoveKind: BuildingKindId, recipe: RecipeId, mode: BillMode, target: number, config: FoodConfig): boolean;
+/** FOOD-35 hygiene check kept for RES-21. */
+export interface FoodHygieneApi {
   getStoveHygiene(map: MapState, building: BuildingInstance, config: FoodConfig, build: BuildConfig): StoveHygiene;
-  rollCookingFailure(hygiene: StoveHygiene, rng: RngState, config: FoodConfig): CookRollResult;
 }

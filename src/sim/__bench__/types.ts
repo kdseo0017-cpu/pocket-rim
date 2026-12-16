@@ -54,7 +54,7 @@ export interface BasePolicyConfig {
   readonly stoneTarget: number;
   /** Keep designating ruins while storage steel (+ steel on the ground) < steelTarget. */
   readonly steelTarget: number;
-  /** The electric stove bill (doUntilX). */
+  /** The meal target set once the electric stove completes (R3 FOOD-55 setMealTarget; field name kept from the deleted bill). */
   readonly stoveBill: { readonly recipe: RecipeId; readonly target: number };
 }
 

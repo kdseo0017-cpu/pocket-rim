@@ -195,9 +195,8 @@ export const w2Base = (): WorldState => {
         return { ...base, kind: 'roomFormed', causeKey: 'labor', payload: { roomId: k, tileCount: 25, x, y } };
     }
   });
-  // W2-2 worst case: long-float needs for 8 colonists, a crop on every tile of a 10x10 block, 10 bills on the stove,
+  // W2-2 worst case: long-float needs for 8 colonists, a crop on every tile of a 10x10 block (R3: bills deleted),
   // 40 regrowing bushes and personal policies.
-  const stove = must(Object.values(w.map.buildingsById).find((b) => b.kind === 'electricStove'));
   return {
     ...w,
     eventLog: log,
@@ -221,19 +220,9 @@ export const w2Base = (): WorldState => {
     ),
     foodPolicyById: Object.fromEntries(w.colonistIds.map((id) => [id, 'ration' as const])),
     cropsByTile: Object.fromEntries(
-      cropTiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000, frost: 0.0123456789012 }]),
+      cropTiles.map((t, k) => [String(t), { crop: 'rice' as const, growth: 0.123456789012 + k / 1000 }]),
     ),
     berryRegrowByTile: Object.fromEntries(Array.from({ length: 40 }, (_, k) => [String(idxOf(at(-40 + k, -45))), 1_250_000 + k])),
-    billsByBuildingId: {
-      [String(stove.id)]: Array.from({ length: must(cfg.food.stoves.electricStove).maxBills }, (_, k) => ({
-        id: k + 1,
-        recipe: 'fineMeal' as const,
-        mode: 'doUntilX' as const,
-        target: 99,
-        done: k,
-      })),
-    },
-    nextBillSeq: 11,
   };
 };
 

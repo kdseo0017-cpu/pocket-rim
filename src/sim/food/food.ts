@@ -1,7 +1,7 @@
 /**
  * FOOD pure implementation. Overhaul R3 (FOOD-50~56): crop condition / growth, binary spoilage, 4 recipes with
  * required kinds, the colony-wide 4-row meal target and the kitchen speed bonus.
- * The Legacy functions (bills / hygiene / failure roll) stay only for their stage-2-deleted callers.
+ * FOOD-35 getStoveHygiene stays only for RES-21 (research bench dirty check); bills and the failure roll are deleted.
  *
  * Every function is pure (inputs are never mutated) and deterministic. All balance values are read from the config
  * arguments (ARCH-18: crops / recipes / stoves are registry entries, never hardcoded ids).
@@ -9,19 +9,14 @@
 
 import { getBuildingFootprint, toTilePos } from '../map';
 import type { ItemKindId } from '../items/types';
-import type { BuildConfig, BuildingInstance, BuildingKindId, MapState } from '../map/types';
-import { nextChance } from '../rng';
-import type { RngState } from '../rng/types';
+import type { BuildConfig, BuildingInstance, MapState } from '../map/types';
 import type { WeatherKind } from '../temp/types';
 import type {
-  Bill,
-  BillMode,
-  CookRollResult,
   CropCondition,
   CropState,
   FoodApi,
   FoodConfig,
-  FoodLegacyApi,
+  FoodHygieneApi,
   FoodRuntimeConfig,
   GrowingCropId,
   IngredientCandidate,
@@ -166,37 +161,7 @@ export function cookWorkMultiplier(kitchen: boolean, config: FoodConfig): number
   return kitchen ? 1 + config.cooking.kitchenSpeedBonus : 1;
 }
 
-// ---------------------------------------------------------------------------
-// Legacy — deleted by R3 stage 2 with their callers.
-// ---------------------------------------------------------------------------
-
-/** @deprecated FOOD-32. */
-export function isBillActive(bill: Bill, productStock: number): boolean {
-  switch (bill.mode) {
-    case 'doX':
-      return bill.done < bill.target;
-    case 'doUntilX':
-      return productStock < bill.target;
-    case 'forever':
-      return true;
-  }
-}
-
-/** @deprecated FOOD-32. */
-export function isValidBill(
-  stoveKind: BuildingKindId,
-  recipe: RecipeId,
-  mode: BillMode,
-  target: number,
-  config: FoodConfig,
-): boolean {
-  const stove = config.stoves[stoveKind];
-  if (stove === undefined || !stove.recipes.includes(recipe)) return false;
-  if (mode === 'forever') return target === 0;
-  return Number.isInteger(target) && target >= 1 && target <= config.cooking.maxTarget;
-}
-
-/** @deprecated FOOD-35 checked tiles: the whole indoor room of the stove, else its footprint. */
+/** FOOD-35 (kept for RES-21) checked tiles: the whole indoor room of the building, else its footprint. */
 export function getStoveHygiene(
   map: MapState,
   building: BuildingInstance,
@@ -226,13 +191,6 @@ export function getStoveHygiene(
   return 'normal';
 }
 
-/** @deprecated FOOD-36 one failure roll at a cook's completion (only a dirty stove draws). */
-export function rollCookingFailure(hygiene: StoveHygiene, rng: RngState, config: FoodConfig): CookRollResult {
-  if (hygiene !== 'dirty') return { failed: false, rng };
-  const draw = nextChance(rng, config.cooking.dirtyFailChance);
-  return { failed: draw.value, rng: draw.rng };
-}
-
 const _api: FoodApi = {
   cropCondition,
   cropGrowthFactor,
@@ -247,6 +205,6 @@ const _api: FoodApi = {
   isValidMealTarget,
   cookWorkMultiplier,
 };
-const _legacy: FoodLegacyApi = { isBillActive, isValidBill, getStoveHygiene, rollCookingFailure };
+const _hygiene: FoodHygieneApi = { getStoveHygiene };
 void _api;
-void _legacy;
+void _hygiene;

@@ -544,7 +544,6 @@ describe('FOOD-54~56 cooking by the colony-wide 4-row meal target (overhaul R3)'
       ['simpleMeal', 'simpleMeal', cfg.food.recipes.simpleMeal.productAmount],
       ['simpleMeal', 'simpleMeal', cfg.food.recipes.simpleMeal.productAmount],
     ]);
-    expect(eventsOf(r.events, 'cookingFailed')).toEqual([]);
     expect(totalOf(r.world, 'rice')).toBe(10 - 2 * cfg.food.recipes.simpleMeal.ingredients.count);
     expect(r.world.rng.colonist).toEqual(w.rng.colonist); // no cooking-failure roll any more
     // target met (stock 2 >= 2): nothing more is cooked
@@ -657,8 +656,7 @@ describe('W2-4.5 ③ cook guard and fetched-ingredient spoilage (WLD-109 / WLD-1
     ]) {
       const r = step(stopped);
       expect(eventsOf(r.events, 'mealCooked')).toEqual([]);
-      expect(eventsOf(r.events, 'cookingFailed')).toEqual([]);
-      expect(cookJob(r.world)).toBeNull();
+        expect(cookJob(r.world)).toBeNull();
       expect(r.world.reservations[`stove:${stoveId}`]).toBeUndefined();
       expect(groundOf(r.world, 'rice')).toEqual([[tile, 1, fresh]]); // WLD-109: dropped, never lost
       expect(totalOf(r.world, 'simpleMeal')).toBe(0);

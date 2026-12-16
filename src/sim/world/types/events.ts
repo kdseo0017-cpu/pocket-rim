@@ -147,12 +147,6 @@ export type SimEvent =
         readonly colonistId: ColonistId;
       }
     >
-  /** FOOD-36: a cook at a dirty stove failed (ingredients consumed, nothing produced). */
-  | EventBase<
-      'cookingFailed',
-      'food',
-      { readonly buildingId: BuildingId; readonly recipe: RecipeId; readonly colonistId: ColonistId }
-    >
   /**
    * FOOD-42: a stack spoiled (freshness <= 0) and was removed. `where` = 'ground' (x, y = its tile), 'carried'
    * (x, y = the carrier's tile) or 'storage' (x, y = the hatch tile).

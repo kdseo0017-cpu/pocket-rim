@@ -14,7 +14,6 @@ import {
 import { applyCombatCommand } from './commandCombat';
 import { applyFieldCropCommand, applyMealTargetCommand, applyTileModuleCommand } from './commandFood';
 import {
-  applyBillCommand,
   applyBuildingCommand,
   applyDebugSetWeather,
   applyFoodPolicyCommand,
@@ -61,13 +60,6 @@ export function applyCommands(
         break;
       case 'setFoodPolicy':
         result = applyFoodPolicyCommand(result, command, events);
-        break;
-      case 'addBill':
-      case 'setBillTarget':
-      case 'removeBill':
-      case 'setBillMode':
-      case 'moveBill':
-        result = applyBillCommand(result, command, config, events);
         break;
       case 'setFieldCrop':
         result = applyFieldCropCommand(result, command, config, events);

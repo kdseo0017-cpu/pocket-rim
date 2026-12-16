@@ -5,7 +5,7 @@ import { recordMoodMemory } from '../mood';
 import { continueEating, eatFood, shouldWake, startMeal } from '../needs';
 import { findPathToAny } from '../pathfinding';
 import { readPowerSlots } from '../power';
-import { resolveCook } from './farmFood';
+import { cookSpeedMultiplier } from './farmFood';
 import { startSleepJob } from './jobNeeds';
 import { cancelJob, colonistInjuryEffect, dropItem, releaseReservation, setJob, setMovementPath, tileOf } from './jobPrimitives';
 import {
@@ -279,7 +279,7 @@ export function sleepWork(
   return world;
 }
 
-/** WLD-109 / FOOD-34/36: cook progress, then hygiene roll -> product drop + bill done, or failure. */
+/** WLD-109 / FOOD-54~56: cook progress (FOOD-55 kitchen bonus), then the product drop (no failure, no bill). */
 export function cookWork(
   world: WorldState,
   colonistId: ColonistId,
@@ -299,6 +299,7 @@ export function cookWork(
   if (!building.enabled || !slots.powered || slots.broken) return cancelJob(world, colonistId);
 
   const speed =
+    cookSpeedMultiplier(world, job.buildingId, config) *
     domesticMultiplier(world, colonistId, config) *
     getWorkSpeedWithModifiers(
       skills[config.work.cooking.skill],
@@ -312,39 +313,11 @@ export function cookWork(
     return setJob(trained, colonistId, { ...job, workDone });
   }
 
-  const completion = resolveCook(trained, job.buildingId, job.recipe, config);
-  if (completion === null) return cancelJob(trained, colonistId);
-  let result = trained;
-  if (completion.rng !== trained.rng.colonist) {
-    result = { ...result, rng: { ...result.rng, colonist: completion.rng } };
-  }
-  result = releaseReservation(result, job.reservedKey);
+  const spec = config.food.recipes[job.recipe];
+  let result = releaseReservation(trained, job.reservedKey);
   result = setJob(result, colonistId, null);
-
-  if (completion.failed) {
-    events.push({
-      tick,
-      kind: 'cookingFailed',
-      causeKey: 'food',
-      payload: { buildingId: job.buildingId, recipe: job.recipe, colonistId },
-    });
-    return result;
-  }
-
   const colonistTile = tileOf(result, colonistId);
-  result = dropItem(
-    result,
-    completion.product,
-    completion.amount,
-    colonistTile,
-    initialFreshness(completion.product, config.item),
-  );
-  const key = String(job.buildingId);
-  const bills = result.billsByBuildingId[key] ?? [];
-  const updated = bills.map((bill) =>
-    bill.id === job.billId ? { ...bill, done: bill.done + 1 } : bill,
-  );
-  result = { ...result, billsByBuildingId: { ...result.billsByBuildingId, [key]: updated } };
+  result = dropItem(result, spec.product, spec.productAmount, colonistTile, initialFreshness(spec.product, config.item));
   const pos = toTilePos(result.map.width, colonistTile);
   events.push({
     tick,
@@ -353,8 +326,8 @@ export function cookWork(
     payload: {
       buildingId: job.buildingId,
       recipe: job.recipe,
-      product: completion.product,
-      amount: completion.amount,
+      product: spec.product,
+      amount: spec.productAmount,
       x: pos.x,
       y: pos.y,
       colonistId,

@@ -1,6 +1,10 @@
 import type { TempApi, TileBufferState, RoomSnapshot } from './types';
 import type { MapState } from '../map/types';
 
+export function hvacDemand(tiles: number, formula: { readonly base: number; readonly perTile: number }): number {
+  return formula.base + Math.ceil(tiles * formula.perTile);
+}
+
 function adjacent(map: MapState, tile: number) {
   const w = map.width,
     x = tile % w;
@@ -65,7 +69,7 @@ export const computeHvacCoverage: TempApi['computeHvacCoverage'] = (map, ids, we
     group.forEach((id, k) => {
       const count = Math.floor(total / group.length) + Number(k < total % group.length);
       counts[id] = count;
-      demand[id] = formula.base + Math.ceil(count * formula.perTile);
+      demand[id] = hvacDemand(count, formula);
     });
   }
   return { coveredMask: mask, coveredBits: bits, coveredCountByHvacId: counts, demandByHvacId: demand };

@@ -1,4 +1,4 @@
-import { getWeatherKind, computeHvacCoverage } from "../temp";
+import { coverage } from "./realtime";
 import type { RoomLightCache } from "../power/types";
 import {
   computeFunctionalRooms,
@@ -15,7 +15,7 @@ import type {
   TerrainId,
 } from "../map/types";
 import { STRUCTURE_LAYERS } from "../map/types";
-import { computePowerGrid, readPowerSlots } from "../power";
+import { computePowerGrid } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
 import { checkSave } from "./saveEnvelope";
@@ -214,26 +214,18 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     thermalBuffer.values,
     powerGrid.netByTile,
     config.power.lighting,
+    config.build,
   );
   const roomLights: Record<number, RoomLightCache[number]> = {};
   for (const r of Object.values(functionalRooms)) {
     const restartTick = saved.lightRestartByTile[r.firstTile];
-    if (restartTick !== undefined)
+    if (r.indoor && r.powerNetId >= 0 && restartTick !== undefined)
       roomLights[r.roomId] = { powered: restartTick === 0, restartTick };
   }
-  const ids = Object.values(map.buildingsById)
-    .filter(
-      (b) =>
-        b.kind === "hvac" &&
-        b.enabled &&
-        readPowerSlots(b, config.power).powered,
-    )
-    .map((b) => b.id);
-  const hvacCoverage = computeHvacCoverage(
-    map,
-    ids,
-    getWeatherKind(saved.climate.weather, saved.tick),
-    config.temp,
+  const hvacCoverage = coverage(
+    { map, tick: saved.tick, climate: saved.climate },
+    config,
+    false,
   );
   return {
     ...omit(saved as typeof saved & { combatNav?: unknown }, [

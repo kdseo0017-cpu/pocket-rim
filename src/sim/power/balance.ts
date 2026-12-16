@@ -262,7 +262,7 @@ function balance(
         apply(building, { powered: false });
         continue;
       }
-      if (!building.enabled || slots.broken || (rt && building.kind === 'hvac' && !demandOf(id))) {
+      if (!building.enabled || slots.broken || (rt && buildConfig.buildings[building.kind].dynamicLoad === 'hvac' && !demandOf(id))) {
         apply(building, { powered: false, shed: false });
         continue;
       }
@@ -340,9 +340,9 @@ function balance(
       }
       if (t.kind !== 'building') continue;
       const id = t.buildingId;
-      if (buildings[id]?.kind === 'hvac') hvacDirty = true;
       const building = buildings[id];
       if (building === undefined) continue;
+      if (buildConfig.buildings[building.kind].dynamicLoad === 'hvac') hvacDirty = true;
       const slots = readPowerSlots(building, power);
       apply(building, { powered: false, shed: true, restartTick: retryAt });
       if (!slots.shed) {

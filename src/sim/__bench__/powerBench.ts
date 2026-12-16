@@ -16,6 +16,7 @@ import type {
   MapState,
   StructureKind,
 } from '../map/types';
+import { hvacDemand } from '../temp';
 import { computePowerGrid, getPowerSummary, readPowerSlots, runPowerHour, writePowerSlots } from '../power';
 import type { PowerConfig } from '../power/types';
 import type { SimConfig } from '../world/types';
@@ -157,10 +158,19 @@ export function runPowerSweepCell(
       },
     },
   };
+  // This synthetic net has no rooms. Model maximum coverage in clear weather.
+  const loads = { ...config.build.buildings };
+  for (const { kind } of sweep.loads) {
+    const spec = loads[kind];
+    if (spec.dynamicLoad === 'hvac') {
+      const { tilesPerUnit, demand } = config.temp.hvac;
+      loads[kind] = { ...spec, powerDelta: -hvacDemand(tilesPerUnit, demand.clear) };
+    }
+  }
   const buildConfig: BuildConfig = {
     ...config.build,
     buildings: {
-      ...config.build.buildings,
+      ...loads,
       [sweep.solarKind]: {
         ...config.build.buildings[sweep.solarKind],
         powerDelta: cell.solarPeak,

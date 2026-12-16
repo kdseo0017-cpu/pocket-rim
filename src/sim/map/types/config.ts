@@ -192,6 +192,10 @@ export interface BuildingSpec {
   readonly conductsPower: boolean;
   /** Power per game hour: > 0 generates, < 0 consumes, 0 none (⚡, OQ-108; read by W2-1). */
   readonly powerDelta: number;
+  /** MAP-100 fixture role. Unclassified buildings exclude dedicated rooms. */
+  readonly roomFixture?: import('./structures').RoomFixture;
+  /** PWR-41 variable load, calculated from covered tiles. */
+  readonly dynamicLoad?: 'hvac';
   readonly cost: ResourceAmounts;
   /** Work required (work speed 1.0 for 1 tick = 1), MAP-25. */
   readonly workTicks: number;

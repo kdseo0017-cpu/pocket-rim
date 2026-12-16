@@ -6,10 +6,14 @@ import { hourOfDay } from './calendar';
 import { getColonistTile } from './create';
 import type { WorldState, SimConfig, ColonistId, SimEventDraft } from './types';
 
-function coverage(world: WorldState, config: SimConfig, dispatch: boolean) {
+export function coverage(
+  world: Pick<WorldState, 'map' | 'tick' | 'climate'>,
+  config: SimConfig,
+  dispatch: boolean,
+) {
   const ids = Object.values(world.map.buildingsById)
     .filter((building) => {
-      if (building.kind !== 'hvac' || !building.enabled) return false;
+      if (config.build.buildings[building.kind].dynamicLoad !== 'hvac' || !building.enabled) return false;
       const slots = readPowerSlots(building, config.power);
       return !slots.broken && (dispatch ? !slots.shed || world.tick >= slots.restartTick : slots.powered);
     })
@@ -22,6 +26,7 @@ function metadata(world: WorldState, config: SimConfig) {
     world.thermalBuffer.values,
     world.powerGrid.netByTile,
     config.power.lighting,
+    config.build,
   );
 }
 // Room IDs can change after a rebuild. Keep light state by the first tile, as in the save.
@@ -46,11 +51,13 @@ export function refreshCoverage(world: WorldState, config: SimConfig): WorldStat
   };
 }
 // Startup locks are handled by the command. Only clear protection lost to this switch.
-export function manualOff(world: WorldState, config: SimConfig): WorldState {
+export function manualOff(before: WorldState, world: WorldState, config: SimConfig): WorldState {
+  // Commands can precede the deferred refresh after a shed. Compare actual running sets.
+  const previous = before.map.dirtyFlags.hvac ? coverage(before, config, false) : before.hvacCoverage;
   const next = refreshCoverage(world, config);
   const values = world.thermalBuffer.values.slice(),
     activeBits = world.thermalBuffer.activeBits.slice();
-  world.hvacCoverage.coveredMask.forEach((covered, tile) => {
+  previous.coveredMask.forEach((covered, tile) => {
     if (covered && !next.hvacCoverage.coveredMask[tile]) {
       values[tile] = 0;
       activeBits[tile >>> 5] = activeBits[tile >>> 5]! & ~(1 << (tile & 31));
@@ -71,7 +78,7 @@ export function runPower(
   // A new or restarting unit participates in the estimate before deciding whether it can be powered.
   const retry = Object.values(map.buildingsById).some((building) => {
     if (
-      building.kind !== 'hvac' ||
+      config.build.buildings[building.kind].dynamicLoad !== 'hvac' ||
       !building.enabled ||
       world.hvacCoverage.demandByHvacId[building.id] !== undefined ||
       !map.rooms[map.roomIdByTile[building.anchorTile]!]?.indoor
@@ -104,7 +111,9 @@ export function runPower(
     dirtyFlags === map.dirtyFlags && result.buildingsById === map.buildingsById
       ? map
       : { ...map, dirtyFlags, buildingsById: result.buildingsById };
-  return { ...world, map: nextMap, roomLights: result.lights, hvacCoverage: hvac };
+  // Never publish a speculative restart mask when dispatch shed a unit (TMP-50).
+  const hvacCoverage = result.hvacDirty ? world.hvacCoverage : hvac;
+  return { ...world, map: nextMap, roomLights: result.lights, hvacCoverage };
 }
 export function runThermal(world: WorldState, config: SimConfig): WorldState {
   const dt = config.world.realtime.ticksPerStep / config.world.ticksPerGameHour;

@@ -241,6 +241,8 @@ export const BUILD_CONFIG: BuildConfig = {
       maxHp: 150,
     },
     hvac: {
+      roomFixture: 'hvac',
+      dynamicLoad: 'hvac',
       size: { w: 1, h: 1 },
       rotatable: false,
       passable: false,
@@ -257,6 +259,7 @@ export const BUILD_CONFIG: BuildConfig = {
       maxHp: 150,
     },
     electricStove: {
+      roomFixture: 'electricStove',
       size: { w: 2, h: 1 },
       rotatable: true,
       passable: false,
@@ -271,6 +274,7 @@ export const BUILD_CONFIG: BuildConfig = {
       maxHp: 150,
     },
     researchBench: {
+      roomFixture: 'researchBench',
       size: { w: 2, h: 1 },
       rotatable: true,
       passable: false,
@@ -285,6 +289,7 @@ export const BUILD_CONFIG: BuildConfig = {
       maxHp: 150,
     },
     bed: {
+      roomFixture: 'bed',
       size: { w: 1, h: 2 },
       rotatable: true,
       passable: true,

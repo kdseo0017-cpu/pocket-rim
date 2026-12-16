@@ -552,6 +552,6 @@ export interface FunctionalRoomApi {
     fixtures: readonly { readonly kind: import('./structures').RoomFixture; readonly protected: boolean }[]
   ): import('./structures').FunctionalRoomRole;
   computeFunctionalRooms(map: MapState, thermalValues: Readonly<Float32Array>, netByTile: Readonly<Int32Array>,
-    lighting: { readonly tilesPerLamp: number; readonly powerPerLamp: number }
+    lighting: { readonly tilesPerLamp: number; readonly powerPerLamp: number }, build: BuildConfig
   ): import('./structures').FunctionalRoomCache;
 }

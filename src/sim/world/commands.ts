@@ -81,8 +81,8 @@ export function applyCommands(
           const off =
             command.type === 'setBuildingEnabled' &&
             !command.enabled &&
-            next.map.buildingsById[command.buildingId]?.kind === 'hvac';
-          result = off ? manualOff(next, config) : next;
+            config.build.buildings[next.map.buildingsById[command.buildingId]!.kind].dynamicLoad === 'hvac';
+          result = off ? manualOff(result, next, config) : next;
           dispatch = true;
         }
         break;

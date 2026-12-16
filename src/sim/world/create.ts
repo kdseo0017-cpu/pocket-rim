@@ -118,7 +118,7 @@ export function assembleStartWorld(
     climate,
     thermalBuffer,
     hvacCoverage: computeHvacCoverage(map, [], 'clear', config.temp),
-    functionalRooms: computeFunctionalRooms(map, thermalBuffer.values, powerGrid.netByTile, config.power.lighting),
+    functionalRooms: computeFunctionalRooms(map, thermalBuffer.values, powerGrid.netByTile, config.power.lighting, config.build),
     roomLights: {},
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},

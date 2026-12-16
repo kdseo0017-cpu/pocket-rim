@@ -16,7 +16,7 @@ export const classifyFunctionalRoom: FunctionalRoomApi['classifyFunctionalRoom']
   return 'none';
 };
 
-export const computeFunctionalRooms: FunctionalRoomApi['computeFunctionalRooms'] = (map, values, nets, lighting) => {
+export const computeFunctionalRooms: FunctionalRoomApi['computeFunctionalRooms'] = (map, values, nets, lighting, build) => {
   const stats = map.rooms.map(() => ({
     first: -1,
     floor: true,
@@ -39,13 +39,7 @@ export const computeFunctionalRooms: FunctionalRoomApi['computeFunctionalRooms']
     const id = map.buildingIdByTile[tile]!;
     if (id < 0) continue;
     const buildingKind = map.buildingsById[id]!.kind;
-    const kind =
-      buildingKind === 'hvac' ||
-      buildingKind === 'electricStove' ||
-      buildingKind === 'bed' ||
-      buildingKind === 'researchBench'
-        ? buildingKind
-        : 'other';
+    const kind = build.buildings[buildingKind].roomFixture ?? 'other';
     statsForRoom.fixtures.set(id, {
       kind,
       protected: values[tile]! > 0 && statsForRoom.fixtures.get(id)?.protected !== false,

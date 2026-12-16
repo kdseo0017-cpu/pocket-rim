@@ -272,3 +272,13 @@ describe('BNC-11/14 runPowerSweep and the report', () => {
     });
   });
 });
+
+it('BNC-10 합성망은 공조기마다 맑은 날 최대 커버 부하를 반영한다', () => {
+  const loads = SW.loads.filter(load => load.kind === 'hvac');
+  const sweep = { ...MINI, solarPanels: 0, loads };
+  const { tilesPerUnit, demand } = cfg.temp.hvac;
+  const draw = demand.clear.base + Math.ceil(tilesPerUnit * demand.clear.perTile);
+  const surplus = delta(SW.generatorKind) * sweep.generators - draw * loads.reduce((n, l) => n + l.count, 0);
+  expect(api.runPowerSweepCell(BASE_CELL, sweep, cfg).stats.peakStored)
+    .toBeCloseTo(closed(sweep.days * HPD, surplus, BASE_CELL), 9);
+});

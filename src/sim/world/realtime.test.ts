@@ -448,3 +448,59 @@ it('MAP-100 충전으로 연구실이 성립하고 수동 정지 때 바로 해�
   ).world;
   expect(off.functionalRooms[room]?.role).toBe('none');
 });
+
+it.each([true, false])('TMP-50 무전원 재가동 실패 후 OFF가 기존 잔열을 지우지 않는다 (paused=%s)', paused => {
+  const { world, ids } = base();
+  const toggle = (buildingId: number, enabled: boolean) => ({ type: 'setBuildingEnabled' as const, buildingId, enabled });
+  const stopped = step({ ...world, paused: true }, ids.map(id => toggle(id, false))).world;
+  const buildingId = must(ids[0]);
+  const tick = slots(stopped, buildingId).hvacCooldownUntilTick;
+  const coverage = temp.computeHvacCoverage(world.map, [buildingId], 'clear', cfg.temp);
+  const thermalBuffer = temp.advanceThermalBuffer(stopped.thermalBuffer, coverage, 'clear', dt, cfg.temp);
+  expect(thermalBuffer.values[idxOf(left)]).toBeGreaterThan(0);
+  const failed = step({ ...stopped, tick, paused, thermalBuffer }, [toggle(buildingId, true)]).world;
+  expect(slots(failed, buildingId)).toMatchObject({ powered: false, shed: true });
+  expect(failed.map.dirtyFlags.hvac).toBe(true);
+  expect(failed.hvacCoverage).toBe(stopped.hvacCoverage);
+  expect(failed.hvacCoverage.demandByHvacId[buildingId]).toBeUndefined();
+  const off = step(failed, [toggle(buildingId, false)]).world;
+  expect(off.thermalBuffer).toEqual(thermalBuffer);
+});
+
+it('WLD-180 손상된 저장의 고장 공조기와 야외 조명은 복원하지 않는다', () => {
+  const { world, ids } = base();
+  const broken = withSlots(world, must(ids[0]), { broken: true, powered: true });
+  const save = serializeWorld(broken);
+  const load = (raw: unknown) => deserializeSave(JSON.parse(JSON.stringify(raw)), cfg);
+  expect(load(save).hvacCoverage.coveredMask.some(Boolean)).toBe(false);
+  const map = save.world.map;
+  const noRoof = { ...map, structures: { ...map.structures, roof: {} } };
+  const lightRestartByTile = { [idxOf(left)]: 0 };
+  expect(load({ ...save, world: { ...save.world, map: noRoof, lightRestartByTile } }).roomLights).toEqual({});
+});
+
+it('TMP-50 기존 가동기가 차단된 직후 수동 OFF해도 정전 잔열은 유지한다', () => {
+  const { world, ids } = base();
+  const running = ids.reduce((w, id) => withSlots(w, id, { powered: true }), world);
+  const hvacCoverage = temp.computeHvacCoverage(world.map, ids, 'clear', cfg.temp);
+  const thermalBuffer = temp.advanceThermalBuffer(world.thermalBuffer, hvacCoverage, 'clear', dt, cfg.temp);
+  const shed = step({ ...running, hvacCoverage, thermalBuffer }).world;
+  expect(shed.hvacCoverage).toBe(hvacCoverage);
+  const off = step(shed, [{ type: 'setBuildingEnabled', buildingId: must(ids[0]), enabled: false }]).world;
+  expect(off.thermalBuffer).toEqual(thermalBuffer);
+});
+
+it('ARCH-18 공조 부하와 기능실 판정은 건물 설정의 역할을 따른다', () => {
+  const { world } = base();
+  const { buildings } = cfg.build;
+  const build = { ...cfg.build, buildings: {
+    ...buildings,
+    hvac: { ...buildings.hvac, roomFixture: 'researchBench' as const },
+    powerPanel: { ...buildings.powerPanel, dynamicLoad: 'hvac' as const },
+  } };
+  expect(powerApi.getPowerRole('powerPanel', cfg.power, build)).toBe('consumer');
+  const meta = rooms.computeFunctionalRooms(
+    world.map, world.thermalBuffer.values.slice().fill(1), world.powerGrid.netByTile, lighting, build,
+  );
+  expect(meta[must(world.map.roomIdByTile[idxOf(left)])]?.role).toBe('lab');
+});

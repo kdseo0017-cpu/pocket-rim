@@ -163,7 +163,7 @@ export function applyBuildingCommand(
       }
       if (building.enabled === command.enabled) return world;
       let next: BuildingInstance = { ...building, enabled: command.enabled };
-      if (building.kind === 'hvac') {
+      if (config.build.buildings[building.kind].dynamicLoad === 'hvac') {
         if (command.enabled && world.tick < readPowerSlots(building, config.power).hvacCooldownUntilTick) {
           reject(world, command.type, 'hvacCooldown', events);
           return world;

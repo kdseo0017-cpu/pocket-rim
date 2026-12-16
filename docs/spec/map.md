@@ -402,6 +402,8 @@
   - **⑦ 그 밖:** 업그레이드 청사진(`MAP-78`)은 완공 구조물 위에만 놓여 식물 칸이 없다(규칙 불변). 파괴로 취소되는 청사진(`MAP-71` — 업그레이드 청사진뿐)도 식물 칸이 없어 회수할 것이 없다. 단, 받침을 잃어 취소되는 지붕 청사진(`MAP-73`)은 식물 칸 위에 있을 수 있어 ⑤로 회수한다(검수 수정 2026-12-15). `cancelDesignations`(`MAP-24`)는 `autoClear` 지정도 지운다(특례 없음 — 맵 · 월드 명령 그대로) — 그러면 그 청사진은 식물이 없어질 때까지 건설을 시작하지 않는다. **화면에서는 이 상태가 생기지 않게 한다**(검수 수정 2026-12-15): 지정을 지우는 화면 길 두 곳이 모두 청사진도 함께 지운다 — 명령 트레이 `[취소]` 도구(칠한 칸의 `cancelBlueprints` + `cancelDesignations`)와 **대상 시트 `[취소]`**(그 칸이 `clearForBuild` 오브젝트이고 `isTileUnderBlueprint`가 참이면 그 칸의 `cancelBlueprints` + `cancelDesignations`, 아니면 지금처럼 `cancelDesignations`만 — `UX-10`). ~~옛 문장: UI 취소 도구는 청사진과 지정을 함께 지우므로 화면에서는 이 상태가 생기지 않는다 — 해석.~~ (대상 시트 `[취소]` 누락 — 2026-12-15 검수 수정)
   - 출처: 디렉터 2026-12-15 메시지 AA 결정 1~4(식물 칸 청사진 → 자동 없애기 · 바위 · 광맥은 계속 막힘 · 나무 = 벌목과 같이 목재 25 · 덤불 = 익었으면 거두고 없앰 / 안 익었으면 그냥 없앰), `해석(PR-AC 1A)`(기존 벌목 · 채집 지정 + `autoClear` 표시 · 사람 벌목 유지 · 사람 채집 흡수 · 회수 = 남은 청사진이 없는 칸만 · 잔해는 대상 아님 · 지정 취소 특례 없음) · 상태: 구현 (`autoClear.ts`, `placeBlueprints`, `placeBuildingBlueprint`, `cancelBlueprints`, `undoLastPlacement`, `isBlueprintAwaitingClear`, `completeHarvest`)
 
+> **개편 R3 (2026-12-16):** 1×1 밭·랙 5종(`MAP-110`) · 밭 즉시 배치·탭 전환·철거(`MAP-111`) · 잔해 `clearForBuild`로 `MAP-82` 적용(`MAP-112` — 위 "잔해는 대상 아님" 해석 대체)은 [`foodLogistics.md`](foodLogistics.md)가 우선한다.
+
 ### 4-12. 개편 R0 — `120×90` 사방 개활지 · 궤도 송전 지점 2개 · 폐허 직물 · 반경 표 (2026-12-15)
 
 > 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q9-1 · Q9-4 · Q11-1 · Q2-1, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R0` ②③ · §2-2 기교 ⑥. 여기서는 규칙 ID와 요지만 적는다.

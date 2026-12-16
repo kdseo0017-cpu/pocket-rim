@@ -138,10 +138,12 @@ export function expectReservationInvariant(w: WorldState): void {
   const holders = new Map<ColonistId, number>();
   for (const [key, id] of Object.entries(w.reservations)) {
     holders.set(id, (holders.get(id) ?? 0) + 1);
+    // Overhaul R1 (WLD-170): a holder is active — the latched life state, cross-checked with the HLT-48 evaluation.
+    expect(w.lifeById[id]).toBe('active');
     const status = evaluateHealth(
       must(w.healthById[id]),
       [],
-      { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null },
+      { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null, downed: false },
       cfg.health,
     );
     expect(status.alive && !status.incapacitated).toBe(true);

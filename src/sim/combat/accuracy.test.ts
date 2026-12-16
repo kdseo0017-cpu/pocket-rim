@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { computeHitChance, getBaseHitChance, getShotBlocker } from './index';
 import type { CombatConfig, HitChanceInput, SmokeArea } from './types';
 import { WEAPON_IDS } from './types';
-import { cfg, gridFingerprint, makeGrid, openGrid, shooter, tileAt } from './testHelpers';
+import { cfg, gridFingerprint, hcfg, makeGrid, openGrid, shooter, tileAt } from './testHelpers';
 
 const W = 40;
 const t = (x: number, y = 0): number => tileAt(W, x, y);
@@ -77,7 +77,7 @@ describe('CMB-17 ① getShotBlocker', () => {
   });
 });
 
-describe('CMB-13 computeHitChance — (base + skill) × platform × smoke × pain × disruption, clamped', () => {
+describe('CMB-13 computeHitChance — (base + skill − injury) × platform × smoke × disruption, clamped', () => {
   const grid = makeGrid(['.'.repeat(W), '.....P' + '.'.repeat(W - 6)]);
   const near = cfg.weapons.pistol.accuracy.nearTiles;
   const input = (patch: Partial<HitChanceInput> = {}): HitChanceInput => ({
@@ -104,7 +104,7 @@ describe('CMB-13 computeHitChance — (base + skill) × platform × smoke × pai
     expect(computeHitChance(input({ shooter: strike, targetTile: t(1) }), cfg)).toBe(cfg.weapons.emergencyStrike.accuracy.pointBlank);
   });
 
-  it('multipliers: platform (1 + bonus), smoke, pain, disruption — all multiplicative after the skill sum', () => {
+  it('multipliers: platform (1 + bonus), smoke, disruption — multiplicative after the skill − injury sum (overhaul R1)', () => {
     const level = 3;
     const base = cfg.weapons.pistol.accuracy.near + skill(level);
     const onPlatform = shooter({ tile: tileAt(W, 5, 1), shootingLevel: level });
@@ -115,17 +115,40 @@ describe('CMB-13 computeHitChance — (base + skill) × platform × smoke × pai
       12,
     );
     const smoke: SmokeArea = { center: t(near), radius: 1, expiresAtTick: 10 };
-    const pain = 0.1;
-    const s = shooter({ tile: t(0), shootingLevel: level, painAccuracyPenalty: pain, disrupted: true });
+    const injury = hcfg.severeInjury.effect.vision.accuracy;
+    const s = shooter({ tile: t(0), shootingLevel: level, injuryAccuracyPenalty: injury, disrupted: true });
     expect(computeHitChance(input({ shooter: s, smokeAreas: [smoke] }), cfg)).toBeCloseTo(
-      base * (1 - cfg.smoke.intoSmokeAccuracyPenalty) * (1 - pain) * (1 - cfg.support.disruption.accuracyPenalty),
+      (base - injury) * (1 - cfg.smoke.intoSmokeAccuracyPenalty) * (1 - cfg.support.disruption.accuracyPenalty),
       12,
     );
     // Smoke expired at tick 10.
     expect(computeHitChance(input({ shooter: s, smokeAreas: [smoke], tick: 10 }), cfg)).toBeCloseTo(
-      base * (1 - pain) * (1 - cfg.support.disruption.accuracyPenalty),
+      (base - injury) * (1 - cfg.support.disruption.accuracyPenalty),
       12,
     );
+  });
+
+  it('CMB-13 overhaul R1: the vision injury is an additive %p penalty, applied to the emergency strike too', () => {
+    const injury = hcfg.severeInjury.effect.vision.accuracy;
+    const pistol = shooter({ tile: t(0), shootingLevel: cfg.accuracy.skillBaselineLevel });
+    const hurt = shooter({ tile: t(0), shootingLevel: cfg.accuracy.skillBaselineLevel, injuryAccuracyPenalty: injury });
+    expect(computeHitChance(input({ shooter: hurt }), cfg)).toBeCloseTo(
+      computeHitChance(input({ shooter: pistol }), cfg) - injury,
+      12,
+    );
+    const strike = shooter({ tile: t(0), weapon: 'emergencyStrike' });
+    const strikeHurt = shooter({ tile: t(0), weapon: 'emergencyStrike', injuryAccuracyPenalty: injury });
+    const strikeIn = { ...input({ shooter: strike }), targetTile: t(1) };
+    const strikeHurtIn = { ...input({ shooter: strikeHurt }), targetTile: t(1) };
+    expect(computeHitChance(strikeHurtIn, cfg)).toBeCloseTo(
+      Math.max(0, computeHitChance(strikeIn, cfg) - injury),
+      12,
+    );
+  });
+
+  it('CMB-13: the injury penalty is clamped like everything else (never below 0)', () => {
+    const s = shooter({ tile: t(0), injuryAccuracyPenalty: 5 });
+    expect(computeHitChance(input({ shooter: s }), cfg)).toBe(0);
   });
 
   it('clamped to [0, 1]', () => {

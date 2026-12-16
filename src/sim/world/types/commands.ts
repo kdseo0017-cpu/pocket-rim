@@ -1,7 +1,7 @@
 import type { SchedulePresetId } from '../../ai/types';
 import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
 import type { BillMode, RecipeId } from '../../food/types';
-import type { BodyPartId } from '../../health/types';
+import type { HealthDamageKind } from '../../health/types';
 import type { FoodPolicy } from '../../orders/types';
 import type {
   BuildingId,
@@ -48,11 +48,15 @@ export type SimCommand =
   | { readonly type: 'togglePause' }
   | { readonly type: 'debugAddResource'; readonly resource: ResourceId; readonly amount: number }
   | { readonly type: 'debugSkipTicks'; readonly ticks: number }
+  /**
+   * WLD-172 (overhaul R1): one applyDamage hit — amount + damageKind instead of a body part. The hit uses the colonist's
+   * armour slots (computeArmorProfile(...).slotPhysical) and one 'combat' nextFloat as injuryRoll.
+   */
   | {
       readonly type: 'debugDamageColonist';
       readonly colonistId: ColonistId;
-      readonly part: BodyPartId;
       readonly amount: number;
+      readonly damageKind: HealthDamageKind;
     }
   /** WLD-12 / PWR-24: switch a building on / off (vent: open / closed). */
   | { readonly type: 'setBuildingEnabled'; readonly buildingId: BuildingId; readonly enabled: boolean }
@@ -138,7 +142,7 @@ export type SimCommandType = SimCommand['type'];
 
 /**
  * Whole-command rejection reasons.
- * moveColonist checks, in order: unknownColonist -> colonistUnavailable (dead or incapacitated)
+ * moveColonist checks, in order: unknownColonist -> colonistUnavailable (incapacitated)
  *   -> outOfBounds -> impassable -> unreachable (PR-R WLD-52: canReachRegion(nav.regionGraph, region(colonist),
  *   region(goal)) false — one-way reachability, PTH-11).
  * debugDamageColonist: unknownColonist. setSpeed: invalidSpeed. debugSkipTicks: invalidTicks.
@@ -173,7 +177,7 @@ export type SimCommandType = SimCommand['type'];
  *   (PR-R: setGate / clearGate and `invalidGate` removed.)
  *   assignFormationSlot: unknownColonist -> invalidTile (outside the map or impassable). clearFormationSlot:
  *     unknownColonist.
- *   setColonistDrafted / repositionDeployedColonist: unknownColonist -> colonistUnavailable (dead or incapacitated);
+ *   setColonistDrafted / repositionDeployedColonist: unknownColonist -> colonistUnavailable (incapacitated);
  *     repositionDeployedColonist then invalidTile.
  *   setCombatOutfit: unknownColonist -> invalidOutfit (a kind missing from combatWorld.outfitResearch) ->
  *     researchLocked (its node not completed).

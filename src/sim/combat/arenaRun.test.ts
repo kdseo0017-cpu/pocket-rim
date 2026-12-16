@@ -66,7 +66,8 @@ const options = (patch: Partial<CombatArenaRunOptions> = {}): CombatArenaRunOpti
   ...patch,
 });
 
-const contextOf = (c: ArenaCombatant): HealthContext => ({ faction: c.faction, activity: 'combat', hoursSinceCombatEnded: null });
+// Overhaul R1: the arena has no life latch — downed false (no tending, so a downed colonist stays at hp <= 0 while bleeding).
+const contextOf = (c: ArenaCombatant): HealthContext => ({ faction: c.faction, activity: 'combat', hoursSinceCombatEnded: null, downed: false });
 const statusOf = (c: ArenaCombatant) =>
   evaluateHealth(c.health, [], contextOf(c), c.healthScale === 1 ? hcfg : scaleHealthConfig(hcfg, c.healthScale));
 const isDown = (c: ArenaCombatant): boolean => {
@@ -313,7 +314,7 @@ describe('CMB-73 summarizeCombatArenaRun (hand-made timeline)', () => {
     tick,
     event: {
       kind: 'shotResolved',
-      payload: { shooterId, targetId, weapon: 'carbine', p: 0.5, hit, part: hit ? 'torso' : null, damage, prdStreak: null },
+      payload: { shooterId, targetId, weapon: 'carbine', p: 0.5, hit, damage, prdStreak: null },
     },
   });
   const down = (tick: number, id: string, faction: 'colonist' | 'enemy', dead: boolean): CombatArenaTimelineEntry => ({

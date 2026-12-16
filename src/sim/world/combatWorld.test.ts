@@ -6,9 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import { activateDischargePulse, buildCombatGrid, buildEnemyPathGrid } from '../combat';
 import type { EnemyKindId } from '../combat/types';
-import { applyDamage, createHealthState, evaluateHealth, isBleedOutImminent, scaleHealthConfig } from '../health';
+import { createHealthState, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
-import { getBuildingFootprint, getTileSpeed, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
+import { getTileSpeed, isTilePassable, placeBuildingBlueprint, toIndex, toTilePos } from '../map';
 import type { BuildingId, BuildingKindId, MapObjectId, MapState, TileIndex, TilePos } from '../map';
 import { computeFlowField } from '../pathfinding';
 import type { FlowField } from '../pathfinding/types';
@@ -34,7 +34,6 @@ import {
   withBuildingPatch,
   withBuildings,
   withBuilt,
-  withPriorities,
   withResearch,
   withSlots,
   withStorage,
@@ -48,7 +47,7 @@ const HEIGHT = W0.map.height;
 const DAY_TICKS = cfg.world.ticksPerGameHour * cfg.world.hoursPerGameDay;
 /** Off every hourly bucket (power 0 / temp 75 / food 150 / needsMood 225 / storyteller 300). */
 const B: WorldState = { ...W0, tick: 10 };
-const [C1, C2, C3] = W0.colonistIds as [ColonistId, ColonistId, ColonistId];
+const [C1, C2] = W0.colonistIds as [ColonistId, ColonistId, ColonistId];
 
 const plain = (a: ArrayLike<number | boolean>): number[] => Array.from(a, (v) => Number(v));
 const flowPlain = (f: FlowField) => ({ width: f.width, height: f.height, distance: plain(f.distance), nextTile: plain(f.nextTile) });
@@ -184,20 +183,23 @@ function withRaid(w: WorldState, enemies: readonly WorldEnemy[]): WorldState {
   };
 }
 
-const deadHealth = (): HealthState => {
-  const h = createHealthState(cfg.health);
-  return { ...h, partHp: { ...h.partHp, head: 0 } };
-};
+/** Overhaul R1 HLT-49: an enemy at hp 0 is dead (the old head-0 five-part shape is gone). */
+const deadEnemyHealth = (kind: EnemyKindId): HealthState => ({ ...fullEnemyHealth(kind), hp: 0 });
+
+/** Overhaul R1 WLD-170: a colonist is never dead — the unavailable case is an incapacitated one. */
+function withIncapacitated(w: WorldState, id: ColonistId): WorldState {
+  return {
+    ...w,
+    healthById: { ...w.healthById, [id]: { ...createHealthState(cfg.health), hp: 0 } },
+    lifeById: { ...w.lifeById, [id]: 'incapacitated' },
+  };
+}
 
 function withColonistCombat(w: WorldState, id: ColonistId, patch: Partial<ColonistCombatState>): WorldState {
   return {
     ...w,
     combat: { ...w.combat, colonistById: { ...w.combat.colonistById, [id]: { ...must(w.combat.colonistById[id]), ...patch } } },
   };
-}
-
-function withHealth(w: WorldState, id: ColonistId, health: HealthState): WorldState {
-  return { ...w, healthById: { ...w.healthById, [id]: health } };
 }
 
 function withPosition(w: WorldState, id: ColonistId, p: TilePos): WorldState {
@@ -208,8 +210,6 @@ const rejected = (events: readonly SimEvent[], command: SimCommand['type']) =>
   eventsOf(events, 'commandRejected')
     .filter((e) => e.payload.command === command)
     .map((e) => e.payload.reason);
-
-const COLONIST_CTX = { faction: 'colonist', activity: 'other', hoursSinceCombatEnded: null } as const;
 
 const DEFAULT_COLONIST_COMBAT: ColonistCombatState = {
   weapon: cfg.combatWorld.colonistLoadout.weapon,
@@ -415,9 +415,9 @@ describe('WLD-133 formation commands (PR-R: gate commands 🗑)', () => {
 // ---------------------------------------------------------------------------
 
 describe('WLD-134 draft / outfit commands', () => {
-  it('setColonistDrafted: unknownColonist → colonistUnavailable (dead); drafting releases the job and keeps it off work', () => {
-    const deadC2 = withHealth(B, C2, deadHealth());
-    const r = step(deadC2, [
+  it('setColonistDrafted: unknownColonist → colonistUnavailable (incapacitated); drafting releases the job and keeps it off work', () => {
+    const downC2 = withIncapacitated(B, C2);
+    const r = step(downC2, [
       { type: 'setColonistDrafted', colonistId: 'nobody', drafted: true },
       { type: 'setColonistDrafted', colonistId: C2, drafted: true },
     ]);
@@ -700,7 +700,7 @@ describe('WLD-131 enemy death / escape and raid end', () => {
   it('a dead enemy is removed: enemyKilled + loot ground stacks; the last one ends the raid (raidEnded, debris stays, next interval)', () => {
     const t = idxOf(freeTile(B, [6, 7, 8, 9], [4, 5, 6]));
     const debrisTile = idxOf(freeTile(B, [-8, -9, -10], [4, 5, 6]));
-    const foe = enemy('e1', 'raiderCommander', t, { health: deadHealth() });
+    const foe = enemy('e1', 'raiderCommander', t, { health: deadEnemyHealth('raiderCommander') });
     let w = withRaid(B, [foe]);
     w = withObjects(w, [{ tile: debrisTile, object: 'debris' }]);
     w = { ...w, combat: { ...w.combat, smokeAreas: [{ center: t, radius: 2, expiresAtTick: w.tick + 1000 }] } };
@@ -734,7 +734,7 @@ describe('WLD-131 enemy death / escape and raid end', () => {
     const t1 = idxOf(freeTile(B, [10, 11, 12], [6, 7, 8]));
     const spawn = must(entranceTiles(B.map)[0]);
     const w = withRaid(B, [
-      enemy('e1', 'raiderCommander', t1, { health: deadHealth() }),
+      enemy('e1', 'raiderCommander', t1, { health: deadEnemyHealth('raiderCommander') }),
       enemy('e2', 'raiderShooter', spawn, { nextShotTick: Number.MAX_SAFE_INTEGER }),
     ]);
     const r = step(w);
@@ -866,47 +866,8 @@ describe('WLD-132 / 138 combat shots in the world', () => {
 });
 
 // ---------------------------------------------------------------------------
-// WLD-137 emergency tend / rescue (QoL #6 Stabilize Here)
+// WLD-137 emergency tend / rescue → overhaul R1 WLD-173 (single HP): see ./healthWorld.test.ts
 // ---------------------------------------------------------------------------
-
-describe('WLD-137 emergency medicine', () => {
-  it('tend: a bleeding colonist is tended by another colonist with doctor work', () => {
-    const hurt = applyDamage(createHealthState(cfg.health), 'torso', 20, [], cfg.health);
-    let w = withHealth(B, C1, hurt);
-    w = withPriorities(w, { doctor: 0 }, [C1]);
-    w = withPriorities(w, { doctor: 1 }, [C2, C3]);
-    const status = evaluateHealth(hurt, [], COLONIST_CTX, cfg.health);
-    expect(status.alive && !status.incapacitated).toBe(true);
-    const done = runUntil(w, (x) => must(x.healthById[C1]).bleedingTended, 1500).world;
-    expect(must(done.healthById[C1]).bleedingTended).toBe(true);
-  });
-
-  it('no self-tend: a bleeding colonist whose only doctor is himself stays untended', () => {
-    const hurt = applyDamage(createHealthState(cfg.health), 'torso', 20, [], cfg.health);
-    let w = withHealth(B, C1, hurt);
-    w = withPriorities(w, { doctor: 0 }, [C2, C3]);
-    w = withPriorities(w, { doctor: 1 }, [C1]);
-    const after = run(w, 400).world;
-    expect(must(after.healthById[C1]).bleedingTended).toBe(false);
-  });
-
-  it('Stabilize Here: an incapacitated patient near bleed-out is tended where he lies before the rescue to a bed', () => {
-    const bed = built(B, 'bed');
-    let hurt = applyDamage(createHealthState(cfg.health), 'torso', 60, [], cfg.health);
-    hurt = { ...hurt, bloodLoss: cfg.health.blood.maxBloodLoss * cfg.health.blood.incapacitationRatio + 50 };
-    const status = evaluateHealth(hurt, [], COLONIST_CTX, cfg.health);
-    expect(status.alive && status.incapacitated).toBe(true);
-    expect(isBleedOutImminent(hurt, cfg.health)).toBe(true);
-    const lieAt = freeTile(B, [2, 3], [0, 1, -1]);
-    let w = withPosition(withHealth(bed.world, C1, hurt), C1, lieAt);
-    w = withPriorities(w, { doctor: 1 }, [C2, C3]);
-    const tended = runUntil(w, (x) => must(x.healthById[C1]).bleedingTended, 1200).world;
-    expect(tileOfColonist(tended, C1)).toBe(idxOf(lieAt));
-    const bedTiles = must(getBuildingFootprint(tended.map, 'bed', bed.pos, 0, cfg.build));
-    const rescued = runUntil(tended, (x) => bedTiles.includes(tileOfColonist(x, C1)), 2500).world;
-    expect(bedTiles).toContain(tileOfColonist(rescued, C1));
-  });
-});
 
 // ---------------------------------------------------------------------------
 // WLD-139 structure research guard

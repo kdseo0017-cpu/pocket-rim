@@ -1,6 +1,6 @@
 /** CMB-31~35 — remaining eHP, wave morale / retreat, commander kills, auto mop-up, raid outcome (PR-W3-1 1B RED). */
 import { describe, expect, it } from 'vitest';
-import { applyDamage, createHealthState, getPainPoints, scaleHealthConfig } from '../health';
+import { createHealthState, scaleHealthConfig } from '../health';
 import {
   createWaveMorale,
   decideRaidOutcome,
@@ -13,33 +13,28 @@ import type { EnemyKindId, WaveMoraleState } from './types';
 import { cfg, hcfg } from './testHelpers';
 
 const ehp = cfg.enemies.raiderAssault.baseEhp;
-const extreme = hcfg.pain.thresholds.extreme;
 
-describe('CMB-31 getRemainingEhp — baseEhp × (1 − pain / extreme), 0 when dead', () => {
+describe('CMB-31 getRemainingEhp — overhaul R1: baseEhp × clamp(hp / maxHp, 0, 1), 0 when dead', () => {
   it('full health → baseEhp; dead → 0', () => {
     const full = createHealthState(hcfg);
     expect(getRemainingEhp(full, true, ehp, hcfg)).toBe(ehp);
     expect(getRemainingEhp(full, false, ehp, hcfg)).toBe(0);
   });
 
-  it('pain progress lowers it linearly and it never goes below 0', () => {
-    const hurt = applyDamage(createHealthState(hcfg), 'arm', 20, [], hcfg);
-    const pain = getPainPoints(hurt, hcfg);
-    expect(pain).toBeGreaterThan(0);
-    expect(pain).toBeLessThan(extreme);
-    expect(getRemainingEhp(hurt, true, ehp, hcfg)).toBeCloseTo(ehp * (1 - pain / extreme), 12);
-    let wrecked = createHealthState(hcfg);
-    for (const part of ['arm', 'leg', 'torso'] as const) wrecked = applyDamage(wrecked, part, hcfg.parts[part].maxHp - 1, [], hcfg);
-    expect(getPainPoints(wrecked, hcfg)).toBeGreaterThan(extreme);
-    expect(getRemainingEhp(wrecked, true, ehp, hcfg)).toBe(0);
+  it('lost HP lowers it linearly and it never goes below 0', () => {
+    const hurt = { ...createHealthState(hcfg), hp: hcfg.maxHp * 0.6 };
+    expect(getRemainingEhp(hurt, true, ehp, hcfg)).toBeCloseTo(ehp * 0.6, 12);
+    expect(getRemainingEhp({ ...hurt, hp: 0 }, true, ehp, hcfg)).toBe(0);
+    expect(getRemainingEhp({ ...hurt, hp: -10 }, true, ehp, hcfg)).toBe(0);
   });
 
-  it('a scaled enemy uses its own (scaled) thresholds', () => {
+  it('a scaled enemy uses its own (scaled) maxHp', () => {
     const heavy = scaleHealthConfig(hcfg, hcfg.enemyScaling.heavyRaider);
-    const hurt = applyDamage(createHealthState(heavy), 'arm', 20, [], heavy);
-    const pain = getPainPoints(hurt, heavy);
-    expect(getRemainingEhp(hurt, true, ehp, heavy)).toBeCloseTo(ehp * (1 - pain / heavy.pain.thresholds.extreme), 12);
-    expect(getRemainingEhp(hurt, true, ehp, heavy)).toBeGreaterThan(getRemainingEhp(applyDamage(createHealthState(hcfg), 'arm', 20, [], hcfg), true, ehp, hcfg));
+    const hurt = { ...createHealthState(heavy), hp: heavy.maxHp - 20 };
+    expect(getRemainingEhp(hurt, true, ehp, heavy)).toBeCloseTo(ehp * (1 - 20 / heavy.maxHp), 12);
+    expect(getRemainingEhp(hurt, true, ehp, heavy)).toBeGreaterThan(
+      getRemainingEhp({ ...createHealthState(hcfg), hp: hcfg.maxHp - 20 }, true, ehp, hcfg),
+    );
   });
 });
 

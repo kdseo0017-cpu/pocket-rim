@@ -268,6 +268,14 @@ export function getColonistTile(world: WorldState, colonistId: ColonistId): numb
   return tileOf(world, colonistId);
 }
 
+/**
+ * WLD-171 (overhaul R1) derived query: colonists exist and every one is incapacitated.
+ * 1B compile stub — always false until stage 2 implements it (RED in ./healthWorld.test.ts).
+ */
+export function isColonyDefeated(_world: WorldState): boolean {
+  return false;
+}
+
 /** WLD-70/73: movement graph cache derived from the current map (TypedArrays). */
 export function buildNav(map: MapState, config: SimConfig): NavCache {
   const size = map.width * map.height;

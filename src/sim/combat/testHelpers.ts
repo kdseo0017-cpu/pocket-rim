@@ -14,7 +14,7 @@ import type { BuildingId, BuildingInstance, BuildingStateValue, MapState } from 
 import { createRng } from '../rng';
 import type { RngState } from '../rng/types';
 import type {
-  ArmorByPart,
+  ArmorProfile,
   CombatArenaDeps,
   CombatGrid,
   CombatPowerDeps,
@@ -118,13 +118,16 @@ export function gridFingerprint(grid: CombatGrid): string {
   });
 }
 
-export const NO_ARMOR: ArmorByPart = {
-  eye: { physical: 0, heat: 0 },
-  head: { physical: 0, heat: 0 },
-  torso: { physical: 0, heat: 0 },
-  arm: { physical: 0, heat: 0 },
-  leg: { physical: 0, heat: 0 },
+/** Overhaul R1 CMB-21: an unarmoured profile. */
+export const NO_ARMOR: ArmorProfile = {
+  defense: { physical: 0, heat: 0 },
+  slotPhysical: { body: 0, helmet: 0 },
 };
+
+/** Overhaul R1 CMB-21: a profile with the given track sums (slot split is irrelevant to CMB-20). */
+export function armorProfile(physical: number, heat: number, slotPhysical = { body: physical, helmet: 0 }): ArmorProfile {
+  return { defense: { physical, heat }, slotPhysical };
+}
 
 export function shooter(patch: Partial<ShooterSnapshot> = {}): ShooterSnapshot {
   return {
@@ -134,7 +137,8 @@ export function shooter(patch: Partial<ShooterSnapshot> = {}): ShooterSnapshot {
     weapon: 'pistol',
     ammo: 'standard',
     shootingLevel: COMBAT_CONFIG.accuracy.skillBaselineLevel,
-    painAccuracyPenalty: 0,
+    injuryAccuracyPenalty: 0,
+    fireRatePenalty: 0,
     disrupted: false,
     prdStreak: 0,
     ...patch,
@@ -142,7 +146,7 @@ export function shooter(patch: Partial<ShooterSnapshot> = {}): ShooterSnapshot {
 }
 
 export function target(patch: Partial<ShotTarget> = {}): ShotTarget {
-  return { id: 'e1', tile: 0, tags: ['bio'], armorByPart: NO_ARMOR, giant: false, ...patch };
+  return { id: 'e1', tile: 0, tags: ['bio'], armor: NO_ARMOR, giant: false, ...patch };
 }
 
 /** Seeds 1..n as RngStates (createRng). */

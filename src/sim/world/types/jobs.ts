@@ -214,10 +214,10 @@ export interface ResearchJob {
 }
 
 /**
- * WLD-137 (PR-W3-2A stage 3 — the 1B contract named the doctor tasks in prose only) emergency tend. Work type
- * 'doctor'. travel (to the patient tile or a 4-neighbour) -> work: `workDone` + 1 per tick until
- * combatWorld.tendWorkTicks, then tendWounds (HLT-14). Ends early when the patient is dead, tended or no longer
- * bleeding.
+ * WLD-137 / WLD-173 (overhaul R1) emergency tend = stop the bleeding. Work type 'doctor'. travel (to the patient tile
+ * or a 4-neighbour) -> work: `workDone` + 1 per tick until combatWorld.tendWorkTicks, then
+ * tendWounds(health, doctor skills.medicine, config.health) (HLT-44). Ends early when the patient no longer bleeds
+ * (bleedRatePerHour === 0).
  */
 export interface TendJob {
   readonly kind: 'tend';

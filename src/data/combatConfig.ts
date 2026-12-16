@@ -25,7 +25,7 @@ import type { CombatConfig, CombatTileTraits } from '../sim/combat/types';
  */
 /**
  * 가속 W2 시험 (director 2026-12-13, "전투를 길게 — 적이 더 오래 버티는 임시 기본값", not a balance pass): every raider
- * kind's `healthScale` is multiplied by this one value (CMB-71 scaleHealthConfig: part max HP and pain thresholds).
+ * kind's `healthScale` is multiplied by this one value (CMB-71 scaleHealthConfig: maxHp only since overhaul R1 — HLT-49).
  * [T] 3.5 — `?preset=raid` 1x, muster only (BALANCE_BENCH M5 method, headless seed 1): first shot -> raid end 17.6 s at
  * 1 -> 118.6 s (target 90~120 s). Side effect: with muster only, the 4 defenders are all down 57~101 s after start
  * (gunfire ~56 s, then the "아군 전멸" card while the raiders bleed / retreat); 3.0 -> 39.8 s with 2 down (a win).
@@ -149,9 +149,9 @@ export const COMBAT_CONFIG: CombatConfig = {
     emp: { penetrationBonus: 0, damageMultiplier: 0.55, disruptTicks: 15, stocked: true },
   },
   armor: {
-    workwear: { covers: ['torso', 'arm', 'leg'], defense: { physical: 0, heat: 0 } },
-    lightArmor: { covers: ['torso', 'arm', 'leg'], defense: { physical: 25, heat: 10 } },
-    lightHelmet: { covers: ['head', 'eye'], defense: { physical: 25, heat: 10 } },
+    workwear: { slot: 'body', defense: { physical: 0, heat: 0 } },
+    lightArmor: { slot: 'body', defense: { physical: 25, heat: 10 } },
+    lightHelmet: { slot: 'helmet', defense: { physical: 25, heat: 10 } },
   },
   enemies: {
     vagrantRaider: {

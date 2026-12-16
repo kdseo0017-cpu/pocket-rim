@@ -11,12 +11,12 @@
  */
 
 import type {
-  BodyPartId,
   HealthConfig,
   HealthContext,
   HealthDamageKind,
   HealthState,
   HealthTrait,
+  InjuryArmor,
 } from '../health/types';
 import type {
   BlueprintKind,
@@ -162,14 +162,25 @@ export interface AmmoSpec {
 export type ArmorId = 'workwear' | 'lightArmor' | 'lightHelmet';
 export const ARMOR_IDS: readonly ArmorId[] = ['workwear', 'lightArmor', 'lightHelmet'];
 
+/** CMB-26 (overhaul R1) armour slot: 'body' (workwear · light armour) or 'helmet'. Replaces the 5-part `covers`. */
+export type ArmorSlot = 'body' | 'helmet';
+export const ARMOR_SLOTS: readonly ArmorSlot[] = ['body', 'helmet'];
+
 export interface ArmorSpec {
-  /** Body parts this piece protects. */
-  readonly covers: readonly BodyPartId[];
+  /** Overhaul R1: the slot this piece occupies (SSOT Q5-1 "방탄복 + 헬멧"). */
+  readonly slot: ArmorSlot;
   readonly defense: Readonly<Record<DefenseTrack, number>>;
 }
 
-/** CMB-21 per-part defence by track (sum over the pieces covering the part). */
-export type ArmorByPart = Readonly<Record<BodyPartId, Readonly<Record<DefenseTrack, number>>>>;
+/**
+ * CMB-21 (overhaul R1) armour profile of one combatant.
+ * defense = per track, Σ over every worn piece (SSOT Q5-1 simple sum — no per-part coverage);
+ * slotPhysical = physical defence summed per slot, handed to HLT-43 as `HealthHit.armor` (severe-injury softening only).
+ */
+export interface ArmorProfile {
+  readonly defense: Readonly<Record<DefenseTrack, number>>;
+  readonly slotPhysical: InjuryArmor;
+}
 
 /** CMB-30 act-1 enemy roster. */
 export type EnemyKindId = 'vagrantRaider' | 'raiderAssault' | 'raiderShooter' | 'raiderSupport' | 'raiderCommander';
@@ -182,7 +193,7 @@ export const ENEMY_KIND_IDS: readonly EnemyKindId[] = [
 ];
 /** CMB-30 humanoid lines (assault · shooter · support). */
 export type EnemyLine = 'assault' | 'shooter' | 'support';
-/** CMB-32: 'wave' = retreats with the wave morale; 'vagrantIndividual' = HLT-21 vagrant 60% rule (as well). */
+/** CMB-32: 'wave' = retreats with the wave morale; 'vagrantIndividual' = HLT-49 vagrant 60% rule (as well). */
 export type EnemyRetreatRule = 'wave' | 'vagrantIndividual';
 
 export interface EnemyRosterSpec {
@@ -193,7 +204,7 @@ export interface EnemyRosterSpec {
   readonly shootingLevel: number;
   /** Base eHP (combat power of a full-health member, CMB-31). */
   readonly baseEhp: number;
-  /** HLT-21 health multiplier (scaleHealthConfig); 1 = normal human. */
+  /** HLT-49 maxHp multiplier (scaleHealthConfig); 1 = normal human. */
   readonly healthScale: number;
   readonly tags: readonly EmpTargetTag[];
   /** Giant targets take the weapon giantMultiplier (CMB-20). */
@@ -349,8 +360,16 @@ export interface ShooterSnapshot {
   readonly ammo: AmmoKindId;
   /** AI-30 shooting level (0..12). Ignored when the weapon has usesShootingSkill false. */
   readonly shootingLevel: number;
-  /** HealthStatus.painPenalty.accuracy (0 or the HLT-25 moderate penalty). */
-  readonly painAccuracyPenalty: number;
+  /**
+   * Overhaul R1 (CMB-13 step 2): HealthStatus.injuryEffect.accuracy — percentage points subtracted additively
+   * (vision 0.15; 0 otherwise / for enemies / while berserker-suppressed). Replaces the deleted pain multiplier.
+   */
+  readonly injuryAccuracyPenalty: number;
+  /**
+   * Overhaul R1 (CMB-18): HealthStatus.injuryEffect.fireRate (arm 0.12; 0 otherwise). The cycle after firing is
+   * getShotCycleTicks(weapon, fireRatePenalty).
+   */
+  readonly fireRatePenalty: number;
   /** true while tick < disruptedUntilTick (CMB-52), computed by the caller. */
   readonly disrupted: boolean;
   /** AST-22 consecutive misses `m` (colonists). Ignored for enemies. */
@@ -361,7 +380,8 @@ export interface ShotTarget {
   readonly id: CombatantId;
   readonly tile: TileIndex;
   readonly tags: readonly EmpTargetTag[];
-  readonly armorByPart: ArmorByPart;
+  /** Overhaul R1: computeArmorProfile of the target's armour (replaces armorByPart). */
+  readonly armor: ArmorProfile;
   readonly giant: boolean;
 }
 
@@ -402,18 +422,17 @@ export interface HitRollResult {
   readonly rng: RngState;
 }
 
-export interface PartRollResult {
-  readonly part: BodyPartId;
-  readonly rng: RngState;
-}
-
 export interface ShotDamage {
-  readonly part: BodyPartId;
-  /** Damage to apply to that part (≥ 0). */
+  /** Damage to apply to the target's single HP (≥ 0). */
   readonly amount: number;
   readonly damageKind: DamageKind;
   /** null for 'emp' (CMB-22). */
   readonly healthKind: HealthDamageKind | null;
+  /**
+   * Overhaul R1 (CMB-17 ⑤): one 'combat' nextFloat drawn on every hit, in [0, 1) — the HLT-43 severe-injury roll
+   * (`HealthHit.injuryRoll`). Takes the place of the deleted part roll (same draws per shot).
+   */
+  readonly injuryRoll: number;
 }
 
 export type ShotResolution =
@@ -432,8 +451,6 @@ export type ShotResolution =
       readonly p: number;
       readonly hit: boolean;
       /** null on a miss. */
-      readonly part: BodyPartId | null;
-      /** null on a miss. */
       readonly damage: ShotDamage | null;
       readonly prdStreak: number;
       readonly rng: RngState;
@@ -446,7 +463,6 @@ export interface HitDamageInput {
   readonly ammo: AmmoKindId;
   /** CMB-11 effective cover of this shot. */
   readonly effectiveCover: number;
-  readonly part: BodyPartId;
   readonly target: ShotTarget;
 }
 
@@ -643,7 +659,6 @@ export type CombatEventDraft =
         readonly weapon: WeaponId;
         readonly p: number;
         readonly hit: boolean;
-        readonly part: BodyPartId | null;
         /** Damage amount (0 on a miss). */
         readonly damage: number;
         /** `m` used for this shot (colonists), null for enemies. */
@@ -755,7 +770,7 @@ export interface EnemyDecisionInput {
   /** CMB-36 hasShootableTarget for this enemy this tick. */
   readonly hasShootableTarget: boolean;
   readonly pressure: EnemyPressureState;
-  /** CMB-32 wave retreat triggered and this enemy's retreat rule is 'wave', or HLT-21 vagrant 60% individually. */
+  /** CMB-32 wave retreat triggered and this enemy's retreat rule is 'wave', or HLT-49 vagrant 60% individually. */
   readonly shouldRetreat: boolean;
   /** Remaining pressure-advance path (CMB-36), next tile first; [] = none. */
   readonly advancePath: readonly TileIndex[];
@@ -813,7 +828,7 @@ export interface ShotCycleInput {
 export interface ShotCycleResult {
   /** Shots resolved with fired: true (0 = cycle not started or first shot blocked). */
   readonly shotsFired: number;
-  /** tick + cycleTicks when shotsFired >= 1, else the input nextShotTick. */
+  /** tick + getShotCycleTicks(weapon, shooter.fireRatePenalty) when shotsFired >= 1, else the input nextShotTick (overhaul R1). */
   readonly nextShotTick: number;
   readonly prdStreak: number;
   readonly targetHealth: HealthState;
@@ -973,11 +988,12 @@ export interface CombatApi {
 
   /**
    * CMB-13 nominal hit chance p: 0 when getShotBlocker is not null; else
-   * clamp01((base(d) + skill) × (1 + standAccuracyBonus[shooter]) × smoke × (1 − painAccuracyPenalty) × (disrupted ? 1 − disruption.accuracyPenalty : 1)).
+   * clamp01((base(d) + skill − injuryAccuracyPenalty) × (1 + standAccuracyBonus[shooter]) × smoke × (disrupted ? 1 − disruption.accuracyPenalty : 1)).
+   * Overhaul R1: the pain multiplier is deleted; injuryAccuracyPenalty applies to every weapon (emergency strike too).
    */
   computeHitChance(input: HitChanceInput, config: CombatConfig): number;
 
-  // --- PRD / rolls (CMB-15, 16 — AST-20~23) ---
+  // --- PRD / rolls (CMB-15 — AST-20~23; CMB-16 deleted in overhaul R1) ---
 
   /**
    * AST-21 C(p): the C in [0, p] whose PRD mean hit rate 1 / E(C) equals p, by `prd.solveIterations` bisection steps
@@ -988,18 +1004,18 @@ export interface CombatApi {
   /** CMB-15 exactly one nextFloat draw: colonist + PRD → f < min(1, C(p)(m + 1)); otherwise f < p. */
   rollHitOutcome(input: HitRollInput, rng: RngState, config: CombatConfig): HitRollResult;
 
-  /** CMB-16 one nextWeighted draw over BODY_PART_IDS with hitWeight.exposed (cover 0) or .covered (cover > 0). */
-  rollHitPart(effectiveCover: number, rng: RngState, healthConfig: HealthConfig): PartRollResult;
-
   // --- damage (CMB-20~22, 24) ---
 
-  /** CMB-21 per-part defence: Σ over the pieces whose `covers` include the part, per track. */
-  computeArmorByPart(armor: readonly ArmorId[], config: CombatConfig): ArmorByPart;
+  /**
+   * CMB-21 (overhaul R1) defense[track] = Σ config.armor[id].defense[track] over `armor` (duplicates count);
+   * slotPhysical[slot] = Σ config.armor[id].defense.physical over the pieces with that slot. [] → all 0.
+   */
+  computeArmorProfile(armor: readonly ArmorId[], config: CombatConfig): ArmorProfile;
 
   /** CMB-21 physical → 'physical', thermal → 'heat', emp → null. */
   getDefenseTrack(kind: DamageKind): DefenseTrack | null;
 
-  /** CMB-22 physical → 'physical', thermal → 'burn', emp → null. */
+  /** CMB-22 physical → 'physical', thermal → 'thermal' (overhaul R1 rename of 'burn'), emp → null. */
   getHealthDamageKind(kind: DamageKind): HealthDamageKind | null;
 
   /** CMB-22 empShield → 'immune' > shield → 'shieldDamage' > machine → 'machineDamage' > bio → 'disrupt'; no tag → null. */
@@ -1018,12 +1034,22 @@ export interface CombatApi {
    */
   getAmmoHitDisruptTicks(weapon: WeaponId, ammo: AmmoKindId, tags: readonly EmpTargetTag[], config: CombatConfig): number;
 
-  /** CMB-17 one shot: blocker → no draw; else cover → p → hit roll → part roll (hit only) → damage + shotResolved draft. */
-  resolveShot(input: ShotInput, rng: RngState, config: CombatConfig, healthConfig: HealthConfig): ShotResolution;
+  /**
+   * CMB-17 one shot: blocker → no draw; else cover → p → hit roll → (hit only) one nextFloat as damage.injuryRoll →
+   * damage (CMB-20 with target.armor.defense) + shotResolved draft. Overhaul R1: the health config argument and the
+   * part roll are gone.
+   */
+  resolveShot(input: ShotInput, rng: RngState, config: CombatConfig): ShotResolution;
+
+  /**
+   * CMB-18 (overhaul R1) cycle after firing: fireRatePenalty <= 0 → weapons[weapon].cycleTicks; else
+   * max(1, round(cycleTicks / (1 − fireRatePenalty))) (SSOT Q4-1 formula).
+   */
+  getShotCycleTicks(weapon: WeaponId, fireRatePenalty: number, config: CombatConfig): number;
 
   // --- morale / power / outcome (CMB-31~35) ---
 
-  /** CMB-31 alive ? baseEhp × max(0, 1 − getPainPoints(health) / pain.thresholds.extreme) : 0. */
+  /** CMB-31 (overhaul R1) alive ? baseEhp × clamp(health.hp / healthConfig.maxHp, 0, 1) : 0 (scaled config for heavies). */
   getRemainingEhp(health: HealthState, alive: boolean, baseEhp: number, healthConfig: HealthConfig): number;
 
   /** CMB-32 initialPower = Σ enemies[kind].baseEhp, no kills, retreatTriggered false. */
@@ -1151,8 +1177,9 @@ export interface CombatApi {
 
   /**
    * CMB-18 one shooter's cycle: tick < nextShotTick => nothing. Else up to shotsPerCycle resolveShot calls on the same
-   * target, applying each hit at once (applyDamage with the shot's healthKind; emp = no damage) and stopping before a
-   * shot when the target is dead or incapacitated, or when a shot is blocked (no draw).
+   * target, applying each hit at once (applyDamage with HealthHit { amount, kind: healthKind, armor:
+   * target.armor.slotPhysical, injuryRoll } — overhaul R1; emp = no damage) and stopping before a shot when the target
+   * is dead or incapacitated (evaluateHealth with target.context), or when a shot is blocked (no draw).
    */
   resolveShotCycle(input: ShotCycleInput, rng: RngState, config: CombatConfig): ShotCycleResult;
 

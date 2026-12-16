@@ -1,7 +1,7 @@
 import type { AmmoKindId } from '../../combat/types';
 import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
 import type { FoodExposure } from '../../food/types';
-import type { Capacities, HealthState, PainPenalty } from '../../health/types';
+import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { BuildingId, GaitMode, MapState, MovementConfig, TileIndex } from '../../map/types';
 import type { MoodFactor, MoodFactorInput } from '../../mood/types';
@@ -77,7 +77,7 @@ export interface WorldApi {
    *   c. `temp` bucket due: advanceWeatherHour(weather, tick, rng.storyteller) (+ weatherChanged); outdoor =
    *      outdoorTemperature(tick, new weather); roomTemps = runTemperatureHour with runningDeviceIds = heaters /
    *      coolers that are enabled, powered and not broken (ascending id); then runColonistTemperatureHour for every
-   *      colonist whose life state is not 'dead' (colonistIds order, tile = getColonistTile) -> healthById + events.
+   *      colonist (colonistIds order — overhaul R1: nobody is dead, tile = getColonistTile) -> healthById + events.
    */
   stepWorld(world: WorldState, commands: readonly SimCommand[], config: SimConfig): StepResult;
 
@@ -134,22 +134,26 @@ export interface WorldApi {
   /** Tile index of floor(x), floor(y) (WLD-22). */
   getColonistTile(world: WorldState, colonistId: ColonistId): TileIndex;
 
-  /** WLD-46 with no percentage modifiers. */
-  getWorkSpeed(skillLevel: number, capacities: Capacities, config: WorkConfig): number;
+  /**
+   * WLD-46 / WLD-174 (overhaul R1) with no percentage modifiers:
+   * max(minWorkSpeed, workSpeedBySkillLevel[skillLevel] × (1 − injuryWorkPenalty)), injuryWorkPenalty =
+   * evaluateHealth(...).injuryEffect.workSpeed (arm 0.15, else 0). Replaces the deleted capacities argument.
+   */
+  getWorkSpeed(skillLevel: number, injuryWorkPenalty: number, config: WorkConfig): number;
 
   /**
-   * WLD-30 (PR-GAIT): `getGaitTilesPerTick(gait, config) × (1 − painPenalty.moveSpeed) × capacities.moving ×
-   * tileSpeed`, multiplied in that order (`baseTilesPerTick × gaitMultiplier[gait] × …`). No % modifiers here
-   * (malnutrition NDS-42 and rain are applied by the caller, ARCH-11). Injuries slow the same gait down; they never
-   * change it (principle ⑦ — the gait comes from `getGaitMode`, which ignores health).
+   * WLD-30 / WLD-174 (overhaul R1): `getGaitTilesPerTick(gait, config) × (1 − injuryMovePenalty) × tileSpeed`,
+   * multiplied in that order. injuryMovePenalty = evaluateHealth(...).injuryEffect.moveSpeed (leg 0.25 · rib 0.10, else
+   * 0) — replaces painPenalty.moveSpeed × capacities.moving. No % modifiers here (malnutrition NDS-42 and rain are
+   * applied by the caller, ARCH-11). Injuries slow the same gait down; they never change it (principle ⑦).
    */
-  getMoveSpeed(
-    painPenalty: PainPenalty,
-    capacities: Capacities,
-    tileSpeed: number,
-    gait: GaitMode,
-    config: MovementConfig,
-  ): number;
+  getMoveSpeed(injuryMovePenalty: number, tileSpeed: number, gait: GaitMode, config: MovementConfig): number;
+
+  /**
+   * WLD-171 (overhaul R1) derived query: colonistIds is not empty and every lifeById value is 'incapacitated'.
+   * The app shows the defeat banner while this holds (WLD-176) — a loaded defeated save shows it too.
+   */
+  isColonyDefeated(world: WorldState): boolean;
 
   /**
    * WLD-70/73 nav cache (TypedArrays) for the current map (ignores dirtyFlags). PR-R: regionByTile = computeRegions
@@ -273,7 +277,7 @@ export interface NeedsFoodWorldApi {
   getColonistFoodPolicy(world: WorldState, colonistId: ColonistId, config: SimConfig): FoodPolicy;
 
   /**
-   * WLD-101, first match: unknown or dead -> null; incapacitated -> sleep / floor (collapsed); job 'sleep' in stage
+   * WLD-101, first match: unknown -> null; incapacitated -> sleep / floor (collapsed); job 'sleep' in stage
    * 'sleep' -> sleep / (bedId !== null ? 'bed' : 'floor'); job 'eat' in stage 'eat' -> eat (even while holding the unit
    * it eats, WLD-106); carrying a stack -> 'haul'; a non-empty movement path ->
    * 'move'; no job -> 'idle'; otherwise by job kind (work stage): harvest -> designationWork[designation].activity,
@@ -354,14 +358,14 @@ export interface ResearchMoodWorldApi {
   /**
    * WLD-116 MoodFactorInput of a living colonist at world.tick: rest, getHungerState, getMalnutritionStage(health
    * malnutrition), isWellFed, getTemperatureFeel(temperatureAt(colonist tile), temp.comfort), getPainLevel(health),
-   * getColonistWorkTalent, moodById[id].memoryUntilTick. null for an unknown or dead colonist (incapacitated included).
+   * getColonistWorkTalent, moodById[id].memoryUntilTick. null for an unknown colonist (incapacitated included — overhaul R1: nobody is dead).
    */
   getColonistMoodFactorInput(world: WorldState, colonistId: ColonistId, config: SimConfig): MoodFactorInput | null;
 
-  /** MOOD-41 getMoodFactors(getColonistMoodFactorInput) — [] for an unknown or dead colonist. */
+  /** MOOD-41 getMoodFactors(getColonistMoodFactorInput) — [] for an unknown colonist. */
   getColonistMoodFactors(world: WorldState, colonistId: ColonistId, config: SimConfig): readonly MoodFactor[];
 
-  /** MOOD-41 getMoodTarget(getColonistMoodFactors) — null for an unknown or dead colonist. */
+  /** MOOD-41 getMoodTarget(getColonistMoodFactors) — null for an unknown colonist. */
   getColonistMoodTarget(world: WorldState, colonistId: ColonistId, config: SimConfig): number | null;
 }
 

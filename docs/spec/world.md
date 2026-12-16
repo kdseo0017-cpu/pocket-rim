@@ -692,7 +692,7 @@
   - 출처: 운영 지시("건강 모양 검사를 v1 불러오기 검사에 넣어 invalidSave로"), `WLD-161` · 상태: `1B`
 - **`WLD-176` 전원 행동불능 패배 배너 (`UX-05`·`UX-06`, `WLD-119` 대체)** — 앱 세션: 프레임 이벤트에 `colonyDefeated`가 있으면 `emergencyTimeCommands(world)`(1× + 일시정지 — 옛 `WLD-119`와 같은 시간 명령)를 보낸다. 화면: `isColonyDefeated(world)`이면 중앙 모달 배너 "전원 행동불능 — 패배" + 버튼 **[새 게임]** · **[불러오기]**(닫기 버튼 없음 — 배너가 시뮬 조작을 막는다). 옛 사망 큐(`DeathAlert`·`deathBannerModel`·`dismissDeathAlert`)는 삭제.
   - 출처: SSOT 대원칙 5, 운영 지시("DeathBanner는 전원 행동불능 — 패배 배너로, 게임을 멈추고 [새 게임] · [불러오기]") · 상태: `1B`
-- **`WLD-177` 15일 배치 판정 개정** — `Sim15dResult`: ~~`survivors`·`deaths`·`zeroDeaths`~~ → `activeAtEnd`(마지막 `lifeById = active` 수) · `incapacitations`(`colonistIncapacitated` 순서대로 `tick`·`colonistId`·`causes`) · `zeroIncapacitations`. 무드 평균·최소는 모든 정착민. `summarizeSim15d`: `passed` = 모두 `zeroIncapacitations` ∧ Save 예산, 합계는 총 행동불능 수. 헤드리스 코어는 패배 뒤에도 계속 돈다(회귀 테스트 이름 `… keeps running after a colony defeat`).
+- **`WLD-177` 15일 배치 판정 개정** — `Sim15dResult`: ~~`alive`·`deaths`·`zeroDeaths`~~ → `active`(마지막 `lifeById = active` 수) · `incapacitations`(`colonistIncapacitated` 순서대로 `tick`·`colonistId`·`causes`) · `zeroIncapacitations`. 식량 일수 분모·무드 평균·최소는 모든 정착민. `summarizeSim15d`: `passed` = 모두 `zeroIncapacitations` ∧ Save 예산, ~~`totalDeaths`~~ → `totalIncapacitations`. 헤드리스 코어는 패배 뒤에도 계속 돈다(회귀 테스트 이름 `… keeps running after a colony defeat`).
   - 출처: `WLD-120`·`122`, `해석(R1)`(사망 1건 = 실패 → 행동불능 1건 = 실패로 1:1 치환) · 상태: `1B`
 
 ## 5. 수식
@@ -1066,6 +1066,19 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | `WLD-98` | `saveV13.test.ts` › `autoClear` 왕복 보존 · `autoClear`가 `true`가 아니면 `invalidSave` | ✅ 통과 |
 | `WLD-152`·`158` ③ (검수 수정) | `autoClearWorld.test.ts` › 나무 위 지붕 청사진의 유일한 받침 벽이 사라짐 → 지붕 청사진 취소 · 자동 벌목 회수 · 그 벌목 작업 취소(예약 없음) | ✅ 통과 (검수 수정) |
 | `MAP-82` ⑦ · `UX-10` (검수 수정) | `ui/targets.test.ts` › 청사진 아래 나무 · 덤불의 대상 시트 `[취소]` = `cancelBlueprints` + `cancelDesignations`(월드에 적용하면 청사진 · 지정 모두 없음), 청사진 없는 식물 · 바위 · 잔해 아래 청사진은 지정만 취소 | ✅ 통과 (검수 수정) |
+
+**개편 R1 (2026-12-16) — `1B` RED 테스트 (2단계 구현 뒤 통과):**
+
+| 규칙 ID | 테스트 | 상태 |
+|---|---|---|
+| `WLD-170` · 불변식 ① | `healthWorld.test.ts`(신규) › `LIFE_STATES` = 2종 · 큰 디버그 피해 → 행동불능(`hpDepleted`·`injury`) · `hp = minHp` · 명단 유지 · 방치 출혈 → `−100`에서 멈춤 · 굶주림/저체온/열사병/탈진 문턱 → 행동불능(원인 키 `food > temp > injury`) · 래치 · 기상 무이벤트 | `1B` RED |
+| 불변식 ② | `healthWorld.test.ts` › 출혈 중 HP 매 틱 감소(회복 0) · 침대 위 다운 출혈 = `출혈 / tph`만 감소 · 지혈 뒤 회복 재개 · 열 피해는 출혈 불변 | `1B` RED |
+| `WLD-172` · 불변식 ③ | `healthWorld.test.ts` › 경계 넘는 물리 피해 = `applyDamage`(정착민 방어구 칸 · `combat` 추첨 1회)와 같은 중상 · 열 → `deepBurn` · 경계 안쪽 피해 = 태그 없음 · `unknownColonist` 무추첨 · 출혈 DoT로는 태그 없음 · 기존 태그 유지 | `1B` RED |
+| `WLD-171` · 불변식 ④ | `healthWorld.test.ts` › 한 틱 전원 다운 → `colonistIncapacitated × n` 뒤 `colonyDefeated` 1건 · `paused` 불변 · 코어 계속 · 1명 남으면 패배 없음 · 이미 패배한 세이브 = 새 이벤트 없음 · 적은 행동불능 정착민을 쏘지 않음 | `1B` RED |
+| `WLD-173` | `healthWorld.test.ts` › 지혈 = 출혈 0 · `medicineBonus = 레벨 × 0.03` · 자기 지혈 없음 · Stabilize Here(현장 지혈 → 이송) · 순서 ①→③ · ②→③ | `1B` RED (옛 `combatWorld.test.ts` `WLD-137 emergency medicine` 대체) |
+| `WLD-174` | `healthWorld.test.ts` › `getWorkSpeed`·`getWorkSpeedWithModifiers`·`getMoveSpeed` 새 시그니처 · 다운 침대 `4/h` · 바닥 `max(활동, 1)` · 중상 시 바닥 `1` · 지혈 보너스 배율 · 깨어 있는 활동 회복 `2/h`(중상이면 0) | `1B` RED |
+| `WLD-175` | `healthWorld.test.ts` › 현재 모양 왕복 · R0 5부위 건강 · 빠진 필드 · `hp` null/문자 · `severeInjury` 범위 밖 · `lifeById 'dead'` · 적 R0 건강 → `invalidSave` | `1B` RED |
+| `WLD-177` | `sim15d.test.ts` › `active`·`incapacitations`·`zeroIncapacitations` · 식량/무드 분모 전원 · `… keeps running after a colony defeat` · 전원 다운 정책도 끝까지 · 요약 `totalIncapacitations` | `1B` RED |
 
 ## 10. 미결 사항
 

@@ -1,110 +1,81 @@
-import type { HealthConfig } from '../sim/health/types';
+import type { HealthConfig, SevereInjuryEffect } from '../sim/health/types';
 import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
 
 /**
- * Health balance data (Block 2-4). SSOT: `docs/spec/health.md` §6.
+ * Health balance data — overhaul R1 single HP. SSOT: `docs/spec/health.md` §6 (HLT-40~53), source text
+ * `docs/pocket_rim_overhaul_lock.md` global principle 5 · Q3-3 · Q5.
  *
- * [F] Confirmed spec values (do not change without a design decision):
- * - destroyed effects: head/torso => death, eye/arm/leg => permanent loss, leg => incapacitated
- * - capacities: eye => sight, head => consciousness, arm => manipulation, leg => moving
- * - bleed weights: eye 0, head 0.5, arm 1, leg 2, torso 3
- * - max blood loss 1500, incapacitated at 70% (1050)
- * - temperature illness lethal at 100%
- * - W2-2 (director 2026-12-03, HLT-28): malnutrition incapacitates at 85% and kills at 100% (starvation);
- *   exhaustion incapacitates at 100% (never lethal)
- * - tough: -25% damage taken
- * - vagrant raider retreat at 60% of the incapacitation thresholds (OQ-009)
+ * [F] Confirmed (SSOT Q5):
+ * - HP floor −100 for colonists (enemies floor at 0, no negative HP)
+ * - bleed += effective physical damage × 0.6 per hour, cap 60/h; thermal damage never bleeds
+ * - pain: hp < 75 minor · <= 50 moderate · <= 25 extreme (morale only)
+ * - severe injury on the first hit that crosses 30% of maxHp (or drops it to <= 0): weight × 25 / (25 + slot armor),
+ *   leg 1.0 · arm 1.0 (no softening) · rib 1.0 (body armor) · vision 0.5 · concussion 0.5 (helmet); thermal = deep burn
+ * - effects: leg move −25% · arm work −15% & fire rate −12% · rib damage taken +20% & move −10% · vision accuracy −15%p;
+ *   concussion (morale −10, sleep drain +40%) and deep burn (morale −6, exposure ×2) wait for R4 / R2 → 0 here
+ * - recovery while not bleeding: awake +2/h (0 with a severe injury) · floor sleep >= +1/h · bed +4/h · medicine +3%/Lv
+ * - severe injury cured at hp >= 80; wake needs hp >= 30 ∧ no bleeding ∧ malnutrition < 0.70 ∧ exhaustion < 0.50
+ * - starvation / exhaustion / hypothermia / heatstroke at 1.0 → incapacitated, never death (global principle 5)
+ * - tough −25% damage taken (old HLT-04, moved onto single HP — HLT-50 interpretation)
+ * - vagrant raider retreats after losing 60% of its HP (old OQ-009 ratio on single HP)
  *
- * [T] Tunable initial values (GDD v0.9, decided 2026-11-30):
- * - part maxHp 15/40/120/60/60 (OQ-001), pain weights 2.0/1.5/1.0/0.8/0.8 (OQ-002)
- * - pain thresholds 25/50/90 (OQ-003), moderate pain penalty -10% accuracy / -10% move speed (OQ-013)
- * - hit distribution exposed/covered (OQ-006): eye 5/1, head 10/4, torso 45/55, arm 20/30, leg 20/10 (%)
- * - berserker grace 1.5h, range 1~2h (OQ-014)
- * - heavy raider health scale x2.5 (OQ-009)
- * - blood recovery 50/h, bed x2 (OQ-015, range undecided)
+ * [T] Tunable:
+ * - maxHp 100 (SSOT "HP ∈ [−100, 100]"; human enemies use the same base)
+ * - berserker grace 1.5h, range 1~2h (old OQ-014)
+ * - heavy raider maxHp ×2.5 (old OQ-009)
  *
- * Machine damage stages (HLT-26, OQ-007) are added before week 4.
+ * Machine damage stages (HLT-26, OQ-007) are added with the act-2 purifier machines.
  */
+const NO_EFFECT: SevereInjuryEffect = { moveSpeed: 0, workSpeed: 0, fireRate: 0, accuracy: 0, damageTaken: 0 };
+
 export const HEALTH_CONFIG: HealthConfig = {
   boundarySnapEpsilon: BOUNDARY_SNAP_EPSILON,
-  parts: {
-    eye: {
-      maxHp: 15,
-      bleedWeight: 0,
-      painPerLostHp: 2.0,
-      destroyedEffect: 'permanentLoss',
-      capacity: 'sight',
-      incapacitatesWhenDestroyed: false,
-      hitWeight: { exposed: 0.05, covered: 0.01 },
-    },
-    head: {
-      maxHp: 40,
-      bleedWeight: 0.5,
-      painPerLostHp: 1.5,
-      destroyedEffect: 'death',
-      capacity: 'consciousness',
-      incapacitatesWhenDestroyed: false,
-      hitWeight: { exposed: 0.1, covered: 0.04 },
-    },
-    torso: {
-      maxHp: 120,
-      bleedWeight: 3,
-      painPerLostHp: 1.0,
-      destroyedEffect: 'death',
-      capacity: null,
-      incapacitatesWhenDestroyed: false,
-      hitWeight: { exposed: 0.45, covered: 0.55 },
-    },
-    arm: {
-      maxHp: 60,
-      bleedWeight: 1,
-      painPerLostHp: 0.8,
-      destroyedEffect: 'permanentLoss',
-      capacity: 'manipulation',
-      incapacitatesWhenDestroyed: false,
-      hitWeight: { exposed: 0.2, covered: 0.3 },
-    },
-    leg: {
-      maxHp: 60,
-      bleedWeight: 2,
-      painPerLostHp: 0.8,
-      destroyedEffect: 'permanentLoss',
-      capacity: 'moving',
-      incapacitatesWhenDestroyed: true,
-      hitWeight: { exposed: 0.2, covered: 0.1 },
-    },
-  },
-  blood: {
-    maxBloodLoss: 1500,
-    incapacitationRatio: 0.7,
-    naturalRecoveryPerHour: 50,
-    bedRestRecoveryMultiplier: 2,
+  maxHp: 100,
+  minHp: -100,
+  bleed: {
+    perPhysicalDamage: 0.6,
+    maxRatePerHour: 60,
   },
   pain: {
-    thresholds: {
-      minor: 25,
-      moderate: 50,
-      extreme: 90,
-    },
-    moderatePenalty: {
-      accuracy: 0.1,
-      moveSpeed: 0.1,
+    minorBelowHp: 75,
+    moderateAtOrBelowHp: 50,
+    extremeAtOrBelowHp: 25,
+  },
+  severeInjury: {
+    triggerHpRatio: 0.3,
+    cureHp: 80,
+    armorConstant: 25,
+    baseWeight: { leg: 1.0, arm: 1.0, rib: 1.0, vision: 0.5, concussion: 0.5 },
+    armorSlot: { leg: null, arm: null, rib: 'body', vision: 'helmet', concussion: 'helmet' },
+    effect: {
+      leg: { ...NO_EFFECT, moveSpeed: 0.25 },
+      arm: { ...NO_EFFECT, workSpeed: 0.15, fireRate: 0.12 },
+      rib: { ...NO_EFFECT, damageTaken: 0.2, moveSpeed: 0.1 },
+      vision: { ...NO_EFFECT, accuracy: 0.15 },
+      concussion: NO_EFFECT,
+      deepBurn: NO_EFFECT,
     },
   },
-  temperature: {
-    lethalSeverity: 1,
+  recovery: {
+    awakePerHour: 2,
+    floorSleepMinPerHour: 1,
+    bedPerHour: 4,
+    medicineBonusPerLevel: 0.03,
   },
-  needs: {
-    starvationIncapacitation: 0.85,
-    starvationLethal: 1,
-    exhaustionIncapacitation: 1,
+  incapacitation: {
+    starvation: 1,
+    exhaustion: 1,
+    temperature: 1,
+    wakeMinHp: 30,
+    wakeMalnutritionBelow: 0.7,
+    wakeExhaustionBelow: 0.5,
   },
   traits: {
     tough: {
       damageReduction: 0.25,
     },
     berserker: {
-      painShockGraceHours: 1.5,
+      painGraceHours: 1.5,
     },
   },
   enemyScaling: {
@@ -112,15 +83,5 @@ export const HEALTH_CONFIG: HealthConfig = {
   },
   enemyRetreat: {
     vagrancyThresholdRatio: 0.6,
-  },
-  // PR-W3-2A HLT-27 (OQ-313): part HP recovery — director 2026-12-09 week-3 interim 0.015 / h of maxHp (was [T 0.02]),
-  // bed x2 = 3% / h.
-  recovery: {
-    partHpRatioPerHour: 0.015,
-    bedRestMultiplier: 2,
-  },
-  // PR-W3-2A HLT-30 (QoL #6 Stabilize Here): imminent bleed-out [T 4 game hours (range open)].
-  stabilize: {
-    imminentBleedOutHours: 4,
   },
 };

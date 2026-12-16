@@ -16,7 +16,7 @@ import type {
   WeaponId,
 } from '../combat/types';
 import type { RecipeId } from '../food/types';
-import type { DeathCause } from '../health/types';
+import type { IncapacitationCause } from '../health/types';
 import type { BuildingKindId } from '../map/types';
 import type { PowerSummary } from '../power/types';
 import type { ResearchNodeId } from '../research/types';
@@ -80,11 +80,11 @@ export interface Sim15dOptions {
   readonly policy: Sim15dPolicy;
 }
 
-/** WLD-120 one colonistDied event of the run. */
-export interface Sim15dDeath {
+/** WLD-177 (overhaul R1, was Sim15dDeath) one colonistIncapacitated event of the run. */
+export interface Sim15dIncapacitation {
   readonly tick: number;
   readonly colonistId: ColonistId;
-  readonly causes: readonly DeathCause[];
+  readonly causes: readonly IncapacitationCause[];
 }
 
 /** WLD-120 deterministic result of one run (no wall-clock value). */
@@ -93,19 +93,22 @@ export interface Sim15dResult {
   readonly days: number;
   /** days x hoursPerGameDay x ticksPerGameHour — every tick is simulated. */
   readonly ticks: number;
-  /** world.tick at the end (=== ticks: stepWorld never pauses itself, not even on a death). */
+  /** world.tick at the end (=== ticks: stepWorld never pauses itself, not even on a colony defeat — WLD-171). */
   readonly finalTick: number;
   /** colonistIds.length of the created world. */
   readonly colonists: number;
-  /** Colonists whose lifeById is not 'dead' at the end. */
-  readonly alive: number;
-  /** Every colonistDied event, in emission order. */
-  readonly deaths: readonly Sim15dDeath[];
-  /** deaths.length === 0. */
-  readonly zeroDeaths: boolean;
+  /** WLD-177: colonists whose lifeById is 'active' at the end (was `alive`). */
+  readonly active: number;
+  /** WLD-177: every colonistIncapacitated event, in emission order (was `deaths`). */
+  readonly incapacitations: readonly Sim15dIncapacitation[];
+  /** incapacitations.length === 0 (was `zeroDeaths`). */
+  readonly zeroIncapacitations: boolean;
   /** Σ needs.nutrition[kind] x (storage + ground stacks) — the P1a-01 food indicator sum. */
   readonly foodNutrition: number;
-  /** floor(foodNutrition / (alive x hoursPerGameDay x 100 / hunger.hoursToEmpty x hunger.tierMultiplier.light)); null when alive = 0. */
+  /**
+   * floor(foodNutrition / (colonists x hoursPerGameDay x 100 / hunger.hoursToEmpty x hunger.tierMultiplier.light));
+   * null when colonists = 0 (overhaul R1: everyone eats — nobody is dead).
+   */
   readonly foodDays: number | null;
   /** PWR-40 getPowerSummary(final map, final tick). */
   readonly power: PowerSummary;
@@ -115,7 +118,7 @@ export interface Sim15dResult {
    * from getPowerSummary(map after that step, t). day / hour = getGameTime(t) (WLD-16).
    */
   readonly powerSamples: readonly PowerHourSample[];
-  /** Mood (moodById[id].mood) of the colonists alive at the end: mean and minimum; null when alive = 0. */
+  /** Mood (moodById[id].mood) of every colonist at the end: mean and minimum; null when colonists = 0. */
   readonly mood: { readonly average: number; readonly min: number } | null;
   /** research.completed.length at the end. */
   readonly researchCompleted: number;
@@ -149,11 +152,12 @@ export interface Sim15dRun {
 
 /** WLD-122 verdict over the runs. */
 export interface Sim15dSummary {
-  /** runs.length > 0 and every run has zeroDeaths and saveBytes <= saveBudgetBytes. */
+  /** runs.length > 0 and every run has zeroIncapacitations and saveBytes <= saveBudgetBytes (WLD-177). */
   readonly passed: boolean;
   /** Seeds of the failing runs, in run order. */
   readonly failedSeeds: readonly number[];
-  readonly totalDeaths: number;
+  /** Σ incapacitations.length (was totalDeaths). */
+  readonly totalIncapacitations: number;
   readonly maxSaveBytes: number;
   readonly worstMsPerTick: number;
 }

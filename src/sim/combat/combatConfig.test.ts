@@ -7,8 +7,7 @@ import { W2_LONG_FIGHT_ENEMY_HEALTH } from '../../data/combatConfig';
 import { COMBAT_WORLD_CONFIG } from '../../data/combatWorldConfig';
 import { POWER_CONFIG } from '../../data/powerConfig';
 import { WORLD_CONFIG } from '../../data/worldConfig';
-import { BODY_PART_IDS } from '../health/types';
-import { AMMO_KIND_IDS, ARMOR_IDS, BASE_SUPPORT_KINDS, ENEMY_KIND_IDS, WEAPON_IDS } from './types';
+import { AMMO_KIND_IDS, ARMOR_IDS, ARMOR_SLOTS, BASE_SUPPORT_KINDS, ENEMY_KIND_IDS, WEAPON_IDS } from './types';
 import type { WeaponId } from './types';
 import { cfg } from './testHelpers';
 
@@ -66,9 +65,9 @@ describe('[F]/[T] combat.md §6 values', () => {
       emp: { penetrationBonus: 0, damageMultiplier: 0.55, disruptTicks: 15, stocked: true },
     });
     expect(cfg.armor).toEqual({
-      workwear: { covers: ['torso', 'arm', 'leg'], defense: { physical: 0, heat: 0 } },
-      lightArmor: { covers: ['torso', 'arm', 'leg'], defense: { physical: 25, heat: 10 } },
-      lightHelmet: { covers: ['head', 'eye'], defense: { physical: 25, heat: 10 } },
+      workwear: { slot: 'body', defense: { physical: 0, heat: 0 } },
+      lightArmor: { slot: 'body', defense: { physical: 25, heat: 10 } },
+      lightHelmet: { slot: 'helmet', defense: { physical: 25, heat: 10 } },
     });
   });
 
@@ -178,9 +177,12 @@ describe('config invariants (CMB-02 data-driven registries)', () => {
     for (const w of WEAPON_IDS) if (w !== 'emergencyStrike') expect(cfg.weapons[w].ammoPerShot, w).toBeGreaterThan(0);
   });
 
-  it('CMB-21 armour covers real body parts; body armour and helmet split the five parts', () => {
-    for (const a of ARMOR_IDS) for (const p of cfg.armor[a].covers) expect(BODY_PART_IDS).toContain(p);
-    expect([...cfg.armor.lightArmor.covers, ...cfg.armor.lightHelmet.covers].sort()).toEqual([...BODY_PART_IDS].sort());
+  it('CMB-26 overhaul R1: every armour piece sits in a body or helmet slot (no per-part coverage)', () => {
+    expect(ARMOR_SLOTS).toEqual(['body', 'helmet']);
+    for (const a of ARMOR_IDS) {
+      expect(ARMOR_SLOTS).toContain(cfg.armor[a].slot);
+      expect(Object.keys(cfg.armor[a]).sort()).toEqual(['defense', 'slot']);
+    }
   });
 
   it('CMB-30 roster: exactly one commander kind, only the vagrant retreats individually, enemy weapons exist', () => {

@@ -9,7 +9,7 @@ import {
 } from '../ai';
 import type { AiRuntimeConfig, NeedLayerId } from '../ai/types';
 import { findPathToAny } from '../pathfinding';
-import { getColonistSchedulePreset, getColonistScheduleSlot } from './aiWorld';
+import { getColonistScheduleSlot } from './aiWorld';
 import { careNav } from './bedWorld';
 import { isDrafted } from './combatGating';
 import { cancelJob, isColonistAble, tileOf } from './jobPrimitives';
@@ -153,7 +153,6 @@ export function preemptForNeeds(
     };
     const accessibleLuxury = policy === 'luxury' && !luxuryActive && needs.hunger <= config.needs.luxuryAtOrBelow &&
       eatPlan()?.itemKind === 'luxuryMeal' ? 1 : 0;
-    const preset = getColonistSchedulePreset(result, colonistId, config);
     const slot = getColonistScheduleSlot(result, colonistId, config);
     const layers = getNeedLayers(
       {
@@ -161,7 +160,6 @@ export function preemptForNeeds(
         severities: { malnutrition: health.malnutrition, exhaustion: health.exhaustion },
         policy, activity, accessibleLuxury, luxuryActive,
         tick: result.tick,
-        preset,
         slot,
       },
       runtime,

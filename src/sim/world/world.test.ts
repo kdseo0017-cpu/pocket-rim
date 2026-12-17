@@ -167,7 +167,7 @@ describe('WLD-20 world creation', () => {
     expect(W0.map.rooms).toEqual([]);
     expect(W0.nav).toEqual(buildNav(W0.map, cfg));
     // W2-3 (WLD-20/21, AI-02/33): everyone on the default preset (sparse table), XP 0, nothing worked yet.
-    expect(W0.schedulePresetById).toEqual({});
+    expect(W0.activityPolicyById).toEqual({});
     for (const id of W0.colonistIds) {
       expect(W0.skillXpById[id]).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
       expect(W0.workedSkillsById[id]).toEqual({});
@@ -252,7 +252,7 @@ describe('WLD-21/22 entity helpers', () => {
     expect(r.world.skillXpById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
     expect(r.world.profileById.c4).toBeNull();
     expect(r.world.workedSkillsById.c4).toEqual({});
-    expect(r.world.schedulePresetById).not.toHaveProperty('c4');
+    expect(r.world.activityPolicyById).not.toHaveProperty('c4');
   });
 
   it('WLD-21 (W2-3) spawnColonist takes the talents and the profile of the spawn spec', () => {
@@ -272,9 +272,9 @@ describe('WLD-21/22 entity helpers', () => {
     const r = removeColonist(w, 'c1');
     expect(r.colonistIds).toEqual(['c2', 'c3']);
     for (const table of TABLES) expect(r[table]).not.toHaveProperty('c1');
-    // Sparse tables lose their entry too (W2-2 foodPolicyById, W2-3 schedulePresetById).
-    const sparse = removeColonist({ ...w, schedulePresetById: { c1: 'nightShift', c2: 'conserve' } }, 'c1');
-    expect(sparse.schedulePresetById).toEqual({ c2: 'conserve' });
+    // Sparse tables lose their entry too (W2-2 foodPolicyById, W2-3 activityPolicyById).
+    const sparse = removeColonist({ ...w, activityPolicyById: { c1: 'overwork', c2: 'convalesce' } }, 'c1');
+    expect(sparse.activityPolicyById).toEqual({ c2: 'convalesce' });
     expect(r.reservations).toEqual({});
     expect(Object.values(r.items).map((i) => [i.itemKind, i.amount, i.freshness])).toEqual([['stone', WALL_STONE, null]]);
     expect(removeColonist(w, 'c99')).toBe(w);

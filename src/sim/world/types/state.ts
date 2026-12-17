@@ -1,4 +1,4 @@
-import type { ActivityPolicy, ColonistProfile, SchedulePresetId, SkillTalents, SkillXp } from '../../ai/types';
+import type { ActivityPolicy, ColonistProfile, SkillTalents, SkillXp } from '../../ai/types';
 import type {
   AmmoKindId,
   ArmorId,
@@ -262,7 +262,6 @@ export interface WorldState {
    * AI-02 (W2-3) schedule preset per colonist. Sparse: a colonist without an entry uses config.ai.defaultPreset
    * ('standard'); setSchedulePreset always writes an entry. Saved (v7).
    */
-  readonly schedulePresetById: Readonly<Record<ColonistId, SchedulePresetId>>;
   /** AI-30 (W2-3) talent of every skill (every colonist in colonistIds has one; spawn default all 'none'). Saved (v7). */
   readonly skillTalentsById: Readonly<Record<ColonistId, SkillTalents>>;
   /**

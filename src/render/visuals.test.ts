@@ -200,6 +200,7 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       battery: '#439E5C',
       hvac: '#E06035',
       bed: '#8F7B5E',
+      medicalBed: '#8F7B5E',
       electricStove: '#747C82',
       researchBench: '#9E8560',
       // PR-W3-3A combat art (MAP-58): the locker's olive top and the radar's steel mast colour — pinned by key.
@@ -265,7 +266,7 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Master DB "크기·회전": the six kinds marked 회전 face their rotation; the other six are 고정. */
-const ROTATING_KINDS: readonly BuildingKindId[] = ['battery', 'bed', 'electricStove', 'researchBench'];
+const ROTATING_KINDS: readonly BuildingKindId[] = ['battery', 'bed', 'medicalBed', 'electricStove', 'researchBench'];
 // PR-W3-3A (MAP-58): the 2x4 combat locker rotates (its footprint is not square); the 1x1 alarm radar is fixed. No
 // placeholder-art kind is left: every building kind has its own drawer.
 const COMBAT_ROTATING_KINDS: readonly BuildingKindId[] = ['combatLocker'];
@@ -367,8 +368,9 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 10 kinds, rota
   });
 
   it('the 10 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
-    const artKinds = BUILDING_KIND_IDS;
+    const artKinds = BUILDING_KIND_IDS.filter(kind => kind !== 'medicalBed');
     expect(artKinds).toHaveLength(10);
+    expect(fullSignature(drawFacility('medicalBed'))).toBe(fullSignature(drawFacility('bed')));
     const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
     expect(new Set([...byKind.values()].map(fullSignature)).size).toBe(artKinds.length);
     for (const a of artKinds) {

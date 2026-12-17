@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { SCHEDULE_PRESET_IDS } from '../../sim/ai/types';
+
 import type { ColonistId, SimCommand, SimConfig, WorkTypeId, WorldState } from '../../sim/world/types';
 import { colonistActivity } from '../../render/look';
-import { colonistProfileModel, defaultHubColonist, scheduleModel, workGridModel, workPriorityTapCommands } from '../colonyHub';
+import { colonistProfileModel, defaultHubColonist, workGridModel, workPriorityTapCommands } from '../colonyHub';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import { Icon } from '../Icon';
 import { TALENT_GLYPHS } from '../icons';
 import type { ColonistsPageId } from '../types';
 import type { GridWorkTypeId } from '../i18n/types';
-import type { ScheduleSlot } from '../../sim/ai/types';
+
 import '../panels.css';
 import { HealthLine } from '../sheets/HealthLine';
 import { MoodBlock } from '../sheets/MoodBlock';
@@ -101,7 +101,7 @@ function WorkTab(props: {
   const tipOf = (workType: WorkTypeId): string => KO.workTypes[workType as GridWorkTypeId].tip;
   return (
     <div className="sheet-section" data-hub-section="work">
-      <div className="hub-scroll-x">
+      <div className="work-table">
         <table className="hub-grid">
           <thead>
             <tr>
@@ -148,11 +148,11 @@ function WorkTab(props: {
                       <button
                         type="button"
                         className="hub-grid-btn"
-                        aria-label={`${colonistName(props.world, row.colonistId)} ${labelOf(workType)}`}
-                        title={tipOf(workType)}
+                        aria-label={`${colonistName(props.world, row.colonistId)} ${labelOf(workType)} ${KO.policySheet.priorities[priority]}`}
+                        title={tipOf(workType)} data-priority={priority}
                         onClick={() => props.onCommands(workPriorityTapCommands(props.world, row.colonistId, workType, props.config))}
                       >
-                        {priority === 0 ? KO.colonyHub.priorityOff : priority}
+                        {['✕', '★', '○', '▽'][priority]}
                       </button>
                     </td>
                   );
@@ -166,53 +166,40 @@ function WorkTab(props: {
   );
 }
 
-const SLOT_CLASS: Readonly<Record<ScheduleSlot, string>> = {
-  sleep: 'hub-sched-sleep',
-  anything: 'hub-sched-anything',
-  work: 'hub-sched-work',
-  recreation: 'hub-sched-recreation',
-};
-
-function ScheduleTab(props: {
+function PolicyTab({ world, config, onCommands }: {
   readonly world: WorldState;
   readonly config: SimConfig;
   readonly onCommands: (commands: readonly SimCommand[]) => void;
 }): React.JSX.Element {
-  const model = scheduleModel(props.world, props.config);
+  const labels = KO.policySheet;
   return (
     <div className="sheet-section" data-hub-section="schedule">
-      {model.rows.map((row) => (
-        <div key={row.colonistId} className="hub-sched-row">
-          <div className="target-sheet-row">
-            <span className="target-sheet-row-label">{colonistName(props.world, row.colonistId)}</span>
-          </div>
-          <div className="sheet-chips" role="group" aria-label={colonistName(props.world, row.colonistId)}>
-            {SCHEDULE_PRESET_IDS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                className={row.preset === p ? 'sheet-chip sheet-chip-selected' : 'sheet-chip'}
-                aria-pressed={row.preset === p}
-                title={KO.schedulePresets[p].tip}
-                onClick={() => props.onCommands([{ type: 'setSchedulePreset', colonistId: row.colonistId, preset: p }])}
-              >
-                {KO.schedulePresets[p].label}
-              </button>
-            ))}
-          </div>
-          <div className="hub-scroll-x">
-            <div className="hub-timeline" role="img" aria-label={colonistName(props.world, row.colonistId)}>
-              {row.slots.map((slot, hour) => (
-                <span
-                  key={hour}
-                  title={hour === model.currentHour ? `${KO.scheduleSlots[slot]} · ${KO.colonyHub.now}` : KO.scheduleSlots[slot]}
-                  className={`hub-timeline-cell ${SLOT_CLASS[slot]}${hour === model.currentHour ? ' hub-timeline-now' : ''}`}
-                />
+      <div className="policy-row"><span>{labels.name}</span><strong>{labels.food}</strong><strong>{labels.activity}</strong></div>
+      {[null, ...world.colonistIds].map(id => {
+        const ids = id === null ? world.colonistIds : [id];
+        const name = id === null ? labels.all : colonistName(world, id);
+        return (
+          <div className="policy-row" key={id ?? 'all'}>
+            <span>{name}</span>
+            <div role="group" aria-label={name + ' ' + labels.food}>
+              {(['luxury', 'standard', 'ration'] as const).map(policy => (
+                <button type="button" key={policy} title={KO.foodPolicies[policy].tip}
+                  aria-pressed={ids.every(key => (world.foodPolicyById[key] ?? config.needs.defaultPolicy) === policy)}
+                  onClick={() => onCommands([id === null ? { type: 'setAllFoodPolicy', policy } :
+                    { type: 'setFoodPolicy', colonistId: id, policy }])}>{KO.foodPolicies[policy].label}</button>
+              ))}
+            </div>
+            <div role="group" aria-label={name + ' ' + labels.activity}>
+              {(['convalesce', 'normal', 'overwork'] as const).map(policy => (
+                <button type="button" key={policy}
+                  aria-pressed={ids.every(key => (world.activityPolicyById[key] ?? 'normal') === policy)}
+                  onClick={() => onCommands([id === null ? { type: 'setAllActivityPolicy', policy } :
+                    { type: 'setActivityPolicy', colonistId: id, policy }])}>{labels.activities[policy]}</button>
               ))}
             </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -228,7 +215,7 @@ export function ColonistsPanel(props: {
     return <WorkTab world={props.world} config={props.config} onCommands={props.onCommands} />;
   }
   if (props.page === 'schedule') {
-    return <ScheduleTab world={props.world} config={props.config} onCommands={props.onCommands} />;
+    return <PolicyTab world={props.world} config={props.config} onCommands={props.onCommands} />;
   }
   return (
     <PersonalTab

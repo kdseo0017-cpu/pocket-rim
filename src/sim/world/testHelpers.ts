@@ -25,7 +25,7 @@ import type {
   TileIndex,
   TilePos,
 } from '../map';
-import type { SchedulePresetId, SkillTalent, SkillId } from '../ai/types';
+import type { ActivityPolicy, SkillTalent, SkillId } from '../ai/types';
 import type { MoodState } from '../mood/types';
 import type { NeedsState } from '../needs/types';
 import { computePowerGrid, writePowerSlots } from '../power';
@@ -320,11 +320,11 @@ export function atHour(w: WorldState, hour: number): WorldState {
   return { ...w, tick: ((hour - startHour + hoursPerGameDay) % hoursPerGameDay) * ticksPerGameHour };
 }
 
-/** schedulePresetById entries written directly (test setup; the command path is tested separately). */
-export function withSchedule(w: WorldState, preset: SchedulePresetId, ids: readonly ColonistId[] = w.colonistIds): WorldState {
-  const schedulePresetById = { ...w.schedulePresetById };
-  for (const id of ids) schedulePresetById[id] = preset;
-  return { ...w, schedulePresetById };
+/** activityPolicyById entries written directly (test setup; the command path is tested separately). */
+export function withActivity(w: WorldState, preset: ActivityPolicy, ids: readonly ColonistId[] = w.colonistIds): WorldState {
+  const activityPolicyById = { ...w.activityPolicyById };
+  for (const id of ids) activityPolicyById[id] = preset;
+  return { ...w, activityPolicyById };
 }
 
 /**

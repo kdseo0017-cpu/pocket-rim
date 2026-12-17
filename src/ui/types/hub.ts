@@ -1,5 +1,5 @@
 import type { ViewConfig } from '../../data/viewConfig';
-import type { OccupationKey, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent } from '../../sim/ai/types';
+import type { OccupationKey, SkillId, SkillTalent } from '../../sim/ai/types';
 import type { ItemCategory, ItemKindId } from '../../sim/items/types';
 import type { ColonistId, SimCommand, SimConfig, WorkTypeId, WorldState } from '../../sim/world/types';
 import type { FoodIndicatorModel } from './needsFood';
@@ -108,20 +108,6 @@ export interface WorkGridModel {
   readonly rows: readonly WorkGridRow[];
 }
 
-/** AI-42 one living colonist row of 정착민 › 일과. */
-export interface ScheduleRowModel {
-  readonly colonistId: ColonistId;
-  /** Effective preset (getColonistSchedulePreset). */
-  readonly preset: SchedulePresetId;
-  /** config.ai.presets[preset] (24 slots, read only). */
-  readonly slots: readonly ScheduleSlot[];
-}
-
-export interface ScheduleModel {
-  /** getGameTime(world.tick).hour (current-time marker). */
-  readonly currentHour: number;
-  readonly rows: readonly ScheduleRowModel[];
-}
 
 /** AI-43 one item row of 물자 › 재고. */
 export interface InventoryRowModel {
@@ -188,8 +174,6 @@ export interface ColonyHubUiApi {
    * colonist -> [].
    */
   workPriorityTapCommands(world: WorldState, colonistId: ColonistId, workType: WorkTypeId, config: SimConfig): readonly SimCommand[];
-  /** AI-42 일과 rows (living colonists, colonistIds order) + the current hour. */
-  scheduleModel(world: WorldState, config: SimConfig): ScheduleModel;
   /** AI-43 물자 › 재고. */
   inventoryModel(world: WorldState, config: SimConfig, view: ViewConfig): InventoryModel;
 }

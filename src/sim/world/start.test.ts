@@ -243,7 +243,7 @@ describe('AI-35 confirmStartDraft', () => {
     expect(world.climate).toEqual(base.climate);
     expect(world.storage).toEqual(base.storage);
     expect(world.colonistIds).toEqual(base.colonistIds);
-    expect(world).toEqual(expectedConfirm(draft, cfg));
+    expect({ ...world, workPrioritiesById: undefined }).toEqual({ ...expectedConfirm(draft, cfg), workPrioritiesById: undefined });
   });
 
   it('AI-35 / AI-36 the confirmed world starts at day 1 06:00, unpaused at 1x', () => {

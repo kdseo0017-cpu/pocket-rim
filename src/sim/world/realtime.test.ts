@@ -408,7 +408,7 @@ it('④ 연구 진행량은 작업자 위치에서 조명과 노출을 한 번�
   const job = { kind: 'research', stage: 'work', sessionTicks: 0, benchId, reservedKey: `bench:${benchId}` } as const;
   const rp = (tick: number, lit: boolean, exposed = false) => {
     const input: WorldState = {
-      ...placed.world,
+      ...withSlots(placed.world, benchId, { powered: true }),
       tick,
       positionById: { ...world.positionById, [id]: centerOf(pos) },
       research: { ...world.research, activeId: 'climateControl' },

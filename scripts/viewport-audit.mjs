@@ -22,7 +22,7 @@
  * Per viewport x inset mode x HUD state (view / colonist sheet with the W2-2 needs block / lens bar / power / temp lens
  * (overhaul R0: no zone lens / tools / sheets) / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
  * command / W2-3 hub 정착민 › 개인 ·
- * 작업 · 일과 / 물자 › 재고 / hub save page / hub
+ * 작업 · 정책 / 물자 › 재고 / hub save page / hub
  * developer page / W2-4 locked catalog tile tooltip (RES-32) / hub 연구 (fresh, a selected node) · 생산 (empty state, then a
  * built electric stove card + the overhaul R3 4-row meal target, one [+] press — FOOD-56) / the colonist sheet and 정착민 › 개인 carry the mood block (MOOD-41)
  * and the roster the mood ring (MOOD-40)):
@@ -610,7 +610,7 @@ async function measureStates(browser, vp, insets, scale) {
   await snap('command', true);
   await page.locator(SEL.command).click();
   await page.waitForTimeout(150);
-  // Hub (W2-3 AI-40~43): the first open is 정착민 › 개인, then 작업 · 일과, 물자 › 재고, 시스템 › 저장 · 개발자.
+  // Hub (W2-3 AI-40~43): the first open is 정착민 › 개인, then 작업 · 정책, 물자 › 재고, 시스템 › 저장 · 개발자.
   await page.locator(SEL.hub).click();
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(400);
@@ -1095,6 +1095,25 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(150);
   out.lensToggles = { lensBarClosed, powerOn, tempOnly, allOff, pass: lensBarClosed && powerOn && tempOnly && allOff };
 
+  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 and lights no lens (overhaul R0: no
+  // zone lens); ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.waitForTimeout(250);
+  const firstPersonal =
+    (await page.locator(`${SEL.hubSheet} [data-hub-tab="colonists"]`).getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator(`${SEL.hubSheet} [data-hub-page="personal"]`).getAttribute('aria-pressed')) === 'true';
+  // R4: unlock the fixed-direction power panel before checking the placement controls.
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`).click();
+  const complete = page.locator(`${SEL.hubSheet} [data-debug="completeResearch"]`);
+  await page.locator(`${SEL.hubSheet} section`, { has: page.locator('[data-debug="completeResearch"]') })
+    .locator('select').selectOption('woodFiredPower');
+  await complete.click();
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+
   // W2-1 facility flow: [설비] opens the catalog, a living / temp facility lights the temp lens, placing shows [회전].
   await page.locator(SEL.build).click();
   await page.waitForTimeout(200);
@@ -1157,16 +1176,6 @@ async function interactionChecks(browser, vp) {
     pass: catalogOpen && lockedTap && catalogStays && ghostSpawned && dockClear && rotateShown && rotateHiddenFixed && autoTempLens,
   };
 
-  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 and lights no lens (overhaul R0: no
-  // zone lens); ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
-  await page.locator(SEL.hub).click();
-  await page.waitForSelector(SEL.hubSheet);
-  await page.waitForTimeout(250);
-  const firstPersonal =
-    (await page.locator(`${SEL.hubSheet} [data-hub-tab="colonists"]`).getAttribute('aria-pressed')) === 'true' &&
-    (await page.locator(`${SEL.hubSheet} [data-hub-page="personal"]`).getAttribute('aria-pressed')) === 'true';
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
   await page.locator(SEL.food).click();
   await page.waitForTimeout(300);
   const foodHubOpen = (await count(page, SEL.hubSheet)) === 1;

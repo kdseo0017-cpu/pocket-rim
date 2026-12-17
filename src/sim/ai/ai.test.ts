@@ -12,7 +12,6 @@ import {
   MEAL_NEED_LAYERS,
   NEED_LAYER_IDS,
   OCCUPATION_BUCKET_IDS,
-  SCHEDULE_PRESET_IDS,
   SCHEDULE_SLOTS,
   SKILL_IDS,
   SKILL_TALENTS,
@@ -26,7 +25,6 @@ import type {
   NeedLayerId,
   NeedLayerInput,
   OccupationKey,
-  SchedulePresetId,
   ScheduleSlot,
   SkillId,
   SkillProgress,
@@ -40,7 +38,6 @@ const tph = WORLD_CONFIG.ticksPerGameHour;
 const rt: AiRuntimeConfig = { ai: cfg, needs: NEEDS_CONFIG, ticksPerGameHour: tph };
 
 const AI_API_FUNCTIONS: readonly (keyof AiApi)[] = [
-  'getScheduleSlot',
   'getNeedLayers',
   'isSoftPreemptProtected',
   'getSkillCap',
@@ -59,15 +56,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** Clock hours of `preset` whose slot is `slot`, ascending. */
-function hoursOf(preset: SchedulePresetId, slot: ScheduleSlot): number[] {
-  return cfg.presets[preset].flatMap((s, h) => (s === slot ? [h] : []));
-}
 
-/** Inclusive integer range helper for the AI-01 table. */
-function range(from: number, to: number): number[] {
-  return Array.from({ length: to - from + 1 }, (_, k) => from + k);
-}
 
 describe('AI module surface (W2-3)', () => {
   it('exports every AiApi function', () => {
@@ -80,8 +69,7 @@ describe('AI module surface (W2-3)', () => {
     expect(MEAL_NEED_LAYERS).toEqual(['criticalMeal', 'warningMeal', 'normalMeal']);
     expect(SLEEP_NEED_LAYERS).toEqual(['criticalSleep', 'normalSleep']);
     expect(SKILL_TALENTS).toEqual(['none', 'passion', 'genius']);
-    expect(SCHEDULE_SLOTS).toEqual(['sleep', 'anything', 'work', 'recreation']);
-    expect(SCHEDULE_PRESET_IDS).toEqual(['standard', 'nightShift', 'conserve']);
+    expect(SCHEDULE_SLOTS).toEqual(['sleep', 'anything', 'work']);
     expect(OCCUPATION_BUCKET_IDS).toEqual(['constCraft', 'craftRes', 'resMed', 'medShoot', 'shootCook', 'cookPlant', 'plantConst', 'prodigy']);
     expect(SKILL_IDS).toEqual(['shooting', 'construction', 'crafting', 'plants', 'cooking', 'medicine', 'research']);
   });
@@ -92,39 +80,6 @@ describe('AI module surface (W2-3)', () => {
 // ---------------------------------------------------------------------------
 
 describe('aiConfig spec (ai.md §6)', () => {
-  it('[F] AI-01 default preset standard; every preset has hoursPerGameDay slots', () => {
-    expect(cfg.defaultPreset).toBe('standard');
-    expect(Object.keys(cfg.presets).sort()).toEqual([...SCHEDULE_PRESET_IDS].sort());
-    for (const p of SCHEDULE_PRESET_IDS) {
-      expect(cfg.presets[p], p).toHaveLength(WORLD_CONFIG.hoursPerGameDay);
-      for (const s of cfg.presets[p]) expect(SCHEDULE_SLOTS).toContain(s);
-    }
-  });
-
-  it('[T] AI-01 preset time layout (director 2026-12-04)', () => {
-    expect(hoursOf('standard', 'sleep')).toEqual([...range(0, 5), 22, 23]);
-    expect(hoursOf('standard', 'anything')).toEqual([6, 12]);
-    expect(hoursOf('standard', 'work')).toEqual([...range(7, 11), ...range(13, 18)]);
-    expect(hoursOf('standard', 'recreation')).toEqual([19, 20, 21]);
-
-    expect(hoursOf('nightShift', 'sleep')).toEqual(range(10, 17));
-    expect(hoursOf('nightShift', 'anything')).toEqual([0, 18]);
-    expect(hoursOf('nightShift', 'work')).toEqual([...range(1, 6), ...range(19, 23)]);
-    expect(hoursOf('nightShift', 'recreation')).toEqual([7, 8, 9]);
-
-    expect(hoursOf('conserve', 'sleep')).toEqual([...range(0, 6), 21, 22, 23]);
-    expect(hoursOf('conserve', 'anything')).toEqual([7, 11, 12, 16]);
-    expect(hoursOf('conserve', 'work')).toEqual([8, 9, 10, 13, 14, 15]);
-    expect(hoursOf('conserve', 'recreation')).toEqual([17, 18, 19, 20]);
-
-    // Overhaul R0 (ai.md §4-9): the emergencyWork preset is deleted.
-    expect([...SCHEDULE_PRESET_IDS]).toEqual(['standard', 'nightShift', 'conserve']);
-  });
-
-  it('[T] AI-03/05 slot thresholds: sleep slot < 75, recreation resume >= 90 / pre-empt < 85 (pre-empt line below resume line)', () => {
-    expect(cfg.schedule).toEqual({ sleepSlotStartBelow: 75, recreationSlotResumeAtOrAbove: 90, recreationSlotPreemptBelow: 85 });
-    expect(cfg.schedule.recreationSlotPreemptBelow).toBeLessThan(cfg.schedule.recreationSlotResumeAtOrAbove);
-  });
 
   it('[F] AI-20/21 layer thresholds; critical malnutrition = the NDS-42 severe stage start', () => {
     expect(cfg.preempt).toEqual({
@@ -223,23 +178,6 @@ describe('aiConfig spec (ai.md §6)', () => {
 // AI-02 schedule slot
 // ---------------------------------------------------------------------------
 
-describe('AI-02 getScheduleSlot', () => {
-  it('AI-02 slot = presets[preset][hour] for every preset and hour', () => {
-    for (const p of SCHEDULE_PRESET_IDS) {
-      for (let h = 0; h < WORLD_CONFIG.hoursPerGameDay; h++) {
-        expect(api.getScheduleSlot(p, h, cfg), `${p} ${h}`).toBe(cfg.presets[p][h]);
-      }
-    }
-  });
-
-  it('AI-02 spot checks against the AI-01 table', () => {
-    expect(api.getScheduleSlot('standard', 6, cfg)).toBe('anything');
-    expect(api.getScheduleSlot('standard', 7, cfg)).toBe('work');
-    expect(api.getScheduleSlot('standard', 19, cfg)).toBe('recreation');
-    expect(api.getScheduleSlot('standard', 22, cfg)).toBe('sleep');
-    expect(api.getScheduleSlot('nightShift', 0, cfg)).toBe('anything');
-  });
-});
 
 // ---------------------------------------------------------------------------
 // AI-20 need layers
@@ -248,13 +186,11 @@ describe('AI-02 getScheduleSlot', () => {
 interface LayerCase {
   readonly hunger?: number;
   readonly rest?: number;
-  readonly recreation?: number;
   readonly malnutrition?: number;
   readonly exhaustion?: number;
   readonly policy?: FoodPolicy;
   readonly tick?: number;
   readonly lastMealStartTick?: number | null;
-  readonly preset?: SchedulePresetId;
   readonly slot?: ScheduleSlot;
 }
 
@@ -270,7 +206,6 @@ function layerInput(c: LayerCase = {}): NeedLayerInput {
     severities: { malnutrition: c.malnutrition ?? 0, exhaustion: c.exhaustion ?? 0 },
     policy: c.policy ?? 'standard',
     tick: c.tick ?? 0,
-    preset: c.preset ?? 'standard',
     slot: c.slot ?? 'anything',
   };
 }
@@ -285,7 +220,7 @@ describe('AI-20 getNeedLayers', () => {
 
   it('AI-20 a satisfied colonist has no layer', () => {
     expect(layers()).toEqual([]);
-    for (const slot of SCHEDULE_SLOTS) expect(layers({ slot, rest: 100, recreation: 100 }), slot).toEqual([]);
+    for (const slot of SCHEDULE_SLOTS) expect(layers({ slot, rest: 100 }), slot).toEqual([]);
   });
 
   it('AI-20 1-2 criticalMeal: hunger 0 (every policy that may eat) turns on 1-2, 2-1 and 2-2', () => {
@@ -339,25 +274,23 @@ describe('AI-20 getNeedLayers', () => {
   });
 
   it('AI-20 1-3 criticalSleep = rest exactly 0 (every preset); 2-3 normalSleep = rest <= 25 outside the work slot', () => {
-    for (const preset of ['standard', 'nightShift', 'conserve'] as const) {
-      expect(layers({ rest: 0, preset }), preset).toEqual(['criticalSleep', 'normalSleep']);
-    }
+    expect(layers({ rest: 0 })).toEqual(['criticalSleep', 'normalSleep']);
     expect(layers({ rest: 0.01 })).toEqual(['normalSleep']);
     expect(layers({ rest: sleepLine })).toEqual(['normalSleep']);
     expect(layers({ rest: sleepLine + 0.01 })).toEqual([]);
-    expect(layers({ rest: sleepLine, slot: 'recreation', recreation: 100 })).toEqual(['normalSleep']);
+    expect(layers({ rest: sleepLine, slot: 'anything' })).toEqual(['normalSleep']);
   });
 
   it('AI-20 1-3 overhaul R0: exhaustion never makes criticalSleep (the emergencyWork branch is deleted)', () => {
-    expect(layers({ preset: 'standard', slot: 'work', rest: 10, exhaustion: 0.99 })).toEqual([]);
-    expect(layers({ preset: 'standard', slot: 'work', rest: 0, exhaustion: 0 })).toEqual(['criticalSleep']);
+    expect(layers({ slot: 'work', rest: 10, exhaustion: 0.99 })).toEqual([]);
+    expect(layers({ slot: 'work', rest: 0, exhaustion: 0 })).toEqual(['criticalSleep']);
   });
 
   it('AI-04 work slot suppresses only 2-3: rest 20 -> nothing, rest 0 -> 1-3; meal layers stay on', () => {
     expect(layers({ slot: 'work', rest: 20 })).toEqual([]);
     expect(layers({ slot: 'work', rest: 0 })).toEqual(['criticalSleep']);
     expect(layers({ slot: 'work', hunger: 0 })).toEqual(['criticalMeal', 'warningMeal', 'normalMeal']);
-    expect(layers({ slot: 'work', recreation: 0 })).toEqual([]);
+    expect(layers({ slot: 'work' })).toEqual([]);
   });
 
   it('AI-03 sleep slot: 2-3 when rest < 75 (74.99 on, 75 off)', () => {
@@ -368,12 +301,12 @@ describe('AI-20 getNeedLayers', () => {
   });
 
   it('AI-20 every layer on at once is returned highest first (NEED_LAYER_IDS order)', () => {
-    expect(layers({ hunger: 0, malnutrition: 0.9, rest: 0, recreation: 0, slot: 'recreation' })).toEqual(NEED_LAYER_IDS);
-    expect(layers({ hunger: 10, rest: 10, recreation: 10, slot: 'recreation' })).toEqual(['warningMeal', 'normalMeal', 'normalSleep']);
+    expect(layers({ hunger: 0, malnutrition: 0.9, rest: 0, slot: 'anything' })).toEqual(NEED_LAYER_IDS);
+    expect(layers({ hunger: 10, rest: 10, slot: 'anything' })).toEqual(['warningMeal', 'normalMeal', 'normalSleep']);
   });
 
   it('AI-20 getNeedLayers is pure (frozen input, same answer twice)', () => {
-    const input = deepFreeze(layerInput({ hunger: 0, rest: 0, slot: 'recreation', recreation: 0 }));
+    const input = deepFreeze(layerInput({ hunger: 0, rest: 0, slot: 'anything' }));
     const a = api.getNeedLayers(input, rt);
     expect(api.getNeedLayers(input, rt)).toEqual(a);
   });

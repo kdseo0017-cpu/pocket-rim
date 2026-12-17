@@ -1,4 +1,3 @@
-import { SCHEDULE_PRESET_IDS } from '../ai/types';
 import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
@@ -34,6 +33,7 @@ export function applyFoodPolicyCommand(
     reject(world, command.type, 'invalidActivityPolicy', events);
     return world;
   }
+  if (ids.every(id => world.activityPolicyById[id] === command.policy)) return world;
   const activityPolicyById = { ...world.activityPolicyById };
   for (const id of ids) activityPolicyById[id] = command.policy;
   return { ...world, activityPolicyById };
@@ -180,23 +180,6 @@ export function applyWorkPriorityCommand(
   return result;
 }
 
-export function applySchedulePresetCommand(
-  world: WorldState,
-  command: Extract<SimCommand, { type: 'setSchedulePreset' }>,
-  events: SimEventDraft[],
-): WorldState {
-  const { colonistId, preset } = command;
-  if (!world.colonistIds.includes(colonistId)) {
-    reject(world, command.type, 'unknownColonist', events);
-    return world;
-  }
-  if (!SCHEDULE_PRESET_IDS.includes(preset)) {
-    reject(world, command.type, 'invalidSchedulePreset', events);
-    return world;
-  }
-  if (world.schedulePresetById[colonistId] === preset) return world;
-  return { ...world, schedulePresetById: { ...world.schedulePresetById, [colonistId]: preset } };
-}
 
 export function applyResearchCommand(
   world: WorldState,

@@ -1,5 +1,5 @@
 import type { AmmoKindId } from '../../combat/types';
-import type { ColonistProfile, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
+import type { ColonistProfile, ScheduleSlot, SkillId, SkillTalent, SkillTalents } from '../../ai/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { BuildingId, GaitMode, MapState, MovementConfig, TileIndex } from '../../map/types';
@@ -284,7 +284,6 @@ export interface NeedsFoodWorldApi {
 
 export interface AiWorldApi {
   /** AI-02 effective preset: `schedulePresetById[colonistId] ?? config.ai.defaultPreset`. */
-  getColonistSchedulePreset(world: WorldState, colonistId: ColonistId, config: SimConfig): SchedulePresetId;
 
   /**
    * AI-02 current slot at `world.tick` (the tick being simulated inside stepWorld):

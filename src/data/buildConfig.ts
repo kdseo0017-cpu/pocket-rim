@@ -247,7 +247,7 @@ export const BUILD_CONFIG: BuildConfig = {
       cost: { steel: 10 },
       workTicks: 100,
       skillHurdle: 0,
-      requiredResearch: null,
+      requiredResearch: 'woodFiredPower',
       maxPerBase: 1,
       maxHp: 150,
     },

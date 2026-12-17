@@ -6,11 +6,10 @@ import type { Catalog } from '../types';
 export const KO_HUB: Pick<
   Catalog,
   | 'workTypes'
-  | 'schedulePresets'
-  | 'scheduleSlots'
   | 'skills'
   | 'talents'
   | 'occupations'
+  | 'policySheet'
   | 'colonyHub'
   | 'researchNodes'
   | 'researchGroups'
@@ -27,17 +26,6 @@ export const KO_HUB: Pick<
     crafting: { label: '제작', tip: '작업대에서 물건을 만들어요' },
     hauling: { label: '운반', tip: '물자를 창고와 적치 구역으로 옮겨요' },
     research: { label: '연구', tip: '연구대에서 기술을 연구해요' },
-  },
-  schedulePresets: {
-    standard: { label: '표준', tip: '낮에 일하고 밤에 자요' },
-    nightShift: { label: '야간', tip: '밤에 일하고 낮에 자요' },
-    conserve: { label: '휴양', tip: '덜 일하고 더 쉬어요' },
-  },
-  scheduleSlots: {
-    sleep: '수면',
-    anything: '자유',
-    work: '작업',
-    recreation: '오락',
   },
   skills: {
     shooting: '사격',
@@ -86,6 +74,11 @@ export const KO_HUB: Pick<
     unknownApprentice: '무명 도제',
     wanderingTrainee: '유랑 견습생',
     frontierMigrant: '변방 이주민',
+  },
+  policySheet: {
+    name: '이름', food: '식량', activity: '활동', all: '전체',
+    activities: { convalesce: '요양', normal: '평시', overwork: '무리' },
+    priorities: ['금지', '최우선', '보통', '보조'],
   },
   colonyHub: {
     occupation: '직업',

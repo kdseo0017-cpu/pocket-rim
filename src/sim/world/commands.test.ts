@@ -350,37 +350,37 @@ describe('AI-10 setWorkPriority', () => {
   });
 });
 
-describe('AI-11 setSchedulePreset', () => {
+describe('AI-11 setActivityPolicy', () => {
   it('AI-11 success always writes an entry; the same stored value again = the same table and no event', () => {
-    expect(W0.schedulePresetById).toEqual({});
-    const night = step(W0, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'nightShift' }]);
+    expect(W0.activityPolicyById).toEqual({});
+    const night = step(W0, [{ type: 'setActivityPolicy', colonistId: 'c1', policy: 'overwork' }]);
     expect(eventsOf(night.events, 'commandRejected')).toEqual([]);
-    expect(night.world.schedulePresetById).toEqual({ c1: 'nightShift' });
-    const again = step(night.world, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'nightShift' }]);
+    expect(night.world.activityPolicyById).toEqual({ c1: 'overwork' });
+    const again = step(night.world, [{ type: 'setActivityPolicy', colonistId: 'c1', policy: 'overwork' }]);
     expect(again.events).toEqual([]);
-    expect(again.world.schedulePresetById).toBe(night.world.schedulePresetById);
+    expect(again.world.activityPolicyById).toBe(night.world.activityPolicyById);
     // The default preset is written explicitly too (sparse table, AI-02).
-    const std = step(W0, [{ type: 'setSchedulePreset', colonistId: 'c2', preset: cfg.ai.defaultPreset }]);
-    expect(std.world.schedulePresetById).toEqual({ c2: cfg.ai.defaultPreset });
+    const std = step(W0, [{ type: 'setActivityPolicy', colonistId: 'c2', policy: 'normal' }]);
+    expect(std.world.activityPolicyById).toEqual({ c2: 'normal' });
   });
 
-  it('AI-11 rejection order: unknownColonist -> invalidSchedulePreset; state unchanged', () => {
+  it('AI-11 rejection order: unknownColonist -> invalidActivityPolicy; state unchanged', () => {
     const r = step(W0, [
-      { type: 'setSchedulePreset', colonistId: 'c9', preset: 'siesta' as never },
-      { type: 'setSchedulePreset', colonistId: 'c1', preset: 'siesta' as never },
+      { type: 'setActivityPolicy', colonistId: 'c9', policy: 'siesta' as never },
+      { type: 'setActivityPolicy', colonistId: 'c1', policy: 'siesta' as never },
     ]);
     expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
-      ['setSchedulePreset', 'unknownColonist'],
-      ['setSchedulePreset', 'invalidSchedulePreset'],
+      ['setActivityPolicy', 'unknownColonist'],
+      ['setActivityPolicy', 'invalidActivityPolicy'],
     ]);
-    expect(r.world.schedulePresetById).toBe(W0.schedulePresetById);
+    expect(r.world.activityPolicyById).toBe(W0.activityPolicyById);
   });
 
   it('AI-11 a running job is not touched by a preset change', () => {
     const tree = nearestTree(W0.map);
     const solo = withPriorities(W0, { growing: 0 }, ['c2', 'c3']);
     const w1 = step(solo, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]).world;
-    const r = step(w1, [{ type: 'setSchedulePreset', colonistId: 'c1', preset: 'conserve' }]);
+    const r = step(w1, [{ type: 'setActivityPolicy', colonistId: 'c1', policy: 'normal' }]);
     expect(r.world.jobById.c1).toMatchObject({ kind: 'harvest', reservedKey: w1.jobById.c1?.reservedKey });
   });
 });

@@ -1,5 +1,4 @@
 import type { ActivityPolicy } from '../../ai/types';
-import type { SchedulePresetId } from '../../ai/types';
 import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
 import type { RecipeId } from '../../food/types';
 import type { HealthDamageKind } from '../../health/types';
@@ -86,8 +85,6 @@ export type SimCommand =
       readonly workType: WorkTypeId;
       readonly priority: number;
     }
-  /** AI-11 (W2-3): a colonist's schedule preset (running jobs untouched; the next tick reads the new slot). */
-  | { readonly type: 'setSchedulePreset'; readonly colonistId: ColonistId; readonly preset: SchedulePresetId }
   /**
    * RES-12 (W2-4): select / switch / clear the active research. null clears it and cancels every research job
    * (cancelJob); switching keeps every node's RP and keeps running research jobs (they progress the new node).
@@ -139,7 +136,6 @@ export type SimCommandType = SimCommand['type'];
  * W2-3 (AI-10 / AI-11; the same value again = the same world object, no event):
  *   setWorkPriority: unknownColonist (not in colonistIds) -> invalidWorkType (not in WORK_TYPE_IDS) -> invalidPriority
  *     (not an integer in WorkConfig.priorityRange).
- *   setSchedulePreset: unknownColonist -> invalidSchedulePreset (not in SCHEDULE_PRESET_IDS).
  * W2-4 (RES-12/13; the same value again = the same world object, no event):
  *   setActiveResearch (nodeId !== null) / debugCompleteResearch: unknownResearch (not a RESEARCH_NODE_IDS entry) ->
  *     alreadyResearched -> lockedByMilestone -> prerequisitesMissing (getResearchSelectRejection). A null nodeId is
@@ -181,7 +177,6 @@ export type CommandRejectReason =
   | 'invalidActivityPolicy'
   | 'invalidWorkType'
   | 'invalidPriority'
-  | 'invalidSchedulePreset'
   /** W2-4 RES-12/13. */
   | ResearchSelectRejectReason
   /** PR-W3-2A WLD-133~135. */

@@ -46,7 +46,6 @@ const BASE: WorldState = {
   skillXpById: perColonist(ZERO),
   profileById: perColonist<ColonistProfile | null>(null),
   workedSkillsById: perColonist({}),
-  schedulePresetById: {},
 };
 
 function must<T>(value: T | null | undefined): T {
@@ -271,10 +270,10 @@ describe('AI-41 정착민 › 작업 grid', () => {
     expect(c3.priorities[columns.indexOf('research')]).toBe(0);
   });
 
-  it('AI-41 a cell tap cycles 1 -> 2 -> 3 -> 4 -> 0 -> 1 (priorityRange) on an active column', () => {
+  it('AI-41 a cell tap cycles 1 -> 2 -> 3 -> 0 -> 1 (priorityRange) on an active column', () => {
     const { min, max } = cfg.work.priorityRange;
     const next = (p: number): number => (p >= max ? min : p + 1);
-    expect([1, 2, 3, 4, 0].map(next)).toEqual([2, 3, 4, 0, 1]);
+    expect([1, 2, 3, 0].map(next)).toEqual([2, 3, 0, 1]);
     for (let p = min; p <= max; p++) {
       const w: WorldState = {
         ...BASE,
@@ -303,23 +302,6 @@ describe('AI-41 정착민 › 작업 grid', () => {
 });
 
 // ---------------------------------------------------------------------------
-// AI-42 정착민 › 일과
-// ---------------------------------------------------------------------------
-
-describe('AI-42 정착민 › 일과', () => {
-  it('AI-42 rows: effective preset + its 24 slots (every colonist, downed included); current hour marker', () => {
-    const tick = 7 * cfg.world.ticksPerGameHour + 12;
-    const w: WorldState = { ...down(BASE, 'c3'), tick, schedulePresetById: { c2: 'nightShift' } };
-    const m = ui.scheduleModel(w, cfg);
-    expect(m.currentHour).toBe(getGameTime(tick, cfg.world).hour);
-    expect(m.rows).toEqual([
-      { colonistId: 'c1', preset: AI_CONFIG.defaultPreset, slots: AI_CONFIG.presets[AI_CONFIG.defaultPreset] },
-      { colonistId: 'c2', preset: 'nightShift', slots: AI_CONFIG.presets.nightShift },
-      { colonistId: 'c3', preset: AI_CONFIG.defaultPreset, slots: AI_CONFIG.presets[AI_CONFIG.defaultPreset] },
-    ]);
-    for (const r of m.rows) expect(r.slots).toHaveLength(cfg.world.hoursPerGameDay);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // AI-43 물자 › 재고

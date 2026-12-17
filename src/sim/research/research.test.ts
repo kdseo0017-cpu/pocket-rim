@@ -171,21 +171,20 @@ describe('RES data invariants', () => {
     expect(cycles).toEqual([]);
   });
 
-  it('RES-04 buildConfig.requiredResearch is the single unlock source: every non-null id is a node; tier 0 = 5 kinds (overhaul R0 deletes the lamp and the table)', () => {
+  it('RES-04 buildConfig.requiredResearch is the single unlock source: every non-null id is a node; tier 0 = 4 kinds (overhaul R0 deletes the lamp and the table)', () => {
     const unknown = BUILDING_KIND_IDS.filter((kind) => {
       const req = BUILD_CONFIG.buildings[kind].requiredResearch;
       return req !== null && !(RESEARCH_NODE_IDS as readonly string[]).includes(req);
     });
     expect(unknown).toEqual([]);
     expect(BUILDING_KIND_IDS.filter((k) => BUILD_CONFIG.buildings[k].requiredResearch === null)).toEqual([
-      'powerPanel',
       'researchBench',
       'bed',
       'medicalBed', 'combatLocker',
     ]);
     const unlocks = (node: ResearchNodeId): BuildingKindId[] =>
       BUILDING_KIND_IDS.filter((k) => BUILD_CONFIG.buildings[k].requiredResearch === node);
-    expect(unlocks('woodFiredPower')).toEqual(['woodGenerator', 'battery']);
+    expect(unlocks('woodFiredPower')).toEqual(['powerPanel', 'woodGenerator', 'battery']);
     expect(unlocks('solarPower')).toEqual(['solarPanel']);
     expect(unlocks('climateControl')).toEqual(['hvac']);
     expect(unlocks('electricCooking')).toEqual(['electricStove']);

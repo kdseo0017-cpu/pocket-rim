@@ -322,6 +322,13 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
 
   // Stage 4 end (WLD-111): needs for every living colonist (the stage-5 HLT-28 check reads the severities).
   result = advanceNeedsWorld(result, config);
+  for (const id of result.colonistIds) {
+    if (result.activityPolicyById[id] !== 'overwork') continue;
+    const threshold = config.ai.activity.warnAt;
+    if ((result.healthById[id]?.exhaustion ?? 0) >= threshold && (world.healthById[id]?.exhaustion ?? 0) < threshold) {
+      events.push({ tick, causeKey: 'injury', kind: 'overworkWarning', payload: { colonistId: id } });
+    }
+  }
 
   // Stage 5 (WLD-61).
   result = refreshLifeStates(result, config, tick, events);

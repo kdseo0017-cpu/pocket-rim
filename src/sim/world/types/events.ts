@@ -166,6 +166,7 @@ export type SimEvent =
    * recovers to resetAtOrAbove). `mood` = the mood after the hourly update. Milestone (kept in the log).
    */
   | EventBase<'moodCritical', 'mood', { readonly colonistId: ColonistId; readonly mood: number }>
+  | EventBase<'overworkWarning', 'injury', { readonly colonistId: ColonistId }>
   /**
    * STY-21 / WLD-136 (PR-W3-2A): the raid `raidId` arrives at `arrivalTick`; source 'radar' only while an alarm radar
    * operates. Milestone.

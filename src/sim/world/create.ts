@@ -134,7 +134,6 @@ export function assembleStartWorld(
     cropsByTile: {},
     berryRegrowByTile: {},
     // W2-3 phase-1 compile stub replaced in phase 2: spawnColonist fills talents / XP / profile / worked skills (WLD-21).
-    schedulePresetById: {},
     skillTalentsById: {},
     skillXpById: {},
     profileById: {},
@@ -224,7 +223,6 @@ export function spawnColonist(
       jobById: { ...world.jobById, [colonistId]: null },
       carryById: { ...world.carryById, [colonistId]: null },
       needsById: { ...world.needsById, [colonistId]: createNeedsState() },
-      // W2-3 (WLD-21): no schedulePresetById entry (default preset); talents / XP / profile / worked skills per colonist.
       skillTalentsById: { ...world.skillTalentsById, [colonistId]: spec.talents ?? defaultTalents() },
       skillXpById: { ...world.skillXpById, [colonistId]: defaultSkillXp() },
       profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
@@ -270,7 +268,6 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     needsById: withoutKey(released.needsById, colonistId),
     foodPolicyById: withoutKey(released.foodPolicyById, colonistId),
     activityPolicyById: withoutKey(released.activityPolicyById, colonistId),
-    schedulePresetById: withoutKey(released.schedulePresetById, colonistId),
     skillTalentsById: withoutKey(released.skillTalentsById, colonistId),
     skillXpById: withoutKey(released.skillXpById, colonistId),
     profileById: withoutKey(released.profileById, colonistId),

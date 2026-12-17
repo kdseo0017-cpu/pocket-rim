@@ -11,8 +11,6 @@ import type {
   OccupationBucketId,
   OccupationKey,
   PreemptJobView,
-  SchedulePresetId,
-  ScheduleSlot,
   SkillId,
   SkillProgress,
   SkillTalent,
@@ -29,10 +27,6 @@ function xpToNext(level: number, config: AiConfig): number {
   return pick(config.skill.xpToNext, level);
 }
 
-/** AI-02: `config.presets[preset][hour]`. */
-export function getScheduleSlot(preset: SchedulePresetId, hour: number, config: AiConfig): ScheduleSlot {
-  return pick(config.presets[preset], hour);
-}
 
 /** AI-20: every need layer that is on, highest first. No food check (the world applies AI-24). */
 export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): readonly NeedLayerId[] {

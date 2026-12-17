@@ -94,7 +94,7 @@ export const KO_HUD: Pick<
   roster: { label: '정착민', tip: '탭 선택 · 두 번 탭 따라가기' },
   hub: {
     tabs: {
-      colonists: { label: '정착민', tip: '정착민의 개인 정보 · 작업 · 일과' },
+      colonists: { label: '정착민', tip: '정착민의 개인 정보 · 작업 · 정책' },
       research: { label: '연구', tip: '연구를 고르고 진행도를 봐요' },
       production: { label: '생산', tip: '생산 설비의 지시를 한곳에서 관리해요' },
       stock: { label: '물자', tip: '창고와 바닥의 물자를 한눈에 봐요' },
@@ -103,7 +103,7 @@ export const KO_HUD: Pick<
     colonistsPages: {
       personal: { label: '개인', tip: '직업 · 나이 · 욕구 · 스킬을 봐요' },
       work: { label: '작업', tip: '칸을 눌러 작업 우선순위를 바꿔요' },
-      schedule: { label: '일과', tip: '일과표 프리셋을 골라요' },
+      schedule: { label: '정책', tip: '식량과 활동을 개인별 또는 전체로 정해요' },
     },
     stockPages: {
       inventory: { label: '재고', tip: '품목별 총량과 신선도' },

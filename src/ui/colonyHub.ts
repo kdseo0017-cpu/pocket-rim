@@ -9,7 +9,6 @@ import type { ViewConfig } from '../data/viewConfig';
 import { getSkillCap, getSkillCapBuffer, SKILL_IDS } from '../sim/ai';
 import type { SkillTalent } from '../sim/ai/types';
 import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../sim/items/types';
-import { getGameTime } from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, WorkTypeId, WorldState } from '../sim/world/types';
 import { foodIndicator } from './needsFood';
 import { HUB_PAGES_BY_TAB, HUB_TAB_IDS } from './types';
@@ -21,8 +20,6 @@ import type {
   InventoryCategoryModel,
   InventoryModel,
   InventoryRowModel,
-  ScheduleModel,
-  ScheduleRowModel,
   SkillRowModel,
   WorkGridModel,
   WorkGridRow,
@@ -107,6 +104,8 @@ function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
   active.add(work.growing.workType);
   active.add(work.cooking.workType);
   active.add(work.research.workType);
+  active.add('doctor');
+  active.add('crafting');
   return active;
 }
 
@@ -139,15 +138,6 @@ export function workPriorityTapCommands(
   return [{ type: 'setWorkPriority', colonistId, workType, priority: current >= max ? min : current + 1 }];
 }
 
-/** AI-42 일과 rows (every colonist) + the current hour marker. */
-export function scheduleModel(world: WorldState, config: SimConfig): ScheduleModel {
-  const rows: ScheduleRowModel[] = [];
-  for (const id of world.colonistIds) {
-    const preset = world.schedulePresetById[id] ?? config.ai.defaultPreset;
-    rows.push({ colonistId: id, preset, slots: config.ai.presets[preset] });
-  }
-  return { currentHour: getGameTime(world.tick, config.world).hour, rows };
-}
 
 /** AI-43 물자 › 재고: the food header + per-category item rows. */
 export function inventoryModel(world: WorldState, config: SimConfig, view: ViewConfig): InventoryModel {

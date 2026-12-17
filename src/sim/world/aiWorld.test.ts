@@ -21,7 +21,7 @@ import {
   withBuildings,
   withItem,
   withNeeds,
-  withSchedule,
+  withActivity,
   withSkill,
   withStorage,
   withoutRaids,
@@ -79,19 +79,12 @@ function harvesting(w: WorldState = solo(W0)): WorldState {
 // ---------------------------------------------------------------------------
 
 describe('AI-02 schedule preset and slot in the world', () => {
-  it('AI-02 effective preset = schedulePresetById entry ?? defaultPreset', () => {
-    for (const id of W0.colonistIds) expect(api.getColonistSchedulePreset(W0, id, cfg)).toBe(cfg.ai.defaultPreset);
-    const night = withSchedule(W0, 'nightShift', ['c2']);
-    expect(api.getColonistSchedulePreset(night, 'c2', cfg)).toBe('nightShift');
-    expect(api.getColonistSchedulePreset(night, 'c1', cfg)).toBe(cfg.ai.defaultPreset);
-  });
-
   it('AI-02 current slot = presets[preset][getGameTime(world.tick).hour] (tick 0 = 06:00 anything)', () => {
     expect(api.getColonistScheduleSlot(W0, 'c1', cfg)).toBe('anything');
     for (let h = 0; h < cfg.world.hoursPerGameDay; h++) {
-      const w = withSchedule(atHour(W0, h), 'nightShift', ['c2']);
+      const w = withActivity(atHour(W0, h), 'overwork', ['c2']);
       expect(api.getColonistScheduleSlot(w, 'c1', cfg), `standard ${h}`).toBe(h < 6 || h >= 22 ? "sleep" : h < 7 || h >= 19 ? "anything" : "work");
-      expect(api.getColonistScheduleSlot(w, 'c2', cfg), `nightShift ${h}`).toBe(cfg.ai.presets.nightShift[h]);
+      expect(api.getColonistScheduleSlot(w, 'c2', cfg), `nightShift ${h}`).toBe(h < cfg.ai.activity.overworkSleepHours ? 'sleep' : 'work');
       // The last tick of the hour still belongs to it.
       const last = { ...w, tick: w.tick + tph - 1 };
       expect(api.getColonistScheduleSlot(last, 'c1', cfg), `standard ${h} last tick`).toBe(api.getColonistScheduleSlot(w, "c1", cfg));
@@ -168,7 +161,7 @@ describe('AI-10 / AI-33 getJobWorkType · getJobSkill', () => {
 describe('AI-03/04/21 sleep and the schedule', () => {
   it('AI-04 work slot: rest <= 25 does not start a normal sleep (idle); rest 0 starts a critical sleep', () => {
     const work = atHour(solo(W0), 8);
-    expect(cfg.ai.presets.standard[8]).toBe('work');
+    expect(api.getColonistScheduleSlot(work,'c1',cfg)).toBe('work');
     const tired = step(withNeeds(work, { rest: N.rest.sleepAtOrBelow - 5 }, ['c1'])).world;
     expect(jobOf(tired)).toBeNull();
     const spent = step(withNeeds(work, { rest: 0 }, ['c1'])).world;
@@ -177,7 +170,7 @@ describe('AI-03/04/21 sleep and the schedule', () => {
 
   it('AI-03 sleep slot: bedtime when rest < 75; rest 75 stays awake', () => {
     const night = atHour(solo(W0), 22);
-    expect(cfg.ai.presets.standard[22]).toBe('sleep');
+    expect(api.getColonistScheduleSlot(night,'c1',cfg)).toBe('sleep');
     expect(sleepJob(step(withNeeds(night, { rest: S.sleepSlotStartBelow - 1 }, ['c1'])).world)).toMatchObject({ kind: 'sleep' });
     expect(jobOf(step(withNeeds(night, { rest: S.sleepSlotStartBelow }, ['c1'])).world)).toBeNull();
     // The others (rest 100) stay up.

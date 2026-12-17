@@ -236,7 +236,7 @@ describe('config spec values', () => {
     expect(b.combatLocker.requiredResearch).toBeNull();
     // PR-W3-2A MAP-58: the alarm radar unlocks with warningRadar (research.md RES-05 경보 레이더).
     expect(b.alarmRadar.requiredResearch).toBe('warningRadar');
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual(['powerPanel', 'researchBench', 'bed', 'medicalBed', 'combatLocker']);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual(['researchBench', 'bed', 'medicalBed', 'combatLocker']);
     expect(BUILDING_KIND_IDS).not.toContain('lamp' as never);
     expect(BUILDING_KIND_IDS).not.toContain('table' as never);
     expect(b.battery.requiredResearch).toBe(b.woodGenerator.requiredResearch);

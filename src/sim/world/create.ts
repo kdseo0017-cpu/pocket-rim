@@ -197,6 +197,17 @@ export function spawnColonist(
   const colonistId = 'c' + world.nextColonistSeq;
   const priorities = {} as Record<WorkTypeId, number>;
   for (const workType of WORK_TYPE_IDS) priorities[workType] = config.work.defaultPriority;
+  const columns: Record<SkillId, WorkTypeId> = {
+    shooting: 'construction', construction: 'construction', plants: 'growing', cooking: 'cooking',
+    medicine: 'doctor', research: 'research', crafting: 'crafting',
+  };
+  const bucket = spec.profile && config.ai.generation.buckets[spec.profile.bucketId];
+  const ranked = [...SKILL_IDS].sort((a, b) => spec.skills[b] - spec.skills[a]);
+  const main = bucket?.kind === 'general' ? bucket.main : ranked[0]!;
+  const sub = bucket?.kind === 'general' ? bucket.sub : ranked[1]!;
+  priorities.hauling = 2;
+  priorities[columns[sub]] = 2;
+  priorities[columns[main]] = main === 'shooting' ? 2 : 1;
 
   return {
     colonistId,

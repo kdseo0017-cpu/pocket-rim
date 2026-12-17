@@ -1,3 +1,4 @@
+import { cancelJob } from './jobPrimitives';
 import type { BedCandidate, BenchContest, CareCandidate, CareTask, ColonistId, SimConfig, WorldState } from './types';
 
 export function selectBed(beds: readonly BedCandidate[], patient: boolean): number | null {
@@ -23,6 +24,8 @@ export function selectCaregiver(candidates: readonly CareCandidate[], task: Care
   return ready.filter(c => c.priority === 0 && !c.convalescing && !c.sleeping).sort(bySkill)[0]?.id ?? null;
 }
 
-export function preemptBench(world: WorldState, _worker: ColonistId, _contest: BenchContest, _config: SimConfig): WorldState {
-  return world;
+export function preemptBench(world: WorldState, worker: ColonistId, contest: BenchContest, config: SimConfig): WorldState {
+  if (contest.incumbent !== 3 || (contest.challenger !== 1 && contest.challenger !== 2)) return world;
+  if (contest.kind !== 'research' && contest.progressRatio >= config.work.protectProgressAt) return world;
+  return cancelJob(world, worker);
 }

@@ -363,7 +363,7 @@ describe('WLD-51 reservation release invariant', () => {
     expect(noIds(eventsOf(r.events, 'colonistIncapacitated'))).toEqual([
       { tick: 1, kind: 'colonistIncapacitated', causeKey: 'injury', payload: { colonistId: 'c1', causes: ['hpDepleted'] } },
     ]);
-    const next = step(r.world).world;
+    const next = step(withPriorities(r.world, { construction: 1 })).world;
     expect(next.reservations[key]).toBe(r.world.reservations['patient:c1'] === 'c2' ? 'c3' : 'c2');
     expectReservationInvariant(next);
   });
@@ -508,6 +508,13 @@ describe('WLD-114 research jobs (W2-4)', () => {
       tph
     );
   };
+  it("R4 연구 보조가 자리와 누적 RP를 상위 담당자에게 넘긴다", () => {
+    const initial = working(withPriorities(lab().world, { research: 3 }, ["c1"]));
+    const next = step(withPriorities(initial, { research: 1 }, ["c2"])).world;
+    expect(researchJob(next, "c1")).toBeNull();
+    expect(researchJob(next, "c2")?.benchId).toBe(researchJob(initial)?.benchId);
+    expect(next.research).toEqual(initial.research);
+  });
 
   it('WLD-114 no active research -> no research job; active -> bench:<id> reserved, stage travel, sessionTicks 0', () => {
     const { world, benchIds } = lab();

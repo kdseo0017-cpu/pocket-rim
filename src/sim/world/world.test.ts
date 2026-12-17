@@ -154,7 +154,8 @@ describe('WLD-20 world creation', () => {
       expect(W0.jobById[id]).toBeNull();
       expect(W0.carryById[id]).toBeNull();
       expect(W0.movementById[id]).toEqual({ path: [] });
-      for (const wt of WORK_TYPE_IDS) expect(W0.workPrioritiesById[id]?.[wt]).toBe(WORK_CONFIG.defaultPriority);
+      for (const wt of WORK_TYPE_IDS) expect([1, 2, 3]).toContain(W0.workPrioritiesById[id]?.[wt]);
+      expect(W0.workPrioritiesById[id]?.hauling).toBe(2);
     }
     expect(W0.storage).toEqual(WORLD_CONFIG.startingStorage);
     expect(W0.storageFreshness).toEqual({});
@@ -423,7 +424,7 @@ describe('WLD-170 bleeding (overhaul R1 single HP)', () => {
   it('an untended physical wound bleeds amount x perPhysicalDamage HP per game hour (375 ticks), no recovery meanwhile', () => {
     const hit: SimCommand = { type: 'debugDamageColonist', colonistId: 'c1', amount: 10, damageKind: 'physical' };
     // PR-W3-2A WLD-137: nobody tends the wound here (doctor work off) — the untended bleeding is under test.
-    const noDoctors = withPriorities(W0, { doctor: 0 });
+    const noDoctors = { ...W0, battleFormation: { ...W0.battleFormation, drafted: ['c2', 'c3'] } };
     let w = step(noDoctors, [hit]).world;
     w = run(w, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(w.healthById.c1?.bleedRatePerHour).toBeCloseTo(10 * cfg.health.bleed.perPhysicalDamage, 9);

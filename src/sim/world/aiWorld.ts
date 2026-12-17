@@ -94,10 +94,10 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
       return config.work.growing.skill;
     case 'research':
       return config.work.research.skill;
-    // WLD-137: the emergency tend / rescue train no skill (fixed tendWorkTicks).
     case 'feed':
     case 'tend':
     case 'rescue':
+      return 'medicine';
     case 'deliver':
     case 'haul':
     case 'unload':

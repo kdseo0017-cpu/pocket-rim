@@ -216,3 +216,25 @@ it('재능 기록은 작업 횟수와 관계없이 스킬별 마지막 틱만 �
   const w = W0.workedSkillsById.c1;
   expect(w).toEqual({});
 });
+
+it('⑤ 출혈 다운 환자는 먼저 순회하는 무리 보조보다 잠든 정규 의사가 맡는다', () => {
+  const ready = withPriorities(withPriorities(W0, { doctor: 3 }, ['c1']), { doctor: 1 }, ['c3']);
+  const w: WorldState = {
+    ...ready, activityPolicyById: { c1: 'overwork' },
+    lifeById: { ...ready.lifeById, c2: 'incapacitated' },
+    healthById: { ...ready.healthById, c2: { ...must(ready.healthById.c2), hp: 0, bleedRatePerHour: 1 } },
+    jobById: { ...ready.jobById, c3: { kind: 'sleep', stage: 'sleep', bedId: null, reservedKey: null, target: tileOfColonist(ready, 'c3') } },
+  };
+  expect(step(w).world.reservations['patient:c2']).toBe('c3');
+  const isolated = { ...w, shelter: { ...w.shelter, active: true, safeZone: [at(4, 4)] } };
+  expect(step(isolated).world.reservations['patient:c2']).toBeUndefined();
+});
+
+it('② 병원 침대만 가까워도 평시 수면은 일반 침대를 고른다', () => {
+  const { world, ids } = withBuildings(W0, [{ kind: 'medicalBed', pos: at(2, -3) }, { kind: 'bed', pos: at(4, -3) }]);
+  const w = withNeeds(world, { rest: 0 }, ['c1']);
+  expect(step(w).world.jobById.c1).toMatchObject({ kind: 'sleep', bedId: ids[1] });
+  const ill: WorldState = { ...w, activityPolicyById: { c1: 'convalesce' },
+    healthById: { ...w.healthById, c1: { ...must(w.healthById.c1), hp: cfg.health.maxHp / 2 } } };
+  expect(step(ill).world.jobById.c1).toMatchObject({ kind: 'sleep', bedId: ids[0] });
+});

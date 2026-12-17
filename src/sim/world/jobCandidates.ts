@@ -27,7 +27,7 @@ import {
   isStructureRepairLocked,
 } from './combatGating';
 import { collectFarmCandidates } from './farmFood';
-import { DOCTOR_WORK_TYPE, findDoctorTask } from './medicine';
+
 import { manhattan, tileOf } from './jobPrimitives';
 import { getStructureFeature } from './structureFeature';
 import { getStorageRank } from './shelfIndex';
@@ -72,9 +72,7 @@ type CandidateKind =
   | 'sow'
   | 'harvestCrop'
   | 'cook'
-  | 'research'
-  | 'tend'
-  | 'rescue';
+  | 'research';
 
 /** WLD-42 candidate kind order (PR-R WLD-151: repairStructure right after build). */
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
@@ -90,8 +88,7 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvestCrop: 9,
   cook: 10,
   research: 11,
-  tend: 12,
-  rescue: 13,
+
 };
 
 interface JobCandidate {
@@ -692,27 +689,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
   structureRepairCandidates(world, region, priorities, distanceTo, config, candidates);
   researchCandidates(world, region, priorities, distanceTo, config, candidates);
-  const doctor = findDoctorTask(world, colonistId, config);
-  if (doctor !== null) {
-    candidates.push({
-      kind: doctor.kind,
-      workType: DOCTOR_WORK_TYPE,
-      priority: priorities[DOCTOR_WORK_TYPE],
-      target: doctor.patientTile,
-      reservationKey: doctor.reservationKey,
-      blueprintKey: null,
-      resource: null,
-      amount: 0,
-      itemId: null,
-      buildingId: doctor.bedId,
-      layerIndex: 0,
-      itemSeq: 0,
-      distance: distanceTo(doctor.patientTile),
-      slotKey: doctor.bedReservationKey,
-      patientId: doctor.patientId,
-      path: doctor.path,
-    });
-  }
   for (const farm of collectFarmCandidates(world, region, priorities, colonistTile, config)) {
     candidates.push({
       kind: farm.kind,
@@ -955,28 +931,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         sessionTicks: 0,
       };
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
-    }
-    case 'tend': {
-      if (best.patientId === undefined) return world;
-      const job: Job = {
-        kind: 'tend',
-        reservedKey: best.reservationKey,
-        patientId: best.patientId,
-        stage: 'travel',
-        workDone: 0,
-      };
-      return applyAssignment(world, colonistId, best, job, best.path ?? []);
-    }
-    case 'rescue': {
-      if (best.patientId === undefined || best.buildingId === null) return world;
-      const job: Job = {
-        kind: 'rescue',
-        reservedKey: best.reservationKey,
-        patientId: best.patientId,
-        bedId: best.buildingId,
-        stage: 'toPatient',
-      };
-      return applyAssignment(world, colonistId, best, job, best.path ?? []);
     }
   }
 }

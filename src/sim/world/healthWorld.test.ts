@@ -68,7 +68,7 @@ function withDowned(w: WorldState, id: ColonistId, patch: Partial<HealthState> =
 function withPosition(w: WorldState, id: ColonistId, p: TilePos): WorldState {
   return { ...w, positionById: { ...w.positionById, [id]: { x: p.x + 0.5, y: p.y + 0.5 } } };
 }
-const noDoctors = (w: WorldState): WorldState => withPriorities(w, { doctor: 0 });
+const noDoctors = (w: WorldState): WorldState => ({ ...w, battleFormation: { ...w.battleFormation, drafted: [C2, C3] } });
 const rejected = (events: readonly SimEvent[]) =>
   eventsOf(events, 'commandRejected')
     .filter((e) => e.payload.command === 'debugDamageColonist')
@@ -451,7 +451,7 @@ describe('WLD-173 medicine (tend = stop the bleed · rescue · Stabilize Here or
 
   it('no self-tend: a bleeding colonist whose only doctor is himself keeps bleeding', () => {
     let w = withHealth(B, C1, { hp: H.maxHp * 0.9, bleedRatePerHour: BLEED });
-    w = withPriorities(w, { doctor: 0 }, [C2, C3]);
+    w = noDoctors(w);
     w = withPriorities(w, { doctor: 1 }, [C1]);
     expect(healthOf(run(w, 400).world, C1).bleedRatePerHour).toBe(BLEED);
   });

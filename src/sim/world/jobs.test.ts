@@ -353,18 +353,18 @@ describe('WLD-51 reservation release invariant', () => {
     const doctored = step(carrying, [damage]).world;
     expect(Object.values(doctored.reservations)).not.toContain('c1');
     expect(Object.keys(doctored.reservations)).toEqual(['patient:c1']);
-    // Doctor work off isolates the WLD-51 release itself.
+    // R4 치료 금지자도 최후의 비상 투입 후보가 된다.
     const r = step(withPriorities(carrying, { doctor: 0 }), [damage]);
     expect(r.world.lifeById.c1).toBe('incapacitated');
     expect(r.world.jobById.c1).toBeNull();
     expect(r.world.carryById.c1).toBeNull();
-    expect(r.world.reservations).toEqual({});
+    expect(Object.keys(r.world.reservations)).toEqual(['patient:c1']);
     expect(stoneItems(r.world)).toEqual([[WALL_STONE, tileOfColonist(r.world, 'c1')]]);
     expect(noIds(eventsOf(r.events, 'colonistIncapacitated'))).toEqual([
       { tick: 1, kind: 'colonistIncapacitated', causeKey: 'injury', payload: { colonistId: 'c1', causes: ['hpDepleted'] } },
     ]);
     const next = step(r.world).world;
-    expect(next.reservations[key]).toBe('c2');
+    expect(next.reservations[key]).toBe(r.world.reservations['patient:c1'] === 'c2' ? 'c3' : 'c2');
     expectReservationInvariant(next);
   });
 

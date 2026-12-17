@@ -1,3 +1,4 @@
+import { tileOf } from './jobPrimitives';
 import { advanceHealth } from '../health';
 import type { HealthRestKind, HealthState, IncapacitationCause } from '../health/types';
 import { computeRooms } from '../map';
@@ -78,7 +79,13 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
       faction: 'colonist',
       rest: colonistRestKind(world, colonistId, config),
     } as const;
-    const advanced = advanceHealth(health, hours, env, config.health);
+    const bed = world.map.buildingsById[world.map.buildingIdByTile[tileOf(world, colonistId)] ?? -1];
+    const recovery = config.health.recovery;
+    const medical = env.rest === 'bed' && bed?.kind === 'medicalBed';
+    const rate = medical && world.functionalRooms[world.map.roomIdByTile[bed.anchorTile] ?? -1]?.role === 'infirmary'
+      ? recovery.infirmaryPerHour : recovery.medicalBedPerHour;
+    const advanced = advanceHealth(health, hours, medical
+      ? { ...env, healingMultiplier: env.healingMultiplier * rate / recovery.bedPerHour } : env, config.health);
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
 

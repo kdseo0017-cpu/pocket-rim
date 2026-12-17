@@ -10,6 +10,7 @@ import {
 import type { AiRuntimeConfig, NeedLayerId } from '../ai/types';
 import { findPathToAny } from '../pathfinding';
 import { getColonistSchedulePreset, getColonistScheduleSlot } from './aiWorld';
+import { careNav } from './bedWorld';
 import { isDrafted } from './combatGating';
 import { cancelJob, isColonistAble, tileOf } from './jobPrimitives';
 import {
@@ -60,7 +61,7 @@ export function startSleepJob(
 ): WorldState {
   const start = tileOf(world, colonistId);
   let plan: SleepPlan = getSleepPlan(world, colonistId, config);
-  let path = plan.reservedKey === null ? [] : findPathToAny(world.nav, start, [plan.target]);
+  let path = plan.reservedKey === null ? [] : findPathToAny(careNav(world), start, [plan.target]);
   if (plan.reservedKey !== null && path.length === 0 && start !== plan.target) {
     // Unreachable bed -> sleep where the colonist stands, without a reservation.
     plan = { bedId: null, reservedKey: null, target: start };
@@ -126,6 +127,7 @@ export function preemptForNeeds(
     // WLD-134: a drafted colonist is off needs pre-emption.
     if (isDrafted(result, colonistId)) continue;
     const job = result.jobById[colonistId] ?? null;
+    if (job?.kind === 'feed' || job?.kind === 'tend' || job?.kind === 'rescue') continue;
     // AI-25 step 2: a running meal and a player move order are never pre-empted.
     if (job !== null && (job.kind === 'eat' || job.kind === 'move')) continue;
 

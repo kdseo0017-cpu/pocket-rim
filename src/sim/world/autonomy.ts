@@ -1,12 +1,26 @@
-/** R4 1B 컴파일 스텁. 배정 전에 접근 가능성과 예약 여부를 world에서 계산한다. */
 import type { BedCandidate, BenchContest, CareCandidate, CareTask, ColonistId, SimConfig, WorldState } from './types';
 
-export function selectBed(_beds: readonly BedCandidate[], _patient: boolean): number | null {
-  return null;
+export function selectBed(beds: readonly BedCandidate[], patient: boolean): number | null {
+  return beds.filter(b => patient || !b.medical).sort((a, b) =>
+    Number(b.medical) - Number(a.medical) || Number(b.dedicated) - Number(a.dedicated) ||
+    a.distance - b.distance || a.id - b.id)[0]?.id ?? null;
 }
 
-export function selectCaregiver(_candidates: readonly CareCandidate[], _task: CareTask): ColonistId | null {
-  return null;
+export function selectCaregiver(candidates: readonly CareCandidate[], task: CareTask): ColonistId | null {
+  const ready = candidates.filter(c => c.active && !c.drafted && c.safeRoute);
+  const regular = ready.filter(c => !c.convalescing && (c.priority === 1 || c.priority === 2));
+  const bySkill = (a: CareCandidate, b: CareCandidate) => b.medicine - a.medicine || a.distance - b.distance;
+  const doctors = regular.filter(c => !c.sleeping || task === 'emergency').sort((a, b) =>
+    Number(a.sleeping) - Number(b.sleeping) || a.priority - b.priority || bySkill(a, b));
+  if (doctors.length) return doctors[0]!.id;
+  if (regular.length) return null;
+  const helper = ready.filter(c => !c.convalescing && !c.sleeping && c.priority === 3).sort(bySkill)[0];
+  if (helper) return helper.id;
+  if (task === 'emergency' || task === 'feed') {
+    const recovering = ready.filter(c => c.convalescing && c.priority !== 0).sort(bySkill)[0];
+    if (recovering) return recovering.id;
+  }
+  return ready.filter(c => c.priority === 0 && !c.convalescing && !c.sleeping).sort(bySkill)[0]?.id ?? null;
 }
 
 export function preemptBench(world: WorldState, _worker: ColonistId, _contest: BenchContest, _config: SimConfig): WorldState {

@@ -86,6 +86,9 @@ export function getSupplyClaims(world: WorldState, config: SimConfig): SupplyCla
         claimSource(claims, job.source, spec.fuelItem, job.amount);
         break;
       }
+      case 'feed':
+        if (job.stage === 'fetch') claimSource(claims, job.source, job.itemKind, 1);
+        break;
       case 'eat':
         // WLD-100: a meal on its way claims one unit (overhaul R0 deletes the WLD-113 table meal).
         if (job.stage === 'travel') claimSource(claims, job.source, job.itemKind, 1);

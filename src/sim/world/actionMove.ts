@@ -21,7 +21,8 @@ import {
 } from './jobPrimitives';
 import { getGaitMode } from './gait';
 import { getColonistNeedsEffects } from './needsWorld';
-import { rescueGoals, tendGoals } from './medicine';
+import { careNav } from './bedWorld';
+import { feedGoals, rescueGoals, tendGoals } from './medicine';
 import { applyPercentModifier, getMoveSpeed } from './speeds';
 import { getStructureFeature } from './structureFeature';
 import type { ColonistId, EdgeWait, GroundItem, ItemId, Job, MovementState, SimConfig, WorldState } from './types';
@@ -159,7 +160,7 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       if (footprint === null) return null;
       return getAccessTiles(world.map, footprint, config.map, config.build);
     }
-    case 'feed': return null;
+    case 'feed': return feedGoals(world, job, config);
     case 'tend':
       return job.stage === 'work' ? [] : tendGoals(world, job.patientId, config);
     case 'rescue':
@@ -229,7 +230,8 @@ export function moveAlong(world: WorldState, colonistId: ColonistId, config: Sim
         break;
       }
       const start = tileIndexAt(world.map.width, position);
-      path = findPathToAny(world.nav, start, goals);
+      const care = job.kind === 'feed' || job.kind === 'tend' || job.kind === 'rescue';
+      path = findPathToAny(care ? careNav(world) : world.nav, start, goals);
       edgeWait = undefined; // WLD-154: a re-planned route is a new route — the wait starts over
 
       if (path.length === 0) {

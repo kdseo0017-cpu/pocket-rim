@@ -11,10 +11,17 @@
  */
 
 import { tendWounds } from '../health';
-import { getBuildingFootprint, isTilePassable, toTilePos } from '../map';
+import { isTilePassable } from '../map';
 import type { BuildingId, TileIndex } from '../map/types';
 import { findPathToAny } from '../pathfinding';
-import { isDrafted } from './combatGating';
+import { availableBed, careNav } from './bedWorld';
+import { selectCaregiver } from './autonomy';
+import { getEatPlan, takeFoodUnit } from './needsWorld';
+import { trainSkill } from './skillsWorld';
+import { eatFood, startMeal } from '../needs';
+import { recordMoodMemory } from '../mood';
+import type { CareCandidate, CareTask, FeedJob, Job, WorkPriority } from './types';
+import { getEvacuationZone, isDrafted } from './combatGating';
 import { cancelJob, centerOfTile, neighboursOf, setJob, setMovementPath, tileOf } from './jobPrimitives';
 import type { ColonistId, RescueJob, SimConfig, TargetKey, TendJob, WorkTypeId, WorldState } from './types';
 
@@ -29,52 +36,12 @@ export function bedKey(bedId: BuildingId): TargetKey {
   return 'bed:' + bedId;
 }
 
-/** A doctor task picked for one colonist (the stage-3 candidate of the doctor work type). */
-export interface DoctorTask {
-  readonly kind: 'tend' | 'rescue';
-  readonly patientId: ColonistId;
-  readonly patientTile: TileIndex;
-  readonly bedId: BuildingId | null;
-  readonly reservationKey: TargetKey;
-  readonly bedReservationKey: TargetKey | null;
-  readonly path: readonly TileIndex[];
+export function isPatientOnBed(world: WorldState, id: ColonistId, _config: SimConfig): boolean {
+  const bed = world.map.buildingsById[world.map.buildingIdByTile[tileOf(world, id)] ?? -1];
+  return isIncapacitated(world, id) && (bed?.kind === 'bed' || bed?.kind === 'medicalBed');
 }
 
-function bedFootprint(world: WorldState, bedId: BuildingId, config: SimConfig): readonly TileIndex[] | null {
-  const bed = world.map.buildingsById[bedId];
-  if (bed === undefined) return null;
-  return getBuildingFootprint(world.map, bed.kind, toTilePos(world.map.width, bed.anchorTile), bed.rotation, config.build);
-}
-
-/** Sleep beds (the WLD-107 bed kind) in id order. */
-function bedIds(world: WorldState): BuildingId[] {
-  return Object.values(world.map.buildingsById)
-    .filter((b) => b.kind === 'bed')
-    .map((b) => b.id)
-    .sort((a, b) => a - b);
-}
-
-/** HLT-15 / 27: an incapacitated colonist lying on a bed footprint (inBed for the health environment). */
-export function isPatientOnBed(world: WorldState, colonistId: ColonistId, config: SimConfig): boolean {
-  if ((world.lifeById[colonistId] ?? 'active') !== 'incapacitated') return false;
-  const tile = tileOf(world, colonistId);
-  if (tile < 0) return false;
-  for (const id of bedIds(world)) {
-    if (bedFootprint(world, id, config)?.includes(tile) === true) return true;
-  }
-  return false;
-}
-
-function bedHasPatient(world: WorldState, bedId: BuildingId, config: SimConfig): boolean {
-  const footprint = bedFootprint(world, bedId, config);
-  if (footprint === null) return false;
-  return world.colonistIds.some((id) => {
-    if ((world.lifeById[id] ?? 'active') !== 'incapacitated') return false;
-    return footprint.includes(tileOf(world, id));
-  });
-}
-
-const isIncapacitated = (world: WorldState, id: ColonistId): boolean => (world.lifeById[id] ?? 'active') === 'incapacitated';
+const isIncapacitated = (world: WorldState, id: ColonistId) => world.lifeById[id] === 'incapacitated';
 
 /** WLD-173 tend target: bleeding, and incapacitated or not drafted. */
 function needsTend(world: WorldState, patientId: ColonistId): boolean {
@@ -99,88 +66,6 @@ export function tendGoals(world: WorldState, patientId: ColonistId, config: SimC
   return goals;
 }
 
-function tendTask(world: WorldState, doctorTile: TileIndex, patientId: ColonistId, config: SimConfig): DoctorTask | null {
-  const goals = tendGoals(world, patientId, config);
-  if (goals === null) return null;
-  const path = goals.includes(doctorTile) ? [] : findPathToAny(world.nav, doctorTile, goals);
-  if (path.length === 0 && !goals.includes(doctorTile)) return null;
-  return {
-    kind: 'tend',
-    patientId,
-    patientTile: tileOf(world, patientId),
-    bedId: null,
-    reservationKey: patientKey(patientId),
-    bedReservationKey: null,
-    path,
-  };
-}
-
-function rescueTask(world: WorldState, doctorTile: TileIndex, patientId: ColonistId, config: SimConfig): DoctorTask | null {
-  const patientTile = tileOf(world, patientId);
-  if (patientTile < 0) return null;
-  // The nearest free bed from the patient (path length, ties by bed id).
-  let best: { id: BuildingId; length: number } | null = null;
-  for (const id of bedIds(world)) {
-    if (world.reservations[bedKey(id)] !== undefined) continue;
-    if (bedHasPatient(world, id, config)) continue;
-    const anchor = world.map.buildingsById[id]?.anchorTile;
-    if (anchor === undefined) continue;
-    const length = anchor === patientTile ? 0 : findPathToAny(world.nav, patientTile, [anchor]).length;
-    if (length === 0 && anchor !== patientTile) continue;
-    if (best === null || length < best.length) best = { id, length };
-  }
-  if (best === null) return null;
-  const path = doctorTile === patientTile ? [] : findPathToAny(world.nav, doctorTile, [patientTile]);
-  if (path.length === 0 && doctorTile !== patientTile) return null;
-  return {
-    kind: 'rescue',
-    patientId,
-    patientTile,
-    bedId: best.id,
-    reservationKey: patientKey(patientId),
-    bedReservationKey: bedKey(best.id),
-    path,
-  };
-}
-
-/** WLD-137 the first available doctor task for `doctorId` in the Stabilize Here order, or null. */
-export function findDoctorTask(world: WorldState, doctorId: ColonistId, config: SimConfig): DoctorTask | null {
-  if (isDrafted(world, doctorId)) return null;
-  const priority = world.workPrioritiesById[doctorId]?.[DOCTOR_WORK_TYPE] ?? 0;
-  if (priority === 0) return null;
-  const doctorTile = tileOf(world, doctorId);
-  if (doctorTile < 0) return null;
-
-  const patients = world.colonistIds.filter(
-    (id) => id !== doctorId && world.reservations[patientKey(id)] === undefined,
-  );
-  // ① tend of a downed bleeding patient where he lies (Stabilize Here, WLD-173).
-  for (const id of patients) {
-    if (!isDownedBleeding(world, id)) continue;
-    const task = tendTask(world, doctorTile, id, config);
-    if (task !== null) return task;
-  }
-  // ② rescue of an incapacitated patient not on a bed (downed bleeding patients are tended first — ①).
-  for (const id of patients) {
-    if (!isIncapacitated(world, id) || world.healthById[id] === undefined) continue;
-    if (isPatientOnBed(world, id, config)) continue;
-    if (isDownedBleeding(world, id)) continue;
-    const task = rescueTask(world, doctorTile, id, config);
-    if (task !== null) return task;
-  }
-  // ③ every other tend.
-  for (const id of patients) {
-    if (!needsTend(world, id)) continue;
-    const task = tendTask(world, doctorTile, id, config);
-    if (task !== null) return task;
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------
-// Stage 4: arrival / work / carried patient
-// ---------------------------------------------------------------------------
-
 /** WLD-137 goals of a rescue stage: the patient tile, then the bed anchor. */
 export function rescueGoals(world: WorldState, job: RescueJob): readonly TileIndex[] | null {
   if (job.stage === 'toPatient') {
@@ -192,7 +77,7 @@ export function rescueGoals(world: WorldState, job: RescueJob): readonly TileInd
 }
 
 function rePath(world: WorldState, colonistId: ColonistId, goals: readonly TileIndex[]): WorldState {
-  const path = findPathToAny(world.nav, tileOf(world, colonistId), goals);
+  const path = findPathToAny(careNav(world), tileOf(world, colonistId), goals);
   if (path.length === 0) return cancelJob(world, colonistId);
   return setMovementPath(world, colonistId, path);
 }
@@ -223,7 +108,7 @@ export function tendWork(world: WorldState, colonistId: ColonistId, job: TendJob
     ...world,
     healthById: { ...world.healthById, [job.patientId]: tendWounds(health, medicineLevel, config.health) },
   };
-  return cancelJob(tended, colonistId);
+  return cancelJob(trainSkill(tended, colonistId, 'medicine', config, config.ai.training.tend), colonistId);
 }
 
 function rescueStillValid(world: WorldState, job: RescueJob): boolean {
@@ -249,7 +134,7 @@ export function arriveRescue(world: WorldState, colonistId: ColonistId, job: Res
     ...world,
     positionById: { ...world.positionById, [job.patientId]: centerOfTile(world.map.width, here) },
   };
-  return cancelJob(laid, colonistId);
+  return cancelJob(trainSkill(laid, colonistId, 'medicine', config, config.ai.training.rescue), colonistId);
 }
 
 /** WLD-137 a carried patient's position follows the carrier (after every stage-4 move). */
@@ -263,6 +148,113 @@ export function syncCarriedPatients(world: WorldState): WorldState {
     if (carrier === undefined || patient === carrier) continue;
     if (patient !== undefined && patient.x === carrier.x && patient.y === carrier.y) continue;
     result = { ...result, positionById: { ...result.positionById, [job.patientId]: carrier } };
+  }
+  return result;
+}
+
+function needsFeed(world: WorldState, id: string, config: SimConfig) {
+  return isPatientOnBed(world, id, config) && (world.needsById[id]?.hunger ?? Infinity) < config.needs.feedBelow;
+}
+
+export function feedGoals(world: WorldState, job: FeedJob, config: SimConfig) {
+  if (job.stage !== 'fetch') return tendGoals(world, job.patientId, config);
+  const tile = job.source.kind === 'storage' ? world.map.hatchIndex : world.items[job.source.itemId]?.tile;
+  return tile === undefined ? null : [tile];
+}
+
+export function advanceFeed(world: WorldState, id: string, job: FeedJob, config: SimConfig): WorldState {
+  const patient = job.patientId;
+  const needs = world.needsById[patient];
+  const goals = feedGoals(world, job, config);
+  if (!needs || !goals || !needsFeed(world, patient, config)) return cancelJob(world, id);
+  if (!goals.includes(tileOf(world, id))) return rePath(world, id, goals);
+  if (job.stage === 'fetch') {
+    const unit = takeFoodUnit(world, job.source, job.itemKind);
+    if (!unit) return cancelJob(world, id);
+    const carry = { itemKind: job.itemKind, amount: 1, freshness: unit.freshness };
+    const loaded = { ...unit.world, carryById: { ...unit.world.carryById, [id]: carry } };
+    return advanceFeed(setJob(loaded, id, { ...job, stage: 'toPatient' }), id, { ...job, stage: 'toPatient' }, config);
+  }
+  if (world.carryById[id]?.itemKind !== job.itemKind) return cancelJob(world, id);
+  if (job.stage === 'toPatient') return setJob(world, id, { ...job, stage: 'feed' });
+  if (job.progress + 1 < config.needs.meal.eatTicksPerUnit) return setJob(world, id, { ...job, progress: job.progress + 1 });
+  const runtime = { needs: config.needs, mood: config.mood, ticksPerGameHour: config.world.ticksPerGameHour };
+  const eaten = eatFood(startMeal(needs, world.tick), job.itemKind, world.foodPolicyById[patient] ?? config.needs.defaultPolicy,
+    world.tick, config.item.items[job.itemKind].category, runtime);
+  const memory = config.mood.mealMemoryByItem[job.itemKind];
+  const mood = world.moodById[patient];
+  const fed = {
+    ...world,
+    moodById: memory && mood ? { ...world.moodById, [patient]: recordMoodMemory(mood, memory, world.tick, runtime) } : world.moodById,
+    needsById: { ...world.needsById, [patient]: eaten.needs },
+    carryById: { ...world.carryById, [id]: null },
+  };
+  return cancelJob(trainSkill(fed, id, 'medicine', config, config.ai.training.feed), id);
+}
+
+function dispatchPatient(world: WorldState, patientId: string, task: CareTask, config: SimConfig): WorldState {
+  const nav = careNav(world);
+  const tile = tileOf(world, patientId);
+  if (!nav.passable[tile]) return world;
+  const bed = task === 'rescue' ? availableBed(world, tile, true) : null;
+  if (task === 'rescue' && !bed) return world;
+  const reservedKey = patientKey(patientId);
+  const goals = task === 'rescue' ? [tile] : tendGoals(world, patientId, config) ?? [];
+  const choices = new Map<string, { job: Job; path: readonly number[] }>();
+  const candidates: CareCandidate[] = [];
+  for (const id of world.colonistIds) {
+    if (id === patientId || world.lifeById[id] !== 'active' || isDrafted(world, id)) continue;
+    const current = world.jobById[id];
+    if (current?.kind === 'feed' || current?.kind === 'rescue' || current?.kind === 'tend' || current?.kind === 'move') continue;
+    const start = tileOf(world, id);
+    if (!nav.passable[start]) continue;
+    let path = findPathToAny(nav, start, goals);
+    if (!path.length && !goals.includes(start)) continue;
+    let job: Job;
+    if (task === 'feed') {
+      const food = getEatPlan(world, id, config, patientId, goal => !!nav.passable[goal] &&
+        (start === goal || findPathToAny(nav, start, [goal]).length > 0) &&
+        (goals.includes(goal) || findPathToAny(nav, goal, goals).length > 0));
+      if (!food) continue;
+      path = findPathToAny(nav, start, [food.goalTile]);
+      job = { kind: 'feed', patientId, reservedKey, source: food.source, itemKind: food.itemKind, stage: 'fetch', progress: 0 };
+    } else if (bed) job = { kind: 'rescue', patientId, reservedKey, bedId: bed.id, stage: 'toPatient' };
+    else job = { kind: 'tend', patientId, reservedKey, stage: 'travel', workDone: 0 };
+    choices.set(id, { job, path });
+    candidates.push({ id, active: true, drafted: false, safeRoute: true, sleeping: current?.kind === 'sleep' && current.stage === 'sleep',
+      convalescing: world.activityPolicyById[id] === 'convalesce', priority: (world.workPrioritiesById[id]?.doctor ?? 0) as WorkPriority,
+      medicine: world.skillsById[id]?.medicine ?? 0, distance: path.length });
+  }
+  const id = selectCaregiver(candidates, task);
+  if (!id) return world;
+  const choice = choices.get(id)!;
+  const released = cancelJob(world, id);
+  const reservations = { ...released.reservations, [reservedKey]: id };
+  if (bed) reservations[bedKey(bed.id)] = id;
+  return setMovementPath(setJob({ ...released, reservations }, id, choice.job), id, choice.path);
+}
+
+export function dispatchCare(world: WorldState, config: SimConfig): WorldState {
+  let result = world;
+  const zone = getEvacuationZone(world);
+  for (const id of world.colonistIds) {
+    const job = result.jobById[id];
+    if (job?.kind !== 'feed' && job?.kind !== 'rescue' && job?.kind !== 'tend') continue;
+    const unsafe = zone && (!zone.has(tileOf(result, id)) || !zone.has(tileOf(result, job.patientId)) ||
+      result.movementById[id]?.path.some(t => !zone.has(t)) ||
+      (job.kind === 'rescue' && !zone.has(result.map.buildingsById[job.bedId]?.anchorTile ?? -1)));
+    if (unsafe || (job.kind !== 'tend' && isDownedBleeding(result, job.patientId))) result = cancelJob(result, id);
+  }
+  for (const task of ['emergency', 'rescue', 'feed', 'tend'] as const) {
+    for (const id of world.colonistIds) {
+      if (result.reservations[patientKey(id)] !== undefined) continue;
+      const down = isIncapacitated(result, id);
+      const eligible = task === 'emergency' ? isDownedBleeding(result, id) :
+        task === 'rescue' ? down && !needsTend(result, id) && !isPatientOnBed(result, id, config) :
+        task === 'feed' ? down && !needsTend(result, id) && needsFeed(result, id, config) :
+        !down && needsTend(result, id);
+      if (eligible) result = dispatchPatient(result, id, task, config);
+    }
   }
   return result;
 }

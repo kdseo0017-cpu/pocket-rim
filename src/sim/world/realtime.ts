@@ -177,11 +177,14 @@ export function runThermal(world: WorldState, config: SimConfig): WorldState {
     ? { ...next, functionalRooms: metadata(next, config) }
     : next;
 }
+import { moraleEffect } from '../mood';
+
 export function domesticMultiplier(world: WorldState, id: ColonistId, config: SimConfig) {
   const room = world.map.roomIdByTile[getColonistTile(world, id)]!;
   const lit = world.roomLights[room]?.powered ?? false;
   const exposure = config.temp.exposure;
   return (
+    moraleEffect(world.moodById[id]?.mood ?? config.mood.baseMood, config.mood).work *
     darknessMultiplier(hourOfDay(world.tick, config.world), lit, 'domestic', config.power.lighting) *
     ((world.healthById[id]?.climateExposure ?? 0) >= exposure.threshold ? exposure.workMultiplier : 1)
   );

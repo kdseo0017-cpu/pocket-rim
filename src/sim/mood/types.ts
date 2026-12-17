@@ -26,8 +26,9 @@ import type { HungerState, MalnutritionStage } from '../needs/types';
 /** MOOD-02 short memories (stored as end ticks). MOOD_MEMORY_IDS order = the saved key order. */
 /** (Overhaul R0 MOOD-40: `ateWithoutTable` is deleted with the dining table.) */
 /** Overhaul R3 FOOD-56: `ateLuxuryMeal` 호화식 memory (SSOT Q4-2 value moved early; the 5-step morale is R4). */
-export type MoodMemoryId = 'wellRested' | 'sleptOnFloor' | 'ateLuxuryMeal' | 'ateFineMeal' | 'ateRawFood';
+export type MoodMemoryId = 'privateBedroom' | 'wellRested' | 'sleptOnFloor' | 'ateLuxuryMeal' | 'ateFineMeal' | 'ateRawFood';
 export const MOOD_MEMORY_IDS: readonly MoodMemoryId[] = [
+  'privateBedroom',
   'wellRested',
   'sleptOnFloor',
   'ateLuxuryMeal',
@@ -41,7 +42,14 @@ export type MoodFactorId =
   | 'sleptOnFloor'
   | 'tired'
   | 'exhausted'
-  | 'wellFed'
+  | 'privateBedroom'
+  | 'infirmary'
+  | 'concussion'
+  | 'deepBurn'
+  | 'heat'
+  | 'commander'
+  | 'victory'
+  | 'downedAllies'
   | 'ateLuxuryMeal'
   | 'ateFineMeal'
   | 'ateRawFood'
@@ -58,7 +66,14 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'sleptOnFloor',
   'tired',
   'exhausted',
-  'wellFed',
+  'privateBedroom',
+  'infirmary',
+  'concussion',
+  'deepBurn',
+  'heat',
+  'commander',
+  'victory',
+  'downedAllies',
   'ateLuxuryMeal',
   'ateFineMeal',
   'ateRawFood',
@@ -73,8 +88,8 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
 ];
 
 /** MOOD-22 ring colour band (green / yellow / red) of the current mood. */
-export type MoodBand = 'good' | 'warn' | 'critical';
-export const MOOD_BANDS: readonly MoodBand[] = ['good', 'warn', 'critical'];
+export type MoodBand = 'excited' | 'calm' | 'good' | 'warn' | 'critical';
+export const MOOD_BANDS: readonly MoodBand[] = ['excited', 'good', 'calm', 'warn', 'critical'];
 
 /** MOOD-13 exposure warning by weather. */
 export type TemperatureFeel = 'climateDiscomfort' | 'comfortable' | 'climateDisaster';
@@ -112,8 +127,7 @@ export interface MoodFactorInput {
   readonly hungerState: HungerState;
   /** NDS-42 getMalnutritionStage. */
   readonly malnutritionStage: MalnutritionStage;
-  /** NDS-30 isWellFed. */
-  readonly wellFed: boolean;
+  readonly morale?: MoraleInput;
   /** MOOD-13 exposure warning. */
   readonly temperature: TemperatureFeel;
   /** HLT-09 getPainLevel. */
@@ -144,8 +158,7 @@ export interface MoodFactorValues {
   readonly tired: { readonly restBelow: number; readonly value: number };
   /** [T -10 (-6~-14)] rest === 0. */
   readonly exhausted: number;
-  /** [F +5] NDS-30 buff (moved from needsConfig.wellFed.mood, W2-4 1B). */
-  readonly wellFed: number;
+
   /** Overhaul R3 [T +20] memory (SSOT Q4-2 호화식 +20 / 24h, FOOD-56). */
   readonly ateLuxuryMeal: number;
   /** [T +4 (+2~+6)] memory. */
@@ -267,6 +280,6 @@ export interface MoraleInput {
   readonly infirmary: boolean;
   readonly concussion: boolean;
   readonly deepBurn: boolean;
-  readonly privateBedroom: boolean;
+
   readonly events: MoraleEvents;
 }

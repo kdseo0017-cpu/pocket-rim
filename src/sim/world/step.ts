@@ -24,10 +24,10 @@ import { buildNav } from './create';
 import { appendEventLog } from './events';
 import { isHourlyDue, isRealtimeDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
-import { advanceMoodWorldHour, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
+import { advanceMorale, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
 import { advanceNeedsWorld } from './needsWorld';
 import { isPatientOnBed, syncCarriedPatients } from './medicine';
-import { clearWorkedSkillsHour } from './skillsWorld';
+
 import { runFoodBucket } from './farmFood';
 import { computeShelfIndex } from './shelfIndex';
 import type {
@@ -322,16 +322,8 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   // Stage 5 (WLD-132 ⑤): enemy deaths / escapes, morale, raid end, storyteller (WLD-136), smoke expiry.
   result = resolveCombatOutcomes(result, enemyPhase.escaped, config, tick, events);
 
-  // Stage 5 (AI-34 / WLD-17): hourly skill decay on the needsMood bucket, then clear the worked-skill lists.
-  if (isHourlyDue(tick, 'needsMood', config.world)) result = clearWorkedSkillsHour(result);
-
-  // MOOD-17: floor sleeps that ended inside this tick record sleptOnFloor at `tick`.
   result = recordEndedFloorSleeps(floorSleepingBefore, result, config, tick);
-
-  // Stage 5 (WLD-116): hourly mood update after skill decay.
-  if (isHourlyDue(tick, 'needsMood', config.world)) {
-    result = advanceMoodWorldHour(result, config, tick, events);
-  }
+  result = advanceMorale(world, result, config, events);
 
   // A shed-only hvac flag survives this stage until the next tick.
   // Stage 6 (WLD-70/72): reflect this tick's map completions before returning.

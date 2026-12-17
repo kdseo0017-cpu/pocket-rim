@@ -76,7 +76,7 @@ describe('R4-03 사기와 재능', () => {
     let state = createMoodState(mood);
     for (const id of ['ateLuxuryMeal', 'ateRawFood', 'ateFineMeal'] as const) state = recordMoodMemory(state, id, 1, runtime);
     const factors = getMoodFactors({ tick: 2, rest: 100, hungerState: 'normal', malnutritionStage: 'none',
-      wellFed: false, temperature: 'comfortable', painLevel: 'none', workTalent: null, memoryUntilTick: state.memoryUntilTick }, mood);
+      temperature: 'comfortable', painLevel: 'none', workTalent: null, memoryUntilTick: state.memoryUntilTick }, mood);
     expect(factors.map(f => f.id).sort()).toEqual(['ateLuxuryMeal', 'ateRawFood']);
   });
 });

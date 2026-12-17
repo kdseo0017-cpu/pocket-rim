@@ -362,7 +362,7 @@ describe('AI-33 work XP in the world', () => {
     const next = step(w).world;
     expect(jobOf(next)).toMatchObject({ kind: 'harvest', stage: 'work' });
     expect(must(next.skillXpById.c1)[skill] - must(w.skillXpById.c1)[skill]).toBeCloseTo(gainOf(next, skill), 9);
-    expect(next.workedSkillsById.c1).toEqual([skill]);
+    expect(next.workedSkillsById.c1).toEqual({ [skill]: next.tick - 1 });
     // Only the job's skill.
     for (const s of Object.keys(must(next.skillXpById.c1)) as SkillId[]) {
       if (s !== skill) expect(must(next.skillXpById.c1)[s], s).toBe(must(w.skillXpById.c1)[s]);
@@ -383,7 +383,7 @@ describe('AI-33 work XP in the world', () => {
     const loaded = loadedHaul(atHour(solo(W0), 8));
     const next = step(loaded).world;
     expect(next.skillXpById.c1).toEqual(loaded.skillXpById.c1);
-    expect(next.workedSkillsById.c1).toEqual([]);
+    expect(next.workedSkillsById.c1).toEqual({});
   });
 });
 
@@ -400,13 +400,13 @@ describe('AI-34 deleted (overhaul R0): the needsMood bucket only clears workedSk
     expect(must(r.skillsById.c1).plants).toBe(8);
   });
 
-  it('R0 every workedSkillsById list is emptied by the bucket; off the bucket the lists are kept', () => {
+  it('R4 시간 경계를 지나도 마지막 작업 틱을 유지한다', () => {
     const w = idleAt(0);
-    const worked = { ...w, workedSkillsById: { ...w.workedSkillsById, c1: ['plants'] as const, c2: ['cooking'] as const } };
+    const worked: WorldState = { ...w, workedSkillsById: { ...w.workedSkillsById, c1: { plants: w.tick }, c2: { cooking: w.tick } } };
     const r = step(worked).world;
     expect(must(r.skillXpById.c1).plants).toBe(100);
-    for (const id of r.colonistIds) expect(r.workedSkillsById[id], id).toEqual([]);
+    for (const id of r.colonistIds) expect(r.workedSkillsById[id], id).toEqual(worked.workedSkillsById[id]);
     const off = step({ ...worked, tick: worked.tick + 1 }).world;
-    expect(off.workedSkillsById.c1).toEqual(['plants']);
+    expect(off.workedSkillsById.c1).toEqual({ plants: w.tick });
   });
 });

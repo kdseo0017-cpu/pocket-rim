@@ -3,11 +3,14 @@
  * factor input here from the needs / health / ai / temp queries. Pure reads (ARCH-03): inputs are never mutated.
  */
 
-import { getJobSkill } from './aiWorld';
+import { recentlyWorked } from '../ai';
+import { SKILL_IDS } from '../ai/types';
+import { tileOf } from './jobPrimitives';
+import { isRealtimeDue } from './hourly';
 import { getPainLevel } from '../health';
-import { advanceMoodHour, getMoodFactors, getMoodTarget, recordMoodMemory } from '../mood';
+import { moraleStep, settleMood, getMoodFactors, getMoodTarget, recordMoodMemory } from '../mood';
 import type { MoodFactor, MoodFactorInput, MoodState } from '../mood/types';
-import { getHungerState, getMalnutritionStage, isWellFed } from '../needs';
+import { getHungerState, getMalnutritionStage } from '../needs';
 import { getWeatherKind } from '../temp';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 import type { SkillTalent } from '../ai/types';
@@ -18,11 +21,28 @@ export function getColonistWorkTalent(
   colonistId: ColonistId,
   config: SimConfig,
 ): SkillTalent | null {
-  const job = world.jobById[colonistId] ?? null;
-  if (job === null) return null;
-  const skill = getJobSkill(world, job, config);
-  if (skill === null) return null;
-  return world.skillTalentsById[colonistId]?.[skill] ?? null;
+  const recent = world.workedSkillsById[colonistId] ?? {};
+  const runtime = { ai: config.ai, needs: config.needs, ticksPerGameHour: config.world.ticksPerGameHour };
+  let best: SkillTalent | null = null;
+  for (const skill of SKILL_IDS) {
+    const fighting = skill === 'shooting' && world.combat.raid !== null && world.battleFormation.drafted.includes(colonistId);
+    if (!fighting && !recentlyWorked(recent, skill, world.tick, runtime)) continue;
+    const talent = world.skillTalentsById[colonistId]?.[skill];
+    if (talent === 'genius') return talent;
+    if (talent === 'passion' || !best) best = talent ?? null;
+  }
+  return best;
+}
+
+function downCount(world: WorldState, id: string) {
+  return world.colonistIds.filter(other => other !== id && world.lifeById[other] === 'incapacitated').length;
+}
+
+export function inInfirmary(world: WorldState, id: string) {
+  if (world.lifeById[id] !== 'incapacitated' && world.activityPolicyById[id] !== 'convalesce') return false;
+  const tile = tileOf(world, id);
+  return world.map.buildingsById[world.map.buildingIdByTile[tile] ?? -1]?.kind === 'medicalBed' &&
+    world.functionalRooms[world.map.roomIdByTile[tile] ?? -1]?.role === 'infirmary';
 }
 
 /** WLD-116: the factor input of a living colonist at world.tick; null for an unknown or dead colonist. */
@@ -45,7 +65,12 @@ export function getColonistMoodFactorInput(
     rest: needs.rest,
     hungerState: getHungerState(needs, config.needs),
     malnutritionStage: getMalnutritionStage(health.malnutrition, config.needs),
-    wellFed: isWellFed(needs, world.tick),
+    morale: {
+      infirmary: inInfirmary(world, colonistId),
+      concussion: health.severeInjury === 'concussion',
+      deepBurn: health.severeInjury === 'deepBurn',
+      events: { ...world.moraleEvents, downedAllies: downCount(world, colonistId) },
+    },
     temperature:
       health.climateExposure < config.temp.exposure.threshold
         ? 'comfortable'
@@ -74,42 +99,41 @@ export function getColonistMoodTarget(world: WorldState, colonistId: ColonistId,
   return input === null ? null : getMoodTarget(getMoodFactors(input, config.mood), config.mood);
 }
 
-/**
- * MOOD-24 (WLD-116): one hourly mood update for every living (incapacitated included) colonist, with the factors
- * built at `world.tick`. Emits moodCritical when the latch is entered (MOOD-23). Returns `world` itself with the same
- * `moodById` object when no colonist's state changed (ARCH-03).
- */
-export function advanceMoodWorldHour(
-  world: WorldState,
-  config: SimConfig,
-  tick: number,
-  events: SimEventDraft[],
-): WorldState {
+// 전투 기억은 기지 전체가 공유한다. 다운 효과는 본인을 제외한 인원 변화만 즉시 반영한다.
+export function advanceMorale(before: WorldState, world: WorldState, config: SimConfig, events: SimEventDraft[]): WorldState {
+  const { tick } = world;
+  const due = isRealtimeDue(tick, 'morale', config.world);
+  const kills = events.filter(e => e.kind === 'enemyKilled');
+  const won = events.some(e => e.kind === 'raidEnded');
+  if (!due && !won && !kills.length && before.lifeById === world.lifeById) return world;
+  const c = config.mood.combat;
+  const ticksPerGameHour = config.world.ticksPerGameHour;
+  const heatEnd = tick + c.heatHours * ticksPerGameHour;
+  const previous = world.moraleEvents;
+  const active = previous.killUntilTicks.filter(end => end > tick);
+  const commander = kills.some(e => config.combat.enemies[e.payload.kind].commander);
+  const added = Math.min(kills.length, c.killCap - active.length);
+  const impulse = won ? c.victory : added * c.kill + (commander && (previous.commanderUntilTick ?? 0) <= tick ? c.commander : 0);
+  const moraleEvents = {
+    killUntilTicks: won ? [] : [...active, ...kills.map(() => heatEnd)].slice(-c.killCap),
+    commanderUntilTick: won ? null : commander ? heatEnd : (previous.commanderUntilTick ?? 0) > tick ? previous.commanderUntilTick : null,
+    victoryUntilTick: won ? tick + c.victoryHours * ticksPerGameHour : (previous.victoryUntilTick ?? 0) > tick ? previous.victoryUntilTick : null,
+  };
+  const next = { ...world, moraleEvents };
   const changed: Record<ColonistId, MoodState> = {};
-  let anyChanged = false;
-
   for (const colonistId of world.colonistIds) {
-    const mood = world.moodById[colonistId];
-    if (mood === undefined) continue;
-
-    const factors = getColonistMoodFactors(world, colonistId, config);
-    const hour = advanceMoodHour(mood, factors, tick, config.mood);
-    if (hour.criticalEntered) {
-      events.push({
-        tick,
-        kind: 'moodCritical',
-        causeKey: 'mood',
-        payload: { colonistId, mood: hour.state.mood },
-      });
-    }
-    if (hour.state !== mood) {
-      changed[colonistId] = hour.state;
-      anyChanged = true;
-    }
+    const state = world.moodById[colonistId];
+    if (!state) continue;
+    const down = (w: WorldState) => Math.min(c.downCap, downCount(w, colonistId));
+    const immediate = impulse + (down(world) - down(before)) * c.down;
+    const value = Math.max(0, Math.min(100, state.mood + immediate));
+    const current = due ? moraleStep(value, getColonistMoodTarget(next, colonistId, config) ?? value,
+      inInfirmary(next, colonistId), { mood: config.mood, ticksPerGameHour, updateTicks: config.world.realtime.ticksPerStep }) : value;
+    const update = settleMood(state, current, tick, config.mood);
+    if (update.criticalEntered) events.push({ tick, kind: 'moodCritical', causeKey: 'mood', payload: { colonistId, mood: current } });
+    if (update.state !== state) changed[colonistId] = update.state;
   }
-
-  if (!anyChanged) return world;
-  return { ...world, moodById: { ...world.moodById, ...changed } };
+  return Object.keys(changed).length ? { ...next, moodById: { ...world.moodById, ...changed } } : next;
 }
 
 /** MOOD-17: colonists asleep on the floor (job `sleep` in stage `sleep` with `bedId === null`). */

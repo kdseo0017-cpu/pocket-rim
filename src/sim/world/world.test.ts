@@ -169,7 +169,7 @@ describe('WLD-20 world creation', () => {
     expect(W0.schedulePresetById).toEqual({});
     for (const id of W0.colonistIds) {
       expect(W0.skillXpById[id]).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
-      expect(W0.workedSkillsById[id]).toEqual([]);
+      expect(W0.workedSkillsById[id]).toEqual({});
       expect(W0.profileById[id]).not.toBeNull();
     }
   });
@@ -250,7 +250,7 @@ describe('WLD-21/22 entity helpers', () => {
     expect(r.world.skillTalentsById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])));
     expect(r.world.skillXpById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
     expect(r.world.profileById.c4).toBeNull();
-    expect(r.world.workedSkillsById.c4).toEqual([]);
+    expect(r.world.workedSkillsById.c4).toEqual({});
     expect(r.world.schedulePresetById).not.toHaveProperty('c4');
   });
 

@@ -15,14 +15,14 @@ export const MOOD_CONFIG: MoodSimConfig = {
   baseMood: 50,
   risePerHour: 12,
   fallPerHour: 8,
-  band: { goodAtOrAbove: 50, warnAtOrAbove: 25 },
+  band: { goodAtOrAbove: 60, warnAtOrAbove: 20 },
   critical: { enterBelow: 20, resetAtOrAbove: 25 },
   factors: {
     wellRested: 5,
     sleptOnFloor: -4,
     tired: { restBelow: 15, value: -4 },
     exhausted: -12,
-    wellFed: 5,
+
     ateLuxuryMeal: 20,
     ateFineMeal: 5,
     ateRawFood: -4,
@@ -36,6 +36,7 @@ export const MOOD_CONFIG: MoodSimConfig = {
     workGenius: 8,
   },
   memories: {
+    privateBedroom: { hours: 18 },
     wellRested: { hours: 18 },
     sleptOnFloor: { hours: 18 },
     ateLuxuryMeal: { hours: 24 },

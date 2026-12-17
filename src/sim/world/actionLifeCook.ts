@@ -265,7 +265,9 @@ export function sleepWork(
     if (job.bedId !== null) {
       const mood = result.moodById[colonistId];
       if (mood !== undefined) {
-        const recorded = recordMoodMemory(mood, 'wellRested', result.tick, {
+        const tile = result.map.buildingsById[job.bedId]?.anchorTile;
+        const room = tile === undefined ? undefined : result.functionalRooms[result.map.roomIdByTile[tile] ?? -1];
+        const recorded = recordMoodMemory(mood, room?.role === 'bedroom' ? 'privateBedroom' : 'wellRested', result.tick, {
           mood: config.mood,
           ticksPerGameHour: config.world.ticksPerGameHour,
         });

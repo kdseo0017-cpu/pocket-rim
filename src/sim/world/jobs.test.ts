@@ -540,7 +540,7 @@ describe('WLD-114 research jobs (W2-4)', () => {
     expect(next.research.progressById[ROOT] ?? 0).toBeCloseTo(before + rpPerTick(w, 'c1', id), 9);
     expect(must(researchJob(next)).sessionTicks).toBe(must(researchJob(w)).sessionTicks + 1);
     expect(must(next.skillXpById.c1).research).toBeGreaterThan(xpBefore);
-    expect(next.workedSkillsById.c1).toContain('research');
+    expect(next.workedSkillsById.c1).toHaveProperty("research");
   });
 
   it('R2 연구 작업에 야간 어둠과 기후 노출을 각각 한 번만 적용한다', () => {

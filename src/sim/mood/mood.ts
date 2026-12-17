@@ -4,7 +4,7 @@
  * ARCH-01: imports only its own modules (`./types`). ARCH-03: pure, deterministic, inputs never mutated (the same
  * state object comes back when nothing changes) and every balance number comes from the `MoodConfig` argument.
  */
-import { MOOD_FACTOR_IDS, MOOD_MEMORY_IDS } from './types';
+import { MOOD_BANDS, MOOD_FACTOR_IDS, MOOD_MEMORY_IDS } from './types';
 import type {
   MoodApi,
   MoodFactor,
@@ -37,9 +37,12 @@ export function isMoodMemoryActive(memories: MoodMemories, memoryId: MoodMemoryI
 
 /** MOOD-02: record (or replace, never stack) the memory end tick; the same state when unchanged. */
 export function recordMoodMemory(state: MoodState, memoryId: MoodMemoryId, tick: number, config: MoodRuntimeConfig): MoodState {
+  if (memoryId === 'ateFineMeal' && isMoodMemoryActive(state.memoryUntilTick, 'ateLuxuryMeal', tick)) return state;
+  const replace = memoryId === 'ateLuxuryMeal' ? 'ateFineMeal' :
+    memoryId === 'wellRested' ? 'privateBedroom' : memoryId === 'privateBedroom' ? 'wellRested' : null;
   const until = tick + config.mood.memories[memoryId].hours * config.ticksPerGameHour;
   if (state.memoryUntilTick[memoryId] === until) return state;
-  return { ...state, memoryUntilTick: { ...state.memoryUntilTick, [memoryId]: until } };
+  return { ...state, memoryUntilTick: { ...state.memoryUntilTick, ...(replace ? { [replace]: null } : {}), [memoryId]: until } };
 }
 
 /** MOOD-13: felt temperature against `comfort` (both boundaries are comfortable). */
@@ -49,12 +52,22 @@ export function recordMoodMemory(state: MoodState, memoryId: MoodMemoryId, tick:
 export function getMoodFactors(input: MoodFactorInput, config: MoodConfig): readonly MoodFactor[] {
   const f = config.factors;
   const memories = input.memoryUntilTick;
+  const context = input.morale;
+  const events = context?.events;
+  const combat = config.combat;
   const values: Readonly<Record<MoodFactorId, number | null>> = {
     wellRested: isMoodMemoryActive(memories, 'wellRested', input.tick) ? f.wellRested : null,
     sleptOnFloor: isMoodMemoryActive(memories, 'sleptOnFloor', input.tick) ? f.sleptOnFloor : null,
     tired: input.rest > 0 && input.rest < f.tired.restBelow ? f.tired.value : null,
     exhausted: input.rest === 0 ? f.exhausted : null,
-    wellFed: input.wellFed ? f.wellFed : null,
+    privateBedroom: isMoodMemoryActive(memories, 'privateBedroom', input.tick) ? config.bonuses.privateBedroom : null,
+    infirmary: context?.infirmary ? config.bonuses.infirmary : null,
+    concussion: context?.concussion ? config.bonuses.concussion : null,
+    deepBurn: context?.deepBurn ? config.bonuses.deepBurn : null,
+    heat: (events?.killUntilTicks.filter(end => end > input.tick).length ?? 0) * combat.kill,
+    commander: (events?.commanderUntilTick ?? 0) > input.tick ? combat.commander : null,
+    victory: (events?.victoryUntilTick ?? 0) > input.tick ? combat.victory : null,
+    downedAllies: Math.min(events?.downedAllies ?? 0, combat.downCap) * combat.down,
     ateLuxuryMeal: isMoodMemoryActive(memories, 'ateLuxuryMeal', input.tick) ? f.ateLuxuryMeal : null,
     ateFineMeal: isMoodMemoryActive(memories, 'ateFineMeal', input.tick) ? f.ateFineMeal : null,
     ateRawFood: isMoodMemoryActive(memories, 'ateRawFood', input.tick) ? f.ateRawFood : null,
@@ -92,9 +105,18 @@ export function convergeMood(mood: number, target: number, config: MoodConfig): 
 
 /** MOOD-22: ring band of the current mood. */
 export function getMoodBand(mood: number, config: MoodConfig): MoodBand {
-  if (mood >= config.band.goodAtOrAbove) return 'good';
-  if (mood >= config.band.warnAtOrAbove) return 'warn';
-  return 'critical';
+  const index = moraleIndex(mood, config);
+  return MOOD_BANDS[MOOD_BANDS.length - 1 - index] ?? 'critical';
+}
+
+function moraleIndex(mood: number, config: MoodConfig): number {
+  let index = 0;
+  for (const [i, effect] of config.effects.entries()) if (mood >= effect.minimum) index = i;
+  return index;
+}
+
+export function moraleEffect(mood: number, config: MoodConfig) {
+  return config.effects[moraleIndex(mood, config)]!;
 }
 
 /** MOOD-24: one hourly update — converge, latch (MOOD-23), expire memories; the same state when unchanged. */
@@ -104,7 +126,10 @@ export function advanceMoodHour(
   tick: number,
   config: MoodConfig,
 ): MoodHourResult {
-  const mood = convergeMood(state.mood, getMoodTarget(factors, config), config);
+  return settleMood(state, convergeMood(state.mood, getMoodTarget(factors, config), config), tick, config);
+}
+
+export function settleMood(state: MoodState, mood: number, tick: number, config: MoodConfig): MoodHourResult {
 
   let criticalLatched = state.criticalLatched;
   let criticalEntered = false;
@@ -147,11 +172,14 @@ const _api: MoodApi = {
 };
 void _api;
 
-// R4 1B 컴파일 스텁
-export function moraleCycleTicks(cycleTicks: number, _fireRateMultiplier: number): number {
-  return cycleTicks;
+
+export function moraleCycleTicks(cycleTicks: number, fireRateMultiplier: number): number {
+  return Math.max(1, Math.round(cycleTicks / fireRateMultiplier));
 }
 
-export function moraleStep(mood: number, _target: number, _infirmary: boolean, _config: MoodRuntimeConfig & { readonly updateTicks: number }): number {
-  return mood;
+export function moraleStep(mood: number, target: number, infirmary: boolean, config: MoodRuntimeConfig & { readonly updateTicks: number }): number {
+  const { risePerHour, fallPerHour, infirmaryRisePerHour } = config.mood;
+  const hours = config.updateTicks / config.ticksPerGameHour;
+  return target > mood ? Math.min(target, mood + hours * (infirmary ? infirmaryRisePerHour : risePerHour))
+    : Math.max(target, mood - hours * fallPerHour);
 }

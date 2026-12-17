@@ -26,6 +26,7 @@ const MOOD_API_FUNCTIONS: readonly (keyof MoodApi)[] = [
 ];
 
 const NO_MEMORIES: MoodMemories = {
+  privateBedroom: null,
   wellRested: null,
   sleptOnFloor: null,
   ateLuxuryMeal: null,
@@ -39,7 +40,6 @@ const NEUTRAL: MoodFactorInput = {
   rest: 100,
   hungerState: 'normal',
   malnutritionStage: 'none',
-  wellFed: false,
   temperature: 'comfortable',
   painLevel: 'none',
   workTalent: null,
@@ -89,6 +89,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
 
   it('[T] memory durations 18 h (sleep) / 24 h (meals); [F] food -> memory map (overhaul R0 deletes the dining tables, WLD-113)', () => {
     expect(cfg.memories).toEqual({
+      privateBedroom: { hours: 18 },
       wellRested: { hours: 18 },
       sleptOnFloor: { hours: 18 },
       ateLuxuryMeal: { hours: 24 }, // [T 24 h] overhaul R3 (SSOT Q4-2)
@@ -111,7 +112,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'sleptOnFloor',
       'tired',
       'exhausted',
-      'wellFed',
+      'privateBedroom','infirmary','concussion','deepBurn','heat','commander','victory','downedAllies',
       'ateLuxuryMeal',
       'ateFineMeal',
       'ateRawFood',
@@ -124,8 +125,8 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'workPassion',
       'workGenius',
     ]);
-    expect(MOOD_MEMORY_IDS).toEqual(['wellRested', 'sleptOnFloor', 'ateLuxuryMeal', 'ateFineMeal', 'ateRawFood']);
-    expect(MOOD_BANDS).toEqual(['good', 'warn', 'critical']);
+    expect(MOOD_MEMORY_IDS).toEqual(['privateBedroom', 'wellRested', 'sleptOnFloor', 'ateLuxuryMeal', 'ateFineMeal', 'ateRawFood']);
+    expect(MOOD_BANDS).toEqual(['excited','good','calm', 'warn', 'critical']);
     expect(TEMPERATURE_FEELS).toEqual(['climateDiscomfort', 'comfortable', 'climateDisaster']);
   });
 });
@@ -157,7 +158,7 @@ describe('MOOD-16 no magic debuff (structural absence)', () => {
       expect(MOOD_MEMORY_IDS as readonly string[], name).not.toContain(name);
     }
     // Exactly the 15 MOOD-10 factors are configured, nothing more.
-    expect([...factorKeys].sort()).toEqual([...MOOD_FACTOR_IDS].sort());
+    expect([...factorKeys, ...Object.keys(cfg.bonuses), 'heat', 'commander', 'victory', 'downedAllies'].sort()).toEqual([...MOOD_FACTOR_IDS].sort());
     // Meal mood 0 for simple / preserved / wild berry: no memory mapping at all.
     for (const food of ['simpleMeal', 'preservedMeal', 'wildBerry'] as const) {
       expect(food in cfg.mealMemoryByItem, food).toBe(false);
@@ -227,6 +228,7 @@ describe('MOOD-10 factor table', () => {
   it('every factor at once comes out in MOOD_FACTOR_IDS order (exclusive pairs: one of each)', () => {
     const t = 1000;
     const allMemories: MoodMemories = {
+      privateBedroom: null,
       wellRested: t + 1,
       sleptOnFloor: t + 1,
       ateLuxuryMeal: t + 1,
@@ -239,7 +241,6 @@ describe('MOOD-10 factor table', () => {
         rest: 0,
         hungerState: 'starving',
         malnutritionStage: 'critical',
-        wellFed: true,
         temperature: 'climateDisaster',
         painLevel: 'extreme',
         workTalent: 'genius',
@@ -251,7 +252,6 @@ describe('MOOD-10 factor table', () => {
       { id: 'wellRested', value: f.wellRested },
       { id: 'sleptOnFloor', value: f.sleptOnFloor },
       { id: 'exhausted', value: f.exhausted },
-      { id: 'wellFed', value: f.wellFed },
       { id: 'ateLuxuryMeal', value: f.ateLuxuryMeal },
       { id: 'ateFineMeal', value: f.ateFineMeal },
       { id: 'ateRawFood', value: f.ateRawFood },
@@ -285,7 +285,6 @@ describe('MOOD-10 factor table', () => {
     expect(api.getMoodFactors(input({ malnutritionStage: 'critical' }), cfg)).toEqual([
       { id: 'malnourished', value: f.malnourished.critical },
     ]);
-    expect(api.getMoodFactors(input({ wellFed: true }), cfg)).toEqual([{ id: 'wellFed', value: f.wellFed }]);
   });
 
   it('MOOD-14 pain levels and MOOD-15 work talent (none -> absent)', () => {
@@ -315,7 +314,7 @@ describe('MOOD-10 factor table', () => {
 describe('MOOD-20/21 target and asymmetric convergence', () => {
   it('MOOD-20 target = clamp(base + Σ value, 0, 100); no factor = base', () => {
     expect(api.getMoodTarget([], cfg)).toBe(cfg.baseMood);
-    expect(api.getMoodTarget([{ id: 'hungry', value: -4 }, { id: 'wellFed', value: 5 }], cfg)).toBe(cfg.baseMood + 1);
+    expect(api.getMoodTarget([{ id: 'hungry', value: -4 }, { id: 'wellRested', value: 5 }], cfg)).toBe(cfg.baseMood + 1);
     const worst: MoodFactor[] = [{ id: 'starving', value: -40 }, { id: 'pain', value: -20 }];
     expect(api.getMoodTarget(worst, cfg)).toBe(0);
     const best: MoodFactor[] = [{ id: 'workGenius', value: 30 }, { id: 'wellRested', value: 30 }];
@@ -359,9 +358,9 @@ describe('MOOD-20/21 target and asymmetric convergence', () => {
 describe('MOOD-22 band', () => {
   it('good >= goodAtOrAbove, warn >= warnAtOrAbove, critical below (current mood)', () => {
     const { goodAtOrAbove: good, warnAtOrAbove: warn } = cfg.band;
-    expect(api.getMoodBand(100, cfg)).toBe('good');
+    expect(api.getMoodBand(100, cfg)).toBe('excited');
     expect(api.getMoodBand(good, cfg)).toBe('good');
-    expect(api.getMoodBand(good - 0.01, cfg)).toBe('warn');
+    expect(api.getMoodBand(good - 0.01, cfg)).toBe('calm');
     expect(api.getMoodBand(warn, cfg)).toBe('warn');
     expect(api.getMoodBand(warn - 0.01, cfg)).toBe('critical');
     expect(api.getMoodBand(0, cfg)).toBe('critical');

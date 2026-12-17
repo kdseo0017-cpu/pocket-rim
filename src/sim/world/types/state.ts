@@ -1,4 +1,4 @@
-import type { ActivityPolicy, ColonistProfile, SchedulePresetId, SkillId, SkillTalents, SkillXp } from '../../ai/types';
+import type { ActivityPolicy, ColonistProfile, SchedulePresetId, SkillTalents, SkillXp } from '../../ai/types';
 import type {
   AmmoKindId,
   ArmorId,
@@ -279,7 +279,8 @@ export interface WorldState {
    * AI-33/34 (W2-3) skills whose work stage progressed >= 1 tick since the last needsMood bucket (SKILL_IDS order, no
    * duplicates): exempt from that bucket's decay, emptied by every needsMood bucket. Every colonist has one. Saved (v7).
    */
-  readonly workedSkillsById: Readonly<Record<ColonistId, readonly SkillId[]>>;
+  readonly workedSkillsById: Readonly<Record<ColonistId, import('../../ai/types').RecentSkills>>;
+  readonly moraleEvents: Omit<import('../../mood/types').MoraleEvents, 'downedAllies'>;
   /**
    * RES-10 (W2-4) colony-wide research: completed nodes (completion order), sparse RP per node, the active node.
    * createWorld / v8 -> v9 start from createResearchState(). Saved (v9).

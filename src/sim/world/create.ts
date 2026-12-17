@@ -139,6 +139,7 @@ export function assembleStartWorld(
     skillXpById: {},
     profileById: {},
     workedSkillsById: {},
+    moraleEvents: { killUntilTicks: [], commanderUntilTick: null, victoryUntilTick: null },
     // W2-4 research / mood state (RES-10, MOOD-01): spawnColonist fills moodById (WLD-21/116).
     research: createResearchState(),
     moodById: {},
@@ -216,7 +217,7 @@ export function spawnColonist(
       skillTalentsById: { ...world.skillTalentsById, [colonistId]: spec.talents ?? defaultTalents() },
       skillXpById: { ...world.skillXpById, [colonistId]: defaultSkillXp() },
       profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
-      workedSkillsById: { ...world.workedSkillsById, [colonistId]: [] },
+      workedSkillsById: { ...world.workedSkillsById, [colonistId]: {} },
       moodById: { ...world.moodById, [colonistId]: createMoodState(config.mood) },
       // WLD-130: every colonist starts with the combatWorld loadout, no outfit, no smoke, PRD streak 0.
       combat: {

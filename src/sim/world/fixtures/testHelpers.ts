@@ -250,7 +250,7 @@ export const w3Base = (): WorldState => {
       ids.map((id, k) => [id, Object.fromEntries(SKILL_IDS.map((s, i) => [s, 12345.678901234567 + k * 7 + i])) as unknown as SkillXp]),
     ),
     profileById: Object.fromEntries(ids.map((id) => [id, profile])),
-    workedSkillsById: Object.fromEntries(ids.map((id) => [id, [...SKILL_IDS]])),
+    workedSkillsById: Object.fromEntries(ids.map((id) => [id, Object.fromEntries(SKILL_IDS.map(s => [s, w.tick]))])),
   };
 };
 
@@ -267,6 +267,7 @@ export const w4Base = (): WorldState => {
   const inProgress = RESEARCH_NODE_IDS.slice(6, 11);
   const bigTick = 9_876_543;
   const memories: MoodState['memoryUntilTick'] = {
+    privateBedroom: null,
     wellRested: bigTick + 1,
     sleptOnFloor: bigTick + 2,
     ateLuxuryMeal: bigTick + 5,

@@ -45,7 +45,7 @@ const BASE: WorldState = {
   skillTalentsById: perColonist(NONE_TALENTS),
   skillXpById: perColonist(ZERO),
   profileById: perColonist<ColonistProfile | null>(null),
-  workedSkillsById: perColonist<readonly SkillId[]>([]),
+  workedSkillsById: perColonist({}),
   schedulePresetById: {},
 };
 

@@ -41,7 +41,7 @@ function BuildCard(props: {
   const tipText = props.locked ? `${label} · ${needsText}` : `${label} · ${KO.buildings[props.kind].tip}`;
   const cost = props.config.build.buildings[props.kind].cost;
   const costs = RESOURCE_IDS.filter((id) => (cost[id] ?? 0) > 0);
-  const className = `facility-tile build-card${props.locked ? ' locked' : ''}${props.active ? ' active' : ''}`;
+  const className = `facility-tile build-card${props.locked ? ' locked' : ''}${props.active ? ' active' : ''}${costs.length >= 3 ? ' build-card-wide' : ''}`;
   return (
     <button
       type="button"
@@ -109,7 +109,7 @@ function StructureCard(props: {
   return (
     <button
       type="button"
-      className="facility-tile build-card"
+      className={`facility-tile build-card${costs.length >= 3 ? ' build-card-wide' : ''}`}
       data-structure-card={props.tool}
       aria-label={text.label}
       onClick={() => {

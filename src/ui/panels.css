@@ -531,6 +531,10 @@
   cursor: pointer;
 }
 
+.facility-tile.build-card-wide {
+  width: 96px;
+}
+
 .facility-tile.active {
   border-color: #46e070;
   background: rgba(70, 224, 112, 0.16);

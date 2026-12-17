@@ -39,13 +39,12 @@ const NEEDS_API_FUNCTIONS: readonly (keyof NeedsApi)[] = [
   'chooseFood',
   'wantsToSleep',
   'shouldWake',
-  'isWellFed',
   'getMalnutritionStage',
   'getNeedsEffects',
   'getHungerState',
 ];
 
-const FULL: NeedsState = { hunger: 100, rest: 100, recreation: 100, wellFedUntilTick: null, lastMealStartTick: null };
+const FULL: NeedsState = { hunger: 100, rest: 100, lastMealStartTick: null };
 const NONE: NeedsSeverities = { malnutrition: 0, exhaustion: 0 };
 const needs = (patch: Partial<NeedsState>): NeedsState => ({ ...FULL, ...patch });
 
@@ -91,7 +90,6 @@ function meal(state: NeedsState, kind: FoodItemId, policy: FoodPolicy, tick: num
   do {
     const result = api.eatFood(current, kind, policy, tick, category(kind), rt);
     current = result.needs;
-    granted = granted || result.wellFedGranted;
     units++;
   } while (api.continueEating(current, cfg));
   return { needs: current, granted, units };
@@ -125,14 +123,6 @@ describe('NDS config spec values', () => {
     expect(cfg.policies.standard.minHoursSinceLastMealStart).toBeNull();
     // W2-3 1B: the NDS-24 ration wake line is removed (AI-22 critical meal, aiConfig.preempt, replaces it).
     for (const policy of FOOD_POLICIES) expect('wakeAtOrBelow' in cfg.policies[policy], policy).toBe(false);
-    expect(FOOD_POLICIES.map((p) => cfg.policies[p].wellFedOnOverflow)).toEqual([false, false, false]);
-    expect(cfg.wellFed).toEqual({
-      durationHours: 14,
-      minOverflow: 15,
-      categories: ['cookedMeal'],
-      bloodRecoveryMultiplier: 1.25,
-      restBurnMultiplier: 0.9,
-    });
     expect(cfg.malnutrition.hoursToFull).toBe(72);
     expect(cfg.malnutrition.hoursToRecover).toBe(120);
     expect(cfg.malnutrition.recoveryBurnMultiplier).toBe(1.25);
@@ -153,7 +143,7 @@ describe('NDS config spec values', () => {
     for (const activity of NEEDS_ACTIVITIES) byTier[cfg.activityTier[activity]].push(activity);
     expect(byTier).toEqual({
       sleep: ['sleep'],
-      rest: ['idle', 'eat', 'recreation'],
+      rest: ['idle', 'eat'],
       light: ['move', 'research', 'cook', 'doctor', 'craft', 'clean'],
       heavy: ['mine', 'chop', 'construct', 'repair', 'plant', 'forage', 'haul', 'firefight', 'hunt'],
     });
@@ -180,7 +170,6 @@ describe('NDS config spec values', () => {
   it('[T] Claude proposal: floor sleep 0.7, exhaustion 12 h / 12 h, recreation 48 h / +2, meal 80 / 75 ticks; [F] GDD piece 4: spoiling 0.20', () => {
     expect(cfg.rest.floorMultiplier).toBe(0.7);
     expect(cfg.exhaustion).toEqual({ hoursToFull: 12, hoursToRecover: 12 });
-    expect(cfg.recreation).toEqual({ hoursToEmpty: 48, restRecoveryPerHour: 2 });
     expect(cfg.meal).toEqual({ satisfiedBelow: 80, eatTicksPerUnit: 75, spoilingAtOrBelow: 0.2 });
   });
 });
@@ -288,16 +277,6 @@ describe('NDS-11/12/43 rest, sleep and exhaustion', () => {
     expect(run(tired, NONE, 'sleep', cfg.rest.bedHoursToFull * tph + 10, 'bed').needs.rest).toBe(100);
   });
 
-  it('well-fed burns rest 10% slower until the buff expires (expiry clears wellFedUntilTick)', () => {
-    const until = 2 * tph;
-    const buffed = needs({ wellFedUntilTick: until });
-    const r = run(buffed, NONE, 'move', tph, null, 0);
-    expect(r.needs.rest).toBeCloseTo(100 - (100 / cfg.rest.hoursToEmpty) * cfg.wellFed.restBurnMultiplier, 6);
-    expect(r.needs.wellFedUntilTick).toBe(until);
-    const expired = run(r.needs, r.severities, 'move', tph + 1, null, tph); // the last tick simulated is `until`
-    expect(expired.needs.wellFedUntilTick).toBeNull();
-  });
-
   it('wantsToSleep at rest <= 25, shouldWake at rest >= 100', () => {
     expect(api.wantsToSleep(needs({ rest: cfg.rest.sleepAtOrBelow }), cfg)).toBe(true);
     expect(api.wantsToSleep(needs({ rest: cfg.rest.sleepAtOrBelow + 0.01 }), cfg)).toBe(false);
@@ -315,51 +294,14 @@ describe('NDS-11/12/43 rest, sleep and exhaustion', () => {
   });
 });
 
-describe('NDS-13 recreation (gauge only in W2-2)', () => {
-  it('sleep: unchanged; rest tier: +2 per hour; light / heavy: -100 / 48 per hour', () => {
-    const half = needs({ recreation: 50 });
-    expect(run(half, NONE, 'sleep', tph, 'bed').needs.recreation).toBeCloseTo(50, 9);
-    expect(run(half, NONE, 'idle', tph).needs.recreation).toBeCloseTo(50 + cfg.recreation.restRecoveryPerHour, 6);
-    expect(run(half, NONE, 'chop', tph).needs.recreation).toBeCloseTo(50 - 100 / cfg.recreation.hoursToEmpty, 6);
-  });
-});
-
 describe('NDS-10/30 eating and the well-fed buff', () => {
   it('nutrition caps at 100; overflow is thrown away', () => {
     const r = api.eatFood(needs({ hunger: 50 }), 'simpleMeal', 'standard', 0, 'cookedMeal', rt);
     expect(r.needs.hunger).toBe(100);
     expect(r.overflow).toBe(50 + cfg.nutrition.simpleMeal - 100);
-    expect(r.wellFedGranted).toBe(false);
     const raw = api.eatFood(needs({ hunger: 10 }), 'rice', 'standard', 0, 'rawFood', rt);
     expect(raw.needs.hunger).toBe(10 + cfg.nutrition.rice);
     expect(raw.overflow).toBe(0);
-  });
-
-  it('luxury: a cooked meal with overflow >= 15 grants 14 h (replacing a running buff); 14 overflow does not', () => {
-    const minHunger = 100 + cfg.wellFed.minOverflow - cfg.nutrition.fineMeal; // 35
-    const tick = 1000;
-    const yes = api.eatFood(needs({ hunger: minHunger }), 'fineMeal', 'luxury', tick, 'cookedMeal', rt);
-    expect(yes.wellFedGranted).toBe(true);
-    expect(yes.needs.wellFedUntilTick).toBe(tick + cfg.wellFed.durationHours * tph);
-    const no = api.eatFood(needs({ hunger: minHunger - 1 }), 'fineMeal', 'luxury', tick, 'cookedMeal', rt);
-    expect(no.wellFedGranted).toBe(false);
-    expect(no.needs.wellFedUntilTick).toBeNull();
-    const renewed = api.eatFood(needs({ hunger: 50, wellFedUntilTick: tick + 5 }), 'simpleMeal', 'luxury', tick, 'cookedMeal', rt);
-    expect(renewed.needs.wellFedUntilTick).toBe(tick + cfg.wellFed.durationHours * tph);
-  });
-
-  it('raw food, berries and the preserved meal never grant it; neither do standard / ration meals', () => {
-    for (const kind of ['rice', 'wildBerry', 'preservedMeal'] as const) {
-      const r = api.eatFood(needs({ hunger: 50 }), kind, 'luxury', 0, category(kind), rt);
-      expect(r.wellFedGranted, kind).toBe(false);
-    }
-    // hunger chosen so the cooked meal overflows by exactly minOverflow (20 + 80 = 100 would overflow by 0)
-    const hunger = 100 - cfg.nutrition.fineMeal + cfg.wellFed.minOverflow;
-    for (const policy of ['standard', 'ration'] as const) {
-      const r = api.eatFood(needs({ hunger }), 'fineMeal', policy, 0, 'cookedMeal', rt);
-      expect(r.overflow).toBe(cfg.wellFed.minOverflow);
-      expect(r.wellFedGranted, policy).toBe(false);
-    }
   });
 
   it('eatFood rejects a non-food kind', () => {
@@ -373,44 +315,6 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
     expect(api.continueEating(needs({ hunger: cfg.meal.satisfiedBelow }), cfg)).toBe(false);
   });
 
-  it('isWellFed iff tick < wellFedUntilTick', () => {
-    expect(api.isWellFed(needs({ wellFedUntilTick: 10 }), 9)).toBe(true);
-    expect(api.isWellFed(needs({ wellFedUntilTick: 10 }), 10)).toBe(false);
-    expect(api.isWellFed(FULL, 0)).toBe(false);
-  });
-
-  it('luxury uptime: on a 16 h awake / 8 h bed day the buff covers >= 95% of the ticks after the first grant, sleep included (8 phases)', () => {
-    for (let phase = 0; phase < 8; phase++) {
-      let state = FULL;
-      let severities = NONE;
-      let firstGrant: number | null = null;
-      let buffed = 0;
-      let counted = 0;
-      const days = 10;
-      for (let t = 0; t < days * 24 * tph; t++) {
-        const hour = (t / tph + phase * 3) % 24;
-        const sleeping = hour >= 16;
-        if (eatsNow(state, severities, 'luxury', t, sleeping)) {
-          const m = meal(state, 'fineMeal', 'luxury', t);
-          state = m.needs;
-          if (m.granted && firstGrant === null) firstGrant = t;
-        }
-        const r = api.advanceNeedsTick(
-          { needs: state, severities, activity: sleeping ? 'sleep' : 'move', sleepSurface: sleeping ? 'bed' : null, tick: t },
-          rt,
-        );
-        state = r.needs;
-        severities = r.severities;
-        if (firstGrant !== null && t > firstGrant) {
-          counted++;
-          if (api.isWellFed(state, t)) buffed++;
-        }
-      }
-      expect(firstGrant, `phase ${phase}`).not.toBeNull();
-      expect(buffed / counted, `phase ${phase}`).toBeGreaterThanOrEqual(0.95);
-      expect(severities.malnutrition).toBe(0);
-    }
-  });
 });
 
 describe('NDS-20/22 meal decisions (luxury 55 / standard 25 / ration 20 + 23 h from the last meal START; W2-3: NDS-24 -> AI-22)', () => {
@@ -507,24 +411,24 @@ describe('NDS-21/23 food choice', () => {
     expect(api.chooseFood('standard', [list[0] as FoodCandidate, list[3] as FoodCandidate], false, cfg)).toBeNull();
   });
 
-  it('standard fallback (no cooked meal, no cook running): berry > spoiling raw > raw > preserved', () => {
+  it('standard fallback (no cooked meal, no cook running): preserved > berry > spoiling raw > raw', () => {
     const red = cfg.meal.spoilingAtOrBelow;
     const berries = c('wildBerry', 0.9, 30);
     const spoiling = c('sweetPotato', red, 30);
     const raw = c('rice', 0.9, 1);
     const preserved = c('preservedMeal', null, 0);
-    expect(api.chooseFood('standard', [preserved, raw, spoiling, berries], true, cfg)).toBe(3);
-    expect(api.chooseFood('standard', [preserved, raw, spoiling], true, cfg)).toBe(2);
-    expect(api.chooseFood('standard', [preserved, raw], true, cfg)).toBe(1);
+    expect(api.chooseFood('standard', [preserved, raw, spoiling, berries], true, cfg)).toBe(0);
+    expect(api.chooseFood('standard', [raw, spoiling, berries], true, cfg)).toBe(2);
+    expect(api.chooseFood('standard', [raw, spoiling], true, cfg)).toBe(1);
     // NDS-23 the starting 15 preserved meals: the only food of a fresh colony.
     expect(api.chooseFood('standard', [preserved], true, cfg)).toBe(0);
     expect(api.chooseFood('luxury', [preserved], true, cfg)).toBe(0);
   });
 
-  it('ration: fine > simple > preserved > berry > spoiling > raw; lowest freshness first, then distance, then index', () => {
+  it('ration: simple > fine > berry > preserved > spoiling > raw; lowest freshness first, then distance, then index', () => {
     const list = [c('rice', 0.8, 1), c('wildBerry', 0.9, 5), c('preservedMeal', null, 50), c('simpleMeal', 0.7, 40)];
     expect(api.chooseFood('ration', list, false, cfg)).toBe(3);
-    expect(api.chooseFood('ration', list.slice(0, 3), false, cfg)).toBe(2);
+    expect(api.chooseFood('ration', list.slice(0, 3), false, cfg)).toBe(1);
     expect(api.chooseFood('ration', list.slice(0, 2), false, cfg)).toBe(1);
     const same = [c('simpleMeal', 0.7, 3), c('simpleMeal', 0.4, 9), c('simpleMeal', 0.4, 2), c('simpleMeal', 0.4, 2)];
     expect(api.chooseFood('ration', same, false, cfg)).toBe(2);
@@ -541,7 +445,7 @@ describe('NDS-42/50 derived effects', () => {
   it('stage modifiers and the well-fed blood multiplier; no mood fields (W2-4 1B: MOOD-10 owns the values)', () => {
     const severe = cfg.malnutrition.stages.severe;
     const e = api.getNeedsEffects(
-      needs({ hunger: 10, wellFedUntilTick: 100 }),
+      needs({ hunger: 10 }),
       { malnutrition: severe.from, exhaustion: 0 },
       50,
       cfg,
@@ -550,14 +454,11 @@ describe('NDS-42/50 derived effects', () => {
       malnutritionStage: 'severe',
       workSpeedPct: severe.workSpeedPct,
       moveSpeedPct: severe.moveSpeedPct,
-      wellFed: true,
-      bloodRecoveryMultiplier: cfg.wellFed.bloodRecoveryMultiplier,
     });
     expect('mood' in e).toBe(false);
     expect('moodReasons' in e).toBe(false);
 
     const starving = api.getNeedsEffects(needs({ hunger: 0 }), NONE, 0, cfg);
-    expect(starving.bloodRecoveryMultiplier).toBe(1);
     expect(starving.malnutritionStage).toBe('none');
     expect(starving.workSpeedPct).toBe(0);
 
@@ -575,7 +476,7 @@ describe('NDS-42/50 derived effects', () => {
     expect(api.getHungerState(needs({ hunger: below }), cfg)).toBe('normal');
     expect(api.getHungerState(FULL, cfg)).toBe('normal');
     // Input-only: rest / buff / last meal never change the answer.
-    expect(api.getHungerState(needs({ hunger: 0, rest: 0, wellFedUntilTick: 10, lastMealStartTick: 3 }), cfg)).toBe('starving');
+    expect(api.getHungerState(needs({ hunger: 0, rest: 0, lastMealStartTick: 3 }), cfg)).toBe('starving');
   });
 });
 

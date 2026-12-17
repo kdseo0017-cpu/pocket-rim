@@ -45,14 +45,10 @@ export interface ColonistNeedsModel {
   /** Math.round of the 0..100 gauges. */
   readonly hunger: number;
   readonly rest: number;
-  readonly recreation: number;
   /** Math.round(100 × health.malnutrition). */
   readonly malnutritionPct: number;
   readonly malnutritionStage: MalnutritionStage;
   readonly exhaustionPct: number;
-  readonly wellFed: boolean;
-  /** ceil((wellFedUntilTick - tick) / ticksPerGameHour) while well-fed, else 0. */
-  readonly wellFedHoursLeft: number;
   /** foodPolicyById[id] ?? needs.defaultPolicy. */
   readonly policy: FoodPolicy;
   /** getColonistFoodPolicy (ration override applied). */

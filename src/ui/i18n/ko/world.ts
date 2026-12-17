@@ -108,6 +108,7 @@ export const KO_WORLD: Pick<
     hvacCooldown: '공조기 재가동 대기 중이에요',
     invalidWeather: '알 수 없는 날씨예요',
     invalidFoodPolicy: '알 수 없는 식사 방침이에요',
+    invalidActivityPolicy: '알 수 없는 활동 방침이에요',
     invalidWorkType: '알 수 없는 작업 종류예요',
     invalidPriority: '잘못된 우선순위예요',
     invalidSchedulePreset: '알 수 없는 일과표예요',

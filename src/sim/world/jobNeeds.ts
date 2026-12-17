@@ -1,3 +1,4 @@
+import { getGameTime } from './calendar';
 import {
   FORCED_NEED_LAYERS,
   getNeedLayers,
@@ -132,13 +133,31 @@ export function preemptForNeeds(
     const health = result.healthById[colonistId];
     if (needs === undefined || health === undefined) continue;
 
+    let activity = result.activityPolicyById[colonistId] ?? 'normal';
+    if (activity === 'convalesce' && health.hp >= config.health.maxHp && health.severeInjury === null && health.exhaustion === 0) {
+      activity = 'normal';
+      result = { ...result, activityPolicyById: { ...result.activityPolicyById, [colonistId]: activity } };
+      if (job?.kind === 'sleep') {
+        result = cancelJob(result, colonistId);
+        continue;
+      }
+    }
+    const policy = getColonistFoodPolicy(result, colonistId, config);
+    const luxuryActive = (result.moodById[colonistId]?.memoryUntilTick.ateLuxuryMeal ?? 0) > result.tick;
+    let plan: EatPlan | null | undefined;
+    const eatPlan = (): EatPlan | null => {
+      if (plan === undefined) plan = getEatPlan(result, colonistId, config);
+      return plan;
+    };
+    const accessibleLuxury = policy === 'luxury' && !luxuryActive && needs.hunger <= config.needs.luxuryAtOrBelow &&
+      eatPlan()?.itemKind === 'luxuryMeal' ? 1 : 0;
     const preset = getColonistSchedulePreset(result, colonistId, config);
     const slot = getColonistScheduleSlot(result, colonistId, config);
     const layers = getNeedLayers(
       {
         needs,
         severities: { malnutrition: health.malnutrition, exhaustion: health.exhaustion },
-        policy: getColonistFoodPolicy(result, colonistId, config),
+        policy, activity, accessibleLuxury, luxuryActive,
         tick: result.tick,
         preset,
         slot,
@@ -146,12 +165,6 @@ export function preemptForNeeds(
       runtime,
     );
 
-    // AI-24: the eat plan is computed at most once per colonist and never kept across ticks.
-    let plan: EatPlan | null | undefined;
-    const eatPlan = (): EatPlan | null => {
-      if (plan === undefined) plan = getEatPlan(result, colonistId, config);
-      return plan;
-    };
     // AI-24: a meal layer holds only when the eat job can actually start (a path exists).
     // Computed at most once per colonist per tick; `cancelJob` does not move the colonist, so
     // the path validated here is the same one the later start uses.
@@ -165,7 +178,7 @@ export function preemptForNeeds(
 
     // AI-25 step 3 / AI-22: a sleeper only wakes for criticalMeal with food.
     if (job !== null && job.kind === 'sleep' && job.stage === 'sleep') {
-      if (layers.includes('criticalMeal')) {
+      if (layers.includes('criticalMeal') || (activity === 'convalesce' && layers.includes('normalMeal'))) {
         const chosen = eatPlan();
         if (chosen !== null) {
           const base = cancelJob(result, colonistId);
@@ -183,7 +196,7 @@ export function preemptForNeeds(
       target = layer;
       break;
     }
-    if (target === 'recreationRest') resting.add(colonistId);
+    if (activity === 'normal' && slot === 'anything' && getGameTime(result.tick, config.world).hour >= config.ai.activity.freeStartHour) resting.add(colonistId);
     if (target === null) continue;
     const chosenLayer = target;
 
@@ -212,14 +225,7 @@ export function preemptForNeeds(
       continue;
     }
 
-    // A work job (layer 3). AI-05 comes first: the 85~90 recreation band keeps the running job.
-    if (
-      chosenLayer === 'recreationRest' &&
-      needs.recreation >= config.ai.schedule.recreationSlotPreemptBelow
-    ) {
-      continue;
-    }
-    if (FORCED_NEED_LAYERS.includes(chosenLayer)) {
+    if (activity === 'convalesce' || FORCED_NEED_LAYERS.includes(chosenLayer)) {
       result = startNeedLayer(
         cancelJob(result, colonistId),
         colonistId,

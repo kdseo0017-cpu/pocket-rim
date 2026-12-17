@@ -258,6 +258,7 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     carryById: withoutKey(released.carryById, colonistId),
     needsById: withoutKey(released.needsById, colonistId),
     foodPolicyById: withoutKey(released.foodPolicyById, colonistId),
+    activityPolicyById: withoutKey(released.activityPolicyById, colonistId),
     schedulePresetById: withoutKey(released.schedulePresetById, colonistId),
     skillTalentsById: withoutKey(released.skillTalentsById, colonistId),
     skillXpById: withoutKey(released.skillXpById, colonistId),

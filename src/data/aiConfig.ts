@@ -33,7 +33,7 @@ function slots(code: string): readonly ScheduleSlot[] {
 }
 
 export const AI_CONFIG: AiConfig = {
-  activity: { normalSleepHours: 8, normalWorkHours: 12, overworkSleepHours: 4, warnAt: 0.5, stopAt: 0.85 },
+  activity: { wakeHour: 6, freeStartHour: 19, normalSleepHours: 8, normalWorkHours: 12, overworkSleepHours: 4, warnAt: 0.5, stopAt: 0.85 },
   training: { recentHours: 1, shootingDensity: 6, selfTend: 300, tend: 400, rescue: 150, feed: 100 },
   defaultPreset: 'standard',
   presets: {

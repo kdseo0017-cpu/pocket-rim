@@ -12,22 +12,31 @@ import { WORK_TYPE_IDS } from './types';
 
 export function applyFoodPolicyCommand(
   world: WorldState,
-  command: Extract<SimCommand, { type: 'setFoodPolicy' }>,
+  command: Extract<SimCommand, { type: 'setFoodPolicy' | 'setAllFoodPolicy' | 'setActivityPolicy' | 'setAllActivityPolicy' }>,
   events: SimEventDraft[],
 ): WorldState {
-  if (!world.colonistIds.includes(command.colonistId)) {
+  const ids = 'colonistId' in command ? [command.colonistId] : world.colonistIds;
+  if (ids.some(id => !world.colonistIds.includes(id))) {
     reject(world, command.type, 'unknownColonist', events);
     return world;
   }
-  if (!FOOD_POLICIES.includes(command.policy)) {
-    reject(world, command.type, 'invalidFoodPolicy', events);
+  if (command.type === 'setFoodPolicy' || command.type === 'setAllFoodPolicy') {
+    if (!FOOD_POLICIES.includes(command.policy)) {
+      reject(world, command.type, 'invalidFoodPolicy', events);
+      return world;
+    }
+    if (ids.every(id => world.foodPolicyById[id] === command.policy)) return world;
+    const foodPolicyById = { ...world.foodPolicyById };
+    for (const id of ids) foodPolicyById[id] = command.policy;
+    return { ...world, foodPolicyById };
+  }
+  if (!['normal', 'convalesce', 'overwork'].includes(command.policy)) {
+    reject(world, command.type, 'invalidActivityPolicy', events);
     return world;
   }
-  if (world.foodPolicyById[command.colonistId] === command.policy) return world;
-  return {
-    ...world,
-    foodPolicyById: { ...world.foodPolicyById, [command.colonistId]: command.policy },
-  };
+  const activityPolicyById = { ...world.activityPolicyById };
+  for (const id of ids) activityPolicyById[id] = command.policy;
+  return { ...world, activityPolicyById };
 }
 
 export function applyBuildingCommand(

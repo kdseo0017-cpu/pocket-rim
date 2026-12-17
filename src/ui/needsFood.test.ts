@@ -15,7 +15,6 @@ const ui = uiModule as unknown as NeedsFoodUiApi;
 const cfg = SIM_CONFIG;
 const view = VIEW_CONFIG;
 const N = cfg.needs;
-const tph = cfg.world.ticksPerGameHour;
 const W0 = createWorld(20261203, cfg);
 const WIDTH = W0.map.width;
 const HATCH: TilePos = { x: W0.map.hatchIndex % WIDTH, y: Math.floor(W0.map.hatchIndex / WIDTH) };
@@ -26,7 +25,7 @@ function must<T>(value: T | null | undefined): T {
 }
 const at = (dx: number, dy: number): TilePos => ({ x: HATCH.x + dx, y: HATCH.y + dy });
 const idxOf = (p: TilePos): TileIndex => toIndex(WIDTH, p.x, p.y);
-const FRESH = { hunger: 100, rest: 100, recreation: 100, wellFedUntilTick: null, lastMealStartTick: null };
+const FRESH = { hunger: 100, rest: 100, lastMealStartTick: null };
 /** World with explicit needs for every colonist (independent of createWorld's phase-2 defaults). */
 const BASE: WorldState = { ...W0, needsById: Object.fromEntries(W0.colonistIds.map((id) => [id, FRESH])) };
 
@@ -113,7 +112,7 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
     const w: WorldState = {
       ...BASE,
       tick,
-      needsById: { ...BASE.needsById, c1: { hunger: 42.6, rest: 9.4, recreation: 77.5, wellFedUntilTick: tick + 2 * tph + 1, lastMealStartTick: 10 } },
+      needsById: { ...BASE.needsById, c1: { hunger: 42.6, rest: 9.4, lastMealStartTick: 10 } },
       healthById: { ...BASE.healthById, c1: { ...must(BASE.healthById.c1), malnutrition: 0.456, exhaustion: 0.004 } },
       foodPolicyById: { c1: 'luxury' },
     };
@@ -121,18 +120,15 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
       colonistId: 'c1',
       hunger: 43,
       rest: 9,
-      recreation: 78,
       malnutritionPct: 46,
       malnutritionStage: 'severe',
       exhaustionPct: 0,
-      wellFed: true,
-      wellFedHoursLeft: 3,
       policy: 'luxury',
       // Overhaul R0 (WLD-167): no ration override — the effective policy is the personal one.
       effectivePolicy: 'luxury',
       overridden: false,
     });
-    expect(must(ui.colonistNeedsModel(BASE, 'c2', cfg))).toMatchObject({ policy: N.defaultPolicy, overridden: false, wellFed: false, wellFedHoursLeft: 0 });
+    expect(must(ui.colonistNeedsModel(BASE, 'c2', cfg))).toMatchObject({ policy: N.defaultPolicy, overridden: false });
     expect(ui.colonistNeedsModel(BASE, 'c9', cfg)).toBeNull();
   });
 

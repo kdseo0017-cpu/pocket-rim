@@ -173,7 +173,6 @@ describe('MOOD-16 no magic debuff (structural absence)', () => {
   it('NDS-50 single source: needsConfig keeps no mood value (moved to moodConfig.factors)', () => {
     expect('hungryMood' in NEEDS_CONFIG.hunger).toBe(false);
     expect('starvingMood' in NEEDS_CONFIG.hunger).toBe(false);
-    expect('mood' in NEEDS_CONFIG.wellFed).toBe(false);
     for (const stage of ['mild', 'severe', 'critical'] as const) {
       expect('mood' in NEEDS_CONFIG.malnutrition.stages[stage], stage).toBe(false);
     }

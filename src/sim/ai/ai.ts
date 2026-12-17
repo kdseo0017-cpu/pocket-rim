@@ -40,7 +40,7 @@ export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): r
   const ai = config.ai;
   const preempt = ai.preempt;
   const mealOk = wantsToEat(
-    { needs, policy, tick },
+    { ...input, needs, policy, tick },
     { needs: config.needs, ticksPerGameHour: config.ticksPerGameHour },
   );
 
@@ -50,15 +50,13 @@ export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): r
       (needs.hunger === 0 ||
         (severities.malnutrition >= preempt.criticalMalnutritionAtOrAbove &&
           needs.hunger < preempt.criticalHungerBelow)),
-    criticalSleep: needs.rest === 0,
+    criticalSleep: input.activity === 'overwork' ? severities.exhaustion >= ai.activity.stopAt : needs.rest === 0,
     warningMeal: mealOk && needs.hunger < preempt.warningHungerBelow,
     normalMeal: mealOk,
     normalSleep:
-      slot !== 'work' &&
+      input.activity === 'convalesce' || (input.activity === 'overwork' ? slot === 'sleep' : slot !== 'work' &&
       (needs.rest <= config.needs.rest.sleepAtOrBelow ||
-        (slot === 'sleep' && needs.rest < ai.schedule.sleepSlotStartBelow)),
-    recreationRest:
-      slot === 'recreation' && needs.recreation < ai.schedule.recreationSlotResumeAtOrAbove,
+        (slot === 'sleep' && needs.rest < ai.schedule.sleepSlotStartBelow))),
   };
 
   return NEED_LAYER_IDS.filter((id) => on[id]);

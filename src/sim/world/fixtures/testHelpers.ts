@@ -209,8 +209,6 @@ export const w2Base = (): WorldState => {
         {
           hunger: 12.345678901234 + k,
           rest: 45.678901234567,
-          recreation: 78.901234567891,
-          wellFedUntilTick: 1_234_567,
           lastMealStartTick: 1_230_000 + k,
         },
       ]),

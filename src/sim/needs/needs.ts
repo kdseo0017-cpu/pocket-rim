@@ -40,8 +40,6 @@ export function createNeedsState(): NeedsState {
   return {
     hunger: 100,
     rest: 100,
-    recreation: 100,
-    wellFedUntilTick: null,
     lastMealStartTick: null,
   };
 }
@@ -53,12 +51,11 @@ export function activityTier(activity: NeedsActivity, config: NeedsConfig): Acti
 
 /** NDS-02/03/11/12/40/41/43. */
 export function advanceNeedsTick(input: NeedsTickInput, config: NeedsRuntimeConfig): NeedsTickResult {
-  const { needs, severities, activity, sleepSurface, tick } = input;
+  const { needs, severities, activity, sleepSurface } = input;
   const cfg = config.needs;
   const tph = config.ticksPerGameHour;
   const tier = cfg.activityTier[activity];
 
-  const wellFed = needs.wellFedUntilTick !== null && tick < needs.wellFedUntilTick;
 
   // Hunger (input conditions: hunger > 0 && malnutrition > 0).
   const recoveryBurn =
@@ -86,7 +83,7 @@ export function advanceNeedsTick(input: NeedsTickInput, config: NeedsRuntimeConf
         ? needs.rest +
             ((100 / cfg.rest.bedHoursToFull) * (sleepSurface === 'floor' ? cfg.rest.floorMultiplier : 1)) /
               tph
-        : needs.rest - ((100 / cfg.rest.hoursToEmpty) * (wellFed ? cfg.wellFed.restBurnMultiplier : 1)) / tph,
+        : needs.rest - (100 / cfg.rest.hoursToEmpty) / tph,
       0,
       100,
     ),
@@ -105,19 +102,8 @@ export function advanceNeedsTick(input: NeedsTickInput, config: NeedsRuntimeConf
     cfg.boundarySnapEpsilon,
   );
 
-  // Recreation (gauge only in W2-2).
-  let recreation = needs.recreation;
-  if (tier === 'rest') {
-    recreation = clamp(recreation + cfg.recreation.restRecoveryPerHour / tph, 0, 100);
-  } else if (tier === 'light' || tier === 'heavy') {
-    recreation = clamp(recreation - 100 / cfg.recreation.hoursToEmpty / tph, 0, 100);
-  }
-
-  const wellFedUntilTick =
-    needs.wellFedUntilTick !== null && tick >= needs.wellFedUntilTick ? null : needs.wellFedUntilTick;
-
   return {
-    needs: { hunger, rest, recreation, wellFedUntilTick, lastMealStartTick: needs.lastMealStartTick },
+    needs: { hunger, rest, lastMealStartTick: needs.lastMealStartTick },
     severities: { malnutrition, exhaustion },
   };
 }
@@ -131,9 +117,9 @@ export function startMeal(needs: NeedsState, tick: number): NeedsState {
 export function eatFood(
   needs: NeedsState,
   kind: ItemKindId,
-  policy: FoodPolicy,
-  tick: number,
-  itemCategory: ItemCategory,
+  _policy: FoodPolicy,
+  _tick: number,
+  _itemCategory: ItemCategory,
   config: NeedsRuntimeConfig,
 ): EatResult {
   const nutrition = (config.needs.nutrition as Readonly<Record<string, number>>)[kind];
@@ -143,20 +129,9 @@ export function eatFood(
   const overflow = Math.max(0, raw - 100);
   const hunger = Math.min(100, raw);
 
-  const spec = config.needs.policies[policy];
-  const wellFedGranted =
-    spec.wellFedOnOverflow &&
-    config.needs.wellFed.categories.includes(itemCategory) &&
-    overflow >= config.needs.wellFed.minOverflow;
-
-  const wellFedUntilTick = wellFedGranted
-    ? tick + config.needs.wellFed.durationHours * config.ticksPerGameHour
-    : needs.wellFedUntilTick;
-
   return {
-    needs: { ...needs, hunger, wellFedUntilTick },
+    needs: { ...needs, hunger },
     overflow,
-    wellFedGranted,
   };
 }
 
@@ -166,7 +141,8 @@ export function wantsToEat(input: EatDecisionInput, config: NeedsRuntimeConfig):
   const cfg = config.needs;
   const spec = cfg.policies[policy];
 
-  if (needs.hunger > spec.startAtOrBelow) return false;
+  const boost = policy === "luxury" && (input.accessibleLuxury ?? 0) >= 1 && !input.luxuryActive;
+  if (needs.hunger > (boost ? cfg.luxuryAtOrBelow : spec.startAtOrBelow)) return false;
 
   if (
     spec.minHoursSinceLastMealStart !== null &&
@@ -237,11 +213,6 @@ export function shouldWake(needs: NeedsState, config: NeedsConfig): boolean {
   return needs.rest >= config.rest.wakeAtOrAbove;
 }
 
-/** NDS-30. */
-export function isWellFed(needs: NeedsState, tick: number): boolean {
-  return needs.wellFedUntilTick !== null && tick < needs.wellFedUntilTick;
-}
-
 /** NDS-42. */
 export function getMalnutritionStage(malnutrition: number, config: NeedsConfig): MalnutritionStage {
   let stage: MalnutritionStage = 'none';
@@ -254,21 +225,18 @@ export function getMalnutritionStage(malnutrition: number, config: NeedsConfig):
 
 /** NDS-42/50. */
 export function getNeedsEffects(
-  needs: NeedsState,
+  _needs: NeedsState,
   severities: NeedsSeverities,
-  tick: number,
+  _tick: number,
   config: NeedsConfig,
 ): NeedsEffects {
   const malnutritionStage = getMalnutritionStage(severities.malnutrition, config);
   const stageSpec = malnutritionStage === 'none' ? null : config.malnutrition.stages[malnutritionStage];
-  const wellFed = isWellFed(needs, tick);
 
   return {
     malnutritionStage,
     workSpeedPct: stageSpec?.workSpeedPct ?? 0,
     moveSpeedPct: stageSpec?.moveSpeedPct ?? 0,
-    wellFed,
-    bloodRecoveryMultiplier: wellFed ? config.wellFed.bloodRecoveryMultiplier : 1,
   };
 }
 
@@ -291,7 +259,6 @@ const _api: NeedsApi = {
   chooseFood,
   wantsToSleep,
   shouldWake,
-  isWellFed,
   getMalnutritionStage,
   getNeedsEffects,
   getHungerState,

@@ -259,10 +259,14 @@ export function sleepWork(
   }
   const needs = world.needsById[colonistId];
   if (needs === undefined) return cancelJob(world, colonistId);
-  if (shouldWake(needs, config.needs)) {
+  const policy = world.activityPolicyById[colonistId];
+  if (policy === 'convalesce') return world;
+  const full = shouldWake(needs, config.needs);
+  if (policy === 'overwork' ? getColonistScheduleSlot(world, colonistId, config) !== 'sleep' &&
+      (world.healthById[colonistId]?.exhaustion ?? 0) < config.ai.activity.stopAt : full) {
     let result = world;
     // MOOD-17: a bed sleep that ends at rest 100 records wellRested (floor sleeps are handled by the world).
-    if (job.bedId !== null) {
+    if (full && job.bedId !== null) {
       const mood = result.moodById[colonistId];
       if (mood !== undefined) {
         const tile = result.map.buildingsById[job.bedId]?.anchorTile;
@@ -337,3 +341,5 @@ export function cookWork(
   });
   return result;
 }
+
+import { getColonistScheduleSlot } from './aiWorld';

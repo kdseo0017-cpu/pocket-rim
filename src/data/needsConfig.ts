@@ -18,7 +18,6 @@ import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
  *
  * [T] tunable initial values (Claude proposal, ARCH-14 simulator tuning):
  * - floor sleep 0.7× bed, exhaustion 12 h up / 12 h down
- * - recreation 48 h to empty, +2 per hour during rest-tier activities (details week 4, OQ-103)
  * - meal: keep eating while hunger < 80, 75 ticks (12 game minutes) per unit, spoiling at freshness <= 0.20 (GDD piece 4)
  */
 
@@ -46,7 +45,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
     sleep: 'sleep',
     idle: 'rest',
     eat: 'rest',
-    recreation: 'rest',
     move: 'light',
     research: 'light',
     cook: 'light',
@@ -70,10 +68,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
     sleepAtOrBelow: 25,
     wakeAtOrAbove: 100,
   },
-  recreation: {
-    hoursToEmpty: 48,
-    restRecoveryPerHour: 2,
-  },
   malnutrition: {
     hoursToFull: 72,
     hoursToRecover: 120,
@@ -87,13 +81,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
   exhaustion: {
     hoursToFull: 12,
     hoursToRecover: 12,
-  },
-  wellFed: {
-    durationHours: 14,
-    minOverflow: 15,
-    categories: ['cookedMeal'],
-    bloodRecoveryMultiplier: 1.25,
-    restBurnMultiplier: 0.9,
   },
   nutrition: {
     rice: 30,
@@ -116,14 +103,12 @@ export const NEEDS_CONFIG: NeedsConfig = {
       minHoursSinceLastMealStart: null,
       diet: [tier(['luxuryMeal']), tier(['fineMeal']), tier(['simpleMeal'])],
       fallback: COOKED_FALLBACK,
-      wellFedOnOverflow: false,
     },
     standard: {
       startAtOrBelow: 25,
       minHoursSinceLastMealStart: null,
       diet: [tier(['fineMeal']), tier(['simpleMeal'])],
       fallback: COOKED_FALLBACK,
-      wellFedOnOverflow: false,
     },
     ration: {
       startAtOrBelow: 20,
@@ -137,7 +122,6 @@ export const NEEDS_CONFIG: NeedsConfig = {
         tier(['rice', 'sweetPotato', 'mushroom']),
       ],
       fallback: [],
-      wellFedOnOverflow: false,
     },
   },
   defaultPolicy: 'standard',

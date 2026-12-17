@@ -58,6 +58,9 @@ export function applyCommands(
       case 'placeBuilding':
         result = applyPlaceBuilding(result, command, config, events);
         break;
+      case "setAllFoodPolicy":
+      case "setAllActivityPolicy":
+      case "setActivityPolicy":
       case 'setFoodPolicy':
         result = applyFoodPolicyCommand(result, command, events);
         break;

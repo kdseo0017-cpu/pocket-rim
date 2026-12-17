@@ -75,7 +75,7 @@ describe('AI module surface (W2-3)', () => {
   });
 
   it('id lists: layers / forced / meal / sleep / talents / buckets / slots / presets', () => {
-    expect(NEED_LAYER_IDS).toEqual(['criticalMeal', 'criticalSleep', 'warningMeal', 'normalMeal', 'normalSleep', 'recreationRest']);
+    expect(NEED_LAYER_IDS).toEqual(['criticalMeal', 'criticalSleep', 'warningMeal', 'normalMeal', 'normalSleep']);
     expect(FORCED_NEED_LAYERS).toEqual(['criticalMeal', 'criticalSleep', 'warningMeal']);
     expect(MEAL_NEED_LAYERS).toEqual(['criticalMeal', 'warningMeal', 'normalMeal']);
     expect(SLEEP_NEED_LAYERS).toEqual(['criticalSleep', 'normalSleep']);
@@ -263,8 +263,6 @@ function layerInput(c: LayerCase = {}): NeedLayerInput {
   const needs: NeedsState = {
     hunger: c.hunger ?? 100,
     rest: c.rest ?? 100,
-    recreation: c.recreation ?? 100,
-    wellFedUntilTick: null,
     lastMealStartTick: c.lastMealStartTick ?? null,
   };
   return {
@@ -369,16 +367,9 @@ describe('AI-20 getNeedLayers', () => {
     expect(layers({ slot: 'anything', rest: S.sleepSlotStartBelow - 0.01 })).toEqual([]);
   });
 
-  it('AI-05 recreation slot: 2-4 recreationRest while recreation < 90 (89.99 on, 90 off); other slots never', () => {
-    expect(layers({ slot: 'recreation', recreation: S.recreationSlotResumeAtOrAbove - 0.01 })).toEqual(['recreationRest']);
-    expect(layers({ slot: 'recreation', recreation: S.recreationSlotPreemptBelow })).toEqual(['recreationRest']);
-    expect(layers({ slot: 'recreation', recreation: S.recreationSlotResumeAtOrAbove })).toEqual([]);
-    for (const slot of ['sleep', 'anything', 'work'] as const) expect(layers({ slot, recreation: 0, rest: 100 }), slot).toEqual([]);
-  });
-
   it('AI-20 every layer on at once is returned highest first (NEED_LAYER_IDS order)', () => {
     expect(layers({ hunger: 0, malnutrition: 0.9, rest: 0, recreation: 0, slot: 'recreation' })).toEqual(NEED_LAYER_IDS);
-    expect(layers({ hunger: 10, rest: 10, recreation: 10, slot: 'recreation' })).toEqual(['warningMeal', 'normalMeal', 'normalSleep', 'recreationRest']);
+    expect(layers({ hunger: 10, rest: 10, recreation: 10, slot: 'recreation' })).toEqual(['warningMeal', 'normalMeal', 'normalSleep']);
   });
 
   it('AI-20 getNeedLayers is pure (frozen input, same answer twice)', () => {

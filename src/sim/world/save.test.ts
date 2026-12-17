@@ -302,7 +302,7 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     expect(Object.keys(save.world.research).sort()).toEqual(['activeId', 'completed', 'progressById']);
     for (const mood of Object.values(save.world.moodById)) {
       expect(Object.keys(mood).sort()).toEqual(['criticalLatched', 'memoryUntilTick', 'mood']);
-      expect(Object.keys(mood.memoryUntilTick).sort()).toEqual(['ateFineMeal', 'ateLuxuryMeal', 'ateRawFood', 'sleptOnFloor', 'wellRested']);
+      expect(Object.keys(mood.memoryUntilTick).sort()).toEqual(['ateFineMeal', 'ateLuxuryMeal', 'ateRawFood', 'privateBedroom', 'sleptOnFloor', 'wellRested']);
     }
     const text = JSON.stringify(save);
     for (const derived of ['moodFactors', 'moodTarget', 'moodBand', 'nodeStatus', 'unlockedBuildings', 'isLit', 'hygiene']) {

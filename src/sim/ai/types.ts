@@ -46,15 +46,13 @@ export type NeedLayerId =
   | 'criticalSleep'
   | 'warningMeal'
   | 'normalMeal'
-  | 'normalSleep'
-  | 'recreationRest';
+  | 'normalSleep';
 export const NEED_LAYER_IDS: readonly NeedLayerId[] = [
   'criticalMeal',
   'criticalSleep',
   'warningMeal',
   'normalMeal',
   'normalSleep',
-  'recreationRest',
 ];
 
 /** AI-20 forced layers (ignore the AI-23 protection, cancel at once). The other three are soft. */
@@ -174,6 +172,9 @@ export interface PreemptJobView {
 
 /** AI-20 need-layer input: one colonist at one tick. */
 export interface NeedLayerInput {
+  readonly accessibleLuxury?: number;
+  readonly luxuryActive?: boolean;
+  readonly activity?: ActivityPolicy;
   /** hunger / rest / recreation / lastMealStartTick are read. */
   readonly needs: NeedsState;
   /** malnutrition / exhaustion (HealthState fields). */
@@ -228,7 +229,7 @@ export type OccupationBucketSpec =
     };
 
 export interface AiConfig {
-  readonly activity: { readonly normalSleepHours: number; readonly normalWorkHours: number; readonly overworkSleepHours: number; readonly warnAt: number; readonly stopAt: number };
+  readonly activity: { readonly wakeHour: number; readonly freeStartHour: number; readonly normalSleepHours: number; readonly normalWorkHours: number; readonly overworkSleepHours: number; readonly warnAt: number; readonly stopAt: number };
   readonly training: { readonly recentHours: number; readonly shootingDensity: number; readonly selfTend: number; readonly tend: number; readonly rescue: number; readonly feed: number };
   /** [F 'standard'] preset of a colonist without a schedulePresetById entry (AI-02). */
   readonly defaultPreset: SchedulePresetId;

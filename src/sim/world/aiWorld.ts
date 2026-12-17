@@ -22,6 +22,17 @@ export function getColonistScheduleSlot(
   colonistId: ColonistId,
   config: SimConfig,
 ): ScheduleSlot {
+  const hour = getGameTime(world.tick, config.world).hour;
+  if (world.activityPolicyById[colonistId] === 'overwork') {
+    return hour < config.ai.activity.overworkSleepHours ? 'sleep' : 'work';
+  }
+  if (!world.schedulePresetById[colonistId]) {
+    const { freeStartHour, normalWorkHours, normalSleepHours } = config.ai.activity;
+    const start = freeStartHour - normalWorkHours;
+    if (hour < config.ai.activity.wakeHour || hour >= config.ai.activity.wakeHour + config.world.hoursPerGameDay - normalSleepHours) return 'sleep';
+    if (hour < start) return 'anything';
+    return hour < freeStartHour ? 'work' : 'anything';
+  }
   return getScheduleSlot(
     getColonistSchedulePreset(world, colonistId, config),
     getGameTime(world.tick, config.world).hour,

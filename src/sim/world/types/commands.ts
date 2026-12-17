@@ -178,6 +178,7 @@ export type CommandRejectReason =
   | 'hvacCooldown'
   | 'invalidWeather'
   | 'invalidFoodPolicy'
+  | 'invalidActivityPolicy'
   | 'invalidWorkType'
   | 'invalidPriority'
   | 'invalidSchedulePreset'

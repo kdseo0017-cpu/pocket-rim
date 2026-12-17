@@ -268,7 +268,7 @@ const MEAL_HUNGER = (cfg.ai.preempt.warningHungerBelow + cfg.needs.policies[cfg.
  */
 function mealWalker(base: WorldState, hunger: number): WorldState {
   let w = withoutWork(base, base.colonistIds);
-  w = withNeeds(w, { hunger: 100, rest: 100, recreation: 100 });
+  w = withNeeds(w, { hunger: 100, rest: 100 });
   w = withNeeds(w, { hunger, rest: 80 }, [C1]);
   return { ...w, positionById: { ...w.positionById, [C1]: centerOf(at(6, 0)) } };
 }

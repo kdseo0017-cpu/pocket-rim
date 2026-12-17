@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+import { ACTIVITY_POLICIES } from '../../sim/ai/types';
+import { FOOD_POLICIES } from '../../sim/needs/types';
 import type { ColonistId, SimCommand, SimConfig, WorkTypeId, WorldState } from '../../sim/world/types';
 import { colonistActivity } from '../../render/look';
 import { colonistProfileModel, defaultHubColonist, workGridModel, workPriorityTapCommands } from '../colonyHub';
@@ -182,7 +184,7 @@ function PolicyTab({ world, config, onCommands }: {
           <div className="policy-row" key={id ?? 'all'}>
             <span>{name}</span>
             <div role="group" aria-label={name + ' ' + labels.food}>
-              {(['luxury', 'standard', 'ration'] as const).map(policy => (
+              {FOOD_POLICIES.map(policy => (
                 <button type="button" key={policy} title={KO.foodPolicies[policy].tip}
                   aria-pressed={ids.every(key => (world.foodPolicyById[key] ?? config.needs.defaultPolicy) === policy)}
                   onClick={() => onCommands([id === null ? { type: 'setAllFoodPolicy', policy } :
@@ -190,7 +192,7 @@ function PolicyTab({ world, config, onCommands }: {
               ))}
             </div>
             <div role="group" aria-label={name + ' ' + labels.activity}>
-              {(['convalesce', 'normal', 'overwork'] as const).map(policy => (
+              {ACTIVITY_POLICIES.map(policy => (
                 <button type="button" key={policy}
                   aria-pressed={ids.every(key => (world.activityPolicyById[key] ?? 'normal') === policy)}
                   onClick={() => onCommands([id === null ? { type: 'setAllActivityPolicy', policy } :

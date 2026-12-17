@@ -4,7 +4,8 @@
  * The content checks that still matter for v1 moved here from the deleted saveMigrations.ts (WLD-96 combat world,
  * WLD-97 structure HP, WLD-85/89 climate / research / mood); the canyon / layout check is gone (MAP-91).
  */
-import { SKILL_IDS } from '../ai/types';
+import { ACTIVITY_POLICIES, SKILL_IDS } from '../ai/types';
+import { FOOD_ITEM_IDS } from '../items/types';
 import { MOOD_MEMORY_IDS } from '../mood/types';
 import { FOOD_POLICIES } from '../needs/types';
 import { RESEARCH_NODE_IDS } from '../research/types';
@@ -225,7 +226,7 @@ function validateAutonomy(w: Record<string, unknown>): void {
       !isPlainObject(needs) || !gauge(needs.hunger) || !gauge(needs.rest) || !validTick(needs.lastMealStartTick) ||
       !isPlainObject(mood) || !gauge(mood.mood) || typeof mood.criticalLatched !== 'boolean' ||
       !isPlainObject(priorities) || !WORK_TYPE_IDS.every(t => [0, 1, 2, 3].some(n => n === priorities[t])) ||
-      (id in activities && !['convalesce', 'overwork', 'normal'].some(p => p === activities[id])) ||
+      (id in activities && !ACTIVITY_POLICIES.some(p => p === activities[id])) ||
       (id in food && !FOOD_POLICIES.some(p => p === food[id]))) throw new Error('invalidSave');
     const memories = mood.memoryUntilTick;
     if (!isPlainObject(memories) || !MOOD_MEMORY_IDS.every(key => validTick(memories[key]))) throw new Error('invalidSave');
@@ -236,7 +237,7 @@ function validateAutonomy(w: Record<string, unknown>): void {
       if (!ids.includes(job.patientId) || job.patientId === id || job.reservedKey !== 'patient:' + job.patientId ||
           !isPlainObject(source) || !(source.kind === 'storage' || (source.kind === 'item' && typeof source.itemId === 'string')) ||
           !['fetch', 'toPatient', 'feed'].some(s => s === job.stage) || !isUint32(job.progress) ||
-          !['rice','sweetPotato','mushroom','wildBerry','fineMeal','simpleMeal','luxuryMeal','preservedMeal'].some(k => k === job.itemKind))
+          !FOOD_ITEM_IDS.some(k => k === job.itemKind))
         throw new Error('invalidSave');
     }
   }

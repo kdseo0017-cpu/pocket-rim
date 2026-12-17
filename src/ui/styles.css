@@ -38,6 +38,8 @@ textarea {
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --build-cards-height: 106px;
+  --mood-excited: #ffd54a;
+  --mood-calm: #9aa5b1;
   --mood-good: #4caf50;
   --mood-warn: #f2c94c;
   --mood-critical: #eb5757;

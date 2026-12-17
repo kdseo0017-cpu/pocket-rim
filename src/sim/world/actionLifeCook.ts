@@ -263,8 +263,13 @@ export function sleepWork(
   const policy = world.activityPolicyById[colonistId];
   if (policy === 'convalesce') return world;
   const full = shouldWake(needs, config.needs);
-  if (policy === 'overwork' ? getColonistScheduleSlot(world, colonistId, config) !== 'sleep' &&
-      (world.healthById[colonistId]?.exhaustion ?? 0) < config.ai.activity.stopAt : full) {
+  // R4-01: crossing below stopAt is not a wake condition by itself. Keep a rest-buffer so exhaustion-forced sleep
+  // cannot oscillate, while the scheduled 00:00~04:00 sleep still ends once that buffer has been restored.
+  const recoveredEnough = needs.rest >= config.needs.rest.sleepAtOrBelow &&
+    (world.healthById[colonistId]?.exhaustion ?? 0) < config.ai.activity.stopAt;
+  if (policy === 'overwork'
+    ? getColonistScheduleSlot(world, colonistId, config) !== 'sleep' && (full || recoveredEnough)
+    : full) {
     let result = world;
     // MOOD-17: a bed sleep that ends at rest 100 records wellRested (floor sleeps are handled by the world).
     if (full && job.bedId !== null) {

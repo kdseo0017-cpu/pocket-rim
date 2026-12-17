@@ -676,6 +676,10 @@ function applyAssignment(
 
 // 예약 해제와 재료 드롭은 새 작업자가 같은 작업대를 실제로 선택할 때만 확정한다.
 export function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
+  // R4-05: an actually assignable job always wins over preemption; never drop an incumbent's ingredients while a
+  // free bench (or another higher-ranked available job) already gives the challenger somewhere to work.
+  const available = pickAvailable(world, colonistId, config);
+  if (available !== world) return available;
   for (const worker of world.colonistIds) {
     const job = world.jobById[worker];
     if (job?.kind !== 'cook' && job?.kind !== 'research') continue;

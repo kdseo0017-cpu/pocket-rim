@@ -755,6 +755,16 @@
 }
 
 /* W2-4 mood block (MOOD-41) · bill order (RES-41) */
+.mood-value.mood-excited {
+  color: var(--mood-excited, #ffd54a);
+  font-weight: 700;
+}
+
+.mood-value.mood-calm {
+  color: var(--mood-calm, #9aa5b1);
+  font-weight: 700;
+}
+
 .mood-value.mood-good {
   color: var(--mood-good, #4caf50);
   font-weight: 700;

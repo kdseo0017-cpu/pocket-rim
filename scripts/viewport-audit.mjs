@@ -155,6 +155,8 @@ const HERO_LABELS = ['전투준비', '소집해제'];
 /** AI-43 / WLD-16: the top-left date-clock `Day N · HH:MM` is the one allowed lettered status token (W2-3). */
 const STATUS_DAY_CLOCK = String.raw`Day\s+\d+\s+·\s+\d{2}:\d{2}`;
 const LONG_PRESS_MS = 450;
+/** Software-rendered Chromium can delay the long-press timer past a fixed wall-clock sleep. */
+const TOOLTIP_WAIT_MS = 5000;
 /** W2-6 AI-37: cards on the start screen = SIM_CONFIG.world.colonistCount (src/data/worldConfig.ts). */
 const COLONIST_COUNT = 3;
 /** AI-36 / WLD-16: the confirmed world starts at tick 0 = day 1 06:00 (startHour). */
@@ -1680,7 +1682,9 @@ async function raidChecks(browser, vp) {
   if (pulseBox !== null) {
     await page.mouse.move(pulseBox.x + pulseBox.width / 2, pulseBox.y + pulseBox.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(700);
+    // Wait for the actual React render while the pointer is still down. A fixed 700 ms sleep races the long-press
+    // timer under SwiftShader load and can turn the release into a pulse click (which closes the popup).
+    await page.locator(RAID.tip).waitFor({ state: 'visible', timeout: TOOLTIP_WAIT_MS }).catch(() => undefined);
     await page.mouse.up();
     await page.waitForTimeout(150);
     const shown = await count(page, RAID.tip);
@@ -1688,11 +1692,12 @@ async function raidChecks(browser, vp) {
     if (more === 1) await page.locator(RAID.tipMore).click();
     await page.waitForTimeout(100);
     const details = await page.locator(`${RAID.tip} .tip-detail`).count();
-    const box = await page.locator(RAID.tip).boundingBox();
+    // A missing tip is a failed check, not a reason to wait another 30 s for boundingBox().
+    const box = shown === 1 ? await page.locator(RAID.tip).boundingBox() : null;
     const inside = box !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height;
-    await page.locator('[data-sheet="support"] .support-popup-title').click();
+    if (shown === 1) await page.locator('[data-sheet="support"] .support-popup-title').click();
     await page.waitForTimeout(150);
-    twoLayer = { shown, more, details, inside, closed: (await count(page, RAID.tip)) === 0 };
+    twoLayer = { shown, more, details, inside, closed: shown === 1 && (await count(page, RAID.tip)) === 0 };
   }
   const popupKept = await count(page, RAID.popup);
   await page.keyboard.press('Escape');

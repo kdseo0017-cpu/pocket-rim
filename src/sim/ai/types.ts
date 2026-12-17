@@ -375,4 +375,5 @@ export interface AiApi {
 }
 
 export type ActivityPolicy = 'convalesce' | 'normal' | 'overwork';
+export const ACTIVITY_POLICIES: readonly ActivityPolicy[] = ['convalesce', 'normal', 'overwork'];
 export type RecentSkills = Readonly<Partial<Record<SkillId, number>>>;

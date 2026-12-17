@@ -6,8 +6,9 @@ import { createMoodState, getMoodFactors, moraleCycleTicks, moraleStep, recordMo
 import { createNeedsState, wantsToEat } from '../needs';
 import { getResearchRatePerHour, RESEARCH_NODE_IDS } from '../research';
 import { preemptBench, selectBed, selectCaregiver } from './autonomy';
+import { assignOne } from './jobCandidates';
 import { checkSave, serializeWorld } from './save';
-import { at, centerOf, cfg, must, run, step, tileOfColonist, W0, withBuildings, withNeeds, withPriorities, withStorage } from './testHelpers';
+import { at, atHour, centerOf, cfg, must, run, step, tileOfColonist, W0, withBuildings, withNeeds, withoutWork, withPriorities, withSlots, withStorage } from './testHelpers';
 import type { CareCandidate, CareTask, CookJob, WorldState } from './types';
 
 const { mood, needs, ai, work, research, build } = cfg;
@@ -130,6 +131,41 @@ describe('③ 작업대 양보', () => {
     for (const kind of ['cook', 'craft'] as const) for (const progressRatio of [limit, 1]) {
       expect(preemptBench(world, 'c1', { kind, incumbent: 3, challenger: 1, progressRatio }, cfg)).toBe(world);
     }
+  });
+
+  it('빈 작업대를 먼저 쓰고, 대안이 없을 때만 보조 작업자의 화로를 선점한다', () => {
+    const built = withBuildings(W0, [
+      { kind: 'electricStove', pos: at(2, 0) },
+      { kind: 'electricStove', pos: at(5, 0) },
+    ]);
+    const nearId = must(built.ids[0]);
+    const farId = must(built.ids[1]);
+    let w = withoutWork(built.world, W0.colonistIds);
+    w = withPriorities(w, { cooking: 3 }, ['c1']);
+    w = withPriorities(w, { cooking: 2 }, ['c2']);
+    w = withSlots(withSlots(w, nearId), farId);
+    w = withStorage(w, { rice: 20 });
+    const occupiedKey = `stove:${nearId}`;
+    const occupied: CookJob = { ...job, reservedKey: occupiedKey, buildingId: nearId };
+    w = {
+      ...w,
+      jobById: { ...w.jobById, c1: occupied },
+      reservations: { ...w.reservations, [occupiedKey]: 'c1' },
+      mealTargets: { ...w.mealTargets, simpleMeal: 2 },
+    };
+
+    const spare = assignOne(w, 'c2', cfg);
+    expect(spare.jobById.c1).toBe(occupied);
+    expect(spare.jobById.c2).toMatchObject({ kind: 'cook', buildingId: farId, reservedKey: `stove:${farId}` });
+    expect(spare.reservations[occupiedKey]).toBe('c1');
+    expect(spare.items).toBe(w.items);
+
+    const noSpare = assignOne({ ...w, mealTargets: { ...w.mealTargets, simpleMeal: 1 } }, 'c2', cfg);
+    expect(noSpare.jobById.c1).toBeNull();
+    expect(noSpare.jobById.c2).toMatchObject({ kind: 'cook', buildingId: nearId, reservedKey: occupiedKey });
+    expect(Object.values(noSpare.items)).toContainEqual(
+      expect.objectContaining({ tile: tileOfColonist(w, 'c1'), itemKind: 'rice', amount: 3, freshness: 0.7 }),
+    );
   });
 });
 
@@ -258,6 +294,58 @@ it('무리 전환 시 이미 탈진한 사람은 즉시 한 번 경보를 받고
   expect(result.events.filter(e => e.kind === 'overworkWarning')).toHaveLength(1);
   expect(result.world.jobById.c1?.kind).toBe('sleep');
   expect(step(result.world, [command]).events.some(e => e.kind === 'overworkWarning')).toBe(false);
+});
+
+it('무리 강제 수면은 탈진이 한계 바로 아래로 내려간 3틱 만에 끝나지 않는다', () => {
+  let w = withoutWork(atHour(W0, 10), ['c1']);
+  w = withNeeds(w, { rest: 0 }, ['c1']);
+  w = {
+    ...w,
+    activityPolicyById: { ...w.activityPolicyById, c1: 'overwork' },
+    healthById: { ...w.healthById, c1: { ...must(w.healthById.c1), exhaustion: ai.activity.stopAt } },
+  };
+  let starts = 0;
+  let ends = 0;
+  let wasSleeping = false;
+  for (let i = 0; i < 100; i++) {
+    w = step(w).world;
+    const sleeping = w.jobById.c1?.kind === 'sleep';
+    if (sleeping && !wasSleeping) starts++;
+    if (!sleeping && wasSleeping) ends++;
+    wasSleeping = sleeping;
+  }
+  expect({ starts, ends }).toEqual({ starts: 1, ends: 0 });
+  expect(w.jobById.c1).toMatchObject({ kind: 'sleep', stage: 'sleep' });
+  expect(w.moodById.c1?.memoryUntilTick.sleptOnFloor).toBeNull();
+
+  let recoveryTicks = 0;
+  while (w.jobById.c1?.kind === 'sleep' && recoveryTicks < 4 * ticksPerGameHour) {
+    w = step(w).world;
+    recoveryTicks++;
+    if (w.jobById.c1?.kind !== 'sleep') ends++;
+  }
+  expect(recoveryTicks).toBeLessThan(4 * ticksPerGameHour);
+  expect({ starts, ends }).toEqual({ starts: 1, ends: 1 });
+  expect(w.needsById.c1?.rest).toBeGreaterThan(cfg.needs.rest.sleepAtOrBelow - 1);
+  expect(run(w, 100).world.jobById.c1?.kind).not.toBe('sleep');
+});
+
+it('무리 예정 수면은 04시 이후 회복 기상 하한을 넘으면 정상 종료한다', () => {
+  let w = withoutWork(atHour(W0, 4), ['c1']);
+  w = withNeeds(w, { rest: cfg.needs.rest.sleepAtOrBelow }, ['c1']);
+  w = {
+    ...w,
+    activityPolicyById: { ...w.activityPolicyById, c1: 'overwork' },
+    healthById: { ...w.healthById, c1: { ...must(w.healthById.c1), exhaustion: 0 } },
+    jobById: { ...w.jobById, c1: { kind: 'sleep', stage: 'sleep', bedId: null, reservedKey: null, target: tileOfColonist(w, 'c1') } },
+  };
+  const beforeEnd = {
+    ...w,
+    tick: atHour(W0, 3).tick,
+    needsById: { ...w.needsById, c1: { ...must(w.needsById.c1), rest: cfg.needs.rest.wakeAtOrAbove } },
+  };
+  expect(step(beforeEnd).world.jobById.c1).toMatchObject({ kind: 'sleep', stage: 'sleep' });
+  expect(step(w).world.jobById.c1).toBeNull();
 });
 
 it('전투 열기와 지휘관 처치가 즉시 반영되고 승리 시 기억이 교체된다', () => {

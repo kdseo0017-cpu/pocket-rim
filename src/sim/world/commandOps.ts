@@ -1,3 +1,4 @@
+import { ACTIVITY_POLICIES } from '../ai/types';
 import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
@@ -30,7 +31,7 @@ export function applyFoodPolicyCommand(
     for (const id of ids) foodPolicyById[id] = command.policy;
     return { ...world, foodPolicyById };
   }
-  if (!['normal', 'convalesce', 'overwork'].includes(command.policy)) {
+  if (!ACTIVITY_POLICIES.includes(command.policy)) {
     reject(world, command.type, 'invalidActivityPolicy', events);
     return world;
   }

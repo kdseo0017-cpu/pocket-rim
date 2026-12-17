@@ -64,7 +64,7 @@ export function getMoodFactors(input: MoodFactorInput, config: MoodConfig): read
     infirmary: context?.infirmary ? config.bonuses.infirmary : null,
     concussion: context?.concussion ? config.bonuses.concussion : null,
     deepBurn: context?.deepBurn ? config.bonuses.deepBurn : null,
-    heat: (events?.killUntilTicks.filter(end => end > input.tick).length ?? 0) * combat.kill,
+    heat: Math.min(events?.killUntilTicks.filter(end => end > input.tick).length ?? 0, combat.killCap) * combat.kill,
     commander: (events?.commanderUntilTick ?? 0) > input.tick ? combat.commander : null,
     victory: (events?.victoryUntilTick ?? 0) > input.tick ? combat.victory : null,
     downedAllies: Math.min(events?.downedAllies ?? 0, combat.downCap) * combat.down,

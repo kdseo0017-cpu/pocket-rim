@@ -308,6 +308,27 @@ describe('MOOD-10 factor table', () => {
     const zero = { ...cfg, factors: { ...cfg.factors, climateDiscomfort: 0, workPassion: 0 } };
     expect(api.getMoodFactors(input({ temperature: 'climateDiscomfort', workTalent: 'passion' }), zero)).toEqual([]);
   });
+
+  it('R4 전투 열기와 동료 다운은 세이브에서 온 초과 입력도 각각 killCap / downCap으로 제한한다', () => {
+    const tick = NEUTRAL.tick;
+    const factors = api.getMoodFactors(input({
+      morale: {
+        infirmary: false,
+        concussion: false,
+        deepBurn: false,
+        events: {
+          killUntilTicks: Array.from({ length: cfg.combat.killCap + 3 }, () => tick + 1),
+          commanderUntilTick: null,
+          victoryUntilTick: null,
+          downedAllies: cfg.combat.downCap + 2,
+        },
+      },
+    }), cfg);
+    expect(factors).toEqual([
+      { id: 'heat', value: cfg.combat.killCap * cfg.combat.kill },
+      { id: 'downedAllies', value: cfg.combat.downCap * cfg.combat.down },
+    ]);
+  });
 });
 
 describe('MOOD-20/21 target and asymmetric convergence', () => {

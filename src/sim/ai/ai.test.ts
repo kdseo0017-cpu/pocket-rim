@@ -8,6 +8,7 @@ import { createRng, nextChance, nextFloat, nextInt } from '../rng';
 import type { RngDraw, RngState } from '../rng/types';
 import * as aiModule from './index';
 import {
+  ACTIVITY_POLICIES,
   FORCED_NEED_LAYERS,
   MEAL_NEED_LAYERS,
   NEED_LAYER_IDS,
@@ -72,6 +73,7 @@ describe('AI module surface (W2-3)', () => {
     expect(SCHEDULE_SLOTS).toEqual(['sleep', 'anything', 'work']);
     expect(OCCUPATION_BUCKET_IDS).toEqual(['constCraft', 'craftRes', 'resMed', 'medShoot', 'shootCook', 'cookPlant', 'plantConst', 'prodigy']);
     expect(SKILL_IDS).toEqual(['shooting', 'construction', 'crafting', 'plants', 'cooking', 'medicine', 'research']);
+    expect(ACTIVITY_POLICIES).toEqual(['convalesce', 'normal', 'overwork']);
   });
 });
 

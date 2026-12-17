@@ -27,30 +27,22 @@ export type TargetKey = string;
 export type { SkillId } from '../../ai/types';
 export { SKILL_IDS } from '../../ai/types';
 
-/** GDD §2-5 eleven work types (the default left-to-right order is data: WorkConfig.workTypeOrder). */
+/** GDD §2-5 seven work types (the default left-to-right order is data: WorkConfig.workTypeOrder). */
 export type WorkTypeId =
-  | 'firefighting'
-  | 'patient'
   | 'doctor'
   | 'cooking'
-  | 'hunting'
   | 'construction'
   | 'growing'
   | 'crafting'
   | 'hauling'
-  | 'cleaning'
   | 'research';
 export const WORK_TYPE_IDS: readonly WorkTypeId[] = [
-  'firefighting',
-  'patient',
   'doctor',
   'cooking',
-  'hunting',
   'construction',
   'growing',
   'crafting',
   'hauling',
-  'cleaning',
   'research',
 ];
 
@@ -122,4 +114,30 @@ export interface GroundItem {
 export interface CombatOutfit {
   readonly weapon: WeaponId;
   readonly armor: readonly ArmorId[];
+}
+
+export type WorkPriority = 0 | 1 | 2 | 3;
+export interface BedCandidate {
+  readonly id: number;
+  readonly medical: boolean;
+  readonly dedicated: boolean;
+  readonly distance: number;
+}
+export interface CareCandidate {
+  readonly id: ColonistId;
+  readonly active: boolean;
+  readonly drafted: boolean;
+  readonly safeRoute: boolean;
+  readonly sleeping: boolean;
+  readonly convalescing: boolean;
+  readonly priority: WorkPriority;
+  readonly medicine: number;
+  readonly distance: number;
+}
+export type CareTask = 'emergency' | 'rescue' | 'feed' | 'tend';
+export interface BenchContest {
+  readonly kind: 'cook' | 'craft' | 'research';
+  readonly progressRatio: number;
+  readonly incumbent: WorkPriority;
+  readonly challenger: WorkPriority;
 }

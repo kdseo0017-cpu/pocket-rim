@@ -228,6 +228,8 @@ export type OccupationBucketSpec =
     };
 
 export interface AiConfig {
+  readonly activity: { readonly normalSleepHours: number; readonly normalWorkHours: number; readonly overworkSleepHours: number; readonly warnAt: number; readonly stopAt: number };
+  readonly training: { readonly recentHours: number; readonly shootingDensity: number; readonly selfTend: number; readonly tend: number; readonly rescue: number; readonly feed: number };
   /** [F 'standard'] preset of a colonist without a schedulePresetById entry (AI-02). */
   readonly defaultPreset: SchedulePresetId;
   /** [T] AI-01 24-slot tables (index = clock hour 0..hoursPerGameDay-1). */
@@ -389,3 +391,6 @@ export interface AiApi {
    */
   generateColonistProfile(rng: RngState, config: AiConfig): RngDraw<GeneratedColonist>;
 }
+
+export type ActivityPolicy = 'convalesce' | 'normal' | 'overwork';
+export type RecentSkills = Readonly<Partial<Record<SkillId, number>>>;

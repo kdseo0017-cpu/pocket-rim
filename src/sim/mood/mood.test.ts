@@ -60,12 +60,11 @@ function frozen(s: MoodState): MoodState {
 }
 
 describe('MOOD config spec (fixed values live only here)', () => {
-  it('[F] director W2-4: base 50, +12 / -8 per hour, bands 50 / 25, critical < 25 latched until >= 30', () => {
+  it('R4 기본 사기와 임계 경보', () => {
     expect(cfg.baseMood).toBe(50);
     expect(cfg.risePerHour).toBe(12);
     expect(cfg.fallPerHour).toBe(8);
-    expect(cfg.band).toEqual({ goodAtOrAbove: 50, warnAtOrAbove: 25 });
-    expect(cfg.critical).toEqual({ enterBelow: 25, resetAtOrAbove: 30 });
+    expect(cfg.critical).toEqual({ enterBelow: 20, resetAtOrAbove: 25 });
   });
 
   it('[F] / [T] the 15 factor values (MOOD-10 table; overhaul R0 deletes ateWithoutTable)', () => {
@@ -73,11 +72,10 @@ describe('MOOD config spec (fixed values live only here)', () => {
       wellRested: 5, // [F]
       sleptOnFloor: -4, // [T -4 (-2~-6)]
       tired: { restBelow: 15, value: -4 }, // boundary [F 15], value [T -4 (-2~-8)]
-      exhausted: -10, // [T -10 (-6~-14)]
-      wellFed: 5, // [F] (moved from needsConfig.wellFed.mood, NDS-50)
+      exhausted: -12,
       ateLuxuryMeal: 20, // [T +20] overhaul R3 FOOD-56 (SSOT Q4-2 value moved early)
-      ateFineMeal: 4, // [T +4 (+2~+6)]
-      ateRawFood: -3, // [T -3 (-2~-5)]
+      ateFineMeal: 5,
+      ateRawFood: -4,
       hungry: -4, // [T] director W2-2 (moved from needsConfig.hunger.hungryMood)
       starving: -10, // [T] director W2-2 (moved from needsConfig.hunger.starvingMood)
       malnourished: { mild: 0, severe: -8, critical: -14 }, // [F] director W2-4 (critical -8 -> -14)
@@ -89,13 +87,13 @@ describe('MOOD config spec (fixed values live only here)', () => {
     });
   });
 
-  it('[T] memory durations 12 h (sleep) / 8 h (meals); [F] food -> memory map (overhaul R0 deletes the dining tables, WLD-113)', () => {
+  it('[T] memory durations 18 h (sleep) / 24 h (meals); [F] food -> memory map (overhaul R0 deletes the dining tables, WLD-113)', () => {
     expect(cfg.memories).toEqual({
-      wellRested: { hours: 12 },
-      sleptOnFloor: { hours: 12 },
+      wellRested: { hours: 18 },
+      sleptOnFloor: { hours: 18 },
       ateLuxuryMeal: { hours: 24 }, // [T 24 h] overhaul R3 (SSOT Q4-2)
-      ateFineMeal: { hours: 8 },
-      ateRawFood: { hours: 8 },
+      ateFineMeal: { hours: 24 },
+      ateRawFood: { hours: 24 },
     });
     expect(cfg.mealMemoryByItem).toEqual({
       luxuryMeal: 'ateLuxuryMeal',

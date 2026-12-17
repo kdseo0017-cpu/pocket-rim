@@ -13,6 +13,7 @@ export function getTravelCharacter(job: Job | null): TravelCharacter {
   switch (job.kind) {
     case 'move':
     case 'rescue':
+    case 'feed':
     case 'tend':
       return 'urgent';
     case 'eat':

@@ -60,6 +60,8 @@ export const HEALTH_CONFIG: HealthConfig = {
     awakePerHour: 2,
     floorSleepMinPerHour: 1,
     bedPerHour: 4,
+    medicalBedPerHour: 5,
+    infirmaryPerHour: 8,
     medicineBonusPerLevel: 0.03,
   },
   incapacitation: {

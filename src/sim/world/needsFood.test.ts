@@ -97,8 +97,8 @@ describe('WLD-20/21 W2-2 world state', () => {
       cfg,
     );
     expect(s.world.needsById[s.colonistId]).toEqual(needsApi.createNeedsState());
-    const withPolicy = step(s.world, [{ type: 'setFoodPolicy', colonistId: s.colonistId, policy: 'feast' }]).world;
-    expect(withPolicy.foodPolicyById[s.colonistId]).toBe('feast');
+    const withPolicy = step(s.world, [{ type: 'setFoodPolicy', colonistId: s.colonistId, policy: 'luxury' }]).world;
+    expect(withPolicy.foodPolicyById[s.colonistId]).toBe('luxury');
     const removed = removeColonist(withPolicy, s.colonistId);
     expect(removed.needsById[s.colonistId]).toBeUndefined();
     expect(removed.foodPolicyById[s.colonistId]).toBeUndefined();
@@ -108,15 +108,15 @@ describe('WLD-20/21 W2-2 world state', () => {
 describe('NDS-20 food policy commands (overhaul R0 ORD-60: no ration override)', () => {
   it('default = config default; the personal policy is the effective policy', () => {
     expect(api.getColonistFoodPolicy(W0, 'c1', cfg)).toBe(N.defaultPolicy);
-    const personal = step(W0, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' }]).world;
-    expect(api.getColonistFoodPolicy(personal, 'c1', cfg)).toBe('feast');
+    const personal = step(W0, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'luxury' }]).world;
+    expect(api.getColonistFoodPolicy(personal, 'c1', cfg)).toBe('luxury');
     expect(api.getColonistFoodPolicy(personal, 'c2', cfg)).toBe(N.defaultPolicy);
     expect('rationOverride' in personal).toBe(false);
   });
 
   it('rejects: unknownColonist -> invalidFoodPolicy; state unchanged', () => {
     const r = step(W0, [
-      { type: 'setFoodPolicy', colonistId: 'c9', policy: 'feast' },
+      { type: 'setFoodPolicy', colonistId: 'c9', policy: 'luxury' },
       { type: 'setFoodPolicy', colonistId: 'c1', policy: 'gluttony' as never },
     ]);
     expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
@@ -236,13 +236,13 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     expect(must(needsOf(r.world).lastMealStartTick)).toBeGreaterThanOrEqual(firstAllowed);
   });
 
-  it('NDS-30 feast + cooked overflow >= 15: well-fed for 14 h', () => {
+  it('NDS-30 luxury + cooked overflow >= 15: well-fed for 14 h', () => {
     const P = row(3, 3, 1);
     let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
     w = withItem(w, 'simpleMeal', 2, idxOf(must(P[0])), 1);
     w = withNeeds(w, { hunger: 50 }, ['c1']);
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
-      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' },
+      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'luxury' },
     ]);
     const meal = must(eventsOf(r.events, 'mealEaten')[0]);
     expect(meal.payload).toEqual({ colonistId: 'c1', itemKind: 'simpleMeal', units: 1 });

@@ -11,6 +11,7 @@ export type BuildingKindId =
   | 'researchBench'
   /** (Overhaul R0: `lamp` and `table` are deleted.) */
   | 'bed'
+  | 'medicalBed'
   /**
    * Shared combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2 turns).
    * Gear swap = WLD-134.
@@ -27,6 +28,7 @@ export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'electricStove',
   'researchBench',
   'bed',
+  'medicalBed',
   'combatLocker',
   'alarmRadar',
 ];

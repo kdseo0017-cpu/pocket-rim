@@ -117,15 +117,15 @@ describe('NDS config spec values', () => {
       luxuryMeal: 80,
       preservedMeal: 80,
     });
-    expect(cfg.policies.feast.startAtOrBelow).toBe(55);
+    expect(cfg.policies.luxury.startAtOrBelow).toBe(25);
     expect(cfg.policies.standard.startAtOrBelow).toBe(25);
     expect(cfg.policies.ration.startAtOrBelow).toBe(20);
     expect(cfg.policies.ration.minHoursSinceLastMealStart).toBe(23);
-    expect(cfg.policies.feast.minHoursSinceLastMealStart).toBeNull();
+    expect(cfg.policies.luxury.minHoursSinceLastMealStart).toBeNull();
     expect(cfg.policies.standard.minHoursSinceLastMealStart).toBeNull();
     // W2-3 1B: the NDS-24 ration wake line is removed (AI-22 critical meal, aiConfig.preempt, replaces it).
     for (const policy of FOOD_POLICIES) expect('wakeAtOrBelow' in cfg.policies[policy], policy).toBe(false);
-    expect(FOOD_POLICIES.map((p) => cfg.policies[p].wellFedOnOverflow)).toEqual([true, false, false]);
+    expect(FOOD_POLICIES.map((p) => cfg.policies[p].wellFedOnOverflow)).toEqual([false, false, false]);
     expect(cfg.wellFed).toEqual({
       durationHours: 14,
       minOverflow: 15,
@@ -160,21 +160,17 @@ describe('NDS config spec values', () => {
     expect(ACTIVITY_TIERS).toEqual(['sleep', 'rest', 'light', 'heavy']);
   });
 
-  it('[F] NDS-21/23 diets: feast / standard cooked only (fine > simple) with the no-cook fallback; ration everything', () => {
+  it('[F] NDS-21/23 diets: luxury / standard cooked only (fine > simple) with the no-cook fallback; ration everything', () => {
     const items = (tiers: readonly { items: readonly FoodItemId[]; spoilingOnly: boolean }[]) =>
       tiers.map((t) => `${t.items.join('+')}${t.spoilingOnly ? '(spoiling)' : ''}`);
     // Overhaul R3 FOOD-56: the luxury meal sits one tier above the fine meal; the mushroom joins the raw tiers.
-    const fallback = ['wildBerry', 'rice+sweetPotato+mushroom(spoiling)', 'rice+sweetPotato+mushroom', 'preservedMeal'];
-    expect(items(cfg.policies.feast.diet)).toEqual(['luxuryMeal', 'fineMeal', 'simpleMeal']);
-    expect(items(cfg.policies.standard.diet)).toEqual(['luxuryMeal', 'fineMeal', 'simpleMeal']);
-    expect(items(cfg.policies.feast.fallback)).toEqual(fallback);
+    const fallback = ['preservedMeal', 'wildBerry', 'rice+sweetPotato+mushroom(spoiling)', 'rice+sweetPotato+mushroom'];
+    expect(items(cfg.policies.luxury.diet)).toEqual(['luxuryMeal', 'fineMeal', 'simpleMeal']);
+    expect(items(cfg.policies.standard.diet)).toEqual(['fineMeal', 'simpleMeal']);
+    expect(items(cfg.policies.luxury.fallback)).toEqual(fallback);
     expect(items(cfg.policies.standard.fallback)).toEqual(fallback);
     expect(items(cfg.policies.ration.diet)).toEqual([
-      'luxuryMeal',
-      'fineMeal',
-      'simpleMeal',
-      'preservedMeal',
-      'wildBerry',
+      'simpleMeal', 'fineMeal', 'wildBerry', 'preservedMeal',
       'rice+sweetPotato+mushroom(spoiling)',
       'rice+sweetPotato+mushroom',
     ]);
@@ -339,22 +335,22 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
     expect(raw.overflow).toBe(0);
   });
 
-  it('feast: a cooked meal with overflow >= 15 grants 14 h (replacing a running buff); 14 overflow does not', () => {
+  it('luxury: a cooked meal with overflow >= 15 grants 14 h (replacing a running buff); 14 overflow does not', () => {
     const minHunger = 100 + cfg.wellFed.minOverflow - cfg.nutrition.fineMeal; // 35
     const tick = 1000;
-    const yes = api.eatFood(needs({ hunger: minHunger }), 'fineMeal', 'feast', tick, 'cookedMeal', rt);
+    const yes = api.eatFood(needs({ hunger: minHunger }), 'fineMeal', 'luxury', tick, 'cookedMeal', rt);
     expect(yes.wellFedGranted).toBe(true);
     expect(yes.needs.wellFedUntilTick).toBe(tick + cfg.wellFed.durationHours * tph);
-    const no = api.eatFood(needs({ hunger: minHunger - 1 }), 'fineMeal', 'feast', tick, 'cookedMeal', rt);
+    const no = api.eatFood(needs({ hunger: minHunger - 1 }), 'fineMeal', 'luxury', tick, 'cookedMeal', rt);
     expect(no.wellFedGranted).toBe(false);
     expect(no.needs.wellFedUntilTick).toBeNull();
-    const renewed = api.eatFood(needs({ hunger: 50, wellFedUntilTick: tick + 5 }), 'simpleMeal', 'feast', tick, 'cookedMeal', rt);
+    const renewed = api.eatFood(needs({ hunger: 50, wellFedUntilTick: tick + 5 }), 'simpleMeal', 'luxury', tick, 'cookedMeal', rt);
     expect(renewed.needs.wellFedUntilTick).toBe(tick + cfg.wellFed.durationHours * tph);
   });
 
   it('raw food, berries and the preserved meal never grant it; neither do standard / ration meals', () => {
     for (const kind of ['rice', 'wildBerry', 'preservedMeal'] as const) {
-      const r = api.eatFood(needs({ hunger: 50 }), kind, 'feast', 0, category(kind), rt);
+      const r = api.eatFood(needs({ hunger: 50 }), kind, 'luxury', 0, category(kind), rt);
       expect(r.wellFedGranted, kind).toBe(false);
     }
     // hunger chosen so the cooked meal overflows by exactly minOverflow (20 + 80 = 100 would overflow by 0)
@@ -383,7 +379,7 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
     expect(api.isWellFed(FULL, 0)).toBe(false);
   });
 
-  it('feast uptime: on a 16 h awake / 8 h bed day the buff covers >= 95% of the ticks after the first grant, sleep included (8 phases)', () => {
+  it('luxury uptime: on a 16 h awake / 8 h bed day the buff covers >= 95% of the ticks after the first grant, sleep included (8 phases)', () => {
     for (let phase = 0; phase < 8; phase++) {
       let state = FULL;
       let severities = NONE;
@@ -394,8 +390,8 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
       for (let t = 0; t < days * 24 * tph; t++) {
         const hour = (t / tph + phase * 3) % 24;
         const sleeping = hour >= 16;
-        if (eatsNow(state, severities, 'feast', t, sleeping)) {
-          const m = meal(state, 'fineMeal', 'feast', t);
+        if (eatsNow(state, severities, 'luxury', t, sleeping)) {
+          const m = meal(state, 'fineMeal', 'luxury', t);
           state = m.needs;
           if (m.granted && firstGrant === null) firstGrant = t;
         }
@@ -417,7 +413,7 @@ describe('NDS-10/30 eating and the well-fed buff', () => {
   });
 });
 
-describe('NDS-20/22 meal decisions (feast 55 / standard 25 / ration 20 + 23 h from the last meal START; W2-3: NDS-24 -> AI-22)', () => {
+describe('NDS-20/22 meal decisions (luxury 55 / standard 25 / ration 20 + 23 h from the last meal START; W2-3: NDS-24 -> AI-22)', () => {
   it('thresholds are inclusive (awake rule — W2-3: no sleeping input, sleepers are AI-22)', () => {
     for (const policy of FOOD_POLICIES) {
       const at = cfg.policies[policy].startAtOrBelow;
@@ -452,8 +448,8 @@ describe('NDS-20/22 meal decisions (feast 55 / standard 25 / ration 20 + 23 h fr
     const fed = meal(needs({ hunger: 20 }), 'simpleMeal', 'standard', t).needs;
     const hungry = { ...fed, hunger: 5 };
     expect(api.wantsToEat({ needs: hungry, policy: 'ration', tick: t + tph }, rt)).toBe(false);
-    // Switching to feast at a high hunger does not make a colonist eat (no overflow farming above 55).
-    expect(api.wantsToEat({ needs: needs({ hunger: 56 }), policy: 'feast', tick: 0 }, rt)).toBe(false);
+    // Switching to luxury at a high hunger does not make a colonist eat (no overflow farming above 55).
+    expect(api.wantsToEat({ needs: needs({ hunger: 56 }), policy: 'luxury', tick: 0 }, rt)).toBe(false);
     // A policy never appears in the severities: eating (any policy) leaves malnutrition to its gradual recovery.
     const r = api.advanceNeedsTick(
       { needs: fed, severities: { malnutrition: 0.3, exhaustion: 0 }, activity: 'idle', sleepSurface: null, tick: t + 1 },
@@ -522,7 +518,7 @@ describe('NDS-21/23 food choice', () => {
     expect(api.chooseFood('standard', [preserved, raw], true, cfg)).toBe(1);
     // NDS-23 the starting 15 preserved meals: the only food of a fresh colony.
     expect(api.chooseFood('standard', [preserved], true, cfg)).toBe(0);
-    expect(api.chooseFood('feast', [preserved], true, cfg)).toBe(0);
+    expect(api.chooseFood('luxury', [preserved], true, cfg)).toBe(0);
   });
 
   it('ration: fine > simple > preserved > berry > spoiling > raw; lowest freshness first, then distance, then index', () => {

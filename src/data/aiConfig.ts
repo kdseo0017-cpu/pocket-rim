@@ -33,6 +33,8 @@ function slots(code: string): readonly ScheduleSlot[] {
 }
 
 export const AI_CONFIG: AiConfig = {
+  activity: { normalSleepHours: 8, normalWorkHours: 12, overworkSleepHours: 4, warnAt: 0.5, stopAt: 0.85 },
+  training: { recentHours: 1, shootingDensity: 6, selfTend: 300, tend: 400, rescue: 150, feed: 100 },
   defaultPreset: 'standard',
   presets: {
     //                    00        06        12        18    23
@@ -56,7 +58,7 @@ export const AI_CONFIG: AiConfig = {
   },
   skill: {
     maxLevel: 12,
-    xpToNext: [1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000],
+    xpToNext: [1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000].map(xp => Math.round(xp * 0.68)),
     baseXpPerHour: 100,
     talents: {
       none: { xpMultiplier: 1, levelCap: 6 },

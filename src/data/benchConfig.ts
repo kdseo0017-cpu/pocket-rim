@@ -23,7 +23,7 @@ export const BENCH_CONFIG: Sim15dBenchConfig = {
   smokeDays: 1,
   saveBudgetBytes: 200_000,
   policy: {
-    researchOrder: ['woodFiredPower', 'electricCooking', 'basicCrafting', 'climateControl'],
+    researchOrder: ['woodFiredPower', 'electricCooking', 'climateControl'],
     room: { width: 7, height: 5 },
     radius: { site: 24, forage: 30, chop: 25, mine: 30, ruins: 40 },
     woodTarget: 150,

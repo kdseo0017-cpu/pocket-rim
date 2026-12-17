@@ -2,7 +2,7 @@
  * Needs domain contract (headless). SSOT: `docs/spec/needs.md` (NDS-xx).
  *
  * Three need gauges per colonist — hunger · rest · recreation, all `0..100` (100 = full, 0 = empty, OQ-103) — the
- * activity-tiered hunger burn (NDS-03, no magic discount factor), the three ration policies feast / standard / ration
+ * activity-tiered hunger burn (NDS-03, no magic discount factor), the three ration policies luxury / standard / ration
  * (NDS-20~24), the well-fed buff (NDS-30) and the anti-cheese accumulation gauges malnutrition / exhaustion (NDS-40~44).
  *
  * Domain split (ARCH-02): the malnutrition and exhaustion severities are stored on `HealthState` (like the TMP illness
@@ -27,7 +27,7 @@ export type NeedId = 'hunger' | 'rest' | 'recreation';
 export const NEED_IDS: readonly NeedId[] = ['hunger', 'rest', 'recreation'];
 
 /** NDS-20 ration policies (display names 특식 / 정량 / 절식 live in ko.ts). The order is the UI order. */
-export const FOOD_POLICIES: readonly FoodPolicy[] = ['feast', 'standard', 'ration'];
+export const FOOD_POLICIES: readonly FoodPolicy[] = ['luxury', 'standard', 'ration'];
 
 /**
  * NDS-03 hunger burn tiers (thermodynamics: every burn is the base rate times one of these four multipliers).
@@ -137,7 +137,7 @@ export interface DietTier {
 
 /** NDS-20 one ration policy. */
 export interface FoodPolicySpec {
-  /** Start a meal when hunger <= this (feast 55 / standard 25 / ration 20). */
+  /** Start a meal when hunger <= this (luxury 55 / standard 25 / ration 20). */
   readonly startAtOrBelow: number;
   /** ration: also require `tick - lastMealStartTick >= this × ticksPerGameHour` (null lastMealStartTick passes). null = no rule. */
   readonly minHoursSinceLastMealStart: number | null;
@@ -161,6 +161,8 @@ export interface MalnutritionStageSpec {
 }
 
 export interface NeedsConfig {
+  readonly luxuryAtOrBelow: number;
+  readonly feedBelow: number;
   /**
    * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
    * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: `hunger` / `rest` (0, 100), `malnutrition` / `exhaustion` (0, 1) — NDS-10~44.
@@ -281,6 +283,8 @@ export interface EatResult {
  * the AI-22 critical-meal rule (`sim/ai` getNeedLayers + the world), which replaces NDS-24.
  */
 export interface EatDecisionInput {
+  readonly accessibleLuxury?: number;
+  readonly luxuryActive?: boolean;
   readonly needs: NeedsState;
   readonly policy: FoodPolicy;
   readonly tick: number;

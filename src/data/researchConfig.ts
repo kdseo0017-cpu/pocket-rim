@@ -1,17 +1,7 @@
 import type { ResearchSimConfig } from '../sim/world/types';
 
 /**
- * Research values (RES, W2-4). SSOT: `docs/spec/research.md` §6.
- *
- * [F] fixed by the director (W2-4 kickoff, OQ-112 / OQ-125):
- * - 12 nodes, costs in RP: electricCooking 60 · woodFiredPower 70 · basicCrafting 70 · climateControl 40 ·
- *   componentCrafting 100 · solarPower 150 · windPower 150 (week-4 milestone lock) · baseDefense 140 ·
- *   warningRadar 180 · t2LightArms 180 (GDD 200 -> director 180, armor split) · t2BasicArmor 160 · medicineRefining 180
- * - prerequisites (GDD §3-6-2): componentCrafting <- basicCrafting; solar / wind <- woodFiredPower;
- *   baseDefense <- basicCrafting; warningRadar / t2LightArms / medicineRefining <- componentCrafting;
- *   t2BasicArmor <- componentCrafting (해석 W2-4 1A: same as the arms node it was split from)
- * - speed: 12.5 RP per game hour at work speed 1.00 (GDD §3-6-1: 100 RP per 8-hour day); dirty ×0.85,
- *   R2 darkness and exposure apply once to the incoming work speed.
+ * 개편 R4-06 연구 12노드. 전용 연구실 보너스와 전역 노출·야간 효과는 각각 한 번 적용한다.
  * - research bench kinds ['researchBench'] (GDD §3-6-1)
  * - unlocked buildings are NOT listed here: `buildConfig.buildings.<kind>.requiredResearch` is the single source
  *   (RES-04, ARCH-18)
@@ -37,22 +27,6 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
       upcomingUnlockKeys: [],
       upcomingUnlockWeek: null,
     },
-    basicCrafting: {
-      group: 'intro',
-      cost: 70,
-      prerequisites: [],
-      milestoneLocked: false,
-      upcomingUnlockKeys: [
-        'basicWorkbench',
-        'combatLocker',
-        'workClothesT1',
-        'sidearmPistolT1',
-        'standardAmmo',
-        'tools',
-        'equipmentRepair',
-      ],
-      upcomingUnlockWeek: 3,
-    },
     climateControl: {
       group: 'intro',
       cost: 40,
@@ -64,7 +38,7 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
     componentCrafting: {
       group: 'intro',
       cost: 100,
-      prerequisites: ['basicCrafting'],
+      prerequisites: [],
       milestoneLocked: false,
       upcomingUnlockKeys: ['partsMachining'],
       upcomingUnlockWeek: 3,
@@ -82,21 +56,21 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
       cost: 150,
       prerequisites: ['woodFiredPower'],
       milestoneLocked: true,
-      upcomingUnlockKeys: ['windTurbine', 'sharedBatteryUnlock'],
+      upcomingUnlockKeys: ['windTurbine'],
       upcomingUnlockWeek: 4,
     },
     baseDefense: {
       group: 'week3Prep',
       cost: 140,
-      prerequisites: ['basicCrafting'],
+      prerequisites: [],
       milestoneLocked: false,
       upcomingUnlockKeys: ['barbedWire', 'reinforcedBarricade'],
       upcomingUnlockWeek: 3,
     },
     warningRadar: {
       group: 'week3Prep',
-      cost: 180,
-      prerequisites: ['componentCrafting'],
+      cost: 120,
+      prerequisites: ['woodFiredPower'],
       milestoneLocked: false,
       upcomingUnlockKeys: ['warningRadar'],
       upcomingUnlockWeek: 3,
@@ -122,13 +96,22 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
       cost: 180,
       prerequisites: ['componentCrafting'],
       milestoneLocked: false,
-      upcomingUnlockKeys: ['medicineRefinery', 'medicine', 'hemostaticPack', 'sterileTile'],
+      upcomingUnlockKeys: ['medicine', 'hemostaticPack', 'sterileTile'],
       upcomingUnlockWeek: 3,
+    },
+    oldWorldRelay: {
+      group: 'week3Prep',
+      cost: 225,
+      prerequisites: ['warningRadar', 'componentCrafting'],
+      milestoneLocked: false,
+      upcomingUnlockKeys: [],
+      upcomingUnlockWeek: null,
     },
   },
   speed: {
     baseRpPerHour: 12.5,
-    dirtyMultiplier: 0.85,
+    labMultiplier: 1.25,
+    dirtyMultiplier: 1,
   },
   benchKinds: ['researchBench'],
   job: {

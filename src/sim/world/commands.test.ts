@@ -283,8 +283,8 @@ describe('AI-10 setWorkPriority', () => {
       expect(r.world.workPrioritiesById.c2?.research).toBe(p);
       w = r.world;
     }
-    const fire = step(W0, [{ type: 'setWorkPriority', colonistId: 'c2', workType: 'firefighting', priority: 1 }]);
-    expect(fire.world.workPrioritiesById.c2?.firefighting).toBe(1);
+    const doctor = step(W0, [{ type: 'setWorkPriority', colonistId: 'c2', workType: 'doctor', priority: 1 }]);
+    expect(doctor.world.workPrioritiesById.c2?.doctor).toBe(1);
     for (const t of WORK_TYPE_IDS) {
       const r = step(W0, [{ type: 'setWorkPriority', colonistId: 'c3', workType: t, priority: max }]);
       expect(rejections(r.events), t).toEqual([]);

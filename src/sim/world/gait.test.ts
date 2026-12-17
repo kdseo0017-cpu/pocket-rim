@@ -132,6 +132,7 @@ const entranceTile = (w: WorldState): number => {
 // One job sample per kind and stage. `Record<JobKind, …>` makes a new job kind fail the type check here as well.
 const T = idxOf(at(3, 0));
 const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter])[]>> = {
+  feed: [[{ kind: 'feed', reservedKey: 'patient:c2', patientId: 'c2', source: { kind: 'storage' }, itemKind: 'fineMeal', stage: 'fetch', progress: 0 }, 'urgent']],
   move: [[{ kind: 'move', reservedKey: null, goal: T }, 'urgent']],
   rescue: [
     [{ kind: 'rescue', reservedKey: 'patient:c2', patientId: 'c2', bedId: 1, stage: 'toPatient' }, 'urgent'],

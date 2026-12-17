@@ -70,7 +70,7 @@ describe('config spec values', () => {
     expect(WORLD_CONFIG.colonistCount).toBe(3);
     expect(WORLD_CONFIG.speedOptions).toEqual([1, 3, 6, 12]);
     expect(WORK_CONFIG.workTypeOrder).toEqual(WORK_TYPE_IDS);
-    expect(WORK_CONFIG.workTypeOrder[0]).toBe('firefighting');
+    expect(WORK_CONFIG.workTypeOrder[0]).toBe('doctor');
     expect(WORK_CONFIG.designationWork).toEqual({
       mine: { workType: 'construction', skill: 'construction', activity: 'mine' },
       deconstruct: { workType: 'construction', skill: 'construction', activity: 'mine' },
@@ -112,7 +112,7 @@ describe('config spec values', () => {
   });
 
   it('[F] AI-10 work priority range 0..4 (GDD §2-5: 0 = disabled, 1 = first); the default priority is inside it', () => {
-    expect(WORK_CONFIG.priorityRange).toEqual({ min: 0, max: 4 });
+    expect(WORK_CONFIG.priorityRange).toEqual({ min: 0, max: 3 });
     expect(WORK_CONFIG.defaultPriority).toBeGreaterThan(WORK_CONFIG.priorityRange.min);
     expect(WORK_CONFIG.defaultPriority).toBeLessThanOrEqual(WORK_CONFIG.priorityRange.max);
     expect(SIM_CONFIG.ai).toBe(AI_CONFIG);

@@ -128,7 +128,7 @@ describe('R1 contract & config', () => {
       concussion: zero,
       deepBurn: zero,
     });
-    expect(cfg.recovery).toEqual({ awakePerHour: 2, floorSleepMinPerHour: 1, bedPerHour: 4, medicineBonusPerLevel: 0.03 });
+    expect(cfg.recovery).toEqual({ awakePerHour: 2, floorSleepMinPerHour: 1, bedPerHour: 4, medicalBedPerHour: 5, infirmaryPerHour: 8, medicineBonusPerLevel: 0.03 });
     expect(cfg.incapacitation).toEqual({
       starvation: 1,
       exhaustion: 1,

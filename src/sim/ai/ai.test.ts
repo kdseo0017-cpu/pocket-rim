@@ -134,7 +134,7 @@ describe('aiConfig spec (ai.md §6)', () => {
     });
     expect(cfg.preempt.criticalMalnutritionAtOrAbove).toBe(NEEDS_CONFIG.malnutrition.stages.severe.from);
     // AI-20: the 1-2 hunger line is below every policy start line, so the policy start line never blocks it.
-    for (const p of ['feast', 'standard', 'ration'] as const) {
+    for (const p of ['luxury', 'standard', 'ration'] as const) {
       expect(cfg.preempt.criticalHungerBelow).toBeLessThanOrEqual(NEEDS_CONFIG.policies[p].startAtOrBelow);
       expect(cfg.preempt.warningHungerBelow).toBeLessThanOrEqual(NEEDS_CONFIG.policies[p].startAtOrBelow);
     }
@@ -142,7 +142,7 @@ describe('aiConfig spec (ai.md §6)', () => {
 
   it('[F] AI-30 skills 0..12, talents ×1/×2/×4 · cap 6/9/12; [T] xpToNext / 100 XP·h', () => {
     expect(cfg.skill.maxLevel).toBe(12);
-    expect(cfg.skill.xpToNext).toEqual([1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000]);
+    expect(cfg.skill.xpToNext).toEqual([1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000].map(xp => Math.round(xp * 0.68)));
     expect(cfg.skill.xpToNext).toHaveLength(cfg.skill.maxLevel);
     expect(cfg.skill.baseXpPerHour).toBe(100);
     expect(cfg.skill.talents).toEqual({
@@ -150,9 +150,8 @@ describe('aiConfig spec (ai.md §6)', () => {
       passion: { xpMultiplier: 2, levelCap: 9 },
       genius: { xpMultiplier: 4, levelCap: 12 },
     });
-    // AI-33 cap buffers 16,000 / 27,000 / 68,000 (AI-34 decay: 개편 R0로 삭제).
     const buffer = (t: SkillTalent): number => cfg.skill.xpToNext[cfg.skill.talents[t].levelCap - 1] ?? NaN;
-    expect(SKILL_TALENTS.map(buffer)).toEqual([16000, 27000, 68000]);
+    expect(SKILL_TALENTS.map(buffer)).toEqual([10880, 18360, 46240]);
     // AI-30 / WLD-46: the speed table covers 0..maxLevel.
     expect(WORK_CONFIG.skillSpeedByLevel).toHaveLength(cfg.skill.maxLevel + 1);
   });
@@ -292,7 +291,7 @@ describe('AI-20 getNeedLayers', () => {
   });
 
   it('AI-20 1-2 criticalMeal: hunger 0 (every policy that may eat) turns on 1-2, 2-1 and 2-2', () => {
-    for (const policy of ['feast', 'standard', 'ration'] as const) {
+    for (const policy of ['luxury', 'standard', 'ration'] as const) {
       expect(layers({ hunger: 0, policy }), policy).toEqual(['criticalMeal', 'warningMeal', 'normalMeal']);
     }
   });
@@ -314,8 +313,8 @@ describe('AI-20 getNeedLayers', () => {
     expect(layers({ hunger: P.warningHungerBelow - 0.01 })).toEqual(['warningMeal', 'normalMeal']);
     expect(layers({ hunger: startOf('standard') })).toEqual(['normalMeal']);
     expect(layers({ hunger: startOf('standard') + 0.01 })).toEqual([]);
-    expect(layers({ hunger: startOf('feast'), policy: 'feast' })).toEqual(['normalMeal']);
-    expect(layers({ hunger: startOf('feast') + 0.01, policy: 'feast' })).toEqual([]);
+    expect(layers({ hunger: startOf('luxury'), policy: 'luxury' })).toEqual(['normalMeal']);
+    expect(layers({ hunger: startOf('luxury') + 0.01, policy: 'luxury' })).toEqual([]);
     expect(layers({ hunger: startOf('ration') + 0.01, policy: 'ration' })).toEqual([]);
   });
 
@@ -333,7 +332,7 @@ describe('AI-20 getNeedLayers', () => {
       'warningMeal',
       'normalMeal',
     ]);
-    // feast / standard have no gap rule.
+    // luxury / standard have no gap rule.
     expect(layers({ hunger: 0, policy: 'standard', tick, lastMealStartTick: tick - 1 })).toEqual([
       'criticalMeal',
       'warningMeal',

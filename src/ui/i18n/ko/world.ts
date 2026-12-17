@@ -40,6 +40,7 @@ export const KO_WORLD: Pick<
     electricStove: { label: '조리대', tip: '전기로 요리해요' },
     researchBench: { label: '연구대', tip: '연구를 진행해요' },
     bed: { label: '침대', tip: '잠을 자는 곳이에요' },
+    medicalBed: { label: '병원 침대', tip: '구출된 환자와 요양 중인 정착민이 쉬어요' },
     combatLocker: { label: '사물함', tip: '전투 대형 소집 때 여기서 전투복으로 갈아입어요' },
     alarmRadar: { label: '레이더', tip: '전력이 들어오면 습격을 몇 시간 앞서 알려줘요' },
   },

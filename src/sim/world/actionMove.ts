@@ -159,6 +159,7 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       if (footprint === null) return null;
       return getAccessTiles(world.map, footprint, config.map, config.build);
     }
+    case 'feed': return null;
     case 'tend':
       return job.stage === 'work' ? [] : tendGoals(world, job.patientId, config);
     case 'rescue':

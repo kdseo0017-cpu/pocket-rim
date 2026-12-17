@@ -298,6 +298,10 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M3 16H21', 'M6 16V20 M18 16V20', 'M10 4H14 M12 4V9L8 16H16L12 9', 'M9 13H15'],
     filled: false,
   },
+  medicalBed: {
+    paths: ['M3 20V8', 'M3 12H21V20', 'M6 12V9H11V12', 'M3 20H21'],
+    filled: false,
+  },
   bed: {
     paths: ['M3 20V8', 'M3 12H21V20', 'M6 12V9H11V12', 'M3 20H21'],
     filled: false,

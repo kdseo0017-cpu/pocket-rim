@@ -171,6 +171,10 @@ export interface MoodFactorValues {
 }
 
 export interface MoodConfig {
+  readonly effects: readonly MoraleEffect[];
+  readonly infirmaryRisePerHour: number;
+  readonly bonuses: Readonly<Record<'infirmary' | 'concussion' | 'deepBurn' | 'privateBedroom', number>>;
+  readonly combat: { readonly heatHours: number; readonly kill: number; readonly killCap: number; readonly commander: number; readonly victory: number; readonly victoryHours: number; readonly down: number; readonly downCap: number };
   /** [F 50] MOOD-01 initial mood and MOOD-20 target with no factor. */
   readonly baseMood: number;
   /** [F 12] MOOD-21 rise per hourly update. */
@@ -244,4 +248,25 @@ export interface MoodApi {
    * Returns `state` itself (criticalEntered false) when nothing changes. `factors` come from getMoodFactors at `tick`.
    */
   advanceMoodHour(state: MoodState, factors: readonly MoodFactor[], tick: number, config: MoodConfig): MoodHourResult;
+}
+
+/** R4-03 낮은 단계부터 순서대로. 명중 보정은 확률에 더한다. */
+export interface MoraleEffect {
+  readonly minimum: number;
+  readonly work: number;
+  readonly fireRate: number;
+  readonly accuracy: number;
+}
+export interface MoraleEvents {
+  readonly killUntilTicks: readonly number[];
+  readonly commanderUntilTick: number | null;
+  readonly victoryUntilTick: number | null;
+  readonly downedAllies: number;
+}
+export interface MoraleInput {
+  readonly infirmary: boolean;
+  readonly concussion: boolean;
+  readonly deepBurn: boolean;
+  readonly privateBedroom: boolean;
+  readonly events: MoraleEvents;
 }

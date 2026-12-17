@@ -1,4 +1,4 @@
-import type { ColonistProfile, SchedulePresetId, SkillId, SkillTalents, SkillXp } from '../../ai/types';
+import type { ActivityPolicy, ColonistProfile, SchedulePresetId, SkillId, SkillTalents, SkillXp } from '../../ai/types';
 import type {
   AmmoKindId,
   ArmorId,
@@ -227,6 +227,7 @@ export interface WorldState {
    * (setFoodPolicy always writes an entry). Overhaul R0 ORD-60: no ration override — this is the effective policy.
    */
   readonly foodPolicyById: Readonly<Record<ColonistId, FoodPolicy>>;
+  readonly activityPolicyById: Readonly<Record<ColonistId, ActivityPolicy>>;
   /** FOOD-10 (W2-2) planted crops by growing tile (`String(tile)`). Saved. */
   readonly cropsByTile: Readonly<Record<string, CropState>>;
   /**

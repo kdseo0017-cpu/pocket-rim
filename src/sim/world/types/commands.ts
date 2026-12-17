@@ -1,3 +1,4 @@
+import type { ActivityPolicy } from '../../ai/types';
 import type { SchedulePresetId } from '../../ai/types';
 import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
 import type { RecipeId } from '../../food/types';
@@ -71,6 +72,9 @@ export type SimCommand =
   | { readonly type: 'debugSetWeather'; readonly weather: WeatherKind; readonly hours: number }
   /** NDS-20 (W2-2): a colonist's personal food policy. */
   | { readonly type: 'setFoodPolicy'; readonly colonistId: ColonistId; readonly policy: FoodPolicy }
+  | { readonly type: 'setAllFoodPolicy'; readonly policy: FoodPolicy }
+  | { readonly type: 'setAllActivityPolicy'; readonly policy: ActivityPolicy }
+  | { readonly type: 'setActivityPolicy'; readonly colonistId: ColonistId; readonly policy: ActivityPolicy }
   /** ORD-50~52 (W2-2): the colony-wide ration override (특식령 / 생존 배급령 / 해제). */
   /**
    * AI-10 (W2-3): one cell of the work tab. Priority 0 on the work type of the colonist's current job cancels that job

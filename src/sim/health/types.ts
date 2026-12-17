@@ -226,6 +226,8 @@ export interface HealthConfig {
     readonly floorSleepMinPerHour: number;
     /** [F 4] bed rate, HP/h (also with a severe injury). */
     readonly bedPerHour: number;
+    readonly medicalBedPerHour: number;
+    readonly infirmaryPerHour: number;
     /** [F 0.03] treatment bonus per medicine level of the tender (+3%/Lv). */
     readonly medicineBonusPerLevel: number;
   };

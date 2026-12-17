@@ -1,40 +1,31 @@
 import type { MoodSimConfig } from '../sim/world/types';
 
-/**
- * Mood values (MOOD, W2-4). SSOT: `docs/spec/mood.md` §6.
- *
- * [F] fixed by the director (W2-4 kickoff; OQ-102 base mood [T 50] -> [F 50]):
- * - base mood 50, rise +12 / h, fall -8 / h (never overshoots the target)
- * - ring bands: good >= 50 · warn >= 25 · critical < 25; moodCritical below 25, latch released at >= 30
- * - wellRested +5, wellFed +5 (moved from needsConfig, NDS-50), malnourished mild 0 / severe -8 / critical -14
- *   (critical revised -8 -> -14), work talent passion ★ +4 / genius ✨ +8, tired while 0 < rest < 15
- * - meal mood 0 for simpleMeal / preservedMeal / wildBerry (no mealMemoryByItem entry); fineMeal -> ateFineMeal,
- *   rice / sweetPotato -> ateRawFood
- * - overhaul R3 FOOD-56: luxuryMeal -> ateLuxuryMeal [T +20, 24 h] (SSOT Q4-2 value; 5-step morale is R4),
- *   mushroom -> ateRawFood
- * - no magic debuff (MOOD-16): emergency work, rationing, cognitive load and darkness have no factor at all
- *
- * [T] tunable initial values:
- * - director W2-2 (moved from needsConfig, W2-4 1B): hungry -4, starving -10
- * - Claude proposal (OQ-102: missing factors are one [T] table): sleptOnFloor -4, tired -4, exhausted -10,
- *   ateFineMeal +4, ateRawFood -3, climateDiscomfort -6 (overhaul R0 deletes ateWithoutTable), climateDisaster -10, pain -3 / -6 / -10,
- *   memories wellRested / sleptOnFloor 12 h, meal memories 8 h
- */
+/** 개편 R4-03. 기존 band는 2단계 UI 연결까지 유지. */
 export const MOOD_CONFIG: MoodSimConfig = {
+  effects: [
+    { minimum: 0, work: 0.7, fireRate: 0.8, accuracy: -0.08 },
+    { minimum: 20, work: 0.85, fireRate: 0.9, accuracy: 0 },
+    { minimum: 40, work: 1, fireRate: 1, accuracy: 0 },
+    { minimum: 60, work: 1.08, fireRate: 1.08, accuracy: 0 },
+    { minimum: 80, work: 1.15, fireRate: 1.15, accuracy: 0.05 },
+  ],
+  infirmaryRisePerHour: 20,
+  bonuses: { infirmary: 6, concussion: -10, deepBurn: -6, privateBedroom: 10 },
+  combat: { heatHours: 5, kill: 1, killCap: 5, commander: 5, victory: 12, victoryHours: 24, down: -8, downCap: 2 },
   baseMood: 50,
   risePerHour: 12,
   fallPerHour: 8,
   band: { goodAtOrAbove: 50, warnAtOrAbove: 25 },
-  critical: { enterBelow: 25, resetAtOrAbove: 30 },
+  critical: { enterBelow: 20, resetAtOrAbove: 25 },
   factors: {
     wellRested: 5,
     sleptOnFloor: -4,
     tired: { restBelow: 15, value: -4 },
-    exhausted: -10,
+    exhausted: -12,
     wellFed: 5,
     ateLuxuryMeal: 20,
-    ateFineMeal: 4,
-    ateRawFood: -3,
+    ateFineMeal: 5,
+    ateRawFood: -4,
     hungry: -4,
     starving: -10,
     malnourished: { mild: 0, severe: -8, critical: -14 },
@@ -45,11 +36,11 @@ export const MOOD_CONFIG: MoodSimConfig = {
     workGenius: 8,
   },
   memories: {
-    wellRested: { hours: 12 },
-    sleptOnFloor: { hours: 12 },
+    wellRested: { hours: 18 },
+    sleptOnFloor: { hours: 18 },
     ateLuxuryMeal: { hours: 24 },
-    ateFineMeal: { hours: 8 },
-    ateRawFood: { hours: 8 },
+    ateFineMeal: { hours: 24 },
+    ateRawFood: { hours: 24 },
   },
   mealMemoryByItem: {
     luxuryMeal: 'ateLuxuryMeal',

@@ -96,6 +96,7 @@ function drawWire(env: DrawEnv, x: number, y: number): void {
 const FACILITY_ART: Readonly<Record<BuildingKindId, FacilityArt>> = {
   ...POWER_FACILITY_ART,
   ...LIVING_FACILITY_ART,
+  medicalBed: LIVING_FACILITY_ART.bed,
   ...PRODUCTION_FACILITY_ART,
   ...COMBAT_FACILITY_ART,
 };

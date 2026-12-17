@@ -146,3 +146,12 @@ const _api: MoodApi = {
   advanceMoodHour,
 };
 void _api;
+
+// R4 1B 컴파일 스텁
+export function moraleCycleTicks(cycleTicks: number, _fireRateMultiplier: number): number {
+  return cycleTicks;
+}
+
+export function moraleStep(mood: number, _target: number, _infirmary: boolean, _config: MoodRuntimeConfig & { readonly updateTicks: number }): number {
+  return mood;
+}

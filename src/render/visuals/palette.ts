@@ -574,6 +574,7 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   battery: '#439E5C',
   hvac: '#E06035',
   bed: '#8F7B5E',
+  medicalBed: "#8F7B5E",
   electricStove: '#747C82',
   researchBench: '#9E8560',
   combatLocker: PALETTE.lockerTop,

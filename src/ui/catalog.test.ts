@@ -458,7 +458,7 @@ describe('W2-2 catalog (P1a-04 / P1a-06, ARCH-17): complete, chip labels <= 4 ch
 });
 
 describe('W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17): complete, labels <= 4 characters', () => {
-  const gridColumns = WORK_CONFIG.workTypeOrder.filter((t) => t !== 'firefighting');
+  const gridColumns = WORK_CONFIG.workTypeOrder;
 
   it('hub tabs / pages, work columns, schedule presets: label + tip groups', () => {
     expectLabelTips(KO.hub.colonistsPages, COLONISTS_PAGE_IDS);
@@ -473,17 +473,14 @@ describe('W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17): complete, labels 
     expect(STOCK_PAGE_IDS.map((p) => KO.hub.stockPages[p].label)).toEqual(['재고']);
   });
 
-  it('AI-41 work columns read 환자 · 치료 · 조리 · 사냥 · 건설 · 원예 · 제작 · 운반 · 청소 · 연구 (OQ-111)', () => {
+  it('R4 작업 7열 순서', () => {
     expect(gridColumns.map((t) => KO.workTypes[t as Exclude<typeof t, 'firefighting'>].label)).toEqual([
-      '환자',
       '치료',
       '조리',
-      '사냥',
       '건설',
       '원예',
       '제작',
       '운반',
-      '청소',
       '연구',
     ]);
   });

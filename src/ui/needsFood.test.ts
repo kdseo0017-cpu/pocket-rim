@@ -115,7 +115,7 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
       tick,
       needsById: { ...BASE.needsById, c1: { hunger: 42.6, rest: 9.4, recreation: 77.5, wellFedUntilTick: tick + 2 * tph + 1, lastMealStartTick: 10 } },
       healthById: { ...BASE.healthById, c1: { ...must(BASE.healthById.c1), malnutrition: 0.456, exhaustion: 0.004 } },
-      foodPolicyById: { c1: 'feast' },
+      foodPolicyById: { c1: 'luxury' },
     };
     expect(ui.colonistNeedsModel(w, 'c1', cfg)).toEqual({
       colonistId: 'c1',
@@ -127,9 +127,9 @@ describe('P1a-04 colonist needs block / P1a-06 roster badge', () => {
       exhaustionPct: 0,
       wellFed: true,
       wellFedHoursLeft: 3,
-      policy: 'feast',
+      policy: 'luxury',
       // Overhaul R0 (WLD-167): no ration override — the effective policy is the personal one.
-      effectivePolicy: 'feast',
+      effectivePolicy: 'luxury',
       overridden: false,
     });
     expect(must(ui.colonistNeedsModel(BASE, 'c2', cfg))).toMatchObject({ policy: N.defaultPolicy, overridden: false, wellFed: false, wellFedHoursLeft: 0 });

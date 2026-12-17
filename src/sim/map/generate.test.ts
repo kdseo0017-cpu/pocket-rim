@@ -197,6 +197,7 @@ describe('config spec values', () => {
       electricStove: [2, 1],
       researchBench: [2, 1],
       bed: [1, 2],
+      medicalBed: [1, 2],
       // Shared large combat locker (ORD-36): PR-W3-2A 2x4 rotatable (director 2026-12-08 — was 2x2, 1x1).
       combatLocker: [2, 4],
       // PR-W3-2A MAP-58 alarm radar.
@@ -219,8 +220,9 @@ describe('config spec values', () => {
       battery: 0,
       hvac: 0,
       electricStove: -30,
-      researchBench: 0,
+      researchBench: -20,
       bed: 0,
+      medicalBed: 0,
       combatLocker: 0,
       // PR-W3-2A MAP-58 [T -2 (-2~-3)] (OQ-307).
       alarmRadar: -20,
@@ -230,17 +232,14 @@ describe('config spec values', () => {
     // tier conducts from the wooden tier on.
     expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel', 'freezerRack', 'mushroomRack']);
     // Overhaul R3 MAP-110 [F]: fields and the storage rack do not conduct; the freezer / mushroom racks do (tilePower).
-    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'combatLocker']);
-    // PR-W3-1: the combat locker unlocks with basicCrafting (research.md RES-05 기초 제작 → 전투 사물함).
-    expect(b.combatLocker.requiredResearch).toBe('basicCrafting');
+    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'medicalBed', 'combatLocker']);
+    expect(b.combatLocker.requiredResearch).toBeNull();
     // PR-W3-2A MAP-58: the alarm radar unlocks with warningRadar (research.md RES-05 경보 레이더).
     expect(b.alarmRadar.requiredResearch).toBe('warningRadar');
-    // Tier 0 (no research) per GDD: power panel, research bench, bed (overhaul R0 MAP-92 deletes the lamp and the table).
-    // Battery unlocks with solar (OQ-125).
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual(['powerPanel', 'researchBench', 'bed']);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual(['powerPanel', 'researchBench', 'bed', 'medicalBed', 'combatLocker']);
     expect(BUILDING_KIND_IDS).not.toContain('lamp' as never);
     expect(BUILDING_KIND_IDS).not.toContain('table' as never);
-    expect(b.battery.requiredResearch).toBe(b.solarPanel.requiredResearch);
+    expect(b.battery.requiredResearch).toBe(b.woodGenerator.requiredResearch);
   });
 
   it('[T] PR-W3-0.5 (director 2026-12-07): the battery costs steel 30 + parts 3 (range 3~4, act-1 battery-spam brake)', () => {
@@ -250,12 +249,13 @@ describe('config spec values', () => {
   it('[T] W2-0 initial values (Claude proposal 2026-12-02): wire cost / work, building passability and rotation', () => {
     expect(bcfg.structures.wire).toMatchObject({ cost: { steel: 1 }, workTicks: 20, skillHurdle: 0 });
     const b = bcfg.buildings;
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].passable)).toEqual(['bed']);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].passable)).toEqual(['bed', 'medicalBed']);
     expect(BUILDING_KIND_IDS.filter((id) => b[id].rotatable)).toEqual([
       'battery',
       'electricStove',
       'researchBench',
       'bed',
+      'medicalBed',
       // PR-W3-2A ORD-36: the 2x4 combat locker rotates (director 2026-12-08).
       'combatLocker',
     ]);

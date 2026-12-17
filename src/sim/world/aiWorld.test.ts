@@ -52,7 +52,7 @@ const withHealth = (w: WorldState, id: ColonistId, patch: Partial<WorldState['he
 /** No food anywhere (the starting storage holds preserved meals only). */
 const STARVED = { preservedMeal: 0 } as const;
 const chop = (): SimCommand => ({ type: 'designateHarvest', designation: 'chop', tiles: [nearestTree(W0.map)] });
-const setPolicy = (policy: 'feast' | 'standard' | 'ration'): SimCommand => ({ type: 'setFoodPolicy', colonistId: 'c1', policy });
+const setPolicy = (policy: 'luxury' | 'standard' | 'ration'): SimCommand => ({ type: 'setFoodPolicy', colonistId: 'c1', policy });
 
 /** c1 asleep on the floor (normal sleep started at 06:00 with rest 20), then `patch` applied. */
 function asleepFloor(patch: Parameters<typeof withNeeds>[1] = {}): WorldState {
@@ -220,8 +220,8 @@ describe('AI-03/04/21 sleep and the schedule', () => {
 // ---------------------------------------------------------------------------
 
 describe('AI-22 critical meal wakes a sleeper (every policy)', () => {
-  it('AI-22 feast / standard / ration sleepers at hunger 0 wake and eat (resumeSleep, emergency false)', () => {
-    for (const policy of ['feast', 'standard', 'ration'] as const) {
+  it('AI-22 luxury / standard / ration sleepers at hunger 0 wake and eat (resumeSleep, emergency false)', () => {
+    for (const policy of ['luxury', 'standard', 'ration'] as const) {
       const r = step(asleepFloor({ hunger: 0 }), [setPolicy(policy)]).world;
       expect(jobOf(r), policy).toMatchObject({ kind: 'eat', resumeSleep: true });
     }

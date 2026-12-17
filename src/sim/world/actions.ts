@@ -52,6 +52,7 @@ function arrive(
     case 'research':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
+    case 'feed': return world;
     case 'tend':
       if (job.stage !== 'travel') return world;
       return arriveTend(world, colonistId, job, config);

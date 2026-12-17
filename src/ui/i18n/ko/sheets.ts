@@ -107,8 +107,8 @@ export const KO_SHEETS: Pick<
     cooling: '냉기 {pct}%',
   },
   foodPolicies: {
-    feast: { label: '특식', tip: '배고프기 전에 조리식만 먹어요 — 포만 버프' },
-    standard: { label: '정량', tip: '배가 고프면 조리식을 먹어요' },
+    luxury: { label: '호화', tip: '호화식 효과가 없으면 호화식을 일찍 먹어요' },
+    standard: { label: '일반', tip: '배가 고프면 조리식을 먹어요' },
     ration: { label: '절식', tip: '하루 한 번꼴로, 보존식·베리도 먹어요' },
   },
   malnutritionStages: {

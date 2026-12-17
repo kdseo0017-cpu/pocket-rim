@@ -246,3 +246,8 @@ export function generateColonistProfile(rng: RngState, config: AiConfig): RngDra
     rng: state,
   };
 }
+
+// R4 1B 컴파일 스텁
+export function recentlyWorked(_recent: import('./types').RecentSkills, _skill: SkillId, _tick: number, _runtime: AiRuntimeConfig): boolean {
+  return false;
+}

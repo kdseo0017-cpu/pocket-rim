@@ -112,7 +112,7 @@ function activeWorkTypes(config: SimConfig): ReadonlySet<WorkTypeId> {
 
 /** AI-41 작업 grid: columns = workTypeOrder without firefighting; rows = every colonist. */
 export function workGridModel(world: WorldState, config: SimConfig): WorkGridModel {
-  const columns = config.work.workTypeOrder.filter((workType) => workType !== 'firefighting');
+  const columns = config.work.workTypeOrder;
   const active = activeWorkTypes(config);
   const rows: WorkGridRow[] = [];
   for (const id of world.colonistIds) {

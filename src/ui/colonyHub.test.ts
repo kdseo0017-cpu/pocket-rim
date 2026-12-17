@@ -11,7 +11,7 @@ import type { ColonistProfile, SkillId, SkillTalent } from '../sim/ai/types';
 import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../sim/items/types';
 import type { ItemKindId } from '../sim/items/types';
 import { createWorld, getGameTime } from '../sim/world';
-import type { ColonistId, SimConfig, WorkTypeId, WorldState } from '../sim/world/types';
+import type { ColonistId, SimConfig, WorldState } from '../sim/world/types';
 import * as hubModule from './colonyHub';
 import * as hudModule from './hudModel';
 import { foodIndicator } from './needsFood';
@@ -232,16 +232,18 @@ describe('AI-41 정착민 › 개인', () => {
 // ---------------------------------------------------------------------------
 
 describe('AI-41 정착민 › 작업 grid', () => {
-  const columns = cfg.work.workTypeOrder.filter((t) => t !== 'firefighting');
+  const columns = cfg.work.workTypeOrder;
 
-  it('AI-41 / OQ-111 / RES-31 ten columns = workTypeOrder without firefighting; active 조리 · 건설 · 원예 · 운반 · 연구', () => {
+  it('R4 작업 7열을 모두 조작할 수 있다', () => {
     const m = ui.workGridModel(BASE, cfg);
     expect(m.columns.map((c) => c.workType)).toEqual(columns);
-    expect(m.columns).toHaveLength(10);
+    expect(m.columns).toHaveLength(7);
     expect(m.columns.filter((c) => c.active).map((c) => c.workType)).toEqual([
+      'doctor',
       'cooking',
       'construction',
       'growing',
+      'crafting',
       'hauling',
       'research',
     ]);
@@ -250,10 +252,10 @@ describe('AI-41 정착민 › 작업 grid', () => {
   it('AI-41 active columns are derived from workConfig (a column wired to a new work type unlocks it)', () => {
     const tuned: SimConfig = { ...cfg, work: { ...cfg.work, cooking: { ...cfg.work.cooking, workType: 'crafting' } } };
     const active = ui.workGridModel(BASE, tuned).columns.filter((c) => c.active).map((c) => c.workType);
-    expect(active).toEqual(['construction', 'growing', 'crafting', 'hauling', 'research']);
-    const noResearch: SimConfig = { ...cfg, work: { ...cfg.work, research: { ...cfg.work.research, workType: 'cleaning' } } };
+    expect(active).toEqual(['doctor', 'construction', 'growing', 'crafting', 'hauling', 'research']);
+    const noResearch: SimConfig = { ...cfg, work: { ...cfg.work, research: { ...cfg.work.research, workType: 'crafting' } } };
     const active2 = ui.workGridModel(BASE, noResearch).columns.filter((c) => c.active).map((c) => c.workType);
-    expect(active2).toEqual(['cooking', 'construction', 'growing', 'hauling', 'cleaning']);
+    expect(active2).toEqual(['doctor', 'cooking', 'construction', 'growing', 'crafting', 'hauling']);
   });
 
   it('AI-41 rows = every colonist (downed included) in colonistIds order, priorities in column order', () => {
@@ -294,9 +296,7 @@ describe('AI-41 정착민 › 작업 grid', () => {
     ]);
   });
 
-  it('AI-41 locked columns, firefighting and unknown colonists ignore taps; a downed colonist still takes one', () => {
-    const locked: readonly WorkTypeId[] = ['patient', 'doctor', 'hunting', 'crafting', 'cleaning', 'firefighting'];
-    for (const t of locked) expect(ui.workPriorityTapCommands(BASE, 'c1', t, cfg), t).toEqual([]);
+  it('없는 정착민은 무시하고 다운된 정착민의 우선순위는 바꾼다', () => {
     expect(ui.workPriorityTapCommands(BASE, 'c9', 'cooking', cfg)).toEqual([]);
     expect(ui.workPriorityTapCommands(down(BASE, 'c1'), 'c1', 'cooking', cfg)).toEqual(ui.workPriorityTapCommands(BASE, 'c1', 'cooking', cfg));
   });

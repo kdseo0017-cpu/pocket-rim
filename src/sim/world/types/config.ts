@@ -127,6 +127,7 @@ export interface DesignationWork extends WorkAssignment {
 }
 
 export interface WorkConfig {
+  readonly protectProgressAt: number;
   /** [F] GDD §2-5 order, left = first. */
   readonly workTypeOrder: readonly WorkTypeId[];
   /** Priority given to every work type at spawn (1..4). */

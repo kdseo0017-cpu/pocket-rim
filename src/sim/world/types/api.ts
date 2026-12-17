@@ -54,7 +54,7 @@ export interface WorldApi {
    * W2-3 (WLD-20, AI-31/32): after generateMap the same mapGen stream generates config.world.colonistCount colonists in
    * order (c1, c2, c3): each = generateColonistProfile(stream) -> spawnColonist with its skills / talents / profile
    * (the stream continues from one colonist to the next; world.rng.mapGen = the state after the last colonist).
-   * schedulePresetById {} (everyone 'standard'), XP all 0, workedSkillsById [] per colonist.
+   * activityPolicyById {} (everyone 'normal'), XP all 0, workedSkillsById {} per colonist.
    * Overhaul R0 (WLD-20, MAP-90): the map is the generateMap 120x90 open map (no canyon / layout meta); colonists
    * start at the hatch in the map centre.
    */
@@ -108,7 +108,7 @@ export interface WorldApi {
    * WLD-21. New id "c" + nextColonistSeq; lifeById 'active'; default priorities; no job/carry; empty path;
    * W2-2: needsById = createNeedsState() (no foodPolicyById entry = default policy).
    * W2-3: skillTalentsById = spec.talents ?? every skill 'none', skillXpById = every skill 0, profileById = spec.profile ??
-   * null, workedSkillsById = []; no schedulePresetById entry (default preset).
+   * null, workedSkillsById = {}; no activityPolicyById entry (normal activity).
    */
   spawnColonist(
     world: WorldState,
@@ -118,7 +118,7 @@ export interface WorldApi {
 
   /**
    * WLD-21 + WLD-51. Unknown id => world unchanged. W2-2: also deletes needsById / foodPolicyById entries. W2-3: also
-   * schedulePresetById / skillTalentsById / skillXpById / profileById / workedSkillsById entries.
+   * activityPolicyById / skillTalentsById / skillXpById / profileById / workedSkillsById entries.
    */
   removeColonist(world: WorldState, colonistId: ColonistId): WorldState;
 
@@ -283,12 +283,7 @@ export interface NeedsFoodWorldApi {
 // ---------------------------------------------------------------------------
 
 export interface AiWorldApi {
-  /** AI-02 effective preset: `schedulePresetById[colonistId] ?? config.ai.defaultPreset`. */
-
-  /**
-   * AI-02 current slot at `world.tick` (the tick being simulated inside stepWorld):
-   * getScheduleSlot(getColonistSchedulePreset(...), getGameTime(world.tick, config.world).hour, config.ai).
-   */
+  /** R4-01 internal schedule from the activity policy and game hour. */
   getColonistScheduleSlot(world: WorldState, colonistId: ColonistId, config: SimConfig): ScheduleSlot;
 
   /**

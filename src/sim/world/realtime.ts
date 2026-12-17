@@ -1,3 +1,4 @@
+import { moraleEffect } from '../mood';
 import { computeFunctionalRooms } from '../map';
 import { readPowerSlots, dispatchPower, darknessMultiplier } from '../power';
 import type { PowerDispatchMode, RoomLightCache } from '../power/types';
@@ -177,7 +178,6 @@ export function runThermal(world: WorldState, config: SimConfig): WorldState {
     ? { ...next, functionalRooms: metadata(next, config) }
     : next;
 }
-import { moraleEffect } from '../mood';
 
 export function domesticMultiplier(world: WorldState, id: ColonistId, config: SimConfig) {
   const room = world.map.roomIdByTile[getColonistTile(world, id)]!;

@@ -10,6 +10,8 @@
  * Every draft carries causeKey 'combat' (WLD-138); numbering happens in stage 6 (flushEvents).
  */
 
+import { moraleEffect } from '../mood';
+import { trainSkill } from './skillsWorld';
 import {
   computeArmorProfile,
   createRepairBlockedEvent,
@@ -772,6 +774,3 @@ export function resolveCombatOutcomes(
   }
   return result;
 }
-
-import { moraleEffect } from '../mood';
-import { trainSkill } from './skillsWorld';

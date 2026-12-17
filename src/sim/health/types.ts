@@ -132,6 +132,8 @@ export interface HealthContext {
 
 /** Environmental input for time advancement (HLT-45). */
 export interface HealthEnvironment {
+  /** R4 medical bed or infirmary recovery before climate and treatment modifiers. */
+  readonly bedRatePerHour?: number;
   /** TMP-51 recovery only, default 1. Never scales bleeding. */
   readonly healingMultiplier?: number;
   readonly faction: HealthFaction;

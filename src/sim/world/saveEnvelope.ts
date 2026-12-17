@@ -4,6 +4,11 @@
  * The content checks that still matter for v1 moved here from the deleted saveMigrations.ts (WLD-96 combat world,
  * WLD-97 structure HP, WLD-85/89 climate / research / mood); the canyon / layout check is gone (MAP-91).
  */
+import { SKILL_IDS } from '../ai/types';
+import { MOOD_MEMORY_IDS } from '../mood/types';
+import { FOOD_POLICIES } from '../needs/types';
+import { RESEARCH_NODE_IDS } from '../research/types';
+import { WORK_TYPE_IDS } from './types';
 import { SEVERE_INJURY_IDS } from '../health/types';
 import { RNG_STREAM_IDS } from '../rng/types';
 import { isPlainObject, isUint32 } from './saveCodec';
@@ -191,11 +196,6 @@ export function checkSave(raw: unknown): SaveFile {
   return envelope.save;
 }
 
-import { SKILL_IDS } from '../ai/types';
-import { MOOD_MEMORY_IDS } from '../mood/types';
-import { FOOD_POLICIES } from '../needs/types';
-import { RESEARCH_NODE_IDS } from '../research/types';
-import { WORK_TYPE_IDS } from './types';
 
 function validateAutonomy(w: Record<string, unknown>): void {
   const validTick = (v: unknown) => v === null || isUint32(v);
@@ -207,7 +207,8 @@ function validateAutonomy(w: Record<string, unknown>): void {
   const node = (v: unknown) => RESEARCH_NODE_IDS.some(id => id === v);
   if (!isPlainObject(research) || !Array.isArray(research.completed) || !research.completed.every(node) ||
     (research.activeId !== null && !node(research.activeId)) || !isPlainObject(research.progressById) ||
-    !Object.keys(research.progressById).every(node)) throw new Error('invalidSave');
+    !Object.entries(research.progressById).every(([id, rp]) =>
+      node(id) && typeof rp === 'number' && Number.isFinite(rp) && rp >= 0)) throw new Error('invalidSave');
   for (const id of ids) {
     if (typeof id !== 'string') throw new Error('invalidSave');
     const read = (key: string) => {
@@ -229,7 +230,8 @@ function validateAutonomy(w: Record<string, unknown>): void {
     const memories = mood.memoryUntilTick;
     if (!isPlainObject(memories) || !MOOD_MEMORY_IDS.every(key => validTick(memories[key]))) throw new Error('invalidSave');
     const job = read('jobById');
-    if (isPlainObject(job) && job.kind === 'feed') {
+    if (job !== null && !isPlainObject(job)) throw new Error('invalidSave');
+    if (job?.kind === 'feed') {
       const source = job.source;
       if (!ids.includes(job.patientId) || job.patientId === id || job.reservedKey !== 'patient:' + job.patientId ||
           !isPlainObject(source) || !(source.kind === 'storage' || (source.kind === 'item' && typeof source.itemId === 'string')) ||

@@ -39,3 +39,13 @@ export function trainSkill(
     workedSkillsById: { ...world.workedSkillsById, [colonistId]: worked },
   };
 }
+
+/** R4-05: award once on completion, including the R6 combat self-tend action. */
+export function trainMedicine(
+  world: WorldState,
+  id: ColonistId,
+  action: 'selfTend' | 'tend' | 'rescue' | 'feed',
+  config: SimConfig,
+): WorldState {
+  return trainSkill(world, id, 'medicine', config, config.ai.training[action]);
+}

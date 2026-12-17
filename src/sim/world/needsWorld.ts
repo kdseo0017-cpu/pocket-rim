@@ -5,6 +5,7 @@
  * the job state transitions (reservations, paths) live in `./jobs` / `./actions`.
  */
 
+import { availableBed } from './bedWorld';
 import { ITEM_KIND_IDS } from '../items/types';
 import type { FoodItemId, ItemKindId } from '../items/types';
 import { toIndex } from '../map';
@@ -329,5 +330,3 @@ export function advanceNeedsWorld(world: WorldState, config: SimConfig): WorldSt
   if (!needsChanged) return world;
   return { ...world, needsById, healthById: healthChanged ? healthById : world.healthById };
 }
-
-import { availableBed } from './bedWorld';

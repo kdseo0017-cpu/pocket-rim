@@ -76,7 +76,7 @@ export function advanceNeedsTick(input: NeedsTickInput, config: NeedsRuntimeConf
     cfg.boundarySnapEpsilon,
   );
 
-  // Rest (input well-fed state and input rest for exhaustion below).
+  // Rest (input rest for exhaustion below).
   const rest = snapToBounds(
     clamp(
       activity === 'sleep'

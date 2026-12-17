@@ -1,5 +1,5 @@
 /**
- * W2-2 colonist needs block (P1a-04): hunger / rest / recreation gauges,
+ * W2-2 colonist needs block (P1a-04): hunger / rest gauges,
  * malnutrition / exhaustion / well-fed summary + 1-tap meal policy chips.
  * Display only (ARCH-01): the policy change is a SimCommand via onCommands.
  */

@@ -356,7 +356,7 @@ describe('MOOD-20/21 target and asymmetric convergence', () => {
 
 describe('MOOD-22 band', () => {
   it('good >= goodAtOrAbove, warn >= warnAtOrAbove, critical below (current mood)', () => {
-    const { goodAtOrAbove: good, warnAtOrAbove: warn } = cfg.band;
+    const good = cfg.effects[3]!.minimum, warn = cfg.effects[1]!.minimum;
     expect(api.getMoodBand(100, cfg)).toBe('excited');
     expect(api.getMoodBand(good, cfg)).toBe('good');
     expect(api.getMoodBand(good - 0.01, cfg)).toBe('calm');

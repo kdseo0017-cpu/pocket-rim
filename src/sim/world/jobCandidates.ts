@@ -1,3 +1,5 @@
+import { preemptBench } from './autonomy';
+import type { WorkPriority } from './types';
 import {
   getAccessTiles,
   getBlueprintFootprint,
@@ -671,8 +673,6 @@ function applyAssignment(
   };
 }
 
-import { preemptBench } from './autonomy';
-import type { WorkPriority } from './types';
 
 // 예약 해제와 재료 드롭은 새 작업자가 같은 작업대를 실제로 선택할 때만 확정한다.
 export function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {

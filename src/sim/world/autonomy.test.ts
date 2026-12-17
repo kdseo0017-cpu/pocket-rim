@@ -1,3 +1,5 @@
+import { advanceMorale } from './moodWorld';
+import { trainMedicine } from './skillsWorld';
 import { describe, expect, it } from 'vitest';
 import { recentlyWorked } from '../ai/ai';
 import { createMoodState, getMoodFactors, moraleCycleTicks, moraleStep, recordMoodMemory } from '../mood/mood';
@@ -179,6 +181,8 @@ it('구판 세이브의 정책 누락을 invalidSave로 거절한다', () => {
   const world = { ...save.world };
   Reflect.deleteProperty(world, 'activityPolicyById');
   expect(() => checkSave({ ...save, world })).toThrow('invalidSave');
+  const badResearch = { ...save.world.research, progressById: { climateControl: '40' } };
+  expect(() => checkSave({ ...save, world: { ...save.world, research: badResearch } })).toThrow('invalidSave');
 });
 
 it('전용 연구실은 기존 오염 감점 없이 연구량을 높인다', () => {
@@ -199,6 +203,10 @@ it('R4-02 침대에서 굶는 다운 환자에게 급식해 영양실조 회복�
   const next = run(ready, ticksPerGameHour).world;
   expect(next.needsById.c2?.hunger).toBeGreaterThan(0);
   expect(next.healthById.c2?.malnutrition).toBeLessThan(1);
+  const close = { ...ready, healthById: { ...ready.healthById, c2: {
+    ...must(ready.healthById.c2), malnutrition: cfg.health.incapacitation.wakeMalnutritionBelow,
+  } } };
+  expect(run(close, ticksPerGameHour).world.lifeById.c2).toBe('active');
 });
 
 it('R4-01 오락과 과식 버프는 새 정착민 상태에서 제거한다', () => {
@@ -236,5 +244,39 @@ it('② 병원 침대만 가까워도 평시 수면은 일반 침대를 고른�
   expect(step(w).world.jobById.c1).toMatchObject({ kind: 'sleep', bedId: ids[1] });
   const ill: WorldState = { ...w, activityPolicyById: { c1: 'convalesce' },
     healthById: { ...w.healthById, c1: { ...must(w.healthById.c1), hp: cfg.health.maxHp / 2 } } };
-  expect(step(ill).world.jobById.c1).toMatchObject({ kind: 'sleep', bedId: ids[0] });
+  const resting = step(ill).world;
+  expect(resting.jobById.c1).toMatchObject({ kind: 'sleep', bedId: ids[0] });
+  const resumed = step(resting, [{ type: 'setActivityPolicy', colonistId: 'c1', policy: 'normal' }]).world;
+  expect(resumed.reservations['bed:' + ids[0]]).toBeUndefined();
+  expect(resumed.jobById.c1).toMatchObject({ kind: 'sleep', bedId: ids[1] });
+});
+
+it('무리 전환 시 이미 탈진한 사람은 즉시 한 번 경보를 받고 한계에서 잔다', () => {
+  const tired = { ...W0, healthById: { ...W0.healthById, c1: { ...must(W0.healthById.c1), exhaustion: ai.activity.stopAt } } };
+  const command = { type: 'setActivityPolicy', colonistId: 'c1', policy: 'overwork' } as const;
+  const result = step(tired, [command]);
+  expect(result.events.filter(e => e.kind === 'overworkWarning')).toHaveLength(1);
+  expect(result.world.jobById.c1?.kind).toBe('sleep');
+  expect(step(result.world, [command]).events.some(e => e.kind === 'overworkWarning')).toBe(false);
+});
+
+it('전투 열기와 지휘관 처치가 즉시 반영되고 승리 시 기억이 교체된다', () => {
+  const start = { ...W0, tick: 1 };
+  const killed = advanceMorale(start, start, cfg, [{ tick: 1, causeKey: 'combat', kind: 'enemyKilled',
+    payload: { raidId: 1, enemyId: 'e1', kind: 'raiderCommander', x: 0, y: 0 } }]);
+  const won = advanceMorale(killed, killed, cfg, [{ tick: 1, causeKey: 'combat', kind: 'raidEnded',
+    payload: { raidId: 1, outcome: 'moppedUp' } }]);
+  expect(won.moraleEvents).toEqual({ killUntilTicks: [], commanderUntilTick: null, victoryUntilTick: 1 + 24 * ticksPerGameHour });
+  const down = advanceMorale(won, { ...won, lifeById: { ...won.lifeById, c1: 'incapacitated' } }, cfg, []);
+  for (const id of W0.colonistIds) {
+    expect(killed.moodById[id]?.mood).toBe(56);
+    expect(won.moodById[id]?.mood).toBe(68);
+    expect(down.moodById[id]?.mood).toBe(id === 'c1' ? 68 : 60);
+  }
+});
+
+it('자가 지혈도 의학 XP와 최근 작업 기록을 남긴다', () => {
+  const trained = trainMedicine(W0, 'c1', 'selfTend', cfg);
+  expect(trained.workedSkillsById.c1).toEqual({ medicine: 0 });
+  expect(trained.skillXpById.c1).not.toEqual(W0.skillXpById.c1);
 });

@@ -15,7 +15,7 @@ import { getWeatherKind } from '../temp';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 import type { SkillTalent } from '../ai/types';
 
-/** MOOD-15: talent of the skill used by the colonist's current job (any stage), or null. */
+/** MOOD-15: highest recent skill talent, including shooting during combat. */
 export function getColonistWorkTalent(
   world: WorldState,
   colonistId: ColonistId,

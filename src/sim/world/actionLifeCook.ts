@@ -1,3 +1,4 @@
+import { getColonistScheduleSlot } from './aiWorld';
 import { domesticMultiplier } from './realtime';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
@@ -341,5 +342,3 @@ export function cookWork(
   });
   return result;
 }
-
-import { getColonistScheduleSlot } from './aiWorld';

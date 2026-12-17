@@ -12,8 +12,7 @@ import type { AiConfig } from '../sim/ai/types';
  * - genius flaw slot id 'pending_genius_flaw' (no effect until traits exist)
  *
  * [T] Tunable initial values (director confirmed, change = director approval):
- * - AI-01 4 presets × 24 slots (director 2026-12-04 time layout)
- * - sleep slot bedtime rest < 75, recreation slot resume >= 90 / pre-empt < 85 (dual threshold, 2026-12-04)
+ * - R4-01 normal bedtime rest < 75
  * - XP: 100 / game hour of work, xpToNext 12 steps (OQ-104 v3)
  * - generation: 8 buckets weight 10, main 4~6 / sub 2~4, others 0:45% 1:30% 2:15% 3:10%; prodigy main 1~2,
  *   others 0:50% 1:35% 2:15%; first talent min level 2 / 2 candidates / genius 8%; prodigy ✨✨ 6% / ✨ 30%;

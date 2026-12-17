@@ -1,15 +1,4 @@
-/**
- * PR-W3-2A WLD-137 emergency medicine, overhaul R1 WLD-173 (single HP): tend (stop the bleeding — HLT-44) and rescue
- * (carry an incapacitated colonist to the nearest free bed). Work type 'doctor'. SSOT: docs/spec/world.md WLD-137 / 173.
- *
- * - Patients: tend = bleedRatePerHour > 0, colonist that is incapacitated or not drafted;
- *   rescue = incapacitated colonist not lying on a bed, with a free bed (no other patient, not reserved).
- * - Doctors: not drafted, able, doctor priority ≠ 0, never the patient himself (no self-tend).
- * - Order inside the doctor work (Stabilize Here, SSOT Q5-4): ① tend of a downed bleeding patient (not a rescue target:
- *   tended where he lies first) ② rescue ③ other tends; ties by colonistIds order.
- * - Reservations: `patient:<id>` (one doctor per patient) and, for a rescue, `bed:<id>` (shared with sleep — WLD-107).
- */
-
+// R4-02 / R4-05: reserve patients and beds before work assignment. All care paths use the evacuation zone.
 import { tendWounds } from '../health';
 import { isTilePassable } from '../map';
 import type { BuildingId, TileIndex } from '../map/types';
@@ -17,16 +6,13 @@ import { findPathToAny } from '../pathfinding';
 import { availableBed, careNav } from './bedWorld';
 import { selectCaregiver } from './autonomy';
 import { getEatPlan, takeFoodUnit } from './needsWorld';
-import { trainSkill } from './skillsWorld';
+import { trainMedicine } from './skillsWorld';
 import { eatFood, startMeal } from '../needs';
 import { recordMoodMemory } from '../mood';
 import type { CareCandidate, CareTask, FeedJob, Job, WorkPriority } from './types';
 import { getEvacuationZone, isDrafted } from './combatGating';
 import { cancelJob, centerOfTile, neighboursOf, setJob, setMovementPath, tileOf } from './jobPrimitives';
-import type { ColonistId, RescueJob, SimConfig, TargetKey, TendJob, WorkTypeId, WorldState } from './types';
-
-/** WLD-137 the work type of tend / rescue (contract id, like the other job → work type mappings). */
-export const DOCTOR_WORK_TYPE: WorkTypeId = 'doctor';
+import type { ColonistId, RescueJob, SimConfig, TargetKey, TendJob, WorldState } from './types';
 
 export function patientKey(patientId: ColonistId): TargetKey {
   return 'patient:' + patientId;
@@ -108,7 +94,7 @@ export function tendWork(world: WorldState, colonistId: ColonistId, job: TendJob
     ...world,
     healthById: { ...world.healthById, [job.patientId]: tendWounds(health, medicineLevel, config.health) },
   };
-  return cancelJob(trainSkill(tended, colonistId, 'medicine', config, config.ai.training.tend), colonistId);
+  return cancelJob(trainMedicine(tended, colonistId, 'tend', config), colonistId);
 }
 
 function rescueStillValid(world: WorldState, job: RescueJob): boolean {
@@ -134,7 +120,7 @@ export function arriveRescue(world: WorldState, colonistId: ColonistId, job: Res
     ...world,
     positionById: { ...world.positionById, [job.patientId]: centerOfTile(world.map.width, here) },
   };
-  return cancelJob(trainSkill(laid, colonistId, 'medicine', config, config.ai.training.rescue), colonistId);
+  return cancelJob(trainMedicine(laid, colonistId, 'rescue', config), colonistId);
 }
 
 /** WLD-137 a carried patient's position follows the carrier (after every stage-4 move). */
@@ -189,7 +175,7 @@ export function advanceFeed(world: WorldState, id: string, job: FeedJob, config:
     needsById: { ...world.needsById, [patient]: eaten.needs },
     carryById: { ...world.carryById, [id]: null },
   };
-  return cancelJob(trainSkill(fed, id, 'medicine', config, config.ai.training.feed), id);
+  return cancelJob(trainMedicine(fed, id, 'feed', config), id);
 }
 
 function dispatchPatient(world: WorldState, patientId: string, task: CareTask, config: SimConfig): WorldState {

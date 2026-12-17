@@ -5,13 +5,13 @@ import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
  * Needs values (NDS, W2-2). SSOT: `docs/spec/needs.md` §6.
  *
  * [F] fixed by the director (2026-12-03, W2-2 kickoff):
- * - gauges hunger / rest / recreation 0..100 (OQ-103 개정)
+ * - gauges hunger / rest 0..100 (OQ-103 개정)
  * - hunger base burn 6.25 per hour (16 h at the light tier), tiers sleep 0.45 / rest 0.70 / light 1.00 / heavy 1.35
  * - nutrition: cooked meals and the preserved meal +80 (cap 100), wild berry / rice / sweet potato +30
  * - overhaul R3 FOOD-56: luxury meal = fine meal nutrition (+80) one diet tier above it; mushroom = raw food (+30)
  * - R4-01 호화는 접근 가능한 호화식과 버프 여부로 문턱을 정한다. 절식은 식사 시작 간격을 제한한다.
  * - malnutrition 0..1: +1 over 72 h at hunger 0, -1 over 120 h at hunger > 0 with +25% hunger burn while recovering;
- *   stages mild 0.15 (-10%) / severe 0.40 (-25%) / critical 0.70 (-50%); incap 0.85 / death 1.0 (HLT-28)
+ *   stages mild 0.15 (-10%) / severe 0.40 (-25%) / critical 0.70 (-50%); incapacitation only (R1)
  *   (stage mood 0 / -8 / -14 lives in moodConfig.factors.malnourished — W2-4 1B)
  * - rest: -5 per hour (20 h), bed 8 h to full (12.5 per hour); sleep at <= 25, wake at 100
  * - hungry below 15 (NDS-50 getHungerState boundary; the -4 / -10 mood values live in moodConfig.factors, W2-4 1B)

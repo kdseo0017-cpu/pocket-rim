@@ -125,7 +125,7 @@ export function advanceHealth(
     const rec = config.recovery;
     const activity = state.severeInjury !== null ? 0 : rec.awakePerHour;
     let rate = 0;
-    if (env.rest === 'bed') rate = rec.bedPerHour;
+    if (env.rest === 'bed') rate = env.bedRatePerHour ?? rec.bedPerHour;
     else if (env.rest === 'floor') rate = Math.max(activity, rec.floorSleepMinPerHour);
     else if (env.rest === 'awake') rate = activity;
     hp = Math.min(config.maxHp, hp + rate * (env.healingMultiplier ?? 1) * (1 + state.medicineBonus) * hours);

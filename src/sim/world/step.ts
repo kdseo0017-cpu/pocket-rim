@@ -85,7 +85,7 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
     const rate = medical && world.functionalRooms[world.map.roomIdByTile[bed.anchorTile] ?? -1]?.role === 'infirmary'
       ? recovery.infirmaryPerHour : recovery.medicalBedPerHour;
     const advanced = advanceHealth(health, hours, medical
-      ? { ...env, healingMultiplier: env.healingMultiplier * rate / recovery.bedPerHour } : env, config.health);
+      ? { ...env, bedRatePerHour: rate } : env, config.health);
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
 

@@ -86,7 +86,7 @@ export function startSleepJob(
   };
 }
 
-/** AI-25 step 5: start the chosen layer (meal -> eat job, sleep -> sleep job, recreation -> no job). */
+/** AI-25 step 5: start the chosen layer (meal -> eat job, sleep -> sleep job). */
 function startNeedLayer(
   world: WorldState,
   colonistId: ColonistId,
@@ -103,12 +103,12 @@ function startNeedLayer(
   if (SLEEP_NEED_LAYERS.includes(layer)) {
     return startSleepJob(world, colonistId, config);
   }
-  return world; // recreationRest: rest without a job (AI-25 step 5/6).
+  return world;
 }
 
 /**
  * AI-20~25 / WLD-110: apply the need layers to able colonists in `colonistIds` order. Returns the world and the
- * colonists whose chosen layer this tick is `recreationRest` (AI-25 step 6: no work assignment).
+ * colonists currently taking free time (no new work assignment).
  */
 export function preemptForNeeds(
   world: WorldState,

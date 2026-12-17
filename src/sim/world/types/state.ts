@@ -274,10 +274,7 @@ export interface WorldState {
    * a profile). Every colonist has an entry. Saved (v7).
    */
   readonly profileById: Readonly<Record<ColonistId, ColonistProfile | null>>;
-  /**
-   * AI-33/34 (W2-3) skills whose work stage progressed >= 1 tick since the last needsMood bucket (SKILL_IDS order, no
-   * duplicates): exempt from that bucket's decay, emptied by every needsMood bucket. Every colonist has one. Saved (v7).
-   */
+  /** R4-05: one last-use tick per skill, retained for morale. */
   readonly workedSkillsById: Readonly<Record<ColonistId, import('../../ai/types').RecentSkills>>;
   readonly moraleEvents: Omit<import('../../mood/types').MoraleEvents, 'downedAllies'>;
   /**

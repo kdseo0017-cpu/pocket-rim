@@ -1,6 +1,6 @@
 import type { MoodSimConfig } from '../sim/world/types';
 
-/** 개편 R4-03. 기존 band는 2단계 UI 연결까지 유지. */
+/** 개편 R4-03. 단계와 효과를 한 표에서 관리한다. */
 export const MOOD_CONFIG: MoodSimConfig = {
   effects: [
     { minimum: 0, work: 0.7, fireRate: 0.8, accuracy: -0.08 },
@@ -15,7 +15,6 @@ export const MOOD_CONFIG: MoodSimConfig = {
   baseMood: 50,
   risePerHour: 12,
   fallPerHour: 8,
-  band: { goodAtOrAbove: 60, warnAtOrAbove: 20 },
   critical: { enterBelow: 20, resetAtOrAbove: 25 },
   factors: {
     wellRested: 5,

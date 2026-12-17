@@ -243,7 +243,21 @@ describe('AI-35 confirmStartDraft', () => {
     expect(world.climate).toEqual(base.climate);
     expect(world.storage).toEqual(base.storage);
     expect(world.colonistIds).toEqual(base.colonistIds);
-    expect({ ...world, workPrioritiesById: undefined }).toEqual({ ...expectedConfirm(draft, cfg), workPrioritiesById: undefined });
+    const { workPrioritiesById, ...other } = world;
+    expect({ ...other, workPrioritiesById: base.workPrioritiesById }).toEqual(expectedConfirm(draft, cfg));
+    const columns = { shooting: 'construction', construction: 'construction', medicine: 'doctor',
+      plants: 'growing', research: 'research', crafting: 'crafting', cooking: 'cooking' } as const;
+    world.colonistIds.forEach((id, i) => {
+      const c = draft.colonists[i]!;
+      const bucket = cfg.ai.generation.buckets[c.profile.bucketId];
+      const ranked = [...SKILL_IDS].sort((a, b) => c.skills[b] - c.skills[a]);
+      const main = bucket.kind === 'general' ? bucket.main : ranked[0]!;
+      const sub = bucket.kind === 'general' ? bucket.sub : ranked[1]!;
+      const expected = { doctor: 3, cooking: 3, construction: 3, growing: 3, crafting: 3, hauling: 2, research: 3 };
+      expected[columns[sub]] = 2;
+      expected[columns[main]] = main === 'shooting' ? 2 : 1;
+      expect(workPrioritiesById[id]).toEqual(expected);
+    });
   });
 
   it('AI-35 / AI-36 the confirmed world starts at day 1 06:00, unpaused at 1x', () => {

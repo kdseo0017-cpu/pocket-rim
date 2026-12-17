@@ -33,7 +33,7 @@ export const SCHEDULE_SLOTS: readonly ScheduleSlot[] = ['sleep', 'anything', 'wo
 
 /**
  * AI-20 need layers, highest first: criticalMeal (1-2) · criticalSleep (1-3) · warningMeal (2-1) · normalMeal (2-2) ·
- * normalSleep (2-3) · recreationRest (2-4). Layer 0 (incapacitated / dead, WLD-61), 1-1 (patients, week 3) and layer 3
+ * normalSleep (2-3). Layer 0 (incapacitated / dead, WLD-61), 1-1 (patients, week 3) and layer 3
  * (work jobs) have no key.
  */
 export type NeedLayerId =
@@ -170,7 +170,7 @@ export interface NeedLayerInput {
   readonly accessibleLuxury?: number;
   readonly luxuryActive?: boolean;
   readonly activity?: ActivityPolicy;
-  /** hunger / rest / recreation / lastMealStartTick are read. */
+  /** hunger / rest / lastMealStartTick are read. */
   readonly needs: NeedsState;
   /** malnutrition / exhaustion (HealthState fields). */
   readonly severities: NeedsSeverities;

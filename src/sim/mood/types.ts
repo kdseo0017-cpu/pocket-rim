@@ -87,7 +87,7 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'workGenius',
 ];
 
-/** MOOD-22 ring colour band (green / yellow / red) of the current mood. */
+/** R4-03 morale band, highest first. */
 export type MoodBand = 'excited' | 'calm' | 'good' | 'warn' | 'critical';
 export const MOOD_BANDS: readonly MoodBand[] = ['excited', 'good', 'calm', 'warn', 'critical'];
 
@@ -194,12 +194,10 @@ export interface MoodConfig {
   readonly risePerHour: number;
   /** [F 8] MOOD-21 fall per hourly update (positive number, subtracted). */
   readonly fallPerHour: number;
-  /** MOOD-22 ring bands: mood >= goodAtOrAbove [F 50] good; >= warnAtOrAbove [F 25] warn; else critical. */
-  readonly band: { readonly goodAtOrAbove: number; readonly warnAtOrAbove: number };
-  /** MOOD-23 latch: enter below enterBelow [F 25], release at resetAtOrAbove [F 30]. */
+  /** MOOD-23 latch: enter below enterBelow [F 20], release at resetAtOrAbove [F 25]. */
   readonly critical: { readonly enterBelow: number; readonly resetAtOrAbove: number };
   readonly factors: MoodFactorValues;
-  /** MOOD-02 memory durations in game hours: wellRested / sleptOnFloor [T 12], meal memories [T 8]. */
+  /** MOOD-02 memory durations in game hours: sleep memories 18h, meal memories 24h. */
   readonly memories: Readonly<Record<MoodMemoryId, { readonly hours: number }>>;
   /**
    * MOOD-12/17 [F] food -> memory recorded per eaten unit: fineMeal -> ateFineMeal; rice / sweetPotato -> ateRawFood.
@@ -234,8 +232,8 @@ export interface MoodApi {
 
   /**
    * MOOD-10~16 active factors in MOOD_FACTOR_IDS order, value !== 0 only:
-   * wellRested / sleptOnFloor / ateFineMeal / ateRawFood / ateWithoutTable = memory active at input.tick;
-   * tired = 0 < rest < tired.restBelow; exhausted = rest === 0; wellFed = input.wellFed;
+   * wellRested / sleptOnFloor / ateFineMeal / ateRawFood / ateLuxuryMeal = memory active at input.tick;
+   * tired = 0 < rest < tired.restBelow; exhausted = rest === 0;
    * hungry / starving = hungerState; malnourished = malnourished[stage] (stage 'none' or value 0 -> absent);
    * climateDiscomfort / climateDisaster = temperature; pain = pain[painLevel] ('none' -> absent);
    * workPassion = workTalent 'passion'; workGenius = workTalent 'genius'.
@@ -251,7 +249,7 @@ export interface MoodApi {
    */
   convergeMood(mood: number, target: number, config: MoodConfig): number;
 
-  /** MOOD-22: mood >= band.goodAtOrAbove 'good'; >= band.warnAtOrAbove 'warn'; else 'critical'. */
+  /** MOOD-22: read the highest matching threshold in effects. */
   getMoodBand(mood: number, config: MoodConfig): MoodBand;
 
   /**

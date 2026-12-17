@@ -61,7 +61,7 @@ export function applyCommands(
       case "setAllActivityPolicy":
       case "setActivityPolicy":
       case 'setFoodPolicy':
-        result = applyFoodPolicyCommand(result, command, events);
+        result = applyFoodPolicyCommand(result, command, config, events);
         break;
       case 'setFieldCrop':
         result = applyFieldCropCommand(result, command, config, events);

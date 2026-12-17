@@ -131,7 +131,7 @@ export interface DietTier {
 
 /** NDS-20 one ration policy. */
 export interface FoodPolicySpec {
-  /** Start a meal when hunger <= this (luxury 55 / standard 25 / ration 20). */
+  /** Start a meal when hunger <= this (luxury without boost 25 / standard 25 / ration 20). */
   readonly startAtOrBelow: number;
   /** ration: also require `tick - lastMealStartTick >= this × ticksPerGameHour` (null lastMealStartTick passes). null = no rule. */
   readonly minHoursSinceLastMealStart: number | null;

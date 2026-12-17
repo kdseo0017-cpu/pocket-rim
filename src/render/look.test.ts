@@ -606,7 +606,7 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
 
   it('mood emote: alert (critical band or an alert factor) > tired (a tired factor) > happy (above base mood) > calm', () => {
     const base = cfg.mood.baseMood;
-    const critical = cfg.mood.band.warnAtOrAbove - 1;
+    const critical = cfg.mood.critical.enterBelow - 1;
     const tune = (mood: number, needs: Partial<{ hunger: number; rest: number }> = {}, life: 'active' | 'incapacitated' = 'active'): WorldState => ({
       ...W0,
       moodById: { ...W0.moodById, [C1]: { ...must(W0.moodById[C1]), mood } },

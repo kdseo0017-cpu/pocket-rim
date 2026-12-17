@@ -12,6 +12,7 @@ import { WORK_TYPE_IDS } from './types';
 export function applyFoodPolicyCommand(
   world: WorldState,
   command: Extract<SimCommand, { type: 'setFoodPolicy' | 'setAllFoodPolicy' | 'setActivityPolicy' | 'setAllActivityPolicy' }>,
+  config: SimConfig,
   events: SimEventDraft[],
 ): WorldState {
   const ids = 'colonistId' in command ? [command.colonistId] : world.colonistIds;
@@ -35,8 +36,20 @@ export function applyFoodPolicyCommand(
   }
   if (ids.every(id => world.activityPolicyById[id] === command.policy)) return world;
   const activityPolicyById = { ...world.activityPolicyById };
-  for (const id of ids) activityPolicyById[id] = command.policy;
-  return { ...world, activityPolicyById };
+  let result = world;
+  for (const id of ids) {
+    const previous = activityPolicyById[id];
+    if (previous === command.policy) continue;
+    activityPolicyById[id] = command.policy;
+    // Replan when entering or leaving patient-only sleep, including en route.
+    if ((previous === 'convalesce' || command.policy === 'convalesce') && result.jobById[id]?.kind === 'sleep') {
+      result = cancelJob(result, id);
+    }
+    if (command.policy === 'overwork' && (world.healthById[id]?.exhaustion ?? 0) >= config.ai.activity.warnAt) {
+      events.push({ tick: world.tick, causeKey: 'injury', kind: 'overworkWarning', payload: { colonistId: id } });
+    }
+  }
+  return { ...result, activityPolicyById };
 }
 
 export function applyBuildingCommand(

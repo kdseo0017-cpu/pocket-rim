@@ -3,7 +3,6 @@
  * the bench conditions here. Pure reads (ARCH-03): inputs are never mutated.
  */
 
-import { getStoveHygiene } from '../food';
 import type { BuildingId } from '../map/types';
 
 import type { ResearchBenchConditions, SimConfig, WorldState } from './types';
@@ -21,8 +20,6 @@ export function getResearchBenchConditions(
   if (building === undefined) return null;
   if (!config.research.benchKinds.includes(building.kind)) return null;
 
-  const dirty = getStoveHygiene(world.map, building, config.food, config.build) === 'dirty';
-
-
-  return { dirty };
+  const roomId = world.map.roomIdByTile[building.anchorTile] ?? -1;
+  return { dedicatedLab: world.functionalRooms[roomId]?.role === 'lab' };
 }

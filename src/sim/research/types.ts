@@ -130,9 +130,7 @@ export interface ResearchState {
 export interface ResearchRateInput {
   /** WLD-46 getWorkSpeed of the research skill (> 0). */
   readonly workSpeed: number;
-  /** RES-21 the bench fails FOOD-35 hygiene (soil floor in its room / footprint). */
-  readonly dirty: boolean;
-  readonly dedicatedLab?: boolean;
+  readonly dedicatedLab: boolean;
 }
 
 /** RES-24 result of one progress step. */
@@ -169,9 +167,7 @@ export interface ResearchNodeSpec {
 export interface ResearchSpeedConfig {
   /** [F 12.5] RP per game hour at work speed 1.00 with no penalty (GDD §3-6-1: 100 RP per 8-hour day). */
   readonly baseRpPerHour: number;
-  /** [F 0.85] RES-21 dirty bench. */
   readonly labMultiplier: number;
-  readonly dirtyMultiplier: number;
 }
 
 /** The pure research domain's config (the world adds `ResearchWorldConfig` on top, same `research` object). */
@@ -230,7 +226,7 @@ export interface ResearchApi {
   isBuildingUnlocked(state: ResearchState, requiredResearch: string | null): boolean;
 
   /**
-   * RES-20 RP per game hour = speed.baseRpPerHour × workSpeed × (dirty ? dirtyMultiplier : 1)
+   * RES-20 RP per game hour = speed.baseRpPerHour × workSpeed × (dedicatedLab ? labMultiplier : 1)
    *   (R2 darkness and exposure are already included in workSpeed).
    */
   getResearchRatePerHour(input: ResearchRateInput, config: ResearchConfig): number;

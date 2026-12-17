@@ -490,6 +490,7 @@ describe('WLD-114 research jobs (W2-4)', () => {
   const lab = (who: readonly ColonistId[] = ['c1'], benches = 1): { world: WorldState; benchIds: number[] } => {
     let w = withoutWork(W0, W0.colonistIds);
     w = withPriorities(w, { [RESEARCH]: 1 }, who);
+    w = withBuilt(w, 'wire', [at(1,0),at(1,1),at(1,2),at(2,2),at(2,3),at(2,4)], false);
     const specs = [at(3, 2), at(3, 4)].slice(0, benches).map((pos) => ({ kind: 'researchBench' as const, pos }));
     const b = withBuildings(w, specs);
     return { world: withResearch(b.world, { activeId: ROOT }), benchIds: b.ids };
@@ -504,10 +505,15 @@ describe('WLD-114 research jobs (W2-4)', () => {
     return (
       (S.baseRpPerHour *
         speed *
-        (c.dirty ? S.dirtyMultiplier : 1)) /
+        (c.dedicatedLab ? S.labMultiplier : 1)) /
       tph
     );
   };
+  it("전력이 없는 연구대에는 작업을 배정하지 않는다", () => {
+    const b = withBuildings(W0, [{ kind: "researchBench", pos: at(3, 2) }]);
+    const w = step(withResearch(b.world, { activeId: ROOT })).world;
+    expect(w.reservations[benchKey(must(b.ids[0]))]).toBeUndefined();
+  });
   it("R4 연구 보조가 자리와 누적 RP를 상위 담당자에게 넘긴다", () => {
     const initial = working(withPriorities(lab().world, { research: 3 }, ["c1"]));
     const next = step(withPriorities(initial, { research: 1 }, ["c2"])).world;
@@ -702,6 +708,7 @@ describe('W2-4.5 ① demolition leaves no ghost jobs or reservations', () => {
 
   it('a research bench demolished during a session: the research job and bench:<id> end in the completion tick', () => {
     let w = withPriorities(withoutWork(W0, ['c1', 'c3']), { [RESEARCH]: 1 }, ['c1']);
+    w = withBuilt(w, 'wire', [at(1,0),at(1,1),at(1,2),at(2,2)], false);
     const b = withBuildings(w, [{ kind: 'researchBench', pos: at(3, 2) }]);
     const benchId = must(b.ids[0]);
     w = withResearch(b.world, { activeId: ROOT });

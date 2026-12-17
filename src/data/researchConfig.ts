@@ -111,7 +111,6 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
   speed: {
     baseRpPerHour: 12.5,
     labMultiplier: 1.25,
-    dirtyMultiplier: 1,
   },
   benchKinds: ['researchBench'],
   job: {

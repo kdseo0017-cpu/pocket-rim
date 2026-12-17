@@ -315,8 +315,7 @@ export interface AiWorldApi {
 
 /** RES-21 / RES-23 the penalties of one research bench, judged now (overhaul R0 deletes the RES-22 dark penalty). */
 export interface ResearchBenchConditions {
-  /** RES-21 food getStoveHygiene(map, bench, ...) === 'dirty' (FOOD-35 reused: soil floor in the room / footprint). */
-  readonly dirty: boolean;
+  readonly dedicatedLab: boolean;
 }
 
 export interface ResearchMoodWorldApi {

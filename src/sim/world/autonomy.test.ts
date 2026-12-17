@@ -182,7 +182,7 @@ it('구판 세이브의 정책 누락을 invalidSave로 거절한다', () => {
 });
 
 it('전용 연구실은 기존 오염 감점 없이 연구량을 높인다', () => {
-  expect(getResearchRatePerHour({ workSpeed: 1, dedicatedLab: true, dirty: true }, research))
+  expect(getResearchRatePerHour({ workSpeed: 1, dedicatedLab: true }, research))
     .toBeCloseTo(research.speed.baseRpPerHour * research.speed.labMultiplier);
 });
 

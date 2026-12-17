@@ -43,7 +43,7 @@ function frozen(s: ResearchState): ResearchState {
   return Object.freeze(s);
 }
 
-const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dirty: false };
+const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dedicatedLab: false };
 
 describe('RES config spec (fixed values live only here)', () => {
   it('[F] RES-01 the 12 nodes: order, group and cost (director W2-4)', () => {
@@ -126,7 +126,7 @@ describe('RES config spec (fixed values live only here)', () => {
   });
 
   it('[F] RES-20 speed, research bench kinds; [T] session 2 h; RES-31 work assignment (overhaul R0: no darkness / light)', () => {
-    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, dirtyMultiplier: 1, labMultiplier: 1.25 });
+    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, labMultiplier: 1.25 });
     expect(cfg.benchKinds).toEqual(['researchBench']);
     expect('light' in cfg).toBe(false);
     // [T 2 (1~4)] Claude proposal (WLD-114).
@@ -376,9 +376,9 @@ describe('RES-20 rate formula', () => {
   it('base × work speed, each multiplier alone and both together (multiplicative)', () => {
     expect(api.getResearchRatePerHour(NO_PENALTY, cfg)).toBeCloseTo(base, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, workSpeed: 1.8 }, cfg)).toBeCloseTo(base * 1.8, 10);
-    expect(api.getResearchRatePerHour({ ...NO_PENALTY, dirty: true }, cfg)).toBeCloseTo(base * cfg.speed.dirtyMultiplier, 10);
-    const worst = cfg.speed.dirtyMultiplier;
-    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dirty: true }, cfg)).toBeCloseTo(
+    expect(api.getResearchRatePerHour({ ...NO_PENALTY, dedicatedLab: true }, cfg)).toBeCloseTo(base * cfg.speed.labMultiplier, 10);
+    const worst = cfg.speed.labMultiplier;
+    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dedicatedLab: true }, cfg)).toBeCloseTo(
       base * 0.6 * worst,
       10,
     );

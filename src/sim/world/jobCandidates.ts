@@ -608,6 +608,8 @@ function researchCandidates(
   const buildings = Object.values(world.map.buildingsById).sort((a, b) => a.id - b.id);
   for (const building of buildings) {
     if (!config.research.benchKinds.includes(building.kind)) continue;
+    const slots = readPowerSlots(building, config.power);
+    if (!building.enabled || slots.broken || !slots.powered) continue;
 
     const reservationKey = 'bench:' + building.id;
     if (world.reservations[reservationKey] !== undefined) continue;

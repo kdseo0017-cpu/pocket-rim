@@ -16,7 +16,7 @@ import {
   buildNav,
 } from './index';
 import { WORK_TYPE_IDS } from './types';
-import type { ColonistId, SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
+import type { SimCommand, SimEvent, WorkPriorities, WorldState } from './types';
 import {
   CLEAN,
   HATCH,
@@ -35,12 +35,9 @@ import {
   step,
   tileOfColonist,
   withBuildings,
-  withBuilt,
   withItem,
   withPriorities,
   withResearch,
-  withStorage,
-  withoutWork,
 } from './testHelpers';
 
 describe('WLD-10/13/14/15 ticks, pause, speed, events', () => {
@@ -389,7 +386,7 @@ describe('AI-11 setSchedulePreset', () => {
 });
 
 // ---------------------------------------------------------------------------
-// W2-4 research commands (RES-12/13), placement guard (WLD-115), bill order / mode commands (OQ-127, RES-41)
+// W2-4 research commands (RES-12/13), placement guard (WLD-115), (R3: FOOD-32 bill commands deleted)
 // ---------------------------------------------------------------------------
 
 const NODES = cfg.research.nodes;
@@ -569,135 +566,6 @@ describe('WLD-115 placeBuilding research guard (command front, before MAP-53)', 
     const cancelled = step(relocked, [{ type: 'cancelBlueprints', tiles: [spot] }]);
     expect(eventsOf(cancelled.events, 'buildingRejected')).toEqual([]);
     expect(Object.keys(cancelled.world.map.blueprints)).toEqual([]);
-  });
-});
-
-describe('OQ-127 / RES-41 setBillMode and moveBill (W2-4 1B)', () => {
-  /** A stove east of the hatch (built at map level — WLD-115 guards commands only), c1 alone at work. */
-  const stove = (wired = false): { world: WorldState; stoveId: number } => {
-    const others: ColonistId[] = W0.colonistIds.filter((id) => id !== 'c1');
-    const base = withoutWork(wired ? withBuilt(W0, 'wire', [at(1, 0)], false) : W0, others);
-    const b = withBuildings(base, [{ kind: 'electricStove', pos: at(2, 0) }]);
-    return { world: b.world, stoveId: must(b.ids[0]) };
-  };
-  const billsOf = (w: WorldState, id: number) => w.billsByBuildingId[String(id)] ?? [];
-  const withThreeBills = (): { world: WorldState; stoveId: number } => {
-    const { world, stoveId } = stove();
-    const paused = step(world, [{ type: 'togglePause' }]).world;
-    const r = step(paused, [
-      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 1 },
-      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 2 },
-      { type: 'addBill', buildingId: stoveId, recipe: 'fineMeal', mode: 'doX', target: 3 },
-    ]);
-    return { world: r.world, stoveId };
-  };
-  const ids = (w: WorldState, id: number): number[] => billsOf(w, id).map((b) => b.id);
-
-  it('setBillMode replaces mode and target together; id, recipe and done are kept', () => {
-    const { world, stoveId } = withThreeBills();
-    const bills = billsOf(world, stoveId);
-    const withDone = {
-      ...world,
-      billsByBuildingId: { ...world.billsByBuildingId, [String(stoveId)]: bills.map((b) => (b.id === 2 ? { ...b, done: 1 } : b)) },
-    };
-    const r = step(withDone, [
-      { type: 'setBillMode', buildingId: stoveId, billId: 2, mode: 'doUntilX', target: 5 },
-      { type: 'setBillMode', buildingId: stoveId, billId: 3, mode: 'forever', target: 0 },
-    ]);
-    expect(rejections(r.events)).toEqual([]);
-    expect(billsOf(r.world, stoveId)).toEqual([
-      must(bills[0]),
-      { id: 2, recipe: 'simpleMeal', mode: 'doUntilX', target: 5, done: 1 },
-      { id: 3, recipe: 'fineMeal', mode: 'forever', target: 0, done: 0 },
-    ]);
-  });
-
-  it('setBillMode with the same mode and target = the same bills table object and no event', () => {
-    const { world, stoveId } = withThreeBills();
-    const r = step(world, [{ type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doX', target: 1 }]);
-    expect(r.events).toEqual([]);
-    expect(r.world.billsByBuildingId).toBe(world.billsByBuildingId);
-  });
-
-  it('setBillMode rejection order unknownBuilding -> unknownBill -> invalidBill (FOOD-32 isValidBill); state unchanged', () => {
-    const { world, stoveId } = withThreeBills();
-    const r = step(world, [
-      { type: 'setBillMode', buildingId: 999, billId: 7, mode: 'doX', target: 0 },
-      { type: 'setBillMode', buildingId: stoveId, billId: 7, mode: 'doX', target: 0 },
-      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doX', target: 0 },
-      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'forever', target: 3 },
-      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doUntilX', target: cfg.food.cooking.maxTarget + 1 },
-      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'sometimes' as never, target: 1 },
-    ]);
-    expect(rejections(r.events)).toEqual([
-      ['setBillMode', 'unknownBuilding'],
-      ['setBillMode', 'unknownBill'],
-      ['setBillMode', 'invalidBill'],
-      ['setBillMode', 'invalidBill'],
-      ['setBillMode', 'invalidBill'],
-      ['setBillMode', 'invalidBill'],
-    ]);
-    expect(r.world.billsByBuildingId).toBe(world.billsByBuildingId);
-  });
-
-  it('moveBill moves a bill to toIndex inside the same stove list (others keep their relative order)', () => {
-    const { world, stoveId } = withThreeBills();
-    expect(ids(world, stoveId)).toEqual([1, 2, 3]);
-    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 3, toIndex: 0 }]).world, stoveId)).toEqual([3, 1, 2]);
-    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 1 }]).world, stoveId)).toEqual([2, 1, 3]);
-    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 2 }]).world, stoveId)).toEqual([2, 3, 1]);
-    const moved = step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 2, toIndex: 0 }]).world;
-    expect(billsOf(moved, stoveId)).toEqual([must(billsOf(world, stoveId)[1]), must(billsOf(world, stoveId)[0]), must(billsOf(world, stoveId)[2])]);
-  });
-
-  it('moveBill clamps toIndex to 0 .. length - 1; the same resulting order = the same bills table object', () => {
-    const { world, stoveId } = withThreeBills();
-    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 99 }]).world, stoveId)).toEqual([2, 3, 1]);
-    expect(ids(step(world, [{ type: 'moveBill', buildingId: stoveId, billId: 3, toIndex: -5 }]).world, stoveId)).toEqual([3, 1, 2]);
-    const same = step(world, [
-      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: -5 },
-      { type: 'moveBill', buildingId: stoveId, billId: 3, toIndex: 2 },
-      { type: 'moveBill', buildingId: stoveId, billId: 2, toIndex: 1 },
-    ]);
-    expect(same.events).toEqual([]);
-    expect(same.world.billsByBuildingId).toBe(world.billsByBuildingId);
-  });
-
-  it('moveBill rejection order unknownBuilding -> unknownBill -> invalidBill (non-integer toIndex); state unchanged', () => {
-    const { world, stoveId } = withThreeBills();
-    const r = step(world, [
-      { type: 'moveBill', buildingId: 999, billId: 7, toIndex: 0.5 },
-      { type: 'moveBill', buildingId: stoveId, billId: 7, toIndex: 0.5 },
-      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 0.5 },
-      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: Number.NaN },
-    ]);
-    expect(rejections(r.events)).toEqual([
-      ['moveBill', 'unknownBuilding'],
-      ['moveBill', 'unknownBill'],
-      ['moveBill', 'invalidBill'],
-      ['moveBill', 'invalidBill'],
-    ]);
-    expect(r.world.billsByBuildingId).toBe(world.billsByBuildingId);
-  });
-
-  it('a running cook job is kept by setBillMode and moveBill (same billId, still cooking)', () => {
-    const { world, stoveId } = stove(true);
-    const w = withStorage(world, { rice: 10 });
-    const cooking = runUntil(w, (x) => x.jobById.c1?.kind === 'cook', 3000, [
-      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'doX', target: 3 },
-      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
-    ]).world;
-    const job = cooking.jobById.c1;
-    expect(job?.kind).toBe('cook');
-    const r = step(cooking, [
-      { type: 'setBillMode', buildingId: stoveId, billId: 1, mode: 'doUntilX', target: 4 },
-      { type: 'moveBill', buildingId: stoveId, billId: 1, toIndex: 1 },
-    ]);
-    expect(rejections(r.events)).toEqual([]);
-    const after = r.world.jobById.c1;
-    expect(after?.kind).toBe('cook');
-    if (after?.kind === 'cook' && job?.kind === 'cook') expect(after.billId).toBe(job.billId);
-    expect(ids(r.world, stoveId)).toEqual([2, 1]);
   });
 });
 

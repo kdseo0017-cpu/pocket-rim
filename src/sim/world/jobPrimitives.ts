@@ -137,6 +137,8 @@ export function cancelJob(world: WorldState, colonistId: ColonistId): WorldState
     if (job.reservedKey !== null) result = releaseReservation(result, job.reservedKey);
     // WLD-137: a rescue also holds the target bed (`bed:<id>`, shared with WLD-107 sleep).
     if (job.kind === 'rescue') result = releaseReservation(result, 'bed:' + job.bedId);
+    // Overhaul R3 WLD-191: a haul to a shelf also holds the destination `slot:<tile>`.
+    if (job.kind === 'haul' && job.slotKey !== null) result = releaseReservation(result, job.slotKey);
     result = setJob(result, colonistId, null);
   }
   const movement = result.movementById[colonistId];
@@ -177,8 +179,12 @@ export function isTravelStage(job: Job): boolean {
       return job.stage === 'travel';
     case 'deliver':
     case 'haul':
+    case 'unload':
     case 'refuel':
       return true;
+    case 'sow':
+    case 'harvestCrop':
+      return job.stage === 'travel';
     case 'move':
       return true;
     case 'eat':

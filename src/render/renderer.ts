@@ -169,7 +169,7 @@ export function renderFrame(
         const wire = map.structures.wire[i];
         if (wire !== null && wire !== undefined) registry.wire(env, x, y);
         const planted = currWorld.cropsByTile[String(i)];
-        if (planted !== undefined) registry.crop(env, x, y, planted.crop, planted.growth, planted.frost);
+        if (planted !== undefined) registry.crop(env, x, y, planted.crop, planted.growth);
       }
     }
     // Multi-tile orbital beam nodes (MAP-16): one draw per footprint from its anchor, never once per tile.

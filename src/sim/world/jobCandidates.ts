@@ -13,11 +13,14 @@ import {
 } from '../map';
 import type { BlueprintKey, BuildingId, GrowingCropId, ResourceId, TileIndex } from '../map/types';
 import type { RecipeId } from '../food/types';
+import { ITEM_KIND_IDS } from '../items/types';
+import type { ItemKindId } from '../items/types';
 import { findPathToAny } from '../pathfinding';
 import { getPowerRole, readPowerSlots } from '../power';
 import {
   getEvacuationZone,
   isBlueprintRepairLocked,
+  isBlueprintDebrisFrozen,
   isBuildingRepairLocked,
   isDebrisFrozen,
   isDrafted,
@@ -27,15 +30,20 @@ import { collectFarmCandidates } from './farmFood';
 import { DOCTOR_WORK_TYPE, findDoctorTask } from './medicine';
 import { manhattan, tileOf } from './jobPrimitives';
 import { getStructureFeature } from './structureFeature';
+import { getStorageRank } from './shelfIndex';
 import {
-  findHaulDestination,
+  findLogisticsDestination,
   findSupplySource,
   getSupplyClaims,
+  itemsByTile,
+  logisticsCooldownReady,
+  repairSupplyAvailable,
 } from './supply';
 import type {
   ColonistId,
   CookIngredient,
   GroundItem,
+  HaulDestination,
   ItemId,
   Job,
   SimConfig,
@@ -58,8 +66,11 @@ type CandidateKind =
   | 'build'
   | 'repairStructure'
   | 'haul'
+  | 'unload'
   | 'refuel'
   | 'repair'
+  | 'sow'
+  | 'harvestCrop'
   | 'cook'
   | 'research'
   | 'tend'
@@ -72,12 +83,15 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   build: 2,
   repairStructure: 3,
   haul: 4,
-  refuel: 5,
-  repair: 6,
-  cook: 7,
-  research: 8,
-  tend: 9,
-  rescue: 10,
+  unload: 5,
+  refuel: 6,
+  repair: 7,
+  sow: 8,
+  harvestCrop: 9,
+  cook: 10,
+  research: 11,
+  tend: 12,
+  rescue: 13,
 };
 
 interface JobCandidate {
@@ -99,10 +113,15 @@ interface JobCandidate {
   readonly sourceTile?: TileIndex;
   /** A second reservation the job holds (the tend / rescue bed, MED). */
   readonly slotKey?: TargetKey | null;
-  /** WLD-108 sow crop. */
+  /** FOOD-51 sow crop. */
   readonly crop?: GrowingCropId;
-  /** WLD-109 cook bill / recipe / resolved ingredients. */
-  readonly billId?: number;
+  /** WLD-191 haul / unload destination (the `slot:<tile>` of a shelf is `slotKey` / the unload reservation). */
+  readonly destination?: HaulDestination;
+  /** WLD-191 unload item kind. */
+  readonly supplyKind?: ItemKindId;
+  /** WLD-191 a srcRank >= 1 move of this kind (records the G5 cooldown on assignment). */
+  readonly cooldownKind?: ItemKindId;
+  /** FOOD-56 cook recipe / resolved ingredients. */
   readonly recipe?: RecipeId;
   readonly ingredients?: readonly CookIngredient[];
   /** WLD-137 doctor task: patient, rescue bed and the path already found. */
@@ -118,7 +137,13 @@ function isCandidateCombatBlocked(world: WorldState, candidate: JobCandidate, co
     case 'harvest':
       return isDebrisFrozen(world, candidate.target);
     case 'build':
-      return candidate.blueprintKey !== null && isBlueprintRepairLocked(world, candidate.blueprintKey, config);
+      return (
+        candidate.blueprintKey !== null &&
+        (isBlueprintRepairLocked(world, candidate.blueprintKey, config) ||
+          isBlueprintDebrisFrozen(world, candidate.blueprintKey, config))
+      );
+    case 'deliver':
+      return candidate.blueprintKey !== null && isBlueprintDebrisFrozen(world, candidate.blueprintKey, config);
     case 'repair':
       return candidate.buildingId !== null && isBuildingRepairLocked(world, candidate.buildingId, config);
     case 'repairStructure':
@@ -137,7 +162,10 @@ function candidateTiles(world: WorldState, candidate: JobCandidate): TileIndex[]
   if (candidate.source !== undefined) {
     tiles.push(candidate.source.kind === 'storage' ? world.map.hatchIndex : (candidate.sourceTile ?? candidate.target));
   }
-  if (candidate.kind === 'haul') tiles.push(world.map.hatchIndex);
+  if (candidate.kind === 'unload') tiles.push(world.map.hatchIndex);
+  if (candidate.destination !== undefined) {
+    tiles.push(candidate.destination.kind === 'shelf' ? candidate.destination.tile : world.map.hatchIndex);
+  }
   return tiles;
 }
 
@@ -290,6 +318,10 @@ function blueprintCandidates(
   }
 }
 
+/**
+ * WLD-191 물류안 A haul candidates: every unreserved, unclaimed ground stack in the region (racks included) moves to the
+ * best place with destRank > srcRank (findLogisticsDestination). A srcRank >= 1 move waits for the G5 cooldown.
+ */
 function haulCandidates(
   world: WorldState,
   region: number,
@@ -303,18 +335,21 @@ function haulCandidates(
   const priority = priorities[workType];
   if (priority === 0) return;
 
+  const byTile = itemsByTile(world);
   const items = Object.values(world.items)
     .filter((item): item is GroundItem => item !== undefined)
     .sort((a, b) => a.seq - b.seq);
   for (const item of items) {
     const reservationKey = 'item:' + item.id;
     if (world.reservations[reservationKey] !== undefined) continue;
-    // WLD-103: a stack already claimed by a supply job (deliver / refuel / eat / cook) is not a haul candidate.
+    // WLD-103: a stack already claimed by a supply job (deliver / refuel / eat / cook / repair) is not a haul candidate.
     if ((claims.items[item.id] ?? 0) > 0) continue;
     if (world.nav.regionByTile[item.tile] !== region) continue;
 
-    const destination = findHaulDestination(world, item, region, config);
-    if (destination === null) continue;
+    const srcRank = getStorageRank(world.map, { kind: 'tile', tile: item.tile }, item.itemKind, config);
+    if (srcRank >= 1 && !logisticsCooldownReady(world, item.itemKind, config)) continue;
+    const choice = findLogisticsDestination(world, item.itemKind, srcRank, region, byTile, config);
+    if (choice === null) continue;
 
     out.push({
       kind: 'haul',
@@ -324,13 +359,65 @@ function haulCandidates(
       reservationKey,
       blueprintKey: null,
       resource: null,
-      amount: destination.amount,
+      amount: Math.min(item.amount, config.work.carryCapacity, choice.room),
       itemId: item.id,
       buildingId: null,
       layerIndex: 0,
       itemSeq: item.seq,
       distance: distanceTo(item.tile),
+      destination: choice.destination,
+      slotKey: choice.destination.kind === 'shelf' ? 'slot:' + choice.destination.tile : null,
+      cooldownKind: srcRank >= 1 ? item.itemKind : undefined,
     });
+  }
+}
+
+/**
+ * WLD-191 unload: the first hatch kind (ITEM_KIND_IDS order) with free stock, a cooldown-ready G5 slot and a shelf of a
+ * higher rank than the hatch (perishable -> freezer, non-perishable -> storage rack). One candidate at most.
+ */
+function unloadCandidates(
+  world: WorldState,
+  region: number,
+  priorities: WorkPriorities,
+  claims: SupplyClaims,
+  distanceTo: (tile: TileIndex) => number,
+  config: SimConfig,
+  out: JobCandidate[],
+): void {
+  const workType = config.work.hauling.workType;
+  const priority = priorities[workType];
+  if (priority === 0 || world.nav.regionByTile[world.map.hatchIndex] !== region) return;
+  if (world.shelfIndex.freezerTiles.length === 0 && world.shelfIndex.storageTiles.length === 0) return;
+
+  const byTile = itemsByTile(world);
+  for (const kind of ITEM_KIND_IDS) {
+    const available = (world.storage[kind] ?? 0) - (claims.storage[kind] ?? 0);
+    if (available < 1) continue;
+    if (!logisticsCooldownReady(world, kind, config)) continue;
+    const srcRank = getStorageRank(world.map, { kind: 'storage' }, kind, config);
+    const choice = findLogisticsDestination(world, kind, srcRank, region, byTile, config);
+    if (choice === null || choice.destination.kind !== 'shelf') continue;
+
+    out.push({
+      kind: 'unload',
+      workType,
+      priority,
+      target: world.map.hatchIndex,
+      reservationKey: 'slot:' + choice.destination.tile,
+      blueprintKey: null,
+      resource: null,
+      amount: Math.min(available, config.work.carryCapacity, choice.room),
+      itemId: null,
+      buildingId: null,
+      layerIndex: 0,
+      itemSeq: 0,
+      distance: distanceTo(world.map.hatchIndex),
+      destination: choice.destination,
+      supplyKind: kind,
+      cooldownKind: kind,
+    });
+    return;
   }
 }
 
@@ -436,10 +523,10 @@ function repairCandidates(
     const goals = getAccessTiles(world.map, footprint, config.map, config.build);
     if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
 
+    // WLD-192: the hatch + storage racks pay the repair cost.
     const cost = config.power.repair.cost;
     const affordable = RESOURCE_IDS.every(
-      (resource) =>
-        (world.storage[resource] ?? 0) - (claims.storage[resource] ?? 0) >= (cost[resource] ?? 0),
+      (resource) => repairSupplyAvailable(world, resource, claims) >= (cost[resource] ?? 0),
     );
     if (!affordable) continue;
 
@@ -568,11 +655,20 @@ function applyAssignment(
   if (candidate.slotKey !== undefined && candidate.slotKey !== null) {
     reservations[candidate.slotKey] = colonistId;
   }
-  return {
+  const result: WorldState = {
     ...world,
     reservations,
     jobById: { ...world.jobById, [colonistId]: job },
     movementById: { ...world.movementById, [colonistId]: { path } },
+  };
+  if (candidate.cooldownKind === undefined) return result;
+  // WLD-191 G5: record the srcRank >= 1 assignment overall and per kind.
+  return {
+    ...result,
+    logisticsCooldown: {
+      lastTick: world.tick,
+      lastTickByKind: { ...world.logisticsCooldown.lastTickByKind, [candidate.cooldownKind]: world.tick },
+    },
   };
 }
 
@@ -591,6 +687,7 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   harvestCandidates(world, region, priorities, distanceTo, config, candidates);
   blueprintCandidates(world, colonistId, region, priorities, claims, distanceTo, config, candidates);
   haulCandidates(world, region, priorities, claims, distanceTo, config, candidates);
+  unloadCandidates(world, region, priorities, claims, distanceTo, config, candidates);
   refuelCandidates(world, colonistId, region, priorities, claims, distanceTo, config, candidates);
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
   structureRepairCandidates(world, region, priorities, distanceTo, config, candidates);
@@ -632,7 +729,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
       itemSeq: 0,
       distance: farm.distance,
       crop: farm.crop ?? undefined,
-      billId: farm.billId ?? undefined,
       recipe: farm.recipe ?? undefined,
       ingredients: farm.ingredients ?? undefined,
     });
@@ -706,6 +802,8 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         kind: 'haul',
         reservedKey: best.reservationKey,
         itemId: best.itemId,
+        destination: best.destination ?? { kind: 'storage' },
+        slotKey: best.slotKey ?? null,
         stage: 'toItem',
       };
       return applyAssignment(
@@ -715,6 +813,42 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         job,
         findPathToAny(world.nav, colonistTile, [best.target]),
       );
+    }
+    case 'unload': {
+      if (best.supplyKind === undefined || best.destination === undefined || best.destination.kind !== 'shelf') {
+        return world;
+      }
+      const job: Job = {
+        kind: 'unload',
+        reservedKey: best.reservationKey,
+        itemKind: best.supplyKind,
+        amount: best.amount,
+        tile: best.destination.tile,
+        stage: 'toStorage',
+      };
+      return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, [world.map.hatchIndex]));
+    }
+    case 'sow': {
+      if (best.crop === undefined) return world;
+      const job: Job = {
+        kind: 'sow',
+        reservedKey: best.reservationKey,
+        target: best.target,
+        crop: best.crop,
+        stage: 'travel',
+        workDone: 0,
+      };
+      return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, [best.target]));
+    }
+    case 'harvestCrop': {
+      const job: Job = {
+        kind: 'harvestCrop',
+        reservedKey: best.reservationKey,
+        target: best.target,
+        stage: 'travel',
+        workDone: 0,
+      };
+      return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, [best.target]));
     }
     case 'refuel': {
       if (best.buildingId === null) return world;
@@ -770,7 +904,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
     case 'cook': {
       if (
         best.buildingId === null ||
-        best.billId === undefined ||
         best.recipe === undefined ||
         best.ingredients === undefined
       ) {
@@ -787,7 +920,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         kind: 'cook',
         reservedKey: best.reservationKey,
         buildingId: best.buildingId,
-        billId: best.billId,
         recipe: best.recipe,
         ingredients: best.ingredients,
         fetched: 0,

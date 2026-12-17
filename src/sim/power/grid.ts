@@ -103,11 +103,20 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
       }
     }
 
+    // Overhaul R3 PWR-60: the net's tilePower structure tiles, ascending.
+    const tileModuleTiles = queue
+      .filter((tile) => {
+        const kind = map.structures.building[tile] ?? null;
+        return kind !== null && buildConfig.structures[kind].tilePower !== undefined;
+      })
+      .sort((a, b) => a - b);
+
     nets.push({
       id,
       tileCount: queue.length,
       firstTile: start,
       buildingIds,
+      tileModuleTiles,
       hasHatch,
       referenceTile,
     });

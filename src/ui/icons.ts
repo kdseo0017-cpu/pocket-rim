@@ -406,6 +406,41 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     ],
     filled: false,
   },
+  // R3 MAP-110: reuses the forage icon (no new art — message AF decision 4)
+  riceField: {
+    paths: [
+      'M12 3V7',
+      'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+      'M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+      'M13 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+    ],
+    filled: false,
+  },
+  // R3: reuses the food icon
+  sweetPotatoField: {
+    paths: ['M3 11H21', 'M4 11a8 8 0 0 0 16 0', 'M9 4C9 6 11 6 11 8', 'M14 4C14 6 16 6 16 8'],
+    filled: false,
+  },
+  // R3: reuses the stockpile icon
+  storageRack: {
+    paths: ['M4 4H20V20H4Z', 'M4 12H20', 'M12 4V20'],
+    filled: false,
+  },
+  // R3: reuses the thermometer icon
+  freezerRack: {
+    paths: ['M12 3a2 2 0 0 0-2 2V14a4 4 0 1 0 4 0V5a2 2 0 0 0-2-2Z', 'M12 9V16'],
+    filled: false,
+  },
+  // R3: reuses the forage icon
+  mushroomRack: {
+    paths: [
+      'M12 3V7',
+      'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+      'M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+      'M13 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z',
+    ],
+    filled: false,
+  },
   stockpile: {
     paths: ['M4 4H20V20H4Z', 'M4 12H20', 'M12 4V20'],
     filled: false,

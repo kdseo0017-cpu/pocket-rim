@@ -36,6 +36,10 @@ export const computeFunctionalRooms: FunctionalRoomApi['computeFunctionalRooms']
       const net = nets[i]!;
       if (net >= 0 && (statsForRoom.net < 0 || net < statsForRoom.net)) statsForRoom.net = net;
     }
+    // Overhaul R3 FOOD-55: a 1×1 structure tile with a roomFixture (racks) is a fixture of its room too.
+    const tileKind = map.structures.building[tile] ?? null;
+    const tileFixture = tileKind === null ? undefined : build.structures[tileKind].roomFixture;
+    if (tileFixture !== undefined) statsForRoom.fixtures.set(-1 - tile, { kind: tileFixture, protected: values[tile]! > 0 });
     const id = map.buildingIdByTile[tile]!;
     if (id < 0) continue;
     const buildingKind = map.buildingsById[id]!.kind;

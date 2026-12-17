@@ -62,6 +62,19 @@ export type FortToolId = 'rampart' | 'gate' | 'fortUpgrade';
 export const FORT_TOOL_IDS: readonly FortToolId[] = ['rampart', 'gate', 'fortUpgrade'];
 
 /**
+ * Overhaul R3 (MAP-110, foodLogistics.md "UI 최소 틀"): 1×1 field / rack tiles placed from the bottom card row with a
+ * drag (filled rectangle, like the floor tool). Tool ids = their StructureKind. No direct tray slot.
+ */
+export type FoodStructureToolId = 'riceField' | 'sweetPotatoField' | 'storageRack' | 'freezerRack' | 'mushroomRack';
+export const FOOD_STRUCTURE_TOOL_IDS: readonly FoodStructureToolId[] = [
+  'riceField',
+  'sweetPotatoField',
+  'storageRack',
+  'freezerRack',
+  'mushroomRack',
+];
+
+/**
  * UX-07 facility catalog sections, in tab order. CoC build UI (director 2026-12-13): the bottom card row shows them as
  * tabs 전력 · 생활/온도 · 생산/저장 · 방어 · 특수 (a section with no kinds yet hides its tab).
  */
@@ -82,6 +95,8 @@ export interface FacilityCategorySpec {
   readonly kinds: readonly BuildingKindId[];
   /** Lens opened automatically while placing a building of this section (null = keep the current lens). */
   readonly lens: LensId | null;
+  /** Overhaul R3: 1×1 tile structures of the section (cards after the buildings; a card picks the drag tool). */
+  readonly structureTools: readonly FoodStructureToolId[];
 }
 
 /**
@@ -249,10 +264,10 @@ export interface ViewConfig {
   /** W2-2 P1a-06 roster badges (UX-03): rest badge while rest < restBelow (hunger uses needs.hunger.hungryBelow). */
   readonly rosterBadges: { readonly restBelow: number };
   /**
-   * W2-2 P1a-04 stove sheet bill editor: [+지시] adds doX / doUntilX with defaultTarget (forever: 0); the -/+ buttons
-   * change the target by step, clamped to [1, food.cooking.maxTarget].
+   * Overhaul R3 FOOD-56 생산 tab 4-row meal target: the -/+ buttons change a row by step, clamped to
+   * [0, food.cooking.maxTarget] (bills deleted).
    */
-  readonly stoveBills: { readonly defaultTarget: number; readonly step: number };
+  readonly mealTargets: { readonly step: number };
   /**
    * W2-5 P1a-02 cause chips (UX-04 / UX-05, docs/spec/world.md WLD-117~119), derived from world.eventLog.
    * - maxVisible [F 3]: chips stacked under [렌즈][≡].
@@ -342,14 +357,18 @@ export const VIEW_CONFIG: ViewConfig = {
     sheetTitleMaxChars: 10,
   },
   facilityCatalog: {
-    power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power' },
-    livingTemp: { kinds: ['hvac', 'bed'], lens: 'temp' },
-    production: { kinds: ['electricStove', 'researchBench', 'combatLocker'], lens: null },
+    power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power', structureTools: [] },
+    livingTemp: { kinds: ['hvac', 'bed'], lens: 'temp', structureTools: [] },
+    production: {
+      kinds: ['electricStove', 'researchBench', 'combatLocker'],
+      lens: null,
+      structureTools: ['riceField', 'sweetPotatoField', 'storageRack', 'freezerRack', 'mushroomRack'],
+    },
     // CoC build UI (2026-12-13): the 방어 tab exists now, so the alarm radar (MAP-58) moves out of 생산. Its auto lens
     // (UX-07 방어 -> 정문 검증) waits for the gate-check lens (P1b), so null for now.
-    defense: { kinds: ['alarmRadar'], lens: null },
+    defense: { kinds: ['alarmRadar'], lens: null, structureTools: [] },
     // 특수/엔딩: no building yet (tab hidden until one is listed).
-    special: { kinds: [], lens: null },
+    special: { kinds: [], lens: null, structureTools: [] },
   },
   buildHandles: { arrowPx: 20, hitPx: 44, gapPx: 6 },
   aimLabel: { gapPx: 6, marginPx: 6 },
@@ -362,7 +381,7 @@ export const VIEW_CONFIG: ViewConfig = {
     foodDays: { yellowBelowDays: 3, redBelowDays: 1 },
   },
   rosterBadges: { restBelow: 10 },
-  stoveBills: { defaultTarget: 5, step: 1 },
+  mealTargets: { step: 1 },
   causeChips: {
     maxVisible: 3,
     levelByKind: {
@@ -374,9 +393,7 @@ export const VIEW_CONFIG: ViewConfig = {
       generatorOverheated: 'red',
       batteryLow: 'yellow',
       weatherForecast: 'yellow',
-      cropDied: 'yellow',
       foodSpoiled: 'green',
-      cookingFailed: 'green',
       moodCritical: 'yellow',
       colonistIncapacitated: 'red',
       colonyDefeated: 'red',

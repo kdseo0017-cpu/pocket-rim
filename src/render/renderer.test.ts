@@ -74,7 +74,7 @@ function recordingRegistry(calls: Call[]): VisualRegistry {
     floor: tile('floor', 'floor'),
     wire: tile('floor', 'wire'),
     indoorRoom: tile('floor', 'indoorRoom'),
-    crop: (_e, x, y, crop, growth, frost) => calls.push({ layer: 'floor', what: 'crop', x, y, extra: { crop, growth, frost } }),
+    crop: (_e, x, y, crop, growth) => calls.push({ layer: 'floor', what: 'crop', x, y, extra: { crop, growth } }),
     orbitalBeamNode: (_e, x, y, w, h) => calls.push({ layer: 'floor', what: 'orbitalBeamNode', x, y, extra: { w, h } }),
     shadow: {
       object: tile('shadow', 'shadowObject'),
@@ -521,7 +521,7 @@ describe('colonist look (work / haul state display)', () => {
     expect(sleep('travel')).toBe('moving');
     expect(sleep('sleep')).toBe('idle');
     const cook = (stage: 'fetch' | 'toStove' | 'work') =>
-      colonistActivity({ kind: 'cook', reservedKey: 'stove:1', buildingId: 1, billId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage, workDone: 0 });
+      colonistActivity({ kind: 'cook', reservedKey: 'stove:1', buildingId: 1, recipe: 'simpleMeal', ingredients: [], fetched: 0, stage, workDone: 0 });
     expect(cook('fetch')).toBe('moving');
     expect(cook('toStove')).toBe('moving');
     expect(cook('work')).toBe('working');
@@ -552,6 +552,8 @@ describe('colonist look (work / haul state display)', () => {
         reservedKey: null,
         itemId: 'i1',
         stage: 'toStorage',
+        destination: { kind: 'storage' },
+        slotKey: null,
       }),
     ).toBe('hauling');
   });
@@ -716,12 +718,12 @@ describe('CoC build UI overlays (director 2026-12-13): placement, handles, line 
 
 describe('W2-2 crops and berry bushes (FOOD-10~20)', () => {
   const idx = (p: TilePos): number => toIndex(WIDTH, p.x, p.y);
-  it('a crop is drawn on the floor layer with its growth / frost; tiles without a crop draw none', () => {
+  it('a crop is drawn on the floor layer with its growth (R3: no frost gauge); tiles without a crop draw none', () => {
     const tile = at(3, 3);
-    const w: WorldState = { ...CURR, cropsByTile: { [String(idx(tile))]: { crop: 'rice', growth: 0.5, frost: 0.25 } } };
+    const w: WorldState = { ...CURR, cropsByTile: { [String(idx(tile))]: { crop: 'rice', growth: 0.5 } } };
     const calls = draw(frame({ prevWorld: w, currWorld: w }));
     expect(calls.filter((c) => c.what === 'crop').map((c) => [c.layer, c.x, c.y, c.extra])).toEqual([
-      ['floor', tile.x, tile.y, { crop: 'rice', growth: 0.5, frost: 0.25 }],
+      ['floor', tile.x, tile.y, { crop: 'rice', growth: 0.5 }],
     ]);
     expect(draw(frame()).some((c) => c.what === 'crop')).toBe(false);
   });
@@ -837,7 +839,7 @@ describe('PR-2.5B-1 renderer wiring: facility look snapshot (B-01~B-03)', () => 
     kind: 'cook',
     reservedKey: 'stove:904',
     buildingId: 904,
-    billId: 1,
+   
     recipe: 'simpleMeal',
     ingredients: [],
     fetched: 0,

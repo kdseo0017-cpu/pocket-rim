@@ -9,7 +9,6 @@ import type {
   BuildingPlacementRejectReason,
   DesignationKind,
   DesignationRejectReason,
-  GrowingCropId,
   PlacementRejectReason,
   StructureKind,
   TileIndex,
@@ -131,8 +130,6 @@ export type SimEvent =
   | EventBase<'colonyDefeated', 'injury', { readonly colonistCount: number }>
   /** WLD-106 (W2-2): a meal finished (`units` eaten from one source). */
   | EventBase<'mealEaten', 'food', { readonly colonistId: ColonistId; readonly itemKind: FoodItemId; readonly units: number }>
-  /** FOOD-12: frost killed the crop on (x, y) (food bucket). */
-  | EventBase<'cropDied', 'food', { readonly crop: GrowingCropId; readonly x: number; readonly y: number }>
   /** WLD-109: a cook finished; `amount` units of `product` dropped on (x, y) next to the stove. */
   | EventBase<
       'mealCooked',
@@ -146,12 +143,6 @@ export type SimEvent =
         readonly y: number;
         readonly colonistId: ColonistId;
       }
-    >
-  /** FOOD-36: a cook at a dirty stove failed (ingredients consumed, nothing produced). */
-  | EventBase<
-      'cookingFailed',
-      'food',
-      { readonly buildingId: BuildingId; readonly recipe: RecipeId; readonly colonistId: ColonistId }
     >
   /**
    * FOOD-42: a stack spoiled (freshness <= 0) and was removed. `where` = 'ground' (x, y = its tile), 'carried'

@@ -39,8 +39,11 @@ describe('WLD-91 item registry (config spec values)', () => {
       rice: 'rawFood',
       sweetPotato: 'rawFood',
       wildBerry: 'rawFood',
+      // Overhaul R3 FOOD-52.
+      mushroom: 'rawFood',
       simpleMeal: 'cookedMeal',
       fineMeal: 'cookedMeal',
+      luxuryMeal: 'cookedMeal',
       preservedMeal: 'preservedFood',
       // PR-W3-2A (OQ-325): the emergency personal smoke is the first carried-equipment item.
       emergencySmoke: 'equipment',
@@ -55,14 +58,16 @@ describe('WLD-91 item registry (config spec values)', () => {
       rice: 'long',
       sweetPotato: 'long',
       wildBerry: 'long',
+      mushroom: 'long',
       simpleMeal: 'short',
       fineMeal: 'short',
+      luxuryMeal: 'short',
       preservedMeal: 'none',
       emergencySmoke: 'none',
     });
   });
 
-  it('[F] maxStack (OQ-126 director 2026-12-02): materials 75 · crops / berries 75 · cooked 10 · preserved 20', () => {
+  it('[F] maxStack (OQ-126 director 2026-12-02 + R3 FOOD-52): materials 75 · raw foods 25 · cooked 10 · preserved 20', () => {
     const stacks = Object.fromEntries(ITEM_KIND_IDS.map((id) => [id, cfg.items[id].maxStack]));
     expect(stacks).toEqual({
       wood: 75,
@@ -70,11 +75,14 @@ describe('WLD-91 item registry (config spec values)', () => {
       steel: 75,
       parts: 75,
       textile: 75,
-      rice: 75,
-      sweetPotato: 75,
-      wildBerry: 75,
+      // Overhaul R3 FOOD-52 [F 25] (SSOT Q2-2).
+      rice: 25,
+      sweetPotato: 25,
+      wildBerry: 25,
+      mushroom: 25,
       simpleMeal: 10,
       fineMeal: 10,
+      luxuryMeal: 10,
       preservedMeal: 20,
       // PR-W3-2A [T 10] (OQ-325 kit item).
       emergencySmoke: 10,
@@ -107,9 +115,10 @@ describe('WLD-92 stack merge (count-weighted freshness, maxStack overflow)', () 
   const mealMax = cfg.items.simpleMeal.maxStack;
 
   it('WLD-92 same kind into a stack: amounts add, freshness = count-weighted average', () => {
-    const r = mergeStacks('rice', rice(30, 1), rice(10, 0.6), cfg);
-    expect(r.merged.amount).toBe(40);
-    expect(r.merged.freshness).toBeCloseTo((30 * 1 + 10 * 0.6) / 40, 12);
+    const r = mergeStacks('rice', rice(15, 1), rice(10, 0.6), cfg);
+    expect(riceMax).toBeGreaterThanOrEqual(25);
+    expect(r.merged.amount).toBe(25);
+    expect(r.merged.freshness).toBeCloseTo((15 * 1 + 10 * 0.6) / 25, 12);
     expect(r.overflow).toBeNull();
   });
 

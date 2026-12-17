@@ -42,7 +42,7 @@ import {
 import type { ContextActionId, LineAxis } from '../../ui/buildEdit';
 import { buildingSheetCommands, facilityLens, facilityPreview, nextRotation } from '../../ui/powerTemp';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from '../../ui/selection';
-import { objectSheetCommands, objectSheetModel, viewTap } from '../../ui/targets';
+import { objectSheetCommands, objectSheetModel, tileSheetModel, viewTap } from '../../ui/targets';
 import { TOOL_SPECS, toolsForMode } from '../../ui/tools';
 import type {
   BuildingSheetAction,
@@ -548,7 +548,9 @@ export function useSelection({
         roomId = candidate;
       }
     }
-    const result = viewTap({ picked, tile, objectTile, buildingId, roomId, target });
+    const structureTile =
+      index !== null && tileSheetModel(frame.currWorld, index, SIM_CONFIG) !== null ? index : null;
+    const result = viewTap({ picked, tile, objectTile, buildingId, roomId, structureTile, target });
     switch (result.kind) {
       case 'selectColonist':
         setTarget({ kind: 'colonist', id: result.id });
@@ -567,6 +569,11 @@ export function useSelection({
         break;
       case 'openRoom':
         setTarget({ kind: 'room', roomId: result.roomId });
+        setDetent('half');
+        setFollowId(null);
+        break;
+      case 'openTile':
+        setTarget({ kind: 'tile', tile: result.tile });
         setDetent('half');
         setFollowId(null);
         break;

@@ -413,6 +413,7 @@ export function App(): React.JSX.Element {
               art={cardArt}
               activeKind={sel.facilityKind}
               onPick={sel.handleFacilityPick}
+              onPickTool={sel.handleTool}
               onClose={() => sel.setFacilitySheetOpen(false)}
               longPressMs={VIEW_CONFIG.longPressMs}
             />

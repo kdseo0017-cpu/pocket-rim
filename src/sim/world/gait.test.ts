@@ -162,6 +162,18 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
     [haulJob('toItem'), 'work'],
     [haulJob('toStorage'), 'work'],
   ],
+  // R3 WLD-191 / FOOD-51: work trips.
+  unload: [
+    [{ kind: 'unload', reservedKey: `slot:${T}`, itemKind: 'rice', amount: 1, tile: T, stage: 'toStorage' }, 'work'],
+    [{ kind: 'unload', reservedKey: `slot:${T}`, itemKind: 'rice', amount: 1, tile: T, stage: 'toSlot' }, 'work'],
+  ],
+  sow: [
+    [{ kind: 'sow', reservedKey: `crop:${T}`, target: T, crop: 'rice', stage: 'travel', workDone: 0 }, 'work'],
+    [{ kind: 'sow', reservedKey: `crop:${T}`, target: T, crop: 'rice', stage: 'work', workDone: 0 }, 'work'],
+  ],
+  harvestCrop: [
+    [{ kind: 'harvestCrop', reservedKey: `crop:${T}`, target: T, stage: 'travel', workDone: 0 }, 'work'],
+  ],
   refuel: [
     [
       { kind: 'refuel', reservedKey: 'refuel:1', buildingId: 1, amount: 1, source: { kind: 'storage' }, stage: 'toStorage' },
@@ -207,7 +219,7 @@ function deliverJob(stage: 'toStorage' | 'toSite'): Job {
 }
 
 function haulJob(stage: 'toItem' | 'toStorage'): Job {
-  return { kind: 'haul', reservedKey: 'item:i1', itemId: 'i1', stage };
+  return { kind: 'haul', reservedKey: 'item:i1', itemId: 'i1', destination: { kind: 'storage' }, slotKey: null, stage };
 }
 
 function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {
@@ -215,7 +227,7 @@ function cookJob(stage: 'fetch' | 'toStove' | 'work'): Job {
     kind: 'cook',
     reservedKey: 'stove:1',
     buildingId: 1,
-    billId: 1,
+   
     recipe: 'simpleMeal',
     ingredients: [{ source: { kind: 'storage' }, itemKind: 'rice', amount: 1, freshness: null }],
     fetched: 0,

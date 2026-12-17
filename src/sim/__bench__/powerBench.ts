@@ -229,6 +229,7 @@ export function runPowerSweepCell(
     dirtyFlags: { nav: false, room: false, power: false,hvac:false,safeZone:false },
     structureHp: {},
     facingByTile: {},
+    disabledTileModules: {},
     enclosedDoors: [],
     roomIdByTile: new Int32Array(size).fill(-1),
     rooms: [],

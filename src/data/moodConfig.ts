@@ -10,6 +10,8 @@ import type { MoodSimConfig } from '../sim/world/types';
  *   (critical revised -8 -> -14), work talent passion ★ +4 / genius ✨ +8, tired while 0 < rest < 15
  * - meal mood 0 for simpleMeal / preservedMeal / wildBerry (no mealMemoryByItem entry); fineMeal -> ateFineMeal,
  *   rice / sweetPotato -> ateRawFood
+ * - overhaul R3 FOOD-56: luxuryMeal -> ateLuxuryMeal [T +20, 24 h] (SSOT Q4-2 value; 5-step morale is R4),
+ *   mushroom -> ateRawFood
  * - no magic debuff (MOOD-16): emergency work, rationing, cognitive load and darkness have no factor at all
  *
  * [T] tunable initial values:
@@ -30,6 +32,7 @@ export const MOOD_CONFIG: MoodSimConfig = {
     tired: { restBelow: 15, value: -4 },
     exhausted: -10,
     wellFed: 5,
+    ateLuxuryMeal: 20,
     ateFineMeal: 4,
     ateRawFood: -3,
     hungry: -4,
@@ -44,12 +47,15 @@ export const MOOD_CONFIG: MoodSimConfig = {
   memories: {
     wellRested: { hours: 12 },
     sleptOnFloor: { hours: 12 },
+    ateLuxuryMeal: { hours: 24 },
     ateFineMeal: { hours: 8 },
     ateRawFood: { hours: 8 },
   },
   mealMemoryByItem: {
+    luxuryMeal: 'ateLuxuryMeal',
     fineMeal: 'ateFineMeal',
     rice: 'ateRawFood',
     sweetPotato: 'ateRawFood',
+    mushroom: 'ateRawFood',
   },
 };

@@ -5,7 +5,6 @@
  * the job state transitions (reservations, paths) live in `./jobs` / `./actions`.
  */
 
-import type { FoodExposure } from '../food/types';
 import { ITEM_KIND_IDS } from '../items/types';
 import type { FoodItemId, ItemKindId } from '../items/types';
 import { toIndex } from '../map';
@@ -26,7 +25,6 @@ import type {
   SimConfig,
   SupplySource,
   TargetKey,
-  TileFoodClimate,
   WorldState,
 } from './types';
 
@@ -96,12 +94,16 @@ export function getColonistActivity(
     // PR-R WLD-151 / WLD-101: structure repair (travel stages are 'move' above) = the building repair activity.
     case 'repairStructure':
       return { activity: 'repair', sleepSurface: null };
+    case 'sow':
+    case 'harvestCrop':
+      return { activity: 'plant', sleepSurface: null };
     case 'cook':
       return { activity: 'cook', sleepSurface: null };
     case 'eat':
       return { activity: 'eat', sleepSurface: null };
     case 'deliver':
     case 'haul':
+    case 'unload':
     case 'refuel':
       return { activity: 'haul', sleepSurface: null };
     case 'sleep':
@@ -288,21 +290,6 @@ export function getSleepPlan(
 
   if (bestId === null) return { bedId: null, reservedKey: null, target: start };
   return { bedId: bestId, reservedKey: 'bed:' + bestId, target: bestTile };
-}
-
-// ---------------------------------------------------------------------------
-// FOOD-41 tile food climate
-// ---------------------------------------------------------------------------
-
-/** FOOD-41: food climate of a tile (food-only ambient temperature until R3; roof = 'roofed'). */
-export function getTileFoodClimate(
-  world: WorldState,
-  tile: TileIndex,
-  config: SimConfig,
-): TileFoodClimate {
-const tempC = config.temp.foodRoomC;
-  const exposure: FoodExposure = (world.map.structures.roof[tile] ?? null) !== null ? 'roofed' : 'outdoor';
-  return { tempC, exposure };
 }
 
 // ---------------------------------------------------------------------------

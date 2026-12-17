@@ -3,7 +3,7 @@
  */
 
 import type { ChipCauseKey, FacilityCategoryId, LensId, ZoomPresetId } from '../../../data/viewConfig';
-import type { BillMode, RecipeId, StoveHygiene } from '../../../sim/food/types';
+import type { RecipeId } from '../../../sim/food/types';
 import type { ItemCategory, ItemKindId } from '../../../sim/items/types';
 import type { MalnutritionStage } from '../../../sim/needs/types';
 import type { FoodPolicy } from '../../../sim/orders/types';
@@ -68,6 +68,7 @@ import type {
   MoodBlockTextKey,
   NeedsFoodSheetTextKey,
   ProductionTabTextKey,
+  TileSheetTextKey,
   ResearchTabTextKey,
   ObjectSheetTextKey,
   RoomSheetTextKey,
@@ -136,8 +137,8 @@ export interface Catalog {
   /** W2-2 item categories (hub stock groups). */
   readonly itemCategories: Readonly<Record<ItemCategory, string>>;
   readonly recipes: Readonly<Record<RecipeId, string>>;
-  readonly billModes: Readonly<Record<BillMode, string>>;
-  readonly stoveHygiene: Readonly<Record<StoveHygiene, string>>;
+  /** Overhaul R3 field / rack tile sheet (MAP-111 / PWR-60). */
+  readonly tileSheet: Readonly<Record<TileSheetTextKey, string>>;
   /** NDS-20 food policies (1-tap chips on the colonist sheet): label <= 4 characters. */
   readonly foodPolicies: Readonly<Record<FoodPolicy, LabelTip>>;
   readonly malnutritionStages: Readonly<Record<MalnutritionStage, string>>;

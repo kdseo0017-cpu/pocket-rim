@@ -78,6 +78,9 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     delete expected.functionalRooms;
     delete expected.roomLights;
     expected.thermalBuffer = {};
+    // Overhaul R3 WLD-195: the cold hold is saved sparse like thermalBuffer; the shelf index is derived.
+    expected.coolingBuffer = {};
+    delete expected.shelfIndex;
     expected.lightRestartByTile = {};
     // The TypedArray caches become plain objects through JSON; the oracle needs the plain-array layers only.
     expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle({ ...expected.map, structures: json(built.map.structures) }) });
@@ -299,7 +302,7 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     expect(Object.keys(save.world.research).sort()).toEqual(['activeId', 'completed', 'progressById']);
     for (const mood of Object.values(save.world.moodById)) {
       expect(Object.keys(mood).sort()).toEqual(['criticalLatched', 'memoryUntilTick', 'mood']);
-      expect(Object.keys(mood.memoryUntilTick).sort()).toEqual(['ateFineMeal', 'ateRawFood', 'sleptOnFloor', 'wellRested']);
+      expect(Object.keys(mood.memoryUntilTick).sort()).toEqual(['ateFineMeal', 'ateLuxuryMeal', 'ateRawFood', 'sleptOnFloor', 'wellRested']);
     }
     const text = JSON.stringify(save);
     for (const derived of ['moodFactors', 'moodTarget', 'moodBand', 'nodeStatus', 'unlockedBuildings', 'isLit', 'hygiene']) {

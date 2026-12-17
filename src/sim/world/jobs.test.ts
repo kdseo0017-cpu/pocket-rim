@@ -636,11 +636,11 @@ describe('WLD-114 research jobs (W2-4)', () => {
 
 // ---------------------------------------------------------------------------
 // W2-4.5 ① a completed demolition (WLD-47 / MAP-26) removes the building and, in the same tick, every job aimed at it
-// (repair / refuel / cook / sleep bedId / research benchId -> cancelJob, WLD-51) and its billsByBuildingId entry;
+// (repair / refuel / cook / sleep bedId / research benchId -> cancelJob, WLD-51) (R3: bills deleted);
 // sleepWork also guards a missing bed. Red until phase 2.
 // ---------------------------------------------------------------------------
 
-describe('W2-4.5 ① demolition leaves no ghost jobs, reservations or bills', () => {
+describe('W2-4.5 ① demolition leaves no ghost jobs or reservations', () => {
   const DEMOLISH = cfg.work.designationWork.demolish;
   const RESEARCH = cfg.work.research.workType;
   const COOKING = cfg.work.cooking.workType;
@@ -707,40 +707,25 @@ describe('W2-4.5 ① demolition leaves no ghost jobs, reservations or bills', ()
     expectReservationInvariant(r.world);
   });
 
-  it('a stove demolished while cooking: the cook job, stove:<id> and its billsByBuildingId entry go; fetched food is dropped', () => {
+  it('a stove demolished while cooking: the cook job and stove:<id> go; fetched food is dropped', () => {
     let w = withPriorities(withoutWork(W0, ['c1', 'c3']), { [COOKING]: 1 }, ['c1']);
     w = withBuilt(w, 'wire', [at(1, 0)], false);
     const b = withBuildings(w, [{ kind: 'electricStove', pos: at(2, 0) }]);
     const stoveId = must(b.ids[0]);
     w = withStorage(b.world, { rice: 10 });
-    const cooking = runUntil(w, (x) => jobOf(x)?.kind === 'cook', 600, [
-      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
-    ]).world;
-    expect(cooking.billsByBuildingId[String(stoveId)]).toHaveLength(1);
+    // R3 FOOD-55: the default simple-meal target (> 0 stock) starts the cook; rice alone allows only simple meals.
+    expect(cfg.food.cooking.defaultTargets.simpleMeal).toBeGreaterThan(0);
+    const cooking = runUntil(w, (x) => jobOf(x)?.kind === 'cook', 600).world;
     const r = demolishNow(withDemolisher(cooking), stoveId);
     expect(ghostsOf(r.world, stoveId)).toEqual([]);
-    expect(r.world.billsByBuildingId[String(stoveId)]).toBeUndefined();
-    expect(Object.keys(r.world.billsByBuildingId)).not.toContain(String(stoveId));
-    // WLD-109: rice already picked up is dropped, never lost (10 = shelter + ground + carried + cooked or failed uses)
-    const used = eventsOf(r.events, 'mealCooked').length + eventsOf(r.events, 'cookingFailed').length;
+    // WLD-109: rice already picked up is dropped, never lost (10 = shelter + ground + carried + cooked uses)
+    const used = eventsOf(r.events, 'mealCooked').length;
     const rice =
       (r.world.storage.rice ?? 0) +
       Object.values(r.world.items).reduce((s, it) => s + (it.itemKind === 'rice' ? it.amount : 0), 0) +
       Object.values(r.world.carryById).reduce((s, c) => s + (c !== null && c.itemKind === 'rice' ? c.amount : 0), 0);
     expect(rice + used * cfg.food.recipes.simpleMeal.ingredients.count).toBe(10);
     expectReservationInvariant(r.world);
-  });
-
-  it('an idle stove with bills demolished: its billsByBuildingId entry is deleted (no orphan bills in the save)', () => {
-    const b = withBuildings(withoutWork(W0, ['c1', 'c3']), [{ kind: 'electricStove', pos: at(2, 0) }]); // unwired: no cook
-    const stoveId = must(b.ids[0]);
-    const billed = step(b.world, [
-      { type: 'addBill', buildingId: stoveId, recipe: 'simpleMeal', mode: 'forever', target: 0 },
-      { type: 'addBill', buildingId: stoveId, recipe: 'fineMeal', mode: 'doX', target: 2 },
-    ]).world;
-    expect(billed.billsByBuildingId[String(stoveId)]).toHaveLength(2);
-    const r = demolishNow(withDemolisher(billed), stoveId);
-    expect(r.world.billsByBuildingId[String(stoveId)]).toBeUndefined();
   });
 
   it('sleepWork guard: a bed that vanished without a demolition job (direct map edit) cancels the sleep at its next tick', () => {

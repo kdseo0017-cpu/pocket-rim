@@ -28,6 +28,7 @@ const MOOD_API_FUNCTIONS: readonly (keyof MoodApi)[] = [
 const NO_MEMORIES: MoodMemories = {
   wellRested: null,
   sleptOnFloor: null,
+  ateLuxuryMeal: null,
   ateFineMeal: null,
   ateRawFood: null,
 };
@@ -74,6 +75,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
       tired: { restBelow: 15, value: -4 }, // boundary [F 15], value [T -4 (-2~-8)]
       exhausted: -10, // [T -10 (-6~-14)]
       wellFed: 5, // [F] (moved from needsConfig.wellFed.mood, NDS-50)
+      ateLuxuryMeal: 20, // [T +20] overhaul R3 FOOD-56 (SSOT Q4-2 value moved early)
       ateFineMeal: 4, // [T +4 (+2~+6)]
       ateRawFood: -3, // [T -3 (-2~-5)]
       hungry: -4, // [T] director W2-2 (moved from needsConfig.hunger.hungryMood)
@@ -91,10 +93,17 @@ describe('MOOD config spec (fixed values live only here)', () => {
     expect(cfg.memories).toEqual({
       wellRested: { hours: 12 },
       sleptOnFloor: { hours: 12 },
+      ateLuxuryMeal: { hours: 24 }, // [T 24 h] overhaul R3 (SSOT Q4-2)
       ateFineMeal: { hours: 8 },
       ateRawFood: { hours: 8 },
     });
-    expect(cfg.mealMemoryByItem).toEqual({ fineMeal: 'ateFineMeal', rice: 'ateRawFood', sweetPotato: 'ateRawFood' });
+    expect(cfg.mealMemoryByItem).toEqual({
+      luxuryMeal: 'ateLuxuryMeal',
+      fineMeal: 'ateFineMeal',
+      rice: 'ateRawFood',
+      sweetPotato: 'ateRawFood',
+      mushroom: 'ateRawFood',
+    });
     expect('table' in cfg).toBe(false);
   });
 
@@ -105,6 +114,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'tired',
       'exhausted',
       'wellFed',
+      'ateLuxuryMeal',
       'ateFineMeal',
       'ateRawFood',
       'hungry',
@@ -116,7 +126,7 @@ describe('MOOD config spec (fixed values live only here)', () => {
       'workPassion',
       'workGenius',
     ]);
-    expect(MOOD_MEMORY_IDS).toEqual(['wellRested', 'sleptOnFloor', 'ateFineMeal', 'ateRawFood']);
+    expect(MOOD_MEMORY_IDS).toEqual(['wellRested', 'sleptOnFloor', 'ateLuxuryMeal', 'ateFineMeal', 'ateRawFood']);
     expect(MOOD_BANDS).toEqual(['good', 'warn', 'critical']);
     expect(TEMPERATURE_FEELS).toEqual(['climateDiscomfort', 'comfortable', 'climateDisaster']);
   });
@@ -221,6 +231,7 @@ describe('MOOD-10 factor table', () => {
     const allMemories: MoodMemories = {
       wellRested: t + 1,
       sleptOnFloor: t + 1,
+      ateLuxuryMeal: t + 1,
       ateFineMeal: t + 1,
       ateRawFood: t + 1,
     };
@@ -243,6 +254,7 @@ describe('MOOD-10 factor table', () => {
       { id: 'sleptOnFloor', value: f.sleptOnFloor },
       { id: 'exhausted', value: f.exhausted },
       { id: 'wellFed', value: f.wellFed },
+      { id: 'ateLuxuryMeal', value: f.ateLuxuryMeal },
       { id: 'ateFineMeal', value: f.ateFineMeal },
       { id: 'ateRawFood', value: f.ateRawFood },
       { id: 'starving', value: f.starving },

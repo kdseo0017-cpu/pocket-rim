@@ -497,7 +497,7 @@ export function createGlWorld(deps: GlWorldDeps): GlWorld {
         registry.groundItem(env, cx, cy, d.item, d.amount);
         break;
       case 'crop':
-        registry.crop(env, cx, cy, d.crop, d.growth, d.frost);
+        registry.crop(env, cx, cy, d.crop, d.growth);
         break;
       case 'beamNode':
         registry.orbitalBeamNode(env, cx, cy, fs.w, fs.h);

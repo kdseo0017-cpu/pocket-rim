@@ -181,6 +181,7 @@ export function blankMap(width: number, height: number): MapState {
     dirtyFlags: { nav: false, room: false, power: false, hvac: false, safeZone: false },
     structureHp: {},
     facingByTile: {},
+    disabledTileModules: {},
     enclosedDoors: [],
     roomIdByTile: new Int32Array(n).fill(-1),
     rooms: [],

@@ -11,7 +11,7 @@ import type {
   WaveMoraleState,
   WeaponId,
 } from '../../combat/types';
-import type { Bill, CropState } from '../../food/types';
+import type { CropState, MealTargets } from '../../food/types';
 import type { HealthState } from '../../health/types';
 import type { ItemKindId } from '../../items/types';
 import type { MapState, ResourceId } from '../../map/types';
@@ -234,10 +234,29 @@ export interface WorldState {
    * again. Entries whose tick has passed are removed by the food bucket. Saved.
    */
   readonly berryRegrowByTile: Readonly<Record<string, number>>;
-  /** FOOD-32 (W2-2) ordered bill list per stove (`String(buildingId)`; missing = no bills). Saved. */
-  readonly billsByBuildingId: Readonly<Record<string, readonly Bill[]>>;
-  /** FOOD-32 id of the next bill (starts at 1). */
-  readonly nextBillSeq: number;
+  /**
+   * Overhaul R3 FOOD-56 colony-wide 4-row meal target (integers 0..food.cooking.maxTarget). createWorld writes
+   * food.cooking.defaultTargets. The in-progress count is derived from the cook jobs (`inProgressCookCount`), never
+   * saved. Saved (WLD-195).
+   */
+  readonly mealTargets: MealTargets;
+  /**
+   * Overhaul R3 WLD-191 logistics cooldown (pre-R0 G5 kept): tick of the last assignment of a move whose srcRank >= 1,
+   * overall and per item kind (null / missing = never). Saved (WLD-195).
+   */
+  readonly logisticsCooldown: LogisticsCooldownState;
+  /**
+   * Overhaul R3 WLD-193 freezer cold-hold gauge (0..1 Float32, same shape as thermalBuffer): only freezer-rack tiles
+   * hold a value; > 0 => stacks on the tile do not spoil (FOOD-53). Saved as sparse raw Float32 values (WLD-195).
+   */
+  readonly coolingBuffer: TileBufferState;
+  /**
+   * Overhaul R3 PWR-60 last dispatch result of every `tilePower` tile (`String(tile)`); a tilePower tile without an
+   * entry = not powered. Shed => restartTick = tick + restartCooldownHours × tph (no restart before). Saved (WLD-195).
+   */
+  readonly tileModulePower: import('../../power/types').TileModulePowerCache;
+  /** Overhaul R3 WLD-190 derived shelf index (rebuilt on building-layer changes and on load). Never saved. */
+  readonly shelfIndex: import('./api').ShelfIndexCache;
   /**
    * AI-02 (W2-3) schedule preset per colonist. Sparse: a colonist without an entry uses config.ai.defaultPreset
    * ('standard'); setSchedulePreset always writes an entry. Saved (v7).
@@ -282,4 +301,12 @@ export interface WorldState {
   readonly combat: WorldCombatState;
   /** WLD-130 (PR-W3-2A) derived combat navigation; absent / null outside raids and after a load. Never saved. */
   readonly combatNav?: CombatNavCache | null;
+}
+
+/** Overhaul R3 WLD-191 logistics cooldown (saved). */
+export interface LogisticsCooldownState {
+  /** Tick of the last srcRank >= 1 assignment, null = never. */
+  readonly lastTick: number | null;
+  /** Same, per item kind (missing = never). */
+  readonly lastTickByKind: Readonly<Partial<Record<ItemKindId, number>>>;
 }

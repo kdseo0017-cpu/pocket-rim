@@ -51,6 +51,11 @@ export const WORLD_CONFIG: WorldConfig = {
   startingStorage: { wood: 20, stone: 20, steel: 20, parts: 4, textile: 20, preservedMeal: 15, emergencySmoke: 3 },
   storage: {
     hatchVirtualSlots: 8,
+    // Overhaul R3 WLD-191 [F] (SSOT Q2-3 물류안 A): hatch perishable 2 / non-perishable 1, ground 0; G5 cooldown 15 / 60.
+    rank: { hatch: { perishable: 2, nonPerishable: 1 }, ground: { perishable: 0, nonPerishable: 0 } },
+    cooldownTicks: { global: 15, perKind: 60 },
+    // Overhaul R3 WLD-193 [T] freezer cold hold: fill 1 h, drain 5 h.
+    cooling: { fillHours: 1, drainHours: 5 },
   },
 };
 

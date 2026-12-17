@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACILITY_CATEGORY_IDS, VIEW_CONFIG } from '../data/viewConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
-import type { Bill } from '../sim/food/types';
+import { RECIPE_IDS } from '../sim/food/types';
 import { completeBlueprint, computeRooms, placeBuildingBlueprint } from '../sim/map';
 import type { BuildingKindId, MapState, TilePos } from '../sim/map';
 import { BUILDING_KIND_IDS } from '../sim/map/types';
@@ -133,8 +133,7 @@ describe('RES-30 연구 tab model', () => {
       'researchNodeTapCommands',
       'researchStopCommands',
       'productionTabModel',
-      'billMoveCommands',
-      'billModeCommands',
+      'mealTargetCommands',
       'rosterMoodBand',
       'colonistMoodModel',
       'facilityCatalogEntries',
@@ -290,26 +289,25 @@ describe('RES-32 facility catalog locks', () => {
 // RES-40 / RES-41 생산 tab
 // ---------------------------------------------------------------------------
 
-describe('RES-40 / RES-41 생산 tab', () => {
+describe('RES-40 생산 tab / R3 FOOD-56 4-row meal target', () => {
   const stoveKinds = BUILDING_KIND_IDS.filter((k) => cfg.food.stoves[k] !== undefined);
   const stoveKind = must(stoveKinds[0]);
-  const BILLS: readonly Bill[] = [
-    { id: 1, recipe: 'simpleMeal', mode: 'doUntilX', target: 5, done: 0 },
-    { id: 2, recipe: 'fineMeal', mode: 'doX', target: 2, done: 1 },
-    { id: 3, recipe: 'preservedMeal', mode: 'forever', target: 0, done: 7 },
-  ];
+  const rows = (w: WorldState) =>
+    RECIPE_IDS.map((meal) => ({
+      meal,
+      stock: worldModule.mealStock(w, cfg.food.recipes[meal].product),
+      target: w.mealTargets[meal],
+      cooking: worldModule.inProgressCookCount(w, meal),
+      kitchenOnly: cfg.food.recipes[meal].requiresKitchen,
+    }));
 
   function kitchen(): { world: WorldState; a: number; b: number } {
     const s1 = withBuilding(BASE, stoveKind, at(2, 0));
     const s2 = withBuilding(s1.world, stoveKind, at(-4, -4));
-    return {
-      world: { ...s2.world, billsByBuildingId: { [String(s1.id)]: BILLS, [String(s2.id)]: [] } },
-      a: s1.id,
-      b: s2.id,
-    };
+    return { world: s2.world, a: s1.id, b: s2.id };
   }
 
-  it('RES-40 no stove: empty state names the first still-locked stove research (else null)', () => {
+  it('RES-40 no stove: empty state names the first still-locked stove research (else null); targets always 4 rows', () => {
     const firstLocked = (w: WorldState): ResearchNodeId | null => {
       for (const k of stoveKinds) {
         const req = cfg.build.buildings[k].requiredResearch;
@@ -318,46 +316,53 @@ describe('RES-40 / RES-41 생산 tab', () => {
       return null;
     };
     expect(firstLocked(BASE)).not.toBeNull();
-    expect(ui.productionTabModel(BASE, cfg)).toEqual({ cards: [], emptyHint: { needsResearch: firstLocked(BASE) } });
+    expect(ui.productionTabModel(BASE, cfg)).toEqual({
+      targets: rows(BASE),
+      cards: [],
+      emptyHint: { needsResearch: firstLocked(BASE) },
+    });
     const unlocked = withResearch(BASE, { completed: [...RESEARCH_NODE_IDS] });
-    expect(ui.productionTabModel(unlocked, cfg)).toEqual({ cards: [], emptyHint: { needsResearch: null } });
+    expect(ui.productionTabModel(unlocked, cfg)).toMatchObject({ cards: [], emptyHint: { needsResearch: null } });
     expect(ui.productionTabModel(withBlueprintOnly(BASE, stoveKind, at(2, 0)), cfg).cards).toEqual([]);
   });
 
-  it('RES-40 cards = completed stoves (kind order, id ascending) = the W2-2 stove sheet + 1-based order', () => {
+  it('FOOD-56 rows in RECIPE_IDS order (luxury → fine → simple → preserved): stock (hatch + ground) / target / cooking', () => {
+    const w: WorldState = {
+      ...BASE,
+      storage: { ...BASE.storage, simpleMeal: 3 },
+      mealTargets: { ...BASE.mealTargets, simpleMeal: 7 },
+    };
+    const m = ui.productionTabModel(w, cfg);
+    expect(m.targets.map((r) => r.meal)).toEqual(['luxuryMeal', 'fineMeal', 'simpleMeal', 'preservedMeal']);
+    expect(m.targets).toEqual(rows(w));
+    expect(must(m.targets[2])).toMatchObject({ meal: 'simpleMeal', stock: 3, target: 7, cooking: 0 });
+    expect(must(m.targets[0]).kitchenOnly).toBe(true);
+    expect(must(m.targets[1]).kitchenOnly).toBe(false);
+  });
+
+  it('RES-40 cards = completed stoves (kind order, id ascending) = the stove sheet (R3: no bill order)', () => {
     const k = kitchen();
     const m = ui.productionTabModel(k.world, cfg);
     expect(m.emptyHint).toBeNull();
     expect(m.cards.map((c) => c.stove.id)).toEqual([k.a, k.b]);
-    expect(must(m.cards[0])).toEqual({ stove: must(stoveUi.stoveSheetModel(k.world, k.a, cfg)), order: [1, 2, 3] });
-    expect(must(m.cards[1])).toEqual({ stove: must(stoveUi.stoveSheetModel(k.world, k.b, cfg)), order: [] });
+    expect(must(m.cards[0])).toEqual({ stove: must(stoveUi.stoveSheetModel(k.world, k.a, cfg)) });
   });
 
-  it('RES-41 ▲ / ▼: moveBill index ± 1 inside the list; ends, unknown bill / building -> []', () => {
-    const k = kitchen();
-    expect(ui.billMoveCommands(k.world, k.a, 2, -1)).toEqual([{ type: 'moveBill', buildingId: k.a, billId: 2, toIndex: 0 }]);
-    expect(ui.billMoveCommands(k.world, k.a, 2, 1)).toEqual([{ type: 'moveBill', buildingId: k.a, billId: 2, toIndex: 2 }]);
-    expect(ui.billMoveCommands(k.world, k.a, 1, -1)).toEqual([]);
-    expect(ui.billMoveCommands(k.world, k.a, 3, 1)).toEqual([]);
-    expect(ui.billMoveCommands(k.world, k.a, 9, 1)).toEqual([]);
-    expect(ui.billMoveCommands(k.world, k.b, 1, 1)).toEqual([]);
-    expect(ui.billMoveCommands(k.world, 999, 1, 1)).toEqual([]);
-  });
-
-  it('RES-41 mode chip: setBillMode with target forever -> 0, else max(1, target); same mode / no bill -> []', () => {
-    const k = kitchen();
-    expect(ui.billModeCommands(k.world, k.a, 1, 'forever')).toEqual([
-      { type: 'setBillMode', buildingId: k.a, billId: 1, mode: 'forever', target: 0 },
+  it('FOOD-56 -/+ : setMealTarget ± step clamped to [0, maxTarget]; an unchanged target -> []', () => {
+    const step = VIEW_CONFIG.mealTargets.step;
+    const max = cfg.food.cooking.maxTarget;
+    const w: WorldState = { ...BASE, mealTargets: { luxuryMeal: 0, fineMeal: max, simpleMeal: 5, preservedMeal: 0 } };
+    expect(ui.mealTargetCommands(w, 'simpleMeal', 1, cfg, VIEW_CONFIG)).toEqual([
+      { type: 'setMealTarget', meal: 'simpleMeal', target: 5 + step },
     ]);
-    expect(ui.billModeCommands(k.world, k.a, 1, 'doX')).toEqual([
-      { type: 'setBillMode', buildingId: k.a, billId: 1, mode: 'doX', target: 5 },
+    expect(ui.mealTargetCommands(w, 'simpleMeal', -1, cfg, VIEW_CONFIG)).toEqual([
+      { type: 'setMealTarget', meal: 'simpleMeal', target: 5 - step },
     ]);
-    expect(ui.billModeCommands(k.world, k.a, 3, 'doUntilX')).toEqual([
-      { type: 'setBillMode', buildingId: k.a, billId: 3, mode: 'doUntilX', target: 1 },
-    ]);
-    expect(ui.billModeCommands(k.world, k.a, 2, 'doX')).toEqual([]);
-    expect(ui.billModeCommands(k.world, k.a, 9, 'doX')).toEqual([]);
-    expect(ui.billModeCommands(k.world, 999, 1, 'doX')).toEqual([]);
+    expect(ui.mealTargetCommands(w, 'luxuryMeal', -1, cfg, VIEW_CONFIG)).toEqual([]);
+    expect(ui.mealTargetCommands(w, 'fineMeal', 1, cfg, VIEW_CONFIG)).toEqual([]);
+    const big = { ...VIEW_CONFIG, mealTargets: { step: max * 2 } };
+    expect(ui.mealTargetCommands(w, 'simpleMeal', 1, cfg, big)).toEqual([{ type: 'setMealTarget', meal: 'simpleMeal', target: max }]);
+    expect(ui.mealTargetCommands(w, 'simpleMeal', -1, cfg, big)).toEqual([{ type: 'setMealTarget', meal: 'simpleMeal', target: 0 }]);
   });
 });
 

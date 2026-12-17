@@ -1,7 +1,7 @@
 import { arriveCook, arriveEat, cookWork, eatWork, sleepWork } from './actionLifeCook';
-import { arriveDeliver, arriveHaul, arriveRefuel } from './actionLogistics';
+import { arriveDeliver, arriveHaul, arriveRefuel, arriveUnload } from './actionLogistics';
 import { moveAlong } from './actionMove';
-import { buildWork, harvestWork, repairWork, researchWork } from './actionWorkLabor';
+import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowWork } from './actionWorkLabor';
 import { isWorkBlockedByCombat } from './combatGating';
 import { isTravelStage, setJob } from './jobPrimitives';
 import { arriveRescue, arriveTend, tendWork } from './medicine';
@@ -30,6 +30,12 @@ function arrive(
       return arriveDeliver(world, colonistId, job, config);
     case 'haul':
       return arriveHaul(world, colonistId, job, config, tick, events);
+    case 'unload':
+      return arriveUnload(world, colonistId, job, config);
+    case 'sow':
+    case 'harvestCrop':
+      if (job.stage !== 'travel') return world;
+      return setJob(world, colonistId, { ...job, stage: 'work' });
     case 'refuel':
       return arriveRefuel(world, colonistId, job, config);
     case 'repair':
@@ -72,6 +78,8 @@ function work(
   if (job.kind === 'repairStructure') return structureRepairWork(world, colonistId, job, config);
   if (job.kind === 'eat') return eatWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'sleep') return sleepWork(world, colonistId, job, config);
+  if (job.kind === 'sow') return sowWork(world, colonistId, job, config);
+  if (job.kind === 'harvestCrop') return harvestCropWork(world, colonistId, job, config);
   if (job.kind === 'cook') return cookWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'research') return researchWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'tend') return tendWork(world, colonistId, job, config);
@@ -88,6 +96,8 @@ export function runColonistActions(
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
+  // Overhaul R3 MAP-112: a delivery to a blueprint over raid-time debris holds still (no progress, WLD-138 way).
+  if (job.kind === 'deliver' && isWorkBlockedByCombat(world, job, config)) return world;
 
   const path = world.movementById[colonistId]?.path ?? [];
   if (path.length > 0) {

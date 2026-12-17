@@ -43,8 +43,12 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
     case 'repairStructure':
       return config.work.construction.workType;
     case 'haul':
+    case 'unload':
     case 'refuel':
       return config.work.hauling.workType;
+    case 'sow':
+    case 'harvestCrop':
+      return config.work.growing.workType;
     case 'cook':
       return config.work.cooking.workType;
     case 'research':
@@ -73,6 +77,9 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
       return config.work.construction.skill;
     case 'cook':
       return config.work.cooking.skill;
+    case 'sow':
+    case 'harvestCrop':
+      return config.work.growing.skill;
     case 'research':
       return config.work.research.skill;
     // WLD-137: the emergency tend / rescue train no skill (fixed tendWorkTicks).
@@ -80,6 +87,7 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
     case 'rescue':
     case 'deliver':
     case 'haul':
+    case 'unload':
     case 'refuel':
     case 'eat':
     case 'sleep':

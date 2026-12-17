@@ -1,5 +1,5 @@
 import { domesticMultiplier } from './realtime';
-import { isBerryReady } from '../food';
+import { getHarvestWork, getHarvestYield, getSowWork, isBerryReady } from '../food';
 import { initialFreshness } from '../items';
 import {
   addBlueprintWork,
@@ -24,7 +24,8 @@ import { getResearchBenchConditions } from './researchWorld';
 import { trainSkill } from './skillsWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getWorkSpeedWithModifiers } from './speeds';
-import type { ColonistId, Job, SimConfig, SimEventDraft, WorldState } from './types';
+import { storageRackStacks } from './supply';
+import type { ColonistId, GroundItem, Job, SimConfig, SimEventDraft, WorldState } from './types';
 
 export function harvestWork(
   world: WorldState,
@@ -207,16 +208,30 @@ export function repairWork(
     return setJob(trained, colonistId, { ...job, workDone });
   }
 
+  // WLD-192: the hatch pays first, the rest comes from storage-rack stacks in shelf index order (remote deduction).
   const cost = config.power.repair.cost;
-  const affordable = RESOURCE_IDS.every(
-    (resource) => (world.storage[resource] ?? 0) >= (cost[resource] ?? 0),
-  );
+  const affordable = RESOURCE_IDS.every((resource) => {
+    const rack = storageRackStacks(world, resource).reduce((sum, stack) => sum + stack.amount, 0);
+    return (world.storage[resource] ?? 0) + rack >= (cost[resource] ?? 0);
+  });
   if (!affordable) return cancelJob(trained, colonistId);
 
   let storage = world.storage;
+  let items: Record<string, GroundItem> = trained.items;
   for (const resource of RESOURCE_IDS) {
-    const amount = cost[resource] ?? 0;
-    if (amount > 0) storage = { ...storage, [resource]: (storage[resource] ?? 0) - amount };
+    let left = cost[resource] ?? 0;
+    if (!(left > 0)) continue;
+    const fromHatch = Math.min(left, storage[resource] ?? 0);
+    if (fromHatch > 0) storage = { ...storage, [resource]: (storage[resource] ?? 0) - fromHatch };
+    left -= fromHatch;
+    for (const stack of storageRackStacks(world, resource)) {
+      if (!(left > 0)) break;
+      const take = Math.min(left, stack.amount);
+      items = { ...items };
+      if (take === stack.amount) delete items[stack.id];
+      else items[stack.id] = { ...stack, amount: stack.amount - take };
+      left -= take;
+    }
   }
   const repaired = writePowerSlots(building, {
     broken: false,
@@ -227,6 +242,7 @@ export function repairWork(
   let result: WorldState = {
     ...trained,
     storage,
+    items,
     map: { ...world.map, buildingsById: { ...world.map.buildingsById, [building.id]: repaired } },
   };
   result = releaseReservation(result, job.reservedKey);
@@ -302,4 +318,70 @@ export function researchWork(
     return setJob(result, colonistId, null);
   }
   return setJob(result, colonistId, { ...job, sessionTicks });
+}
+
+/** FOOD-51: the growing work speed of a colonist (repair-style modifiers). */
+function growingSpeed(world: WorldState, colonistId: ColonistId, config: SimConfig): number | null {
+  const health = world.healthById[colonistId];
+  const skills = world.skillsById[colonistId];
+  if (health === undefined || skills === undefined) return null;
+  return (
+    domesticMultiplier(world, colonistId, config) *
+    getWorkSpeedWithModifiers(
+      skills[config.work.growing.skill],
+      colonistInjuryEffect(world, colonistId, health, config).workSpeed,
+      getColonistNeedsEffects(world, colonistId, config)?.workSpeedPct ?? 0,
+      config.work,
+    )
+  );
+}
+
+/** FOOD-51 sow progress until `getSowWork`, then plant { crop, growth: 0 } (no event). */
+export function sowWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'sow' }>,
+  config: SimConfig,
+): WorldState {
+  // The tile must still be an empty crop tile of the job's crop (tab switch / demolish / direct edits).
+  const kind = world.map.structures.building[job.target] ?? null;
+  if (kind === null || config.build.structures[kind].crop !== job.crop) return cancelJob(world, colonistId);
+  if (world.cropsByTile[String(job.target)] !== undefined) return cancelJob(world, colonistId);
+  const speed = growingSpeed(world, colonistId, config);
+  if (speed === null) return cancelJob(world, colonistId);
+
+  const trained = trainSkill(world, colonistId, config.work.growing.skill, config);
+  const workDone = job.workDone + speed;
+  if (workDone < getSowWork(job.crop, config.food)) return setJob(trained, colonistId, { ...job, workDone });
+
+  let result: WorldState = {
+    ...trained,
+    cropsByTile: { ...trained.cropsByTile, [String(job.target)]: { crop: job.crop, growth: 0 } },
+  };
+  result = releaseReservation(result, job.reservedKey);
+  return setJob(result, colonistId, null);
+}
+
+/** FOOD-51 harvest progress until `getHarvestWork`, then drop harvestYield (freshness 1) and clear the crop. */
+export function harvestCropWork(
+  world: WorldState,
+  colonistId: ColonistId,
+  job: Extract<Job, { kind: 'harvestCrop' }>,
+  config: SimConfig,
+): WorldState {
+  const crop = world.cropsByTile[String(job.target)];
+  if (crop === undefined || crop.growth < 1) return cancelJob(world, colonistId);
+  const speed = growingSpeed(world, colonistId, config);
+  if (speed === null) return cancelJob(world, colonistId);
+
+  const trained = trainSkill(world, colonistId, config.work.growing.skill, config);
+  const workDone = job.workDone + speed;
+  if (workDone < getHarvestWork(crop.crop, config.food)) return setJob(trained, colonistId, { ...job, workDone });
+
+  const item = config.food.crops[crop.crop].item;
+  let result = dropItem(trained, item, getHarvestYield(crop.crop, config.food), job.target, initialFreshness(item, config.item));
+  const cropsByTile = { ...result.cropsByTile };
+  delete cropsByTile[String(job.target)];
+  result = releaseReservation({ ...result, cropsByTile }, job.reservedKey);
+  return setJob(result, colonistId, null);
 }

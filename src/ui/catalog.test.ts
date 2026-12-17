@@ -4,7 +4,7 @@ import { POWER_LENS_STATES } from '../render/types';
 import { SEVERE_INJURY_IDS } from '../sim/health/types';
 import { BUILDING_KIND_IDS, MAP_OBJECT_IDS, RESOURCE_IDS } from '../sim/map/types';
 import { WEATHER_KINDS } from '../sim/temp/types';
-import { BILL_MODES, RECIPE_IDS } from '../sim/food/types';
+import { RECIPE_IDS } from '../sim/food/types';
 import { ITEM_CATEGORIES, ITEM_KIND_IDS } from '../sim/items/types';
 import { FOOD_POLICIES, MALNUTRITION_STAGES } from '../sim/needs/types';
 import { SAVE_ERROR_KEYS } from '../save/types';
@@ -40,7 +40,13 @@ import {
 import { AI_CONFIG } from '../data/aiConfig';
 import { WORK_CONFIG } from '../data/workConfig';
 import { OCCUPATION_BUCKET_IDS, SCHEDULE_PRESET_IDS, SCHEDULE_SLOTS, SKILL_IDS, SKILL_TALENTS } from '../sim/ai/types';
-import { COLONY_HUB_TEXT_KEYS, MOOD_BLOCK_TEXT_KEYS, PRODUCTION_TAB_TEXT_KEYS, RESEARCH_TAB_TEXT_KEYS } from './i18n/types';
+import {
+  COLONY_HUB_TEXT_KEYS,
+  MOOD_BLOCK_TEXT_KEYS,
+  PRODUCTION_TAB_TEXT_KEYS,
+  RESEARCH_TAB_TEXT_KEYS,
+  TILE_SHEET_TEXT_KEYS,
+} from './i18n/types';
 import { MOOD_BANDS, MOOD_FACTOR_IDS } from '../sim/mood/types';
 import {
   RESEARCH_GROUP_IDS,
@@ -74,9 +80,6 @@ const COMMAND_REJECT_REASONS = [
   'hvacCooldown',
   'invalidWeather',
   'invalidFoodPolicy',
-  'invalidBill',
-  'tooManyBills',
-  'unknownBill',
   'invalidWorkType',
   'invalidPriority',
   'invalidSchedulePreset',
@@ -94,6 +97,12 @@ const COMMAND_REJECT_REASONS = [
   'coolingDown',
   'insufficientEnergy',
   'invalidAmount',
+  // Overhaul R3 FOOD-51 / PWR-60 / FOOD-56 (setFieldCrop / setTileModuleEnabled / setMealTarget)
+  'invalidCrop',
+  'notField',
+  'notToggleable',
+  'invalidMeal',
+  'invalidTarget',
 ] as const;
 const PLACEMENT_REJECT_REASONS = [
   'outOfBounds',
@@ -104,6 +113,8 @@ const PLACEMENT_REJECT_REASONS = [
   // PR-S S2 MAP-21 / MAP-78
   'notUpgradable',
   'alreadyDesignated',
+  // Overhaul R3 MAP-111
+  'fieldSiteInvalid',
 ] as const;
 const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
 const BUILDING_REJECT_REASONS = [
@@ -145,9 +156,7 @@ const EVENT_KINDS = [
   'weatherChanged',
   'weatherForecast',
   'mealEaten',
-  'cropDied',
   'mealCooked',
-  'cookingFailed',
   'foodSpoiled',
   // W2-4 RES-24 / MOOD-23
   'researchCompleted',
@@ -423,8 +432,9 @@ describe('W2-2 catalog (P1a-04 / P1a-06, ARCH-17): complete, chip labels <= 4 ch
     expectStrings(KO.items, ITEM_KIND_IDS);
     expectStrings(KO.itemCategories, ITEM_CATEGORIES);
     expectStrings(KO.recipes, RECIPE_IDS);
-    expectStrings(KO.billModes, BILL_MODES);
-    expectStrings(KO.stoveHygiene, ['normal', 'dirty']);
+    expect('billModes' in KO).toBe(false); // R3 FOOD-56: bills deleted
+    expect('stoveHygiene' in KO).toBe(false);
+    expectStrings(KO.tileSheet, TILE_SHEET_TEXT_KEYS);
     expectLabelTips(KO.foodPolicies, FOOD_POLICIES);
     expectStrings(KO.malnutritionStages, MALNUTRITION_STAGES);
     expectStrings(KO.rosterBadges, ROSTER_BADGE_TEXT_KEYS);

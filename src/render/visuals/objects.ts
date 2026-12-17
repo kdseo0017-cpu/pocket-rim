@@ -303,7 +303,7 @@ function drawBerryBushRegrowing(env: DrawEnv, x: number, y: number): void {
 // B-04f / B-04g — crops on growing furrows
 // ---------------------------------------------------------------------------
 
-function drawCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number, frost: number): void {
+function drawCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growth: number): void {
   const { sx, sy, s } = frame(env, x, y);
   const ctx = env.ctx;
   const g = Math.min(Math.max(growth, 0), 1);
@@ -382,16 +382,6 @@ function drawCrop(env: DrawEnv, x: number, y: number, crop: GrowingCropId, growt
         ctx.fill();
       }
     }
-  }
-
-  // Frost-bitten tint only when frosted.
-  const f = Math.min(Math.max(frost, 0), 1);
-  if (f > 0) {
-    ctx.save();
-    ctx.globalAlpha = 0.5 + 0.5 * f;
-    ctx.fillStyle = PALETTE.frostTint;
-    ctx.fillRect(sx + s * 0.06, sy + s * 0.06, s * 0.88, s * 0.88);
-    ctx.restore();
   }
 }
 

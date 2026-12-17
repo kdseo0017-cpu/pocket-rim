@@ -375,12 +375,18 @@ describe('MAP-28 change flags', () => {
       // PR-S S2 MAP-75 ramparts / gates: building layer (same flags as wall / door).
       rampartWood: ALL_DIRTY,
       gateWood: ALL_DIRTY,
+      // Overhaul R3 MAP-110 racks: building layer. (Fields are placed instantly — MAP-111, foodLogistics.test.ts.)
+      storageRack: ALL_DIRTY,
+      freezerRack: ALL_DIRTY,
+      mushroomRack: ALL_DIRTY,
     };
     // PR-R MAP-73: a completed wall at (0,3) (distance 3) supports the roof blueprint; its flags are not touched.
     const supported = withStructures(W2, [['wall', 0, 3]]);
     expect(placeBlueprints(W2, 'roof', [{ x: 3, y: 3 }], mcfg, bcfg).rejected[0]?.reason).toBe('roofUnsupported');
     // PR-S S2: upgrade tiers (upgradeOf) are never placed on bare ground (MAP-21 notUpgradable — fortification.test.ts).
-    for (const kind of STRUCTURE_KINDS.filter((k) => bcfg.structures[k].upgradeOf === undefined)) {
+    for (const kind of STRUCTURE_KINDS.filter(
+      (k) => bcfg.structures[k].upgradeOf === undefined && bcfg.structures[k].fieldSite !== true,
+    )) {
       const m = placeBlueprints(supported, kind, [{ x: 3, y: 3 }], mcfg, bcfg).map;
       const layer = bcfg.structures[kind].layer;
       const done = completeBlueprint(m, blueprintKey(layer, ix(3, 3)), bcfg);

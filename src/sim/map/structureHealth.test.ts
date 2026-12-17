@@ -51,9 +51,13 @@ const batteryTiles = (m: MapState): number[] => Array.from(m.buildingIdByTile).f
 // ---------------------------------------------------------------------------
 
 describe('PR-R config spec — structure HP registry (MAP-20 / 50 / 56 / 70 / 72, WLD-151)', () => {
-  it('every building-layer structure and every building has an integer maxHp ≥ 1; floor / roof / wire have none', () => {
+  it('every building-layer structure (fields excepted, R3 MAP-110) and every building has an integer maxHp ≥ 1; floor / roof / wire / fields have none', () => {
     for (const kind of STRUCTURE_KINDS) {
       const spec = bcfg.structures[kind];
+      if (spec.fieldSite === true) {
+        expect('maxHp' in spec, kind).toBe(false);
+        continue;
+      }
       if (spec.layer === 'building') {
         expect(Number.isInteger(spec.maxHp), kind).toBe(true);
         expect(spec.maxHp ?? 0, kind).toBeGreaterThanOrEqual(1);

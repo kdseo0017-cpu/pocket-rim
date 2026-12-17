@@ -1,12 +1,13 @@
 import type { SchedulePresetId } from '../../ai/types';
 import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
-import type { BillMode, RecipeId } from '../../food/types';
+import type { RecipeId } from '../../food/types';
 import type { HealthDamageKind } from '../../health/types';
 import type { FoodPolicy } from '../../orders/types';
 import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  GrowingCropId,
   OutwardChoice,
   ResourceId,
   StructureKind,
@@ -71,18 +72,6 @@ export type SimCommand =
   /** NDS-20 (W2-2): a colonist's personal food policy. */
   | { readonly type: 'setFoodPolicy'; readonly colonistId: ColonistId; readonly policy: FoodPolicy }
   /** ORD-50~52 (W2-2): the colony-wide ration override (특식령 / 생존 배급령 / 해제). */
-  /** FOOD-32 (W2-2): append a bill to a stove's list. */
-  | {
-      readonly type: 'addBill';
-      readonly buildingId: BuildingId;
-      readonly recipe: RecipeId;
-      readonly mode: BillMode;
-      readonly target: number;
-    }
-  /** FOOD-32 (W2-2): change a bill's target (doX / doUntilX). */
-  | { readonly type: 'setBillTarget'; readonly buildingId: BuildingId; readonly billId: number; readonly target: number }
-  /** FOOD-32 (W2-2): delete a bill (an in-progress cook of it is cancelled). */
-  | { readonly type: 'removeBill'; readonly buildingId: BuildingId; readonly billId: number }
   /**
    * AI-10 (W2-3): one cell of the work tab. Priority 0 on the work type of the colonist's current job cancels that job
    * in the same stage 1 (cancelJob, WLD-51).
@@ -102,22 +91,6 @@ export type SimCommand =
   | { readonly type: 'setActiveResearch'; readonly nodeId: ResearchNodeId | null }
   /** RES-13 (W2-4, developer panel / browser audit): complete a node now (same validation as setActiveResearch). */
   | { readonly type: 'debugCompleteResearch'; readonly nodeId: ResearchNodeId }
-  /**
-   * OQ-127 / RES-41 (W2-4 1B): change a bill's mode and target together; `done` is kept (FOOD-32 isValidBill).
-   * Shared by the hub [생산] tab and the stove sheet. Save schema unchanged.
-   */
-  | {
-      readonly type: 'setBillMode';
-      readonly buildingId: BuildingId;
-      readonly billId: number;
-      readonly mode: BillMode;
-      readonly target: number;
-    }
-  /**
-   * OQ-127 / RES-41 (W2-4 1B): move a bill inside its stove's list to `toIndex` (clamped to 0 .. length - 1; the other
-   * bills keep their relative order). List order = cooking priority (WLD-109). Save schema unchanged.
-   */
-  | { readonly type: 'moveBill'; readonly buildingId: BuildingId; readonly billId: number; readonly toIndex: number }
   // --- PR-W3-2A combat world (WLD-133~135; PR-R: setGate / clearGate 🗑 — gate abolished) ---
   /** WLD-133 / ORD-30 formation slot editing. */
   | { readonly type: 'assignFormationSlot'; readonly colonistId: ColonistId; readonly tile: TilePos }
@@ -134,7 +107,14 @@ export type SimCommand =
   /** WLD-135 / CMB-51 base-support discharge pulse. */
   | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
   /** WLD-135 / CMB-25 shared colonist ammo kind. */
-  | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId };
+  | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId }
+  // --- Overhaul R3 (foodLogistics.md) ---
+  /** MAP-111 tab switch of field tiles to the field kind that grows `crop` (0 ticks, structure key only). */
+  | { readonly type: 'setFieldCrop'; readonly tiles: readonly TilePos[]; readonly crop: GrowingCropId }
+  /** PWR-60 manual ON / OFF of `tilePower.manualToggle` tiles (mushroom rack). */
+  | { readonly type: 'setTileModuleEnabled'; readonly tiles: readonly TilePos[]; readonly enabled: boolean }
+  /** FOOD-56 one row of the colony-wide 4-row meal target. */
+  | { readonly type: 'setMealTarget'; readonly meal: RecipeId; readonly target: number };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -152,11 +132,6 @@ export type SimCommandType = SimCommand['type'];
  *   integer >= 1.
  * W2-2:
  *   setFoodPolicy: unknownColonist -> invalidFoodPolicy (not in FOOD_POLICIES).
- *   addBill: unknownBuilding -> notApplicable (config.food.stoves[kind] missing) -> invalidBill (isValidBill false)
- *     -> tooManyBills (the list already holds stoves[kind].maxBills bills).
- *   setBillTarget: unknownBuilding -> unknownBill (no bill with that id on the building) -> invalidBill
- *     (isValidBill(kind, bill.recipe, bill.mode, target) false).
- *   removeBill: unknownBuilding -> unknownBill.
  * W2-3 (AI-10 / AI-11; the same value again = the same world object, no event):
  *   setWorkPriority: unknownColonist (not in colonistIds) -> invalidWorkType (not in WORK_TYPE_IDS) -> invalidPriority
  *     (not an integer in WorkConfig.priorityRange).
@@ -166,9 +141,6 @@ export type SimCommandType = SimCommand['type'];
  *     alreadyResearched -> lockedByMilestone -> prerequisitesMissing (getResearchSelectRejection). A null nodeId is
  *     never rejected.
  *   placeBuilding: a locked kind is reported as buildingRejected { reason: 'researchLocked' } (WLD-115), not here.
- * W2-4 1B (OQ-127; a result equal to the current list = the same world object, no event):
- *   setBillMode: unknownBuilding -> unknownBill -> invalidBill (isValidBill(kind, bill.recipe, mode, target) false).
- *   moveBill: unknownBuilding -> unknownBill -> invalidBill (toIndex is not an integer; integers are clamped).
  * PR-W3-2A (WLD-133~135; an unchanged result = the same world object, no event):
  *   (PR-R: setGate / clearGate and `invalidGate` removed.)
  *   assignFormationSlot: unknownColonist -> invalidTile (outside the map or impassable). clearFormationSlot:
@@ -181,6 +153,12 @@ export type SimCommandType = SimCommand['type'];
  *   setAmmoKind: invalidAmmo (not in AMMO_KIND_IDS) -> ammoOutOfStock (PR-W3-3B CMB-27: a stocked kind with less than 1
  *     round in readAmmoStock — an unstocked kind is never out of stock).
  *   musterBattleFormation / dismissBattleFormation / setShelterActive: never rejected (ORD-33 / 34 no-ops).
+ * Overhaul R3 (whole command, atomic — any bad tile rejects all; an unchanged result = the same world object, no event):
+ *   setFieldCrop: invalidCrop (no `fieldSite` structure kind has `crop`) -> outOfBounds (a tile outside the map) ->
+ *     notField (a tile whose building-layer structure is not `fieldSite`).
+ *   setTileModuleEnabled: outOfBounds -> notToggleable (a tile whose structure has no `tilePower.manualToggle`).
+ *   setMealTarget: invalidMeal (not in RECIPE_IDS) -> invalidTarget (isValidMealTarget false).
+ *   (FOOD-32 bills — addBill / setBillTarget / removeBill / setBillMode / moveBill and their reasons — are deleted.)
  */
 export type CommandRejectReason =
   | 'unknownColonist'
@@ -196,9 +174,6 @@ export type CommandRejectReason =
   | 'hvacCooldown'
   | 'invalidWeather'
   | 'invalidFoodPolicy'
-  | 'invalidBill'
-  | 'tooManyBills'
-  | 'unknownBill'
   | 'invalidWorkType'
   | 'invalidPriority'
   | 'invalidSchedulePreset'
@@ -211,4 +186,10 @@ export type CommandRejectReason =
   | 'invalidAmmo'
   /** PR-W3-3B WLD-135 / CMB-27. */
   | 'ammoOutOfStock'
+  /** Overhaul R3. */
+  | 'invalidCrop'
+  | 'notField'
+  | 'notToggleable'
+  | 'invalidMeal'
+  | 'invalidTarget'
   | PulseRejectReason;

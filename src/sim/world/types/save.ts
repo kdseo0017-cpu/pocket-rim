@@ -51,11 +51,25 @@ export type SavedMap = Omit<
 
 /** WLD-81 / WLD-160: the world without its derived caches (`nav`, `powerGrid`, `combatNav`, the map's caches), map compacted. */
 export type SavedWorld = Omit<WorldState,
-  'nav' | 'map' | 'powerGrid' | 'combatNav' | 'thermalBuffer' | 'hvacCoverage' | 'functionalRooms' | 'roomLights'
+  | 'nav'
+  | 'map'
+  | 'powerGrid'
+  | 'combatNav'
+  | 'thermalBuffer'
+  | 'hvacCoverage'
+  | 'functionalRooms'
+  | 'roomLights'
+  | 'coolingBuffer'
+  | 'shelfIndex'
 > & {
   readonly map: SavedMap;
   /** Sparse original Float32 values (0,1]. Active bits are derived. */
   readonly thermalBuffer: SparseLayer<number>;
+  /**
+   * Overhaul R3 WLD-195 freezer cold hold: sparse original Float32 values (0,1] (same codec as thermalBuffer). Active
+   * bits are derived on load. Missing / a value outside (0,1] / a non-Float32 value => invalidSave.
+   */
+  readonly coolingBuffer: SparseLayer<number>;
   /** Keyed by the minimum room tile, independent of room numbering. */
   readonly lightRestartByTile: SparseLayer<number>;
 };

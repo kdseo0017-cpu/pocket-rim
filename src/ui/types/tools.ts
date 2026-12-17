@@ -26,6 +26,12 @@ export type ToolId =
   | 'floor'
   | 'roof'
   | 'wire'
+  /** Overhaul R3 MAP-110 card-row tile tools (FOOD_STRUCTURE_TOOL_IDS, viewConfig): no direct tray slot. */
+  | 'riceField'
+  | 'sweetPotatoField'
+  | 'storageRack'
+  | 'freezerRack'
+  | 'mushroomRack'
   | 'mine'
   | 'chop'
   | 'deconstruct'
@@ -41,6 +47,11 @@ export const TOOL_IDS: readonly ToolId[] = [
   'floor',
   'roof',
   'wire',
+  'riceField',
+  'sweetPotatoField',
+  'storageRack',
+  'freezerRack',
+  'mushroomRack',
   'mine',
   'chop',
   'deconstruct',

@@ -12,8 +12,8 @@ import {
   applyPlaceBuilding,
 } from './commandMap';
 import { applyCombatCommand } from './commandCombat';
+import { applyFieldCropCommand, applyMealTargetCommand, applyTileModuleCommand } from './commandFood';
 import {
-  applyBillCommand,
   applyBuildingCommand,
   applyDebugSetWeather,
   applyFoodPolicyCommand,
@@ -61,12 +61,19 @@ export function applyCommands(
       case 'setFoodPolicy':
         result = applyFoodPolicyCommand(result, command, events);
         break;
-      case 'addBill':
-      case 'setBillTarget':
-      case 'removeBill':
-      case 'setBillMode':
-      case 'moveBill':
-        result = applyBillCommand(result, command, config, events);
+      case 'setFieldCrop':
+        result = applyFieldCropCommand(result, command, config, events);
+        break;
+      case 'setTileModuleEnabled': {
+        const next = applyTileModuleCommand(result, command, config, events);
+        if (next !== result) {
+          result = next;
+          dispatch = true;
+        }
+        break;
+      }
+      case 'setMealTarget':
+        result = applyMealTargetCommand(result, command, config, events);
         break;
       case 'designateHarvest':
       case 'cancelDesignations':

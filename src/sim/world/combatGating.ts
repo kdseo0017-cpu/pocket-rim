@@ -11,7 +11,7 @@
 
 import { isRepairLockedByCombat } from '../combat';
 import { getBlueprintFootprint, getBuildingFootprint, toIndex, toTilePos } from '../map';
-import type { BuildingId, DesignationKey, TileIndex } from '../map/types';
+import type { BlueprintKey, BuildingId, DesignationKey, TileIndex } from '../map/types';
 import { getStructureFeature } from './structureFeature';
 import type { ColonistId, Job, SimConfig, WorldState } from './types';
 
@@ -62,13 +62,26 @@ export function isDebrisFrozen(world: WorldState, tile: TileIndex): boolean {
   return world.combat.raid !== null && world.map.objects[tile] === 'debris';
 }
 
+/**
+ * Overhaul R3 MAP-112 (DAG hint 2): a blueprint whose footprint still holds debris while a raid is active — no deliver /
+ * build candidate, and running deliver / build jobs make no progress (WLD-138 way).
+ */
+export function isBlueprintDebrisFrozen(world: WorldState, blueprintKey: BlueprintKey, config: SimConfig): boolean {
+  if (world.combat.raid === null) return false;
+  const blueprint = world.map.blueprints[blueprintKey];
+  if (blueprint === undefined) return false;
+  return getBlueprintFootprint(world.map, blueprint, config.build).some((tile) => isDebrisFrozen(world, tile));
+}
+
 /** WLD-138 / OQ-317 stage-4 gate: a gated job keeps its stage and reservation but makes no work progress. */
 export function isWorkBlockedByCombat(world: WorldState, job: Job, config: SimConfig): boolean {
   switch (job.kind) {
     case 'harvest':
       return isDebrisFrozen(world, job.target);
     case 'build':
-      return isBlueprintRepairLocked(world, job.blueprintKey, config);
+      return isBlueprintRepairLocked(world, job.blueprintKey, config) || isBlueprintDebrisFrozen(world, job.blueprintKey, config);
+    case 'deliver':
+      return isBlueprintDebrisFrozen(world, job.blueprintKey, config);
     case 'repair':
       return isBuildingRepairLocked(world, job.buildingId, config);
     // PR-R WLD-151: no structure repair during a raid (OQ-336 C) nor inside the CMB-44 lock — job and stage kept.

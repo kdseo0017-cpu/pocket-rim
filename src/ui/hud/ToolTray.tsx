@@ -1,5 +1,5 @@
-import { FORT_TOOL_IDS } from '../../data/viewConfig';
-import type { FortToolId } from '../../data/viewConfig';
+import { FOOD_STRUCTURE_TOOL_IDS, FORT_TOOL_IDS } from '../../data/viewConfig';
+import type { FoodStructureToolId, FortToolId } from '../../data/viewConfig';
 import { KO } from '../i18n/ko';
 import { toolsForMode } from '../tools';
 import type { ModeId, ToolId } from '../types';
@@ -31,6 +31,10 @@ export function ToolTray(props: {
   if (props.mode === 'select') return null;
   // PR-S S2 [방어 ▸]: the rampart / gate / upgrade tools replace the build tools while one of them is active.
   const fortActive = props.tool !== null && FORT_TOOL_IDS.includes(props.tool as FortToolId);
+  // Overhaul R3: a field / rack card tool (picked from the card row) replaces the build tools with itself alone, so
+  // the tray never grows past its widest state (UX-16 budget at 780×360). The build tools come back from [설비].
+  const foodTool =
+    props.tool !== null && FOOD_STRUCTURE_TOOL_IDS.includes(props.tool as FoodStructureToolId) ? props.tool : null;
   const pending = props.selectionCount > 0;
   const shown = (id: ToolId): boolean => !(pending && props.contextShown) || id === props.tool;
   const isBuild = props.mode === 'build';
@@ -38,7 +42,18 @@ export function ToolTray(props: {
   const firstFortTool = FORT_TOOL_IDS[0];
   return (
     <div data-hud="field" className="hud-panel tool-tray">
-      {props.facilitySelected ? null : isBuild && fortActive ? (
+      {props.facilitySelected ? null : isBuild && foodTool !== null ? (
+        <HudButton
+          key={foodTool}
+          icon={foodTool}
+          tip={KO.tools[foodTool].tip}
+          onPress={() => props.onTool(foodTool)}
+          active
+          tooltipSide="top"
+          longPressMs={props.longPressMs}
+          className={`tool-food tool-${foodTool}`}
+        />
+      ) : isBuild && fortActive ? (
         FORT_TOOL_IDS.filter(shown).map((id) => (
           <HudButton
             key={id}
@@ -64,7 +79,7 @@ export function ToolTray(props: {
           />
         ))
       )}
-      {isBuild && !props.facilitySelected && !pending ? (
+      {isBuild && !props.facilitySelected && !pending && foodTool === null ? (
         <HudButton
           icon="fortTools"
           tip={KO.hudButtons.fortTools.tip}

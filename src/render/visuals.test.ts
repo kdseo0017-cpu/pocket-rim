@@ -98,7 +98,6 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       riceRipe: '#E8D27D',
       potatoSkin: '#A8386B',
       potatoLeaf: '#3E7A2E',
-      frostTint: 'rgba(198,232,250,0.42)',
       steelVeinSimple: '#6D7B87',
       ruinSimple: '#8F897E',
     });
@@ -219,7 +218,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       // PR-W3-3A debris (MAP-57): its own rubble colour — pinned by key.
       debris: PALETTE.debrisSimple,
     });
-    expect(CROP_SIMPLE_COLOURS).toEqual({ rice: '#E8D27D', sweetPotato: '#A8386B' });
+    // Overhaul R3: mushroom = flat placeholder token (pinned by key until the graphics overhaul).
+    expect(CROP_SIMPLE_COLOURS).toEqual({ rice: '#E8D27D', sweetPotato: '#A8386B', mushroom: PALETTE.mushroomCap });
     expect(RESOURCE_GROUP_SIMPLE_COLOURS).toEqual({
       wood: '#9C6838',
       stone: '#8A8E8C',
@@ -241,8 +241,10 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       rice: 'rawFood',
       sweetPotato: 'rawFood',
       wildBerry: 'rawFood',
+      mushroom: 'rawFood',
       simpleMeal: 'meal',
       fineMeal: 'meal',
+      luxuryMeal: 'meal',
       preservedMeal: 'meal',
       emergencySmoke: 'parts',
     });
@@ -549,27 +551,25 @@ describe('PR-2.5B-1 natural objects (B-04a~e) and crops (B-04f/g)', () => {
     expect(fullSignature(regrowing)).not.toBe(fullSignature(ripe));
   });
 
-  it('crops: furrows on tilled soil, ripe rice ears, ripe purple sweet potatoes between leaves, frost tint only when frosted', () => {
-    const drawCrop = (crop: GrowingCropId, growth: number, frost: number, px = PX): CtxCall[] =>
-      record(px, (env) => VISUALS.crop(env, X0, Y0, crop, growth, frost));
+  it('crops: furrows on tilled soil, ripe rice ears, ripe purple sweet potatoes between leaves (R3: no frost tint)', () => {
+    const drawCrop = (crop: GrowingCropId, growth: number, px = PX): CtxCall[] =>
+      record(px, (env) => VISUALS.crop(env, X0, Y0, crop, growth));
     for (const crop of GROWING_CROP_IDS) {
       for (const growth of [0, 0.2, 0.6, 1]) {
-        for (const frost of [0, 0.5]) {
-          for (const px of [12, PX]) {
-            const calls = drawCrop(crop, growth, frost, px);
-            const label = `${crop} g${growth} f${frost} px${px}`;
-            expectArtInvariants(calls, label);
-            expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), label);
-            const colours = paintedColours(calls);
-            expect(colours.has(PALETTE.tilledSoil) || colours.has(PALETTE.tilledFurrow), `${label} furrows`).toBe(true);
-            expect(colours.has(PALETTE.frostTint), `${label} frost`).toBe(frost > 0);
-          }
+        for (const px of [12, PX]) {
+          const calls = drawCrop(crop, growth, px);
+          const label = `${crop} g${growth} px${px}`;
+          expectArtInvariants(calls, label);
+          expectInsideBox(calls, screenBox(px, X0, Y0, 1, 1), label);
+          const colours = paintedColours(calls);
+          expect(colours.has(PALETTE.tilledSoil) || colours.has(PALETTE.tilledFurrow), `${label} furrows`).toBe(true);
         }
       }
-      expect(fullSignature(drawCrop(crop, 0.2, 0)), `${crop} grows`).not.toBe(fullSignature(drawCrop(crop, 1, 0)));
+      expect(fullSignature(drawCrop(crop, 0.2)), `${crop} grows`).not.toBe(fullSignature(drawCrop(crop, 1)));
     }
-    expect(paintedColours(drawCrop('rice', 1, 0)).has(PALETTE.riceRipe)).toBe(true);
-    const potato = paintedColours(drawCrop('sweetPotato', 1, 0));
+    expect('frostTint' in PALETTE).toBe(false);
+    expect(paintedColours(drawCrop('rice', 1)).has(PALETTE.riceRipe)).toBe(true);
+    const potato = paintedColours(drawCrop('sweetPotato', 1));
     expect(potato.has(PALETTE.potatoSkin)).toBe(true);
     expect(potato.has(PALETTE.potatoLeaf)).toBe(true);
   });
@@ -921,13 +921,21 @@ describe('PR-2.5B-2 B-05 v3.4 unit palette (art master DB v4.0 "유닛 공통" /
       rice: PALETTE.riceRipe,
       sweetPotato: PALETTE.potatoSkin,
       wildBerry: PALETTE.berryRed,
+      // Overhaul R3 placeholders (pinned by key until the graphics overhaul).
+      mushroom: PALETTE.mushroomCap,
       simpleMeal: PALETTE.facStewWarm,
       fineMeal: '#E88A38',
+      luxuryMeal: PALETTE.luxuryMealGold,
       preservedMeal: '#5CA650',
       emergencySmoke: PALETTE.facRulerYellow,
     });
-    const meals = [RESOURCE_COLOURS.simpleMeal, RESOURCE_COLOURS.fineMeal, RESOURCE_COLOURS.preservedMeal];
-    expect(new Set(meals).size).toBe(3);
+    const meals = [
+      RESOURCE_COLOURS.simpleMeal,
+      RESOURCE_COLOURS.fineMeal,
+      RESOURCE_COLOURS.luxuryMeal,
+      RESOURCE_COLOURS.preservedMeal,
+    ];
+    expect(new Set(meals).size).toBe(4);
   });
 
   it('legacy week-1 colonist tokens colonistOutline / lifeMark are retired; `colonist` stays for StartSetup (D-02)', () => {

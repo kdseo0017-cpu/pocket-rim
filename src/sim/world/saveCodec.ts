@@ -95,6 +95,11 @@ export function serializeWorld(world: WorldState): SaveFile {
   world.thermalBuffer.values.forEach((v, t) => {
     if (v > 0) thermalBuffer[t] = v;
   });
+  // Overhaul R3 WLD-195: the freezer cold hold uses the thermalBuffer codec (sparse raw Float32 values).
+  const coolingBuffer: Record<number, number> = {};
+  world.coolingBuffer.values.forEach((v, t) => {
+    if (v > 0) coolingBuffer[t] = v;
+  });
   for (const r of Object.values(world.functionalRooms)) {
     const light = world.roomLights[r.roomId];
     if (light) lightRestartByTile[r.firstTile] = light.powered ? 0 : light.restartTick;
@@ -109,11 +114,14 @@ export function serializeWorld(world: WorldState): SaveFile {
         'powerGrid',
         'combatNav',
         'thermalBuffer',
+        'coolingBuffer',
+        'shelfIndex',
         'functionalRooms',
         'roomLights',
         'hvacCoverage',
       ]),
       thermalBuffer,
+      coolingBuffer,
       lightRestartByTile,
       map: {
         ...omit(world.map, [

@@ -18,8 +18,20 @@
  */
 export type MaterialItemId = 'wood' | 'stone' | 'steel' | 'parts' | 'textile';
 
-/** WLD-91. Week-2 foods: raw crops / wild berries, cooked meals and the preserved meal (OQ-123). */
-export type FoodItemId = 'rice' | 'sweetPotato' | 'wildBerry' | 'simpleMeal' | 'fineMeal' | 'preservedMeal';
+/**
+ * WLD-91. Week-2 foods: raw crops / wild berries, cooked meals and the preserved meal (OQ-123).
+ * Overhaul R3 FOOD-52: `mushroom` 버섯 (raw, mushroom rack) · `luxuryMeal` 호화식 (cooked, dedicated kitchen only).
+ * `fineMeal` keeps its id and is shown as "일반식".
+ */
+export type FoodItemId =
+  | 'rice'
+  | 'sweetPotato'
+  | 'wildBerry'
+  | 'mushroom'
+  | 'simpleMeal'
+  | 'fineMeal'
+  | 'luxuryMeal'
+  | 'preservedMeal';
 
 /**
  * PR-W3-2A (OQ-325, WLD-90 / WLD-134): personal carry items. `emergencySmoke` = 비상 개인 연막 — equipped from storage
@@ -38,8 +50,10 @@ export const ITEM_KIND_IDS: readonly ItemKindId[] = [
   'rice',
   'sweetPotato',
   'wildBerry',
+  'mushroom',
   'simpleMeal',
   'fineMeal',
+  'luxuryMeal',
   'preservedMeal',
   'emergencySmoke',
 ];

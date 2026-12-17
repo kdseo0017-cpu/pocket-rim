@@ -214,6 +214,12 @@ describe('RES data invariants', () => {
       gateWood: null,
       gateStone: null,
       gateSteel: 'baseDefense',
+      // Overhaul R3 MAP-110: the freezer rack unlocks with climateControl [F Q10-3]; fields / other racks tier 0.
+      riceField: 'absent',
+      sweetPotatoField: 'absent',
+      storageRack: 'absent',
+      freezerRack: 'climateControl',
+      mushroomRack: 'absent',
     });
     // The research config never duplicates the building list (ARCH-18).
     for (const id of RESEARCH_NODE_IDS) expect(Object.keys(cfg.nodes[id]).sort()).toEqual(

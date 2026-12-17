@@ -98,6 +98,7 @@ export function runPower(
       mode,
       ticksPerStep: config.world.realtime.ticksPerStep,
       weather,
+      tileModules: world.tileModulePower,
       hvac,
       rooms: world.functionalRooms,
       lights: world.roomLights,
@@ -113,7 +114,46 @@ export function runPower(
       : { ...map, dirtyFlags, buildingsById: result.buildingsById };
   // Never publish a speculative restart mask when dispatch shed a unit (TMP-50).
   const hvacCoverage = result.hvacDirty ? world.hvacCoverage : hvac;
-  return { ...world, map: nextMap, roomLights: result.lights, hvacCoverage };
+  const next = { ...world, map: nextMap, roomLights: result.lights, hvacCoverage, tileModulePower: result.tileModules };
+  return mode === 'integrate' ? advanceCoolingBuffer(next, config) : next;
+}
+
+/**
+ * Overhaul R3 WLD-193 freezer cold hold, right after the integrating power step: each freezer-rack tile (shelf index)
+ * moves by h / fillHours while its tile module is powered, else by −h / drainHours (h = step hours), clamped to [0, 1]
+ * with the boundary snap; every other tile loses its value. Same object when nothing changes.
+ */
+export function advanceCoolingBuffer(world: WorldState, config: SimConfig): WorldState {
+  const h = config.world.realtime.ticksPerStep / config.world.ticksPerGameHour;
+  const { fillHours, drainHours } = config.world.storage.cooling;
+  const eps = config.food.boundarySnapEpsilon;
+  const prev = world.coolingBuffer;
+  let values: Float32Array | null = null;
+  let activeBits: Uint32Array | null = null;
+  const write = (tile: number, value: number): void => {
+    if ((values ?? prev.values)[tile] === value) return;
+    values ??= prev.values.slice();
+    activeBits ??= prev.activeBits.slice();
+    values[tile] = value;
+    const word = tile >>> 5;
+    activeBits[word] = value > 0 ? activeBits[word]! | (1 << (tile & 31)) : activeBits[word]! & ~(1 << (tile & 31));
+  };
+  const freezers = new Set<number>(world.shelfIndex.freezerTiles);
+  prev.activeBits.forEach((bits, word) => {
+    for (let b = 0; bits !== 0 && b < 32; b++) {
+      if ((bits & (1 << b)) === 0) continue;
+      const tile = word * 32 + b;
+      if (!freezers.has(tile)) write(tile, 0);
+    }
+  });
+  for (const tile of world.shelfIndex.freezerTiles) {
+    const powered = world.tileModulePower[String(tile)]?.powered === true;
+    let v = (prev.values[tile] ?? 0) + (powered ? h / fillHours : -h / drainHours);
+    if (v >= 1 - eps) v = 1;
+    else if (v <= eps) v = 0;
+    write(tile, Math.fround(v));
+  }
+  return values === null ? world : { ...world, coolingBuffer: { values, activeBits: activeBits! } };
 }
 export function runThermal(world: WorldState, config: SimConfig): WorldState {
   const dt = config.world.realtime.ticksPerStep / config.world.ticksPerGameHour;

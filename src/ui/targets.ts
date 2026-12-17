@@ -4,9 +4,10 @@
  */
 
 import { getRuinClusterTiles, isTileUnderBlueprint } from '../sim/map';
-import type { TileIndex, TilePos } from '../sim/map/types';
+import type { GrowingCropId, TileIndex, TilePos } from '../sim/map/types';
+import { STRUCTURE_KINDS } from '../sim/map/types';
 import type { SimCommand, SimConfig, WorldState } from '../sim/world/types';
-import type { ObjectSheetAction, ObjectSheetModel, ViewTapInput, ViewTapResult } from './types';
+import type { ObjectSheetAction, ObjectSheetModel, TileSheetModel, ViewTapInput, ViewTapResult } from './types';
 
 const toPos = (tile: TileIndex, mapWidth: number): TilePos => ({
   x: tile % mapWidth,
@@ -78,12 +79,62 @@ export function objectSheetCommands(
 }
 
 /**
+ * Overhaul R3 field / rack tile sheet: the building-layer structure at `tile` has fieldSite / crop / tilePower / shelf
+ * (ARCH-18 — properties, never ids); else null.
+ */
+export function tileSheetModel(world: WorldState, tile: TileIndex, config: SimConfig): TileSheetModel | null {
+  const { map } = world;
+  if (tile < 0 || tile >= map.width * map.height) return null;
+  const kind = map.structures.building[tile] ?? null;
+  if (kind === null) return null;
+  const structures = config.build.structures;
+  const spec = structures[kind];
+  const isField = spec.fieldSite === true;
+  if (!isField && spec.crop === undefined && spec.tilePower === undefined && spec.shelf === undefined) return null;
+
+  const fieldCrops: GrowingCropId[] = [];
+  if (isField) {
+    for (const other of STRUCTURE_KINDS) {
+      const crop = structures[other].crop;
+      if (structures[other].fieldSite === true && crop !== undefined && !fieldCrops.includes(crop)) fieldCrops.push(crop);
+    }
+  }
+  const crop = spec.crop ?? null;
+  const planted = crop === null ? undefined : world.cropsByTile[String(tile)];
+  const growthPct = planted === undefined ? null : Math.floor(100 * planted.growth);
+  const tilePower = spec.tilePower;
+  const power =
+    tilePower === undefined
+      ? null
+      : {
+          powered: world.tileModulePower[String(tile)]?.powered === true,
+          enabled: map.disabledTileModules[String(tile)] !== true,
+          manualToggle: tilePower.manualToggle,
+        };
+  const coolingPct = spec.shelf?.cooling === true ? Math.floor(100 * (world.coolingBuffer.values[tile] ?? 0)) : null;
+  return { tile, kind, fieldCrops, crop, growthPct, power, coolingPct };
+}
+
+/** MAP-111 [벼] / [고구마]: [setFieldCrop] for a field tile growing another crop; else []. */
+export function tileCropCommands(model: TileSheetModel, crop: GrowingCropId, mapWidth: number): SimCommand[] {
+  if (!model.fieldCrops.includes(crop) || model.crop === crop) return [];
+  return [{ type: 'setFieldCrop', tiles: [toPos(model.tile, mapWidth)], crop }];
+}
+
+/** PWR-60 [켜기] / [끄기]: [setTileModuleEnabled] for a manual-toggle tile in the other state; else []. */
+export function tileModuleCommands(model: TileSheetModel, enabled: boolean, mapWidth: number): SimCommand[] {
+  if (model.power === null || !model.power.manualToggle || model.power.enabled === enabled) return [];
+  return [{ type: 'setTileModuleEnabled', tiles: [toPos(model.tile, mapWidth)], enabled }];
+}
+
+/**
  * Default-view tap (UX-10, OQ-124): a target tap switches the slim sheet, tapping the same target again
  * deselects, and an empty tap closes the current sheet.
- * T1 colonist (highest priority: select / toggle) -> T2 building -> T3 object -> T4 room -> T5 empty (overhaul R0: no zones).
+ * T1 colonist (highest priority: select / toggle) -> T2 building -> T2b R3 field / rack tile -> T3 object -> T4 room ->
+ * T5 empty (overhaul R0: no zones).
  */
 export function viewTap(input: ViewTapInput): ViewTapResult {
-  const { picked, objectTile, buildingId, roomId, target } = input;
+  const { picked, objectTile, buildingId, roomId, structureTile, target } = input;
 
   if (picked !== null) {
     if (target !== null && target.kind === 'colonist' && target.id === picked) return { kind: 'deselect' };
@@ -93,6 +144,11 @@ export function viewTap(input: ViewTapInput): ViewTapResult {
   if (buildingId !== null) {
     if (target !== null && target.kind === 'building' && target.id === buildingId) return { kind: 'deselect' };
     return { kind: 'openBuilding', id: buildingId };
+  }
+
+  if (structureTile !== null) {
+    if (target !== null && target.kind === 'tile' && target.tile === structureTile) return { kind: 'deselect' };
+    return { kind: 'openTile', tile: structureTile };
   }
 
   if (objectTile !== null) {

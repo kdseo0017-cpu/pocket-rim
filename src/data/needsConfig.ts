@@ -8,6 +8,7 @@ import { BOUNDARY_SNAP_EPSILON } from './numericConfig';
  * - gauges hunger / rest / recreation 0..100 (OQ-103 개정)
  * - hunger base burn 6.25 per hour (16 h at the light tier), tiers sleep 0.45 / rest 0.70 / light 1.00 / heavy 1.35
  * - nutrition: cooked meals and the preserved meal +80 (cap 100), wild berry / rice / sweet potato +30
+ * - overhaul R3 FOOD-56: luxury meal = fine meal nutrition (+80) one diet tier above it; mushroom = raw food (+30)
  * - policies: feast <= 55 (cooked overflow >= 15 -> well-fed 14 h), standard <= 25 (hungry line < 15),
  *   ration <= 20 and 23 h since the last meal start (W2-3: sleepers wake by the AI-22 critical meal, aiConfig.preempt)
  * - well-fed: blood recovery +25%, rest burn -10%; raw / berries / preserved never grant it (its mood +5 lives in
@@ -30,8 +31,8 @@ const tier = (items: DietTier['items'], spoilingOnly = false): DietTier => ({ it
 /** NDS-23 standard / feast fallback when no cooked meal can come: berries > spoiling raw > raw > preserved. */
 const COOKED_FALLBACK: readonly DietTier[] = [
   tier(['wildBerry']),
-  tier(['rice', 'sweetPotato'], true),
-  tier(['rice', 'sweetPotato']),
+  tier(['rice', 'sweetPotato', 'mushroom'], true),
+  tier(['rice', 'sweetPotato', 'mushroom']),
   tier(['preservedMeal']),
 ];
 
@@ -99,8 +100,10 @@ export const NEEDS_CONFIG: NeedsConfig = {
     rice: 30,
     sweetPotato: 30,
     wildBerry: 30,
+    mushroom: 30,
     simpleMeal: 80,
     fineMeal: 80,
+    luxuryMeal: 80,
     preservedMeal: 80,
   },
   meal: {
@@ -112,14 +115,14 @@ export const NEEDS_CONFIG: NeedsConfig = {
     feast: {
       startAtOrBelow: 55,
       minHoursSinceLastMealStart: null,
-      diet: [tier(['fineMeal']), tier(['simpleMeal'])],
+      diet: [tier(['luxuryMeal']), tier(['fineMeal']), tier(['simpleMeal'])],
       fallback: COOKED_FALLBACK,
       wellFedOnOverflow: true,
     },
     standard: {
       startAtOrBelow: 25,
       minHoursSinceLastMealStart: null,
-      diet: [tier(['fineMeal']), tier(['simpleMeal'])],
+      diet: [tier(['luxuryMeal']), tier(['fineMeal']), tier(['simpleMeal'])],
       fallback: COOKED_FALLBACK,
       wellFedOnOverflow: false,
     },
@@ -127,12 +130,13 @@ export const NEEDS_CONFIG: NeedsConfig = {
       startAtOrBelow: 20,
       minHoursSinceLastMealStart: 23,
       diet: [
+        tier(['luxuryMeal']),
         tier(['fineMeal']),
         tier(['simpleMeal']),
         tier(['preservedMeal']),
         tier(['wildBerry']),
-        tier(['rice', 'sweetPotato'], true),
-        tier(['rice', 'sweetPotato']),
+        tier(['rice', 'sweetPotato', 'mushroom'], true),
+        tier(['rice', 'sweetPotato', 'mushroom']),
       ],
       fallback: [],
       wellFedOnOverflow: false,

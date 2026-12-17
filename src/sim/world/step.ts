@@ -9,6 +9,7 @@ import { deriveRooms, refreshCoverage, runPower, runThermal } from './realtime';
 import { runColonistActions } from './actions';
 import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
 import { withoutCombatNav } from './combatWorld';
+import { isBlueprintDebrisFrozen, isDebrisFrozen } from './combatGating';
 import { collapseRoofsInRecompute } from './structureWorld';
 import {
   advanceEnemyBleeding,
@@ -28,6 +29,7 @@ import { advanceNeedsWorld } from './needsWorld';
 import { isPatientOnBed, syncCarriedPatients } from './medicine';
 import { clearWorkedSkillsHour } from './skillsWorld';
 import { runFoodBucket } from './farmFood';
+import { computeShelfIndex } from './shelfIndex';
 import type {
   ColonistId,
   LifeState,
@@ -143,6 +145,20 @@ function refreshLifeStates(world: WorldState, config: SimConfig, tick: number, e
   return result;
 }
 
+function releaseDebrisFrozenJobs(world: WorldState, config: SimConfig): WorldState {
+  if (world.combat.raid === null) return world;
+  let result = world;
+  for (const colonistId of world.colonistIds) {
+    const job = result.jobById[colonistId] ?? null;
+    if (job === null) continue;
+    const frozen =
+      (job.kind === 'harvest' && isDebrisFrozen(result, job.target)) ||
+      ((job.kind === 'deliver' || job.kind === 'build') && isBlueprintDebrisFrozen(result, job.blueprintKey, config));
+    if (frozen) result = cancelJob(result, colonistId);
+  }
+  return result;
+}
+
 function hasDirtyCache(map: MapState): boolean {
   const flags = map.dirtyFlags;
   return flags.nav || flags.room || flags.power;
@@ -196,8 +212,32 @@ function rebuildDerivedCaches(input: WorldState, config: SimConfig, tick: number
   if (flags.nav) nav = buildNav(map, config);
   if (flags.power) powerGrid = computePowerGrid(map, config.build, config.power);
 
+  // Overhaul R3 WLD-190 / FOOD-51 / PWR-60: a building-layer change rebuilds the shelf index and drops crop entries
+  // and manual OFF marks of tiles whose structure no longer grows that crop / takes a manual toggle.
+  let shelfIndex = world.shelfIndex;
+  let cropsByTile = world.cropsByTile;
+  if (flags.nav) {
+    shelfIndex = computeShelfIndex(map, config);
+    const structureAt = (key: string) => {
+      const kind = map.structures.building[Number(key)] ?? null;
+      return kind === null ? undefined : config.build.structures[kind];
+    };
+    const staleCrops = Object.entries(cropsByTile).filter(([key, crop]) => structureAt(key)?.crop !== crop.crop);
+    if (staleCrops.length > 0) {
+      const next = { ...cropsByTile };
+      for (const [key] of staleCrops) delete next[key];
+      cropsByTile = next;
+    }
+    const staleOff = Object.keys(map.disabledTileModules).filter((key) => structureAt(key)?.tilePower?.manualToggle !== true);
+    if (staleOff.length > 0) {
+      const disabledTileModules = { ...map.disabledTileModules };
+      for (const key of staleOff) delete disabledTileModules[key];
+      map = { ...map, disabledTileModules };
+    }
+  }
+
   // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
-  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid }, config);
+  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile }, config);
   return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }
 
@@ -247,6 +287,10 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   // Stage 3 (WLD-132 ③): enemy FSM, then colonist combat movement (gear swap / slot / evacuation).
   const enemyPhase = runEnemyPhase(result, config, tick, events);
   result = runColonistCombatMoves(enemyPhase.world, config);
+
+  // Overhaul R3 MAP-112 (DAG hint 2): while a raid is active, jobs on raid-time debris (its deconstruct, a deliver /
+  // build of a blueprint over it) are released, so nobody waits on them through the raid.
+  result = releaseDebrisFrozenJobs(result, config);
 
   // Stage 3 (WLD-41~43); WLD-137: an evacuating colonist never heads out of the safe zone.
   result = assignJobs(result, config);

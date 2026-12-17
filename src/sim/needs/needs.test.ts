@@ -106,7 +106,17 @@ describe('NDS config spec values', () => {
     // W2-4 1B (NDS-50): the mood values moved to moodConfig.factors (single source, MOOD config spec).
     expect('hungryMood' in cfg.hunger).toBe(false);
     expect('starvingMood' in cfg.hunger).toBe(false);
-    expect(cfg.nutrition).toEqual({ rice: 30, sweetPotato: 30, wildBerry: 30, simpleMeal: 80, fineMeal: 80, preservedMeal: 80 });
+    // Overhaul R3 FOOD-56: mushroom = raw food, luxury meal = fine meal nutrition.
+    expect(cfg.nutrition).toEqual({
+      rice: 30,
+      sweetPotato: 30,
+      wildBerry: 30,
+      mushroom: 30,
+      simpleMeal: 80,
+      fineMeal: 80,
+      luxuryMeal: 80,
+      preservedMeal: 80,
+    });
     expect(cfg.policies.feast.startAtOrBelow).toBe(55);
     expect(cfg.policies.standard.startAtOrBelow).toBe(25);
     expect(cfg.policies.ration.startAtOrBelow).toBe(20);
@@ -153,18 +163,20 @@ describe('NDS config spec values', () => {
   it('[F] NDS-21/23 diets: feast / standard cooked only (fine > simple) with the no-cook fallback; ration everything', () => {
     const items = (tiers: readonly { items: readonly FoodItemId[]; spoilingOnly: boolean }[]) =>
       tiers.map((t) => `${t.items.join('+')}${t.spoilingOnly ? '(spoiling)' : ''}`);
-    const fallback = ['wildBerry', 'rice+sweetPotato(spoiling)', 'rice+sweetPotato', 'preservedMeal'];
-    expect(items(cfg.policies.feast.diet)).toEqual(['fineMeal', 'simpleMeal']);
-    expect(items(cfg.policies.standard.diet)).toEqual(['fineMeal', 'simpleMeal']);
+    // Overhaul R3 FOOD-56: the luxury meal sits one tier above the fine meal; the mushroom joins the raw tiers.
+    const fallback = ['wildBerry', 'rice+sweetPotato+mushroom(spoiling)', 'rice+sweetPotato+mushroom', 'preservedMeal'];
+    expect(items(cfg.policies.feast.diet)).toEqual(['luxuryMeal', 'fineMeal', 'simpleMeal']);
+    expect(items(cfg.policies.standard.diet)).toEqual(['luxuryMeal', 'fineMeal', 'simpleMeal']);
     expect(items(cfg.policies.feast.fallback)).toEqual(fallback);
     expect(items(cfg.policies.standard.fallback)).toEqual(fallback);
     expect(items(cfg.policies.ration.diet)).toEqual([
+      'luxuryMeal',
       'fineMeal',
       'simpleMeal',
       'preservedMeal',
       'wildBerry',
-      'rice+sweetPotato(spoiling)',
-      'rice+sweetPotato',
+      'rice+sweetPotato+mushroom(spoiling)',
+      'rice+sweetPotato+mushroom',
     ]);
     expect(cfg.policies.ration.fallback).toEqual([]);
   });

@@ -70,14 +70,24 @@ function haulAssignments(
 }
 
 describe('WLD-102 storage rules config (overhaul R0 WLD-166)', () => {
-  it('[F] the hatch has 8 virtual slots; stockpile ranks / hatch priority / cooldowns are deleted', () => {
-    expect(WORLD_CONFIG.storage).toEqual({ hatchVirtualSlots: 8 });
+  it('[F] the hatch has 8 virtual slots; R3 WLD-191 rank table / G5 cooldowns / WLD-193 cooling hold', () => {
+    expect(WORLD_CONFIG.storage).toEqual({
+      hatchVirtualSlots: 8,
+      rank: { hatch: { perishable: 2, nonPerishable: 1 }, ground: { perishable: 0, nonPerishable: 0 } },
+      cooldownTicks: { global: 15, perKind: 60 },
+      cooling: { fillHours: 1, drainHours: 5 },
+    });
   });
 
   it('module exports the W2-2 world queries; the stockpile queries are gone', () => {
-    for (const fn of ['getColonistFoodPolicy', 'getColonistActivity', 'getSupplyClaims', 'getHatchSlotsUsed', 'getTileFoodClimate'] as const) {
+    for (const fn of ['getColonistFoodPolicy', 'getColonistActivity', 'getSupplyClaims', 'getHatchSlotsUsed'] as const) {
       expect(typeof api[fn]).toBe('function');
     }
+    // Overhaul R3 WLD-190: the shelf-index / storage-rank / cooling queries; the food-climate query is gone (FOOD-53).
+    for (const fn of ['computeShelfIndex', 'getStorageRank', 'isTileCooled', 'inProgressCookCount'] as const) {
+      expect(typeof worldModule[fn], fn).toBe('function');
+    }
+    expect('getTileFoodClimate' in worldModule).toBe(false);
     for (const gone of ['getStoredPriority', 'getStockpileZoneAt', 'findStockpileSlot', 'stockpileAccepts']) {
       expect(gone in worldModule, gone).toBe(false);
     }
@@ -119,7 +129,7 @@ describe('WLD-100 derived supply claims', () => {
         kind: 'cook',
         reservedKey: 'stove:5',
         buildingId: 5,
-        billId: 1,
+       
         recipe: 'fineMeal',
         ingredients: [
           { source: { kind: 'item', itemId: riceId }, itemKind: 'rice', amount: 1, freshness: 1 },
@@ -164,7 +174,14 @@ describe('WLD-103 / WLD-166 haul destination = the hatch only', () => {
     const w = withItem(EMPTY, 'wood', 10, idxOf(LOOSE));
     const first = step(w).world;
     const hauler = must(first.colonistIds.find((id) => first.jobById[id]?.kind === 'haul'));
-    expect(first.jobById[hauler]).toEqual({ kind: 'haul', reservedKey: `item:i${EMPTY.nextItemSeq}`, itemId: `i${EMPTY.nextItemSeq}`, stage: 'toItem' });
+    expect(first.jobById[hauler]).toEqual({
+      kind: 'haul',
+      reservedKey: `item:i${EMPTY.nextItemSeq}`,
+      itemId: `i${EMPTY.nextItemSeq}`,
+      stage: 'toItem',
+      destination: { kind: 'storage' }, // R3 WLD-190: no rack on the map -> the hatch
+      slotKey: null,
+    });
     expect(Object.keys(first.reservations).filter((k) => !k.startsWith('item:'))).toEqual([]);
     const r = runUntil(first, (x) => (x.storage.wood ?? 0) === 10, 2000);
     expect(onTiles(r.world, 'wood', [LOOSE])).toBe(0);

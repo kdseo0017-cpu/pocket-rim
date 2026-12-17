@@ -67,6 +67,9 @@ export const MAP_OBJECT_IDS: readonly MapObjectId[] = [
  * PR-S S2 MAP-75 (OQ-336 decisions 6 · 7): ramparts 방벽 and gates 성문, one kind per material tier (wood → wood +
  * stone → stone + steel) on the `building` layer. Logic reads `StructureSpec.fortification` / `upgradeOf`, never the
  * id (ARCH-18).
+ * Overhaul R3 MAP-110: 1×1 module tiles on the `building` layer — fields `riceField` 벼 밭 · `sweetPotatoField` 고구마 밭
+ * (`fieldSite`, no HP, placed instantly) and racks `storageRack` 자재 보관 랙 · `freezerRack` 냉동 보관 랙 ·
+ * `mushroomRack` 버섯 배양 랙. Logic reads `StructureSpec.crop` / `fieldSite` / `shelf` / `tilePower` / `roomFixture`.
  */
 export type StructureKind =
   | 'wall'
@@ -80,7 +83,12 @@ export type StructureKind =
   | 'rampartSteel'
   | 'gateWood'
   | 'gateStone'
-  | 'gateSteel';
+  | 'gateSteel'
+  | 'riceField'
+  | 'sweetPotatoField'
+  | 'storageRack'
+  | 'freezerRack'
+  | 'mushroomRack';
 export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'wall',
   'door',
@@ -94,6 +102,11 @@ export const STRUCTURE_KINDS: readonly StructureKind[] = [
   'gateWood',
   'gateStone',
   'gateSteel',
+  'riceField',
+  'sweetPotatoField',
+  'storageRack',
+  'freezerRack',
+  'mushroomRack',
 ];
 
 /**
@@ -189,10 +202,13 @@ export type DesignationKey = string;
  * PR-S S2 MAP-78 upgrade placement (`placeUpgradeBlueprints`) order: outOfBounds -> notUpgradable (no completed
  * building-layer structure, or it has no next tier) -> blueprintExists (a building-layer blueprint on the tile) ->
  * alreadyDesignated (a designation on the tile — exclusive with demolish, MAP-24).
+ * Overhaul R3 MAP-111 `fieldSiteInvalid` (checked right after `naturalObject`): a `fieldSite` structure on a tile whose
+ * terrain is not `soil` or that has a floor / roof (built or blueprinted), or a floor / roof blueprint on a field tile.
  */
 export type PlacementRejectReason =
   | 'outOfBounds'
   | 'naturalObject'
+  | 'fieldSiteInvalid'
   | 'layerOccupied'
   | 'blueprintExists'
   | 'roofUnsupported'

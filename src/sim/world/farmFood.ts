@@ -1,32 +1,26 @@
 /**
- * W2-2 (WLD-108 / 109 / 112, FOOD-10~42): the world side of farming, foraging, cooking and spoilage.
+ * Overhaul R3 (foodLogistics.md FOOD-50~56, WLD-194): the world side of crop tiles, foraging, cooking and binary
+ * spoilage.
  *
  * Pure: inputs are never mutated and every value comes from the injected config (ARCH-03). Candidate generation is a
  * descriptor list — the job state transitions (reservations, paths, work) live in `./jobs` / `./actions`. Supply
- * sources / availability reuse `./supply` (WLD-100, no duplicate implementation).
+ * sources / availability reuse `./supply` (WLD-100, no duplicate implementation). Logic reads `StructureSpec.crop` and
+ * the stove registry, never ids (ARCH-18).
  */
 
-import {
-  advanceCropHour,
-  chooseIngredients,
-  getStoveHygiene,
-  isBillActive,
-  rollCookingFailure,
-  spoilagePerHour,
-} from '../food';
-import type { Bill, CropState, IngredientCandidate, RecipeId, StoveHygiene } from '../food';
+import { advanceCropHour, chooseIngredients, chooseMealToCook, cookWorkMultiplier, cropCondition, spoilagePerHour } from '../food';
+import type { CropState, IngredientCandidate, RecipeId } from '../food';
+import { RECIPE_IDS } from '../food/types';
 import { ITEM_KIND_IDS } from '../items/types';
 import type { FoodItemId, ItemKindId } from '../items/types';
-import { getAccessTiles, getBuildingFootprint, toIndex, toTilePos } from '../map';
+import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
 import type { BuildingId, BuildingInstance, GrowingCropId, TileIndex } from '../map/types';
 import { readPowerSlots } from '../power';
-import type { RngState } from '../rng/types';
-import { cancelJob, tileOf } from './jobPrimitives';
-import { getTileFoodClimate } from './needsWorld';
+import { getWeatherKind } from '../temp';
+import { cancelJob } from './jobPrimitives';
+import { isTileCooled } from './shelfIndex';
 import { getSupplyClaims, listSupplySources, tileDistance } from './supply';
 import type {
-  CarriedStack,
-  ColonistId,
   CookIngredient,
   GroundItem,
   Job,
@@ -41,22 +35,21 @@ import type {
 } from './types';
 
 // ---------------------------------------------------------------------------
-// WLD-108 / 109 job candidate generation
+// FOOD-51 / FOOD-56 job candidate generation
 // ---------------------------------------------------------------------------
 
-/** One cook candidate before `jobs.ts` folds it into a job (WLD-109; overhaul R0 WLD-167 deletes sow / harvestCrop). */
+/** One sow / harvestCrop / cook candidate before `jobs.ts` folds it into a job (FOOD-51, FOOD-56). */
 export interface FarmWorkCandidate {
-  readonly kind: 'cook';
+  readonly kind: 'sow' | 'harvestCrop' | 'cook';
   readonly workType: WorkTypeId;
   readonly priority: number;
   readonly target: TileIndex;
   readonly reservationKey: TargetKey;
   readonly distance: number;
-  /** Always null since overhaul R0 deleted sow (kept for the candidate shape). */
+  /** sow: the tile's `StructureSpec.crop`. */
   readonly crop: GrowingCropId | null;
-  /** cook: stove building, bill, recipe and resolved ingredient list. */
+  /** cook: stove building, recipe and resolved ingredient list. */
   readonly buildingId: BuildingId | null;
-  readonly billId: number | null;
   readonly recipe: RecipeId | null;
   readonly ingredients: readonly CookIngredient[] | null;
 }
@@ -70,30 +63,40 @@ function farmCandidate(
   distance: number,
   patch: Partial<FarmWorkCandidate> = {},
 ): FarmWorkCandidate {
-  return {
-    kind,
-    workType,
-    priority,
-    target,
-    reservationKey,
-    distance,
-    crop: null,
-    buildingId: null,
-    billId: null,
-    recipe: null,
-    ingredients: null,
-    ...patch,
-  };
+  return { kind, workType, priority, target, reservationKey, distance, crop: null, buildingId: null, recipe: null, ingredients: null, ...patch };
 }
 
-/** FOOD-32 `doUntilX` stock = hatch storage + every ground stack of the product kind. */
-function productStock(world: WorldState, kind: ItemKindId): number {
+/**
+ * FOOD-56 stock of a meal = hatch storage + every ground stack (racks included) + stacks being carried between them
+ * (haul / unload — interpretation R3: a stack in transit is still stock, so a haul never triggers an extra cook).
+ */
+export function mealStock(world: WorldState, kind: ItemKindId): number {
   let total = world.storage[kind] ?? 0;
   for (const item of Object.values(world.items)) {
     if (item === undefined || item.itemKind !== kind) continue;
     total += item.amount;
   }
+  for (const id of world.colonistIds) {
+    const carry = world.carryById[id] ?? null;
+    if (carry !== null && carry.itemKind === kind) total += carry.amount;
+  }
   return total;
+}
+
+/** FOOD-56 number of current cook jobs (any stage) of `recipe` — derived from the job table, never saved. */
+export function inProgressCookCount(world: WorldState, recipe: RecipeId): number {
+  let count = 0;
+  for (const id of world.colonistIds) {
+    const job = world.jobById[id] ?? null;
+    if (job !== null && job.kind === 'cook' && job.recipe === recipe) count++;
+  }
+  return count;
+}
+
+/** FOOD-55 the stove's anchor tile is in a room whose functional role is `kitchen` (R2 cache). */
+export function isKitchenStove(world: WorldState, building: BuildingInstance): boolean {
+  const roomId = world.map.roomIdByTile[building.anchorTile] ?? -1;
+  return roomId >= 0 && world.functionalRooms[roomId]?.role === 'kitchen';
 }
 
 /**
@@ -141,9 +144,9 @@ function chooseCookIngredients(
 }
 
 /**
- * WLD-109: cook candidates for one colonist's region (jobs.ts ranks them together with the other work; overhaul R0
- * WLD-167 deletes sow / harvestCrop). A stove must be a `food.stoves` kind, enabled, powered and not broken, with
- * the list's first active bill whose ingredients `chooseIngredients` can resolve (WLD-109, FOOD-31/32/33).
+ * FOOD-51: sow (empty crop tile) / harvestCrop (growth >= 1) candidates on every `crop` structure tile; FOOD-56: one cook
+ * candidate per stove (a `food.stoves` kind, enabled, powered, not broken, free) with the recipe chooseMealToCook gives
+ * (4-row target in fixed order, stock + in progress < target, ingredients ready, luxury only in a kitchen).
  */
 export function collectFarmCandidates(
   world: WorldState,
@@ -154,15 +157,48 @@ export function collectFarmCandidates(
 ): FarmWorkCandidate[] {
   const out: FarmWorkCandidate[] = [];
   const width = world.map.width;
+
+  const growing = config.work.growing;
+  const growingPriority = priorities[growing.workType];
+  if (growingPriority > 0) {
+    const building = world.map.structures.building;
+    for (let tile = 0; tile < building.length; tile++) {
+      const kind = building[tile] ?? null;
+      if (kind === null) continue;
+      const crop = config.build.structures[kind].crop;
+      if (crop === undefined) continue;
+      const reservationKey = 'crop:' + tile;
+      if (world.reservations[reservationKey] !== undefined) continue;
+      if (world.nav.regionByTile[tile] !== region) continue;
+      const state = world.cropsByTile[String(tile)];
+      const distance = tileDistance(width, colonistTile, tile);
+      if (state === undefined) {
+        out.push(farmCandidate('sow', growing.workType, growingPriority, tile, reservationKey, distance, { crop }));
+      } else if (state.growth >= 1) {
+        out.push(farmCandidate('harvestCrop', growing.workType, growingPriority, tile, reservationKey, distance));
+      }
+    }
+  }
+
   const cooking = config.work.cooking;
   const cookingPriority = priorities[cooking.workType];
   if (cookingPriority > 0) {
     const claims = getSupplyClaims(world, config);
     const buildings = Object.values(world.map.buildingsById).sort((a, b) => a.id - b.id);
     const accept = (_source: SupplySource, tile: TileIndex): boolean => world.nav.regionByTile[tile] === region;
+    let stock: Record<RecipeId, number> | null = null;
+    let inProgress: Record<RecipeId, number> | null = null;
+    const ingredientsByRecipe = new Map<RecipeId, readonly CookIngredient[] | null>();
+    const ingredientsOf = (recipe: RecipeId): readonly CookIngredient[] | null => {
+      if (!ingredientsByRecipe.has(recipe)) {
+        ingredientsByRecipe.set(recipe, chooseCookIngredients(world, colonistTile, recipe, claims, accept, config));
+      }
+      return ingredientsByRecipe.get(recipe) ?? null;
+    };
 
     for (const building of buildings) {
-      if (config.food.stoves[building.kind] === undefined) continue;
+      const stove = config.food.stoves[building.kind];
+      if (stove === undefined) continue;
       const slots = readPowerSlots(building, config.power);
       if (!building.enabled || !slots.powered || slots.broken) continue;
 
@@ -180,59 +216,35 @@ export function collectFarmCandidates(
       const goals = getAccessTiles(world.map, footprint, config.map, config.build);
       if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
 
-      const bills: readonly Bill[] = world.billsByBuildingId[String(building.id)] ?? [];
-      for (const bill of bills) {
-        const spec = config.food.recipes[bill.recipe];
-        if (!isBillActive(bill, productStock(world, spec.product))) continue;
-        const ingredients = chooseCookIngredients(world, colonistTile, bill.recipe, claims, accept, config);
-        if (ingredients === null) continue;
-        out.push(
-          farmCandidate(
-            'cook',
-            cooking.workType,
-            cookingPriority,
-            building.anchorTile,
-            reservationKey,
-            tileDistance(width, colonistTile, building.anchorTile),
-            { buildingId: building.id, billId: bill.id, recipe: bill.recipe, ingredients },
-          ),
-        );
-        break;
-      }
+      stock ??= Object.fromEntries(RECIPE_IDS.map((r) => [r, mealStock(world, config.food.recipes[r].product)])) as Record<RecipeId, number>;
+      inProgress ??= Object.fromEntries(RECIPE_IDS.map((r) => [r, inProgressCookCount(world, r)])) as Record<RecipeId, number>;
+      const ready = Object.fromEntries(
+        RECIPE_IDS.map((r) => [r, stove.recipes.includes(r) && stock![r] + inProgress![r] < world.mealTargets[r] && ingredientsOf(r) !== null]),
+      ) as Record<RecipeId, boolean>;
+      const recipe = chooseMealToCook(
+        { targets: world.mealTargets, stock, inProgress, kitchen: isKitchenStove(world, building), ingredientsReady: ready },
+        config.food,
+      );
+      if (recipe === null) continue;
+      const ingredients = ingredientsOf(recipe);
+      if (ingredients === null) continue;
+      out.push(
+        farmCandidate('cook', cooking.workType, cookingPriority, building.anchorTile, reservationKey, tileDistance(width, colonistTile, building.anchorTile), {
+          buildingId: building.id,
+          recipe,
+          ingredients,
+        }),
+      );
     }
   }
 
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// WLD-109 cook completion (FOOD-35/36)
-// ---------------------------------------------------------------------------
-
-/** Result of one cook completion: the hygiene roll decides product vs failure (the ingredients are already spent). */
-export interface CookCompletion {
-  readonly hygiene: StoveHygiene;
-  readonly failed: boolean;
-  readonly product: FoodItemId;
-  /** Units produced on success (recipes[recipe].productAmount). */
-  readonly amount: number;
-  /** The `food` stream after a dirty draw (same state for a clean stove). */
-  readonly rng: RngState;
-}
-
-/** FOOD-35/36: hygiene + one failure roll for a completed cook; null when the stove is gone. */
-export function resolveCook(
-  world: WorldState,
-  buildingId: BuildingId,
-  recipe: RecipeId,
-  config: SimConfig,
-): CookCompletion | null {
-  const building: BuildingInstance | undefined = world.map.buildingsById[buildingId];
-  if (building === undefined) return null;
-  const hygiene = getStoveHygiene(world.map, building, config.food, config.build);
-  const roll = rollCookingFailure(hygiene, world.rng.colonist, config.food);
-  const spec = config.food.recipes[recipe];
-  return { hygiene, failed: roll.failed, product: spec.product, amount: spec.productAmount, rng: roll.rng };
+/** FOOD-55 work multiplier of a cook at this stove (1 + kitchen bonus in a kitchen). */
+export function cookSpeedMultiplier(world: WorldState, buildingId: BuildingId, config: SimConfig): number {
+  const building = world.map.buildingsById[buildingId];
+  return cookWorkMultiplier(building !== undefined && isKitchenStove(world, building), config.food);
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +252,7 @@ export function resolveCook(
 // ---------------------------------------------------------------------------
 
 /** FOOD-42 `where` of a spoiled stack. */
-type SpoilWhere = 'ground' | 'carried' | 'storage';
+type SpoilWhere = 'ground' | 'storage';
 
 interface SpoiledStack {
   readonly itemKind: ItemKindId;
@@ -250,7 +262,7 @@ interface SpoiledStack {
   readonly y: number;
 }
 
-/** Cancel every job whose target/supply no longer exists (WLD-51 / WLD-112). */
+/** Cancel every job whose target/supply no longer exists (WLD-51). */
 function cancelJobsWhere(world: WorldState, shouldCancel: (job: Job) => boolean): WorldState {
   let result = world;
   for (const colonistId of world.colonistIds) {
@@ -288,6 +300,8 @@ function jobTakesStorageKind(job: Job, kind: ItemKindId): boolean {
   switch (job.kind) {
     case 'eat':
       return job.stage === 'travel' && job.source.kind === 'storage' && job.itemKind === kind;
+    case 'unload':
+      return job.stage === 'toStorage' && job.itemKind === kind;
     case 'cook':
       for (let i = job.fetched; i < job.ingredients.length; i++) {
         const ingredient = job.ingredients[i];
@@ -301,20 +315,17 @@ function jobTakesStorageKind(job: Job, kind: ItemKindId): boolean {
   }
 }
 
-function sortBySeq(items: readonly GroundItem[]): GroundItem[] {
-  return [...items].sort((a, b) => a.seq - b.seq);
-}
-
-/** FOOD-40 (W2-4.5 ⑥): a decrement landing within `epsilon` of 0 snaps to 0 so it spoils on this bucket. */
+/** FOOD-53 (W2-4.5 ⑥): a decrement landing within `epsilon` of 0 snaps to 0 so it spoils on this bucket. */
 function snapFreshness(freshness: number, epsilon: number): number {
   return Math.abs(freshness - 0) <= epsilon ? 0 : freshness;
 }
 
 /**
- * WLD-112 (WLD-17 `food` bucket): ① grow / frost every crop in tile order (`advanceCropHour`, death removes it and
- * emits `cropDied`) ② drop passed `berryRegrowByTile` entries ③ spoilage — ground stacks (`seq` order, tile climate),
- * carried stacks (`colonistIds` order, carrier tile climate), hatch storage (`ITEM_KIND_IDS` order, 'shelter').
- * Freshness <= 0 removes the stack / storage amount, emits `foodSpoiled` and cancels the jobs that targeted it.
+ * WLD-194 (WLD-17 `food` bucket): ① crops in tile order (`advanceCropHour` with `cropCondition` — weather, and for a
+ * tile-power consumer its PWR-60 power state; never dies) ② drop passed `berryRegrowByTile` entries ③ binary spoilage
+ * (FOOD-53) — ground stacks (`seq` order, cooled on a freezer rack with cold hold > 0), then hatch storage
+ * (`ITEM_KIND_IDS` order, never cooled). Carried stacks and fetched cook ingredients never spoil. Freshness <= 0 removes
+ * the stack / storage amount, emits `foodSpoiled` and cancels the jobs that targeted it.
  */
 export function runFoodBucket(
   world: WorldState,
@@ -323,6 +334,7 @@ export function runFoodBucket(
   events: SimEventDraft[],
 ): WorldState {
   let result = world;
+  const rt = { food: config.food, item: config.item };
 
   // ① crops (tile order).
   const cropTiles = Object.keys(world.cropsByTile)
@@ -330,67 +342,45 @@ export function runFoodBucket(
     .filter((tile) => Number.isInteger(tile))
     .sort((a, b) => a - b);
   if (cropTiles.length > 0) {
-    let cropsByTile: Record<string, CropState> = { ...result.cropsByTile };
-    let changed = false;
+    const weather = getWeatherKind(world.climate.weather, tick);
+    let cropsByTile: Record<string, CropState> | null = null;
     for (const tile of cropTiles) {
-      const crop = cropsByTile[String(tile)];
+      const crop = world.cropsByTile[String(tile)];
       if (crop === undefined) continue;
-      const climate = getTileFoodClimate(result, tile, config);
-      const hour = advanceCropHour(crop, climate.tempC, config.food);
-      if (!changed) {
-        cropsByTile = { ...cropsByTile };
-        changed = true;
-      }
-      if (hour.died || hour.crop === null) {
-        delete cropsByTile[String(tile)];
-        result = { ...result, cropsByTile };
-        const pos = toTilePos(result.map.width, tile);
-        events.push({
-          tick,
-          kind: 'cropDied',
-          causeKey: 'food',
-          payload: { crop: crop.crop, x: pos.x, y: pos.y },
-        });
-      } else {
-        cropsByTile[String(tile)] = hour.crop;
-        result = { ...result, cropsByTile };
-      }
+      const kind = world.map.structures.building[tile] ?? null;
+      const tilePower = kind === null ? undefined : config.build.structures[kind].tilePower;
+      const powered = tilePower === undefined ? null : world.tileModulePower[String(tile)]?.powered === true;
+      const next = advanceCropHour(crop, cropCondition(weather, powered, config.food), config.food);
+      if (next === crop) continue;
+      cropsByTile ??= { ...world.cropsByTile };
+      cropsByTile[String(tile)] = next;
     }
+    if (cropsByTile !== null) result = { ...result, cropsByTile };
   }
 
   // ② regrowing bushes whose tick has come.
-  let regrowByTile: Record<string, number> = { ...result.berryRegrowByTile };
-  let regrowChanged = false;
-  for (const key of Object.keys(regrowByTile)) {
-    const readyAt = regrowByTile[key];
+  let regrowByTile: Record<string, number> | null = null;
+  for (const key of Object.keys(result.berryRegrowByTile)) {
+    const readyAt = result.berryRegrowByTile[key];
     if (readyAt === undefined || tick < readyAt) continue;
-    if (!regrowChanged) {
-      regrowByTile = { ...regrowByTile };
-      regrowChanged = true;
-    }
+    regrowByTile ??= { ...result.berryRegrowByTile };
     delete regrowByTile[key];
   }
-  if (regrowChanged) result = { ...result, berryRegrowByTile: regrowByTile };
+  if (regrowByTile !== null) result = { ...result, berryRegrowByTile: regrowByTile };
 
-  // ③ spoilage — ground stacks.
+  // ③ spoilage — ground stacks (seq order).
   const spoiled: SpoiledStack[] = [];
   const spoiledItems: GroundItem[] = [];
-  const ground = sortBySeq(
-    Object.values(result.items).filter((item): item is GroundItem => item !== undefined),
-  );
+  const ground = Object.values(result.items)
+    .filter((item): item is GroundItem => item !== undefined && item.freshness !== null)
+    .sort((a, b) => a.seq - b.seq);
   if (ground.length > 0) {
-    const items: Record<string, GroundItem> = { ...result.items };
-    let itemsChanged = false;
+    let items: Record<string, GroundItem> | null = null;
     for (const item of ground) {
-      if (item.freshness === null) continue;
-      const climate = getTileFoodClimate(result, item.tile, config);
-      const loss = spoilagePerHour(item.itemKind, climate.tempC, climate.exposure, {
-        food: config.food,
-        item: config.item,
-      });
+      const loss = spoilagePerHour(item.itemKind, isTileCooled(result, item.tile, config), rt);
       if (!(loss > 0)) continue;
-      const freshness = snapFreshness(item.freshness - loss, config.food.boundarySnapEpsilon);
-      itemsChanged = true;
+      const freshness = snapFreshness(item.freshness! - loss, config.food.boundarySnapEpsilon);
+      items ??= { ...result.items };
       if (freshness <= 0) {
         delete items[item.id];
         spoiledItems.push(item);
@@ -398,7 +388,7 @@ export function runFoodBucket(
         items[item.id] = { ...item, freshness };
       }
     }
-    if (itemsChanged) result = { ...result, items };
+    if (items !== null) result = { ...result, items };
   }
   for (const item of spoiledItems) {
     const pos = toTilePos(result.map.width, item.tile);
@@ -406,147 +396,36 @@ export function runFoodBucket(
     result = cancelJobsWhere(result, (job) => jobTakesGroundItem(job, item.id));
   }
 
-  // ③ spoilage — carried stacks (colonistIds order, carrier tile climate).
-  const carriedSpoiled: { colonistId: string; itemKind: ItemKindId; amount: number; tile: TileIndex }[] = [];
-  {
-    let carryById: Record<string, CarriedStack | null> = { ...result.carryById };
-    let carryChanged = false;
-    for (const colonistId of result.colonistIds) {
-      const carry = carryById[colonistId] ?? null;
-      if (carry === null || carry.freshness === null) continue;
-      const position = result.positionById[colonistId];
-      if (position === undefined) continue;
-      const tile = toIndex(result.map.width, Math.floor(position.x), Math.floor(position.y));
-      const climate = getTileFoodClimate(result, tile, config);
-      const loss = spoilagePerHour(carry.itemKind, climate.tempC, climate.exposure, {
-        food: config.food,
-        item: config.item,
-      });
-      if (!(loss > 0)) continue;
-      const freshness = snapFreshness(carry.freshness - loss, config.food.boundarySnapEpsilon);
-      if (!carryChanged) {
-        carryById = { ...carryById };
-        carryChanged = true;
-      }
-      if (freshness <= 0) {
-        carryById[colonistId] = null;
-        carriedSpoiled.push({ colonistId, itemKind: carry.itemKind, amount: carry.amount, tile });
-      } else {
-        carryById[colonistId] = { ...carry, freshness };
-      }
-    }
-    if (carryChanged) result = { ...result, carryById };
-  }
-  for (const entry of carriedSpoiled) {
-    const pos = toTilePos(result.map.width, entry.tile);
-    spoiled.push({ itemKind: entry.itemKind, amount: entry.amount, where: 'carried', x: pos.x, y: pos.y });
-    // WLD-112: the carried stack is gone -> cancel the job now (releases slot:<tile>, no empty-handed walk).
-    result = cancelJob(result, entry.colonistId);
-  }
-
-  // ③ spoilage — cook jobs' fetched ingredients (colonistIds order, stove anchor tile climate).
-  const spoiledCooks: ColonistId[] = [];
-  {
-    let jobById = { ...result.jobById };
-    let jobsChanged = false;
-    for (const colonistId of result.colonistIds) {
-      const job = jobById[colonistId] ?? null;
-      if (job === null || job.kind !== 'cook') continue;
-      const stove = result.map.buildingsById[job.buildingId];
-      if (stove === undefined) continue;
-      const climate = getTileFoodClimate(result, stove.anchorTile, config);
-      const survivors: CookIngredient[] = [];
-      const spoiledHere: CookIngredient[] = [];
-      let changed = false;
-      for (let i = 0; i < job.fetched; i++) {
-        const ingredient = job.ingredients[i];
-        if (ingredient === undefined) continue;
-        if (ingredient.freshness === null) {
-          survivors.push(ingredient);
-          continue;
-        }
-        const loss = spoilagePerHour(ingredient.itemKind, climate.tempC, climate.exposure, {
-          food: config.food,
-          item: config.item,
-        });
-        if (!(loss > 0)) {
-          survivors.push(ingredient);
-          continue;
-        }
-        changed = true;
-        const freshness = snapFreshness(ingredient.freshness - loss, config.food.boundarySnapEpsilon);
-        if (freshness <= 0) spoiledHere.push(ingredient);
-        else survivors.push({ ...ingredient, freshness });
-      }
-      if (!changed) continue;
-      const updated: Extract<Job, { kind: 'cook' }> = {
-        ...job,
-        ingredients: [...survivors, ...job.ingredients.slice(job.fetched)],
-        fetched: survivors.length,
-      };
-      jobById = { ...jobById, [colonistId]: updated };
-      jobsChanged = true;
-      if (spoiledHere.length > 0) {
-        const pos = toTilePos(result.map.width, tileOf(result, colonistId));
-        for (const ingredient of spoiledHere) {
-          spoiled.push({
-            itemKind: ingredient.itemKind,
-            amount: ingredient.amount,
-            where: 'carried',
-            x: pos.x,
-            y: pos.y,
-          });
-        }
-        spoiledCooks.push(colonistId);
-      }
-    }
-    if (jobsChanged) result = { ...result, jobById };
-  }
-  // WLD-112: the job is written first (survivors only), so cancelJob drops only the non-spoiled fetched ingredients.
-  for (const colonistId of spoiledCooks) result = cancelJob(result, colonistId);
-
-  // ③ spoilage — hatch storage (ITEM_KIND_IDS order, 'shelter' exposure).
+  // ③ spoilage — hatch storage (ITEM_KIND_IDS order, never cooled).
   const storageSpoiledKinds: ItemKindId[] = [];
   {
-    let storage: Record<string, number> = { ...result.storage };
-    let storageFreshness: Partial<Record<ItemKindId, number>> = { ...result.storageFreshness };
-    let storageChanged = false;
-    let freshnessChanged = false;
+    let storage: Record<string, number> | null = null;
+    let storageFreshness: Partial<Record<ItemKindId, number>> | null = null;
     for (const kind of ITEM_KIND_IDS) {
-      const count = storage[kind] ?? 0;
+      const count = result.storage[kind] ?? 0;
       if (count <= 0) continue;
-      const old = storageFreshness[kind];
+      const old = result.storageFreshness[kind];
       if (old === undefined) continue;
-      const loss = spoilagePerHour(kind, 0, 'shelter', { food: config.food, item: config.item });
+      const loss = spoilagePerHour(kind, false, rt);
       if (!(loss > 0)) continue;
       const freshness = snapFreshness(old - loss, config.food.boundarySnapEpsilon);
+      storageFreshness ??= { ...result.storageFreshness };
       if (freshness <= 0) {
-        if (!storageChanged) {
-          storage = { ...storage };
-          storageChanged = true;
-        }
-        if (!freshnessChanged) {
-          storageFreshness = { ...storageFreshness };
-          freshnessChanged = true;
-        }
+        storage ??= { ...result.storage };
         storage[kind] = 0;
         delete storageFreshness[kind];
         storageSpoiledKinds.push(kind);
         const pos = toTilePos(result.map.width, result.map.hatchIndex);
         spoiled.push({ itemKind: kind, amount: count, where: 'storage', x: pos.x, y: pos.y });
       } else {
-        if (!freshnessChanged) {
-          storageFreshness = { ...storageFreshness };
-          freshnessChanged = true;
-        }
         storageFreshness[kind] = freshness;
       }
     }
-    if (storageChanged || freshnessChanged) {
+    if (storage !== null || storageFreshness !== null) {
       result = {
         ...result,
-        storage: (storageChanged ? storage : result.storage) as WorldState['storage'],
-        storageFreshness: freshnessChanged ? storageFreshness : result.storageFreshness,
+        storage: (storage ?? result.storage) as WorldState['storage'],
+        storageFreshness: storageFreshness ?? result.storageFreshness,
       };
     }
   }

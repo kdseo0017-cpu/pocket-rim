@@ -1,4 +1,5 @@
 import { generateColonistProfile } from '../ai';
+import { computeShelfIndex } from './shelfIndex';
 import type { AiConfig, GeneratedColonist, SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import type { RngState } from '../rng/types';
 import { createHealthState } from '../health';
@@ -120,13 +121,17 @@ export function assembleStartWorld(
     hvacCoverage: computeHvacCoverage(map, [], 'clear', config.temp),
     functionalRooms: computeFunctionalRooms(map, thermalBuffer.values, powerGrid.netByTile, config.power.lighting, config.build),
     roomLights: {},
+    // Overhaul R3 WLD-193 / PWR-60 / FOOD-56 / WLD-191.
+    coolingBuffer: emptyBuffer(map.width * map.height),
+    tileModulePower: {},
+    mealTargets: { ...config.food.cooking.defaultTargets },
+    logisticsCooldown: { lastTick: null, lastTickByKind: {} },
+    shelfIndex: computeShelfIndex(map, config),
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},
     cropsByTile: {},
     berryRegrowByTile: {},
-    billsByBuildingId: {},
-    nextBillSeq: 1,
     // W2-3 phase-1 compile stub replaced in phase 2: spawnColonist fills talents / XP / profile / worked skills (WLD-21).
     schedulePresetById: {},
     skillTalentsById: {},

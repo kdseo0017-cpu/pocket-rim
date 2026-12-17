@@ -34,6 +34,8 @@ export interface PowerNet {
    * building's footprint always lies in exactly one net (its tiles are 4-connected and all conduct).
    */
   readonly buildingIds: readonly BuildingId[];
+  /** Overhaul R3 PWR-60 `tilePower` structure tiles in this net, ascending tile index. */
+  readonly tileModuleTiles: readonly TileIndex[];
   /** PWR-03: the shelter hatch tile is in this net. */
   readonly hasHatch: boolean;
   /**
@@ -422,6 +424,14 @@ export interface PowerConsumer {
 }
 export type PowerDispatchMode = 'integrate' | 'dispatchOnly';
 export type RoomLightCache = Readonly<Record<number, { readonly powered: boolean; readonly restartTick: number }>>;
+/** Overhaul R3 PWR-60 one tile module's power state (`world.tileModulePower["<tile>"]`). */
+export interface TileModulePowerState {
+  readonly powered: boolean;
+  /** Integer >= 0; after a shed the module stays off while tick < restartTick (0 = no lock). */
+  readonly restartTick: number;
+}
+/** Overhaul R3 PWR-60 every `tilePower` tile's last dispatch result; a tilePower tile without an entry = not powered. */
+export type TileModulePowerCache = Readonly<Record<string, TileModulePowerState>>;
 export interface PowerDispatchInput extends Omit<PowerHourInput, 'raining'> {
   readonly mode: PowerDispatchMode;
   readonly ticksPerStep: number;
@@ -430,9 +440,18 @@ export interface PowerDispatchInput extends Omit<PowerHourInput, 'raining'> {
   readonly rooms: import('../map/types').FunctionalRoomCache;
   readonly lights: RoomLightCache;
   readonly combatPowerMode: boolean;
+  /** Overhaul R3 PWR-60 previous tile module states (restart locks). */
+  readonly tileModules: TileModulePowerCache;
 }
 export interface PowerDispatchResult extends PowerHourResult {
   readonly lights: RoomLightCache;
+  /**
+   * Overhaul R3 PWR-60 one entry per `tilePower` tile of a net (structure on `map.structures.building` with
+   * `tilePower`): powered = in a net, not in `map.disabledTileModules`, tick >= restartTick and not shed by the single
+   * loadShed pass (target `tileModule`, priority = loadShed.priority[tilePower.shedKey], demand = tilePower.demand).
+   * A shed module gets restartTick = tick + ceil(restartCooldownHours × tph). Entries of vanished tiles are dropped.
+   */
+  readonly tileModules: TileModulePowerCache;
   readonly hvacDirty: boolean;
 }
 export interface RealtimePowerApi {

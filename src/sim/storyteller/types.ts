@@ -15,6 +15,10 @@ import type { RngState } from '../rng/types';
 // State (STY-01, saved)
 // ---------------------------------------------------------------------------
 
+/** 개편 R7 STY-73 the four raid directions (fixed order — nextInt index). */
+export type RaidDirection = 'north' | 'east' | 'south' | 'west';
+export const RAID_DIRECTIONS: readonly RaidDirection[] = ['north', 'east', 'south', 'west'];
+
 /** STY-12 / STY-20 / STY-40~42: one composed raid. */
 export interface PlannedRaid {
   /** = raidsLaunched + 1 at compose time. */
@@ -22,12 +26,19 @@ export interface PlannedRaid {
   readonly arrivalTick: number;
   /** STY-20 shelter detector warning tick (always issued). */
   readonly detectorWarningTick: number;
-  /** STY-20 alarm radar warning tick (issued only if a radar is operating then — STY-21). */
+  /**
+   * 개편 R7 STY-72: the 24h warning start tick = max(composeTick, arrivalTick − signLeadHours × ticksPerGameHour). The
+   * name is kept from STY-20, the meaning changed: issued with or without a radar (source 'sign' / 'radar' — WLD-249).
+   */
   readonly radarWarningTick: number;
   /** Wave order (STY-41 greedy order, STY-42 commander swap applied). */
   readonly enemyKinds: readonly EnemyKindId[];
   /** STY-32 budget in eHP; null for the first raid (STY-40). */
   readonly budget: number | null;
+  /** 개편 R7 STY-73 one or two distinct directions (primary first), drawn at compose time. */
+  readonly directions: readonly RaidDirection[];
+  /** 개편 R7 STY-76 relay wave number (1-based); null for a regular raid. */
+  readonly relayWave: number | null;
 }
 
 export interface StorytellerState {
@@ -48,6 +59,36 @@ export interface StorytellerState {
   readonly lockerReadyTick: number | null;
   /** 개편 R5 STY-61 the first-raid window drawn once (one nextFloat) on the first bucket of fromDay; null before. */
   readonly firstRaidWindow: FirstRaidWindow | null;
+  /** 개편 R7 STY-76 relay waves composed so far (createStorytellerState: 0). */
+  readonly relayWavesComposed: number;
+  /** 개편 R7 STY-78 the act-1 completion rest was applied (createStorytellerState: false). */
+  readonly relayCompletionHandled: boolean;
+}
+
+/** 개편 R7 STY-79 one relay wave composition. */
+export interface RelayWaveSpec {
+  /** [T] STY-32 budget × this. */
+  readonly budgetMultiplier: number;
+  /** [T] siege line share (0..1); the other lines keep their ratios × (1 − siegeShare). */
+  readonly siegeShare: number;
+  /** [T] 1 or 2 raid directions (STY-73). */
+  readonly directionCount: 1 | 2;
+}
+
+/** 개편 R7 STY-74 what the player may see of the planned raid. */
+export type RaidIntel =
+  | { readonly level: 'sign'; readonly directions: readonly RaidDirection[] }
+  | {
+      readonly level: 'scan';
+      readonly directions: readonly RaidDirection[];
+      readonly arrivalTick: number;
+      readonly enemyKinds: readonly EnemyKindId[];
+    };
+
+/** 개편 R7 STY-76 the flat relay input (computed by the world from WorldState.relay — WLD-245). */
+export interface StorytellerRelayInput {
+  readonly activatedTick: number | null;
+  readonly completedTick: number | null;
 }
 
 /** 개편 R5 STY-61 the two candidate first-raid ticks (integers, naturalTick <= deadlineTick). */
@@ -70,8 +111,8 @@ export interface IntRange {
   readonly max: number;
 }
 
-/** STY-41 line order for ties (shooter → assault → support). */
-export const ENEMY_LINE_ORDER: readonly EnemyLine[] = ['shooter', 'assault', 'support'];
+/** STY-41 line order for ties (shooter → assault → support → 개편 R7 siege). */
+export const ENEMY_LINE_ORDER: readonly EnemyLine[] = ['shooter', 'assault', 'support', 'siege'];
 
 export interface StorytellerConfig {
   readonly raids: {
@@ -100,20 +141,35 @@ export interface StorytellerConfig {
     readonly warnFromDay: number;
   };
   readonly trackB: {
-    /** [T 10 (9~11)] act-1 mean time between raids (game days, STY-11). */
+    /** [F 4.5] act-1 mean time between raids (game days, STY-11 / 개편 R7 STY-70). */
     readonly mtbDays: number;
-    /** [T 6] act-1 minimum rest (game days, STY-11). */
+    /** [F 3] act-1 minimum rest (game days, STY-11 / STY-70). */
     readonly minRestDays: number;
   };
   readonly compose: {
-    /** [T 8] compose this many game hours before arrival (STY-12); >= warnings.radarLeadHours.max. */
+    /** [F 24] compose this many game hours before arrival (STY-12 / 개편 R7 STY-71); >= warnings.signLeadHours. */
     readonly leadHours: number;
   };
   readonly warnings: {
     /** [R 30~60] real seconds at 1x before arrival, real uniform (STY-20 detector). */
     readonly detectorLeadRealSeconds: IntRange;
-    /** [R 6~8] game hours before arrival, real uniform (STY-20 radar). */
-    readonly radarLeadHours: IntRange;
+    /** 개편 R7 STY-72 [F 24] the sign / scan warning starts this many game hours before arrival (fixed, no draw). */
+    readonly signLeadHours: number;
+  };
+  /** 개편 R7 STY-76~79 the act-1 relay (oldWorldRelay) timeline and waves (SSOT Q10-1). */
+  readonly relay: {
+    /** [F 60] powered game hours to 100 % (WLD-243). */
+    readonly progressHours: number;
+    /** [F 12, 36, 60] arrival hours of waves 1~3 after activation. */
+    readonly waveHours: readonly number[];
+    /** [F 24] hours between the extra waves after the last waveHours entry (4th, 5th …). */
+    readonly extraIntervalHours: number;
+    /** [F 4] guaranteed rest after the act-1 completion (STY-78). */
+    readonly restDays: number;
+    /** [T] waves 1~3 (index n − 1). */
+    readonly waves: readonly RelayWaveSpec[];
+    /** [T] every wave after waves.length. */
+    readonly extraWave: RelayWaveSpec;
   };
   readonly budget: {
     /** [T 150] eHP. */
@@ -142,7 +198,7 @@ export interface StorytellerConfig {
     readonly lineKinds: Readonly<Record<EnemyLine, EnemyKindId>>;
     /** [F 1] a raid always has at least this many members. */
     readonly minUnits: number;
-    /** [T 12] cap. */
+    /** [F 24] cap (개편 R7 STY-75). */
     readonly maxUnits: number;
     readonly commander: {
       /** [T 3] the commander roll happens only for waves at least this large (STY-42). */
@@ -200,6 +256,8 @@ export interface StorytellerHourInput {
    * never looks for lockers in `map`).
    */
   readonly hasCompletedCombatLocker: boolean;
+  /** 개편 R7 STY-76 the relay activation / completion ticks (WorldState.relay). */
+  readonly relay: StorytellerRelayInput;
 }
 
 export interface StorytellerStep {
@@ -241,8 +299,17 @@ export interface StorytellerApi {
   /** STY-32 (base + n·perColonist + day·perDay + assets·perAssetValue + avgSupply·perAvgSupply) × (1 + variance). */
   computeRaidBudget(input: RaidBudgetInput, variance: number, config: StorytellerConfig): number;
 
-  /** STY-41 largest-deficit greedy (no randomness); at least minUnits, at most maxUnits members. */
-  composeWaveKinds(budget: number, combatConfig: CombatConfig, config: StorytellerConfig): readonly EnemyKindId[];
+  /**
+   * STY-41 largest-deficit greedy (no randomness); at least minUnits, at most maxUnits members. 개편 R7 STY-79: with
+   * siegeShare s > 0 the shares are lineShares × (1 − s) for shooter / assault / support and s for siege
+   * (lineKinds.siege); s = 0 (default) keeps the siege line out (its base share is 0).
+   */
+  composeWaveKinds(
+    budget: number,
+    combatConfig: CombatConfig,
+    config: StorytellerConfig,
+    siegeShare?: number,
+  ): readonly EnemyKindId[];
 
   /** STY-42 commander roll (only when kinds.length >= minWaveSize): swap the first support-line kind (else the last). */
   applyCommanderVariant(
@@ -252,18 +319,30 @@ export interface StorytellerApi {
     config: StorytellerConfig,
   ): { readonly kinds: readonly EnemyKindId[]; readonly rng: RngState };
 
-  /** STY-20 radar h then detector s; both clamped to >= composeTick. */
-  rollRaidWarnings(arrivalTick: number, composeTick: number, rng: RngState, deps: StorytellerDeps): RaidWarningTicks & { readonly rng: RngState };
+  /**
+   * 개편 R7 STY-72 / 73: directions (primary nextInt 0..3, then — directionCount 2 only — second nextInt 0..2) then
+   * detector s; radarWarningTick = max(composeTick, arrival − signLeadHours × tph) without a draw; detector clamped to
+   * >= composeTick.
+   */
+  rollRaidWarnings(
+    arrivalTick: number,
+    composeTick: number,
+    directionCount: 1 | 2,
+    rng: RngState,
+    deps: StorytellerDeps,
+  ): RaidWarningTicks & { readonly directions: readonly RaidDirection[]; readonly rng: RngState };
 
   /**
-   * STY-12 compose the scheduled raid (state.nextRaidTick !== null): first raid STY-40 (count → radar → detector),
-   * later raids v → greedy → (commander roll) → radar → detector. Result: plannedRaid set, nextRaidTick null.
+   * STY-12 compose the scheduled raid (state.nextRaidTick !== null): first raid STY-40 (count → direction → detector),
+   * later raids v → greedy → (commander roll) → direction(s) → detector. Result: plannedRaid set (relayWave null),
+   * nextRaidTick null.
    */
   composeRaid(state: StorytellerState, input: StorytellerHourInput, rng: RngState, deps: StorytellerDeps): StorytellerStep;
 
   /**
-   * STY-03 bucket: ① supply sample ② 개편 R5 locker latch (STY-60) ③ first-raid window (STY-61, one draw) and target
-   * (STY-62, replaces STY-10) ④ compose (STY-12). STY-02 off → only ① and ②.
+   * STY-03 bucket: ① supply sample ② 개편 R5 locker latch (STY-60) ③ 개편 R7 relay completion (STY-78) ④ relay active →
+   * STY-77 (clear nextRaidTick, compose the next relay wave when due) else first-raid window (STY-61, one draw) / target
+   * (STY-62) and compose (STY-12). STY-02 off → only ① and ②.
    */
   runStorytellerHour(state: StorytellerState, input: StorytellerHourInput, rng: RngState, deps: StorytellerDeps): StorytellerStep;
 
@@ -289,4 +368,26 @@ export interface StorytellerLockerGateApi {
     hasCompletedCombatLocker: boolean,
     config: StorytellerConfig,
   ): boolean;
+}
+
+/** 개편 R7 STY-74 / 76 / 79. A separate interface so the StorytellerApi conformance keeps compiling (./relayWaves.ts). */
+export interface StorytellerRelayApi {
+  /** STY-76 arrival tick of relay wave n (1-based) for an activation tick. */
+  relayWaveArrival(activatedTick: number, n: number, deps: StorytellerDeps): number;
+  /** STY-79 the wave spec of wave n: relay.waves[n − 1] for n <= waves.length, else relay.extraWave. */
+  relayWaveSpec(n: number, config: StorytellerConfig): RelayWaveSpec;
+  /**
+   * STY-79 compose relay wave n arriving at arrivalTick: v → budget × multiplier → greedy with siegeShare → commander
+   * roll → direction(s) (directionCount) → detector. plannedRaid.relayWave = n; relayWavesComposed = n.
+   */
+  composeRelayWave(
+    state: StorytellerState,
+    input: StorytellerHourInput,
+    n: number,
+    arrivalTick: number,
+    rng: RngState,
+    deps: StorytellerDeps,
+  ): StorytellerStep;
+  /** STY-74 null before radarWarningTick (or no plan); 'sign' without an operating radar; 'scan' with one. Pure. */
+  getRaidIntel(plan: PlannedRaid | null, tick: number, radarOperating: boolean): RaidIntel | null;
 }

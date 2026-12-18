@@ -19,17 +19,33 @@ export const STORYTELLER_CONFIG: StorytellerConfig = {
     forcedToDay: 5,
     warnFromDay: 2,
   },
-  // Director 2026-12-09: raid tempo compressed (was mtb 10 / rest 6).
+  // 개편 R7 STY-70 [F] SSOT Q10-2: mtb 4.5 / minRest 3 (3~6 days, mean 4.5) — was 6 / 3 (director 2026-12-09).
   trackB: {
-    mtbDays: 6,
+    mtbDays: 4.5,
     minRestDays: 3,
   },
+  // 개편 R7 STY-71 [F] SSOT Q10-2 compose.leadHours 8 → 24.
   compose: {
-    leadHours: 8,
+    leadHours: 24,
   },
   warnings: {
     detectorLeadRealSeconds: { min: 30, max: 60 },
-    radarLeadHours: { min: 6, max: 8 },
+    // 개편 R7 STY-72 [F 24] fixed 24h sign / scan warning (the radar 6~8h draw is gone).
+    signLeadHours: 24,
+  },
+  // 개편 R7 STY-76~79 SSOT Q10-1: waves at 12 / 36 / 60 h, then every 24 h until 100 % + no enemy; 4-day rest after.
+  relay: {
+    progressHours: 60,
+    waveHours: [12, 36, 60],
+    extraIntervalHours: 24,
+    restDays: 4,
+    // [T] wave 1 regular · wave 2 siege engines · wave 3 many-sided all-out; extra waves 4+.
+    waves: [
+      { budgetMultiplier: 1.0, siegeShare: 0, directionCount: 1 },
+      { budgetMultiplier: 1.2, siegeShare: 0.2, directionCount: 1 },
+      { budgetMultiplier: 1.5, siegeShare: 0.1, directionCount: 2 },
+    ],
+    extraWave: { budgetMultiplier: 1.3, siegeShare: 0.1, directionCount: 2 },
   },
   budget: {
     base: 150,
@@ -44,10 +60,12 @@ export const STORYTELLER_CONFIG: StorytellerConfig = {
   },
   composition: {
     unitCostPerEhp: 1,
-    lineShares: { shooter: 0.6, assault: 0.25, support: 0.15 },
-    lineKinds: { shooter: 'raiderShooter', assault: 'raiderAssault', support: 'raiderSupport' },
+    // 개편 R7 STY-79: the siege line has share 0 in regular raids (relay waves set siegeShare).
+    lineShares: { shooter: 0.6, assault: 0.25, support: 0.15, siege: 0 },
+    lineKinds: { shooter: 'raiderShooter', assault: 'raiderAssault', support: 'raiderSupport', siege: 'siegeRam' },
     minUnits: 1,
-    maxUnits: 12,
+    // 개편 R7 STY-75 [F] SSOT Q10-2: 12 → 24.
+    maxUnits: 24,
     commander: {
       minWaveSize: 3,
       // Director 2026-12-09: commander more frequent (was 0.35).

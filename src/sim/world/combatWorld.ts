@@ -150,3 +150,20 @@ export function getFortDerived(world: WorldState, config: Pick<SimConfig, 'build
 export function isCitadelSealedWithoutGate(world: WorldState, config: Pick<SimConfig, 'build' | 'power'>): boolean {
   return getFortDerived(world, config).citadelSealedWithoutGate;
 }
+
+/**
+ * 개편 R7 WLD-246 spawn tiles of one map side, ordered from the side's middle outwards (ties ascending index); falls back
+ * to listRaidSpawnTiles when the side has no passable tile. 1B COMPILE STUB (R7 2단계): the all-edge list.
+ */
+export function listRaidSpawnTilesForDirection(
+  map: MapState,
+  config: SimConfig,
+  _direction: import('../storyteller/types').RaidDirection,
+): readonly TileIndex[] {
+  return listRaidSpawnTiles(map, config);
+}
+
+/** 개편 R7 WLD-248 the planned raid's main attack tile per direction (first tile of WLD-246). 1B COMPILE STUB: []. */
+export function getRaidMainAttackTiles(_world: WorldState, _config: SimConfig): readonly TileIndex[] {
+  return [];
+}

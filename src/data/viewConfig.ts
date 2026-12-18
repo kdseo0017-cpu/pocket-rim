@@ -366,7 +366,7 @@ export const VIEW_CONFIG: ViewConfig = {
     },
     // CoC build UI (2026-12-13): the 방어 tab exists now, so the alarm radar (MAP-58) moves out of 생산. Its auto lens
     // (UX-07 방어 -> 정문 검증) waits for the gate-check lens (P1b), so null for now.
-    defense: { kinds: ['alarmRadar'], lens: null, structureTools: [] },
+    defense: { kinds: ['alarmRadar', 'oldWorldRelay'], lens: null, structureTools: [] },
     // 특수/엔딩: no building yet (tab hidden until one is listed).
     special: { kinds: [], lens: null, structureTools: [] },
   },

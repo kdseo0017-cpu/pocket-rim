@@ -425,6 +425,23 @@ export const BUILD_CONFIG: BuildConfig = {
       maxPerBase: 1,
       maxHp: 150,
     },
+    // 개편 R7 MAP-127 old-world relay: [F] ⚡100 while activated (SSOT Q10-1), loadShed priority 1 (powerConfig);
+    // [T] 2x2, cost / work / HP (R7 1B candidates). latchActivation: completes off, [가동] only, never off again (MAP-128).
+    oldWorldRelay: {
+      size: { w: 2, h: 2 },
+      rotatable: false,
+      passable: false,
+      roomBoundary: false,
+      conductsPower: true,
+      powerDelta: -100,
+      cost: { steel: 60, parts: 12, textile: 10 },
+      workTicks: 1200,
+      skillHurdle: 0,
+      requiredResearch: 'oldWorldRelay',
+      maxPerBase: 1,
+      maxHp: 400,
+      latchActivation: true,
+    },
   },
   demolish: {
     workRatio: 0.5,

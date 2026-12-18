@@ -712,7 +712,15 @@ function runStorytellerStage(world: WorldState, config: SimConfig, tick: number,
     const step = runStorytellerHour(
       result.storyteller,
       // 개편 R5 WLD-208: the flat locker flag (STY-60 / 64).
-      { tick, supply, colonists: living, map: result.map, hasCompletedCombatLocker: hasCompletedCombatLocker(result, config) },
+      {
+        tick,
+        supply,
+        colonists: living,
+        map: result.map,
+        hasCompletedCombatLocker: hasCompletedCombatLocker(result, config),
+        // 개편 R7 STY-76 / WLD-245 the flat relay input.
+        relay: { activatedTick: result.relay.activatedTick, completedTick: result.relay.completedTick },
+      },
       result.rng.storyteller,
       deps,
     );

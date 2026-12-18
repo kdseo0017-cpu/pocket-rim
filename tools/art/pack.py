@@ -87,7 +87,8 @@ ROSTER = {
     'colonists': [ind for ind, _label, _rgb in config.OTTER_W2['scarves']],
     'casual': {},
     'enemies': {'raiderShooter': 'weaselShooter', 'raiderAssault': 'hyenaAssault', 'raiderSupport': 'raccoonSupport',
-                'raiderCommander': 'raccoonCommander', 'vagrantRaider': 'weaselShooter'},
+                'raiderCommander': 'raccoonCommander', 'vagrantRaider': 'weaselShooter',
+                'siegeRam': 'hyenaAssault'},  # 개편 R7 CMB-100: the siege ram reuses the assault look until the overhaul
     'commander': 'raccoonCommander',
 }
 

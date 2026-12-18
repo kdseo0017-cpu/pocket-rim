@@ -580,6 +580,8 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   researchBench: '#9E8560',
   combatLocker: PALETTE.lockerTop,
   alarmRadar: PALETTE.radarSimple,
+  // 개편 R7 MAP-127 compile stub: the relay reuses the radar tone until the graphics overhaul.
+  oldWorldRelay: PALETTE.radarSimple,
 };
 
 /**

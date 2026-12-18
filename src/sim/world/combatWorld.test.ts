@@ -135,6 +135,8 @@ function plannedRaid(w: WorldState, patch: Partial<PlannedRaid>): WorldState {
     radarWarningTick: w.tick + 3000,
     enemyKinds: ['raiderShooter'],
     budget: null,
+    directions: ['north'],
+    relayWave: null,
     ...patch,
   };
   return { ...w, storyteller: { ...w.storyteller, nextRaidTick: null, plannedRaid: raid } };
@@ -264,6 +266,8 @@ describe('WLD-131 loot config spec (director 2026-12-09 — the only place these
       raiderShooter: { steel: 3, textile: 1 },
       raiderSupport: { steel: 3, textile: 1 },
       raiderCommander: { steel: 4, textile: 2, parts: 1 },
+      // 개편 R7 CMB-103 [T] the siege ram's scrap.
+      siegeRam: { steel: 6, parts: 2 },
     });
   });
 });

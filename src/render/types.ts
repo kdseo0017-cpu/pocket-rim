@@ -598,7 +598,7 @@ export interface EnemyLook {
   readonly id: EnemyId;
   readonly kind: EnemyKindId;
   /** CMB-30 roster line (the body silhouette: assault plate, shooter long gun, support pack). */
-  readonly line: 'assault' | 'shooter' | 'support';
+  readonly line: 'assault' | 'shooter' | 'support' | 'siege';
   /** CMB-33 support-variant commander (antenna + blinking red beacon, the HP bar's gold rim). */
   readonly commander: boolean;
   /** CMB-31 remaining eHP / baseEhp, clamped to [0, 1] (the HP bar fill). */

@@ -92,8 +92,9 @@ export type EmpTargetTag = 'bio' | 'machine' | 'shield' | 'empShield' | 'siegeEn
 export type EmpEffect = 'immune' | 'shieldDamage' | 'machineDamage' | 'disrupt';
 
 /** CMB-24 week-3 weapons (all physical). `smg` is enemy-only; `emergencyStrike` replaces melee weapons (OQ-310). */
-export type WeaponId = 'pistol' | 'carbine' | 'huntingRifle' | 'smg' | 'emergencyStrike';
-export const WEAPON_IDS: readonly WeaponId[] = ['pistol', 'carbine', 'huntingRifle', 'smg', 'emergencyStrike'];
+/** 개편 R7 CMB-101 `ramStrike` = the siege ram's contact strike (enemy-only). */
+export type WeaponId = 'pistol' | 'carbine' | 'huntingRifle' | 'smg' | 'emergencyStrike' | 'ramStrike';
+export const WEAPON_IDS: readonly WeaponId[] = ['pistol', 'carbine', 'huntingRifle', 'smg', 'emergencyStrike', 'ramStrike'];
 
 /** CMB-13 three-band accuracy anchors (0..1). */
 export interface AccuracyAnchors {
@@ -183,16 +184,19 @@ export interface ArmorProfile {
 }
 
 /** CMB-30 act-1 enemy roster. */
-export type EnemyKindId = 'vagrantRaider' | 'raiderAssault' | 'raiderShooter' | 'raiderSupport' | 'raiderCommander';
+/** 개편 R7 CMB-100 `siegeRam` (파성추, siege line, siegeEngine tag). */
+export type EnemyKindId = 'vagrantRaider' | 'raiderAssault' | 'raiderShooter' | 'raiderSupport' | 'raiderCommander' | 'siegeRam';
 export const ENEMY_KIND_IDS: readonly EnemyKindId[] = [
   'vagrantRaider',
   'raiderAssault',
   'raiderShooter',
   'raiderSupport',
   'raiderCommander',
+  'siegeRam',
 ];
 /** CMB-30 humanoid lines (assault · shooter · support). */
-export type EnemyLine = 'assault' | 'shooter' | 'support';
+/** 개편 R7 STY-79 / CMB-100 adds the siege line. */
+export type EnemyLine = 'assault' | 'shooter' | 'support' | 'siege';
 /** CMB-32: 'wave' = retreats with the wave morale; 'vagrantIndividual' = HLT-49 vagrant 60% rule (as well). */
 export type EnemyRetreatRule = 'wave' | 'vagrantIndividual';
 

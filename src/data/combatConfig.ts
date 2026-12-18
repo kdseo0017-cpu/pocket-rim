@@ -138,6 +138,21 @@ export const COMBAT_CONFIG: CombatConfig = {
       giantMultiplier: 1,
       structureDamage: 5,
     },
+    // 개편 R7 CMB-101 [T] the siege ram's contact strike: short reach, heavy structure damage (≈ 4× a carbine cycle).
+    ramStrike: {
+      damage: 10,
+      shotsPerCycle: 1,
+      cycleTicks: 30,
+      rangeTiles: 1.5,
+      penetration: 0,
+      damageKind: 'physical',
+      ammoPerShot: 0,
+      accuracy: { pointBlank: 0.8, near: 0.8, nearTiles: 1.5, far: 0.8 },
+      usesShootingSkill: false,
+      coverIgnore: 0,
+      giantMultiplier: 1,
+      structureDamage: 60,
+    },
   },
   ammo: {
     standard: { penetrationBonus: 0, damageMultiplier: 1, disruptTicks: 0, stocked: false },
@@ -224,6 +239,22 @@ export const COMBAT_CONFIG: CombatConfig = {
       retreat: 'wave',
       commander: true,
       threatRank: 2,
+    },
+    // 개편 R7 CMB-100 [T] siege ram (파성추): siege line, siegeEngine tag (R6 spells: EMP stun-immune, rampart pulse long
+    // stun), giant, heavy (health scale), no shooting skill. Only relay waves bring it (STY-79 siegeShare).
+    siegeRam: {
+      line: 'siege',
+      weapon: 'ramStrike',
+      ammo: 'standard',
+      armor: ['lightArmor', 'lightHelmet'],
+      shootingLevel: 0,
+      baseEhp: 180,
+      healthScale: 2.5 * W2_LONG_FIGHT_ENEMY_HEALTH,
+      tags: ['siegeEngine'],
+      giant: true,
+      retreat: 'wave',
+      commander: false,
+      threatRank: 3,
     },
   },
   morale: {
@@ -324,6 +355,8 @@ export const COMBAT_CONFIG: CombatConfig = {
       researchBench: FURNITURE,
       combatLocker: FURNITURE,
       alarmRadar: FURNITURE,
+      // 개편 R7 MAP-127: the relay is impassable furniture cover like every solid building (CMB-05).
+      oldWorldRelay: FURNITURE,
     },
     objects: {
       rockHill: NATURAL_SIGHT_BLOCK,

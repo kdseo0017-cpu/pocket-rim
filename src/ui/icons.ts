@@ -316,6 +316,11 @@ export const ICONS: Readonly<Record<IconId, IconDef>> = {
     paths: ['M5 19L12 12', 'M4 12a8 8 0 0 0 8 8', 'M12 4a8 8 0 0 1 8 8', 'M9 21H15'],
     filled: false,
   },
+  // 개편 R7 MAP-127 compile-stub icon: a mast with two signal arcs.
+  oldWorldRelay: {
+    paths: ['M12 21V9', 'M8 21H16', 'M8 7a5 5 0 0 1 8 0', 'M5 4a9 9 0 0 1 14 0'],
+    filled: false,
+  },
   textile: {
     paths: ['M4 7H20V17H4Z', 'M4 12H20'],
     filled: false,

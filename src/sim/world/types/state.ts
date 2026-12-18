@@ -1,3 +1,4 @@
+import type { CaravanState, RecruitmentState, RelayState } from './act1';
 import type { ActivityPolicy, ColonistProfile, SkillTalents, SkillXp } from '../../ai/types';
 import type {
   AmmoKindId,
@@ -342,6 +343,14 @@ export interface WorldState {
   readonly shelterLinkedToMuster: boolean;
   /** WLD-130 (PR-W3-2A) combat block. Saved (v11). */
   readonly combat: WorldCombatState;
+  /** 개편 R7 WLD-240 act-1 relay (saved). */
+  readonly relay: RelayState;
+  /** 개편 R7 WLD-250 recruitment (saved). */
+  readonly recruitment: RecruitmentState;
+  /** 개편 R7 WLD-260 caravan (saved). */
+  readonly caravan: CaravanState;
+  /** 개편 R7 WLD-260 caravan credits, integer >= 0 (saved). */
+  readonly credits: number;
   /** WLD-130 (PR-W3-2A) derived combat navigation; absent / null outside raids and after a load. Never saved. */
   readonly combatNav?: CombatNavCache | null;
   /**

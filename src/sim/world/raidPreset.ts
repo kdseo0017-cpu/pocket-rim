@@ -334,6 +334,9 @@ export function createRaidPresetWorld(
       radarWarningTick: tick,
       enemyKinds: [...preset.enemyKinds],
       budget,
+      // 개편 R7 WLD-249: the preset defence faces north, so its raid comes from the north.
+      directions: ['north'] as const,
+      relayWave: null,
     },
     raidsLaunched: start.storyteller.raidsLaunched + 1,
     lastRaidEndedTick: tick - hoursPerGameDay * ticksPerGameHour,

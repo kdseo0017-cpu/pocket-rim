@@ -18,7 +18,9 @@ export type BuildingKindId =
    */
   | 'combatLocker'
   /** PR-W3-2A MAP-58 alarm radar ⚡20 (OQ-307): raid warning 6~8 game hours ahead while operating (STY-21). */
-  | 'alarmRadar';
+  | 'alarmRadar'
+  /** 개편 R7 MAP-127 the act-1 old-world relay (⚡100 while activated, latchActivation — SSOT Q10-1). */
+  | 'oldWorldRelay';
 export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'powerPanel',
   'woodGenerator',
@@ -31,6 +33,7 @@ export const BUILDING_KIND_IDS: readonly BuildingKindId[] = [
   'medicalBed',
   'combatLocker',
   'alarmRadar',
+  'oldWorldRelay',
 ];
 
 /** Anything a blueprint can become: a structure (one tile) or a building (its footprint, MAP-51). */

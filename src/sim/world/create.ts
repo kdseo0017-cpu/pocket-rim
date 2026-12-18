@@ -150,6 +150,11 @@ export function assembleStartWorld(
     battleFormation: createOrdersState().battleFormation,
     shelter: createOrdersState().shelter,
     shelterLinkedToMuster: false,
+    // 개편 R7 WLD-240 / 250 / 260 act-1 blocks (relay idle, no join yet, no caravan yet, start credits).
+    relay: { activatedTick: null, progressTicks: 0, completedTick: null },
+    recruitment: { fixedJoined: false, nextJoinTick: null, closed: false },
+    caravan: { nextVisitTick: null, visit: null, visitsCompleted: 0 },
+    credits: config.caravan.startCredits,
     combat: {
       raid: null,
       enemies: [],

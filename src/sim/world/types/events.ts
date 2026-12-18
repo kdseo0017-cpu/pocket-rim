@@ -18,6 +18,7 @@ import type { ResearchNodeId } from '../../research/types';
 import type { TempEventDraft } from '../../temp/types';
 import type { CommandRejectReason, SimCommandType } from './commands';
 import type { ColonistId } from './entities';
+import type { JoinKind, TradeLines } from './act1';
 
 // ---------------------------------------------------------------------------
 // Events (ARCH-12, WLD-13) — identifier keys only, no display strings (ARCH-17)
@@ -214,6 +215,29 @@ export type SimEvent =
         readonly y: number;
       }
     >
+  /** 개편 R7 WLD-241 the relay was activated (latched). Milestone. */
+  | EventBase<'relayActivated', 'labor', { readonly buildingId: BuildingId }>
+  /** 개편 R7 WLD-244 act 1 completed (relay 100 % + no enemy). Milestone. */
+  | EventBase<'act1Completed', 'combat', { readonly tick: number }>
+  /** 개편 R7 WLD-254 a colonist joined at (x, y). Milestone. */
+  | EventBase<
+      'colonistJoined',
+      'labor',
+      { readonly colonistId: ColonistId; readonly kind: JoinKind; readonly x: number; readonly y: number }
+    >
+  /** 개편 R7 WLD-262 / 263 the caravan docked (until departTick) / left. Milestone. */
+  | EventBase<'caravanArrived', 'labor', { readonly seq: number; readonly departTick: number }>
+  | EventBase<'caravanDeparted', 'labor', { readonly seq: number }>
+  /**
+   * 개편 R7 WLD-264 / 265 a trade drone / emergency pod delivered (render plays it with env.timeMs — DAG ④-2).
+   * crateTile = the hatch-front crate tile when something overflowed the hatch, else null.
+   */
+  | EventBase<
+      'caravanDroneDispatched',
+      'labor',
+      { readonly seq: number; readonly bought: TradeLines; readonly sold: TradeLines; readonly crateTile: TileIndex | null }
+    >
+  | EventBase<'emergencyPodDropped', 'labor', { readonly bought: TradeLines; readonly crateTile: TileIndex | null }>
   /**
    * CMB-70 measurement hooks (CombatEventDraft — PR-R: breachDetonated 🗑, structureAttacked / structureDestroyed),
    * causeKey 'combat' (WLD-138).
@@ -253,8 +277,8 @@ export const EVENT_LOG_EXCLUDED_KINDS: readonly SimEventKind[] = [
   'structureAttacked',
 ];
 
-/** STY-21 warning sources. */
-export type RaidWarningSource = 'detector' | 'radar';
+/** STY-21 warning sources (개편 R7 WLD-249: 'sign' = the 24h warning without an operating radar). */
+export type RaidWarningSource = 'detector' | 'radar' | 'sign';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

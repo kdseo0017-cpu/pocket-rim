@@ -28,6 +28,8 @@ export function createStorytellerState(): StorytellerState {
     // 개편 R5 STY-60 / 61 (WLD-211): both null in a new world.
     lockerReadyTick: null,
     firstRaidWindow: null,
+    relayWavesComposed: 0,
+    relayCompletionHandled: false,
   };
 }
 

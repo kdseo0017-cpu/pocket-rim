@@ -2,6 +2,7 @@ import type { SimConfig, WorldConfig } from '../sim/world/types';
 import { AI_CONFIG } from './aiConfig';
 import { ASSIST_CONFIG } from './assistConfig';
 import { BUILD_CONFIG } from './buildConfig';
+import { CARAVAN_CONFIG } from './caravanConfig';
 import { COMBAT_CONFIG } from './combatConfig';
 import { COMBAT_WORLD_CONFIG } from './combatWorldConfig';
 import { FOOD_CONFIG } from './foodConfig';
@@ -12,6 +13,7 @@ import { MOVEMENT_CONFIG } from './movementConfig';
 import { MOOD_CONFIG } from './moodConfig';
 import { NEEDS_CONFIG } from './needsConfig';
 import { POWER_CONFIG } from './powerConfig';
+import { RECRUITMENT_CONFIG } from './recruitmentConfig';
 import { RESEARCH_CONFIG } from './researchConfig';
 import { STORYTELLER_CONFIG } from './storytellerConfig';
 import { TEMP_CONFIG } from './tempConfig';
@@ -82,4 +84,6 @@ export const SIM_CONFIG: SimConfig = {
   storyteller: STORYTELLER_CONFIG,
   combatWorld: COMBAT_WORLD_CONFIG,
   assist: ASSIST_CONFIG,
+  recruitment: RECRUITMENT_CONFIG,
+  caravan: CARAVAN_CONFIG,
 };

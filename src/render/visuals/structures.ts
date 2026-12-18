@@ -99,6 +99,8 @@ const FACILITY_ART: Readonly<Record<BuildingKindId, FacilityArt>> = {
   medicalBed: LIVING_FACILITY_ART.bed,
   ...PRODUCTION_FACILITY_ART,
   ...COMBAT_FACILITY_ART,
+  // 개편 R7 MAP-127 compile stub: the relay draws as the alarm radar art (graphics minimal until the overhaul).
+  oldWorldRelay: COMBAT_FACILITY_ART.alarmRadar,
 };
 
 /** ART_PIPELINE v4.0 §3.5 four-signal overlay, drawn over the body inside `f.box` (screen-fixed). */

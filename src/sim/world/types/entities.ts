@@ -105,6 +105,11 @@ export interface GroundItem {
   readonly tile: TileIndex;
   /** null for a non-perishable kind, otherwise [0, 1] (WLD-93). */
   readonly freshness: number | null;
+  /**
+   * 개편 R7 WLD-270 the stack belongs to the out-only supply crate on its tile (only WLD-271 creates such stacks;
+   * dropItem never sets it). Absent = a plain ground stack.
+   */
+  readonly inCrate?: true;
 }
 
 /**

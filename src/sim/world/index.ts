@@ -20,3 +20,5 @@ export { estimateMusterTicks } from './musterEstimate';
 export * from './gait';
 export * from './shelfIndex';
 export * from './lockerWorld';
+export * from './caravan';
+export * from './recruitment';

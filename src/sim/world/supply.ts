@@ -414,3 +414,16 @@ export function findHaulDestination(
   if (amount < 1) return null;
   return { amount, tile: world.map.hatchIndex };
 }
+
+/**
+ * 개편 R7 WLD-271 the hatch-front tile: the hatch's 4 neighbours in the order down → right → left → up, the first one a
+ * colonist can stand on; the hatch tile when none. 1B COMPILE STUB (R7 2단계): the hatch tile.
+ */
+export function getHatchFrontTile(world: WorldState, _config: SimConfig): TileIndex {
+  return world.map.hatchIndex;
+}
+
+/** 개편 R7 WLD-270 the derived supply crates (inCrate stacks grouped by tile, ascending). 1B COMPILE STUB: []. */
+export function listSupplyCrates(_world: WorldState): readonly import('./types').SupplyCrateView[] {
+  return [];
+}

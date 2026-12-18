@@ -35,7 +35,7 @@
   - ~~옛 문장: 압축은 세부 결정·해석을 잃게 하므로 PR 규모에 맞춰 **압축 전에** 단계 경계 커밋을 남기고 `/clear`한다.~~ (2026-12-14 개정)
   - **일반 PR — 2단계:**
     - **1단계:** 명세(`docs/spec/`), 타입 계약(`types.ts`·`types/`), 설정(`src/data/`), 테스트(`*.test.ts`·`testHelpers.ts`)를 작성·커밋한 뒤 사용자에게 `/clear`를 안내한다.
-    - **2단계:** 새 세션에서 같은 브랜치를 이어받아 `implementer` 병렬 위임·`guard-check.sh`·검수·브라우저 감사(`viewport-audit`)·PR 생성을 완료한다.
+    - **2단계:** 새 세션에서 같은 브랜치를 이어받아 `implementer` 병렬 위임·`guard-check.sh`·검수·화면 감사(`viewport-audit` — 아래 [「화면 감사(viewport-audit) 실행 기준」](#화면-감사viewport-audit-실행-기준) 절에 따른 모드)·PR 생성을 완료한다.
   - **대형 PR — 3단계** (변경 예상 **12파일 이상** 또는 **신규 도메인 2개 이상**): `1A 명세 선행 커밋 → /clear → 1B 계약·설정·테스트 커밋 → /clear → 2단계`.
     - **1A:** `docs/spec/` 명세·`OPEN_QUESTIONS` 정리만 커밋한다.
     - **1B:** 1A 명세를 근거로 타입 계약·설정·테스트를 커밋한다. typecheck 0건 유지를 위한 **최소 컴파일 스텁**(동작을 바꾸지 않는 기본값·`return null` 분기 등)은 허용하되, **커밋 메시지에 스텁 파일과 이유를 명시**한다.
@@ -88,6 +88,18 @@
 - UI 작업(`src/ui`, `src/app`, `src/render`의 입력·오버레이, `scripts/viewport-audit.mjs`) 시작 전 [`docs/UX_V1.md`](docs/UX_V1.md) §B에서 현재 단계와 다음 항목을 확인한다.
 - UI를 바꾼 PR은 작업을 끝내며 같은 PR 안에서 `docs/UX_V1.md` §B 상태를 갱신한다 (`REV-08`).
 - UI 작업은 메인 Opus가 직접 수행하며, 관련 UX 규칙 ID(`UX-xx`)와 본문을 작업 전 확인·커밋/PR 본문에 인용한다.
+
+## 화면 감사(viewport-audit) 실행 기준
+
+디렉터 승인 2026-12-18. CI와 `guard-check.sh`에는 들어 있지 않은 **작업 규칙**이다. PR 본문 "검증" 절에 실행 모드와 결과를 적는다.
+
+| 구분 | 대상 PR | 실행 |
+|---|---|---|
+| **면제** | 화면에 닿는 변경이 없는 PR — `src/ui/**` · `src/app/**` · `src/render/**` · `index.html` · `public/**` · `scripts/viewport-audit.mjs`와 화면 문구·배치 설정을 바꾸지 않은 PR | 돌리지 않는다. PR 본문에 "화면 변경 없음 — 면제"라고 적는다 |
+| **2d 1회** | 그 밖의 최소 UI 변경 PR (개편 R5~R7 포함) | `AUDIT_RENDERER=2d node scripts/viewport-audit.mjs <url>`를 **스크린샷 없이 1회**. 백그라운드 실행 권장 |
+| **GL 전체 1회** | `src/render/**`(WebGL 렌더러) 변경 PR · 본격 UI·그래픽 개편 PR(R8 등) · 1막 완료 같은 마일스톤 PR | 기본(GL) 모드로 전체 1회 |
+
+- 이유: 감사 항목(점유율·누름 영역·안전 영역·넘침·흐름)은 DOM 측정이라 2d와 GL 결과가 같고, GL 모드만 보는 것은 "GL 화면이 실제로 그려졌는가" 하나다.
 
 ## 디렉터리
 

@@ -236,13 +236,15 @@ export function runEnemyPhase(
   const huntAdvance = (from: TileIndex): readonly TileIndex[] => {
     if (huntGoals.length === 0) return [];
     const cached = navWithExit.huntFlow;
-    const same =
+    // reused while the goal set is unchanged, or within one realtime step of its build (moving colonists change the set
+    // every tick — R8 review N1: rebuilding a 120×90 field every few ticks broke the WRP-42 p99 gate).
+    const fresh =
       cached !== null &&
-      cached.goals.length === huntGoals.length &&
-      cached.goals.every((tile, i) => tile === huntGoals[i]);
-    if (!same) {
+      (tick - cached.tick < config.world.realtime.ticksPerStep ||
+        (cached.goals.length === huntGoals.length && cached.goals.every((t, i) => t === huntGoals[i])));
+    if (!fresh) {
       const huntField = computeFlowField(buildEnemyPathGrid(grid, world.nav.moveCost, config.combat), huntGoals);
-      navWithExit = { ...navWithExit, huntFlow: { goals: huntGoals, field: huntField } };
+      navWithExit = { ...navWithExit, huntFlow: { goals: huntGoals, field: huntField, tick } };
     }
     return planPressureAdvance((navWithExit.huntFlow as NonNullable<typeof navWithExit.huntFlow>).field, from, config.combat);
   };

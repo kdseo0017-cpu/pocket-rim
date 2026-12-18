@@ -737,6 +737,7 @@
   - **부상자 = 즉시 해제:** `lifeById = 'incapacitated'` ∨ 활동 정책 `convalesce` ∨ `bleedRatePerHour > 0` ∨ `severeInjury ≠ null`이면 그 틱에 무기·방어구 = `colonistLoadout`, `gearedById = false`(의무실 직행 시 자동 해제).
   - **건강한 정착민:** `gearReturn` 작업(걸음 `normal`)으로 가장 가까운 사물함 접근 칸 → `combatWorld.gearReturnTicks [F 15]`(1.5초) → `colonistLoadout`, `gearedById = false` → 평소 작업. **전력 불필요**(티어·`combatPowerMode` 무관). 닿을 수 없으면 즉시 해제 `[T]`.
   - 반납 중 다시 징집되면 반납을 취소한다(`gearedById`는 아직 `true`라 환복 없이 출격).
+  - **개편 R8 정정 (35일 배치 시뮬에서 발견):** 진행 중인 식사(`eat`)·수면(`sleep`) 작업은 반납이 취소하지 않는다 — 그 작업이 끝난 뒤 반납한다. (전에는 3단계 반납이 식사를 취소하고 같은 틱 `AI-25` 욕구 층이 식사를 다시 시작해 작업이 매 틱 뒤집혔다. 평지에서는 티가 나지 않지만 방벽 오르내리기 대기(`WLD-154`)가 매 틱 새로 시작돼, 배고픈 채 방벽 위에서 소집 해제된 정착민이 내려오지 못하고 탈진으로 쓰러졌다.)
   - 원문: SSOT Q7-2 "`[소집 해제]` 시 건강한 수달은 사물함에 들러 `1.5초` 장비 반납 ... 탈의는 전력 불필요, 부상·다운·요양자는 의무실 직행 시 자동 해제" · DAG ③-5.
 - **`WLD-206` 사물함 제작 허브 (Q9-4 · Q6-2)** — 사물함 1기에 제작 슬롯 2개(`slot 0 | 1`). 레시피 표 `combatWorld.lockerCraft.recipes`(`ARCH-18`; 1B 개정 — 1A의 `buildConfig.lockerCraft`에서 옮김: 제작 허브는 월드 규칙이고 건설 설정에 넣으면 `map`이 월드 아이템 종류를 알게 된다): `parts`(부품 가공 — 강철 → 부품, 연구 `componentCrafting`) · `empAmmo`(탄약 — EMP 탄, 티어 0) · `firstAidKit`(구급킷 — 직물 → 구급킷, 연구 `medicineRefining`). 입력·출력 수량·작업량은 `[T]`(1B 설정).
   - **슬롯 지정:** `setLockerCraft`는 레시피가 연구 미해금이면 `researchLocked`. `recipe = null` 또는 `count = 0`이면 슬롯을 비운다. 다른 레시피로 바꾸거나 비울 때 `workDone > 0`이면 그 단위의 입력을 해치 저장고(`world.storage`)로 전부 돌려준다(증발 0).

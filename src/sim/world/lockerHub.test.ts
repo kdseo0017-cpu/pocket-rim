@@ -694,6 +694,28 @@ describe('WLD-205 physical return (DAG ③-5)', () => {
     expect(cs.armor).toEqual([...cw.colonistLoadout.armor]);
   });
 
+  it('개편 R8 (batch-sim finding): dismissed hungry on the rampart, the colonist climbs down and eats first, then returns the gear — no job flip', () => {
+    // C1 stands on its rampart slot (a descend edge to the hatch); hunger at 0 makes the AI-25 meal layer fire at once.
+    const hungry = (w: WorldState): WorldState => ({
+      ...w,
+      needsById: { ...w.needsById, [C1]: { ...must(w.needsById[C1]), hunger: 0 } },
+    });
+    let w = step(hungry(formed()), [{ type: 'dismissBattleFormation' }]).world;
+    const kinds: string[] = [];
+    let ate = false;
+    for (let i = 0; i < 3000 && (w.combat.gearedById[C1] === true || !ate); i++) {
+      w = step(w).world;
+      const kind = w.jobById[C1]?.kind ?? '-';
+      if (kinds[kinds.length - 1] !== kind) kinds.push(kind);
+      if (must(w.needsById[C1]).hunger > 0) ate = true;
+    }
+    expect(ate).toBe(true);
+    expect(w.combat.gearedById[C1]).toBe(false);
+    // before the fix the job alternated eat ↔ gearReturn every tick (and the rampart edge wait never ran out)
+    const flips = kinds.filter((k, i) => i > 0 && k === 'eat' && kinds[i - 1] === 'gearReturn').length;
+    expect(flips).toBeLessThanOrEqual(1);
+  });
+
   it('WLD-205 the return needs no power (T2 in a blackout, combatPowerMode off)', () => {
     const f = formed();
     const dark = blackout(withTier(f, 2));

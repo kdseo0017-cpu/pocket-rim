@@ -306,14 +306,18 @@ function runLeverStage3(world: WorldState, config: SimConfig): WorldState {
   return result;
 }
 
-/** WLD-205 stage-3 return: every undrafted able geared colonist heads to a locker (or is released immediately). */
+/**
+ * WLD-205 stage-3 return: every undrafted able geared colonist heads to a locker (or is released immediately). 개편 R8
+ * (batch-sim finding): a running meal / sleep finishes first — cancelling it here while the AI-25 need layer restarts it
+ * the same tick flipped the job every tick (the WLD-154 rampart edge wait never ran out → starved / exhausted on a wall).
+ */
 function runGearReturnStage3(world: WorldState, config: SimConfig): WorldState {
   let result = world;
   for (const id of world.colonistIds) {
     if (isDrafted(result, id)) continue;
     if (result.combat.gearedById[id] !== true) continue;
     const job = result.jobById[id] ?? null;
-    if (job !== null && job.kind === 'operateLever') continue;
+    if (job !== null && (job.kind === 'operateLever' || job.kind === 'eat' || job.kind === 'sleep')) continue;
     result = ensureGearReturnForColonist(result, id, config);
   }
   return result;

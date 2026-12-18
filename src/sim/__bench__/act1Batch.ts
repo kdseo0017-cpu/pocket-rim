@@ -156,9 +156,17 @@ export interface Act1RunResult extends Act1Measurements {
   readonly survived: boolean;
 }
 
+/**
+ * WRP-32 relay scenario control: 'policy' = the WRP-31 minimal defence fights (balance — reported only);
+ * 'repel' = every raider is repelled the tick it appears (bench-only state edit), so the run checks the completion
+ * path alone (waves 12/36/60 h launch, 60 h powered progress, completion after wave 3 — DAG ③-2 "완료 가능").
+ */
+export type RelayControl = 'policy' | 'repel';
+
 /** WRP-32 / 33 the relay scenario of one seed. */
 export interface Act1RelayResult {
   readonly seed: number;
+  readonly control: RelayControl;
   /** null when the preset assembled; else the RaidPresetError message (no run). */
   readonly assemblyError: string | null;
   readonly horizonDays: number;
@@ -193,8 +201,12 @@ export interface Act1Verdict {
   readonly passed: boolean;
   readonly starvationDeadlocks: number;
   readonly powerCycleBlocks: number;
+  /** Policy-control relay runs / completions (WRP-32 — balance, reported only). */
   readonly relayRuns: number;
   readonly relayCompletions: number;
+  /** Repel-control relay runs / completions with every scheduled wave launched (WRP-34 completion-path gate). */
+  readonly relayPathRuns: number;
+  readonly relayPathCompletions: number;
   /** 35-day seeds with a deadlock or a cycle block. */
   readonly failedSeeds: readonly number[];
   /** Relay seeds with a deadlock or a cycle block. */
@@ -204,6 +216,8 @@ export interface Act1Verdict {
 export interface Act1BatchResult {
   readonly runs: readonly Act1RunResult[];
   readonly relays: readonly Act1RelayResult[];
+  /** WRP-32 the repel-control relay runs (completion path). */
+  readonly relayPaths: readonly Act1RelayResult[];
   readonly verdict: Act1Verdict;
   /** Wall clock (0 without `now`) — the only non-deterministic value, excluded from result comparisons. */
   readonly elapsedMs: number;
@@ -252,7 +266,12 @@ export function findPowerCycleBlocks(
  * WRP-34: deadlock 0 · cycle block 0 over the 35-day runs and the relay runs (interpretation ⑤), the relay completes in
  * at least one seed. Numeric balance (survival etc.) is reported only (OQ-336).
  */
-export function judgeAct1Batch(runs: readonly Act1RunResult[], relays: readonly Act1RelayResult[]): Act1Verdict {
+export function judgeAct1Batch(
+  runs: readonly Act1RunResult[],
+  relays: readonly Act1RelayResult[],
+  relayPaths: readonly Act1RelayResult[] = [],
+  requiredWaves = 0,
+): Act1Verdict {
   let starvationDeadlocks = 0;
   let powerCycleBlocks = 0;
   const failedSeeds: number[] = [];
@@ -262,21 +281,27 @@ export function judgeAct1Batch(runs: readonly Act1RunResult[], relays: readonly 
     powerCycleBlocks += run.powerCycleBlocks.length;
     if (run.starvationDeadlocks.length > 0 || run.powerCycleBlocks.length > 0) failedSeeds.push(run.seed);
   }
-  for (const relay of relays) {
+  for (const relay of [...relays, ...relayPaths]) {
     const m = relay.measurements;
     if (m === null) continue;
     starvationDeadlocks += m.starvationDeadlocks.length;
     powerCycleBlocks += m.powerCycleBlocks.length;
-    if (m.starvationDeadlocks.length > 0 || m.powerCycleBlocks.length > 0) relayFailedSeeds.push(relay.seed);
+    if ((m.starvationDeadlocks.length > 0 || m.powerCycleBlocks.length > 0) && !relayFailedSeeds.includes(relay.seed)) {
+      relayFailedSeeds.push(relay.seed);
+    }
   }
   const relayRuns = relays.filter((relay) => relay.assemblyError === null).length;
   const relayCompletions = relays.filter((relay) => relay.completed).length;
+  const relayPathRuns = relayPaths.filter((relay) => relay.assemblyError === null).length;
+  const relayPathCompletions = relayPaths.filter((relay) => relay.completed && relay.waves >= requiredWaves).length;
   return {
-    passed: runs.length > 0 && starvationDeadlocks === 0 && powerCycleBlocks === 0 && relayCompletions > 0,
+    passed: runs.length > 0 && starvationDeadlocks === 0 && powerCycleBlocks === 0 && relayPathCompletions > 0,
     starvationDeadlocks,
     powerCycleBlocks,
     relayRuns,
     relayCompletions,
+    relayPathRuns,
+    relayPathCompletions,
     failedSeeds,
     relayFailedSeeds,
   };
@@ -286,7 +311,10 @@ export function judgeAct1Batch(runs: readonly Act1RunResult[], relays: readonly 
 // WRP-31 policy
 // ---------------------------------------------------------------------------
 
-/** WRP-31: WLD-121 base policy hourly + muster on a warning / dismiss on a raid end (interpretation ①). */
+/**
+ * WRP-31: WLD-121 base policy hourly + muster on the detector warning (the 30~60 s alert — 개편 R7 24h sign / radar
+ * warnings are for preparation; mustering a day early exhausts the formation) / dismiss on a raid end.
+ */
 export function createAct1Policy(policyConfig: BasePolicyConfig, muster: Act1MusterOptions): Act1Policy {
   const base = createBasePolicy(policyConfig);
   const musterCommand: SimCommand = {
@@ -298,7 +326,7 @@ export function createAct1Policy(policyConfig: BasePolicyConfig, muster: Act1Mus
     let warned = false;
     let ended = false;
     for (const event of lastEvents) {
-      if (event.kind === 'raidWarning') warned = true;
+      if (event.kind === 'raidWarning' && event.payload.source === 'detector') warned = true;
       else if (event.kind === 'raidEnded') ended = true;
     }
     const commands: SimCommand[] = [];
@@ -324,6 +352,16 @@ interface LoopOutcome {
   readonly measurements: Act1Measurements;
 }
 
+/**
+ * WRP-32 'repel' control: every raider on the map is at 0 HP after this step (bench-only state edit, never game code —
+ * WRP-36), so the world removes them as killed on the next step and the raid ends by the normal rules.
+ */
+export function repelRaiders(world: WorldState): WorldState {
+  if (!world.combat.enemies.some((enemy) => enemy.health.hp > 0)) return world;
+  const enemies = world.combat.enemies.map((enemy) => (enemy.health.hp > 0 ? { ...enemy, health: { ...enemy.health, hp: 0 } } : enemy));
+  return { ...world, combat: { ...world.combat, enemies } };
+}
+
 /** Steps `ticks` times from `start` (unpaused) with the policy; `firstCommands` go before the first step's policy output. */
 function runLoop(
   start: WorldState,
@@ -333,6 +371,7 @@ function runLoop(
   policy: Act1Policy,
   firstCommands: readonly SimCommand[],
   afterFirstStep: (world: WorldState) => void,
+  control: RelayControl = 'policy',
 ): LoopOutcome {
   let world: WorldState = { ...start, paused: false };
   let lastEvents: readonly SimEvent[] = NO_EVENTS;
@@ -366,7 +405,7 @@ function runLoop(
     }
 
     const stepped = stepWorld(world, commands, config);
-    world = stepped.world;
+    world = control === 'repel' ? repelRaiders(stepped.world) : stepped.world;
     if (step === 0) afterFirstStep(world);
 
     for (const event of stepped.events) {
@@ -511,13 +550,20 @@ function isOnBatteryNet(world: WorldState, relayId: BuildingId, config: SimConfi
 }
 
 /** WRP-32: assemble, `[가동]` on the first step, run `horizonDays` days with the WRP-31 policy. */
-export function runRelayScenario(seed: number, horizonDays: number, config: SimConfig, bench: Act1BenchConfig): Act1RelayResult {
+export function runRelayScenario(
+  seed: number,
+  horizonDays: number,
+  config: SimConfig,
+  bench: Act1BenchConfig,
+  control: RelayControl = 'policy',
+): Act1RelayResult {
   let start: WorldState;
   try {
     start = createRaidPresetWorld(config, buildRelayPreset(seed, bench));
   } catch (error) {
     return {
       seed,
+      control,
       assemblyError: error instanceof Error ? error.message : String(error),
       horizonDays,
       relayBuildingId: null,
@@ -543,10 +589,11 @@ export function runRelayScenario(seed: number, horizonDays: number, config: SimC
     activatedTick = first.relay.activatedTick;
     const relay = relayId === null ? undefined : first.map.buildingsById[relayId];
     poweredAfterActivation = relay !== undefined && relay.enabled && readPowerSlots(relay, config.power).powered;
-  });
+  }, control);
 
   return {
     seed,
+    control,
     assemblyError: null,
     horizonDays,
     relayBuildingId: relayId,
@@ -580,10 +627,17 @@ export function runAct1Batch(
 
   const startedAt = now === undefined ? 0 : now();
   const runs = seeds.map((seed) => runAct1Seed(seed, days, config, bench));
-  const relays = relaySeeds.map((seed) => runRelayScenario(seed, horizonDays, config, bench));
+  const relays = relaySeeds.map((seed) => runRelayScenario(seed, horizonDays, config, bench, 'policy'));
+  const relayPaths = relaySeeds.map((seed) => runRelayScenario(seed, horizonDays, config, bench, 'repel'));
   const finishedAt = now === undefined ? 0 : now();
 
-  return { runs, relays, verdict: judgeAct1Batch(runs, relays), elapsedMs: finishedAt - startedAt };
+  return {
+    runs,
+    relays,
+    relayPaths,
+    verdict: judgeAct1Batch(runs, relays, relayPaths, config.storyteller.relay.waves.length),
+    elapsedMs: finishedAt - startedAt,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -660,8 +714,10 @@ function formatRelayLine(relay: Act1RelayResult, config: SimConfig): string {
 export function formatAct1BatchReport(result: Act1BatchResult, config: SimConfig): string {
   const lines: string[] = [RUN_HEADER];
   for (const run of result.runs) lines.push(formatRunLine(run, config));
-  lines.push('', RELAY_HEADER);
+  lines.push('', `${RELAY_HEADER}   [policy control - balance, reported only]`);
   for (const relay of result.relays) lines.push(formatRelayLine(relay, config));
+  lines.push('', `${RELAY_HEADER}   [repel control - completion path, WRP-34 gate]`);
+  for (const relay of result.relayPaths) lines.push(formatRelayLine(relay, config));
 
   const details: string[] = [];
   for (const run of result.runs) {
@@ -672,7 +728,7 @@ export function formatAct1BatchReport(result: Act1BatchResult, config: SimConfig
       details.push(`cycleBlock seed=${run.seed} ${formatTick(b.tick, config)} tick=${b.tick} building=${b.buildingId} flips=${b.flips}`);
     }
   }
-  for (const relay of result.relays) {
+  for (const relay of [...result.relays, ...result.relayPaths]) {
     for (const d of relay.measurements?.starvationDeadlocks ?? []) {
       details.push(`deadlock relaySeed=${relay.seed} ${formatTick(d.tick, config)} tick=${d.tick} ${d.colonistId} hatchFood=${d.hatchFood}`);
     }
@@ -686,7 +742,8 @@ export function formatAct1BatchReport(result: Act1BatchResult, config: SimConfig
   lines.push(
     '',
     `${v.passed ? 'PASS' : 'FAIL'} runs=${result.runs.length} deadlocks=${v.starvationDeadlocks} cycleBlocks=${v.powerCycleBlocks} ` +
-      `relay=${v.relayCompletions}/${v.relayRuns} completed failed=[${v.failedSeeds.join(', ')}] ` +
+      `relay=${v.relayCompletions}/${v.relayRuns} completed (policy, reported) ` +
+      `relayPath=${v.relayPathCompletions}/${v.relayPathRuns} completed (repel, gate) failed=[${v.failedSeeds.join(', ')}] ` +
       `relayFailed=[${v.relayFailedSeeds.join(', ')}]`,
   );
   return `${lines.join('\n')}\n`;

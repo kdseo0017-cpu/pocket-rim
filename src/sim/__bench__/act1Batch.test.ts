@@ -24,10 +24,15 @@ import {
   isStarvationDeadlock,
   judgeAct1Batch,
   runAct1Batch,
+  runRelayScenario,
 } from './act1Batch';
 import { createBasePolicy } from './basePolicy';
 
 const cfg = SIM_CONFIG;
+const must = <T,>(v: T | null | undefined): T => {
+  if (v === null || v === undefined) throw new Error('missing');
+  return v;
+};
 /** Structural check of the data object against the bench contract (ARCH-01: src/data imports no bench module). */
 const B: Act1BenchConfig = ACT1_BENCH_CONFIG;
 const H = cfg.world.ticksPerGameHour;
@@ -75,6 +80,7 @@ function run(seed: number, over: Partial<Act1Measurements> = {}): Act1RunResult 
 function relay(seed: number, completed: boolean, over: Partial<Act1Measurements> = {}): Act1RelayResult {
   return {
     seed,
+    control: 'policy',
     assemblyError: null,
     horizonDays: 1,
     relayBuildingId: 1,
@@ -90,6 +96,13 @@ function relay(seed: number, completed: boolean, over: Partial<Act1Measurements>
   };
 }
 
+/** A repel-control relay run (WRP-32 completion path) with `waves` relay waves launched. */
+function path(seed: number, completed: boolean, waves: number, over: Partial<Act1Measurements> = {}): Act1RelayResult {
+  return { ...relay(seed, completed, over), control: 'repel', waves };
+}
+
+const WAVES = cfg.storyteller.relay.waves.length;
+
 function event(kind: 'raidWarning' | 'raidEnded', tick: number): SimEvent {
   if (kind === 'raidWarning') {
     return {
@@ -97,7 +110,7 @@ function event(kind: 'raidWarning' | 'raidEnded', tick: number): SimEvent {
       tick,
       kind,
       causeKey: 'combat',
-      payload: { raidId: 2, source: 'radar', arrivalTick: tick + H, enemyCount: 6 },
+      payload: { raidId: 2, source: 'detector', arrivalTick: tick + H, enemyCount: 6 },
     };
   }
   return { id: 2, tick, kind, causeKey: 'combat', payload: { raidId: 2, outcome: 'repelled' } } as SimEvent;
@@ -197,47 +210,64 @@ describe('WRP-33 power cycle block (cycleFlips hvac flips inside one game hour)'
 });
 
 describe('WRP-34 verdict', () => {
-  it('passes with no deadlock, no cycle block and at least one completed relay', () => {
-    const v = judgeAct1Batch([run(1), run(2)], [relay(1, false), relay(2, true)]);
+  it('passes with no deadlock, no cycle block and at least one repel-control run completed after every scheduled wave', () => {
+    const v = judgeAct1Batch([run(1), run(2)], [relay(1, false), relay(2, false)], [path(1, false, 1), path(2, true, WAVES)], WAVES);
     expect(v).toEqual({
       passed: true,
       starvationDeadlocks: 0,
       powerCycleBlocks: 0,
       relayRuns: 2,
-      relayCompletions: 1,
+      relayCompletions: 0,
+      relayPathRuns: 2,
+      relayPathCompletions: 1,
       failedSeeds: [],
       relayFailedSeeds: [],
     });
   });
 
+  it('a completion with fewer launched waves than scheduled is no completion path (R7 B1)', () => {
+    expect(judgeAct1Batch([run(1)], [], [path(1, true, WAVES - 1)], WAVES).passed).toBe(false);
+  });
+
+  it('the policy-control relay result is reported, never judged (balance — OQ-336)', () => {
+    const v = judgeAct1Batch([run(1)], [relay(1, false, { defeats: 1 })], [path(1, true, WAVES)], WAVES);
+    expect(v.passed).toBe(true);
+    expect(v.relayCompletions).toBe(0);
+    expect(judgeAct1Batch([run(1)], [relay(1, true)], [path(1, false, WAVES)], WAVES).passed).toBe(false);
+  });
+
   it('a deadlock or a cycle block in a 35-day run fails and names the seed', () => {
     const deadlock = run(5, { starvationDeadlocks: [{ tick: 9, colonistId: 'c1', hatchFood: 3 }] });
     const block = run(6, { powerCycleBlocks: [{ tick: 9, buildingId: 2, flips: B.cycleFlips }] });
-    const v = judgeAct1Batch([run(1), deadlock, block], [relay(1, true)]);
+    const v = judgeAct1Batch([run(1), deadlock, block], [], [path(1, true, WAVES)], WAVES);
     expect(v.passed).toBe(false);
     expect(v.starvationDeadlocks).toBe(1);
     expect(v.powerCycleBlocks).toBe(1);
     expect(v.failedSeeds).toEqual([5, 6]);
   });
 
-  it('a deadlock or a cycle block in a relay run also fails (interpretation ⑤)', () => {
-    const v = judgeAct1Batch([run(1)], [relay(1, true, { powerCycleBlocks: [{ tick: 1, buildingId: 2, flips: B.cycleFlips }] })]);
+  it('a deadlock or a cycle block in a relay run (either control) also fails (interpretation ⑤)', () => {
+    const blocked = { powerCycleBlocks: [{ tick: 1, buildingId: 2, flips: B.cycleFlips }] };
+    const v = judgeAct1Batch([run(1)], [relay(1, false, blocked)], [path(1, true, WAVES)], WAVES);
     expect(v.passed).toBe(false);
     expect(v.relayFailedSeeds).toEqual([1]);
+    const w = judgeAct1Batch([run(1)], [], [path(2, true, WAVES, blocked)], WAVES);
+    expect(w.passed).toBe(false);
+    expect(w.relayFailedSeeds).toEqual([2]);
   });
 
-  it('fails when no relay seed completes, when there is no run, and an unassembled preset is no relay run', () => {
-    expect(judgeAct1Batch([run(1)], [relay(1, false)]).passed).toBe(false);
-    expect(judgeAct1Batch([], [relay(1, true)]).passed).toBe(false);
-    const broken: Act1RelayResult = { ...relay(3, false), assemblyError: 'blockedTile', measurements: null };
-    const v = judgeAct1Batch([run(1)], [broken, relay(4, true)]);
-    expect(v.relayRuns).toBe(1);
+  it('fails when no repel run completes, when there is no run, and an unassembled preset is no relay run', () => {
+    expect(judgeAct1Batch([run(1)], [], [path(1, false, WAVES)], WAVES).passed).toBe(false);
+    expect(judgeAct1Batch([], [], [path(1, true, WAVES)], WAVES).passed).toBe(false);
+    const broken: Act1RelayResult = { ...path(3, false, 0), assemblyError: 'blockedTile', measurements: null };
+    const v = judgeAct1Batch([run(1)], [], [broken, path(4, true, WAVES)], WAVES);
+    expect(v.relayPathRuns).toBe(1);
     expect(v.passed).toBe(true);
   });
 
   it('balance numbers (defeat, survival) are reported, never judged (OQ-336)', () => {
     const lost = run(1, { defeats: 3, firstDefeatTick: 100, activeEnd: 0 });
-    expect(judgeAct1Batch([lost], [relay(1, true)]).passed).toBe(true);
+    expect(judgeAct1Batch([lost], [], [path(1, true, WAVES)], WAVES).passed).toBe(true);
   });
 });
 
@@ -260,6 +290,13 @@ describe('WRP-31 policy: base policy hourly + muster on a raid warning, dismiss 
 
   it('a raidWarning in the previous step → muster (switch off, evacuate) while the formation is inactive', () => {
     expect(policy(offHour, [event('raidWarning', offHour.tick - 1)], cfg)).toEqual([MUSTER]);
+  });
+
+  it('개편 R7: a 24h sign / radar warning does not muster (only the detector alert does)', () => {
+    for (const source of ['sign', 'radar'] as const) {
+      const early = { ...event('raidWarning', 7), payload: { raidId: 2, source, arrivalTick: 7 + 24 * H, enemyCount: 6 } } as SimEvent;
+      expect(policy(offHour, [early], cfg)).toEqual([]);
+    }
   });
 
   it('already mustered → a further warning issues nothing', () => {
@@ -352,8 +389,31 @@ describe('WRP-30 / 32 / 35 short batch (1 seed × 1 day + relay 1 day)', () => {
     const text = formatAct1BatchReport(a, cfg);
     expect(/^[\x20-\x7e\n]*$/.test(text)).toBe(true);
     expect(text).toMatch(new RegExp(`^${a.verdict.passed ? 'PASS' : 'FAIL'} runs=1 `, 'm'));
-    expect(text.split('\n').filter((line) => line.startsWith(String(SEED)))).toHaveLength(2);
+    // one 35-day line, one policy relay line, one repel relay line
+    expect(text.split('\n').filter((line) => line.startsWith(String(SEED)))).toHaveLength(3);
   });
+
+  it('WRP-32 repel control: the same relay scene with every raider repelled on sight (no defeat)', () => {
+    const p = a.relayPaths[0]!;
+    expect(p.control).toBe('repel');
+    expect(p.assemblyError).toBeNull();
+    expect(p.defeated).toBe(false);
+    expect(p.measurements?.enemiesEnd).toBe(0);
+  });
+});
+
+describe('WRP-32 / 34 completion path (repel control, 3 days ⊃ 60 h)', () => {
+  it('waves 1·2·3 launch and act 1 completes after 60 powered hours, only after the last scheduled wave', () => {
+    const p = runRelayScenario(SEED, 3, cfg, B, 'repel');
+    expect(p.assemblyError).toBeNull();
+    expect(p.completed).toBe(true);
+    expect(p.waves).toBeGreaterThanOrEqual(WAVES);
+    const target = cfg.storyteller.relay.progressHours * H;
+    expect(p.progressTicks).toBe(target);
+    expect(must(p.completedTick) - must(p.activatedTick)).toBeGreaterThanOrEqual(target);
+    expect(p.defeated).toBe(false);
+    expect(judgeAct1Batch([run(1)], [], [p], WAVES).relayPathCompletions).toBe(1);
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------

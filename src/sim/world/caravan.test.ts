@@ -29,6 +29,8 @@ describe('caravan config spec (the only place these values are pinned)', () => {
     expect(cfg.specialBuyRatio).toBeGreaterThan(cfg.sellRatio * cfg.highSellRatio);
     expect(1 - cfg.priceVariation).toBeGreaterThan(cfg.sellRatio * cfg.highSellRatio);
     expect(cfg.specialBuyRatio).toBeGreaterThan(cfg.sellRatio * (1 + cfg.priceVariation));
+    // integer prices: a base of 1 rounds buy and sell to the same 1 credit — every base is at least 2
+    for (const k of KEYS) expect(cfg.basePrice[k]!, k).toBeGreaterThanOrEqual(2);
     // textile every visit (SSOT Q11-1 "직물 100% 고정 취급")
     expect(cfg.stock.textile).toBeGreaterThan(0);
     for (const k of Object.keys(cfg.stock) as ItemKindId[]) expect(cfg.basePrice[k]).toBeGreaterThan(0);

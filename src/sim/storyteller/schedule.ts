@@ -9,6 +9,7 @@ import { nextFloat } from '../rng';
 import type { RngState } from '../rng/types';
 import { appendSupplySample, getStorytellerDay } from './budget';
 import { composeRaid } from './compose';
+import { composeRelayWave, relayWaveArrival } from './relayWaves';
 import type {
   RaidLaunch,
   StorytellerConfig,
@@ -64,6 +65,32 @@ export function runStorytellerHour(
   const ticksPerHour = calendar.ticksPerGameHour;
   const ticksPerDay = ticksPerHour * calendar.hoursPerGameDay;
   const dayStart = (day: number): number => ((day - 1) * calendar.hoursPerGameDay - calendar.startHour) * ticksPerHour;
+
+  // STY-78 relay completion: drop an unlaunched relay wave and set the rest (before the relay / normal block).
+  if (input.relay.completedTick !== null && !current.relayCompletionHandled) {
+    current = {
+      ...current,
+      plannedRaid: current.plannedRaid !== null && current.plannedRaid.relayWave !== null ? null : current.plannedRaid,
+      nextRaidTick: Math.max(
+        current.nextRaidTick ?? 0,
+        input.relay.completedTick + config.relay.restDays * ticksPerDay,
+      ),
+      relayCompletionHandled: true,
+    };
+  }
+
+  // STY-77 relay active: no regular schedule, compose the next relay wave when due.
+  if (input.relay.activatedTick !== null && input.relay.completedTick === null) {
+    current = { ...current, nextRaidTick: null };
+    if (current.plannedRaid === null) {
+      const n = current.relayWavesComposed + 1;
+      const arrival = relayWaveArrival(input.relay.activatedTick, n, deps);
+      if (input.tick >= arrival - config.compose.leadHours * ticksPerHour) {
+        return composeRelayWave(current, input, n, Math.max(arrival, input.tick + 1), cursor, deps);
+      }
+    }
+    return { state: current, rng: cursor };
+  }
 
   if (current.raidsLaunched === 0 && current.plannedRaid === null) {
     // STY-61 first-raid window drawn once, with one nextFloat shared by the natural and forced times.

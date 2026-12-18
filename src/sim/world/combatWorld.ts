@@ -152,18 +152,35 @@ export function isCitadelSealedWithoutGate(world: WorldState, config: Pick<SimCo
 }
 
 /**
- * 개편 R7 WLD-246 spawn tiles of one map side, ordered from the side's middle outwards (ties ascending index); falls back
- * to listRaidSpawnTiles when the side has no passable tile. 1B COMPILE STUB (R7 2단계): the all-edge list.
+ * 개편 R7 WLD-246 spawn tiles of one map side, ordered from the side's middle outwards (ties ascending index): north =
+ * row 0, south = row H − 1 (corners included), west / east = column 0 / W − 1 without the corners. Falls back to
+ * listRaidSpawnTiles when the side has no passable tile.
  */
 export function listRaidSpawnTilesForDirection(
   map: MapState,
   config: SimConfig,
-  _direction: import('../storyteller/types').RaidDirection,
+  direction: import('../storyteller/types').RaidDirection,
 ): readonly TileIndex[] {
-  return listRaidSpawnTiles(map, config);
+  const { width, height } = map;
+  const side: { tile: TileIndex; offset: number }[] = [];
+  const midX = (width - 1) / 2;
+  const midY = (height - 1) / 2;
+  if (direction === 'north' || direction === 'south') {
+    const y = direction === 'north' ? 0 : height - 1;
+    for (let x = 0; x < width; x++) side.push({ tile: y * width + x, offset: Math.abs(x - midX) });
+  } else {
+    const x = direction === 'west' ? 0 : width - 1;
+    for (let y = 1; y < height - 1; y++) side.push({ tile: y * width + x, offset: Math.abs(y - midY) });
+  }
+  const open = side.filter((s) => isTilePassable(map, s.tile, config.map, config.build));
+  if (open.length === 0) return listRaidSpawnTiles(map, config);
+  open.sort((a, b) => a.offset - b.offset || a.tile - b.tile);
+  return open.map((s) => s.tile);
 }
 
-/** 개편 R7 WLD-248 the planned raid's main attack tile per direction (first tile of WLD-246). 1B COMPILE STUB: []. */
-export function getRaidMainAttackTiles(_world: WorldState, _config: SimConfig): readonly TileIndex[] {
-  return [];
+/** 개편 R7 WLD-248 the planned raid's main attack tile per direction (first tile of WLD-246); [] without a plan. */
+export function getRaidMainAttackTiles(world: WorldState, config: SimConfig): readonly TileIndex[] {
+  const plan = world.storyteller.plannedRaid;
+  if (plan === null) return [];
+  return plan.directions.map((d) => listRaidSpawnTilesForDirection(world.map, config, d)[0] as TileIndex);
 }

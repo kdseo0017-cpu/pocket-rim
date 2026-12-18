@@ -368,7 +368,8 @@ export function completeBlueprint(
       kind: blueprint.kind,
       anchorTile: blueprint.tile,
       rotation: blueprint.rotation,
-      enabled: true,
+      // 개편 R7 MAP-128: a latchActivation building completes switched off (the world latch switches it on — WLD-242).
+      enabled: spec.latchActivation !== true,
       state: spec.initialState !== undefined ? { ...spec.initialState } : {},
     };
     const buildingIdByTile = new Int32Array(map.buildingIdByTile);

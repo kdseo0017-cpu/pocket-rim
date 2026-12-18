@@ -95,12 +95,15 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
       { dx: 10, dy: 1 },
       { dx: 11, dy: 1 },
     ],
-    // East of the gate only: the muster walk from the east door climbs the ring once and never crosses the gate.
+    // 개편 R7 WLD-247 [T]: raids now spawn at the middle of their side, i.e. straight in front of this north gate, so the
+    // firing spots flank the gate (2 east, then 2 west) to cover the approach lane. The first two (east) are reached by
+    // one climb from the east door; the west pair may walk the ring top over the gate (descend + climb, S2 edge waits).
+    // (Was dx 3..6 east only — the lane in front of the gate was out of sight and the raid stalled at the hatch.)
     formationSlots: [
+      { dx: 2, dy: -11 },
       { dx: 3, dy: -11 },
-      { dx: 4, dy: -11 },
-      { dx: 5, dy: -11 },
-      { dx: 6, dy: -11 },
+      { dx: -2, dy: -11 },
+      { dx: -3, dy: -11 },
     ],
   },
 };

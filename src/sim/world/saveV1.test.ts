@@ -294,7 +294,7 @@ describe('v1 load checks — WLD-96 combat world · WLD-97 structure HP · WLD-8
       morale: { raidId: 1, initialPower: 95, commanderKillIds: [], retreatTriggered: false },
       mopUpTriggered: false,
     };
-    const planned = { raidId: 1, arrivalTick: 900, detectorWarningTick: 800, radarWarningTick: 500, enemyKinds: ['raiderShooter'], budget: null };
+    const planned = { raidId: 1, arrivalTick: 900, detectorWarningTick: 800, radarWarningTick: 500, enemyKinds: ['raiderShooter'], budget: null, directions: ['north'], relayWave: null };
     const slot = { colonistId: 'c1', tile: { x: 3, y: 4 } };
     const withCombat = (patch: JsonRecord): JsonRecord => ({ ...v1w, combat: { ...combat, ...patch } });
     const withStory = (patch: JsonRecord): JsonRecord => ({ ...v1w, storyteller: { ...story, ...patch } });

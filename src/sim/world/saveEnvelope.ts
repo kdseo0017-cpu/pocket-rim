@@ -14,6 +14,7 @@ import { SEVERE_INJURY_IDS } from '../health/types';
 import { RNG_STREAM_IDS } from '../rng/types';
 import { isPlainObject, isUint32 } from './saveCodec';
 import { validateCombatWorldSave } from './saveValidateCombat';
+import { validateAct1Save } from './saveValidateAct1';
 import type { SaveEnvelope, SaveFile, SavedWorld } from './types';
 import { CURRENT_SCHEMA_VERSION, LIFE_STATES, SAVE_FORMAT } from './types';
 
@@ -160,6 +161,8 @@ function checkSavedWorld(world: Record<string, unknown>): SavedWorld {
 
   // Former WLD-96: the combat-world fields.
   validateCombatWorldSave(world, map);
+  // 개편 R7 WLD-280: the act-1 blocks.
+  validateAct1Save(world);
 
   // Former WLD-97: the structure HP record.
   validateStructureHpSave(map);

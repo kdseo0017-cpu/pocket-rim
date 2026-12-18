@@ -16,7 +16,15 @@ import { readPowerSlots } from '../power';
 import { createStorytellerState } from '../storyteller';
 import type { PlannedRaid } from '../storyteller/types';
 import type { ResearchNodeId } from '../research/types';
-import { buildCombatNav, buildOrdersGrid, createWorld, isAlarmRadarOperating, listRaidSpawnTiles, stepWorld } from './index';
+import {
+  buildCombatNav,
+  buildOrdersGrid,
+  createWorld,
+  isAlarmRadarOperating,
+  listRaidSpawnTiles,
+  listRaidSpawnTilesForDirection,
+  stepWorld,
+} from './index';
 import type { ColonistCombatState, ColonistId, SimCommand, SimEvent, WorldEnemy, WorldState } from './types';
 import {
   at,
@@ -642,11 +650,13 @@ describe('WLD-135 activateBaseSupport / setAmmoKind', () => {
 // ---------------------------------------------------------------------------
 
 describe('WLD-131 raid launch', () => {
-  it('arrival tick: enemies spawn on the entrance tiles (k mod n), raid state + raidStarted (causeKey combat, logged)', () => {
+  it('arrival tick: enemies spawn on the planned side, middle first (개편 R7 WLD-247), raid state + raidStarted (causeKey combat, logged)', () => {
     const kinds: EnemyKindId[] = ['raiderShooter', 'raiderAssault', 'raiderCommander', 'raiderShooter', 'raiderSupport', 'raiderAssault'];
     const w = plannedRaid(B, { arrivalTick: B.tick, enemyKinds: kinds });
     const r = step(w);
-    const spawns = entranceTiles(B.map);
+    // the fixture plan comes from the north (directions ['north']): the k-th enemy on the k-th tile of the north list
+    const spawns = listRaidSpawnTilesForDirection(B.map, cfg, 'north');
+    expect(spawns.every((t) => entranceTiles(B.map).includes(t))).toBe(true);
     const enemies = r.world.combat.enemies;
     expect(enemies.map((e) => e.id)).toEqual(kinds.map((_, k) => `e${k + 1}`));
     expect(enemies.map((e) => e.kind)).toEqual(kinds);
@@ -835,12 +845,15 @@ describe('MAP-57 / WLD-131 debris manual clearing (director 2026-12-09, OQ-317)'
 });
 
 describe('STY-21 / WLD-136 raid warnings', () => {
-  it('detector warning at its tick (payload from the planned raid); no radar → no radar warning', () => {
+  it('detector warning at its tick (payload from the planned raid); no radar → the 24h sign warning (개편 R7 WLD-249)', () => {
     const kinds: EnemyKindId[] = ['raiderShooter', 'raiderAssault'];
     const w = plannedRaid(B, { detectorWarningTick: B.tick, radarWarningTick: B.tick, arrivalTick: B.tick + 400, enemyKinds: kinds });
     const r = step(w);
     const warnings = eventsOf(r.events, 'raidWarning');
-    expect(warnings.map((e) => e.payload)).toEqual([{ raidId: 1, source: 'detector', arrivalTick: B.tick + 400, enemyCount: 2 }]);
+    expect(warnings.map((e) => e.payload)).toEqual([
+      { raidId: 1, source: 'sign', arrivalTick: B.tick + 400, enemyCount: 2 },
+      { raidId: 1, source: 'detector', arrivalTick: B.tick + 400, enemyCount: 2 },
+    ]);
     expect(must(warnings[0]).causeKey).toBe('combat');
     expect(r.world.eventLog.some((e) => e.kind === 'raidWarning')).toBe(true);
   });
@@ -851,8 +864,9 @@ describe('STY-21 / WLD-136 raid warnings', () => {
     const w = plannedRaid(on, { detectorWarningTick: B.tick, radarWarningTick: B.tick, arrivalTick: B.tick + 400 });
     const r = step(w);
     expect(eventsOf(r.events, 'raidWarning').map((e) => e.payload.source)).toEqual(['radar', 'detector']);
+    // a switched-off radar → the sign warning instead (개편 R7 WLD-249)
     const off = step(plannedRaid(withBuildingPatch(on, radar.id, { enabled: false }), { radarWarningTick: B.tick }));
-    expect(eventsOf(off.events, 'raidWarning')).toEqual([]);
+    expect(eventsOf(off.events, 'raidWarning').map((e) => e.payload.source)).toEqual(['sign']);
   });
 });
 

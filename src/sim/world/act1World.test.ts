@@ -210,7 +210,8 @@ describe('WLD-246~249 4-way spawn, main attack tile and the 24h sign warning', (
   });
 
   it('at the sign tick: source "sign" without a radar, "radar" with an operating one', () => {
-    const base = withoutRaids(W0);
+    // tick 7: not a realtime power step (25-tick), so the fixture's powered radar slot is read as set
+    const base = { ...withoutRaids(W0), tick: 7 };
     const plan: PlannedRaid = {
       raidId: 3,
       arrivalTick: base.tick + 24 * HOUR,

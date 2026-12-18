@@ -18,7 +18,8 @@ export const CARAVAN_CONFIG: CaravanConfig = {
   mtbDays: 5.5,
   minDays: 3.5,
   maxDays: 8,
-  // [T] base values (object order = the price draw order, WLD-262).
+  // [T] base values (object order = the price draw order, WLD-262). Every base is >= 2: with integer prices a base of 1
+  // gives buy = sell = 1 and breaks the arbitrage brake (worker report, R7 2단계).
   basePrice: {
     wood: 2,
     stone: 2,
@@ -27,7 +28,7 @@ export const CARAVAN_CONFIG: CaravanConfig = {
     textile: 3,
     preservedMeal: 6,
     simpleMeal: 4,
-    rice: 1,
+    rice: 2,
     emergencySmoke: 15,
     firstAidKit: 18,
   },

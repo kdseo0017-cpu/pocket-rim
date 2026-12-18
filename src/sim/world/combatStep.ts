@@ -60,9 +60,12 @@ import type { RngState } from '../rng/types';
 import { launchPlannedRaid, runStorytellerHour, scheduleNextRaid } from '../storyteller';
 import type { PlannedRaid, StorytellerDeps } from '../storyteller/types';
 import { isColonistHidden, isDrafted } from './combatGating';
-import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
+import { runCaravanHour, runRecruitmentHour } from './act1World';
+import { advanceRelay } from './relay';
+import { addToSupplyCrate } from './supply';
+import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, listRaidSpawnTilesForDirection, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
-import { colonistHealthContext, colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import { colonistHealthContext, colonistStatus, tileOf } from './jobPrimitives';
 import { clearEdgeWaitsOnBrokenRampart, refundCancelledBlueprints } from './fortWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
@@ -641,17 +644,16 @@ export function advanceEnemyBleeding(world: WorldState, config: SimConfig): Worl
 // ⑤ deaths · escapes · morale · raid end · storyteller · launch · smoke expiry
 // ---------------------------------------------------------------------------
 
-/** WLD-131 loot of a dead enemy as ground stacks on its tile (QoL #2 — haulable at once). */
+/**
+ * WLD-131 loot of a dead enemy (QoL #2 — haulable at once). 개편 R7 WLD-271: it lands as the out-only supply crate on the
+ * enemy's tile (inCrate stacks) instead of loose ground stacks.
+ */
 function dropLoot(world: WorldState, enemy: WorldEnemy, config: SimConfig): WorldState {
   let result = world;
   const loot = config.combatWorld.loot[enemy.kind];
   for (const [resource, amount] of Object.entries(loot)) {
     if (amount === undefined || !(amount > 0)) continue;
-    const kind = resource as keyof typeof config.item.items;
-    const maxStack = config.item.items[kind].maxStack;
-    for (let left = amount; left > 0; left -= maxStack) {
-      result = dropItem(result, kind, Math.min(left, maxStack), enemy.tile, null);
-    }
+    result = addToSupplyCrate(result, resource as keyof typeof config.item.items, amount, enemy.tile, config);
   }
   return result;
 }
@@ -659,6 +661,8 @@ function dropLoot(world: WorldState, enemy: WorldEnemy, config: SimConfig): Worl
 /** WLD-131 launch: enemies on the spawn tiles (k mod n), raid + morale, raidStarted; no spawn tile → skip + next draw. */
 function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
   const spawns = listRaidSpawnTiles(world.map, config);
+  // 개편 R7 WLD-246 / 247: one ordered side list per planned direction (side middle first).
+  const sides = plan.directions.map((d) => listRaidSpawnTilesForDirection(world.map, config, d));
   if (spawns.length === 0) {
     const next = scheduleNextRaid(world.storyteller, tick, world.rng.storyteller, storytellerDeps(config));
     return { ...world, storyteller: next.state, rng: withStorytellerRng(world, next.rng) };
@@ -671,7 +675,8 @@ function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tic
       id: 'e' + seq,
       kind,
       raidId: plan.raidId,
-      tile: spawns[k % spawns.length] as TileIndex,
+      // 개편 R7 WLD-247: direction k mod d, then the ⌊k / d⌋-th tile of that side (cycling).
+      tile: ((side) => side[Math.floor(k / sides.length) % side.length] as TileIndex)(sides[k % sides.length]!),
       health: createHealthState(healthConfigOf(kind)),
       aiState: 'approach',
       pressure: { noTargetTicks: 0 },
@@ -725,14 +730,19 @@ function runStorytellerStage(world: WorldState, config: SimConfig, tick: number,
       deps,
     );
     result = { ...result, storyteller: step.state, rng: withStorytellerRng(result, step.rng) };
+    // 개편 R7 WLD-251~256 / 261~263: track C (recruitment) and the caravan share the storyteller bucket and stream.
+    result = runRecruitmentHour(result, config, tick, events);
+    result = runCaravanHour(result, config, tick, events);
   }
   if (!config.storyteller.raids.enabled) return result;
 
   const plan = result.storyteller.plannedRaid;
   if (plan !== null) {
     const payload = { raidId: plan.raidId, arrivalTick: plan.arrivalTick, enemyCount: plan.enemyKinds.length };
-    if (plan.radarWarningTick === tick && isAlarmRadarOperating(result, config)) {
-      events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source: 'radar' } });
+    // 개편 R7 WLD-249: the 24h warning always goes out — 'radar' with an operating radar, else 'sign'.
+    if (plan.radarWarningTick === tick) {
+      const source = isAlarmRadarOperating(result, config) ? 'radar' : 'sign';
+      events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source } });
     }
     if (plan.detectorWarningTick === tick) {
       events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source: 'detector' } });
@@ -811,6 +821,8 @@ export function resolveCombatOutcomes(
     }
   }
 
+  // 개편 R7 WLD-243 / 244: relay progress and the act-1 completion (after the raid end, before the storyteller).
+  result = advanceRelay(result, config, tick, events);
   result = runStorytellerStage(result, config, tick, events);
 
   const smoke = result.combat.smokeAreas;

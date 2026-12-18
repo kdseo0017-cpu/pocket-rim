@@ -350,6 +350,8 @@ export function createRaidPresetWorld(
       map,
       nav: buildNav(map, config),
       powerGrid,
+      // 개편 R7 WLD-251: the preset's 4 colonists = 3 start + the fixed joiner, already in; track C idle in the scene.
+      recruitment: { fixedJoined: true, nextJoinTick: null, closed: false },
       // 개편 R6 WLD-230: the preset ring is new — rebuild the derived fortification cache.
       fortCache: computeFortDerived(map, powerGrid, config),
 

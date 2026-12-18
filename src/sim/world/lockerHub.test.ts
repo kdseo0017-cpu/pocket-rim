@@ -497,7 +497,7 @@ describe('WLD-202 power panel lever', () => {
     expect(r.world.combat.powerLever?.operatorId).toBe(expected);
   });
 
-  it('개편 R8 (review finding): care dispatch does not take the lever operator — the switch completes, then the doctor tends', () => {
+  it('개편 R8 (review finding): care dispatch does not take the lever operator — the switch completes and the patient is tended', () => {
     const { world } = withPanel(slotsOnly(P0, [C4]));
     const mustered = step(world, [muster(true)]).world;
     const op = must(mustered.combat.powerLever?.operatorId);
@@ -518,6 +518,8 @@ describe('WLD-202 power panel lever', () => {
     // and so on every tick — neither the switch nor the tend ever finished
     const switched = runUntil(setup, (_w, events) => events.some((e) => e.kind === 'combatPowerSwitched'), 3000);
     expect(switched.world.combat.combatPowerMode).toBe(true);
+    // the operator kept the lever job to the end (someone else may tend meanwhile — selectCaregiver fallback)
+    expect(eventsOf(switched.events, 'combatPowerSwitched').length).toBe(1);
     runUntil(switched.world, (w) => must(w.healthById[patient]).bleedRatePerHour === 0, 3000);
   });
 

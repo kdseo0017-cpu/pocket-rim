@@ -1575,6 +1575,10 @@ async function fastUntil(page, done) {
   const until = Date.now() + RAID_WAIT_MS;
   while (Date.now() < until) {
     if (await done()) return true;
+    // 개편 R8: a colony defeat (WLD-176) covers the HUD with the defeat scrim — the time buttons cannot be pressed any
+    // more, so stop driving the clock and let `done()` judge (the result card shows on a wipe too). Under load the
+    // preset raid can end in a wipe (R7 4-way spawn — see the PR notes).
+    if ((await count(page, '[data-defeat-banner]')) > 0) return done();
     // A colony defeat pauses at 1× (WLD-176); the audit resumes so the raid can play out.
     if (await pressed(page, SEL.pause)) await page.locator(SEL.pause).click();
     const speed = (await label(page, SEL.speed)) ?? '';

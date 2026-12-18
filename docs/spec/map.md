@@ -451,6 +451,14 @@
 
 **해석(R5 1B) — 맵 계약:** ⑤ `placeRelocationBlueprint`는 `mapConfig`도 받는다 — 바깥 칸 · 자연물 판정을 `placeBuildingBlueprint`와 같은 함수로 하려면 필요하다. ⑥ 업그레이드 청사진은 목표 티어 `upgradeTier`를 직접 싣는다(완공 때 "현재 티어 + 1"을 다시 계산하지 않아 세이브 왕복에도 뜻이 같다). ⑦ 판정 함수는 거부 칸을 `TilePos {x, y}`로 돌려준다(기존 `designate` 거부 형태와 같음). ⑧ 사물함 종류 목록은 맵이 `buildConfig.lockerTiers.kinds`, 월드가 `combatWorld.lockerKinds`를 쓴다(같은 값 `['combatLocker']`, `ARCH-18`). ⑨ 허브 함수 계약은 `MapHubApi`(`src/sim/map/types/api.ts`), 구현 파일은 `src/sim/map/hubs.ts`. ⑩ `MAP-122` 판정에 건설 설정이 필요해 `designate(map, kind, tiles, mapConfig, buildConfig?)`에 선택 인자를 더했다 — 생략하면 `relocateOnly` 검사를 하지 않는다(R5 전 맵 테스트 수십 곳 호환). 월드 `commandMap`과 화면 철거 미리보기(`ui/selection.ts`)는 반드시 넘긴다(1B에서 이미 넘기도록 고침). ⑪ 전투 격자(`CMB-05` `buildCombatGrid`)의 `enemyBreakMaxHp`는 `getStructureHealthAt(…)?.maxHp ?? 0`이라, `MAP-121`로 허브의 체력 조회가 `null`이 되면 허브 칸은 자동으로 0(부술 수 없음)이 된다 — `grid.test.ts` 기대값을 1B에서 그에 맞게 고쳤다.
 
+### 4-14. 개편 R7 — 구시대 중계기 건물 · 가동 래치 플래그 (2026-12-18)
+
+> 근거 원문: SSOT Q10-1 "`oldWorldRelay`(`200~250 RP`, 선행 `warningRadar` + `componentCrafting`) 완료 후 직접 건설·가동 … 최초 `[가동]` 순간 수동 종료 불가", 글로벌 대원칙 8 "`1순위` … `oldWorldRelay`(가동 중 `⚡100`)", DAG `PR-R7` ② "`src/data/buildConfig.ts` (`oldWorldRelay` `⚡100` `1순위` 상시 유지)".
+
+- **`MAP-127` `oldWorldRelay` 설비** — 크기 `[T 2×2]`, 회전 없음, 통행 불가, 방 경계 아님, `conductsPower: true`, `powerDelta` **`[F −100]`**, 비용 `[T { steel 60, parts 12, textile 10 }]`, 작업량 `[T 1200]`틱, 기술 장벽 `[T 0]`, `requiredResearch: 'oldWorldRelay'`, `maxPerBase: 1`, `maxHp [T 400]`(적이 부술 수 있다 — 파괴 불가 지정 없음). 연구 노드 `oldWorldRelay`의 `upcomingUnlockKeys`에 이 설비를 넣는다.
+- **`MAP-128` 가동 래치 플래그 `BuildingSpec.latchActivation`** (`ARCH-18` 데이터 주도 — 종류 id 분기 금지) — `true`인 설비는 ① 완공 순간 `enabled: false`로 생긴다(월드가 이미 래치된 경우 `WLD-242`에서 켬) ② 켜기는 전용 Command(`activateRelay` — `WLD-241`)로만 한다 ③ 래치 뒤에는 끄기·철거·해체·이설이 거부된다(`WLD-242`). 맵 함수는 이 플래그로 완공 시 꺼짐만 처리하고, 래치 여부 판단은 월드가 한다.
+- **`MAP-129` 경계** — 맵 도메인은 중계기 진행도·웨이브를 모른다(월드 `WLD-240`~`245`).
+
 ## 5. 수식
 
 ```

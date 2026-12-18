@@ -1,5 +1,7 @@
 # Pocket Rim — 도메인 구현 명세(SSOT) 규약 (`docs/spec/`)
 
+> **개편 R7** 1막 종료 목표(`oldWorldRelay` 3파)·24h 예고 2단·4방위 스폰·합류 3→8명·드론 상단·출고 전용 상자·공성 병기는 [`world.md`](world.md) §12 · [`storyteller.md`](storyteller.md) §4-5 · [`combat.md`](combat.md) §12 · [`map.md`](map.md) §4-14 · [`power.md`](power.md) §12가 우선한다.
+>
 > **개편 R6** 2단 대피령·성문 없음 경고·`[엄폐]`/`[지혈]`·1막 3종 `[기지 지원]` 스펠·자석 조준은 [`orders.md`](orders.md) §11 · [`power.md`](power.md) §11 · [`combat.md`](combat.md) §11 · [`world.md`](world.md) §11 · [`assist.md`](assist.md) §11이 우선한다.
 >
 > **개편 R5** 사물함·배전반 허브(파괴 불가 · `[이설]` · 3티어 · 제작 2슬롯) · 전투 전력 전환 · 단일 소집 · 물리 반납 · 첫 습격 게이트는 [`map.md`](map.md) §4-13 · [`power.md`](power.md) §4-4 · [`orders.md`](orders.md) §4-5 · [`storyteller.md`](storyteller.md) §4-4 · [`world.md`](world.md) §4-22가 우선한다.

@@ -332,3 +332,12 @@ demand            = Σ (−powerDelta) (powered 소비자)                      
   - **`PowerNet.hasBattery`** — `computePowerGrid`가 망마다 채운다(망의 `buildingIds` 중 축전기 역할 종류가 있으면 `true`).
 - **`PWR-81` `computePoweredFortCache(map, grid, buildConfig, maxRangeTiles)` / `nearestPoweredRampartByTile`** — 전력망 연결 성채 타일을 모두 시드로 4방향(상→좌→우→다) 멀티소스 BFS를 `maxRangeTiles`(12)까지 돌려, 모든 타일에서 가장 가까운 연결 성채 타일(`nearestTileByTile`, 없으면 `-1`)과 거리(`distanceByTile`, 없으면 `-1`)를 구한다. 동률은 BFS 이웃 순서·row-major 시드 순서로 결정된다. 파생 캐시이며 세이브하지 않는다.
 - **`PWR-82` `getConnectedFortSegment(map, grid, buildConfig, startTile, maxLength, includeGates)`** — `startTile`이 자격 있는 연결 성채 타일(`PWR-80`, 축전기 망)이면, 같은 `netId`의 4연결 성채 타일을 BFS(상→좌→우→다)로 최대 `maxLength`칸 모아 **오름차순 타일 인덱스**로 반환한다. `includeGates=false`면 방벽만, `true`면 성문 포함. 자격 없으면 `[]`.
+
+---
+
+## 12. 개편 R7 — 구시대 중계기 전력 (2026-12-18)
+
+> 근거: SSOT Q10-1 "가동 래치 & 전력(`⚡100`) … 배전반 전투 전력 전환 시 상시 유지 설비(`1순위`)", 글로벌 대원칙 8.
+
+- **`PWR-90` 중계기 부하** — `oldWorldRelay`는 일반 소비자(`powerDelta −100`)다. 꺼져 있으면(`enabled: false` — 가동 전) 소비 0. 부하 차단 우선순위는 기존 `loadShed.priority.oldWorldRelay` **`[F 1]`** — 전투 전력 전환(`PWR-71`, 4순위 일괄 차단)에도 켜져 있다. 새 소비자 계열·동적 부하는 없다.
+- **`PWR-91` "전력 정상 공급"** — 중계기 진행도(`WLD-243`)가 쌓이는 조건은 그 설비의 전력 슬롯 `powered === true`(켜짐 · 미고장 · 차단 안 됨 · 공급 충족)다. 슬롯은 25틱 실시간 평가(`PWR-20`)가 쓴다 — 정전·부하 차단으로 `powered`가 꺼지는 25틱 구간만큼 진행이 멈춘다(역행 없음).

@@ -506,3 +506,15 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 - **`CMB-93` 자가 `[지혈]` 액션** — 행동 가능하고 `bleedRatePerHour > 0`인 정착민만 시작 가능(`notBleeding`). 소요 틱 = `round(maxTicks − (maxTicks − minTicks) × medicineLevel / config.ai.skill.maxLevel)` = `[F 45]`틱(Lv0, 4.5초) → `[F 20]`틱(Lv12, 2.0초). 진행 중 사격을 멈춘다. 완료 시 `tendWounds`(출혈 0, HP 즉시 회복 없음) + 의학 XP `config.ai.training.selfTend` 지급. 지혈 완료 전 출혈이 다른 경로로 0이 되면 상태를 정리한다.
 - **`CMB-94` 상태 저장** — `WorldCombatState`: `spellReadyAtTick`(3종 정수) · `reinforceFields`(타일 배열·만료 틱·배율) · `coveredById`(정착민별 불리언) · `selfTendById`(희소: 시작 틱·완료 틱·자세). `WorldEnemy`에 선택 필드 `stunnedUntilTick` · `slowedUntilTick`(없으면 0). 세이브 검사는 정수·불리언·격자 안 타일을 검증한다.
 - **`CMB-95` 파이프라인** — 스펠 Command는 1단계, 엄폐·지혈 Command는 1단계, 지혈 진행/완료는 4단계(사격 전), 적 기절은 3단계 이동과 4단계 사격을 건너뛰고, 슬로우는 적 이동 진척에 `× (1 − slowPenalty)`를 곱한다. 역장 만료는 5단계에서 정리한다.
+
+---
+
+## 12. 개편 R7 — 공성 병기 `siegeRam` (2026-12-18)
+
+> 근거: SSOT Q10-1 "`36h`(2파, 공성 병기)" · Q8-2(전자기 펄스 기절 면역 · 방벽 펄스 긴 기절), 드라이브 마스터 기획서 v2.0 §4-2 적 로스터 "인간 5. 공성 병기(파성추·폭약수레) — 방벽 공성 · 중장갑 · 외곽 방벽·성문 집중 파쇄 · 전자기 펄스 기절 면역(슬로우만)". 운영 메모: 공성 병기 적을 만드는 PR이 설계도에 없어 R6(스펠의 `siegeEngine` 태그)·R7(2파)에 걸쳐 빠져 있었다 → R7에서 1종을 넣는다.
+
+- **`CMB-100` 적 종류 `siegeRam` (파성추)** — 계열 `'siege'`(새 `EnemyLine` 값), 무기 `ramStrike`(`CMB-101`), 탄 `standard`, 방어구 `[T lightArmor + lightHelmet]`(1막 방어구 id 중 가장 무거운 조합 — 중장갑은 체력 배율로 표현), 사격 레벨 `[T 0]`, 기준 eHP `[T 180]`, 체력 배율 `[T 2.5]`(× 기존 장기전 배율), 태그 **`['siegeEngine']`**(`bio` 아님), `giant: true`, 퇴각 `'wave'`(웨이브 사기 붕괴 시 함께 퇴각), 지휘병 아님, 위협 순위 `[T 3]`. 이동 속도는 다른 적과 같은 뛰기 걸음(적별 속도 축은 아직 없다 — 해석).
+- **`CMB-101` 무기 `ramStrike`** — 사거리 `[T 1.5]`칸, 피해 `[T 10]`, 1사이클 1타, 사이클 `[T 30]`틱, 관통 0, 물리, 탄 소모 0, 명중 고정 `[T 0.8]`(사격 스킬 미사용), 엄폐 무시 0, **구조물 피해 `[T 60]`/타**(카빈 1사이클 구조물 피해의 약 4배 — 외곽 방벽·성문 집중 파쇄). 사거리가 짧아 정착민을 표적으로 잡는 일이 드물고, 경로를 막는 구조물을 부수며 나아간다(`CMB-47`).
+- **`CMB-102` 스펠 상호작용** — R6 `CMB-80`(전자기 펄스: 공성 병기 기절·교란 면역, 슬로우만) · `CMB-81`(방벽 펄스: 공성 병기 긴 기절 `[T 45]`틱)이 `siegeEngine` 태그로 그대로 적용된다(`ARCH-18`).
+- **`CMB-103` 전리품** — `combatWorld.loot.siegeRam = [T { steel 6, parts 2 }]` — 출고 전용 상자(`WLD-271`)로 떨어진다.
+- **`CMB-104` 스토리텔러 연결** — 일반 습격에는 섞이지 않는다(공성 몫 0). 중계기 웨이브 사양의 `siegeShare`(`STY-79`)로만 들어온다.

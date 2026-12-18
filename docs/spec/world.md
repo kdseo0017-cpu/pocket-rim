@@ -1219,3 +1219,70 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 - **`WLD-229` 화면 상태 경고** — `citadelGateWarningChip(world, config)`는 `WLD-230` 캐시의 `citadelSealedWithoutGate`이면 노란 경고 칩을 반환한다(매 렌더 전체 맵 BFS 금지 — `ARCH-09`, 독립 검수 B-6).
 - **`WLD-230` 파생 성채 캐시 `fortCache` (2026-12-18, 독립 검수 B-6)** — `{ poweredTiles, poweredRampartTiles, citadelSealed, citadelSealedWithoutGate }`(`PWR-80` 발사 플랫폼 + 방벽만 + `ORD-80` 두 값). `createWorld` · `deserializeSave` · 습격 프리셋에서 만들고, 2단계 `rebuildDerivedCaches`에서 `dirtyFlags.power` 또는 `safeZone`이 켜진 틱에 다시 만든다. 세이브하지 않는다(`serializeWorld`가 뺀다). 읽기는 `getFortDerived(world, config)` 하나로 한다: 캐시가 있고 두 깃발이 꺼져 있으면 그대로(O(1)), 손으로 만든 테스트 월드처럼 캐시가 없거나 맵 변경이 다음 2단계 재계산을 기다리는 중이면 그 자리에서 계산한다. UI(스펠 카드 상태·조준 미리보기·조준 명령·성문 칩)와 `activateSpell` Command(월드의 `powerGrid`를 넘김, 깃발이 켜져 있을 때만 재계산)는 이 캐시를 쓴다.
 - **`WLD-231` 습격 프리셋 배선 (독립 검수 B-1)** — `RAID_PRESET_CONFIG.defense.wires`(해치 기준 오프셋) 칸에 전선을 깔아 기지 벽(축전기 망)과 방벽 고리를 잇는다. 그래서 프리셋 고리는 `PWR-80` 발사 플랫폼이다.
+
+---
+
+## 12. 개편 R7 — 1막 종료 목표(`oldWorldRelay` 3파) · 24h 예고/레이더 · 4방위 · 합류(3→8명) · 드론 상단 · 출고 전용 상자 (2026-12-18)
+
+> 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q10-1 · Q10-2 · Q11-1 · Q11-2, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R7`, 드라이브 마스터 기획서 v2.0 §4-3-4(상단 가격·사재기 차단 수치), 스토리텔러 [`storyteller.md`](storyteller.md) §4-5 `STY-70`~`7A`, 공성 병기 [`combat.md`](combat.md) §12, 설비 [`map.md`](map.md) §4-14, 전력 [`power.md`](power.md) §12. DAG의 파일 이름(`relay.ts` · `caravan.ts` · `recruitment.ts` · `supply.ts`)을 따른다.
+
+### 12-1. 구시대 중계기 (`relay.ts`, `WLD-240`~`245`)
+
+- **`WLD-240` 상태** — `WorldState.relay: { activatedTick: number | null; progressTicks: number; completedTick: number | null }`(저장). 새 월드 `{ null, 0, null }`. 진행 목표 = `relay.progressHours [F 60] × ticksPerGameHour`(= 22,500틱).
+- **`WLD-241` `[가동]` Command `activateRelay { buildingId }`** — 거부: `unknownBuilding`(없음 · `latchActivation` 설비 아님 · 미완공) → `relayAlreadyActive`(`activatedTick ≠ null`). 성공: 그 설비 `enabled = true`, `activatedTick = tick`, 같은 틱 전력 1회 강제 평가(기존 설비 켜기와 같은 경로), 이벤트 `relayActivated { buildingId }`.
+- **`WLD-242` 가동 래치** — `activatedTick ≠ null`이면 `latchActivation` 설비에 대한 `setBuildingEnabled(false)` · 철거(demolish) · 해체 지정 · `[이설]`은 `relayLatched`로 거부한다. 가동 전 `setBuildingEnabled(true)`는 `relayNotActivated`로 거부한다(켜기 = `[가동]`뿐). 래치 뒤 새로 완공된 `latchActivation` 설비는 곧바로 켜진다(파괴 뒤 재건 — 래치는 월드에 남는다).
+- **`WLD-243` 진행도** — 5단계(전투 결과 뒤, 스토리텔러 앞) 매 틱: `activatedTick ≠ null ∧ completedTick = null`이고 전력 슬롯 `powered = true`인 `latchActivation` 설비가 1기 이상이면 `progressTicks = min(목표, progressTicks + 1)`. 그 밖에는 그대로(역행 없음).
+- **`WLD-244` 1막 완료** — 같은 5단계에서 `activatedTick ≠ null ∧ completedTick = null ∧ progressTicks ≥ 목표 ∧ combat.enemies.length = 0`이면 `completedTick = tick`, 이벤트 `act1Completed { tick }`(2막 개방 신호 — 2막 내용은 2막 1A). 두 조건의 논리곱으로만 판정한다(DAG ③-2).
+- **`WLD-245` 스토리텔러 연결** — `runStorytellerHour` 입력에 `relay: { activatedTick, completedTick }`(`STY-76`). 중계기 웨이브는 일반 습격과 같은 경로(`STY-50` 개시 · `WLD-131` 생성)로 온다.
+
+### 12-2. 4방위 스폰 · 24h 예고 2단 (`WLD-246`~`249`)
+
+- **`WLD-246` 방향별 스폰 칸 `listRaidSpawnTilesForDirection(map, config, dir)`** — 북 = `y = 0` 줄 전체, 남 = `y = H − 1` 줄 전체, 서 = `x = 0`(`0 < y < H − 1`), 동 = `x = W − 1`(`0 < y < H − 1`) 중 통행 가능 칸을, 그 변의 가운데(북·남 `|x − (W − 1)/2|`, 서·동 `|y − (H − 1)/2|`)에서 가까운 순(동률 타일 인덱스 오름)으로 정렬한다. 통행 가능 칸이 없으면 기존 `listRaidSpawnTiles`(모든 가장자리)로 대신한다.
+- **`WLD-247` 개시 배치** — `k`번째 적의 방향 = `plan.directions[k mod d]`(`d` = 방향 수), 칸 = 그 방향 목록의 `⌊k / d⌋ mod n`번째. (R7 전: 모든 가장자리 오름차순의 `k mod n` — 늘 북서쪽 모서리에서 출발하던 문제를 함께 고친다.) 퇴각 출구·`combatNav.spawnTiles`는 모든 가장자리 그대로다.
+- **`WLD-248` 주공 지점** — `getRaidMainAttackTiles(world, config)` = 계획된 습격의 방향마다 `WLD-246` 목록의 첫 칸(변의 가운데). 레이더 스캔(`STY-74` `scan`)일 때만 UI가 맵 표식으로 그린다.
+- **`WLD-249` 예고 발행 (개정 `STY-21`)** — `tick = plan.radarWarningTick`(24h 전 또는 조성 틱)에 `raidWarning` 1건: 그 틱에 동작 중인 경보 레이더가 있으면 `source: 'radar'`, 없으면 `source: 'sign'`(새 값 — 징후). 감지기 예고(`source: 'detector'`)는 그대로. 화면 노출은 `getRaidIntel(plan, tick, isAlarmRadarOperating(world))`(`STY-74`)로 매 프레임 파생한다(늦게 지은 레이더도 즉시 스캔).
+  - 습격 프리셋(`WLD-140`)의 계획 습격은 `directions: ['north']`(북쪽 방어선과 맞춤 — 운영 메모 "R7 4방위 도입 때 전투 프리셋 방향 정합성").
+
+### 12-3. 정착민 합류 3→8명 (`recruitment.ts`, `WLD-250`~`256`)
+
+- **`WLD-250` 상태** — `WorldState.recruitment: { fixedJoined: boolean; nextJoinTick: number | null; closed: boolean }`(저장). 새 월드 `{ false, null, false }`.
+- **`WLD-251` 초반 고정 합류자** — `storyteller` 매시 버킷(5단계)에서 `fixedJoined = false ∧ closed = false ∧ 습격 진행 중 아님 ∧` 달력이 `recruitment.fixedJoiner.day [T 3]`일차 `hour [T 9]`시 이상이면 1명 합류(`WLD-254`). 프로필 = `generateColonistProfile`(`storyteller` 스트림) 뒤 보정: **제작(`crafting`) 재능이 `none`이면 `passion`(★)으로**, 제작 레벨 = `max(레벨, fixedJoiner.minCraftingLevel [F 4])`(재능 상한 안), **결함 슬롯 `flawTraitId = null`**(결격/부정 특성 제외). 합류 뒤 `fixedJoined = true`, `nextJoinTick`을 `WLD-252`로 정한다.
+  - 원문: SSOT Q11-1 "초반 고정 합류자 1명(`제작★ Lv4+`, 결격/부정 특성 제외)".
+- **`WLD-252` 트랙 C 간격 (Population Intent — 인원 반비례)** — 합류 직후 `nextJoinTick = tick + ⌊days × ticksPerGameDay⌋`, `days = minDays + f × (2 × mtb(n) − 2 × minDays)`, `mtb(n) = recruitment.baseMtbDays [T 4] × n / recruitment.startColonists [F 3]`(`n` = 합류 뒤 인원), `minDays [T 2]`, `f` = `storyteller` `nextFloat` 1회. 인원이 늘수록 간격이 길어진다(3명 평균 4일 → 7명 평균 ≈ 9.3일).
+- **`WLD-253` 트랙 C 합류** — 매시 버킷에서 `fixedJoined = true ∧ closed = false ∧ nextJoinTick ≠ null ∧ tick ≥ nextJoinTick ∧ 습격 진행 중 아님`이면 1명 합류. 종류: `nextChance(recruitment.survivorChance [T 0.35])` 성공 = **부상 생존자**(HP = `recruitment.survivorHp [T −10]`, 출혈 0 → 행동불능 — 의료 담당이 구조·간호해야 회복, `HLT`/`AI` 기존 규칙), 실패 = **방랑자**(건강). 프로필은 보정 없이 생성.
+  - 원문: SSOT Q11-1 "트랙 C 인원 반비례(`Population Intent`) 랜덤 평화 합류(방랑자 합류 · 부상 생존자 구조 수락)".
+- **`WLD-254` 합류 실행** — 도착 칸 = `listRaidSpawnTilesForDirection(..., RAID_DIRECTIONS[nextInt(0, 3)])`의 첫 칸(그 변의 가운데). `spawnColonist`(`WLD-21`)로 추가하고 `colonistJoined { colonistId, kind: 'fixed' | 'wanderer' | 'survivor', x, y }` 이벤트. 사기·정책·작업표 기본값은 기존 `spawnColonist` 그대로.
+- **`WLD-255` 8명 상한 래치** — 합류 뒤 인원이 `recruitment.cap [F 8]` 이상이면 `closed = true`, `nextJoinTick = null`. 한 번 닫히면 다시 열리지 않는다(DAG ③-3 — 인원이 줄어도 재활성화 없음).
+- **`WLD-256` 난수 순서** — 모두 `storyteller` 스트림: (트랙 C만) 생존자 확률 → 방향 → 프로필 생성 추첨들 → 다음 간격 `f`.
+
+### 12-4. 1막 유랑 상단 · 연합 긴급 특송 (`caravan.ts`, `WLD-260`~`266`)
+
+- **`WLD-260` 상태** — `WorldState.caravan: { nextVisitTick: number | null; visit: CaravanVisit | null; visitsCompleted: number }` · `WorldState.credits: number`(크레딧, 저장, 정수 `≥ 0`). `CaravanVisit = { seq, arrivedTick, departTick, stock, buyPrice, sellPrice }`(품목별 정수 표). 새 월드 `{ null, null, 0 }`, 크레딧 `caravan.startCredits [T 60]`.
+- **`WLD-261` 첫 방문 예약** — 매시 버킷에서 `visitsCompleted = 0 ∧ visit = null ∧ nextVisitTick = null ∧` 일차 `≥ caravan.firstVisit.fromDay [F 6]`이면 `nextVisitTick = fromDay일차 00:00 + ⌊f × (toDay [F 7] − fromDay + 1) × ticksPerGameDay⌋`(6~7일차), 이미 지났으면 `tick`으로 자른다.
+- **`WLD-262` 도착 (12h 정박)** — `visit = null ∧ tick ≥ nextVisitTick`인 버킷: `visit = { seq: visitsCompleted + 1, arrivedTick: tick, departTick: tick + caravan.dockHours [F 12] × ticksPerGameHour, stock: caravan.stock(표 그대로 — 직물 매 방문 100% 포함), … }`, `nextVisitTick = null`, 이벤트 `caravanArrived { seq, departTick }`. **가격(사재기 차단):** 품목마다(설정 표 순서) `buyVar`·`sellVar` = `[R 0.85~1.15 · 균등 · storyteller]` 각 1회, 그다음 특가 품목 1개(`nextInt`) · 고가 매입 품목 1개(`nextInt`). 구매가 = `ceil(기준가 × (특가 ? caravan.specialBuyRatio [F 0.75] : buyVar))`, 판매가 = `max(1, floor(기준가 × caravan.sellRatio [F 0.55] × (고가 매입 ? caravan.highSellRatio [F 1.3] : sellVar)))`. 귀결: 최저 구매가 `0.75` > 최고 판매가 `0.715`(기준가 대비) — 같은 방문 안에서 사서 되파는 차익 0.
+  - 원문: 마스터 기획서 v2.0 §4-3-4 "플레이어 판매가 기준가 55%, 품목 ±15% 변동 + 거점 태그(특가 −25% / 고가 매입 +30%)로 0.75 > 0.715 차익 사재기 차단".
+- **`WLD-263` 출발 · 다음 방문** — `visit ≠ null ∧ tick ≥ departTick`: `visit = null`, `visitsCompleted + 1`, `nextVisitTick = tick + ⌊min(caravan.maxDays [F 8], minDays [F 3.5] + f × (2 × mtbDays [T 5.5] − 2 × minDays)) × ticksPerGameDay⌋`, 이벤트 `caravanDeparted { seq }`.
+- **`WLD-264` 거래 Command `tradeCaravan { buy, sell }`** (품목 → 정수 개수) — 거부 순서: `noCaravan`(`visit = null`) → `invalidTrade`(정수 아님 · 음수 · 합계 0 · 가격표에 없는 품목) → `outOfStock`(구매 > 재고) → `notEnoughItems`(판매 > 해치 `storage` 재고 — 판매는 해치 재고에서만) → `notEnoughCredits`(`credits + Σ판매 − Σ구매 < 0`). 성공(원자적): 해치에서 판매분을 빼고, 크레딧을 정산하고, 재고를 줄이고, 구매분을 배달한다(`WLD-266`). 이벤트 `caravanDroneDispatched { seq, bought, sold, crateTile }`(연출은 렌더가 `env.timeMs`로 재생 — DAG ④-2).
+- **`WLD-265` 연합 긴급 특송 Command `orderEmergencyPod { buy }`** — 쓸 수 있음 = `relay.activatedTick ≠ null`(중계기 가동 중 상시). 구매 전용, 품목 = `caravan.pod.items`(재고 제한 없음), 값 = `Σ ceil(기준가 × caravan.pod.markup [T 1.45]) × 개수 + caravan.pod.fee [T 25]`(1회 고정 배달료). 거부: `podUnavailable` → `invalidTrade` → `notEnoughCredits`. 성공: 정산 + 배달(`WLD-266`) + 이벤트 `emergencyPodDropped { bought, crateTile }`. (재고 보충 3~5일 · 정화 분진 폭풍 차단은 2막.)
+  - 원문: SSOT Q11-2 "2막 `[연합 긴급 특송]`(중계기 가동 중 상시 이용 · 구매 전용 · 고정 배달료 + `1.4~1.5배` 할증)".
+- **`WLD-266` 배달** — 품목마다(설정 표 순서) `hatchRoomFor`(`WLD-102`)만큼 해치 `storage`에 넣고(부패 품목 신선도 1), 넘치는 양은 해치 앞 칸의 출고 전용 상자(`WLD-271`)로 보낸다.
+
+### 12-5. 출고 전용 보급/전리품 상자 (`supply.ts`, `WLD-270`~`273`)
+
+- **`WLD-270` 표현** — 지면 아이템 `GroundItem.inCrate?: true`. 칸 `T`의 상자 = `T`에 있는 `inCrate` 아이템 묶음(파생 — `listSupplyCrates(world)`가 칸 오름차순으로 `{ tile, items }`를 돌려준다). 세이브는 `inCrate`가 있으면 `true`만 허용한다.
+- **`WLD-271` 생성** — ① 적 사망 전리품(`WLD-131`)은 바닥 더미 대신 그 칸의 상자 아이템으로 생긴다 ② 거래·특송의 해치 초과분은 **해치 앞 칸**의 상자로 간다. 해치 앞 칸 = 해치의 4이웃을 아래 → 오른쪽 → 왼쪽 → 위 순서로 보아 처음 만나는 정착민 통행 가능 칸(없으면 해치 칸). 같은 칸에 상자가 이미 있으면 그 상자에 더해진다(같은 칸 = 같은 상자).
+- **`WLD-272` 출고 전용** — 상자 아이템은 지면 아이템과 똑같이 `SupplySource`(`kind: 'item'`)로 꺼내 운반된다. `HaulDestination`에는 아이템 종류가 없고, `dropItem`은 `inCrate`를 붙이지 않으며, `WLD-271` 밖에서 `inCrate`를 새로 붙이는 경로는 없다 — **넣기(입고) 불가**(DAG ③-4).
+- **`WLD-273` 자동 소멸 · 부패** — 상자는 아이템 묶음에서 파생되므로 마지막 아이템이 빠지는 틱에 사라진다(별도 상태 없음). 상자 안 부패 품목은 냉동 랙 밖과 같은 상온 1× 부패(`FOOD` 2진 규칙)다.
+
+### 12-6. 화면 최소 틀 (`UX-04` · `UX-05` · `UX-10` · `UX-13`, R7 2단계)
+
+- 경보 배너: `STY-74` `sign` = 방향 화살표 + "하루 안"(적 수·남은 시간 없음), `scan` = 기존(남은 시간 · 적 수) + 방향. 주공 지점 표식(`WLD-248`)은 `scan`일 때만.
+- 중계기: 설비 정보 패널에 `[가동]`(가동 전) / 진행도 % · 다음 웨이브까지(가동 중) / 완료. 가동 중에는 원인 칩 열에 중계기 칩(진행도).
+- 상단: 정박 중 원인 칩(남은 시간) → 탭 = 교역 시트(품목 행: 재고 · 구매가 · 판매가 · 해치 재고 · `[−][+]` 살 것/팔 것 · 크레딧 합계 · `[거래]`). 중계기 가동 중이면 같은 시트에 특송 탭.
+- 합류·1막 완료·상단 도착/출발은 기존 알림(토스트) 경로.
+
+### 12-7. 세이브 (`WLD-280`)
+
+- **`WLD-280`** — `relay` · `recruitment` · `caravan` · `credits` · `storyteller.relayWavesComposed` · `storyteller.relayCompletionHandled` · `PlannedRaid.directions` · `PlannedRaid.relayWave` · `GroundItem.inCrate`는 Save v1에 그대로 직렬화된다(클린 리셋 정책, 마이그레이션 없음 — 없는 세이브는 `invalidSave`). 검사: 정수·불리언·`RAID_DIRECTIONS` 값·품목 키·음수 금지.
+
+**해석(R7) — 월드:** ① 중계기는 파괴 불가 지정이 없어 부술 수 있다 — 부서지면 전력이 끊긴 것처럼 진행이 멈추고 래치는 남아 재건 즉시 켜진다. ② "전력 정상 공급"은 중계기 자신의 `powered` 슬롯(25틱 평가)으로 본다. ③ 합류 시점(3일차 9시)·간격 모델은 SSOT가 "초반"으로만 정해 `OQ-403` 권장안(균등 분포 모델 · `storyteller` 스트림)대로 `[T]`로 정했다. ④ "부상 생존자 구조 수락"의 수락 창은 두지 않고, 행동불능으로 도착해 기존 의료 담당 구조로 받는 것으로 풀었다(새 UI 0). ⑤ 판매는 해치 재고에서만 한다(랙·바닥 재고 판매는 후속). ⑥ 상단 시세 변동은 방문마다 새로 뽑고 방문 안에서는 고정한다. ⑦ 상자는 별도 객체가 아니라 `inCrate` 아이템 묶음으로 표현했다 — 비면 자동 소멸·입고 불가가 구조적으로 보장된다. ⑧ 특송은 2막 기능이지만 SSOT가 "중계기 가동 중 상시"라 했으므로 가동 래치부터 쓸 수 있게 했다(재고 보충·분진 폭풍 차단은 2막).

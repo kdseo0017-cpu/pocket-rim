@@ -395,6 +395,13 @@ export function useSelection({
         y: facilityAnchor.y,
         rotation: facility.rotation,
       });
+      // The [이설] placement mode ends with the command so the same hub cannot be re-submitted into hubBusy.
+      setFacility(null);
+      setMode('select');
+      setTool(null);
+      setSelection([]);
+      setDragRect(null);
+      clearLine();
     } else {
       runtime.dispatch({
         type: 'placeBuilding',
@@ -403,8 +410,8 @@ export function useSelection({
         y: facilityAnchor.y,
         rotation: facility.rotation,
       });
+      setFacility({ ...facility, center2: null });
     }
-    setFacility({ ...facility, center2: null });
   };
 
   const handleFacilityClear = (): void => {

@@ -1548,9 +1548,14 @@ const RAID = {
   aimHint: '[data-aim-hint]',
   result: '[data-raid-result]',
   resultConfirm: '[data-raid-result] [data-raid-result-confirm]',
-  // PR-W3-3B UX-08 [전투 준비 시트] / [소집해제] confirm / two-layer tooltip
+  // 개편 R5 UX-08 [전투 준비 시트] — single [전투 소집] + checkboxes (ORD-70 / ORD-72)
   muster: '[data-sheet="muster"]',
-  musterMode: (mode) => `[data-sheet="muster"] [data-muster-mode="${mode}"]`,
+  musterGo: '[data-sheet="muster"] [data-muster-go="true"]',
+  musterEta: '[data-sheet="muster"] [data-muster-eta]',
+  musterEvacuate: '[data-sheet="muster"] [data-muster-evacuate="true"]',
+  musterPower: '[data-sheet="muster"] [data-muster-power="true"]',
+  musterPowerSwitch: '[data-sheet="muster"] [data-muster-power-switch]',
+  legacyMusterMode: '[data-sheet="muster"] [data-muster-mode]',
   dismissConfirm: '[data-dismiss-confirm]',
   dismissAction: (action) => `[data-dismiss-confirm] [data-dismiss-action="${action}"]`,
   tip: '[data-two-layer-tip]',
@@ -1621,11 +1626,20 @@ async function raidStates(browser, vp, insets, scale) {
   await snap('raid-sheet', (await count(page, RAID.draft)) === 1);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
-  // PR-W3-3B: [전투준비] opens the sheet (paused); the standard choice musters.
+  // 개편 R5: [전투준비] opens the sheet (paused); the single [전투 소집] musters. The preset has no power panel,
+  // so ORD-72 hides the combat-power checkbox (only the evacuation checkbox is shown; no legacy emergency alias).
   await page.locator(RAID.hero).click();
   await page.waitForTimeout(250);
-  await snap('raid-muster', (await count(page, RAID.muster)) === 1 && (await count(page, RAID.musterMode('emergency'))) === 1);
-  await page.locator(RAID.musterMode('standard')).click();
+  await snap(
+    'raid-muster',
+    (await count(page, RAID.muster)) === 1 &&
+      (await count(page, RAID.musterGo)) === 1 &&
+      (await count(page, RAID.musterEta)) === 1 &&
+      (await count(page, RAID.musterEvacuate)) === 1 &&
+      (await count(page, RAID.musterPower)) === 0 &&
+      (await count(page, RAID.legacyMusterMode)) === 0,
+  );
+  await page.locator(RAID.musterGo).click();
   // UX-12 v4: the muster swaps the domestic HUD for the combat screen — judged by the combat profile.
   const combat = await fastUntil(page, async () => (await count(page, RAID.combatEngaged)) === 1);
   await page.waitForTimeout(300);
@@ -1715,20 +1729,25 @@ async function raidChecks(browser, vp) {
   out.aimCancel = { hint, hintAfterEsc: await count(page, RAID.aimHint), paused: await pressed(page, SEL.pause) };
   out.aimCancel.pass = hint === 1 && out.aimCancel.hintAfterEsc === 0 && !out.aimCancel.paused;
 
-  // PR-W3-3B UX-08: [전투준비] opens the sheet (paused, nothing mustered yet), ESC closes it and restores the time;
-  // a choice musters; [소집해제] asks first — cancel keeps, confirm dismisses.
+  // 개편 R5 UX-08: [전투준비] opens the sheet (paused, nothing mustered yet), ESC closes it and restores the time;
+  // the single [전투 소집] musters; [소집해제] asks first — cancel keeps, confirm dismisses.
   await page.locator(RAID.hero).click();
   await page.waitForTimeout(250);
   const sheetOpen = await count(page, RAID.muster);
   const sheetPaused = await pressed(page, SEL.pause);
   const sheetHero = (await page.locator(RAID.hero).innerText()).trim();
-  const etas = await page.locator(`${RAID.muster} [data-muster-eta]`).count();
+  const etas = await count(page, RAID.musterEta);
+  const musterGoCount = await count(page, RAID.musterGo);
+  const evacuateCount = await count(page, RAID.musterEvacuate);
+  const legacyCount = await count(page, RAID.legacyMusterMode);
+  const powerSwitchState = await page.locator(RAID.musterPowerSwitch).getAttribute('data-muster-power-switch');
+  const powerCheckboxCount = await count(page, RAID.musterPower);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   const sheetAfterEsc = await count(page, RAID.muster);
   const pausedAfterEsc = await pressed(page, SEL.pause);
   await page.locator(RAID.hero).click();
-  await page.locator(RAID.musterMode('standard')).click();
+  await page.locator(RAID.musterGo).click();
   await page.waitForTimeout(250);
   const mustered = (await page.locator(RAID.hero).innerText()).trim();
   await page.locator(RAID.hero).click();
@@ -1742,34 +1761,44 @@ async function raidChecks(browser, vp) {
   await page.waitForTimeout(250);
   const dismissed = (await page.locator(RAID.hero).innerText()).trim();
   await page.locator(RAID.hero).click();
-  await page.locator(RAID.musterMode('emergency')).click();
+  await page.locator(RAID.musterGo).click();
   await page.waitForTimeout(200);
-  const emergency = (await page.locator(RAID.hero).innerText()).trim();
+  const remuster = (await page.locator(RAID.hero).innerText()).trim();
   out.hero = {
     sheetOpen,
     sheetPaused,
     sheetHero,
     etas,
+    musterGoCount,
+    evacuateCount,
+    legacyCount,
+    powerSwitchState,
+    powerCheckboxCount,
     sheetAfterEsc,
     pausedAfterEsc,
     mustered,
     bubble,
     kept,
     dismissed,
-    emergency,
+    remuster,
   };
   out.hero.pass =
     sheetOpen === 1 &&
     sheetPaused &&
     sheetHero === '전투준비' &&
-    etas === 2 &&
+    etas === 1 &&
+    musterGoCount === 1 &&
+    evacuateCount === 1 &&
+    legacyCount === 0 &&
+    powerSwitchState === 'hidden' &&
+    powerCheckboxCount === 0 &&
     sheetAfterEsc === 0 &&
     !pausedAfterEsc &&
     mustered === '소집해제' &&
     bubble === 1 &&
     kept === '소집해제' &&
     dismissed === '전투준비' &&
-    emergency === '소집해제';
+    remuster === '소집해제';
 
   const combat = await fastUntil(page, async () => (await count(page, RAID.combatEngaged)) === 1);
   await page.waitForTimeout(200);
@@ -2054,7 +2083,7 @@ async function openCombatScreen(browser, vp, insets, scale, wounds = []) {
   }
   await page.locator(RAID.hero).click();
   await page.waitForTimeout(250);
-  await page.locator(RAID.musterMode('standard')).click();
+  await page.locator(RAID.musterGo).click();
   await page.waitForSelector(RAID.combatDock);
   await page.waitForTimeout(600);
   return { context, page };

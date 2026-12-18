@@ -258,7 +258,11 @@ function hpFeatures(w: WorldState): [string, number][] {
     const maxHp = k === null ? undefined : cfg.build.structures[k].maxHp;
     if (maxHp !== undefined) out.push([String(t), maxHp]);
   });
-  for (const b of Object.values(w.map.buildingsById)) out.push([String(b.anchorTile), cfg.build.buildings[b.kind].maxHp]);
+  for (const b of Object.values(w.map.buildingsById)) {
+    const spec = cfg.build.buildings[b.kind];
+    if (spec.invulnerable === true) continue;
+    out.push([String(b.anchorTile), spec.maxHp]);
+  }
   return out;
 }
 

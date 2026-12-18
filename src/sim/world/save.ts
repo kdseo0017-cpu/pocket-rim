@@ -37,20 +37,7 @@ function normalizeStructureHp(map: MapState, config: SimConfig): MapState {
   let dropped = false;
   for (const [key, hp] of Object.entries(map.structureHp)) {
     const health = getStructureHealthAt(map, Number(key), config.build);
-    if (health === null) {
-      // 개편 R5 MAP-121: an invulnerable hub has no HP feature, but an old save may still carry a valid-shaped entry.
-      const building = map.buildingsById[map.buildingIdByTile[Number(key)] ?? -1];
-      const invulnerable =
-        building !== undefined &&
-        String(building.anchorTile) === key &&
-        config.build.buildings[building.kind].invulnerable === true;
-      if (!invulnerable) throw new Error("invalidSave");
-      const maxHp = config.build.buildings[building.kind].maxHp;
-      if (hp >= maxHp) dropped = true;
-      else kept[key] = hp;
-      continue;
-    }
-    if (health.key !== key) throw new Error("invalidSave");
+    if (health === null || health.key !== key) throw new Error("invalidSave");
     if (hp >= health.maxHp) dropped = true;
     else kept[key] = hp;
   }

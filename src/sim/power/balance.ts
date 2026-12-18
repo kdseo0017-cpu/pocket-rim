@@ -283,7 +283,7 @@ function balance(
       const dynamicLoad = buildConfig.buildings[building.kind].dynamicLoad;
       const lockerKind = isLockerKind(building.kind);
       // PWR-71: combatPowerMode stops every priority-4 building consumer (powered false, shed false, restartTick untouched).
-      if (rt?.combatPowerMode === true && priorityOf(id) === 4) {
+      if (rt?.combatPowerMode === true && priorityOf(id) === power.loadShed.priority.combatLockerCraft) {
         apply(building, { powered: false, shed: false });
         continue;
       }

@@ -1,6 +1,6 @@
 import { moraleEffect } from '../mood';
 import { computeFunctionalRooms } from '../map';
-import { readPowerSlots, dispatchPower, darknessMultiplier, getPowerRole } from '../power';
+import { readPowerSlots, dispatchPower, darknessMultiplier } from '../power';
 import type { PowerDispatchMode, RoomLightCache } from '../power/types';
 import { computeHvacCoverage, advanceThermalBuffer, advanceClimateExposure, getWeatherKind } from '../temp';
 import { hourOfDay } from './calendar';
@@ -97,20 +97,10 @@ export function runPower(
       }),
     ),
   ].sort((a, b) => a - b);
-  // A base whose own producers exist but are all switched off is a blackout: the shelter emergency pack does not
-  // mask it (WLD-204 0⚡ / 0🔋).
-  const producers = Object.values(map.buildingsById).filter((b) => {
-    const role = getPowerRole(b.kind, config.power, config.build);
-    return role === 'battery' || role === 'solar' || role === 'fuelGenerator';
-  });
-  const blackout = producers.length > 0 && producers.every((b) => !b.enabled);
-  const dispatchGrid = blackout
-    ? { ...grid, nets: grid.nets.map((net) => (net.hasHatch ? { ...net, hasHatch: false } : net)) }
-    : grid;
   const result = dispatchPower(
     {
       map,
-      grid: dispatchGrid,
+      grid,
       tick,
       hourOfDay: hourOfDay(tick, config.world),
       ticksPerGameHour: config.world.ticksPerGameHour,

@@ -9,6 +9,8 @@ import type {
   BuildConfig,
   BuildingId,
   BuildingInstance,
+  Designation,
+  DesignationKey,
   HubCompletionResult,
   HubUpgradeRejectReason,
   MapConfig,
@@ -20,6 +22,7 @@ import type {
 } from './types';
 import { blueprintKey, toIndex, toTilePos } from './tiles';
 import {
+  getBuildingDirtyFlags,
   getBuildingFootprint,
   isTileCoveredByBuildingBlueprint,
   mergeDirtyFlags,
@@ -190,6 +193,20 @@ export function completeHubBlueprint(map: MapState, key: BlueprintKey, buildConf
       anchorTile: blueprint.tile,
       rotation: blueprint.rotation,
     };
+    const newTiles = new Set(newFootprint);
+    let designations = map.designations;
+    let designationsChanged = false;
+    const cleaned: Record<DesignationKey, Designation> = {};
+    for (const [key, designation] of Object.entries(map.designations)) {
+      const tile = Number(key);
+      if (designation.kind === 'demolish' && newTiles.has(tile)) {
+        designationsChanged = true;
+        continue;
+      }
+      cleaned[key] = designation;
+    }
+    if (designationsChanged) designations = cleaned;
+    const spec = buildConfig.buildings[building.kind];
     return {
       map: {
         ...map,
@@ -197,13 +214,8 @@ export function completeHubBlueprint(map: MapState, key: BlueprintKey, buildConf
         buildingIdByTile,
         structureHp,
         blueprints,
-        dirtyFlags: mergeDirtyFlags(map.dirtyFlags, {
-          nav: true,
-          room: true,
-          power: true,
-          hvac: false,
-          safeZone: false,
-        }),
+        designations,
+        dirtyFlags: mergeDirtyFlags(map.dirtyFlags, getBuildingDirtyFlags(spec)),
       },
       relocated: { buildingId, fromTile, toTile: blueprint.tile },
       upgraded: null,

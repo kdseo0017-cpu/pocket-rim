@@ -589,6 +589,10 @@ export function completeHarvest(
     const building = getBuildingAt(map, index);
     if (building !== null) {
       const spec = buildConfig.buildings[building.kind];
+      // MAP-122 / MAP-126: a relocatableOnly hub is never destroyed by a demolish designation (only [이설] moves it).
+      if (spec.relocatableOnly === true) {
+        return { map: { ...map, designations }, yields: {} };
+      }
       const yields: Partial<Record<ResourceId, number>> = {};
       for (const resource of RESOURCE_IDS) {
         const amount = Math.floor((spec.cost[resource] ?? 0) * buildConfig.demolish.refundRatio);

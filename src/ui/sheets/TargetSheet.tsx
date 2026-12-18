@@ -278,7 +278,12 @@ function BuildingSheet(props: {
                               hubSheetCommands(
                                 props.world,
                                 model,
-                                { kind: 'setCraft', slot: slotIndex, recipe, count: 1 },
+                                {
+                                  kind: 'setCraft',
+                                  slot: slotIndex,
+                                  recipe,
+                                  count: slot.recipe === recipe && slot.count > 0 ? slot.count : 1,
+                                },
                                 props.config,
                               ),
                             )

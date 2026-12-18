@@ -14,7 +14,7 @@ import {
   placeRelocationBlueprint,
   toTilePos,
 } from '../sim/map';
-import type { BuildingId, BuildingKindId, Rotation, TileIndex, TilePos } from '../sim/map/types';
+import type { BuildingId, BuildingInstance, BuildingKindId, Rotation, TileIndex, TilePos } from '../sim/map/types';
 import { getPowerRole, getPowerSummary, readPowerSlots } from '../sim/power';
 import { getWeatherKind, outdoorTemperature } from '../sim/temp';
 import type { HealthState } from '../sim/health/types';
@@ -126,7 +126,7 @@ export function buildingSheetModel(
   };
 }
 
-function hubSheetModel(world: WorldState, building: BuildingSheetModel extends never ? never : import('../sim/map/types').BuildingInstance, config: SimConfig) {
+function hubSheetModel(world: WorldState, building: BuildingInstance, config: SimConfig) {
   const blueprintKey = findHubBlueprintKey(world.map, building.id);
   const blueprint = blueprintKey === null ? undefined : world.map.blueprints[blueprintKey];
   const busy = blueprintKey !== null;

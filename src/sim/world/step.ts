@@ -303,12 +303,14 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   result = assignJobs(result, config);
   result = enforceEvacuation(result, config, false);
 
-  // Stage 4 (WLD-30~33, 45~50).
+  // Stage 4 (WLD-30~33, 45~50). Gear-swap wait judgements use the stage-start snapshot so every colonist sees
+  // the same lever / power state this tick (WLD-203 same-tick sweep, independent of colonistIds order).
+  const stageStart = result;
   for (const colonistId of result.colonistIds) {
     const job = result.jobById[colonistId] ?? null;
     if (job === null) continue;
     if (!isColonistAble(result, colonistId, config)) continue;
-    result = runColonistActions(result, colonistId, config, tick, events);
+    result = runColonistActions(result, colonistId, config, tick, events, stageStart);
   }
   // WLD-137: a carried patient follows the carrier.
   result = syncCarriedPatients(result);

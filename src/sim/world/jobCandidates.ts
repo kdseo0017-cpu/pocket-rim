@@ -660,7 +660,6 @@ function lockerCraftCandidates(
   out: JobCandidate[],
 ): void {
   if (isLockerCraftPaused(world)) return;
-  if (world.battleFormation.active || world.combat.combatPowerMode) return;
   const workType: WorkTypeId = 'crafting';
   const priority = priorities[workType];
   if (!(priority > 0)) return;
@@ -757,13 +756,34 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   const available = pickAvailable(world, colonistId, config);
   for (const worker of world.colonistIds) {
     const job = world.jobById[worker];
-    if (job?.kind !== 'cook' && job?.kind !== 'research') continue;
+    if (job === null || job === undefined) continue;
+    if (job.kind !== 'cook' && job.kind !== 'research' && job.kind !== 'lockerCraft') continue;
     if (available.jobById[colonistId]?.kind === job.kind) continue;
-    const type = job.kind === 'cook' ? config.work.cooking.workType : config.work.research.workType;
+    let type: WorkTypeId;
+    let progressRatio: number;
+    let contestKind: 'cook' | 'research' | 'craft';
+    if (job.kind === 'cook') {
+      type = config.work.cooking.workType;
+      progressRatio = job.workDone / config.food.recipes[job.recipe].workTicks;
+      contestKind = 'cook';
+    } else if (job.kind === 'research') {
+      type = config.work.research.workType;
+      progressRatio = 0;
+      contestKind = 'research';
+    } else {
+      type = 'crafting';
+      contestKind = 'craft';
+      const locker = world.map.buildingsById[job.lockerId];
+      const slot = locker === undefined ? undefined : readLockerCraftSlots(locker)[job.slot];
+      const recipe =
+        slot?.recipe === null || slot?.recipe === undefined
+          ? undefined
+          : config.combatWorld.lockerCraft.recipes[slot.recipe];
+      progressRatio = recipe === undefined || slot === undefined ? 0 : slot.workDone / recipe.workTicks;
+    }
     const incumbent = world.workPrioritiesById[worker]?.[type] as WorkPriority;
     const challenger = world.workPrioritiesById[colonistId]?.[type] as WorkPriority;
-    const progressRatio = job.kind === 'cook' ? job.workDone / config.food.recipes[job.recipe].workTicks : 0;
-    const trial = preemptBench(world, worker, { kind: job.kind, incumbent, challenger, progressRatio }, config);
+    const trial = preemptBench(world, worker, { kind: contestKind, incumbent, challenger, progressRatio }, config);
     if (trial === world) continue;
     const assigned = pickAvailable(trial, colonistId, config);
     if (assigned.jobById[colonistId]?.reservedKey === job.reservedKey) return assigned;

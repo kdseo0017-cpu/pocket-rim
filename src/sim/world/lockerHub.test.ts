@@ -17,7 +17,7 @@
 import { describe, expect, it } from 'vitest';
 import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { createHealthState } from '../health';
-import { placeBuildingBlueprint, toIndex } from '../map';
+import { completeHarvest, completeHubBlueprint, placeBuildingBlueprint, placeRelocationBlueprint, toIndex } from '../map';
 import type { BuildingId, BuildingKindId, BuildingStateValue, TileIndex, TilePos } from '../map/types';
 import { findPathToAny } from '../pathfinding';
 import { getPowerRole, readPowerSlots } from '../power';
@@ -38,6 +38,7 @@ import {
   serializeWorld,
 } from './index';
 import { tileIndexAt } from './jobPrimitives';
+import { assignOne } from './jobCandidates';
 import {
   accessTilesOf,
   at,
@@ -141,14 +142,15 @@ function slotTile(w: WorldState, id: ColonistId): TileIndex {
 
 const tileOfC = (w: WorldState, id: ColonistId): TileIndex => tileIndexAt(w.map.width, must(w.positionById[id]));
 
-/** Every power source (battery / solar / fuel generator) switched off → 0⚡ / 0🔋 (WLD-204). */
+/** Every power source switched off and the shelter battery exhausted → 0⚡ / 0🔋 (WLD-204). */
 function blackout(w: WorldState): WorldState {
   let out = w;
   for (const b of Object.values(w.map.buildingsById)) {
     const role = getPowerRole(b.kind, cfg.power, cfg.build);
     if (role === 'battery' || role === 'solar' || role === 'fuelGenerator') out = withBuildingPatch(out, b.id, { enabled: false });
   }
-  return out;
+  const shelterGone = cfg.power.shelterBattery.durationHours * cfg.world.ticksPerGameHour;
+  return out.tick >= shelterGone ? out : { ...out, tick: shelterGone };
 }
 
 /** WLD-202 operator oracle: among `candidates`, the shortest path (tile count) to the panel access tiles; ties = order. */
@@ -608,6 +610,28 @@ describe('WLD-203 / 204 gear swap', () => {
     expect(must(firstSwap[C1])).toBeGreaterThan(must(switchTick));
   });
 
+  it('WLD-203 lever pending: waiters before and after the operator in colonistIds start the swap on the same tick', () => {
+    const base = withPanel(slotsOnly(P0, [C1, C3]), 12);
+    const operator = must(nearestOperator(base.world, base.panelId, [C2, C4]));
+    const other = operator === C2 ? C4 : C2;
+    const world: WorldState = { ...base.world, colonistIds: [C1, operator, C3, other] };
+    let w = step(world, [muster(true)]).world;
+    expect(w.combat.powerLever?.operatorId).toBe(operator);
+    const firstSwap: Partial<Record<ColonistId, number>> = {};
+    let switchTick: number | null = null;
+    for (let i = 0; i < 4000 && (firstSwap[C1] === undefined || firstSwap[C3] === undefined); i++) {
+      const r = step(w);
+      w = r.world;
+      if (r.events.some((e) => e.kind === 'combatPowerSwitched')) switchTick = w.tick;
+      for (const id of [C1, C3]) {
+        const job = w.jobById[id];
+        if (job?.kind === 'gearSwap' && job.stage === 'swap' && firstSwap[id] === undefined) firstSwap[id] = w.tick;
+      }
+    }
+    expect(firstSwap[C1]).toBe(firstSwap[C3]);
+    expect(must(firstSwap[C1])).toBeGreaterThan(must(switchTick));
+  });
+
   it('WLD-204 T2 in a blackout (0⚡ / 0🔋): canSwapAtLocker stays false and nobody is geared (no sortie)', () => {
     const dark = withCombatMode(blackout(withTier(slotsOnly(P0, [C1]), 2)), true);
     const w = run(dark, 600, [muster(false)]).world;
@@ -809,6 +833,49 @@ describe('WLD-206 locker crafting hub', () => {
     expect(slotsOf(w)[0].workDone).toBe(0);
     expect(w.combat.ammoStock?.emp).toBe(dark.combat.ammoStock?.emp);
   });
+
+  it('WLD-206 preemptBench: a higher-priority crafter preempts a lockerCraft slot below protectProgressAt and keeps the slot workDone', () => {
+    const recipe = cw.lockerCraft.recipes.empAmmo;
+    const occupied = (workDone: number): WorldState => {
+      let w = withPriorities(withoutWork(P0, P0.colonistIds), { crafting: 3 }, [C1, C2]);
+      w = withPriorities(w, { crafting: 1 }, [C3]);
+      w = withLockerState(w, {
+        craft0Recipe: 'empAmmo',
+        craft0Count: 3,
+        craft0WorkDone: workDone,
+        craft1Recipe: 'empAmmo',
+        craft1Count: 3,
+        craft1WorkDone: workDone,
+      });
+      return {
+        ...w,
+        jobById: {
+          ...w.jobById,
+          [C1]: { kind: 'lockerCraft', reservedKey: `craftSlot:${LOCKER}:0`, lockerId: LOCKER, slot: 0, stage: 'work' },
+          [C2]: { kind: 'lockerCraft', reservedKey: `craftSlot:${LOCKER}:1`, lockerId: LOCKER, slot: 1, stage: 'work' },
+        },
+        reservations: {
+          ...w.reservations,
+          [`craftSlot:${LOCKER}:0`]: C1,
+          [`craftSlot:${LOCKER}:1`]: C2,
+        },
+      };
+    };
+    const below = occupied((recipe.workTicks * cfg.work.protectProgressAt) / 2);
+    const preempted = assignOne(below, C3, cfg);
+    expect(preempted.jobById[C1]).toBeNull();
+    expect(preempted.jobById[C3]).toMatchObject({
+      kind: 'lockerCraft',
+      slot: 0,
+      reservedKey: `craftSlot:${LOCKER}:0`,
+    });
+    expect(slotsOf(preempted)[0].workDone).toBe(slotsOf(below)[0].workDone);
+
+    const half = occupied(recipe.workTicks * cfg.work.protectProgressAt);
+    const kept = assignOne(half, C3, cfg);
+    expect(kept.jobById[C1]).not.toBeNull();
+    expect(kept.jobById[C3] ?? null).toBeNull();
+  });
 });
 
 describe('PWR-70~72 through the world dispatch', () => {
@@ -875,6 +942,36 @@ describe('MAP-124 / 125 through construction (DAG ③-1 · ③-2 · ④-1)', () 
     const c = step(placed, [{ type: 'cancelBlueprints', tiles: [pos] }]).world;
     expect(c.map.buildingsById[LOCKER]).toEqual(P0.map.buildingsById[LOCKER]);
     expect(Object.values(c.map.blueprints).some((bp) => bp.relocateFromBuildingId === LOCKER)).toBe(false);
+  });
+
+  it('MAP-126 a pre-existing demolish designation never deletes a relocatableOnly hub, and relocation cleans the new footprint', () => {
+    const locker = must(P0.map.buildingsById[LOCKER]);
+    const withDemolish = {
+      ...P0.map,
+      designations: {
+        ...P0.map.designations,
+        [String(locker.anchorTile)]: { kind: 'demolish' as const, tile: locker.anchorTile, workDone: 0 },
+      },
+    };
+    const prevented = completeHarvest(withDemolish, locker.anchorTile, cfg.map, cfg.build);
+    expect(prevented.map.buildingsById[LOCKER]).toEqual(locker);
+    expect(prevented.map.designations[String(locker.anchorTile)]).toBeUndefined();
+
+    const pos = spotFor(P0, 'combatLocker', 8);
+    const placed = placeRelocationBlueprint(P0.map, LOCKER, pos, 0, cfg.map, cfg.build);
+    const key = must(placed.placed);
+    const newTile = toIndex(P0.map.width, pos.x, pos.y);
+    const withNewDemolish = {
+      ...placed.map,
+      designations: {
+        ...placed.map.designations,
+        [String(newTile)]: { kind: 'demolish' as const, tile: newTile, workDone: 0 },
+      },
+    };
+    const done = completeHubBlueprint(withNewDemolish, key, cfg.build);
+    expect(done.relocated?.buildingId).toBe(LOCKER);
+    expect(done.map.designations[String(newTile)]).toBeUndefined();
+    expect(done.map.buildingsById[LOCKER]?.anchorTile).toBe(newTile);
   });
 
   it('DAG ③-1 / MAP-122 the demolish designation of a hub is refused (designationRejected relocateOnly)', () => {

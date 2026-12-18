@@ -8,7 +8,7 @@ import { isCombatLockerPowered } from '../power';
 import { findPathToAny } from '../pathfinding';
 import { clearGearSwap, buildingFootprint, setColonistGear } from './combatMoves';
 import { cancelJob, colonistInjuryEffect, setJob, setMovementPath, tileOf } from './jobPrimitives';
-import { isLockerCraftPaused, readLockerCraftSlots } from './lockerWorld';
+import { canSwapAtLocker as canSwapAt, isLockerCraftPaused, readLockerCraftSlots } from './lockerWorld';
 import { getColonistNeedsEffects } from './needsWorld';
 import { domesticMultiplier, runPower } from './realtime';
 import { trainSkill } from './skillsWorld';
@@ -69,13 +69,14 @@ export function arriveGearSwap(
   colonistId: ColonistId,
   job: GearSwapJob,
   config: SimConfig,
+  stageStart: WorldState,
 ): WorldState {
   const locker = world.map.buildingsById[job.lockerId];
   const goals = goalsForBuilding(world, locker, config);
   if (locker === undefined || goals === null) return cancelJob(world, colonistId);
   const check = ensureTravelPath(world, colonistId, goals);
   if (!check.arrived) return check.world;
-  if (!canSwapLocker(check.world, colonistId, job.lockerId, config)) {
+  if (!canSwapAt(stageStart, config, job.lockerId)) {
     return setJob(check.world, colonistId, { ...job, stage: 'wait', workDone: 0 });
   }
   return advanceGearSwap({ ...check.world, jobById: { ...check.world.jobById, [colonistId]: { ...job, stage: 'swap', workDone: 0 } } }, colonistId, { ...job, stage: 'swap', workDone: 0 }, config, 1);
@@ -115,15 +116,6 @@ export function arriveLockerCraft(
 // ---------------------------------------------------------------------------
 // Work stages
 // ---------------------------------------------------------------------------
-
-function canSwapLocker(world: WorldState, _colonistId: ColonistId, lockerId: number, config: SimConfig): boolean {
-  const locker = world.map.buildingsById[lockerId];
-  if (locker === undefined) return false;
-  // Imported lazily to keep the pure query module's dependency direction simple.
-  return canSwapAt(world, config, lockerId);
-}
-
-import { canSwapAtLocker as canSwapAt } from './lockerWorld';
 
 function advanceLever(
   world: WorldState,
@@ -217,10 +209,11 @@ export function workGearSwap(
   colonistId: ColonistId,
   job: GearSwapJob,
   config: SimConfig,
+  stageStart: WorldState,
 ): WorldState {
   if (world.map.buildingsById[job.lockerId] === undefined) return cancelJob(world, colonistId);
   if (job.stage === 'wait') {
-    if (!canSwapAt(world, config, job.lockerId)) return world;
+    if (!canSwapAt(stageStart, config, job.lockerId)) return world;
     return advanceGearSwap(world, colonistId, { ...job, stage: 'swap', workDone: 0 }, config, 1);
   }
   if (job.stage === 'swap') return advanceGearSwap(world, colonistId, job, config, 1);
@@ -250,7 +243,6 @@ function takeRemoteInputs(world: WorldState, input: Readonly<Partial<Record<stri
     if (available < need) return null;
   }
   let storage: Record<string, number> | null = null;
-  let items: WorldState['items'] | null = null;
   let remainingItems: Record<string, import('./types').GroundItem> | null = null;
   for (const [kind, needRaw] of Object.entries(input)) {
     let need = needRaw ?? 0;
@@ -265,7 +257,7 @@ function takeRemoteInputs(world: WorldState, input: Readonly<Partial<Record<stri
     if (need <= 0) continue;
     for (const stack of storageRackStacks(world, kind as never)) {
       if (need <= 0) break;
-      remainingItems ??= { ...(items ?? world.items) };
+      remainingItems ??= { ...world.items };
       const live = remainingItems[stack.id];
       if (live === undefined) continue;
       const take = Math.min(need, live.amount);

@@ -9,7 +9,7 @@ import { structureRepairWork } from './structureWorld';
 import {
   arriveGearReturn,
   arriveGearSwap,
-    arriveLockerCraft,
+  arriveLockerCraft,
   arriveOperateLever,
   workGearReturn,
   workGearSwap,
@@ -25,6 +25,7 @@ function arrive(
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
+  stageStart: WorldState,
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -72,7 +73,7 @@ function arrive(
     case 'operateLever':
       return arriveOperateLever(world, colonistId, job, config, tick, events);
     case 'gearSwap':
-      return arriveGearSwap(world, colonistId, job, config);
+      return arriveGearSwap(world, colonistId, job, config, stageStart);
     case 'gearReturn':
       return arriveGearReturn(world, colonistId, job, config);
     case 'lockerCraft':
@@ -87,6 +88,7 @@ function work(
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
+  stageStart: WorldState,
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -105,7 +107,7 @@ function work(
   if (job.kind === 'feed') return advanceFeed(world, colonistId, job, config);
   if (job.kind === 'tend') return tendWork(world, colonistId, job, config);
   if (job.kind === 'operateLever') return workOperateLever(world, colonistId, job, config, tick, events);
-  if (job.kind === 'gearSwap') return workGearSwap(world, colonistId, job, config);
+  if (job.kind === 'gearSwap') return workGearSwap(world, colonistId, job, config, stageStart);
   if (job.kind === 'gearReturn') return workGearReturn(world, colonistId, job, config);
   if (job.kind === 'lockerCraft') return workLockerCraft(world, colonistId, job, config);
   return world;
@@ -118,6 +120,7 @@ export function runColonistActions(
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
+  stageStart: WorldState,
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -130,13 +133,13 @@ export function runColonistActions(
     const remaining = moved.movementById[colonistId]?.path ?? [];
     const nextJob = moved.jobById[colonistId];
     if (remaining.length === 0 && nextJob !== null && nextJob !== undefined) {
-      return arrive(moved, colonistId, config, tick, events);
+      return arrive(moved, colonistId, config, tick, events, stageStart);
     }
     return moved;
   }
 
   if (job.kind === 'move' || isTravelStage(job)) {
-    return arrive(world, colonistId, config, tick, events);
+    return arrive(world, colonistId, config, tick, events, stageStart);
   }
-  return work(world, colonistId, config, tick, events);
+  return work(world, colonistId, config, tick, events, stageStart);
 }

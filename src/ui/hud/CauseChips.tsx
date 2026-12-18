@@ -3,6 +3,7 @@ import { CAUSE_CHIP_ICONS } from '../icons';
 import { KO } from '../i18n/ko';
 import { causeChipTip } from '../alerts';
 import type { CauseChipModel, LockerWarningChipModel } from '../types/alerts';
+import type { Act1ChipModel } from '../act1';
 import { Icon } from '../Icon';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
@@ -11,6 +12,9 @@ export function CauseChips(props: {
   readonly chips: readonly CauseChipModel[];
   readonly lockerWarning?: LockerWarningChipModel | null;
   readonly gateWarning?: LockerWarningChipModel | null;
+  /** 개편 R7 relay / caravan state chips (icon + digits). */
+  readonly act1Chips?: readonly Act1ChipModel[];
+  readonly onAct1Tap?: (chip: Act1ChipModel) => void;
   readonly lensBarOpen: boolean;
   /** PR-W3-3A: the raid banner sits on top of the stack (UX-04), the chips go one row lower. */
   readonly belowRaidBanner?: boolean;
@@ -21,7 +25,8 @@ export function CauseChips(props: {
 }): React.JSX.Element | null {
   const warning = props.lockerWarning ?? null;
   const gateWarning = props.gateWarning ?? null;
-  if (props.chips.length === 0 && warning === null && gateWarning === null) return null;
+  const act1 = props.act1Chips ?? [];
+  if (props.chips.length === 0 && warning === null && gateWarning === null && act1.length === 0) return null;
   return (
     <div
       data-hud="field"
@@ -30,6 +35,9 @@ export function CauseChips(props: {
     >
       {warning !== null ? <LockerWarningChip warning={warning} longPressMs={props.longPressMs} /> : null}
       {gateWarning !== null ? <GateWarningChip warning={gateWarning} longPressMs={props.longPressMs} /> : null}
+      {act1.map((chip) => (
+        <Act1Chip key={chip.kind} chip={chip} onTap={props.onAct1Tap} longPressMs={props.longPressMs} />
+      ))}
       {props.chips.map((chip) => (
         <CauseChipButton
           key={chip.causeKey}
@@ -121,6 +129,40 @@ function CauseChipButton(props: {
       <Icon id={CAUSE_CHIP_ICONS[props.chip.causeKey]} size={22} />
       <span className="cause-chip-count">{props.chip.count}</span>
       {showTip ? <Tooltip text={causeChipTip(props.chip)} anchor="bottom-end" /> : null}
+    </button>
+  );
+}
+
+/** 개편 R7 relay progress % / caravan hours-left chip: tap = relay jump / trade sheet, long press = tooltip. */
+function Act1Chip(props: {
+  readonly chip: Act1ChipModel;
+  readonly onTap: ((chip: Act1ChipModel) => void) | undefined;
+  readonly longPressMs: number;
+}): React.JSX.Element {
+  const [showTip, setShowTip] = useState(false);
+  const { consumeLongPress, ...pressHandlers } = useLongPress(
+    props.longPressMs,
+    () => setShowTip(true),
+    () => setShowTip(false),
+  );
+  const tip = props.chip.kind === 'relay' ? KO.alerts.texts.relayChip : KO.alerts.texts.caravanChip;
+  return (
+    <button
+      type="button"
+      data-hud-button="true"
+      data-chip-act1={props.chip.kind}
+      data-chip-level="yellow"
+      aria-label={tip}
+      onClick={() => {
+        if (consumeLongPress()) return;
+        props.onTap?.(props.chip);
+      }}
+      className="hud-button cause-chip chip-yellow"
+      {...pressHandlers}
+    >
+      <Icon id={props.chip.kind === 'relay' ? 'oldWorldRelay' : 'stockpile'} size={20} />
+      <span className="cause-chip-count">{props.chip.value}</span>
+      {showTip ? <Tooltip text={tip} anchor="bottom-end" /> : null}
     </button>
   );
 }

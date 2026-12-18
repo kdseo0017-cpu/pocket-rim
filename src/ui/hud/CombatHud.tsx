@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { RaidDirection } from '../../sim/storyteller/types';
 import type { Vec2 } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { formatTemplate } from '../hudModel';
@@ -17,6 +18,14 @@ import { useLongPress } from './useLongPress';
  * a lettered button glyph, UX-16 audit) + raider count. Combat: raiders left + commander alive / down.
  * Tap = camera jump (raiders, else the hatch); long press = tooltip (UX-15).
  */
+/** 개편 R7 STY-73 raid direction → the existing N/E/S/W arrow icons. */
+const DIRECTION_ICONS: Readonly<Record<RaidDirection, IconId>> = {
+  north: 'outwardNorth',
+  east: 'outwardEast',
+  south: 'outwardSouth',
+  west: 'outwardWest',
+};
+
 export function RaidBanner(props: {
   readonly model: RaidBannerModel | null;
   readonly lensBarOpen: boolean;
@@ -32,7 +41,11 @@ export function RaidBanner(props: {
   const model = props.model;
   if (model === null) return null;
   const warning = model.phase === 'warning';
-  const tip = warning ? KO.combat.buttons.raidWarning.tip : KO.combat.buttons.raidCombat.tip;
+  const tip = warning
+    ? model.intel === 'sign'
+      ? KO.combat.buttons.raidSign.tip
+      : KO.combat.buttons.raidWarning.tip
+    : KO.combat.buttons.raidCombat.tip;
   return (
     <div
       data-hud="field"
@@ -59,15 +72,26 @@ export function RaidBanner(props: {
             >
               <Icon id="raid" size={18} />
             </span>
-            <span data-raid-seconds className="raid-banner-number">
-              {model.secondsLeft ?? 0}
+            {model.secondsLeft !== null ? (
+              <span data-raid-seconds className="raid-banner-number">
+                {model.secondsLeft}
+              </span>
+            ) : null}
+            {model.directions.map((d) => (
+              <span key={d} data-raid-direction={d} className="raid-banner-direction">
+                <Icon id={DIRECTION_ICONS[d]} size={16} />
+              </span>
+            ))}
+          </>
+        ) : null}
+        {model.enemies !== null ? (
+          <>
+            <Icon id="enemy" size={20} />
+            <span data-raid-enemies className="raid-banner-number">
+              {model.enemies}
             </span>
           </>
         ) : null}
-        <Icon id="enemy" size={20} />
-        <span data-raid-enemies className="raid-banner-number">
-          {model.enemies}
-        </span>
         {model.commanderAlive !== null ? (
           <span data-raid-commander={model.commanderAlive ? 'alive' : 'down'} className="raid-banner-commander">
             <Icon id={model.commanderAlive ? 'commander' : 'commanderDown'} size={18} />

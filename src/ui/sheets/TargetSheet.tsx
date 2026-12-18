@@ -5,7 +5,7 @@ import { colonistActivity, colonistAppearances } from '../../render/look';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import { buildingHeaderStatus, stoveSheetModel } from '../needsFood';
-import { buildingSheetModel, hubSheetCommands, roomSheetModel } from '../powerTemp';
+import { buildingSheetCommands, buildingSheetModel, hubSheetCommands, roomSheetModel } from '../powerTemp';
 import { objectSheetModel, tileCropCommands, tileModuleCommands, tileSheetModel } from '../targets';
 import { combatControlsModel, draftCommand, draftToggleModel } from '../combatHud';
 import type {
@@ -205,6 +205,29 @@ function BuildingSheet(props: {
           </button>
         ) : null}
       </div>
+      {model.relay !== null ? (
+        <div className="target-sheet-verbs" data-relay-panel={model.relay.completed ? 'completed' : model.relay.activated ? 'active' : 'idle'}>
+          {model.relay.activated ? (
+            <span className="target-sheet-line" data-relay-progress={Math.floor(model.relay.progress * 100)}>
+              {model.relay.completed
+                ? KO.buildingSheet.relayCompleted
+                : formatTemplate(KO.buildingSheet.relayProgress, { p: Math.floor(model.relay.progress * 100) })}
+              {model.relay.nextWaveSeconds !== null && !model.relay.completed
+                ? ` · ${formatTemplate(KO.buildingSheet.relayNextWave, { s: model.relay.nextWaveSeconds })}`
+                : ''}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="sheet-button"
+              data-relay-action="activate"
+              onClick={() => props.onCommands(buildingSheetCommands(model, 'activateRelay', props.config))}
+            >
+              <span>{KO.buildingSheet.relayActivate}</span>
+            </button>
+          )}
+        </div>
+      ) : null}
       {hub !== null ? (
         <div className="target-sheet-body" data-hub-sheet="true">
           {hub.busy ? (

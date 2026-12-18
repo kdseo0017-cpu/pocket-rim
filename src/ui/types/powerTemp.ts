@@ -80,6 +80,16 @@ export interface BuildingSheetModel {
   readonly battery: { readonly stored: number; readonly capacity: number } | null;
   /** 개편 R5 WLD-213 hub block (spec has relocatableOnly — locker / power panel), else null. */
   readonly hub: HubSheetModel | null;
+  /**
+   * 개편 R7 WLD-241~244 relay block (spec has latchActivation), else null: [가동] while not activated, then the
+   * progress share (0..1), the next relay wave countdown (whole real seconds at 1×, null when none) and completion.
+   */
+  readonly relay: {
+    readonly activated: boolean;
+    readonly progress: number;
+    readonly completed: boolean;
+    readonly nextWaveSeconds: number | null;
+  } | null;
 }
 
 /** 개편 R5 WLD-213 the hub part of the building sheet (minimal frame: existing sheet rows · text · plain colours). */
@@ -126,7 +136,7 @@ export type HubSheetAction =
     };
 
 /** Building sheet verbs: [전원] [과출력] [자동급유] [수리] and target ±. */
-export type BuildingSheetAction = 'toggleEnabled' | 'toggleOverdrive' | 'toggleAutoRefuel' | 'repair';
+export type BuildingSheetAction = 'toggleEnabled' | 'toggleOverdrive' | 'toggleAutoRefuel' | 'repair' | 'activateRelay';
 
 /** Room sheet (UX-10 방 바닥, W2-1): size in tiles. */
 export interface RoomSheetModel {

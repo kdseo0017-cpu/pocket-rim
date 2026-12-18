@@ -21,6 +21,8 @@ export const KO_ALERTS: Pick<Catalog, 'alerts'> = {
       chipTip: '{cause} {n}건 · {event}',
       defeatTitle: '전원 행동불능 — 패배',
       gateWarning: '성문이 없어요 — 방벽 성채에 성문을 지으세요',
+      relayChip: '구시대 중계기 접속 % · 탭하면 중계기로',
+      caravanChip: '유랑 상단 정박 중 · 남은 시간 · 탭하면 교역',
     },
   },
 };

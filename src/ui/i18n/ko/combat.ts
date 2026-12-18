@@ -9,7 +9,8 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
     buttons: {
       support: { label: '기지 지원', tip: '축전기 방전 펄스·공용 탄약 · 여는 동안 일시정지' },
       aimCancel: { label: '취소', tip: '펄스 조준을 취소해요' },
-      raidWarning: { label: '습격', tip: '습격 예고 · 남은 시간과 적 수 · 탭하면 협곡 입구로' },
+      raidWarning: { label: '습격', tip: '습격 예고(레이더 스캔) · 남은 시간 · 적 수 · 방향 · 탭하면 주공 지점으로' },
+      raidSign: { label: '징후', tip: '적 접근 징후 · 하루 안에 이 방향에서 와요 · 레이더가 있으면 규모와 시각까지 보여요' },
       raidCombat: { label: '교전', tip: '교전 중 · 남은 적 수 · 탭하면 적 쪽으로' },
       draft: { label: '징집', tip: '이 정착민을 징집해요' },
       undraft: { label: '해제', tip: '징집을 풀어요' },
@@ -57,6 +58,8 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       musterEtaNone: '배치할 정착민 없음',
       musterWaveWarning: '적 {n}명 · {s}초 후 도착',
       musterWaveCombat: '교전 중 · 남은 적 {n}명',
+      musterWaveSign: '적 접근 징후 · 하루 안 도착 · 규모 모름(레이더 없음)',
+      musterWaveImminent: '{s}초 후 도착 · 규모 모름(레이더 없음)',
       musterCommander: '지휘병',
       ammoStock: '{n}발',
       ammoUnlimited: '∞',

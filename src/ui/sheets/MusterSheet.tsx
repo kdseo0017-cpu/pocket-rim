@@ -46,12 +46,16 @@ export function MusterSheet(props: {
           </button>
         </div>
         {wave !== null ? (
-          <div className="muster-wave" data-muster-wave={wave.secondsLeft === null ? 'combat' : 'warning'}>
+          <div className="muster-wave" data-muster-wave={wave.phase}>
             <Icon id="enemy" size={18} />
             <span>
-              {wave.secondsLeft === null
-                ? formatTemplate(texts.musterWaveCombat, { n: wave.enemies })
-                : formatTemplate(texts.musterWaveWarning, { n: wave.enemies, s: wave.secondsLeft })}
+              {wave.phase === 'combat'
+                ? formatTemplate(texts.musterWaveCombat, { n: wave.enemies ?? 0 })
+                : wave.enemies === null
+                  ? wave.secondsLeft === null
+                    ? texts.musterWaveSign
+                    : formatTemplate(texts.musterWaveImminent, { s: wave.secondsLeft })
+                  : formatTemplate(texts.musterWaveWarning, { n: wave.enemies, s: wave.secondsLeft ?? 0 })}
             </span>
             {wave.commander ? (
               <span className="muster-wave-commander" data-muster-commander="true">

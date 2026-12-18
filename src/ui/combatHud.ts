@@ -5,6 +5,7 @@
  */
 
 import { resolveAim } from '../sim/assist';
+import { getRaidIntel } from '../sim/storyteller';
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
 import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
@@ -14,6 +15,8 @@ import {
   estimateMusterTicks,
   getCombatPowerSwitchUi,
   getFortDerived,
+  getRaidMainAttackTiles,
+  isAlarmRadarOperating,
   hasCompletedCombatLocker,
   isRaidWarningIssued,
   readAmmoStock,
@@ -109,14 +112,21 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     if (planned === null) return null;
     const ticksLeft = Math.max(0, planned.arrivalTick - world.tick);
     const lead = planned.arrivalTick - raidWarnedAtTick(world, planned.raidId, planned.detectorWarningTick);
+    // 개편 R7 STY-74: what the radar lets the player see (a sign without one; the detector reveals the last seconds).
+    const intel = getRaidIntel(planned, world.tick, isAlarmRadarOperating(world, config as SimConfig));
+    const scan = intel?.level === 'scan';
+    const imminent = world.tick >= planned.detectorWarningTick;
+    const main = scan ? getRaidMainAttackTiles(world, config as SimConfig)[0] : undefined;
     return {
       phase,
       raidId: planned.raidId,
-      secondsLeft: Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x),
+      secondsLeft: scan || imminent ? Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x) : null,
       warningLeft: lead > 0 ? Math.min(1, ticksLeft / lead) : 0,
-      enemies: planned.enemyKinds.length,
+      enemies: scan ? planned.enemyKinds.length : null,
       commanderAlive: null,
-      at: mouth,
+      at: main === undefined ? mouth : tileCentre(world.map.width, main),
+      intel: scan ? 'scan' : 'sign',
+      directions: planned.directions,
     };
   }
   const enemies = world.combat.enemies;
@@ -131,6 +141,8 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     enemies: enemies.length,
     commanderAlive: commanderOnMap ? true : commanderKilled ? false : null,
     at: enemyCentroid(world) ?? mouth,
+    intel: null,
+    directions: [],
   };
 }
 
@@ -234,11 +246,12 @@ export function musterSheetModel(world: WorldState, config: SimConfig): MusterSh
   let wave: MusterSheetModel['wave'] = null;
   if (banner !== null) {
     const planned = world.storyteller.plannedRaid;
+    // 개편 R7 STY-74: a sign-only warning hides the wave make-up (size / commander) and the countdown.
     const commander =
       banner.phase === 'warning'
-        ? (planned?.enemyKinds ?? []).some((kind) => config.combat.enemies[kind].commander)
+        ? banner.intel === 'scan' && (planned?.enemyKinds ?? []).some((kind) => config.combat.enemies[kind].commander)
         : banner.commanderAlive === true;
-    wave = { enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
+    wave = { phase: banner.phase, enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
   }
   const canMuster = hasCompletedCombatLocker(world, config);
   const powerSwitch = getCombatPowerSwitchUi(world, config);

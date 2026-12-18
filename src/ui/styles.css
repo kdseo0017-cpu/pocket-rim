@@ -1941,3 +1941,38 @@ textarea {
 .combat-tend.active {
   opacity: 0.55;
 }
+
+/* 개편 R7 WLD-264 / 265 caravan trade sheet (minimal frame: existing popup + plain rows). */
+.trade-sheet {
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
+  overflow-y: auto;
+}
+
+.trade-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(232, 237, 242, 0.12);
+}
+
+.trade-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.trade-steps .sheet-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.trade-total {
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.raid-banner-direction {
+  display: inline-flex;
+}

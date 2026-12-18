@@ -1,3 +1,4 @@
+import type { RaidDirection } from '../../sim/storyteller/types';
 import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../../sim/combat/types';
 import type { ResourceId } from '../../sim/map/types';
 import type { ColonistId, SimCommand, Vec2 } from '../../sim/world/types';
@@ -29,12 +30,20 @@ export interface RaidBannerModel {
    * warning of the raid (earliest raidWarning in eventLog, else the detector tick) to the arrival tick; combat: null.
    */
   readonly warningLeft: number | null;
-  /** warning: planned wave size; combat: raiders on the map. */
-  readonly enemies: number;
+  /** warning: planned wave size (null without a radar scan — 개편 R7 STY-74); combat: raiders on the map. */
+  readonly enemies: number | null;
   /** combat: whether a commander (CMB-33) is still on the map; null when the wave has none / during the warning. */
   readonly commanderAlive: boolean | null;
   /** Tap = camera jump: the hatch during the warning, the raider centroid in combat (hatch when none). */
   readonly at: Vec2;
+  /**
+   * 개편 R7 STY-74 / WLD-249 warning intel: 'sign' = no radar (direction only — no wave size, no countdown until the
+   * 30~60 s detector warning), 'scan' = a radar operates (countdown + wave size + direction, jump = main attack tile);
+   * null in combat.
+   */
+  readonly intel: 'sign' | 'scan' | null;
+  /** 개편 R7 STY-73 the raid directions (warning only; [] in combat). */
+  readonly directions: readonly RaidDirection[];
 }
 
 /** UX-08 hero one-touch label (`전투준비` / `소집해제`, OQ-118). */
@@ -97,7 +106,10 @@ export interface AmmoOptionModel {
 // — the sheet has one [전투 소집] with two checkboxes (MusterChoice).
 /** UX-08 wave summary on top of the sheet during a warning / combat. */
 export interface MusterWaveModel {
-  readonly enemies: number;
+  /** 개편 R7: 'warning' / 'combat' (the countdown may be hidden in a sign-only warning). */
+  readonly phase: 'warning' | 'combat';
+  /** null = unknown (a sign-only warning without a radar scan — STY-74). */
+  readonly enemies: number | null;
   /** The wave has a commander (warning: in the planned kinds; combat: still on the map). */
   readonly commander: boolean;
   /** Warning: seconds to the arrival; combat: null. */

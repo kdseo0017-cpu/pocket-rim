@@ -169,6 +169,7 @@ describe('W2-1 memo: building sheet header status by role', () => {
     generator: null,
     battery: null,
     hub: null,
+        relay: null,
   };
   const gen = { fuel: 10, fuelCapacity: 50, heat: 0, heatWarn: false, overdrive: false, autoRefuel: true };
 

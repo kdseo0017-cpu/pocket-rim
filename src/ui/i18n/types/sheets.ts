@@ -54,6 +54,21 @@ export type BuildingSheetTextKey =
   | 'combatPowerOn'
   | 'combatPowerOff'
   | 'combatPowerPending'
+  | 'relayActivate'
+  | 'relayProgress'
+  | 'relayNextWave'
+  | 'relayCompleted'
+  | 'tradeTitle'
+  | 'tradeCredits'
+  | 'tradeRowStock'
+  | 'tradeBuy'
+  | 'tradeSell'
+  | 'tradeTotal'
+  | 'tradeConfirm'
+  | 'tradeNoCaravan'
+  | 'tradePodTitle'
+  | 'tradePodTotal'
+  | 'tradePodConfirm'
   | 'craftSlots'
   | 'craftEmpty'
   | 'craftCount'
@@ -93,6 +108,21 @@ export const BUILDING_SHEET_TEXT_KEYS: readonly BuildingSheetTextKey[] = [
   'combatPowerOn',
   'combatPowerOff',
   'combatPowerPending',
+  'relayActivate',
+  'relayProgress',
+  'relayNextWave',
+  'relayCompleted',
+  'tradeTitle',
+  'tradeCredits',
+  'tradeRowStock',
+  'tradeBuy',
+  'tradeSell',
+  'tradeTotal',
+  'tradeConfirm',
+  'tradeNoCaravan',
+  'tradePodTitle',
+  'tradePodTotal',
+  'tradePodConfirm',
   'craftSlots',
   'craftEmpty',
   'craftCount',

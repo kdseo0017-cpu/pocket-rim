@@ -9,6 +9,7 @@ import { applyDamage } from '../health';
 import type { HealthContext } from '../health/types';
 import { getTileTraversal } from '../map';
 import type { MapState, TileIndex } from '../map/types';
+import type { PowerGrid } from '../power/types';
 import { computePowerGrid, computePoweredFortCache, dischargeBatteriesForSupport } from '../power';
 import { resolveEmpEffect } from './damage';
 import { isTileInSmoke, tileDistance } from './sight';
@@ -192,26 +193,52 @@ function knockbackTile(
   return tile;
 }
 
+/**
+ * CMB-83 (revised 2026-12-18, independent review B-5-2): a recorded segment aim is valid only when its shape is
+ * `rampartSegment`, it holds 1..maxLength distinct in-grid tiles, every tile is a powered fortification of the
+ * spell's role set (gates only when includeGates) on ONE battery net, and the tiles are 4-connected.
+ */
 function segmentTilesValid(
-  segment: readonly TileIndex[] | null,
+  aim: SpellActivationInput['aim'],
   map: MapState,
-  gridNetByTile: Readonly<Int32Array>,
+  grid: PowerGrid,
   includeGates: boolean,
+  maxLength: number,
   deps: CombatPowerDeps,
-): segment is readonly TileIndex[] {
-  if (segment === null || segment.length === 0) return false;
+): boolean {
+  const segment = aim.segment;
+  if (aim.shape !== 'rampartSegment' || segment === null || segment.length === 0 || segment.length > maxLength) {
+    return false;
+  }
   const size = map.width * map.height;
+  const tiles = new Set<TileIndex>();
   let netId: number | null = null;
   for (const tile of segment) {
-    if (!Number.isInteger(tile) || tile < 0 || tile >= size) return false;
+    if (!Number.isInteger(tile) || tile < 0 || tile >= size || tiles.has(tile)) return false;
+    tiles.add(tile);
     const role = fortRoleAt(map, tile, deps);
     if (role === null || (!includeGates && role === 'gate')) return false;
-    const net = gridNetByTile[tile] ?? -1;
-    if (net < 0) return false;
+    const net = grid.netByTile[tile] ?? -1;
+    if (net < 0 || grid.nets[net]?.hasBattery !== true) return false;
     if (netId === null) netId = net;
     else if (net !== netId) return false;
   }
-  return true;
+  // 4-connectivity: a BFS over the segment's own tiles from its first tile reaches every tile.
+  const start = segment[0] as TileIndex;
+  const seen = new Set<TileIndex>([start]);
+  const queue: TileIndex[] = [start];
+  const w = map.width;
+  for (let head = 0; head < queue.length; head++) {
+    const tile = queue[head] as TileIndex;
+    const x = tile % w;
+    const neighbours = [tile - w, x > 0 ? tile - 1 : -1, x < w - 1 ? tile + 1 : -1, tile + w];
+    for (const n of neighbours) {
+      if (n < 0 || !tiles.has(n) || seen.has(n)) continue;
+      seen.add(n);
+      queue.push(n);
+    }
+  }
+  return seen.size === tiles.size;
 }
 
 /** CMB-80~86: cooldown → powered fortification → aim validity → PWR-35 discharge → effect. Pure. */
@@ -223,7 +250,7 @@ export function activateSpell(input: SpellActivationInput, deps: CombatPowerDeps
   if (input.tick < input.cooldowns[input.kind]) {
     return { ok: false, reason: 'coolingDown', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
   }
-  const grid = computePowerGrid(input.map, deps.buildConfig, deps.powerConfig);
+  const grid = input.grid ?? computePowerGrid(input.map, deps.buildConfig, deps.powerConfig);
   const fortCache = computePoweredFortCache(input.map, grid, deps.buildConfig, 0);
   if (fortCache.poweredTiles.length === 0) {
     return { ok: false, reason: 'noPoweredFortification', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
@@ -231,7 +258,7 @@ export function activateSpell(input: SpellActivationInput, deps: CombatPowerDeps
   const aim = input.aim;
   const size = input.width * (input.map.height);
   if (input.kind === 'empPulse') {
-    if (aim.tile === null || !Number.isInteger(aim.tile) || aim.tile < 0 || aim.tile >= size) {
+    if (aim.shape !== 'circleAttack' || aim.tile === null || !Number.isInteger(aim.tile) || aim.tile < 0 || aim.tile >= size) {
       return { ok: false, reason: 'invalidAim', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
     }
     const withinRange = fortCache.poweredTiles.some((tile) => tileDistance(input.width, tile, aim.tile as TileIndex) <= emp.rangeTiles + 1e-9);
@@ -239,11 +266,11 @@ export function activateSpell(input: SpellActivationInput, deps: CombatPowerDeps
       return { ok: false, reason: 'invalidAim', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
     }
   } else if (input.kind === 'rampartPulse') {
-    if (!segmentTilesValid(aim.segment, input.map, grid.netByTile, false, deps)) {
+    if (!segmentTilesValid(aim, input.map, grid, false, rampart.segmentLength, deps)) {
       return { ok: false, reason: 'invalidAim', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
     }
   } else {
-    if (!segmentTilesValid(aim.segment, input.map, grid.netByTile, true, deps)) {
+    if (!segmentTilesValid(aim, input.map, grid, true, reinforce.segmentLength, deps)) {
       return { ok: false, reason: 'invalidAim', buildingsById: input.map.buildingsById, cooldowns: input.cooldowns };
     }
   }
@@ -271,13 +298,15 @@ export function activateSpell(input: SpellActivationInput, deps: CombatPowerDeps
         target.healthConfig,
       );
       const siege = target.tags.includes('siegeEngine');
+      // Q8-2 "기절 후 명중 저하·슬로우": the after-effects start when the stun ends (immune siege engines: now).
+      const stunEnd = siege ? input.tick : input.tick + emp.stunTicks;
       updates.push({
         id: target.id,
         tile: target.tile,
         health,
-        stunnedUntilTick: siege ? target.stunnedUntilTick : Math.max(target.stunnedUntilTick, input.tick + emp.stunTicks),
-        slowedUntilTick: Math.max(target.slowedUntilTick, input.tick + emp.slowTicks),
-        disruptedUntilTick: siege ? target.disruptedUntilTick : Math.max(target.disruptedUntilTick, input.tick + emp.slowTicks),
+        stunnedUntilTick: siege ? target.stunnedUntilTick : Math.max(target.stunnedUntilTick, stunEnd),
+        slowedUntilTick: Math.max(target.slowedUntilTick, stunEnd + emp.slowTicks),
+        disruptedUntilTick: siege ? target.disruptedUntilTick : Math.max(target.disruptedUntilTick, stunEnd + emp.slowTicks),
       });
     }
   } else if (input.kind === 'rampartPulse') {
@@ -296,13 +325,15 @@ export function activateSpell(input: SpellActivationInput, deps: CombatPowerDeps
       );
       const siege = target.tags.includes('siegeEngine');
       const tile = knockbackTile(input.map, target.tile, segment, rampart.knockbackTiles, input, deps);
+      // Q8-2: the slow (and the infantry disruption) follow the stun, they do not run under it.
+      const stunEnd = input.tick + (siege ? rampart.siegeStunTicks : rampart.infantryStunTicks);
       updates.push({
         id: target.id,
         tile,
         health,
-        stunnedUntilTick: Math.max(target.stunnedUntilTick, input.tick + (siege ? rampart.siegeStunTicks : rampart.infantryStunTicks)),
-        slowedUntilTick: Math.max(target.slowedUntilTick, input.tick + rampart.slowTicks),
-        disruptedUntilTick: siege ? target.disruptedUntilTick : Math.max(target.disruptedUntilTick, input.tick + rampart.slowTicks),
+        stunnedUntilTick: Math.max(target.stunnedUntilTick, stunEnd),
+        slowedUntilTick: Math.max(target.slowedUntilTick, stunEnd + rampart.slowTicks),
+        disruptedUntilTick: siege ? target.disruptedUntilTick : Math.max(target.disruptedUntilTick, stunEnd + rampart.slowTicks),
       });
     }
   } else {

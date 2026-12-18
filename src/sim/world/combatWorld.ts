@@ -13,8 +13,9 @@ import type { MapState, TileIndex } from '../map/types';
 import { computeCitadelStatus } from '../orders';
 import type { FortGridTile, GridTileKind, OrdersGrid } from '../orders/types';
 import { computeFlowField } from '../pathfinding';
-import { readPowerSlots } from '../power';
-import type { CombatNavCache, SimConfig, WorldCombatState, WorldState } from './types';
+import { computePowerGrid, computePoweredFortCache, readPowerSlots } from '../power';
+import type { PowerGrid } from '../power/types';
+import type { CombatNavCache, FortDerivedCache, SimConfig, WorldCombatState, WorldState } from './types';
 
 /**
  * Overhaul R0 WLD-169 spawn (and exit) tiles: every passable map-edge tile (x = 0 / W - 1 or y = 0 / H - 1),
@@ -86,7 +87,7 @@ export function buildCombatNav(world: WorldState, config: SimConfig): CombatNavC
  * WLD-134 orders grid (ORD-40): a building-layer room-boundary structure is 'wall' when impassable and 'door' when
  * passable (build config flags); every other tile is 'open'.
  */
-export function buildOrdersGrid(map: MapState, config: SimConfig): OrdersGrid {
+export function buildOrdersGrid(map: MapState, config: Pick<SimConfig, 'build'>): OrdersGrid {
   const tiles: GridTileKind[] = new Array<GridTileKind>(map.width * map.height).fill('open');
   const fortifications: FortGridTile[] = new Array<FortGridTile>(map.width * map.height).fill('none');
   const layer = map.structures.building;
@@ -118,7 +119,34 @@ export function readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind:
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
 
-/** 개편 R6 ORD-82: true while the citadel is sealed without any completed gate touching the outside. */
-export function isCitadelSealedWithoutGate(world: WorldState, config: SimConfig): boolean {
-  return computeCitadelStatus(buildOrdersGrid(world.map, config)).sealedWithoutGate;
+/** 개편 R6 WLD-230: compute the derived fortification cache from the map and its (current) power grid. */
+export function computeFortDerived(map: MapState, grid: PowerGrid, config: Pick<SimConfig, 'build'>): FortDerivedCache {
+  const poweredTiles = computePoweredFortCache(map, grid, config.build, 0).poweredTiles;
+  const poweredRampartTiles = poweredTiles.filter((tile) => {
+    const kind = map.structures.building[tile] ?? null;
+    return kind !== null && config.build.structures[kind].fortification === 'rampart';
+  });
+  const status = computeCitadelStatus(buildOrdersGrid(map, config));
+  return {
+    poweredTiles,
+    poweredRampartTiles,
+    citadelSealed: status.sealed,
+    citadelSealedWithoutGate: status.sealedWithoutGate,
+  };
+}
+
+/**
+ * 개편 R6 WLD-230: the cached fortification cache — O(1) for the HUD. Recomputed only for a hand-built world without
+ * the cache, or while a map change still waits for the next stage-2a rebuild (dirtyFlags power / safeZone).
+ */
+export function getFortDerived(world: WorldState, config: Pick<SimConfig, 'build' | 'power'>): FortDerivedCache {
+  const flags = world.map.dirtyFlags;
+  if (world.fortCache !== undefined && world.fortCache !== null && !flags.power && !flags.safeZone) return world.fortCache;
+  const grid = flags.power ? computePowerGrid(world.map, config.build, config.power) : world.powerGrid;
+  return computeFortDerived(world.map, grid, config);
+}
+
+/** 개편 R6 ORD-82: true while the citadel is sealed without any completed gate touching the outside (cached). */
+export function isCitadelSealedWithoutGate(world: WorldState, config: Pick<SimConfig, 'build' | 'power'>): boolean {
+  return getFortDerived(world, config).citadelSealedWithoutGate;
 }

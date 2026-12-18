@@ -493,6 +493,10 @@ export function useCombatHud(args: {
       showNotice(texts.spellEnergy);
       return;
     }
+    if (card.state === 'noFortPower') {
+      showNotice(texts.spellNoFortPower);
+      return;
+    }
     setWorkActorId(null);
     if (aim === null) pauseForSupport();
     hoverRef.current = null;

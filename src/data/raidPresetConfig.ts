@@ -88,6 +88,13 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
       { dx: -1, dy: -8 },
       { dx: 2, dy: -8 },
     ],
+    // [T] 개편 R6 PWR-80: wall (dx 7, dy 1) → wires dx 8..11 → ring (dx 12, dy 1): the ring joins the battery net.
+    wires: [
+      { dx: 8, dy: 1 },
+      { dx: 9, dy: 1 },
+      { dx: 10, dy: 1 },
+      { dx: 11, dy: 1 },
+    ],
     // East of the gate only: the muster walk from the east door climbs the ring once and never crosses the gate.
     formationSlots: [
       { dx: 3, dy: -11 },

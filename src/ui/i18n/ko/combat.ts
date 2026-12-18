@@ -127,6 +127,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       spellCooling: '재충전 {s}초',
       spellEnergy: '🔋 부족 (20% 예비 제외)',
       spellLocked: '잠김',
+      spellNoFortPower: '전력 방벽 없음 · 축전기와 전선으로 이으세요',
       noticeSpellLocked: '긴급 보강은 공성 업데이트에서 열려요',
       ammoStockTip: '남은 {n}발',
       stripMore: '화면 밖 위기 정착민',

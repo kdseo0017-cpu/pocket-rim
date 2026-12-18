@@ -116,8 +116,6 @@ export type SimCommand =
   | { readonly type: 'setShelterActive'; readonly active: boolean }
   /** WLD-134 outfit to change into at a locker (null = none). */
   | { readonly type: 'setCombatOutfit'; readonly colonistId: ColonistId; readonly outfit: CombatOutfit | null }
-  /** WLD-135 / CMB-51 base-support discharge pulse. */
-  | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
   /** WLD-135 / CMB-51 base-support discharge pulse (legacy arena / domestic popup). */
   | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
   /** 개편 R6 CMB-80~86 act-1 spell with the AST-03 recorded aim resolution. */

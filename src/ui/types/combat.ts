@@ -331,9 +331,12 @@ export interface CardTapStep {
 export type SpellCardId = 'emPulse' | 'barrierPulse' | 'emergencyReinforce';
 export const SPELL_CARD_IDS: readonly SpellCardId[] = ['emPulse', 'barrierPulse', 'emergencyReinforce'];
 
-/** Card state: ready / 🔋 short (20% reserve included) / cooling down / locked (no rule yet). */
-export type SpellCardState = 'ready' | 'insufficientEnergy' | 'coolingDown' | 'locked';
-export const SPELL_CARD_STATES: readonly SpellCardState[] = ['ready', 'insufficientEnergy', 'coolingDown', 'locked'];
+/**
+ * Card state: ready / 🔋 short (20% reserve included) / cooling down / locked (no rule yet) / no powered rampart or
+ * gate (개편 R6 Q8-1 — review B-7-1: CMB-83 rejects every spell with noPoweredFortification).
+ */
+export type SpellCardState = 'ready' | 'insufficientEnergy' | 'coolingDown' | 'locked' | 'noFortPower';
+export const SPELL_CARD_STATES: readonly SpellCardState[] = ['ready', 'insufficientEnergy', 'coolingDown', 'locked', 'noFortPower'];
 
 export interface SpellCardModel {
   readonly id: SpellCardId;

@@ -9,10 +9,11 @@ import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
 import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId, TilePos } from '../sim/map/types';
-import { computePowerGrid, computePoweredFortCache, getConnectedFortSegment, getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
+import { computePowerGrid, getConnectedFortSegment, getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
 import {
   estimateMusterTicks,
   getCombatPowerSwitchUi,
+  getFortDerived,
   hasCompletedCombatLocker,
   isRaidWarningIssued,
   readAmmoStock,
@@ -349,8 +350,11 @@ export function aimPreviewModel(
   }
   const spec = config.combat.spells[kind];
   const readyAt = world.combat.spellReadyAtTick[kind];
+  // Q8-1 (review B-7-1): no powered rampart / gate → the spell is unavailable.
   const available =
-    world.tick >= readyAt && spec.cost <= getSupportAvailableEnergy(world.map, config.power, config.build);
+    world.tick >= readyAt &&
+    getFortDerived(world, config).poweredTiles.length > 0 &&
+    spec.cost <= getSupportAvailableEnergy(world.map, config.power, config.build);
   const radius =
     kind === 'empPulse'
       ? config.combat.spells.empPulse.radius
@@ -374,8 +378,9 @@ export function spellCommand(
   const point = { x: tile.x + 0.5, y: tile.y + 0.5 };
   const width = world.map.width;
   const height = world.map.height;
-  const grid = computePowerGrid(world.map, config.build, config.power);
-  const fort = computePoweredFortCache(world.map, grid, config.build, 0);
+  // 개편 R6 B-6 (ARCH-09): the derived caches (world.powerGrid + WLD-230 fortCache), recomputed only while stale.
+  const grid = world.map.dirtyFlags.power ? computePowerGrid(world.map, config.build, config.power) : world.powerGrid;
+  const fort = getFortDerived(world, config);
   if (kind === 'empPulse') {
     const spec = config.combat.spells.empPulse;
     const candidates = world.combat.enemies
@@ -404,8 +409,11 @@ export function spellCommand(
     return { type: 'activateSpell', kind, aim };
   }
   const spec = kind === 'rampartPulse' ? config.combat.spells.rampartPulse : config.combat.spells.emergencyReinforce;
+  // Review B-3: rampartPulse snaps to powered RAMPART tiles only (a gate has no rampartPulse segment);
+  // emergencyReinforce covers ramparts + gates.
+  const origins = kind === 'rampartPulse' ? fort.poweredRampartTiles : fort.poweredTiles;
   const segmentsByTile: Record<number, readonly number[]> = {};
-  for (const tileIndex of fort.poweredTiles) {
+  for (const tileIndex of origins) {
     segmentsByTile[tileIndex] = getConnectedFortSegment(
       world.map,
       grid,
@@ -424,7 +432,7 @@ export function spellCommand(
       radiusTiles: 1,
       candidates: [],
       snapRadiusTiles,
-      origins: fort.poweredTiles,
+      origins,
       segmentsByTile,
     },
     config.assist,

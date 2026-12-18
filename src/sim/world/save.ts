@@ -1,5 +1,6 @@
 import { coverage } from "./realtime";
 import { computeShelfIndex } from './shelfIndex';
+import { computeFortDerived } from './combatWorld';
 import { validateFoodLogisticsSave } from './saveValidateFood';
 import type { RoomLightCache } from "../power/types";
 import {
@@ -245,8 +246,9 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     false,
   );
   return {
-    ...omit(saved as typeof saved & { combatNav?: unknown }, [
+    ...omit(saved as typeof saved & { combatNav?: unknown; fortCache?: unknown }, [
       "combatNav",
+      "fortCache",
       "lightRestartByTile",
     ]),
     map,
@@ -258,5 +260,7 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
     roomLights,
     functionalRooms,
     hvacCoverage,
+    // 개편 R6 WLD-230: derived, rebuilt on load.
+    fortCache: computeFortDerived(map, powerGrid, config),
   };
 }

@@ -91,6 +91,11 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
 
     const hasHatch =
       map.hatchIndex >= 0 && map.hatchIndex < size && netByTile[map.hatchIndex] === id;
+    // 개편 R6 PWR-80: a battery-role building in the net (the spell platform rule, Q8-1 "전력망(축전기)에 연결된").
+    const hasBattery = buildingIds.some((buildingId) => {
+      const building = map.buildingsById[buildingId];
+      return building !== undefined && config.batteries[building.kind] !== undefined;
+    });
 
     let referenceTile = start;
     if (hasHatch) referenceTile = map.hatchIndex;
@@ -118,6 +123,7 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
       buildingIds,
       tileModuleTiles,
       hasHatch,
+      hasBattery,
       referenceTile,
     });
   }
@@ -126,9 +132,16 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
 }
 
 /**
- * 개편 R6 PWR-80~82 powered fortification helpers. Completed ramparts / gates whose tile is on a power net
- * (`grid.netByTile >= 0`). Pure, deterministic 4-dir BFS (up, left, right, down).
+ * 개편 R6 PWR-80~82 powered fortification helpers. Completed ramparts / gates whose tile is on a power net that holds
+ * a battery (`grid.nets[net].hasBattery`, revised 2026-12-18 — every fortification conducts, so a lone rampart is its
+ * own battery-less net and never counts). Pure, deterministic 4-dir BFS (up, left, right, down).
  */
+function batteryNetAt(grid: PowerGrid, tile: TileIndex): number {
+  const net = grid.netByTile[tile] ?? -1;
+  if (net < 0) return -1;
+  return grid.nets[net]?.hasBattery === true ? net : -1;
+}
+
 function fortRoleAt(map: MapState, tile: TileIndex, buildConfig: BuildConfig): 'rampart' | 'gate' | null {
   const kind = map.structures.building[tile] ?? null;
   if (kind === null) return null;
@@ -148,7 +161,7 @@ export const computePoweredFortCache: FortPowerApi['computePoweredFortCache'] = 
   const poweredTiles: TileIndex[] = [];
   for (let tile = 0; tile < size; tile++) {
     if (fortRoleAt(map, tile, buildConfig) === null) continue;
-    if ((grid.netByTile[tile] ?? -1) < 0) continue;
+    if (batteryNetAt(grid, tile) < 0) continue;
     poweredTiles.push(tile);
     nearestTileByTile[tile] = tile;
     distanceByTile[tile] = 0;
@@ -199,7 +212,7 @@ export const getConnectedFortSegment: FortPowerApi['getConnectedFortSegment'] = 
   const size = map.width * map.height;
   if (!Number.isInteger(startTile) || startTile < 0 || startTile >= size || maxLength <= 0) return [];
   const startRole = fortRoleAt(map, startTile, buildConfig);
-  const netId = grid.netByTile[startTile] ?? -1;
+  const netId = batteryNetAt(grid, startTile);
   if (startRole === null || netId < 0 || (!includeGates && startRole === 'gate')) return [];
   const { width, height } = map;
   const visited = new Set<TileIndex>();

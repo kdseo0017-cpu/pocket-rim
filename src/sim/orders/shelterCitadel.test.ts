@@ -100,9 +100,11 @@ describe('ORD-81 2-step automatic safe zone', () => {
     const hatch: TilePos = { x: 4, y: 4 };
     const fallback = marked(3, 3, 5, 5);
     expect(computeAutoSafeZone(grid(innerRoom, hatch))).toEqual(fallback);
-    // without the breach the whole interior (not just the room) is safe
+    // without the breach the whole interior (not just the room) is safe — minus the impassable wall tiles ('#')
     const closed = innerRoom.map((row) => row.replace('RRRR.RRRR', 'RRRRRRRRR'));
-    expect(computeAutoSafeZone(grid(closed, hatch))).toEqual(marked(1, 1, 7, 7));
+    const noWalls = marked(1, 1, 7, 7).filter((p) => closed[p.y]?.[p.x] !== '#');
+    expect(noWalls.length).toBe(49 - 16);
+    expect(computeAutoSafeZone(grid(closed, hatch))).toEqual(noWalls);
   });
 
   it('refresh / activate keep the 2-step zone updated while inactive and on breach', () => {

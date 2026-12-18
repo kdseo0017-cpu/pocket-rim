@@ -119,6 +119,7 @@ export function serializeWorld(world: WorldState): SaveFile {
         'functionalRooms',
         'roomLights',
         'hvacCoverage',
+        'fortCache',
       ]),
       thermalBuffer,
       coolingBuffer,

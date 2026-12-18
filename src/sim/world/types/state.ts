@@ -344,6 +344,23 @@ export interface WorldState {
   readonly combat: WorldCombatState;
   /** WLD-130 (PR-W3-2A) derived combat navigation; absent / null outside raids and after a load. Never saved. */
   readonly combatNav?: CombatNavCache | null;
+  /**
+   * 개편 R6 WLD-230 (review B-6, ARCH-09) derived fortification cache: built on create / load and rebuilt in stage 2a
+   * on dirtyFlags.power / safeZone. Absent in hand-built test worlds (readers fall back to computing). Never saved.
+   */
+  readonly fortCache?: FortDerivedCache | null;
+}
+
+/** 개편 R6 WLD-230 derived fortification cache (PWR-80 platforms + ORD-80 citadel flags). Never saved. */
+export interface FortDerivedCache {
+  /** PWR-80 powered fortification tiles (completed rampart / gate on a battery net), ascending. */
+  readonly poweredTiles: readonly TileIndex[];
+  /** PWR-80 powered rampart tiles only (no gates), ascending — the rampartPulse origins (review B-3). */
+  readonly poweredRampartTiles: readonly TileIndex[];
+  /** ORD-80 `sealed`. */
+  readonly citadelSealed: boolean;
+  /** ORD-80 `sealedWithoutGate` (the ORD-82 chip). */
+  readonly citadelSealedWithoutGate: boolean;
 }
 
 /** Overhaul R3 WLD-191 logistics cooldown (saved). */

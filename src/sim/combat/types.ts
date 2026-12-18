@@ -30,7 +30,7 @@ import type {
   StructureKind,
 } from '../map/types';
 import type { FlowField, PathGrid, TileIndex } from '../pathfinding/types';
-import type { PowerConfig, SupportDischargeRejectReason } from '../power/types';
+import type { PowerConfig, PowerGrid, SupportDischargeRejectReason } from '../power/types';
 import type { RngState } from '../rng/types';
 
 export type { TileIndex };
@@ -681,18 +681,6 @@ export interface AutoSmokeInput {
   readonly hitThisTick: boolean;
   readonly incapacitated: boolean;
   readonly smokeCharges: number;
-  /** AST-07 auto-reflex setting. */
-  readonly autoReflexEnabled: boolean;
-  readonly tile: TileIndex;
-  readonly width: number;
-  readonly smokeAreas: readonly SmokeArea[];
-  readonly tick: number;
-}
-export interface AutoSmokeInput {
-  /** The colonist was hit (a resolved shot hit it) this tick. */
-  readonly hitThisTick: boolean;
-  readonly incapacitated: boolean;
-  readonly smokeCharges: number;
   /** Always-on personal-support core (개편 R6: AST-07 toggle deleted; kept as a pure function guard for tests). */
   readonly autoReflexEnabled: boolean;
   /** 개편 R6 CMB-91: [엄폐] ON (100% hidden) — the personal smoke never auto-deploys. */
@@ -739,6 +727,11 @@ export interface SpellActivationInput {
   readonly reinforceFields?: readonly ReinforceField[];
   /** Optional map config for knockback traversal (world passes config.map; pure tests without objects may omit). */
   readonly mapConfig?: MapConfig;
+  /**
+   * 개편 R6 B-6 (ARCH-09): the world's derived power grid (`world.powerGrid`, rebuilt on dirtyFlags.power). When
+   * absent the function computes it from the map (pure tests).
+   */
+  readonly grid?: PowerGrid;
 }
 
 export type SpellRejectReason = 'coolingDown' | SupportDischargeRejectReason | 'noPoweredFortification' | 'invalidAim';
@@ -1293,8 +1286,6 @@ export interface CombatApi {
 
   // --- base support / personal smoke (CMB-50~53) ---
 
-  /** CMB-51 cooldown → PWR-35 discharge → disruption of enemies in range. */
-  activateDischargePulse(input: PulseActivationInput, deps: CombatPowerDeps): PulseActivationResult;
   /** CMB-51 cooldown → PWR-35 discharge → disruption of enemies in range. */
   activateDischargePulse(input: PulseActivationInput, deps: CombatPowerDeps): PulseActivationResult;
 

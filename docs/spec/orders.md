@@ -348,7 +348,7 @@ row-major 인덱스 = y × width + x
   - `sealed` = 성채 칸이 1개 이상이고 `hatchIndex`가 격자 안이며 `outsideCitadelMask[hatchIndex] === 0`.
   - `sealedWithoutGate` = `sealed`이고, 바깥 칸(또는 격자 밖)과 4방향으로 맞닿은 완공 성문 칸이 0개다.
 - **`ORD-81` 2단 자동 안전 구역** — `computeAutoSafeZone`·`refreshShelterZone`·`activateShelter`는 `computeCitadelStatus`를 먼저 본다.
-  1. `sealed`이면 안전 구역 = `outsideCitadelMask === 0`인 **성채가 아닌 칸 전체**(성채 내부 전체). 성채 칸 자체는 포함하지 않는다.
+  1. `sealed`이면 안전 구역 = `outsideCitadelMask === 0`인 **성채가 아닌 칸 전체**(성채 내부 전체). 성채 칸 자체와 **통행 불가 벽 칸(`tiles[i] === 'wall'`)**은 포함하지 않는다(2026-12-18 독립 검수 비차단 5 반영 — 서 있을 수 없는 칸).
   2. `sealed`가 아니면(미완성·돌파) 기존 `ORD-40`~`44`의 실내 + 문 + 최소 1칸 연결 통로 폴백을 그대로 쓴다.
   - 월드는 건물 레이어 변경(`dirtyFlags.safeZone`)의 2단계 재계산에서 대피령 활성 여부와 무관하게 `safeZone`을 갱신한다. 방벽/성문이 파괴되어 `sealed`가 깨지는 그 틱에 2단계 폴백으로 바뀐다.
 - **`ORD-82` "성문 없음" 경고** — `sealedWithoutGate`가 참이면 UI 상태 경고 칩(노란색, 길게 누르기 툴팁, 닫을 수 없음)을 노출한다. 이 값은 통행·길찾기·대피 실행에 쓰지 않는다(경고 전용).

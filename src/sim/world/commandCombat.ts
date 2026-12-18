@@ -373,6 +373,9 @@ export function applyCombatCommand(
           tick: world.tick,
           reinforceFields: world.combat.reinforceFields,
           mapConfig: config.map,
+          // 개편 R6 B-6 (ARCH-09): the derived grid (rebuilt in stage 2a on dirtyFlags.power) — recomputed only while
+          // a map change this tick still leaves it stale.
+          grid: world.map.dirtyFlags.power ? undefined : world.powerGrid,
         },
         { config: config.combat, powerConfig: config.power, buildConfig: config.build },
       );
@@ -400,6 +403,9 @@ export function applyCombatCommand(
                   stunnedUntilTick: update.stunnedUntilTick,
                   slowedUntilTick: update.slowedUntilTick,
                   disruptedUntilTick: update.disruptedUntilTick,
+                  // 개편 R6 CMB-81 (review B-4-2): a knocked-back enemy drops its old advance path and move progress,
+                  // so it does not snap back to the path's next tile when the stun ends.
+                  ...(update.tile !== enemy.tile ? { advancePath: [], moveProgress: 0 } : {}),
                 };
           }),
         },

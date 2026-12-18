@@ -6,15 +6,21 @@ import { describe, expect, it } from 'vitest';
 import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { createHealthState, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
-import { damageStructureAt, getStructureHealthAt, toIndex } from '../map';
+import { shouldAutoDeploySmoke } from '../combat';
+import { classifyFortEdge, damageStructureAt, getStructureHealthAt, toIndex } from '../map';
+import { computeCitadelStatus } from '../orders';
 import type { TileIndex, TilePos } from '../map/types';
 import { readPowerSlots } from '../power';
 import {
+  buildOrdersGrid,
   createRaidPresetWorld,
   createWorld,
   deserializeSave,
+  getFortDerived,
   serializeWorld,
 } from './index';
+import { isColonistHidden } from './combatGating';
+import { refreshCombatNav, runEnemyPhase } from './combatStep';
 import type {
   ColonistId,
   SimCommand,
@@ -227,7 +233,7 @@ describe('WLD-222 / CMB-80~86 activateSpell in the world', () => {
     const after = must(r.world.combat.enemies[0]);
     expect(after.health.hp).toBeCloseTo(cfg.health.maxHp * cfg.combat.enemies.raiderShooter.healthScale - cfg.combat.spells.empPulse.damage, 6);
     expect(after.stunnedUntilTick).toBe(w.tick + cfg.combat.spells.empPulse.stunTicks);
-    expect(after.slowedUntilTick).toBe(w.tick + cfg.combat.spells.empPulse.slowTicks);
+    expect(after.slowedUntilTick).toBe(w.tick + cfg.combat.spells.empPulse.stunTicks + cfg.combat.spells.empPulse.slowTicks);
     expect(eventsOf(r.events, 'baseSupportUsed')[0]?.payload).toMatchObject({ supportKind: 'empPulse' });
     const again = step(r.world, [cmd]);
     expect(rejected(again.events, 'activateSpell')).toEqual(['coolingDown']);
@@ -301,6 +307,10 @@ describe('WLD-228 R6 combat state save round trip and validation', () => {
     };
     const loaded = deserializeSave(JSON.parse(JSON.stringify(serializeWorld(w))), cfg);
     expect(loaded.combat).toEqual(w.combat);
+    // WLD-230: the fortification cache is rebuilt on load (never saved) and matches a fresh computation
+    expect('fortCache' in serializeWorld(w).world).toBe(false);
+    expect(loaded.fortCache).toEqual(getFortDerived(w, cfg));
+    expect(loaded.fortCache?.poweredTiles.length).toBeGreaterThan(0);
     const raw = JSON.parse(JSON.stringify(serializeWorld(w))) as { world: { combat: Record<string, unknown>; colonistIds: string[] } };
     const bad: readonly [string, Record<string, unknown>][] = [
       ['spellReadyAtTick missing key', { ...raw.world.combat, spellReadyAtTick: { empPulse: 0, rampartPulse: 0 } }],
@@ -312,5 +322,266 @@ describe('WLD-228 R6 combat state save round trip and validation', () => {
       const mutated = { ...raw, world: { ...raw.world, combat } };
       expect(() => deserializeSave(mutated, cfg), label).toThrow('invalidSave');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 개편 R6 independent review B-8 — the invariants and integrations the 1B suite missed
+// ---------------------------------------------------------------------------
+
+function draftedOnRampart(base: WorldState): WorldState {
+  let w = withoutWork(base, base.colonistIds);
+  w = withPosition(w, C1, at(-6, 0));
+  for (const id of w.colonistIds) if (id !== C1) w = withPosition(w, id, at(50, 40));
+  w = withSkill(w, C1, 'medicine', { level: 0 });
+  w = { ...w, battleFormation: { ...w.battleFormation, drafted: [C1] } };
+  return {
+    ...w,
+    combat: {
+      ...w.combat,
+      colonistById: { ...w.combat.colonistById, [C1]: { ...must(w.combat.colonistById[C1]), nextShotTick: 0 } },
+    },
+  };
+}
+
+const shotsBy = (events: readonly SimEvent[], id: string) =>
+  eventsOf(events, 'shotResolved').filter((e) => e.payload.shooterId === id).length;
+
+describe('R6 invariant ① (review B-8-1): a breach never blocks climbing between the remaining ramparts and their inner ground', () => {
+  it('after the east band is broken the citadel is open (hatch outside), yet inner ground ↔ rampart still climbs / descends', () => {
+    const P = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+    let map = P.map;
+    for (const p of [at(12, 0), at(13, 0)]) map = damageStructureAt(map, idxOf(p), 99999, cfg.map, cfg.build).map;
+    const status = computeCitadelStatus(buildOrdersGrid(map, cfg));
+    expect(status.sealed).toBe(false);
+    expect(status.outsideCitadelMask[map.hatchIndex]).toBe(1);
+    // A remaining east-band tile (inner column x 12) next to the courtyard (x 11).
+    const inner = idxOf(at(11, 5));
+    const rampart = idxOf(at(12, 5));
+    const outerRampart = idxOf(at(13, 5));
+    const outside = idxOf(at(14, 5));
+    expect(map.structures.building[rampart]).toBe('rampartWood');
+    expect(classifyFortEdge(map, inner, rampart, cfg.build)).toBe('climb');
+    expect(classifyFortEdge(map, rampart, inner, cfg.build)).toBe('descend');
+    // the outer face stays closed (facingByTile is untouched by the breach)
+    expect(classifyFortEdge(map, outside, outerRampart, cfg.build)).toBe('blocked');
+  });
+});
+
+describe('R6 invariant ③ (review B-8-3): the force field shields structures only', () => {
+  it('a colonist standing in a live emergencyReinforce field takes exactly the same hits as without it', () => {
+    const base = draftedOnRampart(fortBase());
+    const foe = enemy('e1', 'raiderShooter', idxOf(at(-6, -3)), { nextShotTick: 0 });
+    const field = {
+      tiles: [idxOf(at(-5, 0)), idxOf(at(-6, 0)), idxOf(at(-7, 0))],
+      expiresAtTick: base.tick + 10_000,
+      structureDamageMultiplier: cfg.combat.spells.emergencyReinforce.structureDamageMultiplier,
+    };
+    let plain = withRaid(base, [foe]);
+    let shielded = withRaid({ ...base, combat: { ...base.combat, reinforceFields: [field] } }, [foe]);
+    const hp0 = must(plain.healthById[C1]).hp;
+    for (let i = 0; i < 120; i++) {
+      plain = step(plain).world;
+      shielded = step(shielded).world;
+    }
+    expect(must(plain.healthById[C1]).hp).toBeLessThan(hp0);
+    expect(must(shielded.healthById[C1])).toEqual(must(plain.healthById[C1]));
+  });
+});
+
+describe('R6 invariant ④ (review B-8-4): AST-06 personal smoke guard', () => {
+  it('shouldAutoDeploySmoke is false whenever covered is true, and true for the same hit without cover', () => {
+    const input = {
+      hitThisTick: true,
+      incapacitated: false,
+      smokeCharges: 2,
+      autoReflexEnabled: true,
+      tile: 5,
+      width: 20,
+      smokeAreas: [],
+      tick: 100,
+    };
+    expect(shouldAutoDeploySmoke({ ...input, covered: true })).toBe(false);
+    expect(shouldAutoDeploySmoke({ ...input, covered: false })).toBe(true);
+    expect(shouldAutoDeploySmoke(input)).toBe(true);
+  });
+});
+
+describe('R6 tend × cover integration (review B-8-4)', () => {
+  const bleedingC1 = (w: WorldState): WorldState => ({
+    ...w,
+    healthById: { ...w.healthById, [C1]: { ...must(w.healthById[C1]), hp: 90, bleedRatePerHour: 6 } },
+  });
+
+  it('tending on an UNcovered rampart: 100% hidden and silent while tending, shoots again once done (cover stays off)', () => {
+    const foe = enemy('e1', 'raiderShooter', idxOf(at(-6, -4)), { nextShotTick: 1_000_000 });
+    const w = withRaid(bleedingC1(draftedOnRampart(fortBase())), [foe]);
+    let cur = step(w, [{ type: 'startSelfTend', colonistId: C1 }]).world;
+    expect(cur.combat.selfTendById[C1]?.postureCovered).toBe(false);
+    let shotsWhileTending = 0;
+    while (cur.combat.selfTendById[C1] !== undefined) {
+      expect(isColonistHidden(cur, C1, cfg)).toBe(true);
+      const r = step(cur);
+      // the completing step may already fire again (CMB-92 "완료 시 자동 사격 재개"); count only still-tending steps
+      if (r.world.combat.selfTendById[C1] !== undefined) shotsWhileTending += shotsBy(r.events, C1);
+      cur = r.world;
+    }
+    expect(shotsWhileTending).toBe(0);
+    expect(cur.combat.coveredById[C1]).toBe(false);
+    expect(isColonistHidden(cur, C1, cfg)).toBe(false);
+    let shotsAfter = 0;
+    for (let i = 0; i < 60; i++) {
+      const r = step(cur);
+      shotsAfter += shotsBy(r.events, C1);
+      cur = r.world;
+    }
+    expect(shotsAfter).toBeGreaterThan(0);
+  });
+
+  it('choosing [엄폐] during the tend keeps the colonist covered after the tend completes', () => {
+    const w = bleedingC1(draftedOnRampart(fortBase()));
+    let cur = step(w, [{ type: 'startSelfTend', colonistId: C1 }]).world;
+    cur = step(cur, [{ type: 'setColonistCover', colonistId: C1, covered: true }]).world;
+    while (cur.combat.selfTendById[C1] !== undefined) cur = step(cur).world;
+    expect(cur.combat.coveredById[C1]).toBe(true);
+    expect(must(cur.healthById[C1]).bleedRatePerHour).toBe(0);
+  });
+
+  it('in the open field a hit during the tend does not cancel it', () => {
+    let w = draftedOnRampart(fortBase());
+    w = { ...w, healthById: { ...w.healthById, [C1]: { ...must(w.healthById[C1]), hp: 100, bleedRatePerHour: 1 } } };
+    w = withPosition(w, C1, at(3, 3));
+    // one shooter right next to the colonist: a hit lands inside the tend window without downing the colonist
+    const foes = [enemy('e1', 'raiderShooter', idxOf(at(3, 2)), { nextShotTick: 0 })];
+    let cur = step(withRaid(w, foes), [{ type: 'startSelfTend', colonistId: C1 }]).world;
+    const completeAt = must(cur.combat.selfTendById[C1]).completeAtTick;
+    let hitWhileTending = false;
+    for (let i = 0; i < 200 && cur.combat.selfTendById[C1] !== undefined; i++) {
+      const r = step(cur);
+      if (eventsOf(r.events, 'shotResolved').some((e) => e.payload.targetId === C1 && e.payload.hit)) hitWhileTending = true;
+      cur = r.world;
+      // never cleared before the step that processes completeAtTick
+      if (cur.tick <= completeAt) {
+        expect(must(cur.healthById[C1]).hp, 'the colonist stays up in this window').toBeGreaterThan(0);
+        expect(cur.combat.selfTendById[C1], `tick ${cur.tick} bleed ${must(cur.healthById[C1]).bleedRatePerHour}`).toBeDefined();
+      }
+    }
+    expect(hitWhileTending).toBe(true);
+    expect(cur.combat.selfTendById[C1]).toBeUndefined();
+    expect(cur.tick).toBe(completeAt + 1);
+  });
+
+  it('a covered colonist who leaves the rampart drops [엄폐] in stage 3', () => {
+    let w = draftedOnRampart(fortBase());
+    w = step(w, [{ type: 'setColonistCover', colonistId: C1, covered: true }]).world;
+    expect(w.combat.coveredById[C1]).toBe(true);
+    const moved = step(withPosition(w, C1, at(-6, 2))).world;
+    expect(moved.combat.coveredById[C1]).toBe(false);
+  });
+});
+
+describe('R6 enemy stun / slow / knockback / death in the world (review B-4 / B-8-5)', () => {
+  it('all colonists covered → the enemy counts no-target ticks and advances (no permanent skirmish deadlock)', () => {
+    let w = draftedOnRampart(fortBase());
+    w = { ...w, combat: { ...w.combat, coveredById: Object.fromEntries(w.colonistIds.map((id) => [id, true])) } };
+    for (const id of w.colonistIds) if (id !== C1) w = withPosition(w, id, at(-5, 0));
+    const foe = enemy('e1', 'raiderShooter', idxOf(at(-6, -4)), { nextShotTick: 1_000_000 });
+    let cur = withRaid(w, [foe]);
+    let advanced = false;
+    for (let i = 0; i < cfg.combat.pressure.noTargetTicks + 5 && !advanced; i++) {
+      cur = step(cur).world;
+      const e = cur.combat.enemies[0];
+      if (e !== undefined && e.aiState !== 'skirmish') advanced = true;
+    }
+    expect(advanced).toBe(true);
+  });
+
+  it('a stunned enemy neither moves nor shoots; once the stun ends it does', () => {
+    let w = draftedOnRampart(fortBase());
+    const foe = enemy('e1', 'raiderShooter', idxOf(at(-6, -4)), { nextShotTick: 0, stunnedUntilTick: 0 });
+    const stunned = withRaid(w, [{ ...foe, stunnedUntilTick: w.tick + 30 }]);
+    let cur = stunned;
+    let enemyShots = 0;
+    for (let i = 0; i < 25; i++) {
+      const r = step(cur);
+      enemyShots += shotsBy(r.events, 'e1');
+      cur = r.world;
+    }
+    expect(enemyShots).toBe(0);
+    expect(cur.combat.enemies[0]?.tile).toBe(foe.tile);
+    w = cur;
+    for (let i = 0; i < 40; i++) {
+      const r = step(w);
+      enemyShots += shotsBy(r.events, 'e1');
+      w = r.world;
+    }
+    expect(enemyShots).toBeGreaterThan(0);
+  });
+
+  it('a slowed enemy advances at × (1 − slowPenalty) per tick', () => {
+    const base = withoutWork(fortBase(), fortBase().colonistIds);
+    let w = base;
+    for (const id of w.colonistIds) w = withPosition(w, id, at(50, 40));
+    const far = enemy('e1', 'raiderAssault', idxOf(at(-20, -20)), { aiState: 'approach', nextShotTick: 1_000_000 });
+    const normal = refreshCombatNav(withRaid(w, [far]), cfg);
+    const slowed = refreshCombatNav(withRaid(w, [{ ...far, slowedUntilTick: w.tick + 100 }]), cfg);
+    const a = must(runEnemyPhase(normal, cfg, normal.tick, []).world.combat.enemies[0]);
+    const b = must(runEnemyPhase(slowed, cfg, slowed.tick, []).world.combat.enemies[0]);
+    const penalty = Math.max(cfg.combat.spells.empPulse.slowPenalty, cfg.combat.spells.rampartPulse.slowPenalty);
+    expect(a.moveProgress).toBeGreaterThan(0);
+    expect(b.moveProgress).toBeCloseTo(a.moveProgress * (1 - penalty), 9);
+  });
+
+  it('an enemy already dead this tick (e.g. a stage-1 spell kill) does not move in the enemy phase', () => {
+    let w = withoutWork(fortBase(), fortBase().colonistIds);
+    for (const id of w.colonistIds) w = withPosition(w, id, at(50, 40));
+    const alive = enemy('e1', 'raiderAssault', idxOf(at(-20, -20)), { aiState: 'approach', nextShotTick: 1_000_000 });
+    const dead = enemy('e2', 'raiderAssault', idxOf(at(-22, -20)), {
+      aiState: 'approach',
+      nextShotTick: 1_000_000,
+      health: { ...alive.health, hp: 0 },
+    });
+    const world = refreshCombatNav(withRaid(w, [alive, dead]), cfg);
+    const out = runEnemyPhase(world, cfg, world.tick, []).world.combat.enemies;
+    expect(must(out[0]).moveProgress).toBeGreaterThan(0);
+    expect(out[1]).toEqual(dead);
+  });
+
+  it('rampartPulse in the world: knocks the assault enemy back, stuns it and clears its advance path / progress', () => {
+    let w = withoutWork(fortBase(), fortBase().colonistIds);
+    for (const id of w.colonistIds) w = withPosition(w, id, at(50, 40));
+    const foe = enemy('e1', 'raiderAssault', idxOf(at(-6, -1)), {
+      aiState: 'assault',
+      advancePath: [idxOf(at(-6, 0))],
+      moveProgress: 0.5,
+      nextShotTick: 1_000_000,
+    });
+    const cmd: SimCommand = {
+      type: 'activateSpell',
+      kind: 'rampartPulse',
+      aim: aim('rampartSegment', { tile: idxOf(at(-6, 0)), segment: [idxOf(at(-7, 0)), idxOf(at(-6, 0)), idxOf(at(-5, 0))] }),
+    };
+    const r = step(withRaid(w, [foe]), [cmd]);
+    expect(rejected(r.events, 'activateSpell')).toEqual([]);
+    const after = must(r.world.combat.enemies[0]);
+    expect(after.tile).not.toBe(foe.tile);
+    expect(after.advancePath).toEqual([]);
+    expect(after.moveProgress).toBe(0);
+    expect(after.stunnedUntilTick).toBe(w.tick + cfg.combat.spells.rampartPulse.infantryStunTicks);
+  });
+
+  it('emergencyReinforce in the world: the command appends a field on the recorded segment', () => {
+    const w = withoutWork(fortBase(), fortBase().colonistIds);
+    const segment = [idxOf(at(-8, 0)), idxOf(at(-7, 0)), idxOf(at(-6, 0))].sort((a, b) => a - b);
+    const cmd: SimCommand = { type: 'activateSpell', kind: 'emergencyReinforce', aim: aim('rampartSegment', { tile: segment[0]!, segment }) };
+    const r = step(w, [cmd]);
+    expect(rejected(r.events, 'activateSpell')).toEqual([]);
+    expect(r.world.combat.reinforceFields).toEqual([
+      {
+        tiles: segment,
+        expiresAtTick: w.tick + cfg.combat.spells.emergencyReinforce.durationTicks,
+        structureDamageMultiplier: cfg.combat.spells.emergencyReinforce.structureDamageMultiplier,
+      },
+    ]);
   });
 });

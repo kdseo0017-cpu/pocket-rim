@@ -9,7 +9,7 @@ import { advanceWeatherHour, findFormedRooms, getWeatherKind } from '../temp';
 import { deriveRooms, refreshCoverage, runPower, runThermal } from './realtime';
 import { runColonistActions } from './actions';
 import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
-import { buildOrdersGrid, withoutCombatNav } from './combatWorld';
+import { buildOrdersGrid, computeFortDerived, withoutCombatNav } from './combatWorld';
 import { clearOffRampartCover, isBlueprintDebrisFrozen, isDebrisFrozen } from './combatGating';
 import { collapseRoofsInRecompute } from './structureWorld';
 import {
@@ -248,7 +248,9 @@ function rebuildDerivedCaches(input: WorldState, config: SimConfig, tick: number
   // 개편 R6 WLD-221: a building-layer change (dirtyFlags.safeZone) refreshes the 2-step automatic safe zone.
   const shelter = flags.safeZone ? refreshShelterZone(world.shelter, buildOrdersGrid(map, config)) : world.shelter;
   // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
-  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile, shelter }, config);
+  // 개편 R6 WLD-230 (review B-6): the fortification cache follows the power grid / building layer.
+  const fortCache = flags.power || flags.safeZone ? computeFortDerived(map, powerGrid, config) : world.fortCache;
+  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile, shelter, fortCache }, config);
   return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }
 

@@ -334,6 +334,7 @@ export type CombatScreenTextKey =
   | 'spellCooling'
   | 'spellEnergy'
   | 'spellLocked'
+  | 'spellNoFortPower'
   | 'noticeSpellLocked'
   | 'ammoStockTip'
   | 'stripMore';
@@ -363,6 +364,7 @@ export const COMBAT_SCREEN_TEXT_KEYS: readonly CombatScreenTextKey[] = [
   'spellCooling',
   'spellEnergy',
   'spellLocked',
+  'spellNoFortPower',
   'noticeSpellLocked',
   'ammoStockTip',
   'stripMore',

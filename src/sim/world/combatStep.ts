@@ -217,7 +217,11 @@ export function runEnemyPhase(
   const grid = nav.grid;
   const field = nav.approachFlow;
   const exitTiles = new Set(nav.spawnTiles);
-  const hostileTiles = ableColonists(world, config).map((c) => c.tile);
+  // 개편 R6 CMB-90 (review B-4-1): a hidden colonist ([엄폐] / rampart self-tend) is no shootable target, so an
+  // all-hidden defence lets the FSM count no-target ticks and advance instead of skirmishing forever.
+  const hostileTiles = ableColonists(world, config)
+    .filter((c) => !isColonistHidden(world, c.id, config))
+    .map((c) => c.tile);
   let result = world;
   const enemies: WorldEnemy[] = [];
 
@@ -226,6 +230,12 @@ export function runEnemyPhase(
     config.combat.spells.rampartPulse.slowPenalty,
   );
   for (const enemy of world.combat.enemies) {
+    // 개편 R6 WLD-226 (review B-4-3): an enemy killed earlier this tick (a stage-1 spell) neither moves nor attacks;
+    // it is removed in stage 5. A stunned enemy skips its move.
+    if (!evaluateHealth(enemy.health, [], ENEMY_CONTEXT, healthConfigOf(enemy.kind)).alive) {
+      enemies.push(enemy);
+      continue;
+    }
     if (tick < (enemy.stunnedUntilTick ?? 0)) {
       enemies.push(enemy);
       continue;

@@ -326,7 +326,8 @@ function ColonistColumn(props: {
               <Icon id="cover" size={14} />
             </span>
           ) : null}
-          {card.bleeding ? (
+          {/* Review B-7-2: an able bleeding colonist shows the tend button instead (no duplicate bleed icon). */}
+          {card.bleeding && !able ? (
             <span className="combat-card-bleed" data-combat-bleed="true">
               <Icon id="bleed" size={14} />
             </span>
@@ -344,7 +345,7 @@ function ColonistColumn(props: {
             data-hud-button="true"
             data-combat-cover-overlay="true"
             aria-label={crisisLine}
-            className="combat-cover-overlay"
+            className={`combat-cover-overlay${card.bleeding && able ? ' with-tend' : ''}`}
             onClick={() => {
               if (coverTip.consume()) return;
               props.onCover(card.id);
@@ -362,6 +363,7 @@ function ColonistColumn(props: {
             type="button"
             data-hud-button="true"
             data-combat-tend="true"
+            data-combat-bleed="true"
             aria-label={buttons.tend.tip}
             aria-pressed={card.tending}
             disabled={card.tending}
@@ -589,6 +591,8 @@ function SpellCard(props: {
         ? formatTemplate(texts.spellCooling, { s: model.cooldownSeconds })
         : model.state === 'insufficientEnergy'
           ? texts.spellEnergy
+          : model.state === 'noFortPower'
+            ? texts.spellNoFortPower
           : model.cost === null
             ? ''
             : formatTemplate(texts.spellCost, { cost: model.cost });

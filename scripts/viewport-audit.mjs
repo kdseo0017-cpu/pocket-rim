@@ -1909,7 +1909,10 @@ function measureCombat(args) {
     for (let j = i + 1; j < dockButtons.length; j++) {
       const a = dockButtons[i];
       const b = dockButtons[j];
-      if (a.closest('.combat-card') !== null && a.closest('.combat-card') === b.closest('.combat-card')) continue;
+      // Inside one card only the full-card background button may sit under the overlays (cover / tend); the overlay
+      // buttons themselves must not overlap each other (개편 R6 review B-7-2).
+      const sameCard = a.closest('.combat-card') !== null && a.closest('.combat-card') === b.closest('.combat-card');
+      if (sameCard && (a.matches('.combat-card-button') || b.matches('.combat-card-button'))) continue;
       // A card button inside the scrolled strip is clipped by it (its hidden part takes no taps): clip to the strip.
       const clip = (el) => {
         const r = box(el);

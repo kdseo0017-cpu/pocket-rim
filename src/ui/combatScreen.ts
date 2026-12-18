@@ -14,6 +14,7 @@ import { scaleHealthConfig } from '../sim/health';
 import type { TilePos } from '../sim/map/types';
 import type { IconId } from './types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
+import { getFortDerived } from '../sim/world';
 import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
 import { colonistRangeCircle } from './rangeCircle';
 import { SPELL_CARD_IDS } from './types/combat';
@@ -367,13 +368,21 @@ const PROVISIONAL_SPELLS: readonly SpellCardId[] = [];
  */
 export function spellCardModels(world: WorldState, config: Pick<SimConfig, 'world' | 'combat' | 'power' | 'build'>): SpellCardModel[] {
   const support = supportPopupModel(world, config);
+  // CMB-83 order: cooling down → no powered rampart / gate (WLD-230 cache, O(1)) → 🔋 short.
+  const hasPlatform = getFortDerived(world, config).poweredTiles.length > 0;
   return SPELL_CARD_IDS.map((id) => {
     const pulse = SPELL_CARD_PULSES[id];
     const provisional = PROVISIONAL_SPELLS.includes(id);
     const spec = config.combat.spells[pulse];
     const ticksLeft = Math.max(0, world.combat.spellReadyAtTick[pulse] - world.tick);
-    const state =
-      ticksLeft > 0 ? 'coolingDown' : spec.cost > support.available ? 'insufficientEnergy' : 'ready';
+    const state: SpellCardModel['state'] =
+      ticksLeft > 0
+        ? 'coolingDown'
+        : !hasPlatform
+          ? 'noFortPower'
+          : spec.cost > support.available
+            ? 'insufficientEnergy'
+            : 'ready';
     return {
       id,
       pulse,

@@ -1,5 +1,6 @@
 import { generateColonistProfile } from '../ai';
 import { computeShelfIndex } from './shelfIndex';
+import { computeFortDerived } from './combatWorld';
 import type { AiConfig, GeneratedColonist, SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import type { RngState } from '../rng/types';
 import { createHealthState } from '../health';
@@ -127,6 +128,8 @@ export function assembleStartWorld(
     mealTargets: { ...config.food.cooking.defaultTargets },
     logisticsCooldown: { lastTick: null, lastTickByKind: {} },
     shelfIndex: computeShelfIndex(map, config),
+    // 개편 R6 WLD-230: derived fortification cache (never saved).
+    fortCache: computeFortDerived(map, powerGrid, config),
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},

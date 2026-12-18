@@ -121,6 +121,8 @@ export function computeAutoSafeZone(grid: OrdersGrid): readonly TilePos[] {
         const i = y * width + x;
         if (status.outsideCitadelMask[i] === 1) continue;
         if ((grid.fortifications?.[i] ?? 'none') !== 'none') continue;
+        // ORD-81 (review non-blocking 5): an impassable wall tile is never a place to shelter on.
+        if (grid.tiles[i] === 'wall') continue;
         out.push({ x, y });
       }
     }

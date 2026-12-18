@@ -31,7 +31,7 @@ import type { NeedsState } from '../needs/types';
 import { computePowerGrid, writePowerSlots } from '../power';
 import type { PowerSlots } from '../power/types';
 import type { ResearchState } from '../research/types';
-import { buildNav, computeShelfIndex, createWorld, stepWorld } from './index';
+import { buildNav, computeFortDerived, computeShelfIndex, createWorld, stepWorld } from './index';
 import type {
   ColonistId,
   Job,
@@ -197,13 +197,16 @@ export function withBuilt(w: WorldState, kind: StructureKind, tiles: readonly Ti
   };
   if (dirty) return { ...w, map };
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build) };
+  const powerGrid = computePowerGrid(map, cfg.build, cfg.power);
   return deriveRooms(
     {
       ...w,
       map,
       nav: buildNav(map, cfg),
-      powerGrid: computePowerGrid(map, cfg.build, cfg.power),
+      powerGrid,
       shelfIndex: computeShelfIndex(map, cfg),
+      // 개편 R6 WLD-230: an already-rebuilt world carries a matching fortification cache.
+      fortCache: computeFortDerived(map, powerGrid, cfg),
     },
     cfg,
   );
@@ -265,9 +268,10 @@ export function withBuildings(
     ids.push(id);
   }
   map = { ...map, ...computeRooms(map, cfg.map, cfg.build), dirtyFlags: CLEAN };
+  const powerGrid = computePowerGrid(map, cfg.build, cfg.power);
   return {
     world: deriveRooms(
-      { ...w, map, nav: buildNav(map, cfg), powerGrid: computePowerGrid(map, cfg.build, cfg.power) },
+      { ...w, map, nav: buildNav(map, cfg), powerGrid, fortCache: computeFortDerived(map, powerGrid, cfg) },
       cfg,
     ),
     ids,

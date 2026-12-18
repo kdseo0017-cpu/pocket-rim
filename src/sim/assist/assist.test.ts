@@ -71,7 +71,7 @@ describe('AST-10/11 circleAttack (AST-11/16)', () => {
   it('clamps the input point to rangeTiles from the nearest powered fortification origin before snapping', () => {
     // origin tile (0,0) centre (0.5,0.5); range 12 → point at (20.5,0.5) clamps to (12.5,0.5).
     const atRange = enemy('in', 12, 0, 1); // centre 12.5,0.5
-    const beyond = enemy('out', 16, 0, 9);
+    const beyond = enemy('out', 14, 0, 9); // inside the snap radius of the clamped point but 14 > 12 from the origin
     const r = resolveAim(
       input({ point: { x: 20.5, y: 0.5 }, origins: [0], rangeTiles: 12, candidates: [atRange, beyond], radiusTiles: 3 }),
       cfg,
@@ -80,6 +80,11 @@ describe('AST-10/11 circleAttack (AST-11/16)', () => {
     expect(r.tile).toBe(12);
     // no candidate at the clamped point → tile 12
     expect(resolveAim(input({ point: { x: 20.5, y: 0.5 }, origins: [0], rangeTiles: 12 }), cfg).tile).toBe(12);
+    // regression (independent review B-2): only an out-of-range enemy near the clamped point → no snap (the world
+    // would reject a 14-tile aim with invalidAim)
+    expect(
+      resolveAim(input({ point: { x: 20.5, y: 0.5 }, origins: [0], rangeTiles: 12, candidates: [beyond], radiusTiles: 3 }), cfg),
+    ).toMatchObject({ targetId: null, tile: 12 });
   });
 });
 

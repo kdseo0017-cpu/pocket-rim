@@ -69,11 +69,20 @@ function clampToRange(point: AimPoint, input: ResolveAimInput): AimPoint {
   return { x: centre.x + dx * scale, y: centre.y + dy * scale };
 }
 
+/** AST-10 "능력 사거리 안인 개체": with origins + rangeTiles, a candidate is within range of at least one origin. */
+function withinOriginRange(tile: number, input: ResolveAimInput): boolean {
+  if (input.origins === undefined || input.origins.length === 0 || input.rangeTiles === undefined) return true;
+  const centre = tileCentre(tile, input.width);
+  const nearest = nearestOrigin(centre, input.origins, input.width);
+  return nearest !== null && nearest.distance <= input.rangeTiles + EPS;
+}
+
 function circleAttack(input: ResolveAimInput): AimResolution {
   const point = clampToRange(input.point, input);
   const scored: Scored[] = [];
   input.candidates.forEach((candidate, index) => {
     if (!eligible(candidate, 'enemy')) return;
+    if (!withinOriginRange(candidate.tile, input)) return;
     const d = dist(point, tileCentre(candidate.tile, input.width));
     if (d <= input.radiusTiles + EPS) scored.push({ candidate, index, distance: d, threatRank: candidate.threatRank ?? 0 });
   });

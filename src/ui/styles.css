@@ -1765,12 +1765,14 @@ textarea {
 }
 
 .combat-spell.state-insufficientEnergy,
+.combat-spell.state-noFortPower,
 .combat-spell.state-coolingDown {
   border-color: rgba(138, 144, 153, 0.5);
   background: linear-gradient(180deg, #2a2f36 0%, #1a1e23 100%);
 }
 
 .combat-spell.state-insufficientEnergy .combat-spell-art,
+.combat-spell.state-noFortPower .combat-spell-art,
 .combat-spell.state-coolingDown .combat-spell-art {
   filter: grayscale(1);
   opacity: 0.45;
@@ -1902,12 +1904,16 @@ textarea {
   bottom: calc(var(--safe-bottom) + var(--combat-dock-h) + var(--combat-slot-lift) + 4px + 44px + 8px);
 }
 
-/* 개편 R6 CMB-93~95: icon-only self-tend action on a bleeding colonist card (44px hit box). */
+/*
+ * 개편 R6 CMB-93~95: icon-only self-tend action on a bleeding colonist card (44px hit box). Review B-7-2: it sits in
+ * the card's bottom-right 44×44 corner (clear of the top-left cover shield) and the crisis cover overlay shrinks to
+ * the left half next to it (.with-tend), so the two hit boxes never overlap. It replaces the top-right bleed badge.
+ */
 .combat-tend {
   position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 4;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
   width: 44px;
   height: 44px;
   padding: 0;
@@ -1915,8 +1921,12 @@ textarea {
   background: transparent;
   cursor: pointer;
   display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.combat-cover-overlay.with-tend {
+  right: 44px;
 }
 
 .combat-tend-face {

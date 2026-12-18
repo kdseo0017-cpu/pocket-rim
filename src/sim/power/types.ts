@@ -39,6 +39,11 @@ export interface PowerNet {
   /** PWR-03: the shelter hatch tile is in this net. */
   readonly hasHatch: boolean;
   /**
+   * 개편 R6 PWR-80 (revised 2026-12-18, independent review B-1): the net holds at least one battery-role building
+   * (`PowerConfig.batteries`, any enabled / broken state). Only fortifications on such a net are spell platforms.
+   */
+  readonly hasBattery: boolean;
+  /**
    * PWR-22 load-shedding reference tile: the anchor tile of the net's lowest-id building whose kind is in
    * `PowerConfig.loadShed.referenceKinds` (the power panel; `maxPerBase` 1 keeps it to one), else the hatch tile
    * when `hasHatch`, else `firstTile`.

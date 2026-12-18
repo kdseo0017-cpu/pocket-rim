@@ -104,6 +104,68 @@ describe('CMB-83 common rejection order', () => {
   });
 });
 
+describe('CMB-83 recorded aim validation (review B-5-2) and battery-net platforms (review B-1 / B-8-3)', () => {
+  it('rejects a wrong shape, an over-long, duplicated or disconnected segment, and gates for rampartPulse', () => {
+    // wrong shape for empPulse / rampartPulse
+    expect(activateSpell(spell('empPulse', aim('single', { tile: at(4, 0) })), deps)).toMatchObject({ reason: 'invalidAim' });
+    expect(activateSpell(spell('rampartPulse', aim('circleAttack', { tile: 5, segment: [5, 6] })), deps)).toMatchObject({
+      reason: 'invalidAim',
+    });
+    // duplicates
+    expect(activateSpell(spell('rampartPulse', aim('rampartSegment', { tile: 5, segment: [5, 5, 6] })), deps)).toMatchObject({
+      reason: 'invalidAim',
+    });
+    // disconnected (5 and 7 without 6)
+    expect(activateSpell(spell('rampartPulse', aim('rampartSegment', { tile: 5, segment: [5, 7] })), deps)).toMatchObject({
+      reason: 'invalidAim',
+    });
+    // a gate is never part of a rampartPulse segment (it is for emergencyReinforce)
+    expect(activateSpell(spell('rampartPulse', aim('rampartSegment', { tile: 7, segment: [7, 8] })), deps)).toMatchObject({
+      reason: 'invalidAim',
+    });
+    expect(activateSpell(spell('emergencyReinforce', aim('rampartSegment', { tile: 7, segment: [7, 8] })), deps).ok).toBe(true);
+  });
+
+  it('rejects a segment longer than the spell segmentLength', () => {
+    // A long powered rampart row: battery (1,0) → wire (2..4,0) → ramparts (5..19,0).
+    const base = fortMap();
+    const building = [...base.structures.building];
+    for (let x = 5; x < W; x++) building[at(x, 0)] = 'rampartWood';
+    const long: MapState = { ...base, structures: { ...base.structures, building } };
+    const max = cfg.spells.rampartPulse.segmentLength;
+    const ok = Array.from({ length: max }, (_, k) => at(5 + k, 0));
+    const tooLong = Array.from({ length: max + 1 }, (_, k) => at(5 + k, 0));
+    expect(activateSpell(spell('rampartPulse', aim('rampartSegment', { tile: 5, segment: ok }), { map: long }), deps).ok).toBe(true);
+    expect(activateSpell(spell('rampartPulse', aim('rampartSegment', { tile: 5, segment: tooLong }), { map: long }), deps)).toMatchObject({
+      reason: 'invalidAim',
+    });
+  });
+
+  it('an isolated rampart (its own battery-less net) or a ring cut off by a destroyed wire is no platform', () => {
+    // isolated rampart only: no battery net reaches it
+    const lone = withBatteries(blankMap(W, H), [{ x: 1, y: 0, stored: 1200 }]);
+    const building = [...lone.structures.building];
+    building[at(15, 5)] = 'rampartWood';
+    const isolated: MapState = { ...lone, structures: { ...lone.structures, building } };
+    expect(activateSpell(spell('empPulse', aim('circleAttack', { tile: at(15, 6) }), { map: isolated }), deps)).toMatchObject({
+      reason: 'noPoweredFortification',
+    });
+    // cut the wire: the structure is gone and a debris object is left (debris never conducts)
+    const fm = fortMap();
+    const cutBuilding = [...fm.structures.building];
+    cutBuilding[3] = null;
+    const cut: MapState = {
+      ...fm,
+      objects: fm.objects.map((o, i) => (i === 3 ? ('debris' as const) : o)),
+      structures: { ...fm.structures, building: cutBuilding },
+    };
+    for (const kind of ['empPulse', 'rampartPulse', 'emergencyReinforce'] as const) {
+      const a = kind === 'empPulse' ? aim('circleAttack', { tile: at(4, 1) }) : aim('rampartSegment', { tile: 5, segment: [5, 6] });
+      expect(activateSpell(spell(kind, a, { map: cut }), deps)).toMatchObject({ ok: false, reason: 'noPoweredFortification' });
+    }
+  });
+});
+
 describe('CMB-80 empPulse', () => {
   it('discharges exactly PWR-35, cools 150 ticks, damages/stuns/disrupts/slows enemies in radius; siege engines only slow', () => {
     const map = fortMap();
@@ -125,8 +187,9 @@ describe('CMB-80 empPulse', () => {
     expect(byId.get('e1')).toMatchObject({
       health: { hp: HEALTH_CONFIG.maxHp - cfg.spells.empPulse.damage },
       stunnedUntilTick: 200 + cfg.spells.empPulse.stunTicks,
-      slowedUntilTick: 200 + cfg.spells.empPulse.slowTicks,
-      disruptedUntilTick: 200 + cfg.spells.empPulse.slowTicks,
+      // Q8-2 (review B-5): the slow / disruption start when the stun ends
+      slowedUntilTick: 200 + cfg.spells.empPulse.stunTicks + cfg.spells.empPulse.slowTicks,
+      disruptedUntilTick: 200 + cfg.spells.empPulse.stunTicks + cfg.spells.empPulse.slowTicks,
     });
     expect(byId.get('e3')).toMatchObject({
       health: { hp: HEALTH_CONFIG.maxHp - cfg.spells.empPulse.damage },
@@ -175,14 +238,15 @@ describe('CMB-81 rampartPulse', () => {
       tile: at(5, 4),
       health: { hp: HEALTH_CONFIG.maxHp - cfg.spells.rampartPulse.damage },
       stunnedUntilTick: 200 + cfg.spells.rampartPulse.infantryStunTicks,
-      slowedUntilTick: 200 + cfg.spells.rampartPulse.slowTicks,
-      disruptedUntilTick: 200 + cfg.spells.rampartPulse.slowTicks,
+      slowedUntilTick: 200 + cfg.spells.rampartPulse.infantryStunTicks + cfg.spells.rampartPulse.slowTicks,
+      disruptedUntilTick: 200 + cfg.spells.rampartPulse.infantryStunTicks + cfg.spells.rampartPulse.slowTicks,
     });
     expect(byId.get('siege')).toMatchObject({
       tile: at(6, 4),
       health: { hp: HEALTH_CONFIG.maxHp - cfg.spells.rampartPulse.damage },
       stunnedUntilTick: 200 + cfg.spells.rampartPulse.siegeStunTicks,
-      slowedUntilTick: 200 + cfg.spells.rampartPulse.slowTicks,
+      // the siege slow follows its long stun (it used to expire before the stun did)
+      slowedUntilTick: 200 + cfg.spells.rampartPulse.siegeStunTicks + cfg.spells.rampartPulse.slowTicks,
       disruptedUntilTick: 0,
     });
     expect(byId.has('far')).toBe(false);

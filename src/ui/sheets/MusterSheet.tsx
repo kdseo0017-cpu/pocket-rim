@@ -2,23 +2,18 @@ import type { AmmoKindId } from '../../sim/combat/types';
 import { formatTemplate } from '../hudModel';
 import { Icon } from '../Icon';
 import { KO } from '../i18n/ko';
-import type { CombatTipDetail, MusterMode, MusterSheetModel } from '../types/combat';
+import type { CombatTipDetail, MusterChoice, MusterSheetModel } from '../types/combat';
 import { AmmoOptions } from './AmmoOptions';
 
-const MODE_TEXT = {
-  standard: { title: 'musterStandard', hint: 'musterStandardHint' },
-  emergency: { title: 'musterEmergency', hint: 'musterEmergencyHint' },
-} as const;
-
 /**
- * UX-08 / PR-W3-3B [전투 준비 시트] (the app pauses while it is open): wave summary during a warning / combat, the two
- * deploy choices — `환복 후 배치` (ORD-36, change at the combat locker) and `비상 즉시 배치` (ORD-37, work clothes) —
- * each with its estimated time, and the shared ammo choice with the stock. Picking a deploy choice musters and closes.
+ * UX-08 / PR-W3-3B [전투 준비 시트] (the app pauses while it is open): wave summary during a warning / combat, the single
+ * 개편 R5 [전투 소집] (WLD-213, two checkboxes — MusterChoice) with its estimated time, and the shared ammo choice with
+ * the stock. Pressing [전투 소집] musters and closes.
  */
 export function MusterSheet(props: {
   readonly model: MusterSheetModel;
   readonly ammoTips: Readonly<Record<AmmoKindId, CombatTipDetail>>;
-  readonly onMuster: (mode: MusterMode) => void;
+  readonly onMuster: (choice: MusterChoice) => void;
   readonly onAmmo: (ammo: AmmoKindId) => void;
   readonly onClose: () => void;
   readonly longPressMs: number;
@@ -57,22 +52,25 @@ export function MusterSheet(props: {
             ) : null}
           </div>
         ) : null}
+        {/* TODO(R5 stage 2, WLD-213 / ORD-72): ☑ 전투 전력 전환 / ☑ 비전투원 대피 checkboxes, musterNoLocker hint. */}
         <div className="muster-options">
-          {model.options.map((option) => (
-            <button
-              key={option.mode}
-              type="button"
-              className={`muster-option muster-${option.mode}`}
-              data-muster-mode={option.mode}
-              onClick={() => props.onMuster(option.mode)}
-            >
-              <span className="muster-option-title">{texts[MODE_TEXT[option.mode].title]}</span>
-              <span className="muster-option-hint">{texts[MODE_TEXT[option.mode].hint]}</span>
-              <span className="muster-option-eta" data-muster-eta={option.seconds ?? 'none'}>
-                {option.seconds === null ? texts.musterEtaNone : formatTemplate(texts.musterEta, { s: option.seconds })}
-              </span>
-            </button>
-          ))}
+          <button
+            type="button"
+            className="muster-option muster-go"
+            data-muster-go="true"
+            disabled={!model.canMuster}
+            onClick={() =>
+              props.onMuster({ combatPowerSwitch: model.powerSwitch === 'locked', evacuateNonCombatants: true })
+            }
+          >
+            <span className="muster-option-title">{texts.musterGo}</span>
+            <span className="muster-option-hint">{texts.musterGoHint}</span>
+            <span className="muster-option-eta" data-muster-eta={model.seconds.powerOff ?? 'none'}>
+              {model.seconds.powerOff === null
+                ? texts.musterEtaNone
+                : formatTemplate(texts.musterEta, { s: model.seconds.powerOff })}
+            </span>
+          </button>
         </div>
         <AmmoOptions
           ammo={model.ammo}

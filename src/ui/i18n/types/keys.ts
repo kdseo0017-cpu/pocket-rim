@@ -192,10 +192,15 @@ export type CombatTextKey =
    * {d} {pct} {mult} {pen} {n} / result card (UX-14) {item} {n}.
    */
   | 'musterTitle'
-  | 'musterStandard'
-  | 'musterStandardHint'
-  | 'musterEmergency'
-  | 'musterEmergencyHint'
+  /** 개편 R5 WLD-213 single [전투 소집] + checkboxes; first-raid locker chip; demolish relocateOnly hint. */
+  | 'musterGo'
+  | 'musterGoHint'
+  | 'musterPowerSwitch'
+  | 'musterPowerSwitchHint'
+  | 'musterPowerLocked'
+  | 'musterEvacuate'
+  | 'musterNoLocker'
+  | 'firstRaidLockerWarning'
   | 'musterEta'
   | 'musterEtaNone'
   | 'musterWaveWarning'
@@ -207,8 +212,7 @@ export type CombatTextKey =
   | 'dismissYes'
   | 'dismissNo'
   | 'tipMore'
-  | 'tipMusterStandard'
-  | 'tipMusterEmergency'
+  | 'tipMusterGo'
   | 'tipMusterEvacuate'
   | 'tipMusterNone'
   | 'tipPulse'
@@ -244,10 +248,14 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'quickStart',
   'quickStartTip',
   'musterTitle',
-  'musterStandard',
-  'musterStandardHint',
-  'musterEmergency',
-  'musterEmergencyHint',
+  'musterGo',
+  'musterGoHint',
+  'musterPowerSwitch',
+  'musterPowerSwitchHint',
+  'musterPowerLocked',
+  'musterEvacuate',
+  'musterNoLocker',
+  'firstRaidLockerWarning',
   'musterEta',
   'musterEtaNone',
   'musterWaveWarning',
@@ -259,8 +267,7 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'dismissYes',
   'dismissNo',
   'tipMore',
-  'tipMusterStandard',
-  'tipMusterEmergency',
+  'tipMusterGo',
   'tipMusterEvacuate',
   'tipMusterNone',
   'tipPulse',

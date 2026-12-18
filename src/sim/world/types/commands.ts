@@ -7,6 +7,8 @@ import type {
   BuildingId,
   BuildingKindId,
   DesignationKind,
+  HubUpgradeRejectReason,
+  RelocationRejectReason,
   GrowingCropId,
   OutwardChoice,
   ResourceId,
@@ -15,6 +17,7 @@ import type {
 } from '../../map/types';
 import type { ResearchNodeId, ResearchSelectRejectReason } from '../../research/types';
 import type { WeatherKind } from '../../temp/types';
+import type { LockerRecipeId } from './config';
 import type { ColonistId, CombatOutfit, WorkTypeId } from './entities';
 
 // ---------------------------------------------------------------------------
@@ -96,8 +99,15 @@ export type SimCommand =
   /** WLD-133 / ORD-30 formation slot editing. */
   | { readonly type: 'assignFormationSlot'; readonly colonistId: ColonistId; readonly tile: TilePos }
   | { readonly type: 'clearFormationSlot'; readonly colonistId: ColonistId }
-  /** WLD-134 / ORD-36 / 37 / 49 muster (UI defaults: skipGearSwap false, evacuateNonCombatants true). */
-  | { readonly type: 'musterBattleFormation'; readonly skipGearSwap: boolean; readonly evacuateNonCombatants: boolean }
+  /**
+   * 개편 R5 WLD-200 / ORD-70 / 72 / 49 the single [전투 소집] (the ORD-37 emergency swap-skip is deleted). UI defaults: evacuateNonCombatants
+   * true; combatPowerSwitch false unless the sheet locks it on (getCombatPowerSwitchUi 'locked').
+   */
+  | {
+      readonly type: 'musterBattleFormation';
+      readonly evacuateNonCombatants: boolean;
+      readonly combatPowerSwitch: boolean;
+    }
   | { readonly type: 'dismissBattleFormation' }
   | { readonly type: 'setColonistDrafted'; readonly colonistId: ColonistId; readonly drafted: boolean }
   | { readonly type: 'repositionDeployedColonist'; readonly colonistId: ColonistId; readonly tile: TilePos }
@@ -109,6 +119,27 @@ export type SimCommand =
   | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
   /** WLD-135 / CMB-25 shared colonist ammo kind. */
   | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId }
+  // --- 개편 R5 (world.md §4-22 WLD-200) ---
+  /** WLD-200 / 202 the power panel tapped directly: a lever request toward `on` (source 'manual'). */
+  | { readonly type: 'toggleCombatPower'; readonly on: boolean }
+  /** WLD-200 / MAP-123 `[이설]` blueprint for a relocatableOnly building (anchor = top-left of the rotated footprint). */
+  | {
+      readonly type: 'placeRelocation';
+      readonly buildingId: BuildingId;
+      readonly x: number;
+      readonly y: number;
+      readonly rotation: number;
+    }
+  /** WLD-200 / MAP-125 hub upgrade blueprint (powerPanelCompleted = >= 1 completed combatWorld.powerPanelKinds). */
+  | { readonly type: 'upgradeHub'; readonly buildingId: BuildingId }
+  /** WLD-206 one craft slot of a combat locker (recipe null or count 0 = empty the slot). */
+  | {
+      readonly type: 'setLockerCraft';
+      readonly buildingId: BuildingId;
+      readonly slot: number;
+      readonly recipe: LockerRecipeId | null;
+      readonly count: number;
+    }
   // --- Overhaul R3 (foodLogistics.md) ---
   /** MAP-111 tab switch of field tiles to the field kind that grows `crop` (0 ticks, structure key only). */
   | { readonly type: 'setFieldCrop'; readonly tiles: readonly TilePos[]; readonly crop: GrowingCropId }
@@ -152,7 +183,20 @@ export type SimCommandType = SimCommand['type'];
  *   activateBaseSupport: outOfBounds -> the CMB-51 reason ('coolingDown' | 'insufficientEnergy' | 'invalidAmount').
  *   setAmmoKind: invalidAmmo (not in AMMO_KIND_IDS) -> ammoOutOfStock (PR-W3-3B CMB-27: a stocked kind with less than 1
  *     round in readAmmoStock — an unstocked kind is never out of stock).
- *   musterBattleFormation / dismissBattleFormation / setShelterActive: never rejected (ORD-33 / 34 no-ops).
+ *   dismissBattleFormation / setShelterActive: never rejected (ORD-33 / 34 no-ops).
+ * 개편 R5 (WLD-200 / 206 / 207; an unchanged result = the same world object, no event):
+ *   musterBattleFormation: noCombatLocker (no completed combatWorld.lockerKinds building — checked even while active).
+ *   setColonistDrafted: unknownColonist -> colonistUnavailable -> noCombatLocker (drafted true only).
+ *   setCombatOutfit: ... -> researchLocked -> lockerTierLocked (an armour whose combatWorld.armorLockerTier is greater
+ *     than max(1, the highest tier among completed lockers)).
+ *   toggleCombatPower: noPowerPanel (no completed combatWorld.powerPanelKinds building). on === combatPowerMode with no
+ *     pending lever, or on === the pending lever's target => unchanged.
+ *   placeRelocation: unknownBuilding -> the MAP-123 RelocationRejectReason (map order).
+ *   upgradeHub: unknownBuilding -> the MAP-125 HubUpgradeRejectReason (map order).
+ *   setLockerCraft: unknownBuilding -> notApplicable (not a lockerKinds building) -> invalidSlot (slot not 0 / 1) ->
+ *     invalidRecipe (non-null and not a LOCKER_RECIPE_IDS entry) -> invalidCount (not an integer in
+ *     [0, combatWorld.lockerCraft.maxCount]) -> researchLocked (the recipe's research node not completed; skipped when the
+ *     slot is being emptied).
  * Overhaul R3 (whole command, atomic — any bad tile rejects all; an unchanged result = the same world object, no event):
  *   setFieldCrop: invalidCrop (no `fieldSite` structure kind has `crop`) -> outOfBounds (a tile outside the map) ->
  *     notField (a tile whose building-layer structure is not `fieldSite`).
@@ -192,4 +236,13 @@ export type CommandRejectReason =
   | 'notToggleable'
   | 'invalidMeal'
   | 'invalidTarget'
-  | PulseRejectReason;
+  | PulseRejectReason
+  /** 개편 R5 WLD-200 / 206 / 207. */
+  | 'noCombatLocker'
+  | 'noPowerPanel'
+  | 'lockerTierLocked'
+  | 'invalidSlot'
+  | 'invalidRecipe'
+  | 'invalidCount'
+  | RelocationRejectReason
+  | HubUpgradeRejectReason;

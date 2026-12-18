@@ -11,6 +11,7 @@ import { appendSupplySample, getStorytellerDay } from './budget';
 import { composeRaid } from './compose';
 import type {
   RaidLaunch,
+  StorytellerConfig,
   StorytellerDeps,
   StorytellerHourInput,
   StorytellerState,
@@ -18,7 +19,26 @@ import type {
 } from './types';
 
 export function createStorytellerState(): StorytellerState {
-  return { nextRaidTick: null, plannedRaid: null, raidsLaunched: 0, lastRaidEndedTick: null, supplySamples: [] };
+  return {
+    nextRaidTick: null,
+    plannedRaid: null,
+    raidsLaunched: 0,
+    lastRaidEndedTick: null,
+    supplySamples: [],
+    // 개편 R5 STY-60 / 61 (WLD-211): both null in a new world.
+    lockerReadyTick: null,
+    firstRaidWindow: null,
+  };
+}
+
+/** 개편 R5 STY-63. TODO(R5 stage 2): 1B compile stub — always false. */
+export function isFirstRaidLockerWarning(
+  _state: StorytellerState,
+  _day: number,
+  _hasCompletedCombatLocker: boolean,
+  _config: StorytellerConfig,
+): boolean {
+  return false;
 }
 
 export function runStorytellerHour(

@@ -1,5 +1,5 @@
 import type { ChipCauseKey, ChipLevel, LensId, ViewConfig } from '../../data/viewConfig';
-import type { ColonistId, SimCommand, SimEvent, SimEventKind, Vec2, WorldConfig, WorldState } from '../../sim/world/types';
+import type { ColonistId, SimCommand, SimConfig, SimEvent, SimEventKind, Vec2, WorldConfig, WorldState } from '../../sim/world/types';
 
 // ---------------------------------------------------------------------------
 // W2-5 P1a-02 cause chips (UX-04 / UX-05) and the 개편 R1 defeat banner (UX-05 / UX-06).
@@ -52,6 +52,24 @@ export interface DefeatBannerModel {
   readonly title: string;
   /** world.colonistIds.length (every one incapacitated). */
   readonly colonistCount: number;
+}
+
+/**
+ * 개편 R5 WLD-208 / WLD-213 the first-raid locker warning chip: a state chip (it does not come from the event log), drawn
+ * first in the cause chip row while getFirstRaidLockerWarning(world, config) is true. Icon + colour only (ARCH-15); the
+ * text is the long-press tip. Not dismissible (it goes away when a locker is completed or the first raid launches).
+ */
+export interface LockerWarningChipModel {
+  /** Always 'yellow' (a warning, not an emergency). */
+  readonly level: ChipLevel;
+  /** KO.combat.texts.firstRaidLockerWarning. */
+  readonly tip: string;
+}
+
+/** 개편 R5 WLD-213 (implemented in src/ui/alerts.ts). */
+export interface LockerWarningUiApi {
+  /** getFirstRaidLockerWarning(world, config) ? { level: 'yellow', tip } : null. */
+  firstRaidWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null;
 }
 
 export interface AlertsUiApi {

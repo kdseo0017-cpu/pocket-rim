@@ -12,14 +12,9 @@ export function combatTipLines(detail: CombatTipDetail): string[] {
   const t = KO.combat.texts;
   switch (detail.kind) {
     case 'muster': {
-      if (detail.standardSeconds === null && detail.emergencySeconds === null) return [t.tipMusterNone, t.tipMusterEvacuate];
-      const lines: string[] = [];
-      if (detail.standardSeconds !== null) {
-        lines.push(formatTemplate(t.tipMusterStandard, { swap: num(detail.swapSeconds), s: detail.standardSeconds }));
-      }
-      if (detail.emergencySeconds !== null) lines.push(formatTemplate(t.tipMusterEmergency, { s: detail.emergencySeconds }));
-      lines.push(t.tipMusterEvacuate);
-      return lines;
+      // 개편 R5: one [전투 소집] line (the emergency line is gone with ORD-37).
+      if (detail.seconds === null) return [t.tipMusterNone, t.tipMusterEvacuate];
+      return [formatTemplate(t.tipMusterGo, { swap: num(detail.swapSeconds), s: detail.seconds }), t.tipMusterEvacuate];
     }
     case 'pulse':
       return [

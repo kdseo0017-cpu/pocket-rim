@@ -206,7 +206,9 @@ describe('config spec values', () => {
     expect(b.powerPanel.maxPerBase).toBe(1);
     expect(b.hvac).toMatchObject({ requiresIndoorFloor: true, roomBoundary: false, rotatable: false, conductsPower: true });
     // PR-W3-2A MAP-58: one alarm radar per base [T 1].
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel', 'alarmRadar']);
+    // 개편 R5 MAP-120: one combat locker per base (the hub; [이설] ignores maxPerBase — MAP-123).
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel', 'combatLocker', 'alarmRadar']);
+    expect(b.combatLocker.maxPerBase).toBe(1);
     expect(b.alarmRadar.maxPerBase).toBe(1);
   });
 
@@ -232,7 +234,8 @@ describe('config spec values', () => {
     // tier conducts from the wooden tier on.
     expect(STRUCTURE_KINDS.filter((k) => bcfg.structures[k].conductsPower)).toEqual(['wall', 'door', 'floor', 'wire', 'rampartWood', 'rampartStone', 'rampartSteel', 'gateWood', 'gateStone', 'gateSteel', 'freezerRack', 'mushroomRack']);
     // Overhaul R3 MAP-110 [F]: fields and the storage rack do not conduct; the freezer / mushroom racks do (tilePower).
-    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'medicalBed', 'combatLocker']);
+    // 개편 R5 PWR-72: the combat locker conducts (a dynamic-load consumer from tier 2).
+    expect(BUILDING_KIND_IDS.filter((id) => !b[id].conductsPower)).toEqual(['bed', 'medicalBed']);
     expect(b.combatLocker.requiredResearch).toBeNull();
     // PR-W3-2A MAP-58: the alarm radar unlocks with warningRadar (research.md RES-05 경보 레이더).
     expect(b.alarmRadar.requiredResearch).toBe('warningRadar');

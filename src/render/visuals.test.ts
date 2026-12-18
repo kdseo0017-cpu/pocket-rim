@@ -248,6 +248,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       luxuryMeal: 'meal',
       preservedMeal: 'meal',
       emergencySmoke: 'parts',
+      // 개편 R5 placeholder until the graphics overhaul (R8).
+      firstAidKit: 'parts',
     });
     expect(GROUND_RESOURCE_GROUPS).toEqual(['wood', 'stone', 'steel', 'rawFood', 'meal', 'parts']);
     // PR-2.5B-1 art thresholds; the PR-2.5B-2 unit keys of VIEW_CONFIG.art are pinned in look.test.ts.
@@ -930,6 +932,8 @@ describe('PR-2.5B-2 B-05 v3.4 unit palette (art master DB v4.0 "유닛 공통" /
       luxuryMeal: PALETTE.luxuryMealGold,
       preservedMeal: '#5CA650',
       emergencySmoke: PALETTE.facRulerYellow,
+      // 개편 R5 placeholder.
+      firstAidKit: PALETTE.facRulerYellow,
     });
     const meals = [
       RESOURCE_COLOURS.simpleMeal,

@@ -226,6 +226,15 @@ export interface PowerConfig {
   };
   /** [T true] autoRefuel of a new fuel generator. */
   readonly autoRefuelDefault: boolean;
+  /**
+   * 개편 R5 PWR-72 combat locker demand (⚡) by tier (keys 1, 2, 3). `combat` = while combatPowerMode (priority
+   * loadShed.priority.combatLockerCombat): T1 [F 0] · T2 [T 25] · T3 [T 45]. `craft` = peace + a crafting reservation
+   * (priority combatLockerCraft): T1 [F 0] · T2 [F 20] · T3 [F 30].
+   */
+  readonly lockerLoad: {
+    readonly combat: Readonly<Record<number, number>>;
+    readonly craft: Readonly<Record<number, number>>;
+  };
 }
 
 /** Rain solar effect (weatherConfig values the power hour needs). */
@@ -439,7 +448,16 @@ export interface PowerDispatchInput extends Omit<PowerHourInput, 'raining'> {
   readonly hvac: import('../temp/types').HvacCoverageCache;
   readonly rooms: import('../map/types').FunctionalRoomCache;
   readonly lights: RoomLightCache;
+  /**
+   * PWR-41 / 개편 R5 PWR-70: the world's `combat.combatPowerMode` (R2 left it fixed false). true => room lights off,
+   * priority-4 building consumers stopped (PWR-71), combat lockers at their combat demand (PWR-72).
+   */
   readonly combatPowerMode: boolean;
+  /**
+   * 개편 R5 PWR-72 ids of the combat lockers whose craft slot is reserved by >= 1 colonist (`craftSlot:<id>:<slot>`,
+   * computed by the world — WLD-206). Absent / [] = none crafting.
+   */
+  readonly craftingLockerIds?: readonly BuildingId[];
   /** Overhaul R3 PWR-60 previous tile module states (restart locks). */
   readonly tileModules: TileModulePowerCache;
 }
@@ -462,4 +480,35 @@ export interface RealtimePowerApi {
     width: number): readonly PowerConsumerTarget[];
   darknessMultiplier(hour: number, lit: boolean, activity: 'domestic' | 'combat' | 'firstAid' | 'treatment',
     lighting: PowerConfig['lighting']): number;
+}
+
+// ---------------------------------------------------------------------------
+// 개편 R5 combat locker load (PWR-70~74). A separate interface so the existing conformance keeps compiling; implemented
+// in ./lockerLoad.ts, re-exported from ./index.ts. dispatchPower (RealtimePowerApi) applies these rules:
+// - getPowerRole: `dynamicLoad: 'combatLocker'` => 'consumer'.
+// - PWR-71: combatPowerMode true => every building consumer whose shed priority (loadShed.priority[kind], or for a combat
+//   locker getCombatLockerLoad(...).priority) is 4 gets { powered: false, shed: false } (restartTick untouched) and is
+//   neither a loadShed candidate nor counted in the demand. Back to false => an ordinary candidate at the next dispatch.
+// - PWR-72: a combat locker's demand / priority = getCombatLockerLoad(getHubTier(b), combatPowerMode,
+//   craftingLockerIds includes b.id, config). Demand 0 => { powered: false, shed: false }, not a candidate. Otherwise a
+//   loadShed candidate like any building consumer (enabled / broken / restart-lock rules unchanged).
+// ---------------------------------------------------------------------------
+
+/** PWR-72 a combat locker's current load. */
+export interface CombatLockerLoad {
+  /** ⚡ demand (>= 0). */
+  readonly demand: number;
+  readonly priority: ShedPriority;
+}
+
+export interface CombatLockerPowerApi {
+  /**
+   * PWR-72. combatPowerMode => { demand: lockerLoad.combat[tier] ?? 0, priority: loadShed.priority.combatLockerCombat };
+   * else crafting => { demand: lockerLoad.craft[tier] ?? 0, priority: combatLockerCraft }; else { demand: 0, priority:
+   * combatLockerCraft }.
+   */
+  getCombatLockerLoad(tier: number, combatPowerMode: boolean, crafting: boolean, config: PowerConfig): CombatLockerLoad;
+
+  /** PWR-74 the locker received power at the last dispatch = readPowerSlots(building, config).powered. */
+  isCombatLockerPowered(building: BuildingInstance, config: PowerConfig): boolean;
 }

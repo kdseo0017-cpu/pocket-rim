@@ -29,5 +29,7 @@ export const ITEM_CONFIG: ItemConfig = {
     luxuryMeal: { category: 'cookedMeal', maxStack: 10, spoilageGroup: 'short' },
     preservedMeal: { category: 'preservedFood', maxStack: 20, spoilageGroup: 'none' },
     emergencySmoke: { category: 'equipment', maxStack: 10, spoilageGroup: 'none' },
+    // 개편 R5 WLD-206 [T 10]: locker-crafted first-aid kit (stack like the smoke).
+    firstAidKit: { category: 'equipment', maxStack: 10, spoilageGroup: 'none' },
   },
 };

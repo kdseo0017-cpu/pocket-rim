@@ -144,7 +144,7 @@ export function previewTiles(
   }
 
   if (action.kind === 'designate') {
-    const added = new Set(designate(world.map, action.designation, tiles, config.map).added);
+    const added = new Set(designate(world.map, action.designation, tiles, config.map, config.build).added);
     return tiles.map((tile) => ({
       x: tile.x,
       y: tile.y,

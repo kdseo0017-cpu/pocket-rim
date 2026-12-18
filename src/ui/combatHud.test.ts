@@ -6,7 +6,16 @@ import { writePowerSlots } from '../sim/power';
 import type { EnemyKindId } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId } from '../sim/map/types';
-import { createRaidPresetWorld, createWorld, estimateMusterTicks, isRaidWarningIssued, readAmmoStock, stepWorld } from '../sim/world';
+import {
+  createRaidPresetWorld,
+  createWorld,
+  estimateMusterTicks,
+  getCombatPowerSwitchUi,
+  hasCompletedCombatLocker,
+  isRaidWarningIssued,
+  readAmmoStock,
+  stepWorld,
+} from '../sim/world';
 import type { SimEvent, WorldState } from '../sim/world/types';
 import {
   alliesWiped,
@@ -224,8 +233,8 @@ describe('PR-W3-3A UX-08 hero one-touch and UX-12 support entry', () => {
     expect(combatControlsModel(calm, cfg)).toEqual({ hero: 'muster', heroUrgent: false, support: false, supportReady: false });
   });
 
-  it('hero commands: muster with gear swap and evacuation (ORD-36 / ORD-49), or dismiss (ORD-34)', () => {
-    expect(heroCommand('muster')).toEqual({ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true });
+  it('hero commands: the single [전투 소집] with evacuation, switch unchecked (개편 R5 WLD-213 / ORD-49), or dismiss (ORD-34)', () => {
+    expect(heroCommand('muster')).toEqual({ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true });
     expect(heroCommand('dismiss')).toEqual({ type: 'dismissBattleFormation' });
   });
 
@@ -457,7 +466,7 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
     expect(ammoOptionsModel(legacy, cfg).find((o) => o.kind === 'emp')?.enabled).toBe(false);
   });
 
-  it('sheet: warning wave summary (planned size, commander in the kinds, seconds left) + both estimates in real seconds', () => {
+  it('sheet: warning wave summary (planned size, commander in the kinds, seconds left) + WLD-213 muster fields', () => {
     const sheet = musterSheetModel(WARNING, cfg);
     const banner = raidBannerModel(WARNING, cfg);
     const planned = WARNING.storyteller.plannedRaid;
@@ -467,14 +476,16 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
       commander: (planned?.enemyKinds ?? []).some((k) => cfg.combat.enemies[k].commander),
       secondsLeft: banner?.secondsLeft,
     });
-    const secs = (skip: boolean): number | null => {
-      const t = estimateMusterTicks(WARNING, cfg, skip);
+    const secs = (on: boolean): number | null => {
+      const t = estimateMusterTicks(WARNING, cfg, on);
       return t === null ? null : Math.ceil(t / tps);
     };
-    expect(sheet.options).toEqual([
-      { mode: 'standard', seconds: secs(false) },
-      { mode: 'emergency', seconds: secs(true) },
-    ]);
+    // The preset has a T1 locker and no power panel: [전투 소집] enabled, the switch row hidden (ORD-72).
+    expect(sheet.canMuster).toBe(true);
+    expect(sheet.powerSwitch).toBe(getCombatPowerSwitchUi(WARNING, cfg));
+    expect(sheet.powerSwitch).toBe('hidden');
+    expect(sheet.seconds).toEqual({ powerOff: secs(false), powerOn: secs(true) });
+    expect(Object.keys(sheet)).not.toContain('options');
     expect(sheet.ammo).toBe(WARNING.combat.ammoKind);
     expect(sheet.ammoOptions).toEqual(ammoOptionsModel(WARNING, cfg));
   });
@@ -489,12 +500,27 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
     });
   });
 
-  it('sheet choices: standard = ORD-36 with the gear swap, emergency = ORD-37 skipGearSwap; both evacuate', () => {
-    expect(musterCommand('standard')).toEqual({ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true });
-    expect(musterCommand('emergency')).toEqual({ type: 'musterBattleFormation', skipGearSwap: true, evacuateNonCombatants: true });
-    const after = stepWorld(WARNING, [musterCommand('emergency')], cfg).world;
+  it('WLD-213 sheet without a completed locker: [전투 소집] disabled (canMuster false, WLD-200)', () => {
+    expect(hasCompletedCombatLocker(PEACE, cfg)).toBe(false);
+    expect(musterSheetModel(PEACE, cfg).canMuster).toBe(false);
+    expect(musterSheetModel(PEACE, cfg).seconds).toEqual({ powerOff: null, powerOn: null });
+  });
+
+  it('WLD-213 musterCommand carries the two checkboxes; every non-geared deployment swaps (ORD-70, no skip path)', () => {
+    expect(musterCommand({ combatPowerSwitch: true, evacuateNonCombatants: false })).toEqual({
+      type: 'musterBattleFormation',
+      combatPowerSwitch: true,
+      evacuateNonCombatants: false,
+    });
+    expect(musterCommand({ combatPowerSwitch: false, evacuateNonCombatants: true })).toEqual({
+      type: 'musterBattleFormation',
+      combatPowerSwitch: false,
+      evacuateNonCombatants: true,
+    });
+    const after = stepWorld(WARNING, [musterCommand({ combatPowerSwitch: false, evacuateNonCombatants: true })], cfg).world;
     expect(after.battleFormation.active).toBe(true);
-    expect(after.battleFormation.deployment.every((d) => !d.needsGearSwap)).toBe(true);
+    expect(after.battleFormation.deployment.length).toBeGreaterThan(0);
+    expect(after.battleFormation.deployment.every((d) => d.needsGearSwap)).toBe(true);
   });
 
   it('tooltip numbers come from config: pulse cost / radius / cooldown / disruption, ammo multipliers / disruption / stock', () => {
@@ -528,8 +554,7 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
     expect(musterTipDetail(WARNING, cfg)).toEqual({
       kind: 'muster',
       swapSeconds: cfg.combatWorld.gearSwapTicks / tps,
-      standardSeconds: sheet.options[0]?.seconds ?? null,
-      emergencySeconds: sheet.options[1]?.seconds ?? null,
+      seconds: sheet.seconds.powerOff,
     });
   });
 });

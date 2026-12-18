@@ -6,7 +6,7 @@ import type { TileIndex } from '../map/types';
 import { musterBattleFormation } from '../orders';
 import { findPathToAny } from '../pathfinding';
 import { lockerAccessTiles } from './combatMoves';
-import { hasCombatLocker, musterCandidates } from './commandCombat';
+import { musterCandidates } from './commandCombat';
 import { tileOf } from './jobPrimitives';
 import { getGaitTilesPerTick } from './speeds';
 import type { SimConfig, WorldState } from './types';
@@ -27,14 +27,13 @@ function pathTicks(world: WorldState, config: SimConfig, start: TileIndex, path:
   return ticks;
 }
 
-export function estimateMusterTicks(world: WorldState, config: SimConfig, skipGearSwap: boolean): number | null {
+/**
+ * TODO(R5 stage 2, WLD-209): null without a completed locker; the lever estimate when the effective switch is on.
+ * 1B: only the signature changed (`combatPowerSwitch` is not read yet).
+ */
+export function estimateMusterTicks(world: WorldState, config: SimConfig, _combatPowerSwitch: boolean): number | null {
   if (world.battleFormation.active) return null;
-  const plan = musterBattleFormation(
-    world.battleFormation,
-    musterCandidates(world, config),
-    { hasCombatLocker: hasCombatLocker(world, config) },
-    { skipGearSwap },
-  );
+  const plan = musterBattleFormation(world.battleFormation, musterCandidates(world, config));
   const lockers = plan.deployment.some((d) => d.needsGearSwap) ? lockerAccessTiles(world, config) : [];
   let slowest: number | null = null;
   for (const deployed of plan.deployment) {

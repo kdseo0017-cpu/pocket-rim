@@ -293,7 +293,7 @@ describe('WLD-140 createRaidPresetWorld', () => {
     const plan = W.storyteller.plannedRaid;
     if (!plan) throw new Error('setup: no planned raid');
     const atArrival = run(W, plan.arrivalTick - W.tick).world;
-    let world = stepWorld(atArrival, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true }], cfg).world;
+    let world = stepWorld(atArrival, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }], cfg).world;
     const events: SimEvent[] = [];
     const limit = cfg.world.hoursPerGameDay * cfg.world.ticksPerGameHour;
     for (let i = 0; i < limit && world.combat.raid !== null; i++) {

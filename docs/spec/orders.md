@@ -195,7 +195,7 @@
 
 > 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q3-2 · Q7-2, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R5` ②③. **개편 R5로 삭제:** `ORD-37` 긴급 소집(`skipGearSwap`), `ORD-36`의 "사물함·복장이 없으면 환복 생략", `ORD-32`·§4-3의 "개별 이동 명령 = 환복 캔슬". 실행(이동·대기·환복·반납·레버)은 월드 [`world.md`](world.md) `WLD-202`~`205`.
 
-- **`ORD-70` 단일 전투 소집** — `musterBattleFormation(state, colonists, options?)`(`MusterGear` 인자 삭제). 배치 항목마다 `needsGearSwap = !candidate.geared`(`MusterCandidate.hasCombatOutfit` → `geared`: 이미 사물함에서 전투 장비를 입은 상태). 사물함·복장 유무로 환복을 건너뛰는 분기는 없다. 그 밖(환자 제외 · 프리셋 칸 · 징집 덧붙임 · 이미 활성 = 불변)은 `ORD-31`·`33`·`38` 그대로.
+- **`ORD-70` 단일 전투 소집** — `musterBattleFormation(state, colonists)`(`MusterGear` 인자 · `options` 삭제 — 1B 개정: 남은 선택지가 없어 인자 자체를 지웠다). 배치 항목마다 `needsGearSwap = !candidate.geared`(`MusterCandidate.hasCombatOutfit` → `geared`: 이미 사물함에서 전투 장비를 입은 상태). 사물함·복장 유무로 환복을 건너뛰는 분기는 없다. 그 밖(환자 제외 · 프리셋 칸 · 징집 덧붙임 · 이미 활성 = 불변)은 `ORD-31`·`33`·`38` 그대로.
   - 원문: SSOT Q7-2 "2종 소집 폐기 → 단일 `[전투 소집]`", "환복 = 전투 절대 전제" · DAG ③-3.
 - **`ORD-71` 환복 생략 경로 0건** — `repositionDeployedColonist`는 타일만 바꾸고 `needsGearSwap`을 그대로 둔다. `src/sim/**`에 `skipGearSwap` 심볼이 남지 않는다.
   - 원문: DAG ③-3 "`skipGearSwap` 경로 0건".
@@ -207,6 +207,8 @@
   - 원문: SSOT Q7-2 "개별 징집 통일".
 
 **해석(R5) — 명령:** ① 체크박스 기본값: 1막에는 포탑이 없으므로 T1에서는 기본 해제다. ② 개별 해제는 배전반을 되돌리지 않는다 — 다른 정착민이 아직 싸우는 중일 수 있다. ③ 순수 도메인 `orders`는 사물함·전력·맵을 계속 모른다(`ARCH-02`) — 사물함 유무 거부와 레버는 월드가 한다.
+
+**해석(R5 1B) — 명령 계약:** ④ `ORD-74` 개별 징집의 환복은 월드의 `setColonistDrafted(true)` Command가 그 자리에서 `gearSwap` 작업을 거는 것으로 한다(배치가 없으므로 `needsGearSwap` 플래그를 쓸 수 없다). Command 없이 상태에 징집만 적힌 정착민(테스트 픽스처 · 옛 경로)은 사물함으로 보내지 않는다. ⑤ `ORD-71` "`skipGearSwap` 0건"은 `src/**` 전체(주석 제외)에서 `skipGearSwap` · `MusterMode` · `MUSTER_MODES` · `MusterOptionModel` · `gearSwapTicksLeft` 심볼 0건으로 `arch.test.ts`가 지킨다.
 
 ## 5. 수식
 

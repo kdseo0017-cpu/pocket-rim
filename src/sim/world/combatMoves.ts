@@ -65,51 +65,12 @@ function runFormationMoves(world: WorldState, config: SimConfig): WorldState {
     if (!isDrafted(result, colonistId) || !isColonistAble(result, colonistId, config)) continue;
     const deployed = result.battleFormation.deployment.find((d) => d.colonistId === colonistId);
     if (deployed === undefined) continue;
-    const combat = result.combat.colonistById[colonistId];
-    if (combat === undefined) continue;
-
-    if (combat.gearSwapTicksLeft !== null) {
-      const left = combat.gearSwapTicksLeft - 1;
-      const outfit = combat.combatOutfit;
-      const next =
-        left > 0
-          ? { ...combat, gearSwapTicksLeft: left }
-          : {
-              ...combat,
-              gearSwapTicksLeft: null,
-              weapon: outfit?.weapon ?? combat.weapon,
-              armor: outfit === null ? combat.armor : [...outfit.armor],
-            };
-      result = {
-        ...result,
-        combat: { ...result.combat, colonistById: { ...result.combat.colonistById, [colonistId]: next } },
-      };
-      if (left <= 0) result = clearGearSwap(result, colonistId);
-      continue;
-    }
+    if (result.combat.colonistById[colonistId] === undefined) continue;
 
     const here = tileOf(result, colonistId);
     if (deployed.needsGearSwap) {
-      const goals = lockerAccessTiles(result, config);
-      if (goals.includes(here)) {
-        result = cancelJob(result, colonistId);
-        result = {
-          ...result,
-          combat: {
-            ...result.combat,
-            colonistById: {
-              ...result.combat.colonistById,
-              [colonistId]: { ...combat, gearSwapTicksLeft: config.combatWorld.gearSwapTicks },
-            },
-          },
-        };
-        continue;
-      }
-      const moved = moveToward(result, colonistId, goals);
-      if (moved.moving) {
-        result = moved.world;
-        continue;
-      }
+      // TODO(R5 stage 2, WLD-203 / 204): the gearSwap job (travel → wait while !canSwapAtLocker → swap
+      // gearSwapTicks). 1B compile stub: the old `gearSwapTicksLeft` stay is gone, so the swap is skipped for now.
       result = clearGearSwap(result, colonistId);
     }
 

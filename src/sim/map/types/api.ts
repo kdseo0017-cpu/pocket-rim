@@ -4,7 +4,10 @@ import type {
   BlueprintKind,
   BuildingInstance,
   BuildingKindId,
+  BuildingId,
   BuildingPlacementRejectReason,
+  HubUpgradeRejectReason,
+  RelocationRejectReason,
   Rotation,
 } from './buildings';
 import type { BuildConfig, MapConfig, MovementConfig } from './config';
@@ -341,12 +344,17 @@ export interface MapApi {
    * MAP-24. `demolish` on a tile covered by a completed building targets that building: the designation is stored on
    * the building's anchor tile (`alreadyDesignated` when the anchor already has one). Otherwise `demolish` needs a
    * completed structure on the tile (wire included).
+   * 개편 R5 MAP-122: `demolish` on a tile covered by a building whose spec (`buildConfig.buildings[kind]`) has
+   * `relocatableOnly` => `relocateOnly` (checked right after outOfBounds). `buildConfig` is optional only so the many
+   * pre-R5 map tests keep compiling: omitted => no relocateOnly check. Every production caller (world commandMap,
+   * ui selection preview) passes it.
    */
   designate(
     map: MapState,
     kind: DesignationKind,
     tiles: readonly TilePos[],
     mapConfig: MapConfig,
+    buildConfig?: BuildConfig,
   ): DesignateResult;
 
   /** MAP-24 (cancel). Tiles without a designation are ignored. */
@@ -355,6 +363,8 @@ export interface MapApi {
   /**
    * Missing cost of a blueprint (structure or building spec cost): cost - delivered per resource, only entries > 0.
    * Empty object = fully delivered.
+   * 개편 R5: a relocation blueprint (relocateFromBuildingId) costs {} (MAP-123); an upgrade blueprint (upgradeTier)
+   * costs buildConfig.lockerTiers.tiers[upgradeTier].cost (MAP-125).
    */
   getMissingCost(blueprint: Blueprint, buildConfig: BuildConfig): ResourceAmounts;
 
@@ -373,7 +383,11 @@ export interface MapApi {
    */
   getDesignationWork(map: MapState, index: TileIndex, mapConfig: MapConfig, buildConfig: BuildConfig): number;
 
-  /** MAP-25 work required by a blueprint = the structure's or building's workTicks. */
+  /**
+   * MAP-25 work required by a blueprint = the structure's or building's workTicks.
+   * 개편 R5: relocation = spec.workTicks × buildConfig.relocation.workRatio (MAP-123); upgrade =
+   * buildConfig.lockerTiers.tiers[upgradeTier].workTicks (MAP-125).
+   */
   getBlueprintWork(blueprint: Blueprint, buildConfig: BuildConfig): number;
 
   /** Minimum construction skill level of a blueprint = the structure's or building's skillHurdle (WLD-41). */
@@ -402,6 +416,8 @@ export interface MapApi {
    * buildingsById, nextBuildingSeq + 1, a new buildingIdByTile with the footprint set to the id, and ORs the building
    * flags (MAP-28): nav = !passable, room = !passable || roomBoundary, power = !passable || conductsPower.
    * PR-R MAP-70: never adds a structureHp entry (a new feature starts at full HP).
+   * 개편 R5: a new building's state = a shallow copy of spec.initialState ({} when absent, MAP-125 / WLD-201). A hub
+   * blueprint (relocateFromBuildingId / upgradeBuildingId) = completeHubBlueprint(map, key, buildConfig).map (MAP-124).
    */
   completeBlueprint(map: MapState, key: BlueprintKey, buildConfig: BuildConfig): MapState;
 
@@ -424,6 +440,7 @@ export interface MapStructureHealthApi {
   /**
    * MAP-70. The HP feature of `tile`: its building-layer structure when that structure has `maxHp`, else the
    * completed building covering it. None (no such feature, floor / roof / wire / object only, out of range) => null.
+   * 개편 R5 MAP-121: a building whose spec has `invulnerable` is never an HP feature (null).
    */
   getStructureHealthAt(map: MapState, tile: TileIndex, buildConfig: BuildConfig): StructureHealth | null;
 
@@ -434,6 +451,7 @@ export interface MapStructureHealthApi {
    * entry + its buildingIdByTile cells) is removed with no refund; every tile it occupied gets the `debris` object
    * (MAP-57); the designations and structureHp entries of those tiles are deleted; floor / roof / wire layers and
    * other blueprints stay; dirtyFlags |= nav + room + power. Roofs are NOT collapsed here (MAP-73 / WLD-152).
+   * 개편 R5 MAP-121: an `invulnerable` building has no HP feature, so a hit on it = the same map, applied 0, destroyed null.
    */
   damageStructureAt(
     map: MapState,
@@ -472,6 +490,7 @@ export interface MapStructureHealthApi {
    * building-layer structure · covering completed building) that an enemy cannot simply walk through (object
    * passable false; structure / building enemyPassable ?? passable false) — none => 'open'; a player feature with HP
    * (MAP-70) => 'breakable'; a natural object => 'blocked'. Out of range => 'blocked'.
+   * 개편 R5 MAP-121: an impassable `invulnerable` building => 'blocked' (never 'breakable').
    */
   getTileTraversal(
     map: MapState,
@@ -554,4 +573,93 @@ export interface FunctionalRoomApi {
   computeFunctionalRooms(map: MapState, thermalValues: Readonly<Float32Array>, netByTile: Readonly<Int32Array>,
     lighting: { readonly tilesPerLamp: number; readonly powerPerLamp: number }, build: BuildConfig
   ): import('./structures').FunctionalRoomCache;
+}
+
+// ---------------------------------------------------------------------------
+// 개편 R5 hubs (MAP-120~126): invulnerable / relocatableOnly buildings, atomic `[이설]`, locker tiers.
+// A separate interface (like MapFortificationApi) so the MapApi conformance keeps compiling; implemented in ./hubs.ts
+// and re-exported from ./index.ts. Every function is pure (inputs never mutated, unchanged records keep their reference
+// — MAP-29) and reads only spec properties (`invulnerable`, `relocatableOnly`, `initialState`, buildConfig.relocation,
+// buildConfig.lockerTiers — ARCH-18), never a kind name.
+// ---------------------------------------------------------------------------
+
+/** MAP-123 / MAP-125 result of placing a hub blueprint. Rejected => the same map object, placed null. */
+export interface PlaceHubBlueprintResult<R> {
+  readonly map: MapState;
+  /** The new blueprint key (`"building:<anchor>"`), or null when rejected. */
+  readonly placed: BlueprintKey | null;
+  readonly rejected: R | null;
+}
+
+/** MAP-124 what a relocation completion moved. */
+export interface HubRelocation {
+  readonly buildingId: BuildingId;
+  /** Old anchor tile. */
+  readonly fromTile: TileIndex;
+  /** New anchor tile. */
+  readonly toTile: TileIndex;
+}
+
+/** MAP-124 / MAP-125 completeHubBlueprint. Exactly one of relocated / upgraded is non-null unless nothing happened. */
+export interface HubCompletionResult {
+  readonly map: MapState;
+  readonly relocated: HubRelocation | null;
+  readonly upgraded: { readonly buildingId: BuildingId; readonly tier: number } | null;
+}
+
+export interface MapHubApi {
+  /**
+   * MAP-125 tier of a tiered hub: `state.tier` when it is an integer 1..3, else 1. (Non-hub buildings also read 1 —
+   * callers check lockerTiers.kinds.)
+   */
+  getHubTier(building: BuildingInstance): number;
+
+  /**
+   * MAP-123 / 125 key of the relocation or upgrade blueprint that points at `buildingId` (relocateFromBuildingId or
+   * upgradeBuildingId equal), or null. At most one exists (hubBusy).
+   */
+  findHubBlueprintKey(map: MapState, buildingId: BuildingId): BlueprintKey | null;
+
+  /**
+   * MAP-123 `[이설]` blueprint. Reasons in RelocationRejectReason order. Accepted: adds
+   * `{ kind: building.kind, tile: anchor index, rotation, delivered: {}, workDone: 0, relocateFromBuildingId: buildingId }`
+   * at `"building:<anchor>"`, lastPlacement = [that key], dirtyFlags unchanged; the MAP-82 auto-clear rule of
+   * placeBuildingBlueprint applies to the new footprint. The building itself is untouched (it keeps working, MAP-124).
+   */
+  placeRelocationBlueprint(
+    map: MapState,
+    buildingId: BuildingId,
+    anchor: TilePos,
+    rotation: number,
+    mapConfig: MapConfig,
+    buildConfig: BuildConfig,
+  ): PlaceHubBlueprintResult<RelocationRejectReason>;
+
+  /**
+   * MAP-125 hub upgrade blueprint. Reasons in HubUpgradeRejectReason order. Accepted: adds
+   * `{ kind: building.kind, tile: building.anchorTile, rotation: building.rotation, delivered: {}, workDone: 0,
+   * upgradeBuildingId: buildingId, upgradeTier: tier + 1 }` at `"building:<anchorTile>"`, lastPlacement = [that key],
+   * dirtyFlags unchanged.
+   */
+  placeHubUpgradeBlueprint(
+    map: MapState,
+    buildingId: BuildingId,
+    ctx: { readonly powerPanelCompleted: boolean },
+    buildConfig: BuildConfig,
+  ): PlaceHubBlueprintResult<HubUpgradeRejectReason>;
+
+  /**
+   * MAP-124 / MAP-125 completion of a hub blueprint at `key` (the caller already checked the work). Does not change
+   * lastPlacement or nextBuildingSeq.
+   * - relocateFromBuildingId: the building keeps id · kind · enabled · state and gets anchorTile = blueprint.tile,
+   *   rotation = blueprint.rotation; buildingIdByTile: old footprint cells -1, new footprint cells = id (a new array);
+   *   its structureHp entry (if any) is dropped; dirtyFlags.nav / room / power = true; blueprint removed;
+   *   relocated = { buildingId, fromTile, toTile }.
+   * - upgradeBuildingId: state.tier = upgradeTier (everything else kept), blueprint removed, dirtyFlags.power = true,
+   *   upgraded = { buildingId, tier }.
+   * - The pointed building is missing (abnormal): the blueprint is removed only (both results null).
+   * - Unknown key or a blueprint with neither field: the same map object, both null.
+   * completeBlueprint(map, key, cfg) on a hub blueprint returns completeHubBlueprint(map, key, cfg).map.
+   */
+  completeHubBlueprint(map: MapState, key: BlueprintKey, buildConfig: BuildConfig): HubCompletionResult;
 }

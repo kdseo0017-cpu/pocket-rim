@@ -151,10 +151,12 @@
   - 원문: SSOT Q10-2 "`2일차 이후 & T1 전투 사물함 완공(+12h 유예)` 시 발동" · DAG ③-4.
 - **`STY-63` 경고 칩 조건 `isFirstRaidLockerWarning(state, day, hasCompletedCombatLocker, config)`** — `raidsLaunched = 0 ∧ day ≥ lockerGate.warnFromDay [F 2] ∧ hasCompletedCombatLocker = false`. 순수 조회(상태·난수 불변). 화면은 `WLD-208`.
   - 원문: SSOT Q10-2 "2일차부터 경고 칩 노출".
-- **`STY-64` 경계** — `src/sim/storyteller`는 `combatLocker`·`buildingsById`·`map` 건물을 읽지 않는다(`arch.test.ts` STY 경계 유지). 사물함 정보는 `STY-60` 불리언 하나뿐이다.
+- **`STY-64` 경계** — `src/sim/storyteller`는 `combatLocker` 종류 · 사물함 상태 · 전투 전력 상태를 읽지 않는다(`arch.test.ts` STY 경계 유지 + R5 검사). **1B 개정:** 1A 문장 "`buildingsById`·`map` 건물을 읽지 않는다"는 사실과 달라 고쳤다 — `budget.ts`가 이미 `STY-30` 기지 자산가치에 `buildingsById`를 읽는다. 사물함 정보는 `STY-60` 불리언 하나뿐이다.
   - 원문: DAG ④-3.
 
 **해석(R5) — 스토리텔러:** ① "+12h 유예"는 스토리텔러가 사물함 완공을 처음 본 **매시 버킷 틱**부터 잰다(평면 불리언만 받으므로 정확한 완공 틱을 모른다 — 최대 1게임시간 늦음). ② 자연 시각과 강제 시각은 **같은 `f` 1개**로 정한다 — 난수 소비 횟수가 R5 전과 같아 1~2일차 날씨 순서가 바뀌지 않는다. ③ 강제 상한 안에서도 사물함이 지어지면 목표가 앞당겨질 수 있지만 완공 +12h보다 이르지는 않다. ④ 저장 필드 `lockerReadyTick`·`firstRaidWindow`는 R5 새 필드라 없는 세이브는 `invalidSave`(`WLD-210`).
+
+**해석(R5 1B) — 스토리텔러 계약:** ⑤ `STY-61` `deadlineTick`은 `naturalTick` 아래로 내려가지 않게 `max(naturalTick, …)`로 둔다(4일차 직전 늦은 버킷에서 창을 처음 뽑을 때 강제 시각이 자연 시각보다 이른 모순을 막는다). ⑥ `STY-60` 래치는 습격이 꺼진 동안(`STY-02`)에도 돈다 — 다시 켰을 때 완공 시각을 잃지 않게. ⑦ 계약은 `StorytellerLockerGateApi.isFirstRaidLockerWarning`, 구현은 `src/sim/storyteller/schedule.ts`.
 
 ## 5. 수식
 

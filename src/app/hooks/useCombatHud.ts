@@ -53,7 +53,7 @@ import type {
   SpellCardId,
   SpellCardModel,
   CombatTipsModel,
-  MusterMode,
+  MusterChoice,
   MusterSheetModel,
   RaidBannerModel,
   RaidResultModel,
@@ -85,7 +85,7 @@ export interface CombatHud {
   /** PR-W3-3B [전투 준비 시트] (null when closed). */
   readonly muster: MusterSheetModel | null;
   /** Sheet choice: muster, close the sheet, restore the time; returns the defence line to jump the camera to. */
-  readonly handleMuster: (mode: MusterMode) => Vec2;
+  readonly handleMuster: (choice: MusterChoice) => Vec2;
   readonly handleMusterClose: () => void;
   /** PR-W3-3B [소집해제] confirm bubble shown. */
   readonly dismissConfirm: boolean;
@@ -362,8 +362,8 @@ export function useCombatHud(args: {
     setMusterOpen(true);
   };
 
-  const handleMuster = (mode: MusterMode): Vec2 => {
-    runtime.dispatch(musterCommand(mode));
+  const handleMuster = (choice: MusterChoice): Vec2 => {
+    runtime.dispatch(musterCommand(choice));
     setMusterOpen(false);
     restoreTime();
     musterPendingRef.current = runtime.getFrame().currWorld.tick;

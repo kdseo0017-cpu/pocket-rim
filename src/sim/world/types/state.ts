@@ -112,9 +112,19 @@ export interface ColonistCombatState {
   /** AST-22 PRD consecutive misses `m`. */
   readonly prdStreak: number;
   readonly nextShotTick: number;
-  /** WLD-134 ticks left of the gear swap stay at a locker; null = not swapping. */
-  readonly gearSwapTicksLeft: number | null;
+  // 개편 R5: `gearSwapTicksLeft` is deleted — the locker stay lives in the gearSwap job (WLD-203).
 }
+
+/** 개편 R5 WLD-202 a pending power-panel lever request (`combat.powerLever`). */
+export interface PowerLeverRequest {
+  /** combatPowerMode after the lever is pulled. Never equal to the current combatPowerMode (such a request is dropped). */
+  readonly target: boolean;
+  /** muster = a muster / individual draft asked for combat power; dismiss = the auto restore; manual = the panel tapped. */
+  readonly source: 'muster' | 'dismiss' | 'manual';
+  /** The colonist running to the lever (its operateLever job), or null while nobody is chosen. */
+  readonly operatorId: ColonistId | null;
+}
+export const POWER_LEVER_SOURCES: readonly PowerLeverRequest['source'][] = ['muster', 'dismiss', 'manual'];
 
 /** WLD-130 combat block of the world (saved). */
 export interface WorldCombatState {
@@ -138,6 +148,19 @@ export interface WorldCombatState {
   readonly ammoStock?: Readonly<Partial<Record<AmmoKindId, number>>>;
   // PR-R WLD-133: `gate` 🗑 (CMB-60·61 abolished; deleted by the v11 -> v12 migration, WLD-97).
   readonly colonistById: Readonly<Record<ColonistId, ColonistCombatState>>;
+  /**
+   * 개편 R5 PWR-70 「전투 전력 전환」: true = the panel lever is in the combat position (room lights off, priority-4
+   * consumers stopped, lockers at combat priority 0). Changed only when an operateLever job finishes (WLD-202).
+   * createWorld false. Saved.
+   */
+  readonly combatPowerMode: boolean;
+  /** 개편 R5 WLD-202 the pending lever request, or null. createWorld null. Saved. */
+  readonly powerLever: PowerLeverRequest | null;
+  /**
+   * 개편 R5 WLD-201 / 203 / 205: true = the colonist wears its locker combat gear (set when a gear swap finishes, cleared
+   * by a return / auto release). Exactly one key per colonist in colonistIds. createWorld all false. Saved.
+   */
+  readonly gearedById: Readonly<Record<ColonistId, boolean>>;
 }
 
 /**

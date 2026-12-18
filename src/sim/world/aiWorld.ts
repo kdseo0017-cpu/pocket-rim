@@ -51,6 +51,13 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
     case 'tend':
     case 'rescue':
       return 'doctor';
+    // 개편 R5 WLD-206: locker crafting = the crafting column. The lever / gear jobs have no work column.
+    case 'lockerCraft':
+      return 'crafting';
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+      return null;
     case 'eat':
     case 'sleep':
     case 'move':
@@ -80,6 +87,12 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
     case 'tend':
     case 'rescue':
       return 'medicine';
+    case 'lockerCraft':
+      return 'crafting';
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+      return null;
     case 'deliver':
     case 'haul':
     case 'unload':

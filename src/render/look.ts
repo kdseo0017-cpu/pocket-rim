@@ -83,6 +83,12 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'rescue':
       return 'moving';
+    // 개편 R5 (1B, minimal frame): the lever / gear / locker craft jobs.
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+    case 'lockerCraft':
+      return job.stage === 'travel' ? 'moving' : 'working';
     default: {
       const exhaustive: never = job;
       return exhaustive;

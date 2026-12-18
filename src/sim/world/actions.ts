@@ -58,6 +58,12 @@ function arrive(
       return arriveTend(world, colonistId, job, config);
     case 'rescue':
       return arriveRescue(world, colonistId, job, config);
+    // TODO(R5 stage 2, WLD-202 / 203 / 205 / 206): travel -> work / wait. 1B compile stub (no change).
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+    case 'lockerCraft':
+      return world;
   }
 }
 

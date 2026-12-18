@@ -169,7 +169,7 @@
   - 아니고 `crafting = true` → 수요 `lockerLoad.craft[tier]`(T1 `0` · T2 `20` `[F]` · T3 `30` `[F]`), 순위 `combatLockerCraft`(4).
   - 그 밖 → 수요 `0`, 순위 4.
   - `crafting` = 그 사물함의 제작 슬롯을 예약한 정착민이 1명 이상(월드가 평면 입력 `craftingLockerIds`로 넘김 — `WLD-206`).
-  - 수요 0인 사물함은 차단 후보가 아니며 `powered`를 바꾸지 않는다.
+  - 수요 0인 사물함은 차단 후보가 아니고 `powered = false` · `shed = false`가 된다(`restartTick`은 그대로). **1B 개정** — 1A 문장 "`powered`를 바꾸지 않는다"는 평시 T2 사물함에 지난 전투의 `powered = true`가 남아 `isCombatLockerPowered`가 거짓 양성이 되므로 고쳤다.
   - 원문: SSOT Q7-1 T1/T2/T3 줄, 대원칙 8 "`0순위` (최후 보호)" · DAG ②(`combatLocker` 0순위 vs 4순위 동적 모드 전환).
 - **`PWR-73` 전환 그 틱 즉시 재평가** — `combatPowerMode`가 바뀐 틱에 `dispatchOnly` 평가를 1회 한다(`WLD-180` 설비 조작과 같은 경로). 적분은 하지 않는다.
   - 원문: SSOT 대원칙 3 "배전반/설비 조작 그 틱 즉시 1회 강제 평가".
@@ -177,6 +177,8 @@
   - 귀결: 망 전체가 `0⚡ / 0🔋`이면 T2 이상 사물함은 0순위여도 `powered = false` → 출격 불가(SSOT Q7-2 "전력 파산 페널티").
 
 **해석(R5) — 전력:** ① 원문 범위값은 가운데를 골랐다(T2 전투 `20~30 → 25`, T3 `40~50 → 45`). ② 4순위 정지는 "차단(shed)"이 아니라서 재점등 쿨다운을 걸지 않는다 — 소집 해제 직후 화로·연구대가 바로 돌아온다. ③ `crafting`은 제작 슬롯 예약 여부로 본다(재료 운반 중 포함) — 도착 전에 수요가 잡혀 첫 작업 틱의 무전력 공백을 줄인다.
+
+**해석(R5 1B) — 전력 계약:** ④ `getPowerRole`은 `dynamicLoad: 'combatLocker'`도 소비자로 본다(`powerDelta 0`). ⑤ 계약은 `CombatLockerPowerApi`(`src/sim/power/types.ts`), 구현 파일은 `src/sim/power/lockerLoad.ts`, 디스패치 연결은 `balance.ts`. ⑥ 월드는 `dispatchPower` 입력에 `combatPowerMode`와 `craftingLockerIds`(제작 슬롯 예약 키 `craftSlot:<id>:<slot>`가 잡힌 사물함 id)를 넣는다. ⑦ 렌더 `facilityLook`: 사물함(`dynamicLoad: 'combatLocker'`)은 `powered = !shed`로 그린다 — 수요 0(T1 · 평시 T2)이라 `powered = false`여도 '꺼짐'으로 그리지 않고, 차단(`shed`)됐을 때만 꺼짐이다. 전력 렌즈는 기존 규칙(차단 아니고 전력 없음 = `idle`) 그대로다.
 
 ## 5. 수식
 

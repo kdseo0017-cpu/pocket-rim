@@ -103,6 +103,24 @@ const COMMAND_REJECT_REASONS = [
   'notToggleable',
   'invalidMeal',
   'invalidTarget',
+  // 개편 R5 WLD-200 / 206 / 207 + MAP-123 RelocationRejectReason + MAP-125 HubUpgradeRejectReason
+  'noCombatLocker',
+  'noPowerPanel',
+  'lockerTierLocked',
+  'invalidSlot',
+  'invalidRecipe',
+  'invalidCount',
+  'notRelocatable',
+  'hubBusy',
+  'invalidRotation',
+  'overlapsSource',
+  'naturalObject',
+  'layerOccupied',
+  'blueprintExists',
+  'requiresIndoorFloor',
+  'notUpgradable',
+  'tierMax',
+  'requiresPowerPanel',
 ] as const;
 const PLACEMENT_REJECT_REASONS = [
   'outOfBounds',
@@ -116,7 +134,8 @@ const PLACEMENT_REJECT_REASONS = [
   // Overhaul R3 MAP-111
   'fieldSiteInvalid',
 ] as const;
-const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
+// 개편 R5 MAP-122 relocateOnly.
+const DESIGNATION_REJECT_REASONS = ['outOfBounds', 'relocateOnly', 'invalidTarget', 'alreadyDesignated', 'regrowing'] as const;
 const BUILDING_REJECT_REASONS = [
   'invalidRotation',
   'outOfBounds',
@@ -175,6 +194,10 @@ const EVENT_KINDS = [
   'structureDestroyed',
   'shotResolved',
   'repairBlockedByCombat',
+  // 개편 R5 WLD-202 / MAP-124 / MAP-125
+  'combatPowerSwitched',
+  'hubRelocated',
+  'hubUpgraded',
 ] as const;
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,
@@ -654,8 +677,8 @@ describe('PR-W3-3A combat catalog (UX-08 hero / UX-12 / ARCH-17): complete, shor
       [t.musterWaveWarning, ['{n}', '{s}']],
       [t.musterWaveCombat, ['{n}']],
       [t.ammoStock, ['{n}']],
-      [t.tipMusterStandard, ['{swap}', '{s}']],
-      [t.tipMusterEmergency, ['{s}']],
+      // 개편 R5 WLD-213: one [전투 소집] tip.
+      [t.tipMusterGo, ['{swap}', '{s}']],
       [t.tipPulse, ['{cost}', '{r}', '{cd}']],
       [t.tipDisrupt, ['{d}', '{pct}']],
       [t.tipAmmo, ['{mult}', '{pen}']],
@@ -664,8 +687,13 @@ describe('PR-W3-3A combat catalog (UX-08 hero / UX-12 / ARCH-17): complete, shor
     ];
     for (const [text, keys] of has) for (const key of keys) expect(text, text).toContain(key);
     expect(t.dismissConfirm).toBe('정말 소집을 해제할까요?');
-    expect(t.musterStandard).toBe('환복 후 배치');
-    expect(t.musterEmergency).toBe('비상 즉시 배치');
+    // 개편 R5 WLD-213 / ORD-72 / WLD-208 (director wording: SSOT Q7-2 단일 [전투 소집]).
+    expect(t.musterGo).toBe('전투 소집');
+    expect(t.musterPowerSwitch).toBe('전투 전력 전환');
+    expect(t.musterEvacuate).toBe('비전투원 대피');
+    expect(t.firstRaidLockerWarning).toContain('4~5일차');
+    expect(Object.keys(t)).not.toContain('musterStandard');
+    expect(Object.keys(t)).not.toContain('musterEmergency');
     expect(t.tipMore).toBe('자세히');
     expect([KO.combat.ammo.standard.label, KO.combat.ammo.armorPiercing.label, KO.combat.ammo.emp.label]).toEqual([
       '표준탄',

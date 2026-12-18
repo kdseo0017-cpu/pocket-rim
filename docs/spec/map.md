@@ -433,7 +433,7 @@
   - 원문: SSOT Q7-1 "적 공격·폭발에 완전 면역(타깃 제외)" · DAG ③-1.
 - **`MAP-122` 해체 금지** — `designate(map, 'demolish', tiles)`가 `relocatableOnly` 설비를 덮은 칸을 만나면 그 칸을 새 거부 사유 **`relocateOnly`**로 거부한다(다른 칸은 평소대로). 이 설비를 지우는 맵 함수 경로는 `MAP-124` 이설 완공 하나뿐이다.
   - 원문: SSOT Q7-1 "일반 `해체(demolish)`를 금지" · DAG ③-1.
-- **`MAP-123` `[이설]` 청사진 배치 `placeRelocationBlueprint(map, buildingId, anchor, rotation, buildConfig)`** — 판정 순서(첫 사유 1개만): `notRelocatable`(그 id의 완공 설비가 없거나 `relocatableOnly`가 아님) → `hubBusy`(그 설비를 가리키는 이설·업그레이드 청사진이 이미 있음) → `invalidRotation` → `outOfBounds` → **`overlapsSource`**(새 발자국이 기존 발자국과 1칸이라도 겹침) → 이후 `MAP-53`의 `naturalObject` · `layerOccupied` · `blueprintExists` · `requiresIndoorFloor` 순(**`maxPerBase`는 보지 않는다**).
+- **`MAP-123` `[이설]` 청사진 배치 `placeRelocationBlueprint(map, buildingId, anchor, rotation, mapConfig, buildConfig)`** — 판정 순서(첫 사유 1개만): `notRelocatable`(그 id의 완공 설비가 없거나 `relocatableOnly`가 아님) → `hubBusy`(그 설비를 가리키는 이설·업그레이드 청사진이 이미 있음) → `invalidRotation` → `outOfBounds` → **`overlapsSource`**(새 발자국이 기존 발자국과 1칸이라도 겹침) → 이후 `MAP-53`의 `naturalObject` · `layerOccupied` · `blueprintExists` · `requiresIndoorFloor` 순(**`maxPerBase`는 보지 않는다**).
   - 청사진 = `{ kind: 설비 종류, tile: anchor, rotation, delivered: {}, workDone: 0, relocateFromBuildingId: buildingId }`. 비용 `{}` `[T]`, 필요 작업량 = `spec.workTicks × buildConfig.relocation.workRatio [T 0.5]`.
   - 원문: SSOT Q7-1 "새 위치(기존 타일과 미중첩)", Q9-4 "이설 설계도" · DAG 기교 ⑥ `Blueprint.relocateFromBuildingId`.
 - **`MAP-124` 이설 완공 트랜잭션** — `relocateFromBuildingId`가 있는 청사진의 작업량이 차면 **한 번의 맵 갱신**으로: 원래 `BuildingInstance`의 `id` · `kind` · `enabled` · `state`(티어 · 제작 슬롯 · 전력 슬롯)를 그대로 두고 `anchorTile`·`rotation`만 새 값으로 바꾼다 → `buildingIdByTile`에서 옛 발자국을 비우고 새 발자국을 채운다 → `dirtyFlags.nav`·`room`·`power` = `true` → 청사진을 지운다. `nextBuildingSeq`는 그대로. 결과에 `relocated: { buildingId, fromTile, toTile }`를 낸다.
@@ -441,13 +441,15 @@
   - 원래 설비가 없으면(비정상) 청사진을 취소만 한다.
   - 원문: SSOT Q7-1 "완공 즉시 상태가 원자적 이전", Q9-4 "취소/파괴 시 기존 사물함 무손실" · DAG 기교 ⑥ · ③-2.
 - **`MAP-125` 사물함 티어 · 업그레이드 청사진** — `combatLocker` 완공 시 `state.tier = 1`. `placeHubUpgradeBlueprint(map, buildingId, ctx: { powerPanelCompleted }, buildConfig)` 판정 순서: `notUpgradable`(완공 `combatLocker`가 아님) → `hubBusy` → `tierMax`(`tier ≥ buildConfig.lockerTiers.maxTierAct1 [T 2]` — T3는 2막) → `requiresPowerPanel`(다음 티어가 2이고 `powerPanelCompleted = false`).
-  - 청사진 = `{ kind: 'combatLocker', tile: 설비 anchor, rotation: 설비 rotation, delivered: {}, workDone: 0, upgradeBuildingId: buildingId }`. 비용·작업량 = `buildConfig.lockerTiers.tiers[다음 티어]` — T2 `석재 20 + 강철 30` `[T]`(**`parts` 없음 `[F]`**) · 작업량 `300` `[T]`.
+  - 청사진 = `{ kind: 'combatLocker', tile: 설비 anchor, rotation: 설비 rotation, delivered: {}, workDone: 0, upgradeBuildingId: buildingId, upgradeTier: tier + 1 }`. 비용·작업량 = `buildConfig.lockerTiers.tiers[다음 티어]` — T2 `석재 20 + 강철 30` `[T]`(**`parts` 없음 `[F]`**) · 작업량 `300` `[T]`.
   - 완공 = 같은 설비의 `state.tier + 1`(id · 위치 · 나머지 상태 그대로), 청사진 삭제, `dirtyFlags.power = true`, 결과에 `upgraded: { buildingId, tier }`. 공사 중에도 옛 티어로 동작한다. 이설과 업그레이드는 동시에 걸 수 없다(`hubBusy`).
   - 원문: SSOT Q7-1 "T2 (`석재 + 강철` 업그레이드, `배전반` 선행 필수, 부품 미포함)", Q10-3 "배전반 완공 시 별도 연구 없이 `T2` 업그레이드" · DAG ④-1.
 - **`MAP-126` 허브 개체 수 불변식** — 완공 뒤 `invulnerable`·`relocatableOnly` 설비 종류의 살아있는 개체 수는 어떤 맵 함수 호출로도 `1 → 0`이 되지 않는다(피해 · 철거 · 지붕 붕괴 · 이설 취소 · 이설 완공 모두). 이설 완공 전후로 `BuildingId`가 같다.
   - 원문: DAG ③-1 · ③-2.
 
 **해석(R5) — 맵:** ① 이설은 같은 설비를 옮기는 일이라 자재 없이 작업량만 든다(`relocation.workRatio 0.5`). ② 업그레이드는 새 함수(`placeHubUpgradeBlueprint`)와 청사진 필드 `upgradeBuildingId`로 둔다 — 기존 구조물 업그레이드(`MAP-78`)는 칸 단위 구조물용이라 재사용하지 않는다. ③ 거부 사유 `relocateOnly`·`notRelocatable`·`hubBusy`·`overlapsSource`·`notUpgradable`·`tierMax`·`requiresPowerPanel`은 이번에 새로 정한 이름이다. ④ `maxHp`는 타입 호환을 위해 남기되 `invulnerable`이면 읽지 않는다.
+
+**해석(R5 1B) — 맵 계약:** ⑤ `placeRelocationBlueprint`는 `mapConfig`도 받는다 — 바깥 칸 · 자연물 판정을 `placeBuildingBlueprint`와 같은 함수로 하려면 필요하다. ⑥ 업그레이드 청사진은 목표 티어 `upgradeTier`를 직접 싣는다(완공 때 "현재 티어 + 1"을 다시 계산하지 않아 세이브 왕복에도 뜻이 같다). ⑦ 판정 함수는 거부 칸을 `TilePos {x, y}`로 돌려준다(기존 `designate` 거부 형태와 같음). ⑧ 사물함 종류 목록은 맵이 `buildConfig.lockerTiers.kinds`, 월드가 `combatWorld.lockerKinds`를 쓴다(같은 값 `['combatLocker']`, `ARCH-18`). ⑨ 허브 함수 계약은 `MapHubApi`(`src/sim/map/types/api.ts`), 구현 파일은 `src/sim/map/hubs.ts`. ⑩ `MAP-122` 판정에 건설 설정이 필요해 `designate(map, kind, tiles, mapConfig, buildConfig?)`에 선택 인자를 더했다 — 생략하면 `relocateOnly` 검사를 하지 않는다(R5 전 맵 테스트 수십 곳 호환). 월드 `commandMap`과 화면 철거 미리보기(`ui/selection.ts`)는 반드시 넘긴다(1B에서 이미 넘기도록 고침). ⑪ 전투 격자(`CMB-05` `buildCombatGrid`)의 `enemyBreakMaxHp`는 `getStructureHealthAt(…)?.maxHp ?? 0`이라, `MAP-121`로 허브의 체력 조회가 `null`이 되면 허브 칸은 자동으로 0(부술 수 없음)이 된다 — `grid.test.ts` 기대값을 1B에서 그에 맞게 고쳤다.
 
 ## 5. 수식
 

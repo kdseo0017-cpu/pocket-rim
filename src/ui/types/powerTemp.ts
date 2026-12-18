@@ -3,8 +3,12 @@ import type {
   BuildingId,
   BuildingKindId,
   BuildingPlacementRejectReason,
+  HubUpgradeRejectReason,
+  RelocationRejectReason,
+  ResourceAmounts,
   TileIndex,
 } from '../../sim/map/types';
+import type { LockerCraftSlot, LockerRecipeId } from '../../sim/world/types';
 import type { PowerRole } from '../../sim/power/types';
 import type { WeatherKind } from '../../sim/temp/types';
 import type { SignalLevel } from './hud';
@@ -74,7 +78,52 @@ export interface BuildingSheetModel {
   } | null;
   /** battery only (spec = config.power.batteries[kind]), else null. */
   readonly battery: { readonly stored: number; readonly capacity: number } | null;
+  /** 개편 R5 WLD-213 hub block (spec has relocatableOnly — locker / power panel), else null. */
+  readonly hub: HubSheetModel | null;
 }
+
+/** 개편 R5 WLD-213 the hub part of the building sheet (minimal frame: existing sheet rows · text · plain colours). */
+export interface HubSheetModel {
+  /** findHubBlueprintKey !== null: a relocation / upgrade is under construction ([이설] / [업그레이드] disabled). */
+  readonly busy: boolean;
+  /** busy because of a relocation blueprint (else an upgrade one, or not busy). */
+  readonly relocating: boolean;
+  /** [이설] enabled = !busy. */
+  readonly canRelocate: boolean;
+  /** Tiered hub (buildConfig.lockerTiers.kinds) only, else null. */
+  readonly locker: {
+    readonly tier: number;
+    /** The MAP-125 dry run (placeHubUpgradeBlueprint on world.map): null = [업그레이드] enabled. */
+    readonly upgradeRejected: HubUpgradeRejectReason | null;
+    /** lockerTiers.tiers[tier + 1].cost, or null at tierMax. */
+    readonly upgradeCost: ResourceAmounts | null;
+    /** readLockerCraftSlots (index 0, 1). */
+    readonly slots: readonly [LockerCraftSlot, LockerCraftSlot];
+    /** isLockerCraftPaused (shows "전투 중 일시정지"). */
+    readonly craftPaused: boolean;
+    /** Recipes whose research is done (LOCKER_RECIPE_IDS order) — the slot picker choices. */
+    readonly recipes: readonly LockerRecipeId[];
+  } | null;
+  /** Power panel (combatWorld.powerPanelKinds) only, else null. */
+  readonly panel: {
+    /** combat.combatPowerMode. */
+    readonly combatPowerOn: boolean;
+    /** combat.powerLever?.target ?? null (a lever request waiting for its operator). */
+    readonly pendingTarget: boolean | null;
+  } | null;
+}
+
+/** 개편 R5 WLD-213 hub sheet verbs (each maps to its SimCommands — hubSheetCommands in src/ui/powerTemp.ts). */
+export type HubSheetAction =
+  | { readonly kind: 'upgrade' }
+  /** [전투 전력 전환] toggle: toggleCombatPower { on: !(pendingTarget ?? combatPowerOn) }. */
+  | { readonly kind: 'toggleCombatPower' }
+  | {
+      readonly kind: 'setCraft';
+      readonly slot: 0 | 1;
+      readonly recipe: LockerRecipeId | null;
+      readonly count: number;
+    };
 
 /** Building sheet verbs: [전원] [과출력] [자동급유] [수리] and target ±. */
 export type BuildingSheetAction = 'toggleEnabled' | 'toggleOverdrive' | 'toggleAutoRefuel' | 'repair';
@@ -89,9 +138,12 @@ export interface RoomSheetModel {
 export interface FacilityPreview {
   /** In-grid tiles of the rotated footprint rectangle anchored at `anchor` (row-major), each with valid === `valid`. */
   readonly tiles: readonly PreviewTile[];
-  /** placeBuildingBlueprint(world.map, kind, anchor, rotation, ...).rejected === null. */
+  /**
+   * placeBuildingBlueprint(world.map, kind, anchor, rotation, ...).rejected === null; 개편 R5 with `relocateFrom` (the
+   * [이설] placement mode) placeRelocationBlueprint(world.map, relocateFrom, anchor, rotation, ...).rejected === null.
+   */
   readonly valid: boolean;
-  readonly reason: BuildingPlacementRejectReason | null;
+  readonly reason: BuildingPlacementRejectReason | RelocationRejectReason | null;
 }
 
 /** UX-03 / UX-11 roster badge: climate exposure warning. */

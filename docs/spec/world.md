@@ -737,7 +737,7 @@
   - **건강한 정착민:** `gearReturn` 작업(걸음 `normal`)으로 가장 가까운 사물함 접근 칸 → `combatWorld.gearReturnTicks [F 15]`(1.5초) → `colonistLoadout`, `gearedById = false` → 평소 작업. **전력 불필요**(티어·`combatPowerMode` 무관). 닿을 수 없으면 즉시 해제 `[T]`.
   - 반납 중 다시 징집되면 반납을 취소한다(`gearedById`는 아직 `true`라 환복 없이 출격).
   - 원문: SSOT Q7-2 "`[소집 해제]` 시 건강한 수달은 사물함에 들러 `1.5초` 장비 반납 ... 탈의는 전력 불필요, 부상·다운·요양자는 의무실 직행 시 자동 해제" · DAG ③-5.
-- **`WLD-206` 사물함 제작 허브 (Q9-4 · Q6-2)** — 사물함 1기에 제작 슬롯 2개(`slot 0 | 1`). 레시피 표 `buildConfig.lockerCraft.recipes`(`ARCH-18`): `parts`(부품 가공 — 강철 → 부품, 연구 `componentCrafting`) · `empAmmo`(탄약 — EMP 탄, 티어 0) · `firstAidKit`(구급킷 — 직물 → 구급킷, 연구 `medicineRefining`). 입력·출력 수량·작업량은 `[T]`(1B 설정).
+- **`WLD-206` 사물함 제작 허브 (Q9-4 · Q6-2)** — 사물함 1기에 제작 슬롯 2개(`slot 0 | 1`). 레시피 표 `combatWorld.lockerCraft.recipes`(`ARCH-18`; 1B 개정 — 1A의 `buildConfig.lockerCraft`에서 옮김: 제작 허브는 월드 규칙이고 건설 설정에 넣으면 `map`이 월드 아이템 종류를 알게 된다): `parts`(부품 가공 — 강철 → 부품, 연구 `componentCrafting`) · `empAmmo`(탄약 — EMP 탄, 티어 0) · `firstAidKit`(구급킷 — 직물 → 구급킷, 연구 `medicineRefining`). 입력·출력 수량·작업량은 `[T]`(1B 설정).
   - **슬롯 지정:** `setLockerCraft`는 레시피가 연구 미해금이면 `researchLocked`. `recipe = null` 또는 `count = 0`이면 슬롯을 비운다. 다른 레시피로 바꾸거나 비울 때 `workDone > 0`이면 그 단위의 입력을 해치 저장고(`world.storage`)로 전부 돌려준다(증발 0).
   - **작업 후보(`crafting` 작업 유형):** 레시피 · `count > 0` · 예약 키 **`craftSlot:<lockerId>:<slot>`**이 비어 있음 · (`workDone > 0` ∨ 입력을 원격 차감할 수 있음 — `WLD-192`) · 일시정지 아님. **일시정지** = `battleFormation.active` ∨ `combatPowerMode`. 슬롯 둘은 서로 다른 정착민 2명이 동시에 맡을 수 있다(기존 예약 1:1 불변식 그대로).
   - **진행:** 사물함 접근 칸에서 단위 시작(`workDone = 0`인 첫 작업 틱)에 입력을 `WLD-192` 순서(해치 → 자재 랙)로 원격 차감한다. 매 틱 `workDone += 작업 속도`(`WLD-46` 제작 스킬). T2 이상은 `isCombatLockerPowered`일 때만 진행한다. `workDone ≥ workTicks`면 출력 지급(`parts`·`firstAidKit` → `world.storage`, `empAmmo` → `combat.ammoStock.emp`), `count − 1`, `workDone = 0`. 제작 XP는 R4 함수.
@@ -782,6 +782,17 @@
 ⑦ 구급킷은 아이템(`equipment`)과 레시피만 만든다. 이를 소비하는 규칙은 SSOT에 없어 R6 이후로 남긴다(결정 필요 목록).
 ⑧ "탄약" 레시피 = EMP 탄이다(표준탄은 무한 — `CMB-27`). 원문 "기본 탄약 티어 0"에 따라 연구 없이 만든다.
 ⑨ 방어구 티어 선행은 복장 지정 시점에 거부한다(티어는 내려가지 않으므로 지정 뒤 무효가 되는 경우가 없다).
+
+**해석(R5 1B) — 월드 계약 · 테스트에서 정한 것:**
+⑩ **머무름 틱 세기:** `operateLever`·`gearReturn`의 `work` 단계, `gearSwap`의 `swap` 단계는 그 단계에 들어간 스텝을 `workDone = 1`로 세고, `workDone`이 `leverTicks`·`gearReturnTicks`·`gearSwapTicks`에 닿는 스텝에 끝난다(단계 첫 스텝 ~ 완료 스텝 = 정확히 N스텝).
+⑪ **개별 징집 환복(`ORD-74`):** `setColonistDrafted(true)` Command가 `gearedById = false`인 정착민에게 그 스텝에 `gearSwap` 작업을 건다. Command 없이 상태에 징집만 적힌 정착민은 사물함에 보내지 않는다(기존 직접 상태 테스트 보호).
+⑫ **배전반이 없으면 레버도 없다:** 요청 · 소집 추정(`WLD-209`) 모두 레버 항을 넣지 않는다. 소집 자체는 그대로 진행한다.
+⑬ **레버 작업자 "가장 짧은 경로"** = 배전반 접근 칸까지 `findPathToAny` 경로의 칸 수(이미 접근 칸 위면 0), 동률은 `colonistIds` 순.
+⑭ **`setLockerCraft` 거부 순서:** `unknownBuilding` → `notApplicable`(사물함 종류 아님) → `invalidSlot`(0 · 1 정수가 아님) → `invalidRecipe`(표에 없는 id) → `invalidCount`(정수 아님 · 음수 · `maxCount [T 99]` 초과) → `researchLocked`. 슬롯을 비우는 지정(`recipe = null` ∨ `count = 0`)은 연구 검사를 하지 않는다. 같은 레시피로 개수만 바꾸면 `workDone`을 그대로 둔다(환급 없음).
+⑮ **`WLD-207`은 Command 검사뿐이다:** 이미 저장된 복장(습격 프리셋의 경량 방탄복 · 헬멧 포함)은 사물함 티어로 다시 검사하지 않는다 — 프리셋은 배전반이 없어 T2로 둘 수 없다.
+⑯ **세이브 형태 검사 세부:** `powerLever.operatorId`는 `colonistIds`에 있는 id, `gearedById` 키 집합 = `colonistIds`(빠지거나 남는 키 = `invalidSave`), 작업 `lockerCraft.slot` ∈ {0, 1}, 새 작업 `stage`는 계약의 값만. 형태 검사는 설정이 필요한 `deserializeSave(raw, config)`에서 한다(레시피 id · 허브 종류를 설정에서 읽음).
+⑰ **첫 습격 경고 칩:** 이벤트 기록에서 오는 원인 칩이 아니라 상태 칩이다 — 칩 열 맨 앞, 노란색, 스와이프로 숨기지 않는다(사물함 완공 · 첫 습격 개시로 사라짐). 계약 `LockerWarningUiApi.firstRaidWarningChip`(`src/ui/alerts.ts`).
+⑱ **화면 모델 계약:** 정보 패널 허브 블록 `BuildingSheetModel.hub: HubSheetModel | null` · 동사 `hubSheetCommands(world, model, action, config)` · `[이설]` 배치 미리보기 `facilityPreview(…, relocateFrom)`(`src/ui/powerTemp.ts`), 전투 준비 시트 `MusterSheetModel { canMuster, powerSwitch, seconds { powerOff, powerOn } }`(`src/ui/combatHud.ts`). 문구 · `data-*` 속성은 인계 지시서 `docs/handoff/R5-stage2.md`.
 
 ## 5. 수식
 

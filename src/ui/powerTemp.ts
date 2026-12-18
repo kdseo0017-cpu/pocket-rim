@@ -6,7 +6,7 @@
 import { FACILITY_CATEGORY_IDS } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import { getBuildingFootprint, placeBuildingBlueprint, toTilePos } from '../sim/map';
-import type { BuildingKindId, Rotation, TileIndex, TilePos } from '../sim/map/types';
+import type { BuildingId, BuildingKindId, Rotation, TileIndex, TilePos } from '../sim/map/types';
 import { getPowerRole, getPowerSummary, readPowerSlots } from '../sim/power';
 import { getWeatherKind, outdoorTemperature } from '../sim/temp';
 import type { HealthState } from '../sim/health/types';
@@ -16,6 +16,7 @@ import type {
   BuildingSheetAction,
   BuildingSheetModel,
   FacilityPreview,
+  HubSheetAction,
   LensId,
   PowerIndicatorModel,
   RoomSheetModel,
@@ -109,7 +110,20 @@ export function buildingSheetModel(
             autoRefuel: slots.autoRefuel,
           },
     battery: batterySpec === undefined ? null : { stored: slots.stored, capacity: batterySpec.capacity },
+    // TODO(R5 stage 2, WLD-213): HubSheetModel for a relocatableOnly building.
+    hub: null,
   };
+}
+
+/** 개편 R5 WLD-213: the SimCommand of one hub sheet verb; [] when it does not apply (model.hub null / wrong hub). */
+export function hubSheetCommands(
+  _world: WorldState,
+  _model: BuildingSheetModel,
+  _action: HubSheetAction,
+  _config: SimConfig,
+): SimCommand[] {
+  // TODO(R5 stage 2, WLD-213).
+  return [];
 }
 
 /** SimCommands for one building sheet verb; [] when the verb does not apply. */
@@ -210,6 +224,7 @@ export function facilityPreview(
   anchor: TilePos,
   rotation: Rotation,
   config: SimConfig,
+  _relocateFrom: BuildingId | null = null,
 ): FacilityPreview {
   const spec = config.build.buildings[kind];
   const odd = rotation % 2 === 1;

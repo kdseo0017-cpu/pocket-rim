@@ -194,6 +194,26 @@ export type SimEvent =
    * tiles). causeKey 'labor'. Milestone.
    */
   | EventBase<'roofCollapsed', 'labor', { readonly tiles: readonly TileIndex[] }>
+  /** 개편 R5 WLD-202 the lever was pulled (combatPowerMode is now `on`). Anchor of the panel. */
+  | EventBase<'combatPowerSwitched', 'power', { readonly on: boolean; readonly x: number; readonly y: number }>
+  /** 개편 R5 MAP-124 a hub finished moving (new anchor x, y). */
+  | EventBase<
+      'hubRelocated',
+      'labor',
+      { readonly buildingId: BuildingId; readonly building: BuildingKindId; readonly x: number; readonly y: number }
+    >
+  /** 개편 R5 MAP-125 a hub reached `tier`. */
+  | EventBase<
+      'hubUpgraded',
+      'labor',
+      {
+        readonly buildingId: BuildingId;
+        readonly building: BuildingKindId;
+        readonly tier: number;
+        readonly x: number;
+        readonly y: number;
+      }
+    >
   /**
    * CMB-70 measurement hooks (CombatEventDraft — PR-R: breachDetonated 🗑, structureAttacked / structureDestroyed),
    * causeKey 'combat' (WLD-138).

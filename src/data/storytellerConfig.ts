@@ -12,6 +12,13 @@ export const STORYTELLER_CONFIG: StorytellerConfig = {
     count: { min: 1, max: 2 },
     kind: 'vagrantRaider',
   },
+  // 개편 R5 STY-60~63 [F] SSOT Q10-2: first raid after the T1 locker + 12h, forced on day 4~5 without one, warning from day 2.
+  lockerGate: {
+    graceHours: 12,
+    forcedFromDay: 4,
+    forcedToDay: 5,
+    warnFromDay: 2,
+  },
   // Director 2026-12-09: raid tempo compressed (was mtb 10 / rest 6).
   trackB: {
     mtbDays: 6,

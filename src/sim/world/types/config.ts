@@ -180,14 +180,49 @@ export type ResearchSimConfig = ResearchConfig & ResearchWorldConfig;
 export type MoodSimConfig = MoodConfig;
 
 /** Every config the world needs, injected as an argument (ARCH-03). */
+/** 개편 R5 WLD-206 combat locker recipes: 부품 가공 · 탄약 (EMP 탄) · 구급킷. */
+export type LockerRecipeId = 'parts' | 'empAmmo' | 'firstAidKit';
+export const LOCKER_RECIPE_IDS: readonly LockerRecipeId[] = ['parts', 'empAmmo', 'firstAidKit'];
+
+/** 개편 R5 WLD-206 one locker recipe (combatWorld.lockerCraft.recipes[id]). */
+export interface LockerRecipeSpec {
+  /** Taken remotely at the unit start (WLD-192 order: hatch storage, then racks). Integers > 0. */
+  readonly input: Readonly<Partial<Record<ItemKindId, number>>>;
+  /** item -> world.storage[item] += amount; ammo -> combat.ammoStock[ammo] += amount. */
+  readonly output:
+    | { readonly kind: 'item'; readonly item: ItemKindId; readonly amount: number }
+    | { readonly kind: 'ammo'; readonly ammo: AmmoKindId; readonly amount: number };
+  /** Work per unit (work speed 1.0 for 1 tick = 1). */
+  readonly workTicks: number;
+  /** Research node that unlocks it; null = tier 0. */
+  readonly research: ResearchNodeId | null;
+}
+
 /** WLD-139 (PR-W3-2A) combat world settings (src/data/combatWorldConfig.ts). */
 export interface CombatWorldConfig {
   /** [F] starting loadout of every colonist (WLD-20 / WLD-130): pistol + workwear. */
   readonly colonistLoadout: { readonly weapon: WeaponId; readonly armor: readonly ArmorId[] };
   /** [T] WLD-131 loot dropped where an enemy dies (QoL #2: ground stacks, haulable at once). */
   readonly loot: Readonly<Record<EnemyKindId, Readonly<Partial<Record<ResourceId, number>>>>>;
-  /** [T 20] WLD-134 ticks spent at a locker changing outfit. */
+  /** [F 20] WLD-134 / 개편 R5 WLD-203 ticks spent at a locker changing outfit (2 s at 1×). */
   readonly gearSwapTicks: number;
+  /** [F 15] 개편 R5 WLD-205 ticks spent at a locker returning the combat gear (1.5 s at 1×, no power needed). */
+  readonly gearReturnTicks: number;
+  /** [T 10] 개편 R5 WLD-202 ticks spent at the power panel pulling the lever (1 s at 1×). */
+  readonly leverTicks: number;
+  /** [F ['powerPanel']] 개편 R5 WLD-200 / 202 power panel kinds (ARCH-18): lever target, upgrade prerequisite. */
+  readonly powerPanelKinds: readonly BuildingKindId[];
+  /**
+   * 개편 R5 WLD-207 the locker tier an armour needs (setCombatOutfit -> lockerTierLocked when greater than
+   * max(1, highest completed locker tier)). workwear [T 1] · lightArmor [T 2] · lightHelmet [T 2]; missing = 1.
+   */
+  readonly armorLockerTier: Readonly<Partial<Record<ArmorId, number>>>;
+  /** 개편 R5 WLD-206 the combat locker craft hub (SSOT Q9-4). */
+  readonly lockerCraft: {
+    /** [T 99] largest count setLockerCraft accepts. */
+    readonly maxCount: number;
+    readonly recipes: Readonly<Record<LockerRecipeId, LockerRecipeSpec>>;
+  };
   /** [T 30] WLD-137 ticks of an emergency tend. */
   readonly tendWorkTicks: number;
   /** [T 1] WLD-134 personal smoke slots per colonist. */

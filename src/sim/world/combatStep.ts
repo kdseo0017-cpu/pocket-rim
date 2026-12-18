@@ -65,6 +65,7 @@ import { colonistHealthContext, colonistStatus, dropItem, tileOf } from './jobPr
 import { clearEdgeWaitsOnBrokenRampart, refundCancelledBlueprints } from './fortWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
+import { hasCompletedCombatLocker } from './lockerWorld';
 import type { ColonistId, SimConfig, SimEventDraft, WorldEnemy, WorldState } from './types';
 
 /** MAP-57 / CMB-43: the walkable combat-debris object a destroyed structure leaves behind (spec-named object id). */
@@ -675,7 +676,8 @@ function runStorytellerStage(world: WorldState, config: SimConfig, tick: number,
     const supply = getPowerSummary(result.map, tick, config.world.ticksPerGameHour, config.power, config.build).supply;
     const step = runStorytellerHour(
       result.storyteller,
-      { tick, supply, colonists: living, map: result.map },
+      // 개편 R5 WLD-208: the flat locker flag (STY-60 / 64).
+      { tick, supply, colonists: living, map: result.map, hasCompletedCombatLocker: hasCompletedCombatLocker(result, config) },
       result.rng.storyteller,
       deps,
     );

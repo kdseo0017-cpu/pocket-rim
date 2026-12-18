@@ -37,13 +37,12 @@ describe('PR-W3-3B combatTipLines', () => {
     expect(lines[2]).toBe(formatTemplate(t.tipAmmoStock, { n: RAID_PRESET_CONFIG.ammoStock.emp ?? 0 }));
   });
 
-  it('muster: both estimates (gear swap seconds in the standard line) + evacuation; none → the no-deploy line', () => {
-    expect(combatTipLines({ kind: 'muster', swapSeconds: 2, standardSeconds: 25, emergencySeconds: 23 })).toEqual([
-      formatTemplate(t.tipMusterStandard, { swap: 2, s: 25 }),
-      formatTemplate(t.tipMusterEmergency, { s: 23 }),
+  it('muster (개편 R5 WLD-213): one [전투 소집] line (gear swap seconds included) + evacuation; none → the no-deploy line', () => {
+    expect(combatTipLines({ kind: 'muster', swapSeconds: 2, seconds: 25 })).toEqual([
+      formatTemplate(t.tipMusterGo, { swap: 2, s: 25 }),
       t.tipMusterEvacuate,
     ]);
-    expect(combatTipLines({ kind: 'muster', swapSeconds: 2, standardSeconds: null, emergencySeconds: null })).toEqual([
+    expect(combatTipLines({ kind: 'muster', swapSeconds: 2, seconds: null })).toEqual([
       t.tipMusterNone,
       t.tipMusterEvacuate,
     ]);

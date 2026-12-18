@@ -9,6 +9,7 @@ import { getBuildingAt } from '../../sim/map';
 import type {
   BuildingKindId,
   BuildingPlacementRejectReason,
+  RelocationRejectReason,
   OutwardChoice,
   ResourceAmounts,
   Rotation,
@@ -102,7 +103,7 @@ export interface SelectionState {
   /** CoC build UI: kind being placed (card row highlight), null = none. */
   readonly facilityKind: BuildingKindId | null;
   /** CoC build UI: why the ghost cannot be placed here (shown as a hint), null = valid / no ghost. */
-  readonly placementReason: BuildingPlacementRejectReason | null;
+  readonly placementReason: BuildingPlacementRejectReason | RelocationRejectReason | null;
   /** CoC build UI bottom-centre context buttons (placement [비우기] [회전] / line [줄 선택] [제거] / S2 [바깥 방향]). */
   readonly contextActions: readonly ContextActionId[];
   /** PR-S S2: rampart / gate outward choice (MAP-77) — the preview, the command and the [바깥 방향] face use it. */

@@ -551,6 +551,8 @@ export interface FacilityLook {
   readonly enabled: boolean;
   /**
    * Power consumer (PWR-04 role 'consumer'): its `powered` slot (received power at the last hourly balance).
+   * 개편 R5 (PWR-72, ARCH-18 — spec `dynamicLoad: 'combatLocker'`): `!shed` instead — a locker with no demand (T1, or
+   * T2+ in peace without crafting) reads powered false but is not drawn as 'off'; only a shed locker is.
    * Every other role (producers, batteries, unpowered furniture): always true.
    */
   readonly powered: boolean;
@@ -640,6 +642,7 @@ export const GROUND_RESOURCE_GROUP_BY_ITEM: Readonly<Record<ItemKindId, GroundRe
   luxuryMeal: 'meal',
   preservedMeal: 'meal',
   emergencySmoke: 'parts',
+  firstAidKit: 'parts',
 };
 
 export interface DrawEnv {

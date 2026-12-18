@@ -218,7 +218,6 @@ const DEFAULT_COLONIST_COMBAT: ColonistCombatState = {
   smokeCharges: 0,
   prdStreak: 0,
   nextShotTick: 0,
-  gearSwapTicksLeft: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -242,6 +241,10 @@ describe('WLD-130 createWorld combat-world defaults', () => {
     // PR-R WLD-133 / WLD-97: the gate is gone from the combat block (no key at all — not even null).
     expect('gate' in w.combat).toBe(false);
     expect(w.storyteller).toEqual(createStorytellerState());
+    // 개편 R5 WLD-211: lever / power mode / gear state start off.
+    expect(w.combat.combatPowerMode).toBe(false);
+    expect(w.combat.powerLever).toBeNull();
+    expect(w.combat.gearedById).toEqual(Object.fromEntries(w.colonistIds.map((id) => [id, false])));
     expect(w.battleFormation).toEqual({ preset: [], active: false, deployment: [], drafted: [] });
     expect(w.shelter.active).toBe(false);
     expect(w.shelterLinkedToMuster).toBe(false);
@@ -414,16 +417,25 @@ describe('WLD-133 formation commands (PR-R: gate commands 🗑)', () => {
 // WLD-134 muster / draft / outfit, ORD-48/49
 // ---------------------------------------------------------------------------
 
+/** 개편 R5 WLD-200: muster / draft need a completed T1 combat locker — B plus one. */
+const LB: WorldState = built(B, 'combatLocker').world;
+/** 개편 R5 WLD-201 gearedById written directly (test setup). */
+const withGeared = (w: WorldState, id: ColonistId, geared = true): WorldState => ({
+  ...w,
+  combat: { ...w.combat, gearedById: { ...w.combat.gearedById, [id]: geared } },
+});
+
 describe('WLD-134 draft / outfit commands', () => {
-  it('setColonistDrafted: unknownColonist → colonistUnavailable (incapacitated); drafting releases the job and keeps it off work', () => {
-    const downC2 = withIncapacitated(B, C2);
+  it('setColonistDrafted: unknownColonist → colonistUnavailable (incapacitated); drafting a geared colonist releases the job and keeps it off work', () => {
+    const downC2 = withIncapacitated(LB, C2);
     const r = step(downC2, [
       { type: 'setColonistDrafted', colonistId: 'nobody', drafted: true },
       { type: 'setColonistDrafted', colonistId: C2, drafted: true },
     ]);
     expect(rejected(r.events, 'setColonistDrafted')).toEqual(['unknownColonist', 'colonistUnavailable']);
 
-    const working = run(B, 30).world;
+    // 개편 R5 ORD-74: an already geared colonist needs no locker visit.
+    const working = withGeared(run(LB, 30).world, C1);
     const drafted = step(working, [{ type: 'setColonistDrafted', colonistId: C1, drafted: true }]);
     expect(drafted.world.battleFormation.drafted).toEqual([C1]);
     expect(drafted.world.jobById[C1] ?? null).toBeNull();
@@ -477,8 +489,8 @@ describe('WLD-134 muster · ORD-37 / 49 · smoke loading · gear swap', () => {
   };
 
   it('ORD-49: muster with evacuation turns the shelter order on and links it; dismiss turns both off', () => {
-    const { world } = slotsFor(B, [C1]);
-    const m = step(world, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true }]);
+    const { world } = slotsFor(LB, [C1]);
+    const m = step(world, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }]);
     expect(m.world.battleFormation.active).toBe(true);
     expect(m.world.battleFormation.drafted).toEqual([C1]);
     expect(m.world.shelter.active).toBe(true);
@@ -491,13 +503,13 @@ describe('WLD-134 muster · ORD-37 / 49 · smoke loading · gear swap', () => {
   });
 
   it('ORD-49: a shelter order that was already on stays on after dismiss (no link); a manual toggle breaks the link', () => {
-    const { world } = slotsFor(B, [C1]);
+    const { world } = slotsFor(LB, [C1]);
     const pre = step(world, [{ type: 'setShelterActive', active: true }]).world;
-    const m = step(pre, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true }]);
+    const m = step(pre, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }]);
     expect(m.world.shelterLinkedToMuster).toBe(false);
     expect(step(m.world, [{ type: 'dismissBattleFormation' }]).world.shelter.active).toBe(true);
 
-    const linked = step(world, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true }]).world;
+    const linked = step(world, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }]).world;
     expect(linked.shelterLinkedToMuster).toBe(true);
     const off = step(linked, [{ type: 'setShelterActive', active: false }]).world;
     expect(off.shelterLinkedToMuster).toBe(false);
@@ -507,41 +519,37 @@ describe('WLD-134 muster · ORD-37 / 49 · smoke loading · gear swap', () => {
   });
 
   it('muster without evacuation leaves the shelter order alone', () => {
-    const { world } = slotsFor(B, [C1]);
-    const m = step(world, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: false }]);
+    const { world } = slotsFor(LB, [C1]);
+    const m = step(world, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: false }]);
     expect(m.world.battleFormation.active).toBe(true);
     expect(m.world.shelter.active).toBe(false);
     expect(m.world.shelterLinkedToMuster).toBe(false);
   });
 
   it('personal smoke: each deployed colonist (colonistIds order) takes one emergency smoke from storage while stock lasts', () => {
-    const { world } = slotsFor(B, [C1, C2]);
+    const { world } = slotsFor(LB, [C1, C2]);
     const one = withStorage(world, { emergencySmoke: 1 });
-    const m = step(one, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: false }]).world;
+    const m = step(one, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: false }]).world;
     expect(must(m.combat.colonistById[C1]).smokeCharges).toBe(1);
     expect(must(m.combat.colonistById[C2]).smokeCharges).toBe(0);
     expect(m.storage.emergencySmoke ?? 0).toBe(0);
 
     // Already carrying the slot capacity: nothing more is taken.
     const full = withColonistCombat(withStorage(world, { emergencySmoke: 3 }), C1, { smokeCharges: cfg.combatWorld.smokeSlotCapacity });
-    const m2 = step(full, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: false }]).world;
+    const m2 = step(full, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: false }]).world;
     expect(must(m2.combat.colonistById[C1]).smokeCharges).toBe(cfg.combatWorld.smokeSlotCapacity);
     expect(must(m2.combat.colonistById[C2]).smokeCharges).toBe(1);
     expect(m2.storage.emergencySmoke).toBe(2);
   });
 
-  it('ORD-36 / 37: with a combat locker and a differing outfit the deployment swaps gear; skipGearSwap does not', () => {
-    const locker = built(B, 'combatLocker');
+  it('WLD-203 T1 muster: every deployment swaps gear at the locker (combatOutfit, else colonistLoadout) and gets geared', () => {
     const outfit = { weapon: 'carbine', armor: ['workwear'] } as const;
-    const base = withColonistCombat(slotsFor(locker.world, [C1]).world, C1, { combatOutfit: outfit });
-
-    const skip = step(base, [{ type: 'musterBattleFormation', skipGearSwap: true, evacuateNonCombatants: false }]).world;
-    expect(skip.battleFormation.deployment.map((d) => d.needsGearSwap)).toEqual([false]);
-
-    const m = step(base, [{ type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: false }]).world;
+    const base = withColonistCombat(slotsFor(LB, [C1]).world, C1, { combatOutfit: outfit });
+    const m = step(base, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: false }]).world;
     expect(m.battleFormation.deployment.map((d) => d.needsGearSwap)).toEqual([true]);
-    const swapped = runUntil(m, (w) => must(w.combat.colonistById[C1]).weapon === 'carbine', 3000).world;
+    const swapped = runUntil(m, (w) => w.combat.gearedById[C1] === true, 3000).world;
     const cs = must(swapped.combat.colonistById[C1]);
+    expect(cs.weapon).toBe('carbine');
     expect(cs.armor).toEqual(['workwear']);
     expect(cs.combatOutfit).toEqual(outfit);
     expect(swapped.battleFormation.deployment.map((d) => d.needsGearSwap)).toEqual([false]);

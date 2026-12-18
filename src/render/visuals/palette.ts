@@ -564,6 +564,7 @@ export const RESOURCE_COLOURS: Readonly<Record<ItemKindId, string>> = {
   luxuryMeal: PALETTE.luxuryMealGold,
   preservedMeal: '#5CA650',
   emergencySmoke: PALETTE.facRulerYellow,
+  firstAidKit: PALETTE.facRulerYellow,
 };
 
 /** B-01~B-03 Simple LOD (s < ViewConfig.lod.simpleBelowZoom): one flat colour per facility kind over its footprint. */

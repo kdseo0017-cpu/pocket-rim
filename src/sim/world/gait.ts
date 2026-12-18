@@ -15,7 +15,14 @@ export function getTravelCharacter(job: Job | null): TravelCharacter {
     case 'rescue':
     case 'feed':
     case 'tend':
+    // 개편 R5 WLD-202 / 203: the lever run and the locker gear-swap run (run ×1.3).
+    case 'operateLever':
+    case 'gearSwap':
       return 'urgent';
+    // 개편 R5 WLD-205 / 206: the gear return walk and the locker craft trip are ordinary work trips.
+    case 'gearReturn':
+    case 'lockerCraft':
+      return 'work';
     case 'eat':
     case 'sleep':
       return 'leisure';

@@ -165,6 +165,13 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       return job.stage === 'work' ? [] : tendGoals(world, job.patientId, config);
     case 'rescue':
       return rescueGoals(world, job);
+    // TODO(R5 stage 2, WLD-202 / 203 / 205 / 206): access tiles of the panel / locker footprint. 1B compile stub —
+    // null cancels the job.
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+    case 'lockerCraft':
+      return null;
   }
 }
 

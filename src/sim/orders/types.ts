@@ -71,21 +71,14 @@ export interface MusterCandidate {
   readonly id: ColonistId;
   /** Seriously injured or incapacitated (a patient). Patients are never mustered. */
   readonly isPatient: boolean;
-  /** The colonist has a combat outfit preset to change into (ORD-36). */
-  readonly hasCombatOutfit: boolean;
+  /**
+   * 개편 R5 ORD-70 (replaces `hasCombatOutfit`): the colonist already wears its locker combat gear (world
+   * `combat.gearedById`). needsGearSwap = !geared — there is no other way to skip the locker.
+   */
+  readonly geared: boolean;
 }
 
-/** Base-wide gear input for a muster, supplied by the caller (equipment is not imported). */
-export interface MusterGear {
-  /** At least one shared combat locker (2x4 rotatable `combatLocker`, director 2026-12-08 PR-W3-2A; was 2x2, 1x1) exists (ORD-36). */
-  readonly hasCombatLocker: boolean;
-}
-
-/** ORD-37 (PR-W3-2A) muster options. Absent / false fields = the ORD-36 default muster. */
-export interface MusterOptions {
-  /** ORD-37 emergency muster: every deployment gets needsGearSwap = false. */
-  readonly skipGearSwap?: boolean;
-}
+// 개편 R5 ORD-70 / 71: `MusterGear` and `MusterOptions` (the ORD-37 emergency swap-skip option) are deleted — a single [전투 소집].
 
 /** A mustered colonist: current tile + whether it should change outfit at a combat locker first. */
 export interface DeployedColonist {
@@ -93,9 +86,8 @@ export interface DeployedColonist {
   readonly tile: TilePos;
   /**
    * ORD-36: true = go through a combat locker and change into the combat outfit before taking the tile.
-   * Set at muster to (gear.hasCombatLocker && candidate.hasCombatOutfit); cleared by a manual
-   * reposition (the user cancels the swap with an individual move order). The swap itself is executed
-   * by the equipment/job domains.
+   * 개편 R5 ORD-70: set at muster to !candidate.geared. Cleared only by the world when the locker swap finishes
+   * (WLD-203); a manual reposition never clears it (ORD-71). The swap itself is executed by the world.
    */
   readonly needsGearSwap: boolean;
 }
@@ -197,23 +189,17 @@ export interface OrdersApi {
    * Already active => unchanged (manual repositions are kept).
    * Otherwise => active=true, deployment = for each candidate in `colonists` order that is not a
    *              patient and has a preset slot:
-   *              { colonistId, tile: <preset tile>, needsGearSwap: gear.hasCombatLocker && candidate.hasCombatOutfit }.
+   *              { colonistId, tile: <preset tile>, needsGearSwap: !candidate.geared } (개편 R5 ORD-70).
    *              drafted = previous drafted, then each deployed colonistId not already drafted (deployment order).
    *              Preset slots of colonists missing from `colonists` are ignored. Preset unchanged.
-   * PR-W3-2A ORD-37: options.skipGearSwap === true => every deployment's needsGearSwap = false (absent = default).
-   * Options are ignored while already active (ORD-33).
+   * (개편 R5: the `gear` / `options` arguments and the ORD-37 emergency swap-skip are deleted.)
    */
-  musterBattleFormation(
-    state: BattleFormationState,
-    colonists: readonly MusterCandidate[],
-    gear: MusterGear,
-    options?: MusterOptions,
-  ): BattleFormationState;
+  musterBattleFormation(state: BattleFormationState, colonists: readonly MusterCandidate[]): BattleFormationState;
 
   /**
    * Manual repositioning after muster (an individual move order).
-   * Active and the colonist is deployed => that deployment entry's tile is replaced in place and its
-   *   needsGearSwap becomes false (the move cancels the gear swap, ORD-36).
+   * Active and the colonist is deployed => that deployment entry's tile is replaced in place; needsGearSwap is kept
+   *   (개편 R5 ORD-71 — a move order never cancels the locker swap).
    * Otherwise (inactive, or colonist not deployed) => unchanged.
    * The preset and `drafted` are never changed by this.
    */

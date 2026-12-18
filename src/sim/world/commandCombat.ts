@@ -61,23 +61,13 @@ function isPassableTile(world: WorldState, tile: TilePos, config: SimConfig): bo
   return inBounds(world, tile) && isTilePassable(world.map, toIndex(world.map.width, tile.x, tile.y), config.map, config.build);
 }
 
-function sameOutfit(state: ColonistCombatState, outfit: CombatOutfit): boolean {
-  return (
-    state.weapon === outfit.weapon &&
-    state.armor.length === outfit.armor.length &&
-    state.armor.every((armor, i) => armor === outfit.armor[i])
-  );
-}
 
 /** WLD-134 a colonist going off duty: the combat move / gear swap ends (the outfit stays as worn). */
 function releaseFromDuty(world: WorldState, colonistId: ColonistId): WorldState {
   let result = world;
   const job = result.jobById[colonistId] ?? null;
   if (job !== null && job.kind === 'move') result = cancelJob(result, colonistId);
-  const combat = result.combat.colonistById[colonistId];
-  if (combat !== undefined && combat.gearSwapTicksLeft !== null) {
-    result = withColonistCombat(result, colonistId, { ...combat, gearSwapTicksLeft: null });
-  }
+  // TODO(R5 stage 2, WLD-203 / 205): a running gearSwap / operateLever job ends here; the return starts (WLD-205).
   return result;
 }
 
@@ -110,17 +100,17 @@ export function musterCandidates(world: WorldState, config: SimConfig): MusterCa
     const health = world.healthById[id];
     if (health === undefined) continue;
     const status = colonistStatus(world, id, health, config);
-    const combat = world.combat.colonistById[id];
-    const outfit = combat?.combatOutfit ?? null;
     candidates.push({
       id,
       isPatient: status.incapacitated,
-      hasCombatOutfit: combat !== undefined && outfit !== null && !sameOutfit(combat, outfit),
+      // 개편 R5 ORD-70: the locker gear flag (WLD-201).
+      geared: world.combat.gearedById[id] === true,
     });
   }
   return candidates;
 }
 
+/** 개편 R5: superseded by hasCompletedCombatLocker (lockerWorld.ts, LockerWorldApi) — kept for existing callers. */
 export function hasCombatLocker(world: WorldState, config: SimConfig): boolean {
   return Object.values(world.map.buildingsById).some((b) => config.combatWorld.lockerKinds.includes(b.kind));
 }
@@ -185,12 +175,8 @@ export function applyCombatCommand(
     case 'musterBattleFormation': {
       // ORD-33: an active muster ignores the command and its options.
       if (world.battleFormation.active) return world;
-      const next = musterBattleFormation(
-        world.battleFormation,
-        musterCandidates(world, config),
-        { hasCombatLocker: hasCombatLocker(world, config) },
-        { skipGearSwap: command.skipGearSwap },
-      );
+      // TODO(R5 stage 2, WLD-200 / 202): noCombatLocker check, lever request from command.combatPowerSwitch.
+      const next = musterBattleFormation(world.battleFormation, musterCandidates(world, config));
       let result = withFormation(world, next);
       if (!result.battleFormation.active) return result;
       result = loadPersonalSmoke(result, config);

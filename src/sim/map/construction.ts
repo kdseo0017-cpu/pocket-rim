@@ -424,6 +424,8 @@ export function designate(
   kind: DesignationKind,
   tiles: readonly TilePos[],
   mapConfig: MapConfig,
+  // TODO(R5 stage 2, MAP-122): relocateOnly check from buildConfig.buildings[kind].relocatableOnly.
+  _buildConfig?: BuildConfig,
 ): DesignateResult {
   const designations: Record<DesignationKey, Designation> = { ...map.designations };
   const added: number[] = [];

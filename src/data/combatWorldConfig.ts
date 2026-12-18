@@ -17,8 +17,30 @@ export const COMBAT_WORLD_CONFIG: CombatWorldConfig = {
     raiderSupport: { steel: 3, textile: 1 },
     raiderCommander: { steel: 4, textile: 2, parts: 1 },
   },
-  // [T 20] ticks (2 real seconds at 1x) at a locker — 8 colonists on a 2x4 locker change in 1~2 turns (ORD-36).
+  // [F 20] ticks (2 real seconds at 1x) at a locker — 개편 R5 WLD-203 (SSOT Q7-2 "일제히 환복(2초)").
   gearSwapTicks: 20,
+  // [F 15] 개편 R5 WLD-205 (SSOT Q7-2 "1.5초 장비 반납", no power needed).
+  gearReturnTicks: 15,
+  // [T 10] 개편 R5 WLD-202 lever pull (1 real second at 1x — not in the SSOT).
+  leverTicks: 10,
+  // 개편 R5 WLD-200 / 202 the power panel (lever, T2 prerequisite).
+  powerPanelKinds: ['powerPanel'],
+  // 개편 R5 WLD-207 [T] SSOT Q7-1 "T2 방어구 선행": light armour / helmet need a tier-2 locker.
+  armorLockerTier: { workwear: 1, lightArmor: 2, lightHelmet: 2 },
+  // 개편 R5 WLD-206 [T] locker craft hub (SSOT Q9-4 / Q6-2): inputs, outputs and work per unit are this PR's values.
+  lockerCraft: {
+    maxCount: 99,
+    recipes: {
+      parts: { input: { steel: 3 }, output: { kind: 'item', item: 'parts', amount: 1 }, workTicks: 300, research: 'componentCrafting' },
+      empAmmo: { input: { steel: 2, parts: 1 }, output: { kind: 'ammo', ammo: 'emp', amount: 10 }, workTicks: 300, research: null },
+      firstAidKit: {
+        input: { textile: 3 },
+        output: { kind: 'item', item: 'firstAidKit', amount: 1 },
+        workTicks: 300,
+        research: 'medicineRefining',
+      },
+    },
+  },
   // [T 30] ticks of an emergency tend (WLD-137).
   tendWorkTicks: 30,
   // [T 1] personal smoke slots (CMB-53, OQ-325 kit item).

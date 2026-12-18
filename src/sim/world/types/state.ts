@@ -202,8 +202,12 @@ export interface CombatNavCache {
   readonly goalTiles: readonly TileIndex[];
   /** Enemy path grid flow field toward goalTiles (approach / assault). */
   readonly approachFlow: FlowField;
-  /** Enemy path grid flow field toward spawnTiles (retreat). */
-  readonly exitFlow: FlowField;
+  /**
+   * Enemy path grid flow field toward spawnTiles (retreat). 개편 R8 WRP-42: null until the first retreat of this nav
+   * (built on demand by `ensureExitFlow` in the enemy phase and kept until the nav is dropped) — a structure-destroyed
+   * tick no longer pays for a retreat field nobody uses.
+   */
+  readonly exitFlow: FlowField | null;
 }
 
 export interface WorldState {

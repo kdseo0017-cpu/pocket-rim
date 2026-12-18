@@ -63,7 +63,7 @@ import { isColonistHidden, isDrafted } from './combatGating';
 import { runCaravanHour, runRecruitmentHour } from './act1World';
 import { advanceRelay } from './relay';
 import { addToSupplyCrate } from './supply';
-import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, listRaidSpawnTilesForDirection, readAmmoStock, withoutCombatNav } from './combatWorld';
+import { buildCombatNav, ensureExitFlow, isAlarmRadarOperating, listRaidSpawnTiles, listRaidSpawnTilesForDirection, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistHealthContext, colonistStatus, tileOf } from './jobPrimitives';
 import { clearEdgeWaitsOnBrokenRampart, refundCancelledBlueprints } from './fortWorld';
@@ -220,6 +220,8 @@ export function runEnemyPhase(
   const grid = nav.grid;
   const field = nav.approachFlow;
   const exitTiles = new Set(nav.spawnTiles);
+  // 개편 R8 WRP-42: the retreat field is built on the first retreat of this nav and stored back below.
+  let navWithExit = nav;
   // 개편 R6 CMB-90 (review B-4-1): a hidden colonist ([엄폐] / rampart self-tend) is no shootable target, so an
   // all-hidden defence lets the FSM count no-target ticks and advance instead of skirmishing forever.
   const hostileTiles = ableColonists(world, config)
@@ -265,7 +267,8 @@ export function runEnemyPhase(
     let progress = enemy.moveProgress;
     let nextShotTick = enemy.nextShotTick;
     if (decision.state === 'retreat' || decision.state === 'approach' || decision.state === 'assault') {
-      const flow = decision.state === 'retreat' ? nav.exitFlow : field;
+      if (decision.state === 'retreat') navWithExit = ensureExitFlow(navWithExit, world, config);
+      const flow = decision.state === 'retreat' ? (navWithExit.exitFlow as NonNullable<typeof navWithExit.exitFlow>) : field;
       while (!(decision.state === 'retreat' && exitTiles.has(tile))) {
         const next = decision.state === 'assault' ? path[0] : flow.nextTile[tile];
         if (next === undefined || next < 0) {
@@ -312,6 +315,8 @@ export function runEnemyPhase(
     });
   }
 
+  // 개편 R8 WRP-42: keep a retreat field built this tick on the (still current) combat nav.
+  if (navWithExit !== nav && result.combatNav === nav) result = { ...result, combatNav: navWithExit };
   return { world: { ...result, combat: { ...result.combat, enemies } }, escaped };
 }
 

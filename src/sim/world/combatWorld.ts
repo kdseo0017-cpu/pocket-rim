@@ -11,7 +11,7 @@ import type { AmmoKindId } from '../combat/types';
 import { getTileTraversal, isTilePassable, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map/types';
 import { computeCitadelStatus } from '../orders';
-import type { FortGridTile, GridTileKind, OrdersGrid } from '../orders/types';
+import type { CitadelStatus, FortGridTile, GridTileKind, OrdersGrid } from '../orders/types';
 import { computeFlowField } from '../pathfinding';
 import { computePowerGrid, computePoweredFortCache, readPowerSlots } from '../power';
 import type { PowerGrid } from '../power/types';
@@ -79,8 +79,19 @@ export function buildCombatNav(world: WorldState, config: SimConfig): CombatNavC
     spawnTiles,
     goalTiles,
     approachFlow: computeFlowField(enemyGrid, goalTiles),
-    exitFlow: computeFlowField(enemyGrid, spawnTiles),
+    // 개편 R8 WRP-42: the retreat field is built on the first retreat (ensureExitFlow), not on every rebuild.
+    exitFlow: null,
   };
+}
+
+/**
+ * 개편 R8 WRP-42 the retreat flow field of `nav` (toward its spawn tiles over the same enemy path grid as the approach
+ * field), computed when missing. Pure: the same nav + world nav give the same field as an eager build would.
+ */
+export function ensureExitFlow(nav: CombatNavCache, world: WorldState, config: SimConfig): CombatNavCache {
+  if (nav.exitFlow !== null) return nav;
+  const enemyGrid = buildEnemyPathGrid(nav.grid, world.nav.moveCost, config.combat);
+  return { ...nav, exitFlow: computeFlowField(enemyGrid, nav.spawnTiles) };
 }
 
 /**
@@ -120,18 +131,23 @@ export function readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind:
 }
 
 /** 개편 R6 WLD-230: compute the derived fortification cache from the map and its (current) power grid. */
-export function computeFortDerived(map: MapState, grid: PowerGrid, config: Pick<SimConfig, 'build'>): FortDerivedCache {
+export function computeFortDerived(
+  map: MapState,
+  grid: PowerGrid,
+  config: Pick<SimConfig, 'build'>,
+  // 개편 R8 WRP-42: a citadel status already computed for this map (the stage-2a rebuild shares one).
+  citadel: CitadelStatus = computeCitadelStatus(buildOrdersGrid(map, config)),
+): FortDerivedCache {
   const poweredTiles = computePoweredFortCache(map, grid, config.build, 0).poweredTiles;
   const poweredRampartTiles = poweredTiles.filter((tile) => {
     const kind = map.structures.building[tile] ?? null;
     return kind !== null && config.build.structures[kind].fortification === 'rampart';
   });
-  const status = computeCitadelStatus(buildOrdersGrid(map, config));
   return {
     poweredTiles,
     poweredRampartTiles,
-    citadelSealed: status.sealed,
-    citadelSealedWithoutGate: status.sealedWithoutGate,
+    citadelSealed: citadel.sealed,
+    citadelSealedWithoutGate: citadel.sealedWithoutGate,
   };
 }
 

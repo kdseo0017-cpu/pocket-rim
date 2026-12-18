@@ -32,7 +32,7 @@ import { isPatientOnBed, syncCarriedPatients } from './medicine';
 
 import { runFoodBucket } from './farmFood';
 import { computeShelfIndex } from './shelfIndex';
-import { refreshShelterZone } from '../orders';
+import { computeCitadelStatus, refreshShelterZone } from '../orders';
 import type {
   ColonistId,
   LifeState,
@@ -246,10 +246,16 @@ function rebuildDerivedCaches(input: WorldState, config: SimConfig, tick: number
   }
 
   // 개편 R6 WLD-221: a building-layer change (dirtyFlags.safeZone) refreshes the 2-step automatic safe zone.
-  const shelter = flags.safeZone ? refreshShelterZone(world.shelter, buildOrdersGrid(map, config)) : world.shelter;
+  // 개편 R8 WRP-42: one orders grid + one citadel status shared by the safe zone and the fortification cache.
+  const ordersGrid = flags.power || flags.safeZone ? buildOrdersGrid(map, config) : null;
+  const citadel = ordersGrid === null ? null : computeCitadelStatus(ordersGrid);
+  const shelter =
+    flags.safeZone && ordersGrid !== null && citadel !== null
+      ? refreshShelterZone(world.shelter, ordersGrid, citadel)
+      : world.shelter;
   // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
   // 개편 R6 WLD-230 (review B-6): the fortification cache follows the power grid / building layer.
-  const fortCache = flags.power || flags.safeZone ? computeFortDerived(map, powerGrid, config) : world.fortCache;
+  const fortCache = citadel !== null ? computeFortDerived(map, powerGrid, config, citadel) : world.fortCache;
   const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile, shelter, fortCache }, config);
   return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }

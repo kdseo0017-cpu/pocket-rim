@@ -4,7 +4,7 @@ import { computeFortDerived } from './combatWorld';
 import type { AiConfig, GeneratedColonist, SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import type { RngState } from '../rng/types';
 import { createHealthState } from '../health';
-import { computeColonistExitBlocked, computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
+import { computeColonistExitBlocked, computeRooms, generateMap } from '../map';
 import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
 import { createOrdersState } from '../orders';
@@ -319,10 +319,35 @@ export function buildNav(map: MapState, config: SimConfig): NavCache {
   const passable = new Uint8Array(size);
   const moveCost = new Float32Array(size);
   let minMoveCost = Number.POSITIVE_INFINITY;
+  // 개편 R8 WRP-42: the isTilePassable (MAP-22) / getTileSpeed (MAP-31) rules inlined over hoisted tables — the same
+  // values (fortWorld.test locks the equivalence); a structure-destroyed tick rebuilds this for all 10,800 tiles.
+  const objects = map.objects;
+  const buildingLayer = map.structures.building;
+  const floorLayer = map.structures.floor;
+  const terrainLayer = map.terrain;
+  const buildingIdByTile = map.buildingIdByTile;
+  const buildingsById = map.buildingsById;
+  const objectSpecs = config.map.objects;
+  const structureSpecs = config.build.structures;
+  const buildingSpecs = config.build.buildings;
+  const structureSpeed = config.movement.structureSpeed;
+  const terrainSpeed = config.movement.terrainSpeed;
   for (let index = 0; index < size; index++) {
-    const isPassable = isTilePassable(map, index, config.map, config.build);
+    const object = objects[index] ?? null;
+    const structure = buildingLayer[index] ?? null;
+    let isPassable = !(object !== null && !objectSpecs[object].passable) && !(structure !== null && !structureSpecs[structure].passable);
+    if (isPassable) {
+      const buildingId = buildingIdByTile[index] ?? -1;
+      if (buildingId >= 0) {
+        const instance = buildingsById[buildingId];
+        if (instance !== undefined && !buildingSpecs[instance.kind].passable) isPassable = false;
+      }
+    }
+    const floorKind = floorLayer[index] ?? null;
+    const base = floorKind !== null ? (structureSpeed[floorKind] ?? 1) : terrainSpeed[terrainLayer[index] ?? 'soil'];
+    const speed = base * (structure !== null ? (structureSpeed[structure] ?? 1) : 1);
     passable[index] = isPassable ? 1 : 0;
-    moveCost[index] = 1 / getTileSpeed(map, index, config.movement);
+    moveCost[index] = 1 / speed;
     if (isPassable) {
       // Read back from the Float32Array so the cached scale equals the stored (rounded) value exactly.
       const cost = moveCost[index];

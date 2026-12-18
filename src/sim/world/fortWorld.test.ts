@@ -10,12 +10,13 @@ import { describe, expect, it } from 'vitest';
 import type { EnemyKindId } from '../combat/types';
 import { createHealthState, scaleHealthConfig } from '../health';
 import type { HealthState } from '../health/types';
-import { blueprintKey, classifyFortEdge, computeColonistExitBlocked, computeRooms, getStructureTotalWork } from '../map';
+import { blueprintKey, classifyFortEdge, computeColonistExitBlocked, computeRooms, getStructureTotalWork, getTileSpeed, isTilePassable } from '../map';
 import type { FortEdge, MapState, StructureKind, TileIndex, TilePos } from '../map';
 import { CARDINAL_BIT } from '../map/types';
 import { EXIT_BLOCK } from '../pathfinding';
 import { computePowerGrid } from '../power';
-import { buildNav } from './index';
+import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
+import { buildNav, createRaidPresetWorld } from './index';
 import { clearEdgeWaitsOnBrokenRampart } from './fortWorld';
 import { getStructureFeature } from './structureFeature';
 import type { ColonistId, WorldEnemy, WorldState } from './types';
@@ -109,6 +110,42 @@ function withRaid(w: WorldState, enemies: readonly WorldEnemy[]): WorldState {
 // ---------------------------------------------------------------------------
 
 describe('WLD-73 / MAP-80 the colonist nav carries the rampart one-way bits', () => {
+  it('개편 R8 WRP-42: buildNav passable / moveCost equal isTilePassable / 1 ÷ getTileSpeed on every tile (raid preset)', () => {
+    const P = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+    const nav = buildNav(P.map, cfg);
+    for (let i = 0; i < P.map.width * P.map.height; i++) {
+      expect(nav.passable[i], `passable ${i}`).toBe(isTilePassable(P.map, i, cfg.map, cfg.build) ? 1 : 0);
+      expect(nav.moveCost[i], `moveCost ${i}`).toBe(Math.fround(1 / getTileSpeed(P.map, i, cfg.movement)));
+    }
+  });
+
+  it('개편 R8 WRP-42: the optimised exit bits equal classifyFortEdge(...) === blocked on every side (raid preset ring)', () => {
+    const P = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+    const { width, height } = P.map;
+    const got = computeColonistExitBlocked(P.map, cfg.build);
+    const sides: readonly [number, number, number][] = [
+      [0, -1, EXIT_BLOCK.up],
+      [1, 0, EXIT_BLOCK.right],
+      [0, 1, EXIT_BLOCK.down],
+      [-1, 0, EXIT_BLOCK.left],
+    ];
+    let blockedSides = 0;
+    for (let i = 0; i < width * height; i++) {
+      const x = i % width;
+      const y = (i - x) / width;
+      let want = 0;
+      for (const [dx, dy, bit] of sides) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        if (classifyFortEdge(P.map, i, ny * width + nx, cfg.build) === 'blocked') want |= bit;
+      }
+      if (want !== 0) blockedSides++;
+      expect(got[i], `tile ${i}`).toBe(want);
+    }
+    expect(blockedSides).toBeGreaterThan(0);
+  });
+
   it('nav.exitBlocked = computeColonistExitBlocked(map) (also after a rebuild)', () => {
     const want = Array.from(computeColonistExitBlocked(SEG.map, cfg.build));
     expect(Array.from(must(SEG.nav.exitBlocked))).toEqual(want);

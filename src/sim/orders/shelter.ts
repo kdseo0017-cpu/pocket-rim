@@ -5,7 +5,7 @@
  * corridors that connect separate buildings. Overhaul R0 ORD-61: always automatic (manual editing deleted).
  */
 
-import type { CitadelStatus, FortGridTile, GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
+import type { CitadelStatus, FortGridTile, OrdersGrid, ShelterState, TilePos } from './types';
 
 /** Neighbour visit order fixed by the contract: up, left, right, down. */
 const NEIGHBOUR_OFFSETS: readonly (readonly [number, number])[] = [
@@ -15,27 +15,8 @@ const NEIGHBOUR_OFFSETS: readonly (readonly [number, number])[] = [
   [0, 1],
 ];
 
-function tileKey(tile: TilePos): string {
-  return `${tile.x},${tile.y}`;
-}
-
-/** Copy, deduplicate and sort row-major (by y, then x). */
-function normalizeTiles(tiles: Iterable<TilePos>): TilePos[] {
-  const seen = new Set<string>();
-  const result: TilePos[] = [];
-
-  for (const tile of tiles) {
-    const key = tileKey(tile);
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    result.push({ x: tile.x, y: tile.y });
-  }
-
-  result.sort((a, b) => (a.y === b.y ? a.x - b.x : a.y - b.y));
-  return result;
-}
+const NEIGHBOUR_DX = [0, -1, 1, 0] as const;
+const NEIGHBOUR_DY = [-1, 0, 0, 1] as const;
 
 /** 개편 R6 ORD-80~82 citadel status (outside mask, sealed, sealedWithoutGate). Pure. */
 export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
@@ -46,15 +27,22 @@ export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
     return { outsideCitadelMask: outside, sealed: false, sealedWithoutGate: false };
   }
   const fortAt = (i: number): FortGridTile => grid.fortifications?.[i] ?? 'none';
-  const isFort = (i: number): boolean => fortAt(i) !== 'none';
+  // 개편 R8 WRP-42: one fortification bitmap + a typed BFS queue (same flood fill, no per-visit closure lookups).
+  const fortBits = new Uint8Array(total);
+  const fortifications = grid.fortifications;
+  if (fortifications !== undefined) {
+    for (let i = 0; i < total; i++) if ((fortifications[i] ?? 'none') !== 'none') fortBits[i] = 1;
+  }
+  const isFort = (i: number): boolean => fortBits[i] === 1;
   const indexOf = (x: number, y: number): number => y * width + x;
   const inBounds = (x: number, y: number): boolean => x >= 0 && x < width && y >= 0 && y < height;
-  const queue: number[] = [];
+  const queue = new Int32Array(total);
+  let queueTail = 0;
   const seed = (x: number, y: number): void => {
     const i = indexOf(x, y);
-    if (isFort(i) || outside[i] === 1) return;
+    if (fortBits[i] === 1 || outside[i] === 1) return;
     outside[i] = 1;
-    queue.push(i);
+    queue[queueTail++] = i;
   };
   for (let x = 0; x < width; x++) {
     seed(x, 0);
@@ -64,20 +52,18 @@ export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
     seed(0, y);
     seed(width - 1, y);
   }
-  let head = 0;
-  while (head < queue.length) {
+  for (let head = 0; head < queueTail; head++) {
     const current = queue[head] as number;
-    head++;
     const x = current % width;
     const y = (current - x) / width;
-    for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
-      const nx = x + dx;
-      const ny = y + dy;
+    for (let k = 0; k < 4; k++) {
+      const nx = x + (NEIGHBOUR_DX[k] as number);
+      const ny = y + (NEIGHBOUR_DY[k] as number);
       if (!inBounds(nx, ny)) continue;
       const n = indexOf(nx, ny);
-      if (isFort(n) || outside[n] === 1) continue;
+      if (fortBits[n] === 1 || outside[n] === 1) continue;
       outside[n] = 1;
-      queue.push(n);
+      queue[queueTail++] = n;
     }
   }
   let fortCount = 0;
@@ -111,8 +97,8 @@ export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
   return { outsideCitadelMask: outside, sealed, sealedWithoutGate };
 }
 
-export function computeAutoSafeZone(grid: OrdersGrid): readonly TilePos[] {
-  const status = computeCitadelStatus(grid);
+/** `status` = a precomputed computeCitadelStatus(grid) (개편 R8 WRP-42 — the world shares one per rebuild). */
+export function computeAutoSafeZone(grid: OrdersGrid, status: CitadelStatus = computeCitadelStatus(grid)): readonly TilePos[] {
   if (status.sealed) {
     const { width, height } = grid;
     const out: TilePos[] = [];
@@ -138,27 +124,36 @@ function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
     return [];
   }
 
+  // 개편 R8 WRP-42: typed arrays and index loops (no per-neighbour TilePos allocation) — same result as before.
   const total = width * height;
-  const indexOf = (x: number, y: number): number => y * width + x;
-  const kindAt = (index: number): GridTileKind | undefined => tiles[index];
-  const inBounds = (x: number, y: number): boolean =>
-    x >= 0 && x < width && y >= 0 && y < height;
-  const coordsOf = (index: number): TilePos => {
+  const OPEN = 1;
+  const DOOR = 2;
+  const WALL = 3;
+  const kind = new Uint8Array(total);
+  for (let index = 0; index < total; index++) {
+    const k = tiles[index];
+    kind[index] = k === 'open' ? OPEN : k === 'door' ? DOOR : k === 'wall' ? WALL : 0;
+  }
+  // Visit order fixed by the contract: up, left, right, down (NEIGHBOUR_OFFSETS).
+  const neighbourOf = (index: number, k: number): number => {
     const x = index % width;
-    return { x, y: (index - x) / width };
+    const y = (index - x) / width;
+    const nx = x + (NEIGHBOUR_DX[k] as number);
+    const ny = y + (NEIGHBOUR_DY[k] as number);
+    return nx < 0 || nx >= width || ny < 0 || ny >= height ? -1 : ny * width + nx;
   };
 
   // 1. Outside = flood fill from border 'open' tiles through 'open' only.
-  const outside = new Array<boolean>(total).fill(false);
-  const outsideQueue: number[] = [];
-
+  const outside = new Uint8Array(total);
+  const outsideQueue = new Int32Array(total);
+  let outsideTail = 0;
   const seedOutside = (x: number, y: number): void => {
-    const index = indexOf(x, y);
-    if (kindAt(index) !== 'open' || outside[index]) {
+    const index = y * width + x;
+    if (kind[index] !== OPEN || outside[index] === 1) {
       return;
     }
-    outside[index] = true;
-    outsideQueue.push(index);
+    outside[index] = 1;
+    outsideQueue[outsideTail++] = index;
   };
 
   for (let x = 0; x < width; x++) {
@@ -170,49 +165,34 @@ function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
     seedOutside(width - 1, y);
   }
 
-  let outsideHead = 0;
-  while (outsideHead < outsideQueue.length) {
-    const current = outsideQueue[outsideHead];
-    outsideHead++;
-    if (current === undefined) {
-      continue;
-    }
-
-    const { x, y } = coordsOf(current);
-    for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (!inBounds(nx, ny)) {
+  for (let head = 0; head < outsideTail; head++) {
+    const current = outsideQueue[head] as number;
+    for (let k = 0; k < 4; k++) {
+      const neighbour = neighbourOf(current, k);
+      if (neighbour < 0 || outside[neighbour] === 1 || kind[neighbour] !== OPEN) {
         continue;
       }
-      const neighbour = indexOf(nx, ny);
-      if (outside[neighbour] || kindAt(neighbour) !== 'open') {
-        continue;
-      }
-      outside[neighbour] = true;
-      outsideQueue.push(neighbour);
+      outside[neighbour] = 1;
+      outsideQueue[outsideTail++] = neighbour;
     }
   }
 
   // 2. Indoor = 'open' tiles not reachable from outside.
-  const indoor = new Array<boolean>(total).fill(false);
+  const indoor = new Uint8Array(total);
   for (let index = 0; index < total; index++) {
-    indoor[index] = kindAt(index) === 'open' && !outside[index];
+    indoor[index] = kind[index] === OPEN && outside[index] === 0 ? 1 : 0;
   }
 
   // 3. Building tiles = indoor + doors 4-adjacent to an indoor tile.
   const buildingTile = indoor.slice();
   for (let index = 0; index < total; index++) {
-    if (kindAt(index) !== 'door') {
+    if (kind[index] !== DOOR) {
       continue;
     }
-
-    const { x, y } = coordsOf(index);
-    for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (inBounds(nx, ny) && indoor[indexOf(nx, ny)]) {
-        buildingTile[index] = true;
+    for (let k = 0; k < 4; k++) {
+      const neighbour = neighbourOf(index, k);
+      if (neighbour >= 0 && indoor[neighbour] === 1) {
+        buildingTile[index] = 1;
         break;
       }
     }
@@ -220,11 +200,11 @@ function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
 
   // 4. Buildings = 4-connected components of building tiles, ordered by smallest
   //    row-major index (the ascending scan below produces that order naturally).
-  const componentOf = new Array<number>(total).fill(-1);
+  const componentOf = new Int32Array(total).fill(-1);
   const components: number[][] = [];
 
   for (let start = 0; start < total; start++) {
-    if (!buildingTile[start] || componentOf[start] !== -1) {
+    if (buildingTile[start] !== 1 || componentOf[start] !== -1) {
       continue;
     }
 
@@ -234,21 +214,11 @@ function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
     componentOf[start] = componentIndex;
 
     while (stack.length > 0) {
-      const current = stack.pop();
-      if (current === undefined) {
-        continue;
-      }
+      const current = stack.pop() as number;
       members.push(current);
-
-      const { x, y } = coordsOf(current);
-      for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (!inBounds(nx, ny)) {
-          continue;
-        }
-        const neighbour = indexOf(nx, ny);
-        if (!buildingTile[neighbour] || componentOf[neighbour] !== -1) {
+      for (let k = 0; k < 4; k++) {
+        const neighbour = neighbourOf(current, k);
+        if (neighbour < 0 || buildingTile[neighbour] !== 1 || componentOf[neighbour] !== -1) {
           continue;
         }
         componentOf[neighbour] = componentIndex;
@@ -264,62 +234,56 @@ function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
 
   const firstComponent = components[0];
   if (firstComponent === undefined) {
-    return normalizeTiles(safeZoneTiles(safe, total, coordsOf));
+    return safeZoneTiles(safe, total, width);
   }
 
-  const connectedTile = new Array<boolean>(total).fill(false);
+  const connectedTile = new Uint8Array(total);
   for (const member of firstComponent) {
-    connectedTile[member] = true;
+    connectedTile[member] = 1;
   }
 
   let connectedCount = 1;
 
   // 6. Greedily join the nearest not-yet-connected building with a BFS corridor.
+  const visited = new Uint8Array(total);
+  const parent = new Int32Array(total);
+  const queue = new Int32Array(total);
   while (connectedCount < components.length) {
-    const visited = new Array<boolean>(total).fill(false);
-    const parent = new Array<number>(total).fill(-1);
-    const queue: number[] = [];
+    visited.fill(0);
+    parent.fill(-1);
+    let tail = 0;
 
     for (let index = 0; index < total; index++) {
-      if (connectedTile[index]) {
-        visited[index] = true;
-        queue.push(index);
+      if (connectedTile[index] === 1) {
+        visited[index] = 1;
+        queue[tail++] = index;
       }
     }
 
     let reachedComponent = -1;
     let reachedFrom = -1;
 
-    let head = 0;
-    while (head < queue.length && reachedComponent === -1) {
-      const current = queue[head];
-      head++;
-      if (current === undefined) {
-        continue;
-      }
-
-      const { x, y } = coordsOf(current);
-      for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (!inBounds(nx, ny)) {
+    for (let head = 0; head < tail && reachedComponent === -1; head++) {
+      const current = queue[head] as number;
+      for (let k = 0; k < 4; k++) {
+        const neighbour = neighbourOf(current, k);
+        if (neighbour < 0) {
           continue;
         }
-        const neighbour = indexOf(nx, ny);
 
-        if (buildingTile[neighbour] && !connectedTile[neighbour]) {
+        if (buildingTile[neighbour] === 1 && connectedTile[neighbour] !== 1) {
           reachedComponent = componentOf[neighbour] ?? -1;
           reachedFrom = current;
           break;
         }
 
-        if (visited[neighbour] || kindAt(neighbour) === 'wall' || buildingTile[neighbour]) {
+        if (visited[neighbour] === 1 || kind[neighbour] === WALL || buildingTile[neighbour] === 1) {
           continue;
         }
 
-        visited[neighbour] = true;
+        visited[neighbour] = 1;
         parent[neighbour] = current;
-        queue.push(neighbour);
+        queue[tail++] = neighbour;
       }
     }
 
@@ -330,45 +294,42 @@ function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
     // Corridor = path from the seed (exclusive) to the expanded tile (inclusive).
     let cursor = reachedFrom;
     while (cursor !== -1) {
-      const previous = parent[cursor];
-      if (previous === undefined || previous === -1) {
+      const previous = parent[cursor] as number;
+      if (previous === -1) {
         break;
       }
-      connectedTile[cursor] = true;
-      safe[cursor] = true;
+      connectedTile[cursor] = 1;
+      safe[cursor] = 1;
       cursor = previous;
     }
 
     const component = components[reachedComponent];
     if (component !== undefined) {
       for (const member of component) {
-        connectedTile[member] = true;
-        safe[member] = true;
+        connectedTile[member] = 1;
+        safe[member] = 1;
       }
     }
     connectedCount++;
   }
 
-  return normalizeTiles(safeZoneTiles(safe, total, coordsOf));
+  return safeZoneTiles(safe, total, width);
 }
 
-/** Row-major positions of every flagged tile. */
-function safeZoneTiles(
-  flags: readonly boolean[],
-  total: number,
-  coordsOf: (index: number) => TilePos,
-): TilePos[] {
+/** Row-major positions of every flagged tile (already unique and sorted row-major by y, then x). */
+function safeZoneTiles(flags: Uint8Array, total: number, width: number): TilePos[] {
   const result: TilePos[] = [];
   for (let index = 0; index < total; index++) {
-    if (flags[index]) {
-      result.push(coordsOf(index));
+    if (flags[index] === 1) {
+      const x = index % width;
+      result.push({ x, y: (index - x) / width });
     }
   }
   return result;
 }
 
-export function refreshShelterZone(state: ShelterState, grid: OrdersGrid): ShelterState {
-  return { ...state, safeZone: computeAutoSafeZone(grid) };
+export function refreshShelterZone(state: ShelterState, grid: OrdersGrid, status?: CitadelStatus): ShelterState {
+  return { ...state, safeZone: computeAutoSafeZone(grid, status) };
 }
 
 export function activateShelter(state: ShelterState, grid: OrdersGrid): ShelterState {

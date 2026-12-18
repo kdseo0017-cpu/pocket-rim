@@ -18,6 +18,7 @@ import type { PlannedRaid } from '../storyteller/types';
 import type { ResearchNodeId } from '../research/types';
 import {
   buildCombatNav,
+  ensureExitFlow,
   buildOrdersGrid,
   createWorld,
   isAlarmRadarOperating,
@@ -317,7 +318,9 @@ describe('WLD-132 buildCombatNav (PR-R: enemy path grid, two flow fields — bre
     expect(plain(nav.grid.cover)).toEqual(plain(grid.cover));
     expect(plain(nav.grid.enemyBreakMaxHp)).toEqual(plain(grid.enemyBreakMaxHp));
     expect(flowPlain(nav.approachFlow)).toEqual(flowPlain(computeFlowField(enemyGrid, goals)));
-    expect(flowPlain(nav.exitFlow)).toEqual(flowPlain(computeFlowField(enemyGrid, spawns)));
+    // 개편 R8 WRP-42: the retreat field is built on demand — same field as an eager build.
+    expect(nav.exitFlow).toBeNull();
+    expect(flowPlain(ensureExitFlow(nav, B, cfg).exitFlow!)).toEqual(flowPlain(computeFlowField(enemyGrid, spawns)));
     // PR-R regression: no breach flow / breachRequired key, no gate in the combat state.
     expect(Object.keys(nav).sort()).toEqual(['approachFlow', 'exitFlow', 'goalTiles', 'grid', 'spawnTiles']);
     expect('gate' in B.combat).toBe(false);

@@ -307,6 +307,14 @@ function runLeverStage3(world: WorldState, config: SimConfig): WorldState {
 }
 
 /**
+ * 개편 R8 정정 (WLD-205): jobs the stage-3 return does not cancel — the return follows once they end. Each is
+ * re-assigned by another layer in the same tick (AI-25 meal / sleep, WLD-137 · 173 care dispatch, WLD-137 evacuation
+ * move or a player move order — AI-25 step 2), so cancelling it flipped the job inside every tick and the WLD-154
+ * rampart edge wait restarted for good.
+ */
+const GEAR_RETURN_WAITS_FOR: ReadonlySet<Job['kind']> = new Set<Job['kind']>(['eat', 'sleep', 'feed', 'tend', 'rescue', 'move']);
+
+/**
  * WLD-205 stage-3 return: every undrafted able geared colonist heads to a locker (or is released immediately). 개편 R8
  * (batch-sim finding): a running meal / sleep finishes first — cancelling it here while the AI-25 need layer restarts it
  * the same tick flipped the job every tick (the WLD-154 rampart edge wait never ran out → starved / exhausted on a wall).
@@ -318,7 +326,7 @@ function runGearReturnStage3(world: WorldState, config: SimConfig): WorldState {
     if (result.combat.gearedById[id] !== true) continue;
     const job = result.jobById[id] ?? null;
     if (job !== null && job.kind === 'operateLever') continue;
-    if (job !== null && (job.kind === 'eat' || job.kind === 'sleep')) {
+    if (job !== null && GEAR_RETURN_WAITS_FOR.has(job.kind)) {
       // R8 review B2: the injured are still released at once (WLD-205 — no job is cancelled by an immediate release).
       if (isGearReleaseImmediate(result, config, id)) result = releaseGearImmediately(result, id, config);
       continue;

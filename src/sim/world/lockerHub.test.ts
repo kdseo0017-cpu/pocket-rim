@@ -142,6 +142,16 @@ function slotTile(w: WorldState, id: ColonistId): TileIndex {
 
 const tileOfC = (w: WorldState, id: ColonistId): TileIndex => tileIndexAt(w.map.width, must(w.positionById[id]));
 
+/**
+ * WLD-154: `id`'s climb / descend wait was restarted this tick (same edge, `readyAtTick` pushed). A job that flips
+ * inside one tick shows only this way — the job kind at the end of every tick looks unchanged.
+ */
+function edgeWaitRestarted(prev: WorldState, next: WorldState, id: ColonistId): boolean {
+  const a = prev.movementById[id]?.edgeWait;
+  const b = next.movementById[id]?.edgeWait;
+  return a !== undefined && b !== undefined && a.from === b.from && a.to === b.to && a.readyAtTick !== b.readyAtTick;
+}
+
 /** Every power source switched off and the shelter battery exhausted → 0⚡ / 0🔋 (WLD-204). */
 function blackout(w: WorldState): WorldState {
   let out = w;
@@ -487,6 +497,30 @@ describe('WLD-202 power panel lever', () => {
     expect(r.world.combat.powerLever?.operatorId).toBe(expected);
   });
 
+  it('개편 R8 (review finding): care dispatch does not take the lever operator — the switch completes, then the doctor tends', () => {
+    const { world } = withPanel(slotsOnly(P0, [C4]));
+    const mustered = step(world, [muster(true)]).world;
+    const op = must(mustered.combat.powerLever?.operatorId);
+    expect(mustered.jobById[op]?.kind).toBe('operateLever');
+    // a non-combatant drops bleeding while the operator heads for the panel; the operator is the only regular doctor
+    const patient = must([C1, C2, C3].find((id) => id !== op));
+    const prios = Object.fromEntries(
+      mustered.colonistIds.map((id) => [id, { ...must(mustered.workPrioritiesById[id]), doctor: id === op ? 1 : 0 }]),
+    ) as WorldState['workPrioritiesById'];
+    const setup: WorldState = {
+      ...mustered,
+      workPrioritiesById: prios,
+      lifeById: { ...mustered.lifeById, [patient]: 'incapacitated' },
+      jobById: { ...mustered.jobById, [patient]: null },
+      healthById: { ...mustered.healthById, [patient]: { ...must(mustered.healthById[patient]), bleedRatePerHour: 1 } },
+    };
+    // before the fix: dispatchCare took the operator (tend), the next tick the lever re-picked the same operator (WLD-202)
+    // and so on every tick — neither the switch nor the tend ever finished
+    const switched = runUntil(setup, (_w, events) => events.some((e) => e.kind === 'combatPowerSwitched'), 3000);
+    expect(switched.world.combat.combatPowerMode).toBe(true);
+    runUntil(switched.world, (w) => must(w.healthById[patient]).bleedRatePerHour === 0, 3000);
+  });
+
   it('WLD-202 completion: combatPowerMode = target, powerLever null, combatPowerSwitched { on } after leverTicks at the panel', () => {
     const { world } = withPanel(slotsOnly(P0, [C1]));
     const r = runUntil(world, (_w, events) => events.some((e) => e.kind === 'combatPowerSwitched'), 3000, [muster(true)]);
@@ -701,19 +735,84 @@ describe('WLD-205 physical return (DAG ③-5)', () => {
       needsById: { ...w.needsById, [C1]: { ...must(w.needsById[C1]), hunger: 0 } },
     });
     let w = step(hungry(formed()), [{ type: 'dismissBattleFormation' }]).world;
-    const kinds: string[] = [];
     let ate = false;
+    let restarts = 0;
     for (let i = 0; i < 3000 && (w.combat.gearedById[C1] === true || !ate); i++) {
-      w = step(w).world;
-      const kind = w.jobById[C1]?.kind ?? '-';
-      if (kinds[kinds.length - 1] !== kind) kinds.push(kind);
+      const next = step(w).world;
+      if (edgeWaitRestarted(w, next, C1)) restarts += 1;
+      w = next;
       if (must(w.needsById[C1]).hunger > 0) ate = true;
     }
     expect(ate).toBe(true);
     expect(w.combat.gearedById[C1]).toBe(false);
-    // before the fix the job alternated eat ↔ gearReturn every tick (and the rampart edge wait never ran out)
-    const flips = kinds.filter((k, i) => i > 0 && k === 'eat' && kinds[i - 1] === 'gearReturn').length;
-    expect(flips).toBeLessThanOrEqual(1);
+    // before the fix the job flipped eat → gearReturn → eat inside every tick, so the descend wait restarted every tick
+    expect(restarts).toBeLessThanOrEqual(1);
+  });
+
+  it('개편 R8 (late-base finding): dismissed on the rampart while a downed colonist bleeds, the doctor climbs down and tends first, then returns the gear — no job flip', () => {
+    // C1 (the only regular doctor) stands on its rampart slot (a descend edge to the hatch); C2 lies downed and bleeding,
+    // so WLD-173 ① (Stabilize Here) dispatches C1 the moment the dismiss frees it.
+    const f = formed();
+    const doctor = (id: ColonistId, level: 0 | 1) => ({ ...must(f.workPrioritiesById[id]), doctor: level });
+    const setup: WorldState = {
+      ...f,
+      workPrioritiesById: { ...f.workPrioritiesById, [C1]: doctor(C1, 1), [C2]: doctor(C2, 0), [C3]: doctor(C3, 0), [C4]: doctor(C4, 0) },
+      lifeById: { ...f.lifeById, [C2]: 'incapacitated' },
+      jobById: { ...f.jobById, [C2]: null },
+      healthById: { ...f.healthById, [C2]: { ...must(f.healthById[C2]), bleedRatePerHour: 1 } },
+    };
+    let w = step(setup, [{ type: 'dismissBattleFormation' }]).world;
+    let restarts = 0;
+    let tendedAt: number | null = null;
+    for (let i = 0; i < 4000 && (w.combat.gearedById[C1] === true || tendedAt === null); i++) {
+      const next = step(w).world;
+      if (edgeWaitRestarted(w, next, C1)) restarts += 1;
+      w = next;
+      if (tendedAt === null && must(w.healthById[C2]).bleedRatePerHour === 0) {
+        tendedAt = w.tick;
+        // the gear is still on: the return waits for the care job (WLD-205 개편 R8 정정)
+        expect(w.combat.gearedById[C1]).toBe(true);
+      }
+    }
+    expect(tendedAt).not.toBeNull();
+    expect(w.combat.gearedById[C1]).toBe(false);
+    // before the fix the job flipped tend → gearReturn → tend inside every tick, so the descend wait restarted every tick
+    expect(restarts).toBeLessThanOrEqual(1);
+  });
+
+  it('개편 R8 (review finding): undrafted alone during an evacuating muster, the colonist walks into the safe zone first — the return does not cancel the evacuation move', () => {
+    const evacuating = runUntil(
+      step(slotsOnly(P0, [C1, C2]), [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }]).world,
+      (x) => x.combat.gearedById[C1] === true && tileOfC(x, C1) === slotTile(x, C1),
+      4000,
+    ).world;
+    expect(evacuating.shelter.active).toBe(true);
+    const zone = new Set(evacuating.shelter.safeZone.map((p) => toIndex(evacuating.map.width, p.x, p.y)));
+    expect(zone.has(tileOfC(evacuating, C1))).toBe(false);
+    let w = step(evacuating, [{ type: 'setColonistDrafted', colonistId: C1, drafted: false }]).world;
+    let restarts = 0;
+    for (let i = 0; i < 2000 && !zone.has(tileOfC(w, C1)); i++) {
+      const next = step(w).world;
+      if (edgeWaitRestarted(w, next, C1)) restarts += 1;
+      w = next;
+    }
+    expect(zone.has(tileOfC(w, C1))).toBe(true);
+    // before the fix stage 3 swapped move → gearReturn → move (enforceEvacuation) inside every tick on the rampart
+    expect(restarts).toBeLessThanOrEqual(1);
+  });
+
+  it('개편 R8 (review finding): a player move order of a geared undrafted colonist is not cancelled by the return (AI-25 step 2)', () => {
+    let w = step(formed(), [{ type: 'dismissBattleFormation' }]).world;
+    w = runUntil(w, (x) => x.combat.gearedById[C1] === false, 4000).world;
+    // geared again but undrafted (the return still pending), then a player move order to the hatch
+    w = withGeared(w, [C1]);
+    const hatch = w.map.hatchIndex;
+    const r = step(w, [{ type: 'moveColonist', colonistId: C1, x: hatch % w.map.width, y: Math.floor(hatch / w.map.width) }]);
+    expect(rejected(r.events, 'moveColonist')).toEqual([]);
+    // before the fix the same tick's stage-3 return cancelled the order (gearReturn)
+    expect(r.world.jobById[C1]?.kind).toBe('move');
+    const arrived = runUntil(r.world, (x) => (x.jobById[C1]?.kind ?? null) !== 'move', 4000).world;
+    expect(tileOfC(arrived, C1)).toBe(hatch);
   });
 
   it('R8 review B2: an injured geared colonist in the middle of a meal is still released at once (WLD-205)', () => {

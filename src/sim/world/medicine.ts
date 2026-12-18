@@ -191,7 +191,10 @@ function dispatchPatient(world: WorldState, patientId: string, task: CareTask, c
   for (const id of world.colonistIds) {
     if (id === patientId || world.lifeById[id] !== 'active' || isDrafted(world, id)) continue;
     const current = world.jobById[id];
-    if (current?.kind === 'feed' || current?.kind === 'rescue' || current?.kind === 'tend' || current?.kind === 'move') continue;
+    // 개편 R8 정정 (WLD-202): the lever operator is not taken either — the lever stage re-picks the same operator the next
+    // tick, so taking it flipped the job every tick and neither the switch nor the care ever finished.
+    if (current?.kind === 'feed' || current?.kind === 'rescue' || current?.kind === 'tend' || current?.kind === 'move' ||
+      current?.kind === 'operateLever') continue;
     const start = tileOf(world, id);
     if (!nav.passable[start]) continue;
     let path = findPathToAny(nav, start, goals);

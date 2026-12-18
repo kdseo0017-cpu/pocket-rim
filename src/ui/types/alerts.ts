@@ -67,6 +67,11 @@ export interface LockerWarningChipModel {
 }
 
 /** 개편 R5 WLD-213 (implemented in src/ui/alerts.ts). */
+export interface GateWarningUiApi {
+  /** 개편 R6 ORD-82: sealed citadel without a gate ? { level: 'yellow', tip } : null. */
+  citadelGateWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null;
+}
+
 export interface LockerWarningUiApi {
   /** getFirstRaidLockerWarning(world, config) ? { level: 'yellow', tip } : null. */
   firstRaidWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null;

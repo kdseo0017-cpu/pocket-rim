@@ -20,6 +20,7 @@ export const KO_ALERTS: Pick<Catalog, 'alerts'> = {
     texts: {
       chipTip: '{cause} {n}건 · {event}',
       defeatTitle: '전원 행동불능 — 패배',
+      gateWarning: '성문이 없어요 — 방벽 성채에 성문을 지으세요',
     },
   },
 };

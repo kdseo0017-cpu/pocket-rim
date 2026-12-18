@@ -2050,6 +2050,8 @@ const COMBAT = {
   card: (id) => `[data-combat-card="${id}"]`,
   cardButton: (id) => `[data-combat-card="${id}"] [data-combat-card-button]`,
   cover: (id) => `[data-combat-card="${id}"] [data-combat-cover-overlay]`,
+  covered: (id) => `[data-combat-card="${id}"] [data-combat-covered="true"]`,
+  tend: (id) => `[data-combat-card="${id}"] [data-combat-tend="true"]`,
   slot: (id, slot) => `[data-combat-card="${id}"] [data-combat-slot="${slot}"]`,
   selected: '.combat-column.selected',
   working: '[data-combat-working="true"]',
@@ -2148,6 +2150,16 @@ async function combatChecks(browser, vp) {
   };
   out.screen.pass = out.screen.dock === 1 && out.screen.top === 1 && out.screen.domesticStatus === 0 && out.screen.hub === 0 && out.screen.modes === 0;
 
+  // 개편 R6: colonists must reach their rampart formation slots before the [엄폐] toggle can apply. Run the warning
+  // at 12× for a short while (the raid arrives 40 s at 1× → still in warning) so the locker swap and climb finish.
+  for (let i = 0; i < 3; i++) {
+    const speed = (await label(page, SEL.speed)) ?? '';
+    if (speed.startsWith('현재 12×')) break;
+    await page.locator(SEL.speed).click();
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(1400);
+
   const ids = await page.locator('[data-combat-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
   const a = ids[0];
   const crisisId = ids[3];
@@ -2155,20 +2167,28 @@ async function combatChecks(browser, vp) {
   await page.waitForTimeout(600);
   const selected = await page.locator(COMBAT.selected).evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
   await doubleTap(page, page.locator(COMBAT.cardButton(a)));
-  await page.waitForTimeout(150);
-  const doubleNotice = await count(page, COMBAT.notice);
-  out.cardTap = { order: ids, selected, doubleNotice };
-  out.cardTap.pass = selected.length === 1 && selected[0] === a && doubleNotice === 1;
+  await page.waitForTimeout(300);
+  const doubleCovered = await count(page, COMBAT.covered(a));
+  out.cardTap = { order: ids, selected, doubleCovered };
+  out.cardTap.pass = selected.length === 1 && selected[0] === a && doubleCovered === 1;
 
   // The crisis card: overlay present; on a narrow screen it may be scrolled out first — scroll it into view.
   await page.locator(COMBAT.card(crisisId)).scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   const overlay = await count(page, COMBAT.cover(crisisId));
   const orderAfter = await page.locator('[data-combat-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
+  const tendButton = await count(page, COMBAT.tend(crisisId));
   if (overlay === 1) await page.locator(COMBAT.cover(crisisId)).click();
-  await page.waitForTimeout(150);
-  out.crisis = { overlay, bleed: await count(page, `${COMBAT.card(crisisId)} [data-combat-bleed]`), notice: await count(page, COMBAT.notice), orderKept: JSON.stringify(orderAfter) === JSON.stringify(ids) };
-  out.crisis.pass = overlay === 1 && out.crisis.bleed === 1 && out.crisis.notice === 1 && out.crisis.orderKept;
+  await page.waitForTimeout(300);
+  const crisisCovered = await count(page, COMBAT.covered(crisisId));
+  out.crisis = {
+    overlay,
+    bleed: await count(page, `${COMBAT.card(crisisId)} [data-combat-bleed]`),
+    tendButton,
+    covered: crisisCovered,
+    orderKept: JSON.stringify(orderAfter) === JSON.stringify(ids),
+  };
+  out.crisis.pass = overlay === 1 && out.crisis.bleed === 1 && tendButton === 1 && crisisCovered === 1 && out.crisis.orderKept;
 
   await page.locator(COMBAT.card(a)).scrollIntoViewIfNeeded();
   await page.locator(COMBAT.slot(a, 'work')).click();
@@ -2206,9 +2226,13 @@ async function combatChecks(browser, vp) {
   const aimCancel = await count(page, RAID.aimHint);
   await page.locator(COMBAT.spell('emPulse')).click();
   await page.waitForTimeout(200);
-  await page.mouse.click(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.35);
+  await page.mouse.click(canvas.x + canvas.width * 0.5, canvas.y + canvas.height * 0.5);
   await page.waitForTimeout(500);
   const firedState = await page.locator(COMBAT.spell('emPulse')).getAttribute('data-combat-spell-state');
+  // 개편 R6: 긴급 보강 is a real spell card — tapping it starts aim (no lock notice), re-tapping cancels.
+  await page.locator(COMBAT.spell('emergencyReinforce')).click();
+  await page.waitForTimeout(200);
+  const reinforceHint = await count(page, RAID.aimHint);
   await page.locator(COMBAT.spell('emergencyReinforce')).click();
   await page.waitForTimeout(150);
   out.spell = {
@@ -2216,8 +2240,9 @@ async function combatChecks(browser, vp) {
     aimCancel,
     firedState,
     afterFireHint: await count(page, RAID.aimHint),
-    lockedState: await page.locator(COMBAT.spell('emergencyReinforce')).getAttribute('data-combat-spell-state'),
-    lockedNotice: await count(page, COMBAT.notice),
+    reinforceHint,
+    reinforceHintAfterCancel: await count(page, RAID.aimHint),
+    reinforceState: await page.locator(COMBAT.spell('emergencyReinforce')).getAttribute('data-combat-spell-state'),
     provisional: await count(page, `${COMBAT.spell('barrierPulse')} .combat-card-tag.provisional`),
   };
   out.spell.pass =
@@ -2226,9 +2251,10 @@ async function combatChecks(browser, vp) {
     aimCancel === 0 &&
     firedState === 'coolingDown' &&
     out.spell.afterFireHint === 0 &&
-    out.spell.lockedState === 'locked' &&
-    out.spell.lockedNotice === 1 &&
-    out.spell.provisional === 1;
+    out.spell.reinforceHint === 1 &&
+    out.spell.reinforceHintAfterCancel === 0 &&
+    out.spell.reinforceState === 'ready' &&
+    out.spell.provisional === 0;
 
   await page.locator(COMBAT.build).click();
   await page.waitForTimeout(300);

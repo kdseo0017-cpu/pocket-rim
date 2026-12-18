@@ -4,11 +4,12 @@
  * commands they build are dispatched by the app through runtime.dispatch. Every number comes from the SimConfig.
  */
 
+import { resolveAim } from '../sim/assist';
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
-import type { AmmoKindId, BaseSupportKind } from '../sim/combat/types';
+import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId, TilePos } from '../sim/map/types';
-import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
+import { computePowerGrid, computePoweredFortCache, getConnectedFortSegment, getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
 import {
   estimateMusterTicks,
   getCombatPowerSwitchUi,
@@ -329,6 +330,106 @@ export function nextAmmoKind(current: AmmoKindId): AmmoKindId {
 /** WLD-135 one-tap pulse at a map tile. */
 export function supportCommand(kind: BaseSupportKind, tile: TilePos): SimCommand {
   return { type: 'activateBaseSupport', kind, center: { x: tile.x, y: tile.y } };
+}
+
+/** Legacy weak/strong pulse kinds (arena / domestic support popup). */
+export function isLegacyPulseKind(kind: SupportKind): kind is BaseSupportKind {
+  return kind === 'weakPulse' || kind === 'strongPulse';
+}
+
+/** Aim preview radius / availability of a legacy pulse or an act-1 spell (R6 spell cards). */
+export function aimPreviewModel(
+  world: WorldState,
+  kind: SupportKind,
+  config: CombatHudConfig,
+): { readonly radius: number; readonly available: boolean } | null {
+  if (isLegacyPulseKind(kind)) {
+    const option = supportPopupModel(world, config).pulses.find((p) => p.kind === kind);
+    return option === undefined ? null : { radius: option.radius, available: option.available };
+  }
+  const spec = config.combat.spells[kind];
+  const readyAt = world.combat.spellReadyAtTick[kind];
+  const available =
+    world.tick >= readyAt && spec.cost <= getSupportAvailableEnergy(world.map, config.power, config.build);
+  const radius =
+    kind === 'empPulse'
+      ? config.combat.spells.empPulse.radius
+      : kind === 'rampartPulse'
+        ? config.combat.spells.rampartPulse.effectRadius
+        : 1;
+  return { radius, available };
+}
+
+/**
+ * 개편 R6 AST-03: resolve the spell aim on the UI side and record it in the Command. The simulation never recomputes
+ * the aim. `snapRadiusTiles` = assistConfig.magnet.snapRadiusPx / current zoom.
+ */
+export function spellCommand(
+  world: WorldState,
+  config: Pick<SimConfig, 'world' | 'combat' | 'power' | 'build' | 'assist'>,
+  kind: SpellKind,
+  tile: TilePos,
+  snapRadiusTiles: number,
+): SimCommand {
+  const point = { x: tile.x + 0.5, y: tile.y + 0.5 };
+  const width = world.map.width;
+  const height = world.map.height;
+  const grid = computePowerGrid(world.map, config.build, config.power);
+  const fort = computePoweredFortCache(world.map, grid, config.build, 0);
+  if (kind === 'empPulse') {
+    const spec = config.combat.spells.empPulse;
+    const candidates = world.combat.enemies
+      .filter((e) => e.health.hp > 0)
+      .map((e) => ({
+        id: e.id,
+        faction: 'enemy' as const,
+        tile: e.tile,
+        threatRank: config.combat.enemies[e.kind].threatRank,
+        alive: true,
+        incapacitated: false,
+      }));
+    const aim = resolveAim(
+      {
+        shape: 'circleAttack',
+        point,
+        width,
+        height,
+        radiusTiles: spec.radius,
+        rangeTiles: spec.rangeTiles,
+        candidates,
+        origins: fort.poweredTiles,
+      },
+      config.assist,
+    );
+    return { type: 'activateSpell', kind, aim };
+  }
+  const spec = kind === 'rampartPulse' ? config.combat.spells.rampartPulse : config.combat.spells.emergencyReinforce;
+  const segmentsByTile: Record<number, readonly number[]> = {};
+  for (const tileIndex of fort.poweredTiles) {
+    segmentsByTile[tileIndex] = getConnectedFortSegment(
+      world.map,
+      grid,
+      config.build,
+      tileIndex,
+      spec.segmentLength,
+      kind === 'emergencyReinforce',
+    );
+  }
+  const aim = resolveAim(
+    {
+      shape: 'rampartSegment',
+      point,
+      width,
+      height,
+      radiusTiles: 1,
+      candidates: [],
+      snapRadiusTiles,
+      origins: fort.poweredTiles,
+      segmentsByTile,
+    },
+    config.assist,
+  );
+  return { type: 'activateSpell', kind, aim };
 }
 
 /** Formation slots to mark on the map: the preset while mustered or in warning / combat; occupied = a colonist on it. */

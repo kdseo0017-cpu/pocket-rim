@@ -5,7 +5,7 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import { createTopDownProjection, screenToTilePos } from '../render';
 import { confirmStartDraft } from '../sim/world';
 import { KO } from '../ui/i18n/ko';
-import { causeChipTap, firstRaidWarningChip } from '../ui/alerts';
+import { causeChipTap, citadelGateWarningChip, firstRaidWarningChip } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
 import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
@@ -17,6 +17,7 @@ import {
   CombatTopBar,
   WorkOrderHint,
 } from '../ui/hud/CombatScreen';
+import { SPELL_CARD_ICONS } from '../ui/combatScreen';
 import { spellCardForPulse, withCardRangeCircle } from '../ui/combatScreen';
 import { supportAimLabel } from '../ui/aimLabel';
 import { SupportAimLabel } from '../ui/hud/SupportAimLabel';
@@ -84,6 +85,7 @@ export function App(): React.JSX.Element {
     onJump: (at) => {
       if (session.jumpCameraTo(at)) sel.setFollowId(null);
     },
+    getZoom: () => session.cameraRef.current?.zoom ?? 20,
   });
   const aimLabelRef = useRef<HTMLElement | null>(null);
   const cardArt = useBuildingCardArt();
@@ -225,6 +227,7 @@ export function App(): React.JSX.Element {
                   view={VIEW_CONFIG}
                   onSelect={combat.handleCardSelect}
                   onCover={combat.handleCoverToggle}
+                  onTend={combat.handleTend}
                   onSmoke={combat.handleSmoke}
                   onWork={combat.handleWork}
                   onAmmo={combat.handleAmmo}
@@ -247,6 +250,7 @@ export function App(): React.JSX.Element {
                 <SupportAimHint
                   kind={combat.aim?.kind ?? null}
                   label={aimingSpell === null ? undefined : KO.combatScreen.spells[aimingSpell].label}
+                  icon={aimingSpell === null ? undefined : SPELL_CARD_ICONS[aimingSpell]}
                   placement="combat"
                 />
                 <WorkOrderHint index={workIndex} />
@@ -301,6 +305,7 @@ export function App(): React.JSX.Element {
               <CauseChips
                 chips={session.causeChips}
                 lockerWarning={firstRaidWarningChip(session.world, SIM_CONFIG)}
+                gateWarning={citadelGateWarningChip(session.world, SIM_CONFIG)}
                 lensBarOpen={session.lensOpen}
                 belowRaidBanner={combat.banner !== null}
                 onTap={handleChipTap}
@@ -383,6 +388,7 @@ export function App(): React.JSX.Element {
               combat.aim,
               combat.support,
               combatScreen && aimingSpell !== null ? KO.combatScreen.spells[aimingSpell].label : undefined,
+              combatScreen ? combat.spells : undefined,
             )}
             labelRef={aimLabelRef}
           />

@@ -8,7 +8,7 @@
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
-import { getFirstRaidLockerWarning, isColonyDefeated } from '../sim/world';
+import { getFirstRaidLockerWarning, isCitadelSealedWithoutGate, isColonyDefeated } from '../sim/world';
 import type { SimCommand, SimConfig, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
 import { formatTemplate } from './hudModel';
 import { KO } from './i18n/ko';
@@ -185,5 +185,12 @@ void _api;
 export function firstRaidWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null {
   return getFirstRaidLockerWarning(world, config)
     ? { level: 'yellow', tip: KO.combat.texts.firstRaidLockerWarning }
+    : null;
+}
+
+/** 개편 R6 ORD-82: the "성문 없음" warning chip while the citadel is sealed without a gate. */
+export function citadelGateWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null {
+  return isCitadelSealedWithoutGate(world, config)
+    ? { level: 'yellow', tip: KO.alerts.texts.gateWarning }
     : null;
 }

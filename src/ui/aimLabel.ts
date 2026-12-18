@@ -1,6 +1,6 @@
 import { formatTemplate } from './hudModel';
 import { KO } from './i18n/ko';
-import type { SupportAimState, SupportPopupModel } from './types/combat';
+import type { SpellCardModel, SupportAimState, SupportPopupModel } from './types/combat';
 
 /** CoC build UI (director 2026-12-13): the `이름 · 🔋비용` label over the support-aim ring. */
 export interface SupportAimLabelModel {
@@ -17,12 +17,29 @@ export function supportAimLabel(
   aim: Pick<SupportAimState, 'kind'> | null,
   support: Pick<SupportPopupModel, 'pulses'> | null,
   name?: string,
+  spells?: readonly SpellCardModel[],
 ): SupportAimLabelModel | null {
-  if (aim === null || support === null) return null;
+  if (aim === null) return null;
+  if (spells !== undefined) {
+    const card = spells.find((c) => c.pulse === aim.kind);
+    if (card !== undefined && card.cost !== null) {
+      return {
+        text: formatTemplate(KO.combat.texts.aimLabel, {
+          pulse: name ?? KO.combatScreen.spells[card.id].label,
+          cost: card.cost,
+        }),
+        valid: card.state === 'ready',
+      };
+    }
+  }
+  if (support === null) return null;
   const option = support.pulses.find((p) => p.kind === aim.kind);
   if (option === undefined) return null;
   return {
-    text: formatTemplate(KO.combat.texts.aimLabel, { pulse: name ?? KO.combat.pulses[aim.kind].label, cost: option.cost }),
+    text: formatTemplate(KO.combat.texts.aimLabel, {
+      pulse: name ?? (KO.combat.pulses[aim.kind as keyof typeof KO.combat.pulses]?.label ?? ''),
+      cost: option.cost,
+    }),
     valid: option.available,
   };
 }

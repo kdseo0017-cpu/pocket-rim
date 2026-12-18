@@ -28,7 +28,7 @@ import type {
   TilePos,
 } from '../sim/map/types';
 import { MAP_OBJECT_IDS } from '../sim/map/types';
-import type { BaseSupportKind, EnemyKindId } from '../sim/combat/types';
+import type { EnemyKindId, SupportKind } from '../sim/combat/types';
 import type { ColonistId, EnemyId, LifeState, SimConfig, Vec2, WorldState } from '../sim/world/types';
 
 // ---------------------------------------------------------------------------
@@ -864,7 +864,7 @@ export interface VisualRegistry {
    * faint outer glow, slow ~1.2 s breathing from env.timeMs, no dashes) with a small centre dot; red when not valid.
    * The `이름 · 🔋비용` label above it is a DOM overlay (app layer, `placeAimLabel`), not canvas text (ARCH-15).
    */
-  readonly supportAim: (env: DrawEnv, center: Vec2, radius: number, kind: BaseSupportKind, valid: boolean) => void;
+  readonly supportAim: (env: DrawEnv, center: Vec2, radius: number, kind: SupportKind, valid: boolean) => void;
   /**
    * CoC build UI (director 2026-12-13) shared range circle (radius in tiles): faint white interior (alpha ~0.12) and a
    * crisp white line, no glow (told apart from the cyan glowing support-aim ring). First user: the weapon range of the
@@ -1051,7 +1051,7 @@ export interface FormationSlotMark {
 export interface SupportAimMark {
   readonly center: Vec2;
   readonly radius: number;
-  readonly kind: BaseSupportKind;
+  readonly kind: SupportKind;
   readonly valid: boolean;
 }
 

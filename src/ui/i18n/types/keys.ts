@@ -136,8 +136,8 @@ export const HEALTH_LINE_TEXT_KEYS: readonly HealthLineTextKey[] = ['hp', 'bleed
  * W2-5 alert texts (WLD-118 / 119): chipTip {cause} {n} {event} (chip long press: cause label, count, the target
  * event's KO.events text); defeatTitle (개편 R1 WLD-176 defeat banner head).
  */
-export type AlertTextKey = 'chipTip' | 'defeatTitle';
-export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle'];
+export type AlertTextKey = 'chipTip' | 'defeatTitle' | 'gateWarning';
+export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle', 'gateWarning'];
 
 /**
  * W2-6 AI-37 start-screen buttons. reroll / confirm show their label (letters without spaces <= 4: 다시 뽑기 · 해치 개방,
@@ -292,9 +292,10 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
  * Combat screen HUD v4 (UX-12 v4, director 2026-12-13): small aux / slot buttons (icon only on the field — label =
  * aria / tooltip head).
  */
-export type CombatScreenButtonId = 'smoke' | 'work' | 'build' | 'buildClose' | 'mopUp' | 'pauseSpeed';
+export type CombatScreenButtonId = 'smoke' | 'tend' | 'work' | 'build' | 'buildClose' | 'mopUp' | 'pauseSpeed';
 export const COMBAT_SCREEN_BUTTON_IDS: readonly CombatScreenButtonId[] = [
   'smoke',
+  'tend',
   'work',
   'build',
   'buildClose',

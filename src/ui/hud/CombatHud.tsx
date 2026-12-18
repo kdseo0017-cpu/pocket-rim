@@ -4,7 +4,8 @@ import { KO } from '../i18n/ko';
 import { formatTemplate } from '../hudModel';
 import { Icon } from '../Icon';
 import type { CombatControlsModel, RaidBannerModel, RaidResultModel } from '../types/combat';
-import type { BaseSupportKind } from '../../sim/combat/types';
+import type { SupportKind } from '../../sim/combat/types';
+import type { IconId } from '../types';
 import { HudButton } from './HudButton';
 import { Tooltip } from './Tooltip';
 import { TwoLayerTip, useStickyTip } from './TwoLayerTip';
@@ -188,12 +189,23 @@ export function CombatControls(props: {
  * names the spell card (`label`) and sits above the combat dock's aux row.
  */
 export function SupportAimHint(props: {
-  readonly kind: BaseSupportKind | null;
+  readonly kind: SupportKind | null;
   readonly label?: string;
+  readonly icon?: IconId;
   readonly placement?: 'domestic' | 'combat';
 }): React.JSX.Element | null {
   if (props.kind === null) return null;
-  const pulse = props.label ?? KO.combat.pulses[props.kind].label;
+  const legacy = props.kind === 'weakPulse' || props.kind === 'strongPulse';
+  const pulse = props.label ?? (legacy ? KO.combat.pulses[props.kind].label : props.kind);
+  const iconId: IconId =
+    props.icon ??
+    (legacy
+      ? props.kind
+      : props.kind === 'empPulse'
+        ? 'weakPulse'
+        : props.kind === 'rampartPulse'
+          ? 'strongPulse'
+          : 'reinforce');
   return (
     <div
       data-hud="alert"
@@ -201,7 +213,7 @@ export function SupportAimHint(props: {
       role="status"
       className={`support-aim-hint${props.placement === 'combat' ? ' combat-hint' : ''}`}
     >
-      <Icon id={props.kind} size={20} />
+      <Icon id={iconId} size={20} />
       <span>{formatTemplate(KO.combat.texts.aimHint, { pulse })}</span>
     </div>
   );

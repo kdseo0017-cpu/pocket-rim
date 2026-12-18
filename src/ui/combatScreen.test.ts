@@ -364,48 +364,50 @@ describe('C. ammo buttons — EMP stock badge, 0 = grey', () => {
   });
 });
 
-describe('C. spell cards — ready / 🔋 short / cooling down / locked', () => {
-  it('three cards in the director order; EM pulse = weak pulse, barrier pulse = strong pulse (temporary), reinforce locked', () => {
+describe('C. spell cards — ready / 🔋 short / cooling down (R6)', () => {
+  it('three cards in the director order; the real act-1 spells, no locked / provisional card', () => {
     expect([...SPELL_CARD_IDS]).toEqual(['emPulse', 'barrierPulse', 'emergencyReinforce']);
-    expect(SPELL_CARD_PULSES).toEqual({ emPulse: 'weakPulse', barrierPulse: 'strongPulse', emergencyReinforce: null });
-    expect(spellCardForPulse('weakPulse')).toBe('emPulse');
-    expect(spellCardForPulse('strongPulse')).toBe('barrierPulse');
-    const cards = spellCardModels(MUSTERED, cfg);
-    expect(cards.map((c) => c.provisional)).toEqual([false, true, false]);
-    expect(cards[2]).toEqual({
-      id: 'emergencyReinforce',
-      pulse: null,
-      state: 'locked',
-      cost: null,
-      cooldownLeft: 0,
-      cooldownSeconds: 0,
-      provisional: false,
+    expect(SPELL_CARD_PULSES).toEqual({
+      emPulse: 'empPulse',
+      barrierPulse: 'rampartPulse',
+      emergencyReinforce: 'emergencyReinforce',
     });
+    expect(spellCardForPulse('empPulse')).toBe('emPulse');
+    expect(spellCardForPulse('rampartPulse')).toBe('barrierPulse');
+    expect(spellCardForPulse('emergencyReinforce')).toBe('emergencyReinforce');
+    const cards = spellCardModels(MUSTERED, cfg);
+    expect(cards.map((c) => c.pulse)).toEqual(['empPulse', 'rampartPulse', 'emergencyReinforce']);
+    expect(cards.map((c) => c.provisional)).toEqual([false, false, false]);
+    expect(cards.map((c) => c.cost)).toEqual([
+      cfg.combat.spells.empPulse.cost,
+      cfg.combat.spells.rampartPulse.cost,
+      cfg.combat.spells.emergencyReinforce.cost,
+    ]);
   });
 
-  it('cost badges read config; with enough available energy (20% reserve kept) both pulses are ready', () => {
+  it('cost badges read config; with enough available energy (20% reserve kept) all three cards are ready', () => {
     const support = supportPopupModel(MUSTERED, cfg);
     for (const card of spellCardModels(MUSTERED, cfg)) {
       if (card.pulse === null) continue;
-      const cost = cfg.combat.support.pulses[card.pulse].cost;
+      const cost = cfg.combat.spells[card.pulse].cost;
       expect(card.cost).toBe(cost);
       expect(card.state).toBe(support.available >= cost ? 'ready' : 'insufficientEnergy');
     }
-    expect(support.available).toBeGreaterThanOrEqual(cfg.combat.support.pulses.strongPulse.cost);
+    expect(support.available).toBeGreaterThanOrEqual(cfg.combat.spells.rampartPulse.cost);
   });
 
-  it('empty batteries: both pulses 🔋 short; the locked card stays locked', () => {
+  it('empty batteries: all three spells 🔋 short', () => {
     const cards = spellCardModels(withBatteries(MUSTERED, 0), cfg);
-    expect(cards.map((c) => c.state)).toEqual(['insufficientEnergy', 'insufficientEnergy', 'locked']);
+    expect(cards.map((c) => c.state)).toEqual(['insufficientEnergy', 'insufficientEnergy', 'insufficientEnergy']);
   });
 
-  it('a pulse on cooldown: cooling down (before the energy check), shrinking overlay share and whole seconds', () => {
-    const pulse = 'weakPulse';
-    const spec = cfg.combat.support.pulses[pulse];
+  it('a spell on cooldown: cooling down (before the energy check), shrinking overlay share and whole seconds', () => {
+    const pulse = 'empPulse';
+    const spec = cfg.combat.spells[pulse];
     const ticks = Math.floor(spec.cooldownTicks / 2) + 1;
     const cooling: WorldState = {
       ...withBatteries(MUSTERED, 0),
-      combat: { ...MUSTERED.combat, supportReadyAtTick: { ...MUSTERED.combat.supportReadyAtTick, [pulse]: MUSTERED.tick + ticks } },
+      combat: { ...MUSTERED.combat, spellReadyAtTick: { ...MUSTERED.combat.spellReadyAtTick, [pulse]: MUSTERED.tick + ticks } },
     };
     const card = spellCardModels(cooling, cfg).find((c) => c.id === 'emPulse');
     expect(card).toMatchObject({ state: 'coolingDown', cooldownSeconds: Math.ceil(ticks / tps) });

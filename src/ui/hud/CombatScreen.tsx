@@ -231,6 +231,7 @@ function ColonistColumn(props: {
   readonly working: boolean;
   readonly onCardTap: (id: ColonistId, at: number) => void;
   readonly onCover: (id: ColonistId) => void;
+  readonly onTend: (id: ColonistId) => void;
   readonly onSmoke: (id: ColonistId) => void;
   readonly onWork: (id: ColonistId) => void;
   readonly longPressMs: number;
@@ -250,6 +251,7 @@ function ColonistColumn(props: {
   const smokeTip = useStripTip(props.longPressMs, smokeLine, props.onTip);
   const workTip = useStripTip(props.longPressMs, buttons.work.tip, props.onTip);
   const coverTip = useStripTip(props.longPressMs, crisisLine, props.onTip);
+  const tendTip = useStripTip(props.longPressMs, buttons.tend.tip, props.onTip);
   return (
     <div
       ref={props.columnRef}
@@ -355,6 +357,26 @@ function ColonistColumn(props: {
             </span>
           </button>
         ) : null}
+        {card.bleeding && able ? (
+          <button
+            type="button"
+            data-hud-button="true"
+            data-combat-tend="true"
+            aria-label={buttons.tend.tip}
+            aria-pressed={card.tending}
+            disabled={card.tending}
+            className={`combat-tend${card.tending ? ' active' : ''}`}
+            onClick={() => {
+              if (tendTip.consume()) return;
+              props.onTend(card.id);
+            }}
+            {...tendTip.press}
+          >
+            <span className="combat-tend-face">
+              <Icon id="bleed" size={18} />
+            </span>
+          </button>
+        ) : null}
         <span className={`combat-hp hp-${card.hpBand}`} data-combat-hp={Math.round(card.hpRatio * 100)}>
           <span className="combat-hp-fill" style={{ width: `${card.hpRatio * 100}%` }} />
         </span>
@@ -371,6 +393,7 @@ function ColonistStrip(props: {
   readonly workActorId: ColonistId | null;
   readonly onSelect: (id: ColonistId) => void;
   readonly onCover: (id: ColonistId) => void;
+  readonly onTend: (id: ColonistId) => void;
   readonly onSmoke: (id: ColonistId) => void;
   readonly onWork: (id: ColonistId) => void;
   readonly longPressMs: number;
@@ -457,6 +480,7 @@ function ColonistStrip(props: {
             working={props.workActorId === card.id}
             onCardTap={handleCardTap}
             onCover={props.onCover}
+            onTend={props.onTend}
             onSmoke={props.onSmoke}
             onWork={props.onWork}
             longPressMs={props.longPressMs}
@@ -627,6 +651,7 @@ export function CombatDock(props: {
   readonly view: Pick<ViewConfig, 'combatHud'>;
   readonly onSelect: (id: ColonistId) => void;
   readonly onCover: (id: ColonistId) => void;
+  readonly onTend: (id: ColonistId) => void;
   readonly onSmoke: (id: ColonistId) => void;
   readonly onWork: (id: ColonistId) => void;
   readonly onAmmo: (kind: AmmoKindId) => void;
@@ -644,6 +669,7 @@ export function CombatDock(props: {
           workActorId={props.workActorId}
           onSelect={props.onSelect}
           onCover={props.onCover}
+          onTend={props.onTend}
           onSmoke={props.onSmoke}
           onWork={props.onWork}
           longPressMs={props.longPressMs}

@@ -9,9 +9,10 @@ import type { AtlasManifest } from '../render/gl/atlasTypes';
 import type { RangeCircleMark } from '../render/types';
 import { colonistIndividual } from '../render/gl/spriteIds';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
-import type { BaseSupportKind } from '../sim/combat/types';
+import type { SpellKind, SupportKind } from '../sim/combat/types';
 import { scaleHealthConfig } from '../sim/health';
 import type { TilePos } from '../sim/map/types';
+import type { IconId } from './types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
 import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
 import { colonistRangeCircle } from './rangeCircle';
@@ -227,7 +228,8 @@ export function colonistCardModels(world: WorldState, config: Pick<SimConfig, 'c
       hpBand: hpBandOf(hpRatio, view),
       bleeding,
       crisis: active && (hpRatio < view.combatHud.crisisHpBelow || bleeding),
-      covered: false,
+      covered: world.combat.coveredById[id] === true,
+      tending: world.combat.selfTendById[id] !== undefined,
       waiting: formation.active && active && !deployed.has(id),
       smokeCharges: world.combat.colonistById[id]?.smokeCharges ?? 0,
       canWork: active,
@@ -343,22 +345,21 @@ export function ammoButtonModels(world: WorldState, config: Pick<SimConfig, 'com
 }
 
 /**
- * The pulse each spell card fires today (director 2026-12-13): 전자기 펄스 = the weak pulse; 방벽 펄스 = the strong pulse
- * as a temporary stand-in until the siege PR S turns it into the barrier-tap spell; 긴급 보강 = no rule yet (locked).
+ * 개편 R6 CMB-80~86: the three spell cards fire the real act-1 spells (empPulse / rampartPulse / emergencyReinforce).
  */
-export const SPELL_CARD_PULSES: Readonly<Record<SpellCardId, BaseSupportKind | null>> = {
-  emPulse: 'weakPulse',
-  barrierPulse: 'strongPulse',
-  emergencyReinforce: null,
+export const SPELL_CARD_PULSES: Readonly<Record<SpellCardId, SpellKind>> = {
+  emPulse: 'empPulse',
+  barrierPulse: 'rampartPulse',
+  emergencyReinforce: 'emergencyReinforce',
 };
 
-/** The spell card that fires `pulse` today (the aim hint names the card), null when no card does. */
-export function spellCardForPulse(pulse: BaseSupportKind): SpellCardId | null {
+/** The spell card that fires `pulse` (the aim hint names the card), null when no card does. */
+export function spellCardForPulse(pulse: SupportKind): SpellCardId | null {
   return SPELL_CARD_IDS.find((id) => SPELL_CARD_PULSES[id] === pulse) ?? null;
 }
 
-/** Spell cards whose current wiring is a temporary stand-in (the small "임시" tag). */
-const PROVISIONAL_SPELLS: readonly SpellCardId[] = ['barrierPulse'];
+/** No spell card is provisional after R6. */
+const PROVISIONAL_SPELLS: readonly SpellCardId[] = [];
 
 /**
  * The 3 spell cards: cost from config; cooling down first, then 🔋 short (the 20% reserve included — PWR-35
@@ -369,21 +370,18 @@ export function spellCardModels(world: WorldState, config: Pick<SimConfig, 'worl
   return SPELL_CARD_IDS.map((id) => {
     const pulse = SPELL_CARD_PULSES[id];
     const provisional = PROVISIONAL_SPELLS.includes(id);
-    if (pulse === null) {
-      return { id, pulse, state: 'locked', cost: null, cooldownLeft: 0, cooldownSeconds: 0, provisional };
-    }
-    const spec = config.combat.support.pulses[pulse];
-    const option = support.pulses.find((p) => p.kind === pulse);
-    const ticksLeft = Math.max(0, world.combat.supportReadyAtTick[pulse] - world.tick);
+    const spec = config.combat.spells[pulse];
+    const ticksLeft = Math.max(0, world.combat.spellReadyAtTick[pulse] - world.tick);
     const state =
-      option?.reason === 'coolingDown' ? 'coolingDown' : option?.reason === 'insufficientEnergy' ? 'insufficientEnergy' : 'ready';
+      ticksLeft > 0 ? 'coolingDown' : spec.cost > support.available ? 'insufficientEnergy' : 'ready';
     return {
       id,
       pulse,
       state,
       cost: spec.cost,
       cooldownLeft: state === 'coolingDown' && spec.cooldownTicks > 0 ? Math.min(1, ticksLeft / spec.cooldownTicks) : 0,
-      cooldownSeconds: state === 'coolingDown' ? (option?.cooldownSeconds ?? 0) : 0,
+      cooldownSeconds:
+        state === 'coolingDown' ? Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x) : 0,
       provisional,
     };
   });
@@ -424,3 +422,10 @@ export function mopUpCommands(world: WorldState, speed: number): SimCommand[] {
   if (world.paused) out.push({ type: 'togglePause' });
   return out;
 }
+
+/** R6 spell card icon mapping (field cards draw icons; the names are tooltip heads). */
+export const SPELL_CARD_ICONS: Readonly<Record<SpellCardId, IconId>> = {
+  emPulse: 'emPulse',
+  barrierPulse: 'barrierPulse',
+  emergencyReinforce: 'reinforce',
+};

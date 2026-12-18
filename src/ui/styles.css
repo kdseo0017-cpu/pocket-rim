@@ -1901,3 +1901,33 @@ textarea {
   left: calc(var(--safe-left) + 6px);
   bottom: calc(var(--safe-bottom) + var(--combat-dock-h) + var(--combat-slot-lift) + 4px + 44px + 8px);
 }
+
+/* 개편 R6 CMB-93~95: icon-only self-tend action on a bleeding colonist card (44px hit box). */
+.combat-tend {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.combat-tend-face {
+  display: flex;
+  margin: 2px;
+  padding: 2px;
+  border-radius: 50%;
+  background: rgba(235, 87, 87, 0.92);
+  color: #ffffff;
+}
+
+.combat-tend.active {
+  opacity: 0.55;
+}

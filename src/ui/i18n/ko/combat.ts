@@ -89,6 +89,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
   combatScreen: {
     buttons: {
       smoke: { label: '연막', tip: '개인 연막 · 맞으면 자동으로 터져요' },
+      tend: { label: '지혈', tip: '출혈을 멈춰요 · 의학 스킬이 높을수록 빨라요' },
       work: { label: '작업', tip: '작업 지시 · 누르고 지도에서 대상을 탭 · 다시 누르면 취소' },
       build: { label: '건설', tip: '건설 화면을 잠깐 열어요' },
       buildClose: { label: '전투로', tip: '건설을 닫고 전투 화면으로 돌아가요' },
@@ -96,9 +97,9 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       pauseSpeed: { label: '시간', tip: '왼쪽 = 일시정지 · 오른쪽 = 배속' },
     },
     spells: {
-      emPulse: { label: '전자기 펄스', tip: '탭한 자리 둘레의 적을 잠시 교란해요' },
-      barrierPulse: { label: '방벽 펄스', tip: '임시: 지금은 넓은 강 펄스로 작동해요 · 공성 업데이트에서 방벽을 탭하는 기술로 바뀌어요' },
-      emergencyReinforce: { label: '긴급 보강', tip: '공성 업데이트에서 열려요 · 방벽 구간을 잠시 튼튼하게(받는 피해 감소)' },
+      emPulse: { label: '전자기 펄스', tip: '방벽에서 12칸 안의 적을 잠시 기절·교란해요' },
+      barrierPulse: { label: '방벽 펄스', tip: '연결된 방벽 구간의 적을 밀치고 길게 기절시켜요' },
+      emergencyReinforce: { label: '긴급 보강', tip: '연결된 방벽 구간을 잠시 튼튼하게(방벽 받는 피해 감소)' },
     },
     texts: {
       timerArrival: '도착까지 {clock}',
@@ -115,7 +116,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       cardTip: '{name} · 탭 = 고르기 · 두 번 탭 = 엄폐',
       crisisTip: '{name} 위기 · 덮개를 탭하면 엄폐',
       downTip: '{name} 행동불능',
-      noticeCover: '엄폐는 공성 업데이트에서 열려요',
+      noticeCover: '방벽 위에서만 엄폐할 수 있어요',
       noticeSmoke: '개인 연막은 맞으면 자동으로 터져요',
       noticeSmokeEmpty: '가진 소모품이 없어요',
       noticeRescue: '구조 지시는 공성 업데이트에서 열려요 · 지금은 의료 담당이 알아서 구해요',

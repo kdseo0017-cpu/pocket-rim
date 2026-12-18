@@ -1,4 +1,4 @@
-import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
+import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../../sim/combat/types';
 import type { ResourceId } from '../../sim/map/types';
 import type { ColonistId, SimCommand, Vec2 } from '../../sim/world/types';
 
@@ -160,9 +160,9 @@ export type CombatTipDetail =
       readonly stock: number | null;
     };
 
-/** Base-support aim mode: the pulse picked in the popup, waiting for one map tap. */
+/** Base-support / spell aim mode: the pulse or act-1 spell picked, waiting for one map tap. */
 export interface SupportAimState {
-  readonly kind: BaseSupportKind;
+  readonly kind: SupportKind;
   /** Preview centre (continuous tiles) until the tap: the raider centroid, else the hatch. */
   readonly preview: Vec2;
 }
@@ -300,8 +300,10 @@ export interface ColonistCardModel {
   readonly bleeding: boolean;
   /** Active and (hpRatio < crisisHpBelow or bleeding — director "체력이 낮거나 출혈"): the big cyan cover overlay. */
   readonly crisis: boolean;
-  /** In cover (sim rule arrives with the siege PR S — always false until then). */
+  /** [엄폐] ON on a rampart tile (combat.coveredById, R6). */
   readonly covered: boolean;
+  /** CMB-93~95 self-tend (지혈) action in progress. */
+  readonly tending: boolean;
   /** Mustered screen, alive and able, but without a formation spot (no deployment entry): "대기". */
   readonly waiting: boolean;
   /** WLD-134 personal smoke charges carried (the left slot; 0 = empty slot). */
@@ -335,8 +337,8 @@ export const SPELL_CARD_STATES: readonly SpellCardState[] = ['ready', 'insuffici
 
 export interface SpellCardModel {
   readonly id: SpellCardId;
-  /** The existing pulse the card fires (emPulse = weakPulse; barrierPulse = strongPulse until the siege PR S); null = locked. */
-  readonly pulse: BaseSupportKind | null;
+  /** The act-1 spell the card fires (개편 R6: empPulse / rampartPulse / emergencyReinforce). */
+  readonly pulse: SpellKind | null;
   readonly state: SpellCardState;
   /** 🔋 cost read from config (null when locked). */
   readonly cost: number | null;

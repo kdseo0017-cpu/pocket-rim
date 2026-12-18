@@ -1,5 +1,7 @@
 # Pocket Rim — 도메인 구현 명세(SSOT) 규약 (`docs/spec/`)
 
+> **개편 R8** 1막 마감(통합 경보 · HUD 마감 · GL 방 조명/전투 암전 · 35일 배치 · 틱 성능 · 문서 동기화)은 [`act1Wrap.md`](act1Wrap.md)가 우선한다.
+>
 > **개편 R7** 1막 종료 목표(`oldWorldRelay` 3파)·24h 예고 2단·4방위 스폰·합류 3→8명·드론 상단·출고 전용 상자·공성 병기는 [`world.md`](world.md) §12 · [`storyteller.md`](storyteller.md) §4-5 · [`combat.md`](combat.md) §12 · [`map.md`](map.md) §4-14 · [`power.md`](power.md) §12가 우선한다.
 >
 > **개편 R6** 2단 대피령·성문 없음 경고·`[엄폐]`/`[지혈]`·1막 3종 `[기지 지원]` 스펠·자석 조준은 [`orders.md`](orders.md) §11 · [`power.md`](power.md) §11 · [`combat.md`](combat.md) §11 · [`world.md`](world.md) §11 · [`assist.md`](assist.md) §11이 우선한다.

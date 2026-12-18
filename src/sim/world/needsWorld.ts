@@ -117,6 +117,13 @@ export function getColonistActivity(
     case 'tend':
     case 'rescue':
       return { activity: 'doctor', sleepSurface: null };
+    // 개편 R5 (1B): locker crafting reads as `craft`; the lever / gear stays (non-travel stages) read as idle.
+    case 'lockerCraft':
+      return { activity: 'craft', sleepSurface: null };
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+      return { activity: 'idle', sleepSurface: null };
   }
 }
 

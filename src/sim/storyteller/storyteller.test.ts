@@ -21,6 +21,7 @@ import {
   computeRaidBudget,
   createStorytellerState,
   getStorytellerDay,
+  isFirstRaidLockerWarning,
   launchPlannedRaid,
   rollRaidWarnings,
   runStorytellerHour,
@@ -28,7 +29,15 @@ import {
   appendSupplySample,
 } from './index';
 import { ENEMY_LINE_ORDER } from './types';
-import type { PlannedRaid, StorytellerConfig, StorytellerDeps, StorytellerHourInput, StorytellerState } from './types';
+import * as storyteller from './index';
+import type {
+  PlannedRaid,
+  StorytellerConfig,
+  StorytellerDeps,
+  StorytellerHourInput,
+  StorytellerLockerGateApi,
+  StorytellerState,
+} from './types';
 
 const cfg = STORYTELLER_CONFIG;
 const cal = SIM_CONFIG.world;
@@ -48,9 +57,15 @@ const LEAD = cfg.compose.leadHours * HOUR;
 
 const EMPTY_MAP: MapState = makeMap(blankRows(12, 8));
 const rngs = (n: number): RngState[] => Array.from({ length: n }, (_, i) => createRng(1000 + i * 7919));
+/**
+ * 개편 R5: the default input has a completed locker and the default state latched it at tick 0 (STY-60), so the
+ * R5-before STY-10 expectations below keep holding (STY-62: max(naturalTick, 0 + grace) = naturalTick from day 2 on).
+ * The STY-60~63 describe overrides both.
+ */
 const input = (tick: number, patch: Partial<StorytellerHourInput> = {}): StorytellerHourInput =>
-  deepFreeze({ tick, supply: 0, colonists: 3, map: EMPTY_MAP, ...patch });
-const state = (patch: Partial<StorytellerState> = {}): StorytellerState => deepFreeze({ ...createStorytellerState(), ...patch });
+  deepFreeze({ tick, supply: 0, colonists: 3, map: EMPTY_MAP, hasCompletedCombatLocker: true, ...patch });
+const state = (patch: Partial<StorytellerState> = {}): StorytellerState =>
+  deepFreeze({ ...createStorytellerState(), lockerReadyTick: 0, ...patch });
 const floats = (rng: RngState, n: number): { values: number[]; rng: RngState } => {
   const values: number[] = [];
   let r = rng;
@@ -87,6 +102,7 @@ describe('STY §6 config spec (the only place these values are pinned)', () => {
       firstRaid: { fromDay: 2, toDay: 3, count: { min: 1, max: 2 }, kind: 'vagrantRaider' },
       trackB: { mtbDays: 6, minRestDays: 3 },
       compose: { leadHours: 8 },
+      lockerGate: { graceHours: 12, forcedFromDay: 4, forcedToDay: 5, warnFromDay: 2 },
       warnings: { detectorLeadRealSeconds: { min: 30, max: 60 }, radarLeadHours: { min: 6, max: 8 } },
       budget: {
         base: 150,
@@ -128,6 +144,8 @@ describe('STY-01 / 10~12 / 31 schedule', () => {
       raidsLaunched: 0,
       lastRaidEndedTick: null,
       supplySamples: [],
+      lockerReadyTick: null,
+      firstRaidWindow: null,
     });
   });
 
@@ -504,5 +522,185 @@ describe('STY-50 launch', () => {
     expect(deferred.state).toEqual({ ...planned, plannedRaid: { ...plan, arrivalTick: 5001 } });
     const later = launchPlannedRaid(deferred.state, 5001, false);
     expect(later.raid).toEqual({ ...plan, arrivalTick: 5001 });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 개편 R5 STY-60~64 first raid ↔ T1 combat locker gate (SSOT Q10-2). Values from cfg.lockerGate / cfg.firstRaid.
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('개편 R5 STY-60~64 first raid locker gate', () => {
+  const gate = cfg.lockerGate;
+  const GRACE = gate.graceHours * HOUR;
+  /** STY-61 oracle: the window drawn with `f` at bucket `t`. */
+  const windowOracle = (t: number, f: number) => {
+    const end = Math.max(FIRST_END, t + DAY);
+    const naturalTick = t + Math.floor(f * (end - t));
+    const forced = dayStart(gate.forcedFromDay) + Math.floor(f * (gate.forcedToDay - gate.forcedFromDay + 1) * DAY);
+    return { naturalTick, deadlineTick: Math.max(naturalTick, forced) };
+  };
+  /** Fresh R5 state: no locker latched yet. */
+  const fresh = (patch: Partial<StorytellerState> = {}): StorytellerState =>
+    deepFreeze({ ...createStorytellerState(), ...patch });
+
+  it('StorytellerLockerGateApi conformance (implemented in ./schedule.ts)', () => {
+    const api: StorytellerLockerGateApi = storyteller;
+    expect(typeof api.isFirstRaidLockerWarning).toBe('function');
+  });
+
+  it('STY-60 latch: input true and lockerReadyTick null → the bucket tick (day 1 too, no rng draw on day 1)', () => {
+    const t = bucketAtOrAfter(0);
+    const rng = createRng(21);
+    const step = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: true }), rng, deps);
+    expect(step.state.lockerReadyTick).toBe(t);
+    expect(step.rng).toEqual(rng);
+    const none = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: false }), rng, deps);
+    expect(none.state.lockerReadyTick).toBeNull();
+  });
+
+  it('STY-60 latch is written once: it never moves and never returns to null', () => {
+    const t = bucketAtOrAfter(dayStart(1) + 5 * HOUR);
+    const latched = fresh({ lockerReadyTick: 7 });
+    expect(runStorytellerHour(latched, input(t, { hasCompletedCombatLocker: true }), createRng(1), deps).state.lockerReadyTick).toBe(7);
+    expect(runStorytellerHour(latched, input(t, { hasCompletedCombatLocker: false }), createRng(1), deps).state.lockerReadyTick).toBe(7);
+  });
+
+  it('STY-60 latch also runs while raids are disabled (STY-02: only the sample and the latch)', () => {
+    const t = bucketAtOrAfter(dayStart(2));
+    const rng = createRng(4);
+    const step = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: true }), rng, DISABLED);
+    expect(step.state.lockerReadyTick).toBe(t);
+    expect(step.state.firstRaidWindow).toBeNull();
+    expect(step.state.nextRaidTick).toBeNull();
+    expect(step.rng).toEqual(rng);
+  });
+
+  it('STY-61 window: the first fromDay bucket draws one f → { naturalTick, deadlineTick }', () => {
+    const t = bucketAtOrAfter(dayStart(cfg.firstRaid.fromDay));
+    for (const rng of rngs(50)) {
+      const f = nextFloat(rng);
+      const step = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: false }), rng, deps);
+      expect(step.state.firstRaidWindow).toEqual(windowOracle(t, f.value));
+      expect(step.rng).toEqual(f.rng);
+    }
+  });
+
+  it('STY-61 window bounds: deadlineTick lies in [forcedFromDay 00:00, end of forcedToDay) and >= naturalTick', () => {
+    const t = bucketAtOrAfter(dayStart(cfg.firstRaid.fromDay));
+    for (const rng of rngs(100)) {
+      const w = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: false }), rng, deps).state.firstRaidWindow!;
+      expect(w.deadlineTick).toBeGreaterThanOrEqual(dayStart(gate.forcedFromDay));
+      expect(w.deadlineTick).toBeLessThan(dayStart(gate.forcedToDay + 1));
+      expect(w.deadlineTick).toBeGreaterThanOrEqual(w.naturalTick);
+    }
+  });
+
+  it('STY-61 day 1: no window and no draw (without a locker too)', () => {
+    const rng = createRng(42);
+    for (let tick = bucketAtOrAfter(0); tick < dayStart(2); tick += HOUR) {
+      const step = runStorytellerHour(fresh(), input(tick, { hasCompletedCombatLocker: false }), rng, deps);
+      expect(step.state.firstRaidWindow, `tick ${tick}`).toBeNull();
+      expect(step.state.nextRaidTick).toBeNull();
+      expect(step.rng).toEqual(rng);
+    }
+  });
+
+  it('STY-61 drawn once: an existing window is kept and no rng is drawn', () => {
+    const t = bucketAtOrAfter(dayStart(3));
+    const w = { naturalTick: dayStart(3) + 20 * HOUR, deadlineTick: dayStart(4) + 20 * HOUR };
+    const rng = createRng(13);
+    const step = runStorytellerHour(
+      fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick }),
+      input(t, { hasCompletedCombatLocker: false }),
+      rng,
+      deps,
+    );
+    expect(step.state.firstRaidWindow).toEqual(w);
+    expect(step.rng).toEqual(rng);
+  });
+
+  it('STY-62 no locker → nextRaidTick = deadlineTick', () => {
+    const t = bucketAtOrAfter(dayStart(cfg.firstRaid.fromDay));
+    for (const rng of rngs(50)) {
+      const s = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: false }), rng, deps).state;
+      expect(s.nextRaidTick).toBe(s.firstRaidWindow!.deadlineTick);
+      expect(s.plannedRaid).toBeNull();
+    }
+  });
+
+  it('STY-62 consequence: a locker never built → the first raid arrives on forcedFromDay~forcedToDay', () => {
+    const t = bucketAtOrAfter(dayStart(cfg.firstRaid.fromDay));
+    for (const rng of rngs(100)) {
+      const s = runStorytellerHour(fresh(), input(t, { hasCompletedCombatLocker: false }), rng, deps).state;
+      expect(s.nextRaidTick!).toBeGreaterThanOrEqual(dayStart(gate.forcedFromDay));
+      expect(s.nextRaidTick!).toBeLessThan(dayStart(gate.forcedToDay + 1));
+    }
+  });
+
+  it('STY-62 locker built early (ready + grace <= naturalTick) → naturalTick', () => {
+    const t = bucketAtOrAfter(dayStart(2));
+    const w = { naturalTick: dayStart(2) + 18 * HOUR, deadlineTick: dayStart(4) + 18 * HOUR };
+    expect(0 + GRACE).toBeLessThanOrEqual(w.naturalTick);
+    const s = runStorytellerHour(
+      fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick, lockerReadyTick: 0 }),
+      input(t),
+      createRng(2),
+      deps,
+    ).state;
+    expect(s.nextRaidTick).toBe(w.naturalTick);
+  });
+
+  it('STY-62 locker latched this bucket after naturalTick − grace → ready + graceHours (recomputed every bucket)', () => {
+    const t = bucketAtOrAfter(dayStart(2) + 10 * HOUR);
+    const w = { naturalTick: dayStart(2) + 15 * HOUR, deadlineTick: dayStart(4) + 18 * HOUR };
+    expect(t + GRACE).toBeGreaterThan(w.naturalTick);
+    const s = runStorytellerHour(
+      fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick }),
+      input(t, { hasCompletedCombatLocker: true }),
+      createRng(2),
+      deps,
+    ).state;
+    expect(s.lockerReadyTick).toBe(t);
+    expect(s.nextRaidTick).toBe(t + GRACE);
+    expect(s.plannedRaid).toBeNull();
+  });
+
+  it('STY-62 locker latched too late → capped at deadlineTick', () => {
+    const t = bucketAtOrAfter(dayStart(4));
+    const w = { naturalTick: dayStart(2) + 15 * HOUR, deadlineTick: dayStart(4) + 10 * HOUR };
+    expect(t + GRACE).toBeGreaterThan(w.deadlineTick);
+    expect(w.deadlineTick - LEAD).toBeGreaterThan(t);
+    const s = runStorytellerHour(
+      fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick }),
+      input(t, { hasCompletedCombatLocker: true }),
+      createRng(2),
+      deps,
+    ).state;
+    expect(s.nextRaidTick).toBe(w.deadlineTick);
+  });
+
+  it('STY-62 then STY-12 in the same bucket; once composed (plannedRaid ≠ null) the target is not recomputed', () => {
+    const t = bucketAtOrAfter(dayStart(3));
+    const w = { naturalTick: t + LEAD, deadlineTick: dayStart(4) + 10 * HOUR };
+    const composed = runStorytellerHour(
+      fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick, lockerReadyTick: 0 }),
+      input(t),
+      createRng(8),
+      deps,
+    ).state;
+    expect(composed.nextRaidTick).toBeNull();
+    expect(composed.plannedRaid?.arrivalTick).toBe(w.naturalTick);
+    const next = runStorytellerHour(deepFreeze(composed), input(t + HOUR), createRng(8), deps).state;
+    expect(next.nextRaidTick).toBeNull();
+    expect(next.plannedRaid).toEqual(composed.plannedRaid);
+  });
+
+  it('STY-63 isFirstRaidLockerWarning = raidsLaunched 0 ∧ day >= warnFromDay ∧ no completed locker (pure)', () => {
+    const s = fresh();
+    expect(isFirstRaidLockerWarning(s, gate.warnFromDay, false, cfg)).toBe(true);
+    expect(isFirstRaidLockerWarning(s, gate.warnFromDay + 3, false, cfg)).toBe(true);
+    expect(isFirstRaidLockerWarning(s, gate.warnFromDay - 1, false, cfg)).toBe(false);
+    expect(isFirstRaidLockerWarning(s, gate.warnFromDay, true, cfg)).toBe(false);
+    expect(isFirstRaidLockerWarning(fresh({ raidsLaunched: 1 }), gate.warnFromDay, false, cfg)).toBe(false);
   });
 });

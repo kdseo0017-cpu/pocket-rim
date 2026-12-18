@@ -71,7 +71,7 @@
 
 #### 습격 시각 (`STY-10`~`12`)
 
-- **`STY-10` 첫 습격 시각** — `raidsLaunched = 0`, `nextRaidTick = null`, `plannedRaid = null`이고 지금 틱의 달력 일차(`WLD-16` `getGameTime(tick).day`)가 `firstRaid.fromDay [F 2]` 이상이면: `end = max(firstRaid.toDay [F 3]일차가 끝나는 틱(= toDay + 1일차 00:00의 틱), tick + ticksPerGameDay)`, `nextRaidTick = tick + ⌊f × (end − tick)⌋`(`f` = `storyteller` `nextFloat` 1회). 하한 `tick + ticksPerGameDay`는 3일차가 이미 지난 구 세이브(v10 → v11, `WLD-96`)에만 걸린다 — 첫 습격이 앞으로 1게임일 안. 귀결: 첫 습격은 2일차 00:00 이후 첫 버킷(2일차 00:48)부터 3일차 끝 직전 사이의 틱에 균등하게 놓인다. 1일차에는 난수를 쓰지 않는다(기존 1일차 날씨 순서 보존).
+- **`STY-10` 첫 습격 시각** **[개편 R5 개정 → `STY-61`·`62`: 자연 시각 식은 `STY-61`이 그대로 쓰고, 실제 첫 습격은 사물함 게이트로 정한다]** — `raidsLaunched = 0`, `nextRaidTick = null`, `plannedRaid = null`이고 지금 틱의 달력 일차(`WLD-16` `getGameTime(tick).day`)가 `firstRaid.fromDay [F 2]` 이상이면: `end = max(firstRaid.toDay [F 3]일차가 끝나는 틱(= toDay + 1일차 00:00의 틱), tick + ticksPerGameDay)`, `nextRaidTick = tick + ⌊f × (end − tick)⌋`(`f` = `storyteller` `nextFloat` 1회). 하한 `tick + ticksPerGameDay`는 3일차가 이미 지난 구 세이브(v10 → v11, `WLD-96`)에만 걸린다 — 첫 습격이 앞으로 1게임일 안. 귀결: 첫 습격은 2일차 00:00 이후 첫 버킷(2일차 00:48)부터 3일차 끝 직전 사이의 틱에 균등하게 놓인다. 1일차에는 난수를 쓰지 않는다(기존 1일차 날씨 순서 보존).
   - 출처: `GDD Block 0`(첫 습격 2~3일차), `OQ-304`(균등 분포), `해석(PR-W3-2A 1A)`(2일차 첫 버킷에 예약 · 남은 2일 구간 균등 · 지난 세이브 1게임일 하한 · `[F]` 표기 — 디렉터 지시 수치) · 상태: 계약
 - **`STY-11` 다음 습격 간격 (트랙 B, 1막)** — 습격이 끝난 틱 `T`(`WLD-131`)에 1회: `days = minRestDays + f × (2 × mtbDays − 2 × minRestDays)`(`f` = `nextFloat` 1회 — `[R minRest ~ 2×MTB − minRest · 균등 · storyteller · 직전 습격 종료 시 1회]`), `nextRaidTick = T + ⌊days × ticksPerGameDay⌋`, `lastRaidEndedTick = T`. `mtbDays` **`6`**, `minRestDays` **`3`** → 3~9일, 평균 6일(**디렉터 2026-12-09 템포 압축** — 원안 `[T 10 (9~11)]` / `[T 6]`, GDD 1막 MTB 9~11 · 최소 6보다 빠르게).
   - 출처: `OQ-304`(`최소 휴식 ~ 2×MTB − 최소 휴식` 균등 · 직전 이벤트 종료 시 1회), `GDD Block 0`(트랙 B 1막 MTB 9~11 · 최소 6) · 상태: 계약
@@ -131,6 +131,32 @@
 | 도착 틱에 이전 습격 진행 중 | 도착을 종료 다음 틱으로 미룸 | `STY-50` |
 | 습격 비활성(`enabled false`) | 예약·조성·개시 없음, 표본은 계속 | `STY-02` |
 | 예산 < 최소 유닛 코스트 | 1명 강제 | `STY-41` |
+
+### 4-4. 개편 R5 — 첫 습격 ↔ T1 전투 사물함 게이트 (2026-12-18)
+
+> 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q7-2 "초반 소프트락 차단" · Q10-2 "첫 습격 ↔ T1 전투 사물함 연동", [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R5` ③-4 · ④-3. `STY-10`을 `STY-61`·`62`가 대체한다. 습격 주기 `mtb 4.5일`·예고 `24h`·레이더 2단은 `R7`이다(이번 PR은 `trackB`·`leadHours`를 바꾸지 않는다).
+
+- **`STY-60` 사물함 준비 시각 래치** — `StorytellerHourInput`에 평면 불리언 **`hasCompletedCombatLocker`**를 더한다(완공 `combatLocker`가 1기 이상 — 월드가 계산, 스토리텔러는 맵·건물을 읽지 않는다). 상태 `lockerReadyTick: number | null`(새 월드 `null`): 매시 버킷에서 입력이 `true`이고 값이 `null`이면 그 버킷 틱을 적는다. 한 번 적으면 다시 `null`이 되지 않는다(사물함은 파괴·철거되지 않는다 — `MAP-126`). 1일차에도 적는다.
+  - 원문: DAG ④-3 "`hasCompletedCombatLocker: boolean`을 평면 불리언 입력으로".
+- **`STY-61` 첫 습격 창 (1회 추첨)** — `raidsLaunched = 0`, `plannedRaid = null`, `firstRaidWindow = null`이고 지금 버킷의 일차가 `firstRaid.fromDay [F 2]` 이상이면 `f` = `storyteller` `nextFloat` **1회**로:
+  - `naturalTick` = `STY-10`과 같은 식 — `end = max(toDay [F 3]일차가 끝나는 틱, tick + ticksPerGameDay)`, `tick + ⌊f × (end − tick)⌋`.
+  - `deadlineTick` = `lockerGate.forcedFromDay [F 4]`일차 00:00의 틱 `+ ⌊f × (forcedToDay [F 5] − forcedFromDay + 1) × ticksPerGameDay⌋`(= 4~5일차 안).
+  - 상태 `firstRaidWindow = { naturalTick, deadlineTick }`. 1일차에는 난수를 쓰지 않는다(난수 소비 횟수 = 기존 `STY-10`과 같음).
+  - 원문: SSOT Q10-2 "미건설 시 `4~5일차` 강제 발동".
+- **`STY-62` 첫 습격 목표 시각** — `raidsLaunched = 0`, `plannedRaid = null`, `firstRaidWindow ≠ null`인 매 버킷에서(`STY-61` 직후 같은 버킷 포함) `nextRaidTick =`
+  - `lockerReadyTick = null` → `deadlineTick`
+  - 그 밖 → `min(deadlineTick, max(naturalTick, lockerReadyTick + lockerGate.graceHours [F 12] × ticksPerGameHour))`
+  - 그 뒤 `STY-12` 조성 조건을 같은 버킷에서 본다. 조성(`plannedRaid ≠ null`) 뒤로는 다시 계산하지 않는다.
+  - 귀결: 사물함이 일찍 지어지면 2~3일차 자연 시각, 늦게 지어지면 완공 +12h, 끝내 안 지으면 4~5일차.
+  - 원문: SSOT Q10-2 "`2일차 이후 & T1 전투 사물함 완공(+12h 유예)` 시 발동" · DAG ③-4.
+- **`STY-63` 경고 칩 조건 `isFirstRaidLockerWarning(state, day, hasCompletedCombatLocker, config)`** — `raidsLaunched = 0 ∧ day ≥ lockerGate.warnFromDay [F 2] ∧ hasCompletedCombatLocker = false`. 순수 조회(상태·난수 불변). 화면은 `WLD-208`.
+  - 원문: SSOT Q10-2 "2일차부터 경고 칩 노출".
+- **`STY-64` 경계** — `src/sim/storyteller`는 `combatLocker` 종류 · 사물함 상태 · 전투 전력 상태를 읽지 않는다(`arch.test.ts` STY 경계 유지 + R5 검사). **1B 개정:** 1A 문장 "`buildingsById`·`map` 건물을 읽지 않는다"는 사실과 달라 고쳤다 — `budget.ts`가 이미 `STY-30` 기지 자산가치에 `buildingsById`를 읽는다. 사물함 정보는 `STY-60` 불리언 하나뿐이다.
+  - 원문: DAG ④-3.
+
+**해석(R5) — 스토리텔러:** ① "+12h 유예"는 스토리텔러가 사물함 완공을 처음 본 **매시 버킷 틱**부터 잰다(평면 불리언만 받으므로 정확한 완공 틱을 모른다 — 최대 1게임시간 늦음). ② 자연 시각과 강제 시각은 **같은 `f` 1개**로 정한다 — 난수 소비 횟수가 R5 전과 같아 1~2일차 날씨 순서가 바뀌지 않는다. ③ 강제 상한 안에서도 사물함이 지어지면 목표가 앞당겨질 수 있지만 완공 +12h보다 이르지는 않다. ④ 저장 필드 `lockerReadyTick`·`firstRaidWindow`는 R5 새 필드라 없는 세이브는 `invalidSave`(`WLD-210`).
+
+**해석(R5 1B) — 스토리텔러 계약:** ⑤ `STY-61` `deadlineTick`은 `naturalTick` 아래로 내려가지 않게 `max(naturalTick, …)`로 둔다(4일차 직전 늦은 버킷에서 창을 처음 뽑을 때 강제 시각이 자연 시각보다 이른 모순을 막는다). ⑥ `STY-60` 래치는 습격이 꺼진 동안(`STY-02`)에도 돈다 — 다시 켰을 때 완공 시각을 잃지 않게. ⑦ 계약은 `StorytellerLockerGateApi.isFirstRaidLockerWarning`, 구현은 `src/sim/storyteller/schedule.ts`.
 
 ## 5. 수식
 

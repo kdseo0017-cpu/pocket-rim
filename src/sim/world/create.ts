@@ -156,6 +156,10 @@ export function assembleStartWorld(
       lastHitTickByTile: {},
       ammoKind: 'standard',
       colonistById: {},
+      // 개편 R5 WLD-211: panel lever in the peace position, no pending request; spawnColonist adds gearedById[id] = false.
+      combatPowerMode: false,
+      powerLever: null,
+      gearedById: {},
     },
   };
 
@@ -232,6 +236,8 @@ export function spawnColonist(
       combat: {
         ...world.combat,
         colonistById: { ...world.combat.colonistById, [colonistId]: createColonistCombatState(config) },
+        // 개편 R5 WLD-201: one gearedById key per colonist (not wearing locker gear yet).
+        gearedById: { ...world.combat.gearedById, [colonistId]: false },
       },
     },
   };
@@ -246,7 +252,6 @@ export function createColonistCombatState(config: SimConfig): ColonistCombatStat
     smokeCharges: 0,
     prdStreak: 0,
     nextShotTick: 0,
-    gearSwapTicksLeft: null,
   };
 }
 
@@ -273,7 +278,11 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     profileById: withoutKey(released.profileById, colonistId),
     workedSkillsById: withoutKey(released.workedSkillsById, colonistId),
     moodById: withoutKey(released.moodById, colonistId),
-    combat: { ...released.combat, colonistById: withoutKey(released.combat.colonistById, colonistId) },
+    combat: {
+      ...released.combat,
+      colonistById: withoutKey(released.combat.colonistById, colonistId),
+      gearedById: withoutKey(released.combat.gearedById, colonistId),
+    },
   };
 }
 

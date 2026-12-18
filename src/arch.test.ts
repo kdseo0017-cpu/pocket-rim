@@ -229,6 +229,21 @@ describe('static architecture checks', () => {
     expect(violations(filesUnder('sim'), legacy)).toEqual([]);
   });
 
+  it('개편 R5 ORD-71: the gear-swap skip option and the emergency muster mode are gone from the source', () => {
+    expect(violations(FILES, /\b(skipGearSwap|MusterMode|MUSTER_MODES|MusterOptionModel|gearSwapTicksLeft)\b/)).toEqual([]);
+  });
+
+  it('개편 R5 STY-64: the storyteller never reads the locker kind / locker or combat-power state (only the STY-60 boolean)', () => {
+    const lockerInfo = /['"`]combatLocker['"`]|\b(lockerKinds|lockerTiers|lockerCraft|gearedById|combatPowerMode|powerLever|getHubTier)\b/;
+    expect(violations(filesUnder('sim/storyteller'), lockerInfo)).toEqual([]);
+  });
+
+  it('개편 R5 ARCH-18: sim logic never names the hub kinds (combatLocker / powerPanel come from config)', () => {
+    const hubKind = /['"`](combatLocker|powerPanel)['"`]/;
+    const allow = (p: string): boolean => p.endsWith('/types.ts') || p.includes('/types/') || p.endsWith('testHelpers.ts');
+    expect(violations(filesUnder('sim'), hubKind, allow)).toEqual([]);
+  });
+
   it('ARCH-04: requestAnimationFrame only in the host runtime and the app entry wiring', () => {
     const allow = (p: string): boolean => p.startsWith('host/') || p.startsWith('app/') || p === 'main.tsx';
     expect(violations(FILES, /\b(requestAnimationFrame|cancelAnimationFrame)\b/, allow)).toEqual([]);

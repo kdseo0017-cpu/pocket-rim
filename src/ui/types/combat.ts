@@ -93,19 +93,8 @@ export interface AmmoOptionModel {
   readonly enabled: boolean;
 }
 
-/** UX-08 / PR-W3-3B [전투 준비 시트] deploy choices: change at the combat locker first (ORD-36) or skip it (ORD-37). */
-export type MusterMode = 'standard' | 'emergency';
-export const MUSTER_MODES: readonly MusterMode[] = ['standard', 'emergency'];
-
-export interface MusterOptionModel {
-  readonly mode: MusterMode;
-  /**
-   * Whole real seconds at 1× until the slowest deployed colonist stands on its slot (estimateMusterTicks, ceil);
-   * null = no estimate (nobody would deploy / reach a slot).
-   */
-  readonly seconds: number | null;
-}
-
+// 개편 R5 ORD-70 / WLD-213: `MusterMode` ('standard' | 'emergency'), `MUSTER_MODES` and `MusterOptionModel` are deleted
+// — the sheet has one [전투 소집] with two checkboxes (MusterChoice).
 /** UX-08 wave summary on top of the sheet during a warning / combat. */
 export interface MusterWaveModel {
   readonly enemies: number;
@@ -122,7 +111,15 @@ export interface MusterWaveModel {
 export interface MusterSheetModel {
   /** null in peace. */
   readonly wave: MusterWaveModel | null;
-  readonly options: readonly MusterOptionModel[];
+  /** 개편 R5 WLD-200: false = no completed locker — [전투 소집] disabled with the musterNoLocker hint. */
+  readonly canMuster: boolean;
+  /** 개편 R5 ORD-72 getCombatPowerSwitchUi. */
+  readonly powerSwitch: 'hidden' | 'locked' | 'optional';
+  /**
+   * 개편 R5 WLD-209 whole real seconds at 1× (ceil) of estimateMusterTicks(world, config, powerSwitch === 'locked') for
+   * the unchecked / locked case and of estimateMusterTicks(world, config, true) for the checked case; null = none.
+   */
+  readonly seconds: { readonly powerOff: number | null; readonly powerOn: number | null };
   readonly ammo: AmmoKindId;
   readonly ammoOptions: readonly AmmoOptionModel[];
 }
@@ -143,8 +140,8 @@ export type CombatTipDetail =
   | {
       readonly kind: 'muster';
       readonly swapSeconds: number;
-      readonly standardSeconds: number | null;
-      readonly emergencySeconds: number | null;
+      /** 개편 R5: MusterSheetModel.seconds.powerOff (the default checkbox state); null = no estimate. */
+      readonly seconds: number | null;
     }
   | {
       readonly kind: 'pulse';
@@ -375,4 +372,12 @@ export interface WorkOrderTarget {
    * doctor jobs today — WLD-137 — so the UI only names them; the siege PR S wires them).
    */
   readonly command: SimCommand | null;
+}
+
+/** 개편 R5 WLD-213 the two checkboxes of the single [전투 소집] (musterCommand). */
+export interface MusterChoice {
+  /** ☑ 전투 전력 전환 (forced true by the world when locked). */
+  readonly combatPowerSwitch: boolean;
+  /** ☑ 비전투원 대피 (default true, ORD-49). */
+  readonly evacuateNonCombatants: boolean;
 }

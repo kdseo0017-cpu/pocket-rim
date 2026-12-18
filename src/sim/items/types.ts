@@ -47,7 +47,13 @@ export const FOOD_ITEM_IDS: readonly FoodItemId[] = [
  * PR-W3-2A (OQ-325, WLD-90 / WLD-134): personal carry items. `emergencySmoke` = 비상 개인 연막 — equipped from storage
  * into a drafted colonist's support slot on muster (CMB-53 / AST-06).
  */
-export type EquipmentItemId = 'emergencySmoke';
+export type EquipmentItemId =
+  | 'emergencySmoke'
+  /**
+   * 개편 R5 WLD-206 구급킷 — crafted at a combat locker (textile → kit, research medicineRefining). R5 only makes and
+   * stores it; the rule that consumes it is not in the SSOT yet (R6+, world.md 해석(R5) ⑦).
+   */
+  | 'firstAidKit';
 
 /** WLD-91 item kinds. The order is the fixed registry / reporting order. */
 export type ItemKindId = MaterialItemId | FoodItemId | EquipmentItemId;
@@ -59,6 +65,7 @@ export const ITEM_KIND_IDS: readonly ItemKindId[] = [
   'textile',
   ...FOOD_ITEM_IDS,
   'emergencySmoke',
+  'firstAidKit',
 ];
 
 /**

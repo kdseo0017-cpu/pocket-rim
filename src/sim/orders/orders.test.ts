@@ -21,7 +21,6 @@ import type {
   DeployedColonist,
   GridTileKind,
   MusterCandidate,
-  MusterGear,
   OrdersApi,
   OrdersGrid,
   OrdersState,
@@ -181,12 +180,11 @@ function presetOf(slots: Record<string, TilePos>): BattleFormationState {
   for (const [id, tile] of Object.entries(slots)) s = assignFormationSlot(s, id, tile);
   return s;
 }
-const fit = (id: string): MusterCandidate => ({ id, isPatient: false, hasCombatOutfit: true });
-const patient = (id: string): MusterCandidate => ({ id, isPatient: true, hasCombatOutfit: true });
-/** Fit colonist with no combat outfit preset. */
-const plain = (id: string): MusterCandidate => ({ id, isPatient: false, hasCombatOutfit: false });
-const LOCKER: MusterGear = { hasCombatLocker: true };
-const NO_LOCKER: MusterGear = { hasCombatLocker: false };
+/** Fit colonist still in work clothes (개편 R5 ORD-70: geared false => needsGearSwap true). */
+const fit = (id: string): MusterCandidate => ({ id, isPatient: false, geared: false });
+const patient = (id: string): MusterCandidate => ({ id, isPatient: true, geared: false });
+/** Fit colonist already wearing its locker combat gear (geared true => needsGearSwap false). */
+const geared = (id: string): MusterCandidate => ({ id, isPatient: false, geared: true });
 const dep = (colonistId: string, tile: TilePos, needsGearSwap = true): DeployedColonist => ({
   colonistId,
   tile,
@@ -222,7 +220,7 @@ describe('aggregate state', () => {
     const s: OrdersState = {
       ...base,
       shelter: activateShelter(base.shelter, ROOM),
-      battleFormation: musterBattleFormation(base.battleFormation, [], LOCKER),
+      battleFormation: musterBattleFormation(base.battleFormation, []),
     };
     expect(getActiveOrders(s)).toEqual(['battleFormation', 'shelter']);
     expect(getActiveOrders({ ...base, shelter: activateShelter(base.shelter, ROOM) })).toEqual(['shelter']);
@@ -256,72 +254,64 @@ describe('1. battle formation muster (combat)', () => {
   it('muster drafts everyone with a slot to their kill-zone tile, skipping patients and unassigned recruits', () => {
     const s = presetOf(PRESET);
     // d, a: fit + slot => deployed; b: patient; n: new recruit with no slot; c: has a slot but is not present.
-    const m = musterBattleFormation(s, [fit('d'), fit('a'), patient('b'), fit('n')], LOCKER);
+    const m = musterBattleFormation(s, [fit('d'), fit('a'), patient('b'), fit('n')]);
     expect(m.active).toBe(true);
     expect(m.deployment).toEqual([dep('d', p(4, 1)), dep('a', p(1, 1))]);
     expect(m.drafted).toEqual(['d', 'a']);
     expect(m.preset).toEqual(s.preset);
   });
 
-  it('muster always routes through the combat locker gear swap when a locker and an outfit exist (ORD-36)', () => {
+  it('ORD-70 single muster: needsGearSwap = !candidate.geared — no locker / outfit skip branch', () => {
     const s = presetOf(PRESET);
-    const m = musterBattleFormation(s, [fit('a'), plain('b')], LOCKER);
-    // a: locker + outfit => swap first; b: no combat outfit preset => swap skipped automatically
+    const m = musterBattleFormation(s, [fit('a'), geared('b')]);
     expect(m.deployment).toEqual([dep('a', p(1, 1), true), dep('b', p(2, 1), false)]);
-
-    // no combat locker in the base => nobody swaps
-    const bare = musterBattleFormation(s, [fit('a'), plain('b')], NO_LOCKER);
-    expect(bare.deployment).toEqual([dep('a', p(1, 1), false), dep('b', p(2, 1), false)]);
-    expect(bare.drafted).toEqual(['a', 'b']);
+    expect(m.drafted).toEqual(['a', 'b']);
+    expect(m.active).toBe(true);
+    // every non-geared colonist swaps, whatever else is true
+    const all = musterBattleFormation(s, [fit('c'), fit('d')]);
+    expect(all.deployment.every((d) => d.needsGearSwap)).toBe(true);
   });
 
-  it('PR-W3-2A ORD-37 emergency muster: skipGearSwap = true deploys everyone without the gear swap', () => {
-    const s = presetOf(PRESET);
-    const emergency = musterBattleFormation(s, [fit('a'), plain('b')], LOCKER, { skipGearSwap: true });
-    expect(emergency.deployment).toEqual([dep('a', p(1, 1), false), dep('b', p(2, 1), false)]);
-    expect(emergency.drafted).toEqual(['a', 'b']);
-    expect(emergency.active).toBe(true);
-    // absent / false options = the ORD-36 default (swap through the locker)
-    const normal = musterBattleFormation(s, [fit('a'), plain('b')], LOCKER);
-    expect(musterBattleFormation(s, [fit('a'), plain('b')], LOCKER, {})).toEqual(normal);
-    expect(musterBattleFormation(s, [fit('a'), plain('b')], LOCKER, { skipGearSwap: false })).toEqual(normal);
-    expect(normal.deployment).toEqual([dep('a', p(1, 1), true), dep('b', p(2, 1), false)]);
+  it('ORD-70 musterBattleFormation takes exactly (state, colonists)', () => {
+    expect(musterBattleFormation.length).toBe(2);
   });
 
-  it('PR-W3-2A ORD-37 options are ignored while already mustered (ORD-33 no-op)', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER);
-    expect(musterBattleFormation(m, [fit('a')], LOCKER, { skipGearSwap: true })).toEqual(m);
+  it('ORD-70 already mustered => unchanged (ORD-33)', () => {
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a')]);
+    expect(musterBattleFormation(m, [geared('a'), fit('b')])).toEqual(m);
   });
 
-  it('after muster a deployed colonist can be moved by hand, which cancels its gear swap; the preset stays fixed', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('d')], LOCKER);
+  it('ORD-71 repositionDeployedColonist moves the tile only and keeps needsGearSwap; the preset stays fixed', () => {
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), geared('d')]);
     const moved = repositionDeployedColonist(m, 'a', p(9, 9));
-    expect(moved.deployment).toEqual([dep('a', p(9, 9), false), dep('d', p(4, 1), true)]);
+    expect(moved.deployment).toEqual([dep('a', p(9, 9), true), dep('d', p(4, 1), false)]);
     expect(moved.preset).toEqual(m.preset);
     expect(moved.drafted).toEqual(m.drafted);
+    const movedGeared = repositionDeployedColonist(moved, 'd', p(8, 8));
+    expect(movedGeared.deployment).toEqual([dep('a', p(9, 9), true), dep('d', p(8, 8), false)]);
 
     // re-mustering while active keeps the manual position
-    expect(musterBattleFormation(moved, [fit('a'), fit('d')], LOCKER)).toEqual(moved);
+    expect(musterBattleFormation(moved, [fit('a'), geared('d')])).toEqual(moved);
   });
 
   it('cannot reposition colonists that are not deployed, or before muster', () => {
     const s = presetOf(PRESET);
     expect(repositionDeployedColonist(s, 'a', p(9, 9))).toEqual(s);
-    const m = musterBattleFormation(s, [fit('a'), patient('b')], LOCKER);
+    const m = musterBattleFormation(s, [fit('a'), patient('b')]);
     expect(repositionDeployedColonist(m, 'b', p(9, 9))).toEqual(m);
     expect(repositionDeployedColonist(m, 'n', p(9, 9))).toEqual(m);
   });
 
   it('dismiss clears the deployment and every draft flag but keeps the preset; the next muster starts from the preset again', () => {
-    const m = repositionDeployedColonist(musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER), 'a', p(9, 9));
+    const m = repositionDeployedColonist(musterBattleFormation(presetOf(PRESET), [fit('a')]), 'a', p(9, 9));
     const d = dismissBattleFormation(m);
     expect(d).toEqual({ preset: m.preset, active: false, deployment: [], drafted: [] });
     expect(dismissBattleFormation(d)).toEqual(d);
-    expect(musterBattleFormation(d, [fit('a')], LOCKER).deployment).toEqual([dep('a', p(1, 1))]);
+    expect(musterBattleFormation(d, [fit('a')]).deployment).toEqual([dep('a', p(1, 1))]);
   });
 
   it('editing the preset while mustered does not move deployed colonists', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER);
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a')]);
     const edited = assignFormationSlot(m, 'a', p(7, 7));
     expect(edited.deployment).toEqual(m.deployment);
     expect(edited.drafted).toEqual(m.drafted);
@@ -332,8 +322,7 @@ describe('1. battle formation muster (combat)', () => {
   it('does not mutate inputs', () => {
     const s = deepFreeze(presetOf(PRESET));
     const roster = deepFreeze([fit('a'), patient('b')]);
-    const gear = deepFreeze({ ...LOCKER });
-    const m = deepFreeze(musterBattleFormation(s, roster, gear));
+    const m = deepFreeze(musterBattleFormation(s, roster));
     expect(() => repositionDeployedColonist(m, 'a', p(0, 0))).not.toThrow();
     expect(() => assignFormationSlot(m, 'z', p(0, 0))).not.toThrow();
     expect(() => clearFormationSlot(m, 'a')).not.toThrow();
@@ -362,13 +351,13 @@ describe('1. battle formation — single draft flag & individual toggle (ORD-38)
     let s = presetOf(PRESET);
     s = setColonistDrafted(s, 'x', true); // individually drafted, no preset slot
     s = setColonistDrafted(s, 'b', true); // individually drafted, has a slot
-    const m = musterBattleFormation(s, [fit('a'), fit('b'), fit('x')], LOCKER);
+    const m = musterBattleFormation(s, [fit('a'), fit('b'), fit('x')]);
     expect(m.deployment).toEqual([dep('a', p(1, 1)), dep('b', p(2, 1))]);
     expect(m.drafted).toEqual(['x', 'b', 'a']);
   });
 
   it('undrafting a mustered colonist also removes it from the deployment; the order stays active', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('b')], LOCKER);
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a'), fit('b')]);
     const s = setColonistDrafted(m, 'a', false);
     expect(s.active).toBe(true);
     expect(s.drafted).toEqual(['b']);
@@ -377,7 +366,7 @@ describe('1. battle formation — single draft flag & individual toggle (ORD-38)
   });
 
   it('drafting during a muster adds the flag only (no tile is assigned)', () => {
-    const m = musterBattleFormation(presetOf(PRESET), [fit('a')], LOCKER);
+    const m = musterBattleFormation(presetOf(PRESET), [fit('a')]);
     const s = setColonistDrafted(m, 'b', true);
     expect(s.drafted).toEqual(['a', 'b']);
     expect(s.deployment).toEqual(m.deployment);
@@ -386,7 +375,7 @@ describe('1. battle formation — single draft flag & individual toggle (ORD-38)
 
   it('dismissing the muster turns every flag OFF, including individual drafts', () => {
     let s = setColonistDrafted(presetOf(PRESET), 'x', true);
-    s = musterBattleFormation(s, [fit('a')], LOCKER);
+    s = musterBattleFormation(s, [fit('a')]);
     expect(s.drafted).toEqual(['x', 'a']);
     expect(dismissBattleFormation(s).drafted).toEqual([]);
   });

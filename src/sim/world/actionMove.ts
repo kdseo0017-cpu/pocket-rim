@@ -165,6 +165,35 @@ function jobGoals(world: WorldState, job: Job, config: SimConfig): readonly Tile
       return job.stage === 'work' ? [] : tendGoals(world, job.patientId, config);
     case 'rescue':
       return rescueGoals(world, job);
+    // 개편 R5 WLD-202 / 203 / 205 / 206: access tiles of the panel / locker footprint.
+    case 'operateLever': {
+      const panel = world.map.buildingsById[job.panelId];
+      if (panel === undefined) return null;
+      const footprint = getBuildingFootprint(
+        world.map,
+        panel.kind,
+        toTilePos(world.map.width, panel.anchorTile),
+        panel.rotation,
+        config.build,
+      );
+      if (footprint === null) return null;
+      return getAccessTiles(world.map, footprint, config.map, config.build);
+    }
+    case 'gearSwap':
+    case 'gearReturn':
+    case 'lockerCraft': {
+      const locker = world.map.buildingsById[job.lockerId];
+      if (locker === undefined) return null;
+      const footprint = getBuildingFootprint(
+        world.map,
+        locker.kind,
+        toTilePos(world.map.width, locker.anchorTile),
+        locker.rotation,
+        config.build,
+      );
+      if (footprint === null) return null;
+      return getAccessTiles(world.map, footprint, config.map, config.build);
+    }
   }
 }
 

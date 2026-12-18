@@ -77,7 +77,8 @@ const breakHpOf = (map: MapState, i: number): number => {
   const buildingId = map.buildingIdByTile[i] ?? -1;
   if (buildingId >= 0) {
     const spec = BUILD_CONFIG.buildings[map.buildingsById[buildingId]!.kind];
-    return (spec.enemyPassable ?? spec.passable) ? 0 : spec.maxHp;
+    // 개편 R5 MAP-121: an invulnerable hub has no HP feature — enemies never break it.
+    return (spec.enemyPassable ?? spec.passable) || spec.invulnerable === true ? 0 : spec.maxHp;
   }
   return 0;
 };
@@ -150,13 +151,14 @@ describe('CMB-05 buildCombatGrid', () => {
   const impassable1x1 = 'powerPanel';
   const radar = 'alarmRadar';
   const passableKind = BUILDING_KIND_IDS.find((k) => BUILD_CONFIG.buildings[k].passable)!;
-  const large: BuildingKindId = 'combatLocker';
+  // 개편 R5: a breakable multi-tile building (the 2×4 combat locker is invulnerable now — MAP-121).
+  const large: BuildingKindId = 'battery';
   let map = withStructures(base, structures);
   map = withObject(map, 9, 3, 'debris');
   map = withBuilding(map, impassable1x1, 1, 5);
   map = withBuilding(map, radar, 4, 5);
   map = withBuilding(map, passableKind, 6, 5);
-  map = withBuilding(map, large, 9, 4, 1); // rotated 2x4 → 4 wide x 2 high
+  map = withBuilding(map, large, 9, 4, 1); // rotated 1x2 → 2 wide x 1 high
   map = deepFreeze(map);
   const grid = build(map);
 
@@ -214,11 +216,11 @@ describe('CMB-05 buildCombatGrid', () => {
     for (const x of [11, 13]) {
       expect([grid.passable[at(x, 1)], grid.blocksSight[at(x, 1)], grid.cover[at(x, 1)]], `x ${x}`).toEqual([1, 0, 0]);
     }
-    // furniture / passable building
+    // furniture / passable building — 개편 R5 MAP-121: the power panel is invulnerable, so enemies never break it (0)
     expect([grid.passable[at(1, 5)], grid.cover[at(1, 5)], grid.enemyBreakMaxHp[at(1, 5)], grid.blocksSight[at(1, 5)]]).toEqual([
       0,
       cfg.cover.furniture,
-      BUILD_CONFIG.buildings[impassable1x1].maxHp,
+      0,
       0,
     ]);
     expect([grid.blocksSight[at(4, 5)], grid.enemyBreakMaxHp[at(4, 5)], grid.cover[at(4, 5)]]).toEqual([
@@ -240,6 +242,16 @@ describe('CMB-05 buildCombatGrid', () => {
         BUILD_CONFIG.buildings[large].maxHp,
       ]);
     }
+  });
+
+  it('개편 R5 MAP-121 invulnerable hubs (power panel, combat locker) are never breakable: enemyBreakMaxHp 0 on every footprint tile', () => {
+    const hubs = withBuilding(withBuilding(base, 'combatLocker', 9, 4, 1), impassable1x1, 1, 5);
+    const g = build(hubs);
+    const tiles = [
+      ...getBuildingFootprint(hubs, 'combatLocker', { x: 9, y: 4 }, 1, BUILD_CONFIG)!,
+      tileAt(W, 1, 5),
+    ];
+    for (const i of tiles) expect([g.passable[i], g.cover[i], g.enemyBreakMaxHp[i]], `tile ${i}`).toEqual([0, cfg.cover.furniture, 0]);
   });
 
   it('deterministic and input-pure: same map → same grid; the frozen map is not touched', () => {

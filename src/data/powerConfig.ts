@@ -56,4 +56,9 @@ export const POWER_CONFIG: PowerConfig = {
     workTicks: 150,
   },
   autoRefuelDefault: true,
+  // 개편 R5 PWR-72 (SSOT Q7-1 T1/T2/T3): combat draw T2 [T 25 (20~30)] · T3 [T 45 (40~50)]; craft draw [F 20 / 30].
+  lockerLoad: {
+    combat: { 1: 0, 2: 25, 3: 45 },
+    craft: { 1: 0, 2: 20, 3: 30 },
+  },
 };

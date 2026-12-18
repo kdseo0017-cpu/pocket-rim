@@ -89,6 +89,14 @@ export function runPower(
     return !slots.broken && (!slots.shed || slots.restartTick <= tick);
   });
   const hvac = retry ? coverage(world, config, true) : world.hvacCoverage;
+  const craftingLockerIds = [
+    ...new Set(
+      Object.keys(world.reservations).flatMap((key) => {
+        const match = /^craftSlot:(\d+):[01]$/.exec(key);
+        return match === null ? [] : [Number(match[1])];
+      }),
+    ),
+  ].sort((a, b) => a - b);
   const result = dispatchPower(
     {
       map,
@@ -103,7 +111,8 @@ export function runPower(
       hvac,
       rooms: world.functionalRooms,
       lights: world.roomLights,
-      combatPowerMode: false,
+      combatPowerMode: world.combat.combatPowerMode,
+      craftingLockerIds,
     },
     config,
   );

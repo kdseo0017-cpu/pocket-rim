@@ -56,6 +56,32 @@ export type BuildingPlacementRejectReason =
   | 'maxPerBase'
   | 'requiresIndoorFloor';
 
+/**
+ * 개편 R5 MAP-123 `[이설]` blueprint rejection reasons (placeRelocationBlueprint), checked in this order (first failing
+ * reason only): notRelocatable (no completed building with that id, or its spec has no `relocatableOnly`) -> hubBusy
+ * (a relocation / upgrade blueprint already points at that building) -> invalidRotation -> outOfBounds -> overlapsSource
+ * (the new footprint shares >= 1 tile with the current footprint) -> naturalObject -> layerOccupied -> blueprintExists ->
+ * requiresIndoorFloor (the MAP-53 meanings; maxPerBase is never checked).
+ */
+export type RelocationRejectReason =
+  | 'notRelocatable'
+  | 'hubBusy'
+  | 'invalidRotation'
+  | 'outOfBounds'
+  | 'overlapsSource'
+  | 'naturalObject'
+  | 'layerOccupied'
+  | 'blueprintExists'
+  | 'requiresIndoorFloor';
+
+/**
+ * 개편 R5 MAP-125 hub upgrade rejection reasons (placeHubUpgradeBlueprint), checked in this order: notUpgradable (no
+ * completed building with that id, or its kind is not in buildConfig.lockerTiers.kinds) -> hubBusy -> tierMax
+ * (tier >= lockerTiers.maxTierAct1) -> requiresPowerPanel (next tier listed in lockerTiers.requiresPowerPanelTiers and
+ * ctx.powerPanelCompleted false).
+ */
+export type HubUpgradeRejectReason = 'notUpgradable' | 'hubBusy' | 'tierMax' | 'requiresPowerPanel';
+
 export interface Blueprint {
   readonly kind: BlueprintKind;
   /** Structure: its tile. Building: the anchor = top-left tile of the rotated footprint (MAP-51). */
@@ -72,6 +98,22 @@ export interface Blueprint {
    * (an upgrade blueprint has none — the tile already has its mask). Saved (v13~).
    */
   readonly facing?: number;
+  /**
+   * 개편 R5 MAP-123 `[이설]` blueprint: the id of the completed `relocatableOnly` building it moves (DAG 기교 ⑥). Its
+   * `kind` = that building's kind, `tile` / `rotation` = the NEW anchor / rotation, cost {} (getMissingCost = {}), work =
+   * spec.workTicks × buildConfig.relocation.workRatio. Completion = completeHubBlueprint (MAP-124). Saved.
+   */
+  readonly relocateFromBuildingId?: BuildingId;
+  /**
+   * 개편 R5 MAP-125 hub upgrade blueprint: the id of the completed locker it upgrades; `tile` / `rotation` = that
+   * building's anchor / rotation (same footprint). Always together with `upgradeTier`. Saved.
+   */
+  readonly upgradeBuildingId?: BuildingId;
+  /**
+   * 개편 R5 MAP-125 the tier the upgrade blueprint builds (= the building's tier + 1 at placement): cost / work =
+   * buildConfig.lockerTiers.tiers[upgradeTier] (getMissingCost / getBlueprintWork read it — they get no map). Saved.
+   */
+  readonly upgradeTier?: number;
 }
 
 /** Flat JSON value of a building's runtime state slot (MAP-51). */
@@ -86,6 +128,9 @@ export interface BuildingInstance {
   readonly rotation: Rotation;
   /** Switched on (W2-1 power / 절전령 read it). true at completion. */
   readonly enabled: boolean;
-  /** Minimal per-building runtime slots owned by later domains (e.g. stored energy). `{}` at completion. */
+  /**
+   * Minimal per-building runtime slots owned by later domains (e.g. stored energy). At completion = a copy of the
+   * spec's `initialState` (개편 R5: combatLocker tier 1 + the 6 craft-slot keys), `{}` when the spec has none.
+   */
   readonly state: Readonly<Record<string, BuildingStateValue>>;
 }

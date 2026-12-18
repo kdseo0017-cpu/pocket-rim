@@ -50,7 +50,9 @@ function must<T>(value: T | undefined): T {
 
 const roleOf = (kind: BuildingKindId): PowerRole => getPowerRole(kind, cfg.power, cfg.build);
 const kindsWithRole = (role: PowerRole): BuildingKindId[] => BUILDING_KIND_IDS.filter((k) => roleOf(k) === role);
-const CONSUMERS = kindsWithRole('consumer');
+/** 개편 R5: consumers with a fixed draw (the dynamic-load combat locker has its own look rule — PWR-72). */
+const CONSUMERS = kindsWithRole('consumer').filter((k) => cfg.build.buildings[k].dynamicLoad !== 'combatLocker');
+const LOCKER_KINDS = BUILDING_KIND_IDS.filter((k) => cfg.build.buildings[k].dynamicLoad === 'combatLocker');
 const GENERATORS = kindsWithRole('fuelGenerator');
 const BATTERIES = kindsWithRole('battery');
 const NON_CONSUMERS = BUILDING_KIND_IDS.filter((k) => roleOf(k) !== 'consumer');
@@ -131,8 +133,20 @@ describe('PR-2.5B-1 facilityLook: read-only state snapshot of a completed buildi
     }
   });
 
+  it('개편 R5 PWR-72 a combat locker is a consumer drawn off only when shed (powered = !shed — no demand is not a blackout)', () => {
+    expect(LOCKER_KINDS.length).toBeGreaterThan(0);
+    for (const kind of LOCKER_KINDS) {
+      expect(roleOf(kind), kind).toBe('consumer');
+      expect(look(building(kind, { state: { powered: false, shed: false } })), kind).toMatchObject({ powered: true, shed: false });
+      expect(look(building(kind, { state: { powered: true, shed: false } })), kind).toMatchObject({ powered: true, shed: false });
+      expect(look(building(kind, { state: { powered: false, shed: true } })), kind).toMatchObject({ powered: false, shed: true });
+      expect(facilityVisualState(look(building(kind, { state: { powered: false, shed: true } }))), kind).toBe('off');
+      expect(facilityVisualState(look(building(kind, { state: { tier: 1 } }))), kind).toBe('running');
+    }
+  });
+
   it('powered / shed: every other role (producers, batteries, unpowered furniture) is powered and never shed, whatever its slots', () => {
-    for (const kind of NON_CONSUMERS) {
+    for (const kind of NON_CONSUMERS.filter((k) => !LOCKER_KINDS.includes(k))) {
       expect(look(building(kind, { state: { powered: false, shed: true } })), kind).toMatchObject({ powered: true, shed: false });
       expect(look(building(kind)), kind).toMatchObject({ powered: true, shed: false });
     }

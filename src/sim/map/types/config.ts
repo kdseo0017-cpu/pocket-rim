@@ -1,4 +1,4 @@
-import type { BuildingKindId } from './buildings';
+import type { BuildingKindId, BuildingStateValue } from './buildings';
 import type { GrowingCropId } from './crops';
 import type {
   FortificationRole,
@@ -232,8 +232,11 @@ export interface BuildingSpec {
   readonly powerDelta: number;
   /** MAP-100 fixture role. Unclassified buildings exclude dedicated rooms. */
   readonly roomFixture?: import('./structures').RoomFixture;
-  /** PWR-41 variable load, calculated from covered tiles. */
-  readonly dynamicLoad?: 'hvac';
+  /**
+   * PWR-41 variable load, calculated from covered tiles (`hvac`). 개편 R5 PWR-72 `combatLocker`: a consumer whose demand
+   * and shed priority come from getCombatLockerLoad (tier · combatPowerMode · crafting).
+   */
+  readonly dynamicLoad?: 'hvac' | 'combatLocker';
   readonly cost: ResourceAmounts;
   /** Work required (work speed 1.0 for 1 tick = 1), MAP-25. */
   readonly workTicks: number;
@@ -254,6 +257,30 @@ export interface BuildingSpec {
   readonly enemyPassable?: boolean;
   /** PR-R MAP-72 ②: true = every footprint tile is a roof support. Missing = false. */
   readonly roofSupport?: boolean;
+  /**
+   * 개편 R5 MAP-120 / 121 (ARCH-18): true = cannot be damaged or destroyed (damageStructureAt applies 0, no HP feature —
+   * getStructureHealthAt null — enemy traversal 'blocked', never an attack / blast target). Missing = false.
+   */
+  readonly invulnerable?: boolean;
+  /**
+   * 개편 R5 MAP-120 / 122 (ARCH-18): true = `demolish` is refused (`relocateOnly`); the only way to move it is a
+   * `[이설]` blueprint (MAP-123 / 124). Missing = false.
+   */
+  readonly relocatableOnly?: boolean;
+  /**
+   * 개편 R5 MAP-125 / WLD-201: `BuildingInstance.state` written at completion (a shallow copy). Missing = `{}`.
+   * combatLocker = { tier: 1, craft0Recipe: null, craft1Recipe: null, craft0Count: 0, craft1Count: 0,
+   * craft0WorkDone: 0, craft1WorkDone: 0 }.
+   */
+  readonly initialState?: Readonly<Record<string, BuildingStateValue>>;
+}
+
+/** 개편 R5 MAP-125 one hub upgrade step (`buildConfig.lockerTiers.tiers[tier]`). */
+export interface HubTierSpec {
+  /** Resources the upgrade blueprint needs (MAP-21 delivery rules). T2 [T stone 20 + steel 30] — never parts [F]. */
+  readonly cost: ResourceAmounts;
+  /** Work of the upgrade blueprint (work speed 1.0 for 1 tick = 1). */
+  readonly workTicks: number;
 }
 
 export interface BuildConfig {
@@ -279,6 +306,22 @@ export interface BuildConfig {
    * The config builds the gate costs from it (config test: gate cost === rampart cost × multiplier per resource).
    */
   readonly gateCostMultiplier: number;
+  /** 개편 R5 MAP-123 `[이설]` blueprint. */
+  readonly relocation: {
+    /** [T 0.5] relocation work = the building's workTicks × workRatio (no resources — the same building moves). */
+    readonly workRatio: number;
+  };
+  /** 개편 R5 MAP-125 hub tiers (SSOT Q7-1). */
+  readonly lockerTiers: {
+    /** [F ['combatLocker']] kinds with tiers (ARCH-18). Completed ones read their tier from `state.tier`. */
+    readonly kinds: readonly BuildingKindId[];
+    /** [T 2] highest tier buildable in act 1 (T3 = act 2). */
+    readonly maxTierAct1: number;
+    /** [F [2]] tiers whose upgrade needs a completed power panel (SSOT Q7-1 / Q10-3). */
+    readonly requiresPowerPanelTiers: readonly number[];
+    /** Upgrade steps by target tier (2, 3). */
+    readonly tiers: Readonly<Record<number, HubTierSpec>>;
+  };
   /** PR-R WLD-151 automatic structure repair. */
   readonly structureRepair: {
     /**

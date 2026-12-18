@@ -41,6 +41,24 @@ export interface StorytellerState {
   readonly lastRaidEndedTick: number | null;
   /** STY-31 hourly power supply samples, oldest first, at most budget.powerWindowHours. */
   readonly supplySamples: readonly number[];
+  /**
+   * 개편 R5 STY-60 the first storyteller bucket tick at which `hasCompletedCombatLocker` was true; null before. Once set it
+   * never returns to null (lockers are never destroyed — MAP-126). createStorytellerState: null.
+   */
+  readonly lockerReadyTick: number | null;
+  /** 개편 R5 STY-61 the first-raid window drawn once (one nextFloat) on the first bucket of fromDay; null before. */
+  readonly firstRaidWindow: FirstRaidWindow | null;
+}
+
+/** 개편 R5 STY-61 the two candidate first-raid ticks (integers, naturalTick <= deadlineTick). */
+export interface FirstRaidWindow {
+  /** The R5-before STY-10 time: t + floor(f × (end(toDay) − t)), end = max(end of toDay, t + one game day). */
+  readonly naturalTick: number;
+  /**
+   * max(naturalTick, start of lockerGate.forcedFromDay + floor(f × (forcedToDay − forcedFromDay + 1) × ticksPerGameDay))
+   * — the 4~5일차 forced raid when no locker is built (same f as naturalTick).
+   */
+  readonly deadlineTick: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -69,6 +87,17 @@ export interface StorytellerConfig {
     readonly count: IntRange;
     /** STY-40 'vagrantRaider'. */
     readonly kind: EnemyKindId;
+  };
+  /** 개편 R5 STY-60~63 first raid ↔ T1 combat locker gate (SSOT Q10-2). */
+  readonly lockerGate: {
+    /** [F 12] game hours after lockerReadyTick before the first raid may arrive (STY-62). */
+    readonly graceHours: number;
+    /** [F 4] first calendar day of the forced first raid without a locker (STY-61). */
+    readonly forcedFromDay: number;
+    /** [F 5] last calendar day of the forced first raid (it arrives before this day ends). */
+    readonly forcedToDay: number;
+    /** [F 2] first calendar day the "no locker" warning chip shows (STY-63). */
+    readonly warnFromDay: number;
   };
   readonly trackB: {
     /** [T 10 (9~11)] act-1 mean time between raids (game days, STY-11). */
@@ -166,6 +195,11 @@ export interface StorytellerHourInput {
   readonly colonists: number;
   /** For STY-30 base assets. */
   readonly map: MapState;
+  /**
+   * 개편 R5 STY-60 / 64 (DAG ④-3): >= 1 completed combat locker, computed by the world (a flat boolean — the storyteller
+   * never looks for lockers in `map`).
+   */
+  readonly hasCompletedCombatLocker: boolean;
 }
 
 export interface StorytellerStep {
@@ -227,7 +261,10 @@ export interface StorytellerApi {
    */
   composeRaid(state: StorytellerState, input: StorytellerHourInput, rng: RngState, deps: StorytellerDeps): StorytellerStep;
 
-  /** STY-03 bucket: ① supply sample ② first-raid schedule (STY-10) ③ compose (STY-12). STY-02 off → only ①. */
+  /**
+   * STY-03 bucket: ① supply sample ② 개편 R5 locker latch (STY-60) ③ first-raid window (STY-61, one draw) and target
+   * (STY-62, replaces STY-10) ④ compose (STY-12). STY-02 off → only ① and ②.
+   */
   runStorytellerHour(state: StorytellerState, input: StorytellerHourInput, rng: RngState, deps: StorytellerDeps): StorytellerStep;
 
   /** STY-11 at the raid end tick: one nextFloat → nextRaidTick, lastRaidEndedTick = endedTick. STY-02 off → unchanged. */
@@ -238,4 +275,18 @@ export interface StorytellerApi {
    * else launch (plannedRaid null, raidsLaunched + 1, raid = the plan). Otherwise unchanged, raid null.
    */
   launchPlannedRaid(state: StorytellerState, tick: number, raidActive: boolean): RaidLaunch;
+}
+
+/** 개편 R5 STY-63. A separate interface so the StorytellerApi conformance keeps compiling (implemented in ./schedule.ts). */
+export interface StorytellerLockerGateApi {
+  /**
+   * STY-63 the "no combat locker" warning chip: raidsLaunched === 0 && day >= lockerGate.warnFromDay &&
+   * !hasCompletedCombatLocker. Pure (no state / rng change).
+   */
+  isFirstRaidLockerWarning(
+    state: StorytellerState,
+    day: number,
+    hasCompletedCombatLocker: boolean,
+    config: StorytellerConfig,
+  ): boolean;
 }

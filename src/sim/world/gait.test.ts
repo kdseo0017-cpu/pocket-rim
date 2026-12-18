@@ -191,6 +191,25 @@ const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter
     [cookJob('work'), 'work'],
   ],
   research: [[{ kind: 'research', reservedKey: 'bench:1', benchId: 1, stage: 'travel', sessionTicks: 0 }, 'work']],
+  // 개편 R5 WLD-202 / 203: the lever run and the gear-swap run are urgent (run ×1.3); WLD-205 / 206 return and craft
+  // trips walk; non-travel stages (lever work, swap wait / swap) are 'work' like every other job.
+  operateLever: [
+    [{ kind: 'operateLever', reservedKey: 'lever:1', panelId: 1, stage: 'travel', workDone: 0 }, 'urgent'],
+    [{ kind: 'operateLever', reservedKey: 'lever:1', panelId: 1, stage: 'work', workDone: 0 }, 'work'],
+  ],
+  gearSwap: [
+    [{ kind: 'gearSwap', reservedKey: null, lockerId: 1, stage: 'travel', workDone: 0 }, 'urgent'],
+    [{ kind: 'gearSwap', reservedKey: null, lockerId: 1, stage: 'wait', workDone: 0 }, 'work'],
+    [{ kind: 'gearSwap', reservedKey: null, lockerId: 1, stage: 'swap', workDone: 0 }, 'work'],
+  ],
+  gearReturn: [
+    [{ kind: 'gearReturn', reservedKey: null, lockerId: 1, stage: 'travel', workDone: 0 }, 'work'],
+    [{ kind: 'gearReturn', reservedKey: null, lockerId: 1, stage: 'work', workDone: 0 }, 'work'],
+  ],
+  lockerCraft: [
+    [{ kind: 'lockerCraft', reservedKey: 'craftSlot:1:0', lockerId: 1, slot: 0, stage: 'travel' }, 'work'],
+    [{ kind: 'lockerCraft', reservedKey: 'craftSlot:1:1', lockerId: 1, slot: 1, stage: 'work' }, 'work'],
+  ],
 };
 
 function eatJob(stage: 'travel' | 'eat'): Job {

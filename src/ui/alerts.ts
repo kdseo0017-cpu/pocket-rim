@@ -8,8 +8,8 @@
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
-import { isColonyDefeated } from '../sim/world';
-import type { SimCommand, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
+import { getFirstRaidLockerWarning, isColonyDefeated } from '../sim/world';
+import type { SimCommand, SimConfig, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
 import { formatTemplate } from './hudModel';
 import { KO } from './i18n/ko';
 import type {
@@ -19,6 +19,7 @@ import type {
   CauseChipTap,
   ChipDismissals,
   DefeatBannerModel,
+  LockerWarningChipModel,
 } from './types';
 
 /** red (index 0) > yellow > green: lower index = higher level. */
@@ -179,3 +180,10 @@ const _api: AlertsUiApi = {
   defeatBannerModel,
 };
 void _api;
+
+/** 개편 R5 WLD-208 / WLD-213 the first-raid locker warning chip. */
+export function firstRaidWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null {
+  return getFirstRaidLockerWarning(world, config)
+    ? { level: 'yellow', tip: KO.combat.texts.firstRaidLockerWarning }
+    : null;
+}

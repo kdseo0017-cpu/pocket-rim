@@ -9,17 +9,22 @@ import type { AmmoKindId, BaseSupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId, TilePos } from '../sim/map/types';
 import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
-import { estimateMusterTicks, isRaidWarningIssued, readAmmoStock } from '../sim/world';
+import {
+  estimateMusterTicks,
+  getCombatPowerSwitchUi,
+  hasCompletedCombatLocker,
+  isRaidWarningIssued,
+  readAmmoStock,
+} from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, Vec2, WorldState } from '../sim/world/types';
 import type { FormationSlotMark } from '../render/types';
-import { MUSTER_MODES } from './types/combat';
 import type {
   AmmoOptionModel,
   CombatControlsModel,
   CombatPhase,
   CombatTipDetail,
   CombatTipsModel,
-  MusterMode,
+  MusterChoice,
   MusterSheetModel,
   DraftToggleModel,
   RaidBannerModel,
@@ -142,10 +147,13 @@ export function combatControlsModel(world: WorldState, config: CombatHudConfig):
   };
 }
 
-/** UX-08 hero tap: muster with the gear swap and evacuation (ORD-36 / ORD-49), or dismiss (ORD-34). */
+/**
+ * UX-08 hero tap: muster with evacuation (ORD-70 / ORD-49; combatPowerSwitch false — the world forces it on for a T2+
+ * locker, WLD-202), or dismiss (ORD-34).
+ */
 export function heroCommand(action: 'muster' | 'dismiss'): SimCommand {
   return action === 'muster'
-    ? { type: 'musterBattleFormation', skipGearSwap: false, evacuateNonCombatants: true }
+    ? { type: 'musterBattleFormation', evacuateNonCombatants: true, combatPowerSwitch: false }
     : { type: 'dismissBattleFormation' };
 }
 
@@ -230,31 +238,39 @@ export function musterSheetModel(world: WorldState, config: SimConfig): MusterSh
         : banner.commanderAlive === true;
     wave = { enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
   }
+  const canMuster = hasCompletedCombatLocker(world, config);
+  const powerSwitch = getCombatPowerSwitchUi(world, config);
   return {
     wave,
-    options: MUSTER_MODES.map((mode) => ({
-      mode,
-      seconds: realSeconds(estimateMusterTicks(world, config, mode === 'emergency'), config),
-    })),
+    canMuster,
+    powerSwitch,
+    seconds: {
+      powerOff: canMuster
+        ? realSeconds(estimateMusterTicks(world, config, powerSwitch === 'locked'), config)
+        : null,
+      powerOn: canMuster ? realSeconds(estimateMusterTicks(world, config, true), config) : null,
+    },
     ammo: world.combat.ammoKind,
     ammoOptions: ammoOptionsModel(world, config),
   };
 }
 
-/** UX-08 sheet choice: ORD-36 muster with the gear swap, or ORD-37 emergency muster (skipGearSwap); both evacuate. */
-export function musterCommand(mode: MusterMode): SimCommand {
-  return { type: 'musterBattleFormation', skipGearSwap: mode === 'emergency', evacuateNonCombatants: true };
+/** 개편 R5 WLD-213 the single [전투 소집] with the sheet's two checkboxes (ORD-72 / ORD-49). */
+export function musterCommand(choice: MusterChoice): SimCommand {
+  return {
+    type: 'musterBattleFormation',
+    evacuateNonCombatants: choice.evacuateNonCombatants,
+    combatPowerSwitch: choice.combatPowerSwitch,
+  };
 }
 
 /** PR-W3-3B layer-2 numbers of the [전투준비] hero tooltip. */
 export function musterTipDetail(world: WorldState, config: SimConfig): CombatTipDetail {
   const sheet = musterSheetModel(world, config);
-  const seconds = (mode: MusterMode): number | null => sheet.options.find((o) => o.mode === mode)?.seconds ?? null;
   return {
     kind: 'muster',
     swapSeconds: config.combatWorld.gearSwapTicks / config.world.ticksPerRealSecond1x,
-    standardSeconds: seconds('standard'),
-    emergencySeconds: seconds('emergency'),
+    seconds: sheet.seconds.powerOff,
   };
 }
 

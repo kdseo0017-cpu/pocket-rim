@@ -1,4 +1,4 @@
-import type { BuildingPlacementRejectReason, OutwardChoice } from '../../sim/map/types';
+import type { BuildingPlacementRejectReason, OutwardChoice, RelocationRejectReason } from '../../sim/map/types';
 import type { ContextActionId } from '../buildEdit';
 import { KO } from '../i18n/ko';
 import type { IconId } from '../types';
@@ -59,12 +59,21 @@ export function ContextBar(props: {
   );
 }
 
-/** CoC build UI: why the placement ghost cannot go here (red floor), shown as a small alert line near the top. */
-export function PlacementHint(props: { readonly reason: BuildingPlacementRejectReason | null }): React.JSX.Element | null {
+/**
+ * CoC build UI: why the placement ghost cannot go here (red floor), shown as a small alert line near the top. 개편 R5:
+ * an [이설] ghost (MAP-123) shows its RelocationRejectReason with the commandRejected text.
+ */
+export function PlacementHint(props: {
+  readonly reason: BuildingPlacementRejectReason | RelocationRejectReason | null;
+}): React.JSX.Element | null {
   if (props.reason === null) return null;
+  const reason = props.reason;
+  const text = reason in KO.buildingRejected
+    ? KO.buildingRejected[reason as BuildingPlacementRejectReason]
+    : KO.commandRejected[reason as RelocationRejectReason];
   return (
-    <div data-hud="alert" data-placement-reason={props.reason} role="status" className="placement-hint">
-      <span>{KO.buildingRejected[props.reason]}</span>
+    <div data-hud="alert" data-placement-reason={reason} role="status" className="placement-hint">
+      <span>{text}</span>
     </div>
   );
 }

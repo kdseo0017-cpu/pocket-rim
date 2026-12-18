@@ -218,8 +218,10 @@ export type PlacementRejectReason =
 /**
  * MAP-24 rejection reasons, checked in this order. `regrowing` (W2-2, FOOD-20) is added by the world after the map's
  * own checks pass: a `forage` designation on a bush whose berryRegrowByTile tick has not passed yet.
+ * 개편 R5 MAP-122 `relocateOnly`: a `demolish` tile covered by a completed building whose spec has `relocatableOnly`
+ * (checked right after outOfBounds — before invalidTarget / alreadyDesignated; other tiles are unaffected).
  */
-export type DesignationRejectReason = 'outOfBounds' | 'invalidTarget' | 'alreadyDesignated' | 'regrowing';
+export type DesignationRejectReason = 'outOfBounds' | 'relocateOnly' | 'invalidTarget' | 'alreadyDesignated' | 'regrowing';
 
 // ---------------------------------------------------------------------------
 // Designations & Rooms

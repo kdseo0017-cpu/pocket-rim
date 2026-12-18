@@ -5,17 +5,28 @@
 
 import { FACILITY_CATEGORY_IDS } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
-import { getBuildingFootprint, placeBuildingBlueprint, toTilePos } from '../sim/map';
-import type { BuildingKindId, Rotation, TileIndex, TilePos } from '../sim/map/types';
+import {
+  findHubBlueprintKey,
+  getBuildingFootprint,
+  getHubTier,
+  placeBuildingBlueprint,
+  placeHubUpgradeBlueprint,
+  placeRelocationBlueprint,
+  toTilePos,
+} from '../sim/map';
+import type { BuildingId, BuildingInstance, BuildingKindId, Rotation, TileIndex, TilePos } from '../sim/map/types';
 import { getPowerRole, getPowerSummary, readPowerSlots } from '../sim/power';
 import { getWeatherKind, outdoorTemperature } from '../sim/temp';
 import type { HealthState } from '../sim/health/types';
 import type { TempConfig } from '../sim/temp/types';
+import { hasCompletedPowerPanel, isLockerCraftPaused, readLockerCraftSlots } from '../sim/world';
 import type { SimCommand, SimConfig, WorldState } from '../sim/world/types';
+import { LOCKER_RECIPE_IDS } from '../sim/world/types';
 import type {
   BuildingSheetAction,
   BuildingSheetModel,
   FacilityPreview,
+  HubSheetAction,
   LensId,
   PowerIndicatorModel,
   RoomSheetModel,
@@ -81,6 +92,8 @@ export function buildingSheetModel(
 
   const fuelSpec = config.power.fuelGenerators[building.kind];
   const batterySpec = config.power.batteries[building.kind];
+  const spec = config.build.buildings[building.kind];
+  const hub = spec.relocatableOnly === true ? hubSheetModel(world, building, config) : null;
 
   return {
     id: building.id,
@@ -109,7 +122,83 @@ export function buildingSheetModel(
             autoRefuel: slots.autoRefuel,
           },
     battery: batterySpec === undefined ? null : { stored: slots.stored, capacity: batterySpec.capacity },
+    hub,
   };
+}
+
+function hubSheetModel(world: WorldState, building: BuildingInstance, config: SimConfig) {
+  const blueprintKey = findHubBlueprintKey(world.map, building.id);
+  const blueprint = blueprintKey === null ? undefined : world.map.blueprints[blueprintKey];
+  const busy = blueprintKey !== null;
+  const relocating = blueprint?.relocateFromBuildingId === building.id;
+  const locker =
+    config.build.lockerTiers.kinds.includes(building.kind)
+      ? (() => {
+          const tier = getHubTier(building);
+          const dry = placeHubUpgradeBlueprint(
+            world.map,
+            building.id,
+            { powerPanelCompleted: hasCompletedPowerPanel(world, config) },
+            config.build,
+          );
+          const recipes = config.combatWorld.lockerCraft.recipes;
+          return {
+            tier,
+            upgradeRejected: dry.rejected,
+            upgradeCost:
+              tier >= config.build.lockerTiers.maxTierAct1
+                ? null
+                : (config.build.lockerTiers.tiers[tier + 1]?.cost ?? null),
+            slots: readLockerCraftSlots(building),
+            craftPaused: isLockerCraftPaused(world),
+            recipes: LOCKER_RECIPE_IDS.filter((id) => {
+              const node = recipes[id].research;
+              return node === null || world.research.completed.includes(node);
+            }),
+          };
+        })()
+      : null;
+  const panel = config.combatWorld.powerPanelKinds.includes(building.kind)
+    ? {
+        combatPowerOn: world.combat.combatPowerMode,
+        pendingTarget: world.combat.powerLever?.target ?? null,
+      }
+    : null;
+  return { busy, relocating, canRelocate: !busy, locker, panel };
+}
+
+/** 개편 R5 WLD-213: the SimCommand of one hub sheet verb; [] when it does not apply (model.hub null / wrong hub). */
+export function hubSheetCommands(
+  world: WorldState,
+  model: BuildingSheetModel,
+  action: HubSheetAction,
+  config: SimConfig,
+): SimCommand[] {
+  const hub = model.hub;
+  if (hub === null) return [];
+  switch (action.kind) {
+    case 'upgrade':
+      return hub.locker === null ? [] : [{ type: 'upgradeHub', buildingId: model.id }];
+    case 'setCraft':
+      return hub.locker === null
+        ? []
+        : [
+            {
+              type: 'setLockerCraft',
+              buildingId: model.id,
+              slot: action.slot,
+              recipe: action.recipe,
+              count: action.count,
+            },
+          ];
+    case 'toggleCombatPower': {
+      if (hub.panel === null) return [];
+      const on = !(hub.panel.pendingTarget ?? hub.panel.combatPowerOn);
+      void world;
+      void config;
+      return [{ type: 'toggleCombatPower', on }];
+    }
+  }
 }
 
 /** SimCommands for one building sheet verb; [] when the verb does not apply. */
@@ -210,6 +299,7 @@ export function facilityPreview(
   anchor: TilePos,
   rotation: Rotation,
   config: SimConfig,
+  relocateFrom: BuildingId | null = null,
 ): FacilityPreview {
   const spec = config.build.buildings[kind];
   const odd = rotation % 2 === 1;
@@ -217,8 +307,11 @@ export function facilityPreview(
   const h = odd ? spec.size.w : spec.size.h;
   const { map } = world;
 
-  const result = placeBuildingBlueprint(map, kind, anchor, rotation, config.map, config.build);
-  const valid = result.rejected === null;
+  const rejected =
+    relocateFrom === null
+      ? placeBuildingBlueprint(map, kind, anchor, rotation, config.map, config.build).rejected
+      : placeRelocationBlueprint(map, relocateFrom, anchor, rotation, config.map, config.build).rejected;
+  const valid = rejected === null;
 
   const tiles: { x: number; y: number; valid: boolean }[] = [];
   for (let dy = 0; dy < h; dy++) {
@@ -230,7 +323,7 @@ export function facilityPreview(
     }
   }
 
-  return { tiles, valid, reason: result.rejected };
+  return { tiles, valid, reason: rejected };
 }
 
 /** UX-07: next rotation of a catalog kind (non-rotatable kinds stay north). */

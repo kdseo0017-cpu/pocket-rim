@@ -5,7 +5,7 @@ import { colonistActivity, colonistAppearances } from '../../render/look';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import { buildingHeaderStatus, stoveSheetModel } from '../needsFood';
-import { buildingSheetModel, roomSheetModel } from '../powerTemp';
+import { buildingSheetModel, hubSheetCommands, roomSheetModel } from '../powerTemp';
 import { objectSheetModel, tileCropCommands, tileModuleCommands, tileSheetModel } from '../targets';
 import { combatControlsModel, draftCommand, draftToggleModel } from '../combatHud';
 import type {
@@ -37,9 +37,27 @@ function BuildingSheet(props: {
   readonly onCommands: (commands: readonly SimCommand[]) => void;
   readonly onDetent: (d: SheetDetent) => void;
   readonly onAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
+  readonly onRelocate: (buildingId: number) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const model = props.model;
+  const hub = model.hub;
+  const recipeLabel = (id: import('../../sim/world/types').LockerRecipeId): string =>
+    id === 'parts'
+      ? KO.buildingSheet.recipeParts
+      : id === 'empAmmo'
+        ? KO.buildingSheet.recipeEmpAmmo
+        : KO.buildingSheet.recipeFirstAidKit;
+  const upgradeReasonText =
+    hub?.locker?.upgradeRejected === 'requiresPowerPanel'
+      ? KO.buildingSheet.hubUpgradeNeedsPanel
+      : hub?.locker?.upgradeRejected === 'tierMax'
+        ? KO.buildingSheet.hubUpgradeTierMax
+        : hub?.locker?.upgradeRejected === 'hubBusy'
+          ? KO.buildingSheet.hubUpgradeBusy
+          : hub?.locker?.upgradeRejected === 'notUpgradable'
+            ? KO.commandRejected.notUpgradable
+            : null;
   const powerWord = model.broken
     ? KO.buildingSheet.broken
     : model.shed
@@ -187,6 +205,150 @@ function BuildingSheet(props: {
           </button>
         ) : null}
       </div>
+      {hub !== null ? (
+        <div className="target-sheet-body" data-hub-sheet="true">
+          {hub.busy ? (
+            <div className="target-sheet-row" data-hub-busy={hub.relocating ? 'relocating' : 'upgrading'}>
+              <span className="target-sheet-row-value">
+                {hub.relocating ? KO.buildingSheet.hubRelocating : KO.buildingSheet.hubUpgrading}
+              </span>
+            </div>
+          ) : null}
+          {hub.locker !== null ? (
+            <>
+              <div className="target-sheet-row" data-hub-tier={hub.locker.tier}>
+                <span className="target-sheet-row-label">{KO.buildingSheet.craftSlots}</span>
+                <span className="target-sheet-row-value">
+                  {formatTemplate(KO.buildingSheet.hubTier, { tier: hub.locker.tier })}
+                </span>
+              </div>
+              <div className="target-sheet-verbs">
+                <button
+                  type="button"
+                  className="sheet-button"
+                  data-hub-action="upgrade"
+                  disabled={hub.busy || hub.locker.upgradeRejected !== null}
+                  onClick={() =>
+                    props.onCommands(hubSheetCommands(props.world, model, { kind: 'upgrade' }, props.config))
+                  }
+                >
+                  <span>{KO.buildingSheet.hubUpgrade}</span>
+                </button>
+                {hub.locker.upgradeCost !== null ? (
+                  <span className="target-sheet-tag">
+                    {RESOURCE_IDS.filter((r) => (hub.locker!.upgradeCost![r] ?? 0) > 0)
+                      .map((r) => `${KO.items[r]} ${hub.locker!.upgradeCost![r] ?? 0}`)
+                      .join(' · ')}
+                  </span>
+                ) : null}
+                {upgradeReasonText !== null ? (
+                  <span className="target-sheet-tag" data-hub-upgrade-reason={hub.locker.upgradeRejected}>
+                    {upgradeReasonText}
+                  </span>
+                ) : null}
+              </div>
+              {hub.locker.craftPaused ? (
+                <div className="target-sheet-row" data-craft-paused="true">
+                  <span className="target-sheet-row-value">{KO.buildingSheet.craftPaused}</span>
+                </div>
+              ) : null}
+              {hub.locker.slots.map((slot, index) => {
+                const slotIndex = index as 0 | 1;
+                const key = String(slotIndex);
+                return (
+                  <div key={key} className="target-sheet-row" data-craft-slot={slotIndex}>
+                    <span className="target-sheet-row-label">
+                      {slot.recipe === null ? KO.buildingSheet.craftEmpty : recipeLabel(slot.recipe)}
+                    </span>
+                    <span className="target-sheet-row-value">
+                      {slot.recipe === null
+                        ? '—'
+                        : `${formatTemplate(KO.buildingSheet.craftCount, { n: slot.count })} · ${Math.floor(slot.workDone)}`}
+                    </span>
+                    <span className="target-sheet-verbs">
+                      {hub.locker!.recipes.map((recipe) => (
+                        <button
+                          key={recipe}
+                          type="button"
+                          className="sheet-chip"
+                          data-craft-recipe={recipe}
+                          aria-pressed={slot.recipe === recipe}
+                          onClick={() =>
+                            props.onCommands(
+                              hubSheetCommands(
+                                props.world,
+                                model,
+                                {
+                                  kind: 'setCraft',
+                                  slot: slotIndex,
+                                  recipe,
+                                  count: slot.recipe === recipe && slot.count > 0 ? slot.count : 1,
+                                },
+                                props.config,
+                              ),
+                            )
+                          }
+                        >
+                          {recipeLabel(recipe)}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="sheet-chip"
+                        data-craft-empty={slotIndex}
+                        onClick={() =>
+                          props.onCommands(
+                            hubSheetCommands(
+                              props.world,
+                              model,
+                              { kind: 'setCraft', slot: slotIndex, recipe: null, count: 0 },
+                              props.config,
+                            ),
+                          )
+                        }
+                      >
+                        {KO.buildingSheet.craftEmpty}
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
+          {hub.panel !== null ? (
+            <div className="target-sheet-verbs">
+              <button
+                type="button"
+                className="sheet-button"
+                data-hub-action="toggleCombatPower"
+                onClick={() =>
+                  props.onCommands(hubSheetCommands(props.world, model, { kind: 'toggleCombatPower' }, props.config))
+                }
+              >
+                <span>
+                  {KO.buildingSheet.combatPower} ·{' '}
+                  {hub.panel.pendingTarget !== null
+                    ? KO.buildingSheet.combatPowerPending
+                    : hub.panel.combatPowerOn
+                      ? KO.buildingSheet.combatPowerOn
+                      : KO.buildingSheet.combatPowerOff}
+                </span>
+              </button>
+            </div>
+          ) : null}
+          <div className="target-sheet-verbs">
+            <button
+              type="button"
+              className="sheet-button"
+              data-hub-action="relocate"
+              disabled={!hub.canRelocate}
+              onClick={() => props.onRelocate(model.id)}
+            >
+              <span>{KO.buildingSheet.hubRelocate}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
       {props.stove !== null ? (
         <div className="target-sheet-body">
           <StoveSection model={props.stove} />
@@ -394,6 +556,7 @@ export function TargetSheet(props: {
   readonly onDetent: (d: SheetDetent) => void;
   readonly onObjectAction: (model: ObjectSheetModel, action: ObjectSheetAction) => void;
   readonly onBuildingAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
+  readonly onRelocate?: (buildingId: number) => void;
   readonly onClose: () => void;
 }): React.JSX.Element | null {
   const detent = props.detent;
@@ -489,6 +652,7 @@ export function TargetSheet(props: {
         onCommands={props.onCommands}
         onDetent={props.onDetent}
         onAction={props.onBuildingAction}
+        onRelocate={props.onRelocate ?? (() => undefined)}
         onClose={props.onClose}
       />
     );

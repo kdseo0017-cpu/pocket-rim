@@ -40,7 +40,27 @@ export type BuildingSheetTextKey =
   | 'on'
   | 'off'
   | 'open'
-  | 'closed';
+  | 'closed'
+  /** 개편 R5 WLD-213 hub block (locker / power panel). {tier} {n} placeholders. */
+  | 'hubTier'
+  | 'hubUpgrade'
+  | 'hubUpgradeBusy'
+  | 'hubUpgradeTierMax'
+  | 'hubUpgradeNeedsPanel'
+  | 'hubRelocate'
+  | 'hubRelocating'
+  | 'hubUpgrading'
+  | 'combatPower'
+  | 'combatPowerOn'
+  | 'combatPowerOff'
+  | 'combatPowerPending'
+  | 'craftSlots'
+  | 'craftEmpty'
+  | 'craftCount'
+  | 'craftPaused'
+  | 'recipeParts'
+  | 'recipeEmpAmmo'
+  | 'recipeFirstAidKit';
 export const BUILDING_SHEET_TEXT_KEYS: readonly BuildingSheetTextKey[] = [
   'output',
   'consumption',
@@ -61,6 +81,25 @@ export const BUILDING_SHEET_TEXT_KEYS: readonly BuildingSheetTextKey[] = [
   'off',
   'open',
   'closed',
+  'hubTier',
+  'hubUpgrade',
+  'hubUpgradeBusy',
+  'hubUpgradeTierMax',
+  'hubUpgradeNeedsPanel',
+  'hubRelocate',
+  'hubRelocating',
+  'hubUpgrading',
+  'combatPower',
+  'combatPowerOn',
+  'combatPowerOff',
+  'combatPowerPending',
+  'craftSlots',
+  'craftEmpty',
+  'craftCount',
+  'craftPaused',
+  'recipeParts',
+  'recipeEmpAmmo',
+  'recipeFirstAidKit',
 ];
 
 /** Room sheet words (W2-1). */

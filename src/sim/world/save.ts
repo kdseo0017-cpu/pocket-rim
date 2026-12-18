@@ -21,6 +21,7 @@ import { computePowerGrid } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
 import { checkSave } from "./saveEnvelope";
+import { validateHubSave } from './saveValidateCombat';
 import type { SimConfig, WorldState } from "./types";
 
 export { decodeRle, encodeRle, serializeWorld } from "./saveCodec";
@@ -142,6 +143,8 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
   const saved = checkSave(raw).world;
   // Overhaul R3 WLD-195: food / logistics fields (shape and range, config-bound maxTarget).
   validateFoodLogisticsSave(saved as unknown as Record<string, unknown>, config);
+  // 개편 R5 WLD-210: hub blueprints / locker craft state (config-bound).
+  validateHubSave(saved as unknown as Record<string, unknown>, config);
   const savedMap = saved.map;
   const { width, height } = savedMap;
   if (

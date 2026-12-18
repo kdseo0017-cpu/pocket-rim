@@ -382,18 +382,23 @@ export interface CombatWorldApi {
   /**
    * UX-08 / PR-W3-3B [전투 준비 시트] estimate (read-only, pure): game ticks until the slowest colonist of a muster
    * issued now stands on its formation slot.
-   * - Plan = the ORD-36 / 37 muster of the current state (the same candidates, locker check and `skipGearSwap` option
-   *   `musterBattleFormation` gets): every deployment (colonist with a preset slot, not a patient).
-   * - Per deployment: when it needs a gear swap and a locker access tile is reachable (WLD-134): path to the nearest
-   *   access tile + `combatWorld.gearSwapTicks` + path from that tile to the slot; otherwise the path to the slot.
+   * - Plan = the 개편 R5 ORD-70 muster of the current state (the same candidates `musterBattleFormation` gets): every
+   *   deployment (colonist with a preset slot, not a patient).
+   * - 개편 R5 WLD-209 per deployment: needsGearSwap (not geared) => arrival = path to the nearest locker access tile; when
+   *   the effective switch (combatPowerSwitch || highest locker tier >= 2) is on, a completed power panel exists
+   *   (WLD-202: no panel => no lever) and combatPowerMode is false, arrival =
+   *   max(arrival, lever estimate) where lever estimate = run path of the WLD-202 operator choice (from the current
+   *   positions, drafted = the deployments) to the nearest panel access tile + combatWorld.leverTicks (no reachable
+   *   operator => that deployment is left out); then + combatWorld.gearSwapTicks + path from that access tile to the
+   *   slot. Geared => the path to the slot. No reachable locker access tile for a needsGearSwap deployment => left out.
    *   Paths = findPathToAny over `world.nav`; path time = Σ over entered tiles of 1 / (getGaitTilesPerTick('run') ×
    *   tile speed) = 1 / (movement.baseTilesPerTick × movement.gaitMultiplier.run × tile speed) — muster legs are
    *   `move` jobs, which always run (WLD-141 / WLD-142, PR-GAIT; OQ-335 required item 2) — (pain / capacity / rain /
    *   malnutrition slowdowns ignored), rounded up per deployment. `combatWorld.gearSwapTicks` is not movement (no gait).
-   * - Deployments whose slot is unreachable are left out. null = a muster is already active, or nothing would deploy
-   *   and reach its slot.
+   * - Deployments whose slot is unreachable are left out. null = a muster is already active, no completed locker, or
+   *   nothing would deploy and reach its slot.
    */
-  estimateMusterTicks(world: WorldState, config: SimConfig, skipGearSwap: boolean): number | null;
+  estimateMusterTicks(world: WorldState, config: SimConfig, combatPowerSwitch: boolean): number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -483,4 +488,61 @@ export interface FoodLogisticsWorldApi {
 
   /** FOOD-56 number of current cook jobs (jobById, any stage) whose recipe is `recipe`. */
   inProgressCookCount(world: WorldState, recipe: import('../../food/types').RecipeId): number;
+}
+
+// ---------------------------------------------------------------------------
+// 개편 R5 combat locker hub · power lever (world.md §4-22 WLD-200~213). Pure read-only queries (no state / rng change);
+// a separate interface so the WorldApi conformance keeps compiling. Implemented in ./lockerWorld.ts, re-exported from
+// ./index.ts.
+// ---------------------------------------------------------------------------
+
+/** 개편 R5 WLD-206 typed view of one locker craft slot (state keys craft<slot>Recipe / Count / WorkDone). */
+export interface LockerCraftSlot {
+  /** A LOCKER_RECIPE_IDS entry, else null (a wrong value reads null). */
+  readonly recipe: import('./config').LockerRecipeId | null;
+  /** Units still to make (integer >= 0; a wrong value reads 0). */
+  readonly count: number;
+  /** Progress of the current unit (finite >= 0; a wrong value reads 0). */
+  readonly workDone: number;
+}
+
+/** 개편 R5 ORD-72 how the sheet shows `☑ 전투 전력 전환`. */
+export type CombatPowerSwitchUi = 'hidden' | 'locked' | 'optional';
+
+export interface LockerWorldApi {
+  /** WLD-200 / 208 >= 1 completed building of combatWorld.lockerKinds (blueprints never count). */
+  hasCompletedCombatLocker(world: WorldState, config: SimConfig): boolean;
+
+  /** WLD-200 >= 1 completed building of combatWorld.powerPanelKinds. */
+  hasCompletedPowerPanel(world: WorldState, config: SimConfig): boolean;
+
+  /** WLD-202 / 207 / ORD-72 the highest getHubTier among completed lockers; 0 when there is none. */
+  getHighestLockerTier(world: WorldState, config: SimConfig): number;
+
+  /** WLD-206 the two craft slots of a locker (index 0, 1) read from building.state (WLD-201 keys). */
+  readLockerCraftSlots(building: import('../../map/types').BuildingInstance): readonly [LockerCraftSlot, LockerCraftSlot];
+
+  /**
+   * WLD-203 / 204 the gear swap may run at locker `lockerId` this tick: no pending lever with target true AND (tier 1 OR
+   * (combat.combatPowerMode AND isCombatLockerPowered(locker))). Unknown id => false.
+   */
+  canSwapAtLocker(world: WorldState, config: SimConfig, lockerId: import('../../map/types').BuildingId): boolean;
+
+  /**
+   * WLD-205 the wounded release: lifeById 'incapacitated' OR activity policy 'convalesce' OR bleedRatePerHour > 0 OR
+   * health.severeInjury !== null (these colonists drop the combat gear at once instead of walking to a locker).
+   */
+  isGearReleaseImmediate(world: WorldState, config: SimConfig, colonistId: import('./entities').ColonistId): boolean;
+
+  /**
+   * WLD-206 the locker crafting pause: battleFormation.active OR combat.combatPowerMode. (No lockerCraft candidate is
+   * made and a running lockerCraft job ends — slot workDone kept — while paused.)
+   */
+  isLockerCraftPaused(world: WorldState): boolean;
+
+  /** ORD-72 hidden without a completed power panel; locked when the highest locker tier >= 2; else optional. */
+  getCombatPowerSwitchUi(world: WorldState, config: SimConfig): CombatPowerSwitchUi;
+
+  /** WLD-208 / STY-63 isFirstRaidLockerWarning(world.storyteller, getGameTime(tick).day, hasCompletedCombatLocker). */
+  getFirstRaidLockerWarning(world: WorldState, config: SimConfig): boolean;
 }

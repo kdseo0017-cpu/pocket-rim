@@ -38,6 +38,7 @@ import { computeRoofSupportMask, isRoofSupported } from './structureHealth';
 import { computeOutwardMasks, getStructureTotalCost, getStructureTotalWork } from './fortification';
 import { blocksBlueprint, isClearForBuildTile, issueAutoClearDesignations } from './autoClear';
 import { withdrawAutoClear } from './autoClearWithdraw';
+import { completeHubBlueprint } from './hubs';
 
 function tileIndex(map: MapState, tile: TilePos): number | null {
   if (tile.x < 0 || tile.y < 0 || tile.x >= map.width || tile.y >= map.height) return null;
@@ -272,9 +273,13 @@ export function getMissingCost(
   blueprint: Blueprint,
   buildConfig: BuildConfig,
 ): ResourceAmounts {
-  const cost = isBuildingKind(blueprint.kind)
-    ? buildConfig.buildings[blueprint.kind].cost
-    : buildConfig.structures[blueprint.kind].cost;
+  if (blueprint.relocateFromBuildingId !== undefined) return {};
+  const cost =
+    blueprint.upgradeBuildingId !== undefined
+      ? (buildConfig.lockerTiers.tiers[blueprint.upgradeTier ?? 0]?.cost ?? {})
+      : isBuildingKind(blueprint.kind)
+        ? buildConfig.buildings[blueprint.kind].cost
+        : buildConfig.structures[blueprint.kind].cost;
   const missing: Partial<Record<ResourceId, number>> = {};
   for (const resource of RESOURCE_IDS) {
     const amount = (cost[resource] ?? 0) - (blueprint.delivered[resource] ?? 0);
@@ -318,6 +323,15 @@ export function addBlueprintWork(map: MapState, key: BlueprintKey, amount: numbe
 
 /** MAP-25 work required by a blueprint. */
 export function getBlueprintWork(blueprint: Blueprint, buildConfig: BuildConfig): number {
+  if (blueprint.relocateFromBuildingId !== undefined) {
+    const base = isBuildingKind(blueprint.kind)
+      ? buildConfig.buildings[blueprint.kind].workTicks
+      : buildConfig.structures[blueprint.kind].workTicks;
+    return base * buildConfig.relocation.workRatio;
+  }
+  if (blueprint.upgradeBuildingId !== undefined) {
+    return buildConfig.lockerTiers.tiers[blueprint.upgradeTier ?? 0]?.workTicks ?? 0;
+  }
   return isBuildingKind(blueprint.kind)
     ? buildConfig.buildings[blueprint.kind].workTicks
     : buildConfig.structures[blueprint.kind].workTicks;
@@ -339,6 +353,10 @@ export function completeBlueprint(
   const blueprint = map.blueprints[key];
   if (blueprint === undefined) return map;
 
+  if (blueprint.relocateFromBuildingId !== undefined || blueprint.upgradeBuildingId !== undefined) {
+    return completeHubBlueprint(map, key, buildConfig).map;
+  }
+
   const blueprints: Record<BlueprintKey, Blueprint> = { ...map.blueprints };
   delete blueprints[key];
 
@@ -351,7 +369,7 @@ export function completeBlueprint(
       anchorTile: blueprint.tile,
       rotation: blueprint.rotation,
       enabled: true,
-      state: {},
+      state: spec.initialState !== undefined ? { ...spec.initialState } : {},
     };
     const buildingIdByTile = new Int32Array(map.buildingIdByTile);
     const footprint =
@@ -424,6 +442,7 @@ export function designate(
   kind: DesignationKind,
   tiles: readonly TilePos[],
   mapConfig: MapConfig,
+  buildConfig?: BuildConfig,
 ): DesignateResult {
   const designations: Record<DesignationKey, Designation> = { ...map.designations };
   const added: number[] = [];
@@ -434,6 +453,13 @@ export function designate(
     if (index === null) {
       rejected.push({ tile, reason: 'outOfBounds' });
       continue;
+    }
+    if (kind === 'demolish' && buildConfig !== undefined) {
+      const covered = getBuildingAt(map, index);
+      if (covered !== null && buildConfig.buildings[covered.kind].relocatableOnly === true) {
+        rejected.push({ tile, reason: 'relocateOnly' });
+        continue;
+      }
     }
 
     let target: number | null;
@@ -563,6 +589,10 @@ export function completeHarvest(
     const building = getBuildingAt(map, index);
     if (building !== null) {
       const spec = buildConfig.buildings[building.kind];
+      // MAP-122 / MAP-126: a relocatableOnly hub is never destroyed by a demolish designation (only [이설] moves it).
+      if (spec.relocatableOnly === true) {
+        return { map: { ...map, designations }, yields: {} };
+      }
       const yields: Partial<Record<ResourceId, number>> = {};
       for (const resource of RESOURCE_IDS) {
         const amount = Math.floor((spec.cost[resource] ?? 0) * buildConfig.demolish.refundRatio);

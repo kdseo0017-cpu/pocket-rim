@@ -200,5 +200,11 @@ export function isTravelStage(job: Job): boolean {
       return job.stage === 'travel';
     case 'rescue':
       return true;
+    // 개편 R5 WLD-202 / 203 / 205 / 206.
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+    case 'lockerCraft':
+      return job.stage === 'travel';
   }
 }

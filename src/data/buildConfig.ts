@@ -249,7 +249,11 @@ export const BUILD_CONFIG: BuildConfig = {
       skillHurdle: 0,
       requiredResearch: 'woodFiredPower',
       maxPerBase: 1,
+      // 개편 R5 MAP-120: maxHp is kept for the type only — invulnerable buildings have no HP feature (MAP-121).
       maxHp: 150,
+      // 개편 R5 MAP-120 [F] (SSOT Q7-1 "상징 건물"): never damaged, never demolished — only [이설].
+      invulnerable: true,
+      relocatableOnly: true,
     },
     woodGenerator: {
       size: { w: 2, h: 2 },
@@ -375,19 +379,35 @@ export const BUILD_CONFIG: BuildConfig = {
     // Shared large combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2
     // turns; was 2x2, 1x1). Tier 0 (research.md RES-05). Cost / work [T] 1B candidates (OQ-333);
     // gear swap = WLD-134.
+    // 개편 R5 MAP-120 / PWR-72 [F] SSOT Q7-1 / Q10-3: T1 = wood 20 + stone 10, tier 0, one per base, the symbolic hub
+    // (invulnerable · relocatableOnly), conducts power (T2+ draws ⚡ through it — dynamicLoad 'combatLocker').
     combatLocker: {
       size: { w: 2, h: 4 },
       rotatable: true,
       passable: false,
       roomBoundary: false,
-      conductsPower: false,
+      conductsPower: true,
       powerDelta: 0,
-      cost: { steel: 40 },
+      dynamicLoad: 'combatLocker',
+      cost: { wood: 20, stone: 10 },
+      // [T 300] kept from PR-W3-2A.
       workTicks: 300,
       skillHurdle: 0,
       requiredResearch: null,
-      maxPerBase: null,
+      maxPerBase: 1,
       maxHp: 150,
+      invulnerable: true,
+      relocatableOnly: true,
+      // 개편 R5 MAP-125 / WLD-201: tier 1 + two empty craft slots at completion.
+      initialState: {
+        tier: 1,
+        craft0Recipe: null,
+        craft1Recipe: null,
+        craft0Count: 0,
+        craft1Count: 0,
+        craft0WorkDone: 0,
+        craft1WorkDone: 0,
+      },
     },
     // PR-W3-2A MAP-58 alarm radar: ⚡[T -2 (-2~-3)] (OQ-307), 1x1, powered consumer (conducts), unlocked by
     // warningRadar. Cost / work / one per base [T] 1B candidates (OQ-334).
@@ -414,6 +434,21 @@ export const BUILD_CONFIG: BuildConfig = {
     rangeTiles: 6,
   },
   gateCostMultiplier: GATE_COST_MULTIPLIER,
+  // 개편 R5 MAP-123 [T 0.5]: moving a hub costs no material, half its build work.
+  relocation: {
+    workRatio: 0.5,
+  },
+  // 개편 R5 MAP-125 (SSOT Q7-1 / Q10-3): T2 = stone + steel [T 20 / 30], never parts [F], after the power panel [F];
+  // T3 (act 2) is listed for the save shape only [T] — maxTierAct1 [T 2] stops it.
+  lockerTiers: {
+    kinds: ['combatLocker'],
+    maxTierAct1: 2,
+    requiresPowerPanelTiers: [2],
+    tiers: {
+      2: { cost: { stone: 20, steel: 30 }, workTicks: 300 },
+      3: { cost: { stone: 30, steel: 50 }, workTicks: 400 },
+    },
+  },
   structureRepair: {
     speedRatio: 2,
   },

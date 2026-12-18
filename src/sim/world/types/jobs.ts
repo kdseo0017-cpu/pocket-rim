@@ -299,7 +299,70 @@ export interface RescueJob {
   readonly stage: 'toPatient' | 'toBed';
 }
 
+/**
+ * 개편 R5 WLD-202 pull the power-panel lever (switch combatPowerMode to combat.powerLever.target). Assigned by the stage-3
+ * lever selection (not by the work assignment; no work type / priority). travel (run — `urgent`) -> work: workDone + 1
+ * per tick; at combatWorld.leverTicks: combatPowerMode = target, powerLever = null, PWR-73 dispatch, event
+ * combatPowerSwitched, job ends. Goal tiles = access tiles of the panel footprint.
+ */
+export interface OperateLeverJob {
+  readonly kind: 'operateLever';
+  /** `lever:<panelId>` (one operator per panel). */
+  readonly reservedKey: TargetKey;
+  readonly panelId: BuildingId;
+  readonly stage: 'travel' | 'work';
+  readonly workDone: number;
+}
+
+/**
+ * 개편 R5 WLD-203 change into the combat gear at a locker. Assigned by the stage-3 combat moves to a drafted colonist
+ * that needs it (deployment needsGearSwap, or an individual draft with gearedById false). travel (run — `urgent`) to the
+ * nearest locker access tile -> wait (while !canSwapAtLocker) -> swap: workDone + 1 per tick; at
+ * combatWorld.gearSwapTicks: weapon / armour = combatOutfit ?? colonistLoadout, gearedById = true, needsGearSwap = false,
+ * job ends (the combat moves then send it to its slot).
+ */
+export interface GearSwapJob {
+  readonly kind: 'gearSwap';
+  readonly reservedKey: null;
+  readonly lockerId: BuildingId;
+  readonly stage: 'travel' | 'wait' | 'swap';
+  readonly workDone: number;
+}
+
+/**
+ * 개편 R5 WLD-205 return the combat gear at a locker (healthy colonists after a dismiss / individual undraft). Assigned
+ * in stage 3 to an undrafted, able colonist with gearedById true. travel (walk — `work`) -> work: workDone + 1 per tick;
+ * at combatWorld.gearReturnTicks: weapon / armour = colonistLoadout, gearedById = false, job ends. No power needed.
+ */
+export interface GearReturnJob {
+  readonly kind: 'gearReturn';
+  readonly reservedKey: null;
+  readonly lockerId: BuildingId;
+  readonly stage: 'travel' | 'work';
+  readonly workDone: number;
+}
+
+/**
+ * 개편 R5 WLD-206 work one craft slot of a combat locker. Work type `crafting` (skill crafting). travel -> work: at the
+ * first work tick of a unit (slot workDone 0) the inputs are taken remotely; each work tick the SLOT's workDone grows by
+ * the work speed (the progress lives in the locker state, never in the job — WLD-206 / DAG ④-2); T2+ progresses only
+ * while isCombatLockerPowered. Ends when the slot empties, the locker pauses (muster / combatPowerMode) or the job is
+ * cancelled (the slot keeps its workDone).
+ */
+export interface LockerCraftJob {
+  readonly kind: 'lockerCraft';
+  /** `craftSlot:<lockerId>:<slot>` (DAG 기교 ⑥ — two slots, two workers). */
+  readonly reservedKey: TargetKey;
+  readonly lockerId: BuildingId;
+  readonly slot: 0 | 1;
+  readonly stage: 'travel' | 'work';
+}
+
 export type Job =
+  | OperateLeverJob
+  | GearSwapJob
+  | GearReturnJob
+  | LockerCraftJob
   | FeedJob
   | HarvestJob
   | BuildJob
@@ -323,8 +386,10 @@ export type JobKind = Job['kind'];
 /**
  * WLD-142 ① (PR-GAIT, OQ-335) travel character of a colonist's current job and stage — the first layer of the gait
  * rule (`getGaitMode`). Derived, never saved.
- * - `urgent` (급함 — 플레이어가 기다리는 이동 · 생명 이동): every `move` (move order, muster slot / locker gear-swap
- *   legs, drafted moves, evacuation into the safe zone — all the same `move` job), every `rescue` stage, `tend` travel.
+ * - `urgent` (급함 — 플레이어가 기다리는 이동 · 생명 이동): every `move` (move order, muster slot, drafted moves,
+ *   evacuation into the safe zone — all the same `move` job), every `rescue` stage, `tend` travel; 개편 R5: `operateLever`
+ *   travel and `gearSwap` travel (WLD-202 / 203 — run ×1.3).
+ *   (`gearReturn` / `lockerCraft` travel = `work`, WLD-205 걸음 normal.)
  * - `leisure` (휴식 — 쉬러 가는 길): `eat` travel, `sleep` travel.
  * - `work` (작업): the travel stages of every other job kind; also no job, and any non-travel stage (`isTravelStage`
  *   false — e.g. eat 'eat', sleep 'sleep', tend 'work').

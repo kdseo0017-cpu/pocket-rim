@@ -57,6 +57,7 @@ function findFeature(map: MapState, tile: TileIndex, buildConfig: BuildConfig): 
   const building = getBuildingAt(map, tile);
   if (building === null) return null;
   const spec = buildConfig.buildings[building.kind];
+  if (spec.invulnerable === true) return null;
   const tiles =
     getBuildingFootprint(map, building.kind, toTilePos(map.width, building.anchorTile), building.rotation, buildConfig) ??
     [];
@@ -307,7 +308,9 @@ export function getTileTraversal(
   const building = getBuildingAt(map, tile);
   if (building !== null) {
     const spec = buildConfig.buildings[building.kind];
-    if (!(spec.enemyPassable ?? spec.passable)) return 'breakable';
+    if (!(spec.enemyPassable ?? spec.passable)) {
+      return spec.invulnerable === true ? 'blocked' : 'breakable';
+    }
   }
   return 'open';
 }

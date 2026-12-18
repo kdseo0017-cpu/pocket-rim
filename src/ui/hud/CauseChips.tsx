@@ -2,13 +2,14 @@ import { useRef, useState } from 'react';
 import { CAUSE_CHIP_ICONS } from '../icons';
 import { KO } from '../i18n/ko';
 import { causeChipTip } from '../alerts';
-import type { CauseChipModel } from '../types/alerts';
+import type { CauseChipModel, LockerWarningChipModel } from '../types/alerts';
 import { Icon } from '../Icon';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
 
 export function CauseChips(props: {
   readonly chips: readonly CauseChipModel[];
+  readonly lockerWarning?: LockerWarningChipModel | null;
   readonly lensBarOpen: boolean;
   /** PR-W3-3A: the raid banner sits on top of the stack (UX-04), the chips go one row lower. */
   readonly belowRaidBanner?: boolean;
@@ -17,13 +18,15 @@ export function CauseChips(props: {
   readonly longPressMs: number;
   readonly swipePx: number;
 }): React.JSX.Element | null {
-  if (props.chips.length === 0) return null;
+  const warning = props.lockerWarning ?? null;
+  if (props.chips.length === 0 && warning === null) return null;
   return (
     <div
       data-hud="field"
       data-hud-chips="true"
       className={`hud-panel hud-chips${props.lensBarOpen ? ' below-lens-bar' : ''}${props.belowRaidBanner === true ? ' below-raid-banner' : ''}`}
     >
+      {warning !== null ? <LockerWarningChip warning={warning} longPressMs={props.longPressMs} /> : null}
       {props.chips.map((chip) => (
         <CauseChipButton
           key={chip.causeKey}
@@ -115,6 +118,35 @@ function CauseChipButton(props: {
       <Icon id={CAUSE_CHIP_ICONS[props.chip.causeKey]} size={22} />
       <span className="cause-chip-count">{props.chip.count}</span>
       {showTip ? <Tooltip text={causeChipTip(props.chip)} anchor="bottom-end" /> : null}
+    </button>
+  );
+}
+
+function LockerWarningChip(props: {
+  readonly warning: LockerWarningChipModel;
+  readonly longPressMs: number;
+}): React.JSX.Element {
+  const [showTip, setShowTip] = useState(false);
+  const { consumeLongPress, ...pressHandlers } = useLongPress(
+    props.longPressMs,
+    () => setShowTip(true),
+    () => setShowTip(false),
+  );
+  return (
+    <button
+      type="button"
+      data-hud-button="true"
+      data-chip-locker-warning="true"
+      data-chip-level={props.warning.level}
+      aria-label={props.warning.tip}
+      onClick={() => {
+        consumeLongPress();
+      }}
+      className={`hud-button cause-chip chip-${props.warning.level}`}
+      {...pressHandlers}
+    >
+      <Icon id="combatLocker" size={22} />
+      {showTip ? <Tooltip text={props.warning.tip} anchor="bottom-end" /> : null}
     </button>
   );
 }

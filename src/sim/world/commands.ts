@@ -12,6 +12,7 @@ import {
   applyPlaceBuilding,
 } from './commandMap';
 import { applyCombatCommand } from './commandCombat';
+import { applyLockerCommand } from './commandLocker';
 import { applyFieldCropCommand, applyMealTargetCommand, applyTileModuleCommand } from './commandFood';
 import {
   applyBuildingCommand,
@@ -123,6 +124,12 @@ export function applyCommands(
       case 'activateBaseSupport':
       case 'setAmmoKind':
         result = applyCombatCommand(result, command, config, events);
+        break;
+      case 'toggleCombatPower':
+      case 'placeRelocation':
+      case 'upgradeHub':
+      case 'setLockerCraft':
+        result = applyLockerCommand(result, command, config, events);
         break;
       case 'setSpeed':
         if (config.world.speedOptions.includes(command.speed)) {

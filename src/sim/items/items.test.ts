@@ -48,6 +48,8 @@ describe('WLD-91 item registry (config spec values)', () => {
       preservedMeal: 'preservedFood',
       // PR-W3-2A (OQ-325): the emergency personal smoke is the first carried-equipment item.
       emergencySmoke: 'equipment',
+      // 개편 R5 WLD-206: the locker-crafted first aid kit (no consuming rule yet — R6+).
+      firstAidKit: 'equipment',
     });
     // short = 3 days (cooked meals), long = 20 days (crops / berries), none = never (materials, preserved meal).
     expect(by('spoilageGroup')).toEqual({
@@ -65,6 +67,7 @@ describe('WLD-91 item registry (config spec values)', () => {
       luxuryMeal: 'short',
       preservedMeal: 'none',
       emergencySmoke: 'none',
+      firstAidKit: 'none',
     });
   });
 
@@ -87,6 +90,8 @@ describe('WLD-91 item registry (config spec values)', () => {
       preservedMeal: 20,
       // PR-W3-2A [T 10] (OQ-325 kit item).
       emergencySmoke: 10,
+      // 개편 R5 [T 10] (same as the other kit item).
+      firstAidKit: 10,
     });
     // W2-2 regression: the preserved meal stacks to 20 (was 10 before OQ-126).
     expect(cfg.items.preservedMeal.maxStack).toBe(20);

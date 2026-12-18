@@ -12,8 +12,6 @@ import type {
   ColonistId,
   DeployedColonist,
   MusterCandidate,
-  MusterGear,
-  MusterOptions,
   TilePos,
 } from './types';
 
@@ -60,8 +58,6 @@ export function clearFormationSlot(
 export function musterBattleFormation(
   state: BattleFormationState,
   colonists: readonly MusterCandidate[],
-  gear: MusterGear,
-  options: MusterOptions = {},
 ): BattleFormationState {
   if (state.active) {
     return state;
@@ -84,8 +80,7 @@ export function musterBattleFormation(
     deployment.push({
       colonistId: candidate.id,
       tile: copyTile(tile),
-      needsGearSwap:
-        options.skipGearSwap !== true && gear.hasCombatLocker && candidate.hasCombatOutfit,
+      needsGearSwap: !candidate.geared,
     });
   }
 
@@ -114,7 +109,7 @@ export function repositionDeployedColonist(
   }
 
   const deployment = state.deployment.map((entry, entryIndex) =>
-    entryIndex === index ? { ...entry, tile: copyTile(tile), needsGearSwap: false } : entry,
+    entryIndex === index ? { ...entry, tile: copyTile(tile) } : entry,
   );
 
   return { ...state, deployment };

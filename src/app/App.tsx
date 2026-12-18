@@ -5,7 +5,7 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import { createTopDownProjection, screenToTilePos } from '../render';
 import { confirmStartDraft } from '../sim/world';
 import { KO } from '../ui/i18n/ko';
-import { causeChipTap } from '../ui/alerts';
+import { causeChipTap, firstRaidWarningChip } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
 import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
@@ -41,7 +41,7 @@ import { SupportPopup } from '../ui/sheets/SupportPopup';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
 import { StartSetup } from '../ui/setup/StartSetup';
 import type { CauseChipModel } from '../ui/types/alerts';
-import type { MusterMode } from '../ui/types/combat';
+import type { MusterChoice } from '../ui/types/combat';
 import { GameCanvas } from './GameCanvas';
 import { combatSecondaryTap, useCombatHud } from './hooks/useCombatHud';
 import { useBuildingCardArt } from './hooks/useBuildingCardArt';
@@ -136,9 +136,9 @@ export function App(): React.JSX.Element {
   };
 
   /** UX-08 [전투 준비 시트] choice: leave a build / command mode, muster, camera to the defence line. */
-  const handleMusterPick = (mode: MusterMode): void => {
+  const handleMusterPick = (choice: MusterChoice): void => {
     if (sel.mode !== 'select') sel.handleMode(sel.mode);
-    jumpTo(combat.handleMuster(mode));
+    jumpTo(combat.handleMuster(choice));
   };
 
   /** PR-W3-3A [전투 테스트 바로 시작] (start screen / developer page). */
@@ -300,6 +300,7 @@ export function App(): React.JSX.Element {
               />
               <CauseChips
                 chips={session.causeChips}
+                lockerWarning={firstRaidWarningChip(session.world, SIM_CONFIG)}
                 lensBarOpen={session.lensOpen}
                 belowRaidBanner={combat.banner !== null}
                 onTap={handleChipTap}
@@ -431,6 +432,7 @@ export function App(): React.JSX.Element {
               onDetent={sel.setDetent}
               onObjectAction={sel.handleObjectAction}
               onBuildingAction={sel.handleBuildingAction}
+              onRelocate={sel.handleRelocateStart}
               onClose={sel.handleCloseTarget}
             />
           ) : null}

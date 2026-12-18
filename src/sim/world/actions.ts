@@ -6,6 +6,16 @@ import { isWorkBlockedByCombat } from './combatGating';
 import { isTravelStage, setJob } from './jobPrimitives';
 import { advanceFeed, arriveRescue, arriveTend, tendWork } from './medicine';
 import { structureRepairWork } from './structureWorld';
+import {
+  arriveGearReturn,
+  arriveGearSwap,
+  arriveLockerCraft,
+  arriveOperateLever,
+  workGearReturn,
+  workGearSwap,
+  workLockerCraft,
+  workOperateLever,
+} from './actionLocker';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 
 /** WLD-45 arrival handling. */
@@ -15,6 +25,7 @@ function arrive(
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
+  stageStart: WorldState,
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -58,6 +69,15 @@ function arrive(
       return arriveTend(world, colonistId, job, config);
     case 'rescue':
       return arriveRescue(world, colonistId, job, config);
+    // 개편 R5 WLD-202 / 203 / 205 / 206 travel arrival.
+    case 'operateLever':
+      return arriveOperateLever(world, colonistId, job, config, tick, events);
+    case 'gearSwap':
+      return arriveGearSwap(world, colonistId, job, config, stageStart);
+    case 'gearReturn':
+      return arriveGearReturn(world, colonistId, job, config);
+    case 'lockerCraft':
+      return arriveLockerCraft(world, colonistId, job, config);
   }
 }
 
@@ -68,6 +88,7 @@ function work(
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
+  stageStart: WorldState,
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -85,6 +106,10 @@ function work(
   if (job.kind === 'research') return researchWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'feed') return advanceFeed(world, colonistId, job, config);
   if (job.kind === 'tend') return tendWork(world, colonistId, job, config);
+  if (job.kind === 'operateLever') return workOperateLever(world, colonistId, job, config, tick, events);
+  if (job.kind === 'gearSwap') return workGearSwap(world, colonistId, job, config, stageStart);
+  if (job.kind === 'gearReturn') return workGearReturn(world, colonistId, job, config);
+  if (job.kind === 'lockerCraft') return workLockerCraft(world, colonistId, job, config);
   return world;
 }
 
@@ -95,6 +120,7 @@ export function runColonistActions(
   config: SimConfig,
   tick: number,
   events: SimEventDraft[],
+  stageStart: WorldState,
 ): WorldState {
   const job = world.jobById[colonistId];
   if (job === null || job === undefined) return world;
@@ -107,13 +133,13 @@ export function runColonistActions(
     const remaining = moved.movementById[colonistId]?.path ?? [];
     const nextJob = moved.jobById[colonistId];
     if (remaining.length === 0 && nextJob !== null && nextJob !== undefined) {
-      return arrive(moved, colonistId, config, tick, events);
+      return arrive(moved, colonistId, config, tick, events, stageStart);
     }
     return moved;
   }
 
   if (job.kind === 'move' || isTravelStage(job)) {
-    return arrive(world, colonistId, config, tick, events);
+    return arrive(world, colonistId, config, tick, events, stageStart);
   }
-  return work(world, colonistId, config, tick, events);
+  return work(world, colonistId, config, tick, events, stageStart);
 }

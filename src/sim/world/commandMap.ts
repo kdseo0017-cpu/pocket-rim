@@ -355,6 +355,7 @@ export function applyDesignationCommand(
       command.designation,
       command.tiles,
       config.map,
+      config.build,
     );
     let result = withMap(world, designated.map);
     if (command.designation === "demolish") result = demolishFieldsAtOnce(result, designated.added, config);

@@ -83,6 +83,12 @@ export function colonistActivity(job: Job | null): ColonistActivity {
       return job.stage === 'travel' ? 'moving' : 'working';
     case 'rescue':
       return 'moving';
+    // 개편 R5 (1B, minimal frame): the lever / gear / locker craft jobs.
+    case 'operateLever':
+    case 'gearSwap':
+    case 'gearReturn':
+    case 'lockerCraft':
+      return job.stage === 'travel' ? 'moving' : 'working';
     default: {
       const exhaustive: never = job;
       return exhaustive;
@@ -291,10 +297,12 @@ export function facilityLook(world: WorldState, building: BuildingInstance, conf
 
   const working = Object.values(world.jobById).some((job) => isWorkingAt(job, building.id));
 
+  const dynamicLoad = config.build.buildings[building.kind].dynamicLoad;
+  const lockerLight = role === 'consumer' && dynamicLoad !== undefined && dynamicLoad !== 'hvac';
   return {
     rotation: building.rotation,
     enabled: building.enabled,
-    powered: role === 'consumer' ? slots.powered : true,
+    powered: lockerLight ? !slots.shed : role === 'consumer' ? slots.powered : true,
     shed: role === 'consumer' ? slots.shed : false,
     broken: slots.broken,
     overdrive: role === 'fuelGenerator' && generator !== undefined && (slots.overdrive || slots.heat >= generator.heatWarnRatio),

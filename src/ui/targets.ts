@@ -7,7 +7,7 @@ import { getRuinClusterTiles, isTileUnderBlueprint } from '../sim/map';
 import type { GrowingCropId, TileIndex, TilePos } from '../sim/map/types';
 import { STRUCTURE_KINDS } from '../sim/map/types';
 import type { SimCommand, SimConfig, WorldState } from '../sim/world/types';
-import type { ObjectSheetAction, ObjectSheetModel, TileSheetModel, ViewTapInput, ViewTapResult } from './types';
+import type { BeamNodeSheetModel, ObjectSheetAction, ObjectSheetModel, TileSheetModel, ViewTapInput, ViewTapResult } from './types';
 
 const toPos = (tile: TileIndex, mapWidth: number): TilePos => ({
   x: tile % mapWidth,
@@ -43,6 +43,17 @@ export function objectSheetModel(world: WorldState, tile: TileIndex, config: Sim
     awaitedByBlueprint:
       config.map.objects[object].clearForBuild === true && isTileUnderBlueprint(map, tile, config.build),
   };
+}
+
+/**
+ * 개편 R8 WRP-14 (R8 독립 검수 D2): the orbital beam node sheet model, or null when the tile holds no node. The node is
+ * `harvest: null`, so objectSheetModel never opens it; this info-only model does (tap → sheet → act-1 tip line).
+ */
+export function beamNodeSheetModel(world: WorldState, tile: TileIndex): BeamNodeSheetModel | null {
+  const { map } = world;
+  if (tile < 0 || tile >= map.width * map.height) return null;
+  if (map.objects[tile] !== 'orbitalBeamNode') return null;
+  return { tile, act1: world.relay.completedTick === null };
 }
 
 /** SimCommands for one object sheet verb; no commands when there is nothing to designate. */

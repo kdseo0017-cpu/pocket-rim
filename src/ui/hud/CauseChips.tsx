@@ -4,7 +4,7 @@ import { KO } from '../i18n/ko';
 import { causeChipTip } from '../alerts';
 import type { CauseChipModel, LockerWarningChipModel } from '../types/alerts';
 import type { Act1ChipModel } from '../act1';
-import type { CrisisChipModel } from '../alerts';
+import type { CrisisChipModel } from '../types/alerts';
 import { Icon } from '../Icon';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';

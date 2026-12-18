@@ -7,7 +7,7 @@
  */
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
-import type { ChipCauseKey, ChipLevel, LensId, ViewConfig } from '../data/viewConfig';
+import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
 import { FOOD_ITEM_IDS } from '../sim/items/types';
 import { getPowerSummary } from '../sim/power';
 import { getFirstRaidLockerWarning, isCitadelSealedWithoutGate, isColonyDefeated } from '../sim/world';
@@ -20,6 +20,8 @@ import type {
   CauseChipModel,
   CauseChipTap,
   ChipDismissals,
+  CrisisChipModel,
+  CrisisChipsUiApi,
   DefeatBannerModel,
   LockerWarningChipModel,
 } from './types';
@@ -197,19 +199,16 @@ export function citadelGateWarningChip(world: WorldState, config: SimConfig): Lo
     : null;
 }
 
-/** 개편 R8 WRP-02 / 03 a crisis state chip (red, cannot be dismissed; tap = camera to the hatch + lens). */
-export interface CrisisChipModel {
-  readonly kind: 'food' | 'power';
-  readonly at: { readonly x: number; readonly y: number };
-  readonly lens: LensId | null;
-}
-
 /** 개편 R8 WRP-02 / 03 food / power crisis chips (pure views of the world). */
 export function crisisChips(world: WorldState, config: SimConfig, view: ViewConfig): CrisisChipModel[] {
   const at = { x: (world.map.hatchIndex % world.map.width) + 0.5, y: Math.floor(world.map.hatchIndex / world.map.width) + 0.5 };
   const chips: CrisisChipModel[] = [];
+  // WRP-02 (R8 독립 검수 D1): hatch + every ground stack (racks / freezer racks included) — the food indicator's scope;
+  // perishables rank freezer rack 3 > hatch 2 (WLD-191), so a hatch-only count would stay red in a stocked base.
+  const foodKinds: ReadonlySet<string> = new Set(FOOD_ITEM_IDS);
   let meals = 0;
   for (const kind of FOOD_ITEM_IDS) meals += world.storage[kind] ?? 0;
+  for (const item of Object.values(world.items)) if (foodKinds.has(item.itemKind)) meals += item.amount;
   if (meals < world.colonistIds.length * view.alerts.foodCrisisMealsPerColonist) chips.push({ kind: 'food', at, lens: null });
   const summary = getPowerSummary(world.map, world.tick, config.world.ticksPerGameHour, config.power, config.build, {
     hvacCoverage: world.hvacCoverage,
@@ -219,3 +218,6 @@ export function crisisChips(world: WorldState, config: SimConfig, view: ViewConf
   if (summary.shedCount > 0 && summary.stored <= 0) chips.push({ kind: 'power', at, lens: 'power' });
   return chips;
 }
+
+const _crisisApi: CrisisChipsUiApi = { crisisChips };
+void _crisisApi;

@@ -6,7 +6,7 @@ import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import { buildingHeaderStatus, stoveSheetModel } from '../needsFood';
 import { buildingSheetCommands, buildingSheetModel, hubSheetCommands, roomSheetModel } from '../powerTemp';
-import { objectSheetModel, tileCropCommands, tileModuleCommands, tileSheetModel } from '../targets';
+import { beamNodeSheetModel, objectSheetModel, tileCropCommands, tileModuleCommands, tileSheetModel } from '../targets';
 import { combatControlsModel, draftCommand, draftToggleModel } from '../combatHud';
 import type {
   BuildingHeaderStatus,
@@ -713,7 +713,26 @@ export function TargetSheet(props: {
   }
 
   const model = objectSheetModel(props.world, props.target.tile, props.config);
-  if (model === null) return null;
+  if (model === null) {
+    // 개편 R8 WRP-14 (SSOT Q9-1): the orbital beam node — info only, the act-1 tip line while the relay is not done.
+    const beam = beamNodeSheetModel(props.world, props.target.tile);
+    if (beam === null) return null;
+    return (
+      <div data-sheet="target" data-target-kind="beamNode" className={`target-sheet detent-${detent}`}>
+        <div className="target-sheet-header">
+          <span className="target-sheet-title">{KO.objects.orbitalBeamNode.label}</span>
+          {close}
+        </div>
+        {beam.act1 ? (
+          <div className="target-sheet-body">
+            <span className="target-sheet-line" data-beam-tip="act1">
+              {KO.objects.orbitalBeamNode.tip}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div data-sheet="target" data-target-kind="object" className={`target-sheet detent-${detent}`}>
       <div className="target-sheet-header">

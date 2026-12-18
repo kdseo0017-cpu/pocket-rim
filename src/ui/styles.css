@@ -42,7 +42,7 @@ textarea {
   --mood-calm: #9aa5b1;
   --mood-good: #2ecc8f;
   --mood-warn: #e67e22;
-  --mood-critical: #eb5757;
+  --mood-critical: #d7263d; /* 개편 R8 WRP-10 무기력 진홍 (was coral red #eb5757) */
 }
 
 .hud-panel {

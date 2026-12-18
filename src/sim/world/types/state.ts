@@ -1,4 +1,4 @@
-import type { ColonistProfile, SchedulePresetId, SkillId, SkillTalents, SkillXp } from '../../ai/types';
+import type { ActivityPolicy, ColonistProfile, SkillTalents, SkillXp } from '../../ai/types';
 import type {
   AmmoKindId,
   ArmorId,
@@ -227,6 +227,7 @@ export interface WorldState {
    * (setFoodPolicy always writes an entry). Overhaul R0 ORD-60: no ration override — this is the effective policy.
    */
   readonly foodPolicyById: Readonly<Record<ColonistId, FoodPolicy>>;
+  readonly activityPolicyById: Readonly<Record<ColonistId, ActivityPolicy>>;
   /** FOOD-10 (W2-2) planted crops by growing tile (`String(tile)`). Saved. */
   readonly cropsByTile: Readonly<Record<string, CropState>>;
   /**
@@ -261,7 +262,6 @@ export interface WorldState {
    * AI-02 (W2-3) schedule preset per colonist. Sparse: a colonist without an entry uses config.ai.defaultPreset
    * ('standard'); setSchedulePreset always writes an entry. Saved (v7).
    */
-  readonly schedulePresetById: Readonly<Record<ColonistId, SchedulePresetId>>;
   /** AI-30 (W2-3) talent of every skill (every colonist in colonistIds has one; spawn default all 'none'). Saved (v7). */
   readonly skillTalentsById: Readonly<Record<ColonistId, SkillTalents>>;
   /**
@@ -274,11 +274,9 @@ export interface WorldState {
    * a profile). Every colonist has an entry. Saved (v7).
    */
   readonly profileById: Readonly<Record<ColonistId, ColonistProfile | null>>;
-  /**
-   * AI-33/34 (W2-3) skills whose work stage progressed >= 1 tick since the last needsMood bucket (SKILL_IDS order, no
-   * duplicates): exempt from that bucket's decay, emptied by every needsMood bucket. Every colonist has one. Saved (v7).
-   */
-  readonly workedSkillsById: Readonly<Record<ColonistId, readonly SkillId[]>>;
+  /** R4-05: one last-use tick per skill, retained for morale. */
+  readonly workedSkillsById: Readonly<Record<ColonistId, import('../../ai/types').RecentSkills>>;
+  readonly moraleEvents: Omit<import('../../mood/types').MoraleEvents, 'downedAllies'>;
   /**
    * RES-10 (W2-4) colony-wide research: completed nodes (completion order), sparse RP per node, the active node.
    * createWorld / v8 -> v9 start from createResearchState(). Saved (v9).

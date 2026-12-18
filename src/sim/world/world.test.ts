@@ -70,7 +70,7 @@ describe('config spec values', () => {
     expect(WORLD_CONFIG.colonistCount).toBe(3);
     expect(WORLD_CONFIG.speedOptions).toEqual([1, 3, 6, 12]);
     expect(WORK_CONFIG.workTypeOrder).toEqual(WORK_TYPE_IDS);
-    expect(WORK_CONFIG.workTypeOrder[0]).toBe('firefighting');
+    expect(WORK_CONFIG.workTypeOrder[0]).toBe('doctor');
     expect(WORK_CONFIG.designationWork).toEqual({
       mine: { workType: 'construction', skill: 'construction', activity: 'mine' },
       deconstruct: { workType: 'construction', skill: 'construction', activity: 'mine' },
@@ -112,7 +112,7 @@ describe('config spec values', () => {
   });
 
   it('[F] AI-10 work priority range 0..4 (GDD §2-5: 0 = disabled, 1 = first); the default priority is inside it', () => {
-    expect(WORK_CONFIG.priorityRange).toEqual({ min: 0, max: 4 });
+    expect(WORK_CONFIG.priorityRange).toEqual({ min: 0, max: 3 });
     expect(WORK_CONFIG.defaultPriority).toBeGreaterThan(WORK_CONFIG.priorityRange.min);
     expect(WORK_CONFIG.defaultPriority).toBeLessThanOrEqual(WORK_CONFIG.priorityRange.max);
     expect(SIM_CONFIG.ai).toBe(AI_CONFIG);
@@ -154,7 +154,8 @@ describe('WLD-20 world creation', () => {
       expect(W0.jobById[id]).toBeNull();
       expect(W0.carryById[id]).toBeNull();
       expect(W0.movementById[id]).toEqual({ path: [] });
-      for (const wt of WORK_TYPE_IDS) expect(W0.workPrioritiesById[id]?.[wt]).toBe(WORK_CONFIG.defaultPriority);
+      for (const wt of WORK_TYPE_IDS) expect([1, 2, 3]).toContain(W0.workPrioritiesById[id]?.[wt]);
+      expect(W0.workPrioritiesById[id]?.hauling).toBe(2);
     }
     expect(W0.storage).toEqual(WORLD_CONFIG.startingStorage);
     expect(W0.storageFreshness).toEqual({});
@@ -166,10 +167,10 @@ describe('WLD-20 world creation', () => {
     expect(W0.map.rooms).toEqual([]);
     expect(W0.nav).toEqual(buildNav(W0.map, cfg));
     // W2-3 (WLD-20/21, AI-02/33): everyone on the default preset (sparse table), XP 0, nothing worked yet.
-    expect(W0.schedulePresetById).toEqual({});
+    expect(W0.activityPolicyById).toEqual({});
     for (const id of W0.colonistIds) {
       expect(W0.skillXpById[id]).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
-      expect(W0.workedSkillsById[id]).toEqual([]);
+      expect(W0.workedSkillsById[id]).toEqual({});
       expect(W0.profileById[id]).not.toBeNull();
     }
   });
@@ -250,8 +251,8 @@ describe('WLD-21/22 entity helpers', () => {
     expect(r.world.skillTalentsById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 'none'])));
     expect(r.world.skillXpById.c4).toEqual(Object.fromEntries(SKILL_IDS.map((s) => [s, 0])));
     expect(r.world.profileById.c4).toBeNull();
-    expect(r.world.workedSkillsById.c4).toEqual([]);
-    expect(r.world.schedulePresetById).not.toHaveProperty('c4');
+    expect(r.world.workedSkillsById.c4).toEqual({});
+    expect(r.world.activityPolicyById).not.toHaveProperty('c4');
   });
 
   it('WLD-21 (W2-3) spawnColonist takes the talents and the profile of the spawn spec', () => {
@@ -271,9 +272,9 @@ describe('WLD-21/22 entity helpers', () => {
     const r = removeColonist(w, 'c1');
     expect(r.colonistIds).toEqual(['c2', 'c3']);
     for (const table of TABLES) expect(r[table]).not.toHaveProperty('c1');
-    // Sparse tables lose their entry too (W2-2 foodPolicyById, W2-3 schedulePresetById).
-    const sparse = removeColonist({ ...w, schedulePresetById: { c1: 'nightShift', c2: 'conserve' } }, 'c1');
-    expect(sparse.schedulePresetById).toEqual({ c2: 'conserve' });
+    // Sparse tables lose their entry too (W2-2 foodPolicyById, W2-3 activityPolicyById).
+    const sparse = removeColonist({ ...w, activityPolicyById: { c1: 'overwork', c2: 'convalesce' } }, 'c1');
+    expect(sparse.activityPolicyById).toEqual({ c2: 'convalesce' });
     expect(r.reservations).toEqual({});
     expect(Object.values(r.items).map((i) => [i.itemKind, i.amount, i.freshness])).toEqual([['stone', WALL_STONE, null]]);
     expect(removeColonist(w, 'c99')).toBe(w);
@@ -423,7 +424,7 @@ describe('WLD-170 bleeding (overhaul R1 single HP)', () => {
   it('an untended physical wound bleeds amount x perPhysicalDamage HP per game hour (375 ticks), no recovery meanwhile', () => {
     const hit: SimCommand = { type: 'debugDamageColonist', colonistId: 'c1', amount: 10, damageKind: 'physical' };
     // PR-W3-2A WLD-137: nobody tends the wound here (doctor work off) — the untended bleeding is under test.
-    const noDoctors = withPriorities(W0, { doctor: 0 });
+    const noDoctors = { ...W0, battleFormation: { ...W0.battleFormation, drafted: ['c2', 'c3'] } };
     let w = step(noDoctors, [hit]).world;
     w = run(w, WORLD_CONFIG.ticksPerGameHour - 1).world;
     expect(w.healthById.c1?.bleedRatePerHour).toBeCloseTo(10 * cfg.health.bleed.perPhysicalDamage, 9);

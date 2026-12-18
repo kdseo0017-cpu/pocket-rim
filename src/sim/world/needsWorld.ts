@@ -5,6 +5,7 @@
  * the job state transitions (reservations, paths) live in `./jobs` / `./actions`.
  */
 
+import { availableBed } from './bedWorld';
 import { ITEM_KIND_IDS } from '../items/types';
 import type { FoodItemId, ItemKindId } from '../items/types';
 import { toIndex } from '../map';
@@ -112,6 +113,7 @@ export function getColonistActivity(
     case 'research':
       return { activity: 'research', sleepSurface: null };
     // WLD-137 (PR-W3-2A): emergency medicine is the 'doctor' activity.
+    case 'feed':
     case 'tend':
     case 'rescue':
       return { activity: 'doctor', sleepSurface: null };
@@ -156,6 +158,8 @@ export function getEatPlan(
   world: WorldState,
   colonistId: ColonistId,
   config: SimConfig,
+  forPatient?: ColonistId,
+  reachable?: (tile: number) => boolean,
 ): EatPlan | null {
   const start = colonistTile(world, colonistId);
   if (start < 0) return null;
@@ -163,7 +167,7 @@ export function getEatPlan(
   if (region < 0) return null;
 
   const accept = (_source: SupplySource, tile: TileIndex): boolean =>
-    world.nav.regionByTile[tile] === region;
+    world.nav.regionByTile[tile] === region && (!reachable || reachable(tile));
   const claims = getSupplyClaims(world, config);
   const candidates: FoodCandidate[] = [];
   const plans: EatPlan[] = [];
@@ -190,9 +194,9 @@ export function getEatPlan(
   }
 
   const index = chooseFood(
-    getColonistFoodPolicy(world, colonistId, config),
+    getColonistFoodPolicy(world, forPatient ?? colonistId, config),
     candidates,
-    !isCookJobRunning(world),
+    forPatient !== undefined || !isCookJobRunning(world),
     config.needs,
   );
   if (index === null) return null;
@@ -266,30 +270,9 @@ export function getSleepPlan(
   _config: SimConfig,
 ): SleepPlan {
   const start = colonistTile(world, colonistId);
-  const region = world.nav.regionByTile[start] ?? -1;
-
-  let bestId: BuildingId | null = null;
-  let bestTile: TileIndex = start;
-  let bestDistance = 0;
-
-  for (const building of Object.values(world.map.buildingsById)) {
-    if (building.kind !== 'bed') continue;
-    if (world.reservations['bed:' + building.id] !== undefined) continue;
-    if (world.nav.regionByTile[building.anchorTile] !== region) continue;
-    const distance = tileDistance(world.map.width, start, building.anchorTile);
-    if (
-      bestId === null ||
-      distance < bestDistance ||
-      (distance === bestDistance && building.id < bestId)
-    ) {
-      bestId = building.id;
-      bestTile = building.anchorTile;
-      bestDistance = distance;
-    }
-  }
-
-  if (bestId === null) return { bedId: null, reservedKey: null, target: start };
-  return { bedId: bestId, reservedKey: 'bed:' + bestId, target: bestTile };
+  const bed = availableBed(world, start, world.activityPolicyById[colonistId] === 'convalesce');
+  return bed ? { bedId: bed.id, reservedKey: 'bed:' + bed.id, target: bed.anchorTile }
+    : { bedId: null, reservedKey: null, target: start };
 }
 
 // ---------------------------------------------------------------------------

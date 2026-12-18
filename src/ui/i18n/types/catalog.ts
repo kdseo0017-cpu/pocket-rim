@@ -6,6 +6,7 @@ import type { ChipCauseKey, FacilityCategoryId, LensId, ZoomPresetId } from '../
 import type { RecipeId } from '../../../sim/food/types';
 import type { ItemCategory, ItemKindId } from '../../../sim/items/types';
 import type { MalnutritionStage } from '../../../sim/needs/types';
+import type { ActivityPolicy } from '../../../sim/ai/types';
 import type { FoodPolicy } from '../../../sim/orders/types';
 import type { ColonistActivity, PowerLensState } from '../../../render/types';
 import type { WeatherKind } from '../../../sim/temp/types';
@@ -41,7 +42,7 @@ import type {
   SystemPageId,
   ToolId,
 } from '../../types';
-import type { OccupationKey, SchedulePresetId, ScheduleSlot, SkillId, SkillTalent } from '../../../sim/ai/types';
+import type { OccupationKey, SkillId, SkillTalent } from '../../../sim/ai/types';
 import type {
   AlertTextKey,
   AppTextKey,
@@ -140,6 +141,14 @@ export interface Catalog {
   /** Overhaul R3 field / rack tile sheet (MAP-111 / PWR-60). */
   readonly tileSheet: Readonly<Record<TileSheetTextKey, string>>;
   /** NDS-20 food policies (1-tap chips on the colonist sheet): label <= 4 characters. */
+  readonly policySheet: {
+    readonly name: string;
+    readonly food: string;
+    readonly activity: string;
+    readonly all: string;
+    readonly activities: Readonly<Record<ActivityPolicy, string>>;
+    readonly priorities: readonly [string, string, string, string];
+  };
   readonly foodPolicies: Readonly<Record<FoodPolicy, LabelTip>>;
   readonly malnutritionStages: Readonly<Record<MalnutritionStage, string>>;
   readonly rosterBadges: Readonly<Record<RosterBadgeTextKey, string>>;
@@ -148,10 +157,6 @@ export interface Catalog {
   readonly needsFoodSheet: Readonly<Record<NeedsFoodSheetTextKey, string>>;
   /** W2-3 AI-41 work grid columns (OQ-111: no firefighting column, so no firefighting text): label <= 4 characters. */
   readonly workTypes: Readonly<Record<GridWorkTypeId, LabelTip>>;
-  /** W2-3 AI-42 schedule preset buttons (표준 · 야간 · 휴양 · 비상): label <= 4 characters. */
-  readonly schedulePresets: Readonly<Record<SchedulePresetId, LabelTip>>;
-  /** W2-3 AI-42 timeline slot legend (수면 · 자유 · 작업 · 오락). */
-  readonly scheduleSlots: Readonly<Record<ScheduleSlot, string>>;
   /** W2-3 AI-41 skill rows (GDD §2-1). */
   readonly skills: Readonly<Record<SkillId, string>>;
   /** W2-3 AI-30 talent names (icons ★ / ✨ come from the icon catalog). */

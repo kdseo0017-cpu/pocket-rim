@@ -22,7 +22,6 @@
 export type ResearchNodeId =
   | 'electricCooking'
   | 'woodFiredPower'
-  | 'basicCrafting'
   | 'climateControl'
   | 'componentCrafting'
   | 'solarPower'
@@ -31,11 +30,11 @@ export type ResearchNodeId =
   | 'warningRadar'
   | 't2LightArms'
   | 't2BasicArmor'
+  | 'oldWorldRelay'
   | 'medicineRefining';
 export const RESEARCH_NODE_IDS: readonly ResearchNodeId[] = [
   'electricCooking',
   'woodFiredPower',
-  'basicCrafting',
   'climateControl',
   'componentCrafting',
   'solarPower',
@@ -45,6 +44,7 @@ export const RESEARCH_NODE_IDS: readonly ResearchNodeId[] = [
   't2LightArms',
   't2BasicArmor',
   'medicineRefining',
+  'oldWorldRelay',
 ];
 
 /** RES-01 hub display groups (입문 · 전력 · 3주차 대비), display order. */
@@ -80,16 +80,8 @@ export const RESEARCH_SELECT_REJECT_REASONS: readonly ResearchSelectRejectReason
  * key and sets `requiredResearch` on the real building / item instead.
  */
 export type ResearchUpcomingUnlockKey =
-  | 'basicWorkbench'
-  | 'combatLocker'
-  | 'workClothesT1'
-  | 'sidearmPistolT1'
-  | 'standardAmmo'
-  | 'tools'
-  | 'equipmentRepair'
   | 'partsMachining'
   | 'windTurbine'
-  | 'sharedBatteryUnlock'
   | 'barbedWire'
   | 'reinforcedBarricade'
   | 'warningRadar'
@@ -98,21 +90,12 @@ export type ResearchUpcomingUnlockKey =
   | 'thermalPack'
   | 'lightBodyArmor'
   | 'helmet'
-  | 'medicineRefinery'
   | 'medicine'
   | 'hemostaticPack'
   | 'sterileTile';
 export const RESEARCH_UPCOMING_UNLOCK_KEYS: readonly ResearchUpcomingUnlockKey[] = [
-  'basicWorkbench',
-  'combatLocker',
-  'workClothesT1',
-  'sidearmPistolT1',
-  'standardAmmo',
-  'tools',
-  'equipmentRepair',
   'partsMachining',
   'windTurbine',
-  'sharedBatteryUnlock',
   'barbedWire',
   'reinforcedBarricade',
   'warningRadar',
@@ -121,7 +104,6 @@ export const RESEARCH_UPCOMING_UNLOCK_KEYS: readonly ResearchUpcomingUnlockKey[]
   'thermalPack',
   'lightBodyArmor',
   'helmet',
-  'medicineRefinery',
   'medicine',
   'hemostaticPack',
   'sterileTile',
@@ -148,8 +130,7 @@ export interface ResearchState {
 export interface ResearchRateInput {
   /** WLD-46 getWorkSpeed of the research skill (> 0). */
   readonly workSpeed: number;
-  /** RES-21 the bench fails FOOD-35 hygiene (soil floor in its room / footprint). */
-  readonly dirty: boolean;
+  readonly dedicatedLab: boolean;
 }
 
 /** RES-24 result of one progress step. */
@@ -186,8 +167,7 @@ export interface ResearchNodeSpec {
 export interface ResearchSpeedConfig {
   /** [F 12.5] RP per game hour at work speed 1.00 with no penalty (GDD §3-6-1: 100 RP per 8-hour day). */
   readonly baseRpPerHour: number;
-  /** [F 0.85] RES-21 dirty bench. */
-  readonly dirtyMultiplier: number;
+  readonly labMultiplier: number;
 }
 
 /** The pure research domain's config (the world adds `ResearchWorldConfig` on top, same `research` object). */
@@ -246,7 +226,7 @@ export interface ResearchApi {
   isBuildingUnlocked(state: ResearchState, requiredResearch: string | null): boolean;
 
   /**
-   * RES-20 RP per game hour = speed.baseRpPerHour × workSpeed × (dirty ? dirtyMultiplier : 1)
+   * RES-20 RP per game hour = speed.baseRpPerHour × workSpeed × (dedicatedLab ? labMultiplier : 1)
    *   (R2 darkness and exposure are already included in workSpeed).
    */
   getResearchRatePerHour(input: ResearchRateInput, config: ResearchConfig): number;

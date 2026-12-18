@@ -25,7 +25,7 @@ export { startSleepJob } from './jobNeeds';
 /** WLD-41~43 / WLD-110 assignment stage: needs pre-emption, then idle able colonists pick a work candidate. */
 export function assignJobs(world: WorldState, config: SimConfig): WorldState {
   const preempted = preemptForNeeds(world, config);
-  let result = preempted.world;
+  let result = dispatchCare(preempted.world, config);
   for (const colonistId of world.colonistIds) {
     // AI-25 step 6: a colonist resting this tick gets no work assignment.
     if (preempted.resting.has(colonistId)) continue;
@@ -37,3 +37,5 @@ export function assignJobs(world: WorldState, config: SimConfig): WorldState {
   }
   return result;
 }
+
+import { dispatchCare } from './medicine';

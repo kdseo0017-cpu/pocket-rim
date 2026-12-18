@@ -6,7 +6,7 @@ import { getWeatherKind } from '../sim/temp';
 
 import type { ViewConfig } from '../data/viewConfig';
 import type { BuildingId } from '../sim/map/types';
-import { getMalnutritionStage, isWellFed } from '../sim/needs';
+import { getMalnutritionStage } from '../sim/needs';
 import { readPowerSlots } from '../sim/power';
 import { isKitchenStove } from '../sim/world';
 import type { ColonistId, SimConfig, WorldState } from '../sim/world/types';
@@ -74,20 +74,13 @@ export function colonistNeedsModel(
   const policy = world.foodPolicyById[colonistId] ?? config.needs.defaultPolicy;
   // WLD-167 (overhaul R0): no ration override — the effective policy is the personal one.
   const effectivePolicy = policy;
-  const wellFed = isWellFed(needs, world.tick);
   return {
     colonistId,
     hunger: Math.round(needs.hunger),
     rest: Math.round(needs.rest),
-    recreation: Math.round(needs.recreation),
     malnutritionPct: Math.round(100 * health.malnutrition),
     malnutritionStage: getMalnutritionStage(health.malnutrition, config.needs),
     exhaustionPct: Math.round(100 * health.exhaustion),
-    wellFed,
-    wellFedHoursLeft:
-      wellFed && needs.wellFedUntilTick !== null
-        ? Math.ceil((needs.wellFedUntilTick - world.tick) / config.world.ticksPerGameHour)
-        : 0,
     policy,
     effectivePolicy,
     overridden: effectivePolicy !== policy,

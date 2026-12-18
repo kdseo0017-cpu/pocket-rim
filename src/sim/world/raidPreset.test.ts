@@ -47,7 +47,7 @@ describe('WLD-140 raid preset config (director scene spec)', () => {
     expect(P.colonistCount).toBe(4);
     expect(P.day).toBeGreaterThanOrEqual(5);
     expect(P.day).toBeLessThanOrEqual(6);
-    for (const node of ['basicCrafting', 'baseDefense', 'warningRadar', 't2LightArms', 't2BasicArmor'] as const) {
+    for (const node of ['baseDefense', 'warningRadar', 't2LightArms', 't2BasicArmor'] as const) {
       expect(P.research).toContain(node);
     }
     expect(P.enemyKinds.length).toBeGreaterThanOrEqual(5);

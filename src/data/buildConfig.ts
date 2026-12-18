@@ -13,7 +13,7 @@ import type { BuildConfig, ResourceAmounts, StructureSpec } from '../sim/map/typ
  * do not.
  *
  * GDD (Block 1 power table, research tree; ⚡ values are GDD 잠정 기준):
- * - power panel 1x1, one per base, ⚡0, tier 0 / research bench (기초 연구대) ⚡0 tier 0 / bed tier 0
+ * - power panel 1x1, one per base, ⚡0, tier 0 / research bench (기초 연구대) ⚡20 tier 0 / bed tier 0
  *   (overhaul R0 deletes the lamp, the table and the sandbag)
  * - wood generator ⚡+100 (목재 화력 발전) / solar panel ⚡+160 daytime peak (태양광 발전) / battery ⚡0
  *   (unlocked with 태양광 발전 — 풍력 is week 4, OQ-125) / hvac (냉·난방 공조) /
@@ -247,7 +247,7 @@ export const BUILD_CONFIG: BuildConfig = {
       cost: { steel: 10 },
       workTicks: 100,
       skillHurdle: 0,
-      requiredResearch: null,
+      requiredResearch: 'woodFiredPower',
       maxPerBase: 1,
       maxHp: 150,
     },
@@ -289,7 +289,7 @@ export const BUILD_CONFIG: BuildConfig = {
       cost: { steel: 30, parts: 3 },
       workTicks: 300,
       skillHurdle: 0,
-      requiredResearch: 'solarPower',
+      requiredResearch: 'woodFiredPower',
       maxPerBase: null,
       maxHp: 150,
     },
@@ -333,7 +333,7 @@ export const BUILD_CONFIG: BuildConfig = {
       passable: false,
       roomBoundary: false,
       conductsPower: true,
-      powerDelta: 0,
+      powerDelta: -20,
       cost: { wood: 40, steel: 10 },
       workTicks: 300,
       skillHurdle: 0,
@@ -356,9 +356,24 @@ export const BUILD_CONFIG: BuildConfig = {
       maxPerBase: null,
       maxHp: 150,
     },
+    medicalBed: {
+      roomFixture: 'medicalBed',
+      size: { w: 1, h: 2 },
+      rotatable: true,
+      passable: true,
+      roomBoundary: false,
+      conductsPower: false,
+      powerDelta: 0,
+      cost: { wood: 20, steel: 20, textile: 10 },
+      workTicks: 200,
+      skillHurdle: 0,
+      requiredResearch: null,
+      maxPerBase: null,
+      maxHp: 150,
+    },
 
     // Shared large combat locker (ORD-36): PR-W3-2A 2x4, rotatable (director 2026-12-08 — 8 colonists swap in 1~2
-    // turns; was 2x2, 1x1). Unlocked by basicCrafting (research.md RES-05). Cost / work [T] 1B candidates (OQ-333);
+    // turns; was 2x2, 1x1). Tier 0 (research.md RES-05). Cost / work [T] 1B candidates (OQ-333);
     // gear swap = WLD-134.
     combatLocker: {
       size: { w: 2, h: 4 },
@@ -370,7 +385,7 @@ export const BUILD_CONFIG: BuildConfig = {
       cost: { steel: 40 },
       workTicks: 300,
       skillHurdle: 0,
-      requiredResearch: 'basicCrafting',
+      requiredResearch: null,
       maxPerBase: null,
       maxHp: 150,
     },

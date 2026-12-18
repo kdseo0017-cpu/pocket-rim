@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { getStoveHygiene } from '../food';
 import type { BuildingId, TilePos } from '../map';
 import * as worldModule from './index';
 import type { ResearchMoodWorldApi, WorldState } from './types';
@@ -58,21 +57,15 @@ describe('RES-21~23 getResearchBenchConditions (judged at the bench anchor)', ()
   it('a floored, comfortable room: no penalty (overhaul R0: no dark condition)', () => {
     const { world, benchId } = benchRoom(at(-3, -5));
     const w = world;
-    expect(api.getResearchBenchConditions(w, benchId, cfg)).toEqual({ dirty: false });
+    expect(api.getResearchBenchConditions(w, benchId, cfg)).toEqual({ dedicatedLab: false });
   });
 
-  it('RES-21 dirty = FOOD-35 getStoveHygiene(bench) === dirty (soil floor in the room)', () => {
-    const clean = benchRoom(at(-3, -5));
-    const dirty = benchRoom(at(-3, -5), false);
-    const judge = (w: WorldState, id: BuildingId): boolean =>
-      getStoveHygiene(w.map, must(w.map.buildingsById[id]), cfg.food, cfg.build) === 'dirty';
-    expect(judge(clean.world, clean.benchId)).toBe(false);
-    expect(judge(dirty.world, dirty.benchId)).toBe(true);
-    expect(must(api.getResearchBenchConditions(clean.world, clean.benchId, cfg)).dirty).toBe(false);
-    expect(must(api.getResearchBenchConditions(dirty.world, dirty.benchId, cfg)).dirty).toBe(true);
-    // outdoors on bare soil: the footprint is dirty
-    const out = withBuildings(W0, [{ kind: 'researchBench', pos: at(3, 3) }]);
-    expect(must(api.getResearchBenchConditions(out.world, must(out.ids[0]), cfg)).dirty).toBe(true);
+  it('전용 연구실로 분류된 방의 연구대만 보너스를 받는다', () => {
+    const { world, benchId } = benchRoom(at(-3, -5));
+    const roomId = must(world.map.roomIdByTile[must(world.map.buildingsById[benchId]).anchorTile]);
+    const room = must(world.functionalRooms[roomId]);
+    const lab: WorldState = { ...world, functionalRooms: { ...world.functionalRooms, [roomId]: { ...room, role: 'lab' } } };
+    expect(api.getResearchBenchConditions(lab, benchId, cfg)).toEqual({ dedicatedLab: true });
   });
 
 });

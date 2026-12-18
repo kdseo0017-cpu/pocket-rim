@@ -326,7 +326,7 @@ describe('UX-07 facility catalog + placement preview', () => {
     expect(VIEW_CONFIG.facilityCatalog.power.lens).toBe('power');
     expect(VIEW_CONFIG.facilityCatalog.livingTemp.lens).toBe('temp');
     for (const c of FACILITY_CATEGORY_IDS) {
-      for (const kind of VIEW_CONFIG.facilityCatalog[c].kinds) expect(facilityLens(kind, VIEW_CONFIG)).toBe(VIEW_CONFIG.facilityCatalog[c].lens);
+      for (const kind of VIEW_CONFIG.facilityCatalog[c].kinds) expect(facilityLens(kind, VIEW_CONFIG)).toBe(kind === 'researchBench' ? 'power' : VIEW_CONFIG.facilityCatalog[c].lens);
     }
   });
 

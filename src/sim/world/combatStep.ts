@@ -10,6 +10,8 @@
  * Every draft carries causeKey 'combat' (WLD-138); numbering happens in stage 6 (flushEvents).
  */
 
+import { moraleEffect } from '../mood';
+import { trainSkill } from './skillsWorld';
 import {
   computeArmorProfile,
   createRepairBlockedEvent,
@@ -485,6 +487,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     const wait = result.movementById[id]?.edgeWait;
     if (wait !== undefined && tick < wait.readyAtTick) continue;
     const kind = result.combat.ammoKind;
+    const effect = moraleEffect(result.moodById[id]?.mood ?? config.mood.baseMood, config.mood);
     const perShot = config.combat.weapons[combat.weapon].ammoPerShot;
     const stocked = config.combat.ammo[kind].stocked;
     const usesFallback = stocked && readAmmoStock(result.combat, kind) < perShot;
@@ -492,13 +495,18 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       weapon: combat.weapon,
       ammo: usesFallback ? config.combatWorld.fallbackAmmo : kind,
       shootingLevel: result.skillsById[id]?.shooting ?? 0,
-      injuryAccuracyPenalty: status.injuryEffect.accuracy,
-      fireRatePenalty: status.injuryEffect.fireRate,
+      injuryAccuracyPenalty: status.injuryEffect.accuracy - effect.accuracy,
+      fireRatePenalty: 1 - (1 - status.injuryEffect.fireRate) * effect.fireRate,
       disrupted: false,
       prdStreak: combat.prdStreak,
       nextShotTick: combat.nextShotTick,
     });
     if (fired === null) continue;
+    if (fired.shotsFired > 0) {
+      const xp = config.ai.skill.baseXpPerHour * config.ai.training.shootingDensity *
+        config.combat.weapons[combat.weapon].cycleTicks / config.world.ticksPerGameHour;
+      result = trainSkill(result, id, 'shooting', config, xp);
+    }
     if (stocked && !usesFallback && fired.shotsFired > 0 && perShot > 0) {
       const stock = readAmmoStock(result.combat, kind);
       const next = Math.max(0, stock - fired.shotsFired * perShot);

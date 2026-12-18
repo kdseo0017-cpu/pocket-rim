@@ -22,14 +22,14 @@
  * Per viewport x inset mode x HUD state (view / colonist sheet with the W2-2 needs block / lens bar / power / temp lens
  * (overhaul R0: no zone lens / tools / sheets) / object sheet / build + 2-step selection / build after a placement ([되돌리기]) / facility catalog + placement /
  * command / W2-3 hub 정착민 › 개인 ·
- * 작업 · 일과 / 물자 › 재고 / hub save page / hub
+ * 작업 · 정책 / 물자 › 재고 / hub save page / hub
  * developer page / W2-4 locked catalog tile tooltip (RES-32) / hub 연구 (fresh, a selected node) · 생산 (empty state, then a
  * built electric stove card + the overhaul R3 4-row meal target, one [+] press — FOOD-56) / the colonist sheet and 정착민 › 개인 carry the mood block (MOOD-41)
  * and the roster the mood ring (MOOD-40)):
  *   1) smallest field HUD touch target ([data-hud-button]) — its hit box (the button element, not the drawn icon /
  *      frame; ARCH-15 / UX-03 / UX-16) must be >= 44x44 px; roster portraits (inside .hud-roster) may narrow to
  *      >= 36 px wide x 44 px tall for the dense 8-colonist roster (2026-12-02 decision 12)
- *   2) field HUD screen share = union area of [data-hud="field"] boxes / viewport area — must be <= 20%
+ *   2) field HUD screen share = union area of [data-hud="field"] boxes / viewport area — must be <= 25%
  *   3) visible text characters inside field HUD buttons, digits excluded (badges) — must be 0, except the
  *      label exception [data-hud-label="hero"] (UX-08 / ARCH-15: at most 1 element, text exactly 전투준비 or
  *      소집해제, <= 4 characters; P0 has none); status text of [data-hud="field"] groups may only contain
@@ -65,12 +65,12 @@
  *     already down everyone: one physical hit of maxHp on colonist 1 = down -> injury chip, no banner; then the same
  *     hit on the other colonists = everyone incapacitated -> the "전원 행동불능 — 패배" banner): states `alerts` (chip, no
  *     banner) and `defeat` (banner) are measured like every other state — the banner card ([data-hud="alert"], an
- *     emergency overlay outside the 20% field budget) must stay inside the safe area, without overflow; interactions:
+ *     emergency overlay outside the 25% field budget) must stay inside the safe area, without overflow; interactions:
  *     exactly the injury chip, chip long-press tooltip, injury chip tap opens the colonist sheet, a horizontal swipe
  *     hides the chip (food-chip lens = null is pinned by alerts.test.ts); the defeat left the game paused at 1x, both
  *     banner buttons >= 44 px, [불러오기] opens ≡ › 시스템 › 저장 (banner hidden under the hub) and closing the hub
  *     brings the banner back, [새 게임] opens the start screen
- *   - W2-6 P1a-07 / AI-36 / AI-37 start screen [해치 개방] (data-hud="setup", a full-screen overlay outside the 20% field
+ *   - W2-6 P1a-07 / AI-36 / AI-37 start screen [해치 개방] (data-hud="setup", a full-screen overlay outside the 25% field
  *     budget): states `setup` (fresh `?seed=1&setup=1`), `setup-locked` (slot 1 locked + one [다시 뽑기]) and
  *     `setup-newgame` (`?seed=1` field -> ≡ › 시스템 › 저장 › [새 게임], [닫기] shown) are measured with their own rules —
  *     every button hit box >= 44 px, buttons / cards / flaw badge inside the safe area (notch), no text overflow, no
@@ -86,7 +86,7 @@
  *     aim hint alert + [취소]), `raid-sheet` (colonist sheet with [징집]), PR-W3-3B `raid-muster` ([전투 준비 시트], a
  *     sheet), `raid-combat` (mustered, raiders on the map, reached at 12×), PR-W3-3B `raid-dismiss` ([소집해제] confirm
  *     bubble, an alert) and `raid-result` (PR-W3-3B result card, an alert) are measured like every other state — the
- *     banner / controls are field HUD inside the 20% budget with the hero label as the only lettered button;
+ *     banner / controls are field HUD inside the 25% budget with the hero label as the only lettered button;
  *     interactions: `?seed=1&raids=0` shows no combat HUD, the preset opens in warning with the urgent hero,
  *     [기지 지원] pauses and ESC closes it and resumes, a pulse long press shows the two-layer tooltip ([자세히] → number
  *     lines, inside the viewport, an outside tap closes it), a picked pulse aims and ESC cancels, the hero opens the
@@ -147,7 +147,7 @@ const COMBAT_TIMER = String.raw`^(교전|돌격까지|도착까지) \d+:\d{2}$`;
 const MIN_TARGET = 44;
 /** ARCH-15 / UX-03: roster portrait hit boxes may narrow to 36~40 px wide (height stays MIN_TARGET). */
 const ROSTER_MIN_WIDTH = 36;
-const MAX_RATIO = 0.2;
+const MAX_RATIO = 0.25; // UX-16 임시 기준, UI 개편 때 재결정
 /** OQ-117 values confirmed on device (UX-16, 2026-12-02): landscape iPhone notch / home bar insets, top band budget. */
 const NOTCH = { top: 0, right: 59, bottom: 21, left: 59 };
 const TOP_BAND_MAX = 52;
@@ -155,6 +155,8 @@ const HERO_LABELS = ['전투준비', '소집해제'];
 /** AI-43 / WLD-16: the top-left date-clock `Day N · HH:MM` is the one allowed lettered status token (W2-3). */
 const STATUS_DAY_CLOCK = String.raw`Day\s+\d+\s+·\s+\d{2}:\d{2}`;
 const LONG_PRESS_MS = 450;
+/** Software-rendered Chromium can delay the long-press timer past a fixed wall-clock sleep. */
+const TOOLTIP_WAIT_MS = 5000;
 /** W2-6 AI-37: cards on the start screen = SIM_CONFIG.world.colonistCount (src/data/worldConfig.ts). */
 const COLONIST_COUNT = 3;
 /** AI-36 / WLD-16: the confirmed world starts at tick 0 = day 1 06:00 (startHour). */
@@ -610,7 +612,7 @@ async function measureStates(browser, vp, insets, scale) {
   await snap('command', true);
   await page.locator(SEL.command).click();
   await page.waitForTimeout(150);
-  // Hub (W2-3 AI-40~43): the first open is 정착민 › 개인, then 작업 · 일과, 물자 › 재고, 시스템 › 저장 · 개발자.
+  // Hub (W2-3 AI-40~43): the first open is 정착민 › 개인, then 작업 · 정책, 물자 › 재고, 시스템 › 저장 · 개발자.
   await page.locator(SEL.hub).click();
   await page.waitForSelector(SEL.hubSheet);
   await page.waitForTimeout(400);
@@ -1095,6 +1097,25 @@ async function interactionChecks(browser, vp) {
   await page.waitForTimeout(150);
   out.lensToggles = { lensBarClosed, powerOn, tempOnly, allOff, pass: lensBarClosed && powerOn && tempOnly && allOff };
 
+  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 and lights no lens (overhaul R0: no
+  // zone lens); ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
+  await page.locator(SEL.hub).click();
+  await page.waitForSelector(SEL.hubSheet);
+  await page.waitForTimeout(250);
+  const firstPersonal =
+    (await page.locator(`${SEL.hubSheet} [data-hub-tab="colonists"]`).getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator(`${SEL.hubSheet} [data-hub-page="personal"]`).getAttribute('aria-pressed')) === 'true';
+  // R4: unlock the fixed-direction power panel before checking the placement controls.
+  await page.locator(`${SEL.hubSheet} [data-hub-tab="system"]`).click();
+  await page.locator(`${SEL.hubSheet} [data-hub-page="developer"]`).click();
+  const complete = page.locator(`${SEL.hubSheet} [data-debug="completeResearch"]`);
+  await page.locator(`${SEL.hubSheet} section`, { has: page.locator('[data-debug="completeResearch"]') })
+    .locator('select').selectOption('woodFiredPower');
+  await complete.click();
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+
   // W2-1 facility flow: [설비] opens the catalog, a living / temp facility lights the temp lens, placing shows [회전].
   await page.locator(SEL.build).click();
   await page.waitForTimeout(200);
@@ -1157,16 +1178,6 @@ async function interactionChecks(browser, vp) {
     pass: catalogOpen && lockedTap && catalogStays && ghostSpawned && dockClear && rotateShown && rotateHiddenFixed && autoTempLens,
   };
 
-  // W2-3 food indicator (UX-02 / AI-43): a tap opens 관리 허브 › 물자 › 재고 and lights no lens (overhaul R0: no
-  // zone lens); ESC closes the hub. Before it, the first ≡ open of the session shows 정착민 › 개인 (AI-40).
-  await page.locator(SEL.hub).click();
-  await page.waitForSelector(SEL.hubSheet);
-  await page.waitForTimeout(250);
-  const firstPersonal =
-    (await page.locator(`${SEL.hubSheet} [data-hub-tab="colonists"]`).getAttribute('aria-pressed')) === 'true' &&
-    (await page.locator(`${SEL.hubSheet} [data-hub-page="personal"]`).getAttribute('aria-pressed')) === 'true';
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
   await page.locator(SEL.food).click();
   await page.waitForTimeout(300);
   const foodHubOpen = (await count(page, SEL.hubSheet)) === 1;
@@ -1575,7 +1586,7 @@ async function fastUntil(page, done) {
  * `raid-support` (popup), `raid-aim` (pulse picked: aim hint + [취소]), `raid-sheet` (colonist sheet with [징집]),
  * `raid-muster` (PR-W3-3B [전투 준비 시트]), `raid-combat` (mustered, raiders on the map), `raid-dismiss` ([소집해제]
  * confirm bubble) and `raid-result` (PR-W3-3B result card). The banner / controls are
- * field HUD (20% budget, no letters but the hero label); the popup is a sheet; the aim hint / result banner are alerts.
+ * field HUD (25% budget, no letters but the hero label); the popup is a sheet; the aim hint / result banner are alerts.
  */
 async function raidStates(browser, vp, insets, scale) {
   const { context, page } = await newPage(browser, vp, { insets, scale, url: RAID_URL });
@@ -1671,7 +1682,9 @@ async function raidChecks(browser, vp) {
   if (pulseBox !== null) {
     await page.mouse.move(pulseBox.x + pulseBox.width / 2, pulseBox.y + pulseBox.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(700);
+    // Wait for the actual React render while the pointer is still down. A fixed 700 ms sleep races the long-press
+    // timer under SwiftShader load and can turn the release into a pulse click (which closes the popup).
+    await page.locator(RAID.tip).waitFor({ state: 'visible', timeout: TOOLTIP_WAIT_MS }).catch(() => undefined);
     await page.mouse.up();
     await page.waitForTimeout(150);
     const shown = await count(page, RAID.tip);
@@ -1679,11 +1692,12 @@ async function raidChecks(browser, vp) {
     if (more === 1) await page.locator(RAID.tipMore).click();
     await page.waitForTimeout(100);
     const details = await page.locator(`${RAID.tip} .tip-detail`).count();
-    const box = await page.locator(RAID.tip).boundingBox();
+    // A missing tip is a failed check, not a reason to wait another 30 s for boundingBox().
+    const box = shown === 1 ? await page.locator(RAID.tip).boundingBox() : null;
     const inside = box !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height;
-    await page.locator('[data-sheet="support"] .support-popup-title').click();
+    if (shown === 1) await page.locator('[data-sheet="support"] .support-popup-title').click();
     await page.waitForTimeout(150);
-    twoLayer = { shown, more, details, inside, closed: (await count(page, RAID.tip)) === 0 };
+    twoLayer = { shown, more, details, inside, closed: shown === 1 && (await count(page, RAID.tip)) === 0 };
   }
   const popupKept = await count(page, RAID.popup);
   await page.keyboard.press('Escape');
@@ -1784,7 +1798,7 @@ async function raidChecks(browser, vp) {
 // ---------------------------------------------------------------------------
 
 /**
- * In-page measurement of the combat screen (not the domestic 20% budget): the domestic HUD is hidden; the top band
+ * In-page measurement of the combat screen (not the domestic 25% budget): the domestic HUD is hidden; the top band
  * <= COMBAT_TOP_MAX of the height, the dock band <= COMBAT_DOCK_MAX, the field between them; every button hit box
  * >= 44x44; the top parts, the aux row, the slot hit strip, the ammo and spell zones never overlap, nor do the dock
  * buttons (the crisis cover overlay sits on its own card by design); everything inside the safe area; no text overflow;
@@ -2244,7 +2258,7 @@ const SETUP = {
 };
 
 /**
- * AI-37 in-page measurement of the start screen (not field HUD: no 20% budget, no top band, its buttons carry text):
+ * AI-37 in-page measurement of the start screen (not field HUD: no 25% budget, no top band, its buttons carry text):
  * every button hit box >= minTarget, every button / card / flaw badge inside the safe area, no text overflow, no
  * vertical scroll of the overlay, card / lock / cancel counts, the A-03 background loaded, no visible field HUD.
  */

@@ -135,10 +135,10 @@ export interface ShelterState {
 
 /**
  * A colonist's personal food policy, owned by the NDS domain (needs.md NDS-20, W2-2 director 2026-12-03):
- * feast 특식 / standard 정량 / ration 절식. Overhaul R0 (ORD-60): no order overrides it any more — the effective
+ * luxury 특식 / standard 정량 / ration 절식. Overhaul R0 (ORD-60): no order overrides it any more — the effective
  * policy is the personal one.
  */
-export type FoodPolicy = 'feast' | 'standard' | 'ration';
+export type FoodPolicy = 'luxury' | 'standard' | 'ration';
 
 // ---------------------------------------------------------------------------
 // Aggregate state

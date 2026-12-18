@@ -337,7 +337,7 @@ export const VIEW_CONFIG: ViewConfig = {
       tiredFactors: ['tired', 'exhausted'],
     },
     fortification: { rampartHeightTiles: 1.06, obliqueThetaDeg: 60 },
-    underUnitFacilityKinds: ['bed'],
+    underUnitFacilityKinds: ['bed', 'medicalBed'],
   },
   terrainCache: {
     pxPerTile: 8,
@@ -352,13 +352,13 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   hud: {
     minTouchTargetPx: 44,
-    maxScreenRatio: 0.2,
+    maxScreenRatio: 0.25,
     menuLabelMaxChars: 4,
     sheetTitleMaxChars: 10,
   },
   facilityCatalog: {
     power: { kinds: ['powerPanel', 'woodGenerator', 'solarPanel', 'battery'], lens: 'power', structureTools: [] },
-    livingTemp: { kinds: ['hvac', 'bed'], lens: 'temp', structureTools: [] },
+    livingTemp: { kinds: ['hvac', 'bed', 'medicalBed'], lens: 'temp', structureTools: [] },
     production: {
       kinds: ['electricStove', 'researchBench', 'combatLocker'],
       lens: null,
@@ -395,6 +395,7 @@ export const VIEW_CONFIG: ViewConfig = {
       weatherForecast: 'yellow',
       foodSpoiled: 'green',
       moodCritical: 'yellow',
+      overworkWarning: 'yellow',
       colonistIncapacitated: 'red',
       colonyDefeated: 'red',
     },

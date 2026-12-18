@@ -1,5 +1,5 @@
 /**
- * W2-2 colonist needs block (P1a-04): hunger / rest / recreation gauges,
+ * W2-2 colonist needs block (P1a-04): hunger / rest gauges,
  * malnutrition / exhaustion / well-fed summary + 1-tap meal policy chips.
  * Display only (ARCH-01): the policy change is a SimCommand via onCommands.
  */
@@ -66,7 +66,6 @@ export function NeedsBlock(props: {
       <h2 className="sheet-section-title">{KO.needsFoodSheet.needs}</h2>
       <Gauge label={KO.needsFoodSheet.hunger} value={model.hunger} />
       <Gauge label={KO.needsFoodSheet.rest} value={model.rest} />
-      <Gauge label={KO.needsFoodSheet.recreation} value={model.recreation} />
       {model.malnutritionStage === 'none' ? null : (
         <div className="target-sheet-row">
           <span className="target-sheet-row-label">{KO.needsFoodSheet.malnutrition}</span>
@@ -79,14 +78,6 @@ export function NeedsBlock(props: {
         <div className="target-sheet-row">
           <span className="target-sheet-row-label">{KO.needsFoodSheet.exhaustion}</span>
           <span className="target-sheet-row-value">{model.exhaustionPct}%</span>
-        </div>
-      ) : null}
-      {model.wellFed ? (
-        <div className="target-sheet-row">
-          <span className="target-sheet-row-label">{KO.needsFoodSheet.wellFed}</span>
-          <span className="target-sheet-row-value">
-            {model.wellFedHoursLeft}h · {KO.needsFoodSheet.hoursLeft}
-          </span>
         </div>
       ) : null}
       {chips}

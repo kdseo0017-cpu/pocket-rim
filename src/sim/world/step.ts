@@ -1,3 +1,4 @@
+import { tileOf } from './jobPrimitives';
 import { advanceHealth } from '../health';
 import type { HealthRestKind, HealthState, IncapacitationCause } from '../health/types';
 import { computeRooms } from '../map';
@@ -24,10 +25,10 @@ import { buildNav } from './create';
 import { appendEventLog } from './events';
 import { isHourlyDue, isRealtimeDue } from './hourly';
 import { assignJobs, cancelJob, colonistStatus, isColonistAble } from './jobs';
-import { advanceMoodWorldHour, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
+import { advanceMorale, floorSleepers, recordEndedFloorSleeps } from './moodWorld';
 import { advanceNeedsWorld } from './needsWorld';
 import { isPatientOnBed, syncCarriedPatients } from './medicine';
-import { clearWorkedSkillsHour } from './skillsWorld';
+
 import { runFoodBucket } from './farmFood';
 import { computeShelfIndex } from './shelfIndex';
 import type {
@@ -78,7 +79,13 @@ function advanceBleeding(world: WorldState, config: SimConfig): WorldState {
       faction: 'colonist',
       rest: colonistRestKind(world, colonistId, config),
     } as const;
-    const advanced = advanceHealth(health, hours, env, config.health);
+    const bed = world.map.buildingsById[world.map.buildingIdByTile[tileOf(world, colonistId)] ?? -1];
+    const recovery = config.health.recovery;
+    const medical = env.rest === 'bed' && bed?.kind === 'medicalBed';
+    const rate = medical && world.functionalRooms[world.map.roomIdByTile[bed.anchorTile] ?? -1]?.role === 'infirmary'
+      ? recovery.infirmaryPerHour : recovery.medicalBedPerHour;
+    const advanced = advanceHealth(health, hours, medical
+      ? { ...env, bedRatePerHour: rate } : env, config.health);
     if (advanced !== health) updates.push([colonistId, advanced]);
   }
 
@@ -315,6 +322,13 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
 
   // Stage 4 end (WLD-111): needs for every living colonist (the stage-5 HLT-28 check reads the severities).
   result = advanceNeedsWorld(result, config);
+  for (const id of result.colonistIds) {
+    if (result.activityPolicyById[id] !== 'overwork') continue;
+    const threshold = config.ai.activity.warnAt;
+    if ((result.healthById[id]?.exhaustion ?? 0) >= threshold && (world.healthById[id]?.exhaustion ?? 0) < threshold) {
+      events.push({ tick, causeKey: 'injury', kind: 'overworkWarning', payload: { colonistId: id } });
+    }
+  }
 
   // Stage 5 (WLD-61).
   result = refreshLifeStates(result, config, tick, events);
@@ -322,16 +336,8 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   // Stage 5 (WLD-132 ⑤): enemy deaths / escapes, morale, raid end, storyteller (WLD-136), smoke expiry.
   result = resolveCombatOutcomes(result, enemyPhase.escaped, config, tick, events);
 
-  // Stage 5 (AI-34 / WLD-17): hourly skill decay on the needsMood bucket, then clear the worked-skill lists.
-  if (isHourlyDue(tick, 'needsMood', config.world)) result = clearWorkedSkillsHour(result);
-
-  // MOOD-17: floor sleeps that ended inside this tick record sleptOnFloor at `tick`.
   result = recordEndedFloorSleeps(floorSleepingBefore, result, config, tick);
-
-  // Stage 5 (WLD-116): hourly mood update after skill decay.
-  if (isHourlyDue(tick, 'needsMood', config.world)) {
-    result = advanceMoodWorldHour(result, config, tick, events);
-  }
+  result = advanceMorale(world, result, config, events);
 
   // A shed-only hvac flag survives this stage until the next tick.
   // Stage 6 (WLD-70/72): reflect this tick's map completions before returning.

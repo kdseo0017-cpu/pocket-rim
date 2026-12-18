@@ -107,7 +107,7 @@ describe('PR-2.5B-1 facilityLook: read-only state snapshot of a completed buildi
     expect(NO_FILL.length).toBeGreaterThan(0);
     // 12 week-2 kinds + the PR-W3-1 combat locker (director 2026-12-08) + the PR-W3-2A alarm radar (MAP-58),
     // minus the lamp and the table (overhaul R0).
-    expect(BUILDING_KIND_IDS).toHaveLength(10);
+    expect(BUILDING_KIND_IDS).toHaveLength(11);
   });
 
   it('rotation and enabled are copied from the instance for all 10 kinds', () => {
@@ -355,7 +355,7 @@ describe('PR-2.5B-2 B-05 design tables (master DB v4.0 Block 2 / 3, fixed values
     expect(art.footDustMinTilePx).toBe(20);
     expect(art.toolMinTilePx).toBe(18);
     expect([art.unitOutlineMinPx, art.unitOutlineMaxPx]).toEqual([1.5, 2]);
-    expect(art.underUnitFacilityKinds).toEqual(['bed']);
+    expect(art.underUnitFacilityKinds).toEqual(['bed', 'medicalBed']);
   });
 });
 
@@ -606,7 +606,7 @@ describe('PR-2.5B-2 colonistLooks: facing, onSoil, thermal, mood emote, tool', (
 
   it('mood emote: alert (critical band or an alert factor) > tired (a tired factor) > happy (above base mood) > calm', () => {
     const base = cfg.mood.baseMood;
-    const critical = cfg.mood.band.warnAtOrAbove - 1;
+    const critical = cfg.mood.critical.enterBelow - 1;
     const tune = (mood: number, needs: Partial<{ hunger: number; rest: number }> = {}, life: 'active' | 'incapacitated' = 'active'): WorldState => ({
       ...W0,
       moodById: { ...W0.moodById, [C1]: { ...must(W0.moodById[C1]), mood } },

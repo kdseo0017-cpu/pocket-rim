@@ -33,7 +33,7 @@ import type {
   WorldEnemy,
   WorldState,
 } from './types';
-import { at, centerOf, cfg, idxOf, must, W0, withNeeds, withSchedule, withoutRaids, withoutWork } from './testHelpers';
+import { at, centerOf, cfg, idxOf, must, W0, withNeeds, withActivity, withoutRaids, withoutWork } from './testHelpers';
 
 // ---------------------------------------------------------------------------
 // Fixtures (state writers only — no implementation logic)
@@ -132,6 +132,7 @@ const entranceTile = (w: WorldState): number => {
 // One job sample per kind and stage. `Record<JobKind, …>` makes a new job kind fail the type check here as well.
 const T = idxOf(at(3, 0));
 const SAMPLES: Readonly<Record<JobKind, readonly (readonly [Job, TravelCharacter])[]>> = {
+  feed: [[{ kind: 'feed', reservedKey: 'patient:c2', patientId: 'c2', source: { kind: 'storage' }, itemKind: 'fineMeal', stage: 'fetch', progress: 0 }, 'urgent']],
   move: [[{ kind: 'move', reservedKey: null, goal: T }, 'urgent']],
   rescue: [
     [{ kind: 'rescue', reservedKey: 'patient:c2', patientId: 'c2', bedId: 1, stage: 'toPatient' }, 'urgent'],
@@ -267,7 +268,7 @@ const MEAL_HUNGER = (cfg.ai.preempt.warningHungerBelow + cfg.needs.policies[cfg.
  */
 function mealWalker(base: WorldState, hunger: number): WorldState {
   let w = withoutWork(base, base.colonistIds);
-  w = withNeeds(w, { hunger: 100, rest: 100, recreation: 100 });
+  w = withNeeds(w, { hunger: 100, rest: 100 });
   w = withNeeds(w, { hunger, rest: 80 }, [C1]);
   return { ...w, positionById: { ...w.positionById, [C1]: centerOf(at(6, 0)) } };
 }
@@ -354,7 +355,7 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(raid, { urgent: 'run', leisure: 'run', work: 'run' });
     // also with every stroll-forbidding condition off and on
     expectGaits(withNeeds(raid, { hunger: 100, rest: 100 }, [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
-    expectGaits(withSchedule(raid, 'conserve', [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
+    expectGaits(withActivity(raid, 'convalesce', [C1]), { urgent: 'run', leisure: 'run', work: 'run' });
   });
 
   it('raid warning by the detector tick (always issued): rest trips walk, work walks, muster / draft / evacuation / medic run', () => {
@@ -376,10 +377,8 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
     expectGaits(withLoggedWarning(planned, raidId + 7), PEACE_GAIT);
   });
 
-  it('overhaul R0: no schedule preset forbids strolling any more (the emergencyWork preset is deleted)', () => {
-    for (const preset of ['standard', 'nightShift', 'conserve'] as const) {
-      expectGaits(withSchedule(PEACE, preset, [C1]), PEACE_GAIT);
-    }
+  it('무리 근무 중에는 산책하지 않는다', () => {
+    expectGaits(withActivity(PEACE, 'overwork', [C1]), FORBIDDEN_GAIT);
   });
 
   it('hunger critical = hunger < ai.preempt.warningHungerBelow (boundary stays stroll); both eat and sleep trips walk', () => {
@@ -427,7 +426,7 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
       storyteller: w.storyteller,
       combat: w.combat,
       eventLog: w.eventLog,
-      schedulePresetById: w.schedulePresetById,
+      activityPolicyById: w.activityPolicyById,
       tick: w.tick,
     });
     const first = getGaitMode(w, C1, cfg);
@@ -441,7 +440,7 @@ describe('WLD-142 ② situational gait (first matching row wins)', () => {
         storyteller: w.storyteller,
         combat: w.combat,
         eventLog: w.eventLog,
-        schedulePresetById: w.schedulePresetById,
+        activityPolicyById: w.activityPolicyById,
         tick: w.tick,
       }),
     ).toBe(snapshot);

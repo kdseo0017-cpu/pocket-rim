@@ -195,6 +195,7 @@ export function isTravelStage(job: Job): boolean {
       return job.stage !== 'work';
     case 'research':
       return job.stage === 'travel';
+    case 'feed': return job.stage !== 'feed';
     case 'tend':
       return job.stage === 'travel';
     case 'rescue':

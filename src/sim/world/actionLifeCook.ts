@@ -1,3 +1,4 @@
+import { getColonistScheduleSlot } from './aiWorld';
 import { domesticMultiplier } from './realtime';
 import { initialFreshness } from '../items';
 import { getAccessTiles, getBuildingFootprint, toTilePos } from '../map';
@@ -259,13 +260,24 @@ export function sleepWork(
   }
   const needs = world.needsById[colonistId];
   if (needs === undefined) return cancelJob(world, colonistId);
-  if (shouldWake(needs, config.needs)) {
+  const policy = world.activityPolicyById[colonistId];
+  if (policy === 'convalesce') return world;
+  const full = shouldWake(needs, config.needs);
+  // R4-01: crossing below stopAt is not a wake condition by itself. Keep a rest-buffer so exhaustion-forced sleep
+  // cannot oscillate, while the scheduled 00:00~04:00 sleep still ends once that buffer has been restored.
+  const recoveredEnough = needs.rest >= config.needs.rest.sleepAtOrBelow &&
+    (world.healthById[colonistId]?.exhaustion ?? 0) < config.ai.activity.stopAt;
+  if (policy === 'overwork'
+    ? getColonistScheduleSlot(world, colonistId, config) !== 'sleep' && recoveredEnough
+    : full) {
     let result = world;
     // MOOD-17: a bed sleep that ends at rest 100 records wellRested (floor sleeps are handled by the world).
-    if (job.bedId !== null) {
+    if (full && job.bedId !== null) {
       const mood = result.moodById[colonistId];
       if (mood !== undefined) {
-        const recorded = recordMoodMemory(mood, 'wellRested', result.tick, {
+        const tile = result.map.buildingsById[job.bedId]?.anchorTile;
+        const room = tile === undefined ? undefined : result.functionalRooms[result.map.roomIdByTile[tile] ?? -1];
+        const recorded = recordMoodMemory(mood, room?.role === 'bedroom' ? 'privateBedroom' : 'wellRested', result.tick, {
           mood: config.mood,
           ticksPerGameHour: config.world.ticksPerGameHour,
         });

@@ -13,6 +13,7 @@ export function getTravelCharacter(job: Job | null): TravelCharacter {
   switch (job.kind) {
     case 'move':
     case 'rescue':
+    case 'feed':
     case 'tend':
       return 'urgent';
     case 'eat':
@@ -51,6 +52,7 @@ export function getGaitMode(world: WorldState, colonistId: ColonistId, config: S
   const planned = world.storyteller.plannedRaid;
   const needs = world.needsById[colonistId];
   const forbidsStroll =
+    world.activityPolicyById[colonistId] === 'overwork' ||
     (planned !== null && isRaidWarningIssued(world, planned.raidId)) ||
     (needs !== undefined && (needs.hunger < config.ai.preempt.warningHungerBelow || needs.rest === 0));
   return forbidsStroll ? 'walk' : 'stroll';

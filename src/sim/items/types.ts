@@ -32,6 +32,16 @@ export type FoodItemId =
   | 'fineMeal'
   | 'luxuryMeal'
   | 'preservedMeal';
+export const FOOD_ITEM_IDS: readonly FoodItemId[] = [
+  'rice',
+  'sweetPotato',
+  'wildBerry',
+  'mushroom',
+  'simpleMeal',
+  'fineMeal',
+  'luxuryMeal',
+  'preservedMeal',
+];
 
 /**
  * PR-W3-2A (OQ-325, WLD-90 / WLD-134): personal carry items. `emergencySmoke` = 비상 개인 연막 — equipped from storage
@@ -47,14 +57,7 @@ export const ITEM_KIND_IDS: readonly ItemKindId[] = [
   'steel',
   'parts',
   'textile',
-  'rice',
-  'sweetPotato',
-  'wildBerry',
-  'mushroom',
-  'simpleMeal',
-  'fineMeal',
-  'luxuryMeal',
-  'preservedMeal',
+  ...FOOD_ITEM_IDS,
   'emergencySmoke',
 ];
 

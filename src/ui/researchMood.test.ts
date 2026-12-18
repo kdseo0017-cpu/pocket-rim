@@ -371,16 +371,14 @@ describe('RES-40 생산 tab / R3 FOOD-56 4-row meal target', () => {
 // ---------------------------------------------------------------------------
 
 describe('MOOD-40 roster ring band', () => {
-  const { goodAtOrAbove, warnAtOrAbove } = cfg.mood.band;
-  const bandOracle = (mood: number): MoodBand => (mood >= goodAtOrAbove ? 'good' : mood >= warnAtOrAbove ? 'warn' : 'critical');
-
-  it('MOOD-22 boundaries (unrounded mood): good >= goodAtOrAbove, warn >= warnAtOrAbove, else critical', () => {
-    for (const mood of [100, goodAtOrAbove, goodAtOrAbove - 0.01, warnAtOrAbove, warnAtOrAbove - 0.01, 0]) {
-      const w = withMood(BASE, 'c1', { mood });
-      expect(ui.rosterMoodBand(w, 'c1', cfg), String(mood)).toBe(bandOracle(mood));
+  it('R4 사기 경계는 반올림 전 값으로 판단한다', () => {
+    const cases: readonly [number, MoodBand][] = [
+      [100, 'excited'], [80, 'excited'], [79.99, 'good'], [60, 'good'], [59.99, 'calm'],
+      [40, 'calm'], [39.99, 'warn'], [20, 'warn'], [19.99, 'critical'], [0, 'critical'],
+    ];
+    for (const [mood, expected] of cases) {
+      expect(ui.rosterMoodBand(withMood(BASE, 'c1', { mood }), 'c1', cfg), String(mood)).toBe(expected);
     }
-    expect(bandOracle(goodAtOrAbove - 0.01)).toBe('warn');
-    expect(bandOracle(warnAtOrAbove - 0.01)).toBe('critical');
   });
 
   it('MOOD-40 incapacitated still shows its band; unknown -> null', () => {

@@ -29,7 +29,6 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
   research: [
     'electricCooking',
     'woodFiredPower',
-    'basicCrafting',
     'climateControl',
     'componentCrafting',
     'solarPower',

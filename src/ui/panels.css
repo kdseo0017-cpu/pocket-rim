@@ -531,6 +531,10 @@
   cursor: pointer;
 }
 
+.facility-tile.build-card-wide {
+  width: 96px;
+}
+
 .facility-tile.active {
   border-color: #46e070;
   background: rgba(70, 224, 112, 0.16);
@@ -754,48 +758,17 @@
   cursor: default;
 }
 
-.hub-sched-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.hub-timeline {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-}
-
-.hub-timeline-cell {
-  flex: 1 1 0;
-  min-width: 8px;
-  height: 24px;
-  border-radius: 4px;
-}
-
-.hub-sched-sleep {
-  background: #3a4a6b;
-}
-
-.hub-sched-anything {
-  background: #4f4f55;
-}
-
-.hub-sched-work {
-  background: #6b5a3a;
-}
-
-.hub-sched-recreation {
-  background: #3f6b4f;
-}
-
-.hub-timeline-now {
-  outline: 2px solid #f2c94c;
-  outline-offset: -2px;
-}
-
 /* W2-4 mood block (MOOD-41) · bill order (RES-41) */
+.mood-value.mood-excited {
+  color: var(--mood-excited, #ffd54a);
+  font-weight: 700;
+}
+
+.mood-value.mood-calm {
+  color: var(--mood-calm, #9aa5b1);
+  font-weight: 700;
+}
+
 .mood-value.mood-good {
   color: var(--mood-good, #4caf50);
   font-weight: 700;
@@ -1350,3 +1323,14 @@
 .health-line[data-health-line='down'] .health-line-text {
   color: #ffb4a8;
 }
+
+.work-table .hub-grid { width: 100%; table-layout: fixed; }
+.work-table .hub-grid-corner { width: 16%; }
+.work-table .hub-grid-btn { font-size: 18px; }
+.hub-grid-btn[data-priority="1"] { color: #ffe08e; background: #574829; }
+.hub-grid-btn[data-priority="0"] { color: #c2b9b7; background: #3f3537; }
+.policy-row { display: grid; grid-template-columns: 16% 1fr 1fr; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+.policy-row > strong { text-align: center; }
+.policy-row > div { display: flex; gap: 2px; }
+.policy-row button { flex: 1; min-width: 44px; min-height: 44px; border: 1px solid transparent; border-radius: 6px; color: #e8edf2; background: #303d48; padding: 0 2px; }
+.policy-row button[aria-pressed="true"] { background: #245951; border-color: #89e0ca; font-weight: 700; }

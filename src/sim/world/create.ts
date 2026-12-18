@@ -130,14 +130,15 @@ export function assembleStartWorld(
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},
+    activityPolicyById: {},
     cropsByTile: {},
     berryRegrowByTile: {},
     // W2-3 phase-1 compile stub replaced in phase 2: spawnColonist fills talents / XP / profile / worked skills (WLD-21).
-    schedulePresetById: {},
     skillTalentsById: {},
     skillXpById: {},
     profileById: {},
     workedSkillsById: {},
+    moraleEvents: { killUntilTicks: [], commanderUntilTick: null, victoryUntilTick: null },
     // W2-4 research / mood state (RES-10, MOOD-01): spawnColonist fills moodById (WLD-21/116).
     research: createResearchState(),
     moodById: {},
@@ -195,6 +196,17 @@ export function spawnColonist(
   const colonistId = 'c' + world.nextColonistSeq;
   const priorities = {} as Record<WorkTypeId, number>;
   for (const workType of WORK_TYPE_IDS) priorities[workType] = config.work.defaultPriority;
+  const columns: Record<SkillId, WorkTypeId> = {
+    shooting: 'construction', construction: 'construction', plants: 'growing', cooking: 'cooking',
+    medicine: 'doctor', research: 'research', crafting: 'crafting',
+  };
+  const bucket = spec.profile && config.ai.generation.buckets[spec.profile.bucketId];
+  const ranked = [...SKILL_IDS].sort((a, b) => spec.skills[b] - spec.skills[a]);
+  const main = bucket?.kind === 'general' ? bucket.main : ranked[0]!;
+  const sub = bucket?.kind === 'general' ? bucket.sub : ranked[1]!;
+  priorities.hauling = 2;
+  priorities[columns[sub]] = 2;
+  priorities[columns[main]] = main === 'shooting' ? 2 : 1;
 
   return {
     colonistId,
@@ -211,11 +223,10 @@ export function spawnColonist(
       jobById: { ...world.jobById, [colonistId]: null },
       carryById: { ...world.carryById, [colonistId]: null },
       needsById: { ...world.needsById, [colonistId]: createNeedsState() },
-      // W2-3 (WLD-21): no schedulePresetById entry (default preset); talents / XP / profile / worked skills per colonist.
       skillTalentsById: { ...world.skillTalentsById, [colonistId]: spec.talents ?? defaultTalents() },
       skillXpById: { ...world.skillXpById, [colonistId]: defaultSkillXp() },
       profileById: { ...world.profileById, [colonistId]: spec.profile ?? null },
-      workedSkillsById: { ...world.workedSkillsById, [colonistId]: [] },
+      workedSkillsById: { ...world.workedSkillsById, [colonistId]: {} },
       moodById: { ...world.moodById, [colonistId]: createMoodState(config.mood) },
       // WLD-130: every colonist starts with the combatWorld loadout, no outfit, no smoke, PRD streak 0.
       combat: {
@@ -256,7 +267,7 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
     carryById: withoutKey(released.carryById, colonistId),
     needsById: withoutKey(released.needsById, colonistId),
     foodPolicyById: withoutKey(released.foodPolicyById, colonistId),
-    schedulePresetById: withoutKey(released.schedulePresetById, colonistId),
+    activityPolicyById: withoutKey(released.activityPolicyById, colonistId),
     skillTalentsById: withoutKey(released.skillTalentsById, colonistId),
     skillXpById: withoutKey(released.skillXpById, colonistId),
     profileById: withoutKey(released.profileById, colonistId),

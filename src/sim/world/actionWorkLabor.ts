@@ -272,6 +272,8 @@ export function researchWork(
 ): WorldState {
   const building = world.map.buildingsById[job.benchId];
   if (building === undefined) return cancelJob(world, colonistId);
+  const power = readPowerSlots(building, config.power);
+  if (!building.enabled || power.broken || !power.powered) return cancelJob(world, colonistId);
   if (world.research.activeId === null) return cancelJob(world, colonistId);
 
   const conditions = getResearchBenchConditions(world, job.benchId, config);

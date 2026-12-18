@@ -1,6 +1,6 @@
 import { deriveRooms } from '../realtime';
 import { expect } from 'vitest';
-import { SCHEDULE_PRESET_IDS, SKILL_IDS, SKILL_TALENTS } from '../../ai/types';
+import { SKILL_IDS, SKILL_TALENTS } from '../../ai/types';
 import type { ColonistProfile, SkillTalents, SkillXp } from '../../ai/types';
 import { createHealthState } from '../../health';
 import type { ItemKindId } from '../../items/types';
@@ -85,7 +85,7 @@ export const compactMapOracle = (map: JsonRecord): JsonRecord => {
 };
 
 /** WLD-87 / WLD-89 world tables that travel as plain JSON (W2-3 autonomous work AI, W2-4 research + mood). */
-export const V7_KEYS = ['schedulePresetById', 'skillTalentsById', 'skillXpById', 'profileById', 'workedSkillsById'] as const;
+export const V7_KEYS = ['activityPolicyById', 'skillTalentsById', 'skillXpById', 'profileById', 'workedSkillsById'] as const;
 export const V9_KEYS = ['research', 'moodById'] as const;
 
 export const RESOURCE_ORDER: readonly ItemKindId[] = ['wood', 'stone', 'steel', 'parts'];
@@ -209,8 +209,6 @@ export const w2Base = (): WorldState => {
         {
           hunger: 12.345678901234 + k,
           rest: 45.678901234567,
-          recreation: 78.901234567891,
-          wellFedUntilTick: 1_234_567,
           lastMealStartTick: 1_230_000 + k,
         },
       ]),
@@ -242,7 +240,7 @@ export const w3Base = (): WorldState => {
   return {
     ...w,
     skillsById: Object.fromEntries(ids.map((id) => [id, Object.fromEntries(SKILL_IDS.map((s) => [s, cfg.ai.skill.maxLevel]))])) as WorldState['skillsById'],
-    schedulePresetById: Object.fromEntries(ids.map((id, k) => [id, must(SCHEDULE_PRESET_IDS[k % SCHEDULE_PRESET_IDS.length])])),
+    activityPolicyById: Object.fromEntries(ids.map(id => [id, 'overwork' as const])),
     skillTalentsById: Object.fromEntries(
       ids.map((id, k) => [id, Object.fromEntries(SKILL_IDS.map((s, i) => [s, must(SKILL_TALENTS[(k + i) % SKILL_TALENTS.length])])) as unknown as SkillTalents]),
     ),
@@ -250,7 +248,7 @@ export const w3Base = (): WorldState => {
       ids.map((id, k) => [id, Object.fromEntries(SKILL_IDS.map((s, i) => [s, 12345.678901234567 + k * 7 + i])) as unknown as SkillXp]),
     ),
     profileById: Object.fromEntries(ids.map((id) => [id, profile])),
-    workedSkillsById: Object.fromEntries(ids.map((id) => [id, [...SKILL_IDS]])),
+    workedSkillsById: Object.fromEntries(ids.map((id) => [id, Object.fromEntries(SKILL_IDS.map(s => [s, w.tick]))])),
   };
 };
 
@@ -267,6 +265,7 @@ export const w4Base = (): WorldState => {
   const inProgress = RESEARCH_NODE_IDS.slice(6, 11);
   const bigTick = 9_876_543;
   const memories: MoodState['memoryUntilTick'] = {
+    privateBedroom: null,
     wellRested: bigTick + 1,
     sleptOnFloor: bigTick + 2,
     ateLuxuryMeal: bigTick + 5,

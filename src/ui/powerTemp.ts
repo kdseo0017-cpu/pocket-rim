@@ -240,6 +240,7 @@ export function nextRotation(kind: BuildingKindId, rotation: Rotation, config: S
 
 /** UX-07 / UX-04: lens opened while placing a kind (first catalog section containing it). */
 export function facilityLens(kind: BuildingKindId, view: ViewConfig): LensId | null {
+  if (kind === 'researchBench') return 'power';
   for (const category of FACILITY_CATEGORY_IDS) {
     const section = view.facilityCatalog[category];
     if (section.kinds.includes(kind)) return section.lens;

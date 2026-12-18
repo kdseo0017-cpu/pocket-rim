@@ -300,6 +300,7 @@ export interface RescueJob {
 }
 
 export type Job =
+  | FeedJob
   | HarvestJob
   | BuildJob
   | DeliverJob
@@ -333,3 +334,14 @@ export type JobKind = Job['kind'];
  */
 export type TravelCharacter = 'urgent' | 'leisure' | 'work';
 export const TRAVEL_CHARACTERS: readonly TravelCharacter[] = ['urgent', 'leisure', 'work'];
+
+/** R4-02 환자 예약과 음식 1개 수량 청구. 수령 뒤 취소 시 운반품을 드롭한다. */
+export interface FeedJob {
+  readonly kind: 'feed';
+  readonly reservedKey: TargetKey;
+  readonly patientId: ColonistId;
+  readonly source: SupplySource;
+  readonly itemKind: FoodItemId;
+  readonly stage: 'fetch' | 'toPatient' | 'feed';
+  readonly progress: number;
+}

@@ -1,4 +1,4 @@
-import { SCHEDULE_PRESET_IDS } from '../ai/types';
+import { ACTIVITY_POLICIES } from '../ai/types';
 import type { BuildingInstance } from '../map/types';
 import { FOOD_POLICIES } from '../needs';
 import { getPowerRole, readPowerSlots, writePowerSlots } from '../power';
@@ -12,22 +12,45 @@ import { WORK_TYPE_IDS } from './types';
 
 export function applyFoodPolicyCommand(
   world: WorldState,
-  command: Extract<SimCommand, { type: 'setFoodPolicy' }>,
+  command: Extract<SimCommand, { type: 'setFoodPolicy' | 'setAllFoodPolicy' | 'setActivityPolicy' | 'setAllActivityPolicy' }>,
+  config: SimConfig,
   events: SimEventDraft[],
 ): WorldState {
-  if (!world.colonistIds.includes(command.colonistId)) {
+  const ids = 'colonistId' in command ? [command.colonistId] : world.colonistIds;
+  if (ids.some(id => !world.colonistIds.includes(id))) {
     reject(world, command.type, 'unknownColonist', events);
     return world;
   }
-  if (!FOOD_POLICIES.includes(command.policy)) {
-    reject(world, command.type, 'invalidFoodPolicy', events);
+  if (command.type === 'setFoodPolicy' || command.type === 'setAllFoodPolicy') {
+    if (!FOOD_POLICIES.includes(command.policy)) {
+      reject(world, command.type, 'invalidFoodPolicy', events);
+      return world;
+    }
+    if (ids.every(id => world.foodPolicyById[id] === command.policy)) return world;
+    const foodPolicyById = { ...world.foodPolicyById };
+    for (const id of ids) foodPolicyById[id] = command.policy;
+    return { ...world, foodPolicyById };
+  }
+  if (!ACTIVITY_POLICIES.includes(command.policy)) {
+    reject(world, command.type, 'invalidActivityPolicy', events);
     return world;
   }
-  if (world.foodPolicyById[command.colonistId] === command.policy) return world;
-  return {
-    ...world,
-    foodPolicyById: { ...world.foodPolicyById, [command.colonistId]: command.policy },
-  };
+  if (ids.every(id => world.activityPolicyById[id] === command.policy)) return world;
+  const activityPolicyById = { ...world.activityPolicyById };
+  let result = world;
+  for (const id of ids) {
+    const previous = activityPolicyById[id];
+    if (previous === command.policy) continue;
+    activityPolicyById[id] = command.policy;
+    // Replan when entering or leaving patient-only sleep, including en route.
+    if ((previous === 'convalesce' || command.policy === 'convalesce') && result.jobById[id]?.kind === 'sleep') {
+      result = cancelJob(result, id);
+    }
+    if (command.policy === 'overwork' && (world.healthById[id]?.exhaustion ?? 0) >= config.ai.activity.warnAt) {
+      events.push({ tick: world.tick, causeKey: 'injury', kind: 'overworkWarning', payload: { colonistId: id } });
+    }
+  }
+  return { ...result, activityPolicyById };
 }
 
 export function applyBuildingCommand(
@@ -171,23 +194,6 @@ export function applyWorkPriorityCommand(
   return result;
 }
 
-export function applySchedulePresetCommand(
-  world: WorldState,
-  command: Extract<SimCommand, { type: 'setSchedulePreset' }>,
-  events: SimEventDraft[],
-): WorldState {
-  const { colonistId, preset } = command;
-  if (!world.colonistIds.includes(colonistId)) {
-    reject(world, command.type, 'unknownColonist', events);
-    return world;
-  }
-  if (!SCHEDULE_PRESET_IDS.includes(preset)) {
-    reject(world, command.type, 'invalidSchedulePreset', events);
-    return world;
-  }
-  if (world.schedulePresetById[colonistId] === preset) return world;
-  return { ...world, schedulePresetById: { ...world.schedulePresetById, [colonistId]: preset } };
-}
 
 export function applyResearchCommand(
   world: WorldState,

@@ -132,6 +132,8 @@ export interface HealthContext {
 
 /** Environmental input for time advancement (HLT-45). */
 export interface HealthEnvironment {
+  /** R4 medical bed or infirmary recovery before climate and treatment modifiers. */
+  readonly bedRatePerHour?: number;
   /** TMP-51 recovery only, default 1. Never scales bleeding. */
   readonly healingMultiplier?: number;
   readonly faction: HealthFaction;
@@ -226,6 +228,8 @@ export interface HealthConfig {
     readonly floorSleepMinPerHour: number;
     /** [F 4] bed rate, HP/h (also with a severe injury). */
     readonly bedPerHour: number;
+    readonly medicalBedPerHour: number;
+    readonly infirmaryPerHour: number;
     /** [F 0.03] treatment bonus per medicine level of the tender (+3%/Lv). */
     readonly medicineBonusPerLevel: number;
   };

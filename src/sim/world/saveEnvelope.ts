@@ -4,6 +4,12 @@
  * The content checks that still matter for v1 moved here from the deleted saveMigrations.ts (WLD-96 combat world,
  * WLD-97 structure HP, WLD-85/89 climate / research / mood); the canyon / layout check is gone (MAP-91).
  */
+import { ACTIVITY_POLICIES, SKILL_IDS } from '../ai/types';
+import { FOOD_ITEM_IDS } from '../items/types';
+import { MOOD_MEMORY_IDS } from '../mood/types';
+import { FOOD_POLICIES } from '../needs/types';
+import { RESEARCH_NODE_IDS } from '../research/types';
+import { WORK_TYPE_IDS } from './types';
 import { SEVERE_INJURY_IDS } from '../health/types';
 import { RNG_STREAM_IDS } from '../rng/types';
 import { isPlainObject, isUint32 } from './saveCodec';
@@ -160,6 +166,7 @@ function checkSavedWorld(world: Record<string, unknown>): SavedWorld {
 
   // Overhaul R1 WLD-175: the single-HP health shape.
   validateHealthSave(world);
+  validateAutonomy(world);
 
   return { ...world, rng: streams } as unknown as SavedWorld;
 }
@@ -188,4 +195,50 @@ export function checkSave(raw: unknown): SaveFile {
   const envelope = readSaveEnvelope(raw);
   if (envelope.kind === 'legacySaveReset') throw new Error('legacySaveReset');
   return envelope.save;
+}
+
+
+function validateAutonomy(w: Record<string, unknown>): void {
+  const validTick = (v: unknown) => v === null || isUint32(v);
+  const gauge = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 100;
+  const { moraleEvents: m, activityPolicyById: activities, foodPolicyById: food, colonistIds: ids, research } = w;
+  if (!Array.isArray(ids) || !isPlainObject(activities) || !isPlainObject(food) ||
+    !isPlainObject(m) || !Array.isArray(m.killUntilTicks) || !m.killUntilTicks.every(isUint32) ||
+    !validTick(m.commanderUntilTick) || !validTick(m.victoryUntilTick)) throw new Error('invalidSave');
+  const node = (v: unknown) => RESEARCH_NODE_IDS.some(id => id === v);
+  if (!isPlainObject(research) || !Array.isArray(research.completed) || !research.completed.every(node) ||
+    (research.activeId !== null && !node(research.activeId)) || !isPlainObject(research.progressById) ||
+    !Object.entries(research.progressById).every(([id, rp]) =>
+      node(id) && typeof rp === 'number' && Number.isFinite(rp) && rp >= 0)) throw new Error('invalidSave');
+  for (const id of ids) {
+    if (typeof id !== 'string') throw new Error('invalidSave');
+    const read = (key: string) => {
+      const table = w[key];
+      if (!isPlainObject(table)) throw new Error('invalidSave');
+      return table[id];
+    };
+    const recent = read('workedSkillsById');
+    const mood = read('moodById');
+    const needs = read('needsById');
+    const priorities = read('workPrioritiesById');
+    if (!isPlainObject(recent) || !Object.entries(recent).every(([key, value]) =>
+      SKILL_IDS.some(s => s === key) && isUint32(value)) ||
+      !isPlainObject(needs) || !gauge(needs.hunger) || !gauge(needs.rest) || !validTick(needs.lastMealStartTick) ||
+      !isPlainObject(mood) || !gauge(mood.mood) || typeof mood.criticalLatched !== 'boolean' ||
+      !isPlainObject(priorities) || !WORK_TYPE_IDS.every(t => [0, 1, 2, 3].some(n => n === priorities[t])) ||
+      (id in activities && !ACTIVITY_POLICIES.some(p => p === activities[id])) ||
+      (id in food && !FOOD_POLICIES.some(p => p === food[id]))) throw new Error('invalidSave');
+    const memories = mood.memoryUntilTick;
+    if (!isPlainObject(memories) || !MOOD_MEMORY_IDS.every(key => validTick(memories[key]))) throw new Error('invalidSave');
+    const job = read('jobById');
+    if (job !== null && !isPlainObject(job)) throw new Error('invalidSave');
+    if (job?.kind === 'feed') {
+      const source = job.source;
+      if (!ids.includes(job.patientId) || job.patientId === id || job.reservedKey !== 'patient:' + job.patientId ||
+          !isPlainObject(source) || !(source.kind === 'storage' || (source.kind === 'item' && typeof source.itemId === 'string')) ||
+          !['fetch', 'toPatient', 'feed'].some(s => s === job.stage) || !isUint32(job.progress) ||
+          !FOOD_ITEM_IDS.some(k => k === job.itemKind))
+        throw new Error('invalidSave');
+    }
+  }
 }

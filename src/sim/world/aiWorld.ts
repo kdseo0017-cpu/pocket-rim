@@ -2,31 +2,24 @@
  * W2-3 autonomous work AI world queries (AI-02 / AI-10 / AI-33). The pure rules live in `src/sim/ai`
  * (world -> ai only, ARCH-01); these functions only read the world state.
  */
-import { getScheduleSlot } from '../ai';
-import type { SchedulePresetId, ScheduleSlot, SkillId } from '../ai/types';
+import type { ScheduleSlot, SkillId } from '../ai/types';
 import { getGameTime } from './calendar';
 import type { ColonistId, Job, SimConfig, WorldState, WorkTypeId } from './types';
 
-/** AI-02 effective preset: `schedulePresetById[colonistId] ?? config.ai.defaultPreset`. */
-export function getColonistSchedulePreset(
-  world: WorldState,
-  colonistId: ColonistId,
-  config: SimConfig,
-): SchedulePresetId {
-  return world.schedulePresetById[colonistId] ?? config.ai.defaultPreset;
-}
-
-/** AI-02 current slot at `world.tick`: presets[effective preset][getGameTime(world.tick).hour]. */
 export function getColonistScheduleSlot(
   world: WorldState,
   colonistId: ColonistId,
   config: SimConfig,
 ): ScheduleSlot {
-  return getScheduleSlot(
-    getColonistSchedulePreset(world, colonistId, config),
-    getGameTime(world.tick, config.world).hour,
-    config.ai,
-  );
+  const hour = getGameTime(world.tick, config.world).hour;
+  if (world.activityPolicyById[colonistId] === 'overwork') {
+    return hour < config.ai.activity.overworkSleepHours ? 'sleep' : 'work';
+  }
+  const { freeStartHour, normalWorkHours, normalSleepHours } = config.ai.activity;
+  const start = freeStartHour - normalWorkHours;
+  if (hour < config.ai.activity.wakeHour || hour >= config.ai.activity.wakeHour + config.world.hoursPerGameDay - normalSleepHours) return 'sleep';
+  if (hour < start) return 'anything';
+  return hour < freeStartHour ? 'work' : 'anything';
 }
 
 /** AI-10 work column of a job; harvest follows the designation kind (null once the designation is gone). */
@@ -54,6 +47,7 @@ export function getJobWorkType(world: WorldState, job: Job, config: SimConfig): 
     case 'research':
       return config.work.research.workType;
     // WLD-137 (PR-W3-2A): emergency tend / rescue are 'doctor' work.
+    case 'feed':
     case 'tend':
     case 'rescue':
       return 'doctor';
@@ -82,9 +76,10 @@ export function getJobSkill(world: WorldState, job: Job, config: SimConfig): Ski
       return config.work.growing.skill;
     case 'research':
       return config.work.research.skill;
-    // WLD-137: the emergency tend / rescue train no skill (fixed tendWorkTicks).
+    case 'feed':
     case 'tend':
     case 'rescue':
+      return 'medicine';
     case 'deliver':
     case 'haul':
     case 'unload':

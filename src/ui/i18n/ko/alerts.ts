@@ -10,7 +10,7 @@ export const KO_ALERTS: Pick<Catalog, 'alerts'> = {
       power: { label: '전력', tip: '전력 문제 · 탭하면 현장과 전력 렌즈' },
       temp: { label: '온도', tip: '온도 문제 · 탭하면 현장과 온도 렌즈' },
       food: { label: '식량', tip: '식량 문제 · 탭하면 현장으로' },
-      mood: { label: '무드', tip: '무드 위기 · 탭하면 그 정착민으로' },
+      mood: { label: '사기', tip: '사기 위기 · 탭하면 그 정착민으로' },
       injury: { label: '부상', tip: '부상·행동불능 · 탭하면 그 정착민으로' },
     },
     bannerButtons: {

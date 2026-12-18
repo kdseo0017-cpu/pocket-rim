@@ -3,7 +3,7 @@ import { ITEM_CONFIG } from '../../data/itemConfig';
 import { RESOURCE_IDS } from '../map/types';
 import * as itemsModule from './index';
 import { initialFreshness, isPerishable, mergeStacks } from './index';
-import { ITEM_CATEGORIES, ITEM_KIND_IDS, SPOILAGE_GROUPS } from './types';
+import { FOOD_ITEM_IDS, ITEM_CATEGORIES, ITEM_KIND_IDS, SPOILAGE_GROUPS } from './types';
 import type { ItemConfig, ItemsApi, ItemStack } from './types';
 
 const cfg = ITEM_CONFIG;
@@ -19,6 +19,7 @@ describe('WLD-91 item registry (config spec values)', () => {
   it('WLD-91 covers every id: the 4 week-1 materials (= ResourceId, same order) + 6 week-2 foods', () => {
     expect(Object.keys(cfg.items).sort()).toEqual([...ITEM_KIND_IDS].sort());
     expect(ITEM_KIND_IDS.slice(0, RESOURCE_IDS.length)).toEqual([...RESOURCE_IDS]);
+    expect(ITEM_KIND_IDS.filter(id => ['rawFood', 'cookedMeal', 'preservedFood'].includes(cfg.items[id].category))).toEqual(FOOD_ITEM_IDS);
     for (const id of ITEM_KIND_IDS) {
       const spec = cfg.items[id];
       expect(ITEM_CATEGORIES, id).toContain(spec.category);

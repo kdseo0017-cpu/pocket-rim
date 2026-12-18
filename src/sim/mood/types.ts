@@ -26,8 +26,9 @@ import type { HungerState, MalnutritionStage } from '../needs/types';
 /** MOOD-02 short memories (stored as end ticks). MOOD_MEMORY_IDS order = the saved key order. */
 /** (Overhaul R0 MOOD-40: `ateWithoutTable` is deleted with the dining table.) */
 /** Overhaul R3 FOOD-56: `ateLuxuryMeal` 호화식 memory (SSOT Q4-2 value moved early; the 5-step morale is R4). */
-export type MoodMemoryId = 'wellRested' | 'sleptOnFloor' | 'ateLuxuryMeal' | 'ateFineMeal' | 'ateRawFood';
+export type MoodMemoryId = 'privateBedroom' | 'wellRested' | 'sleptOnFloor' | 'ateLuxuryMeal' | 'ateFineMeal' | 'ateRawFood';
 export const MOOD_MEMORY_IDS: readonly MoodMemoryId[] = [
+  'privateBedroom',
   'wellRested',
   'sleptOnFloor',
   'ateLuxuryMeal',
@@ -41,7 +42,14 @@ export type MoodFactorId =
   | 'sleptOnFloor'
   | 'tired'
   | 'exhausted'
-  | 'wellFed'
+  | 'privateBedroom'
+  | 'infirmary'
+  | 'concussion'
+  | 'deepBurn'
+  | 'heat'
+  | 'commander'
+  | 'victory'
+  | 'downedAllies'
   | 'ateLuxuryMeal'
   | 'ateFineMeal'
   | 'ateRawFood'
@@ -58,7 +66,14 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'sleptOnFloor',
   'tired',
   'exhausted',
-  'wellFed',
+  'privateBedroom',
+  'infirmary',
+  'concussion',
+  'deepBurn',
+  'heat',
+  'commander',
+  'victory',
+  'downedAllies',
   'ateLuxuryMeal',
   'ateFineMeal',
   'ateRawFood',
@@ -72,9 +87,9 @@ export const MOOD_FACTOR_IDS: readonly MoodFactorId[] = [
   'workGenius',
 ];
 
-/** MOOD-22 ring colour band (green / yellow / red) of the current mood. */
-export type MoodBand = 'good' | 'warn' | 'critical';
-export const MOOD_BANDS: readonly MoodBand[] = ['good', 'warn', 'critical'];
+/** R4-03 morale band, highest first. */
+export type MoodBand = 'excited' | 'calm' | 'good' | 'warn' | 'critical';
+export const MOOD_BANDS: readonly MoodBand[] = ['excited', 'good', 'calm', 'warn', 'critical'];
 
 /** MOOD-13 exposure warning by weather. */
 export type TemperatureFeel = 'climateDiscomfort' | 'comfortable' | 'climateDisaster';
@@ -112,8 +127,7 @@ export interface MoodFactorInput {
   readonly hungerState: HungerState;
   /** NDS-42 getMalnutritionStage. */
   readonly malnutritionStage: MalnutritionStage;
-  /** NDS-30 isWellFed. */
-  readonly wellFed: boolean;
+  readonly morale?: MoraleInput;
   /** MOOD-13 exposure warning. */
   readonly temperature: TemperatureFeel;
   /** HLT-09 getPainLevel. */
@@ -144,8 +158,7 @@ export interface MoodFactorValues {
   readonly tired: { readonly restBelow: number; readonly value: number };
   /** [T -10 (-6~-14)] rest === 0. */
   readonly exhausted: number;
-  /** [F +5] NDS-30 buff (moved from needsConfig.wellFed.mood, W2-4 1B). */
-  readonly wellFed: number;
+
   /** Overhaul R3 [T +20] memory (SSOT Q4-2 호화식 +20 / 24h, FOOD-56). */
   readonly ateLuxuryMeal: number;
   /** [T +4 (+2~+6)] memory. */
@@ -171,18 +184,20 @@ export interface MoodFactorValues {
 }
 
 export interface MoodConfig {
+  readonly effects: readonly MoraleEffect[];
+  readonly infirmaryRisePerHour: number;
+  readonly bonuses: Readonly<Record<'infirmary' | 'concussion' | 'deepBurn' | 'privateBedroom', number>>;
+  readonly combat: { readonly heatHours: number; readonly kill: number; readonly killCap: number; readonly commander: number; readonly victory: number; readonly victoryHours: number; readonly down: number; readonly downCap: number };
   /** [F 50] MOOD-01 initial mood and MOOD-20 target with no factor. */
   readonly baseMood: number;
   /** [F 12] MOOD-21 rise per hourly update. */
   readonly risePerHour: number;
   /** [F 8] MOOD-21 fall per hourly update (positive number, subtracted). */
   readonly fallPerHour: number;
-  /** MOOD-22 ring bands: mood >= goodAtOrAbove [F 50] good; >= warnAtOrAbove [F 25] warn; else critical. */
-  readonly band: { readonly goodAtOrAbove: number; readonly warnAtOrAbove: number };
-  /** MOOD-23 latch: enter below enterBelow [F 25], release at resetAtOrAbove [F 30]. */
+  /** MOOD-23 latch: enter below enterBelow [F 20], release at resetAtOrAbove [F 25]. */
   readonly critical: { readonly enterBelow: number; readonly resetAtOrAbove: number };
   readonly factors: MoodFactorValues;
-  /** MOOD-02 memory durations in game hours: wellRested / sleptOnFloor [T 12], meal memories [T 8]. */
+  /** MOOD-02 memory durations in game hours: sleep memories 18h, meal memories 24h. */
   readonly memories: Readonly<Record<MoodMemoryId, { readonly hours: number }>>;
   /**
    * MOOD-12/17 [F] food -> memory recorded per eaten unit: fineMeal -> ateFineMeal; rice / sweetPotato -> ateRawFood.
@@ -217,8 +232,8 @@ export interface MoodApi {
 
   /**
    * MOOD-10~16 active factors in MOOD_FACTOR_IDS order, value !== 0 only:
-   * wellRested / sleptOnFloor / ateFineMeal / ateRawFood / ateWithoutTable = memory active at input.tick;
-   * tired = 0 < rest < tired.restBelow; exhausted = rest === 0; wellFed = input.wellFed;
+   * wellRested / sleptOnFloor / ateFineMeal / ateRawFood / ateLuxuryMeal = memory active at input.tick;
+   * tired = 0 < rest < tired.restBelow; exhausted = rest === 0;
    * hungry / starving = hungerState; malnourished = malnourished[stage] (stage 'none' or value 0 -> absent);
    * climateDiscomfort / climateDisaster = temperature; pain = pain[painLevel] ('none' -> absent);
    * workPassion = workTalent 'passion'; workGenius = workTalent 'genius'.
@@ -234,7 +249,7 @@ export interface MoodApi {
    */
   convergeMood(mood: number, target: number, config: MoodConfig): number;
 
-  /** MOOD-22: mood >= band.goodAtOrAbove 'good'; >= band.warnAtOrAbove 'warn'; else 'critical'. */
+  /** MOOD-22: read the highest matching threshold in effects. */
   getMoodBand(mood: number, config: MoodConfig): MoodBand;
 
   /**
@@ -244,4 +259,25 @@ export interface MoodApi {
    * Returns `state` itself (criticalEntered false) when nothing changes. `factors` come from getMoodFactors at `tick`.
    */
   advanceMoodHour(state: MoodState, factors: readonly MoodFactor[], tick: number, config: MoodConfig): MoodHourResult;
+}
+
+/** R4-03 낮은 단계부터 순서대로. 명중 보정은 확률에 더한다. */
+export interface MoraleEffect {
+  readonly minimum: number;
+  readonly work: number;
+  readonly fireRate: number;
+  readonly accuracy: number;
+}
+export interface MoraleEvents {
+  readonly killUntilTicks: readonly number[];
+  readonly commanderUntilTick: number | null;
+  readonly victoryUntilTick: number | null;
+  readonly downedAllies: number;
+}
+export interface MoraleInput {
+  readonly infirmary: boolean;
+  readonly concussion: boolean;
+  readonly deepBurn: boolean;
+
+  readonly events: MoraleEvents;
 }

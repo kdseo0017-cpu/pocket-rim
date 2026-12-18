@@ -1,3 +1,5 @@
+import { preemptBench } from './autonomy';
+import type { WorkPriority } from './types';
 import {
   getAccessTiles,
   getBlueprintFootprint,
@@ -27,7 +29,7 @@ import {
   isStructureRepairLocked,
 } from './combatGating';
 import { collectFarmCandidates } from './farmFood';
-import { DOCTOR_WORK_TYPE, findDoctorTask } from './medicine';
+
 import { manhattan, tileOf } from './jobPrimitives';
 import { getStructureFeature } from './structureFeature';
 import { getStorageRank } from './shelfIndex';
@@ -72,9 +74,7 @@ type CandidateKind =
   | 'sow'
   | 'harvestCrop'
   | 'cook'
-  | 'research'
-  | 'tend'
-  | 'rescue';
+  | 'research';
 
 /** WLD-42 candidate kind order (PR-R WLD-151: repairStructure right after build). */
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
@@ -90,8 +90,7 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvestCrop: 9,
   cook: 10,
   research: 11,
-  tend: 12,
-  rescue: 13,
+
 };
 
 interface JobCandidate {
@@ -611,6 +610,8 @@ function researchCandidates(
   const buildings = Object.values(world.map.buildingsById).sort((a, b) => a.id - b.id);
   for (const building of buildings) {
     if (!config.research.benchKinds.includes(building.kind)) continue;
+    const slots = readPowerSlots(building, config.power);
+    if (!building.enabled || slots.broken || !slots.powered) continue;
 
     const reservationKey = 'bench:' + building.id;
     if (world.reservations[reservationKey] !== undefined) continue;
@@ -672,7 +673,29 @@ function applyAssignment(
   };
 }
 
+
+// 예약 해제와 재료 드롭은 새 작업자가 같은 작업대를 실제로 선택할 때만 확정한다.
 export function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
+  // R4-05: only an available bench of the same kind makes preemption unnecessary. A lower-ranked job must not mask a
+  // contest; after a trial, pickAvailable itself rejects preemption when a higher-ranked job still wins.
+  const available = pickAvailable(world, colonistId, config);
+  for (const worker of world.colonistIds) {
+    const job = world.jobById[worker];
+    if (job?.kind !== 'cook' && job?.kind !== 'research') continue;
+    if (available.jobById[colonistId]?.kind === job.kind) continue;
+    const type = job.kind === 'cook' ? config.work.cooking.workType : config.work.research.workType;
+    const incumbent = world.workPrioritiesById[worker]?.[type] as WorkPriority;
+    const challenger = world.workPrioritiesById[colonistId]?.[type] as WorkPriority;
+    const progressRatio = job.kind === 'cook' ? job.workDone / config.food.recipes[job.recipe].workTicks : 0;
+    const trial = preemptBench(world, worker, { kind: job.kind, incumbent, challenger, progressRatio }, config);
+    if (trial === world) continue;
+    const assigned = pickAvailable(trial, colonistId, config);
+    if (assigned.jobById[colonistId]?.reservedKey === job.reservedKey) return assigned;
+  }
+  return available;
+}
+
+function pickAvailable(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
   const colonistTile = tileOf(world, colonistId);
   if (colonistTile < 0) return world;
   const region = world.nav.regionByTile[colonistTile] ?? -1;
@@ -692,27 +715,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
   structureRepairCandidates(world, region, priorities, distanceTo, config, candidates);
   researchCandidates(world, region, priorities, distanceTo, config, candidates);
-  const doctor = findDoctorTask(world, colonistId, config);
-  if (doctor !== null) {
-    candidates.push({
-      kind: doctor.kind,
-      workType: DOCTOR_WORK_TYPE,
-      priority: priorities[DOCTOR_WORK_TYPE],
-      target: doctor.patientTile,
-      reservationKey: doctor.reservationKey,
-      blueprintKey: null,
-      resource: null,
-      amount: 0,
-      itemId: null,
-      buildingId: doctor.bedId,
-      layerIndex: 0,
-      itemSeq: 0,
-      distance: distanceTo(doctor.patientTile),
-      slotKey: doctor.bedReservationKey,
-      patientId: doctor.patientId,
-      path: doctor.path,
-    });
-  }
   for (const farm of collectFarmCandidates(world, region, priorities, colonistTile, config)) {
     candidates.push({
       kind: farm.kind,
@@ -955,28 +957,6 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
         sessionTicks: 0,
       };
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
-    }
-    case 'tend': {
-      if (best.patientId === undefined) return world;
-      const job: Job = {
-        kind: 'tend',
-        reservedKey: best.reservationKey,
-        patientId: best.patientId,
-        stage: 'travel',
-        workDone: 0,
-      };
-      return applyAssignment(world, colonistId, best, job, best.path ?? []);
-    }
-    case 'rescue': {
-      if (best.patientId === undefined || best.buildingId === null) return world;
-      const job: Job = {
-        kind: 'rescue',
-        reservedKey: best.reservationKey,
-        patientId: best.patientId,
-        bedId: best.buildingId,
-        stage: 'toPatient',
-      };
-      return applyAssignment(world, colonistId, best, job, best.path ?? []);
     }
   }
 }

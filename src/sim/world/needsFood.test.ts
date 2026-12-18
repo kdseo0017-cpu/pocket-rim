@@ -74,7 +74,7 @@ describe('WLD-20/21 W2-2 world state', () => {
   it('createWorld: needs per colonist, default policies, no override / crops / bills, 15 preserved meals', () => {
     const w = createWorld(SEED, cfg);
     for (const id of w.colonistIds) {
-      expect(w.needsById[id]).toEqual({ hunger: 100, rest: 100, recreation: 100, wellFedUntilTick: null, lastMealStartTick: null });
+      expect(w.needsById[id]).toEqual({ hunger: 100, rest: 100, lastMealStartTick: null });
       expect(w.healthById[id]).toMatchObject({ malnutrition: 0, exhaustion: 0 });
     }
     expect(w.foodPolicyById).toEqual({});
@@ -97,8 +97,8 @@ describe('WLD-20/21 W2-2 world state', () => {
       cfg,
     );
     expect(s.world.needsById[s.colonistId]).toEqual(needsApi.createNeedsState());
-    const withPolicy = step(s.world, [{ type: 'setFoodPolicy', colonistId: s.colonistId, policy: 'feast' }]).world;
-    expect(withPolicy.foodPolicyById[s.colonistId]).toBe('feast');
+    const withPolicy = step(s.world, [{ type: 'setFoodPolicy', colonistId: s.colonistId, policy: 'luxury' }]).world;
+    expect(withPolicy.foodPolicyById[s.colonistId]).toBe('luxury');
     const removed = removeColonist(withPolicy, s.colonistId);
     expect(removed.needsById[s.colonistId]).toBeUndefined();
     expect(removed.foodPolicyById[s.colonistId]).toBeUndefined();
@@ -108,15 +108,15 @@ describe('WLD-20/21 W2-2 world state', () => {
 describe('NDS-20 food policy commands (overhaul R0 ORD-60: no ration override)', () => {
   it('default = config default; the personal policy is the effective policy', () => {
     expect(api.getColonistFoodPolicy(W0, 'c1', cfg)).toBe(N.defaultPolicy);
-    const personal = step(W0, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' }]).world;
-    expect(api.getColonistFoodPolicy(personal, 'c1', cfg)).toBe('feast');
+    const personal = step(W0, [{ type: 'setFoodPolicy', colonistId: 'c1', policy: 'luxury' }]).world;
+    expect(api.getColonistFoodPolicy(personal, 'c1', cfg)).toBe('luxury');
     expect(api.getColonistFoodPolicy(personal, 'c2', cfg)).toBe(N.defaultPolicy);
     expect('rationOverride' in personal).toBe(false);
   });
 
   it('rejects: unknownColonist -> invalidFoodPolicy; state unchanged', () => {
     const r = step(W0, [
-      { type: 'setFoodPolicy', colonistId: 'c9', policy: 'feast' },
+      { type: 'setFoodPolicy', colonistId: 'c9', policy: 'luxury' },
       { type: 'setFoodPolicy', colonistId: 'c1', policy: 'gluttony' as never },
     ]);
     expect(eventsOf(r.events, 'commandRejected').map((e) => [e.payload.command, e.payload.reason])).toEqual([
@@ -135,7 +135,6 @@ describe('WLD-101/111 needs advance every tick', () => {
     for (const id of r.world.colonistIds) {
       expect(needsOf(r.world, id).hunger).toBeCloseTo(100 - (100 / N.hunger.hoursToEmpty) * idleMult, 9);
       expect(needsOf(r.world, id).rest).toBeCloseTo(100 - 100 / N.rest.hoursToEmpty, 9);
-      expect(needsOf(r.world, id).recreation).toBe(100);
     }
   });
 
@@ -186,7 +185,6 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     expect(n.hunger).toBeGreaterThan(99);
     expect(must(n.lastMealStartTick)).toBeGreaterThanOrEqual(meal.tick - N.meal.eatTicksPerUnit);
     expect(must(n.lastMealStartTick)).toBeLessThanOrEqual(meal.tick);
-    expect(n.wellFedUntilTick).toBeNull();
   });
 
   it('above the threshold nobody eats; with no food at all no eat job is made', () => {
@@ -196,9 +194,9 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     expect(none.world.jobById.c1?.kind).not.toBe('eat');
   });
 
-  it('NDS-23 standard fallback: berries before preserved, eaten until satisfied (same stack)', () => {
+  it('NDS-23 standard fallback: berries without preserved, eaten until satisfied (same stack)', () => {
     const P = row(3, 3, 1);
-    let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
+    let w = withPriorities(withStorage(solo(W0), { preservedMeal: 0 }), { hauling: 0 }, ['c1']);
     w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
     // Start at the standard threshold: one berry stays below satisfiedBelow, two clear it even after the hunger burnt
     // while walking to the stack and eating (75 ticks / unit) — the first fix assumed no burn (20 -> 50 -> 80).
@@ -210,10 +208,10 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800);
     expect(must(eventsOf(r.events, 'mealEaten')[0]).payload).toEqual({ colonistId: 'c1', itemKind: 'wildBerry', units: 2 });
     expect(totalOf(r.world, 'wildBerry')).toBe(4);
-    expect(r.world.storage.preservedMeal).toBe(START_PRESERVED);
+    expect(r.world.storage.preservedMeal).toBe(0);
   });
 
-  it('NDS-21 ration (no meal yet) prefers preserved meals over berries', () => {
+  it('NDS-21 ration (no meal yet) prefers berries over preserved meals', () => {
     const P = row(3, 3, 1);
     let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
     w = withItem(w, 'wildBerry', 6, idxOf(must(P[0])), 1);
@@ -221,7 +219,7 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
       { type: 'setFoodPolicy', colonistId: 'c1', policy: 'ration' },
     ]);
-    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.itemKind).toBe('preservedMeal');
+    expect(must(eventsOf(r.events, 'mealEaten')[0]).payload.itemKind).toBe('wildBerry');
   });
 
   it('NDS-22 ration waits 23 h from the last meal START', () => {
@@ -236,20 +234,17 @@ describe('WLD-106 eating (NDS-20~25)', () => {
     expect(must(needsOf(r.world).lastMealStartTick)).toBeGreaterThanOrEqual(firstAllowed);
   });
 
-  it('NDS-30 feast + cooked overflow >= 15: well-fed for 14 h', () => {
+  it("R4 호화식 한 끼로 24시간 기억한다", () => {
     const P = row(3, 3, 1);
     let w = withPriorities(solo(W0), { hauling: 0 }, ['c1']);
-    w = withItem(w, 'simpleMeal', 2, idxOf(must(P[0])), 1);
+    w = withItem(w, 'luxuryMeal', 2, idxOf(must(P[0])), 1);
     w = withNeeds(w, { hunger: 50 }, ['c1']);
     const r = runUntil(w, (_x, ev) => eventsOf(ev, 'mealEaten').length > 0, 800, [
-      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'feast' },
+      { type: 'setFoodPolicy', colonistId: 'c1', policy: 'luxury' },
     ]);
     const meal = must(eventsOf(r.events, 'mealEaten')[0]);
-    expect(meal.payload).toEqual({ colonistId: 'c1', itemKind: 'simpleMeal', units: 1 });
-    const until = must(needsOf(r.world).wellFedUntilTick);
-    expect(until).toBeGreaterThan(meal.tick + (N.wellFed.durationHours - 1) * tph);
-    expect(until).toBeLessThanOrEqual(meal.tick + N.wellFed.durationHours * tph + 1);
-    expect(needsApi.isWellFed(needsOf(r.world), r.world.tick)).toBe(true);
+    expect(meal.payload).toEqual({ colonistId: 'c1', itemKind: 'luxuryMeal', units: 1 });
+    expect(r.world.moodById.c1?.memoryUntilTick.ateLuxuryMeal).toBe(meal.tick + cfg.mood.memories.ateLuxuryMeal.hours * tph);
   });
 
   it('WLD-106 eating holds the unit in carryById; cancelled mid-unit it drops on the colonist tile (no nutrition, no loss)', () => {

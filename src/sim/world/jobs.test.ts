@@ -353,18 +353,18 @@ describe('WLD-51 reservation release invariant', () => {
     const doctored = step(carrying, [damage]).world;
     expect(Object.values(doctored.reservations)).not.toContain('c1');
     expect(Object.keys(doctored.reservations)).toEqual(['patient:c1']);
-    // Doctor work off isolates the WLD-51 release itself.
+    // R4 치료 금지자도 최후의 비상 투입 후보가 된다.
     const r = step(withPriorities(carrying, { doctor: 0 }), [damage]);
     expect(r.world.lifeById.c1).toBe('incapacitated');
     expect(r.world.jobById.c1).toBeNull();
     expect(r.world.carryById.c1).toBeNull();
-    expect(r.world.reservations).toEqual({});
+    expect(Object.keys(r.world.reservations)).toEqual(['patient:c1']);
     expect(stoneItems(r.world)).toEqual([[WALL_STONE, tileOfColonist(r.world, 'c1')]]);
     expect(noIds(eventsOf(r.events, 'colonistIncapacitated'))).toEqual([
       { tick: 1, kind: 'colonistIncapacitated', causeKey: 'injury', payload: { colonistId: 'c1', causes: ['hpDepleted'] } },
     ]);
-    const next = step(r.world).world;
-    expect(next.reservations[key]).toBe('c2');
+    const next = step(withPriorities(r.world, { construction: 1 })).world;
+    expect(next.reservations[key]).toBe(r.world.reservations['patient:c1'] === 'c2' ? 'c3' : 'c2');
     expectReservationInvariant(next);
   });
 
@@ -490,6 +490,7 @@ describe('WLD-114 research jobs (W2-4)', () => {
   const lab = (who: readonly ColonistId[] = ['c1'], benches = 1): { world: WorldState; benchIds: number[] } => {
     let w = withoutWork(W0, W0.colonistIds);
     w = withPriorities(w, { [RESEARCH]: 1 }, who);
+    w = withBuilt(w, 'wire', [at(1,0),at(1,1),at(1,2),at(2,2),at(2,3),at(2,4)], false);
     const specs = [at(3, 2), at(3, 4)].slice(0, benches).map((pos) => ({ kind: 'researchBench' as const, pos }));
     const b = withBuildings(w, specs);
     return { world: withResearch(b.world, { activeId: ROOT }), benchIds: b.ids };
@@ -504,10 +505,22 @@ describe('WLD-114 research jobs (W2-4)', () => {
     return (
       (S.baseRpPerHour *
         speed *
-        (c.dirty ? S.dirtyMultiplier : 1)) /
+        (c.dedicatedLab ? S.labMultiplier : 1)) /
       tph
     );
   };
+  it("전력이 없는 연구대에는 작업을 배정하지 않는다", () => {
+    const b = withBuildings(W0, [{ kind: "researchBench", pos: at(3, 2) }]);
+    const w = step(withResearch(b.world, { activeId: ROOT })).world;
+    expect(w.reservations[benchKey(must(b.ids[0]))]).toBeUndefined();
+  });
+  it("R4 연구 보조가 자리와 누적 RP를 상위 담당자에게 넘긴다", () => {
+    const initial = working(withPriorities(lab().world, { research: 3 }, ["c1"]));
+    const next = step(withPriorities(initial, { research: 1 }, ["c2"])).world;
+    expect(researchJob(next, "c1")).toBeNull();
+    expect(researchJob(next, "c2")?.benchId).toBe(researchJob(initial)?.benchId);
+    expect(next.research).toEqual(initial.research);
+  });
 
   it('WLD-114 no active research -> no research job; active -> bench:<id> reserved, stage travel, sessionTicks 0', () => {
     const { world, benchIds } = lab();
@@ -540,7 +553,7 @@ describe('WLD-114 research jobs (W2-4)', () => {
     expect(next.research.progressById[ROOT] ?? 0).toBeCloseTo(before + rpPerTick(w, 'c1', id), 9);
     expect(must(researchJob(next)).sessionTicks).toBe(must(researchJob(w)).sessionTicks + 1);
     expect(must(next.skillXpById.c1).research).toBeGreaterThan(xpBefore);
-    expect(next.workedSkillsById.c1).toContain('research');
+    expect(next.workedSkillsById.c1).toHaveProperty("research");
   });
 
   it('R2 연구 작업에 야간 어둠과 기후 노출을 각각 한 번만 적용한다', () => {
@@ -695,6 +708,7 @@ describe('W2-4.5 ① demolition leaves no ghost jobs or reservations', () => {
 
   it('a research bench demolished during a session: the research job and bench:<id> end in the completion tick', () => {
     let w = withPriorities(withoutWork(W0, ['c1', 'c3']), { [RESEARCH]: 1 }, ['c1']);
+    w = withBuilt(w, 'wire', [at(1,0),at(1,1),at(1,2),at(2,2)], false);
     const b = withBuildings(w, [{ kind: 'researchBench', pos: at(3, 2) }]);
     const benchId = must(b.ids[0]);
     w = withResearch(b.world, { activeId: ROOT });

@@ -90,10 +90,8 @@ export type NeedsFoodSheetTextKey =
   | 'needs'
   | 'hunger'
   | 'rest'
-  | 'recreation'
   | 'malnutrition'
   | 'exhaustion'
-  | 'wellFed'
   | 'hoursLeft'
   | 'foodPolicy'
   | 'overridden';
@@ -106,10 +104,8 @@ export const NEEDS_FOOD_SHEET_TEXT_KEYS: readonly NeedsFoodSheetTextKey[] = [
   'needs',
   'hunger',
   'rest',
-  'recreation',
   'malnutrition',
   'exhaustion',
-  'wellFed',
   'hoursLeft',
   'foodPolicy',
   'overridden',

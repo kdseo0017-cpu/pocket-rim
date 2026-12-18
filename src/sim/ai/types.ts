@@ -27,18 +27,13 @@ export const SKILL_IDS: readonly SkillId[] = [
   'research',
 ];
 
-/** AI-01 schedule presets (표준 · 야간 · 휴양 · 비상), UI order. */
-/** Overhaul R0: the emergency work preset is deleted with its order (ORD-60, ai.md §4-9). */
-export type SchedulePresetId = 'standard' | 'nightShift' | 'conserve';
-export const SCHEDULE_PRESET_IDS: readonly SchedulePresetId[] = ['standard', 'nightShift', 'conserve'];
-
 /** AI-01 one hour of a schedule (수면 · 자유 · 작업 · 오락). Derived from the preset + the clock hour, never saved. */
-export type ScheduleSlot = 'sleep' | 'anything' | 'work' | 'recreation';
-export const SCHEDULE_SLOTS: readonly ScheduleSlot[] = ['sleep', 'anything', 'work', 'recreation'];
+export type ScheduleSlot = 'sleep' | 'anything' | 'work';
+export const SCHEDULE_SLOTS: readonly ScheduleSlot[] = ['sleep', 'anything', 'work'];
 
 /**
  * AI-20 need layers, highest first: criticalMeal (1-2) · criticalSleep (1-3) · warningMeal (2-1) · normalMeal (2-2) ·
- * normalSleep (2-3) · recreationRest (2-4). Layer 0 (incapacitated / dead, WLD-61), 1-1 (patients, week 3) and layer 3
+ * normalSleep (2-3). Layer 0 (incapacitated / dead, WLD-61), 1-1 (patients, week 3) and layer 3
  * (work jobs) have no key.
  */
 export type NeedLayerId =
@@ -46,15 +41,13 @@ export type NeedLayerId =
   | 'criticalSleep'
   | 'warningMeal'
   | 'normalMeal'
-  | 'normalSleep'
-  | 'recreationRest';
+  | 'normalSleep';
 export const NEED_LAYER_IDS: readonly NeedLayerId[] = [
   'criticalMeal',
   'criticalSleep',
   'warningMeal',
   'normalMeal',
   'normalSleep',
-  'recreationRest',
 ];
 
 /** AI-20 forced layers (ignore the AI-23 protection, cancel at once). The other three are soft. */
@@ -174,7 +167,10 @@ export interface PreemptJobView {
 
 /** AI-20 need-layer input: one colonist at one tick. */
 export interface NeedLayerInput {
-  /** hunger / rest / recreation / lastMealStartTick are read. */
+  readonly accessibleLuxury?: number;
+  readonly luxuryActive?: boolean;
+  readonly activity?: ActivityPolicy;
+  /** hunger / rest / lastMealStartTick are read. */
   readonly needs: NeedsState;
   /** malnutrition / exhaustion (HealthState fields). */
   readonly severities: NeedsSeverities;
@@ -182,9 +178,6 @@ export interface NeedLayerInput {
   readonly policy: FoodPolicy;
   /** The tick being simulated. */
   readonly tick: number;
-  /** Effective schedule preset (AI-02). */
-  readonly preset: SchedulePresetId;
-  /** Current slot = getScheduleSlot(preset, getGameTime(tick).hour) (AI-02). */
   readonly slot: ScheduleSlot;
 }
 
@@ -228,18 +221,12 @@ export type OccupationBucketSpec =
     };
 
 export interface AiConfig {
-  /** [F 'standard'] preset of a colonist without a schedulePresetById entry (AI-02). */
-  readonly defaultPreset: SchedulePresetId;
-  /** [T] AI-01 24-slot tables (index = clock hour 0..hoursPerGameDay-1). */
-  readonly presets: Readonly<Record<SchedulePresetId, readonly ScheduleSlot[]>>;
+  readonly activity: { readonly wakeHour: number; readonly freeStartHour: number; readonly normalSleepHours: number; readonly normalWorkHours: number; readonly overworkSleepHours: number; readonly warnAt: number; readonly stopAt: number };
+  readonly training: { readonly recentHours: number; readonly shootingDensity: number; readonly selfTend: number; readonly tend: number; readonly rescue: number; readonly feed: number };
   /** AI-03/05 slot thresholds. */
   readonly schedule: {
     /** [T 75] sleep slot: normalSleep when rest < this. */
     readonly sleepSlotStartBelow: number;
-    /** [T 90] recreation slot: recreationRest (no new work) while recreation < this. */
-    readonly recreationSlotResumeAtOrAbove: number;
-    /** [T 85] recreation slot: a running work job is soft-preempted only while recreation < this (< resume line). */
-    readonly recreationSlotPreemptBelow: number;
   };
   /** AI-20/21 layer thresholds. */
   readonly preempt: {
@@ -315,8 +302,6 @@ export interface AiRuntimeConfig {
 // ---------------------------------------------------------------------------
 
 export interface AiApi {
-  /** AI-02: `config.presets[preset][hour]` (`hour` = getGameTime(tick).hour, an integer in [0, presets[preset].length)). */
-  getScheduleSlot(preset: SchedulePresetId, hour: number, config: AiConfig): ScheduleSlot;
 
   /**
    * AI-20 every layer that is on, highest first (NEED_LAYER_IDS order). No food check (the world does it, AI-24).
@@ -328,7 +313,6 @@ export interface AiApi {
    *   normalMeal     = mealOk
    *   normalSleep    = slot !== 'work' && (rest <= needs.rest.sleepAtOrBelow ||
    *                    (slot === 'sleep' && rest < schedule.sleepSlotStartBelow))
-   *   recreationRest = slot === 'recreation' && recreation < schedule.recreationSlotResumeAtOrAbove
    */
   getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): readonly NeedLayerId[];
 
@@ -389,3 +373,7 @@ export interface AiApi {
    */
   generateColonistProfile(rng: RngState, config: AiConfig): RngDraw<GeneratedColonist>;
 }
+
+export type ActivityPolicy = 'convalesce' | 'normal' | 'overwork';
+export const ACTIVITY_POLICIES: readonly ActivityPolicy[] = ['convalesce', 'normal', 'overwork'];
+export type RecentSkills = Readonly<Partial<Record<SkillId, number>>>;

@@ -18,7 +18,6 @@ import {
   applyDebugSetWeather,
   applyFoodPolicyCommand,
   applyResearchCommand,
-  applySchedulePresetCommand,
   applyWorkPriorityCommand,
 } from './commandOps';
 import { reject, type CommandApplication } from './commandUtils';
@@ -58,8 +57,11 @@ export function applyCommands(
       case 'placeBuilding':
         result = applyPlaceBuilding(result, command, config, events);
         break;
+      case "setAllFoodPolicy":
+      case "setAllActivityPolicy":
+      case "setActivityPolicy":
       case 'setFoodPolicy':
-        result = applyFoodPolicyCommand(result, command, events);
+        result = applyFoodPolicyCommand(result, command, config, events);
         break;
       case 'setFieldCrop':
         result = applyFieldCropCommand(result, command, config, events);
@@ -104,9 +106,6 @@ export function applyCommands(
       }
       case 'setWorkPriority':
         result = applyWorkPriorityCommand(result, command, config, events);
-        break;
-      case 'setSchedulePreset':
-        result = applySchedulePresetCommand(result, command, events);
         break;
       case 'setActiveResearch':
       case 'debugCompleteResearch':

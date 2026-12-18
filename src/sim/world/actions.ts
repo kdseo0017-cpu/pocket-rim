@@ -4,7 +4,7 @@ import { moveAlong } from './actionMove';
 import { buildWork, harvestCropWork, harvestWork, repairWork, researchWork, sowWork } from './actionWorkLabor';
 import { isWorkBlockedByCombat } from './combatGating';
 import { isTravelStage, setJob } from './jobPrimitives';
-import { arriveRescue, arriveTend, tendWork } from './medicine';
+import { advanceFeed, arriveRescue, arriveTend, tendWork } from './medicine';
 import { structureRepairWork } from './structureWorld';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 
@@ -52,6 +52,7 @@ function arrive(
     case 'research':
       if (job.stage !== 'travel') return world;
       return setJob(world, colonistId, { ...job, stage: 'work' });
+    case 'feed': return advanceFeed(world, colonistId, job, config);
     case 'tend':
       if (job.stage !== 'travel') return world;
       return arriveTend(world, colonistId, job, config);
@@ -82,6 +83,7 @@ function work(
   if (job.kind === 'harvestCrop') return harvestCropWork(world, colonistId, job, config);
   if (job.kind === 'cook') return cookWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'research') return researchWork(world, colonistId, job, config, tick, events);
+  if (job.kind === 'feed') return advanceFeed(world, colonistId, job, config);
   if (job.kind === 'tend') return tendWork(world, colonistId, job, config);
   return world;
 }

@@ -31,7 +31,7 @@ const api = worldModule as unknown as ResearchMoodWorldApi;
 
 const M = cfg.mood;
 const tph = cfg.world.ticksPerGameHour;
-const BUCKET = cfg.world.hourlyOffsets.needsMood;
+const BUCKET = cfg.world.realtime.offsets.morale;
 const N = cfg.needs;
 const hoursOf = (id: MoodMemoryId): number => M.memories[id].hours * tph;
 const NO_MEMORIES = Object.fromEntries(MOOD_MEMORY_IDS.map((id) => [id, null])) as MoodState['memoryUntilTick'];
@@ -158,16 +158,16 @@ describe('MOOD-24 hourly update in the needsMood bucket (after AI-34)', () => {
     const target = must(api.getColonistMoodTarget(before, 'c1', cfg));
     expect(target).toBeLessThanOrEqual(90 - M.fallPerHour); // fixture guard: fall is not capped by the target
     const after = step(before).world; // simulates tick BUCKET
-    expect(moodOf(after).mood).toBe(90 - M.fallPerHour);
-    const between = run(after, tph - 1).world;
+    expect(moodOf(after).mood).toBe(90 - M.fallPerHour * cfg.world.realtime.ticksPerStep / tph);
+    const between = run(after, cfg.world.realtime.ticksPerStep - 1).world;
     expect(between.moodById).toBe(after.moodById);
-    expect(moodOf(step(between).world).mood).toBe(Math.max(target, 90 - 2 * M.fallPerHour));
+    expect(moodOf(step(between).world).mood).toBe(Math.max(target, 90 - 2 * M.fallPerHour * cfg.world.realtime.ticksPerStep / tph));
   });
 
   it('MOOD-21 no overshoot: 3 below the target rises by 3 only', () => {
     const w = atBucket(solo(W0));
     const target = must(api.getColonistMoodTarget(w, 'c1', cfg));
-    const r = step(withMood(w, 'c1', { mood: target - 3 })).world;
+    const r = step(withMood(w, 'c1', { mood: target - 0.1 })).world;
     expect(moodOf(r).mood).toBe(target);
   });
 
@@ -183,7 +183,7 @@ describe('MOOD-24 hourly update in the needsMood bucket (after AI-34)', () => {
     let w = atBucket(withStorage(solo(W0), { preservedMeal: 0 }));
     // Overhaul R0 removed ateWithoutTable (−3): 'tired' keeps the target below the critical line.
     w = withNeeds(w, { hunger: 0, rest: M.factors.tired.restBelow - 1 } satisfies Partial<NeedsState>, ['c1']);
-    w = withHealth(w, 'c1', { malnutrition: N.malnutrition.stages.severe.from + 0.05 });
+    w = withHealth(w, 'c1', { malnutrition: N.malnutrition.stages.critical.from + 0.05 });
     const far = w.tick + 100 * tph;
     return withMood(w, 'c1', {
       mood,
@@ -193,7 +193,7 @@ describe('MOOD-24 hourly update in the needsMood bucket (after AI-34)', () => {
   };
 
   it('MOOD-23 entering critical: moodCritical { colonistId, mood } once (cause mood) and the latch is set', () => {
-    const w = grim(M.critical.enterBelow + 1, false);
+    const w = grim(M.critical.enterBelow, false);
     expect(must(api.getColonistMoodTarget(w, 'c1', cfg))).toBeLessThan(M.critical.enterBelow); // fixture guard
     const r = step(w);
     const mood = moodOf(r.world);
@@ -213,7 +213,7 @@ describe('MOOD-24 hourly update in the needsMood bucket (after AI-34)', () => {
     expect(eventsOf(stay.events, 'moodCritical')).toEqual([]);
     expect(moodOf(stay.world).criticalLatched).toBe(true);
     // good conditions: the target is far above, the mood rises past resetAtOrAbove -> unlatched, no event
-    const good = withMood(atBucket(solo(W0)), 'c1', { mood: M.critical.enterBelow + 1, criticalLatched: true });
+    const good = withMood(atBucket(solo(W0)), 'c1', { mood: M.critical.resetAtOrAbove - 0.1, criticalLatched: true });
     const up = step(good);
     expect(moodOf(up.world).mood).toBeGreaterThanOrEqual(M.critical.resetAtOrAbove);
     expect(moodOf(up.world).criticalLatched).toBe(false);
@@ -250,7 +250,7 @@ describe('MOOD-41 world mood queries', () => {
   it('MOOD-15 the talent of the current job skill (travel included): a passionate chopper gets workPassion', () => {
     const tree = nearestTree(W0.map);
     const w = withSkill(solo(W0), 'c1', 'plants', { talent: 'passion' });
-    const r = runUntil(w, (x) => jobOf(x)?.kind === 'harvest', 50, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]);
+    const r = runUntil(w, (x) => x.workedSkillsById.c1?.plants !== undefined, tph, [{ type: 'designateHarvest', designation: 'chop', tiles: [tree] }]);
     expect(api.getColonistWorkTalent(r.world, 'c1', cfg)).toBe('passion');
     expect(api.getColonistMoodFactors(r.world, 'c1', cfg)).toContainEqual({ id: 'workPassion', value: M.factors.workPassion });
   });

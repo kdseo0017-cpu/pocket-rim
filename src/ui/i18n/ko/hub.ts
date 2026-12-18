@@ -6,11 +6,10 @@ import type { Catalog } from '../types';
 export const KO_HUB: Pick<
   Catalog,
   | 'workTypes'
-  | 'schedulePresets'
-  | 'scheduleSlots'
   | 'skills'
   | 'talents'
   | 'occupations'
+  | 'policySheet'
   | 'colonyHub'
   | 'researchNodes'
   | 'researchGroups'
@@ -20,27 +19,13 @@ export const KO_HUB: Pick<
   | 'productionTab'
 > = {
   workTypes: {
-    patient: { label: '환자', tip: '다쳤을 때 누워서 치료받아요' },
     doctor: { label: '치료', tip: '다친 정착민을 돌봐요' },
     cooking: { label: '조리', tip: '조리대에서 식사를 만들어요' },
-    hunting: { label: '사냥', tip: '야생 동물을 사냥해요' },
     construction: { label: '건설', tip: '건설 · 채굴 · 수리' },
     growing: { label: '원예', tip: '벌목 · 채집 · 파종 · 수확' },
     crafting: { label: '제작', tip: '작업대에서 물건을 만들어요' },
     hauling: { label: '운반', tip: '물자를 창고와 적치 구역으로 옮겨요' },
-    cleaning: { label: '청소', tip: '더러워진 바닥을 치워요' },
     research: { label: '연구', tip: '연구대에서 기술을 연구해요' },
-  },
-  schedulePresets: {
-    standard: { label: '표준', tip: '낮에 일하고 밤에 자요' },
-    nightShift: { label: '야간', tip: '밤에 일하고 낮에 자요' },
-    conserve: { label: '휴양', tip: '덜 일하고 더 쉬어요' },
-  },
-  scheduleSlots: {
-    sleep: '수면',
-    anything: '자유',
-    work: '작업',
-    recreation: '오락',
   },
   skills: {
     shooting: '사격',
@@ -90,6 +75,11 @@ export const KO_HUB: Pick<
     wanderingTrainee: '유랑 견습생',
     frontierMigrant: '변방 이주민',
   },
+  policySheet: {
+    name: '이름', food: '식량', activity: '활동', all: '전체',
+    activities: { convalesce: '요양', normal: '평시', overwork: '무리' },
+    priorities: ['금지', '최우선', '보통', '보조'],
+  },
   colonyHub: {
     occupation: '직업',
     age: '나이',
@@ -109,7 +99,7 @@ export const KO_HUB: Pick<
   researchNodes: {
     electricCooking: '전기 조리',
     woodFiredPower: '목재 화력 발전',
-    basicCrafting: '기초 제작',
+    oldWorldRelay: '구시대 중계기',
     climateControl: '기초 공조',
     componentCrafting: '부품 가공',
     solarPower: '태양광 발전',
@@ -133,16 +123,8 @@ export const KO_HUB: Pick<
     lockedByMilestone: { label: '4주차', tip: '4주차에 열리는 연구예요' },
   },
   researchUnlocks: {
-    basicWorkbench: '기초 작업대',
-    combatLocker: '전투 사물함',
-    workClothesT1: '1티어 작업복',
-    sidearmPistolT1: '1티어 보조 권총',
-    standardAmmo: '표준 탄약',
-    tools: '공구',
-    equipmentRepair: '장비 수리',
     partsMachining: '부품 가공대',
     windTurbine: '풍력 터빈',
-    sharedBatteryUnlock: '축전기 (공용 해금)',
     barbedWire: '철조망',
     reinforcedBarricade: '보강 바리케이드',
     warningRadar: '경보 레이더',
@@ -151,10 +133,9 @@ export const KO_HUB: Pick<
     thermalPack: '보온 팩',
     lightBodyArmor: '경량 방탄복',
     helmet: '헬멧',
-    medicineRefinery: '의약 정제기',
-    medicine: '의약품',
-    hemostaticPack: '지혈 팩',
     sterileTile: '멸균 타일',
+    medicine: '구급킷',
+    hemostaticPack: '지혈 팩',
   },
   researchTab: {
     chooseResearch: '연구를 골라 주세요',

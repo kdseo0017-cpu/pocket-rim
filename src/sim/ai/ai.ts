@@ -11,8 +11,6 @@ import type {
   OccupationBucketId,
   OccupationKey,
   PreemptJobView,
-  SchedulePresetId,
-  ScheduleSlot,
   SkillId,
   SkillProgress,
   SkillTalent,
@@ -29,10 +27,6 @@ function xpToNext(level: number, config: AiConfig): number {
   return pick(config.skill.xpToNext, level);
 }
 
-/** AI-02: `config.presets[preset][hour]`. */
-export function getScheduleSlot(preset: SchedulePresetId, hour: number, config: AiConfig): ScheduleSlot {
-  return pick(config.presets[preset], hour);
-}
 
 /** AI-20: every need layer that is on, highest first. No food check (the world applies AI-24). */
 export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): readonly NeedLayerId[] {
@@ -40,7 +34,7 @@ export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): r
   const ai = config.ai;
   const preempt = ai.preempt;
   const mealOk = wantsToEat(
-    { needs, policy, tick },
+    { ...input, needs, policy, tick },
     { needs: config.needs, ticksPerGameHour: config.ticksPerGameHour },
   );
 
@@ -50,15 +44,13 @@ export function getNeedLayers(input: NeedLayerInput, config: AiRuntimeConfig): r
       (needs.hunger === 0 ||
         (severities.malnutrition >= preempt.criticalMalnutritionAtOrAbove &&
           needs.hunger < preempt.criticalHungerBelow)),
-    criticalSleep: needs.rest === 0,
+    criticalSleep: input.activity === 'overwork' ? severities.exhaustion >= ai.activity.stopAt : needs.rest === 0,
     warningMeal: mealOk && needs.hunger < preempt.warningHungerBelow,
     normalMeal: mealOk,
     normalSleep:
-      slot !== 'work' &&
+      input.activity === 'convalesce' || (input.activity === 'overwork' ? slot === 'sleep' : slot !== 'work' &&
       (needs.rest <= config.needs.rest.sleepAtOrBelow ||
-        (slot === 'sleep' && needs.rest < ai.schedule.sleepSlotStartBelow)),
-    recreationRest:
-      slot === 'recreation' && needs.recreation < ai.schedule.recreationSlotResumeAtOrAbove,
+        (slot === 'sleep' && needs.rest < ai.schedule.sleepSlotStartBelow))),
   };
 
   return NEED_LAYER_IDS.filter((id) => on[id]);
@@ -245,4 +237,10 @@ export function generateColonistProfile(rng: RngState, config: AiConfig): RngDra
     },
     rng: state,
   };
+}
+
+
+export function recentlyWorked(recent: import('./types').RecentSkills, skill: SkillId, tick: number, runtime: AiRuntimeConfig): boolean {
+  const last = recent[skill];
+  return last !== undefined && tick >= last && tick - last < runtime.ai.training.recentHours * runtime.ticksPerGameHour;
 }

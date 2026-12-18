@@ -1,4 +1,4 @@
-import type { AiConfig, ScheduleSlot } from '../sim/ai/types';
+import type { AiConfig } from '../sim/ai/types';
 
 /**
  * Autonomous work AI data. SSOT: `docs/spec/ai.md` §6 (AI-01~05, AI-20~25, AI-30~34).
@@ -12,8 +12,7 @@ import type { AiConfig, ScheduleSlot } from '../sim/ai/types';
  * - genius flaw slot id 'pending_genius_flaw' (no effect until traits exist)
  *
  * [T] Tunable initial values (director confirmed, change = director approval):
- * - AI-01 4 presets × 24 slots (director 2026-12-04 time layout)
- * - sleep slot bedtime rest < 75, recreation slot resume >= 90 / pre-empt < 85 (dual threshold, 2026-12-04)
+ * - R4-01 normal bedtime rest < 75
  * - XP: 100 / game hour of work, xpToNext 12 steps (OQ-104 v3)
  * - generation: 8 buckets weight 10, main 4~6 / sub 2~4, others 0:45% 1:30% 2:15% 3:10%; prodigy main 1~2,
  *   others 0:50% 1:35% 2:15%; first talent min level 2 / 2 candidates / genius 8%; prodigy ✨✨ 6% / ✨ 30%;
@@ -22,32 +21,12 @@ import type { AiConfig, ScheduleSlot } from '../sim/ai/types';
  * [R] age 21~48 integer uniform, same stream (flavour, no ageing).
  */
 
-/** One character per clock hour 00..23: S sleep · A anything · W work · R recreation. */
-function slots(code: string): readonly ScheduleSlot[] {
-  const byChar: Readonly<Record<string, ScheduleSlot>> = { S: 'sleep', A: 'anything', W: 'work', R: 'recreation' };
-  return [...code].map((c) => {
-    const slot = byChar[c];
-    if (slot === undefined) throw new Error(`aiConfig: bad slot code ${c}`);
-    return slot;
-  });
-}
 
 export const AI_CONFIG: AiConfig = {
-  defaultPreset: 'standard',
-  presets: {
-    //                    00        06        12        18    23
-    //                    |         |         |         |     |
-    // standard: sleep 22~05, anything 06 / 12, work 07~11 / 13~18, recreation 19~21
-    standard: slots('SSSSSSAWWWWWAWWWWWWRRRSS'),
-    // nightShift: sleep 10~17, anything 18 / 00, work 19~23 / 01~06, recreation 07~09
-    nightShift: slots('AWWWWWWRRRSSSSSSSSAWWWWW'),
-    // conserve: sleep 21~06, anything 07 / 11~12 / 16, work 08~10 / 13~15, recreation 17~20
-    conserve: slots('SSSSSSSAWWWAAWWWARRRRSSS'),
-  },
+  activity: { wakeHour: 6, freeStartHour: 19, normalSleepHours: 8, normalWorkHours: 12, overworkSleepHours: 4, warnAt: 0.5, stopAt: 0.85 },
+  training: { recentHours: 1, shootingDensity: 6, selfTend: 300, tend: 400, rescue: 150, feed: 100 },
   schedule: {
     sleepSlotStartBelow: 75,
-    recreationSlotResumeAtOrAbove: 90,
-    recreationSlotPreemptBelow: 85,
   },
   preempt: {
     criticalMalnutritionAtOrAbove: 0.4,
@@ -56,7 +35,7 @@ export const AI_CONFIG: AiConfig = {
   },
   skill: {
     maxLevel: 12,
-    xpToNext: [1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000],
+    xpToNext: [1000, 2600, 5200, 8800, 13000, 16000, 19000, 22000, 27000, 33000, 46000, 68000].map(xp => Math.round(xp * 0.68)),
     baseXpPerHour: 100,
     talents: {
       none: { xpMultiplier: 1, levelCap: 6 },

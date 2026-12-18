@@ -1,8 +1,8 @@
 /**
  * Needs domain contract (headless). SSOT: `docs/spec/needs.md` (NDS-xx).
  *
- * Three need gauges per colonist — hunger · rest · recreation, all `0..100` (100 = full, 0 = empty, OQ-103) — the
- * activity-tiered hunger burn (NDS-03, no magic discount factor), the three ration policies feast / standard / ration
+ * Two need gauges per colonist — hunger · rest, all `0..100` (100 = full, 0 = empty, OQ-103) — the
+ * activity-tiered hunger burn (NDS-03, no magic discount factor), the three ration policies luxury / standard / ration
  * (NDS-20~24), the well-fed buff (NDS-30) and the anti-cheese accumulation gauges malnutrition / exhaustion (NDS-40~44).
  *
  * Domain split (ARCH-02): the malnutrition and exhaustion severities are stored on `HealthState` (like the TMP illness
@@ -23,11 +23,11 @@ export type { FoodPolicy } from '../orders/types';
 // ---------------------------------------------------------------------------
 
 /** NDS-01 the three need gauges (OQ-103: one scale, 100 = full / 0 = empty). */
-export type NeedId = 'hunger' | 'rest' | 'recreation';
-export const NEED_IDS: readonly NeedId[] = ['hunger', 'rest', 'recreation'];
+export type NeedId = 'hunger' | 'rest';
+export const NEED_IDS: readonly NeedId[] = ['hunger', 'rest'];
 
 /** NDS-20 ration policies (display names 특식 / 정량 / 절식 live in ko.ts). The order is the UI order. */
-export const FOOD_POLICIES: readonly FoodPolicy[] = ['feast', 'standard', 'ration'];
+export const FOOD_POLICIES: readonly FoodPolicy[] = ['luxury', 'standard', 'ration'];
 
 /**
  * NDS-03 hunger burn tiers (thermodynamics: every burn is the base rate times one of these four multipliers).
@@ -40,7 +40,7 @@ export const ACTIVITY_TIERS: readonly ActivityTier[] = ['sleep', 'rest', 'light'
  * NDS-04 what a colonist does during one tick (the world derives it from the colonist's job / life state, WLD-101).
  * The tier of each activity is data (needsConfig.activityTier):
  *   sleep (bed or floor) -> sleep
- *   idle, eat, recreation -> rest
+ *   idle, eat -> rest
  *   move, research, cook, doctor, craft, clean -> light
  *   mine, chop, construct, repair, plant, forage, haul, firefight, hunt -> heavy
  */
@@ -48,7 +48,6 @@ export type NeedsActivity =
   | 'sleep'
   | 'idle'
   | 'eat'
-  | 'recreation'
   | 'move'
   | 'research'
   | 'cook'
@@ -68,7 +67,6 @@ export const NEEDS_ACTIVITIES: readonly NeedsActivity[] = [
   'sleep',
   'idle',
   'eat',
-  'recreation',
   'move',
   'research',
   'cook',
@@ -111,10 +109,6 @@ export interface NeedsState {
   readonly hunger: number;
   /** 0..100. */
   readonly rest: number;
-  /** 0..100 (OQ-103 recreation details are week 4; W2-2 only tracks the gauge). */
-  readonly recreation: number;
-  /** NDS-30: the well-fed buff is active iff `tick < wellFedUntilTick`. null = none. */
-  readonly wellFedUntilTick: number | null;
   /** NDS-22: tick at which the last meal STARTED (eating began). null = never ate (the ration 23h rule passes). */
   readonly lastMealStartTick: number | null;
 }
@@ -137,7 +131,7 @@ export interface DietTier {
 
 /** NDS-20 one ration policy. */
 export interface FoodPolicySpec {
-  /** Start a meal when hunger <= this (feast 55 / standard 25 / ration 20). */
+  /** Start a meal when hunger <= this (luxury without boost 25 / standard 25 / ration 20). */
   readonly startAtOrBelow: number;
   /** ration: also require `tick - lastMealStartTick >= this × ticksPerGameHour` (null lastMealStartTick passes). null = no rule. */
   readonly minHoursSinceLastMealStart: number | null;
@@ -145,8 +139,6 @@ export interface FoodPolicySpec {
   readonly diet: readonly DietTier[];
   /** Tiers appended after `diet` only when the world says no cooked meal can come (NDS-23 `allowFallback`). */
   readonly fallback: readonly DietTier[];
-  /** NDS-30 the meal can grant the well-fed buff. */
-  readonly wellFedOnOverflow: boolean;
 }
 
 /** NDS-42 one malnutrition stage band. */
@@ -161,6 +153,8 @@ export interface MalnutritionStageSpec {
 }
 
 export interface NeedsConfig {
+  readonly luxuryAtOrBelow: number;
+  readonly feedBelow: number;
   /**
    * W2-4.5 [F 1e-9] IEEE 754 boundary snap (`BOUNDARY_SNAP_EPSILON`): after an accumulate / decrement step a guarded
    * value v with |v − b| ≤ ε for one of its boundaries b is written as b exactly. Guarded: `hunger` / `rest` (0, 100), `malnutrition` / `exhaustion` (0, 1) — NDS-10~44.
@@ -191,12 +185,6 @@ export interface NeedsConfig {
     /** [F 100] a sleeper wakes when rest >= this. */
     readonly wakeAtOrAbove: number;
   };
-  readonly recreation: {
-    /** [T 48] game hours from 100 to 0 (light / heavy tiers). */
-    readonly hoursToEmpty: number;
-    /** [T 2] gain per game hour during rest-tier activities (sleep: unchanged). */
-    readonly restRecoveryPerHour: number;
-  };
   readonly malnutrition: {
     /** [F 72] hours at hunger 0 from 0 to 1. */
     readonly hoursToFull: number;
@@ -212,19 +200,6 @@ export interface NeedsConfig {
     readonly hoursToFull: number;
     /** [T 12] hours at rest > 0 from 1 to 0 (no extra burn). */
     readonly hoursToRecover: number;
-  };
-  readonly wellFed: {
-    /** [F 14] game hours. */
-    readonly durationHours: number;
-    /** [F 15] minimum overflow (hunger points above 100) of one cooked meal. */
-    readonly minOverflow: number;
-    /** [F] categories that can grant it: cookedMeal only (raw / berries / preserved never). */
-    readonly categories: readonly ItemCategory[];
-    // W2-4 1B (NDS-50): the +5 mood moved to moodConfig.factors.wellFed (MOOD-10).
-    /** [F 1.25] blood recovery multiplier passed to advanceHealth (HLT-15). */
-    readonly bloodRecoveryMultiplier: number;
-    /** [F 0.9] rest burn multiplier (−10%). */
-    readonly restBurnMultiplier: number;
   };
   /** NDS-10 [F] hunger restored by one unit: cooked meals / preserved meal 80, berries / raw crops 30. */
   readonly nutrition: Readonly<Record<FoodItemId, number>>;
@@ -273,7 +248,6 @@ export interface EatResult {
   /** Hunger points above 100 that were thrown away (>= 0). */
   readonly overflow: number;
   /** true when this unit (re)started the well-fed buff (NDS-30). */
-  readonly wellFedGranted: boolean;
 }
 
 /**
@@ -281,6 +255,8 @@ export interface EatResult {
  * the AI-22 critical-meal rule (`sim/ai` getNeedLayers + the world), which replaces NDS-24.
  */
 export interface EatDecisionInput {
+  readonly accessibleLuxury?: number;
+  readonly luxuryActive?: boolean;
   readonly needs: NeedsState;
   readonly policy: FoodPolicy;
   readonly tick: number;
@@ -302,9 +278,6 @@ export interface NeedsEffects {
   readonly workSpeedPct: number;
   /** Sum of % modifiers for move speed (WLD-30), <= 0. */
   readonly moveSpeedPct: number;
-  readonly wellFed: boolean;
-  /** advanceHealth recoveryMultiplier (wellFed.bloodRecoveryMultiplier or 1). */
-  readonly bloodRecoveryMultiplier: number;
   // W2-4 1B (NDS-50): `mood` / `moodReasons` removed — mood factors are MOOD-10 (src/sim/mood, moodConfig).
 }
 
@@ -313,7 +286,7 @@ export interface NeedsEffects {
 // ---------------------------------------------------------------------------
 
 export interface NeedsApi {
-  /** NDS-01: hunger = rest = recreation = 100, wellFedUntilTick = lastMealStartTick = null. */
+  /** NDS-01: hunger = rest = 100, lastMealStartTick = null. */
   createNeedsState(): NeedsState;
 
   /** NDS-04: config.activityTier[activity]. */
@@ -325,11 +298,8 @@ export interface NeedsApi {
    *   malnutrition.recoveryBurnMultiplier : 1) / tph, clamped to [0, 100].
    * - malnutrition: hunger === 0 => += 1 / hoursToFull / tph (max 1); else => -= 1 / hoursToRecover / tph (min 0).
    * - rest: activity 'sleep' => += 100 / bedHoursToFull × (floor ? floorMultiplier : 1) / tph (max 100);
-   *   otherwise -= 100 / rest.hoursToEmpty × (well-fed ? wellFed.restBurnMultiplier : 1) / tph (min 0).
+   *   otherwise -= 100 / rest.hoursToEmpty / tph (min 0).
    * - exhaustion: rest === 0 => += 1 / hoursToFull / tph (max 1); else => -= 1 / hoursToRecover / tph (min 0).
-   * - recreation: tier sleep => unchanged; tier rest => += restRecoveryPerHour / tph (max 100);
-   *   light / heavy => -= 100 / recreation.hoursToEmpty / tph (min 0).
-   * - wellFedUntilTick: becomes null once `tick >= wellFedUntilTick`; well-fed (for the rest burn) = `tick < until`.
    * lastMealStartTick is unchanged. Never mutates the input.
    */
   advanceNeedsTick(input: NeedsTickInput, config: NeedsRuntimeConfig): NeedsTickResult;
@@ -339,9 +309,6 @@ export interface NeedsApi {
 
   /**
    * NDS-10/30 eats one unit of `kind` (a food kind): raw = hunger + nutrition[kind]; overflow = max(0, raw - 100);
-   * hunger = min(100, raw). The well-fed buff starts (wellFedUntilTick = tick + durationHours × tph, replacing any
-   * running one) iff policies[policy].wellFedOnOverflow && category(kind) ∈ wellFed.categories &&
-   * overflow >= wellFed.minOverflow. Throws RangeError('notFood') for a kind without nutrition.
    */
   eatFood(
     needs: NeedsState,
@@ -381,8 +348,6 @@ export interface NeedsApi {
   /** NDS-11: rest >= rest.wakeAtOrAbove. */
   shouldWake(needs: NeedsState, config: NeedsConfig): boolean;
 
-  /** NDS-30: wellFedUntilTick !== null && tick < wellFedUntilTick. */
-  isWellFed(needs: NeedsState, tick: number): boolean;
 
   /** NDS-42: the highest stage whose `from` <= malnutrition ('none' below mild.from). */
   getMalnutritionStage(malnutrition: number, config: NeedsConfig): MalnutritionStage;

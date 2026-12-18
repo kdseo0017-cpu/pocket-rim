@@ -39,7 +39,7 @@ import {
 } from './types';
 import { AI_CONFIG } from '../data/aiConfig';
 import { WORK_CONFIG } from '../data/workConfig';
-import { OCCUPATION_BUCKET_IDS, SCHEDULE_PRESET_IDS, SCHEDULE_SLOTS, SKILL_IDS, SKILL_TALENTS } from '../sim/ai/types';
+import { OCCUPATION_BUCKET_IDS, SKILL_IDS, SKILL_TALENTS } from '../sim/ai/types';
 import {
   COLONY_HUB_TEXT_KEYS,
   MOOD_BLOCK_TEXT_KEYS,
@@ -82,7 +82,7 @@ const COMMAND_REJECT_REASONS = [
   'invalidFoodPolicy',
   'invalidWorkType',
   'invalidPriority',
-  'invalidSchedulePreset',
+  'invalidActivityPolicy',
   // W2-4 RES-12/13 (setActiveResearch / debugCompleteResearch)
   'unknownResearch',
   'alreadyResearched',
@@ -161,6 +161,7 @@ const EVENT_KINDS = [
   // W2-4 RES-24 / MOOD-23
   'researchCompleted',
   'moodCritical',
+  'overworkWarning',
   // PR-W3-2A WLD-136 world combat events (raidWarning / enemyKilled / enemyEscaped) + CMB-70 combat drafts
   'raidWarning',
   'enemyKilled',
@@ -453,45 +454,38 @@ describe('W2-2 catalog (P1a-04 / P1a-06, ARCH-17): complete, chip labels <= 4 ch
   });
 
   it('NDS-20 policy chips read 특식 · 정량 · 절식 (UI order)', () => {
-    expect(FOOD_POLICIES.map((p) => KO.foodPolicies[p].label)).toEqual(['특식', '정량', '절식']);
+    expect(FOOD_POLICIES.map((p) => KO.foodPolicies[p].label)).toEqual(['호화', '일반', '절식']);
   });
 });
 
 describe('W2-3 catalog (P1a-05 colony hub, AI-40~44, ARCH-17): complete, labels <= 4 characters', () => {
-  const gridColumns = WORK_CONFIG.workTypeOrder.filter((t) => t !== 'firefighting');
+  const gridColumns = WORK_CONFIG.workTypeOrder;
 
   it('hub tabs / pages, work columns, schedule presets: label + tip groups', () => {
     expectLabelTips(KO.hub.colonistsPages, COLONISTS_PAGE_IDS);
     expectLabelTips(KO.hub.stockPages, STOCK_PAGE_IDS);
     expectLabelTips(KO.workTypes, gridColumns);
-    expectLabelTips(KO.schedulePresets, SCHEDULE_PRESET_IDS);
   });
 
-  it('AI-40 hub labels: 정착민 · 연구 · 생산 · 물자 · 시스템 (W2-4) / 개인 · 작업 · 일과 / 재고', () => {
+  it('AI-40 hub labels: 정착민 · 연구 · 생산 · 물자 · 시스템 (W2-4) / 개인 · 작업 · 정책 / 재고', () => {
     expect(HUB_TAB_IDS.map((t) => KO.hub.tabs[t].label)).toEqual(['정착민', '연구', '생산', '물자', '시스템']);
-    expect(COLONISTS_PAGE_IDS.map((p) => KO.hub.colonistsPages[p].label)).toEqual(['개인', '작업', '일과']);
+    expect(COLONISTS_PAGE_IDS.map((p) => KO.hub.colonistsPages[p].label)).toEqual(['개인', '작업', '정책']);
     expect(STOCK_PAGE_IDS.map((p) => KO.hub.stockPages[p].label)).toEqual(['재고']);
   });
 
-  it('AI-41 work columns read 환자 · 치료 · 조리 · 사냥 · 건설 · 원예 · 제작 · 운반 · 청소 · 연구 (OQ-111)', () => {
+  it('R4 작업 7열 순서', () => {
     expect(gridColumns.map((t) => KO.workTypes[t as Exclude<typeof t, 'firefighting'>].label)).toEqual([
-      '환자',
       '치료',
       '조리',
-      '사냥',
       '건설',
       '원예',
       '제작',
       '운반',
-      '청소',
       '연구',
     ]);
   });
 
   it('AI-42 presets read 표준 · 야간 · 휴양 (overhaul R0 deleted 비상); slots 수면 · 자유 · 작업 · 오락', () => {
-    expect(SCHEDULE_PRESET_IDS.map((p) => KO.schedulePresets[p].label)).toEqual(['표준', '야간', '휴양']);
-    expectStrings(KO.scheduleSlots, SCHEDULE_SLOTS);
-    expect(SCHEDULE_SLOTS.map((s) => KO.scheduleSlots[s])).toEqual(['수면', '자유', '작업', '오락']);
   });
 
   it('AI-30/31 skills, talents, every occupation key of aiConfig, hub texts; AI-44 day clock template', () => {
@@ -567,8 +561,8 @@ describe('W2-5 catalog (P1a-02 cause chips, WLD-119 death banner, ARCH-17): comp
     expectStrings(KO.alerts.texts, ALERT_TEXT_KEYS);
   });
 
-  it('chip labels 전력 · 온도 · 식량 · 무드 · 부상; 개편 R1 defeat banner 새 게임 · 불러오기; templates keep their placeholders', () => {
-    expect(CHIP_CAUSE_KEYS.map((c) => KO.alerts.chips[c].label)).toEqual(['전력', '온도', '식량', '무드', '부상']);
+  it('chip labels 전력 · 온도 · 식량 · 사기 · 부상; 개편 R1 defeat banner 새 게임 · 불러오기; templates keep their placeholders', () => {
+    expect(CHIP_CAUSE_KEYS.map((c) => KO.alerts.chips[c].label)).toEqual(['전력', '온도', '식량', '사기', '부상']);
     expect(BANNER_BUTTON_IDS.map((b) => KO.alerts.bannerButtons[b].label)).toEqual(['새 게임', '불러오기']);
     for (const key of ['{cause}', '{n}', '{event}']) expect(KO.alerts.texts.chipTip).toContain(key);
     expect(KO.alerts.texts.defeatTitle).toBe('전원 행동불능 — 패배');

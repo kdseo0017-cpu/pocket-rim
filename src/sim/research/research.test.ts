@@ -43,14 +43,13 @@ function frozen(s: ResearchState): ResearchState {
   return Object.freeze(s);
 }
 
-const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dirty: false };
+const NO_PENALTY: ResearchRateInput = { workSpeed: 1, dedicatedLab: false };
 
 describe('RES config spec (fixed values live only here)', () => {
   it('[F] RES-01 the 12 nodes: order, group and cost (director W2-4)', () => {
     expect(RESEARCH_NODE_IDS).toEqual([
       'electricCooking',
       'woodFiredPower',
-      'basicCrafting',
       'climateControl',
       'componentCrafting',
       'solarPower',
@@ -60,10 +59,11 @@ describe('RES config spec (fixed values live only here)', () => {
       't2LightArms',
       't2BasicArmor',
       'medicineRefining',
+      'oldWorldRelay',
     ]);
     expect(Object.keys(cfg.nodes).sort()).toEqual([...RESEARCH_NODE_IDS].sort());
     expect(RESEARCH_NODE_IDS.map((id) => cfg.nodes[id].cost)).toEqual([
-      60, 70, 70, 40, 100, 150, 150, 140, 180, 180, 160, 180,
+      60, 70, 40, 100, 150, 150, 140, 120, 180, 160, 180, 225,
     ]);
     expect(RESEARCH_GROUP_IDS).toEqual(['intro', 'power', 'week3Prep']);
     expect(RESEARCH_NODE_IDS.map((id) => cfg.nodes[id].group)).toEqual([
@@ -71,20 +71,19 @@ describe('RES config spec (fixed values live only here)', () => {
       'intro',
       'intro',
       'intro',
-      'intro',
       'power',
       'power',
+      'week3Prep',
       'week3Prep',
       'week3Prep',
       'week3Prep',
       'week3Prep',
       'week3Prep',
     ]);
-    // RES-01 totals: 1,480 RP; the 11 nodes researchable in week 2 (wind locked) = 1,330 RP.
     const total = RESEARCH_NODE_IDS.reduce((sum, id) => sum + cfg.nodes[id].cost, 0);
     const open = RESEARCH_NODE_IDS.filter((id) => !cfg.nodes[id].milestoneLocked).reduce((sum, id) => sum + cfg.nodes[id].cost, 0);
-    expect(total).toBe(1480);
-    expect(open).toBe(1330);
+    expect(total).toBe(1575);
+    expect(open).toBe(1425);
   });
 
   it('[F] RES-02 prerequisites (GDD §3-6-2; t2BasicArmor = 해석 W2-4 1A) and RES-03 the wind milestone lock', () => {
@@ -92,13 +91,13 @@ describe('RES config spec (fixed values live only here)', () => {
     expect(prereqs).toEqual({
       electricCooking: [],
       woodFiredPower: [],
-      basicCrafting: [],
+      oldWorldRelay: ['warningRadar', 'componentCrafting'],
       climateControl: [],
-      componentCrafting: ['basicCrafting'],
+      componentCrafting: [],
       solarPower: ['woodFiredPower'],
       windPower: ['woodFiredPower'],
-      baseDefense: ['basicCrafting'],
-      warningRadar: ['componentCrafting'],
+      baseDefense: [],
+      warningRadar: ['woodFiredPower'],
       t2LightArms: ['componentCrafting'],
       t2BasicArmor: ['componentCrafting'],
       medicineRefining: ['componentCrafting'],
@@ -113,24 +112,21 @@ describe('RES config spec (fixed values live only here)', () => {
     expect(upcoming).toEqual({
       electricCooking: { keys: [], week: null },
       woodFiredPower: { keys: [], week: null },
-      basicCrafting: {
-        keys: ['basicWorkbench', 'combatLocker', 'workClothesT1', 'sidearmPistolT1', 'standardAmmo', 'tools', 'equipmentRepair'],
-        week: 3,
-      },
+      oldWorldRelay: { keys: [], week: null },
       climateControl: { keys: [], week: null },
       componentCrafting: { keys: ['partsMachining'], week: 3 },
       solarPower: { keys: [], week: null },
-      windPower: { keys: ['windTurbine', 'sharedBatteryUnlock'], week: 4 },
+      windPower: { keys: ['windTurbine'], week: 4 },
       baseDefense: { keys: ['barbedWire', 'reinforcedBarricade'], week: 3 },
       warningRadar: { keys: ['warningRadar'], week: 3 },
       t2LightArms: { keys: ['standardCarbine', 'huntingRifle', 'thermalPack'], week: 3 },
       t2BasicArmor: { keys: ['lightBodyArmor', 'helmet'], week: 3 },
-      medicineRefining: { keys: ['medicineRefinery', 'medicine', 'hemostaticPack', 'sterileTile'], week: 3 },
+      medicineRefining: { keys: ['medicine', 'hemostaticPack', 'sterileTile'], week: 3 },
     });
   });
 
   it('[F] RES-20 speed, research bench kinds; [T] session 2 h; RES-31 work assignment (overhaul R0: no darkness / light)', () => {
-    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, dirtyMultiplier: 0.85 });
+    expect(cfg.speed).toEqual({ baseRpPerHour: 12.5, labMultiplier: 1.25 });
     expect(cfg.benchKinds).toEqual(['researchBench']);
     expect('light' in cfg).toBe(false);
     // [T 2 (1~4)] Claude proposal (WLD-114).
@@ -175,22 +171,21 @@ describe('RES data invariants', () => {
     expect(cycles).toEqual([]);
   });
 
-  it('RES-04 buildConfig.requiredResearch is the single unlock source: every non-null id is a node; tier 0 = 3 kinds (overhaul R0 deletes the lamp and the table)', () => {
+  it('RES-04 buildConfig.requiredResearch is the single unlock source: every non-null id is a node; tier 0 = 4 kinds (overhaul R0 deletes the lamp and the table)', () => {
     const unknown = BUILDING_KIND_IDS.filter((kind) => {
       const req = BUILD_CONFIG.buildings[kind].requiredResearch;
       return req !== null && !(RESEARCH_NODE_IDS as readonly string[]).includes(req);
     });
     expect(unknown).toEqual([]);
     expect(BUILDING_KIND_IDS.filter((k) => BUILD_CONFIG.buildings[k].requiredResearch === null)).toEqual([
-      'powerPanel',
       'researchBench',
       'bed',
+      'medicalBed', 'combatLocker',
     ]);
-    // Derived unlock lists (BUILDING_KIND_IDS order), director W2-4 0-tier / OQ-125 battery = solar.
     const unlocks = (node: ResearchNodeId): BuildingKindId[] =>
       BUILDING_KIND_IDS.filter((k) => BUILD_CONFIG.buildings[k].requiredResearch === node);
-    expect(unlocks('woodFiredPower')).toEqual(['woodGenerator']);
-    expect(unlocks('solarPower')).toEqual(['solarPanel', 'battery']);
+    expect(unlocks('woodFiredPower')).toEqual(['powerPanel', 'woodGenerator', 'battery']);
+    expect(unlocks('solarPower')).toEqual(['solarPanel']);
     expect(unlocks('climateControl')).toEqual(['hvac']);
     expect(unlocks('electricCooking')).toEqual(['electricStove']);
     expect(unlocks('warningRadar')).toEqual(['alarmRadar']);
@@ -271,7 +266,7 @@ describe('RES-10/11 state and node status', () => {
 
   it('RES-11 a fresh state: roots available, the rest prerequisitesMissing, wind lockedByMilestone', () => {
     const roots = RESEARCH_NODE_IDS.filter((id) => cfg.nodes[id].prerequisites.length === 0 && !cfg.nodes[id].milestoneLocked);
-    expect(roots).toEqual(['electricCooking', 'woodFiredPower', 'basicCrafting', 'climateControl']);
+    expect(roots).toEqual(['electricCooking', 'woodFiredPower', 'climateControl', 'componentCrafting', 'baseDefense']);
     for (const id of RESEARCH_NODE_IDS) {
       const expected = cfg.nodes[id].milestoneLocked ? 'lockedByMilestone' : roots.includes(id) ? 'available' : 'prerequisitesMissing';
       expect(api.getResearchNodeStatus(EMPTY, id, cfg), id).toBe(expected);
@@ -279,8 +274,8 @@ describe('RES-10/11 state and node status', () => {
   });
 
   it('RES-11 first match: completed > active > lockedByMilestone > prerequisitesMissing > available', () => {
-    const s = state({ completed: ['basicCrafting'], activeId: 'componentCrafting' });
-    expect(api.getResearchNodeStatus(s, 'basicCrafting', cfg)).toBe('completed');
+    const s = state({ completed: ['climateControl'], activeId: 'componentCrafting' });
+    expect(api.getResearchNodeStatus(s, 'climateControl', cfg)).toBe('completed');
     expect(api.getResearchNodeStatus(s, 'componentCrafting', cfg)).toBe('active');
     expect(api.getResearchNodeStatus(s, 'baseDefense', cfg)).toBe('available');
     expect(api.getResearchNodeStatus(s, 'warningRadar', cfg)).toBe('prerequisitesMissing');
@@ -316,9 +311,9 @@ describe('RES-12/13 selection validation and state updates', () => {
     // lockedByMilestone before prerequisitesMissing (wind's prerequisite is missing too).
     expect(api.getResearchSelectRejection(EMPTY, 'windPower', cfg)).toBe('lockedByMilestone');
     expect(api.getResearchSelectRejection(state({ completed: ['woodFiredPower'] }), 'windPower', cfg)).toBe('lockedByMilestone');
-    expect(api.getResearchSelectRejection(EMPTY, 'componentCrafting', cfg)).toBe('prerequisitesMissing');
+    expect(api.getResearchSelectRejection(EMPTY, 'oldWorldRelay', cfg)).toBe('prerequisitesMissing');
     expect(api.getResearchSelectRejection(EMPTY, 'electricCooking', cfg)).toBeNull();
-    expect(api.getResearchSelectRejection(state({ completed: ['basicCrafting'] }), 'componentCrafting', cfg)).toBeNull();
+    expect(api.getResearchSelectRejection(state({ completed: ['warningRadar', 'componentCrafting'] }), 'oldWorldRelay', cfg)).toBeNull();
     // The active node itself is allowed (re-selecting it is a no-op upstream).
     expect(api.getResearchSelectRejection(state({ activeId: 'electricCooking' }), 'electricCooking', cfg)).toBeNull();
   });
@@ -342,10 +337,10 @@ describe('RES-12/13 selection validation and state updates', () => {
     const done = api.completeResearchNode(s, 'electricCooking');
     expect(done).toEqual({ completed: ['woodFiredPower', 'electricCooking'], progressById: { climateControl: 5 }, activeId: null });
     // Completing a non-active node keeps the active one.
-    const other = api.completeResearchNode(s, 'basicCrafting');
+    const other = api.completeResearchNode(s, 'climateControl');
     expect(other).toEqual({
-      completed: ['woodFiredPower', 'basicCrafting'],
-      progressById: { electricCooking: 40, climateControl: 5 },
+      completed: ['woodFiredPower', 'climateControl'],
+      progressById: { electricCooking: 40 },
       activeId: 'electricCooking',
     });
     expect(api.completeResearchNode(done, 'electricCooking')).toBe(done);
@@ -380,9 +375,9 @@ describe('RES-20 rate formula', () => {
   it('base × work speed, each multiplier alone and both together (multiplicative)', () => {
     expect(api.getResearchRatePerHour(NO_PENALTY, cfg)).toBeCloseTo(base, 10);
     expect(api.getResearchRatePerHour({ ...NO_PENALTY, workSpeed: 1.8 }, cfg)).toBeCloseTo(base * 1.8, 10);
-    expect(api.getResearchRatePerHour({ ...NO_PENALTY, dirty: true }, cfg)).toBeCloseTo(base * cfg.speed.dirtyMultiplier, 10);
-    const worst = cfg.speed.dirtyMultiplier;
-    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dirty: true }, cfg)).toBeCloseTo(
+    expect(api.getResearchRatePerHour({ ...NO_PENALTY, dedicatedLab: true }, cfg)).toBeCloseTo(base * cfg.speed.labMultiplier, 10);
+    const worst = cfg.speed.labMultiplier;
+    expect(api.getResearchRatePerHour({ workSpeed: 0.6, dedicatedLab: true }, cfg)).toBeCloseTo(
       base * 0.6 * worst,
       10,
     );
@@ -417,10 +412,10 @@ describe('RES-24 progress and completion', () => {
   });
 
   it('reaching the cost completes: appended, entry deleted (overflow dropped), active cleared, node reported', () => {
-    const s = frozen(state({ completed: ['basicCrafting'], activeId: 'electricCooking', progressById: { electricCooking: cost - 1 } }));
+    const s = frozen(state({ completed: ['climateControl'], activeId: 'electricCooking', progressById: { electricCooking: cost - 1 } }));
     const exact = api.addResearchProgress(s, 1, cfg);
     expect(exact).toEqual({
-      state: { completed: ['basicCrafting', 'electricCooking'], progressById: {}, activeId: null },
+      state: { completed: ['climateControl', 'electricCooking'], progressById: {}, activeId: null },
       completedNodeId: 'electricCooking',
     });
     const over = api.addResearchProgress(s, 25, cfg);

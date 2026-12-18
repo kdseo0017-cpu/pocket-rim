@@ -81,6 +81,8 @@ export function buildCombatNav(world: WorldState, config: SimConfig): CombatNavC
     approachFlow: computeFlowField(enemyGrid, goalTiles),
     // 개편 R8 WRP-42: the retreat field is built on the first retreat (ensureExitFlow), not on every rebuild.
     exitFlow: null,
+    // 개편 R8 CMB-37: the hunt field is built on the first hunt (runEnemyPhase), cached while its goals are unchanged.
+    huntFlow: null,
   };
 }
 

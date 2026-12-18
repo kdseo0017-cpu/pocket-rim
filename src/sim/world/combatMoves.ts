@@ -317,7 +317,12 @@ function runGearReturnStage3(world: WorldState, config: SimConfig): WorldState {
     if (isDrafted(result, id)) continue;
     if (result.combat.gearedById[id] !== true) continue;
     const job = result.jobById[id] ?? null;
-    if (job !== null && (job.kind === 'operateLever' || job.kind === 'eat' || job.kind === 'sleep')) continue;
+    if (job !== null && job.kind === 'operateLever') continue;
+    if (job !== null && (job.kind === 'eat' || job.kind === 'sleep')) {
+      // R8 review B2: the injured are still released at once (WLD-205 — no job is cancelled by an immediate release).
+      if (isGearReleaseImmediate(result, config, id)) result = releaseGearImmediately(result, id, config);
+      continue;
+    }
     result = ensureGearReturnForColonist(result, id, config);
   }
   return result;

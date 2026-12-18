@@ -324,7 +324,8 @@ describe('WLD-132 buildCombatNav (PR-R: enemy path grid, two flow fields — bre
     expect(nav.exitFlow).toBeNull();
     expect(flowPlain(ensureExitFlow(nav, B, cfg).exitFlow!)).toEqual(flowPlain(computeFlowField(enemyGrid, spawns)));
     // PR-R regression: no breach flow / breachRequired key, no gate in the combat state.
-    expect(Object.keys(nav).sort()).toEqual(['approachFlow', 'exitFlow', 'goalTiles', 'grid', 'spawnTiles']);
+    expect(Object.keys(nav).sort()).toEqual(['approachFlow', 'exitFlow', 'goalTiles', 'grid', 'huntFlow', 'spawnTiles']);
+    expect(nav.huntFlow).toBeNull();
     expect('gate' in B.combat).toBe(false);
   });
 
@@ -923,34 +924,59 @@ describe('WLD-139 structure blueprint research guard', () => {
 
 
 describe('개편 R8 CMB-37 hunt — an enemy at the hatch with no target no longer idles forever (batch-sim finding)', () => {
-  it('drafted colonists out of sight on the ring: the enemy at the goal tile advances toward them within the pressure time', () => {
+  /** Mustered colonists on their ring slots, the preset raid started (combat nav built). */
+  const engaged = (): WorldState => {
     const P = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
-    // muster (colonists climb to their ring slots) and run until the preset raid has started (combat nav built)
     let w = stepWorld(P, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }], cfg).world;
     for (let i = 0; i < 4000 && (w.combat.raid === null || w.combatNav === null || w.combatNav === undefined); i++) {
       w = stepWorld(w, [], cfg).world;
     }
-    const nav = w.combatNav!;
-    expect(nav).toBeTruthy();
-    const goal = nav.goalTiles[0]!;
-    // the whole wave stands on a hatch neighbour (the approach goal) — kept whole so the wave morale does not trigger a
-    // retreat (a lone survivor would retreat and "move" for the wrong reason)
-    w = {
-      ...w,
-      combat: {
-        ...w.combat,
-        enemies: w.combat.enemies.map((e) => ({ ...e, tile: goal, aiState: 'approach' as const, advancePath: [], moveProgress: 0, pressure: { noTargetTicks: 0 } })),
-      },
-    };
-    let moved = false;
-    for (let i = 0; i < cfg.combat.pressure.noTargetTicks + 60 && !moved; i++) {
-      const r = stepWorld(w, [], cfg);
-      w = r.world;
-      expect(w.combat.enemies.every((e) => e.aiState !== 'retreat')).toBe(true);
-      const attacked = r.events.some((ev) => ev.kind === 'structureAttacked');
-      moved = w.combat.enemies.some((e) => e.tile !== goal || e.advancePath.length > 0) || attacked;
+    return w;
+  };
+
+  for (const entry of ['approach', 'assault', 'skirmish'] as const) {
+    it(`entering the hatch goal as '${entry}' (R8 review B1): it leaves for the colonists and never steps back onto the hatch`, () => {
+      let w = engaged();
+      const goal = must(w.combatNav).goalTiles[0]!;
+      // the whole wave stands on a hatch neighbour — kept whole so the wave morale does not trigger a retreat
+      w = {
+        ...w,
+        combat: {
+          ...w.combat,
+          enemies: w.combat.enemies.map((e) => ({ ...e, tile: goal, aiState: entry, advancePath: [], moveProgress: 0, pressure: { noTargetTicks: 0 } })),
+        },
+      };
+      const id = w.combat.enemies[0]!.id;
+      let left = false;
+      let returns = 0;
+      let attacks = 0;
+      for (let i = 0; i < 4 * cfg.combat.pressure.noTargetTicks; i++) {
+        const r = stepWorld(w, [], cfg);
+        w = r.world;
+        const e = w.combat.enemies.find((x) => x.id === id);
+        if (e === undefined || e.aiState === 'retreat') break;
+        attacks += r.events.filter((ev) => ev.kind === 'structureAttacked' && ev.payload.enemyId === id).length;
+        if (e.tile !== goal) left = true;
+        else if (left) returns += 1;
+        if (e.pressure.hunting === true) expect(e.aiState).not.toBe('approach');
+      }
+      // before: idle on the goal forever ('approach'), or off and back onto it every pressure cycle ('assault' / 'skirmish')
+      expect(left || attacks > 0).toBe(true);
+      expect(returns).toBe(0);
+    });
+  }
+
+  it('the hunt field is cached on the combat nav while the colonist goal set is unchanged', () => {
+    let w = engaged();
+    const goal = must(w.combatNav).goalTiles[0]!;
+    w = { ...w, combat: { ...w.combat, enemies: w.combat.enemies.map((e) => ({ ...e, tile: goal, aiState: 'approach' as const, advancePath: [], pressure: { noTargetTicks: cfg.combat.pressure.noTargetTicks - 1 } })) } };
+    w = stepWorld(w, [], cfg).world;
+    const first = must(w.combatNav).huntFlow;
+    expect(first).not.toBeNull();
+    w = { ...w, combat: { ...w.combat, enemies: w.combat.enemies.map((e) => ({ ...e, advancePath: [], pressure: { noTargetTicks: cfg.combat.pressure.noTargetTicks - 1, hunting: true as const } })) } };
+    const next = stepWorld(w, [], cfg).world;
+    if (must(next.combatNav).huntFlow !== null && must(next.combatNav).huntFlow!.goals.join() === first!.goals.join()) {
+      expect(must(next.combatNav).huntFlow!.field).toBe(first!.field);
     }
-    // before: aiState 'approach' on the goal tile forever (the raid never ended, drafted colonists exhausted)
-    expect(moved).toBe(true);
   });
 });

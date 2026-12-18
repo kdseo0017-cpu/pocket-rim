@@ -208,6 +208,12 @@ export interface CombatNavCache {
    * tick no longer pays for a retreat field nobody uses.
    */
   readonly exitFlow: FlowField | null;
+  /**
+   * 개편 R8 CMB-37 hunt: the last flow field toward the able, visible colonist tiles (`goals`, ascending unique) — reused
+   * across ticks while the goal set is unchanged (colonists at their slots), rebuilt when it changes; null until the
+   * first hunt of this nav. Derived (never saved), dropped with the nav.
+   */
+  readonly huntFlow: { readonly goals: readonly TileIndex[]; readonly field: FlowField } | null;
 }
 
 export interface WorldState {

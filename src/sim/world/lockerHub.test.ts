@@ -716,6 +716,19 @@ describe('WLD-205 physical return (DAG ③-5)', () => {
     expect(flips).toBeLessThanOrEqual(1);
   });
 
+  it('R8 review B2: an injured geared colonist in the middle of a meal is still released at once (WLD-205)', () => {
+    let w = step(formed(), [{ type: 'dismissBattleFormation' }]).world;
+    // put C1 into a running meal, then make it bleed: the immediate release must not wait for the meal to end
+    w = {
+      ...w,
+      jobById: { ...w.jobById, [C1]: { kind: 'eat', reservedKey: null, source: { kind: 'storage' }, itemKind: 'simpleMeal', stage: 'travel', progress: 0, unitsEaten: 0, resumeSleep: false } },
+      healthById: { ...w.healthById, [C1]: { ...must(w.healthById[C1]), bleedRatePerHour: 5 } },
+    };
+    w = step(w).world;
+    expect(w.combat.gearedById[C1]).toBe(false);
+    expect(w.jobById[C1]?.kind).toBe('eat');
+  });
+
   it('WLD-205 the return needs no power (T2 in a blackout, combatPowerMode off)', () => {
     const f = formed();
     const dark = blackout(withTier(f, 2));

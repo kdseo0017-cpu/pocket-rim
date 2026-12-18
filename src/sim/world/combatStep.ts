@@ -48,7 +48,6 @@ import type {
 } from '../combat/types';
 import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat, tendWounds } from '../health';
 import { computeFlowField } from '../pathfinding';
-import type { FlowField } from '../pathfinding/types';
 import type { HealthConfig, HealthContext, HealthState } from '../health/types';
 import {
   damageStructureAt,
@@ -226,23 +225,27 @@ export function runEnemyPhase(
   const exitTiles = new Set(nav.spawnTiles);
   // 개편 R8 WRP-42: the retreat field is built on the first retreat of this nav and stored back below.
   let navWithExit = nav;
-  // 개편 R8 CMB-37 hunt (batch-sim finding): a pressure advance that the approach field cannot give (the enemy stands at
-  // the hatch) follows a field toward the able, visible colonists instead — built at most once per tick, on demand.
-  let huntField: FlowField | null | undefined;
-  const huntAdvance = (from: TileIndex): readonly TileIndex[] => {
-    if (huntField === undefined) {
-      huntField =
-        hostileTiles.length === 0
-          ? null
-          : computeFlowField(buildEnemyPathGrid(grid, world.nav.moveCost, config.combat), hostileTiles);
-    }
-    return huntField === null ? [] : planPressureAdvance(huntField, from, config.combat);
-  };
   // 개편 R6 CMB-90 (review B-4-1): a hidden colonist ([엄폐] / rampart self-tend) is no shootable target, so an
   // all-hidden defence lets the FSM count no-target ticks and advance instead of skirmishing forever.
   const hostileTiles = ableColonists(world, config)
     .filter((c) => !isColonistHidden(world, c.id, config))
     .map((c) => c.tile);
+  // 개편 R8 CMB-37 hunt (batch-sim finding): a hunting enemy's pressure advance follows a field toward the able, visible
+  // colonist tiles — cached on the combat nav while that goal set is unchanged (`huntFlow`), rebuilt when it changes.
+  const huntGoals = [...new Set(hostileTiles)].sort((a, b) => a - b);
+  const huntAdvance = (from: TileIndex): readonly TileIndex[] => {
+    if (huntGoals.length === 0) return [];
+    const cached = navWithExit.huntFlow;
+    const same =
+      cached !== null &&
+      cached.goals.length === huntGoals.length &&
+      cached.goals.every((tile, i) => tile === huntGoals[i]);
+    if (!same) {
+      const huntField = computeFlowField(buildEnemyPathGrid(grid, world.nav.moveCost, config.combat), huntGoals);
+      navWithExit = { ...navWithExit, huntFlow: { goals: huntGoals, field: huntField } };
+    }
+    return planPressureAdvance((navWithExit.huntFlow as NonNullable<typeof navWithExit.huntFlow>).field, from, config.combat);
+  };
   let result = world;
   const enemies: WorldEnemy[] = [];
 
@@ -279,18 +282,21 @@ export function runEnemyPhase(
     );
 
     let tile = enemy.tile;
-    // 개편 R8 CMB-37 hunt: once an enemy stood at the end of its approach field (hatch reached / unreachable) without a
-    // target it keeps `pressure.hunting`, and every fresh pressure advance follows the colonist field (a memoryless rule
-    // stepped off and back onto the hatch forever).
+    // 개편 R8 CMB-37 hunt: an enemy (any state but retreat — R8 review B1) standing at the end of its approach field
+    // (hatch reached / unreachable) gets `pressure.hunting` and keeps it; every fresh pressure advance of a hunting
+    // enemy follows the colonist field — [] (stay) when no colonist is visible, never back onto the hatch (a memoryless
+    // rule stepped off and back onto the hatch forever).
     const hunting =
-      enemy.pressure.hunting === true ||
-      (enemy.aiState === 'approach' && (field.nextTile[enemy.tile] ?? -1) < 0);
+      decision.state !== 'retreat' &&
+      (enemy.pressure.hunting === true || (field.nextTile[enemy.tile] ?? -1) < 0);
     let path = decision.advancePath;
-    if (decision.state === 'assault' && enemy.advancePath.length === 0 && (hunting || path.length === 0)) {
-      const hunt = huntAdvance(enemy.tile);
-      if (hunt.length > 0) path = hunt;
-    }
-    const pressure = hunting && decision.state !== 'retreat' ? { ...decision.pressure, hunting: true as const } : decision.pressure;
+    if (decision.state === 'assault' && enemy.advancePath.length === 0 && hunting) path = huntAdvance(enemy.tile);
+    const pressure =
+      decision.state === 'retreat'
+        ? { noTargetTicks: decision.pressure.noTargetTicks }
+        : hunting
+          ? { ...decision.pressure, hunting: true as const }
+          : decision.pressure;
     let progress = enemy.moveProgress;
     let nextShotTick = enemy.nextShotTick;
     if (decision.state === 'retreat' || decision.state === 'approach' || decision.state === 'assault') {
@@ -342,7 +348,7 @@ export function runEnemyPhase(
     });
   }
 
-  // 개편 R8 WRP-42: keep a retreat field built this tick on the (still current) combat nav.
+  // 개편 R8 WRP-42 / CMB-37: keep a retreat / hunt field built this tick on the (still current) combat nav.
   if (navWithExit !== nav && result.combatNav === nav) result = { ...result, combatNav: navWithExit };
   return { world: { ...result, combat: { ...result.combat, enemies } }, escaped };
 }

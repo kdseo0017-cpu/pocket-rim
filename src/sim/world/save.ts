@@ -21,6 +21,7 @@ import { computePowerGrid } from "../power";
 import { buildNav } from "./create";
 import { decodeRle, decodeSparseLayer, isPlainObject, omit } from "./saveCodec";
 import { checkSave } from "./saveEnvelope";
+import { validateHubSave } from './saveValidateCombat';
 import type { SimConfig, WorldState } from "./types";
 
 export { decodeRle, encodeRle, serializeWorld } from "./saveCodec";
@@ -36,7 +37,20 @@ function normalizeStructureHp(map: MapState, config: SimConfig): MapState {
   let dropped = false;
   for (const [key, hp] of Object.entries(map.structureHp)) {
     const health = getStructureHealthAt(map, Number(key), config.build);
-    if (health === null || health.key !== key) throw new Error("invalidSave");
+    if (health === null) {
+      // 개편 R5 MAP-121: an invulnerable hub has no HP feature, but an old save may still carry a valid-shaped entry.
+      const building = map.buildingsById[map.buildingIdByTile[Number(key)] ?? -1];
+      const invulnerable =
+        building !== undefined &&
+        String(building.anchorTile) === key &&
+        config.build.buildings[building.kind].invulnerable === true;
+      if (!invulnerable) throw new Error("invalidSave");
+      const maxHp = config.build.buildings[building.kind].maxHp;
+      if (hp >= maxHp) dropped = true;
+      else kept[key] = hp;
+      continue;
+    }
+    if (health.key !== key) throw new Error("invalidSave");
     if (hp >= health.maxHp) dropped = true;
     else kept[key] = hp;
   }
@@ -142,6 +156,8 @@ export function deserializeSave(raw: unknown, config: SimConfig): WorldState {
   const saved = checkSave(raw).world;
   // Overhaul R3 WLD-195: food / logistics fields (shape and range, config-bound maxTarget).
   validateFoodLogisticsSave(saved as unknown as Record<string, unknown>, config);
+  // 개편 R5 WLD-210: hub blueprints / locker craft state (config-bound).
+  validateHubSave(saved as unknown as Record<string, unknown>, config);
   const savedMap = saved.map;
   const { width, height } = savedMap;
   if (

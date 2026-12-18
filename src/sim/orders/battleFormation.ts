@@ -80,8 +80,7 @@ export function musterBattleFormation(
     deployment.push({
       colonistId: candidate.id,
       tile: copyTile(tile),
-      // TODO(R5 stage 2, ORD-70): needsGearSwap = !candidate.geared. 1B compile stub (signature only).
-      needsGearSwap: false,
+      needsGearSwap: !candidate.geared,
     });
   }
 
@@ -110,7 +109,7 @@ export function repositionDeployedColonist(
   }
 
   const deployment = state.deployment.map((entry, entryIndex) =>
-    entryIndex === index ? { ...entry, tile: copyTile(tile), needsGearSwap: false } : entry,
+    entryIndex === index ? { ...entry, tile: copyTile(tile) } : entry,
   );
 
   return { ...state, deployment };

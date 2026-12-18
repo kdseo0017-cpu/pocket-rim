@@ -1,4 +1,4 @@
-import { toTilePos } from '../map';
+import { getHubTier, toTilePos } from '../map';
 import type {
   RealtimeLoads,
   PowerConsumer,
@@ -9,8 +9,9 @@ import type {
   RoomLightCache,
   TileModulePowerState,
 } from './types';
-import type { BuildingId, BuildingInstance, BuildConfig, MapState, TileIndex, TilePowerSpec } from '../map/types';
+import type { BuildingId, BuildingInstance, BuildingKindId, BuildConfig, MapState, TileIndex, TilePowerSpec } from '../map/types';
 import { getPowerRole, readPowerSlots, writePowerSlots } from './slots';
+import { getCombatLockerLoad } from './lockerLoad';
 import { snapToBound, snapToBounds } from './snap';
 import type {
   PowerConfig,
@@ -48,10 +49,10 @@ export const loadShed: RealtimePowerApi['loadShed'] = (loads, supply, reference,
   return shed;
 };
 
-function consumer(b: BuildingInstance, c: PowerConfig, demand: number): PowerConsumer {
+function consumer(b: BuildingInstance, c: PowerConfig, demand: number, priority?: PowerConsumer['priority']): PowerConsumer {
   return {
     target: { kind: 'building', buildingId: b.id, tile: b.anchorTile },
-    priority: c.loadShed.priority[b.kind as PriorityKey],
+    priority: priority ?? c.loadShed.priority[b.kind as PriorityKey] ?? c.loadShed.priority.combatLockerCraft,
     demand,
   };
 }
@@ -243,10 +244,29 @@ function balance(
       }
     }
 
+    const lockerLoadOf = (id: BuildingId, building: BuildingInstance) => {
+      return getCombatLockerLoad(
+        getHubTier(building),
+        rt?.combatPowerMode === true,
+        rt?.craftingLockerIds?.includes(id) ?? false,
+        power,
+      );
+    };
+    const isLockerKind = (kind: BuildingKindId): boolean => {
+      const load = buildConfig.buildings[kind].dynamicLoad;
+      return load !== undefined && load !== 'hvac';
+    };
     const demandOf = (id: BuildingId): number => {
       const building = buildings[id];
       if (building === undefined) return 0;
+      if (isLockerKind(building.kind)) return lockerLoadOf(id, building).demand;
       return rt?.hvac.demandByHvacId[id] ?? -buildConfig.buildings[building.kind].powerDelta;
+    };
+    const priorityOf = (id: BuildingId): PowerConsumer['priority'] => {
+      const building = buildings[id];
+      if (building === undefined) return power.loadShed.priority.combatLockerCraft;
+      if (isLockerKind(building.kind)) return lockerLoadOf(id, building).priority;
+      return power.loadShed.priority[building.kind as PriorityKey];
     };
 
     // b. Consumers: disabled off, locked (restarting) off, everyone else a candidate.
@@ -260,11 +280,23 @@ function balance(
       const building = buildings[id];
       if (building === undefined) continue;
       const slots = readPowerSlots(building, power);
+      const dynamicLoad = buildConfig.buildings[building.kind].dynamicLoad;
+      const lockerKind = isLockerKind(building.kind);
+      // PWR-71: combatPowerMode stops every priority-4 building consumer (powered false, shed false, restartTick untouched).
+      if (rt?.combatPowerMode === true && priorityOf(id) === 4) {
+        apply(building, { powered: false, shed: false });
+        continue;
+      }
       if (slots.shed && slots.restartTick > tick) {
         apply(building, { powered: false });
         continue;
       }
-      if (!building.enabled || slots.broken || (rt && buildConfig.buildings[building.kind].dynamicLoad === 'hvac' && !demandOf(id))) {
+      if (
+        !building.enabled ||
+        slots.broken ||
+        (rt && dynamicLoad === 'hvac' && !demandOf(id)) ||
+        (lockerKind && !demandOf(id))
+      ) {
         apply(building, { powered: false, shed: false });
         continue;
       }
@@ -321,7 +353,7 @@ function balance(
 
     // d. Load shedding.
     const shedIds: BuildingId[] = [];
-    const loads = candidates.map((id) => consumer(buildings[id]!, power, demandOf(id)));
+    const loads = candidates.map((id) => consumer(buildings[id]!, power, demandOf(id), priorityOf(id)));
     for (const room of Object.values(rt?.rooms ?? {})) {
       if (room.powerNetId !== net.id || !lights[room.roomId]?.powered) continue;
       loads.push({

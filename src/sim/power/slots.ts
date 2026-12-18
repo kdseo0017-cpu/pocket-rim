@@ -6,7 +6,8 @@ export function getPowerRole(kind: BuildingKindId, config: PowerConfig, buildCon
   if (config.fuelGenerators[kind] !== undefined) return 'fuelGenerator';
   if (config.solarPanels[kind] !== undefined) return 'solar';
   if (config.batteries[kind] !== undefined) return 'battery';
-  if (buildConfig.buildings[kind].dynamicLoad === 'hvac' || buildConfig.buildings[kind].powerDelta < 0) return 'consumer';
+  const dynamicLoad = buildConfig.buildings[kind].dynamicLoad;
+  if (dynamicLoad !== undefined || buildConfig.buildings[kind].powerDelta < 0) return 'consumer';
   return 'none';
 }
 

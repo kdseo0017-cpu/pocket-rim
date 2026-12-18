@@ -156,6 +156,28 @@
 - **W2-4.5 ⑥ IEEE 754 경계 스냅** — 누적·감소 한 단계 뒤 값 `v`가 보호 경계 `b`와 `|v − b| ≤ ε`(`ε = boundarySnapEpsilon [F 1e-9]`, 공용 상수 `src/data/numericConfig.ts` `BOUNDARY_SNAP_EPSILON`)이면 `b`로 쓴다(잔차 `1.39e-16`·`0.9999999999999999`가 `=== 0`·`>= 1`·`>= 100`·`<= 0` 판정을 1틱·1시간 밀지 않게). ε 밖의 값은 그대로(범위 안 반올림 없음). 배터리 `stored`(경계 0·`capacity`)·발전기 `fuel`(경계 0) — 시간당 갱신(`PWR-12`·`PWR-20`) 결과가 `PowerConfig.boundarySnapEpsilon` 이내로 경계에 닿으면 경계값으로 쓴다(예: 연료 1에서 0.1씩 10시간 → 정확히 0, `generatorOutOfFuel`은 10시간째). 테스트: `power.test.ts` › `W2-4.5 ⑥ PWR boundary snap (fuel 0, battery stored 0)`.
   - 출처: 디렉터 W2-4.5 핫픽스 지시, `해석(W2-4.5)`(ε 값의 설정 위치 = 도메인 설정마다 같은 공용 상수 사본) · 상태: 구현 (W2-4.5 2단계, `runPowerHour`)
 
+### 4-4. 개편 R5 — 배전반 「전투 전력 전환」 게이트 · 사물함 동적 부하 (2026-12-18)
+
+> 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) 대원칙 8 · Q3-2 · Q7-1 · Q7-2 · Q9-3, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §3-3 · §4-3 `PR-R5` ②③. [`realtime.md`](realtime.md) `PWR-41`의 "(향후) 사물함" 두 줄과 "전투 즉시 소등 입력만 예약(R5)"을 이 절이 채운다. 레버를 누가 어떻게 당기는지는 [`world.md`](world.md) `WLD-202`.
+
+- **`PWR-70` 전투 전력 전환 상태** — 저장 상태 `world.combat.combatPowerMode: boolean`(새 월드 `false`). 월드는 `dispatchPower` 입력 `combatPowerMode`에 이 값을 그대로 넣는다(지금까지의 고정 `false`를 대체 — R2가 남긴 실내등 즉시 소등 입력 연결). `true`인 동안 방 자동 실내등(5순위)은 켜지지 않는다(`PWR-41` 기존 분기).
+  - 원문: SSOT Q3-2 "레버 작동 그 틱에 즉시 실내 조명 블룸 OFF", Q9-3 "배전반 전투 전력 전환 시 즉시 일괄 소등".
+- **`PWR-71` 4순위 일괄 정지** — `combatPowerMode = true`면 그 순위가 `loadShed.priority` 4인 소비 설비(`electricStove` · `researchBench` · 평시 제작 모드 사물함)는 **차단이 아니라 정지**한다: 수요 0, `powered = false`, `shed = false`, `restartTick`을 걸지 않는다. `false`로 돌아오면 다음 평가에서 평소대로 후보가 된다.
+  - 원문: 대원칙 8 "`4순위` (전투 전력 전환 시 일괄 차단)", SSOT Q3-2 "일괄 차단 (작업·조명 설비)".
+- **`PWR-72` 사물함 동적 부하** — `combatLocker` 스펙에 `dynamicLoad: 'combatLocker'`(소비자 역할). 수요·순위 = `getCombatLockerLoad(tier, combatPowerMode, crafting, powerConfig)`:
+  - `combatPowerMode = true` → 수요 `lockerLoad.combat[tier]`(T1 `0` · T2 `25` `[T]` · T3 `45` `[T]`), 순위 `loadShed.priority.combatLockerCombat`(0).
+  - 아니고 `crafting = true` → 수요 `lockerLoad.craft[tier]`(T1 `0` · T2 `20` `[F]` · T3 `30` `[F]`), 순위 `combatLockerCraft`(4).
+  - 그 밖 → 수요 `0`, 순위 4.
+  - `crafting` = 그 사물함의 제작 슬롯을 예약한 정착민이 1명 이상(월드가 평면 입력 `craftingLockerIds`로 넘김 — `WLD-206`).
+  - 수요 0인 사물함은 차단 후보가 아니며 `powered`를 바꾸지 않는다.
+  - 원문: SSOT Q7-1 T1/T2/T3 줄, 대원칙 8 "`0순위` (최후 보호)" · DAG ②(`combatLocker` 0순위 vs 4순위 동적 모드 전환).
+- **`PWR-73` 전환 그 틱 즉시 재평가** — `combatPowerMode`가 바뀐 틱에 `dispatchOnly` 평가를 1회 한다(`WLD-180` 설비 조작과 같은 경로). 적분은 하지 않는다.
+  - 원문: SSOT 대원칙 3 "배전반/설비 조작 그 틱 즉시 1회 강제 평가".
+- **`PWR-74` 사물함 전력 조회 `isCombatLockerPowered(building)`** — T2 이상 사물함이 지금 전력을 받는지 = 최근 평가의 `powered` 슬롯. 환복 가능 판정(`WLD-203`)과 제작 진행(`WLD-206`)이 읽는다. T1은 이 조회와 무관하게 항상 가능하다(전력 0).
+  - 귀결: 망 전체가 `0⚡ / 0🔋`이면 T2 이상 사물함은 0순위여도 `powered = false` → 출격 불가(SSOT Q7-2 "전력 파산 페널티").
+
+**해석(R5) — 전력:** ① 원문 범위값은 가운데를 골랐다(T2 전투 `20~30 → 25`, T3 `40~50 → 45`). ② 4순위 정지는 "차단(shed)"이 아니라서 재점등 쿨다운을 걸지 않는다 — 소집 해제 직후 화로·연구대가 바로 돌아온다. ③ `crafting`은 제작 슬롯 예약 여부로 본다(재료 운반 중 포함) — 도착 전에 수요가 잡혀 첫 작업 틱의 무전력 공백을 줄인다.
+
 ## 5. 수식
 
 ```

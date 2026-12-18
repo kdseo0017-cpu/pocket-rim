@@ -1,5 +1,7 @@
 # Pocket Rim — 도메인 구현 명세(SSOT) 규약 (`docs/spec/`)
 
+> **개편 R5** 사물함·배전반 허브(파괴 불가 · `[이설]` · 3티어 · 제작 2슬롯) · 전투 전력 전환 · 단일 소집 · 물리 반납 · 첫 습격 게이트는 [`map.md`](map.md) §4-13 · [`power.md`](power.md) §4-4 · [`orders.md`](orders.md) §4-5 · [`storyteller.md`](storyteller.md) §4-4 · [`world.md`](world.md) §4-22가 우선한다.
+>
 > **개편 R4** 정책·사기·간호·작업·연구는 [자율 행동 명세](autonomy.md)가 우선한다.
 >
 > **개편 R2** 전력·공조·노출·날씨·조명·기능실 및 연동 규칙은 [실시간 명세](realtime.md)가 우선한다.

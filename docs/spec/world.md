@@ -399,7 +399,7 @@
   - 출처: `ARCH-06`, `CMB` §4-2, 디렉터 `PR-W3-2A` 지시(CombatGrid 지도 파생 · Dirty 갱신 · 흐름장 접근), `해석(PR-W3-2A 1A)`(단계 내 순서 · 흐름장 3장 · 목표 칸 · 적 출혈) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`WLD-133` ~~정문 ·~~ 진형 Command** — **(`PR-R` 개정 2026-12-13: 정문 폐지 — `setGate` · `clearGate` Command와 거부 사유 `invalidGate`, 상태 `combat.gate`를 지운다(`CMB-60`·`61` 🗑, `OQ-336` 결정 5). 적 목표 칸 = 쉘터 해치 이웃(`WLD-132` ②). 진형 Command `assignFormationSlot` · `clearFormationSlot`은 그대로다. 아래 정문 문장은 이력.)** ~~`setGate { tile, outward }`:~~ `evaluateGate`(`CMB-61`)가 `valid`면 `combat.gate = { tile, outward }`, 아니면 `commandRejected` 사유 `invalidGate`(상태 불변). `clearGate` = `gate = null`. 정문은 지정 시점에만 검증한다(이후 건설로 개방률이 떨어져도 유지 — 재지정은 플레이어 몫). `assignFormationSlot { colonistId, tile }`·`clearFormationSlot { colonistId }` = `ORD-30`(없는 정착민 `unknownColonist`, 격자 밖·통행 불가 칸 `invalidTile`). 폐쇄 기지 정문 미지정 차단·외곽 문 봉쇄(`ORD-39`)는 3주차에 하지 않는다(UI 안내 `PR-W3-3`).
   - 출처: `OQ-306`, `ORD-30`·`39`, 디렉터 `PR-W3-2A` 지시(정문·진형 지정 Command), `해석(PR-W3-2A 1A)`(지정 시점 검증 · 거부 사유 · `ORD-39` 보류) · ✅ 구현 (`PR-W3-2A` 2단계)
-- **`WLD-134` 소집 · 징집 · 환복** — Command `musterBattleFormation { skipGearSwap, evacuateNonCombatants }`(UI 기본 `false` / `true`), `dismissBattleFormation`, `setColonistDrafted { colonistId, drafted }`(`ORD-38`), `repositionDeployedColonist { colonistId, tile }`(`ORD-32`), `setShelterActive { active }`(`ORD-47`, 연동 끊김 `ORD-49`), `setCombatOutfit { colonistId, outfit: { weapon, armor } | null }`.
+- **`WLD-134` 소집 · 징집 · 환복** **[개편 R5 개정 → `WLD-200`·`203`~`205`: ~~`skipGearSwap`~~ · ~~사물함 접근 칸이 없으면 환복 건너뜀~~ · ~~복장 그대로(되돌려 입기 4주차)~~ 개편 R5로 삭제]** — Command `musterBattleFormation { skipGearSwap, evacuateNonCombatants }`(UI 기본 `false` / `true`), `dismissBattleFormation`, `setColonistDrafted { colonistId, drafted }`(`ORD-38`), `repositionDeployedColonist { colonistId, tile }`(`ORD-32`), `setShelterActive { active }`(`ORD-47`, 연동 끊김 `ORD-49`), `setCombatOutfit { colonistId, outfit: { weapon, armor } | null }`.
   - 소집 후보 = 생존 정착민(`colonistIds` 순): `isPatient` = 행동불능(`OQ-312`), `hasCombatOutfit` = `combatOutfit ≠ null`이고 현재 무기·방어구가 그 복장과 다름. `hasCombatLocker` = 완공된 `combatLocker` 1기 이상. `musterBattleFormation(…, { skipGearSwap })`(`ORD-37`) 뒤 `evacuateNonCombatants`면 `ORD-49`.
   - **징집 효과:** 징집된 정착민은 작업 할당(`WLD-43`)·욕구 선점(`AI-20`~`25`)에서 빠지고, 징집되는 틱에 진행 중 작업·예약을 해제한다(`WLD-51`). 배치 칸이 있으면 그 칸으로, `needsGearSwap`이면 먼저 가장 가까운(경로 길이) 사물함 접근 칸(`MAP-54`)으로 가서 `gearSwapTicks [T 20]` 동안 머문 뒤 무기·방어구 = 복장, `needsGearSwap = false`, 배치 칸으로 간다. 배치 칸이 없는 개별 징집자는 제자리(`moveColonist`로 이동). 해제(`ORD-34`)하면 다음 틱부터 평소 작업으로 돌아간다(복장은 그대로 — 되돌려 입기는 4주차).
   - **개인 연막 장착:** 소집(비활성 → 활성) 틱에 배치된 정착민마다(`colonistIds` 순) `smokeCharges < combatWorld.smokeSlotCapacity [T 1]`이고 창고 `emergencySmoke ≥ 1`이면 창고에서 1개를 옮긴다(즉시, 재고 한도).
@@ -452,7 +452,7 @@
 
 ### 4-16. 전투 준비 시트 조회 (`PR-W3-3B`)
 
-- **`WLD-141` 소집 소요 추정 `estimateMusterTicks(world, config, skipGearSwap)`** — `UX-08` `[전투 준비 시트]`의 「환복 후 배치」·「비상 즉시 배치」 ETA를 위한 **읽기 전용 순수 조회**(`src/sim/world/musterEstimate.ts`). 지금 소집하면 가장 늦은 정착민이 배치 칸에 서기까지의 게임 틱을 돌려준다. 상태·난수·이벤트를 건드리지 않는다.
+- **`WLD-141` 소집 소요 추정 `estimateMusterTicks(world, config, skipGearSwap)`** **[개편 R5 개정 → `WLD-209`: ~~`skipGearSwap` 인자 · 「비상 즉시 배치」 ETA~~ 개편 R5로 삭제]** — `UX-08` `[전투 준비 시트]`의 「환복 후 배치」·「비상 즉시 배치」 ETA를 위한 **읽기 전용 순수 조회**(`src/sim/world/musterEstimate.ts`). 지금 소집하면 가장 늦은 정착민이 배치 칸에 서기까지의 게임 틱을 돌려준다. 상태·난수·이벤트를 건드리지 않는다.
   - **계획:** 지금 상태로 `musterBattleFormation`(`ORD-36`·`37`)을 돌린 배치 목록 — `WLD-134`와 같은 후보(`colonistIds` 순 생존 정착민) · 사물함 유무 · `skipGearSwap`.
   - **배치마다:** 환복이 필요하고(`needsGearSwap`) 도달 가능한 사물함 접근 칸이 있으면 `가장 가까운 접근 칸까지 경로 + combatWorld.gearSwapTicks + 그 칸 → 배치 칸 경로`, 아니면 `배치 칸까지 경로`. 경로 = `findPathToAny(world.nav, …)`, 경로 시간 = 들어가는 칸마다 `1 / (movement.baseTilesPerTick × movement.gaitMultiplier.run × 칸 속도)`의 합(통증·이동 능력 감속은 무시), 배치마다 올림. **`PR-GAIT`:** 소집 이동(사물함 접근·배치 칸)은 `move` 잡이라 항상 뛰기(`WLD-142` 성격 `urgent`)이므로 추정에도 뛰기 배율을 곱한다 — 곱하지 않으면 「약 N초」가 실제보다 `gaitMultiplier.run − 1`(= `[T 1.3]`에서 +30%)만큼 길게 표시된다(`OQ-335` 구현 필수 항목 2). 환복 머무름 `gearSwapTicks`는 이동이 아니므로 그대로.
   - **결과:** 배치들의 최댓값. 배치 칸에 닿지 못하는 배치는 뺀다. 이미 소집 중이거나 닿는 배치가 하나도 없으면 `null`(UI는 「—」).
@@ -698,6 +698,90 @@
   - 출처: SSOT 대원칙 5, 운영 지시("DeathBanner는 전원 행동불능 — 패배 배너로, 게임을 멈추고 [새 게임] · [불러오기]") · 상태: `1B`
 - **`WLD-177` 15일 배치 판정 개정** — `Sim15dResult`: ~~`alive`·`deaths`·`zeroDeaths`~~ → `active`(마지막 `lifeById = active` 수) · `incapacitations`(`colonistIncapacitated` 순서대로 `tick`·`colonistId`·`causes`) · `zeroIncapacitations`. 식량 일수 분모·무드 평균·최소는 모든 정착민. `summarizeSim15d`: `passed` = 모두 `zeroIncapacitations` ∧ Save 예산, ~~`totalDeaths`~~ → `totalIncapacitations`. 헤드리스 코어는 패배 뒤에도 계속 돈다(회귀 테스트 이름 `… keeps running after a colony defeat`).
   - 출처: `WLD-120`·`122`, `해석(R1)`(사망 1건 = 실패 → 행동불능 1건 = 실패로 1:1 치환) · 상태: `1B`
+
+### 4-22. 개편 R5 — 사물함 허브 · 배전반 레버 · 환복/반납 · `[이설]` · 첫 습격 게이트 연동 (`WLD-200`~`213`, 2026-12-18)
+
+> 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q3-2 · Q6-2 · Q7-1 · Q7-2 · Q9-4 · Q10-2 · Q10-3, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §2 기교 ⑥ · §3-2 · §4-3 `PR-R5`. 도메인 규칙: 맵 [`map.md`](map.md) `MAP-120`~`126` · 전력 [`power.md`](power.md) `PWR-70`~`74` · 명령 [`orders.md`](orders.md) `ORD-70`~`74` · 스토리텔러 [`storyteller.md`](storyteller.md) `STY-60`~`64`. 이 절은 `WLD-134`·`WLD-141`·`WLD-131`의 소집·환복 부분보다 우선한다. 틱 1초 = 10틱(1× 기준, 25틱 = 2.5초).
+>
+> **범위 밖:** 공성 병기 적 · "성문 없음" 경고 · `[엄폐]`/`[지혈]` · 최종 스펠(`R6`), 습격 4방향 스폰 · 중계기 · 레이더 2단 · 습격 주기 정렬(`R7`), 로스터 5색 링 · 사물함 외형 진화(`R8`). 구급킷을 소비하는 규칙(`해석(R5)` ⑦).
+
+- **`WLD-200` Command 개정·신설**
+  - 개정: `musterBattleFormation { evacuateNonCombatants, combatPowerSwitch }` — `skipGearSwap` **삭제**. 완공 `combatLocker`가 없으면 `commandRejected` 사유 **`noCombatLocker`**(상태 불변).
+  - 개정: `setColonistDrafted { colonistId, drafted: true }` — 완공 사물함이 없으면 `noCombatLocker`.
+  - 신설: `toggleCombatPower { on: boolean }`(배전반 직접 탭) — 완공 `powerPanel`이 없으면 `noPowerPanel`. 그 밖은 레버 요청(`WLD-202`, 출처 `manual`).
+  - 신설: `placeRelocation { buildingId, x, y, rotation }` → `placeRelocationBlueprint`(`MAP-123`), 거부 사유 그대로 `commandRejected`.
+  - 신설: `upgradeHub { buildingId }` → `placeHubUpgradeBlueprint`(`MAP-125`, `powerPanelCompleted` = 완공 `powerPanel` 1기 이상).
+  - 신설: `setLockerCraft { buildingId, slot: 0 | 1, recipe: LockerRecipeId | null, count: number }`(`WLD-206`).
+  - 원문: SSOT Q7-2 "단일 `[전투 소집]`", Q3-2 "평시 배전반 직접 탭으로도 수동 전환 가능", Q7-1 "`[이설]` 액션", Q9-4 허브.
+- **`WLD-201` 저장 상태 추가** — 전부 평면 JSON:
+  - `combat.combatPowerMode: boolean`(`PWR-70`), `combat.powerLever: { target: boolean, source: 'muster' | 'dismiss' | 'manual', operatorId: ColonistId | null } | null`.
+  - `combat.gearedById: Record<ColonistId, boolean>` — 사물함에서 전투 장비를 입은 상태(생존 정착민마다 키, 새 월드 `false`).
+  - 사물함 `BuildingInstance.state`: `tier`(1~3 정수), 제작 슬롯 `craft0Recipe`·`craft1Recipe`(`LockerRecipeId | null`), `craft0Count`·`craft1Count`(남은 개수, 정수 ≥ 0), `craft0WorkDone`·`craft1WorkDone`(≥ 0).
+  - `Blueprint.relocateFromBuildingId?` · `Blueprint.upgradeBuildingId?`(`MAP-123`·`125`).
+  - 스토리텔러 `lockerReadyTick` · `firstRaidWindow`(`STY-60`·`61`).
+  - 정착민 작업에 새 종류 `operateLever` · `gearSwap` · `gearReturn` · `lockerCraft`(아래).
+- **`WLD-202` 배전반 레버 (Q3-2 "물리 레버")** — 레버 요청 = `combat.powerLever = { target, source, operatorId: null }`. 요청 시 `target = combatPowerMode`면 요청을 지운다. 완공 `powerPanel`이 없으면 요청하지 않는다.
+  - **요청 시점:** 소집 Command — 실효 `combatPowerSwitch`(= 명령의 값 ∨ 사물함 티어 ≥ 2)이고 `combatPowerMode = false`면 `target true`(`muster`). 개별 징집 — 사물함 티어 ≥ 2이고 `combatPowerMode = false`면 `target true`(`muster`). 소집 해제 — `combatPowerMode = true`이거나 대기 중 요청의 `target = true`면 `target false`(`dismiss`, 수동 선차단 여부 무관). 직접 탭 — `target = on`(`manual`).
+  - **작업자 선정(3단계 AI, 매 틱, `operatorId = null`이거나 그 작업자가 무효일 때):** `muster` → ① 비전투원(`active` · 비징집 · 비요양) 중 배전반 접근 칸(`MAP-54`)까지 경로가 가장 짧은 1명 ② 없으면 징집자 중 가장 짧은 1명. `dismiss`·`manual` → 비징집 `active` 중 가장 짧은 1명, 없으면 `active` 전원 중. 동률 = `colonistIds` 순. 아무도 닿지 못하면 이번 틱은 비워 두고 다음 틱에 다시 고른다.
+  - **작업:** 선정된 정착민은 진행 중 작업·예약을 해제하고 `operateLever` 작업으로 배전반 접근 칸에 **뛰어**(걸음 성격 `urgent` → `run ×1.3`, `WLD-142`) 간 뒤 `combatWorld.leverTicks [T 10]`(1초) 머문다. 끝나는 틱에 `combatPowerMode = target`, `powerLever = null`, `PWR-73` 즉시 재평가, 이벤트 `combatPowerSwitched { on }`. 징집자 작업자는 그 뒤 원래 소집 경로(사물함 → 배치 칸)를 잇는다.
+  - 원문: SSOT Q3-2 "소집 시 비전투원 우선 → 없으면 최단 전투원 1명이 `run ×1.3`으로 배전반 레버를 작동", "자동 복구 ... 작업 예약".
+- **`WLD-203` 환복 루틴 (Q7-2 "배전반 → 사물함 출격 루틴")** — `needsGearSwap` 정착민은 `gearSwap` 작업(걸음 `urgent`)으로 가장 가까운(경로 길이) 사물함 접근 칸에 간다. 도착하면 **환복 가능**할 때까지 그 칸에서 기다린다.
+  - **환복 가능** `canSwapAtLocker(world, lockerId)` = (`powerLever`가 `target true`로 대기 중이 아님) ∧ (티어 1 ∨ (`combatPowerMode` ∧ `isCombatLockerPowered` — `PWR-74`)).
+  - 가능해진 틱부터 `combatWorld.gearSwapTicks [F 20]`(2초) 머문 뒤: 무기·방어구 = `combatOutfit`(없으면 `colonistLoadout`), `gearedById = true`, `needsGearSwap = false`, 배치 칸으로(배치 칸이 없는 개별 징집자는 그 자리). 판정이 모두에게 같으므로 기다리던 정착민은 **같은 틱에 일제히** 환복을 시작한다. 늦게 온 정착민은 도착 즉시 판정한다.
+  - 접근 칸에 닿을 수 없으면 제자리에서 기다리고 매 틱 다시 찾는다(환복을 건너뛰지 않는다).
+  - 원문: SSOT Q7-2 "먼저 도착한 수달은 사물함 앞에서 대기 후 전원 ON 순간 일제히 환복(`2초`) 출격" · DAG ②.
+- **`WLD-204` 출격 불가 (불변식)** — 전투 위치로 가는 모든 징집자는 `gearedById = true`를 거친다. 사물함 미건설 = 소집·징집 거부(`WLD-200`). T2 이상인데 망이 `0⚡/0🔋`이면 `canSwapAtLocker = false` → 사물함 앞에서 대기(출격 불가).
+  - 원문: SSOT Q7-2 "기지 완전 암전(`0⚡/0🔋`) 시 출격 불가" · DAG ③-3.
+- **`WLD-205` 물리 반납 (Q7-2 `방식 A`)** — 소집 해제(전원) · 개별 해제(1명)로 징집이 풀린 `gearedById = true` 정착민마다:
+  - **부상자 = 즉시 해제:** `lifeById = 'incapacitated'` ∨ 활동 정책 `convalesce` ∨ `bleedRatePerHour > 0` ∨ `severeInjury ≠ null`이면 그 틱에 무기·방어구 = `colonistLoadout`, `gearedById = false`(의무실 직행 시 자동 해제).
+  - **건강한 정착민:** `gearReturn` 작업(걸음 `normal`)으로 가장 가까운 사물함 접근 칸 → `combatWorld.gearReturnTicks [F 15]`(1.5초) → `colonistLoadout`, `gearedById = false` → 평소 작업. **전력 불필요**(티어·`combatPowerMode` 무관). 닿을 수 없으면 즉시 해제 `[T]`.
+  - 반납 중 다시 징집되면 반납을 취소한다(`gearedById`는 아직 `true`라 환복 없이 출격).
+  - 원문: SSOT Q7-2 "`[소집 해제]` 시 건강한 수달은 사물함에 들러 `1.5초` 장비 반납 ... 탈의는 전력 불필요, 부상·다운·요양자는 의무실 직행 시 자동 해제" · DAG ③-5.
+- **`WLD-206` 사물함 제작 허브 (Q9-4 · Q6-2)** — 사물함 1기에 제작 슬롯 2개(`slot 0 | 1`). 레시피 표 `buildConfig.lockerCraft.recipes`(`ARCH-18`): `parts`(부품 가공 — 강철 → 부품, 연구 `componentCrafting`) · `empAmmo`(탄약 — EMP 탄, 티어 0) · `firstAidKit`(구급킷 — 직물 → 구급킷, 연구 `medicineRefining`). 입력·출력 수량·작업량은 `[T]`(1B 설정).
+  - **슬롯 지정:** `setLockerCraft`는 레시피가 연구 미해금이면 `researchLocked`. `recipe = null` 또는 `count = 0`이면 슬롯을 비운다. 다른 레시피로 바꾸거나 비울 때 `workDone > 0`이면 그 단위의 입력을 해치 저장고(`world.storage`)로 전부 돌려준다(증발 0).
+  - **작업 후보(`crafting` 작업 유형):** 레시피 · `count > 0` · 예약 키 **`craftSlot:<lockerId>:<slot>`**이 비어 있음 · (`workDone > 0` ∨ 입력을 원격 차감할 수 있음 — `WLD-192`) · 일시정지 아님. **일시정지** = `battleFormation.active` ∨ `combatPowerMode`. 슬롯 둘은 서로 다른 정착민 2명이 동시에 맡을 수 있다(기존 예약 1:1 불변식 그대로).
+  - **진행:** 사물함 접근 칸에서 단위 시작(`workDone = 0`인 첫 작업 틱)에 입력을 `WLD-192` 순서(해치 → 자재 랙)로 원격 차감한다. 매 틱 `workDone += 작업 속도`(`WLD-46` 제작 스킬). T2 이상은 `isCombatLockerPowered`일 때만 진행한다. `workDone ≥ workTicks`면 출력 지급(`parts`·`firstAidKit` → `world.storage`, `empAmmo` → `combat.ammoStock.emp`), `count − 1`, `workDone = 0`. 제작 XP는 R4 함수.
+  - **진행도 보존:** 작업 취소(징집 · 선점 · 욕구 · 대피)는 슬롯의 `workDone`을 그대로 둔다. 다음 작업자가 이어서 한다. 선점은 R4 `preemptBench`(`progressRatio = workDone / workTicks`, `≥ 0.5` 보호)를 그대로 쓴다 — 입력은 이미 슬롯에 들어가 있으므로 발밑 드롭할 것이 없다.
+  - 원문: SSOT Q9-4 "동시 제작 슬롯 최대 `2명`, `[전투 소집]` 시 제작 자동 일시정지(진행도 보존)", Q6-2 선점 · DAG 기교 ⑥ `craftSlot` · ④-2 "`workDone` 진행도는 사물함 `state`에 보존".
+- **`WLD-207` T2 방어구 선행** — `setCombatOutfit`의 방어구 중 `combatWorld.armorLockerTier[armor]`(작업복 1 · 경량 방탄복·헬멧 2 `[T]`)가 `max(1, 사물함 티어)`보다 크면 **`lockerTierLocked`**(연구 해금 검사 `researchLocked` 뒤).
+  - 원문: SSOT Q7-1 "T2 (… T2 방어구 선행)", "3티어 업그레이드 (방어구 업그레이드 선행 건물)".
+- **`WLD-208` 첫 습격 게이트 연동** — `runStorytellerHour` 입력 `hasCompletedCombatLocker` = 완공 `combatLocker` 1기 이상(이설·업그레이드 청사진은 세지 않음). 조회 `getFirstRaidLockerWarning(world, config): boolean` = `STY-63`(일차 = `getGameTime(tick).day`). 화면: 이 값이 `true`면 기존 원인 칩 열에 경고 칩 1개(`WLD-213`).
+  - 원문: SSOT Q10-2 · DAG ③-4 · ④-3.
+- **`WLD-209` 소집 소요 추정 개정 `estimateMusterTicks(world, config, combatPowerSwitch)`** — `WLD-141`의 `skipGearSwap` 인자를 대체한다. 배치마다 **항상 환복**: `사물함 접근 칸까지 경로` → (실효 전환이고 `combatPowerMode = false`면) `max(그 도착, 레버 완료 추정)` → `+ gearSwapTicks` → `+ 배치 칸까지 경로`. 레버 완료 추정 = `WLD-202` 선정 규칙의 작업자가 배전반 접근 칸까지 뛰는 시간 + `leverTicks`. 사물함이 없으면 `null`. 나머지(뛰기 배율 · 오르내리기 대기 · 근사)는 `WLD-141` 그대로.
+- **`WLD-210` 세이브 (`schemaVersion 1` 유지)** — `WLD-201` 새 필드가 모두 있어야 한다. 형태 검사(어긋나면 `invalidSave`, 이관 없음):
+  - `combatPowerMode` 불리언 · `powerLever`(`null` 또는 `target` 불리언 · `source` 3값 · `operatorId` = 생존 정착민 id 또는 `null`) · `gearedById`(생존 정착민마다 불리언, 남는 키 없음).
+  - 완공 `combatLocker`마다 `state.tier` ∈ {1, 2, 3} 정수 · 슬롯 6키(레시피 = 표의 id 또는 `null`, 개수 정수 ≥ 0, `workDone` 유한수 ≥ 0).
+  - `relocateFromBuildingId` = 같은 종류 · `relocatableOnly` 완공 설비 id, `upgradeBuildingId` = 완공 `combatLocker` id. 한 설비를 가리키는 청사진은 최대 1개.
+  - 스토리텔러 `lockerReadyTick`(정수 ≥ 0 또는 `null`) · `firstRaidWindow`(`null` 또는 `naturalTick ≤ deadlineTick` 정수 2개).
+  - 새 작업 종류(`operateLever` · `gearSwap` · `gearReturn` · `lockerCraft`)의 필드 형태.
+  - 왕복 보장(수용 테스트): ① 이설 진행 중(청사진 `workDone` · 옛 자리 설비 그대로) ② 제작 슬롯 `workDone`·개수 보존 ③ 전투 전환 상태(`combatPowerMode` · 대기 중 `powerLever` · `gearedById`).
+- **`WLD-211` 새 월드 · 프리셋** — `createWorld`: `combatPowerMode false` · `powerLever null` · `gearedById` 전원 `false` · 스토리텔러 새 필드 `null`. 습격 프리셋(`WLD-168`)은 완공 T1 사물함을 둔다(없으면 소집이 거부된다).
+- **`WLD-212` 틱 파이프라인 위치** — 1단계: 새 Command, 레버 요청 기록. 3단계(AI): 레버 작업자 선정 → 환복 대기 판정 → 반납 · 제작 후보. 4단계: `operateLever` 완료(→ 즉시 재평가) · 환복/반납 머무름 · 제작 진행 · 이설/업그레이드 완공(`MAP-124`·`125`, Dirty는 6단계 반영). 5단계 끝: 스토리텔러(`STY-60`~`62`).
+- **`WLD-213` 최소 UI (그래픽 개편 전 '플레이 가능한 틀')** — 기존 패널 부품 · 글자 · 단색만 쓰고 새 그림 · 연출은 만들지 않는다. 대상: `UX-08` `[전투 준비 시트]`(긴급 소집 버튼 삭제 · 단일 `[전투 소집]` + ETA · `☑ 전투 전력 전환`(`ORD-72`) · `☑ 비전투원 대피`), 사물함 정보 패널(티어 · `[업그레이드]`와 거부 사유 · 제작 슬롯 2개 · `[이설]`), 배전반 정보 패널(`[전투 전력 전환]` 토글 · `[이설]`), 철거 도구의 `relocateOnly` 거부 안내, 첫 습격 경고 칩(`WLD-208`). 정확한 문구 · `data-*` 속성은 인계 지시서(1B)에 적는다.
+
+**R5 불변식·힌트 ↔ 규칙 (수용 테스트 기준)**
+
+| DAG §4-3 PR-R5 | 규칙 |
+|---|---|
+| ③-1 허브 개체 수 `1 → 0` 없음 | `MAP-121` · `122` · `124` · `126` |
+| ③-2 이설 완공 원자 이전 · 취소 무손실 | `MAP-124` · `125`(티어) · `WLD-206`(제작 큐) · `WLD-201`(전환 상태는 월드 소유) |
+| ③-3 환복 절대 전제 · `skipGearSwap` 0건 · 미건설/암전 출격 불가 | `ORD-70` · `71` · `WLD-200` · `203` · `204` |
+| ③-4 첫 습격 게이트 | `STY-60`~`62` · `WLD-208` |
+| ③-5 물리 반납 1.5초 무전력 · 부상자 자동 해제 · 배전반 자동 복구 | `ORD-73` · `WLD-202` · `205` |
+| ④-1 T2 = 배전반 완공 · `parts` 없음 | `MAP-125` |
+| ④-2 소집 시 제작 취소 · `workDone` 보존 | `WLD-206` |
+| ④-3 `hasCompletedCombatLocker` 평면 불리언 | `STY-60` · `64` · `WLD-208` |
+
+**해석(R5) — 월드:**
+① 1× 기준 1초 = 10틱 → 환복 2초 = 20틱(기존 `gearSwapTicks` 값 그대로), 반납 1.5초 = 15틱. 레버 조작 1초(10틱)는 원문에 없는 값.
+② 환복 대기는 "레버 대기 중 ∨ (T2 이상이고 전력 없음)"일 때만이다. 레버 없는 T1 소집은 도착 즉시 각자 환복한다 — 원문 "전원 ON 순간 일제히"를 "레버가 올라가는 순간 기다리던 전원이 같은 틱에 시작"으로 읽었다.
+③ T2 이상에서는 개별 징집도 레버를 요청한다(전환 없이는 T2 사물함이 0순위 전력을 받지 못해 영원히 대기하므로).
+④ 레버 작업자가 아무도 닿지 못하면 요청은 남고 환복 대기도 이어진다(소프트락 위험 — 플레이어는 소집 해제로 풀 수 있다). 알려진 위험으로 PR 본문에 적는다.
+⑤ 부상자 판정 = 행동불능 ∨ 요양 ∨ 출혈 ∨ 중상. 닿을 수 없는 반납은 즉시 해제.
+⑥ 제작 입력은 단위 시작 때 원격 차감해 슬롯에 귀속시킨다 — 취소·선점 때 드롭할 재료가 없고, 레시피를 바꾸거나 비울 때만 해치로 환급한다. 출력은 해치 저장고(EMP 탄은 공용 탄약고)로 원격 입고한다.
+⑦ 구급킷은 아이템(`equipment`)과 레시피만 만든다. 이를 소비하는 규칙은 SSOT에 없어 R6 이후로 남긴다(결정 필요 목록).
+⑧ "탄약" 레시피 = EMP 탄이다(표준탄은 무한 — `CMB-27`). 원문 "기본 탄약 티어 0"에 따라 연구 없이 만든다.
+⑨ 방어구 티어 선행은 복장 지정 시점에 거부한다(티어는 내려가지 않으므로 지정 뒤 무효가 되는 경우가 없다).
 
 ## 5. 수식
 

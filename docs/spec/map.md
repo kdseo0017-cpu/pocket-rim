@@ -185,7 +185,7 @@
 - **`MAP-23` Undo 1단계** — `undoLastPlacement(map)`는 `lastPlacement` 중 아직 청사진으로 남은 것만 취소하고(완공·취소된 것은 무시), `lastPlacement = []`로 비운다. 반환 형식은 `MAP-22`와 같다(순서는 `lastPlacement` 순).
   - **`PR-AC` 개정 (2026-12-15):** `undoLastPlacement(map, buildConfig)` — 설비 발자국을 알아야 해서 `buildConfig`를 받는다(계약 변경). 취소한 청사진에 대해 `MAP-22`와 같은 `autoClear` 회수를 하고 `withdrawn`을 돌려준다(`MAP-82` ⑤).
   - 출처: `GDD §6-5`("Undo"), `해석(이 PR)` · 상태: 구현 (`undoLastPlacement`) / `PR-AC` 개정 — 구현
-- **`MAP-24` 지정** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물(전선 포함)이 1개 이상 있을 때만 유효하다. **W2-0:** 완공 설비가 덮은 타일의 `demolish`는 그 설비가 대상이며 지정은 설비의 **기준 타일(anchor)**에 저장한다(같은 설비의 다른 칸 → `alreadyDesignated`). 설비 아래 바닥 등은 설비를 먼저 철거한 뒤 지정한다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다. **W2-2 `forage` [채집]:** 대상 = `harvest.designation = 'forage'`인 오브젝트(베리 덤불, 작업량 `[T 100]`, 산출 `{}`). 맵 판정을 통과한 뒤 월드가 `berryRegrowByTile`의 틱이 아직 안 된 덤불을 `regrowing`으로 거부한다(`FOOD-20`, `designationRejected`).
+- **`MAP-24` 지정** **[개편 R5: `relocatableOnly` 설비 철거 거부 `relocateOnly` → `MAP-122`]** — `designate(map, kind, tiles)` 종류 `mine` 채굴 · `chop` 벌목 · `deconstruct` 폐허 해체 · `demolish` 철거. `mine/chop/deconstruct`는 타일 오브젝트의 `harvest.designation`이 그 종류일 때만, `demolish`는 완공 구조물(전선 포함)이 1개 이상 있을 때만 유효하다. **W2-0:** 완공 설비가 덮은 타일의 `demolish`는 그 설비가 대상이며 지정은 설비의 **기준 타일(anchor)**에 저장한다(같은 설비의 다른 칸 → `alreadyDesignated`). 설비 아래 바닥 등은 설비를 먼저 철거한 뒤 지정한다. 거부 순서: `outOfBounds` → `invalidTarget` → `alreadyDesignated`. 유효하면 `designations["<i>"] = { kind, workDone: 0 }`. `cancelDesignations(map, tiles)`는 지정을 지운다. **W2-2 `forage` [채집]:** 대상 = `harvest.designation = 'forage'`인 오브젝트(베리 덤불, 작업량 `[T 100]`, 산출 `{}`). 맵 판정을 통과한 뒤 월드가 `berryRegrowByTile`의 틱이 아직 안 된 덤불을 `regrowing`으로 거부한다(`FOOD-20`, `designationRejected`).
   - **`PR-S` S2 개정 (2026-12-14):** 그 칸에 `building` 레이어 청사진(= 업그레이드 청사진, `MAP-78` — 완공 구조물이 있는 칸의 같은 레이어 청사진은 이것뿐)이 있으면 `demolish`는 `invalidTarget`이다(업그레이드 청사진을 먼저 취소한다 — 철거로 밑 구조물이 사라진 뒤 업그레이드가 빈 칸에 완공되는 일을 막는다, 해석). **`해석(PR-S 2단계)`:** 판정은 "`building` 레이어 청사진이 있고 그 칸에 `building` 레이어 완공 구조물도 있다"로 한다(= 업그레이드 청사진 — `designate`는 설정을 받지 않는다). 맨 바닥 위의 새 벽 청사진은 바닥 철거를 막지 않는다(S2 전과 같음, 회귀 테스트).
   - **`PR-AC` 개정 (2026-12-15):** 지정 항목에 선택 키 `autoClear: true`를 둔다 — 청사진이 저절로 내린 식물 없애기 지정(`MAP-82`)만 갖는다. `designate`(사람 명령)는 이 키를 쓰지 않는다. `autoClear` 지정이 있는 칸에 사람이 다시 지정하면 지금처럼 `alreadyDesignated`. `cancelDesignations`는 `autoClear` 지정도 지운다(특례 없음 — `MAP-82` ⑦).
   - 출처: `GDD §5`("명령: 채굴·벌목·폐허 해체·철거 지정"), `GDD §2-1`(채굴은 건설로 통합) · 상태: 구현 (`designate`, `cancelDesignations`) / `PR-S` S2 개정 — `1A` / `PR-AC` 개정 — 구현
@@ -421,6 +421,33 @@
   - 출처: 설계도 §2-2 기교 ⑥, `해석(개편 R0 1A)`(정렬 동률 = 기존 `MAP-72` 순서와 같게).
 - **`MAP-95` 삭제 구조물·설비 정리** — `StructureKind`에서 `sandbag`, `BuildingKindId`에서 `table`·`lamp`를 지운다(`buildConfig`·렌더·UI·i18n 참조 포함). `barricade`가 유일한 내부 2차 엄폐물이다(Q9-4). 방벽 3종·성문 3종(`MAP-75`~`79`)·덤불 자동 베기(`MAP-82`)는 그대로다.
   - 출처: Q2-1(식탁) · Q9-3(전등 → R2 자동 실내등) · Q9-4(토낭).
+
+### 4-13. 개편 R5 — 허브 2종 파괴 불가 · 원자적 `[이설]` · 사물함 3티어 (2026-12-18)
+
+> 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q7-1 · Q9-4 · Q10-3, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §2 기교 ⑥ · §4-3 `PR-R5` ②③. 이 절은 아래 범위에서 `MAP-24`·`MAP-50`·`MAP-53`·`MAP-71`·`MAP-74`보다 우선한다. 수치 표시: `[F]` 원문 고정, `[T]` 이번 PR 해석(아래 `해석(R5)`).
+
+- **`MAP-120` 허브 속성 (`ARCH-18`)** — `BuildingSpec`에 `invulnerable?: boolean`, `relocatableOnly?: boolean`를 더한다(없으면 `false`). `combatLocker`·`powerPanel` 둘 다 `true`. 로직은 종류 이름이 아니라 이 두 속성만 읽는다.
+  - `combatLocker` 스펙 개정 `[F]`: 비용 `목재 20 + 석재 10` · `requiredResearch: null`(티어 0) · `maxPerBase: 1` · `conductsPower: true` · 2×4 회전 유지. 작업량 `300` 유지 `[T]`.
+  - 원문: SSOT Q7-1 "상징 건물 유지", "T1 (`목재 20 + 석재 10`, 티어 0 기본 해금)", Q10-3 "`basicCrafting` 삭제 → T1 사물함 티어 0".
+- **`MAP-121` 파괴 불가** — `invulnerable` 완공 설비는: `damageStructureAt`이 `applied 0` · `destroyed null` · 같은 맵을 돌려준다(`structureHp` 항목을 만들지 않음). 적 통행 분류 `getTileTraversal(…, 'enemy')`는 `'breakable'`이 아니라 `'blocked'`. 적 공격 대상 선택·폭발 피해 대상에서 빠진다.
+  - 원문: SSOT Q7-1 "적 공격·폭발에 완전 면역(타깃 제외)" · DAG ③-1.
+- **`MAP-122` 해체 금지** — `designate(map, 'demolish', tiles)`가 `relocatableOnly` 설비를 덮은 칸을 만나면 그 칸을 새 거부 사유 **`relocateOnly`**로 거부한다(다른 칸은 평소대로). 이 설비를 지우는 맵 함수 경로는 `MAP-124` 이설 완공 하나뿐이다.
+  - 원문: SSOT Q7-1 "일반 `해체(demolish)`를 금지" · DAG ③-1.
+- **`MAP-123` `[이설]` 청사진 배치 `placeRelocationBlueprint(map, buildingId, anchor, rotation, buildConfig)`** — 판정 순서(첫 사유 1개만): `notRelocatable`(그 id의 완공 설비가 없거나 `relocatableOnly`가 아님) → `hubBusy`(그 설비를 가리키는 이설·업그레이드 청사진이 이미 있음) → `invalidRotation` → `outOfBounds` → **`overlapsSource`**(새 발자국이 기존 발자국과 1칸이라도 겹침) → 이후 `MAP-53`의 `naturalObject` · `layerOccupied` · `blueprintExists` · `requiresIndoorFloor` 순(**`maxPerBase`는 보지 않는다**).
+  - 청사진 = `{ kind: 설비 종류, tile: anchor, rotation, delivered: {}, workDone: 0, relocateFromBuildingId: buildingId }`. 비용 `{}` `[T]`, 필요 작업량 = `spec.workTicks × buildConfig.relocation.workRatio [T 0.5]`.
+  - 원문: SSOT Q7-1 "새 위치(기존 타일과 미중첩)", Q9-4 "이설 설계도" · DAG 기교 ⑥ `Blueprint.relocateFromBuildingId`.
+- **`MAP-124` 이설 완공 트랜잭션** — `relocateFromBuildingId`가 있는 청사진의 작업량이 차면 **한 번의 맵 갱신**으로: 원래 `BuildingInstance`의 `id` · `kind` · `enabled` · `state`(티어 · 제작 슬롯 · 전력 슬롯)를 그대로 두고 `anchorTile`·`rotation`만 새 값으로 바꾼다 → `buildingIdByTile`에서 옛 발자국을 비우고 새 발자국을 채운다 → `dirtyFlags.nav`·`room`·`power` = `true` → 청사진을 지운다. `nextBuildingSeq`는 그대로. 결과에 `relocated: { buildingId, fromTile, toTile }`를 낸다.
+  - 완공 전까지 옛 자리 설비는 100% 동작한다(양쪽 자리 동시 점유). 청사진 취소(`cancelBlueprints`·Undo)는 청사진만 지우고 설비는 건드리지 않는다(환급할 투입 없음).
+  - 원래 설비가 없으면(비정상) 청사진을 취소만 한다.
+  - 원문: SSOT Q7-1 "완공 즉시 상태가 원자적 이전", Q9-4 "취소/파괴 시 기존 사물함 무손실" · DAG 기교 ⑥ · ③-2.
+- **`MAP-125` 사물함 티어 · 업그레이드 청사진** — `combatLocker` 완공 시 `state.tier = 1`. `placeHubUpgradeBlueprint(map, buildingId, ctx: { powerPanelCompleted }, buildConfig)` 판정 순서: `notUpgradable`(완공 `combatLocker`가 아님) → `hubBusy` → `tierMax`(`tier ≥ buildConfig.lockerTiers.maxTierAct1 [T 2]` — T3는 2막) → `requiresPowerPanel`(다음 티어가 2이고 `powerPanelCompleted = false`).
+  - 청사진 = `{ kind: 'combatLocker', tile: 설비 anchor, rotation: 설비 rotation, delivered: {}, workDone: 0, upgradeBuildingId: buildingId }`. 비용·작업량 = `buildConfig.lockerTiers.tiers[다음 티어]` — T2 `석재 20 + 강철 30` `[T]`(**`parts` 없음 `[F]`**) · 작업량 `300` `[T]`.
+  - 완공 = 같은 설비의 `state.tier + 1`(id · 위치 · 나머지 상태 그대로), 청사진 삭제, `dirtyFlags.power = true`, 결과에 `upgraded: { buildingId, tier }`. 공사 중에도 옛 티어로 동작한다. 이설과 업그레이드는 동시에 걸 수 없다(`hubBusy`).
+  - 원문: SSOT Q7-1 "T2 (`석재 + 강철` 업그레이드, `배전반` 선행 필수, 부품 미포함)", Q10-3 "배전반 완공 시 별도 연구 없이 `T2` 업그레이드" · DAG ④-1.
+- **`MAP-126` 허브 개체 수 불변식** — 완공 뒤 `invulnerable`·`relocatableOnly` 설비 종류의 살아있는 개체 수는 어떤 맵 함수 호출로도 `1 → 0`이 되지 않는다(피해 · 철거 · 지붕 붕괴 · 이설 취소 · 이설 완공 모두). 이설 완공 전후로 `BuildingId`가 같다.
+  - 원문: DAG ③-1 · ③-2.
+
+**해석(R5) — 맵:** ① 이설은 같은 설비를 옮기는 일이라 자재 없이 작업량만 든다(`relocation.workRatio 0.5`). ② 업그레이드는 새 함수(`placeHubUpgradeBlueprint`)와 청사진 필드 `upgradeBuildingId`로 둔다 — 기존 구조물 업그레이드(`MAP-78`)는 칸 단위 구조물용이라 재사용하지 않는다. ③ 거부 사유 `relocateOnly`·`notRelocatable`·`hubBusy`·`overlapsSource`·`notUpgradable`·`tierMax`·`requiresPowerPanel`은 이번에 새로 정한 이름이다. ④ `maxHp`는 타입 호환을 위해 남기되 `invulnerable`이면 읽지 않는다.
 
 ## 5. 수식
 

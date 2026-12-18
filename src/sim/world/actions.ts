@@ -6,6 +6,16 @@ import { isWorkBlockedByCombat } from './combatGating';
 import { isTravelStage, setJob } from './jobPrimitives';
 import { advanceFeed, arriveRescue, arriveTend, tendWork } from './medicine';
 import { structureRepairWork } from './structureWorld';
+import {
+  arriveGearReturn,
+  arriveGearSwap,
+    arriveLockerCraft,
+  arriveOperateLever,
+  workGearReturn,
+  workGearSwap,
+  workLockerCraft,
+  workOperateLever,
+} from './actionLocker';
 import type { ColonistId, SimConfig, SimEventDraft, WorldState } from './types';
 
 /** WLD-45 arrival handling. */
@@ -58,12 +68,15 @@ function arrive(
       return arriveTend(world, colonistId, job, config);
     case 'rescue':
       return arriveRescue(world, colonistId, job, config);
-    // TODO(R5 stage 2, WLD-202 / 203 / 205 / 206): travel -> work / wait. 1B compile stub (no change).
+    // 개편 R5 WLD-202 / 203 / 205 / 206 travel arrival.
     case 'operateLever':
+      return arriveOperateLever(world, colonistId, job, config, tick, events);
     case 'gearSwap':
+      return arriveGearSwap(world, colonistId, job, config);
     case 'gearReturn':
+      return arriveGearReturn(world, colonistId, job, config);
     case 'lockerCraft':
-      return world;
+      return arriveLockerCraft(world, colonistId, job, config);
   }
 }
 
@@ -91,6 +104,10 @@ function work(
   if (job.kind === 'research') return researchWork(world, colonistId, job, config, tick, events);
   if (job.kind === 'feed') return advanceFeed(world, colonistId, job, config);
   if (job.kind === 'tend') return tendWork(world, colonistId, job, config);
+  if (job.kind === 'operateLever') return workOperateLever(world, colonistId, job, config, tick, events);
+  if (job.kind === 'gearSwap') return workGearSwap(world, colonistId, job, config);
+  if (job.kind === 'gearReturn') return workGearReturn(world, colonistId, job, config);
+  if (job.kind === 'lockerCraft') return workLockerCraft(world, colonistId, job, config);
   return world;
 }
 

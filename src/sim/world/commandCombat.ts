@@ -25,6 +25,13 @@ import type { MusterCandidate } from '../orders/types';
 import { buildOrdersGrid, readAmmoStock } from './combatWorld';
 import { reject } from './commandUtils';
 import { cancelJob, colonistStatus, isColonistAble } from './jobPrimitives';
+import {
+  ensureGearReturnForColonist,
+  releaseGearImmediately,
+  requestLever,
+  startGearSwapForColonist,
+} from './combatMoves';
+import { getHighestLockerTier, hasCompletedCombatLocker, isGearReleaseImmediate } from './lockerWorld';
 import type {
   ColonistCombatState,
   ColonistId,
@@ -62,12 +69,15 @@ function isPassableTile(world: WorldState, tile: TilePos, config: SimConfig): bo
 }
 
 
-/** WLD-134 a colonist going off duty: the combat move / gear swap ends (the outfit stays as worn). */
-function releaseFromDuty(world: WorldState, colonistId: ColonistId): WorldState {
+/** WLD-134 / 개편 R5 WLD-205: a colonist going off duty ends combat moves and returns the gear physically. */
+function releaseFromDuty(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
   let result = world;
   const job = result.jobById[colonistId] ?? null;
-  if (job !== null && job.kind === 'move') result = cancelJob(result, colonistId);
-  // TODO(R5 stage 2, WLD-203 / 205): a running gearSwap / operateLever job ends here; the return starts (WLD-205).
+  if (job !== null && (job.kind === 'move' || job.kind === 'gearSwap')) result = cancelJob(result, colonistId);
+  if (result.combat.gearedById[colonistId] === true) {
+    if (isGearReleaseImmediate(result, config, colonistId)) return releaseGearImmediately(result, colonistId, config);
+    return ensureGearReturnForColonist(result, colonistId, config);
+  }
   return result;
 }
 
@@ -84,12 +94,12 @@ function withColonistCombat(world: WorldState, colonistId: ColonistId, state: Co
 }
 
 /** Applies a new battle-formation state and moves every colonist whose drafted flag changed on / off duty. */
-function withFormation(world: WorldState, next: WorldState['battleFormation']): WorldState {
+function withFormation(world: WorldState, next: WorldState['battleFormation'], config: SimConfig): WorldState {
   if (next === world.battleFormation) return world;
   const before = world.battleFormation.drafted;
   let result: WorldState = { ...world, battleFormation: next };
   for (const id of next.drafted) if (!before.includes(id)) result = takeOnDuty(result, id);
-  for (const id of before) if (!next.drafted.includes(id)) result = releaseFromDuty(result, id);
+  for (const id of before) if (!next.drafted.includes(id)) result = releaseFromDuty(result, id, config);
   return result;
 }
 
@@ -173,11 +183,14 @@ export function applyCombatCommand(
       return next === world.battleFormation ? world : { ...world, battleFormation: next };
     }
     case 'musterBattleFormation': {
+      if (!hasCompletedCombatLocker(world, config)) {
+        reject(world, command.type, 'noCombatLocker', events);
+        return world;
+      }
       // ORD-33: an active muster ignores the command and its options.
       if (world.battleFormation.active) return world;
-      // TODO(R5 stage 2, WLD-200 / 202): noCombatLocker check, lever request from command.combatPowerSwitch.
       const next = musterBattleFormation(world.battleFormation, musterCandidates(world, config));
-      let result = withFormation(world, next);
+      let result = withFormation(world, next, config);
       if (!result.battleFormation.active) return result;
       result = loadPersonalSmoke(result, config);
       // ORD-49: the evacuation is linked only when this muster switched an inactive shelter order on.
@@ -188,13 +201,22 @@ export function applyCombatCommand(
           shelterLinkedToMuster: true,
         };
       }
+      // WLD-202: a switch command or a tier-2+ locker asks for the combat power lever.
+      const effectiveSwitch = command.combatPowerSwitch || getHighestLockerTier(result, config) >= 2;
+      if (effectiveSwitch && !result.combat.combatPowerMode) {
+        result = requestLever(result, true, 'muster', config);
+      }
       return result;
     }
     case 'dismissBattleFormation': {
       if (!world.battleFormation.active) return world;
-      let result = withFormation(world, dismissBattleFormation(world.battleFormation));
+      let result = withFormation(world, dismissBattleFormation(world.battleFormation), config);
       if (result.shelterLinkedToMuster) {
         result = { ...result, shelter: deactivateShelter(result.shelter), shelterLinkedToMuster: false };
+      }
+      // ORD-73 / WLD-202: restore the panel automatically.
+      if (result.combat.combatPowerMode || result.combat.powerLever?.target === true) {
+        result = requestLever(result, false, 'dismiss', config);
       }
       return result;
     }
@@ -207,7 +229,23 @@ export function applyCombatCommand(
         reject(world, command.type, 'colonistUnavailable', events);
         return world;
       }
-      return withFormation(world, setColonistDrafted(world.battleFormation, command.colonistId, command.drafted));
+      if (command.drafted && !hasCompletedCombatLocker(world, config)) {
+        reject(world, command.type, 'noCombatLocker', events);
+        return world;
+      }
+      const next = setColonistDrafted(world.battleFormation, command.colonistId, command.drafted);
+      if (next === world.battleFormation) return world;
+      let result = withFormation(world, next, config);
+      if (command.drafted) {
+        // ORD-74: an individual draft also goes through the locker when not geared yet.
+        if (result.combat.gearedById[command.colonistId] !== true) {
+          result = startGearSwapForColonist(result, command.colonistId, config);
+        }
+        if (getHighestLockerTier(result, config) >= 2 && !result.combat.combatPowerMode) {
+          result = requestLever(result, true, 'muster', config);
+        }
+      }
+      return result;
     }
     case 'repositionDeployedColonist': {
       if (!world.colonistIds.includes(command.colonistId)) {
@@ -224,8 +262,8 @@ export function applyCombatCommand(
       }
       const next = repositionDeployedColonist(world.battleFormation, command.colonistId, command.tile);
       if (next === world.battleFormation) return world;
-      // ORD-36: the move cancels a pending gear swap and re-routes to the new tile (stage 3 issues the new path).
-      return releaseFromDuty({ ...world, battleFormation: next }, command.colonistId);
+      // 개편 R5 ORD-71: a manual reposition keeps needsGearSwap and never cancels a locker swap.
+      return { ...world, battleFormation: next };
     }
     case 'setShelterActive': {
       const shelter = command.active
@@ -246,6 +284,11 @@ export function applyCombatCommand(
         const reason = outfitRejection(world, outfit, config);
         if (reason !== null) {
           reject(world, command.type, reason, events);
+          return world;
+        }
+        const maxTier = Math.max(1, getHighestLockerTier(world, config));
+        if (outfit.armor.some((armor) => (config.combatWorld.armorLockerTier[armor] ?? 1) > maxTier)) {
+          reject(world, command.type, 'lockerTierLocked', events);
           return world;
         }
       }

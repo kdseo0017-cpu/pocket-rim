@@ -250,7 +250,12 @@ export function createRaidPresetWorld(
         stored: preset.batteryStored,
       });
     } else if (role === "consumer") {
-      buildingsById[building.id] = writePowerSlots(building, { powered: true });
+      // 개편 R5 PWR-72: a T1 combat locker has zero demand in peace (powered false / shed false).
+      const dynamicLoad = config.build.buildings[building.kind].dynamicLoad;
+      buildingsById[building.id] =
+        dynamicLoad !== undefined && dynamicLoad !== 'hvac'
+          ? writePowerSlots(building, { powered: false, shed: false })
+          : writePowerSlots(building, { powered: true });
     }
   }
   map = { ...map, buildingsById, lastPlacement: [] };

@@ -10,6 +10,7 @@ import {
   getBlueprintWork,
   getBuildingAt,
   getDesignationWork,
+  getHubTier,
   getStructureHealthAt,
   isBuildingKind,
   RESOURCE_IDS,
@@ -158,7 +159,36 @@ export function buildWork(
   result = releaseReservation(result, job.reservedKey);
   result = setJob(result, colonistId, null);
   const pos = toTilePos(result.map.width, blueprint.tile);
-  if (isBuildingKind(blueprint.kind)) {
+  if (blueprint.relocateFromBuildingId !== undefined) {
+    const moved = result.map.buildingsById[blueprint.relocateFromBuildingId];
+    const at = moved === undefined ? pos : toTilePos(result.map.width, moved.anchorTile);
+    events.push({
+      tick,
+      kind: 'hubRelocated',
+      causeKey: 'labor',
+      payload: {
+        buildingId: blueprint.relocateFromBuildingId,
+        building: blueprint.kind as import('../map/types').BuildingKindId,
+        x: at.x,
+        y: at.y,
+      },
+    });
+  } else if (blueprint.upgradeBuildingId !== undefined) {
+    const upgraded = result.map.buildingsById[blueprint.upgradeBuildingId];
+    const tier = upgraded === undefined ? (blueprint.upgradeTier ?? 1) : getHubTier(upgraded);
+    events.push({
+      tick,
+      kind: 'hubUpgraded',
+      causeKey: 'labor',
+      payload: {
+        buildingId: blueprint.upgradeBuildingId,
+        building: blueprint.kind as import('../map/types').BuildingKindId,
+        tier,
+        x: pos.x,
+        y: pos.y,
+      },
+    });
+  } else if (isBuildingKind(blueprint.kind)) {
     events.push({
       tick,
       kind: 'buildingCompleted',

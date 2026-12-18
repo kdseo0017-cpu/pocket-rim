@@ -1,56 +1,81 @@
 /**
  * 개편 R5 combat locker hub · power lever read-only queries (world.md §4-22 WLD-200~213). Contract: LockerWorldApi
  * (./types/api.ts). Pure: no state / rng change.
- *
- * TODO(R5 stage 2): 1B compile stubs — every query returns its "nothing there" value. Replace the bodies.
  */
 
+import { getHubTier } from '../map';
 import type { BuildingId, BuildingInstance } from '../map/types';
+import { isCombatLockerPowered } from '../power';
+import { isFirstRaidLockerWarning } from '../storyteller';
+import { getGameTime } from './calendar';
+import { LOCKER_RECIPE_IDS } from './types/config';
 import type { ColonistId, CombatPowerSwitchUi, LockerCraftSlot, SimConfig, WorldState } from './types';
 
-const EMPTY_SLOT: LockerCraftSlot = { recipe: null, count: 0, workDone: 0 };
-
-/** WLD-200 / 208. TODO(R5 stage 2): stub. */
-export function hasCompletedCombatLocker(_world: WorldState, _config: SimConfig): boolean {
-  return false;
+function readCraftSlot(building: BuildingInstance, slot: 0 | 1): LockerCraftSlot {
+  const recipeRaw = building.state[`craft${slot}Recipe`];
+  const recipe = typeof recipeRaw === 'string' && (LOCKER_RECIPE_IDS as readonly string[]).includes(recipeRaw)
+    ? (recipeRaw as LockerCraftSlot['recipe'])
+    : null;
+  const countRaw = building.state[`craft${slot}Count`];
+  const count = typeof countRaw === 'number' && Number.isInteger(countRaw) && countRaw >= 0 ? countRaw : 0;
+  const workDoneRaw = building.state[`craft${slot}WorkDone`];
+  const workDone = typeof workDoneRaw === 'number' && Number.isFinite(workDoneRaw) && workDoneRaw >= 0 ? workDoneRaw : 0;
+  return { recipe, count, workDone };
 }
 
-/** WLD-200. TODO(R5 stage 2): stub. */
-export function hasCompletedPowerPanel(_world: WorldState, _config: SimConfig): boolean {
-  return false;
+export function hasCompletedCombatLocker(world: WorldState, config: SimConfig): boolean {
+  return Object.values(world.map.buildingsById).some((b) => config.combatWorld.lockerKinds.includes(b.kind));
 }
 
-/** WLD-202 / 207 / ORD-72. TODO(R5 stage 2): stub. */
-export function getHighestLockerTier(_world: WorldState, _config: SimConfig): number {
-  return 0;
+export function hasCompletedPowerPanel(world: WorldState, config: SimConfig): boolean {
+  return Object.values(world.map.buildingsById).some((b) => config.combatWorld.powerPanelKinds.includes(b.kind));
 }
 
-/** WLD-206. TODO(R5 stage 2): stub. */
-export function readLockerCraftSlots(_building: BuildingInstance): readonly [LockerCraftSlot, LockerCraftSlot] {
-  return [EMPTY_SLOT, EMPTY_SLOT];
+export function getHighestLockerTier(world: WorldState, config: SimConfig): number {
+  let highest = 0;
+  for (const b of Object.values(world.map.buildingsById)) {
+    if (!config.combatWorld.lockerKinds.includes(b.kind)) continue;
+    const tier = getHubTier(b);
+    if (tier > highest) highest = tier;
+  }
+  return highest;
 }
 
-/** WLD-203 / 204. TODO(R5 stage 2): stub. */
-export function canSwapAtLocker(_world: WorldState, _config: SimConfig, _lockerId: BuildingId): boolean {
-  return false;
+export function readLockerCraftSlots(building: BuildingInstance): readonly [LockerCraftSlot, LockerCraftSlot] {
+  return [readCraftSlot(building, 0), readCraftSlot(building, 1)];
 }
 
-/** WLD-205. TODO(R5 stage 2): stub. */
-export function isGearReleaseImmediate(_world: WorldState, _config: SimConfig, _colonistId: ColonistId): boolean {
-  return false;
+export function canSwapAtLocker(world: WorldState, config: SimConfig, lockerId: BuildingId): boolean {
+  const building = world.map.buildingsById[lockerId];
+  if (building === undefined || !config.combatWorld.lockerKinds.includes(building.kind)) return false;
+  if (world.combat.powerLever?.target === true) return false;
+  if (getHubTier(building) <= 1) return true;
+  return world.combat.combatPowerMode && isCombatLockerPowered(building, config.power);
 }
 
-/** WLD-206. TODO(R5 stage 2): stub. */
-export function isLockerCraftPaused(_world: WorldState): boolean {
-  return false;
+export function isGearReleaseImmediate(world: WorldState, _config: SimConfig, colonistId: ColonistId): boolean {
+  if ((world.lifeById[colonistId] ?? 'active') === 'incapacitated') return true;
+  if (world.activityPolicyById[colonistId] === 'convalesce') return true;
+  const health = world.healthById[colonistId];
+  if (health === undefined) return false;
+  return health.bleedRatePerHour > 0 || health.severeInjury !== null;
 }
 
-/** ORD-72. TODO(R5 stage 2): stub. */
-export function getCombatPowerSwitchUi(_world: WorldState, _config: SimConfig): CombatPowerSwitchUi {
-  return 'hidden';
+export function isLockerCraftPaused(world: WorldState): boolean {
+  return world.battleFormation.active || world.combat.combatPowerMode;
 }
 
-/** WLD-208 / STY-63. TODO(R5 stage 2): stub. */
-export function getFirstRaidLockerWarning(_world: WorldState, _config: SimConfig): boolean {
-  return false;
+export function getCombatPowerSwitchUi(world: WorldState, config: SimConfig): CombatPowerSwitchUi {
+  if (!hasCompletedPowerPanel(world, config)) return 'hidden';
+  return getHighestLockerTier(world, config) >= 2 ? 'locked' : 'optional';
+}
+
+export function getFirstRaidLockerWarning(world: WorldState, config: SimConfig): boolean {
+  const day = getGameTime(world.tick, config.world).day;
+  return isFirstRaidLockerWarning(
+    world.storyteller,
+    day,
+    hasCompletedCombatLocker(world, config),
+    config.storyteller,
+  );
 }

@@ -29,6 +29,7 @@ import {
   isStructureRepairLocked,
 } from './combatGating';
 import { collectFarmCandidates } from './farmFood';
+import { isLockerCraftPaused, readLockerCraftSlots } from './lockerWorld';
 
 import { manhattan, tileOf } from './jobPrimitives';
 import { getStructureFeature } from './structureFeature';
@@ -40,6 +41,7 @@ import {
   itemsByTile,
   logisticsCooldownReady,
   repairSupplyAvailable,
+  storageRackStacks,
 } from './supply';
 import type {
   ColonistId,
@@ -74,7 +76,8 @@ type CandidateKind =
   | 'sow'
   | 'harvestCrop'
   | 'cook'
-  | 'research';
+  | 'research'
+  | 'lockerCraft';
 
 /** WLD-42 candidate kind order (PR-R WLD-151: repairStructure right after build). */
 const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
@@ -90,7 +93,7 @@ const CANDIDATE_KIND_ORDER: Readonly<Record<CandidateKind, number>> = {
   harvestCrop: 9,
   cook: 10,
   research: 11,
-
+  lockerCraft: 12,
 };
 
 interface JobCandidate {
@@ -126,6 +129,8 @@ interface JobCandidate {
   /** WLD-137 doctor task: patient, rescue bed and the path already found. */
   readonly patientId?: ColonistId;
   readonly path?: readonly TileIndex[];
+  /** 개편 R5 WLD-206 combat locker craft slot (buildingId = locker id). */
+  readonly slot?: 0 | 1;
 }
 
 /**
@@ -645,6 +650,77 @@ function researchCandidates(
   }
 }
 
+/** WLD-206 locker crafting: two independent slots per completed combat locker, paused during muster / combat power. */
+function lockerCraftCandidates(
+  world: WorldState,
+  region: number,
+  priorities: WorkPriorities,
+  distanceTo: (tile: TileIndex) => number,
+  config: SimConfig,
+  out: JobCandidate[],
+): void {
+  if (isLockerCraftPaused(world)) return;
+  if (world.battleFormation.active || world.combat.combatPowerMode) return;
+  const workType: WorkTypeId = 'crafting';
+  const priority = priorities[workType];
+  if (!(priority > 0)) return;
+
+  const lockers = Object.values(world.map.buildingsById)
+    .filter((b) => config.combatWorld.lockerKinds.includes(b.kind))
+    .sort((a, b) => a.id - b.id);
+  for (const locker of lockers) {
+    const footprint = getBuildingFootprint(
+      world.map,
+      locker.kind,
+      toTilePos(world.map.width, locker.anchorTile),
+      locker.rotation,
+      config.build,
+    );
+    if (footprint === null) continue;
+    const goals = getAccessTiles(world.map, footprint, config.map, config.build);
+    if (!goals.some((goal) => world.nav.regionByTile[goal] === region)) continue;
+    const slots = readLockerCraftSlots(locker);
+    for (const slotIndex of [0, 1] as const) {
+      const slot = slots[slotIndex];
+      if (slot.recipe === null || slot.count <= 0) continue;
+      const reservationKey = `craftSlot:${locker.id}:${slotIndex}`;
+      if (world.reservations[reservationKey] !== undefined) continue;
+      const recipe = config.combatWorld.lockerCraft.recipes[slot.recipe];
+      if (recipe === undefined) continue;
+      if (slot.workDone <= 0) {
+        let enough = true;
+        for (const [kind, needRaw] of Object.entries(recipe.input)) {
+          const need = needRaw ?? 0;
+          if (!(need > 0)) continue;
+          let available = world.storage[kind as keyof WorldState['storage']] ?? 0;
+          for (const stack of storageRackStacks(world, kind as ItemKindId)) available += stack.amount;
+          if (available < need) {
+            enough = false;
+            break;
+          }
+        }
+        if (!enough) continue;
+      }
+      out.push({
+        kind: 'lockerCraft',
+        workType,
+        priority,
+        target: locker.anchorTile,
+        reservationKey,
+        blueprintKey: null,
+        resource: null,
+        amount: 0,
+        itemId: null,
+        buildingId: locker.id,
+        layerIndex: 0,
+        itemSeq: slotIndex,
+        distance: distanceTo(locker.anchorTile),
+        slot: slotIndex,
+      });
+    }
+  }
+}
+
 function applyAssignment(
   world: WorldState,
   colonistId: ColonistId,
@@ -715,6 +791,7 @@ function pickAvailable(world: WorldState, colonistId: ColonistId, config: SimCon
   repairCandidates(world, region, priorities, claims, distanceTo, config, candidates);
   structureRepairCandidates(world, region, priorities, distanceTo, config, candidates);
   researchCandidates(world, region, priorities, distanceTo, config, candidates);
+  lockerCraftCandidates(world, region, priorities, distanceTo, config, candidates);
   for (const farm of collectFarmCandidates(world, region, priorities, colonistTile, config)) {
     candidates.push({
       kind: farm.kind,
@@ -955,6 +1032,28 @@ function pickAvailable(world: WorldState, colonistId: ColonistId, config: SimCon
         benchId: best.buildingId,
         stage: 'travel',
         sessionTicks: 0,
+      };
+      return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
+    }
+    case 'lockerCraft': {
+      if (best.buildingId === null || best.slot === undefined) return world;
+      const locker = world.map.buildingsById[best.buildingId];
+      if (locker === undefined) return world;
+      const footprint = getBuildingFootprint(
+        world.map,
+        locker.kind,
+        toTilePos(world.map.width, locker.anchorTile),
+        locker.rotation,
+        config.build,
+      );
+      if (footprint === null) return world;
+      const goals = getAccessTiles(world.map, footprint, config.map, config.build);
+      const job: Job = {
+        kind: 'lockerCraft',
+        reservedKey: best.reservationKey,
+        lockerId: best.buildingId,
+        slot: best.slot,
+        stage: 'travel',
       };
       return applyAssignment(world, colonistId, best, job, findPathToAny(world.nav, colonistTile, goals));
     }

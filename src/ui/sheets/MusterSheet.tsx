@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { AmmoKindId } from '../../sim/combat/types';
 import { formatTemplate } from '../hudModel';
 import { Icon } from '../Icon';
@@ -21,6 +22,14 @@ export function MusterSheet(props: {
   const { model } = props;
   const texts = KO.combat.texts;
   const wave = model.wave;
+  const locked = model.powerSwitch === 'locked';
+  const [powerOn, setPowerOn] = useState(locked);
+  const [evacuate, setEvacuate] = useState(true);
+  useEffect(() => {
+    if (locked) setPowerOn(true);
+  }, [locked]);
+  const effectivePower = locked || powerOn;
+  const eta = effectivePower ? model.seconds.powerOn : model.seconds.powerOff;
   return (
     <div data-sheet="muster" className="support-popup-scrim" onClick={props.onClose}>
       <div
@@ -52,23 +61,49 @@ export function MusterSheet(props: {
             ) : null}
           </div>
         ) : null}
-        {/* TODO(R5 stage 2, WLD-213 / ORD-72): ☑ 전투 전력 전환 / ☑ 비전투원 대피 checkboxes, musterNoLocker hint. */}
+        {!model.canMuster ? (
+          <div className="muster-hint" data-muster-no-locker="true" role="status">
+            {texts.musterNoLocker}
+          </div>
+        ) : null}
         <div className="muster-options">
+          {model.powerSwitch !== 'hidden' ? (
+            <label className="muster-check" data-muster-power-switch={model.powerSwitch}>
+              <input
+                type="checkbox"
+                data-muster-power="true"
+                checked={effectivePower}
+                disabled={locked}
+                onChange={(e) => setPowerOn(e.target.checked)}
+              />
+              <span>{texts.musterPowerSwitch}</span>
+              <span className="muster-option-hint">
+                {locked ? texts.musterPowerLocked : texts.musterPowerSwitchHint}
+              </span>
+            </label>
+          ) : null}
+          <label className="muster-check" data-muster-evacuate-row="true">
+            <input
+              type="checkbox"
+              data-muster-evacuate="true"
+              checked={evacuate}
+              onChange={(e) => setEvacuate(e.target.checked)}
+            />
+            <span>{texts.musterEvacuate}</span>
+          </label>
           <button
             type="button"
             className="muster-option muster-go"
             data-muster-go="true"
             disabled={!model.canMuster}
             onClick={() =>
-              props.onMuster({ combatPowerSwitch: model.powerSwitch === 'locked', evacuateNonCombatants: true })
+              props.onMuster({ combatPowerSwitch: effectivePower, evacuateNonCombatants: evacuate })
             }
           >
             <span className="muster-option-title">{texts.musterGo}</span>
             <span className="muster-option-hint">{texts.musterGoHint}</span>
-            <span className="muster-option-eta" data-muster-eta={model.seconds.powerOff ?? 'none'}>
-              {model.seconds.powerOff === null
-                ? texts.musterEtaNone
-                : formatTemplate(texts.musterEta, { s: model.seconds.powerOff })}
+            <span className="muster-option-eta" data-muster-eta={eta ?? 'none'}>
+              {eta === null ? texts.musterEtaNone : formatTemplate(texts.musterEta, { s: eta })}
             </span>
           </button>
         </div>

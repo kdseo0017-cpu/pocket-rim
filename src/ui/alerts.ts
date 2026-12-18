@@ -8,7 +8,7 @@
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
-import { isColonyDefeated } from '../sim/world';
+import { getFirstRaidLockerWarning, isColonyDefeated } from '../sim/world';
 import type { SimCommand, SimConfig, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
 import { formatTemplate } from './hudModel';
 import { KO } from './i18n/ko';
@@ -181,7 +181,9 @@ const _api: AlertsUiApi = {
 };
 void _api;
 
-/** 개편 R5 WLD-208 / WLD-213 the first-raid locker warning chip. TODO(R5 stage 2): 1B compile stub — never shown. */
-export function firstRaidWarningChip(_world: WorldState, _config: SimConfig): LockerWarningChipModel | null {
-  return null;
+/** 개편 R5 WLD-208 / WLD-213 the first-raid locker warning chip. */
+export function firstRaidWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null {
+  return getFirstRaidLockerWarning(world, config)
+    ? { level: 'yellow', tip: KO.combat.texts.firstRaidLockerWarning }
+    : null;
 }

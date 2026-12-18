@@ -5,7 +5,7 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import { createTopDownProjection, screenToTilePos } from '../render';
 import { confirmStartDraft } from '../sim/world';
 import { KO } from '../ui/i18n/ko';
-import { causeChipTap } from '../ui/alerts';
+import { causeChipTap, firstRaidWarningChip } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
 import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
@@ -300,6 +300,7 @@ export function App(): React.JSX.Element {
               />
               <CauseChips
                 chips={session.causeChips}
+                lockerWarning={firstRaidWarningChip(session.world, SIM_CONFIG)}
                 lensBarOpen={session.lensOpen}
                 belowRaidBanner={combat.banner !== null}
                 onTap={handleChipTap}
@@ -431,6 +432,7 @@ export function App(): React.JSX.Element {
               onDetent={sel.setDetent}
               onObjectAction={sel.handleObjectAction}
               onBuildingAction={sel.handleBuildingAction}
+              onRelocate={sel.handleRelocateStart}
               onClose={sel.handleCloseTarget}
             />
           ) : null}

@@ -9,7 +9,13 @@ import type { AmmoKindId, BaseSupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId, TilePos } from '../sim/map/types';
 import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
-import { estimateMusterTicks, isRaidWarningIssued, readAmmoStock } from '../sim/world';
+import {
+  estimateMusterTicks,
+  getCombatPowerSwitchUi,
+  hasCompletedCombatLocker,
+  isRaidWarningIssued,
+  readAmmoStock,
+} from '../sim/world';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, Vec2, WorldState } from '../sim/world/types';
 import type { FormationSlotMark } from '../render/types';
 import type {
@@ -232,14 +238,17 @@ export function musterSheetModel(world: WorldState, config: SimConfig): MusterSh
         : banner.commanderAlive === true;
     wave = { enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
   }
+  const canMuster = hasCompletedCombatLocker(world, config);
+  const powerSwitch = getCombatPowerSwitchUi(world, config);
   return {
     wave,
-    // TODO(R5 stage 2, WLD-213): canMuster / powerSwitch from LockerWorldApi; powerOff uses powerSwitch === 'locked'.
-    canMuster: true,
-    powerSwitch: 'hidden',
+    canMuster,
+    powerSwitch,
     seconds: {
-      powerOff: realSeconds(estimateMusterTicks(world, config, false), config),
-      powerOn: realSeconds(estimateMusterTicks(world, config, true), config),
+      powerOff: canMuster
+        ? realSeconds(estimateMusterTicks(world, config, powerSwitch === 'locked'), config)
+        : null,
+      powerOn: canMuster ? realSeconds(estimateMusterTicks(world, config, true), config) : null,
     },
     ammo: world.combat.ammoKind,
     ammoOptions: ammoOptionsModel(world, config),

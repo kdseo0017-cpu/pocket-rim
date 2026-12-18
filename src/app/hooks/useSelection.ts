@@ -100,6 +100,8 @@ export interface SelectionState {
   readonly handleTool: (t: ToolId) => void;
   readonly handleFacilityPick: (kind: BuildingKindId) => void;
   readonly handleFacilityRotate: () => void;
+  /** 개편 R5 WLD-213 [이설] placement mode for a relocatableOnly hub building. */
+  readonly handleRelocateStart: (buildingId: number) => void;
   /** CoC build UI: kind being placed (card row highlight), null = none. */
   readonly facilityKind: BuildingKindId | null;
   /** CoC build UI: why the ghost cannot be placed here (shown as a hint), null = valid / no ghost. */
@@ -150,6 +152,7 @@ export function useSelection({
     readonly kind: BuildingKindId;
     readonly rotation: Rotation;
     readonly center2: TilePos | null;
+    readonly relocateFrom: number | null;
   } | null>(null);
   /** CoC build UI: ghost move drag in progress (start centre + grabbed tile). */
   const moveDragRef = useRef<{ readonly start2: TilePos; readonly grab: TilePos } | null>(null);
@@ -213,7 +216,7 @@ export function useSelection({
   const facilityModel = useMemo(
     () =>
       facility !== null && facilityAnchor !== null
-        ? facilityPreview(world, facility.kind, facilityAnchor, facility.rotation, SIM_CONFIG)
+        ? facilityPreview(world, facility.kind, facilityAnchor, facility.rotation, SIM_CONFIG, facility.relocateFrom)
         : null,
     // facilityAnchor is derived from facility; its x / y are the real inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -343,7 +346,7 @@ export function useSelection({
     const keep = facility?.center2 ?? null;
     const spawn = keep === null ? spawnTile() : null;
     const center2 = keep !== null ? keep : spawn !== null ? centerOfTile(spawn) : null;
-    setFacility({ kind, rotation: 0, center2: center2 === null ? null : clampCenter(center2, size, grid) });
+    setFacility({ kind, rotation: 0, center2: center2 === null ? null : clampCenter(center2, size, grid), relocateFrom: null });
     const lens = facilityLens(kind, VIEW_CONFIG);
     if (lens !== null) setActiveLens(lens);
   };
@@ -359,15 +362,48 @@ export function useSelection({
     });
   };
 
+  const handleRelocateStart = (buildingId: number): void => {
+    const building = world.map.buildingsById[buildingId];
+    if (building === undefined) return;
+    const size = placementSize(building.kind, building.rotation, SIM_CONFIG);
+    const grid = { width: world.map.width, height: world.map.height };
+    const anchor = { x: building.anchorTile % world.map.width, y: Math.floor(building.anchorTile / world.map.width) };
+    setMode('build');
+    setTool(null);
+    setSelection([]);
+    setDragRect(null);
+    clearLine();
+    setLensOpen(false);
+    setFacility({
+      kind: building.kind,
+      rotation: building.rotation,
+      center2: clampCenter(centerOfTile(anchor), size, grid),
+      relocateFrom: buildingId,
+    });
+    setTarget(null);
+    setFollowId(null);
+    setFacilitySheetOpen(false);
+  };
+
   const handleFacilityConfirm = (): void => {
     if (facility === null || facilityAnchor === null || !facilityValid) return;
-    runtime.dispatch({
-      type: 'placeBuilding',
-      building: facility.kind,
-      x: facilityAnchor.x,
-      y: facilityAnchor.y,
-      rotation: facility.rotation,
-    });
+    if (facility.relocateFrom !== null) {
+      runtime.dispatch({
+        type: 'placeRelocation',
+        buildingId: facility.relocateFrom,
+        x: facilityAnchor.x,
+        y: facilityAnchor.y,
+        rotation: facility.rotation,
+      });
+    } else {
+      runtime.dispatch({
+        type: 'placeBuilding',
+        building: facility.kind,
+        x: facilityAnchor.x,
+        y: facilityAnchor.y,
+        rotation: facility.rotation,
+      });
+    }
     setFacility({ ...facility, center2: null });
   };
 
@@ -758,7 +794,9 @@ export function useSelection({
     tool !== null
       ? previewCost(tool, validTiles.length, SIM_CONFIG)
       : facility !== null && facilityAnchor !== null && facilityValid
-        ? SIM_CONFIG.build.buildings[facility.kind].cost
+        ? facility.relocateFrom !== null
+          ? {}
+          : SIM_CONFIG.build.buildings[facility.kind].cost
         : {};
 
   return {
@@ -783,6 +821,7 @@ export function useSelection({
     handleTool,
     handleFacilityPick,
     handleFacilityRotate,
+    handleRelocateStart,
     facilityKind: facility?.kind ?? null,
     placementReason: facilityModel !== null && !facilityModel.valid ? facilityModel.reason : null,
     contextActions: context,

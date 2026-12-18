@@ -25,7 +25,10 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
   hour: 9,
   arrivalRealSeconds: 40,
   detectorLeadRealSeconds: 30,
-  enemyKinds: ['raiderShooter', 'raiderAssault', 'raiderCommander', 'raiderShooter', 'raiderAssault', 'raiderSupport'],
+  // [T] 개편 R8 (WLD-168 메모 해소): 5명 — 사격 1 · 돌격 3 · 지휘 1. R7 4방위 스폰(변 가운데) 뒤 6명 웨이브(사격 2 · 지원 1)는
+  // 성문 정면 원거리 교전에서 도착 전 소집을 전멸시켰다. 디렉터 장면 명세(5~6명 · 지휘병 1) 안에서 소집 시점 +0~+600틱 모두
+  // 퇴각, 소집 없으면 패배(헤드리스 실측) — "소집하면 이기는" 플레이테스트 장면.
+  enemyKinds: ['raiderShooter', 'raiderAssault', 'raiderCommander', 'raiderAssault', 'raiderAssault'],
   research: [
     'electricCooking',
     'woodFiredPower',

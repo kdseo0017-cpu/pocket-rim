@@ -17,6 +17,7 @@ import {
   deserializeSave,
   getGameTime,
   isAlarmRadarOperating,
+  isColonyDefeated,
   serializeWorld,
   stepWorld,
 } from './index';
@@ -285,6 +286,21 @@ describe('WLD-140 createRaidPresetWorld', () => {
     expect(started).toHaveLength(1);
     expect(started[0]?.tick).toBe(plan.arrivalTick);
     expect(toArrival.world.combat.enemies).toHaveLength(P.enemyKinds.length);
+  });
+
+  it('개편 R8 WLD-168 regression: mustered at the start of the warning (before arrival), the raid still ends within a game day without a defeat', () => {
+    // R7 4-way spawn (side middle): the 6-raider preset wave won the long-range firefight against an early muster and
+    // wiped the colony (the raid then never ended). The 5-raider wave (director scene spec 5~6) is held at every muster time.
+    let world = stepWorld(W, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }], cfg).world;
+    const limit = cfg.world.hoursPerGameDay * cfg.world.ticksPerGameHour;
+    let raided = false;
+    for (let i = 0; i < limit && !(raided && world.combat.raid === null); i++) {
+      world = stepWorld(world, [], cfg).world;
+      if (world.combat.raid !== null) raided = true;
+    }
+    expect(raided).toBe(true);
+    expect(world.combat.raid).toBeNull();
+    expect(isColonyDefeated(world)).toBe(false);
   });
 
   it('overhaul R0 WLD-168 regression: mustered at the north firing spots, the colonists engage the raid and it ends within a game day', () => {

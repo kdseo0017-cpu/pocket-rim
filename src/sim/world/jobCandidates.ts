@@ -676,13 +676,13 @@ function applyAssignment(
 
 // 예약 해제와 재료 드롭은 새 작업자가 같은 작업대를 실제로 선택할 때만 확정한다.
 export function assignOne(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {
-  // R4-05: an actually assignable job always wins over preemption; never drop an incumbent's ingredients while a
-  // free bench (or another higher-ranked available job) already gives the challenger somewhere to work.
+  // R4-05: only an available bench of the same kind makes preemption unnecessary. A lower-ranked job must not mask a
+  // contest; after a trial, pickAvailable itself rejects preemption when a higher-ranked job still wins.
   const available = pickAvailable(world, colonistId, config);
-  if (available !== world) return available;
   for (const worker of world.colonistIds) {
     const job = world.jobById[worker];
     if (job?.kind !== 'cook' && job?.kind !== 'research') continue;
+    if (available.jobById[colonistId]?.kind === job.kind) continue;
     const type = job.kind === 'cook' ? config.work.cooking.workType : config.work.research.workType;
     const incumbent = world.workPrioritiesById[worker]?.[type] as WorkPriority;
     const challenger = world.workPrioritiesById[colonistId]?.[type] as WorkPriority;
@@ -692,7 +692,7 @@ export function assignOne(world: WorldState, colonistId: ColonistId, config: Sim
     const assigned = pickAvailable(trial, colonistId, config);
     if (assigned.jobById[colonistId]?.reservedKey === job.reservedKey) return assigned;
   }
-  return pickAvailable(world, colonistId, config);
+  return available;
 }
 
 function pickAvailable(world: WorldState, colonistId: ColonistId, config: SimConfig): WorldState {

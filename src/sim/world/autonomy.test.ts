@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { recentlyWorked } from '../ai/ai';
 import { createMoodState, getMoodFactors, moraleCycleTicks, moraleStep, recordMoodMemory } from '../mood/mood';
 import { createNeedsState, wantsToEat } from '../needs';
+import { placeBlueprints } from '../map';
 import { getResearchRatePerHour, RESEARCH_NODE_IDS } from '../research';
 import { preemptBench, selectBed, selectCaregiver } from './autonomy';
 import { assignOne } from './jobCandidates';
 import { checkSave, serializeWorld } from './save';
-import { at, atHour, centerOf, cfg, must, run, step, tileOfColonist, W0, withBuildings, withNeeds, withoutWork, withPriorities, withSlots, withStorage } from './testHelpers';
-import type { CareCandidate, CareTask, CookJob, WorldState } from './types';
+import { at, atHour, centerOf, cfg, must, run, step, tileOfColonist, W0, withBuildings, withNeeds, withoutWork, withPriorities, withResearch, withSlots, withStorage } from './testHelpers';
+import type { CareCandidate, CareTask, CookJob, ResearchJob, WorldState } from './types';
 
 const { mood, needs, ai, work, research, build } = cfg;
 const ticksPerGameHour = cfg.world.ticksPerGameHour;
@@ -102,6 +103,46 @@ describe('③ 작업대 양보', () => {
     fetched: 1, stage: 'work', workDone: 1 };
   const world: WorldState = { ...W0, jobById: { ...W0.jobById, c1: job }, reservations: { 'stove:1': 'c1' } };
   const limit = work.protectProgressAt;
+  const withCompetingBlueprint = (w: WorldState): WorldState => {
+    const placed = placeBlueprints(w.map, 'wall', [at(-3, -3)], cfg.map, cfg.build);
+    expect(placed.placed).toHaveLength(1);
+    return { ...w, map: placed.map };
+  };
+  const cookingContest = (challenger: 1 | 2, construction: 1 | 3) => {
+    const built = withBuildings(W0, [{ kind: 'electricStove', pos: at(2, 0) }]);
+    const buildingId = must(built.ids[0]);
+    let w = withoutWork(built.world, W0.colonistIds);
+    w = withPriorities(w, { cooking: 3 }, ['c1']);
+    w = withPriorities(w, { cooking: challenger, construction, hauling: 2 }, ['c2']);
+    w = withSlots(withStorage(w, { rice: 20 }), buildingId);
+    const occupiedKey = `stove:${buildingId}`;
+    const occupied: CookJob = { ...job, reservedKey: occupiedKey, buildingId };
+    w = {
+      ...w,
+      jobById: { ...w.jobById, c1: occupied },
+      reservations: { ...w.reservations, [occupiedKey]: 'c1' },
+      mealTargets: { ...w.mealTargets, simpleMeal: 1 },
+    };
+    return { w: withCompetingBlueprint(w), occupied, occupiedKey };
+  };
+  const researchContest = (challenger: 1 | 2, construction: 1 | 3) => {
+    const built = withBuildings(W0, [{ kind: 'researchBench', pos: at(2, 0) }]);
+    const benchId = must(built.ids[0]);
+    const activeId = must(RESEARCH_NODE_IDS.find(id =>
+      research.nodes[id].prerequisites.length === 0 && !research.nodes[id].milestoneLocked));
+    let w = withoutWork(built.world, W0.colonistIds);
+    w = withPriorities(w, { research: 3 }, ['c1']);
+    w = withPriorities(w, { research: challenger, construction, hauling: 2 }, ['c2']);
+    w = withResearch(withSlots(w, benchId), { activeId });
+    const occupiedKey = `bench:${benchId}`;
+    const occupied: ResearchJob = { kind: 'research', reservedKey: occupiedKey, benchId, stage: 'work', sessionTicks: 0 };
+    w = {
+      ...w,
+      jobById: { ...w.jobById, c1: occupied },
+      reservations: { ...w.reservations, [occupiedKey]: 'c1' },
+    };
+    return { w: withCompetingBlueprint(w), occupied, occupiedKey };
+  };
   it('조리 중 확보된 수량과 신선도를 작업자 칸에 보존한다', () => {
     const next = preemptBench(world, 'c1', { kind: 'cook', incumbent: 3, challenger: 2, progressRatio: limit - 0.001 }, cfg);
     expect(next.jobById.c1).toBeNull();
@@ -166,6 +207,26 @@ describe('③ 작업대 양보', () => {
     expect(Object.values(noSpare.items)).toContainEqual(
       expect.objectContaining({ tile: tileOfColonist(w, 'c1'), itemKind: 'rice', amount: 3, freshness: 0.7 }),
     );
+  });
+
+  it('하위 건설·운반 후보가 있어도 유일한 화로와 연구대는 상위 작업자가 선점한다', () => {
+    for (const contest of [cookingContest, researchContest]) {
+      const { w, occupied, occupiedKey } = contest(1, 3);
+      const next = assignOne(w, 'c2', cfg);
+      expect(next.jobById.c1).toBeNull();
+      expect(next.jobById.c2).toMatchObject({ kind: occupied.kind, reservedKey: occupiedKey });
+      expect(next.reservations[occupiedKey]).toBe('c2');
+    }
+  });
+
+  it('작업대보다 상위 건설이 있으면 화로와 연구대를 선점하지 않고 그 작업을 배정한다', () => {
+    for (const contest of [cookingContest, researchContest]) {
+      const { w, occupied, occupiedKey } = contest(2, 1);
+      const next = assignOne(w, 'c2', cfg);
+      expect(next.jobById.c1).toBe(occupied);
+      expect(next.jobById.c2?.kind).toBe('deliver');
+      expect(next.reservations[occupiedKey]).toBe('c1');
+    }
   });
 });
 
@@ -328,6 +389,28 @@ it('무리 강제 수면은 탈진이 한계 바로 아래로 내려간 3틱 만
   expect({ starts, ends }).toEqual({ starts: 1, ends: 1 });
   expect(w.needsById.c1?.rest).toBeGreaterThan(cfg.needs.rest.sleepAtOrBelow - 1);
   expect(run(w, 100).world.jobById.c1?.kind).not.toBe('sleep');
+});
+
+it('rest 100이어도 탈진 한계 이상이면 강제 수면을 반복 시작·종료하지 않는다', () => {
+  let w = withoutWork(atHour(W0, 10), ['c1']);
+  w = withNeeds(w, { rest: cfg.needs.rest.wakeAtOrAbove }, ['c1']);
+  w = {
+    ...w,
+    activityPolicyById: { ...w.activityPolicyById, c1: 'overwork' },
+    healthById: { ...w.healthById, c1: { ...must(w.healthById.c1), exhaustion: ai.activity.stopAt + 0.05 } },
+  };
+  let starts = 0;
+  let ends = 0;
+  let wasSleeping = false;
+  for (let i = 0; i < 40; i++) {
+    w = step(w).world;
+    const sleeping = w.jobById.c1?.kind === 'sleep';
+    if (sleeping && !wasSleeping) starts++;
+    if (!sleeping && wasSleeping) ends++;
+    wasSleeping = sleeping;
+  }
+  expect({ starts, ends }).toEqual({ starts: 1, ends: 0 });
+  expect(w.jobById.c1).toMatchObject({ kind: 'sleep', stage: 'sleep' });
 });
 
 it('무리 예정 수면은 04시 이후 회복 기상 하한을 넘으면 정상 종료한다', () => {

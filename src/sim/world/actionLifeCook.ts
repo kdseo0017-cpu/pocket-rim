@@ -268,7 +268,7 @@ export function sleepWork(
   const recoveredEnough = needs.rest >= config.needs.rest.sleepAtOrBelow &&
     (world.healthById[colonistId]?.exhaustion ?? 0) < config.ai.activity.stopAt;
   if (policy === 'overwork'
-    ? getColonistScheduleSlot(world, colonistId, config) !== 'sleep' && (full || recoveredEnough)
+    ? getColonistScheduleSlot(world, colonistId, config) !== 'sleep' && recoveredEnough
     : full) {
     let result = world;
     // MOOD-17: a bed sleep that ends at rest 100 records wellRested (floor sleeps are handled by the world).

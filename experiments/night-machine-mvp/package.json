@@ -1,0 +1,16 @@
+{
+  "name": "night-machine-mvp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node tools/build.mjs",
+    "selfplay": "node tools/build.mjs selfplay && node dist/selfplay.mjs 24 idle,lever,nolever,early,late,heuristic",
+    "shots": "node tools/build.mjs game && node tools/shots.mjs shots 15838 1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}

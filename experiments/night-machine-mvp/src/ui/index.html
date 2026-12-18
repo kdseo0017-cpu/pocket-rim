@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Machine — MVP</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">NIGHT MACHINE</div>
+    <div id="journey"><div id="journey-track"></div><div id="journey-label"></div></div>
+    <div id="clock"></div>
+    <div id="status-pill">QUIET</div>
+    <div class="speed">
+      <button data-speed="0" title="Pause (Space)">❚❚</button>
+      <button data-speed="1" title="1× (1)">1×</button>
+      <button data-speed="2" title="2× (2)">2×</button>
+      <button data-speed="3" title="3× (3)">3×</button>
+      <button id="help-btn" title="How to play (H)">?</button>
+    </div>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="ticker"></div>
+      <div id="tooltip" class="hidden"></div>
+      <div id="menu" class="hidden"></div>
+      <div id="banner" class="hidden"></div>
+      <div id="modal" class="hidden"></div>
+      <div id="paused" class="hidden">PAUSED — Space to resume</div>
+      <div id="targeting" class="hidden">Click where the flare should land · Esc to cancel</div>
+    </div>
+    <aside id="side">
+      <section id="res"></section>
+      <section id="powerbox">
+        <div class="row head"><span>POWER</span><span id="pw-num"></span></div>
+        <div id="pw-bar"><div class="seg eng"></div><div class="seg dom"></div><div class="seg def"></div></div>
+        <div class="legend"><span class="k eng"></span>Engine <b id="pw-eng"></b><span class="k dom"></span>Home <b id="pw-dom"></b><span class="k def"></span>Defense <b id="pw-def"></b></div>
+        <div class="row"><span>Generator heat</span><div id="heat"><div></div></div><button id="od-btn" title="Overdrive (O): +40% output, builds heat">OVERDRIVE</button></div>
+        <div class="row drive">
+          <span>Drive</span>
+          <button data-drive="stop" title="Stop (S) — needed to salvage wrecks">STOP</button>
+          <button data-drive="cruise" title="Cruise (C)">CRUISE</button>
+          <button data-drive="flank" title="Flank (F) — fast, power hungry">FLANK</button>
+        </div>
+        <div class="row"><span>Speed</span><b id="speed-num"></b><span id="hvac-wrap"><label><input type="checkbox" id="hvac-cb"> keep HVAC on in combat</label></span></div>
+      </section>
+      <section id="leverbox">
+        <button id="lever-btn" title="Lever (L)">PULL THE LEVER</button>
+        <div class="row two">
+          <button id="bs-btn" title="Battle stations (B)">BATTLE STATIONS</button>
+          <button id="sd-btn" title="Send gunners back to work">STAND DOWN</button>
+        </div>
+      </section>
+      <nav id="tabs">
+        <button data-tab="crew" class="on">Crew</button>
+        <button data-tab="work">Work</button>
+        <button data-tab="build">Build</button>
+        <button data-tab="research">Research</button>
+        <button data-tab="log">Log</button>
+      </nav>
+      <section id="tab-body"></section>
+    </aside>
+  </main>
+</div>
+<script>/*__JS__*/</script>
+</body>
+</html>

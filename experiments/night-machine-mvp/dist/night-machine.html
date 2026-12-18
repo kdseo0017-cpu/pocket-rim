@@ -1,0 +1,3783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Machine — MVP</title>
+<style>* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #05060a; color: #d9dde6; font: 13px/1.35 "Segoe UI", system-ui, -apple-system, "DejaVu Sans", sans-serif; overflow: hidden; }
+button { font: inherit; color: #d9dde6; background: #1b2029; border: 1px solid #343b48; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+button:hover { background: #252c38; border-color: #4a5466; }
+button.on { background: #3b4a62; border-color: #7d93b8; color: #fff; }
+button:disabled { opacity: 0.4; cursor: default; }
+.hidden { display: none !important; }
+#app { display: flex; flex-direction: column; height: 100vh; min-width: 1100px; }
+#topbar { height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: #0c0f15; border-bottom: 1px solid #1f2430; }
+.brand { font-weight: 700; letter-spacing: 3px; color: #f3c76b; font-size: 12px; }
+#journey { flex: 1; position: relative; height: 30px; }
+#journey-track { position: absolute; left: 0; right: 0; top: 6px; height: 8px; background: #1a1f29; border-radius: 4px; overflow: visible; }
+#journey-track .zone { position: absolute; top: 0; height: 8px; border-right: 1px solid #000; }
+#journey-track .fill { position: absolute; left: 0; top: 0; height: 8px; background: linear-gradient(90deg, #6b5a2e, #f3c76b); border-radius: 4px; }
+#journey-track .mark { position: absolute; top: -3px; width: 4px; height: 14px; background: #a07850; border-radius: 1px; }
+#journey-track .me { position: absolute; top: -5px; width: 10px; height: 18px; margin-left: -5px; background: #f3c76b; border-radius: 2px; box-shadow: 0 0 8px #f3c76b; }
+#journey-track .goal { position: absolute; right: -4px; top: -6px; width: 12px; height: 20px; background: #fff7d6; border-radius: 2px; box-shadow: 0 0 10px #fff2b0; }
+#journey-label { position: absolute; left: 0; right: 0; top: 16px; font-size: 11px; color: #8a93a6; white-space: nowrap; overflow: hidden; }
+#clock { width: 110px; color: #aab2c3; font-size: 12px; text-align: right; }
+#status-pill { min-width: 92px; text-align: center; padding: 4px 10px; border-radius: 12px; font-weight: 700; letter-spacing: 1px; font-size: 11px; background: #1c2a1f; color: #8fd19e; }
+#status-pill.alarm { background: #4a1d12; color: #ffb08a; animation: pulse 0.8s infinite alternate; }
+#status-pill.combat { background: #6b1010; color: #fff; animation: pulse 0.4s infinite alternate; }
+@keyframes pulse { from { filter: brightness(0.8); } to { filter: brightness(1.4); } }
+.speed { display: flex; gap: 4px; }
+.speed button { min-width: 34px; }
+main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; min-width: 0; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
+#side { width: 340px; background: #0b0e13; border-left: 1px solid #1f2430; display: flex; flex-direction: column; min-height: 0; }
+#side section { padding: 8px 10px; border-bottom: 1px solid #1a1f29; }
+#res { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; text-align: center; font-size: 11px; color: #8a93a6; }
+#res b { display: block; font-size: 15px; color: #e9edf5; }
+.row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.row.head { margin-top: 0; justify-content: space-between; font-weight: 700; letter-spacing: 1px; color: #aab2c3; font-size: 11px; }
+.row.drive button { flex: 1; font-size: 11px; padding: 4px 2px; }
+.row.two button { flex: 1; }
+#pw-bar { position: relative; height: 14px; background: #161a22; border-radius: 3px; margin-top: 6px; display: flex; overflow: hidden; border: 1px solid #2a303c; }
+#pw-bar .seg { height: 100%; transition: width 0.25s; }
+.eng { background: #c9d2e3; } .dom { background: #e8a64b; } .def { background: #4fd2e8; }
+.legend { font-size: 11px; color: #8a93a6; margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.legend .k { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-left: 6px; }
+.legend b { color: #d9dde6; font-weight: 600; }
+#heat { flex: 1; height: 8px; background: #161a22; border-radius: 4px; overflow: hidden; border: 1px solid #2a303c; }
+#heat div { height: 100%; width: 0; background: linear-gradient(90deg, #4fd2e8, #f3c76b, #ff4d4d); }
+#od-btn.on { background: #7a2b14; border-color: #ff8a5c; }
+#hvac-wrap { margin-left: auto; font-size: 11px; color: #8a93a6; }
+#leverbox { background: #0f1218; }
+#lever-btn { width: 100%; padding: 10px; font-size: 15px; font-weight: 800; letter-spacing: 2px; background: #3a1010; border: 2px solid #9b2c2c; color: #ffd7d7; }
+#lever-btn:hover { background: #561616; }
+#lever-btn.down { background: #10303a; border-color: #2c8a9b; color: #d7f6ff; }
+#lever-btn.pending { animation: pulse 0.35s infinite alternate; }
+#tabs { display: flex; border-bottom: 1px solid #1a1f29; }
+#tabs button { flex: 1; border: none; border-radius: 0; background: transparent; padding: 7px 0; color: #8a93a6; }
+#tabs button.on { color: #f3c76b; box-shadow: inset 0 -2px 0 #f3c76b; }
+#tab-body { flex: 1; overflow-y: auto; padding: 8px 10px; border-bottom: none !important; }
+.card { background: #121620; border: 1px solid #222837; border-radius: 6px; padding: 7px 8px; margin-bottom: 7px; cursor: pointer; }
+.card.sel { border-color: #f3c76b; }
+.card.down { border-color: #9b2c2c; background: #1d1012; }
+.card.dead { opacity: 0.45; }
+.card .top { display: flex; justify-content: space-between; align-items: baseline; }
+.card .name { font-weight: 700; font-size: 14px; color: #f0e3c8; }
+.card .job { font-size: 11px; color: #9fb3d1; }
+.card .trait { font-size: 11px; color: #8a93a6; margin: 2px 0 4px; }
+.bars { display: grid; grid-template-columns: 48px 1fr; gap: 2px 6px; font-size: 10px; color: #8a93a6; align-items: center; }
+.bar { height: 5px; background: #1b2029; border-radius: 3px; overflow: hidden; }
+.bar div { height: 100%; }
+.card .skill { margin-top: 5px; width: 100%; font-size: 11px; }
+.prio { width: 100%; border-collapse: collapse; font-size: 11px; }
+.prio th { color: #8a93a6; font-weight: 600; padding: 3px 1px; font-size: 10px; }
+.prio td { text-align: center; padding: 2px 1px; }
+.prio td.n { text-align: left; color: #f0e3c8; font-weight: 600; }
+.prio button { width: 24px; height: 22px; padding: 0; font-size: 12px; }
+.p1 { color: #f3c76b; } .p2 { color: #d9dde6; } .p3 { color: #7b8496; } .p0 { color: #5a3333; }
+.hint { font-size: 11px; color: #7b8496; margin: 4px 0 8px; }
+.item { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #1a1f29; gap: 8px; }
+.item .d { font-size: 11px; color: #8a93a6; }
+.item.done { opacity: 0.5; }
+.item.active { background: #151b26; }
+.prog { height: 4px; background: #1b2029; border-radius: 2px; margin-top: 3px; overflow: hidden; }
+.prog div { height: 100%; background: #4fd2e8; }
+.logline { font-size: 11px; padding: 2px 0; border-bottom: 1px solid #141821; }
+.logline .t { color: #5d6678; margin-right: 6px; }
+.tone-good { color: #9be29b; } .tone-bad { color: #ff8a8a; } .tone-alarm { color: #ffc07a; } .tone-info { color: #c3cad8; }
+#ticker { position: absolute; left: 12px; bottom: 40px; width: 46%; pointer-events: none; font-size: 12px; text-shadow: 0 1px 2px #000; }
+#ticker div { padding: 1px 0; transition: opacity 0.5s; }
+#tooltip { position: absolute; pointer-events: none; background: rgba(12,15,21,0.95); border: 1px solid #343b48; border-radius: 4px; padding: 6px 8px; font-size: 12px; max-width: 260px; z-index: 5; }
+#menu { position: absolute; background: #10141c; border: 1px solid #4a5466; border-radius: 6px; padding: 6px; z-index: 6; min-width: 190px; }
+#menu .t { font-size: 11px; color: #8a93a6; margin-bottom: 4px; }
+#menu button { display: block; width: 100%; text-align: left; margin-top: 4px; }
+#banner { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(60,12,8,0.94); border: 2px solid #ff6b3d; border-radius: 8px; padding: 12px 16px; z-index: 7; width: 520px; box-shadow: 0 0 40px rgba(255,80,40,0.35); }
+#banner h2 { margin: 0 0 4px; color: #ffcfb5; letter-spacing: 2px; font-size: 18px; }
+#banner .info { color: #ffd9c9; margin-bottom: 8px; }
+#banner .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+#banner .btns button { flex: 1; padding: 7px; font-weight: 700; }
+#banner .btns .main { background: #7a1a1a; border-color: #ff6b3d; }
+#modal { position: absolute; inset: 0; background: rgba(3,4,8,0.72); display: flex; align-items: center; justify-content: center; z-index: 9; }
+#modal .box { background: #0f131b; border: 1px solid #3a4252; border-radius: 10px; padding: 18px 22px; width: 680px; max-height: 92%; overflow-y: auto; }
+#modal h1 { margin: 0 0 8px; color: #f3c76b; letter-spacing: 3px; font-size: 20px; }
+#modal h3 { margin: 12px 0 4px; color: #f0e3c8; font-size: 14px; }
+#modal p, #modal li { color: #c3cad8; margin: 4px 0; }
+#modal ul { padding-left: 18px; margin: 4px 0; }
+#modal kbd { background: #1b2029; border: 1px solid #3a4252; border-radius: 3px; padding: 0 4px; font-size: 11px; }
+#modal .btns { display: flex; gap: 8px; margin-top: 14px; position: sticky; bottom: -18px; background: #0f131b; padding: 10px 0 12px; border-top: 1px solid #232a36; }
+#modal .btns button { flex: 1; padding: 9px; font-weight: 700; }
+#paused { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #fff; background: rgba(0,0,0,0.55); padding: 8px 16px; border-radius: 6px; letter-spacing: 3px; pointer-events: none; font-weight: 700; }
+#targeting { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(10,30,40,0.9); border: 1px solid #4fd2e8; padding: 6px 12px; border-radius: 6px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">NIGHT MACHINE</div>
+    <div id="journey"><div id="journey-track"></div><div id="journey-label"></div></div>
+    <div id="clock"></div>
+    <div id="status-pill">QUIET</div>
+    <div class="speed">
+      <button data-speed="0" title="Pause (Space)">❚❚</button>
+      <button data-speed="1" title="1× (1)">1×</button>
+      <button data-speed="2" title="2× (2)">2×</button>
+      <button data-speed="3" title="3× (3)">3×</button>
+      <button id="help-btn" title="How to play (H)">?</button>
+    </div>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="ticker"></div>
+      <div id="tooltip" class="hidden"></div>
+      <div id="menu" class="hidden"></div>
+      <div id="banner" class="hidden"></div>
+      <div id="modal" class="hidden"></div>
+      <div id="paused" class="hidden">PAUSED — Space to resume</div>
+      <div id="targeting" class="hidden">Click where the flare should land · Esc to cancel</div>
+    </div>
+    <aside id="side">
+      <section id="res"></section>
+      <section id="powerbox">
+        <div class="row head"><span>POWER</span><span id="pw-num"></span></div>
+        <div id="pw-bar"><div class="seg eng"></div><div class="seg dom"></div><div class="seg def"></div></div>
+        <div class="legend"><span class="k eng"></span>Engine <b id="pw-eng"></b><span class="k dom"></span>Home <b id="pw-dom"></b><span class="k def"></span>Defense <b id="pw-def"></b></div>
+        <div class="row"><span>Generator heat</span><div id="heat"><div></div></div><button id="od-btn" title="Overdrive (O): +40% output, builds heat">OVERDRIVE</button></div>
+        <div class="row drive">
+          <span>Drive</span>
+          <button data-drive="stop" title="Stop (S) — needed to salvage wrecks">STOP</button>
+          <button data-drive="cruise" title="Cruise (C)">CRUISE</button>
+          <button data-drive="flank" title="Flank (F) — fast, power hungry">FLANK</button>
+        </div>
+        <div class="row"><span>Speed</span><b id="speed-num"></b><span id="hvac-wrap"><label><input type="checkbox" id="hvac-cb"> keep HVAC on in combat</label></span></div>
+      </section>
+      <section id="leverbox">
+        <button id="lever-btn" title="Lever (L)">PULL THE LEVER</button>
+        <div class="row two">
+          <button id="bs-btn" title="Battle stations (B)">BATTLE STATIONS</button>
+          <button id="sd-btn" title="Send gunners back to work">STAND DOWN</button>
+        </div>
+      </section>
+      <nav id="tabs">
+        <button data-tab="crew" class="on">Crew</button>
+        <button data-tab="work">Work</button>
+        <button data-tab="build">Build</button>
+        <button data-tab="research">Research</button>
+        <button data-tab="log">Log</button>
+      </nav>
+      <section id="tab-body"></section>
+    </aside>
+  </main>
+</div>
+<script>"use strict";
+(() => {
+  // src/sim/config.ts
+  var WORK_ORDER = ["treat", "repair", "cook", "farm", "build", "craft", "salvage", "research"];
+  var COMBAT_WORK = ["treat", "repair"];
+  var CONFIG = {
+    dt: 1 / 30,
+    dayLength: 600,
+    // seconds of non-combat time per "day"
+    journey: {
+      length: 900,
+      zoneLength: 300,
+      zoneNames: ["The Ashen Flats", "The Drowned Rails", "The Hollow Reach"],
+      destination: "The Last Lighthouse"
+    },
+    machine: {
+      cruiseSpeed: 0.5,
+      // tiles / s
+      flankSpeed: 0.95,
+      accel: 0.06,
+      decel: 0.15,
+      cruisePowerPerWeight: 0.4,
+      flankPowerPerWeight: 0.8,
+      tileWeight: 0.06
+    },
+    generator: {
+      output: [24, 34, 46],
+      overdriveMult: 1.4,
+      heatRate: 1.25,
+      // % per s while overdriving
+      coolRate: 2,
+      stallHeat: 100,
+      heatAfterStall: 40,
+      repairWork: 6,
+      // seconds of work to restart after a stall
+      maxHp: 300
+    },
+    power: {
+      tower: 3,
+      searchlight: 1.5,
+      light: 0.5,
+      hvacBase: 2,
+      hvacPerTiles: 60,
+      // +1 per this many deck tiles
+      farm: 2,
+      workbench: 1.5,
+      research: 2,
+      stove: 1
+    },
+    lever: {
+      pullWork: 1.5,
+      cascadeStep: 0.3,
+      spinUp: 5
+    },
+    chill: { delay: 12, full: 50, minMult: 0.6 },
+    // cold creeps in after HVAC dies: hands and feet slow to 60% at worst
+    otter: {
+      speed: 2.2,
+      hp: 100,
+      downedDeathHp: -60,
+      hungerDrain: 100 / 600,
+      restDrain: 100 / 480,
+      eatAt: 35,
+      sleepAt: 25,
+      wakeAt: 95,
+      restGainBed: 1.4,
+      restGainFloor: 0.8,
+      mealHunger: 60,
+      rawHunger: 40,
+      eatWork: 4,
+      starveHpLoss: 0.3,
+      healRate: 0.12,
+      downedHealRate: 0.5,
+      getUpHp: 20,
+      moodUp: 0.5,
+      moodDown: 0.3,
+      moodBase: 55,
+      allDownedLoseAfter: 25
+    },
+    work: {
+      treat: 4,
+      cook: 6,
+      harvest: 5,
+      tend: 4,
+      build: 20,
+      sectionBuild: 30,
+      craft: 6,
+      craftScrap: 3,
+      salvage: 6,
+      salvageLoad: 4,
+      researchChunk: 8,
+      repairRate: 20,
+      // hp / s
+      repairHpPerScrap: 25
+    },
+    food: {
+      farmGrowTime: 200,
+      untendedMult: 0.35,
+      tendAt: 15,
+      tendFor: 75,
+      farmYield: 4,
+      mealBuffer: 2
+      // cook while meals < crew * this + 2
+    },
+    start: {
+      scrap: 20,
+      parts: 15,
+      produce: 8,
+      meals: 12,
+      rp: 0
+    },
+    modules: {
+      generator: { weight: 3, hp: 300 },
+      panel: { weight: 0.5, hp: 100 },
+      hvac: { weight: 1, hp: 100 },
+      farm: { weight: 0.8, hp: 60, cost: 10 },
+      workbench: { weight: 0.8, hp: 80 },
+      research: { weight: 0.8, hp: 80 },
+      stove: { weight: 0.6, hp: 80 },
+      bunk: { weight: 0.6, hp: 60, cost: 8 },
+      crane: { weight: 1.2, hp: 100 },
+      tower: { weight: 1.5, hp: 150, cost: 18 },
+      searchlight: { weight: 0.6, hp: 80, cost: 8 },
+      storage: { weight: 0.4, hp: 60 },
+      table: { weight: 0.3, hp: 40 }
+    },
+    walls: { hp: 120, reinforcedHp: 200 },
+    section: { cost: 30, rows: 3, max: 2 },
+    tower: {
+      range: 8,
+      darkRange: 5,
+      interval: 0.6,
+      damage: 9,
+      hitBase: 0.92,
+      hitFalloff: 0.035,
+      rallyMult: 1.4,
+      furyMult: 1.25
+    },
+    light: {
+      searchlightRadius: 5.5,
+      generatorRadius: 2.3,
+      flareRadius: 4,
+      flareTime: 12,
+      ghostDps: 4,
+      ghostSlow: 0.6
+    },
+    skills: {
+      cooldown: 60,
+      rallyTime: 10,
+      patchFrac: 0.6,
+      patchRange: 6,
+      triageRange: 4,
+      triageHeal: 20,
+      ventHeat: 40
+    },
+    enemies: {
+      skitter: { hp: 18, speed: 1.3, dmg: 4, interval: 0.8, wallDmg: 3, cost: 1, ghost: false, bleed: 0.15, radius: 0.25 },
+      gnawer: { hp: 45, speed: 0.9, dmg: 7, interval: 1, wallDmg: 8, cost: 2, ghost: false, bleed: 0.2, radius: 0.32 },
+      brute: { hp: 160, speed: 0.6, dmg: 16, interval: 1.6, wallDmg: 30, cost: 5, ghost: false, bleed: 0.3, radius: 0.48 },
+      shade: { hp: 40, speed: 0.8, dmg: 3, interval: 0, wallDmg: 0, cost: 3, ghost: true, bleed: 0, radius: 0.32 },
+      wraith: { hp: 90, speed: 0.9, dmg: 6, interval: 0, wallDmg: 0, cost: 6, ghost: true, bleed: 0, radius: 0.42 }
+    },
+    story: {
+      firstCalm: [150, 210],
+      calm: [100, 170],
+      aftermathPerBudget: 4,
+      // extra calm seconds per budget point of the last raid
+      buildForceAfter: 150,
+      raidChancePerSec: 0.012,
+      tensionRate: 0.15,
+      stoppedMult: 1.8,
+      warn: [30, 60],
+      radarBonus: 25,
+      budgetBase: 6,
+      budgetPerCrew: 0.6,
+      budgetPerDepth: 0.025,
+      budgetPerExtraTile: 0.03,
+      zoneMult: [1, 1.4, 1.8],
+      firstRaidMult: 0.6,
+      surgeEvery: 4,
+      surgeMult: 1.5,
+      mercyPerLoss: 2,
+      mercyMax: 4,
+      combatRange: 14,
+      despawnRange: 75,
+      clearDelay: 3,
+      alarmTimeout: 100,
+      dirWeights: { front: 35, left: 25, right: 25, back: 15 },
+      zoneTables: [
+        { skitter: 4, gnawer: 4, brute: 1 },
+        { skitter: 3, gnawer: 4, brute: 2, shade: 3 },
+        { skitter: 2, gnawer: 3, brute: 3, shade: 3, wraith: 2 }
+      ]
+    },
+    wrecks: {
+      firstAt: 40,
+      gap: [70, 110],
+      scrap: [45, 95],
+      zoneScrapMult: [1, 1.2, 1.4],
+      survivorChance: 0.35,
+      relicChance: 0.25,
+      relicRp: 35,
+      salvageRange: 9,
+      maxCrew: 8
+    },
+    research: [
+      { id: "radar", name: "Radar Array", rp: 120, parts: 0, desc: "Alarm sounds 25 s earlier." },
+      { id: "gen2", name: "Generator Mk II", rp: 200, parts: 15, desc: "Generator output 24 \u2192 34." },
+      { id: "plating", name: "Deck Plating", rp: 150, parts: 0, desc: "Unlocks extra deck sections (more slots, more weight)." },
+      { id: "hull", name: "Reinforced Hull", rp: 130, parts: 0, desc: "Walls 120 \u2192 200 HP." },
+      { id: "optics", name: "Tower Optics", rp: 170, parts: 0, desc: "Towers +1 range, +20% damage." },
+      { id: "hydro", name: "Hydroponics II", rp: 100, parts: 0, desc: "Crops grow 50% faster." },
+      { id: "cooling", name: "Overdrive Cooling", rp: 110, parts: 0, desc: "Overdrive heats 40% slower." },
+      { id: "medicine", name: "Field Medicine", rp: 90, parts: 0, desc: "First aid twice as fast; bleeding 30% slower." },
+      { id: "gen3", name: "Generator Mk III", rp: 300, parts: 30, desc: "Generator output 34 \u2192 46.", requires: "gen2" },
+      { id: "lumen", name: "Lumen Shells", rp: 190, parts: 0, desc: "Towers can hit ghosts in darkness within 3 tiles; \xD71.5 damage to ghosts.", requires: "optics" }
+    ]
+  };
+
+  // src/sim/deck.ts
+  var DECK_W = 15;
+  var BASE_H = 11;
+  function idx(s2, x, y) {
+    return y * s2.W + x;
+  }
+  function inDeck(s2, x, y) {
+    return x >= 0 && y >= 0 && x < s2.W && y < s2.H;
+  }
+  function tileAt(s2, x, y) {
+    return inDeck(s2, x, y) ? s2.tiles[idx(s2, x, y)] : null;
+  }
+  function isPerimeter(s2, x, y) {
+    return x === 0 || y === 0 || x === s2.W - 1 || y === s2.H - 1;
+  }
+  function wallMaxHp(s2) {
+    return s2.research.done.includes("hull") ? CONFIG.walls.reinforcedHp : CONFIG.walls.hp;
+  }
+  function buildTiles(s2, W, H, old, oldH) {
+    const tiles = [];
+    const maxHp = wallMaxHp(s2);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const per = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+        if (old && oldH !== void 0 && y < oldH - 1) {
+          tiles.push({ ...old[y * W + x] });
+          continue;
+        }
+        tiles.push(per ? { kind: "wall", hp: maxHp, maxHp, room: -1 } : { kind: "floor", hp: 0, maxHp: 0, room: -1 });
+      }
+    }
+    return tiles;
+  }
+  function addRoom(s2, name, x, y, w, h) {
+    const r = { id: s2.rooms.length, name, x, y, w, h, lit: true, override: null, flicker: 0 };
+    s2.rooms.push(r);
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+      const t = tileAt(s2, xx, yy);
+      if (t) t.room = r.id;
+    }
+    return r;
+  }
+  function addModule(s2, kind, x, y, built = true, w = 1, h = 1) {
+    const def = CONFIG.modules[kind];
+    const m = {
+      id: s2.nextId++,
+      kind,
+      x,
+      y,
+      w,
+      h,
+      hp: def.hp,
+      maxHp: def.hp,
+      built,
+      progress: built ? 1 : 0,
+      growth: 0,
+      operatorId: null,
+      cooldown: 0,
+      aim: -Math.PI / 2,
+      spin: 0,
+      powered: false
+    };
+    s2.modules.push(m);
+    return m;
+  }
+  function addSlot(s2, x, y, accepts, label, moduleId = null) {
+    const sl = { id: s2.slots.length, x, y, accepts, moduleId, label };
+    s2.slots.push(sl);
+    return sl;
+  }
+  function moduleCenter(m) {
+    return { x: m.x + m.w / 2, y: m.y + m.h / 2 };
+  }
+  function modulesOf(s2, kind, builtOnly = true) {
+    return s2.modules.filter((m) => m.kind === kind && (!builtOnly || m.built));
+  }
+  function generator(s2) {
+    return s2.modules.find((m) => m.kind === "generator");
+  }
+  function deckTileCount(s2) {
+    return s2.W * s2.H;
+  }
+  function weight(s2) {
+    let w = deckTileCount(s2) * CONFIG.machine.tileWeight;
+    for (const m of s2.modules) if (m.built) w += CONFIG.modules[m.kind].weight;
+    return Math.round(w * 10) / 10;
+  }
+  function engineDemand(s2) {
+    if (s2.drive === "stop") return 0;
+    const k = s2.drive === "cruise" ? CONFIG.machine.cruisePowerPerWeight : CONFIG.machine.flankPowerPerWeight;
+    return Math.round(weight(s2) * k * 10) / 10;
+  }
+  function hvacDemand(s2) {
+    return Math.round((CONFIG.power.hvacBase + deckTileCount(s2) / CONFIG.power.hvacPerTiles) * 10) / 10;
+  }
+  function roomAt(s2, x, y) {
+    const t = tileAt(s2, Math.floor(x), Math.floor(y));
+    if (!t || t.room < 0) return null;
+    return s2.rooms[t.room];
+  }
+  function expandDeck(s2) {
+    const oldH = s2.H;
+    const rows = CONFIG.section.rows;
+    const newH = oldH + rows;
+    s2.tiles = buildTiles(s2, s2.W, newH, s2.tiles, oldH);
+    s2.H = newH;
+    for (const r of s2.rooms) for (let yy = r.y; yy < r.y + r.h; yy++) for (let xx = r.x; xx < r.x + r.w; xx++) {
+      const t = tileAt(s2, xx, yy);
+      if (t) t.room = r.id;
+    }
+    s2.sections += 1;
+    const n = s2.sections;
+    addRoom(s2, `Hold ${n}`, 4, oldH - 1, 7, rows);
+    addSlot(s2, 1, oldH, ["tower", "searchlight"], `Port ${n}`);
+    addSlot(s2, s2.W - 2, oldH, ["tower", "searchlight"], `Starboard ${n}`);
+    addSlot(s2, 7, newH - 2, ["tower", "searchlight"], `Stern ${n}`);
+    addSlot(s2, 5, oldH, ["farm", "bunk"], `Hold ${n}a`);
+    addSlot(s2, 9, oldH, ["farm", "bunk"], `Hold ${n}b`);
+  }
+  function beds(s2) {
+    const out = [];
+    for (const m of modulesOf(s2, "bunk")) {
+      out.push({ moduleId: m.id, seat: 0, x: m.x + 0.3, y: m.y + 0.5 });
+      out.push({ moduleId: m.id, seat: 1, x: m.x + 0.7, y: m.y + 0.5 });
+    }
+    return out;
+  }
+  function bedCount(s2) {
+    return modulesOf(s2, "bunk").length * 2;
+  }
+
+  // src/sim/util.ts
+  function dist(ax, ay, bx, by) {
+    const dx = ax - bx, dy = ay - by;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+  function distToDeck(s2, x, y) {
+    const dx = Math.max(0 - x, 0, x - s2.W);
+    const dy = Math.max(0 - y, 0, y - s2.H);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function insideDeck(s2, x, y) {
+    return x >= 0 && y >= 0 && x <= s2.W && y <= s2.H;
+  }
+  function log(s2, text, tone = "info") {
+    s2.log.push({ t: s2.time, text, tone });
+    if (s2.log.length > 200) s2.log.splice(0, s2.log.length - 200);
+  }
+  function float(s2, x, y, text, color) {
+    s2.floats.push({ x, y, text, t: 1.2, color });
+  }
+  function stepToward(x, y, tx, ty, step2) {
+    const d = dist(x, y, tx, ty);
+    if (d <= step2 || d < 1e-6) return { x: tx, y: ty, arrived: true };
+    return { x: x + (tx - x) / d * step2, y: y + (ty - y) / d * step2, arrived: false };
+  }
+  function fmtTime(sec) {
+    const m = Math.floor(sec / 60), s2 = Math.floor(sec % 60);
+    return `${m}:${s2.toString().padStart(2, "0")}`;
+  }
+
+  // src/sim/power.ts
+  function generatorOutput(s2) {
+    if (s2.gen.stalled) return 0;
+    const base = CONFIG.generator.output[s2.gen.tier];
+    return s2.gen.overdrive ? base * CONFIG.generator.overdriveMult : base;
+  }
+  function cascadeOrder(s2) {
+    const pref = ["Bunks", "Galley", "Workshop", "Greenhouse"];
+    const ids = s2.rooms.map((r) => r.id);
+    ids.sort((a, b) => rank(s2.rooms[a].name) - rank(s2.rooms[b].name));
+    return ids;
+    function rank(n) {
+      if (n === "Engine Room") return 100;
+      const i = pref.indexOf(n);
+      return i >= 0 ? i : 10;
+    }
+  }
+  function toggleLever(s2) {
+    const down = !s2.lever.down;
+    s2.lever.down = down;
+    s2.lever.pending = null;
+    s2.lever.operatorId = null;
+    s2.lever.work = 0;
+    s2.lever.cascadeDir = down ? "off" : "on";
+    s2.lever.cascadeT = 0;
+    if (down) {
+      s2.stats.leverPulls += 1;
+      for (const r of s2.rooms) r.override = null;
+      log(s2, "LEVER DOWN \u2014 domestic power cut. All power to the defenses.", "alarm");
+    } else {
+      for (const r of s2.rooms) r.override = null;
+      log(s2, "Lever up \u2014 the lights come back, room by room.", "good");
+    }
+  }
+  function updateLeverCascade(s2, dt) {
+    const lv = s2.lever;
+    if (!lv.cascadeDir) return;
+    lv.cascadeT += dt;
+    const order = cascadeOrder(s2);
+    if (lv.cascadeDir === "on") order.reverse();
+    const n = Math.floor(lv.cascadeT / CONFIG.lever.cascadeStep);
+    for (let i = 0; i < Math.min(n, order.length); i++) {
+      const r = s2.rooms[order[i]];
+      const want = lv.cascadeDir === "on" ? true : r.override === true;
+      if (r.lit !== want) {
+        r.lit = want;
+        r.flicker = 0.35;
+      }
+    }
+    if (n > order.length) {
+      s2.power.hvacOn = lv.cascadeDir === "on" ? true : s2.hvacCombat;
+      lv.cascadeDir = null;
+    }
+  }
+  function updatePower(s2, dt) {
+    const g = s2.gen;
+    const gc = CONFIG.generator;
+    if (g.overdrive && !g.stalled) {
+      const rate = gc.heatRate * (s2.research.done.includes("cooling") ? 0.6 : 1);
+      g.heat += rate * dt;
+      s2.stats.overdriveSeconds += dt;
+    } else {
+      g.heat = Math.max(0, g.heat - gc.coolRate * dt);
+    }
+    if (!g.stalled && g.heat >= gc.stallHeat) {
+      g.stalled = true;
+      g.overdrive = false;
+      g.heat = gc.stallHeat;
+      g.repair = 0;
+      log(s2, "The generator STALLED from overheating! Everything is dark until it is repaired.", "bad");
+    }
+    const supply = generatorOutput(s2);
+    const down = s2.lever.down;
+    const cons = [];
+    const towers = modulesOf(s2, "tower");
+    const lights = modulesOf(s2, "searchlight");
+    const engine = { key: "engine", group: "engine", demand: engineDemand(s2), partial: true };
+    const hvacWanted = s2.power.hvacOn;
+    const hvac = { key: "hvac", group: "domestic", demand: hvacWanted ? hvacDemand(s2) : 0 };
+    const roomLights = s2.rooms.filter((r) => r.lit).map((r) => ({ key: "light:" + r.id, group: "domestic", demand: CONFIG.power.light }));
+    const production = [];
+    if (!down) {
+      for (const m of s2.modules) {
+        if (!m.built) continue;
+        const d = m.kind === "farm" ? CONFIG.power.farm : m.kind === "stove" ? CONFIG.power.stove : m.kind === "workbench" ? CONFIG.power.workbench : m.kind === "research" ? CONFIG.power.research : 0;
+        if (d > 0) production.push({ key: "mod:" + m.id, group: "domestic", demand: d, module: m });
+      }
+    }
+    if (down) {
+      const manned = towers.filter((t) => t.operatorId !== null);
+      const unmanned = towers.filter((t) => t.operatorId === null);
+      for (const t of [...manned, ...unmanned]) cons.push({ key: "mod:" + t.id, group: "defense", demand: CONFIG.power.tower, module: t });
+      for (const l of lights) cons.push({ key: "mod:" + l.id, group: "defense", demand: CONFIG.power.searchlight, module: l });
+      cons.push(engine, hvac, ...roomLights);
+    } else {
+      const order = ["farm", "stove", "workbench", "research"];
+      production.sort((a, b) => order.indexOf(a.module.kind) - order.indexOf(b.module.kind));
+      cons.push(hvac, ...production, ...roomLights, engine);
+    }
+    const powered = {};
+    let left = supply;
+    let engineGot = 0, domGot = 0, defGot = 0, domDem = 0, defDem = 0;
+    for (const c of cons) {
+      if (c.group === "domestic") domDem += c.demand;
+      if (c.group === "defense") defDem += c.demand;
+      if (c.partial) {
+        const got = Math.min(left, c.demand);
+        engineGot = got;
+        left -= got;
+        powered[c.key] = got > 0;
+        continue;
+      }
+      if (c.demand <= 0) {
+        powered[c.key] = false;
+        continue;
+      }
+      if (left + 1e-9 >= c.demand) {
+        powered[c.key] = true;
+        left -= c.demand;
+        if (c.group === "domestic") domGot += c.demand;
+        if (c.group === "defense") defGot += c.demand;
+      } else {
+        powered[c.key] = false;
+      }
+    }
+    for (const m of s2.modules) {
+      if (m.kind === "hvac") m.powered = !!powered["hvac"];
+      else if (m.kind === "generator" || m.kind === "panel") m.powered = !g.stalled;
+      else m.powered = !!powered["mod:" + m.id];
+      if (m.kind === "tower" || m.kind === "searchlight") {
+        const on = down && m.powered && m.built;
+        m.spin = Math.max(0, Math.min(1, m.spin + (on ? 1 : -1) * dt / CONFIG.lever.spinUp));
+      }
+    }
+    s2.lever.spin = Math.max(0, Math.min(1, s2.lever.spin + (down ? 1 : -1) * dt / CONFIG.lever.spinUp));
+    const p = s2.power;
+    p.supply = supply;
+    p.engineDemand = engine.demand;
+    p.engineGot = engineGot;
+    p.domesticDemand = domDem;
+    p.domesticGot = domGot;
+    p.defenseDemand = defDem;
+    p.defenseGot = defGot;
+    p.powered = powered;
+    if (powered["hvac"]) s2.chillT = Math.max(0, s2.chillT - 2 * dt);
+    else s2.chillT += dt;
+  }
+  function chillMult(s2) {
+    const c = CONFIG.chill;
+    const k = Math.max(0, Math.min(1, (s2.chillT - c.delay) / (c.full - c.delay)));
+    return 1 - (1 - c.minMult) * k;
+  }
+  function roomPowered(s2, roomId) {
+    return !!s2.power.powered["light:" + roomId];
+  }
+
+  // src/sim/rng.ts
+  function rand(s2) {
+    let a = s2.rng + 1831565813 | 0;
+    s2.rng = a;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  }
+  function randRange(s2, r) {
+    return r[0] + (r[1] - r[0]) * rand(s2);
+  }
+  function pickWeighted(s2, weights) {
+    const keys = Object.keys(weights);
+    let total = 0;
+    for (const k of keys) total += weights[k] ?? 0;
+    let r = rand(s2) * total;
+    for (const k of keys) {
+      r -= weights[k] ?? 0;
+      if (r <= 0) return k;
+    }
+    return keys[keys.length - 1];
+  }
+
+  // src/sim/combat.ts
+  function currentRaid(s2) {
+    if (s2.story.activeRaid === null) return null;
+    return s2.stats.raids.find((r) => r.id === s2.story.activeRaid) ?? null;
+  }
+  function isLit(s2, x, y) {
+    for (const f of s2.flares) if (dist(x, y, f.x, f.y) < CONFIG.light.flareRadius) return true;
+    for (const m of s2.modules) {
+      if (m.kind !== "searchlight" || !m.built || m.spin < 0.5) continue;
+      const c = moduleCenter(m);
+      if (dist(x, y, c.x, c.y) < CONFIG.light.searchlightRadius) return true;
+    }
+    const gen = generator(s2);
+    if (!s2.gen.stalled) {
+      const c = moduleCenter(gen);
+      if (dist(x, y, c.x, c.y) < CONFIG.light.generatorRadius) return true;
+    }
+    if (x >= 0 && y >= 0 && x < s2.W && y < s2.H) {
+      const t = tileAt(s2, Math.floor(x), Math.floor(y));
+      if (t && t.room >= 0 && s2.rooms[t.room].lit && roomPowered(s2, t.room)) return true;
+    }
+    return false;
+  }
+  function conscious(o) {
+    return !o.dead && !o.downed;
+  }
+  function nearestOtter(s2, x, y) {
+    let best = null, bd = Infinity;
+    for (const o of s2.otters) {
+      if (!conscious(o)) continue;
+      const d = dist(x, y, o.x, o.y);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+  function damageOtter(s2, o, amount, bleed) {
+    if (o.dead) return;
+    o.hp -= amount;
+    if (bleed > 0) o.bleed = Math.min(1, o.bleed + bleed);
+    const raid = currentRaid(s2);
+    if (raid) raid.hpLost += amount;
+    float(s2, o.x, o.y - 0.4, "-" + Math.round(amount), "#ff6b6b");
+  }
+  function killEnemy(s2, e) {
+    e.hp = 0;
+    const raid = s2.stats.raids.find((r) => r.id === e.raidId);
+    if (raid) raid.kills += 1;
+  }
+  function updateEnemies(s2, dt) {
+    const gen = generator(s2);
+    const gc = moduleCenter(gen);
+    for (const e of s2.enemies) {
+      const def = CONFIG.enemies[e.kind];
+      e.lit = isLit(s2, e.x, e.y);
+      e.hitT = Math.max(0, e.hitT - dt);
+      if (e.ghost && e.lit) e.hp -= CONFIG.light.ghostDps * dt;
+      const spd = def.speed * (e.ghost && e.lit ? CONFIG.light.ghostSlow : 1);
+      if (e.state === "approach") {
+        e.y += s2.speed * dt;
+        const target = e.kind === "brute" ? gc : nearestOtter(s2, e.x, e.y) ?? gc;
+        const np = stepToward(e.x, e.y, target.x, target.y, spd * dt);
+        e.x = np.x;
+        e.y = np.y;
+        if (e.ghost) {
+          if (insideDeck(s2, e.x, e.y)) e.state = "deck";
+        } else if (distToDeck(s2, e.x, e.y) <= def.radius + 0.05) {
+          cling(s2, e);
+        }
+      } else if (e.state === "cling") {
+        updateCling(s2, e, dt, spd);
+      } else {
+        updateOnDeck(s2, e, dt, spd, gc, gen);
+        if (!e.ghost) darkHint(s2, e);
+      }
+    }
+    const before = s2.enemies.length;
+    s2.enemies = s2.enemies.filter((e) => {
+      if (e.hp <= 0) {
+        float(s2, e.x, e.y, e.ghost ? "banished" : "x", e.ghost ? "#cfe8ff" : "#ffd27a");
+        return false;
+      }
+      if (e.state === "approach" && dist(e.x, e.y, s2.W / 2, s2.H / 2) > CONFIG.story.despawnRange) return false;
+      return true;
+    });
+    void before;
+    s2.stats.peakEnemies = Math.max(s2.stats.peakEnemies, s2.enemies.length);
+  }
+  function darkHint(s2, e) {
+    const raid = currentRaid(s2);
+    if (!raid || raid.darkHint || isLit(s2, e.x, e.y)) return;
+    const t = tileAt(s2, Math.floor(e.x), Math.floor(e.y));
+    if (!t || t.room < 0) return;
+    raid.darkHint = true;
+    log(s2, `Something is moving in the dark ${s2.rooms[t.room].name}. Towers can't see far in the dark \u2014 click the room to relight it.`, "alarm");
+  }
+  function cling(s2, e) {
+    const wx = clamp(Math.floor(e.x), 0, s2.W - 1);
+    const wy = clamp(Math.floor(e.y), 0, s2.H - 1);
+    let tx = wx, ty = wy;
+    if (e.x < 0) tx = 0;
+    else if (e.x > s2.W) tx = s2.W - 1;
+    if (e.y < 0) ty = 0;
+    else if (e.y > s2.H) ty = s2.H - 1;
+    e.wallX = tx;
+    e.wallY = ty;
+    e.state = "cling";
+    e.atkCd = 0.5;
+  }
+  function outsideSpot(s2, tx, ty) {
+    let x = tx + 0.5, y = ty + 0.5;
+    if (tx === 0) x = -0.35;
+    else if (tx === s2.W - 1) x = s2.W + 0.35;
+    if (ty === 0) y = -0.35;
+    else if (ty === s2.H - 1) y = s2.H + 0.35;
+    return { x, y };
+  }
+  function updateCling(s2, e, dt, spd) {
+    const def = CONFIG.enemies[e.kind];
+    const t = tileAt(s2, e.wallX, e.wallY);
+    if (!t || t.kind !== "wall") {
+      e.x = e.wallX + 0.5;
+      e.y = e.wallY + 0.5;
+      e.state = "deck";
+      return;
+    }
+    let bestB = null, bd = 2.6;
+    for (let y = 0; y < s2.H; y++) for (let x = 0; x < s2.W; x++) {
+      if (!isPerimeter(s2, x, y)) continue;
+      const tt = s2.tiles[y * s2.W + x];
+      if (tt.kind !== "breach") continue;
+      const d = dist(x, y, e.wallX, e.wallY);
+      if (d < bd) {
+        bd = d;
+        bestB = { x, y };
+      }
+    }
+    if (bestB) {
+      const spot2 = outsideSpot(s2, bestB.x, bestB.y);
+      const np2 = stepToward(e.x, e.y, spot2.x, spot2.y, spd * dt);
+      e.x = np2.x;
+      e.y = np2.y;
+      if (np2.arrived) {
+        e.wallX = bestB.x;
+        e.wallY = bestB.y;
+      }
+      return;
+    }
+    const spot = outsideSpot(s2, e.wallX, e.wallY);
+    const np = stepToward(e.x, e.y, spot.x, spot.y, spd * dt);
+    e.x = np.x;
+    e.y = np.y;
+    e.atkCd -= dt;
+    if (e.atkCd <= 0) {
+      e.atkCd = def.interval;
+      t.hp -= def.wallDmg;
+      const raid = currentRaid(s2);
+      if (raid) raid.wallLost += def.wallDmg;
+      if (t.hp <= 0) {
+        t.hp = 0;
+        t.kind = "breach";
+        log(s2, "HULL BREACHED! Something is coming aboard.", "bad");
+        float(s2, e.wallX + 0.5, e.wallY + 0.5, "BREACH", "#ff4d4d");
+      }
+    }
+  }
+  function updateOnDeck(s2, e, dt, spd, gc, gen) {
+    const def = CONFIG.enemies[e.kind];
+    if (e.ghost) {
+      const o2 = nearestOtter(s2, e.x, e.y);
+      const tx2 = o2 ? o2.x : gc.x, ty2 = o2 ? o2.y : gc.y;
+      const d2 = dist(e.x, e.y, tx2, ty2);
+      if (o2 && d2 < 0.8) {
+        o2.hp -= def.dmg * dt;
+        const raid = currentRaid(s2);
+        if (raid) raid.hpLost += def.dmg * dt;
+        if (s2.tick % 20 === 0) float(s2, o2.x, o2.y - 0.4, "drained", "#b8c7ff");
+      } else {
+        const np = stepToward(e.x, e.y, tx2, ty2, spd * dt);
+        e.x = np.x;
+        e.y = np.y;
+      }
+      return;
+    }
+    const o = e.kind === "brute" ? null : nearestOtter(s2, e.x, e.y);
+    const targetGen = !o;
+    const tx = o ? o.x : gc.x, ty = o ? o.y : gc.y;
+    const reach = targetGen ? 1.2 + def.radius : 0.55 + def.radius;
+    const d = dist(e.x, e.y, tx, ty);
+    e.atkCd -= dt;
+    if (d > reach) {
+      const np = stepToward(e.x, e.y, tx, ty, spd * dt);
+      e.x = clamp(np.x, 1, s2.W - 1);
+      e.y = clamp(np.y, 1, s2.H - 1);
+    } else if (e.atkCd <= 0) {
+      e.atkCd = def.interval;
+      if (o) damageOtter(s2, o, def.dmg, def.bleed * (s2.research.done.includes("medicine") ? 0.7 : 1));
+      else {
+        gen.hp -= def.dmg;
+        const raid = currentRaid(s2);
+        if (raid) raid.genLost += def.dmg;
+        float(s2, gc.x, gc.y - 0.6, "-" + def.dmg, "#ff9f43");
+      }
+    }
+  }
+  function towerRange(s2, op) {
+    let r = CONFIG.tower.range;
+    if (op && op.trait === "nighteyed") r += 1.5;
+    if (s2.research.done.includes("optics")) r += 1;
+    return r;
+  }
+  function updateTowers(s2, dt, moodMult2) {
+    const tc = CONFIG.tower;
+    for (const t of modulesOf(s2, "tower")) {
+      const cx = t.x + 0.5, cy = t.y + 0.5;
+      const op = s2.otters.find((o) => o.towerId === t.id && conscious(o) && dist(o.x, o.y, cx, cy) < 0.3) ?? null;
+      t.operatorId = op ? op.id : null;
+      const active = s2.lever.down && t.powered && t.spin >= 1 && op !== null && !s2.gen.stalled;
+      if (!active || !op) {
+        t.cooldown = Math.max(0, t.cooldown - dt);
+        continue;
+      }
+      let rate = moodMult2(op);
+      if (s2.rallyT > 0) rate *= tc.rallyMult;
+      if (op.trait === "brave") rate *= 1.1;
+      if (op.furyT > 0) rate *= tc.furyMult;
+      rate *= chillMult(s2);
+      t.cooldown -= dt * rate;
+      if (t.cooldown > 0) continue;
+      const range = towerRange(s2, op);
+      const lumen = s2.research.done.includes("lumen");
+      let best = null, bestScore = Infinity;
+      for (const e of s2.enemies) {
+        const d2 = dist(cx, cy, e.x, e.y);
+        let ok;
+        if (e.ghost) ok = e.lit && d2 <= range || lumen && d2 <= 3;
+        else ok = d2 <= (e.lit ? range : tc.darkRange + (op.trait === "nighteyed" ? 1.5 : 0));
+        if (!ok) continue;
+        const score = d2 - (e.state === "deck" ? 6 : e.state === "cling" ? 3 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      if (!best) continue;
+      t.cooldown = tc.interval;
+      const d = dist(cx, cy, best.x, best.y);
+      t.aim = Math.atan2(best.y - cy, best.x - cx);
+      const p = clamp(tc.hitBase - tc.hitFalloff * d + 0.02 * op.shooting, 0.2, 0.98);
+      const hit = rand(s2) < p;
+      if (hit) {
+        let dmg = tc.damage * (0.8 + 0.1 * op.shooting);
+        if (s2.research.done.includes("optics")) dmg *= 1.2;
+        if (best.ghost && lumen) dmg *= 1.5;
+        best.hp -= dmg;
+        best.hitT = 0.15;
+        if (best.hp <= 0) killEnemy(s2, best);
+        s2.tracers.push({ x1: cx, y1: cy, x2: best.x, y2: best.y, t: 0.12, hit: true });
+      } else {
+        const ox = (rand(s2) - 0.5) * 1.2, oy = (rand(s2) - 0.5) * 1.2;
+        s2.tracers.push({ x1: cx, y1: cy, x2: best.x + ox, y2: best.y + oy, t: 0.12, hit: false });
+      }
+    }
+  }
+  function updateCombatFlag(s2, dt) {
+    const near = s2.enemies.some((e) => e.state !== "approach" || distToDeck(s2, e.x, e.y) < CONFIG.story.combatRange);
+    if (near) {
+      if (!s2.combat) {
+        s2.combat = true;
+        log(s2, "CONTACT! The clock stops \u2014 only the fight moves now.", "alarm");
+        for (const o of s2.otters) if (o.sleeping) {
+          o.sleeping = false;
+          o.bedId = null;
+        }
+      }
+      s2.combatClearT = 0;
+    } else if (s2.combat) {
+      s2.combatClearT += dt;
+      if (s2.combatClearT >= CONFIG.story.clearDelay) {
+        s2.combat = false;
+        log(s2, "All clear. Time starts again.", "good");
+      }
+    }
+  }
+  function spawnEnemy(s2, kind, x, y, raidId) {
+    const def = CONFIG.enemies[kind];
+    s2.enemies.push({ id: s2.nextId++, kind, x, y, hp: def.hp, maxHp: def.hp, state: "approach", wallX: 0, wallY: 0, atkCd: 0, ghost: def.ghost, lit: false, raidId, hitT: 0 });
+  }
+
+  // src/sim/crew.ts
+  var STARTING_CREW = [0, 1, 2, 3];
+  var CREW = [
+    {
+      name: "Pip",
+      trait: "brave",
+      skill: "rally",
+      shooting: 4,
+      crafting: 2,
+      medicine: 1,
+      bio: "Ran signal lamps on the old rail line. Still hums the shift songs."
+    },
+    {
+      name: "Moss",
+      trait: "medic",
+      skill: "triage",
+      shooting: 2,
+      crafting: 1,
+      medicine: 4,
+      bio: "Pip's older sibling. Has stitched every one of you back together at least once."
+    },
+    {
+      name: "Juniper",
+      trait: "tinker",
+      skill: "patch",
+      shooting: 2,
+      crafting: 4,
+      medicine: 1,
+      bio: "Built the crane out of a drawbridge winch. Talks to bolts."
+    },
+    {
+      name: "Bramble",
+      trait: "nighteyed",
+      skill: "flare",
+      shooting: 3,
+      crafting: 2,
+      medicine: 2,
+      bio: "Grew up in the deep mines. Says the dark has a texture."
+    },
+    // Survivors that can be found in wrecks
+    {
+      name: "Wren",
+      trait: "cheerful",
+      skill: "vent",
+      shooting: 2,
+      crafting: 3,
+      medicine: 2,
+      bio: "Found sleeping in a boiler. Laughs at the worst possible moments."
+    },
+    {
+      name: "Sorrel",
+      trait: "glutton",
+      skill: "rally",
+      shooting: 4,
+      crafting: 1,
+      medicine: 1,
+      bio: "Former lighthouse guard. Eats like the night is about to end."
+    },
+    {
+      name: "Fennel",
+      trait: "sleepy",
+      skill: "patch",
+      shooting: 1,
+      crafting: 4,
+      medicine: 2,
+      bio: "Clockmaker. Naps between ticks."
+    },
+    {
+      name: "Cobble",
+      trait: "steady",
+      skill: "triage",
+      shooting: 2,
+      crafting: 2,
+      medicine: 3,
+      bio: "Walked alone for forty nights. Nothing surprises Cobble anymore."
+    },
+    {
+      name: "Hazel",
+      trait: "brave",
+      skill: "flare",
+      shooting: 3,
+      crafting: 2,
+      medicine: 2,
+      bio: "Carries a lantern with no oil in it. Will not explain why."
+    },
+    {
+      name: "Thistle",
+      trait: "tinker",
+      skill: "vent",
+      shooting: 2,
+      crafting: 3,
+      medicine: 1,
+      bio: "Stole a generator once. Brought it back improved."
+    }
+  ];
+  var TRAIT_TEXT = {
+    brave: "Brave: no fear of the dark, towers fire 10% faster",
+    medic: "Medic: first aid 50% faster",
+    tinker: "Tinker: crafting, building and repair 30% faster",
+    nighteyed: "Night-eyed: +1.5 tower range",
+    glutton: "Glutton: gets hungry 40% faster, loves meals",
+    sleepy: "Sleepy: tires 30% faster",
+    cheerful: "Cheerful: +10 mood",
+    steady: "Steady: mood never drops far"
+  };
+  var SKILL_TEXT = {
+    rally: "Rally: all towers fire 40% faster for 10 s",
+    triage: "Triage: stop bleeding and heal 20 for crew within 4 tiles",
+    patch: "Patch: restore 60% HP to the most damaged wall within 6 tiles",
+    flare: "Flare: light a spot for 12 s (click a target)",
+    vent: "Vent: cool the generator by 40 heat"
+  };
+
+  // src/sim/create.ts
+  function defaultPriorities(t) {
+    const p = {};
+    for (const w of WORK_ORDER) p[w] = 2;
+    p.research = 3;
+    p.treat = 1;
+    if (t.medicine >= 3) p.treat = 1;
+    if (t.crafting >= 3) {
+      p.craft = 1;
+      p.repair = 1;
+      p.build = 1;
+    }
+    if (t.trait === "tinker") {
+      p.craft = 1;
+      p.repair = 1;
+    }
+    return p;
+  }
+  function makeOtter(s2, templateIdx, x, y) {
+    const t = CREW[templateIdx];
+    return {
+      id: s2.nextId++,
+      name: t.name,
+      trait: t.trait,
+      skill: t.skill,
+      bio: t.bio,
+      x,
+      y,
+      hp: CONFIG.otter.hp,
+      bleed: 0,
+      downed: false,
+      dead: false,
+      downedTime: 0,
+      hunger: 55 + rand(s2) * 40,
+      rest: 45 + rand(s2) * 50,
+      mood: 60,
+      sleeping: false,
+      bedId: null,
+      shooting: t.shooting,
+      crafting: t.crafting,
+      medicine: t.medicine,
+      priorities: defaultPriorities(t),
+      job: null,
+      towerId: null,
+      skillCd: 0,
+      memories: [],
+      sibling: null,
+      furyT: 0
+    };
+  }
+  function createState(seed2) {
+    const s2 = {
+      seed: seed2,
+      rng: seed2 | 0,
+      tick: 0,
+      time: 0,
+      dayTime: 0,
+      W: DECK_W,
+      H: BASE_H,
+      tiles: [],
+      rooms: [],
+      slots: [],
+      modules: [],
+      otters: [],
+      enemies: [],
+      wrecks: [],
+      flares: [],
+      tracers: [],
+      floats: [],
+      res: { ...CONFIG.start },
+      gen: { tier: 0, heat: 0, overdrive: false, stalled: false, repair: 0 },
+      power: { supply: 0, engineDemand: 0, engineGot: 0, domesticDemand: 0, domesticGot: 0, defenseDemand: 0, defenseGot: 0, hvacOn: true, powered: {} },
+      drive: "cruise",
+      speed: CONFIG.machine.cruiseSpeed,
+      distance: 0,
+      zone: 0,
+      lever: { down: false, pending: null, operatorId: null, work: 0, cascadeT: 0, cascadeDir: null, spin: 0 },
+      hvacCombat: false,
+      chillT: 0,
+      rallyT: 0,
+      combat: false,
+      combatClearT: 0,
+      story: { phase: "calm", t: 0, dur: 0, tension: 0, raidCount: 0, activeRaid: null, lastLoss: 0 },
+      research: { active: "radar", progress: {}, done: [] },
+      sections: 0,
+      sectionPending: false,
+      sectionProgress: 0,
+      nextWreckAt: CONFIG.wrecks.firstAt,
+      survivorPool: [],
+      events: [],
+      log: [],
+      stats: { firstAlarmT: null, raids: [], leverPulls: 0, overdriveSeconds: 0, stopsSeconds: 0, scrapGained: 0, partsMade: 0, researchDone: [], built: [], survivorsJoined: 0, deaths: 0, peakEnemies: 0 },
+      over: null,
+      overReason: "",
+      nextId: 1,
+      allDownedT: 0
+    };
+    s2.rng = Math.imul(seed2 ^ 2654435769, 2654435761) >>> 0 | 0;
+    s2.tiles = buildTiles(s2, s2.W, s2.H);
+    addRoom(s2, "Engine Room", 6, 5, 3, 2);
+    addRoom(s2, "Greenhouse", 2, 2, 4, 3);
+    addRoom(s2, "Bunks", 9, 2, 4, 3);
+    addRoom(s2, "Workshop", 2, 6, 4, 3);
+    addRoom(s2, "Galley", 9, 6, 4, 3);
+    addModule(s2, "generator", 6, 5, true, 2, 2);
+    addModule(s2, "panel", 8, 5);
+    addModule(s2, "hvac", 8, 6);
+    const farm = addModule(s2, "farm", 2, 3);
+    farm.growth = 0.55;
+    addSlot(s2, 2, 3, ["farm"], "Greenhouse A", farm.id);
+    addSlot(s2, 4, 3, ["farm"], "Greenhouse B");
+    const b1 = addModule(s2, "bunk", 9, 2);
+    const b2 = addModule(s2, "bunk", 11, 2);
+    addSlot(s2, 9, 2, ["bunk"], "Bunk A", b1.id);
+    addSlot(s2, 11, 2, ["bunk"], "Bunk B", b2.id);
+    addSlot(s2, 9, 4, ["bunk"], "Bunk C");
+    addSlot(s2, 11, 4, ["bunk"], "Bunk D");
+    addModule(s2, "workbench", 2, 7);
+    addModule(s2, "research", 4, 7);
+    addModule(s2, "storage", 5, 8);
+    addModule(s2, "stove", 10, 7);
+    addModule(s2, "table", 12, 7);
+    addModule(s2, "crane", 1, 7);
+    const t1 = addModule(s2, "tower", 1, 1);
+    const t2 = addModule(s2, "tower", 13, 1);
+    const sl = addModule(s2, "searchlight", 7, 1);
+    addSlot(s2, 1, 1, ["tower", "searchlight"], "Bow port", t1.id);
+    addSlot(s2, 7, 1, ["tower", "searchlight"], "Bow", sl.id);
+    addSlot(s2, 13, 1, ["tower", "searchlight"], "Bow starboard", t2.id);
+    addSlot(s2, 1, 4, ["tower", "searchlight"], "Port");
+    addSlot(s2, 13, 4, ["tower", "searchlight"], "Starboard");
+    addSlot(s2, 1, 9, ["tower", "searchlight"], "Stern port");
+    addSlot(s2, 7, 9, ["tower", "searchlight"], "Stern");
+    addSlot(s2, 13, 9, ["tower", "searchlight"], "Stern starboard");
+    const starts = [[3.5, 7.5], [11.5, 3.5], [3.5, 3.5], [10.5, 7.5]];
+    STARTING_CREW.forEach((ti, i) => {
+      s2.otters.push(makeOtter(s2, ti, starts[i][0], starts[i][1]));
+    });
+    s2.otters[0].sibling = s2.otters[1].id;
+    s2.otters[1].sibling = s2.otters[0].id;
+    s2.survivorPool = CREW.map((_, i) => i).filter((i) => !STARTING_CREW.includes(i));
+    for (let i = s2.survivorPool.length - 1; i > 0; i--) {
+      s2.rng = s2.rng + 1831565813 | 0;
+      const j = (s2.rng >>> 0) % (i + 1);
+      [s2.survivorPool[i], s2.survivorPool[j]] = [s2.survivorPool[j], s2.survivorPool[i]];
+    }
+    s2.story.phase = "calm";
+    s2.story.t = 0;
+    s2.story.dur = CONFIG.story.firstCalm[0] + (s2.rng >>> 0) % 1e3 / 1e3 * (CONFIG.story.firstCalm[1] - CONFIG.story.firstCalm[0]);
+    s2.log.push({ t: 0, text: "The machine rolls out into the dark. Destination: " + CONFIG.journey.destination + ".", tone: "info" });
+    return s2;
+  }
+
+  // src/sim/otters.ts
+  function moodMult(o) {
+    return clamp(0.75 + (o.mood - 20) * 67e-4, 0.75, 1.15);
+  }
+  function workSpeed(s2, o, w) {
+    let k = moodMult(o);
+    k *= chillMult(s2);
+    if (w === "craft" || w === "build" || w === "repair") {
+      k *= 0.8 + 0.1 * o.crafting;
+      if (o.trait === "tinker") k *= 1.3;
+    } else if (w === "treat") {
+      k *= 0.8 + 0.1 * o.medicine;
+      if (o.trait === "medic") k *= 1.5;
+      if (s2.research.done.includes("medicine")) k *= 2;
+    }
+    return k;
+  }
+  function reservedKeys(s2, except) {
+    const set = /* @__PURE__ */ new Set();
+    for (const o of s2.otters) if (o !== except && o.job && !o.dead) set.add(o.job.key);
+    return set;
+  }
+  function wallWorkSpot(s2, x, y) {
+    const ix = clamp(x, 1, s2.W - 2), iy = clamp(y, 1, s2.H - 2);
+    return { x: ix + 0.5, y: iy + 0.5 };
+  }
+  function salvageWreck(s2) {
+    if (s2.drive !== "stop" || s2.speed > 0.05) return null;
+    let best = null, bd = Infinity;
+    for (const w of s2.wrecks) {
+      if (w.scrap <= 0) continue;
+      const d = Math.abs(w.y - s2.H / 2);
+      if (d < CONFIG.wrecks.salvageRange && d < bd) {
+        bd = d;
+        best = w;
+      }
+    }
+    return best;
+  }
+  function researchAvailable(s2, id) {
+    const node = CONFIG.research.find((n) => n.id === id);
+    if (!node || s2.research.done.includes(id)) return false;
+    if (node.requires && !s2.research.done.includes(node.requires)) return false;
+    return true;
+  }
+  function researchReady(s2) {
+    const id = s2.research.active;
+    if (!id) return false;
+    const node = CONFIG.research.find((n) => n.id === id);
+    return (s2.research.progress[id] ?? 0) < node.rp;
+  }
+  function candidates(s2, o) {
+    const out = [];
+    const taken = reservedKeys(s2, o);
+    const add = (work, key, x, y, duration, targetId) => {
+      if (taken.has(key)) return;
+      if (s2.combat && !COMBAT_WORK.includes(work)) return;
+      out.push({ kind: "work", work, key, x, y, progress: 0, duration, targetId });
+    };
+    for (const t of s2.otters) {
+      if (t === o || t.dead) continue;
+      if (t.bleed > 0 || t.downed && t.hp < 0) add("treat", "treat:" + t.id, t.x, t.y, CONFIG.work.treat, t.id);
+    }
+    if (s2.gen.stalled) {
+      const g = generator(s2);
+      add("repair", "repair:gen", g.x - 0.3, g.y + 1, CONFIG.generator.repairWork, g.id);
+    }
+    if (s2.res.scrap >= 1) {
+      for (let y = 0; y < s2.H; y++) for (let x = 0; x < s2.W; x++) {
+        const t = s2.tiles[y * s2.W + x];
+        if (t.kind === "wall" && t.hp < t.maxHp || t.kind === "breach") {
+          const blocked = t.kind === "breach" && s2.enemies.some((e) => e.state === "deck" && dist(e.x, e.y, x + 0.5, y + 0.5) < 1.2);
+          if (blocked) continue;
+          const spot = wallWorkSpot(s2, x, y);
+          add("repair", `repair:${x},${y}`, spot.x, spot.y, 0);
+        }
+      }
+      for (const m of s2.modules) {
+        if (m.built && m.hp < m.maxHp && m.kind !== "generator") add("repair", "repair:m" + m.id, m.x + 0.5, m.y + 0.5, 0, m.id);
+      }
+      const g = generator(s2);
+      if (g.hp < g.maxHp) add("repair", "repair:genhp", g.x + 2.4, g.y + 1, 0, g.id);
+    }
+    const crew = s2.otters.filter((x) => !x.dead).length;
+    const stove = modulesOf(s2, "stove")[0];
+    if (stove && stove.powered && s2.res.produce >= 1 && s2.res.meals < crew * CONFIG.food.mealBuffer + 2) {
+      add("cook", "cook", stove.x + 0.5, stove.y + 0.5, CONFIG.work.cook);
+    }
+    for (const f of modulesOf(s2, "farm")) {
+      if (f.growth >= 1) add("farm", "farm:" + f.id, f.x + 0.5, f.y + 0.5, CONFIG.work.harvest, f.id);
+      else if (f.cooldown <= CONFIG.food.tendAt && f.powered) add("farm", "tend:" + f.id, f.x + 0.5, f.y + 0.9, CONFIG.work.tend, f.id);
+    }
+    for (const m of s2.modules) if (!m.built) add("build", "build:" + m.id, m.x + 0.5, m.y + 0.5, 0, m.id);
+    if (s2.sectionPending) add("build", "build:section", 7.5, s2.H - 1.5, 0);
+    const wb = modulesOf(s2, "workbench")[0];
+    if (wb && wb.powered && s2.res.scrap >= CONFIG.work.craftScrap) add("craft", "craft", wb.x + 0.5, wb.y + 0.5, CONFIG.work.craft);
+    if (salvageWreck(s2)) {
+      const crane = modulesOf(s2, "crane")[0];
+      if (crane) {
+        add("salvage", "salvage:0", crane.x + 0.5, crane.y + 0.5, CONFIG.work.salvage);
+        add("salvage", "salvage:1", crane.x + 1.5, crane.y + 0.5, CONFIG.work.salvage);
+      }
+    }
+    const rb = modulesOf(s2, "research")[0];
+    if (rb && rb.powered && researchReady(s2)) {
+      add("research", "research:0", rb.x + 0.5, rb.y + 0.5, CONFIG.work.researchChunk);
+      add("research", "research:1", rb.x + 0.5, rb.y + 1.25, CONFIG.work.researchChunk);
+    }
+    return out;
+  }
+  function pickWork(s2, o) {
+    let best = null;
+    let bestKey = [9, 99, 1e9];
+    for (const j of candidates(s2, o)) {
+      const pr = o.priorities[j.work];
+      if (pr === 0) continue;
+      const key = [pr, WORK_ORDER.indexOf(j.work), dist(o.x, o.y, j.x, j.y)];
+      if (key[0] < bestKey[0] || key[0] === bestKey[0] && (key[1] < bestKey[1] || key[1] === bestKey[1] && key[2] < bestKey[2])) {
+        best = j;
+        bestKey = key;
+      }
+    }
+    return best;
+  }
+  function jobStillValid(s2, o, j) {
+    if (j.kind !== "work") return true;
+    const w = j.work;
+    if (s2.combat && !COMBAT_WORK.includes(w)) return false;
+    switch (w) {
+      case "treat": {
+        const t = s2.otters.find((x) => x.id === j.targetId);
+        if (!t || t.dead || t.bleed <= 0 && !(t.downed && t.hp < 0)) return false;
+        j.x = t.x;
+        j.y = t.y;
+        return true;
+      }
+      case "repair": {
+        if (j.key === "repair:gen") return s2.gen.stalled;
+        if (j.key === "repair:genhp") {
+          const g = generator(s2);
+          return g.hp < g.maxHp && s2.res.scrap > 0;
+        }
+        if (j.key.startsWith("repair:m")) {
+          const m = s2.modules.find((x2) => x2.id === j.targetId);
+          return !!m && m.hp < m.maxHp && s2.res.scrap > 0;
+        }
+        const [x, y] = j.key.slice(7).split(",").map(Number);
+        const t = tileAt(s2, x, y);
+        return !!t && (t.kind === "breach" || t.hp < t.maxHp) && s2.res.scrap > 0;
+      }
+      case "cook": {
+        const st = modulesOf(s2, "stove")[0];
+        return !!st && st.powered && s2.res.produce >= 1;
+      }
+      case "farm": {
+        const f = s2.modules.find((m) => m.id === j.targetId);
+        if (!f) return false;
+        return j.key.startsWith("tend:") ? f.growth < 1 : f.growth >= 1;
+      }
+      case "build":
+        return j.key === "build:section" ? s2.sectionPending : !!s2.modules.find((m) => m.id === j.targetId && !m.built);
+      case "craft": {
+        const wb = modulesOf(s2, "workbench")[0];
+        return !!wb && wb.powered && s2.res.scrap >= CONFIG.work.craftScrap;
+      }
+      case "salvage":
+        return !!salvageWreck(s2);
+      case "research": {
+        const rb = modulesOf(s2, "research")[0];
+        return !!rb && rb.powered && researchReady(s2);
+      }
+    }
+    return true;
+  }
+  function memory(o, s2, kind, mood, secs) {
+    o.memories = o.memories.filter((m) => m.kind !== kind);
+    o.memories.push({ kind, mood, until: s2.time + secs });
+  }
+  function moodTarget(s2, o) {
+    let t = CONFIG.otter.moodBase;
+    if (o.trait === "cheerful") t += 10;
+    for (const m of o.memories) t += m.mood;
+    if (o.hunger <= 0) t -= 20;
+    else if (o.hunger < 25) t -= 8;
+    if (o.rest < 15) t -= 8;
+    if (o.hp < 60) t -= 8;
+    const r = roomAt(s2, o.x, o.y);
+    if (o.trait !== "brave" && !isLit(s2, o.x, o.y) && r !== null) t -= 6;
+    if (o.sibling !== null) {
+      const sib = s2.otters.find((x) => x.id === o.sibling);
+      if (sib && !sib.dead && !sib.downed) t += 4;
+    }
+    if (o.trait === "steady") t = Math.max(40, t);
+    return clamp(t, 0, 100);
+  }
+  function freeBed(s2, o) {
+    const used = new Set(s2.otters.filter((x) => x !== o && !x.dead && x.bedId !== null).map((x) => x.bedId));
+    let best = null, bd = Infinity;
+    for (const b of beds(s2)) {
+      const id = b.moduleId * 2 + b.seat;
+      if (used.has(id)) continue;
+      const d = dist(o.x, o.y, b.x, b.y);
+      if (d < bd) {
+        bd = d;
+        best = { id, x: b.x, y: b.y };
+      }
+    }
+    return best;
+  }
+  function idleJob(s2, o) {
+    if (s2.combat || s2.lever.down) {
+      const g2 = moduleCenter(generator(s2));
+      return { kind: "idle", key: "idle:" + o.id, x: g2.x + (rand(s2) - 0.5) * 3, y: g2.y + 1.6 + rand(s2) * 0.8, progress: 0, duration: 2 };
+    }
+    const g = s2.rooms.find((r) => r.name === "Galley");
+    const cx = g ? g.x + 0.4 + rand(s2) * (g.w - 0.8) : clamp(o.x + (rand(s2) - 0.5) * 3, 1.5, s2.W - 1.5);
+    const cy = g ? g.y + 1.6 + rand(s2) * (g.h - 1.9) : clamp(o.y + (rand(s2) - 0.5) * 3, 1.5, s2.H - 1.5);
+    return { kind: "idle", key: "idle:" + o.id, x: cx, y: cy, progress: 0, duration: 3 + rand(s2) * 3 };
+  }
+  function updateOtters(s2, dt) {
+    const oc = CONFIG.otter;
+    const slow = !s2.combat;
+    for (const o of s2.otters) {
+      if (o.dead) continue;
+      if (slow) {
+        o.hunger = Math.max(0, o.hunger - oc.hungerDrain * (o.trait === "glutton" ? 1.4 : 1) * dt);
+        if (!o.sleeping) o.rest = Math.max(0, o.rest - oc.restDrain * (o.trait === "sleepy" ? 1.3 : 1) * dt);
+        else o.rest = Math.min(100, o.rest + (o.bedId !== null ? oc.restGainBed : oc.restGainFloor) * dt);
+        if (o.hunger <= 0) o.hp -= oc.starveHpLoss * dt;
+        o.memories = o.memories.filter((m) => m.until > s2.time);
+        const target = moodTarget(s2, o);
+        o.mood += (target > o.mood ? oc.moodUp : -oc.moodDown) * dt;
+        if (Math.abs(target - o.mood) < 0.3) o.mood = target;
+      }
+      if (o.bleed > 0) {
+        o.hp -= o.bleed * (s2.research.done.includes("medicine") ? 0.7 : 1) * dt;
+        const raid = currentRaid(s2);
+        if (raid) raid.hpLost += o.bleed * dt;
+      }
+      o.skillCd = Math.max(0, o.skillCd - dt);
+      o.furyT = Math.max(0, o.furyT - dt);
+      if (!o.downed && o.hp <= 0) goDown(s2, o);
+      if (o.downed) {
+        o.downedTime += dt;
+        if (o.hp <= oc.downedDeathHp) {
+          die(s2, o);
+          continue;
+        }
+        if (o.bleed <= 0 && slow) {
+          o.hp += oc.downedHealRate * dt;
+          if (o.hp >= oc.getUpHp) {
+            o.downed = false;
+            o.downedTime = 0;
+            log(s2, `${o.name} is back on their feet.`, "good");
+          }
+        }
+        continue;
+      }
+      if (slow && o.bleed <= 0 && o.hp < oc.hp) o.hp = Math.min(oc.hp, o.hp + oc.healRate * dt);
+      think(s2, o, slow);
+      act(s2, o, dt, slow);
+    }
+  }
+  function goDown(s2, o) {
+    o.downed = true;
+    o.downedTime = 0;
+    o.job = null;
+    o.sleeping = false;
+    o.bedId = null;
+    if (o.towerId !== null) o.towerId = null;
+    if (s2.lever.operatorId === o.id) s2.lever.operatorId = null;
+    log(s2, `${o.name} is DOWN! They are bleeding out \u2014 someone needs to help.`, "bad");
+    float(s2, o.x, o.y - 0.6, "DOWN", "#ff4d4d");
+    const raid = currentRaid(s2);
+    if (raid) raid.downed += 1;
+    if (o.sibling !== null) {
+      const sib = s2.otters.find((x) => x.id === o.sibling);
+      if (sib && conscious(sib)) {
+        sib.furyT = 30;
+        log(s2, `${sib.name} sees ${o.name} fall. FURY: ${sib.name} fights harder.`, "alarm");
+        memory(sib, s2, "sibling-down", -15, 300);
+      }
+    }
+  }
+  function die(s2, o) {
+    o.dead = true;
+    o.downed = false;
+    o.job = null;
+    o.towerId = null;
+    o.bleed = 0;
+    s2.stats.deaths += 1;
+    const raid = currentRaid(s2);
+    if (raid) raid.deaths += 1;
+    log(s2, `${o.name} has died. The machine feels bigger now.`, "bad");
+    for (const x of s2.otters) if (!x.dead && x !== o) memory(x, s2, "death:" + o.id, x.sibling === o.id ? -35 : -15, 900);
+  }
+  function think(s2, o, slow) {
+    if (s2.lever.operatorId === o.id) {
+      const panel = modulesOf(s2, "panel", false)[0];
+      if (!o.job || o.job.kind !== "lever") o.job = { kind: "lever", key: "lever", x: panel.x + 0.5, y: panel.y + 0.5, progress: 0, duration: CONFIG.lever.pullWork };
+      o.sleeping = false;
+      return;
+    }
+    if (o.towerId !== null) {
+      const t = s2.modules.find((m) => m.id === o.towerId);
+      if (!t || !t.built) {
+        o.towerId = null;
+      } else {
+        o.job = null;
+        o.sleeping = false;
+        o.bedId = null;
+        return;
+      }
+    }
+    if (o.sleeping) {
+      if (!slow || o.rest >= CONFIG.otter.wakeAt || s2.story.phase === "alarm" && s2.lever.pending !== null) {
+        o.sleeping = false;
+        o.bedId = null;
+      } else return;
+    }
+    if (o.job && !jobStillValid(s2, o, o.job)) o.job = null;
+    if (slow) {
+      const canInterrupt = !o.job || o.job.kind === "idle" || o.job.kind === "work" && o.job.progress < 0.5;
+      const foodAvail = s2.res.meals > 0 || s2.res.produce > 0;
+      if (canInterrupt && o.hunger < CONFIG.otter.eatAt && foodAvail && (!o.job || o.job.kind !== "eat")) {
+        const table = modulesOf(s2, "table")[0];
+        o.job = { kind: "eat", key: "eat:" + o.id, x: table ? table.x + 0.2 + rand(s2) * 0.6 : o.x, y: table ? table.y + 0.9 : o.y, progress: 0, duration: CONFIG.otter.eatWork };
+        return;
+      }
+      if (canInterrupt && o.rest < CONFIG.otter.sleepAt && (!o.job || o.job.kind !== "sleep") && !s2.lever.down) {
+        const bed = freeBed(s2, o);
+        o.bedId = bed ? bed.id : null;
+        o.job = { kind: "sleep", key: "sleep:" + o.id, x: bed ? bed.x : o.x, y: bed ? bed.y : o.y, progress: 0, duration: 0 };
+        return;
+      }
+    }
+    if (!o.job || o.job.kind === "idle" && o.job.progress >= 1) {
+      o.job = pickWork(s2, o) ?? idleJob(s2, o);
+    } else if (o.job.kind === "idle" && s2.tick % 15 === o.id % 15) {
+      const w = pickWork(s2, o);
+      if (w) o.job = w;
+    }
+  }
+  function act(s2, o, dt, slow) {
+    let tx, ty;
+    if (o.towerId !== null) {
+      const t = s2.modules.find((m) => m.id === o.towerId);
+      tx = t.x + 0.5;
+      ty = t.y + 0.5;
+    } else if (o.job) {
+      tx = o.job.x;
+      ty = o.job.y;
+    } else return;
+    if (o.sleeping) return;
+    let spd = CONFIG.otter.speed;
+    if (o.hunger <= 0) spd *= 0.8;
+    spd *= chillMult(s2);
+    const np = stepToward(o.x, o.y, tx, ty, spd * dt);
+    o.x = np.x;
+    o.y = np.y;
+    if (!np.arrived || !o.job) return;
+    const j = o.job;
+    if (j.kind === "idle") {
+      j.progress += dt / j.duration;
+      if (j.progress >= 1 && slow && !s2.lever.down) {
+        const r = roomAt(s2, o.x, o.y);
+        if (r && r.name === "Galley") memory(o, s2, "unwound", 4, 150);
+      }
+      return;
+    }
+    if (j.kind === "lever") {
+      j.progress += dt / j.duration;
+      if (j.progress >= 1) {
+        const wanted = s2.lever.pending;
+        o.job = null;
+        if (wanted !== null && wanted !== s2.lever.down) toggleLever(s2);
+        else {
+          s2.lever.pending = null;
+          s2.lever.operatorId = null;
+        }
+      }
+      return;
+    }
+    if (j.kind === "eat") {
+      if (!slow) return;
+      j.progress += dt / j.duration;
+      if (j.progress >= 1) {
+        if (s2.res.meals >= 1) {
+          s2.res.meals -= 1;
+          o.hunger = Math.min(100, o.hunger + CONFIG.otter.mealHunger);
+          memory(o, s2, "meal", o.trait === "glutton" ? 10 : 6, 300);
+        } else if (s2.res.produce >= 1) {
+          s2.res.produce -= 1;
+          o.hunger = Math.min(100, o.hunger + CONFIG.otter.rawHunger);
+          memory(o, s2, "raw", -4, 300);
+        }
+        o.job = null;
+      }
+      return;
+    }
+    if (j.kind === "sleep") {
+      o.sleeping = true;
+      o.job = null;
+      if (o.bedId === null) memory(o, s2, "floor", -6, 400);
+      return;
+    }
+    if (j.kind !== "work") return;
+    const w = j.work;
+    if (!slow && !COMBAT_WORK.includes(w)) return;
+    const k = workSpeed(s2, o, w);
+    if (w === "repair" && j.duration === 0) {
+      repairTick(s2, o, j, k, dt);
+      return;
+    }
+    if (w === "build") {
+      buildTick(s2, j, k, dt);
+      if (j.progress >= 1) o.job = null;
+      return;
+    }
+    j.progress += k * dt / j.duration;
+    if (j.progress >= 1) {
+      completeWork(s2, o, j, k);
+      o.job = null;
+    }
+  }
+  function repairTick(s2, o, j, k, dt) {
+    const amount = CONFIG.work.repairRate * k * dt;
+    const scrapCost = amount / CONFIG.work.repairHpPerScrap;
+    if (s2.res.scrap < scrapCost) {
+      o.job = null;
+      return;
+    }
+    if (j.key === "repair:genhp" || j.key.startsWith("repair:m")) {
+      const m = s2.modules.find((x2) => x2.id === j.targetId);
+      if (!m) {
+        o.job = null;
+        return;
+      }
+      m.hp = Math.min(m.maxHp, m.hp + amount);
+      s2.res.scrap -= scrapCost;
+      if (m.hp >= m.maxHp) o.job = null;
+      return;
+    }
+    const [x, y] = j.key.slice(7).split(",").map(Number);
+    const t = tileAt(s2, x, y);
+    if (!t) {
+      o.job = null;
+      return;
+    }
+    if (t.kind === "breach") {
+      t.kind = "wall";
+      t.hp = 1;
+      t.maxHp = wallMaxHp(s2);
+      float(s2, x + 0.5, y + 0.5, "sealed", "#9be29b");
+    }
+    t.hp = Math.min(t.maxHp, t.hp + amount);
+    s2.res.scrap -= scrapCost;
+    j.progress = t.hp / t.maxHp;
+    if (t.hp >= t.maxHp) o.job = null;
+  }
+  function buildTick(s2, j, k, dt) {
+    if (j.key === "build:section") {
+      s2.sectionProgress += k * dt / CONFIG.work.sectionBuild;
+      j.progress = s2.sectionProgress;
+      if (s2.sectionProgress >= 1) {
+        s2.sectionPending = false;
+        s2.sectionProgress = 0;
+        expandDeck(s2);
+        s2.stats.built.push("section");
+        log(s2, "A new deck section is bolted on. More room \u2014 and more weight to haul.", "good");
+      }
+      return;
+    }
+    const m = s2.modules.find((x) => x.id === j.targetId);
+    if (!m) {
+      j.progress = 1;
+      return;
+    }
+    m.progress += k * dt / CONFIG.work.build;
+    j.progress = m.progress;
+    if (m.progress >= 1) {
+      m.built = true;
+      m.progress = 1;
+      m.hp = m.maxHp;
+      s2.stats.built.push(m.kind);
+      log(s2, `New ${m.kind} finished.`, "good");
+    }
+  }
+  function completeWork(s2, o, j, k) {
+    switch (j.work) {
+      case "treat": {
+        const t = s2.otters.find((x) => x.id === j.targetId);
+        if (t && !t.dead) {
+          t.bleed = 0;
+          t.hp = Math.min(CONFIG.otter.hp, t.hp + 10);
+          if (t.downed && t.hp < 0) t.hp = 0;
+          log(s2, `${o.name} stopped ${t.name}'s bleeding.`, "good");
+          float(s2, t.x, t.y - 0.5, "+aid", "#7bed9f");
+        }
+        break;
+      }
+      case "repair":
+        if (j.key === "repair:gen") {
+          s2.gen.stalled = false;
+          s2.gen.heat = CONFIG.generator.heatAfterStall;
+          log(s2, `${o.name} got the generator running again.`, "good");
+        }
+        break;
+      case "cook":
+        s2.res.produce -= 1;
+        s2.res.meals += 1;
+        break;
+      case "farm": {
+        const f = s2.modules.find((m) => m.id === j.targetId);
+        if (!f) break;
+        if (j.key.startsWith("tend:")) {
+          f.cooldown = CONFIG.food.tendFor;
+          break;
+        }
+        f.growth = 0;
+        s2.res.produce += CONFIG.food.farmYield;
+        float(s2, f.x + 0.5, f.y, "+" + CONFIG.food.farmYield + " food", "#9be29b");
+        break;
+      }
+      case "craft":
+        s2.res.scrap -= CONFIG.work.craftScrap;
+        s2.res.parts += 1;
+        s2.stats.partsMade += 1;
+        break;
+      case "salvage": {
+        const w = salvageWreck(s2);
+        if (!w) break;
+        const got = Math.min(CONFIG.work.salvageLoad, w.scrap);
+        w.scrap -= got;
+        s2.res.scrap += got;
+        s2.stats.scrapGained += got;
+        float(s2, o.x, o.y - 0.5, "+" + got + " scrap", "#d4b483");
+        if (!w.touched) {
+          w.touched = true;
+          if (w.relic) {
+            s2.res.rp += 0;
+            addResearch(s2, CONFIG.wrecks.relicRp);
+            log(s2, "The crane pulls up an old instrument case. (+research)", "good");
+          }
+          if (w.survivor && s2.survivorPool.length > 0 && s2.otters.filter((x) => !x.dead).length < CONFIG.wrecks.maxCrew) {
+            const tpl = s2.survivorPool.shift();
+            s2.events.push({ id: s2.nextId++, kind: "survivor", otterTemplate: tpl, answered: false });
+            log(s2, `Someone is waving from the wreck: ${CREW[tpl].name}.`, "alarm");
+          }
+        }
+        break;
+      }
+      case "research":
+        addResearch(s2, CONFIG.work.researchChunk * k);
+        break;
+    }
+  }
+  function addResearch(s2, amount) {
+    const id = s2.research.active;
+    if (!id) {
+      s2.res.rp += amount;
+      return;
+    }
+    const node = CONFIG.research.find((n) => n.id === id);
+    const cur = (s2.research.progress[id] ?? 0) + amount + s2.res.rp;
+    s2.res.rp = 0;
+    s2.research.progress[id] = Math.min(node.rp, cur);
+    if (cur > node.rp) s2.res.rp = cur - node.rp;
+    tryCompleteResearch(s2);
+  }
+  function tryCompleteResearch(s2) {
+    const id = s2.research.active;
+    if (!id) return;
+    const node = CONFIG.research.find((n) => n.id === id);
+    if ((s2.research.progress[id] ?? 0) < node.rp) return;
+    if (s2.res.parts < node.parts) return;
+    s2.res.parts -= node.parts;
+    s2.research.done.push(id);
+    s2.stats.researchDone.push(id);
+    log(s2, `Research complete: ${node.name}. ${node.desc}`, "good");
+    if (id === "gen2") s2.gen.tier = 1;
+    if (id === "gen3") s2.gen.tier = 2;
+    if (id === "hull") {
+      for (const t of s2.tiles) if (t.kind === "wall") {
+        t.hp += CONFIG.walls.reinforcedHp - t.maxHp;
+        t.maxHp = CONFIG.walls.reinforcedHp;
+      }
+    }
+    const next = CONFIG.research.find((n) => researchAvailable(s2, n.id));
+    s2.research.active = next ? next.id : null;
+  }
+
+  // src/sim/commands.ts
+  function otter(s2, id) {
+    return s2.otters.find((o) => o.id === id);
+  }
+  function requestLever(s2, down) {
+    if (s2.lever.down === down && s2.lever.pending === null) return;
+    if (s2.lever.pending === down) return;
+    s2.lever.pending = down;
+    s2.lever.work = 0;
+    const panel = modulesOf(s2, "panel", false)[0];
+    const c = moduleCenter(panel);
+    const pool = s2.otters.filter((o) => conscious(o));
+    const free = pool.filter((o) => o.towerId === null);
+    const cands = free.length ? free : pool;
+    let best = null, bd = Infinity;
+    for (const o of cands) {
+      const d = dist(o.x, o.y, c.x, c.y) - (o.sleeping ? -3 : 0);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    s2.lever.operatorId = best ? best.id : null;
+    if (best) {
+      best.towerId = null;
+      best.sleeping = false;
+      best.bedId = null;
+      best.job = null;
+      log(s2, `${best.name} runs for the lever.`, down ? "alarm" : "info");
+    }
+  }
+  function battleStations(s2) {
+    const towers = modulesOf(s2, "tower");
+    if (!towers.length) return;
+    let tx = s2.W / 2, ty = -10;
+    if (s2.enemies.length) {
+      tx = 0;
+      ty = 0;
+      for (const e of s2.enemies) {
+        tx += e.x;
+        ty += e.y;
+      }
+      tx /= s2.enemies.length;
+      ty /= s2.enemies.length;
+    }
+    const order = [...towers].sort((a, b) => dist(a.x, a.y, tx, ty) - dist(b.x, b.y, tx, ty));
+    const avail = s2.otters.filter((o) => conscious(o) && s2.lever.operatorId !== o.id);
+    const someoneDown = s2.otters.some((o) => !o.dead && (o.downed || o.bleed > 0));
+    if (avail.length > towers.length || avail.length >= 3 || avail.length >= 2 && someoneDown) {
+      let medic = null;
+      for (const o of avail) if (!medic || o.medicine + (o.trait === "medic" ? 2 : 0) > medic.medicine + (medic.trait === "medic" ? 2 : 0)) medic = o;
+      if (medic && avail.length > 1) avail.splice(avail.indexOf(medic), 1);
+    }
+    for (const o of s2.otters) if (o.towerId !== null && !avail.includes(o)) o.towerId = null;
+    const before = s2.otters.map((o) => o.towerId).join(",");
+    const used = /* @__PURE__ */ new Set();
+    for (const t of order) {
+      const already = avail.find((o) => o.towerId === t.id && !used.has(o.id));
+      if (already) {
+        used.add(already.id);
+        continue;
+      }
+      let best = null, bs = -Infinity;
+      for (const o of avail) {
+        if (used.has(o.id) || o.towerId !== null && o.towerId !== t.id && order.some((x) => x.id === o.towerId)) continue;
+        const sc = o.shooting * 2 - dist(o.x, o.y, t.x, t.y) * 0.3;
+        if (sc > bs) {
+          bs = sc;
+          best = o;
+        }
+      }
+      if (best) {
+        best.towerId = t.id;
+        best.job = null;
+        best.sleeping = false;
+        best.bedId = null;
+        used.add(best.id);
+      }
+    }
+    if (s2.otters.map((o) => o.towerId).join(",") !== before) log(s2, "Battle stations! Gunners to the towers.", "alarm");
+  }
+  function applyCommand(s2, c) {
+    switch (c.t) {
+      case "drive": {
+        if (s2.drive !== c.mode) {
+          s2.drive = c.mode;
+          const raid = currentRaid(s2);
+          if (raid) raid.driveChanges += 1;
+        }
+        break;
+      }
+      case "overdrive":
+        if (!s2.gen.stalled) s2.gen.overdrive = c.on;
+        break;
+      case "lever":
+        requestLever(s2, c.down);
+        break;
+      case "assignTower": {
+        const o = otter(s2, c.otterId);
+        if (!o || !conscious(o)) break;
+        if (c.towerId !== null) {
+          const t = s2.modules.find((m) => m.id === c.towerId && m.kind === "tower" && m.built);
+          if (!t) break;
+          for (const x of s2.otters) if (x.towerId === t.id) x.towerId = null;
+          if (s2.lever.operatorId === o.id) {
+            s2.lever.operatorId = null;
+            const p = s2.lever.pending;
+            s2.lever.pending = null;
+            if (p !== null) requestLever(s2, p);
+          }
+        }
+        o.towerId = c.towerId;
+        o.job = null;
+        o.sleeping = false;
+        o.bedId = null;
+        break;
+      }
+      case "battleStations":
+        battleStations(s2);
+        break;
+      case "standDown":
+        for (const o of s2.otters) o.towerId = null;
+        break;
+      case "priority": {
+        const o = otter(s2, c.otterId);
+        if (o) o.priorities[c.work] = c.level;
+        break;
+      }
+      case "roomLight": {
+        const r = s2.rooms[c.roomId];
+        if (!r || !s2.lever.down) break;
+        r.override = c.on;
+        if (!s2.lever.cascadeDir) {
+          r.lit = c.on;
+          r.flicker = 0.3;
+        }
+        break;
+      }
+      case "hvac":
+        s2.hvacCombat = c.on;
+        if (s2.lever.down && !s2.lever.cascadeDir) s2.power.hvacOn = c.on;
+        break;
+      case "skill":
+        useSkill(s2, c.otterId, c.x, c.y);
+        break;
+      case "build": {
+        const slot = s2.slots[c.slotId];
+        if (!slot || slot.moduleId !== null || !slot.accepts.includes(c.kind)) break;
+        const cost = CONFIG.modules[c.kind].cost ?? 0;
+        if (s2.res.parts < cost) break;
+        s2.res.parts -= cost;
+        const m = addModule(s2, c.kind, slot.x, slot.y, false);
+        slot.moduleId = m.id;
+        log(s2, `Ordered: ${c.kind} at ${slot.label} (${cost} parts).`, "info");
+        break;
+      }
+      case "addSection": {
+        if (!s2.research.done.includes("plating") || s2.sectionPending || s2.sections >= CONFIG.section.max) break;
+        if (s2.res.parts < CONFIG.section.cost) break;
+        s2.res.parts -= CONFIG.section.cost;
+        s2.sectionPending = true;
+        s2.sectionProgress = 0;
+        log(s2, "Ordered: a new deck section.", "info");
+        break;
+      }
+      case "research":
+        if (researchAvailable(s2, c.id)) {
+          s2.research.active = c.id;
+          tryCompleteResearch(s2);
+        }
+        break;
+      case "event": {
+        const ev = s2.events.find((e) => e.id === c.eventId);
+        if (!ev || ev.kind !== "survivor" || ev.answered) break;
+        ev.answered = true;
+        const crane = modulesOf(s2, "crane")[0];
+        if (c.accept) {
+          const o = makeOtter(s2, ev.otterTemplate, crane.x + 1.5, crane.y + 0.5);
+          o.hunger = 40;
+          o.rest = 50;
+          o.mood = 50;
+          s2.otters.push(o);
+          s2.stats.survivorsJoined += 1;
+          log(s2, `${o.name} climbs aboard. ${o.bio}`, "good");
+        } else {
+          log(s2, `You leave ${CREW[ev.otterTemplate].name} to the dark.`, "bad");
+          for (const o of s2.otters) if (!o.dead) o.memories.push({ kind: "left-behind", mood: -8, until: s2.time + 400 });
+        }
+        break;
+      }
+    }
+  }
+  function useSkill(s2, otterId, x, y) {
+    const o = otter(s2, otterId);
+    if (!o || !conscious(o) || o.skillCd > 0) return;
+    const k = CONFIG.skills;
+    switch (o.skill) {
+      case "rally":
+        s2.rallyT = k.rallyTime;
+        log(s2, `${o.name}: "Keep firing!" Towers fire faster.`, "good");
+        break;
+      case "triage": {
+        let n = 0;
+        for (const t of s2.otters) if (!t.dead && dist(t.x, t.y, o.x, o.y) <= k.triageRange) {
+          t.bleed = 0;
+          t.hp = Math.min(CONFIG.otter.hp, t.hp + k.triageHeal);
+          n++;
+          float(s2, t.x, t.y - 0.5, "+" + k.triageHeal, "#7bed9f");
+        }
+        log(s2, `${o.name} works fast: ${n} patched up.`, "good");
+        break;
+      }
+      case "patch": {
+        let best = null, miss = 0;
+        for (let yy = 0; yy < s2.H; yy++) for (let xx = 0; xx < s2.W; xx++) {
+          const t2 = tileAt(s2, xx, yy);
+          if (t2.kind !== "wall" && t2.kind !== "breach") continue;
+          if (dist(xx + 0.5, yy + 0.5, o.x, o.y) > k.patchRange) continue;
+          const max = t2.kind === "breach" ? t2.maxHp || CONFIG.walls.hp : t2.maxHp;
+          const m = max - t2.hp;
+          if (m > miss) {
+            miss = m;
+            best = { x: xx, y: yy };
+          }
+        }
+        if (!best) return;
+        const t = tileAt(s2, best.x, best.y);
+        if (t.kind === "breach") {
+          t.kind = "wall";
+          t.maxHp = t.maxHp || CONFIG.walls.hp;
+          t.hp = 0;
+        }
+        t.hp = Math.min(t.maxHp, t.hp + t.maxHp * k.patchFrac);
+        float(s2, best.x + 0.5, best.y + 0.5, "patched", "#9be29b");
+        log(s2, `${o.name} slaps a plate over the hull.`, "good");
+        break;
+      }
+      case "flare": {
+        const fx = x ?? o.x, fy = y ?? o.y - 5;
+        s2.flares.push({ x: fx, y: fy, t: CONFIG.light.flareTime });
+        log(s2, `${o.name} fires a flare.`, "good");
+        break;
+      }
+      case "vent":
+        s2.gen.heat = Math.max(0, s2.gen.heat - k.ventHeat);
+        float(s2, moduleCenter(generator(s2)).x, generator(s2).y, "vented", "#a0d8ff");
+        log(s2, `${o.name} vents the generator.`, "good");
+        break;
+    }
+    o.skillCd = k.cooldown;
+  }
+
+  // src/sim/story.ts
+  var BASE_TILES = 15 * 11;
+  function raidBudget(s2) {
+    const c = CONFIG.story;
+    const crew = s2.otters.filter((o) => !o.dead).length;
+    let b = c.budgetBase + crew * c.budgetPerCrew + s2.distance * c.budgetPerDepth + Math.max(0, deckTileCount(s2) - BASE_TILES) * c.budgetPerExtraTile;
+    b *= c.zoneMult[s2.zone];
+    const n = s2.story.raidCount + 1;
+    const surge = n > 1 && n % c.surgeEvery === 0;
+    if (surge) b *= c.surgeMult;
+    if (n === 1) b *= c.firstRaidMult;
+    b -= Math.min(c.mercyMax, s2.story.lastLoss * c.mercyPerLoss);
+    return { budget: Math.max(3, Math.round(b * 10) / 10), surge };
+  }
+  function buyUnits(s2, budget) {
+    const table = CONFIG.story.zoneTables[s2.zone];
+    const units = [];
+    let left = budget;
+    for (let guard = 0; guard < 200 && left >= 1; guard++) {
+      const affordable = {};
+      let any = false;
+      for (const k2 of Object.keys(table)) {
+        if (CONFIG.enemies[k2].cost <= left) {
+          affordable[k2] = table[k2];
+          any = true;
+        }
+      }
+      if (!any) break;
+      const k = pickWeighted(s2, affordable);
+      units.push(k);
+      left -= CONFIG.enemies[k].cost;
+    }
+    return units;
+  }
+  function startRaid(s2) {
+    const c = CONFIG.story;
+    const { budget, surge } = raidBudget(s2);
+    const units = buyUnits(s2, budget);
+    const dir = pickWeighted(s2, c.dirWeights);
+    const warn = randRange(s2, c.warn) + (s2.research.done.includes("radar") ? c.radarBonus : 0);
+    s2.story.raidCount += 1;
+    const id = s2.story.raidCount;
+    const base = dir === "front" ? -Math.PI / 2 : dir === "back" ? Math.PI / 2 : dir === "left" ? Math.PI : 0;
+    const half = dir === "front" || dir === "back" ? s2.H / 2 : s2.W / 2;
+    const v = s2.speed;
+    let eta = Infinity;
+    const counts = {};
+    for (const k of units) {
+      counts[k] = (counts[k] ?? 0) + 1;
+      const sp = CONFIG.enemies[k].speed;
+      const closing = dir === "front" ? sp + v : dir === "back" ? sp - v : sp;
+      let d;
+      if (closing > 0.2) {
+        d = clamp(closing * warn * (0.9 + 0.25 * rand(s2)), 10, 55);
+        eta = Math.min(eta, d / closing);
+      } else d = 12 + rand(s2) * 5;
+      const a = base + (rand(s2) - 0.5) * 0.9;
+      const r = d + half;
+      spawnEnemy(s2, k, s2.W / 2 + Math.cos(a) * r, s2.H / 2 + Math.sin(a) * r, id);
+    }
+    if (!isFinite(eta)) eta = 999;
+    const rec = {
+      id,
+      t: s2.time,
+      dir,
+      budget,
+      surge,
+      units: counts,
+      warn,
+      contactT: null,
+      endT: null,
+      outcome: "ongoing",
+      hpLost: 0,
+      wallLost: 0,
+      genLost: 0,
+      downed: 0,
+      deaths: 0,
+      kills: 0,
+      driveChanges: 0,
+      leverAtContact: false,
+      distanceAtStart: s2.distance
+    };
+    s2.stats.raids.push(rec);
+    if (s2.stats.firstAlarmT === null) s2.stats.firstAlarmT = s2.time;
+    s2.story.activeRaid = id;
+    s2.story.phase = "alarm";
+    s2.story.t = 0;
+    const desc = Object.keys(counts).map((k) => `${counts[k]} ${k}${counts[k] > 1 ? "s" : ""}`).join(", ");
+    s2.events.push({ id: s2.nextId++, kind: "alarm", raidId: id, dir, eta: Math.round(eta), units: counts, surge });
+    log(s2, `${surge ? "SURGE " : ""}ALARM \u2014 movement ${dir === "front" ? "AHEAD" : dir === "back" ? "BEHIND" : "to the " + dir.toUpperCase()}. ${desc}. Contact in ~${Math.round(eta)} s.`, "alarm");
+  }
+  function endRaid(s2, outcome) {
+    const raid = currentRaid(s2);
+    if (raid) {
+      raid.outcome = outcome;
+      raid.endT = s2.time;
+      s2.story.lastLoss = raid.hpLost / 100 + raid.downed + raid.deaths * 2 + raid.wallLost / 300 + raid.genLost / 100;
+      if (outcome === "escaped") log(s2, "We left them behind in the dark.", "good");
+      else log(s2, `Raid survived. ${raid.kills} creature${raid.kills === 1 ? "" : "s"} put down.`, "good");
+    }
+    s2.story.activeRaid = null;
+    s2.story.phase = "aftermath";
+    s2.story.t = 0;
+    s2.story.dur = randRange(s2, CONFIG.story.calm) + (raid ? raid.budget * CONFIG.story.aftermathPerBudget : 0);
+    s2.story.tension = 0;
+  }
+  function updateStory(s2, dt) {
+    const st = s2.story;
+    const c = CONFIG.story;
+    const stopped = s2.speed < 0.05;
+    switch (st.phase) {
+      case "calm":
+      case "aftermath":
+        if (!s2.combat) st.t += dt;
+        if (st.t >= st.dur) {
+          st.phase = "build";
+          st.t = 0;
+          st.tension = 0;
+        }
+        break;
+      case "build": {
+        if (s2.combat) break;
+        st.t += dt;
+        st.tension = Math.min(100, st.tension + c.tensionRate * (stopped ? c.stoppedMult : 1) * dt);
+        const p = c.raidChancePerSec * (1 + st.tension / 50) * (stopped ? c.stoppedMult : 1) * dt;
+        if (rand(s2) < p || st.t >= c.buildForceAfter) startRaid(s2);
+        break;
+      }
+      case "alarm": {
+        st.t += dt;
+        const raidEnemies = s2.enemies.filter((e) => e.raidId === st.activeRaid);
+        if (s2.combat) {
+          st.phase = "combat";
+          const raid = currentRaid(s2);
+          if (raid) {
+            raid.contactT = s2.time;
+            raid.leverAtContact = s2.lever.down;
+          }
+        } else if (raidEnemies.length === 0 || st.t > c.alarmTimeout) {
+          for (const e of raidEnemies) e.hp = -1e9;
+          endRaid(s2, "escaped");
+        }
+        break;
+      }
+      case "combat":
+        if (!s2.combat) {
+          const left = s2.enemies.filter((e) => e.raidId === st.activeRaid);
+          for (const e of left) e.hp = -1e9;
+          endRaid(s2, "fought");
+        }
+        break;
+    }
+  }
+  function updateJourney(s2, dt) {
+    const m = CONFIG.machine;
+    const modeSpeed = s2.drive === "stop" ? 0 : s2.drive === "cruise" ? m.cruiseSpeed : m.flankSpeed;
+    const frac = s2.power.engineDemand > 0 ? s2.power.engineGot / s2.power.engineDemand : 0;
+    const target = modeSpeed * frac;
+    if (s2.speed < target) s2.speed = Math.min(target, s2.speed + m.accel * dt);
+    else s2.speed = Math.max(target, s2.speed - m.decel * dt);
+    if (s2.speed < 0.05) s2.stats.stopsSeconds += dt;
+    s2.distance += s2.speed * dt;
+    const zone = Math.min(2, Math.floor(s2.distance / CONFIG.journey.zoneLength));
+    if (zone !== s2.zone) {
+      s2.zone = zone;
+      log(s2, `Entering ${CONFIG.journey.zoneNames[zone]}. The dark feels heavier here.`, "alarm");
+    }
+    for (const w of s2.wrecks) w.y += s2.speed * dt;
+    s2.wrecks = s2.wrecks.filter((w) => w.y < s2.H + 40);
+    const wc = CONFIG.wrecks;
+    if (s2.distance + 35 >= s2.nextWreckAt && s2.nextWreckAt < CONFIG.journey.length - 20) {
+      const left = rand(s2) < 0.5;
+      const x = left ? -(4 + rand(s2) * 6) : s2.W + 4 + rand(s2) * 6;
+      const scrap = Math.round(randRange(s2, wc.scrap) * wc.zoneScrapMult[s2.zone]);
+      s2.wrecks.push({ id: s2.nextId++, x, y: -30, scrap, maxScrap: scrap, survivor: rand(s2) < wc.survivorChance, relic: rand(s2) < wc.relicChance, touched: false });
+      s2.nextWreckAt += randRange(s2, wc.gap);
+    }
+    if (s2.distance >= CONFIG.journey.length && !s2.over) {
+      s2.over = "win";
+      s2.overReason = `The beam of ${CONFIG.journey.destination} cuts through the dark. You made it.`;
+      log(s2, s2.overReason, "good");
+    }
+  }
+
+  // src/sim/step.ts
+  function step(s2, cmds = []) {
+    if (s2.over) return;
+    const dt = CONFIG.dt;
+    for (const c of cmds) applyCommand(s2, c);
+    updateLeverCascade(s2, dt);
+    updatePower(s2, dt);
+    updateJourney(s2, dt);
+    updateStory(s2, dt);
+    updateEnemies(s2, dt);
+    updateTowers(s2, dt, moodMult);
+    updateCombatFlag(s2, dt);
+    updateOtters(s2, dt);
+    if (s2.tick % 30 === 0) tryCompleteResearch(s2);
+    if (!s2.combat) {
+      const rate = (s2.research.done.includes("hydro") ? 1.5 : 1) / CONFIG.food.farmGrowTime;
+      for (const m of s2.modules) {
+        if (m.kind !== "farm" || !m.built) continue;
+        m.cooldown = Math.max(0, m.cooldown - dt);
+        if (m.powered && m.growth < 1) m.growth = Math.min(1, m.growth + rate * (m.cooldown > 0 ? 1 : CONFIG.food.untendedMult) * dt);
+      }
+      s2.dayTime += dt;
+    }
+    s2.rallyT = Math.max(0, s2.rallyT - dt);
+    for (const f of s2.flares) f.t -= dt;
+    s2.flares = s2.flares.filter((f) => f.t > 0);
+    for (const t of s2.tracers) t.t -= dt;
+    s2.tracers = s2.tracers.filter((t) => t.t > 0);
+    for (const f of s2.floats) {
+      f.t -= dt;
+      f.y -= 0.6 * dt;
+    }
+    s2.floats = s2.floats.filter((f) => f.t > 0);
+    for (const r of s2.rooms) r.flicker = Math.max(0, r.flicker - dt);
+    if (generator(s2).hp <= 0 && !s2.over) {
+      s2.over = "lose";
+      s2.overReason = "The generator was torn apart. The machine goes dark and does not wake.";
+      log(s2, s2.overReason, "bad");
+    }
+    const alive = s2.otters.filter((o) => !o.dead);
+    if (!s2.over && alive.length === 0) {
+      s2.over = "lose";
+      s2.overReason = "No one is left to keep the lights on.";
+      log(s2, s2.overReason, "bad");
+    }
+    if (!s2.over && s2.combat && alive.length > 0 && alive.every((o) => o.downed)) {
+      s2.allDownedT += dt;
+      if (s2.allDownedT >= CONFIG.otter.allDownedLoseAfter) {
+        s2.over = "lose";
+        s2.overReason = "The whole crew is down. The machine rolls on, empty.";
+        log(s2, s2.overReason, "bad");
+      }
+    } else s2.allDownedT = 0;
+    s2.tick += 1;
+    s2.time += dt;
+  }
+
+  // src/ui/hud.ts
+  var esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  var PSYM = { 1: "\u2605", 2: "\u25CB", 3: "\u25BD", 0: "\u2715" };
+  var WORK_LABEL = { treat: "Aid", repair: "Fix", cook: "Cook", farm: "Farm", build: "Build", craft: "Craft", salvage: "Salv.", research: "Lab" };
+  function otterActivity(s2, o) {
+    if (o.dead) return "dead";
+    if (o.downed) return o.bleed > 0 ? "DOWN \u2014 bleeding out" : "down \u2014 recovering";
+    if (s2.lever.operatorId === o.id) return "running to the lever";
+    if (o.towerId !== null) {
+      const t = s2.modules.find((m) => m.id === o.towerId);
+      return t && t.operatorId === o.id ? "manning a tower" : "heading to a tower";
+    }
+    if (o.sleeping) return o.bedId === null ? "sleeping on the floor" : "sleeping";
+    const j = o.job;
+    if (!j) return "idle";
+    if (j.kind === "eat") return "eating";
+    if (j.kind === "sleep") return "going to bed";
+    if (j.kind === "idle") return s2.lever.down ? "taking cover" : "unwinding in the galley";
+    if (j.work === "farm" && j.key.startsWith("tend:")) return "tending the greenhouse";
+    const names = { treat: "giving first aid", repair: "repairing", cook: "cooking", farm: "harvesting", build: "building", craft: "crafting parts", salvage: "salvaging", research: "researching" };
+    return names[j.work];
+  }
+  function bar(v, color) {
+    return `<div class="bar"><div style="width:${Math.max(0, Math.min(100, v)).toFixed(0)}%;background:${color}"></div></div>`;
+  }
+  function crewHtml(s2, selected) {
+    return s2.otters.map((o) => {
+      const cls = ["card", o.id === selected ? "sel" : "", o.downed ? "down" : "", o.dead ? "dead" : ""].join(" ");
+      const cd = o.skillCd > 0 ? ` (${Math.ceil(o.skillCd)} s)` : "";
+      const sib = o.sibling !== null ? s2.otters.find((x) => x.id === o.sibling) : null;
+      return `<div class="${cls}" data-otter="${o.id}">
+      <div class="top"><span class="name">${esc(o.name)}</span><span class="job">${esc(otterActivity(s2, o))}${o.furyT > 0 ? " \xB7 FURY" : ""}${o.bleed > 0 && !o.downed ? " \xB7 bleeding" : ""}</span></div>
+      <div class="trait">${esc(TRAIT_TEXT[o.trait])}<br>Aim ${o.shooting} \xB7 Hands ${o.crafting} \xB7 Medic ${o.medicine}${sib ? ` \xB7 sibling of ${esc(sib.name)}` : ""}</div>
+      <div class="bars">
+        <span>Health</span>${bar(o.hp, o.hp > 50 ? "#7bed9f" : "#ff6b6b")}
+        <span>Food</span>${bar(o.hunger, "#e8a64b")}
+        <span>Rest</span>${bar(o.rest, "#9f8cff")}
+        <span>Mood</span>${bar(o.mood, "#4fd2e8")}
+      </div>
+      ${o.dead ? "" : `<button class="skill" data-skill="${o.id}" ${o.skillCd > 0 || o.downed ? "disabled" : ""} title="${esc(SKILL_TEXT[o.skill])}">${esc(SKILL_TEXT[o.skill].split(":")[0])}${cd}</button>`}
+      <div class="trait" style="margin-top:4px;font-style:italic">${esc(o.bio)}</div>
+    </div>`;
+    }).join("");
+  }
+  function workHtml(s2) {
+    const head = WORK_ORDER.map((w) => `<th title="${w}">${WORK_LABEL[w]}</th>`).join("");
+    const rows = s2.otters.filter((o) => !o.dead).map((o) => `<tr><td class="n">${esc(o.name)}</td>${WORK_ORDER.map((w) => {
+      const p = o.priorities[w];
+      return `<td><button class="p${p}" data-prio="${o.id}:${w}" title="${w}: click to change">${PSYM[p]}</button></td>`;
+    }).join("")}</tr>`).join("");
+    return `<div class="hint">Each otter takes the highest-priority job (\u2605 high, \u25CB normal, \u25BD low, \u2715 never). Ties go left to right, then the nearest. During combat only Aid and Fix happen. Lever and towers are orders, not jobs.</div>
+    <table class="prio"><tr><th></th>${head}</tr>${rows}</table>`;
+  }
+  function buildHtml(s2) {
+    const parts = Math.floor(s2.res.parts);
+    const opts = (kinds, slotId) => kinds.map((k) => {
+      const cost = CONFIG.modules[k].cost ?? 0;
+      return `<button data-build="${slotId}:${k}" ${parts < cost ? "disabled" : ""}>${k} \xB7 ${cost}</button>`;
+    }).join(" ");
+    const empty = s2.slots.filter((sl) => sl.moduleId === null);
+    const pending = s2.modules.filter((m) => !m.built);
+    const plating = s2.research.done.includes("plating");
+    const sec = s2.sectionPending ? `<div class="item"><span>Deck section under construction</span><span class="d">${(s2.sectionProgress * 100).toFixed(0)}%</span></div>` : s2.sections >= CONFIG.section.max ? '<div class="hint">The machine cannot take more sections.</div>' : `<div class="item"><div>Add a deck section<div class="d">+3 rows, 5 new slots. Weight +, HVAC +.${plating ? "" : " Needs Deck Plating research."}</div></div><button data-section="1" ${!plating || parts < CONFIG.section.cost ? "disabled" : ""}>${CONFIG.section.cost} parts</button></div>`;
+    return `<div class="hint">Parts come from the workbench (3 scrap \u2192 1 part). Scrap only comes from wrecks, while the machine is stopped. Weight ${weight(s2)} \xB7 beds ${bedCount(s2)} for ${s2.otters.filter((o) => !o.dead).length} crew \xB7 HVAC ${hvacDemand(s2)} power.</div>
+    ${pending.map((m) => `<div class="item"><span>Building ${m.kind}</span><span class="d">${(m.progress * 100).toFixed(0)}%</span></div>`).join("")}
+    ${empty.map((sl) => `<div class="item"><div>${esc(sl.label)}<div class="d">empty slot</div></div><div>${opts(sl.accepts, sl.id)}</div></div>`).join("")}
+    ${sec}`;
+  }
+  function researchHtml(s2) {
+    return `<div class="hint">One otter at the lab produces about 1 point per second (only while the lab has power and there is no fight). Some projects also need parts.</div>` + CONFIG.research.map((n) => {
+      const done = s2.research.done.includes(n.id);
+      const avail = researchAvailable(s2, n.id);
+      const p = s2.research.progress[n.id] ?? 0;
+      const active = s2.research.active === n.id;
+      const cls = ["item", done ? "done" : "", active ? "active" : ""].join(" ");
+      const status = done ? "done" : active ? p >= n.rp && s2.res.parts < n.parts ? `waiting for ${n.parts} parts` : "researching" : avail ? "" : `needs ${CONFIG.research.find((x) => x.id === n.requires)?.name}`;
+      return `<div class="${cls}"><div style="flex:1">${esc(n.name)} <span class="d">${n.rp} pts${n.parts ? ` + ${n.parts} parts` : ""}</span><div class="d">${esc(n.desc)}</div>
+        <div class="prog"><div style="width:${(Math.min(1, p / n.rp) * 100).toFixed(0)}%"></div></div></div>
+        ${done ? '<span class="d">\u2713</span>' : avail && !active ? `<button data-research="${n.id}">Focus</button>` : `<span class="d">${status}</span>`}</div>`;
+    }).join("");
+  }
+  function logHtml(s2) {
+    return s2.log.slice(-120).reverse().map((l) => `<div class="logline tone-${l.tone}"><span class="t">${fmtTime(l.t)}</span>${esc(l.text)}</div>`).join("");
+  }
+  function resHtml(s2) {
+    const f = (k, v, tip) => `<div title="${tip}">${k}<b>${Math.floor(v)}</b></div>`;
+    return f("Scrap", s2.res.scrap, "From wrecks. Turned into parts at the workbench.") + f("Parts", s2.res.parts, "Build towers, lights, farms, bunks, sections.") + f("Food", s2.res.produce, "Raw food from the greenhouse. Cooked into meals.") + f("Meals", s2.res.meals, "Otters eat these.") + f("Lab", s2.research.active ? s2.research.progress[s2.research.active] ?? 0 : 0, "Points in the current research project.");
+  }
+  function journeyInfo(s2) {
+    const w = s2.wrecks.filter((x) => x.scrap > 0).map((x) => s2.H / 2 - x.y).filter((d) => d > -CONFIG.wrecks.salvageRange).sort((a, b) => a - b)[0];
+    const salv = salvageWreck(s2);
+    return {
+      zone: CONFIG.journey.zoneNames[s2.zone],
+      next: salv ? "SALVAGING the wreck alongside" : w !== void 0 ? Math.abs(w) < CONFIG.wrecks.salvageRange ? "wreck alongside \u2014 STOP to salvage" : `wreck ahead in ${Math.round(w)}` : "no wreck in sight"
+    };
+  }
+  function wireTabs(onTab) {
+    document.querySelectorAll("#tabs button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll("#tabs button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        onTab(b.dataset.tab);
+      };
+    });
+  }
+  function nextPriority(p) {
+    return p === 1 ? 2 : p === 2 ? 3 : p === 3 ? 0 : 1;
+  }
+  function tabHtml(s2, tab2, selected) {
+    switch (tab2) {
+      case "crew":
+        return crewHtml(s2, selected);
+      case "work":
+        return workHtml(s2);
+      case "build":
+        return buildHtml(s2);
+      case "research":
+        return researchHtml(s2);
+      case "log":
+        return logHtml(s2);
+    }
+  }
+  function survivorHtml(tpl) {
+    const t = CREW[tpl];
+    return `<div class="box"><h1>A SURVIVOR</h1>
+    <p>Someone is waving from the wreck. <b>${esc(t.name)}</b> \u2014 ${esc(TRAIT_TEXT[t.trait])}.</p>
+    <p><i>${esc(t.bio)}</i></p>
+    <p>Skill: ${esc(SKILL_TEXT[t.skill])}</p>
+    <p class="hint">Another mouth to feed and a bed to find. Another pair of hands \u2014 and another gunner.</p>
+    <div class="btns"><button id="sv-yes">Take them aboard</button><button id="sv-no">Leave them</button></div></div>`;
+  }
+  var HELP_HTML = `<div class="box"><h1>NIGHT MACHINE</h1>
+<p>The light has gone out of the world. Your otters live on a huge machine with a generator at its heart, crawling through the endless night toward <b>${CONFIG.journey.destination}</b>. Outside is never safe.</p>
+<h3>Peace</h3>
+<ul>
+<li>Your otters work on their own, in priority order (<b>Work</b> tab): first aid, repairs, cooking, farming, building, crafting, salvage, research. You can watch them do it.</li>
+<li><b>Scrap</b> only comes from wrecks. <b>STOP</b> the machine next to a wreck and the crane hauls it in. Standing still draws trouble faster.</li>
+<li>Scrap \u2192 parts at the workbench. Parts build towers, searchlights, farms, bunks and new deck sections (<b>Build</b> tab, or click a <b>+</b> slot on deck).</li>
+<li>The generator powers three things: the <b>engine</b>, the <b>home</b> (lights, HVAC, farm, kitchen, workbench, lab) and the <b>defenses</b>.</li>
+</ul>
+<h3>Alarm</h3>
+<ul>
+<li>Every raid is announced by the proximity alarm, and the game pauses. Read where they come from.</li>
+<li><b>Pull the lever</b>: an otter runs to the panel. The rooms go dark one by one and all power flows to the towers and searchlights. Work stops while the lever is down.</li>
+<li><b>Timing matters.</b> Towers need a few seconds to spin up. But with the lever down the heating is off too: the longer you wait in the dark, the colder and slower your crew gets. Pull it when they are close, not the moment the alarm sounds.</li>
+<li><b>Battle stations</b> sends gunners to the towers. A tower only fires with an otter in it. Click an otter, then a tower, to choose yourself.</li>
+<li>Raid from behind? <b>FLANK</b> and you may outrun it. Raid ahead? You are driving into it.</li>
+<li>While enemies are close the clock stops: hunger, crops and research freeze. Bleeding, repairs and the machine do not.</li>
+</ul>
+<h3>Combat</h3>
+<ul>
+<li>Monsters are stopped by the hull and must break through it. Ghosts drift through walls but burn in the light. Towers only see far in light.</li>
+<li>Dark rooms save power, but anything that gets aboard hides there: towers can't see far into the dark, and ghosts hunt unseen. Click a dark room to relight it.</li>
+<li>Overdrive gives +40% power but heats the generator. At 100% it stalls and everything goes dark.</li>
+<li>Downed otters bleed out. Someone has to reach them. Each otter has one skill (Crew tab).</li>
+<li>When it is quiet again, raise the lever.</li>
+</ul>
+<p><kbd>Space</kbd> pause \xB7 <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed \xB7 <kbd>L</kbd> lever \xB7 <kbd>B</kbd> battle stations \xB7 <kbd>S</kbd>/<kbd>C</kbd>/<kbd>F</kbd> stop/cruise/flank \xB7 <kbd>O</kbd> overdrive \xB7 <kbd>H</kbd> this help \xB7 mouse wheel zoom</p>
+<div class="btns"><button id="help-close">Roll out</button></div></div>`;
+
+  // src/ui/render.ts
+  var ROOM_TINT = {
+    "Engine Room": "rgba(120,140,170,0.10)",
+    Greenhouse: "rgba(90,160,90,0.10)",
+    Bunks: "rgba(150,110,170,0.10)",
+    Workshop: "rgba(180,140,80,0.10)",
+    Galley: "rgba(190,110,80,0.10)"
+  };
+  function hash(a, b) {
+    let h = a * 374761393 + b * 668265263 | 0;
+    h = Math.imul(h ^ h >>> 13, 1274126177);
+    return ((h ^ h >>> 16) >>> 0) / 4294967296;
+  }
+  function toScreen(cam, x, y) {
+    return [(x - cam.cx) * cam.tile + cam.w / 2, (y - cam.cy) * cam.tile + cam.h / 2];
+  }
+  function toWorld(cam, sx, sy) {
+    return [(sx - cam.w / 2) / cam.tile + cam.cx, (sy - cam.h / 2) / cam.tile + cam.cy];
+  }
+  function roomVisiblyLit(s2, rid, t) {
+    const r = s2.rooms[rid];
+    let lit = r.lit && roomPowered(s2, rid);
+    if (r.flicker > 0) lit = Math.floor(t * 30) % 2 === 0 ? !lit : lit;
+    return lit;
+  }
+  function render(ctx2, lctx2, s2, cam, v) {
+    const T = cam.tile;
+    const S = (x, y) => toScreen(cam, x, y);
+    ctx2.save();
+    ctx2.fillStyle = "#07090d";
+    ctx2.fillRect(0, 0, cam.w, cam.h);
+    const [x0, y0] = toWorld(cam, 0, 0);
+    const [x1, y1] = toWorld(cam, cam.w, cam.h);
+    const d = s2.distance;
+    for (let gx = Math.floor(x0) - 1; gx <= Math.ceil(x1) + 1; gx++) {
+      for (let wy = Math.floor(y0 - d) - 1; wy <= Math.ceil(y1 - d) + 1; wy++) {
+        const h = hash(gx, wy);
+        if (h > 0.12) continue;
+        const fx = gx + hash(gx + 7, wy), fy = wy + d + hash(gx, wy + 7);
+        const [sx, sy] = S(fx, fy);
+        ctx2.fillStyle = h < 0.03 ? "#1b1f27" : "#12151b";
+        ctx2.beginPath();
+        const r = (0.08 + h * 1.6) * T;
+        ctx2.ellipse(sx, sy, r * 1.4, r, h * 6, 0, Math.PI * 2);
+        ctx2.fill();
+      }
+    }
+    ctx2.fillStyle = "rgba(30,34,42,0.8)";
+    for (const tx of [-0.55, s2.W]) {
+      const [sx, sy] = S(tx, s2.H - 0.3);
+      ctx2.fillRect(sx, sy, 0.55 * T, cam.h - sy);
+    }
+    ctx2.fillStyle = "rgba(16,18,23,0.9)";
+    for (const tx of [-0.55, s2.W]) {
+      for (let k = 0; k < 60; k++) {
+        const yy = s2.H + k * 0.5 - d * 1 % 0.5;
+        const [sx, sy] = S(tx, yy);
+        if (sy > cam.h) break;
+        ctx2.fillRect(sx, sy, 0.55 * T, 0.12 * T);
+      }
+    }
+    for (const w of s2.wrecks) drawWreck(ctx2, s2, cam, w.x, w.y, w.id, w.scrap, w.maxScrap);
+    drawDeck(ctx2, s2, cam, v);
+    for (const m of s2.modules) drawModule(ctx2, s2, cam, m, v);
+    const crane = modulesOf(s2, "crane")[0];
+    const salv = s2.otters.some((o) => o.job?.work === "salvage" && Math.hypot(o.x - o.job.x, o.y - o.job.y) < 0.1);
+    if (crane && salv) {
+      const w = s2.wrecks.find((x) => x.scrap > 0 && Math.abs(x.y - s2.H / 2) < CONFIG.wrecks.salvageRange);
+      if (w) {
+        const [ax, ay] = S(crane.x + 0.5, crane.y + 0.5);
+        const [bx, by] = S(w.x, w.y);
+        ctx2.strokeStyle = "#d4b483";
+        ctx2.lineWidth = 2;
+        ctx2.setLineDash([6, 4]);
+        ctx2.beginPath();
+        ctx2.moveTo(ax, ay);
+        ctx2.lineTo(bx, by);
+        ctx2.stroke();
+        ctx2.setLineDash([]);
+      }
+    }
+    for (const o of s2.otters) if (!o.dead) drawOtter(ctx2, s2, cam, o, v);
+    for (const e of s2.enemies) drawEnemy(ctx2, cam, e, v.t, false);
+    lctx2.globalCompositeOperation = "source-over";
+    lctx2.clearRect(0, 0, cam.w, cam.h);
+    lctx2.fillStyle = "rgba(2,3,8,0.86)";
+    lctx2.fillRect(0, 0, cam.w, cam.h);
+    lctx2.globalCompositeOperation = "destination-out";
+    {
+      const litN = s2.rooms.filter((r) => roomVisiblyLit(s2, r.id, v.t)).length;
+      const amb = 0.62 * litN / Math.max(1, s2.rooms.length);
+      if (amb > 0.01) {
+        const [ax, ay] = S(0, 0);
+        lctx2.fillStyle = `rgba(0,0,0,${amb})`;
+        lctx2.fillRect(ax, ay, s2.W * T, s2.H * T);
+      }
+    }
+    const hole = (x, y, r, a = 1) => {
+      const [sx, sy] = S(x, y);
+      const g = lctx2.createRadialGradient(sx, sy, 0, sx, sy, r * T);
+      g.addColorStop(0, `rgba(0,0,0,${a})`);
+      g.addColorStop(0.6, `rgba(0,0,0,${a * 0.75})`);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      lctx2.fillStyle = g;
+      lctx2.beginPath();
+      lctx2.arc(sx, sy, r * T, 0, Math.PI * 2);
+      lctx2.fill();
+    };
+    for (const r of s2.rooms) {
+      if (!roomVisiblyLit(s2, r.id, v.t)) continue;
+      const [sx, sy] = S(r.x - 0.1, r.y - 0.1);
+      lctx2.fillStyle = "rgba(0,0,0,1)";
+      lctx2.fillRect(sx, sy, (r.w + 0.2) * T, (r.h + 0.2) * T);
+      hole(r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) * 0.95, 0.7);
+    }
+    if (!s2.gen.stalled) {
+      const g = moduleCenter(generator(s2));
+      hole(g.x, g.y, CONFIG.light.generatorRadius + 0.6, 0.95);
+    }
+    for (const m of s2.modules) {
+      if (m.kind === "searchlight" && m.spin > 0.05) hole(m.x + 0.5, m.y + 0.5, CONFIG.light.searchlightRadius * m.spin, 0.9);
+      if (m.kind === "tower" && m.spin > 0.05) hole(m.x + 0.5, m.y + 0.5, 1, 0.6 * m.spin);
+    }
+    for (const f of s2.flares) hole(f.x, f.y, CONFIG.light.flareRadius * Math.min(1, f.t), 1);
+    for (const o of s2.otters) if (!o.dead) hole(o.x, o.y, 0.9, 0.35);
+    for (const t of s2.tracers) hole(t.x2, t.y2, 0.6, 0.5);
+    ctx2.drawImage(lctx2.canvas, 0, 0, cam.w, cam.h);
+    ctx2.globalCompositeOperation = "lighter";
+    for (const r of s2.rooms) {
+      if (!roomVisiblyLit(s2, r.id, v.t)) continue;
+      const [sx, sy] = S(r.x, r.y);
+      ctx2.fillStyle = "rgba(255,175,90,0.08)";
+      ctx2.fillRect(sx, sy, r.w * T, r.h * T);
+    }
+    for (const m of modulesOf(s2, "searchlight")) {
+      if (m.spin <= 0.05) continue;
+      const [sx, sy] = S(m.x + 0.5, m.y + 0.5);
+      const g = ctx2.createRadialGradient(sx, sy, 0, sx, sy, CONFIG.light.searchlightRadius * T);
+      g.addColorStop(0, "rgba(170,220,255,0.16)");
+      g.addColorStop(1, "rgba(170,220,255,0)");
+      ctx2.fillStyle = g;
+      ctx2.beginPath();
+      ctx2.arc(sx, sy, CONFIG.light.searchlightRadius * T, 0, Math.PI * 2);
+      ctx2.fill();
+    }
+    drawConduits(ctx2, s2, cam, v.t);
+    ctx2.globalCompositeOperation = "source-over";
+    for (const e of s2.enemies) drawEnemy(ctx2, cam, e, v.t, true);
+    for (const t of s2.tracers) {
+      const [ax, ay] = S(t.x1, t.y1), [bx, by] = S(t.x2, t.y2);
+      ctx2.strokeStyle = t.hit ? "rgba(255,240,170,0.95)" : "rgba(255,240,170,0.45)";
+      ctx2.lineWidth = t.hit ? 2.2 : 1.2;
+      ctx2.beginPath();
+      ctx2.moveTo(ax, ay);
+      ctx2.lineTo(bx, by);
+      ctx2.stroke();
+    }
+    for (const f of s2.flares) {
+      const [sx, sy] = S(f.x, f.y);
+      ctx2.fillStyle = "#fff3c4";
+      ctx2.beginPath();
+      ctx2.arc(sx, sy, 0.15 * T, 0, Math.PI * 2);
+      ctx2.fill();
+    }
+    drawLabels(ctx2, s2, cam, v);
+    for (const f of s2.floats) {
+      const [sx, sy] = S(f.x, f.y);
+      ctx2.globalAlpha = Math.min(1, f.t * 1.5);
+      ctx2.fillStyle = f.color;
+      ctx2.font = `bold ${Math.max(10, T * 0.36)}px sans-serif`;
+      ctx2.textAlign = "center";
+      ctx2.fillText(f.text, sx, sy);
+      ctx2.globalAlpha = 1;
+    }
+    drawIndicators(ctx2, s2, cam);
+    if (s2.story.phase === "alarm" || s2.combat) {
+      const a = s2.combat ? 0.32 + 0.12 * Math.sin(v.t * 8) : 0.18 + 0.1 * Math.sin(v.t * 5);
+      const g = ctx2.createRadialGradient(cam.w / 2, cam.h / 2, Math.min(cam.w, cam.h) * 0.35, cam.w / 2, cam.h / 2, Math.max(cam.w, cam.h) * 0.75);
+      g.addColorStop(0, "rgba(160,0,0,0)");
+      g.addColorStop(1, `rgba(170,10,0,${a})`);
+      ctx2.fillStyle = g;
+      ctx2.fillRect(0, 0, cam.w, cam.h);
+    }
+    ctx2.restore();
+  }
+  function drawWreck(ctx2, s2, cam, x, y, id, scrap, max) {
+    const T = cam.tile;
+    for (let k = 0; k < 4; k++) {
+      const ox = (hash(id, k) - 0.5) * 2.4, oy = (hash(k, id) - 0.5) * 2.4;
+      const [sx2, sy2] = toScreen(cam, x + ox, y + oy);
+      ctx2.save();
+      ctx2.translate(sx2, sy2);
+      ctx2.rotate(hash(id + k, 3) * 3);
+      ctx2.fillStyle = scrap > 0 ? "#3b2a20" : "#221c18";
+      ctx2.fillRect(-0.7 * T, -0.35 * T, 1.4 * T, 0.7 * T);
+      ctx2.strokeStyle = scrap > 0 ? "#6b4a32" : "#33291f";
+      ctx2.lineWidth = 1.5;
+      ctx2.strokeRect(-0.7 * T, -0.35 * T, 1.4 * T, 0.7 * T);
+      ctx2.restore();
+    }
+    const [sx, sy] = toScreen(cam, x, y - 1.9);
+    ctx2.font = `${Math.max(10, T * 0.32)}px sans-serif`;
+    ctx2.textAlign = "center";
+    ctx2.fillStyle = scrap > 0 ? "#d4b483" : "#6b5e50";
+    ctx2.fillText(scrap > 0 ? `WRECK \xB7 ${scrap} scrap` : "picked clean", sx, sy);
+    if (scrap > 0 && max > 0) {
+      ctx2.fillStyle = "#2a2018";
+      ctx2.fillRect(sx - T, sy + 4, 2 * T, 4);
+      ctx2.fillStyle = "#d4b483";
+      ctx2.fillRect(sx - T, sy + 4, 2 * T * (scrap / max), 4);
+    }
+    void s2;
+  }
+  function drawDeck(ctx2, s2, cam, v) {
+    const T = cam.tile;
+    for (const tx of [-0.55, s2.W]) {
+      const [sx, sy] = toScreen(cam, tx, 0.2);
+      ctx2.fillStyle = "#16191f";
+      ctx2.fillRect(sx, sy, 0.55 * T, (s2.H - 0.4) * T);
+      ctx2.fillStyle = "#2b303a";
+      const off = s2.distance * 2 % 0.5;
+      for (let yy = 0.2 + off; yy < s2.H - 0.2; yy += 0.5) {
+        const [, py] = toScreen(cam, tx, yy);
+        ctx2.fillRect(sx, py, 0.55 * T, 0.16 * T);
+      }
+    }
+    for (let y = 0; y < s2.H; y++) for (let x = 0; x < s2.W; x++) {
+      const t = s2.tiles[y * s2.W + x];
+      const [sx, sy] = toScreen(cam, x, y);
+      if (t.kind === "floor") {
+        ctx2.fillStyle = (x + y) % 2 ? "#262b34" : "#232831";
+        ctx2.fillRect(sx, sy, T + 0.5, T + 0.5);
+        if (t.room >= 0) {
+          ctx2.fillStyle = ROOM_TINT[s2.rooms[t.room].name] ?? "rgba(130,130,150,0.08)";
+          ctx2.fillRect(sx, sy, T + 0.5, T + 0.5);
+        }
+      } else if (t.kind === "wall") {
+        const f = t.hp / t.maxHp;
+        const r = Math.round(75 + (1 - f) * 90), g = Math.round(82 - (1 - f) * 40), b = Math.round(94 - (1 - f) * 50);
+        ctx2.fillStyle = `rgb(${r},${g},${b})`;
+        ctx2.fillRect(sx, sy, T + 0.5, T + 0.5);
+        ctx2.fillStyle = "rgba(255,255,255,0.07)";
+        ctx2.fillRect(sx, sy, T, 3);
+        if (f < 0.999) {
+          ctx2.strokeStyle = "rgba(0,0,0,0.6)";
+          ctx2.lineWidth = 1.2;
+          ctx2.beginPath();
+          ctx2.moveTo(sx + T * 0.2, sy + T * 0.3);
+          ctx2.lineTo(sx + T * 0.5, sy + T * 0.55);
+          ctx2.lineTo(sx + T * 0.4, sy + T * 0.85);
+          if (f < 0.5) {
+            ctx2.moveTo(sx + T * 0.7, sy + T * 0.15);
+            ctx2.lineTo(sx + T * 0.55, sy + T * 0.5);
+          }
+          ctx2.stroke();
+        }
+      } else {
+        ctx2.fillStyle = "#120c0c";
+        ctx2.fillRect(sx, sy, T + 0.5, T + 0.5);
+        ctx2.strokeStyle = "#ff4d4d";
+        ctx2.lineWidth = 1.5;
+        ctx2.setLineDash([3, 3]);
+        ctx2.strokeRect(sx + 2, sy + 2, T - 4, T - 4);
+        ctx2.setLineDash([]);
+      }
+    }
+    ctx2.font = `${Math.max(9, T * 0.27)}px sans-serif`;
+    ctx2.textAlign = "left";
+    for (const r of s2.rooms) {
+      const [sx, sy] = toScreen(cam, r.x + 0.08, r.y + 0.28);
+      ctx2.fillStyle = "rgba(210,215,230,0.35)";
+      ctx2.fillText(r.name.toUpperCase(), sx, sy);
+    }
+    for (const sl of s2.slots) {
+      if (sl.moduleId !== null) continue;
+      const [sx, sy] = toScreen(cam, sl.x, sl.y);
+      ctx2.strokeStyle = v.hoverTile && v.hoverTile.x === sl.x && v.hoverTile.y === sl.y ? "#f3c76b" : "rgba(243,199,107,0.35)";
+      ctx2.setLineDash([4, 3]);
+      ctx2.lineWidth = 1.2;
+      ctx2.strokeRect(sx + 3, sy + 3, T - 6, T - 6);
+      ctx2.setLineDash([]);
+      ctx2.fillStyle = "rgba(243,199,107,0.45)";
+      ctx2.font = `${Math.max(10, T * 0.5)}px sans-serif`;
+      ctx2.textAlign = "center";
+      ctx2.fillText("+", sx + T / 2, sy + T * 0.68);
+    }
+  }
+  function led(ctx2, sx, sy, on, T) {
+    ctx2.fillStyle = on ? "#7bed9f" : "#3a2222";
+    ctx2.beginPath();
+    ctx2.arc(sx, sy, Math.max(2, T * 0.07), 0, Math.PI * 2);
+    ctx2.fill();
+  }
+  function drawModule(ctx2, s2, cam, m, v) {
+    const T = cam.tile;
+    const [sx, sy] = toScreen(cam, m.x, m.y);
+    const w = m.w * T, h = m.h * T;
+    const cx = sx + w / 2, cy = sy + h / 2;
+    if (!m.built) {
+      ctx2.strokeStyle = "#f3c76b";
+      ctx2.setLineDash([4, 3]);
+      ctx2.lineWidth = 1.5;
+      ctx2.strokeRect(sx + 3, sy + 3, w - 6, h - 6);
+      ctx2.setLineDash([]);
+      ctx2.fillStyle = "rgba(243,199,107,0.15)";
+      ctx2.fillRect(sx + 3, sy + h - 7, (w - 6) * m.progress, 4);
+      ctx2.fillStyle = "#f3c76b";
+      ctx2.font = `${Math.max(8, T * 0.24)}px sans-serif`;
+      ctx2.textAlign = "center";
+      ctx2.fillText(m.kind.toUpperCase(), cx, cy);
+      return;
+    }
+    ctx2.textAlign = "center";
+    ctx2.font = `bold ${Math.max(8, T * 0.22)}px sans-serif`;
+    switch (m.kind) {
+      case "generator": {
+        const heat = s2.gen.heat / 100;
+        ctx2.fillStyle = "#2d333e";
+        ctx2.fillRect(sx + 3, sy + 3, w - 6, h - 6);
+        ctx2.strokeStyle = "#5b6578";
+        ctx2.lineWidth = 2;
+        ctx2.strokeRect(sx + 3, sy + 3, w - 6, h - 6);
+        const pulse = s2.gen.stalled ? 0 : 0.5 + 0.5 * Math.sin(v.t * (4 + heat * 10));
+        const r = T * (0.45 + 0.08 * pulse);
+        const col = s2.gen.stalled ? "#2a1a1a" : heat > 0.7 ? "#ff5a3c" : heat > 0.35 ? "#f3a53c" : "#f3d36b";
+        ctx2.fillStyle = col;
+        ctx2.beginPath();
+        ctx2.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx2.fill();
+        ctx2.strokeStyle = "rgba(255,255,255,0.4)";
+        ctx2.lineWidth = 1.5;
+        ctx2.beginPath();
+        ctx2.arc(cx, cy, r + 4, 0, Math.PI * 2);
+        ctx2.stroke();
+        if (s2.gen.stalled) {
+          ctx2.fillStyle = "#ff4d4d";
+          ctx2.fillText("STALLED", cx, cy + 4);
+        }
+        if (s2.gen.overdrive) {
+          ctx2.fillStyle = "#ffb08a";
+          ctx2.fillText("OVERDRIVE", cx, sy + h - 4);
+        }
+        const hpF = m.hp / m.maxHp;
+        if (hpF < 1) {
+          ctx2.fillStyle = "#300";
+          ctx2.fillRect(sx + 4, sy + 1, w - 8, 4);
+          ctx2.fillStyle = "#ff6b6b";
+          ctx2.fillRect(sx + 4, sy + 1, (w - 8) * hpF, 4);
+        }
+        break;
+      }
+      case "panel": {
+        ctx2.fillStyle = "#343a46";
+        ctx2.fillRect(sx + T * 0.2, sy + T * 0.15, T * 0.6, T * 0.7);
+        const down = s2.lever.down;
+        ctx2.strokeStyle = down ? "#ff5a5a" : "#7bed9f";
+        ctx2.lineWidth = Math.max(2, T * 0.09);
+        ctx2.beginPath();
+        ctx2.moveTo(cx, cy + T * 0.05);
+        ctx2.lineTo(cx + T * 0.18, down ? cy + T * 0.3 : cy - T * 0.3);
+        ctx2.stroke();
+        ctx2.fillStyle = down ? "#ff5a5a" : "#7bed9f";
+        ctx2.beginPath();
+        ctx2.arc(cx + T * 0.18, down ? cy + T * 0.3 : cy - T * 0.3, T * 0.08, 0, Math.PI * 2);
+        ctx2.fill();
+        if (s2.lever.pending !== null) {
+          ctx2.strokeStyle = "rgba(255,200,80," + (0.5 + 0.5 * Math.sin(v.t * 12)) + ")";
+          ctx2.lineWidth = 2;
+          ctx2.strokeRect(sx + 1, sy + 1, T - 2, T - 2);
+        }
+        break;
+      }
+      case "hvac": {
+        ctx2.fillStyle = "#2f3a44";
+        ctx2.fillRect(sx + 4, sy + 4, w - 8, h - 8);
+        const a = m.powered ? v.t * 8 : 0;
+        ctx2.strokeStyle = m.powered ? "#9fd8ff" : "#4a5560";
+        ctx2.lineWidth = 2;
+        for (let k = 0; k < 3; k++) {
+          const ang = a + k * 2.09;
+          ctx2.beginPath();
+          ctx2.moveTo(cx, cy);
+          ctx2.lineTo(cx + Math.cos(ang) * T * 0.3, cy + Math.sin(ang) * T * 0.3);
+          ctx2.stroke();
+        }
+        led(ctx2, sx + w - 6, sy + 6, m.powered, T);
+        break;
+      }
+      case "farm": {
+        ctx2.fillStyle = "#3a2a1c";
+        ctx2.fillRect(sx + 3, sy + 3, w - 6, h - 6);
+        const g = m.growth;
+        for (let k = 0; k < 6; k++) {
+          const px = sx + T * (0.22 + k % 3 * 0.28), py = sy + T * (0.32 + Math.floor(k / 3) * 0.36);
+          ctx2.fillStyle = g >= 1 ? "#b6e36b" : "#4f9a4a";
+          ctx2.beginPath();
+          ctx2.arc(px, py, T * (0.03 + 0.08 * g), 0, Math.PI * 2);
+          ctx2.fill();
+          if (g >= 1) {
+            ctx2.fillStyle = "#f3d36b";
+            ctx2.beginPath();
+            ctx2.arc(px + 2, py - 2, T * 0.035, 0, Math.PI * 2);
+            ctx2.fill();
+          }
+        }
+        led(ctx2, sx + w - 6, sy + 6, m.powered, T);
+        if (m.cooldown <= 0 && m.growth < 1) {
+          ctx2.fillStyle = "#e8a64b";
+          ctx2.font = `bold ${Math.max(8, T * 0.2)}px sans-serif`;
+          ctx2.fillText("dry", cx, sy + h - 3);
+        }
+        break;
+      }
+      case "bunk": {
+        ctx2.fillStyle = "#3d3347";
+        ctx2.fillRect(sx + 3, sy + 4, w * 0.42, h - 8);
+        ctx2.fillRect(sx + w * 0.55, sy + 4, w * 0.42, h - 8);
+        ctx2.fillStyle = "#cfc6dd";
+        ctx2.fillRect(sx + 5, sy + 6, w * 0.42 - 4, T * 0.15);
+        ctx2.fillRect(sx + w * 0.55 + 2, sy + 6, w * 0.42 - 4, T * 0.15);
+        break;
+      }
+      case "tower": {
+        const on = m.spin > 0;
+        ctx2.fillStyle = "#2a3038";
+        ctx2.beginPath();
+        ctx2.arc(cx, cy, T * 0.44, 0, Math.PI * 2);
+        ctx2.fill();
+        if (on) {
+          ctx2.strokeStyle = `rgba(79,210,232,${0.35 + 0.65 * m.spin})`;
+          ctx2.lineWidth = 2 + 2 * m.spin;
+          ctx2.beginPath();
+          ctx2.arc(cx, cy, T * 0.44, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * m.spin);
+          ctx2.stroke();
+        } else {
+          ctx2.strokeStyle = "#4a5260";
+          ctx2.lineWidth = 2;
+          ctx2.beginPath();
+          ctx2.arc(cx, cy, T * 0.44, 0, Math.PI * 2);
+          ctx2.stroke();
+        }
+        ctx2.strokeStyle = on ? "#cfe9f0" : "#6a7280";
+        ctx2.lineWidth = Math.max(3, T * 0.12);
+        ctx2.beginPath();
+        ctx2.moveTo(cx, cy);
+        ctx2.lineTo(cx + Math.cos(m.aim) * T * 0.55, cy + Math.sin(m.aim) * T * 0.55);
+        ctx2.stroke();
+        if (m.operatorId === null && s2.lever.down) {
+          ctx2.fillStyle = "#ffb08a";
+          ctx2.font = `bold ${Math.max(8, T * 0.22)}px sans-serif`;
+          ctx2.fillText("NO CREW", cx, sy - 3);
+        }
+        if (v.hoverModule === m.id) {
+          const op = s2.otters.find((o) => o.id === m.operatorId) ?? null;
+          const r = towerRange(s2, op);
+          ctx2.strokeStyle = "rgba(79,210,232,0.5)";
+          ctx2.lineWidth = 1;
+          ctx2.beginPath();
+          ctx2.arc(cx, cy, r * T, 0, Math.PI * 2);
+          ctx2.stroke();
+          ctx2.setLineDash([4, 4]);
+          ctx2.beginPath();
+          ctx2.arc(cx, cy, CONFIG.tower.darkRange * T, 0, Math.PI * 2);
+          ctx2.stroke();
+          ctx2.setLineDash([]);
+        }
+        break;
+      }
+      case "searchlight": {
+        ctx2.fillStyle = "#2a3038";
+        ctx2.fillRect(sx + T * 0.2, sy + T * 0.2, T * 0.6, T * 0.6);
+        ctx2.fillStyle = m.spin > 0.05 ? `rgba(220,245,255,${0.4 + 0.6 * m.spin})` : "#4a5260";
+        ctx2.beginPath();
+        ctx2.arc(cx, cy, T * 0.2, 0, Math.PI * 2);
+        ctx2.fill();
+        break;
+      }
+      case "crane": {
+        ctx2.fillStyle = "#4a3b26";
+        ctx2.fillRect(sx + 4, sy + 4, w - 8, h - 8);
+        ctx2.strokeStyle = "#d4b483";
+        ctx2.lineWidth = 3;
+        ctx2.beginPath();
+        ctx2.moveTo(cx, cy);
+        ctx2.lineTo(sx - T * 0.3, sy + T * 0.2);
+        ctx2.stroke();
+        ctx2.fillStyle = "#d4b483";
+        ctx2.fillText("CRANE", cx, sy + h + T * 0.25);
+        break;
+      }
+      default: {
+        const col = { workbench: "#5a4630", research: "#2f4a5a", stove: "#5a3328", table: "#4a3a2a", storage: "#3b3b30" };
+        const label = { workbench: "BENCH", research: "LAB", stove: "STOVE", table: "TABLE", storage: "STORE" };
+        ctx2.fillStyle = col[m.kind] ?? "#333";
+        ctx2.fillRect(sx + 4, sy + 5, w - 8, h - 10);
+        ctx2.fillStyle = "rgba(240,230,210,0.85)";
+        ctx2.fillText(label[m.kind] ?? m.kind, cx, cy + T * 0.08);
+        if (m.kind !== "table" && m.kind !== "storage") led(ctx2, sx + w - 6, sy + 7, m.powered, T);
+        if (m.kind === "stove" && m.powered && s2.otters.some((o) => o.job?.work === "cook" && Math.hypot(o.x - o.job.x, o.y - o.job.y) < 0.1)) {
+          ctx2.fillStyle = `rgba(255,140,60,${0.5 + 0.5 * Math.sin(v.t * 14)})`;
+          ctx2.beginPath();
+          ctx2.arc(cx, sy + 8, T * 0.08, 0, Math.PI * 2);
+          ctx2.fill();
+        }
+      }
+    }
+  }
+  function jobLabel(o) {
+    if (o.towerId !== null) return "gunner";
+    if (o.sleeping) return "zz";
+    if (!o.job) return "";
+    if (o.job.kind === "work") return o.job.work;
+    if (o.job.kind === "idle") return "";
+    return o.job.kind;
+  }
+  function drawOtter(ctx2, s2, cam, o, v) {
+    const T = cam.tile;
+    const [sx, sy0] = toScreen(cam, o.x, o.y);
+    const working = !!o.job && o.job.kind === "work" && Math.hypot(o.x - o.job.x, o.y - o.job.y) < 0.05;
+    const bob = working ? Math.sin(v.t * 10 + o.id) * T * 0.04 : 0;
+    const sy = sy0 + bob;
+    const r = T * 0.28;
+    if (o.downed || o.sleeping) {
+      ctx2.fillStyle = o.downed ? "#6b3a22" : "#7a5232";
+      ctx2.beginPath();
+      ctx2.ellipse(sx, sy, r * 1.3, r * 0.7, 0.3, 0, Math.PI * 2);
+      ctx2.fill();
+      if (o.downed) {
+        ctx2.strokeStyle = `rgba(255,60,60,${0.5 + 0.5 * Math.sin(v.t * 6)})`;
+        ctx2.lineWidth = 2;
+        ctx2.beginPath();
+        ctx2.arc(sx, sy, r * 1.7, 0, Math.PI * 2);
+        ctx2.stroke();
+      } else {
+        ctx2.fillStyle = "rgba(200,210,255,0.8)";
+        ctx2.font = `${Math.max(9, T * 0.3)}px sans-serif`;
+        ctx2.textAlign = "center";
+        ctx2.fillText("z", sx + r + 2 + Math.sin(v.t * 2) * 2, sy - r - v.t * 6 % 6);
+      }
+      return;
+    }
+    ctx2.fillStyle = "#8b5a2b";
+    ctx2.beginPath();
+    ctx2.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx2.fill();
+    ctx2.fillStyle = "#d2a679";
+    ctx2.beginPath();
+    ctx2.ellipse(sx, sy + r * 0.25, r * 0.55, r * 0.42, 0, 0, Math.PI * 2);
+    ctx2.fill();
+    ctx2.fillStyle = "#1b120b";
+    ctx2.beginPath();
+    ctx2.arc(sx - r * 0.3, sy - r * 0.15, r * 0.11, 0, Math.PI * 2);
+    ctx2.arc(sx + r * 0.3, sy - r * 0.15, r * 0.11, 0, Math.PI * 2);
+    ctx2.fill();
+    ctx2.fillStyle = "#6e4420";
+    ctx2.beginPath();
+    ctx2.arc(sx - r * 0.75, sy - r * 0.7, r * 0.22, 0, Math.PI * 2);
+    ctx2.arc(sx + r * 0.75, sy - r * 0.7, r * 0.22, 0, Math.PI * 2);
+    ctx2.fill();
+    if (o.bleed > 0) {
+      ctx2.fillStyle = "#d42a2a";
+      for (let k = 0; k < 2; k++) {
+        const ph = (v.t * 1.5 + k * 0.5) % 1;
+        ctx2.beginPath();
+        ctx2.arc(sx + (k ? 4 : -3), sy + r + ph * T * 0.3, 2, 0, Math.PI * 2);
+        ctx2.fill();
+      }
+    }
+    if (working && o.job) {
+      ctx2.strokeStyle = "#f3c76b";
+      ctx2.lineWidth = 2;
+      ctx2.beginPath();
+      ctx2.arc(sx, sy, r + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, o.job.progress));
+      ctx2.stroke();
+    }
+    if (o.furyT > 0) {
+      ctx2.strokeStyle = "rgba(255,90,40,0.8)";
+      ctx2.lineWidth = 2;
+      ctx2.beginPath();
+      ctx2.arc(sx, sy, r + 6, 0, Math.PI * 2);
+      ctx2.stroke();
+    }
+    if (v.selected === o.id) {
+      ctx2.strokeStyle = "#ffffff";
+      ctx2.lineWidth = 2;
+      ctx2.beginPath();
+      ctx2.arc(sx, sy, r + 5, 0, Math.PI * 2);
+      ctx2.stroke();
+      if (o.job) {
+        const [jx, jy] = toScreen(cam, o.job.x, o.job.y);
+        ctx2.strokeStyle = "rgba(255,255,255,0.3)";
+        ctx2.setLineDash([3, 4]);
+        ctx2.beginPath();
+        ctx2.moveTo(sx, sy);
+        ctx2.lineTo(jx, jy);
+        ctx2.stroke();
+        ctx2.setLineDash([]);
+      }
+    }
+    void s2;
+  }
+  function drawEnemy(ctx2, cam, e, t, overDark) {
+    const T = cam.tile;
+    const [sx, sy] = toScreen(cam, e.x, e.y);
+    if (sx < -50 || sy < -50 || sx > cam.w + 50 || sy > cam.h + 50) return;
+    const def = CONFIG.enemies[e.kind];
+    const r = def.radius * T;
+    if (e.ghost) {
+      if (!overDark) return;
+      const a = e.lit ? 0.85 : 0.07 + 0.05 * Math.sin(t * 3 + e.id);
+      ctx2.globalAlpha = a;
+      ctx2.fillStyle = e.kind === "wraith" ? "#9fb0ff" : "#cfe0ff";
+      ctx2.beginPath();
+      ctx2.arc(sx, sy - r * 0.2, r, Math.PI, 0);
+      for (let k = 0; k <= 4; k++) ctx2.lineTo(sx + r - 2 * r * k / 4, sy + r * 0.7 + Math.sin(t * 6 + k + e.id) * r * 0.2);
+      ctx2.closePath();
+      ctx2.fill();
+      ctx2.fillStyle = "#10142a";
+      ctx2.beginPath();
+      ctx2.arc(sx - r * 0.35, sy - r * 0.25, r * 0.15, 0, Math.PI * 2);
+      ctx2.arc(sx + r * 0.35, sy - r * 0.25, r * 0.15, 0, Math.PI * 2);
+      ctx2.fill();
+      ctx2.globalAlpha = 1;
+      if (e.lit && e.hp < e.maxHp) hpBar(ctx2, sx, sy - r - 6, r * 2, e.hp / e.maxHp);
+      return;
+    }
+    if (!overDark) {
+      ctx2.fillStyle = e.hitT > 0 ? "#ffffff" : e.kind === "brute" ? "#7a2222" : e.kind === "gnawer" ? "#b83a32" : "#c0503a";
+      ctx2.beginPath();
+      if (e.kind === "skitter") {
+        for (let k = 0; k < 6; k++) {
+          const a = k / 6 * Math.PI * 2 + t * 4;
+          const rr = k % 2 ? r * 0.55 : r;
+          ctx2.lineTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr);
+        }
+      } else if (e.kind === "brute") {
+        ctx2.roundRect(sx - r, sy - r, 2 * r, 2 * r, r * 0.4);
+      } else ctx2.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx2.closePath();
+      ctx2.fill();
+      return;
+    }
+    if (!e.lit) {
+      ctx2.globalAlpha = 0.35;
+      ctx2.fillStyle = "#5a1a1a";
+      ctx2.beginPath();
+      ctx2.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx2.fill();
+      ctx2.globalAlpha = 1;
+    }
+    ctx2.fillStyle = "#ff3b2f";
+    ctx2.beginPath();
+    ctx2.arc(sx - r * 0.35, sy - r * 0.2, Math.max(1.5, r * 0.14), 0, Math.PI * 2);
+    ctx2.arc(sx + r * 0.35, sy - r * 0.2, Math.max(1.5, r * 0.14), 0, Math.PI * 2);
+    ctx2.fill();
+    if (e.hp < e.maxHp) hpBar(ctx2, sx, sy - r - 6, Math.max(14, r * 2), e.hp / e.maxHp);
+  }
+  function hpBar(ctx2, cx, y, w, f) {
+    ctx2.fillStyle = "rgba(0,0,0,0.7)";
+    ctx2.fillRect(cx - w / 2, y, w, 4);
+    ctx2.fillStyle = f > 0.5 ? "#ffb347" : "#ff4d4d";
+    ctx2.fillRect(cx - w / 2, y, w * Math.max(0, f), 4);
+  }
+  function drawConduits(ctx2, s2, cam, t) {
+    if (s2.gen.stalled) return;
+    const g = moduleCenter(generator(s2));
+    const [gx, gy] = toScreen(cam, g.x, g.y);
+    const line = (x, y, col, speed, w) => {
+      const [tx, ty] = toScreen(cam, x, y);
+      ctx2.strokeStyle = col;
+      ctx2.lineWidth = w;
+      ctx2.setLineDash([6, 8]);
+      ctx2.lineDashOffset = -t * speed;
+      ctx2.beginPath();
+      ctx2.moveTo(gx, gy);
+      ctx2.lineTo(tx, ty);
+      ctx2.stroke();
+    };
+    for (const r of s2.rooms) if (r.lit && roomPowered(s2, r.id) && r.name !== "Engine Room") line(r.x + r.w / 2, r.y + r.h / 2, "rgba(232,166,75,0.32)", 18, 1.5);
+    for (const m of s2.modules) {
+      if ((m.kind === "tower" || m.kind === "searchlight") && m.spin > 0.02) line(m.x + 0.5, m.y + 0.5, `rgba(79,210,232,${0.25 + 0.6 * m.spin})`, 60, 1.5 + 2.5 * m.spin);
+    }
+    if (s2.power.engineGot > 0) {
+      const a = 0.12 + 0.3 * (s2.speed / CONFIG.machine.flankSpeed);
+      line(0.6, s2.H - 0.6, `rgba(220,228,240,${a})`, 30 + 60 * s2.speed, 1.5);
+      line(s2.W - 0.6, s2.H - 0.6, `rgba(220,228,240,${a})`, 30 + 60 * s2.speed, 1.5);
+    }
+    ctx2.setLineDash([]);
+    ctx2.lineDashOffset = 0;
+  }
+  function drawLabels(ctx2, s2, cam, v) {
+    const T = cam.tile;
+    ctx2.textAlign = "center";
+    for (const o of s2.otters) {
+      if (o.dead) continue;
+      const [sx, sy] = toScreen(cam, o.x, o.y);
+      ctx2.font = `bold ${Math.max(9, T * 0.27)}px sans-serif`;
+      ctx2.fillStyle = o.downed ? "#ff8a8a" : v.selected === o.id ? "#ffffff" : "#f0e3c8";
+      ctx2.fillText(o.name, sx, sy + T * 0.62);
+      const jl = jobLabel(o);
+      if (jl && T >= 22) {
+        ctx2.font = `${Math.max(8, T * 0.22)}px sans-serif`;
+        ctx2.fillStyle = "rgba(160,185,220,0.85)";
+        ctx2.fillText(jl, sx, sy - T * 0.42);
+      }
+      if (o.hp < 100 && !o.downed) {
+        ctx2.fillStyle = "rgba(0,0,0,0.6)";
+        ctx2.fillRect(sx - T * 0.3, sy + T * 0.68, T * 0.6, 3);
+        ctx2.fillStyle = o.hp > 50 ? "#7bed9f" : "#ff6b6b";
+        ctx2.fillRect(sx - T * 0.3, sy + T * 0.68, T * 0.6 * Math.max(0, o.hp) / 100, 3);
+      }
+    }
+    if (v.hoverTile) {
+      const [sx, sy] = toScreen(cam, v.hoverTile.x, v.hoverTile.y);
+      ctx2.strokeStyle = "rgba(255,255,255,0.25)";
+      ctx2.lineWidth = 1;
+      ctx2.strokeRect(sx + 0.5, sy + 0.5, T - 1, T - 1);
+    }
+    if (s2.lever.down) {
+      ctx2.font = `${Math.max(8, T * 0.22)}px sans-serif`;
+      for (const r of s2.rooms) {
+        if (r.lit) continue;
+        const [sx, sy] = toScreen(cam, r.x + r.w / 2, r.y + r.h - 0.2);
+        ctx2.fillStyle = "rgba(160,170,200,0.45)";
+        ctx2.fillText("dark \xB7 click to relight", sx, sy);
+      }
+    }
+    void isLit;
+  }
+  function drawIndicators(ctx2, s2, cam) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const e of s2.enemies) {
+      const [sx, sy] = toScreen(cam, e.x, e.y);
+      if (sx >= 0 && sy >= 0 && sx <= cam.w && sy <= cam.h) continue;
+      const a = Math.atan2(sy - cam.h / 2, sx - cam.w / 2);
+      const key = Math.round(a / (Math.PI / 6));
+      const g = groups.get(key) ?? { n: 0, ghost: 0, a: 0 };
+      g.n++;
+      if (e.ghost) g.ghost++;
+      g.a += a;
+      groups.set(key, g);
+    }
+    for (const g of groups.values()) {
+      const a = g.a / g.n;
+      const mx = cam.w / 2 - 28, my = cam.h / 2 - 28;
+      const k = Math.min(mx / Math.abs(Math.cos(a) || 1e-6), my / Math.abs(Math.sin(a) || 1e-6));
+      const x = cam.w / 2 + Math.cos(a) * k, y = cam.h / 2 + Math.sin(a) * k;
+      ctx2.save();
+      ctx2.translate(x, y);
+      ctx2.rotate(a);
+      ctx2.fillStyle = g.ghost === g.n ? "rgba(190,210,255,0.9)" : "rgba(255,80,60,0.9)";
+      ctx2.beginPath();
+      ctx2.moveTo(14, 0);
+      ctx2.lineTo(-6, -9);
+      ctx2.lineTo(-6, 9);
+      ctx2.closePath();
+      ctx2.fill();
+      ctx2.restore();
+      ctx2.fillStyle = "#fff";
+      ctx2.font = "bold 12px sans-serif";
+      ctx2.textAlign = "center";
+      ctx2.fillText(String(g.n), x - Math.cos(a) * 18, y - Math.sin(a) * 18 + 4);
+    }
+  }
+
+  // src/ui/main.ts
+  var $ = (sel) => document.querySelector(sel);
+  var params = new URLSearchParams(location.search);
+  var seed = Number(params.get("seed")) || Date.now() % 1e6;
+  var s = createState(seed);
+  var paused = true;
+  var speedMult = 1;
+  var tab = "crew";
+  var lastEventId = 0;
+  var targetingFlare = null;
+  var queue = [];
+  var cmdLog = [];
+  var view = { selected: null, hoverTile: null, hoverModule: null, t: 0 };
+  var zoom = 1;
+  var pan = { x: 0, y: 0 };
+  var alarmUntil = -1;
+  var lastHtml = "";
+  var overShown = false;
+  var canvas = $("#view");
+  var ctx = canvas.getContext("2d");
+  var lcanvas = document.createElement("canvas");
+  var lctx = lcanvas.getContext("2d");
+  function send(c) {
+    cmdLog.push({ tick: s.tick, c });
+    if (paused) applyCommand(s, c);
+    else queue.push(c);
+    refreshHud(true);
+  }
+  var autoZoom = 1.15;
+  function camera() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const fit = Math.min(w / (s.W + 16), h / (s.H + 9));
+    return { cx: s.W / 2 + pan.x, cy: s.H / 2 + 0.5 + pan.y, tile: Math.max(12, fit * zoom * autoZoom), w, h };
+  }
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    lcanvas.width = canvas.width;
+    lcanvas.height = canvas.height;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  function setPaused(p) {
+    paused = p;
+    $("#paused").classList.toggle("hidden", !p || !$("#modal").classList.contains("hidden"));
+    document.querySelectorAll(".speed button[data-speed]").forEach((b) => {
+      const sp = Number(b.dataset.speed);
+      b.classList.toggle("on", p ? sp === 0 : sp === speedMult);
+    });
+  }
+  document.querySelectorAll(".speed button[data-speed]").forEach((b) => {
+    b.onclick = () => {
+      const sp = Number(b.dataset.speed);
+      if (sp === 0) setPaused(!paused);
+      else {
+        speedMult = sp;
+        setPaused(false);
+      }
+    };
+  });
+  function showModal(html) {
+    const m = $("#modal");
+    m.innerHTML = html;
+    m.classList.remove("hidden");
+    setPaused(true);
+  }
+  function hideModal() {
+    $("#modal").classList.add("hidden");
+  }
+  function showHelp() {
+    showModal(HELP_HTML);
+    $("#help-close").onclick = () => {
+      hideModal();
+      setPaused(false);
+    };
+  }
+  $("#help-btn").onclick = showHelp;
+  function showAlarm(ev) {
+    const where = ev.dir === "front" ? "AHEAD" : ev.dir === "back" ? "BEHIND" : ev.dir === "left" ? "TO PORT (LEFT)" : "TO STARBOARD (RIGHT)";
+    const units = Object.entries(ev.units).map(([k, n]) => `${n} ${k}${n > 1 ? "s" : ""}`).join(", ");
+    const ghosts = (ev.units.shade ?? 0) + (ev.units.wraith ?? 0) > 0;
+    const tip = ev.dir === "back" ? "They are behind you. At FLANK speed you may outrun the slow ones." : ev.dir === "front" ? "They are ahead \u2014 you are driving into them." : "They are coming from the side.";
+    const b = $("#banner");
+    b.innerHTML = `<h2>${ev.surge ? "SURGE \u2014 " : ""}PROXIMITY ALARM \xB7 ${where}</h2>
+    <div class="info">${units}. Contact in about <b>${ev.eta} s</b>.<br>${tip}${ghosts ? "<br><b>Ghosts</b> pass through walls and burn in light \u2014 keep some rooms lit or use searchlights." : ""}</div>
+    <div class="btns">
+      <button class="main" id="al-lever">PULL LEVER + BATTLE STATIONS</button>
+      <button id="al-run">RUN (FLANK)</button>
+      <button id="al-hold">STOP & HOLD</button>
+      <button id="al-ok">Resume</button>
+    </div>`;
+    b.classList.remove("hidden");
+    alarmUntil = s.time + ev.eta + 10;
+    const go = () => {
+      setPaused(false);
+      b.classList.add("hidden");
+    };
+    $("#al-lever").onclick = () => {
+      send({ t: "lever", down: true });
+      send({ t: "battleStations" });
+      go();
+    };
+    $("#al-run").onclick = () => {
+      send({ t: "drive", mode: "flank" });
+      go();
+    };
+    $("#al-hold").onclick = () => {
+      send({ t: "drive", mode: "stop" });
+      go();
+    };
+    $("#al-ok").onclick = go;
+    setPaused(true);
+  }
+  function handleEvents() {
+    for (const ev of s.events) {
+      if (ev.id <= lastEventId) continue;
+      lastEventId = ev.id;
+      if (ev.kind === "alarm") showAlarm(ev);
+      if (ev.kind === "survivor" && !ev.answered) {
+        showModal(survivorHtml(ev.otterTemplate));
+        $("#sv-yes").onclick = () => {
+          send({ t: "event", eventId: ev.id, accept: true });
+          hideModal();
+          setPaused(false);
+        };
+        $("#sv-no").onclick = () => {
+          send({ t: "event", eventId: ev.id, accept: false });
+          hideModal();
+          setPaused(false);
+        };
+      }
+    }
+    if (s.over && !overShown) {
+      overShown = true;
+      const raids = s.stats.raids;
+      const alive = s.otters.filter((o) => !o.dead);
+      showModal(`<div class="box"><h1>${s.over === "win" ? "ARRIVED" : "THE LIGHTS GO OUT"}</h1>
+      <p>${s.overReason}</p>
+      <p>Time ${fmtTime(s.time)} \xB7 distance ${Math.floor(s.distance)} / ${CONFIG.journey.length} \xB7 raids ${raids.length} (escaped ${raids.filter((r) => r.outcome === "escaped").length})</p>
+      <p>Crew left: ${alive.map((o) => o.name).join(", ") || "none"}${s.stats.deaths ? ` \xB7 lost ${s.stats.deaths}` : ""} \xB7 survivors taken in ${s.stats.survivorsJoined}</p>
+      <p>Research ${s.research.done.length}/${CONFIG.research.length} \xB7 built ${s.stats.built.length} \xB7 seed ${seed}</p>
+      <div class="btns"><button id="again">New journey</button></div></div>`);
+      $("#again").onclick = () => restart(Date.now() % 1e6);
+    }
+  }
+  function restart(newSeed) {
+    seed = newSeed;
+    s = createState(seed);
+    lastEventId = 0;
+    overShown = false;
+    view.selected = null;
+    cmdLog.length = 0;
+    queue.length = 0;
+    hideModal();
+    $("#banner").classList.add("hidden");
+    showHelp();
+  }
+  document.querySelectorAll(".row.drive button").forEach((b) => {
+    b.onclick = () => send({ t: "drive", mode: b.dataset.drive });
+  });
+  $("#od-btn").onclick = () => send({ t: "overdrive", on: !s.gen.overdrive });
+  $("#lever-btn").onclick = () => send({ t: "lever", down: s.lever.pending !== null ? !s.lever.pending : !s.lever.down });
+  $("#bs-btn").onclick = () => send({ t: "battleStations" });
+  $("#sd-btn").onclick = () => send({ t: "standDown" });
+  $("#hvac-cb").onchange = (e) => send({ t: "hvac", on: e.target.checked });
+  wireTabs((t) => {
+    tab = t;
+    lastHtml = "";
+    refreshHud(true);
+  });
+  $("#tab-body").addEventListener("click", (e) => {
+    const el = e.target.closest("[data-skill],[data-prio],[data-build],[data-research],[data-section],[data-otter]");
+    if (!el) return;
+    if (el.dataset.skill) {
+      e.stopPropagation();
+      const o = s.otters.find((x) => x.id === Number(el.dataset.skill));
+      if (o.skill === "flare") {
+        targetingFlare = o.id;
+        $("#targeting").classList.remove("hidden");
+      } else send({ t: "skill", otterId: o.id });
+      return;
+    }
+    if (el.dataset.prio) {
+      const [id, w] = el.dataset.prio.split(":");
+      const o = s.otters.find((x) => x.id === Number(id));
+      send({ t: "priority", otterId: o.id, work: w, level: nextPriority(o.priorities[w]) });
+      return;
+    }
+    if (el.dataset.build) {
+      const [sl, k] = el.dataset.build.split(":");
+      send({ t: "build", slotId: Number(sl), kind: k });
+      return;
+    }
+    if (el.dataset.section) {
+      send({ t: "addSection" });
+      return;
+    }
+    if (el.dataset.research) {
+      send({ t: "research", id: el.dataset.research });
+      return;
+    }
+    if (el.dataset.otter) {
+      view.selected = Number(el.dataset.otter);
+      refreshHud(true);
+    }
+  });
+  var hudTimer = 0;
+  function refreshHud(force = false) {
+    if (!force && hudTimer > 0) return;
+    hudTimer = 0.2;
+    $("#res").innerHTML = resHtml(s);
+    const p = s.power;
+    const sup = Math.max(1e-3, p.supply);
+    const segs = document.querySelectorAll("#pw-bar .seg");
+    segs[0].style.width = p.engineGot / sup * 100 + "%";
+    segs[1].style.width = p.domesticGot / sup * 100 + "%";
+    segs[2].style.width = p.defenseGot / sup * 100 + "%";
+    const used = p.engineGot + p.domesticGot + p.defenseGot;
+    $("#pw-num").textContent = s.gen.stalled ? "GENERATOR STALLED" : `${used.toFixed(1)} / ${p.supply.toFixed(1)} used`;
+    const engPct = p.engineDemand > 0 ? Math.round(p.engineGot / p.engineDemand * 100) : 0;
+    $("#pw-eng").innerHTML = p.engineDemand > 0 ? `${p.engineGot.toFixed(1)}${engPct < 99 ? ` <span style="color:#ffb08a">(${engPct}%)</span>` : ""}` : "off";
+    $("#pw-dom").textContent = p.domesticGot.toFixed(1) + (p.domesticGot + 0.01 < p.domesticDemand ? " (short)" : "");
+    $("#pw-def").textContent = p.defenseGot.toFixed(1) + (p.defenseGot + 0.01 < p.defenseDemand ? " (short)" : "");
+    $("#heat").firstElementChild.style.width = s.gen.heat + "%";
+    $("#od-btn").classList.toggle("on", s.gen.overdrive);
+    document.querySelectorAll(".row.drive button").forEach((b) => b.classList.toggle("on", b.dataset.drive === s.drive));
+    $("#speed-num").textContent = `${(s.speed * 10).toFixed(1)} km/h`;
+    $("#hvac-cb").checked = s.hvacCombat;
+    const lb = $("#lever-btn");
+    const op = s.otters.find((o) => o.id === s.lever.operatorId);
+    lb.classList.toggle("down", s.lever.down);
+    lb.classList.toggle("pending", s.lever.pending !== null);
+    lb.textContent = s.lever.pending !== null ? `${op ? op.name : "Someone"} is running to the lever\u2026` : s.lever.down ? "RAISE THE LEVER" : "PULL THE LEVER";
+    const track = $("#journey-track");
+    const L = CONFIG.journey.length;
+    const marks = s.wrecks.filter((w) => w.scrap > 0).map((w) => s.distance + (s.H / 2 - w.y)).filter((d) => d > 0 && d < L).map((d) => `<div class="mark" style="left:${(d / L * 100).toFixed(2)}%" title="wreck"></div>`).join("");
+    track.innerHTML = `<div class="zone" style="left:0;width:33.3%;background:#1d2230"></div><div class="zone" style="left:33.3%;width:33.3%;background:#1b1f2c"></div><div class="zone" style="left:66.6%;width:33.4%;background:#1a1b28"></div>
+    <div class="fill" style="width:${(s.distance / L * 100).toFixed(2)}%"></div>${marks}<div class="me" style="left:${(s.distance / L * 100).toFixed(2)}%"></div><div class="goal" title="${CONFIG.journey.destination}"></div>`;
+    const ji = journeyInfo(s);
+    $("#journey-label").textContent = `${ji.zone} \xB7 ${Math.floor(s.distance)} / ${L} \xB7 ${ji.next}`;
+    const day = Math.floor(s.dayTime / CONFIG.dayLength) + 1;
+    const hrs = s.dayTime % CONFIG.dayLength / CONFIG.dayLength * 24;
+    $("#clock").textContent = `Day ${day} \xB7 ${String(Math.floor(hrs)).padStart(2, "0")}:${String(Math.floor(hrs % 1 * 60)).padStart(2, "0")}${s.combat ? " \u23F8" : ""}`;
+    const pill = $("#status-pill");
+    const ph = s.story.phase;
+    pill.className = s.combat ? "combat" : ph === "alarm" ? "alarm" : "";
+    pill.textContent = s.combat ? "COMBAT" : ph === "alarm" ? "ALARM" : "QUIET";
+    const html = tabHtml(s, tab, view.selected);
+    if (html !== lastHtml) {
+      $("#tab-body").innerHTML = html;
+      lastHtml = html;
+    }
+    const now = s.time;
+    $("#ticker").innerHTML = s.log.slice(-5).map((l) => {
+      const age = now - l.t;
+      const op2 = age > 14 ? 0 : age > 9 ? 1 - (age - 9) / 5 : 1;
+      return `<div class="tone-${l.tone}" style="opacity:${op2.toFixed(2)}">${l.text.replace(/</g, "&lt;")}</div>`;
+    }).join("");
+  }
+  function pick(sx, sy) {
+    const cam = camera();
+    const [x, y] = toWorld(cam, sx, sy);
+    const tx = Math.floor(x), ty = Math.floor(y);
+    const otter2 = s.otters.filter((o) => !o.dead).find((o) => dist(o.x, o.y, x, y) < 0.42) ?? null;
+    const enemy = s.enemies.find((e) => dist(e.x, e.y, x, y) < 0.5 && (!e.ghost || e.lit)) ?? null;
+    const mod = s.modules.find((m) => tx >= m.x && tx < m.x + m.w && ty >= m.y && ty < m.y + m.h) ?? null;
+    const slot = s.slots.find((sl) => sl.x === tx && sl.y === ty && sl.moduleId === null) ?? null;
+    const wreck = s.wrecks.find((w) => dist(w.x, w.y, x, y) < 1.8) ?? null;
+    return { x, y, tx, ty, otter: otter2, enemy, mod, slot, wreck };
+  }
+  canvas.addEventListener("mousemove", (e) => {
+    const r = canvas.getBoundingClientRect();
+    const p = pick(e.clientX - r.left, e.clientY - r.top);
+    view.hoverTile = tileAt(s, p.tx, p.ty) ? { x: p.tx, y: p.ty } : null;
+    view.hoverModule = p.mod ? p.mod.id : null;
+    const tip = $("#tooltip");
+    let html = "";
+    if (p.otter) {
+      const o = p.otter;
+      html = `<b>${o.name}</b> \u2014 ${otterActivity(s, o)}<br>${TRAIT_TEXT[o.trait]}<br>${SKILL_TEXT[o.skill]}<br>HP ${Math.round(o.hp)} \xB7 food ${Math.round(o.hunger)} \xB7 rest ${Math.round(o.rest)} \xB7 mood ${Math.round(o.mood)}`;
+    } else if (p.enemy) {
+      const e2 = p.enemy;
+      const desc = { skitter: "fast and weak", gnawer: "chews through hull plates", brute: "smashes walls, goes for the generator", shade: "drifts through walls, burns in light", wraith: "a strong ghost, burns in light" };
+      html = `<b>${e2.kind}</b> \u2014 ${desc[e2.kind]}<br>HP ${Math.round(e2.hp)}/${e2.maxHp}${e2.lit ? "" : " \xB7 in darkness"}`;
+    } else if (p.mod) {
+      const m = p.mod;
+      const info = {
+        generator: `Generator Mk ${s.gen.tier + 1}: ${CONFIG.generator.output[s.gen.tier]} power. HP ${Math.round(m.hp)}/${m.maxHp}. If it dies, the run ends.`,
+        panel: "The power panel and its lever. An otter must be here to pull it.",
+        hvac: "HVAC keeps the deck livable. Without it the crew turn sluggish.",
+        farm: `Greenhouse bed: ${(m.growth * 100).toFixed(0)}% grown.`,
+        workbench: "Workbench: 3 scrap \u2192 1 part.",
+        research: "Lab: research happens here.",
+        stove: "Stove: food \u2192 meals.",
+        table: "Mess table: otters eat here.",
+        bunk: "Bunk: two beds.",
+        crane: "Crane: hauls scrap from a wreck while the machine is stopped.",
+        tower: `Tower: needs the lever down and an otter inside. ${m.operatorId ? "Crewed." : "No crew."} Select an otter, then click to assign.`,
+        searchlight: "Searchlight: lights the ground when the lever is down. Towers see far in light; ghosts burn.",
+        storage: "Storage."
+      };
+      html = m.built ? info[m.kind] ?? m.kind : `Under construction: ${m.kind} (${(m.progress * 100).toFixed(0)}%)`;
+    } else if (p.slot) {
+      html = `<b>${p.slot.label}</b> \u2014 empty slot. Click to build: ${p.slot.accepts.join(" / ")}.`;
+    } else if (p.wreck) {
+      html = p.wreck.scrap > 0 ? `Wreck with ${p.wreck.scrap} scrap. STOP alongside it and the crane hauls it in.` : "Picked clean.";
+    } else {
+      const room = roomAt(s, p.x, p.y);
+      if (room) html = `${room.name}${s.lever.down ? room.lit ? " \u2014 lit (click to darken)" : " \u2014 dark (click to relight, 0.5 power)" : ""}`;
+    }
+    if (html) {
+      tip.innerHTML = html;
+      tip.classList.remove("hidden");
+      tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 270) + "px";
+      tip.style.top = Math.min(e.clientY - r.top + 14, r.height - 90) + "px";
+    } else tip.classList.add("hidden");
+  });
+  canvas.addEventListener("mouseleave", () => {
+    $("#tooltip").classList.add("hidden");
+    view.hoverTile = null;
+  });
+  canvas.addEventListener("click", (e) => {
+    const r = canvas.getBoundingClientRect();
+    const p = pick(e.clientX - r.left, e.clientY - r.top);
+    $("#menu").classList.add("hidden");
+    if (targetingFlare !== null) {
+      send({ t: "skill", otterId: targetingFlare, x: p.x, y: p.y });
+      targetingFlare = null;
+      $("#targeting").classList.add("hidden");
+      return;
+    }
+    if (p.otter) {
+      view.selected = p.otter.id;
+      tab = "crew";
+      document.querySelector("#tabs [data-tab=crew]").click();
+      return;
+    }
+    if (p.mod && p.mod.kind === "tower" && p.mod.built && view.selected !== null) {
+      send({ t: "assignTower", otterId: view.selected, towerId: p.mod.id });
+      return;
+    }
+    if (p.mod && p.mod.kind === "panel") {
+      send({ t: "lever", down: !s.lever.down });
+      return;
+    }
+    if (p.slot) {
+      const m = $("#menu");
+      const parts = Math.floor(s.res.parts);
+      m.innerHTML = `<div class="t">${p.slot.label} \u2014 you have ${parts} parts</div>` + p.slot.accepts.map((k) => {
+        const cost = CONFIG.modules[k].cost ?? 0;
+        return `<button data-k="${k}" ${parts < cost ? "disabled" : ""}>Build ${k} \u2014 ${cost} parts</button>`;
+      }).join("");
+      m.style.left = Math.min(e.clientX - r.left, r.width - 210) + "px";
+      m.style.top = Math.min(e.clientY - r.top, r.height - 120) + "px";
+      m.classList.remove("hidden");
+      const slotId = p.slot.id;
+      m.querySelectorAll("button[data-k]").forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          send({ t: "build", slotId, kind: b.dataset.k });
+          m.classList.add("hidden");
+        };
+      });
+      return;
+    }
+    const room = roomAt(s, p.x, p.y);
+    if (room && s.lever.down && !p.mod) {
+      send({ t: "roomLight", roomId: room.id, on: !room.lit });
+      return;
+    }
+    view.selected = null;
+    refreshHud(true);
+  });
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    view.selected = null;
+    targetingFlare = null;
+    $("#targeting").classList.add("hidden");
+    $("#menu").classList.add("hidden");
+  });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    zoom = Math.max(0.55, Math.min(2.2, zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+  }, { passive: false });
+  window.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
+    const k = e.key.toLowerCase();
+    if (!$("#modal").classList.contains("hidden")) {
+      if (k === "escape" || k === "h") {
+        if ($("#help-close")) {
+          hideModal();
+          setPaused(false);
+        }
+      }
+      return;
+    }
+    if (k === " ") {
+      e.preventDefault();
+      setPaused(!paused);
+    } else if (k === "1" || k === "2" || k === "3") {
+      speedMult = Number(k);
+      setPaused(false);
+    } else if (k === "l") send({ t: "lever", down: s.lever.pending !== null ? !s.lever.pending : !s.lever.down });
+    else if (k === "b") send({ t: "battleStations" });
+    else if (k === "s") send({ t: "drive", mode: "stop" });
+    else if (k === "c") send({ t: "drive", mode: "cruise" });
+    else if (k === "f") send({ t: "drive", mode: "flank" });
+    else if (k === "o") send({ t: "overdrive", on: !s.gen.overdrive });
+    else if (k === "h" || k === "?") showHelp();
+    else if (k === "escape") {
+      view.selected = null;
+      targetingFlare = null;
+      $("#targeting").classList.add("hidden");
+      $("#menu").classList.add("hidden");
+      $("#banner").classList.add("hidden");
+    } else if (k === "arrowleft") pan.x -= 1;
+    else if (k === "arrowright") pan.x += 1;
+    else if (k === "arrowup") pan.y -= 1;
+    else if (k === "arrowdown") pan.y += 1;
+    else if (k === "0") {
+      pan = { x: 0, y: 0 };
+      zoom = 1;
+    }
+  });
+  var last = performance.now();
+  var acc = 0;
+  function frame(now) {
+    const realDt = Math.min(0.1, (now - last) / 1e3);
+    last = now;
+    view.t += realDt;
+    hudTimer -= realDt;
+    const wantZoom = s.combat || s.story.phase === "alarm" ? 0.72 : 1.15;
+    autoZoom += (wantZoom - autoZoom) * Math.min(1, realDt * 2.5);
+    if (!paused && !s.over) {
+      acc += realDt * speedMult;
+      let n = 0;
+      while (acc >= CONFIG.dt && n < 20) {
+        step(s, queue.splice(0));
+        acc -= CONFIG.dt;
+        n++;
+        if (s.events.some((ev) => ev.id > lastEventId) || s.over) {
+          acc = 0;
+          break;
+        }
+      }
+    }
+    handleEvents();
+    $("#paused").classList.toggle("hidden", !paused || !$("#modal").classList.contains("hidden") || !$("#banner").classList.contains("hidden"));
+    if (s.combat || s.time > alarmUntil) {
+      if (!$("#banner").classList.contains("hidden") && s.combat) $("#banner").classList.add("hidden");
+    }
+    const cam = camera();
+    render(ctx, lctx, s, cam, view);
+    refreshHud();
+    requestAnimationFrame(frame);
+  }
+  window.__game = {
+    get state() {
+      return s;
+    },
+    send,
+    setPaused,
+    step: (n) => {
+      for (let i = 0; i < n; i++) step(s, queue.splice(0));
+    },
+    get log() {
+      return cmdLog;
+    },
+    restart
+  };
+  resize();
+  setPaused(true);
+  showHelp();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

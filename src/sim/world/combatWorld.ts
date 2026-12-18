@@ -86,7 +86,9 @@ export function buildCombatNav(world: WorldState, config: SimConfig): CombatNavC
 
 /**
  * 개편 R8 WRP-42 the retreat flow field of `nav` (toward its spawn tiles over the same enemy path grid as the approach
- * field), computed when missing. Pure: the same nav + world nav give the same field as an eager build would.
+ * field), computed when missing. Pure: the same nav + world nav give the same field as an eager build would — this
+ * relies on the invariant that a rebuilt `world.nav` always drops the combat nav (step.ts rebuildDerivedCaches
+ * `withoutCombatNav` on dirtyFlags.nav), so `world.nav.moveCost` here is the one the nav was built from.
  */
 export function ensureExitFlow(nav: CombatNavCache, world: WorldState, config: SimConfig): CombatNavCache {
   if (nav.exitFlow !== null) return nav;

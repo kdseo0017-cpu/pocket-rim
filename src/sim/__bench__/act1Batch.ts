@@ -5,11 +5,12 @@
  * twice — ARCH-01), and every tick / hour / day count comes from `config.world` or the injected `Act1BenchConfig`
  * (values: src/data/act1BenchConfig.ts). Game code never imports this module (WRP-36).
  *
- * - WRP-31 policy: the sim:15d base policy (WLD-121) at hour boundaries + muster on a `raidWarning` / dismiss on a
- *   `raidEnded` seen in the previous step's events (raids ON — the received config is used unchanged).
+ * - WRP-31 policy: the sim:15d base policy (WLD-121) at hour boundaries + muster on a detector `raidWarning` (the
+ *   30~60 s alert) / dismiss on a `raidEnded` seen in the previous step's events (raids ON — config unchanged).
  * - WRP-32 relay scenario: the WLD-140 raid preset + one completed old-world relay on the base battery net, `[가동]` on
- *   the first step, run `relayHorizonDays` days with the same policy.
- * - WRP-33 measurements, WRP-34 verdict (starvation deadlock 0 · power cycle block 0 · relay completes in >= 1 seed).
+ *   the first step, run `relayHorizonDays` days, twice per seed: policy control (reported) and repel control (gate).
+ * - WRP-33 measurements, WRP-34 verdict (starvation deadlock 0 · power cycle block 0 · EVERY repel-control relay run
+ *   assembled and completed after all scheduled waves — a structural invariant, like the two 0-count gates).
  *
  * Interpretations (not in the spec text — listed for the PR body):
  * ① "그 틱에 소집": a warning is an event of the step that simulated tick t, so the muster Command goes into the very next
@@ -24,8 +25,8 @@
  *    buildings whose kind has `dynamicLoad: 'hvac'`. A block = `cycleFlips` flips of one hvac inside a sliding window of
  *    `ticksPerGameHour` ticks (flip ticks t with t > latest − ticksPerGameHour); the building's window restarts after a
  *    block so one long oscillation is counted once per window.
- * ⑤ The relay scenario runs once per batch seed (the preset's seed replaced by it); a seed whose map cannot hold the
- *    preset layout is reported with its RaidPresetError and never counts as a completion. The WRP-34 0-count gates
+ * ⑤ The relay scenario runs twice per batch seed (the preset's seed replaced by it; policy + repel control); a seed whose
+ *    map cannot hold the preset layout is reported with its RaidPresetError, and an unassembled repel run fails the gate. The WRP-34 0-count gates
  *    (deadlock · cycle block) read the 35-day runs AND the relay runs — the base policy never builds an hvac, so only the
  *    relay scene (preset hvac on a battery + solar net with the ⚡100 relay) can exercise the hvac shed / restore path.
  * ⑥ Survival on the last day = at least one active colonist at the end (colonists never die — WLD-177).
@@ -266,11 +267,17 @@ export function findPowerCycleBlocks(
  * WRP-34: deadlock 0 · cycle block 0 over the 35-day runs and the relay runs (interpretation ⑤), the relay completes in
  * at least one seed. Numeric balance (survival etc.) is reported only (OQ-336).
  */
+/**
+ * WRP-34 verdict: no starvation deadlock and no power cycle block in any run (35-day + both relay controls), and EVERY
+ * repel-control relay run assembled and completed with `requiredWaves` (= storyteller.relay.waves.length) relay waves
+ * launched — with combat removed nothing random is left, so one incomplete seed is a structural defect (R8 review B1).
+ * The policy-control completions are reported only (balance — OQ-336).
+ */
 export function judgeAct1Batch(
   runs: readonly Act1RunResult[],
   relays: readonly Act1RelayResult[],
-  relayPaths: readonly Act1RelayResult[] = [],
-  requiredWaves = 0,
+  relayPaths: readonly Act1RelayResult[],
+  requiredWaves: number,
 ): Act1Verdict {
   let starvationDeadlocks = 0;
   let powerCycleBlocks = 0;
@@ -295,7 +302,13 @@ export function judgeAct1Batch(
   const relayPathRuns = relayPaths.filter((relay) => relay.assemblyError === null).length;
   const relayPathCompletions = relayPaths.filter((relay) => relay.completed && relay.waves >= requiredWaves).length;
   return {
-    passed: runs.length > 0 && starvationDeadlocks === 0 && powerCycleBlocks === 0 && relayPathCompletions > 0,
+    passed:
+      runs.length > 0 &&
+      starvationDeadlocks === 0 &&
+      powerCycleBlocks === 0 &&
+      relayPaths.length > 0 &&
+      relayPathRuns === relayPaths.length &&
+      relayPathCompletions === relayPathRuns,
     starvationDeadlocks,
     powerCycleBlocks,
     relayRuns,

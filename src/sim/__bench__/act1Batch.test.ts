@@ -210,8 +210,8 @@ describe('WRP-33 power cycle block (cycleFlips hvac flips inside one game hour)'
 });
 
 describe('WRP-34 verdict', () => {
-  it('passes with no deadlock, no cycle block and at least one repel-control run completed after every scheduled wave', () => {
-    const v = judgeAct1Batch([run(1), run(2)], [relay(1, false), relay(2, false)], [path(1, false, 1), path(2, true, WAVES)], WAVES);
+  it('passes with no deadlock, no cycle block and EVERY repel-control run completed after every scheduled wave', () => {
+    const v = judgeAct1Batch([run(1), run(2)], [relay(1, false), relay(2, false)], [path(1, true, WAVES), path(2, true, WAVES)], WAVES);
     expect(v).toEqual({
       passed: true,
       starvationDeadlocks: 0,
@@ -219,10 +219,17 @@ describe('WRP-34 verdict', () => {
       relayRuns: 2,
       relayCompletions: 0,
       relayPathRuns: 2,
-      relayPathCompletions: 1,
+      relayPathCompletions: 2,
       failedSeeds: [],
       relayFailedSeeds: [],
     });
+  });
+
+  it('R8 검수 B1: one incomplete repel-control seed fails the gate (no randomness left — a structural defect)', () => {
+    const paths = [path(1, true, WAVES), path(2, false, 1), path(3, true, WAVES)];
+    const v = judgeAct1Batch([run(1)], [], paths, WAVES);
+    expect(v.relayPathCompletions).toBe(2);
+    expect(v.passed).toBe(false);
   });
 
   it('a completion with fewer launched waves than scheduled is no completion path (R7 B1)', () => {
@@ -256,13 +263,15 @@ describe('WRP-34 verdict', () => {
     expect(w.relayFailedSeeds).toEqual([2]);
   });
 
-  it('fails when no repel run completes, when there is no run, and an unassembled preset is no relay run', () => {
+  it('fails when no repel run completes, when there is no run or no repel run, and when a repel preset did not assemble', () => {
     expect(judgeAct1Batch([run(1)], [], [path(1, false, WAVES)], WAVES).passed).toBe(false);
     expect(judgeAct1Batch([], [], [path(1, true, WAVES)], WAVES).passed).toBe(false);
+    expect(judgeAct1Batch([run(1)], [], [], WAVES).passed).toBe(false);
+    // an unassembled seed silently shrinking the 10-seed batch is a failure, not a skip (R8 검수 B1)
     const broken: Act1RelayResult = { ...path(3, false, 0), assemblyError: 'blockedTile', measurements: null };
     const v = judgeAct1Batch([run(1)], [], [broken, path(4, true, WAVES)], WAVES);
     expect(v.relayPathRuns).toBe(1);
-    expect(v.passed).toBe(true);
+    expect(v.passed).toBe(false);
   });
 
   it('balance numbers (defeat, survival) are reported, never judged (OQ-336)', () => {

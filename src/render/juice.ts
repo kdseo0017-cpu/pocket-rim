@@ -19,6 +19,7 @@ import type { JuiceConfig } from '../data/juiceConfig';
 import type { CombatConfig } from '../sim/combat/types';
 import type { SimEvent, Vec2, WorldState } from '../sim/world/types';
 import { enemyPositions } from './interpolate';
+import { PALETTE } from './visuals/palette';
 import type { DrawEnv, JuiceEffect, JuiceHaptic, JuiceReaction, JuiceState, VisualRegistry } from './types';
 
 const TAU = Math.PI * 2;
@@ -61,6 +62,8 @@ export function effectLifetime(effect: JuiceEffect, config: JuiceConfig): number
       return d.empRing;
     case 'burst':
       return effect.burst === 'breach' ? d.breachBurst : effect.burst === 'commander' ? d.killBurst * 2 : d.killBurst;
+    case 'blackout':
+      return d.blackout;
   }
 }
 
@@ -187,6 +190,10 @@ export function applyJuiceEvents(state: JuiceState, events: readonly SimEvent[],
       case 'raidEnded':
         haptics.add('success');
         break;
+      // 개편 R8 WRP-21: the lever pulled into combat power mode → the whole base goes dark for a moment.
+      case 'combatPowerSwitched':
+        if (event.payload.on) added.push({ kind: 'blackout', startMs: timeMs });
+        break;
       default:
         break;
     }
@@ -236,6 +243,19 @@ export function drawJuice(
       case 'burst': {
         const life = effectLifetime(effect, config);
         if (age < life) registry.juice.burst(env, effect.at, effect.burst, effect.seed, age / life);
+        break;
+      }
+      case 'blackout': {
+        // 개편 R8 WRP-21: snap dark, then lift (alpha × (1 − t)²) — a plain screen tint, no new art.
+        if (age >= d.blackout) break;
+        const t = age / d.blackout;
+        const { ctx } = env;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = config.blackoutAlpha * (1 - t) * (1 - t);
+        ctx.fillStyle = PALETTE.blackoutTint;
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.restore();
         break;
       }
     }

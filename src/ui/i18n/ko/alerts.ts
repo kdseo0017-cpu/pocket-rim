@@ -23,6 +23,8 @@ export const KO_ALERTS: Pick<Catalog, 'alerts'> = {
       gateWarning: '성문이 없어요 — 방벽 성채에 성문을 지으세요',
       relayChip: '구시대 중계기 접속 % · 탭하면 중계기로',
       caravanChip: '유랑 상단 정박 중 · 남은 시간 · 탭하면 교역',
+      foodCrisis: '식량 위기 — 해치에 먹을 것이 거의 없어요',
+      powerCrisis: '전력 위기 — 전기가 모자라 설비를 끄고 있고 축전기도 비었어요',
     },
   },
 };

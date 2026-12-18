@@ -1038,3 +1038,45 @@ describe('GL ground palette (W0, director review: PR #41 dirt floor + grey rock 
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 개편 R8 WRP-20 / 21 automatic room light glows and the combat-power blackout
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('개편 R8 WRP-20 room light glows', () => {
+  const P = createRaidPresetWorld(SIM_CONFIG, RAID_PRESET_CONFIG);
+  const room = Object.values(P.functionalRooms).find((r) => r.indoor && r.lampCount > 0);
+  const lampBlob = (p: Prim): boolean =>
+    p.kind === 'blob' && p.rx === GL_RENDERER_CONFIG.roomLight.radiusTiles && p.ry === GL_RENDERER_CONFIG.roomLight.radiusTiles;
+
+  it('a lit indoor room adds lampCount glows; switched off (shed) it adds none', () => {
+    expect(room).toBeDefined();
+    if (room === undefined) return;
+    const lit: WorldState = { ...P, roomLights: { ...P.roomLights, [room.roomId]: { powered: true, restartTick: 0 } } };
+    const dark: WorldState = { ...P, roomLights: { ...P.roomLights, [room.roomId]: { powered: false, restartTick: 999_999 } } };
+    const others = (w: WorldState): number =>
+      Object.values(w.functionalRooms)
+        .filter((r) => r.roomId !== room.roomId && r.indoor && w.roomLights[r.roomId]?.powered === true)
+        .reduce((s, r) => s + r.lampCount, 0);
+    expect(draw(lit).glowPrims.filter(lampBlob)).toHaveLength(room.lampCount + others(lit));
+    expect(draw(dark).glowPrims.filter(lampBlob)).toHaveLength(others(dark));
+  });
+});
+
+describe('개편 R8 WRP-21 combat power blackout juice', () => {
+  it('the lever pulled on adds one blackout effect (lifetime = durationsMs.blackout); pulled off adds none', async () => {
+    const { applyJuiceEvents, createJuiceState, effectLifetime } = await import('../juice');
+    const W = createRaidPresetWorld(SIM_CONFIG, RAID_PRESET_CONFIG);
+    const ctx = { prev: W, curr: W, timeMs: 1000, combat: SIM_CONFIG.combat, config: JUICE_CONFIG };
+    const on = applyJuiceEvents(createJuiceState(), [
+      { id: 1, tick: 5, kind: 'combatPowerSwitched', causeKey: 'power', payload: { on: true, x: 1, y: 1 } },
+    ] as never, ctx);
+    const blackout = on.state.effects.filter((e) => e.kind === 'blackout');
+    expect(blackout).toHaveLength(1);
+    expect(effectLifetime(blackout[0]!, JUICE_CONFIG)).toBe(JUICE_CONFIG.durationsMs.blackout);
+    const off = applyJuiceEvents(createJuiceState(), [
+      { id: 2, tick: 6, kind: 'combatPowerSwitched', causeKey: 'power', payload: { on: false, x: 1, y: 1 } },
+    ] as never, ctx);
+    expect(off.state.effects.filter((e) => e.kind === 'blackout')).toHaveLength(0);
+  });
+});

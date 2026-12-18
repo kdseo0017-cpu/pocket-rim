@@ -7,7 +7,9 @@
  */
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
-import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
+import type { ChipCauseKey, ChipLevel, LensId, ViewConfig } from '../data/viewConfig';
+import { FOOD_ITEM_IDS } from '../sim/items/types';
+import { getPowerSummary } from '../sim/power';
 import { getFirstRaidLockerWarning, isCitadelSealedWithoutGate, isColonyDefeated } from '../sim/world';
 import type { SimCommand, SimConfig, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
 import { formatTemplate } from './hudModel';
@@ -193,4 +195,27 @@ export function citadelGateWarningChip(world: WorldState, config: SimConfig): Lo
   return isCitadelSealedWithoutGate(world, config)
     ? { level: 'yellow', tip: KO.alerts.texts.gateWarning }
     : null;
+}
+
+/** 개편 R8 WRP-02 / 03 a crisis state chip (red, cannot be dismissed; tap = camera to the hatch + lens). */
+export interface CrisisChipModel {
+  readonly kind: 'food' | 'power';
+  readonly at: { readonly x: number; readonly y: number };
+  readonly lens: LensId | null;
+}
+
+/** 개편 R8 WRP-02 / 03 food / power crisis chips (pure views of the world). */
+export function crisisChips(world: WorldState, config: SimConfig, view: ViewConfig): CrisisChipModel[] {
+  const at = { x: (world.map.hatchIndex % world.map.width) + 0.5, y: Math.floor(world.map.hatchIndex / world.map.width) + 0.5 };
+  const chips: CrisisChipModel[] = [];
+  let meals = 0;
+  for (const kind of FOOD_ITEM_IDS) meals += world.storage[kind] ?? 0;
+  if (meals < world.colonistIds.length * view.alerts.foodCrisisMealsPerColonist) chips.push({ kind: 'food', at, lens: null });
+  const summary = getPowerSummary(world.map, world.tick, config.world.ticksPerGameHour, config.power, config.build, {
+    hvacCoverage: world.hvacCoverage,
+    functionalRooms: world.functionalRooms,
+    roomLights: world.roomLights,
+  });
+  if (summary.shedCount > 0 && summary.stored <= 0) chips.push({ kind: 'power', at, lens: 'power' });
+  return chips;
 }

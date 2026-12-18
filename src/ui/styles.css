@@ -40,8 +40,8 @@ textarea {
   --build-cards-height: 106px;
   --mood-excited: #ffd54a;
   --mood-calm: #9aa5b1;
-  --mood-good: #4caf50;
-  --mood-warn: #f2c94c;
+  --mood-good: #2ecc8f;
+  --mood-warn: #e67e22;
   --mood-critical: #eb5757;
 }
 
@@ -676,14 +676,32 @@ textarea {
   border: 2px solid transparent;
   pointer-events: none;
 }
+/* 개편 R8 WRP-10 (SSOT Q4-1): all five morale bands are painted — 신남 gold + glow · 활기 emerald · 평온 light grey ·
+   침울 deep orange · 무기력 crimson + warning pulse. */
+.roster-mood-ring.mood-excited {
+  border-color: var(--mood-excited);
+  box-shadow: 0 0 6px 1px var(--mood-excited);
+}
 .roster-mood-ring.mood-good {
   border-color: var(--mood-good);
+}
+.roster-mood-ring.mood-calm {
+  border-color: var(--mood-calm);
 }
 .roster-mood-ring.mood-warn {
   border-color: var(--mood-warn);
 }
 .roster-mood-ring.mood-critical {
   border-color: var(--mood-critical);
+  animation: mood-critical-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes mood-critical-pulse {
+  from {
+    box-shadow: 0 0 0 0 var(--mood-critical);
+  }
+  to {
+    box-shadow: 0 0 6px 2px var(--mood-critical);
+  }
 }
 .facility-tile.locked {
   position: relative;

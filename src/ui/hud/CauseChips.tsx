@@ -4,6 +4,7 @@ import { KO } from '../i18n/ko';
 import { causeChipTip } from '../alerts';
 import type { CauseChipModel, LockerWarningChipModel } from '../types/alerts';
 import type { Act1ChipModel } from '../act1';
+import type { CrisisChipModel } from '../alerts';
 import { Icon } from '../Icon';
 import { Tooltip } from './Tooltip';
 import { useLongPress } from './useLongPress';
@@ -12,6 +13,9 @@ export function CauseChips(props: {
   readonly chips: readonly CauseChipModel[];
   readonly lockerWarning?: LockerWarningChipModel | null;
   readonly gateWarning?: LockerWarningChipModel | null;
+  /** 개편 R8 WRP-02 / 03 food / power crisis state chips (red). */
+  readonly crisisChips?: readonly CrisisChipModel[];
+  readonly onCrisisTap?: (chip: CrisisChipModel) => void;
   /** 개편 R7 relay / caravan state chips (icon + digits). */
   readonly act1Chips?: readonly Act1ChipModel[];
   readonly onAct1Tap?: (chip: Act1ChipModel) => void;
@@ -26,7 +30,10 @@ export function CauseChips(props: {
   const warning = props.lockerWarning ?? null;
   const gateWarning = props.gateWarning ?? null;
   const act1 = props.act1Chips ?? [];
-  if (props.chips.length === 0 && warning === null && gateWarning === null && act1.length === 0) return null;
+  const crisis = props.crisisChips ?? [];
+  if (props.chips.length === 0 && warning === null && gateWarning === null && act1.length === 0 && crisis.length === 0) {
+    return null;
+  }
   return (
     <div
       data-hud="field"
@@ -35,6 +42,9 @@ export function CauseChips(props: {
     >
       {warning !== null ? <LockerWarningChip warning={warning} longPressMs={props.longPressMs} /> : null}
       {gateWarning !== null ? <GateWarningChip warning={gateWarning} longPressMs={props.longPressMs} /> : null}
+      {crisis.map((chip) => (
+        <CrisisChip key={chip.kind} chip={chip} onTap={props.onCrisisTap} longPressMs={props.longPressMs} />
+      ))}
       {act1.map((chip) => (
         <Act1Chip key={chip.kind} chip={chip} onTap={props.onAct1Tap} longPressMs={props.longPressMs} />
       ))}
@@ -129,6 +139,39 @@ function CauseChipButton(props: {
       <Icon id={CAUSE_CHIP_ICONS[props.chip.causeKey]} size={22} />
       <span className="cause-chip-count">{props.chip.count}</span>
       {showTip ? <Tooltip text={causeChipTip(props.chip)} anchor="bottom-end" /> : null}
+    </button>
+  );
+}
+
+/** 개편 R8 WRP-02 / 03 food / power crisis chip (red, not dismissable): tap = hatch (+ power lens). */
+function CrisisChip(props: {
+  readonly chip: CrisisChipModel;
+  readonly onTap: ((chip: CrisisChipModel) => void) | undefined;
+  readonly longPressMs: number;
+}): React.JSX.Element {
+  const [showTip, setShowTip] = useState(false);
+  const { consumeLongPress, ...pressHandlers } = useLongPress(
+    props.longPressMs,
+    () => setShowTip(true),
+    () => setShowTip(false),
+  );
+  const tip = props.chip.kind === 'food' ? KO.alerts.texts.foodCrisis : KO.alerts.texts.powerCrisis;
+  return (
+    <button
+      type="button"
+      data-hud-button="true"
+      data-chip-crisis={props.chip.kind}
+      data-chip-level="red"
+      aria-label={tip}
+      onClick={() => {
+        if (consumeLongPress()) return;
+        props.onTap?.(props.chip);
+      }}
+      className="hud-button cause-chip chip-red"
+      {...pressHandlers}
+    >
+      <Icon id={props.chip.kind === 'food' ? 'food' : 'bolt'} size={22} />
+      {showTip ? <Tooltip text={tip} anchor="bottom-end" /> : null}
     </button>
   );
 }

@@ -5,7 +5,7 @@ import { VIEW_CONFIG } from '../data/viewConfig';
 import { createTopDownProjection, screenToTilePos } from '../render';
 import { confirmStartDraft } from '../sim/world';
 import { KO } from '../ui/i18n/ko';
-import { causeChipTap, citadelGateWarningChip, firstRaidWarningChip } from '../ui/alerts';
+import { causeChipTap, citadelGateWarningChip, crisisChips, firstRaidWarningChip } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
 import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
@@ -323,6 +323,11 @@ export function App(): React.JSX.Element {
                 chips={session.causeChips}
                 lockerWarning={firstRaidWarningChip(session.world, SIM_CONFIG)}
                 gateWarning={citadelGateWarningChip(session.world, SIM_CONFIG)}
+                crisisChips={crisisChips(session.world, SIM_CONFIG, VIEW_CONFIG)}
+                onCrisisTap={(chip) => {
+                  jumpTo(chip.at);
+                  if (chip.lens !== null) session.setActiveLens(chip.lens);
+                }}
                 act1Chips={act1ChipModels(session.world, SIM_CONFIG)}
                 onAct1Tap={handleAct1ChipTap}
                 lensBarOpen={session.lensOpen}

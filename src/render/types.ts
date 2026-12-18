@@ -1078,7 +1078,9 @@ export type JuiceEffect =
       readonly at: Vec2;
       readonly burst: 'breach' | 'kill' | 'commander';
       readonly seed: number;
-    };
+    }
+  /** 개편 R8 WRP-21 the base-wide blackout dim (combat power lever pulled). */
+  | { readonly kind: 'blackout'; readonly startMs: number };
 
 /**
  * Juice state (immutable): live effects (oldest first, capped) + camera trauma in [0, 1] at `traumaAtMs` (it decays

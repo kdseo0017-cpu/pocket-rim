@@ -229,6 +229,8 @@ export interface GlRendererConfig {
   };
   /** Building lights on the light map (running facilities only). */
   readonly lights: Readonly<Partial<Record<BuildingKindId, GlLightSpec>>>;
+  /** 개편 R8 WRP-20 [T] one automatic room lamp glow (lit rooms, `lampCount` lamps spread over the room tiles). */
+  readonly roomLight: GlLightSpec;
   /** Combat juice on the GL layer. */
   readonly juice: {
     readonly tracerWidthTiles: number;
@@ -342,6 +344,7 @@ export const GL_RENDERER_CONFIG: GlRendererConfig = {
     blobOffsetY: 0.1,
     blobStrength: 0.55,
   },
+  roomLight: { tone: 'warm', radiusTiles: 2.2, intensity: 0.28, liftTiles: 0.4 },
   lights: {
     hvac: { tone: 'hazard', radiusTiles: 1.3, intensity: 0.4, liftTiles: 0.3 },
     electricStove: { tone: 'hazard', radiusTiles: 1.0, intensity: 0.3, liftTiles: 0.3 },

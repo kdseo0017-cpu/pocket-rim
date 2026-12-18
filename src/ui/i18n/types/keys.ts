@@ -136,8 +136,8 @@ export const HEALTH_LINE_TEXT_KEYS: readonly HealthLineTextKey[] = ['hp', 'bleed
  * W2-5 alert texts (WLD-118 / 119): chipTip {cause} {n} {event} (chip long press: cause label, count, the target
  * event's KO.events text); defeatTitle (개편 R1 WLD-176 defeat banner head).
  */
-export type AlertTextKey = 'chipTip' | 'defeatTitle' | 'gateWarning' | 'relayChip' | 'caravanChip';
-export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle', 'gateWarning', 'relayChip', 'caravanChip'];
+export type AlertTextKey = 'chipTip' | 'defeatTitle' | 'gateWarning' | 'relayChip' | 'caravanChip' | 'foodCrisis' | 'powerCrisis';
+export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle', 'gateWarning', 'relayChip', 'caravanChip', 'foodCrisis', 'powerCrisis'];
 
 /**
  * W2-6 AI-37 start-screen buttons. reroll / confirm show their label (letters without spaces <= 4: 다시 뽑기 · 해치 개방,

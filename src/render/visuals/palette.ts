@@ -410,6 +410,8 @@ export const PALETTE = {
   breachFlash: '#FFB347',
   breachSmoke: 'rgba(70,64,58,0.55)',
   killPop: '#F2EDE1',
+  /** 개편 R8 WRP-21 combat power-switch blackout tint (alpha comes from juiceConfig.blackoutAlpha). */
+  blackoutTint: '#000000',
 
   // ---------------------------------------------------------------------------------------------------------------
   // PR-W3-3V — C-02a/b/c Drive art tokens (2-step cel-shaded enemies, glowing VFX, basalt rim shadow)

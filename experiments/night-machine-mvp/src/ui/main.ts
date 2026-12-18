@@ -379,4 +379,20 @@ resize();
 setPaused(true);
 showHelp();
 requestAnimationFrame(frame);
+
+// Keep the run across a page reload (artifact viewer): the whole state is plain data.
+{
+  const hot = (window as unknown as { claude?: { hot?: { snapshot(f: () => unknown): void; ready?(f: (d: unknown) => void): void } } }).claude?.hot;
+  if (hot) {
+    hot.snapshot(() => ({ seed, s }));
+    hot.ready?.((d) => {
+      const saved = d as { seed?: number; s?: GameState } | null;
+      if (!saved?.s) return;
+      seed = saved.seed ?? seed; s = saved.s;
+      lastEventId = s.events.reduce((m, e) => Math.max(m, e.id), 0);
+      overShown = !!s.over; queue.length = 0;
+      hideModal(); setPaused(true);
+    });
+  }
+}
 void moduleCenter; void generator; void CREW;

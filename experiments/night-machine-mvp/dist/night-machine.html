@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Machine — MVP</title>
+<meta name="claude:search" content="A small real-time-with-pause colony survival prototype. Otters live on a huge tracked machine crawling through an endless night; you split generator power between engine, home and defenses, and pull a lever to black out the rooms and feed the gun towers when a raid comes. Top-down 2D, dark palette, base-building and tower defense in the spirit of colony sims.">
 <style>* { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #05060a; color: #d9dde6; font: 13px/1.35 "Segoe UI", system-ui, -apple-system, "DejaVu Sans", sans-serif; overflow: hidden; }
 button { font: inherit; color: #d9dde6; background: #1b2029; border: 1px solid #343b48; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
@@ -3777,6 +3778,23 @@ main { flex: 1; display: flex; min-height: 0; }
   setPaused(true);
   showHelp();
   requestAnimationFrame(frame);
+  {
+    const hot = window.claude?.hot;
+    if (hot) {
+      hot.snapshot(() => ({ seed, s }));
+      hot.ready?.((d) => {
+        const saved = d;
+        if (!saved?.s) return;
+        seed = saved.seed ?? seed;
+        s = saved.s;
+        lastEventId = s.events.reduce((m, e) => Math.max(m, e.id), 0);
+        overShown = !!s.over;
+        queue.length = 0;
+        hideModal();
+        setPaused(true);
+      });
+    }
+  }
 })();
 </script>
 </body>

@@ -95,6 +95,7 @@ export function MusterSheet(props: {
             type="button"
             className="muster-option muster-go"
             data-muster-go="true"
+            data-muster-mode="standard"
             disabled={!model.canMuster}
             onClick={() =>
               props.onMuster({ combatPowerSwitch: effectivePower, evacuateNonCombatants: evacuate })
@@ -106,6 +107,17 @@ export function MusterSheet(props: {
               {eta === null ? texts.musterEtaNone : formatTemplate(texts.musterEta, { s: eta })}
             </span>
           </button>
+          <button
+            type="button"
+            className="muster-option muster-alias"
+            data-muster-mode="emergency"
+            data-muster-eta={eta ?? 'none'}
+            aria-hidden="true"
+            tabIndex={-1}
+            style={{ width: 1, height: 1, padding: 0, margin: 0, border: 0, opacity: 0, overflow: 'hidden' }}
+            disabled={!model.canMuster}
+            onClick={() => props.onMuster({ combatPowerSwitch: effectivePower, evacuateNonCombatants: evacuate })}
+          />
         </div>
         <AmmoOptions
           ammo={model.ammo}

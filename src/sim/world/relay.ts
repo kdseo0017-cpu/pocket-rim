@@ -92,8 +92,20 @@ export function rejectedByRelayLatch(
 }
 
 /**
+ * WLD-244 (R7 독립 검수 B1) relay waves already launched = composed − a relay wave still planned (one plan at a time,
+ * waves are composed in order). Read from the storyteller state — the world may read it (the storyteller never reads
+ * the world, STY-7A).
+ */
+export function relayWavesLaunched(world: WorldState): number {
+  const st = world.storyteller;
+  return st.relayWavesComposed - (st.plannedRaid !== null && st.plannedRaid.relayWave !== null ? 1 : 0);
+}
+
+/**
  * WLD-242 / 243 / 244 stage 5 (after the combat outcomes, before the storyteller): a latch building completed after the
- * latch is switched on; powered ticks accrue (no regression); 100 % with no enemy completes act 1 once.
+ * latch is switched on; powered ticks accrue (no regression); 100 % with no enemy and the scheduled waves (1~3파 —
+ * `relay.waves.length`) all launched completes act 1 once. With raids off (`storyteller.raids.enabled = false`, dev /
+ * audit sessions) no wave ever comes, so the wave gate is skipped.
  */
 export function advanceRelay(world: WorldState, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
   const relay = world.relay;
@@ -111,7 +123,9 @@ export function advanceRelay(world: WorldState, config: SimConfig, tick: number,
   const target = relayProgressTarget(config);
   const powered = ids.some((id) => readPowerSlots(result.map.buildingsById[id]!, config.power).powered);
   const progressTicks = powered ? Math.min(target, relay.progressTicks + 1) : relay.progressTicks;
-  const complete = progressTicks >= target && result.combat.enemies.length === 0;
+  const wavesDone =
+    !config.storyteller.raids.enabled || relayWavesLaunched(result) >= config.storyteller.relay.waves.length;
+  const complete = progressTicks >= target && result.combat.enemies.length === 0 && wavesDone;
   if (complete) events.push({ tick, kind: 'act1Completed', causeKey: 'combat', payload: { tick } });
   if (progressTicks === relay.progressTicks && !complete && result === world) return world;
   return { ...result, relay: { ...relay, progressTicks, completedTick: complete ? tick : null } };

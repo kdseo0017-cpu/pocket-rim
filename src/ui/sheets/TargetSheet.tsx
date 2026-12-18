@@ -38,6 +38,8 @@ function BuildingSheet(props: {
   readonly onDetent: (d: SheetDetent) => void;
   readonly onAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
   readonly onRelocate: (buildingId: number) => void;
+  /** 개편 R7 WLD-265 (R7 독립 검수): the relay panel's [특송] opens the trade sheet (pod rows while the relay runs). */
+  readonly onOpenTrade: () => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const model = props.model;
@@ -216,10 +218,16 @@ function BuildingSheet(props: {
                 ? ` · ${formatTemplate(KO.buildingSheet.relayNextWave, { s: model.relay.nextWaveSeconds })}`
                 : ''}
             </span>
-          ) : (
+          ) : null}
+          {model.relay.activated && !model.relay.completed ? (
+            <button type="button" className="sheet-button sheet-button-major" data-relay-action="pod" onClick={props.onOpenTrade}>
+              <span>{KO.buildingSheet.relayPod}</span>
+            </button>
+          ) : null}
+          {model.relay.activated ? null : (
             <button
               type="button"
-              className="sheet-button"
+              className="sheet-button sheet-button-major"
               data-relay-action="activate"
               onClick={() => props.onCommands(buildingSheetCommands(model, 'activateRelay', props.config))}
             >
@@ -580,6 +588,7 @@ export function TargetSheet(props: {
   readonly onObjectAction: (model: ObjectSheetModel, action: ObjectSheetAction) => void;
   readonly onBuildingAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
   readonly onRelocate?: (buildingId: number) => void;
+  readonly onOpenTrade?: () => void;
   readonly onClose: () => void;
 }): React.JSX.Element | null {
   const detent = props.detent;
@@ -676,6 +685,7 @@ export function TargetSheet(props: {
         onDetent={props.onDetent}
         onAction={props.onBuildingAction}
         onRelocate={props.onRelocate ?? (() => undefined)}
+        onOpenTrade={props.onOpenTrade ?? (() => undefined)}
         onClose={props.onClose}
       />
     );

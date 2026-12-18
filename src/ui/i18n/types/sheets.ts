@@ -55,6 +55,7 @@ export type BuildingSheetTextKey =
   | 'combatPowerOff'
   | 'combatPowerPending'
   | 'relayActivate'
+  | 'relayPod'
   | 'relayProgress'
   | 'relayNextWave'
   | 'relayCompleted'
@@ -109,6 +110,7 @@ export const BUILDING_SHEET_TEXT_KEYS: readonly BuildingSheetTextKey[] = [
   'combatPowerOff',
   'combatPowerPending',
   'relayActivate',
+  'relayPod',
   'relayProgress',
   'relayNextWave',
   'relayCompleted',

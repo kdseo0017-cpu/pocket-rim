@@ -4,6 +4,7 @@
  */
 
 import { relayProgressTarget } from '../sim/world/relay';
+import { raidWarningView } from './combatHud';
 import { FACILITY_CATEGORY_IDS } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import {
@@ -100,7 +101,10 @@ export function buildingSheetModel(
     spec.latchActivation === true
       ? (() => {
           const plan = world.storyteller.plannedRaid;
-          const next = plan !== null && plan.relayWave !== null ? plan.arrivalTick - world.tick : null;
+          // 개편 R7 STY-74 (R7 독립 검수): the countdown follows the same radar rule as the raid banner — a sign hides
+          // the exact time until the detector alert.
+          const view = plan !== null && plan.relayWave !== null ? raidWarningView(world, plan, config) : null;
+          const next = plan !== null && view !== null && (view.scan || view.imminent) ? plan.arrivalTick - world.tick : null;
           return {
             activated: world.relay.activatedTick !== null,
             progress: Math.min(1, world.relay.progressTicks / relayProgressTarget(config)),

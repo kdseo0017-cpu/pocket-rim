@@ -15,7 +15,7 @@ import type { TilePos } from '../sim/map/types';
 import type { IconId } from './types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
 import { getFortDerived } from '../sim/world';
-import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
+import { ammoOptionsModel, combatPhase, raidWarningView, supportPopupModel } from './combatHud';
 import { colonistRangeCircle } from './rangeCircle';
 import { SPELL_CARD_IDS } from './types/combat';
 import type {
@@ -35,7 +35,6 @@ import type {
   WorkOrderTarget,
 } from './types/combat';
 
-type CombatScreenConfig = Pick<SimConfig, 'world' | 'combat' | 'power' | 'build' | 'health'>;
 type CardView = Pick<ViewConfig, 'combatHud'>;
 
 // ---------------------------------------------------------------------------
@@ -147,7 +146,7 @@ export function firstShotTickStep(prev: number | null, events: readonly SimEvent
  * the raid's total, commander still on the map, wave morale, "교전" elapsed since the first shot (0 before it);
  * peace muster = no enemy block and no timer. The battery block is always there.
  */
-export function combatTopModel(world: WorldState, config: CombatScreenConfig, firstShotTick: number | null): CombatTopModel {
+export function combatTopModel(world: WorldState, config: SimConfig, firstShotTick: number | null): CombatTopModel {
   const support = supportPopupModel(world, config);
   const battery = { stored: support.stored, capacity: support.capacity, reserve: support.reserve, available: support.available };
   const tps = config.world.ticksPerRealSecond1x;
@@ -157,14 +156,14 @@ export function combatTopModel(world: WorldState, config: CombatScreenConfig, fi
     const planned = world.storyteller.plannedRaid;
     const kinds = planned?.enemyKinds ?? [];
     const ticksLeft = planned === null ? 0 : Math.max(0, planned.arrivalTick - world.tick);
+    // 개편 R7 STY-74 (R7 독립 검수 B2): a sign hides the wave and the commander, and the countdown until the detector.
+    const view = planned === null ? { scan: false, imminent: false } : raidWarningView(world, planned, config);
     return {
-      enemies: {
-        left: kinds.length,
-        total: kinds.length,
-        commanderAlive: kinds.some((kind) => config.combat.enemies[kind].commander),
-      },
+      enemies: view.scan
+        ? { left: kinds.length, total: kinds.length, commanderAlive: kinds.some((kind) => config.combat.enemies[kind].commander) }
+        : null,
       morale,
-      timer: { mode: 'arrival', seconds: Math.ceil(ticksLeft / tps) },
+      timer: view.scan || view.imminent ? { mode: 'arrival', seconds: Math.ceil(ticksLeft / tps) } : null,
       battery,
     };
   }

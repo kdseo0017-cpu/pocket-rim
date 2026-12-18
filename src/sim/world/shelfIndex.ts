@@ -40,6 +40,20 @@ export function getStorageRank(map: MapState, place: StoragePlace, kind: ItemKin
   return (perishable ? shelf.perishableRank : shelf.nonPerishableRank) ?? 0;
 }
 
+/**
+ * 개편 R7 WLD-273 (R7 독립 검수 B3) rank of a ground stack where it lies: a supply crate stack (`inCrate`) ranks as the
+ * ground wherever it lies (never as the rack under it), so it is always hauled out.
+ */
+export function getItemStorageRank(
+  map: MapState,
+  item: { readonly tile: TileIndex; readonly itemKind: ItemKindId; readonly inCrate?: true },
+  config: SimConfig,
+): number {
+  if (item.inCrate !== true) return getStorageRank(map, { kind: 'tile', tile: item.tile }, item.itemKind, config);
+  const rules = config.world.storage.rank;
+  return config.item.items[item.itemKind].spoilageGroup !== 'none' ? rules.ground.perishable : rules.ground.nonPerishable;
+}
+
 /** FOOD-53 the tile's structure has `shelf.cooling` and its cold hold is > 0. */
 export function isTileCooled(world: WorldState, tile: TileIndex, config: SimConfig): boolean {
   const structure = world.map.structures.building[tile] ?? null;

@@ -470,6 +470,7 @@ export function App(): React.JSX.Element {
               onObjectAction={sel.handleObjectAction}
               onBuildingAction={sel.handleBuildingAction}
               onRelocate={sel.handleRelocateStart}
+              onOpenTrade={() => setTradeOpen(true)}
               onClose={sel.handleCloseTarget}
             />
           ) : null}

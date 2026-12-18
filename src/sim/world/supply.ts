@@ -286,7 +286,8 @@ export function storageRackStacks(world: WorldState, kind: ItemKindId): GroundIt
   const rackOrder = new Map<number, number>();
   world.shelfIndex.storageTiles.forEach((tile, order) => rackOrder.set(tile, order));
   for (const item of Object.values(world.items)) {
-    if (item === undefined || item.itemKind !== kind || !rackOrder.has(item.tile)) continue;
+    // 개편 R7 WLD-273 (R7 독립 검수 B3): a crate stack is never rack stock, wherever it lies.
+    if (item === undefined || item.itemKind !== kind || !rackOrder.has(item.tile) || item.inCrate === true) continue;
     out.push(item);
   }
   return out.sort((a, b) => rackOrder.get(a.tile)! - rackOrder.get(b.tile)! || a.seq - b.seq);
@@ -418,7 +419,8 @@ export function findHaulDestination(
 
 /**
  * 개편 R7 WLD-271 the hatch-front tile: the hatch's 4 neighbours in the order down → right → left → up, the first one a
- * colonist can stand on; the hatch tile when none.
+ * colonist can stand on with no structure (rack, door, wall …) and no building on it; the hatch tile when none (R7
+ * 독립 검수 B3 — a crate on a rack tile would become rack stock).
  */
 export function getHatchFrontTile(world: WorldState, config: SimConfig): TileIndex {
   const { width, height, hatchIndex } = world.map;
@@ -430,7 +432,9 @@ export function getHatchFrontTile(world: WorldState, config: SimConfig): TileInd
     const ny = y + dy;
     if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
     const tile = ny * width + nx;
-    if (isTilePassable(world.map, tile, config.map, config.build)) return tile;
+    const structure = world.map.structures.building[tile] ?? null;
+    const building = world.map.buildingIdByTile[tile] ?? -1;
+    if (structure === null && building < 0 && isTilePassable(world.map, tile, config.map, config.build)) return tile;
   }
   return hatchIndex;
 }

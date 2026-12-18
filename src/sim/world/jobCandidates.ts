@@ -33,7 +33,7 @@ import { isLockerCraftPaused, readLockerCraftSlots } from './lockerWorld';
 
 import { manhattan, tileOf } from './jobPrimitives';
 import { getStructureFeature } from './structureFeature';
-import { getStorageRank } from './shelfIndex';
+import { getItemStorageRank, getStorageRank } from './shelfIndex';
 import {
   findLogisticsDestination,
   findSupplySource,
@@ -350,7 +350,7 @@ function haulCandidates(
     if ((claims.items[item.id] ?? 0) > 0) continue;
     if (world.nav.regionByTile[item.tile] !== region) continue;
 
-    const srcRank = getStorageRank(world.map, { kind: 'tile', tile: item.tile }, item.itemKind, config);
+    const srcRank = getItemStorageRank(world.map, item, config);
     if (srcRank >= 1 && !logisticsCooldownReady(world, item.itemKind, config)) continue;
     const choice = findLogisticsDestination(world, item.itemKind, srcRank, region, byTile, config);
     if (choice === null) continue;

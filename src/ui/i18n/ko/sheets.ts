@@ -56,6 +56,7 @@ export const KO_SHEETS: Pick<
     combatPowerOff: '평시 전력',
     combatPowerPending: '레버를 당기러 가는 중',
     relayActivate: '[가동] — 한 번 켜면 끌 수 없어요',
+    relayPod: '[특송] 연합 긴급 특송',
     relayProgress: '접속 {p}%',
     relayNextWave: '다음 공세 {s}초',
     relayCompleted: '접속 완료 · 1막 완료',

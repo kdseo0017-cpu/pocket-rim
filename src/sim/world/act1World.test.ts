@@ -19,9 +19,27 @@ import {
   listRaidSpawnTilesForDirection,
   listSupplyCrates,
   serializeWorld,
+  stepWorld,
 } from './index';
+import { relayWavesLaunched } from './relay';
+import { getItemStorageRank } from './shelfIndex';
+import { addToSupplyCrate, storageRackStacks } from './supply';
 import type { SimCommand, SimEvent, WorldEnemy, WorldState } from './types';
-import { at, cfg, eventsOf, idxOf, must, step, W0, withBuildings, withResearch, withSlots, withStorage, withoutRaids } from './testHelpers';
+import {
+  at,
+  cfg,
+  eventsOf,
+  idxOf,
+  must,
+  step,
+  W0,
+  withBuildings,
+  withBuilt,
+  withResearch,
+  withSlots,
+  withStorage,
+  withoutRaids,
+} from './testHelpers';
 
 const HOUR = cfg.world.ticksPerGameHour;
 const TARGET = cfg.storyteller.relay.progressHours * HOUR;
@@ -120,7 +138,9 @@ describe('WLD-243~244 relay progress and the act-1 completion', () => {
     const r = withRelay(withoutRaids(W0));
     let w = step(r.world, [{ type: 'activateRelay', buildingId: r.id }]).world;
     w = withSlots(w, r.id, { powered: true });
-    w = { ...w, relay: { ...w.relay, progressTicks } };
+    // the scheduled relay waves (1~3파) already launched — WLD-244 wave gate open
+    const waves = cfg.storyteller.relay.waves.length;
+    w = { ...w, relay: { ...w.relay, progressTicks }, storyteller: { ...w.storyteller, relayWavesComposed: waves } };
     return { world: w, id: r.id };
   }
 
@@ -147,6 +167,87 @@ describe('WLD-243~244 relay progress and the act-1 completion', () => {
     expect(later.world.relay.progressTicks).toBe(TARGET);
   });
 
+  it('R7 검수 B1: 100 % waits until the scheduled waves (1~3파) all launched; a planned extra wave (4파+) does not hold it', () => {
+    const { world } = activePowered(TARGET);
+    const waves = cfg.storyteller.relay.waves.length;
+    const plan = (relayWave: number): PlannedRaid => ({
+      raidId: 9,
+      arrivalTick: world.tick + 24 * HOUR,
+      detectorWarningTick: world.tick + 23 * HOUR,
+      radarWarningTick: world.tick,
+      enemyKinds: ['raiderShooter'],
+      budget: 100,
+      directions: ['north'],
+      relayWave,
+    });
+    // wave 3 composed but still planned → launched = 2 → no completion
+    const wave3Planned: WorldState = {
+      ...world,
+      storyteller: { ...world.storyteller, relayWavesComposed: waves, plannedRaid: plan(waves) },
+    };
+    expect(relayWavesLaunched(wave3Planned)).toBe(waves - 1);
+    expect(step(wave3Planned).world.relay.completedTick).toBeNull();
+    // only two composed → no completion
+    const two: WorldState = { ...world, storyteller: { ...world.storyteller, relayWavesComposed: waves - 1 } };
+    expect(step(two).world.relay.completedTick).toBeNull();
+    // wave 4 composed and planned (wave 3 launched and repelled) → completes; STY-78 then cancels wave 4
+    const wave4Planned: WorldState = {
+      ...world,
+      storyteller: { ...world.storyteller, relayWavesComposed: waves + 1, plannedRaid: plan(waves + 1) },
+    };
+    expect(relayWavesLaunched(wave4Planned)).toBe(waves);
+    expect(step(wave4Planned).world.relay.completedTick).toBe(world.tick);
+    // raids off (dev / audit session): no wave ever comes → the wave gate is skipped
+    const raidsOff = { ...cfg, storyteller: { ...cfg.storyteller, raids: { enabled: false } } };
+    expect(stepWorld(two, [], raidsOff).world.relay.completedTick).toBe(world.tick);
+  });
+
+  it('R7 검수 B1 타임라인: uninterrupted power — waves 1·2·3 all start, act 1 completes only after wave 3, no wave cancelled', () => {
+    // short timeline (waves 2 / 4 / 6 h, 100 % at 6 h) with a huge battery: the reviewer's repro, both bucket phases
+    const short = {
+      ...cfg,
+      power: {
+        ...cfg.power,
+        batteries: { ...cfg.power.batteries, battery: { ...must(cfg.power.batteries.battery), capacity: 1e12, selfDischargePerHour: 0 } },
+      },
+      storyteller: { ...cfg.storyteller, relay: { ...cfg.storyteller.relay, waveHours: [2, 4, 6], progressHours: 6 } },
+    };
+    for (const phase of [0, 294]) {
+      const r = withRelay(W0);
+      const bat = withBuildings(r.world, [{ kind: 'battery', pos: at(6, -6) }]);
+      const batId = must(bat.ids[0]);
+      let w: WorldState = withSlots(bat.world, batId, { stored: 1e11 });
+      w = {
+        ...w,
+        map: { ...w.map, dirtyFlags: { nav: true, room: true, power: true, hvac: true, safeZone: true } },
+        tick: dayStart(20) - 100 + 107 + phase,
+        storyteller: { ...w.storyteller, raidsLaunched: 6, lockerReadyTick: 0, nextRaidTick: null, plannedRaid: null },
+        recruitment: { fixedJoined: true, nextJoinTick: null, closed: true },
+      };
+      let res = stepWorld(w, [{ type: 'activateRelay', buildingId: r.id }], short);
+      w = res.world;
+      const started: number[] = [];
+      let completedAt: number | null = null;
+      let lastStart = -1;
+      for (let i = 0; i < 9 * HOUR && completedAt === null; i++) {
+        res = stepWorld(w, [], short);
+        w = res.world;
+        for (const e of eventsOf(res.events, 'raidStarted')) {
+          started.push(e.payload.raidId);
+          lastStart = e.tick;
+        }
+        for (const e of eventsOf(res.events, 'act1Completed')) completedAt = e.tick;
+        if (w.combat.enemies.length > 0) {
+          w = { ...w, combat: { ...w.combat, enemies: w.combat.enemies.map((en) => ({ ...en, health: { ...en.health, hp: 0 } })) } };
+        }
+      }
+      expect(started).toHaveLength(3);
+      expect(completedAt).not.toBeNull();
+      expect(must(completedAt)).toBeGreaterThan(lastStart);
+      expect(w.relay.progressTicks).toBe(6 * HOUR);
+    }
+  });
+
   it('the storyteller gets the relay input: wave 1 is composed at the next bucket after activation', () => {
     const r = withRelay(withoutRaids(W0));
     let w: WorldState = {
@@ -154,10 +255,7 @@ describe('WLD-243~244 relay progress and the act-1 completion', () => {
       tick: bucketAtOrAfter(dayStart(20)) - 1,
       storyteller: { ...r.world.storyteller, raidsLaunched: 6, lockerReadyTick: 0 },
     };
-    w = { ...w, storyteller: { ...w.storyteller } };
-    // raids on again for this check
-    const cfgRaids = cfg.storyteller.raids.enabled;
-    expect(cfgRaids).toBe(true);
+    expect(cfg.storyteller.raids.enabled).toBe(true);
     const on = step(w, [{ type: 'activateRelay', buildingId: r.id }]).world;
     let cur = on;
     for (let i = 0; i < HOUR + 2 && cur.storyteller.plannedRaid === null; i++) cur = step(cur).world;
@@ -199,14 +297,12 @@ describe('WLD-246~249 4-way spawn, main attack tile and the 24h sign warning', (
         },
       },
     });
-    const raidsOn = { ...cfg, storyteller: { ...cfg.storyteller, raids: { enabled: true } } };
     const width = W0.map.width;
     const east = step(plan(['east'])).world;
     expect(east.combat.enemies).toHaveLength(4);
     for (const e of east.combat.enemies) expect(e.tile % width).toBe(width - 1);
     const two = step(plan(['east', 'west'])).world;
     expect(two.combat.enemies.map((e) => e.tile % width)).toEqual([width - 1, 0, width - 1, 0]);
-    expect(raidsOn.storyteller.raids.enabled).toBe(true);
   });
 
   it('at the sign tick: source "sign" without a radar, "radar" with an operating one', () => {
@@ -367,6 +463,36 @@ describe('WLD-270~273 out-only supply crate', () => {
     expect([h + w, h + 1, h - 1, h - w]).toContain(front);
   });
 
+  it('R7 검수 B3: a rack in front of the hatch is skipped; a crate stack on a rack / freezer tile is never rack stock, cooled or ranked as the rack', () => {
+    const front0 = getHatchFrontTile(W0, cfg);
+    const racked = withBuilt(W0, 'storageRack', [toTilePos(W0.map.width, front0)], false);
+    const front = getHatchFrontTile(racked, cfg);
+    expect(front).not.toBe(front0);
+    expect(racked.map.structures.building[front] ?? null).toBeNull();
+    // overflow of a big trade goes to the new front tile, not onto the rack
+    const docked: WorldState = {
+      ...racked,
+      credits: 1000,
+      caravan: {
+        nextVisitTick: null,
+        visitsCompleted: 0,
+        visit: { seq: 1, arrivedTick: racked.tick, departTick: racked.tick + 4500, stock: { textile: 500 }, buyPrice: { textile: 1 }, sellPrice: { textile: 1 } },
+      },
+    };
+    const traded = step(docked, [{ type: 'tradeCaravan', buy: { textile: 400 }, sell: {} }]).world;
+    const crates = listSupplyCrates(traded);
+    expect(crates.length).toBeGreaterThan(0);
+    for (const crate of crates) expect(crate.tile).toBe(front);
+    // a loot crate that does land on a rack / freezer tile stays a ground pile
+    const rackTile = front0;
+    const looted = addToSupplyCrate(racked, 'rice', 10, rackTile, cfg);
+    const crateStack = must(Object.values(looted.items).find((i) => i.inCrate === true));
+    expect(storageRackStacks(looted, 'rice').filter((i) => i.inCrate === true)).toHaveLength(0);
+    expect(getItemStorageRank(looted.map, crateStack, cfg)).toBe(cfg.world.storage.rank.ground.perishable);
+    const plain = { ...crateStack, inCrate: undefined };
+    expect(getItemStorageRank(looted.map, plain, cfg)).toBeGreaterThan(cfg.world.storage.rank.ground.perishable);
+  });
+
   it('a dead enemy drops its loot as a crate on its tile; crates group by tile; an emptied crate vanishes', () => {
     const base = withoutRaids(W0);
     const tile = idxOf(at(20, 10));
@@ -446,6 +572,11 @@ describe('WLD-280 act-1 save round trip and validation', () => {
       ['bad inCrate', (r) => (r.world.items[crateId].inCrate = false)],
       ['missing recruitment', (r) => delete r.world.recruitment],
       ['bad caravan price', (r) => (r.world.caravan.visit.buyPrice.textile = -3)],
+      // R7 독립 검수 cross checks
+      ['completed before activation', (r) => ((r.world.relay.activatedTick = null), (r.world.relay.completedTick = 500))],
+      ['completed earlier than activated', (r) => (r.world.relay.completedTick = 50)],
+      ['same side twice', (r) => (r.world.storyteller.plannedRaid.directions = ['west', 'west'])],
+      ['departs before it arrives', (r) => (r.world.caravan.visit.departTick = 5)],
     ];
     for (const [label, mutate] of bad) {
       const copy = JSON.parse(JSON.stringify(raw));

@@ -66,9 +66,9 @@ export function RaidBanner(props: {
         {warning ? (
           <>
             <span
-              data-raid-ring={Math.round((model.warningLeft ?? 0) * 100)}
+              data-raid-ring={model.warningLeft === null ? 'sign' : Math.round(model.warningLeft * 100)}
               className="raid-banner-ring"
-              style={{ '--raid-ring': `${(model.warningLeft ?? 0) * 360}deg` } as React.CSSProperties}
+              style={{ '--raid-ring': `${(model.warningLeft ?? 1) * 360}deg` } as React.CSSProperties}
             >
               <Icon id="raid" size={18} />
             </span>

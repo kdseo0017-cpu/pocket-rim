@@ -8,6 +8,7 @@
 import { generateColonistProfile } from '../ai';
 import type { GeneratedColonist } from '../ai/types';
 import { createHealthState } from '../health';
+import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
 import { initialFreshness } from '../items';
 import { toTilePos } from '../map';
@@ -144,11 +145,14 @@ export function runCaravanHour(world: WorldState, config: SimConfig, tick: numbe
 // Delivery (WLD-266) + Commands (WLD-264 / 265)
 // ---------------------------------------------------------------------------
 
-/** WLD-266 bought goods: hatchRoomFor into the hatch, the rest into the hatch-front crate (config order of the lines). */
+/**
+ * WLD-266 bought goods: hatchRoomFor into the hatch, the rest into the hatch-front crate, kind by kind in the item table
+ * order (`ITEM_KIND_IDS` — not the order the lines were filled in; R7 독립 검수).
+ */
 function deliver(world: WorldState, lines: TradeLines, config: SimConfig): { world: WorldState; crateTile: number | null } {
   let result = world;
   let crateTile: number | null = null;
-  for (const kind of Object.keys(lines) as ItemKindId[]) {
+  for (const kind of ITEM_KIND_IDS) {
     const n = lines[kind] ?? 0;
     if (n <= 0) continue;
     const room = hatchRoomFor(result, kind, config);

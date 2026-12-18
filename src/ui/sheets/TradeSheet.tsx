@@ -69,7 +69,7 @@ export function TradeSheet(props: {
               <span data-trade-after={totals.after}>{formatTemplate(texts.tradeTotal, { cost: totals.cost, income: totals.income, after: totals.after })}</span>
               <button
                 type="button"
-                className="sheet-button"
+                className="sheet-button sheet-button-major"
                 data-trade-confirm="true"
                 disabled={totals.after < 0 || totals.cost + totals.income === 0}
                 onClick={() => {
@@ -105,7 +105,7 @@ export function TradeSheet(props: {
               <span>{formatTemplate(texts.tradePodTotal, { cost: podCost })}</span>
               <button
                 type="button"
-                className="sheet-button"
+                className="sheet-button sheet-button-major"
                 data-trade-pod-confirm="true"
                 disabled={podCost === 0 || podCost > model.credits}
                 onClick={() => {

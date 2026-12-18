@@ -102,8 +102,23 @@ export function defenseFocus(world: WorldState): Vec2 {
   return { x: x / slots.length, y: y / slots.length };
 }
 
+/**
+ * 개편 R7 STY-74 / Q10-2 (R7 독립 검수 B2) what the player may know of the planned raid now: `scan` (an operating
+ * radar) shows the countdown, the wave size and the main attack tile; a sign shows none of them until the detector
+ * alert (`imminent`), then only the seconds left. Every warning surface (banner, muster sheet, combat top band) reads
+ * this one view.
+ */
+export function raidWarningView(
+  world: WorldState,
+  planned: NonNullable<WorldState['storyteller']['plannedRaid']>,
+  config: SimConfig,
+): { readonly scan: boolean; readonly imminent: boolean } {
+  const intel = getRaidIntel(planned, world.tick, isAlarmRadarOperating(world, config));
+  return { scan: intel?.level === 'scan', imminent: world.tick >= planned.detectorWarningTick };
+}
+
 /** UX-04 banner: warning countdown + planned wave size, or raiders left + commander state. null in peace. */
-export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'world' | 'combat'>): RaidBannerModel | null {
+export function raidBannerModel(world: WorldState, config: SimConfig): RaidBannerModel | null {
   const phase = combatPhase(world);
   if (phase === 'peace') return null;
   const mouth = tileCentre(world.map.width, world.map.hatchIndex);
@@ -111,17 +126,20 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     const planned = world.storyteller.plannedRaid;
     if (planned === null) return null;
     const ticksLeft = Math.max(0, planned.arrivalTick - world.tick);
-    const lead = planned.arrivalTick - raidWarnedAtTick(world, planned.raidId, planned.detectorWarningTick);
     // 개편 R7 STY-74: what the radar lets the player see (a sign without one; the detector reveals the last seconds).
-    const intel = getRaidIntel(planned, world.tick, isAlarmRadarOperating(world, config as SimConfig));
-    const scan = intel?.level === 'scan';
-    const imminent = world.tick >= planned.detectorWarningTick;
-    const main = scan ? getRaidMainAttackTiles(world, config as SimConfig)[0] : undefined;
+    const { scan, imminent } = raidWarningView(world, planned, config);
+    // The ring is a countdown too: scan = from the first issued warning; a sign = fixed (null) until the detector,
+    // then over the detector window only (R7 독립 검수 B2 — a 24h ring would give the exact time away).
+    const lead = scan
+      ? planned.arrivalTick - raidWarnedAtTick(world, planned.raidId, planned.detectorWarningTick)
+      : planned.arrivalTick - planned.detectorWarningTick;
+    const ring = lead > 0 ? Math.min(1, ticksLeft / lead) : 0;
+    const main = scan ? getRaidMainAttackTiles(world, config)[0] : undefined;
     return {
       phase,
       raidId: planned.raidId,
       secondsLeft: scan || imminent ? Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x) : null,
-      warningLeft: lead > 0 ? Math.min(1, ticksLeft / lead) : 0,
+      warningLeft: scan || imminent ? ring : null,
       enemies: scan ? planned.enemyKinds.length : null,
       commanderAlive: null,
       at: main === undefined ? mouth : tileCentre(world.map.width, main),

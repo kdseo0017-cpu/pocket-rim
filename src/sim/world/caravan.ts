@@ -1,6 +1,7 @@
 /**
  * 개편 R7 WLD-260~266 caravan / emergency pod pure helpers (docs/spec/world.md §12-4).
  */
+import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
 import { nextFloat, nextInt } from '../rng';
 import type { RngState } from '../rng/types';
@@ -78,10 +79,13 @@ export const nextCaravanVisitTick: Act1PureApi['nextCaravanVisitTick'] = (
 
 const badCount = (n: number): boolean => !Number.isInteger(n) || n < 0;
 
+const ITEM_KINDS: ReadonlySet<string> = new Set(ITEM_KIND_IDS);
+
+/** A line key must be a real item kind priced by this visit as an own key (R7 독립 검수 — `constructor` etc. rejected). */
 const linesInvalid = (lines: TradeLines, priced: object): boolean => {
   for (const k of keysOf(lines)) {
     const n = lines[k] ?? 0;
-    if (badCount(n) || !(k in priced)) return true;
+    if (badCount(n) || !ITEM_KINDS.has(k) || !Object.prototype.hasOwnProperty.call(priced, k)) return true;
   }
   return false;
 };

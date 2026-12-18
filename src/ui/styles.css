@@ -593,6 +593,10 @@ textarea {
   cursor: pointer;
 }
 
+/* R7 독립 검수 (ARCH-15): primary sheet actions ([거래] · [특송 주문] · 중계기 [가동]/[특송]) reach the 44 px target. */
+.sheet-button-major {
+  min-height: 44px;
+}
 .sheet-button:disabled {
   opacity: 0.4;
   cursor: default;

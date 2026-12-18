@@ -9,7 +9,7 @@ import { createRng, nextFloat, nextInt } from '../rng';
 import type { ItemKindId } from '../items/types';
 import type { RngState } from '../rng/types';
 import { evaluatePodOrder, evaluateTrade, nextCaravanVisitTick, rollCaravanVisit } from './caravan';
-import type { CaravanVisit } from './types';
+import type { CaravanVisit, TradeLines } from './types';
 
 const cfg = CARAVAN_CONFIG;
 const HOUR = SIM_CONFIG.world.ticksPerGameHour;
@@ -116,6 +116,9 @@ describe('WLD-264 evaluateTrade', () => {
   it('reject order: invalidTrade → outOfStock → notEnoughItems → notEnoughCredits', () => {
     expect(evaluateTrade({ ...base, buy: {}, sell: {} })).toEqual({ ok: false, reason: 'invalidTrade' });
     expect(evaluateTrade({ ...base, buy: { textile: 1.5 }, sell: {} })).toEqual({ ok: false, reason: 'invalidTrade' });
+    // R7 독립 검수: a prototype key is not a priced item (no NaN credits)
+    const proto = JSON.parse('{"constructor":1}') as TradeLines;
+    expect(evaluateTrade({ ...base, buy: proto, sell: {} })).toEqual({ ok: false, reason: 'invalidTrade' });
     expect(evaluateTrade({ ...base, buy: { textile: -1 }, sell: {} })).toEqual({ ok: false, reason: 'invalidTrade' });
     expect(evaluateTrade({ ...base, buy: { parts: 1 }, sell: {} })).toEqual({ ok: false, reason: 'invalidTrade' });
     expect(evaluateTrade({ ...base, buy: {}, sell: { parts: 1 } })).toEqual({ ok: false, reason: 'invalidTrade' });

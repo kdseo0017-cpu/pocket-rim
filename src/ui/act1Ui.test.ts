@@ -75,6 +75,29 @@ describe('개편 R7 building sheet relay block', () => {
     const active = buildingSheetModel(on, r.id, cfg)!;
     expect(active.relay).toMatchObject({ activated: true, progress: 0.5, completed: false });
     expect(buildingSheetCommands(active, 'activateRelay', cfg)).toEqual([]);
+    // R7 독립 검수: a planned relay wave without a radar shows no countdown until the detector alert
+    const waved = {
+      ...on,
+      tick: 100,
+      storyteller: {
+        ...on.storyteller,
+        plannedRaid: {
+          raidId: 4,
+          arrivalTick: 100 + 12 * cfg.world.ticksPerGameHour,
+          detectorWarningTick: 100 + 12 * cfg.world.ticksPerGameHour - 400,
+          radarWarningTick: 100,
+          enemyKinds: ['raiderShooter' as const],
+          budget: 100,
+          directions: ['north' as const],
+          relayWave: 1,
+        },
+      },
+    };
+    expect(buildingSheetModel(waved, r.id, cfg)?.relay?.nextWaveSeconds).toBeNull();
+    const imminent = { ...waved, tick: waved.storyteller.plannedRaid.detectorWarningTick };
+    expect(buildingSheetModel(imminent, r.id, cfg)?.relay?.nextWaveSeconds).toBe(
+      Math.ceil(400 / cfg.world.ticksPerRealSecond1x),
+    );
     // other buildings have no relay block
     const anyOther = Object.values(W.map.buildingsById)[0];
     if (anyOther !== undefined) expect(buildingSheetModel(W, anyOther.id, cfg)?.relay).toBeNull();

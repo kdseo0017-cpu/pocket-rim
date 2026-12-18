@@ -27,6 +27,8 @@ function itemCounts(v: unknown): void {
 export function validateAct1Save(world: Readonly<Record<string, unknown>>): void {
   const relay = record(world.relay);
   check(isNatOrNull(relay.activatedTick) && isNat(relay.progressTicks) && isNatOrNull(relay.completedTick));
+  // R7 독립 검수: a completion needs an activation at or before it.
+  if (relay.completedTick !== null) check(relay.activatedTick !== null && (relay.completedTick as number) >= (relay.activatedTick as number));
 
   const recruitment = record(world.recruitment);
   check(typeof recruitment.fixedJoined === 'boolean' && typeof recruitment.closed === 'boolean');
@@ -36,7 +38,7 @@ export function validateAct1Save(world: Readonly<Record<string, unknown>>): void
   check(isNatOrNull(caravan.nextVisitTick) && isNat(caravan.visitsCompleted));
   if (caravan.visit !== null) {
     const v = record(caravan.visit);
-    check(isNat(v.seq) && isNat(v.arrivedTick) && isNat(v.departTick));
+    check(isNat(v.seq) && isNat(v.arrivedTick) && isNat(v.departTick) && (v.departTick as number) >= (v.arrivedTick as number));
     itemCounts(v.stock);
     itemCounts(v.buyPrice);
     itemCounts(v.sellPrice);
@@ -49,6 +51,8 @@ export function validateAct1Save(world: Readonly<Record<string, unknown>>): void
     const p = record(s.plannedRaid);
     check(Array.isArray(p.directions) && p.directions.length >= 1 && p.directions.length <= 2);
     for (const d of p.directions as unknown[]) check(RAID_DIRECTIONS.includes(d as never));
+    const dirs = p.directions as unknown[];
+    check(new Set(dirs).size === dirs.length); // STY-73: distinct sides
     check(p.relayWave === null || (isInt(p.relayWave) && p.relayWave >= 1));
   }
 

@@ -28,6 +28,8 @@ export interface RaidBannerModel {
   /**
    * warning: share of the warning lead still left (UX-04 "남은 시간 링"), 0..1 — the lead runs from the first issued
    * warning of the raid (earliest raidWarning in eventLog, else the detector tick) to the arrival tick; combat: null.
+   * 개편 R7 STY-74 (R7 독립 검수 B2): a sign (no radar) = null (fixed full ring) until the detector alert, then the
+   * share of the detector window left.
    */
   readonly warningLeft: number | null;
   /** warning: planned wave size (null without a radar scan — 개편 R7 STY-74); combat: raiders on the map. */

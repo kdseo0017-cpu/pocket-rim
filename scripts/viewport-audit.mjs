@@ -2185,9 +2185,15 @@ async function combatChecks(browser, vp) {
   const overlay = await count(page, COMBAT.cover(crisisId));
   const orderAfter = await page.locator('[data-combat-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-combat-card')));
   const tendButton = await count(page, COMBAT.tend(crisisId));
-  if (overlay === 1) await page.locator(COMBAT.cover(crisisId)).click();
-  await page.waitForTimeout(300);
-  const crisisCovered = await count(page, COMBAT.covered(crisisId));
+  // 개편 R8: [엄폐] applies only on the rampart — the crisis colonist (the west pair walks over the gate) may still be
+  // climbing after the fixed warm-up, so the overlay tap is retried for a bounded time instead of judged once (a GL run
+  // under load once judged it before the climb ended).
+  let crisisCovered = 0;
+  for (let tries = 0; overlay === 1 && tries < 10 && crisisCovered === 0; tries++) {
+    if ((await count(page, COMBAT.cover(crisisId))) === 1) await page.locator(COMBAT.cover(crisisId)).click();
+    await page.waitForTimeout(300);
+    crisisCovered = await count(page, COMBAT.covered(crisisId));
+  }
   out.crisis = {
     overlay,
     bleed: await count(page, `${COMBAT.card(crisisId)} [data-combat-bleed]`),

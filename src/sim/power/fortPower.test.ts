@@ -20,8 +20,10 @@ function mapWithFort(): MapState {
   put(6, 'rampartWood');
   put(7, 'rampartWood');
   put(8, 'gateWood');
-  // unpowered isolated fortification at (15, 5) with no conducting neighbours
+  // isolated fortification at (15, 5): it conducts by itself (its own net) and still counts
   put(5 * 20 + 15, 'rampartWood');
+  // a non-fortification structure is never a powered fortification
+  put(5 * 20 + 10, 'wall');
   return { ...base, structures: { ...base.structures, building } };
 }
 
@@ -29,10 +31,10 @@ const map = mapWithFort();
 const grid = computePowerGrid(map, BUILD_CONFIG, POWER_CONFIG);
 
 describe('PWR-80 powered fortification tiles', () => {
-  it('only completed ramparts / gates on a power net count; an isolated fortification is excluded', () => {
+  it('completed ramparts / gates on a power net count; a non-fortification structure is excluded', () => {
     const cache = computePoweredFortCache(map, grid, BUILD_CONFIG, 12);
-    expect(cache.poweredTiles).toEqual([5, 6, 7, 8]);
-    expect(cache.poweredTiles).not.toContain(5 * 20 + 15);
+    expect(cache.poweredTiles).toEqual([5, 6, 7, 8, 5 * 20 + 15]);
+    expect(cache.poweredTiles).not.toContain(5 * 20 + 10);
   });
 });
 
@@ -60,7 +62,8 @@ describe('PWR-82 getConnectedFortSegment', () => {
     expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 6, 8, false)).toEqual([5, 6, 7]);
     expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 6, 8, true)).toEqual([5, 6, 7, 8]);
     expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 6, 2, false)).toEqual([5, 6]);
-    expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 5 * 20 + 15, 8, true)).toEqual([]);
+    expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 5 * 20 + 15, 8, true)).toEqual([5 * 20 + 15]);
+    expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 5 * 20 + 10, 8, true)).toEqual([]);
     expect(getConnectedFortSegment(map, grid, BUILD_CONFIG, 0, 8, true)).toEqual([]);
   });
 });

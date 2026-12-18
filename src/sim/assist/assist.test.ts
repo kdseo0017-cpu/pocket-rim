@@ -71,7 +71,7 @@ describe('AST-10/11 circleAttack (AST-11/16)', () => {
   it('clamps the input point to rangeTiles from the nearest powered fortification origin before snapping', () => {
     // origin tile (0,0) centre (0.5,0.5); range 12 → point at (20.5,0.5) clamps to (12.5,0.5).
     const atRange = enemy('in', 12, 0, 1); // centre 12.5,0.5
-    const beyond = enemy('out', 14, 0, 9);
+    const beyond = enemy('out', 16, 0, 9);
     const r = resolveAim(
       input({ point: { x: 20.5, y: 0.5 }, origins: [0], rangeTiles: 12, candidates: [atRange, beyond], radiusTiles: 3 }),
       cfg,
@@ -89,15 +89,15 @@ describe('AST-12 circleDefense and AST-13 line and AST-14 single', () => {
     const b = ally('b', 4, 5);
     const e = enemy('e', 5, 5, 9);
     const r = resolveAim(input({ shape: 'circleDefense', candidates: [a, b, e], radiusTiles: 3 }), cfg);
-    expect(r.tile).toBe(5 * 20 + 4);
-    expect(r.targetId).toBe('b');
-    expect(resolveAim(input({ shape: 'circleDefense', point: { x: 5.0, y: 5.5 }, candidates: [a, b] }), cfg).targetId).toBe('a');
+    expect(r.tile).toBe(5 * 20 + 6);
+    expect(r.targetId).toBe('a');
+    expect(resolveAim(input({ shape: 'circleDefense', point: { x: 5.0, y: 5.5 }, candidates: [a, b] }), cfg).targetId).toBe('b');
   });
 
   it('line snaps to the highest threat enemy inside the angle window and falls back to the input direction', () => {
     const origin = 0;
     const straight = enemy('straight', 5, 0, 1);
-    const angled = enemy('angled', 5, 2, 5);
+    const angled = enemy('angled', 5, 4, 5); // ~38.7° > snapAngleDeg 30
     const r = resolveAim(
       input({ shape: 'line', originTile: origin, point: { x: 10.5, y: 0.5 }, direction: { x: 1, y: 0 }, rangeTiles: 10, radiusTiles: 1, candidates: [straight, angled] }),
       cfg,

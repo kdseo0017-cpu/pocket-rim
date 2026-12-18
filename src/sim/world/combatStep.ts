@@ -11,7 +11,7 @@
  */
 
 import { moraleEffect } from '../mood';
-import { trainSkill } from './skillsWorld';
+import { trainMedicine, trainSkill } from './skillsWorld';
 import {
   computeArmorProfile,
   createRepairBlockedEvent,
@@ -28,6 +28,7 @@ import {
   hasShootableTarget,
   planStructureAttack,
   recordCommanderKill,
+  reinforceMultiplierAt,
   resolveShotCycle,
   selectTarget,
   shouldAutoDeploySmoke,
@@ -43,7 +44,7 @@ import type {
   TargetCandidate,
   WeaponId,
 } from '../combat/types';
-import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
+import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat, tendWounds } from '../health';
 import type { HealthConfig, HealthContext, HealthState } from '../health/types';
 import {
   damageStructureAt,
@@ -58,7 +59,7 @@ import { getPowerSummary } from '../power';
 import type { RngState } from '../rng/types';
 import { launchPlannedRaid, runStorytellerHour, scheduleNextRaid } from '../storyteller';
 import type { PlannedRaid, StorytellerDeps } from '../storyteller/types';
-import { isDrafted } from './combatGating';
+import { isColonistHidden, isDrafted } from './combatGating';
 import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
 import { colonistHealthContext, colonistStatus, dropItem, tileOf } from './jobPrimitives';
@@ -161,7 +162,9 @@ function attackStructure(
 
   const before = getStructureHealthAt(world.map, tile, config.build);
   const buildingId = world.map.buildingIdByTile[tile] ?? -1;
-  const hit = damageStructureAt(world.map, tile, plan.damage, config.map, config.build);
+  const reinforce = reinforceMultiplierAt(world.combat.reinforceFields, tile, tick);
+  const damage = reinforce === null ? plan.damage : plan.damage * reinforce;
+  const hit = damageStructureAt(world.map, tile, damage, config.map, config.build);
   let result: WorldState = {
     ...world,
     map: hit.map,
@@ -218,7 +221,15 @@ export function runEnemyPhase(
   let result = world;
   const enemies: WorldEnemy[] = [];
 
+  const slowPenalty = Math.max(
+    config.combat.spells.empPulse.slowPenalty,
+    config.combat.spells.rampartPulse.slowPenalty,
+  );
   for (const enemy of world.combat.enemies) {
+    if (tick < (enemy.stunnedUntilTick ?? 0)) {
+      enemies.push(enemy);
+      continue;
+    }
     const roster = config.combat.enemies[enemy.kind];
     const shouldRetreat =
       raid.morale.retreatTriggered ||
@@ -264,7 +275,9 @@ export function runEnemyPhase(
           break;
         }
         // WLD-30 / CMB-37 (PR-GAIT): base × run multiplier × the tile speed of the tile being entered.
-        progress += getGaitTilesPerTick('run', config.movement) * getTileSpeed(result.map, next, config.movement);
+        // 개편 R6 CMB-95: a slowed enemy moves at × (1 − slowPenalty).
+        const slowFactor = tick < (enemy.slowedUntilTick ?? 0) ? 1 - slowPenalty : 1;
+        progress += getGaitTilesPerTick('run', config.movement) * getTileSpeed(result.map, next, config.movement) * slowFactor;
         if (progress < 1) break;
         progress -= 1;
         tile = next;
@@ -363,7 +376,14 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       const health = result.healthById[id];
       if (health === undefined) continue;
       const status = colonistStatus(result, id, health, config);
-      list.push({ id, faction: 'colonist', tile: tileOf(result, id), alive: status.alive, incapacitated: status.incapacitated, commander: false });
+      list.push({
+        id,
+        faction: 'colonist',
+        tile: tileOf(result, id),
+        alive: status.alive,
+        incapacitated: status.incapacitated || isColonistHidden(result, id, config),
+        commander: false,
+      });
     }
     for (const e of result.combat.enemies) {
       list.push({ id: e.id, faction: 'enemy', tile: e.tile, alive: enemyAlive(e), incapacitated: false, commander: config.combat.enemies[e.kind].commander });
@@ -487,6 +507,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     // not advanced). A descending colonist still stands on the rampart, so its cover / accuracy bonus stays (CMB-12).
     const wait = result.movementById[id]?.edgeWait;
     if (wait !== undefined && tick < wait.readyAtTick) continue;
+    if (isColonistHidden(result, id, config) || result.combat.selfTendById[id] !== undefined) continue;
     const kind = result.combat.ammoKind;
     const effect = moraleEffect(result.moodById[id]?.mood ?? config.mood.baseMood, config.mood);
     const perShot = config.combat.weapons[combat.weapon].ammoPerShot;
@@ -535,6 +556,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
   for (const enemy of [...result.combat.enemies]) {
     const current = result.combat.enemies.find((e) => e.id === enemy.id);
     if (current === undefined || current.aiState !== 'skirmish') continue;
+    if (tick < (current.stunnedUntilTick ?? 0)) continue;
     const status = evaluateHealth(current.health, [], ENEMY_CONTEXT, healthConfigOf(current.kind));
     if (!status.alive) continue;
     const roster = config.combat.enemies[current.kind];
@@ -570,6 +592,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       incapacitated: colonistStatus(result, id, health, config).incapacitated,
       smokeCharges: combat.smokeCharges,
       autoReflexEnabled: true,
+      covered: isColonistHidden(result, id, config),
       tile,
       width: result.map.width,
       smokeAreas: result.combat.smokeAreas,
@@ -646,6 +669,8 @@ function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tic
       moveProgress: 0,
       nextShotTick: tick,
       disruptedUntilTick: 0,
+      stunnedUntilTick: 0,
+      slowedUntilTick: 0,
     });
     seq += 1;
   });
@@ -774,5 +799,44 @@ export function resolveCombatOutcomes(
   if (smoke.some((area) => tick >= area.expiresAtTick)) {
     result = { ...result, combat: { ...result.combat, smokeAreas: smoke.filter((area) => tick < area.expiresAtTick) } };
   }
+  const fields = result.combat.reinforceFields;
+  if (fields.some((field) => tick >= field.expiresAtTick)) {
+    result = {
+      ...result,
+      combat: { ...result.combat, reinforceFields: fields.filter((field) => tick < field.expiresAtTick) },
+    };
+  }
   return result;
+}
+
+/**
+ * 개편 R6 CMB-93~95 stage-4 self-tend progress (runs before the shot phase, every tick, raid or not).
+ */
+export function advanceSelfTend(world: WorldState, config: SimConfig, tick: number): WorldState {
+  const active = Object.entries(world.combat.selfTendById);
+  if (active.length === 0) return world;
+  let result = world;
+  const selfTendById: Partial<Record<ColonistId, import('./types').SelfTendState>> = { ...world.combat.selfTendById };
+  let changed = false;
+  for (const [id, state] of active) {
+    if (state === undefined) continue;
+    const health = result.healthById[id];
+    const able = result.colonistIds.includes(id) && (result.lifeById[id] ?? 'active') === 'active';
+    if (health === undefined || !able || !(health.bleedRatePerHour > 0)) {
+      delete selfTendById[id];
+      changed = true;
+      continue;
+    }
+    if (tick < state.completeAtTick) continue;
+    const medicine = result.skillsById[id]?.medicine ?? 0;
+    result = {
+      ...result,
+      healthById: { ...result.healthById, [id]: tendWounds(health, medicine, config.health) },
+    };
+    result = trainMedicine(result, id, 'selfTend', config);
+    delete selfTendById[id];
+    changed = true;
+  }
+  if (!changed) return result;
+  return { ...result, combat: { ...result.combat, selfTendById } };
 }

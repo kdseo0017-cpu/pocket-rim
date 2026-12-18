@@ -111,3 +111,54 @@ export function getEvacuationZone(world: WorldState): ReadonlySet<TileIndex> | n
 export function isEvacuating(world: WorldState, colonistId: ColonistId): boolean {
   return getEvacuationZone(world) !== null && !isDrafted(world, colonistId);
 }
+
+// ---------------------------------------------------------------------------
+// 개편 R6 CMB-90~95 cover / self-tend helpers (leaf module — position tables only)
+// ---------------------------------------------------------------------------
+
+/** True when the completed building-layer structure on `tile` is a rampart (`fortification === 'rampart'`). */
+export function isRampartTile(world: WorldState, tile: TileIndex, config: SimConfig): boolean {
+  if (tile < 0 || tile >= world.map.width * world.map.height) return false;
+  const kind = world.map.structures.building[tile] ?? null;
+  if (kind === null) return false;
+  return config.build.structures[kind].fortification === 'rampart';
+}
+
+function colonistTileIndex(world: WorldState, colonistId: ColonistId): TileIndex {
+  const pos = world.positionById[colonistId];
+  if (pos === undefined) return -1;
+  const x = Math.floor(pos.x);
+  const y = Math.floor(pos.y);
+  if (x < 0 || y < 0 || x >= world.map.width || y >= world.map.height) return -1;
+  return y * world.map.width + x;
+}
+
+/** CMB-90: covered flag true AND still standing on a rampart tile. */
+export function isColonistCovered(world: WorldState, colonistId: ColonistId, config: SimConfig): boolean {
+  if (world.combat.coveredById[colonistId] !== true) return false;
+  return isRampartTile(world, colonistTileIndex(world, colonistId), config);
+}
+
+/** CMB-93: an active self-tend (지혈) action. */
+export function isSelfTending(world: WorldState, colonistId: ColonistId): boolean {
+  return world.combat.selfTendById[colonistId] !== undefined;
+}
+
+/** CMB-90~92: 100% hidden = [엄폐] ON, or self-tending while standing on a rampart. */
+export function isColonistHidden(world: WorldState, colonistId: ColonistId, config: SimConfig): boolean {
+  if (isColonistCovered(world, colonistId, config)) return true;
+  return isSelfTending(world, colonistId) && isRampartTile(world, colonistTileIndex(world, colonistId), config);
+}
+
+/** CMB-90: drop [엄폐] of colonists who are no longer standing on a rampart. */
+export function clearOffRampartCover(world: WorldState, config: SimConfig): WorldState {
+  let changed = false;
+  const coveredById = { ...world.combat.coveredById };
+  for (const id of world.colonistIds) {
+    if (coveredById[id] !== true) continue;
+    if (isRampartTile(world, colonistTileIndex(world, id), config)) continue;
+    coveredById[id] = false;
+    changed = true;
+  }
+  return changed ? { ...world, combat: { ...world.combat, coveredById } } : world;
+}

@@ -142,7 +142,7 @@ describe('WLD-223 / CMB-90~92 setColonistCover', () => {
     let w = fortBase();
     w = withoutWork(w, w.colonistIds);
     w = withPosition(w, C1, at(-6, 0));
-    w = withPosition(w, C2, at(50, 40));
+    for (const id of w.colonistIds) if (id !== C1) w = withPosition(w, id, at(50, 40));
     w = withSkill(w, C1, 'medicine', { level: 0 });
     const foe = enemy('e1', 'raiderShooter', idxOf(at(-6, -1)), { nextShotTick: 0 });
     w = withRaid(w, [foe]);
@@ -273,11 +273,14 @@ describe('WLD-221 / ORD-80~81 2-step shelter refresh on dirty safeZone', () => {
     const on = step(P, [{ type: 'setShelterActive', active: true }]).world;
     const courtyard = idxOf(at(8, 0));
     expect(on.shelter.safeZone.some((p) => toIndex(on.map.width, p.x, p.y) === courtyard)).toBe(true);
-    // break one outer rampart tile
-    const rampartTile = on.map.structures.building.findIndex((k, i) => k === 'rampartWood' && i === idxOf(at(12, 0)));
-    expect(rampartTile).toBeGreaterThanOrEqual(0);
-    const broken = damageStructureAt(on.map, rampartTile, 99999, cfg.map, cfg.build);
-    const after = step({ ...on, map: broken.map }).world;
+    // break both tiles of the 2-thick east rampart band (a breach)
+    let brokenMap = on.map;
+    for (const p of [at(12, 0), at(13, 0)]) {
+      const tile = on.map.structures.building.findIndex((k, i) => k === 'rampartWood' && i === idxOf(p));
+      expect(tile).toBeGreaterThanOrEqual(0);
+      brokenMap = damageStructureAt(brokenMap, tile, 99999, cfg.map, cfg.build).map;
+    }
+    const after = step({ ...on, map: brokenMap }).world;
     expect(after.shelter.safeZone.some((p) => toIndex(after.map.width, p.x, p.y) === courtyard)).toBe(false);
     expect(after.shelter.safeZone.some((p) => toIndex(after.map.width, p.x, p.y) === after.map.hatchIndex)).toBe(true);
   });

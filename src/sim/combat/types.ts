@@ -737,6 +737,8 @@ export interface SpellActivationInput {
   readonly targets: readonly SpellTarget[];
   readonly tick: number;
   readonly reinforceFields?: readonly ReinforceField[];
+  /** Optional map config for knockback traversal (world passes config.map; pure tests without objects may omit). */
+  readonly mapConfig?: MapConfig;
 }
 
 export type SpellRejectReason = 'coolingDown' | SupportDischargeRejectReason | 'noPoweredFortification' | 'invalidAim';

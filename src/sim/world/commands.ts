@@ -122,6 +122,9 @@ export function applyCommands(
       case 'setShelterActive':
       case 'setCombatOutfit':
       case 'activateBaseSupport':
+      case 'activateSpell':
+      case 'setColonistCover':
+      case 'startSelfTend':
       case 'setAmmoKind':
         result = applyCombatCommand(result, command, config, events);
         break;

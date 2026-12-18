@@ -6,8 +6,8 @@
  * the same world object and emits nothing.
  */
 
-import { activateDischargePulse } from '../combat';
-import type { PulseTarget } from '../combat/types';
+import { activateDischargePulse, activateSpell, getSelfTendTicks } from '../combat';
+import type { PulseTarget, SpellTarget } from '../combat/types';
 import { AMMO_KIND_IDS } from '../combat/types';
 import { isTilePassable, toIndex } from '../map';
 import type { TilePos } from '../map/types';
@@ -55,6 +55,9 @@ type CombatCommand = Extract<
       | 'setShelterActive'
       | 'setCombatOutfit'
       | 'activateBaseSupport'
+      | 'activateSpell'
+      | 'setColonistCover'
+      | 'startSelfTend'
       | 'setAmmoKind';
   }
 >;
@@ -337,6 +340,131 @@ export function applyCombatCommand(
             const until = disrupted.get(enemy.id);
             return until === undefined ? enemy : { ...enemy, disruptedUntilTick: until };
           }),
+        },
+      };
+    }
+    case 'activateSpell': {
+      const targets: SpellTarget[] = world.combat.enemies.map((enemy) => {
+        const roster = config.combat.enemies[enemy.kind];
+        return {
+          id: enemy.id,
+          faction: 'enemy',
+          alive: enemy.health.hp > 0,
+          tile: enemy.tile,
+          tags: roster.tags,
+          health: enemy.health,
+          healthConfig: roster.healthScale === 1 ? config.health : {
+            ...config.health,
+            maxHp: config.health.maxHp * roster.healthScale,
+          },
+          stunnedUntilTick: enemy.stunnedUntilTick ?? 0,
+          slowedUntilTick: enemy.slowedUntilTick ?? 0,
+          disruptedUntilTick: enemy.disruptedUntilTick,
+        };
+      });
+      const result = activateSpell(
+        {
+          map: world.map,
+          width: world.map.width,
+          kind: command.kind,
+          aim: command.aim,
+          cooldowns: world.combat.spellReadyAtTick,
+          targets,
+          tick: world.tick,
+          reinforceFields: world.combat.reinforceFields,
+          mapConfig: config.map,
+        },
+        { config: config.combat, powerConfig: config.power, buildConfig: config.build },
+      );
+      if (!result.ok) {
+        reject(world, command.type, result.reason, events);
+        return world;
+      }
+      events.push({ tick: world.tick, ...result.event, causeKey: 'combat' } as SimEventDraft);
+      const byId = new Map(result.targets.map((t) => [t.id, t]));
+      return {
+        ...world,
+        map: { ...world.map, buildingsById: result.buildingsById },
+        combat: {
+          ...world.combat,
+          spellReadyAtTick: result.cooldowns,
+          reinforceFields: result.reinforceFields,
+          enemies: world.combat.enemies.map((enemy) => {
+            const update = byId.get(enemy.id);
+            return update === undefined
+              ? enemy
+              : {
+                  ...enemy,
+                  tile: update.tile,
+                  health: update.health,
+                  stunnedUntilTick: update.stunnedUntilTick,
+                  slowedUntilTick: update.slowedUntilTick,
+                  disruptedUntilTick: update.disruptedUntilTick,
+                };
+          }),
+        },
+      };
+    }
+    case 'setColonistCover': {
+      if (!world.colonistIds.includes(command.colonistId)) {
+        reject(world, command.type, 'unknownColonist', events);
+        return world;
+      }
+      if (!isColonistAble(world, command.colonistId, config)) {
+        reject(world, command.type, 'colonistUnavailable', events);
+        return world;
+      }
+      if (command.covered) {
+        const pos = world.positionById[command.colonistId];
+        const tile = pos === undefined ? -1 : Math.floor(pos.y) * world.map.width + Math.floor(pos.x);
+        const kind = tile >= 0 && tile < world.map.width * world.map.height ? (world.map.structures.building[tile] ?? null) : null;
+        const role = kind === null ? undefined : config.build.structures[kind].fortification;
+        if (role !== 'rampart') {
+          reject(world, command.type, 'notOnRampart', events);
+          return world;
+        }
+      }
+      if ((world.combat.coveredById[command.colonistId] === true) === command.covered) return world;
+      return {
+        ...world,
+        combat: {
+          ...world.combat,
+          coveredById: { ...world.combat.coveredById, [command.colonistId]: command.covered },
+        },
+      };
+    }
+    case 'startSelfTend': {
+      if (!world.colonistIds.includes(command.colonistId)) {
+        reject(world, command.type, 'unknownColonist', events);
+        return world;
+      }
+      if (!isColonistAble(world, command.colonistId, config)) {
+        reject(world, command.type, 'colonistUnavailable', events);
+        return world;
+      }
+      const health = world.healthById[command.colonistId];
+      if (health === undefined || !(health.bleedRatePerHour > 0)) {
+        reject(world, command.type, 'notBleeding', events);
+        return world;
+      }
+      if (world.combat.selfTendById[command.colonistId] !== undefined) return world;
+      const ticks = getSelfTendTicks(
+        world.skillsById[command.colonistId]?.medicine ?? 0,
+        config.ai.skill.maxLevel,
+        config.combat,
+      );
+      return {
+        ...world,
+        combat: {
+          ...world.combat,
+          selfTendById: {
+            ...world.combat.selfTendById,
+            [command.colonistId]: {
+              startedAtTick: world.tick,
+              completeAtTick: world.tick + ticks,
+              postureCovered: world.combat.coveredById[command.colonistId] === true,
+            },
+          },
         },
       };
     }

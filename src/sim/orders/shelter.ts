@@ -5,7 +5,7 @@
  * corridors that connect separate buildings. Overhaul R0 ORD-61: always automatic (manual editing deleted).
  */
 
-import type { CitadelStatus, GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
+import type { CitadelStatus, FortGridTile, GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
 
 /** Neighbour visit order fixed by the contract: up, left, right, down. */
 const NEIGHBOUR_OFFSETS: readonly (readonly [number, number])[] = [
@@ -37,7 +37,99 @@ function normalizeTiles(tiles: Iterable<TilePos>): TilePos[] {
   return result;
 }
 
+/** 개편 R6 ORD-80~82 citadel status (outside mask, sealed, sealedWithoutGate). Pure. */
+export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
+  const { width, height } = grid;
+  const total = Math.max(0, width) * Math.max(0, height);
+  const outside = new Uint8Array(total);
+  if (width <= 0 || height <= 0) {
+    return { outsideCitadelMask: outside, sealed: false, sealedWithoutGate: false };
+  }
+  const fortAt = (i: number): FortGridTile => grid.fortifications?.[i] ?? 'none';
+  const isFort = (i: number): boolean => fortAt(i) !== 'none';
+  const indexOf = (x: number, y: number): number => y * width + x;
+  const inBounds = (x: number, y: number): boolean => x >= 0 && x < width && y >= 0 && y < height;
+  const queue: number[] = [];
+  const seed = (x: number, y: number): void => {
+    const i = indexOf(x, y);
+    if (isFort(i) || outside[i] === 1) return;
+    outside[i] = 1;
+    queue.push(i);
+  };
+  for (let x = 0; x < width; x++) {
+    seed(x, 0);
+    seed(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    seed(0, y);
+    seed(width - 1, y);
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head] as number;
+    head++;
+    const x = current % width;
+    const y = (current - x) / width;
+    for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!inBounds(nx, ny)) continue;
+      const n = indexOf(nx, ny);
+      if (isFort(n) || outside[n] === 1) continue;
+      outside[n] = 1;
+      queue.push(n);
+    }
+  }
+  let fortCount = 0;
+  for (let i = 0; i < total; i++) if (isFort(i)) fortCount++;
+  const hatch = grid.hatchIndex;
+  const sealed =
+    fortCount > 0 &&
+    hatch !== undefined &&
+    Number.isInteger(hatch) &&
+    hatch >= 0 &&
+    hatch < total &&
+    outside[hatch] === 0;
+  let sealedWithoutGate = false;
+  if (sealed) {
+    let gateTouchesOutside = false;
+    for (let i = 0; i < total && !gateTouchesOutside; i++) {
+      if (fortAt(i) !== 'gate') continue;
+      const x = i % width;
+      const y = (i - x) / width;
+      for (const [dx, dy] of NEIGHBOUR_OFFSETS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!inBounds(nx, ny) || outside[indexOf(nx, ny)] === 1) {
+          gateTouchesOutside = true;
+          break;
+        }
+      }
+    }
+    sealedWithoutGate = !gateTouchesOutside;
+  }
+  return { outsideCitadelMask: outside, sealed, sealedWithoutGate };
+}
+
 export function computeAutoSafeZone(grid: OrdersGrid): readonly TilePos[] {
+  const status = computeCitadelStatus(grid);
+  if (status.sealed) {
+    const { width, height } = grid;
+    const out: TilePos[] = [];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (status.outsideCitadelMask[i] === 1) continue;
+        if ((grid.fortifications?.[i] ?? 'none') !== 'none') continue;
+        out.push({ x, y });
+      }
+    }
+    return out;
+  }
+  return computeIndoorSafeZone(grid);
+}
+
+function computeIndoorSafeZone(grid: OrdersGrid): readonly TilePos[] {
   const { width, height, tiles } = grid;
 
   if (width <= 0 || height <= 0) {
@@ -293,14 +385,3 @@ export function deactivateShelter(state: ShelterState): ShelterState {
   return { ...state, active: false };
 }
 
-/**
- * 개편 R6 ORD-80~82 citadel status. Stub in 1A — implemented in stage 2 (2-step automatic shelter).
- */
-export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
-  const total = Math.max(0, grid.width) * Math.max(0, grid.height);
-  return {
-    outsideCitadelMask: new Uint8Array(total),
-    sealed: false,
-    sealedWithoutGate: false,
-  };
-}

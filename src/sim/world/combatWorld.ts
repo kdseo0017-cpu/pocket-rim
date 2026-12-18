@@ -10,6 +10,7 @@ import { buildCombatGrid, buildEnemyPathGrid } from '../combat';
 import type { AmmoKindId } from '../combat/types';
 import { getTileTraversal, isTilePassable, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map/types';
+import { computeCitadelStatus } from '../orders';
 import type { FortGridTile, GridTileKind, OrdersGrid } from '../orders/types';
 import { computeFlowField } from '../pathfinding';
 import { readPowerSlots } from '../power';
@@ -115,4 +116,9 @@ export function isAlarmRadarOperating(world: WorldState, config: SimConfig): boo
 export function readAmmoStock(combat: Pick<WorldCombatState, 'ammoStock'>, kind: AmmoKindId): number {
   const value = combat.ammoStock?.[kind];
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+/** 개편 R6 ORD-82: true while the citadel is sealed without any completed gate touching the outside. */
+export function isCitadelSealedWithoutGate(world: WorldState, config: SimConfig): boolean {
+  return computeCitadelStatus(buildOrdersGrid(world.map, config)).sealedWithoutGate;
 }

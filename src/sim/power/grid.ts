@@ -126,21 +126,108 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
 }
 
 /**
- * 개편 R6 PWR-80~82 powered fortification helpers. Stub in 1A — implemented in stage 2.
+ * 개편 R6 PWR-80~82 powered fortification helpers. Completed ramparts / gates whose tile is on a power net
+ * (`grid.netByTile >= 0`). Pure, deterministic 4-dir BFS (up, left, right, down).
  */
-
-function emptyCache(size: number): PoweredFortCache {
-  return {
-    poweredTiles: [],
-    nearestTileByTile: new Int32Array(size).fill(-1),
-    distanceByTile: new Int32Array(size).fill(-1),
-  };
+function fortRoleAt(map: MapState, tile: TileIndex, buildConfig: BuildConfig): 'rampart' | 'gate' | null {
+  const kind = map.structures.building[tile] ?? null;
+  if (kind === null) return null;
+  return buildConfig.structures[kind].fortification ?? null;
 }
 
-export const computePoweredFortCache: FortPowerApi['computePoweredFortCache'] = (map) =>
-  emptyCache(map.width * map.height);
+export const computePoweredFortCache: FortPowerApi['computePoweredFortCache'] = (
+  map,
+  grid,
+  buildConfig,
+  maxRangeTiles,
+): PoweredFortCache => {
+  const { width, height } = map;
+  const size = width * height;
+  const nearestTileByTile = new Int32Array(size).fill(-1);
+  const distanceByTile = new Int32Array(size).fill(-1);
+  const poweredTiles: TileIndex[] = [];
+  for (let tile = 0; tile < size; tile++) {
+    if (fortRoleAt(map, tile, buildConfig) === null) continue;
+    if ((grid.netByTile[tile] ?? -1) < 0) continue;
+    poweredTiles.push(tile);
+    nearestTileByTile[tile] = tile;
+    distanceByTile[tile] = 0;
+  }
+  if (poweredTiles.length === 0 || maxRangeTiles <= 0) {
+    return { poweredTiles, nearestTileByTile, distanceByTile };
+  }
+  let head = 0;
+  const queue = [...poweredTiles];
+  while (head < queue.length) {
+    const tile = queue[head] as TileIndex;
+    head++;
+    const d = distanceByTile[tile] ?? 0;
+    if (d >= maxRangeTiles) continue;
+    const x = tile % width;
+    const y = (tile - x) / width;
+    const visit = (nx: number, ny: number): void => {
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) return;
+      const n = ny * width + nx;
+      if (distanceByTile[n] !== -1) return;
+      distanceByTile[n] = d + 1;
+      nearestTileByTile[n] = nearestTileByTile[tile] ?? -1;
+      queue.push(n);
+    };
+    visit(x, y - 1);
+    visit(x - 1, y);
+    visit(x + 1, y);
+    visit(x, y + 1);
+  }
+  return { poweredTiles, nearestTileByTile, distanceByTile };
+};
 
-export const nearestPoweredRampartByTile: FortPowerApi['nearestPoweredRampartByTile'] = (map) =>
-  new Int32Array(map.width * map.height).fill(-1);
+export const nearestPoweredRampartByTile: FortPowerApi['nearestPoweredRampartByTile'] = (
+  map,
+  grid,
+  buildConfig,
+  maxRangeTiles,
+): Int32Array => new Int32Array(computePoweredFortCache(map, grid, buildConfig, maxRangeTiles).nearestTileByTile);
 
-export const getConnectedFortSegment: FortPowerApi['getConnectedFortSegment'] = () => [];
+export const getConnectedFortSegment: FortPowerApi['getConnectedFortSegment'] = (
+  map,
+  grid,
+  buildConfig,
+  startTile,
+  maxLength,
+  includeGates,
+): readonly TileIndex[] => {
+  const size = map.width * map.height;
+  if (!Number.isInteger(startTile) || startTile < 0 || startTile >= size || maxLength <= 0) return [];
+  const startRole = fortRoleAt(map, startTile, buildConfig);
+  const netId = grid.netByTile[startTile] ?? -1;
+  if (startRole === null || netId < 0 || (!includeGates && startRole === 'gate')) return [];
+  const { width, height } = map;
+  const visited = new Set<TileIndex>();
+  const out: TileIndex[] = [];
+  const queue: TileIndex[] = [startTile];
+  visited.add(startTile);
+  let head = 0;
+  while (head < queue.length && out.length < maxLength) {
+    const tile = queue[head] as TileIndex;
+    head++;
+    out.push(tile);
+    if (out.length >= maxLength) break;
+    const x = tile % width;
+    const y = (tile - x) / width;
+    const visit = (nx: number, ny: number): void => {
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) return;
+      const n = ny * width + nx;
+      if (visited.has(n)) return;
+      if ((grid.netByTile[n] ?? -1) !== netId) return;
+      const role = fortRoleAt(map, n, buildConfig);
+      if (role === null || (!includeGates && role === 'gate')) return;
+      visited.add(n);
+      queue.push(n);
+    };
+    visit(x, y - 1);
+    visit(x - 1, y);
+    visit(x + 1, y);
+    visit(x, y + 1);
+  }
+  return out.sort((a, b) => a - b);
+};

@@ -87,6 +87,20 @@ describe('CMB-37 decideEnemyState', () => {
     expect(decideEnemyState(input, cfg)).toEqual({ state: 'approach', pressure: { noTargetTicks: LIMIT - 1 }, advancePath: [] });
   });
 
+  it('개편 R8: approach at the END of its field (hatch reached / unreachable) without a target falls to the pressure rule', () => {
+    // at the goal tile (x = 29, nextTile -1) the enemy no longer idles in approach forever (the raid never ended)
+    const atGoal = decision({ state: 'approach', tile: t(W - 1), pressure: { noTargetTicks: 0 } });
+    expect(decideEnemyState(atGoal, cfg)).toEqual({
+      state: 'skirmish',
+      pressure: stepEnemyPressure({ noTargetTicks: 0 }, false, cfg).state,
+      advancePath: [],
+    });
+    // the pressure fires → assault; the approach field gives no step (the world then hunts the colonists — WLD)
+    const fire = decideEnemyState(decision({ state: 'approach', tile: t(W - 1), pressure: { noTargetTicks: LIMIT - 1 } }), cfg);
+    expect(fire.state).toBe('assault');
+    expect(fire.advancePath).toEqual([]);
+  });
+
   it('5. skirmish / finished assault without a target step the pressure timer', () => {
     for (const state of ['skirmish', 'assault'] as const) {
       const waiting = decideEnemyState(decision({ state, pressure: { noTargetTicks: 0 } }), cfg);

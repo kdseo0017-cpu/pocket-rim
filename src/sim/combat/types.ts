@@ -589,6 +589,12 @@ export type RaidOutcome = 'repelled' | 'retreated' | 'moppedUp';
 export interface EnemyPressureState {
   /** Consecutive ticks without a shootable target. */
   readonly noTargetTicks: number;
+  /**
+   * 개편 R8 CMB-37 hunt: set (by the world) once the enemy stood at the end of its approach field — the hatch reached
+   * or unreachable — with no target; from then on its pressure advances follow the field toward the colonists. Absent =
+   * false (flat JSON; old saves load unchanged — the pressure object is only checked to be a plain object).
+   */
+  readonly hunting?: true;
 }
 
 export interface PressureStep {

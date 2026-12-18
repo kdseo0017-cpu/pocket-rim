@@ -4,6 +4,7 @@
  * implementation under test.
  */
 import { describe, expect, it } from 'vitest';
+import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { activateDischargePulse, buildCombatGrid, buildEnemyPathGrid } from '../combat';
 import type { EnemyKindId } from '../combat/types';
 import { createHealthState, scaleHealthConfig } from '../health';
@@ -20,6 +21,7 @@ import {
   buildCombatNav,
   ensureExitFlow,
   buildOrdersGrid,
+  createRaidPresetWorld,
   createWorld,
   isAlarmRadarOperating,
   listRaidSpawnTiles,
@@ -919,3 +921,36 @@ describe('WLD-139 structure blueprint research guard', () => {
   });
 });
 
+
+describe('개편 R8 CMB-37 hunt — an enemy at the hatch with no target no longer idles forever (batch-sim finding)', () => {
+  it('drafted colonists out of sight on the ring: the enemy at the goal tile advances toward them within the pressure time', () => {
+    const P = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+    // muster (colonists climb to their ring slots) and run until the preset raid has started (combat nav built)
+    let w = stepWorld(P, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }], cfg).world;
+    for (let i = 0; i < 4000 && (w.combat.raid === null || w.combatNav === null || w.combatNav === undefined); i++) {
+      w = stepWorld(w, [], cfg).world;
+    }
+    const nav = w.combatNav!;
+    expect(nav).toBeTruthy();
+    const goal = nav.goalTiles[0]!;
+    // the whole wave stands on a hatch neighbour (the approach goal) — kept whole so the wave morale does not trigger a
+    // retreat (a lone survivor would retreat and "move" for the wrong reason)
+    w = {
+      ...w,
+      combat: {
+        ...w.combat,
+        enemies: w.combat.enemies.map((e) => ({ ...e, tile: goal, aiState: 'approach' as const, advancePath: [], moveProgress: 0, pressure: { noTargetTicks: 0 } })),
+      },
+    };
+    let moved = false;
+    for (let i = 0; i < cfg.combat.pressure.noTargetTicks + 60 && !moved; i++) {
+      const r = stepWorld(w, [], cfg);
+      w = r.world;
+      expect(w.combat.enemies.every((e) => e.aiState !== 'retreat')).toBe(true);
+      const attacked = r.events.some((ev) => ev.kind === 'structureAttacked');
+      moved = w.combat.enemies.some((e) => e.tile !== goal || e.advancePath.length > 0) || attacked;
+    }
+    // before: aiState 'approach' on the goal tile forever (the raid never ended, drafted colonists exhausted)
+    expect(moved).toBe(true);
+  });
+});

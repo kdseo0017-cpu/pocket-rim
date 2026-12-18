@@ -43,8 +43,10 @@ export function decideEnemyState(input: EnemyDecisionInput, config: CombatConfig
     return { state: 'assault', pressure: input.pressure, advancePath: input.advancePath };
   }
 
-  // 4. Approach keeps approaching along the flow field.
-  if (input.state === 'approach') {
+  // 4. Approach keeps approaching along the flow field — while the field still has a next tile. 개편 R8 (batch-sim
+  //    finding): at the end of the field (the hatch reached, or unreachable) with no target an approaching enemy used to
+  //    stand forever and the raid never ended; it now falls through to the CMB-36 pressure rule (5).
+  if (input.state === 'approach' && (input.field.nextTile[input.tile] ?? -1) >= 0) {
     return { state: 'approach', pressure: input.pressure, advancePath: [] };
   }
 

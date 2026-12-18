@@ -25,7 +25,9 @@ import {
   getEffectiveCover,
   getRemainingEhp,
   createStructureAttackEvents,
+  buildEnemyPathGrid,
   hasShootableTarget,
+  planPressureAdvance,
   planStructureAttack,
   recordCommanderKill,
   reinforceMultiplierAt,
@@ -45,6 +47,8 @@ import type {
   WeaponId,
 } from '../combat/types';
 import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat, tendWounds } from '../health';
+import { computeFlowField } from '../pathfinding';
+import type { FlowField } from '../pathfinding/types';
 import type { HealthConfig, HealthContext, HealthState } from '../health/types';
 import {
   damageStructureAt,
@@ -222,6 +226,18 @@ export function runEnemyPhase(
   const exitTiles = new Set(nav.spawnTiles);
   // 개편 R8 WRP-42: the retreat field is built on the first retreat of this nav and stored back below.
   let navWithExit = nav;
+  // 개편 R8 CMB-37 hunt (batch-sim finding): a pressure advance that the approach field cannot give (the enemy stands at
+  // the hatch) follows a field toward the able, visible colonists instead — built at most once per tick, on demand.
+  let huntField: FlowField | null | undefined;
+  const huntAdvance = (from: TileIndex): readonly TileIndex[] => {
+    if (huntField === undefined) {
+      huntField =
+        hostileTiles.length === 0
+          ? null
+          : computeFlowField(buildEnemyPathGrid(grid, world.nav.moveCost, config.combat), hostileTiles);
+    }
+    return huntField === null ? [] : planPressureAdvance(huntField, from, config.combat);
+  };
   // 개편 R6 CMB-90 (review B-4-1): a hidden colonist ([엄폐] / rampart self-tend) is no shootable target, so an
   // all-hidden defence lets the FSM count no-target ticks and advance instead of skirmishing forever.
   const hostileTiles = ableColonists(world, config)
@@ -263,7 +279,18 @@ export function runEnemyPhase(
     );
 
     let tile = enemy.tile;
+    // 개편 R8 CMB-37 hunt: once an enemy stood at the end of its approach field (hatch reached / unreachable) without a
+    // target it keeps `pressure.hunting`, and every fresh pressure advance follows the colonist field (a memoryless rule
+    // stepped off and back onto the hatch forever).
+    const hunting =
+      enemy.pressure.hunting === true ||
+      (enemy.aiState === 'approach' && (field.nextTile[enemy.tile] ?? -1) < 0);
     let path = decision.advancePath;
+    if (decision.state === 'assault' && enemy.advancePath.length === 0 && (hunting || path.length === 0)) {
+      const hunt = huntAdvance(enemy.tile);
+      if (hunt.length > 0) path = hunt;
+    }
+    const pressure = hunting && decision.state !== 'retreat' ? { ...decision.pressure, hunting: true as const } : decision.pressure;
     let progress = enemy.moveProgress;
     let nextShotTick = enemy.nextShotTick;
     if (decision.state === 'retreat' || decision.state === 'approach' || decision.state === 'assault') {
@@ -308,7 +335,7 @@ export function runEnemyPhase(
       ...enemy,
       tile,
       aiState: decision.state,
-      pressure: decision.pressure,
+      pressure,
       advancePath: path,
       moveProgress: progress,
       nextShotTick,

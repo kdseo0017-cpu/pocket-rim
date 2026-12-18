@@ -1,5 +1,6 @@
 import type { ActivityPolicy } from '../../ai/types';
-import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
+import type { AmmoKindId, BaseSupportKind, PulseRejectReason, SpellKind } from '../../combat/types';
+import type { AimResolution } from '../../assist/types';
 import type { RecipeId } from '../../food/types';
 import type { HealthDamageKind } from '../../health/types';
 import type { FoodPolicy } from '../../orders/types';
@@ -117,6 +118,14 @@ export type SimCommand =
   | { readonly type: 'setCombatOutfit'; readonly colonistId: ColonistId; readonly outfit: CombatOutfit | null }
   /** WLD-135 / CMB-51 base-support discharge pulse. */
   | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
+  /** WLD-135 / CMB-51 base-support discharge pulse (legacy arena / domestic popup). */
+  | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
+  /** 개편 R6 CMB-80~86 act-1 spell with the AST-03 recorded aim resolution. */
+  | { readonly type: 'activateSpell'; readonly kind: SpellKind; readonly aim: AimResolution }
+  /** 개편 R6 CMB-90~92 [엄폐] toggle on a rampart tile. */
+  | { readonly type: 'setColonistCover'; readonly colonistId: ColonistId; readonly covered: boolean }
+  /** 개편 R6 CMB-93~95 self-tend (지혈) action. */
+  | { readonly type: 'startSelfTend'; readonly colonistId: ColonistId }
   /** WLD-135 / CMB-25 shared colonist ammo kind. */
   | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId }
   // --- 개편 R5 (world.md §4-22 WLD-200) ---
@@ -245,4 +254,9 @@ export type CommandRejectReason =
   | 'invalidRecipe'
   | 'invalidCount'
   | RelocationRejectReason
-  | HubUpgradeRejectReason;
+  | HubUpgradeRejectReason
+  /** 개편 R6 (CMB-80~95). */
+  | 'noPoweredFortification'
+  | 'invalidAim'
+  | 'notOnRampart'
+  | 'notBleeding';

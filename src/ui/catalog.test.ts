@@ -121,6 +121,11 @@ const COMMAND_REJECT_REASONS = [
   'notUpgradable',
   'tierMax',
   'requiresPowerPanel',
+  // 개편 R6 CMB-80~95
+  'noPoweredFortification',
+  'invalidAim',
+  'notOnRampart',
+  'notBleeding',
 ] as const;
 const PLACEMENT_REJECT_REASONS = [
   'outOfBounds',

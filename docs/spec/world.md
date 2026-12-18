@@ -1200,3 +1200,20 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | (`PR-R`) 해석 확인 | 문 = 적 차단(`MAP-74`) · 구조물 수리 = 자동 · 건설 일 · 재료 없음 · ×2 · 습격 중 정지 · 지붕 정리 = 첫 틱 재계산 · 적 목표 칸 = 해치 이웃 중 적 격자 통행 가능 칸 · 개편 전 세이브 거부는 S4 — 디렉터 확인 없이 진행(`OQ-336` 추가 결정 A-5), PR 본문 해석 목록 | `WLD-97`·`150`~`153`, `MAP-74` |
 | (`PR-R`) 시나리오 회귀 | 문이 적을 막고 적이 구조물을 부수므로 습격 시나리오(`combatWorld` · 프리셋 · 습격이 끼어드는 장시간 시나리오)의 기대값이 바뀔 수 있다 — 2단계에서 근거를 PR에 기록. 1층 벤치(`sim:15d`)는 습격을 끄므로 불변 예상 | `WLD-132`·`140`, `CMB-47` |
 | 뛰기 배율 최종값 (`OQ-335`) | `[T 1.3]` 임시 — `1.25`와의 선택은 길 B 3차 속도 비교 GIF · W2 실기 · 2층 벤치(`BALANCE_BENCH` 걸음 모드 측정) 뒤 디렉터 결정 | `WLD-30`, `CMB-37`, `BNC-20` |
+
+---
+
+## 11. 개편 R6 — 대피 2단 갱신 · 스펠/엄폐/지혈 Command · 세이브 (2026-12-18)
+
+> 근거: blueprint `PR-R6`, SSOT Q5-3 · Q8-2 · Q9-2 · Q12-2.
+
+- **`WLD-220` Command 추가** — `activateSpell { kind, aim }` · `setColonistCover { colonistId, covered }` · `startSelfTend { colonistId }`. 거부 사유: `noPoweredFortification` · `invalidAim` · `notOnRampart` · `notBleeding`(기존 `coolingDown` · `insufficientEnergy` · `unknownColonist` · `colonistUnavailable` · `outOfBounds` 재사용).
+- **`WLD-221` 대피령 2단 갱신** — `rebuildDerivedCaches`(2단계)는 `map.dirtyFlags.safeZone`이 켜진 틱에 `refreshShelterZone(world.shelter, buildOrdersGrid(map, config))`를 호출한다(대피령 활성 여부 무관). 방벽/성문 완공·파괴·업그레이드가 `safeZone` 깃발을 켜므로 돌파 틱에 즉시 실내 폴백으로 바뀐다. `buildOrdersGrid`는 `fortifications`와 `hatchIndex`를 채운다.
+- **`WLD-222` 스펠 Command** — `activateSpell`은 `activateSpell`(combat) 순수 함수에 `world.map` · `world.combat.spellReadyAtTick` · 적 스냅샷(`health` · `healthConfig` · `tags` · `stunned/slowed/disruptedUntilTick`) · `world.combat.reinforceFields`를 넘긴다. 결과로 `buildingsById`(방전) · `spellReadyAtTick` · 적 갱신 · `reinforceFields` · `baseSupportUsed` 이벤트를 반영한다. `activateBaseSupport`(기존 weak/strong)는 호환 경로로 유지한다.
+- **`WLD-223` 엄폐 Command** — `setColonistCover`: `unknownColonist` → `colonistUnavailable`(행동불능) → `notOnRampart`(covered true인데 현재 타일이 완공 방벽이 아님). 값이 같으면 같은 월드. 방벽을 벗어난 정착민의 `coveredById`는 3단계에서 false로 정리한다.
+- **`WLD-224` 지혈 Command** — `startSelfTend`: `unknownColonist` → `colonistUnavailable` → `notBleeding`(출혈 0). 이미 진행 중이면 같은 월드. `selfTendById[id]`에 시작·완료 틱과 `postureCovered`(현재 `coveredById`)를 저장한다.
+- **`WLD-225` 4단계 지혈 진행** — 사격 단계 전에 `advanceSelfTend`: 행동불능이거나 출혈이 0이면 상태 삭제. `tick >= completeAtTick`이면 `tendWounds(health, medicineLevel, config.health)` · `trainMedicine(..., 'selfTend', config)` · 상태 삭제. 지혈 중인 정착민은 사격하지 않는다.
+- **`WLD-226` 적 상태** — 적 스폰 시 `stunnedUntilTick: 0` · `slowedUntilTick: 0`. 기절 중에는 3단계 이동·압박 진행과 4단계 사격을 건너뛴다. 슬로우 중 이동 진척은 `× (1 − slowPenalty)`(스펠별 설정). 기존 테스트 픽스처는 두 필드가 없어도 0으로 읽는다.
+- **`WLD-227` 긴급 보강 역장** — 적 구조물 공격(`attackStructure`)은 현재 틱에 유효한 역장이 공격 타일을 덮으면 `plan.damage × min(structureDamageMultiplier)`로 `damageStructureAt`을 호출한다. 5단계에서 `tick >= expiresAtTick`인 역장을 제거한다.
+- **`WLD-228` 세이브 검사** — `validateCombatWorldSave`가 `spellReadyAtTick`(3종 정수) · `reinforceFields`(배열, 각 항목 타일 배열·만료 정수·배율 유한수) · `coveredById`(정착민별 불리언) · `selfTendById`(희소, 키는 정착민 id, 값은 시작/완료 정수·불리언)를 검증한다. `WorldEnemy`의 `stunnedUntilTick`/`slowedUntilTick`은 있을 때만 정수 검증한다. 새 필드는 Save v1에 그대로 직렬화된다(클린 리셋, 마이그레이션 없음).
+- **`WLD-229` 화면 상태 경고** — `citadelGateWarningChip(world, config)`는 `computeCitadelStatus(buildOrdersGrid(...)).sealedWithoutGate`이면 노란 경고 칩을 반환한다.

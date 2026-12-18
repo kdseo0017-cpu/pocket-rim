@@ -1,8 +1,14 @@
 import type { AudioCueId } from '../platform';
-import type { BaseSupportKind } from '../sim/combat/types';
+import type { SupportKind } from '../sim/combat/types';
 import type { SimEvent, WorldState } from '../sim/world/types';
 
-const SUPPORT_CUES: Readonly<Record<BaseSupportKind, AudioCueId>> = { weakPulse: 'empWeak', strongPulse: 'empStrong' };
+const SUPPORT_CUES: Readonly<Record<SupportKind, AudioCueId>> = {
+  weakPulse: 'empWeak',
+  strongPulse: 'empStrong',
+  empPulse: 'empWeak',
+  rampartPulse: 'empStrong',
+  emergencyReinforce: 'empWeak',
+};
 
 /**
  * PR-W3-3B combat SFX (ARCH-12 — sound follows the runtime's SimEvents; the simulation never plays audio): the cues one

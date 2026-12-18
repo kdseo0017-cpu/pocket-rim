@@ -5,7 +5,7 @@
  * corridors that connect separate buildings. Overhaul R0 ORD-61: always automatic (manual editing deleted).
  */
 
-import type { GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
+import type { CitadelStatus, GridTileKind, OrdersGrid, ShelterState, TilePos } from './types';
 
 /** Neighbour visit order fixed by the contract: up, left, right, down. */
 const NEIGHBOUR_OFFSETS: readonly (readonly [number, number])[] = [
@@ -291,4 +291,16 @@ export function deactivateShelter(state: ShelterState): ShelterState {
   }
 
   return { ...state, active: false };
+}
+
+/**
+ * 개편 R6 ORD-80~82 citadel status. Stub in 1A — implemented in stage 2 (2-step automatic shelter).
+ */
+export function computeCitadelStatus(grid: OrdersGrid): CitadelStatus {
+  const total = Math.max(0, grid.width) * Math.max(0, grid.height);
+  return {
+    outsideCitadelMask: new Uint8Array(total),
+    sealed: false,
+    sealedWithoutGate: false,
+  };
 }

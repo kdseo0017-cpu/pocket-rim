@@ -55,6 +55,49 @@ export interface PowerGrid {
 }
 
 /**
+ * 개편 R6 PWR-80~82 powered fortification cache (derived, never saved): completed rampart / gate tiles whose tile
+ * conducts power (netByTile >= 0), plus the nearest powered fortification tile within the BFS range for every tile.
+ */
+export interface PoweredFortCache {
+  /** Powered completed rampart / gate tiles, ascending. */
+  readonly poweredTiles: readonly TileIndex[];
+  /** Nearest powered fortification tile within maxRangeTiles (4-dir BFS distance), -1 when none. Length width * height. */
+  readonly nearestTileByTile: Readonly<Int32Array>;
+  /** 4-dir BFS distance to that tile, -1 when none. Length width * height. */
+  readonly distanceByTile: Readonly<Int32Array>;
+}
+
+/** 개편 R6 PWR-80~82 fortification power helpers (implemented in ./grid.ts, re-exported from ./index.ts). */
+export interface FortPowerApi {
+  /** Powered fortification cache (multi-source BFS from every powered rampart / gate, maxRangeTiles inclusive). */
+  computePoweredFortCache(
+    map: MapState,
+    grid: PowerGrid,
+    buildConfig: BuildConfig,
+    maxRangeTiles: number,
+  ): PoweredFortCache;
+  /** nearestTileByTile of computePoweredFortCache (PWR-81). */
+  nearestPoweredRampartByTile(
+    map: MapState,
+    grid: PowerGrid,
+    buildConfig: BuildConfig,
+    maxRangeTiles: number,
+  ): Int32Array;
+  /**
+   * Connected fortification segment from `startTile` (PWR-82): completed rampart tiles, plus gates when includeGates,
+   * in the same power net, 4-connected, up to maxLength tiles, sorted ascending. [] when startTile is not eligible.
+   */
+  getConnectedFortSegment(
+    map: MapState,
+    grid: PowerGrid,
+    buildConfig: BuildConfig,
+    startTile: TileIndex,
+    maxLength: number,
+    includeGates: boolean,
+  ): readonly TileIndex[];
+}
+
+/**
  * PWR-05 typed view of the power slots of `BuildingInstance.state` (keys are exactly these field names).
  * Missing / wrongly typed slots read as the default noted on each field.
  */

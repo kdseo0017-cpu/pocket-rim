@@ -1,5 +1,5 @@
 import type { BuildConfig, BuildingId, MapState, TileIndex } from '../map/types';
-import type { PowerConfig, PowerGrid, PowerNet } from './types';
+import type { FortPowerApi, PoweredFortCache, PowerConfig, PowerGrid, PowerNet } from './types';
 
 /**
  * PWR-01. A tile conducts power when a building / floor / wire layer structure on it has
@@ -124,3 +124,23 @@ export function computePowerGrid(map: MapState, buildConfig: BuildConfig, config
 
   return { netByTile, nets };
 }
+
+/**
+ * 개편 R6 PWR-80~82 powered fortification helpers. Stub in 1A — implemented in stage 2.
+ */
+
+function emptyCache(size: number): PoweredFortCache {
+  return {
+    poweredTiles: [],
+    nearestTileByTile: new Int32Array(size).fill(-1),
+    distanceByTile: new Int32Array(size).fill(-1),
+  };
+}
+
+export const computePoweredFortCache: FortPowerApi['computePoweredFortCache'] = (map) =>
+  emptyCache(map.width * map.height);
+
+export const nearestPoweredRampartByTile: FortPowerApi['nearestPoweredRampartByTile'] = (map) =>
+  new Int32Array(map.width * map.height).fill(-1);
+
+export const getConnectedFortSegment: FortPowerApi['getConnectedFortSegment'] = () => [];

@@ -320,3 +320,13 @@ demand            = Σ (−powerDelta) (powered 소비자)                      
 | [`OQ-110`](OPEN_QUESTIONS.md#oq-110) | 비 ② 풍력·⑤ 무드·⑥ 전투 영향은 4주차로 이관 (W2-1은 ①③④만) | `PWR-13`·`PWR-30` |
 | [`OQ-120`](OPEN_QUESTIONS.md#oq-120) | 전도·차단 순서 결정 완료 (2026-12-02) | `PWR-01`·`PWR-02`·`PWR-22` |
 | [`OQ-121`](OPEN_QUESTIONS.md#oq-121) | 쉘터 배터리 15일 고정·재충전 불가 결정 완료 (2026-12-02) | `PWR-10` |
+
+---
+
+## 11. 개편 R6 — 전력망 연결 방벽·성문 캐시 (2026-12-18)
+
+> 근거: SSOT Q8-2, blueprint `PR-R6` ②③. 1막 3종 `[기지 지원]` 스펠의 발사 플랫폼은 전력망에 연결된 방벽·성문이다(펄스 발생기 삭제).
+
+- **`PWR-80` 전력망 연결 성채 타일** — `building` 레이어 완공 구조물 중 `BuildConfig.structures[kind].fortification`이 `'rampart'` 또는 `'gate'`이고 그 타일의 `PowerGrid.netByTile[tile] >= 0`인 타일. 전력망 연결 성채 타일이 0개이면 3종 스펠은 모두 `noPoweredFortification`으로 거부된다(월드 Command 전단).
+- **`PWR-81` `computePoweredFortCache(map, grid, buildConfig, maxRangeTiles)` / `nearestPoweredRampartByTile`** — 전력망 연결 성채 타일을 모두 시드로 4방향(상→좌→우→다) 멀티소스 BFS를 `maxRangeTiles`(12)까지 돌려, 모든 타일에서 가장 가까운 연결 성채 타일(`nearestTileByTile`, 없으면 `-1`)과 거리(`distanceByTile`, 없으면 `-1`)를 구한다. 동률은 BFS 이웃 순서·row-major 시드 순서로 결정된다. 파생 캐시이며 세이브하지 않는다.
+- **`PWR-82` `getConnectedFortSegment(map, grid, buildConfig, startTile, maxLength, includeGates)`** — `startTile`이 자격 있는 연결 성채 타일이면, 같은 `netId`의 4연결 성채 타일을 BFS(상→좌→우→다)로 최대 `maxLength`칸 모아 **오름차순 타일 인덱스**로 반환한다. `includeGates=false`면 방벽만, `true`면 성문 포함. 자격 없으면 `[]`.

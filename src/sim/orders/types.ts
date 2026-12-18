@@ -52,6 +52,23 @@ export interface OrdersGrid {
   readonly height: number;
   /** Row-major, length = width * height: tiles[y * width + x]. */
   readonly tiles: readonly GridTileKind[];
+  /** 개편 R6 ORD-80: completed fortifications (optional — absent = all 'none'). */
+  readonly fortifications?: readonly FortGridTile[];
+  /** 개편 R6 ORD-80: shelter hatch tile index (optional — absent = citadel never sealed). */
+  readonly hatchIndex?: number;
+}
+
+/** 개편 R6 ORD-80: completed fortification role of a tile (missing / 'none' = ordinary tile). */
+export type FortGridTile = 'none' | 'rampart' | 'gate';
+
+/** 개편 R6 ORD-80~82 citadel status derived from OrdersGrid (never saved). */
+export interface CitadelStatus {
+  /** 1 = reachable from the map border through non-fortification tiles (outside), 0 = inside or a fortification tile. */
+  readonly outsideCitadelMask: Readonly<Uint8Array>;
+  /** True when the hatch is inside a closed completed rampart/gate ring (outsideCitadelMask[hatch] === 0). */
+  readonly sealed: boolean;
+  /** True when sealed and no completed gate touches the outside (the "성문 없음" warning, ORD-82). */
+  readonly sealedWithoutGate: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +243,13 @@ export interface OrdersApi {
   ): BattleFormationState;
 
   // --- 2. shelter ----------------------------------------------------------
+
+  /**
+   * 개편 R6 ORD-80~82 citadel status of `grid`: outsideCitadelMask (flood fill from the map border through
+   * non-fortification tiles), sealed (hatch inside the ring) and sealedWithoutGate (sealed with no completed gate
+   * touching the outside). Pure; inputs never mutated.
+   */
+  computeCitadelStatus(grid: OrdersGrid): CitadelStatus;
 
   /**
    * Auto safe zone, unique and sorted row-major (by y, then x). Deterministic algorithm:

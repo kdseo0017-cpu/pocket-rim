@@ -15,6 +15,8 @@ import type {
   CombatPowerDeps,
   PulseActivationInput,
   PulseActivationResult,
+  SpellActivationInput,
+  SpellActivationResult,
   SmokeArea,
   SupportCooldowns,
   TileIndex,
@@ -97,5 +99,17 @@ export function createSmokeArea(center: TileIndex, tick: number, config: CombatC
     center,
     radius: config.personalSmoke.radius,
     expiresAtTick: tick + config.personalSmoke.durationTicks,
+  };
+}
+
+/**
+ * 개편 R6 CMB-80~86 three act-1 spells. Stub in 1A — implemented in stage 2.
+ */
+export function activateSpell(input: SpellActivationInput, _deps: CombatPowerDeps): SpellActivationResult {
+  return {
+    ok: false,
+    reason: 'noPoweredFortification',
+    buildingsById: input.map.buildingsById,
+    cooldowns: input.cooldowns,
   };
 }

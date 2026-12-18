@@ -489,3 +489,20 @@ pen            = min(penetrationCap, weapon.penetration + ammo.penetrationBonus)
 | [`OQ-334`](OPEN_QUESTIONS.md#oq-334) (신규) | `PR-W3-2A` 1B 초기값 후보 — 격자 표 분류, 전리품 등 | `CMB-05` |
 | [`OQ-320`](OPEN_QUESTIONS.md#oq-320) | 약/강 입력 구분(`AST-15`), 냉각수·궤도 빔·중계기 — 3주차 밖 | `CMB-50`·`51` |
 | ~~[`OQ-318`](OPEN_QUESTIONS.md#oq-318)~~ | ✅ `PR-W3-2A` `HLT-03`·`29` 반영 — `HealthDamageKind`는 건강 계약 소유, `combat`이 재수출 | `CMB-22` |
+
+---
+
+## 11. 개편 R6 — 1막 3종 `[기지 지원]` 스펠 · `[엄폐]` · `[지혈]` (2026-12-18)
+
+> 근거: SSOT Q5-3 · Q8-2, blueprint `PR-R6` ②③. 기존 `weakPulse`/`strongPulse`(아레나·구 팝업 호환)는 유지하되, 1막 전장의 `[기지 지원]` 스펠 카드 3종은 이 절의 `empPulse` · `rampartPulse` · `emergencyReinforce`를 쓴다.
+
+- **`CMB-80` 전자기 펄스 `empPulse`** — 비용 `[F 250]` 🔋 · 쿨 `[F 150]`틱(15초) · 전력망 연결 성채 타일에서 사거리 `[F 12]`칸(유클리드, 경계 포함) · 효과 반경 `[F 3]`칸 · 피해 `[T 12 (10~15)]` · 기절 `[T 9 (8~10)]`틱(0.9초) · 기절 후 교란·슬로우 `[T 35 (30~40)]`틱(3.5초) · 명중 페널티 `[T 0.30]` · 이동 감속 `[T 0.30]`(×0.7). 반경 안 적(생존)에게 적용한다. `siegeEngine` 태그는 **기절·교란 면역, 슬로우만** 적용한다. 피해는 방어구·엄폐를 무시하는 고정 HP 피해(건강 피해 종류 `thermal` — 출혈 없음).
+- **`CMB-81` 방벽 펄스 `rampartPulse`** — 비용 `[F 700]` 🔋 · 쿨 `[F 450]`틱(45초) · 같은 전력망 연결 방벽 구간 `[T 8 (5~10)]`칸(성문 제외) · 효과 반경 `[T 3]`칸(구간 타일 중 하나에서 유클리드 `≤ 3`) · 피해 `[T 52 (45~60)]` · 넉백 `[T 2]`칸 · 기절 보병 `[T 20]`틱(2초) / 공성 병기 `[T 45 (40~50)]`틱(4.5초) · 슬로우 `[T 35]`틱·`0.30` 감속 · 교란 `[T 35]`틱(보병만). 넉백은 가장 가까운 구간 타일 반대 방향의 주축(절댓값 큰 축, 동률 x축)으로 한 칸씩, 적 통행(`getTileTraversal(..., 'enemy') === 'open'`)인 칸까지만 민다. 막히면 그 자리에 멈춘다.
+- **`CMB-82` 긴급 보강 `emergencyReinforce`** — 비용 `[T 350 (300~400)]` 🔋 · 쿨 `[T 270 (250~300)]`틱(27초) · 같은 전력망 연결 방벽+성문 구간 `[T 8 (5~10)]`칸 · 지속 `[T 70 (60~80)]`틱(7초) · 방벽 구조물 전용 피해 배율 `[T 0.35]`(60~70% 경감). 적용 중 해당 구간 타일의 구조물이 적 구조물 공격(`CMB-47`)을 받으면 피해량에 배율을 곱한다(중첩 시 가장 낮은 배율 1개만). 정착민 피해는 줄이지 않는다. 새 역장은 만료 틱 `tick + durationTicks`를 저장하고, 만료된 역장은 5단계에서 제거한다.
+- **`CMB-83` 공통 거부·발동** — ① 쿨타임(`coolingDown`) ② 전력망 연결 성채 타일 0개(`noPoweredFortification`) ③ 조준 기록 불량(`invalidAim`: `empPulse`는 `tile` null/격자 밖, `rampartPulse`/`emergencyReinforce`는 `segment` 비었거나 전력망 연결 성채 타일이 아님) ④ `PWR-35` 방전(`insufficientEnergy`/`invalidAmount`). 성공 시 쿨타임·방전·효과·`baseSupportUsed` 초안(`supportKind` = 스펠 종류)을 반환한다. `AST-03`: 시뮬레이션은 Command의 `aim`을 다시 계산하지 않는다.
+- **`CMB-90` `[엄폐]` 토글** — 방벽(`fortification === 'rampart'`) 타일 위의 행동 가능 정착민만 `covered = true`로 설정할 수 있다(`setColonistCover`; 방벽이 아니면 `notOnRampart`). ON이면 **100% 숨기(피격 면역)**: 적 표적 후보에서 제외하고, 정착민 사격을 멈추며(사격 사이클 미진행), 방벽 위 `[지혈]` 중에도 자동 100% 숨기로 간주한다. OFF면 사격을 재개한다. 방벽을 벗어나면 3단계에서 자동 OFF.
+- **`CMB-91` 개인 연막 가드** — `[엄폐]` ON 정착민은 피격되지 않고 `shouldAutoDeploySmoke`가 절대 `true`를 반환하지 않는다(`covered === true` 가드). `AST-06`의 자동/수동 분리는 유지한다.
+- **`CMB-92` 엄폐 중 지혈 자세 복귀** — `[지혈]` 시작 시 자세(`postureCovered`)를 기록한다. 사격 중 시작 → 완료 시 자동 사격 재개. 엄폐 중 시작(또는 지혈 중 엄폐 선택) → 완료 후 엄폐 유지. 피격당해도 진행이 취소되지 않는다(개활지).
+- **`CMB-93` 자가 `[지혈]` 액션** — 행동 가능하고 `bleedRatePerHour > 0`인 정착민만 시작 가능(`notBleeding`). 소요 틱 = `round(maxTicks − (maxTicks − minTicks) × medicineLevel / config.ai.skill.maxLevel)` = `[F 45]`틱(Lv0, 4.5초) → `[F 20]`틱(Lv12, 2.0초). 진행 중 사격을 멈춘다. 완료 시 `tendWounds`(출혈 0, HP 즉시 회복 없음) + 의학 XP `config.ai.training.selfTend` 지급. 지혈 완료 전 출혈이 다른 경로로 0이 되면 상태를 정리한다.
+- **`CMB-94` 상태 저장** — `WorldCombatState`: `spellReadyAtTick`(3종 정수) · `reinforceFields`(타일 배열·만료 틱·배율) · `coveredById`(정착민별 불리언) · `selfTendById`(희소: 시작 틱·완료 틱·자세). `WorldEnemy`에 선택 필드 `stunnedUntilTick` · `slowedUntilTick`(없으면 0). 세이브 검사는 정수·불리언·격자 안 타일을 검증한다.
+- **`CMB-95` 파이프라인** — 스펠 Command는 1단계, 엄폐·지혈 Command는 1단계, 지혈 진행/완료는 4단계(사격 전), 적 기절은 3단계 이동과 4단계 사격을 건너뛰고, 슬로우는 적 이동 진척에 `× (1 − slowPenalty)`를 곱한다. 역장 만료는 5단계에서 정리한다.

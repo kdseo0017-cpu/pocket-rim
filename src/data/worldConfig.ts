@@ -1,5 +1,6 @@
 import type { SimConfig, WorldConfig } from '../sim/world/types';
 import { AI_CONFIG } from './aiConfig';
+import { ASSIST_CONFIG } from './assistConfig';
 import { BUILD_CONFIG } from './buildConfig';
 import { COMBAT_CONFIG } from './combatConfig';
 import { COMBAT_WORLD_CONFIG } from './combatWorldConfig';
@@ -80,4 +81,5 @@ export const SIM_CONFIG: SimConfig = {
   combat: COMBAT_CONFIG,
   storyteller: STORYTELLER_CONFIG,
   combatWorld: COMBAT_WORLD_CONFIG,
+  assist: ASSIST_CONFIG,
 };

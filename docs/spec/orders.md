@@ -336,3 +336,21 @@ row-major 인덱스 = y × width + x
 | [`OQ-314`](OPEN_QUESTIONS.md#oq-314) | ✅ 스톱 게이트 결정(2026-12-06) · **`ORD-48`·`49` 반영 (`PR-W3-2A`)** — `[전투 준비 시트]` 소집에 **'대피 동시 발령' 기본 ON**, 징집자는 대피 제한 제외 · 그 외는 구역 밖 작업 취소 후 가장 가까운 안전 구역 타일로 이동 | `ORD-36`, `ORD-37`, `ORD-48` |
 | [`OQ-317`](OPEN_QUESTIONS.md#oq-317) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 꼼수 방지 B안(벽 건설 자유 · 접촉식 3칸 폭파 · 전투 잔해 엄폐 · 피격 수리 잠금 · 가구 저엄폐 · **입구 봉쇄 노란 경고 팁 1줄**) — 소집 시 외곽 문 봉쇄(상위 계층)와 정합 확인 | `ORD-39` |
 | [`OQ-323`](OPEN_QUESTIONS.md#oq-323) | ✅ 스톱 게이트 결정(2026-12-06) · 명세 반영 대기 — 절전령 시트의 **수동 ON 예약 기본 체크에 경보 레이더 포함**(절전령 중에도 레이더 기본 유지) | `ORD-20`, `ORD-23`, `ORD-25` |
+
+---
+
+## 11. 개편 R6 — 2단 자동 대피령 · 성문 없음 경고 (2026-12-18)
+
+> 근거: SSOT Q9-2, blueprint `PR-R6` ②③. `ORD-40`~`45`·`61`의 자동 안전 구역 위에 성채 폐쇄 판정을 얹는다. **통행 `exitBlocked`에는 절대 사용하지 않는다**(`MAP-80`이 전담).
+
+- **`ORD-80` 성채 폐쇄 판정 `computeCitadelStatus(grid)`** — `OrdersGrid`의 선택 입력 `fortifications`(완공 방벽 `'rampart'` / 성문 `'gate'`, 없으면 `'none'`)와 `hatchIndex`를 쓴다.
+  - **바깥 칸(`outsideCitadelMask`)**: 격자 가장자리의 **성채가 아닌** 칸에서 시작해, 성채가 아닌 칸만 4방향(상→좌→우→다)으로 넓힌 칸 = `1`. 성채 칸과 내부 칸 = `0`. 성채가 하나도 없으면 모든 칸이 바깥(`1`)이다.
+  - `sealed` = 성채 칸이 1개 이상이고 `hatchIndex`가 격자 안이며 `outsideCitadelMask[hatchIndex] === 0`.
+  - `sealedWithoutGate` = `sealed`이고, 바깥 칸(또는 격자 밖)과 4방향으로 맞닿은 완공 성문 칸이 0개다.
+- **`ORD-81` 2단 자동 안전 구역** — `computeAutoSafeZone`·`refreshShelterZone`·`activateShelter`는 `computeCitadelStatus`를 먼저 본다.
+  1. `sealed`이면 안전 구역 = `outsideCitadelMask === 0`인 **성채가 아닌 칸 전체**(성채 내부 전체). 성채 칸 자체는 포함하지 않는다.
+  2. `sealed`가 아니면(미완성·돌파) 기존 `ORD-40`~`44`의 실내 + 문 + 최소 1칸 연결 통로 폴백을 그대로 쓴다.
+  - 월드는 건물 레이어 변경(`dirtyFlags.safeZone`)의 2단계 재계산에서 대피령 활성 여부와 무관하게 `safeZone`을 갱신한다. 방벽/성문이 파괴되어 `sealed`가 깨지는 그 틱에 2단계 폴백으로 바뀐다.
+- **`ORD-82` "성문 없음" 경고** — `sealedWithoutGate`가 참이면 UI 상태 경고 칩(노란색, 길게 누르기 툴팁, 닫을 수 없음)을 노출한다. 이 값은 통행·길찾기·대피 실행에 쓰지 않는다(경고 전용).
+- **`ORD-83` `outsideCitadelMask` 용도 제한** — 이 마스크는 ① 2단 대피령의 단계 판정, ② `ORD-82` 경고 판정에만 쓴다. 정착민 이동 차단은 `MAP-80` `computeColonistExitBlocked`(성문 경유)가 전담한다. `arch.test.ts`가 `sim/orders` 밖에서 이 마스크를 통행 판정에 쓰지 않는지 잠근다.
+- **`buildOrdersGrid` 확장** — 완공 `building` 레이어 구조물의 `fortification` 속성을 `fortifications` 배열로, `map.hatchIndex`를 `hatchIndex`로 채운다(기존 `wall`/`door`/`open` 분류 불변).

@@ -160,6 +160,11 @@ export function assembleStartWorld(
       combatPowerMode: false,
       powerLever: null,
       gearedById: {},
+      // 개편 R6 CMB-80~95: spells ready, no force fields / cover / self-tend; spawnColonist adds coveredById[id] = false.
+      spellReadyAtTick: { empPulse: 0, rampartPulse: 0, emergencyReinforce: 0 },
+      reinforceFields: [],
+      coveredById: {},
+      selfTendById: {},
     },
   };
 
@@ -238,6 +243,8 @@ export function spawnColonist(
         colonistById: { ...world.combat.colonistById, [colonistId]: createColonistCombatState(config) },
         // 개편 R5 WLD-201: one gearedById key per colonist (not wearing locker gear yet).
         gearedById: { ...world.combat.gearedById, [colonistId]: false },
+        // 개편 R6 CMB-90: one coveredById key per colonist (not in cover yet).
+        coveredById: { ...world.combat.coveredById, [colonistId]: false },
       },
     },
   };
@@ -282,6 +289,8 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
       ...released.combat,
       colonistById: withoutKey(released.combat.colonistById, colonistId),
       gearedById: withoutKey(released.combat.gearedById, colonistId),
+      coveredById: withoutKey(released.combat.coveredById, colonistId),
+      selfTendById: withoutKey(released.combat.selfTendById, colonistId),
     },
   };
 }

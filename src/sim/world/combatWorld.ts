@@ -10,7 +10,7 @@ import { buildCombatGrid, buildEnemyPathGrid } from '../combat';
 import type { AmmoKindId } from '../combat/types';
 import { getTileTraversal, isTilePassable, toIndex, toTilePos } from '../map';
 import type { MapState, TileIndex } from '../map/types';
-import type { GridTileKind, OrdersGrid } from '../orders/types';
+import type { FortGridTile, GridTileKind, OrdersGrid } from '../orders/types';
 import { computeFlowField } from '../pathfinding';
 import { readPowerSlots } from '../power';
 import type { CombatNavCache, SimConfig, WorldCombatState, WorldState } from './types';
@@ -87,15 +87,17 @@ export function buildCombatNav(world: WorldState, config: SimConfig): CombatNavC
  */
 export function buildOrdersGrid(map: MapState, config: SimConfig): OrdersGrid {
   const tiles: GridTileKind[] = new Array<GridTileKind>(map.width * map.height).fill('open');
+  const fortifications: FortGridTile[] = new Array<FortGridTile>(map.width * map.height).fill('none');
   const layer = map.structures.building;
   for (let i = 0; i < tiles.length; i++) {
     const kind = layer[i] ?? null;
     if (kind === null) continue;
     const spec = config.build.structures[kind];
+    if (spec.fortification !== undefined) fortifications[i] = spec.fortification;
     if (!spec.roomBoundary) continue;
     tiles[i] = spec.passable ? 'door' : 'wall';
   }
-  return { width: map.width, height: map.height, tiles };
+  return { width: map.width, height: map.height, tiles, fortifications, hatchIndex: map.hatchIndex };
 }
 
 /** STY-21: a completed alarm radar (combatWorld.alarmRadarKinds) that is enabled, not broken and powered. */

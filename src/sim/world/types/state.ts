@@ -6,7 +6,9 @@ import type {
   EnemyAiState,
   EnemyKindId,
   EnemyPressureState,
+  ReinforceField,
   SmokeArea,
+  SpellCooldowns,
   SupportCooldowns,
   WaveMoraleState,
   WeaponId,
@@ -99,6 +101,10 @@ export interface WorldEnemy {
   readonly moveProgress: number;
   readonly nextShotTick: number;
   readonly disruptedUntilTick: number;
+  /** 개편 R6 CMB-80~84: stun until this tick (0 / missing = not stunned). */
+  readonly stunnedUntilTick?: number;
+  /** 개편 R6 CMB-80~84: movement slow until this tick (0 / missing = not slowed). */
+  readonly slowedUntilTick?: number;
 }
 
 /** WLD-130 per-colonist combat state (every colonist in colonistIds has one). */
@@ -161,6 +167,22 @@ export interface WorldCombatState {
    * by a return / auto release). Exactly one key per colonist in colonistIds. createWorld all false. Saved.
    */
   readonly gearedById: Readonly<Record<ColonistId, boolean>>;
+  /** 개편 R6 CMB-80~86 spell cooldowns (one key per SpellKind). createWorld all 0. Saved. */
+  readonly spellReadyAtTick: SpellCooldowns;
+  /** 개편 R6 CMB-86 active emergency-reinforce force fields. createWorld []. Saved. */
+  readonly reinforceFields: readonly ReinforceField[];
+  /** 개편 R6 CMB-90~92 [엄폐] toggle per colonist (one key per colonist). createWorld all false. Saved. */
+  readonly coveredById: Readonly<Record<ColonistId, boolean>>;
+  /** 개편 R6 CMB-93~95 active self-tend (지혈) per colonist (sparse; missing = not tending). Saved. */
+  readonly selfTendById: Readonly<Partial<Record<ColonistId, SelfTendState>>>;
+}
+
+/** 개편 R6 CMB-93~95 one colonist's active self-tend (지혈) action. */
+export interface SelfTendState {
+  readonly startedAtTick: number;
+  readonly completeAtTick: number;
+  /** true = the colonist was in [엄폐] when self-tend started (cover kept on completion). */
+  readonly postureCovered: boolean;
 }
 
 /**

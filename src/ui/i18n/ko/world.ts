@@ -148,6 +148,11 @@ export const KO_WORLD: Pick<
     notUpgradable: '업그레이드할 수 없는 설비예요',
     tierMax: '지금 올릴 수 있는 최고 단계예요',
     requiresPowerPanel: '배전반을 먼저 지어야 해요',
+    // 개편 R6 CMB-80~95
+    noPoweredFortification: '전력이 연결된 방벽·성문이 없어요',
+    invalidAim: '조준 결과가 올바르지 않아요',
+    notOnRampart: '방벽 위에서만 엄폐할 수 있어요',
+    notBleeding: '출혈 중이 아니에요',
   },
   placementRejected: {
     outOfBounds: '맵 밖이에요',

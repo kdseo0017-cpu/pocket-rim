@@ -257,6 +257,43 @@ export const COMBAT_CONFIG: CombatConfig = {
     radius: 2.5,
     durationTicks: 60,
   },
+  // 개편 R6 CMB-80~86 1막 3종 [기지 지원] spells (SSOT Q8-2; [T] initial values within the lock ranges).
+  spells: {
+    empPulse: {
+      kind: 'empPulse',
+      cost: 250,
+      cooldownTicks: 150,
+      rangeTiles: 12,
+      radius: 3,
+      damage: 12,
+      stunTicks: 9,
+      slowTicks: 35,
+      slowPenalty: 0.3,
+    },
+    rampartPulse: {
+      kind: 'rampartPulse',
+      cost: 700,
+      cooldownTicks: 450,
+      segmentLength: 8,
+      effectRadius: 3,
+      damage: 52,
+      knockbackTiles: 2,
+      infantryStunTicks: 20,
+      siegeStunTicks: 45,
+      slowTicks: 35,
+      slowPenalty: 0.3,
+    },
+    emergencyReinforce: {
+      kind: 'emergencyReinforce',
+      cost: 350,
+      cooldownTicks: 270,
+      segmentLength: 8,
+      durationTicks: 70,
+      structureDamageMultiplier: 0.35,
+    },
+  },
+  // 개편 R6 CMB-93~95 self-tend: 4.5 s -> 2.0 s by medicine skill (SSOT Q5-3).
+  selfTend: { maxTicks: 45, minTicks: 20 },
   // PR-W3-2A CMB-05 grid table (1B classification — OQ-334). Rows absent = empty tile.
   // - sight: walls, doors, impassable natural objects (rock, steel vein,
   //   bedrock). Passable objects (orbital beam node, hatch) and ruins do not block sight.

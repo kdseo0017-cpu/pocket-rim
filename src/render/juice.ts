@@ -83,7 +83,7 @@ export interface JuiceContext {
   readonly prev: WorldState;
   readonly curr: WorldState;
   readonly timeMs: number;
-  readonly combat: Pick<CombatConfig, 'support'>;
+  readonly combat: Pick<CombatConfig, 'support' | 'spells'>;
   readonly config: JuiceConfig;
 }
 
@@ -143,12 +143,19 @@ export function applyJuiceEvents(state: JuiceState, events: readonly SimEvent[],
         break;
       }
       case 'baseSupportUsed': {
-        const strong = event.payload.supportKind === 'strongPulse';
+        const kind = event.payload.supportKind;
+        const strong = kind === 'strongPulse' || kind === 'rampartPulse';
+        const radius =
+          kind === 'empPulse'
+            ? ctx.combat.spells.empPulse.radius
+            : kind === 'rampartPulse' || kind === 'emergencyReinforce'
+              ? ctx.combat.spells.rampartPulse.effectRadius
+              : ctx.combat.support.pulses[kind].radius;
         added.push({
           kind: 'empRing',
           startMs: timeMs,
           center: tileCentre(event.payload.centerTile),
-          radius: ctx.combat.support.pulses[event.payload.supportKind].radius,
+          radius,
           strong,
         });
         raise(strong ? config.shake.trauma.strongPulse : config.shake.trauma.weakPulse);

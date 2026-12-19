@@ -9,11 +9,13 @@ import type { AtlasManifest } from '../render/gl/atlasTypes';
 import type { RangeCircleMark } from '../render/types';
 import { colonistIndividual } from '../render/gl/spriteIds';
 import { evaluateWaveMorale, getRemainingEhp } from '../sim/combat';
-import type { BaseSupportKind } from '../sim/combat/types';
+import type { SpellKind, SupportKind } from '../sim/combat/types';
 import { scaleHealthConfig } from '../sim/health';
 import type { TilePos } from '../sim/map/types';
+import type { IconId } from './types';
 import type { ColonistId, SimCommand, SimConfig, SimEvent, WorldState } from '../sim/world/types';
-import { ammoOptionsModel, combatPhase, supportPopupModel } from './combatHud';
+import { getFortDerived } from '../sim/world';
+import { ammoOptionsModel, combatPhase, raidWarningView, supportPopupModel } from './combatHud';
 import { colonistRangeCircle } from './rangeCircle';
 import { SPELL_CARD_IDS } from './types/combat';
 import type {
@@ -33,7 +35,6 @@ import type {
   WorkOrderTarget,
 } from './types/combat';
 
-type CombatScreenConfig = Pick<SimConfig, 'world' | 'combat' | 'power' | 'build' | 'health'>;
 type CardView = Pick<ViewConfig, 'combatHud'>;
 
 // ---------------------------------------------------------------------------
@@ -145,7 +146,7 @@ export function firstShotTickStep(prev: number | null, events: readonly SimEvent
  * the raid's total, commander still on the map, wave morale, "교전" elapsed since the first shot (0 before it);
  * peace muster = no enemy block and no timer. The battery block is always there.
  */
-export function combatTopModel(world: WorldState, config: CombatScreenConfig, firstShotTick: number | null): CombatTopModel {
+export function combatTopModel(world: WorldState, config: SimConfig, firstShotTick: number | null): CombatTopModel {
   const support = supportPopupModel(world, config);
   const battery = { stored: support.stored, capacity: support.capacity, reserve: support.reserve, available: support.available };
   const tps = config.world.ticksPerRealSecond1x;
@@ -155,14 +156,14 @@ export function combatTopModel(world: WorldState, config: CombatScreenConfig, fi
     const planned = world.storyteller.plannedRaid;
     const kinds = planned?.enemyKinds ?? [];
     const ticksLeft = planned === null ? 0 : Math.max(0, planned.arrivalTick - world.tick);
+    // 개편 R7 STY-74 (R7 독립 검수 B2): a sign hides the wave and the commander, and the countdown until the detector.
+    const view = planned === null ? { scan: false, imminent: false } : raidWarningView(world, planned, config);
     return {
-      enemies: {
-        left: kinds.length,
-        total: kinds.length,
-        commanderAlive: kinds.some((kind) => config.combat.enemies[kind].commander),
-      },
+      enemies: view.scan
+        ? { left: kinds.length, total: kinds.length, commanderAlive: kinds.some((kind) => config.combat.enemies[kind].commander) }
+        : null,
       morale,
-      timer: { mode: 'arrival', seconds: Math.ceil(ticksLeft / tps) },
+      timer: view.scan || view.imminent ? { mode: 'arrival', seconds: Math.ceil(ticksLeft / tps) } : null,
       battery,
     };
   }
@@ -227,7 +228,8 @@ export function colonistCardModels(world: WorldState, config: Pick<SimConfig, 'c
       hpBand: hpBandOf(hpRatio, view),
       bleeding,
       crisis: active && (hpRatio < view.combatHud.crisisHpBelow || bleeding),
-      covered: false,
+      covered: world.combat.coveredById[id] === true,
+      tending: world.combat.selfTendById[id] !== undefined,
       waiting: formation.active && active && !deployed.has(id),
       smokeCharges: world.combat.colonistById[id]?.smokeCharges ?? 0,
       canWork: active,
@@ -343,22 +345,21 @@ export function ammoButtonModels(world: WorldState, config: Pick<SimConfig, 'com
 }
 
 /**
- * The pulse each spell card fires today (director 2026-12-13): 전자기 펄스 = the weak pulse; 방벽 펄스 = the strong pulse
- * as a temporary stand-in until the siege PR S turns it into the barrier-tap spell; 긴급 보강 = no rule yet (locked).
+ * 개편 R6 CMB-80~86: the three spell cards fire the real act-1 spells (empPulse / rampartPulse / emergencyReinforce).
  */
-export const SPELL_CARD_PULSES: Readonly<Record<SpellCardId, BaseSupportKind | null>> = {
-  emPulse: 'weakPulse',
-  barrierPulse: 'strongPulse',
-  emergencyReinforce: null,
+export const SPELL_CARD_PULSES: Readonly<Record<SpellCardId, SpellKind>> = {
+  emPulse: 'empPulse',
+  barrierPulse: 'rampartPulse',
+  emergencyReinforce: 'emergencyReinforce',
 };
 
-/** The spell card that fires `pulse` today (the aim hint names the card), null when no card does. */
-export function spellCardForPulse(pulse: BaseSupportKind): SpellCardId | null {
+/** The spell card that fires `pulse` (the aim hint names the card), null when no card does. */
+export function spellCardForPulse(pulse: SupportKind): SpellCardId | null {
   return SPELL_CARD_IDS.find((id) => SPELL_CARD_PULSES[id] === pulse) ?? null;
 }
 
-/** Spell cards whose current wiring is a temporary stand-in (the small "임시" tag). */
-const PROVISIONAL_SPELLS: readonly SpellCardId[] = ['barrierPulse'];
+/** No spell card is provisional after R6. */
+const PROVISIONAL_SPELLS: readonly SpellCardId[] = [];
 
 /**
  * The 3 spell cards: cost from config; cooling down first, then 🔋 short (the 20% reserve included — PWR-35
@@ -366,24 +367,29 @@ const PROVISIONAL_SPELLS: readonly SpellCardId[] = ['barrierPulse'];
  */
 export function spellCardModels(world: WorldState, config: Pick<SimConfig, 'world' | 'combat' | 'power' | 'build'>): SpellCardModel[] {
   const support = supportPopupModel(world, config);
+  // CMB-83 order: cooling down → no powered rampart / gate (WLD-230 cache, O(1)) → 🔋 short.
+  const hasPlatform = getFortDerived(world, config).poweredTiles.length > 0;
   return SPELL_CARD_IDS.map((id) => {
     const pulse = SPELL_CARD_PULSES[id];
     const provisional = PROVISIONAL_SPELLS.includes(id);
-    if (pulse === null) {
-      return { id, pulse, state: 'locked', cost: null, cooldownLeft: 0, cooldownSeconds: 0, provisional };
-    }
-    const spec = config.combat.support.pulses[pulse];
-    const option = support.pulses.find((p) => p.kind === pulse);
-    const ticksLeft = Math.max(0, world.combat.supportReadyAtTick[pulse] - world.tick);
-    const state =
-      option?.reason === 'coolingDown' ? 'coolingDown' : option?.reason === 'insufficientEnergy' ? 'insufficientEnergy' : 'ready';
+    const spec = config.combat.spells[pulse];
+    const ticksLeft = Math.max(0, world.combat.spellReadyAtTick[pulse] - world.tick);
+    const state: SpellCardModel['state'] =
+      ticksLeft > 0
+        ? 'coolingDown'
+        : !hasPlatform
+          ? 'noFortPower'
+          : spec.cost > support.available
+            ? 'insufficientEnergy'
+            : 'ready';
     return {
       id,
       pulse,
       state,
       cost: spec.cost,
       cooldownLeft: state === 'coolingDown' && spec.cooldownTicks > 0 ? Math.min(1, ticksLeft / spec.cooldownTicks) : 0,
-      cooldownSeconds: state === 'coolingDown' ? (option?.cooldownSeconds ?? 0) : 0,
+      cooldownSeconds:
+        state === 'coolingDown' ? Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x) : 0,
       provisional,
     };
   });
@@ -424,3 +430,10 @@ export function mopUpCommands(world: WorldState, speed: number): SimCommand[] {
   if (world.paused) out.push({ type: 'togglePause' });
   return out;
 }
+
+/** R6 spell card icon mapping (field cards draw icons; the names are tooltip heads). */
+export const SPELL_CARD_ICONS: Readonly<Record<SpellCardId, IconId>> = {
+  emPulse: 'emPulse',
+  barrierPulse: 'barrierPulse',
+  emergencyReinforce: 'reinforce',
+};

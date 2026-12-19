@@ -9,11 +9,12 @@ import { advanceWeatherHour, findFormedRooms, getWeatherKind } from '../temp';
 import { deriveRooms, refreshCoverage, runPower, runThermal } from './realtime';
 import { runColonistActions } from './actions';
 import { enforceEvacuation, runColonistCombatMoves } from './combatMoves';
-import { withoutCombatNav } from './combatWorld';
-import { isBlueprintDebrisFrozen, isDebrisFrozen } from './combatGating';
+import { buildOrdersGrid, computeFortDerived, withoutCombatNav } from './combatWorld';
+import { clearOffRampartCover, isBlueprintDebrisFrozen, isDebrisFrozen } from './combatGating';
 import { collapseRoofsInRecompute } from './structureWorld';
 import {
   advanceEnemyBleeding,
+  advanceSelfTend,
   refreshCombatNav,
   resolveCombatOutcomes,
   runEnemyPhase,
@@ -31,6 +32,7 @@ import { isPatientOnBed, syncCarriedPatients } from './medicine';
 
 import { runFoodBucket } from './farmFood';
 import { computeShelfIndex } from './shelfIndex';
+import { computeCitadelStatus, refreshShelterZone } from '../orders';
 import type {
   ColonistId,
   LifeState,
@@ -243,8 +245,18 @@ function rebuildDerivedCaches(input: WorldState, config: SimConfig, tick: number
     }
   }
 
+  // 개편 R6 WLD-221: a building-layer change (dirtyFlags.safeZone) refreshes the 2-step automatic safe zone.
+  // 개편 R8 WRP-42: one orders grid + one citadel status shared by the safe zone and the fortification cache.
+  const ordersGrid = flags.power || flags.safeZone ? buildOrdersGrid(map, config) : null;
+  const citadel = ordersGrid === null ? null : computeCitadelStatus(ordersGrid);
+  const shelter =
+    flags.safeZone && ordersGrid !== null && citadel !== null
+      ? refreshShelterZone(world.shelter, ordersGrid, citadel)
+      : world.shelter;
   // WLD-132 ②: a map change invalidates the derived combat nav (rebuilt in stage 2 while a raid is active).
-  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile }, config);
+  // 개편 R6 WLD-230 (review B-6): the fortification cache follows the power grid / building layer.
+  const fortCache = citadel !== null ? computeFortDerived(map, powerGrid, config, citadel) : world.fortCache;
+  const rebuilt = deriveRooms({ ...world, map, nav, powerGrid, shelfIndex, cropsByTile, shelter, fortCache }, config);
   return flags.nav ? withoutCombatNav(rebuilt) : rebuilt;
 }
 
@@ -314,6 +326,10 @@ function simulateTick(world: WorldState, config: SimConfig): SimulatedTick {
   }
   // WLD-137: a carried patient follows the carrier.
   result = syncCarriedPatients(result);
+
+  // 개편 R6 CMB-90: leaving a rampart drops [엄폐]; CMB-93~95 self-tend progress completes before shots.
+  result = clearOffRampartCover(result, config);
+  result = advanceSelfTend(result, config, tick);
 
   // Stage 4 (WLD-132 ④): shots (CMB-18) and the smoke reflex before the bleeding.
   result = runShotPhase(result, config, tick, events);

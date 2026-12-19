@@ -6,9 +6,10 @@ import type { CombatConfig, EnemyKindId } from '../combat/types';
 import { nextChance, nextFloat, nextInt } from '../rng';
 import type { RngState } from '../rng/types';
 import { averageSupply, computeBaseAssets, computeRaidBudget, getStorytellerDay } from './budget';
-import { ENEMY_LINE_ORDER } from './types';
+import { ENEMY_LINE_ORDER, RAID_DIRECTIONS } from './types';
 import type {
   PlannedRaid,
+  RaidDirection,
   RaidWarningTicks,
   StorytellerConfig,
   StorytellerDeps,
@@ -22,17 +23,20 @@ export function composeWaveKinds(
   budget: number,
   combatConfig: CombatConfig,
   config: StorytellerConfig,
+  siegeShare = 0,
 ): readonly EnemyKindId[] {
   const comp = config.composition;
   const counts: Record<string, number> = {};
   for (const line of ENEMY_LINE_ORDER) counts[line] = 0;
   const kinds: EnemyKindId[] = [];
 
+  const share = (line: (typeof ENEMY_LINE_ORDER)[number]): number =>
+    line === 'siege' ? siegeShare : comp.lineShares[line] * (1 - siegeShare);
   const pickLine = (): (typeof ENEMY_LINE_ORDER)[number] => {
     const k = kinds.length + 1;
     let best = ENEMY_LINE_ORDER[0]!;
     for (const line of ENEMY_LINE_ORDER) {
-      if (comp.lineShares[line] * k - counts[line]! > comp.lineShares[best] * k - counts[best]!) best = line;
+      if (share(line) * k - counts[line]! > share(best) * k - counts[best]!) best = line;
     }
     return best;
   };
@@ -71,21 +75,30 @@ export function applyCommanderVariant(
   return { kinds: kinds.map((k, i) => (i === target ? cmd.kind : k)), rng: roll.rng };
 }
 
-/** STY-20 radar h then detector s, both clamped to >= composeTick. */
+/** STY-20 / 개편 R7 STY-72·73: directions (primary → second) then the detector s; the sign tick has no draw. */
 export function rollRaidWarnings(
   arrivalTick: number,
   composeTick: number,
+  directionCount: 1 | 2,
   rng: RngState,
   deps: StorytellerDeps,
-): RaidWarningTicks & { readonly rng: RngState } {
-  const { radarLeadHours: rh, detectorLeadRealSeconds: ds } = deps.config.warnings;
-  const hDraw = nextFloat(rng);
-  const sDraw = nextFloat(hDraw.rng);
-  const h = rh.min + hDraw.value * (rh.max - rh.min);
+): RaidWarningTicks & { readonly directions: readonly RaidDirection[]; readonly rng: RngState } {
+  const last = RAID_DIRECTIONS.length - 1;
+  const primary = nextInt(rng, 0, last);
+  const directions: RaidDirection[] = [RAID_DIRECTIONS[primary.value]!];
+  let cursor = primary.rng;
+  if (directionCount === 2) {
+    const offset = nextInt(cursor, 0, last - 1);
+    directions.push(RAID_DIRECTIONS[(primary.value + 1 + offset.value) % RAID_DIRECTIONS.length]!);
+    cursor = offset.rng;
+  }
+  const ds = deps.config.warnings.detectorLeadRealSeconds;
+  const sDraw = nextFloat(cursor);
   const s = ds.min + sDraw.value * (ds.max - ds.min);
   return {
-    radarWarningTick: Math.max(composeTick, arrivalTick - Math.floor(h * deps.calendar.ticksPerGameHour)),
+    radarWarningTick: Math.max(composeTick, arrivalTick - deps.config.warnings.signLeadHours * deps.calendar.ticksPerGameHour),
     detectorWarningTick: Math.max(composeTick, arrivalTick - Math.floor(s * deps.calendar.ticksPerRealSecond1x)),
+    directions,
     rng: sDraw.rng,
   };
 }
@@ -128,7 +141,7 @@ export function composeRaid(
     cursor = commander.rng;
   }
 
-  const warnings = rollRaidWarnings(arrivalTick, input.tick, cursor, deps);
+  const warnings = rollRaidWarnings(arrivalTick, input.tick, 1, cursor, deps);
   const plannedRaid: PlannedRaid = {
     raidId: state.raidsLaunched + 1,
     arrivalTick,
@@ -136,6 +149,8 @@ export function composeRaid(
     radarWarningTick: warnings.radarWarningTick,
     enemyKinds: kinds,
     budget,
+    directions: warnings.directions,
+    relayWave: null,
   };
   return { state: { ...state, nextRaidTick: null, plannedRaid }, rng: warnings.rng };
 }

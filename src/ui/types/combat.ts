@@ -1,4 +1,5 @@
-import type { AmmoKindId, BaseSupportKind } from '../../sim/combat/types';
+import type { RaidDirection } from '../../sim/storyteller/types';
+import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../../sim/combat/types';
 import type { ResourceId } from '../../sim/map/types';
 import type { ColonistId, SimCommand, Vec2 } from '../../sim/world/types';
 
@@ -27,14 +28,24 @@ export interface RaidBannerModel {
   /**
    * warning: share of the warning lead still left (UX-04 "남은 시간 링"), 0..1 — the lead runs from the first issued
    * warning of the raid (earliest raidWarning in eventLog, else the detector tick) to the arrival tick; combat: null.
+   * 개편 R7 STY-74 (R7 독립 검수 B2): a sign (no radar) = null (fixed full ring) until the detector alert, then the
+   * share of the detector window left.
    */
   readonly warningLeft: number | null;
-  /** warning: planned wave size; combat: raiders on the map. */
-  readonly enemies: number;
+  /** warning: planned wave size (null without a radar scan — 개편 R7 STY-74); combat: raiders on the map. */
+  readonly enemies: number | null;
   /** combat: whether a commander (CMB-33) is still on the map; null when the wave has none / during the warning. */
   readonly commanderAlive: boolean | null;
   /** Tap = camera jump: the hatch during the warning, the raider centroid in combat (hatch when none). */
   readonly at: Vec2;
+  /**
+   * 개편 R7 STY-74 / WLD-249 warning intel: 'sign' = no radar (direction only — no wave size, no countdown until the
+   * 30~60 s detector warning), 'scan' = a radar operates (countdown + wave size + direction, jump = main attack tile);
+   * null in combat.
+   */
+  readonly intel: 'sign' | 'scan' | null;
+  /** 개편 R7 STY-73 the raid directions (warning only; [] in combat). */
+  readonly directions: readonly RaidDirection[];
 }
 
 /** UX-08 hero one-touch label (`전투준비` / `소집해제`, OQ-118). */
@@ -97,7 +108,10 @@ export interface AmmoOptionModel {
 // — the sheet has one [전투 소집] with two checkboxes (MusterChoice).
 /** UX-08 wave summary on top of the sheet during a warning / combat. */
 export interface MusterWaveModel {
-  readonly enemies: number;
+  /** 개편 R7: 'warning' / 'combat' (the countdown may be hidden in a sign-only warning). */
+  readonly phase: 'warning' | 'combat';
+  /** null = unknown (a sign-only warning without a radar scan — STY-74). */
+  readonly enemies: number | null;
   /** The wave has a commander (warning: in the planned kinds; combat: still on the map). */
   readonly commander: boolean;
   /** Warning: seconds to the arrival; combat: null. */
@@ -160,9 +174,9 @@ export type CombatTipDetail =
       readonly stock: number | null;
     };
 
-/** Base-support aim mode: the pulse picked in the popup, waiting for one map tap. */
+/** Base-support / spell aim mode: the pulse or act-1 spell picked, waiting for one map tap. */
 export interface SupportAimState {
-  readonly kind: BaseSupportKind;
+  readonly kind: SupportKind;
   /** Preview centre (continuous tiles) until the tap: the raider centroid, else the hatch. */
   readonly preview: Vec2;
 }
@@ -300,8 +314,10 @@ export interface ColonistCardModel {
   readonly bleeding: boolean;
   /** Active and (hpRatio < crisisHpBelow or bleeding — director "체력이 낮거나 출혈"): the big cyan cover overlay. */
   readonly crisis: boolean;
-  /** In cover (sim rule arrives with the siege PR S — always false until then). */
+  /** [엄폐] ON on a rampart tile (combat.coveredById, R6). */
   readonly covered: boolean;
+  /** CMB-93~95 self-tend (지혈) action in progress. */
+  readonly tending: boolean;
   /** Mustered screen, alive and able, but without a formation spot (no deployment entry): "대기". */
   readonly waiting: boolean;
   /** WLD-134 personal smoke charges carried (the left slot; 0 = empty slot). */
@@ -329,14 +345,17 @@ export interface CardTapStep {
 export type SpellCardId = 'emPulse' | 'barrierPulse' | 'emergencyReinforce';
 export const SPELL_CARD_IDS: readonly SpellCardId[] = ['emPulse', 'barrierPulse', 'emergencyReinforce'];
 
-/** Card state: ready / 🔋 short (20% reserve included) / cooling down / locked (no rule yet). */
-export type SpellCardState = 'ready' | 'insufficientEnergy' | 'coolingDown' | 'locked';
-export const SPELL_CARD_STATES: readonly SpellCardState[] = ['ready', 'insufficientEnergy', 'coolingDown', 'locked'];
+/**
+ * Card state: ready / 🔋 short (20% reserve included) / cooling down / locked (no rule yet) / no powered rampart or
+ * gate (개편 R6 Q8-1 — review B-7-1: CMB-83 rejects every spell with noPoweredFortification).
+ */
+export type SpellCardState = 'ready' | 'insufficientEnergy' | 'coolingDown' | 'locked' | 'noFortPower';
+export const SPELL_CARD_STATES: readonly SpellCardState[] = ['ready', 'insufficientEnergy', 'coolingDown', 'locked', 'noFortPower'];
 
 export interface SpellCardModel {
   readonly id: SpellCardId;
-  /** The existing pulse the card fires (emPulse = weakPulse; barrierPulse = strongPulse until the siege PR S); null = locked. */
-  readonly pulse: BaseSupportKind | null;
+  /** The act-1 spell the card fires (개편 R6: empPulse / rampartPulse / emergencyReinforce). */
+  readonly pulse: SpellKind | null;
   readonly state: SpellCardState;
   /** 🔋 cost read from config (null when locked). */
   readonly cost: number | null;

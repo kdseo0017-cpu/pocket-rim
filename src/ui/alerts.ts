@@ -8,7 +8,9 @@
 
 import { CHIP_CAUSE_KEYS, CHIP_LEVELS } from '../data/viewConfig';
 import type { ChipCauseKey, ChipLevel, ViewConfig } from '../data/viewConfig';
-import { getFirstRaidLockerWarning, isColonyDefeated } from '../sim/world';
+import { FOOD_ITEM_IDS } from '../sim/items/types';
+import { getPowerSummary } from '../sim/power';
+import { getFirstRaidLockerWarning, isCitadelSealedWithoutGate, isColonyDefeated } from '../sim/world';
 import type { SimCommand, SimConfig, SimEvent, WorldConfig, WorldState } from '../sim/world/types';
 import { formatTemplate } from './hudModel';
 import { KO } from './i18n/ko';
@@ -18,6 +20,8 @@ import type {
   CauseChipModel,
   CauseChipTap,
   ChipDismissals,
+  CrisisChipModel,
+  CrisisChipsUiApi,
   DefeatBannerModel,
   LockerWarningChipModel,
 } from './types';
@@ -187,3 +191,33 @@ export function firstRaidWarningChip(world: WorldState, config: SimConfig): Lock
     ? { level: 'yellow', tip: KO.combat.texts.firstRaidLockerWarning }
     : null;
 }
+
+/** 개편 R6 ORD-82: the "성문 없음" warning chip while the citadel is sealed without a gate. */
+export function citadelGateWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null {
+  return isCitadelSealedWithoutGate(world, config)
+    ? { level: 'yellow', tip: KO.alerts.texts.gateWarning }
+    : null;
+}
+
+/** 개편 R8 WRP-02 / 03 food / power crisis chips (pure views of the world). */
+export function crisisChips(world: WorldState, config: SimConfig, view: ViewConfig): CrisisChipModel[] {
+  const at = { x: (world.map.hatchIndex % world.map.width) + 0.5, y: Math.floor(world.map.hatchIndex / world.map.width) + 0.5 };
+  const chips: CrisisChipModel[] = [];
+  // WRP-02 (R8 독립 검수 D1): hatch + every ground stack (racks / freezer racks included) — the food indicator's scope;
+  // perishables rank freezer rack 3 > hatch 2 (WLD-191), so a hatch-only count would stay red in a stocked base.
+  const foodKinds: ReadonlySet<string> = new Set(FOOD_ITEM_IDS);
+  let meals = 0;
+  for (const kind of FOOD_ITEM_IDS) meals += world.storage[kind] ?? 0;
+  for (const item of Object.values(world.items)) if (foodKinds.has(item.itemKind)) meals += item.amount;
+  if (meals < world.colonistIds.length * view.alerts.foodCrisisMealsPerColonist) chips.push({ kind: 'food', at, lens: null });
+  const summary = getPowerSummary(world.map, world.tick, config.world.ticksPerGameHour, config.power, config.build, {
+    hvacCoverage: world.hvacCoverage,
+    functionalRooms: world.functionalRooms,
+    roomLights: world.roomLights,
+  });
+  if (summary.shedCount > 0 && summary.stored <= 0) chips.push({ kind: 'power', at, lens: 'power' });
+  return chips;
+}
+
+const _crisisApi: CrisisChipsUiApi = { crisisChips };
+void _crisisApi;

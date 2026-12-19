@@ -5,8 +5,8 @@ import { colonistActivity, colonistAppearances } from '../../render/look';
 import { formatTemplate } from '../hudModel';
 import { KO } from '../i18n/ko';
 import { buildingHeaderStatus, stoveSheetModel } from '../needsFood';
-import { buildingSheetModel, hubSheetCommands, roomSheetModel } from '../powerTemp';
-import { objectSheetModel, tileCropCommands, tileModuleCommands, tileSheetModel } from '../targets';
+import { buildingSheetCommands, buildingSheetModel, hubSheetCommands, roomSheetModel } from '../powerTemp';
+import { beamNodeSheetModel, objectSheetModel, tileCropCommands, tileModuleCommands, tileSheetModel } from '../targets';
 import { combatControlsModel, draftCommand, draftToggleModel } from '../combatHud';
 import type {
   BuildingHeaderStatus,
@@ -38,6 +38,8 @@ function BuildingSheet(props: {
   readonly onDetent: (d: SheetDetent) => void;
   readonly onAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
   readonly onRelocate: (buildingId: number) => void;
+  /** 개편 R7 WLD-265 (R7 독립 검수): the relay panel's [특송] opens the trade sheet (pod rows while the relay runs). */
+  readonly onOpenTrade: () => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const model = props.model;
@@ -205,6 +207,35 @@ function BuildingSheet(props: {
           </button>
         ) : null}
       </div>
+      {model.relay !== null ? (
+        <div className="target-sheet-verbs" data-relay-panel={model.relay.completed ? 'completed' : model.relay.activated ? 'active' : 'idle'}>
+          {model.relay.activated ? (
+            <span className="target-sheet-line" data-relay-progress={Math.floor(model.relay.progress * 100)}>
+              {model.relay.completed
+                ? KO.buildingSheet.relayCompleted
+                : formatTemplate(KO.buildingSheet.relayProgress, { p: Math.floor(model.relay.progress * 100) })}
+              {model.relay.nextWaveSeconds !== null && !model.relay.completed
+                ? ` · ${formatTemplate(KO.buildingSheet.relayNextWave, { s: model.relay.nextWaveSeconds })}`
+                : ''}
+            </span>
+          ) : null}
+          {model.relay.activated && !model.relay.completed ? (
+            <button type="button" className="sheet-button sheet-button-major" data-relay-action="pod" onClick={props.onOpenTrade}>
+              <span>{KO.buildingSheet.relayPod}</span>
+            </button>
+          ) : null}
+          {model.relay.activated ? null : (
+            <button
+              type="button"
+              className="sheet-button sheet-button-major"
+              data-relay-action="activate"
+              onClick={() => props.onCommands(buildingSheetCommands(model, 'activateRelay', props.config))}
+            >
+              <span>{KO.buildingSheet.relayActivate}</span>
+            </button>
+          )}
+        </div>
+      ) : null}
       {hub !== null ? (
         <div className="target-sheet-body" data-hub-sheet="true">
           {hub.busy ? (
@@ -557,6 +588,7 @@ export function TargetSheet(props: {
   readonly onObjectAction: (model: ObjectSheetModel, action: ObjectSheetAction) => void;
   readonly onBuildingAction: (model: BuildingSheetModel, action: BuildingSheetAction) => void;
   readonly onRelocate?: (buildingId: number) => void;
+  readonly onOpenTrade?: () => void;
   readonly onClose: () => void;
 }): React.JSX.Element | null {
   const detent = props.detent;
@@ -653,6 +685,7 @@ export function TargetSheet(props: {
         onDetent={props.onDetent}
         onAction={props.onBuildingAction}
         onRelocate={props.onRelocate ?? (() => undefined)}
+        onOpenTrade={props.onOpenTrade ?? (() => undefined)}
         onClose={props.onClose}
       />
     );
@@ -680,7 +713,26 @@ export function TargetSheet(props: {
   }
 
   const model = objectSheetModel(props.world, props.target.tile, props.config);
-  if (model === null) return null;
+  if (model === null) {
+    // 개편 R8 WRP-14 (SSOT Q9-1): the orbital beam node — info only, the act-1 tip line while the relay is not done.
+    const beam = beamNodeSheetModel(props.world, props.target.tile);
+    if (beam === null) return null;
+    return (
+      <div data-sheet="target" data-target-kind="beamNode" className={`target-sheet detent-${detent}`}>
+        <div className="target-sheet-header">
+          <span className="target-sheet-title">{KO.objects.orbitalBeamNode.label}</span>
+          {close}
+        </div>
+        {beam.act1 ? (
+          <div className="target-sheet-body">
+            <span className="target-sheet-line" data-beam-tip="act1">
+              {KO.objects.orbitalBeamNode.tip}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div data-sheet="target" data-target-kind="object" className={`target-sheet detent-${detent}`}>
       <div className="target-sheet-header">

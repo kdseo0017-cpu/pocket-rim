@@ -5,7 +5,7 @@
  * (never Math.random, zero canvas transforms). Both LOD registries share them.
  */
 
-import type { BaseSupportKind } from '../../sim/combat/types';
+import type { SupportKind } from '../../sim/combat/types';
 import type { Vec2 } from '../../sim/world/types';
 import type { DrawEnv } from '../types';
 import { PALETTE } from './palette';
@@ -216,13 +216,13 @@ export function formationSlot(env: DrawEnv, x: number, y: number, occupied: bool
  * glow breathes slowly (AIM_BREATH_MS) from env.timeMs. No dashes / sparks. A small centre dot marks the exact aim.
  * Not valid (cannot fire now) = the same shape in red.
  */
-export function supportAim(env: DrawEnv, center: Vec2, radius: number, kind: BaseSupportKind, valid: boolean): void {
+export function supportAim(env: DrawEnv, center: Vec2, radius: number, kind: SupportKind, valid: boolean): void {
   const c = env.projection.tileToScreen(center.x, center.y);
   const r = env.projection.lengthToScreen(radius);
   if (r <= 0) return;
   const ctx = env.ctx;
   const breath = 0.5 + 0.5 * Math.sin(((env.timeMs % AIM_BREATH_MS) / AIM_BREATH_MS) * TAU);
-  const core = kind === 'strongPulse' ? 3 : 2.5;
+  const core = kind === 'strongPulse' || kind === 'rampartPulse' || kind === 'emergencyReinforce' ? 3 : 2.5;
 
   ctx.save();
   ctx.fillStyle = valid ? PALETTE.aimFill : PALETTE.aimInvalidFill;

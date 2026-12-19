@@ -31,6 +31,7 @@ import type {
 import { assignFormationSlot } from "../orders";
 import { computePowerGrid, getPowerRole, writePowerSlots } from "../power";
 import { deriveRooms } from "./realtime";
+import { computeFortDerived } from "./combatWorld";
 import { buildNav, createWorld } from "./create";
 import { centerOfTile } from "./jobPrimitives";
 import type {
@@ -202,6 +203,8 @@ export function createRaidPresetWorld(
     (t) => indexOf(t) !== start.map.hatchIndex,
   );
   const barricades = fromHatch(preset.defense.barricades);
+  // 개편 R6 PWR-80 (review B-1): a wire line from the base wall to the ring puts the ring on the battery net.
+  const wires = fromHatch(preset.defense.wires);
 
   // The hatch (harvest null) is never cleared: a ring / building / defence tile on it fails with 'blockedTile'.
   // PR-S S2: the ring's inner ground (minus the hatch tile) is cleared too.
@@ -213,6 +216,7 @@ export function createRaidPresetWorld(
     ...rampartTiles,
     ...gateTiles,
     ...barricades,
+    ...wires,
   ];
   let map = clearObjects(start.map, [...new Set(built.map(indexOf))], config);
 
@@ -228,6 +232,7 @@ export function createRaidPresetWorld(
   map = buildStructures(map, "gateWood", gateTiles, config);
   map = buildStructures(map, "rampartWood", rampartTiles, config);
   map = buildStructures(map, "barricade", barricades, config);
+  map = buildStructures(map, "wire", wires, config);
   for (const spec of preset.base.buildings) {
     const placed = placeBuildingBlueprint(
       map,
@@ -329,18 +334,26 @@ export function createRaidPresetWorld(
       radarWarningTick: tick,
       enemyKinds: [...preset.enemyKinds],
       budget,
+      // 개편 R7 WLD-249: the preset defence faces north, so its raid comes from the north.
+      directions: ['north'] as const,
+      relayWave: null,
     },
     raidsLaunched: start.storyteller.raidsLaunched + 1,
     lastRaidEndedTick: tick - hoursPerGameDay * ticksPerGameHour,
   };
 
+  const powerGrid = computePowerGrid(map, config.build, config.power);
   return deriveRooms(
     {
       ...start,
       tick,
       map,
       nav: buildNav(map, config),
-      powerGrid: computePowerGrid(map, config.build, config.power),
+      powerGrid,
+      // 개편 R7 WLD-251: the preset's 4 colonists = 3 start + the fixed joiner, already in; track C idle in the scene.
+      recruitment: { fixedJoined: true, nextJoinTick: null, closed: false },
+      // 개편 R6 WLD-230: the preset ring is new — rebuild the derived fortification cache.
+      fortCache: computeFortDerived(map, powerGrid, config),
 
       positionById,
       storage: storage as WorldState["storage"],

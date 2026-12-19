@@ -55,6 +55,16 @@ export interface ObjectSheetModel {
 }
 
 /**
+ * 개편 R8 WRP-14 (SSOT Q9-1) the orbital beam node's info-only sheet (no verbs — the node has no harvest): tap any of
+ * its tiles → title + during act 1 (relay not completed) the 1-line tip "2막 해금: 궤도 에너지 수신기 거점".
+ */
+export interface BeamNodeSheetModel {
+  readonly tile: TileIndex;
+  /** True while act 1 runs (`world.relay.completedTick === null`) — the act-1 tip line shows. */
+  readonly act1: boolean;
+}
+
+/**
  * Overhaul R3 field / rack tile sheet (foodLogistics.md "UI 최소 틀"): a tile whose building-layer structure has
  * `fieldSite`, `crop`, `tilePower` or `shelf` (ARCH-18 — properties, never ids).
  */

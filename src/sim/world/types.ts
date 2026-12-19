@@ -22,3 +22,4 @@ export * from './types/save';
 export * from './types/api';
 export * from './types/start';
 export * from './types/preset';
+export * from './types/act1';

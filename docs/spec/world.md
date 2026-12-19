@@ -378,7 +378,7 @@
     - `enemies: WorldEnemy[]`(id 순) — `WorldEnemy = { id, kind, raidId, tile, health, aiState, pressure, advancePath, moveProgress, nextShotTick, disruptedUntilTick }`. id = `"e" + nextEnemySeq`(1부터, 재사용 없음).
     - `smokeAreas: SmokeArea[]`(만료된 것은 5단계 끝에 제거) · `supportReadyAtTick: SupportCooldowns`(`CMB-51`) · `lastHitTickByTile: Record<string, number>`(희소, 키 = 타일 인덱스 문자열, `CMB-44`) · `ammoKind: AmmoKindId`(공용 탄종 `CMB-25`, 기본 `'standard'`) · ~~`gate: { tile, outward } | null`(`WLD-133`)~~ **(`PR-R` 삭제 — 정문 폐지, 세이브 v12 `WLD-97`)**.
     - `colonistById: Record<ColonistId, ColonistCombatState>` — `{ weapon, armor, combatOutfit, smokeCharges, prdStreak, nextShotTick, gearSwapTicksLeft }`. 생성 시(`WLD-20`) `combatWorld.colonistLoadout`(`[F]` 권총 · 작업복)과 `combatOutfit: null`, 연막 0, `prdStreak 0`(PRD `m` — `AST-22`).
-  - **파생 캐시(세이브 제외):** `combatNav: CombatNavCache | null` = `{ grid, breachRequired, approachFlow, breachFlow, exitFlow }`(`CMB-05`·`40`, `PTH-08`). **(`PR-R` 개정: `{ grid, spawnTiles, goalTiles, approachFlow, exitFlow }` — `breachRequired` · `breachFlow` 삭제, 두 흐름장 모두 적 돌파 비용 격자(`CMB-46`) 위)** 습격 중에만 만들고, `dirtyFlags.nav`가 켜진 틱 2단계에서 다시 만든다. 로드 직후·습격 시작 틱엔 `null`에서 새로 만든다.
+  - **파생 캐시(세이브 제외):** `combatNav: CombatNavCache | null` = `{ grid, breachRequired, approachFlow, breachFlow, exitFlow }`(`CMB-05`·`40`, `PTH-08`). **(`PR-R` 개정: `{ grid, spawnTiles, goalTiles, approachFlow, exitFlow }` — `breachRequired` · `breachFlow` 삭제, 두 흐름장 모두 적 돌파 비용 격자(`CMB-46`) 위)** 습격 중에만 만들고, `dirtyFlags.nav`가 켜진 틱 2단계에서 다시 만든다. 로드 직후·습격 시작 틱엔 `null`에서 새로 만든다. **(개편 R8 `WRP-42`: `exitFlow`는 그 캐시의 첫 퇴각 때 `ensureExitFlow`가 만들어 캐시에 남긴다 — 다시 만들기 전까지 `null`. 같은 격자·같은 목표라 즉시 만든 값과 같다.)**
   - 출처: 디렉터 `PR-W3-2A` 지시(활성 습격 · 적 엔티티 · 연막 · 정착민별 PRD · `[기지 지원]` 쿨타임 · 구조물 피격 틱 · 스토리텔러), `해석(PR-W3-2A 1A)`(필드 묶음 · 적 id 형식 · 파생 캐시 범위) · ✅ 구현 (`PR-W3-2A` 2단계)
 - **`WLD-131` 습격 수명주기** **[개편 R0 개정 → `WLD-169`]** — 5단계 끝(`WLD-136` 스토리텔러 단계)에서:
   - **개시:** `launchPlannedRaid`(`STY-50`)가 습격을 내주면 `enemyKinds` 순서대로 적을 만든다 — 스폰 칸 = 협곡 입구 `map.canyon.entranceTiles`(오름차순, `k`번째 적 → `k mod n`번째 칸, 같은 칸 겹침 허용), 협곡 메타가 없는 구 지도(`legacy`)는 동쪽 가장자리(`x = W − 1`)의 통행 가능 칸, 그것도 없으면 가장자리 전체의 통행 가능 칸(row-major). 스폰 칸이 하나도 없으면 습격을 건너뛰고(적 0명, 이벤트 없음) 곧바로 다음 간격을 뽑는다(`STY-11`). 적 건강 = 로스터 `healthScale ≠ 1`이면 `scaleHealthConfig` 적용 설정으로 만건강(`CMB-71`과 같음), `aiState 'approach'`, `nextShotTick = tick`. `raid = { raidId, startedAtTick: tick, morale: { raidId, initialPower: Σ baseEhp, commanderKillIds: [], retreatTriggered: false }, mopUpTriggered: false }`, 이벤트 `raidStarted`.
@@ -668,6 +668,7 @@
   - 출처: 설계도 ④ 힌트 1 · Q2-1 · Q3-1 · Q6-1 · Q10-3.
 - **`WLD-168` 전투 테스트 프리셋 재배치** — `createRaidPresetWorld`(`WLD-140`)는 새 지도에서 그대로 동작한다: 오프셋은 해치 기준(해치 = 지도 가운데), 나무 방벽 고리 + 성문(S2) 유지, `sandbag` 항목 삭제, 실패 사유 `noCanyon` 삭제. 고리·건물 칸이 막히면 기존 `blocked` 실패 그대로.
   - **2단계 정정 (2026-12-15, 해석):** 성문 · 안쪽 바리케이드를 동쪽(옛 협곡 입구 방향)에서 **북쪽 띠**로, 사격 자리(포메이션 슬롯)를 북쪽 바깥 줄의 **성문 동쪽 4칸**(dx 3~6)으로 옮겼다. 출입 문은 동쪽 그대로 둬서 소집 경로가 성문을 건너지 않고 고리를 한 번만 오른다(설정값만 변경 — 빌더 규칙 불변). 개활지에서는 `WLD-169` 오름차순 + `k mod n` 때문에 습격이 늘 북쪽 가장자리 첫 통과 칸들에서 출발하는데, 동쪽을 보던 방어선은 북쪽에서 벽을 부수고 들어온 적을 보지 못해 교전 없이 정착민이 탈진으로 쓰러졌다(`viewport-audit` `raid-result` 실패로 발견). 회귀 테스트: 소집 후 하루 안에 정착민 사격 · 적 처치 · 습격 종료.
+  - **개편 R7/R8 실측 메모 → 해소 (2026-12-18):** R7 4방위 스폰(`WLD-246/247`, 변 가운데부터)부터 습격이 성문 정면에서 한꺼번에 와서, 6명 웨이브(사격 2 · 돌격 2 · 지휘 1 · 지원 1)는 **도착 전에 소집하면(경보 단계의 자연스러운 조작) 4명을 전원 행동불능**으로 만들었다(R6의 도착 전 소집 퇴각도 "늘 북서쪽 모서리 출발" 버그 지형에서 나온 아슬아슬한 결과). 사격 자리 7안 · 스폰 분산 · 숲 제거 · 정착민 5명 · 사냥총 · 스펠+축전기 · EMP탄으로는 해결되지 않았다. **디렉터 장면 명세(5~6명 · 지휘병 1) 안에서 웨이브 구성을 5명(사격 1 · 돌격 3 · 지휘 1)으로 바꿔 해소** — 소집 시점 +0~+600틱 모두 퇴각, 소집 없으면 패배(헤드리스 실측). 회귀 테스트: 경보 시작에 소집해도 하루 안에 습격 종료 · 패배 없음(옛 구성에서 실패 확인). (원거리 교전에서 사격 계열이 많은 웨이브가 이기는 경향 자체는 전투 밸런스 — `OQ-336` 보류.)
 - **`WLD-169` 습격 출발 칸 = 사방 외곽** — `listRaidSpawnTiles(map)` = 맵 가장자리(`x = 0 · W−1` 또는 `y = 0 · H−1`)의 통과 가능 타일 전부, 오름차순(협곡 입구 분기 삭제).
   - 출처: 설계도 ④ 힌트 3.
 
@@ -725,6 +726,7 @@
   - **작업자 선정(3단계 AI, 매 틱, `operatorId = null`이거나 그 작업자가 무효일 때):** `muster` → ① 비전투원(`active` · 비징집 · 비요양) 중 배전반 접근 칸(`MAP-54`)까지 경로가 가장 짧은 1명 ② 없으면 징집자 중 가장 짧은 1명. `dismiss`·`manual` → 비징집 `active` 중 가장 짧은 1명, 없으면 `active` 전원 중. 동률 = `colonistIds` 순. 아무도 닿지 못하면 이번 틱은 비워 두고 다음 틱에 다시 고른다.
   - **작업:** 선정된 정착민은 진행 중 작업·예약을 해제하고 `operateLever` 작업으로 배전반 접근 칸에 **뛰어**(걸음 성격 `urgent` → `run ×1.3`, `WLD-142`) 간 뒤 `combatWorld.leverTicks [T 10]`(1초) 머문다. 끝나는 틱에 `combatPowerMode = target`, `powerLever = null`, `PWR-73` 즉시 재평가, 이벤트 `combatPowerSwitched { on }`. 징집자 작업자는 그 뒤 원래 소집 경로(사물함 → 배치 칸)를 잇는다.
   - 원문: SSOT Q3-2 "소집 시 비전투원 우선 → 없으면 최단 전투원 1명이 `run ×1.3`으로 배전반 레버를 작동", "자동 복구 ... 작업 예약".
+  - **개편 R8 정정 (독립 검수에서 발견):** 레버 작업자(`operateLever`)는 의료 배정(`dispatchCare`)이 가져가지 않는다 — 의료는 다른 정착민에게 가거나(`selectCaregiver` 대체 규칙 그대로) 레버가 끝난 뒤 배정된다. 대피 중 구역 밖 배전반의 레버 교착은 [`OQ-337`](OPEN_QUESTIONS.md#oq-337) — 알려진 문제(구버전 수정 보류, 디렉터 2026-12-19). (전에는 의료 배정이 레버 작업자를 의사로 고르면 다음 틱 레버 단계가 같은 작업자를 다시 골라 작업이 매 틱 뒤집혀, 전투 전력 전환도 지혈도 끝나지 않았다.)
 - **`WLD-203` 환복 루틴 (Q7-2 "배전반 → 사물함 출격 루틴")** — `needsGearSwap` 정착민은 `gearSwap` 작업(걸음 `urgent`)으로 가장 가까운(경로 길이) 사물함 접근 칸에 간다. 도착하면 **환복 가능**할 때까지 그 칸에서 기다린다.
   - **환복 가능** `canSwapAtLocker(world, lockerId)` = (`powerLever`가 `target true`로 대기 중이 아님) ∧ (티어 1 ∨ (`combatPowerMode` ∧ `isCombatLockerPowered` — `PWR-74`)).
   - 가능해진 틱부터 `combatWorld.gearSwapTicks [F 20]`(2초) 머문 뒤: 무기·방어구 = `combatOutfit`(없으면 `colonistLoadout`), `gearedById = true`, `needsGearSwap = false`, 배치 칸으로(배치 칸이 없는 개별 징집자는 그 자리). 판정이 모두에게 같으므로 기다리던 정착민은 **같은 틱에 일제히** 환복을 시작한다. 늦게 온 정착민은 도착 즉시 판정한다.
@@ -736,6 +738,8 @@
   - **부상자 = 즉시 해제:** `lifeById = 'incapacitated'` ∨ 활동 정책 `convalesce` ∨ `bleedRatePerHour > 0` ∨ `severeInjury ≠ null`이면 그 틱에 무기·방어구 = `colonistLoadout`, `gearedById = false`(의무실 직행 시 자동 해제).
   - **건강한 정착민:** `gearReturn` 작업(걸음 `normal`)으로 가장 가까운 사물함 접근 칸 → `combatWorld.gearReturnTicks [F 15]`(1.5초) → `colonistLoadout`, `gearedById = false` → 평소 작업. **전력 불필요**(티어·`combatPowerMode` 무관). 닿을 수 없으면 즉시 해제 `[T]`.
   - 반납 중 다시 징집되면 반납을 취소한다(`gearedById`는 아직 `true`라 환복 없이 출격).
+  - **개편 R8 정정 (35일 배치 시뮬에서 발견):** 진행 중인 식사(`eat`)·수면(`sleep`) 작업은 반납이 취소하지 않는다 — 그 작업이 끝난 뒤 반납한다(단 위의 부상자 즉시 해제는 그 틱에 그대로 한다 — 작업을 취소하지 않으므로, R8 독립 검수 B2). (전에는 3단계 반납이 식사를 취소하고 같은 틱 `AI-25` 욕구 층이 식사를 다시 시작해 작업이 매 틱 뒤집혔다. 평지에서는 티가 나지 않지만 방벽 오르내리기 대기(`WLD-154`)가 매 틱 새로 시작돼, 배고픈 채 방벽 위에서 소집 해제된 정착민이 내려오지 못하고 탈진으로 쓰러졌다.)
+  - **개편 R8 정정 2 (후반 기지 실전투 측정 · 독립 검수에서 발견):** 반납이 취소하지 않는 작업에 **의료 작업**(`WLD-137`·`WLD-173`의 지혈 `tend` · 이송 `rescue`, R4 간호 급식 `feed`)과 **이동 작업**(`move` — `WLD-137` 대피 이동 · 플레이어 이동 명령, `AI-25` 2단계 "플레이어 이동 명령은 선점하지 않는다")을 더한다 — 그 작업이 끝난 뒤 반납한다(부상자 즉시 해제는 그대로). 셋 다 다른 계층이 같은 틱에 다시 거는 작업이다. (전에는 ① 방벽 위에서 소집 해제된 의사가 지혈을 받으면 반납이 취소하고 같은 틱 `dispatchCare`가 다시 의사로 골라 작업이 한 틱 안에서 뒤집혔다 — 내려가는 대기(`WLD-154`)가 매 틱 새로 시작돼 9시간 제자리에 서 있다가 탈진. ② 대피 중(`shelter.active`) 방벽 위에서 개별 해제된 정착민도 반납 ↔ `enforceEvacuation` 대피 이동이 같은 틱에 뒤집혀 방벽에서 내려오지 못했다. ③ 무장한 비징집 정착민에게 내린 이동 명령은 다음 틱 반납이 취소했다.) 대피 중 사물함이 안전 구역 밖이면 반납이 구역 안에서 매 틱 생성·취소되고 그 사이 구역 안의 다른 작업도 매 틱 취소돼 진척 0으로 무장한 채 남는다(식사·수면·의료는 정상 — 교착은 아님, 대피가 풀리면 반납) — 처리 방식은 [`OQ-337`](OPEN_QUESTIONS.md#oq-337) — 알려진 문제(구버전 수정 보류, 디렉터 2026-12-19).
   - 원문: SSOT Q7-2 "`[소집 해제]` 시 건강한 수달은 사물함에 들러 `1.5초` 장비 반납 ... 탈의는 전력 불필요, 부상·다운·요양자는 의무실 직행 시 자동 해제" · DAG ③-5.
 - **`WLD-206` 사물함 제작 허브 (Q9-4 · Q6-2)** — 사물함 1기에 제작 슬롯 2개(`slot 0 | 1`). 레시피 표 `combatWorld.lockerCraft.recipes`(`ARCH-18`; 1B 개정 — 1A의 `buildConfig.lockerCraft`에서 옮김: 제작 허브는 월드 규칙이고 건설 설정에 넣으면 `map`이 월드 아이템 종류를 알게 된다): `parts`(부품 가공 — 강철 → 부품, 연구 `componentCrafting`) · `empAmmo`(탄약 — EMP 탄, 티어 0) · `firstAidKit`(구급킷 — 직물 → 구급킷, 연구 `medicineRefining`). 입력·출력 수량·작업량은 `[T]`(1B 설정).
   - **슬롯 지정:** `setLockerCraft`는 레시피가 연구 미해금이면 `researchLocked`. `recipe = null` 또는 `count = 0`이면 슬롯을 비운다. 다른 레시피로 바꾸거나 비울 때 `workDone > 0`이면 그 단위의 입력을 해치 저장고(`world.storage`)로 전부 돌려준다(증발 0).
@@ -1200,3 +1204,89 @@ day / hour / minute = ⌊t / D⌋ + 1 / ⌊(t mod D) / ticksPerGameHour⌋ / ⌊
 | (`PR-R`) 해석 확인 | 문 = 적 차단(`MAP-74`) · 구조물 수리 = 자동 · 건설 일 · 재료 없음 · ×2 · 습격 중 정지 · 지붕 정리 = 첫 틱 재계산 · 적 목표 칸 = 해치 이웃 중 적 격자 통행 가능 칸 · 개편 전 세이브 거부는 S4 — 디렉터 확인 없이 진행(`OQ-336` 추가 결정 A-5), PR 본문 해석 목록 | `WLD-97`·`150`~`153`, `MAP-74` |
 | (`PR-R`) 시나리오 회귀 | 문이 적을 막고 적이 구조물을 부수므로 습격 시나리오(`combatWorld` · 프리셋 · 습격이 끼어드는 장시간 시나리오)의 기대값이 바뀔 수 있다 — 2단계에서 근거를 PR에 기록. 1층 벤치(`sim:15d`)는 습격을 끄므로 불변 예상 | `WLD-132`·`140`, `CMB-47` |
 | 뛰기 배율 최종값 (`OQ-335`) | `[T 1.3]` 임시 — `1.25`와의 선택은 길 B 3차 속도 비교 GIF · W2 실기 · 2층 벤치(`BALANCE_BENCH` 걸음 모드 측정) 뒤 디렉터 결정 | `WLD-30`, `CMB-37`, `BNC-20` |
+
+---
+
+## 11. 개편 R6 — 대피 2단 갱신 · 스펠/엄폐/지혈 Command · 세이브 (2026-12-18)
+
+> 근거: blueprint `PR-R6`, SSOT Q5-3 · Q8-2 · Q9-2 · Q12-2.
+
+- **`WLD-220` Command 추가** — `activateSpell { kind, aim }` · `setColonistCover { colonistId, covered }` · `startSelfTend { colonistId }`. 거부 사유: `noPoweredFortification` · `invalidAim` · `notOnRampart` · `notBleeding`(기존 `coolingDown` · `insufficientEnergy` · `unknownColonist` · `colonistUnavailable` · `outOfBounds` 재사용).
+- **`WLD-221` 대피령 2단 갱신** — `rebuildDerivedCaches`(2단계)는 `map.dirtyFlags.safeZone`이 켜진 틱에 `refreshShelterZone(world.shelter, buildOrdersGrid(map, config))`를 호출한다(대피령 활성 여부 무관). 방벽/성문 완공·파괴·업그레이드가 `safeZone` 깃발을 켜므로 돌파 틱에 즉시 실내 폴백으로 바뀐다. `buildOrdersGrid`는 `fortifications`와 `hatchIndex`를 채운다.
+- **`WLD-222` 스펠 Command** — `activateSpell`은 `activateSpell`(combat) 순수 함수에 `world.map` · `world.combat.spellReadyAtTick` · 적 스냅샷(`health` · `healthConfig` · `tags` · `stunned/slowed/disruptedUntilTick`) · `world.combat.reinforceFields`를 넘긴다. 결과로 `buildingsById`(방전) · `spellReadyAtTick` · 적 갱신 · `reinforceFields` · `baseSupportUsed` 이벤트를 반영한다. `activateBaseSupport`(기존 weak/strong)는 호환 경로로 유지한다.
+- **`WLD-223` 엄폐 Command** — `setColonistCover`: `unknownColonist` → `colonistUnavailable`(행동불능) → `notOnRampart`(covered true인데 현재 타일이 완공 방벽이 아님). 값이 같으면 같은 월드. 방벽을 벗어난 정착민의 `coveredById`는 3단계에서 false로 정리한다.
+- **`WLD-224` 지혈 Command** — `startSelfTend`: `unknownColonist` → `colonistUnavailable` → `notBleeding`(출혈 0). 이미 진행 중이면 같은 월드. `selfTendById[id]`에 시작·완료 틱과 `postureCovered`(현재 `coveredById`)를 저장한다.
+- **`WLD-225` 4단계 지혈 진행** — 사격 단계 전에 `advanceSelfTend`: 행동불능이거나 출혈이 0이면 상태 삭제. `tick >= completeAtTick`이면 `tendWounds(health, medicineLevel, config.health)` · `trainMedicine(..., 'selfTend', config)` · 상태 삭제. 지혈 중인 정착민은 사격하지 않는다.
+- **`WLD-226` 적 상태** — 적 스폰 시 `stunnedUntilTick: 0` · `slowedUntilTick: 0`. 기절 중에는 3단계 이동·압박 진행과 4단계 사격을 건너뛴다. **이번 틱 앞 단계(1단계 스펠 등)에서 이미 죽은 적(`evaluateHealth(...).alive === false`)도 3단계 이동·구조물 공격을 건너뛴다**(5단계에서 제거 — 독립 검수 B-4). 3단계 적 FSM의 표적 칸 목록에서 숨은 정착민(`isColonistHidden`)을 뺀다(`CMB-90`). 슬로우 중 이동 진척은 `× (1 − slowPenalty)`(스펠별 설정). 기존 테스트 픽스처는 두 필드가 없어도 0으로 읽는다.
+- **`WLD-227` 긴급 보강 역장** — 적 구조물 공격(`attackStructure`)은 현재 틱에 유효한 역장이 공격 타일을 덮으면 `plan.damage × min(structureDamageMultiplier)`로 `damageStructureAt`을 호출한다. 5단계에서 `tick >= expiresAtTick`인 역장을 제거한다.
+- **`WLD-228` 세이브 검사** — `validateCombatWorldSave`가 `spellReadyAtTick`(3종 정수) · `reinforceFields`(배열, 각 항목 타일 배열·만료 정수·배율 유한수) · `coveredById`(정착민별 불리언) · `selfTendById`(희소, 키는 정착민 id, 값은 시작/완료 정수·불리언)를 검증한다. `WorldEnemy`의 `stunnedUntilTick`/`slowedUntilTick`은 있을 때만 정수 검증한다. 새 필드는 Save v1에 그대로 직렬화된다(클린 리셋, 마이그레이션 없음).
+- **`WLD-229` 화면 상태 경고** — `citadelGateWarningChip(world, config)`는 `WLD-230` 캐시의 `citadelSealedWithoutGate`이면 노란 경고 칩을 반환한다(매 렌더 전체 맵 BFS 금지 — `ARCH-09`, 독립 검수 B-6).
+- **`WLD-230` 파생 성채 캐시 `fortCache` (2026-12-18, 독립 검수 B-6)** — `{ poweredTiles, poweredRampartTiles, citadelSealed, citadelSealedWithoutGate }`(`PWR-80` 발사 플랫폼 + 방벽만 + `ORD-80` 두 값). `createWorld` · `deserializeSave` · 습격 프리셋에서 만들고, 2단계 `rebuildDerivedCaches`에서 `dirtyFlags.power` 또는 `safeZone`이 켜진 틱에 다시 만든다. 세이브하지 않는다(`serializeWorld`가 뺀다). 읽기는 `getFortDerived(world, config)` 하나로 한다: 캐시가 있고 두 깃발이 꺼져 있으면 그대로(O(1)), 손으로 만든 테스트 월드처럼 캐시가 없거나 맵 변경이 다음 2단계 재계산을 기다리는 중이면 그 자리에서 계산한다. UI(스펠 카드 상태·조준 미리보기·조준 명령·성문 칩)와 `activateSpell` Command(월드의 `powerGrid`를 넘김, 깃발이 켜져 있을 때만 재계산)는 이 캐시를 쓴다.
+- **`WLD-231` 습격 프리셋 배선 (독립 검수 B-1)** — `RAID_PRESET_CONFIG.defense.wires`(해치 기준 오프셋) 칸에 전선을 깔아 기지 벽(축전기 망)과 방벽 고리를 잇는다. 그래서 프리셋 고리는 `PWR-80` 발사 플랫폼이다.
+
+---
+
+## 12. 개편 R7 — 1막 종료 목표(`oldWorldRelay` 3파) · 24h 예고/레이더 · 4방위 · 합류(3→8명) · 드론 상단 · 출고 전용 상자 (2026-12-18)
+
+> 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q10-1 · Q10-2 · Q11-1 · Q11-2, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R7`, 드라이브 마스터 기획서 v2.0 §4-3-4(상단 가격·사재기 차단 수치), 스토리텔러 [`storyteller.md`](storyteller.md) §4-5 `STY-70`~`7A`, 공성 병기 [`combat.md`](combat.md) §12, 설비 [`map.md`](map.md) §4-14, 전력 [`power.md`](power.md) §12. DAG의 파일 이름(`relay.ts` · `caravan.ts` · `recruitment.ts` · `supply.ts`)을 따른다.
+
+### 12-1. 구시대 중계기 (`relay.ts`, `WLD-240`~`245`)
+
+- **`WLD-240` 상태** — `WorldState.relay: { activatedTick: number | null; progressTicks: number; completedTick: number | null }`(저장). 새 월드 `{ null, 0, null }`. 진행 목표 = `relay.progressHours [F 60] × ticksPerGameHour`(= 22,500틱).
+- **`WLD-241` `[가동]` Command `activateRelay { buildingId }`** — 거부: `unknownBuilding`(없음 · `latchActivation` 설비 아님 · 미완공) → `relayAlreadyActive`(`activatedTick ≠ null`). 성공: 그 설비 `enabled = true`, `activatedTick = tick`, 같은 틱 전력 1회 강제 평가(기존 설비 켜기와 같은 경로), 이벤트 `relayActivated { buildingId }`.
+- **`WLD-242` 가동 래치** — `activatedTick ≠ null`이면 `latchActivation` 설비에 대한 `setBuildingEnabled(false)` · 철거(demolish) · 해체 지정 · `[이설]`은 `relayLatched`로 거부한다. 가동 전 `setBuildingEnabled(true)`는 `relayNotActivated`로 거부한다(켜기 = `[가동]`뿐). 래치 뒤 새로 완공된 `latchActivation` 설비는 곧바로 켜진다(파괴 뒤 재건 — 래치는 월드에 남는다).
+- **`WLD-243` 진행도** — 5단계(전투 결과 뒤, 스토리텔러 앞) 매 틱: `activatedTick ≠ null ∧ completedTick = null`이고 전력 슬롯 `powered = true`인 `latchActivation` 설비가 1기 이상이면 `progressTicks = min(목표, progressTicks + 1)`. 그 밖에는 그대로(역행 없음).
+- **`WLD-244` 1막 완료** — 같은 5단계에서 `activatedTick ≠ null ∧ completedTick = null ∧ progressTicks ≥ 목표 ∧ combat.enemies.length = 0`∧ **정규 웨이브(1~3파 — `storyteller.relay.waves.length`)가 모두 개시됨**(`relayWavesLaunched = relayWavesComposed − (plannedRaid?.relayWave ≠ null ? 1 : 0) ≥ 3`)이면 `completedTick = tick`, 이벤트 `act1Completed { tick }`(2막 개방 신호 — 2막 내용은 2막 1A). 접속 100 % · 3파 격퇴(잔존 적 0)의 논리곱으로만 판정한다(DAG ③-2, SSOT Q10-1 "60h 3파 연속 지구전 격퇴 + 접속 100% 도달"). 습격이 꺼진 설정(`raids.enabled = false` — 개발·감사 세션)에서는 웨이브가 오지 않으므로 웨이브 조건을 건너뛴다. (R7 독립 검수 B1: 전력이 끊기지 않으면 진행도가 3파 도착 1틱 전에 차서 3파 없이 완료되던 문제 수정.)
+- **`WLD-245` 스토리텔러 연결** — `runStorytellerHour` 입력에 `relay: { activatedTick, completedTick }`(`STY-76`). 중계기 웨이브는 일반 습격과 같은 경로(`STY-50` 개시 · `WLD-131` 생성)로 온다.
+
+### 12-2. 4방위 스폰 · 24h 예고 2단 (`WLD-246`~`249`)
+
+- **`WLD-246` 방향별 스폰 칸 `listRaidSpawnTilesForDirection(map, config, dir)`** — 북 = `y = 0` 줄 전체, 남 = `y = H − 1` 줄 전체, 서 = `x = 0`(`0 < y < H − 1`), 동 = `x = W − 1`(`0 < y < H − 1`) 중 통행 가능 칸을, 그 변의 가운데(북·남 `|x − (W − 1)/2|`, 서·동 `|y − (H − 1)/2|`)에서 가까운 순(동률 타일 인덱스 오름)으로 정렬한다. 통행 가능 칸이 없으면 기존 `listRaidSpawnTiles`(모든 가장자리)로 대신한다.
+- **`WLD-247` 개시 배치** — `k`번째 적의 방향 = `plan.directions[k mod d]`(`d` = 방향 수), 칸 = 그 방향 목록의 `⌊k / d⌋ mod n`번째. (R7 전: 모든 가장자리 오름차순의 `k mod n` — 늘 북서쪽 모서리에서 출발하던 문제를 함께 고친다.) 퇴각 출구·`combatNav.spawnTiles`는 모든 가장자리 그대로다.
+- **`WLD-248` 주공 지점** — `getRaidMainAttackTiles(world, config)` = 계획된 습격의 방향마다 `WLD-246` 목록의 첫 칸(변의 가운데). 레이더 스캔(`STY-74` `scan`)일 때만 UI가 맵 표식으로 그린다.
+- **`WLD-249` 예고 발행 (개정 `STY-21`)** — `tick = plan.radarWarningTick`(24h 전 또는 조성 틱)에 `raidWarning` 1건: 그 틱에 동작 중인 경보 레이더가 있으면 `source: 'radar'`, 없으면 `source: 'sign'`(새 값 — 징후). 감지기 예고(`source: 'detector'`)는 그대로. 화면 노출은 `getRaidIntel(plan, tick, isAlarmRadarOperating(world))`(`STY-74`)로 매 프레임 파생한다(늦게 지은 레이더도 즉시 스캔).
+  - 습격 프리셋(`WLD-140`)의 계획 습격은 `directions: ['north']`(북쪽 방어선과 맞춤 — 운영 메모 "R7 4방위 도입 때 전투 프리셋 방향 정합성").
+
+### 12-3. 정착민 합류 3→8명 (`recruitment.ts`, `WLD-250`~`256`)
+
+- **`WLD-250` 상태** — `WorldState.recruitment: { fixedJoined: boolean; nextJoinTick: number | null; closed: boolean }`(저장). 새 월드 `{ false, null, false }`.
+- **`WLD-251` 초반 고정 합류자** — `storyteller` 매시 버킷(5단계)에서 `fixedJoined = false ∧ closed = false ∧ 습격 진행 중 아님 ∧` 달력이 `recruitment.fixedJoiner.day [T 3]`일차 `hour [T 9]`시 이상이면 1명 합류(`WLD-254`). 프로필 = `generateColonistProfile`(`storyteller` 스트림) 뒤 보정: **제작(`crafting`) 재능이 `none`이면 `passion`(★)으로**, 제작 레벨 = `max(레벨, fixedJoiner.minCraftingLevel [F 4])`(재능 상한 안), **결함 슬롯 `flawTraitId = null`**(결격/부정 특성 제외). 합류 뒤 `fixedJoined = true`, `nextJoinTick`을 `WLD-252`로 정한다.
+  - 원문: SSOT Q11-1 "초반 고정 합류자 1명(`제작★ Lv4+`, 결격/부정 특성 제외)".
+- **`WLD-252` 트랙 C 간격 (Population Intent — 인원 반비례)** — 합류 직후 `nextJoinTick = tick + ⌊days × ticksPerGameDay⌋`, `days = minDays + f × (2 × mtb(n) − 2 × minDays)`, `mtb(n) = recruitment.baseMtbDays [T 4] × n / recruitment.startColonists [F 3]`(`n` = 합류 뒤 인원), `minDays [T 2]`, `f` = `storyteller` `nextFloat` 1회. 인원이 늘수록 간격이 길어진다(3명 평균 4일 → 7명 평균 ≈ 9.3일).
+- **`WLD-253` 트랙 C 합류** — 매시 버킷에서 `fixedJoined = true ∧ closed = false ∧ nextJoinTick ≠ null ∧ tick ≥ nextJoinTick ∧ 습격 진행 중 아님`이면 1명 합류. 종류: `nextChance(recruitment.survivorChance [T 0.35])` 성공 = **부상 생존자**(HP = `recruitment.survivorHp [T −10]`, 출혈 0 → 행동불능 — 의료 담당이 구조·간호해야 회복, `HLT`/`AI` 기존 규칙), 실패 = **방랑자**(건강). 프로필은 보정 없이 생성.
+  - 원문: SSOT Q11-1 "트랙 C 인원 반비례(`Population Intent`) 랜덤 평화 합류(방랑자 합류 · 부상 생존자 구조 수락)".
+- **`WLD-254` 합류 실행** — 도착 칸 = `listRaidSpawnTilesForDirection(..., RAID_DIRECTIONS[nextInt(0, 3)])`의 첫 칸(그 변의 가운데). `spawnColonist`(`WLD-21`)로 추가하고 `colonistJoined { colonistId, kind: 'fixed' | 'wanderer' | 'survivor', x, y }` 이벤트. 사기·정책·작업표 기본값은 기존 `spawnColonist` 그대로.
+- **`WLD-255` 8명 상한 래치** — 합류 뒤 인원이 `recruitment.cap [F 8]` 이상이면 `closed = true`, `nextJoinTick = null`. 한 번 닫히면 다시 열리지 않는다(DAG ③-3 — 인원이 줄어도 재활성화 없음).
+- **`WLD-256` 난수 순서** — 모두 `storyteller` 스트림: (트랙 C만) 생존자 확률 → 방향 → 프로필 생성 추첨들 → 다음 간격 `f`.
+
+### 12-4. 1막 유랑 상단 · 연합 긴급 특송 (`caravan.ts`, `WLD-260`~`266`)
+
+- **`WLD-260` 상태** — `WorldState.caravan: { nextVisitTick: number | null; visit: CaravanVisit | null; visitsCompleted: number }` · `WorldState.credits: number`(크레딧, 저장, 정수 `≥ 0`). `CaravanVisit = { seq, arrivedTick, departTick, stock, buyPrice, sellPrice }`(품목별 정수 표). 새 월드 `{ null, null, 0 }`, 크레딧 `caravan.startCredits [T 60]`.
+- **`WLD-261` 첫 방문 예약** — 매시 버킷에서 `visitsCompleted = 0 ∧ visit = null ∧ nextVisitTick = null ∧` 일차 `≥ caravan.firstVisit.fromDay [F 6]`이면 `nextVisitTick = fromDay일차 00:00 + ⌊f × (toDay [F 7] − fromDay + 1) × ticksPerGameDay⌋`(6~7일차), 이미 지났으면 `tick`으로 자른다.
+- **`WLD-262` 도착 (12h 정박)** — `visit = null ∧ tick ≥ nextVisitTick`인 버킷: `visit = { seq: visitsCompleted + 1, arrivedTick: tick, departTick: tick + caravan.dockHours [F 12] × ticksPerGameHour, stock: caravan.stock(표 그대로 — 직물 매 방문 100% 포함), … }`, `nextVisitTick = null`, 이벤트 `caravanArrived { seq, departTick }`. **가격(사재기 차단):** 품목마다(설정 표 순서) `buyVar`·`sellVar` = `[R 0.85~1.15 · 균등 · storyteller]` 각 1회, 그다음 특가 품목 1개(`nextInt`) · 고가 매입 품목 1개(`nextInt`). 구매가 = `ceil(기준가 × (특가 ? caravan.specialBuyRatio [F 0.75] : buyVar))`, 판매가 = `max(1, floor(기준가 × caravan.sellRatio [F 0.55] × (고가 매입 ? caravan.highSellRatio [F 1.3] : sellVar)))`. 귀결: 최저 구매가 `0.75` > 최고 판매가 `0.715`(기준가 대비) — 같은 방문 안에서 사서 되파는 차익 0.
+  - 원문: 마스터 기획서 v2.0 §4-3-4 "플레이어 판매가 기준가 55%, 품목 ±15% 변동 + 거점 태그(특가 −25% / 고가 매입 +30%)로 0.75 > 0.715 차익 사재기 차단".
+- **`WLD-263` 출발 · 다음 방문** — `visit ≠ null ∧ tick ≥ departTick`: `visit = null`, `visitsCompleted + 1`, `nextVisitTick = tick + ⌊min(caravan.maxDays [F 8], minDays [F 3.5] + f × (2 × mtbDays [T 5.5] − 2 × minDays)) × ticksPerGameDay⌋`, 이벤트 `caravanDeparted { seq }`.
+- **`WLD-264` 거래 Command `tradeCaravan { buy, sell }`** (품목 → 정수 개수) — 거부 순서: `noCaravan`(`visit = null`) → `invalidTrade`(정수 아님 · 음수 · 합계 0 · 품목 표(`ITEM_KIND_IDS`)에 없는 키 · 그 방문 가격표의 자기 키가 아닌 품목 — `constructor` 같은 프로토타입 키 포함) → `outOfStock`(구매 > 재고) → `notEnoughItems`(판매 > 해치 `storage` 재고 — 판매는 해치 재고에서만) → `notEnoughCredits`(`credits + Σ판매 − Σ구매 < 0`). 성공(원자적): 해치에서 판매분을 빼고, 크레딧을 정산하고, 재고를 줄이고, 구매분을 배달한다(`WLD-266`). 이벤트 `caravanDroneDispatched { seq, bought, sold, crateTile }`(연출은 렌더가 `env.timeMs`로 재생 — DAG ④-2).
+- **`WLD-265` 연합 긴급 특송 Command `orderEmergencyPod { buy }`** — 쓸 수 있음 = `relay.activatedTick ≠ null`(중계기 가동 중 상시). 구매 전용, 품목 = `caravan.pod.items`(재고 제한 없음), 값 = `Σ ceil(기준가 × caravan.pod.markup [T 1.45]) × 개수 + caravan.pod.fee [T 25]`(1회 고정 배달료). 거부: `podUnavailable` → `invalidTrade` → `notEnoughCredits`. 성공: 정산 + 배달(`WLD-266`) + 이벤트 `emergencyPodDropped { bought, crateTile }`. (재고 보충 3~5일 · 정화 분진 폭풍 차단은 2막.)
+  - 원문: SSOT Q11-2 "2막 `[연합 긴급 특송]`(중계기 가동 중 상시 이용 · 구매 전용 · 고정 배달료 + `1.4~1.5배` 할증)".
+- **`WLD-266` 배달** — 품목마다(품목 표 `ITEM_KIND_IDS` 순서 — 입력 줄을 채운 순서가 아님) `hatchRoomFor`(`WLD-102`)만큼 해치 `storage`에 넣고(부패 품목 신선도 1), 넘치는 양은 해치 앞 칸의 출고 전용 상자(`WLD-271`)로 보낸다.
+
+### 12-5. 출고 전용 보급/전리품 상자 (`supply.ts`, `WLD-270`~`273`)
+
+- **`WLD-270` 표현** — 지면 아이템 `GroundItem.inCrate?: true`. 칸 `T`의 상자 = `T`에 있는 `inCrate` 아이템 묶음(파생 — `listSupplyCrates(world)`가 칸 오름차순으로 `{ tile, items }`를 돌려준다). 세이브는 `inCrate`가 있으면 `true`만 허용한다.
+- **`WLD-271` 생성** — ① 적 사망 전리품(`WLD-131`)은 바닥 더미 대신 그 칸의 상자 아이템으로 생긴다 ② 거래·특송의 해치 초과분은 **해치 앞 칸**의 상자로 간다. 해치 앞 칸 = 해치의 4이웃을 아래 → 오른쪽 → 왼쪽 → 위 순서로 보아 처음 만나는 정착민 통행 가능 칸 중 구조물(랙·문·벽 등)과 건물이 없는 칸(없으면 해치 칸 — R7 독립 검수 B3: 랙 칸에 상자가 생기면 랙 재고가 되던 문제). 같은 칸에 상자가 이미 있으면 그 상자에 더해진다(같은 칸 = 같은 상자).
+- **`WLD-272` 출고 전용** — 상자 아이템은 지면 아이템과 똑같이 `SupplySource`(`kind: 'item'`)로 꺼내 운반된다. `HaulDestination`에는 아이템 종류가 없고, `dropItem`은 `inCrate`를 붙이지 않으며, `WLD-271` 밖에서 `inCrate`를 새로 붙이는 경로는 없다 — **넣기(입고) 불가**(DAG ③-4).
+- **`WLD-273` 자동 소멸 · 부패** — 상자는 아이템 묶음에서 파생되므로 마지막 아이템이 빠지는 틱에 사라진다(별도 상태 없음). 상자 안 부패 품목은 냉동 랙 밖과 같은 상온 1× 부패(`FOOD` 2진 규칙)다. **상자 묶음은 어느 칸에 놓여도 바닥 더미로 본다**(R7 독립 검수 B3 — 전리품이 랙 칸에서 생기는 경우까지): 랙 재고(`storageRackStacks`)에 들지 않고, 냉동 랙 위여도 냉장 판정을 받지 않고(`isTileCooled` 무시), 운반 출발 순위는 바닥 순위(`getItemStorageRank`)이며, 랙에 내려놓는 운반이 상자 묶음에 합쳐지지 않는다(`WLD-272` 입고 불가 유지).
+
+### 12-6. 화면 최소 틀 (`UX-04` · `UX-05` · `UX-10` · `UX-13`, R7 2단계)
+
+- 경보 배너: `STY-74` `sign` = 방향 화살표 + "하루 안"(적 수·남은 시간 없음 — **남은 시간 링도 고정**, 감지기 경보 뒤에는 감지기 구간만 줄어듦), `scan` = 기존(남은 시간 · 적 수) + 방향. 주공 지점 표식(`WLD-248`)은 `scan`일 때만. 전투 화면 상단 띠(경보 단계 소집)·전투 준비 시트·중계기 패널의 다음 웨이브 초도 같은 규칙(`raidWarningView` 하나를 읽음 — R7 독립 검수 B2).
+- 중계기: 설비 정보 패널에 `[가동]`(가동 전) / 진행도 % · 다음 웨이브까지(가동 중 — 레이더 스캔 또는 감지기 경보 뒤에만) · `[특송]`(가동 중 — 교역 시트를 연다, 상단이 없으면 특송 줄만) / 완료. 가동 중에는 원인 칩 열에 중계기 칩(진행도).
+- 상단: 정박 중 원인 칩(남은 시간) → 탭 = 교역 시트(품목 행: 재고 · 구매가 · 판매가 · 해치 재고 · `[−][+]` 살 것/팔 것 · 크레딧 합계 · `[거래]`). 중계기 가동 중이면 같은 시트에 특송 탭.
+- 합류·1막 완료·상단 도착/출발은 기존 알림(토스트) 경로.
+
+### 12-7. 세이브 (`WLD-280`)
+
+- **`WLD-280`** — `relay` · `recruitment` · `caravan` · `credits` · `storyteller.relayWavesComposed` · `storyteller.relayCompletionHandled` · `PlannedRaid.directions` · `PlannedRaid.relayWave` · `GroundItem.inCrate`는 Save v1에 그대로 직렬화된다(클린 리셋 정책, 마이그레이션 없음 — 없는 세이브는 `invalidSave`). 검사: 정수·불리언·`RAID_DIRECTIONS` 값·품목 키·음수 금지. 교차 검사(R7 독립 검수): `completedTick ≠ null`이면 `activatedTick ≠ null ∧ completedTick ≥ activatedTick` · `directions` 서로 다름(`STY-73`) · `departTick ≥ arrivedTick`. (진행도 상한은 설정이 필요해 세이브 검사에 넣지 않는다 — `advanceRelay`가 `min(목표, …)`로 막는다.)
+
+**해석(R7) — 월드:** ① 중계기는 파괴 불가 지정이 없어 부술 수 있다 — 부서지면 전력이 끊긴 것처럼 진행이 멈추고 래치는 남아 재건 즉시 켜진다. ② "전력 정상 공급"은 중계기 자신의 `powered` 슬롯(25틱 평가)으로 본다. ③ 합류 시점(3일차 9시)·간격 모델은 SSOT가 "초반"으로만 정해 `OQ-403` 권장안(균등 분포 모델 · `storyteller` 스트림)대로 `[T]`로 정했다. ④ "부상 생존자 구조 수락"의 수락 창은 두지 않고, 행동불능으로 도착해 기존 의료 담당 구조로 받는 것으로 풀었다(새 UI 0). ⑤ 판매는 해치 재고에서만 한다(랙·바닥 재고 판매는 후속). ⑥ 상단 시세 변동은 방문마다 새로 뽑고 방문 안에서는 고정한다. ⑦ 상자는 별도 객체가 아니라 `inCrate` 아이템 묶음으로 표현했다 — 비면 자동 소멸·입고 불가가 구조적으로 보장된다. ⑧ 특송은 2막 기능이지만 SSOT가 "중계기 가동 중 상시"라 했으므로 가동 래치부터 쓸 수 있게 했다(재고 보충·분진 폭풍 차단은 2막).

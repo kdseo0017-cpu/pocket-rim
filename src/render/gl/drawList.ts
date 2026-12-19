@@ -395,6 +395,43 @@ export function buildWorldDrawList(frame: RenderFrame, atlas: AtlasManifest, cfg
     }
   }
 
+  // 개편 R8 WRP-20 automatic room lights: every lit indoor room spreads its `lampCount` glows evenly over its tiles
+  // (row-major). The combat power lever sheds them in the sim (PWR-71) — they vanish the same frame (WRP-21).
+  const litRooms = new Map<number, number>();
+  for (const room of Object.values(currWorld.functionalRooms)) {
+    if (room.indoor && room.lampCount > 0 && currWorld.roomLights[room.roomId]?.powered === true) {
+      litRooms.set(room.roomId, room.lampCount);
+    }
+  }
+  if (litRooms.size > 0) {
+    const tilesByRoom = new Map<number, number[]>();
+    for (let t = 0; t < map.roomIdByTile.length; t++) {
+      const id = map.roomIdByTile[t] ?? -1;
+      if (!litRooms.has(id)) continue;
+      const list = tilesByRoom.get(id);
+      if (list === undefined) tilesByRoom.set(id, [t]);
+      else list.push(t);
+    }
+    const lamp = gl.roomLight;
+    for (const [id, tiles] of tilesByRoom) {
+      const lamps = litRooms.get(id) ?? 0;
+      for (let i = 0; i < lamps; i++) {
+        const tile = tiles[Math.min(tiles.length - 1, Math.floor(((i + 0.5) * tiles.length) / lamps))] as number;
+        const x = tile % map.width;
+        const y = Math.floor(tile / map.width);
+        if (!inBounds(b, x, y)) continue;
+        glowPrims.push({
+          kind: 'blob',
+          x: x + 0.5,
+          y: y + 0.5 - lamp.liftTiles,
+          rx: lamp.radiusTiles,
+          ry: lamp.radiusTiles,
+          rgba: colour(LIGHT_TOKEN[lamp.tone], lamp.intensity * ambient.lightGain),
+        });
+      }
+    }
+  }
+
   // Ground items ------------------------------------------------------------------------------------------------------
   for (const item of Object.values(currWorld.items)) {
     const x = item.tile % map.width;

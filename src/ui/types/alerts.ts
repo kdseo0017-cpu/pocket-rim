@@ -67,6 +67,23 @@ export interface LockerWarningChipModel {
 }
 
 /** 개편 R5 WLD-213 (implemented in src/ui/alerts.ts). */
+export interface GateWarningUiApi {
+  /** 개편 R6 ORD-82: sealed citadel without a gate ? { level: 'yellow', tip } : null. */
+  citadelGateWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null;
+}
+
+/** 개편 R8 WRP-02 / 03 a crisis state chip (red, cannot be dismissed; tap = camera to the hatch + lens). */
+export interface CrisisChipModel {
+  readonly kind: 'food' | 'power';
+  readonly at: { readonly x: number; readonly y: number };
+  readonly lens: LensId | null;
+}
+
+/** 개편 R8 WRP-02~04 (implemented in src/ui/alerts.ts — a pure view of the world). */
+export interface CrisisChipsUiApi {
+  crisisChips(world: WorldState, config: SimConfig, view: ViewConfig): CrisisChipModel[];
+}
+
 export interface LockerWarningUiApi {
   /** getFirstRaidLockerWarning(world, config) ? { level: 'yellow', tip } : null. */
   firstRaidWarningChip(world: WorldState, config: SimConfig): LockerWarningChipModel | null;

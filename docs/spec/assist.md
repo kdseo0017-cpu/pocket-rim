@@ -247,3 +247,22 @@ C(p)  : 아래 평균 명중률이 p가 되는 유일한 C ∈ [0, p]
 | [`OQ-320`](OPEN_QUESTIONS.md#oq-320) | 결정됨 → **개정 2026-12-07** — 이중 자원 금지: 모든 `[기지 지원]`은 축전기 비축 `🔋` 단일 축 고정 에너지(약펄스 `[T 25 🔋]`·반경 3 / 강펄스 `[T 70 🔋]`·반경 6, 하한 20% 예약 — 방전 계약 [`power.md`](power.md) `PWR-35`), 연사 제어는 장비별 물리 쿨타임·대가(냉각·재압축·궤도 발전소 수리), 고압 냉각수 = `AST-11`. 남은 세부: 약/강 입력 구분(`AST-15`와의 관계), 휴대품 자동 반사 조건, 나머지 능력별 조준 형태 매핑 | `AST-05`, `AST-06`, `AST-11`~`15` |
 | [`OQ-321`](OPEN_QUESTIONS.md#oq-321) | 전투 HUD(`[기지 지원]` 1버튼·축전기 비축 `🔋` 바·열면 일시정지·칸 위치 고정) — `UX-12`·`UX-14` 개정 | `AST-01`, `AST-10`, `AST-15` |
 | [`OQ-331`](OPEN_QUESTIONS.md#oq-331) | 결정됨(보강 2026-12-07) — 수렵소총 관통 = 직선 최대 2명 **확정 관통** + 2번째 피격 대상 피해 `[T 50]%` (확률·PRD 대상 아님) | `AST-20` |
+
+---
+
+## 11. 개편 R6 — 알잘딱 3대 코어 상시 내장 · 자석 조준 구현 · AST-07 삭제 (2026-12-18)
+
+> 근거: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q12-2, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R6`, [`docs/spec/README.md`](README.md) R6 우선순위.
+> **R6 우선순위:** 이 절은 §4의 `AST-07`(고급 설정 OFF 토글)을 **폐기**하고, 자석 조준을 실제 모듈(`src/sim/assist/`)로 구현한 내용을 확정한다. R6 이후 `AST-01`~`07` 중 `AST-07`은 존재하지 않으며, 자석 조준 · 플레이어 PRD · 개인 보조 칸 자동 반사 3대 코어는 **항상 ON**이다.
+
+- **`AST-07` 폐기 (Q12-2)** — 보상 없는 고급 설정 OFF 토글, 관련 월드 상태 필드·설정 변경 Command·세이브 키를 저장소 전체에서 제거한다(0건). `combat` 순수 함수의 `prdEnabled` / `autoReflexEnabled` 입력은 월드 설정·세이브·Command가 아니며, 월드는 항상 `true`만 넘긴다. R6 `arch.test.ts`는 `assistSettings`·`setAssistSetting` 류 심볼 0건을 잠근다.
+- **`AST-10` 자석 조준 구현 (`resolveAim`)** — 입력: 형태(`circleAttack` · `circleDefense` · `line` · `single` · `rampartSegment`), 입력 지점(연속 타일 좌표), 스냅/효과 반경(타일), 사거리(선택), 최소 후보 스냅샷 `{ id, faction, tile, threatRank?, alive?, incapacitated? }`, 선택적 전력망 거점(`origins`)·연결 구간 표(`segmentsByTile`)·직선 원점/방향. 출력은 `AimResolution = { shape, tile, targetId, dir, segment }`이며 `SimCommand.activateSpell.aim`에 그대로 기록된다(`AST-03`). 입력 불변·결정론(난수·시계 없음). 설정은 `src/data/assistConfig.ts` `ASSIST_CONFIG.magnet`(스냅 반경 `[T 44]` px · 직선 각도 `[T 30]`° · 홀드 유예 `[T 150]` ms).
+  - `circleAttack` (`AST-11`): `origins`가 있으면 가장 가까운 거점과의 거리 `≤ rangeTiles`로 입력 지점을 경계 클램핑한다(전자기 펄스 12칸). 반경 안 적(생존·행동불능 아님)을 위협순(`threatRank` 내림) → 입력 지점 거리 오름 → 입력 배열 순서로 고른다. **`origins`와 `rangeTiles`가 주어지면 후보 적도 가장 가까운 거점에서 `rangeTiles` 이내여야 한다**("능력 사거리 안인 개체" — 2026-12-18 독립 검수 B-2: 클램핑된 지점 반경 안이라도 사거리 밖 적에 스냅하면 월드가 `invalidAim`으로 거부했다). 후보가 없으면 클램핑된 입력 지점의 타일을 중심으로 한다.
+  - `circleDefense` (`AST-12`, 예약): 반경 안 아군 중 입력 지점에 가장 가까운 아군(동률 입력 배열 순서). 결과 원 중심 = 그 타일.
+  - `line` (`AST-13`): 원점에서 사거리 안 적 중 방향 각도 차 `≤ snapAngleDeg`인 후보를 위협순 → 각도 차 → 입력 순서로 고르고 방향을 그 적 방향으로 한다(후보 없으면 입력 방향).
+  - `single` (`AST-14`): 반경 안 적을 위협순 → 거리 → 입력 순서로 고르고 `targetId`를 기록한다. 후보가 없으면 확정 불가(`targetId = null`, `tile = null`).
+  - `rampartSegment` (`AST-15`/R6): `origins`(전력망 연결 방벽·성문 타일) 중 입력 지점에서 `snapRadiusTiles` 안의 가장 가까운 타일을 고른다(동률 타일 인덱스 오름). 그 타일의 `segmentsByTile` 연결 구간을 `segment`에 기록한다. 후보가 없으면 `tile = null`, `segment = null`(거부).
+  - **`AST-15` 홀드 유예:** `applyHoldGrace(previous, next, elapsedMs, config)`는 `elapsedMs < holdGraceMs`이고 새 결과에 대상 스냅(`targetId`)이 없으며 직전 결과에 대상이 있으면 직전 결과를 유지한다. 다른 후보가 들어오면 새 결과가 이긴다. UI 전용(틱 밖)이다.
+- **`AST-06` 개인 연막 자동 반사 × `[엄폐]` 가드** — `shouldAutoDeploySmoke`는 `covered === true`(방벽 위 100% 숨기)이면 절대 `true`를 반환하지 않는다(헛발동 0). 개인 보조 칸 자동 반사와 `[기지 지원]` 수동 Command 분리는 그대로다.
+- **`AST-20`~`23` 플레이어 PRD** — 구현 위치는 `src/sim/combat/prd.ts` 그대로, 월드는 항상 PRD ON(적은 순수 추첨)이다.
+- **ARCH-01 경계:** `src/sim/assist/*`는 자기 모듈과 `../combat/types` · `../map/types` · `../power/types` 타입만 import한다(`src/sim/world` 금지). `arch.test.ts`에 규칙을 추가한다.

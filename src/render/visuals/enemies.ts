@@ -62,7 +62,8 @@ function outlineWidth(s: number): number {
 
 function archetypeOf(look: EnemyLook): Archetype {
   if (look.kind === 'vagrantRaider') return 'scavenger';
-  if (look.kind === 'raiderAssault') return 'rusher';
+  // 개편 R7: the siege ram reuses the assault picture (GL atlas siegeRam = hyenaAssault — 2D matches, R7 독립 검수).
+  if (look.kind === 'raiderAssault' || look.kind === 'siegeRam') return 'rusher';
   if (look.kind === 'raiderShooter') return 'rifleman';
   return 'support';
 }

@@ -410,6 +410,8 @@ export const PALETTE = {
   breachFlash: '#FFB347',
   breachSmoke: 'rgba(70,64,58,0.55)',
   killPop: '#F2EDE1',
+  /** 개편 R8 WRP-21 combat power-switch blackout tint (alpha comes from juiceConfig.blackoutAlpha). */
+  blackoutTint: '#000000',
 
   // ---------------------------------------------------------------------------------------------------------------
   // PR-W3-3V — C-02a/b/c Drive art tokens (2-step cel-shaded enemies, glowing VFX, basalt rim shadow)
@@ -580,6 +582,8 @@ export const FACILITY_SIMPLE_COLOURS: Readonly<Record<BuildingKindId, string>> =
   researchBench: '#9E8560',
   combatLocker: PALETTE.lockerTop,
   alarmRadar: PALETTE.radarSimple,
+  // 개편 R7 MAP-127 compile stub: the relay reuses the radar tone until the graphics overhaul.
+  oldWorldRelay: PALETTE.radarSimple,
 };
 
 /**

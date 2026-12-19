@@ -4,14 +4,19 @@
  * commands they build are dispatched by the app through runtime.dispatch. Every number comes from the SimConfig.
  */
 
+import { resolveAim } from '../sim/assist';
+import { getRaidIntel } from '../sim/storyteller';
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
-import type { AmmoKindId, BaseSupportKind } from '../sim/combat/types';
+import type { AmmoKindId, BaseSupportKind, SpellKind, SupportKind } from '../sim/combat/types';
 import { RESOURCE_IDS } from '../sim/map/types';
 import type { ResourceId, TilePos } from '../sim/map/types';
-import { getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
+import { computePowerGrid, getConnectedFortSegment, getPowerRole, getSupportAvailableEnergy, readPowerSlots } from '../sim/power';
 import {
   estimateMusterTicks,
   getCombatPowerSwitchUi,
+  getFortDerived,
+  getRaidMainAttackTiles,
+  isAlarmRadarOperating,
   hasCompletedCombatLocker,
   isRaidWarningIssued,
   readAmmoStock,
@@ -97,8 +102,23 @@ export function defenseFocus(world: WorldState): Vec2 {
   return { x: x / slots.length, y: y / slots.length };
 }
 
+/**
+ * 개편 R7 STY-74 / Q10-2 (R7 독립 검수 B2) what the player may know of the planned raid now: `scan` (an operating
+ * radar) shows the countdown, the wave size and the main attack tile; a sign shows none of them until the detector
+ * alert (`imminent`), then only the seconds left. Every warning surface (banner, muster sheet, combat top band) reads
+ * this one view.
+ */
+export function raidWarningView(
+  world: WorldState,
+  planned: NonNullable<WorldState['storyteller']['plannedRaid']>,
+  config: SimConfig,
+): { readonly scan: boolean; readonly imminent: boolean } {
+  const intel = getRaidIntel(planned, world.tick, isAlarmRadarOperating(world, config));
+  return { scan: intel?.level === 'scan', imminent: world.tick >= planned.detectorWarningTick };
+}
+
 /** UX-04 banner: warning countdown + planned wave size, or raiders left + commander state. null in peace. */
-export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'world' | 'combat'>): RaidBannerModel | null {
+export function raidBannerModel(world: WorldState, config: SimConfig): RaidBannerModel | null {
   const phase = combatPhase(world);
   if (phase === 'peace') return null;
   const mouth = tileCentre(world.map.width, world.map.hatchIndex);
@@ -106,15 +126,25 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     const planned = world.storyteller.plannedRaid;
     if (planned === null) return null;
     const ticksLeft = Math.max(0, planned.arrivalTick - world.tick);
-    const lead = planned.arrivalTick - raidWarnedAtTick(world, planned.raidId, planned.detectorWarningTick);
+    // 개편 R7 STY-74: what the radar lets the player see (a sign without one; the detector reveals the last seconds).
+    const { scan, imminent } = raidWarningView(world, planned, config);
+    // The ring is a countdown too: scan = from the first issued warning; a sign = fixed (null) until the detector,
+    // then over the detector window only (R7 독립 검수 B2 — a 24h ring would give the exact time away).
+    const lead = scan
+      ? planned.arrivalTick - raidWarnedAtTick(world, planned.raidId, planned.detectorWarningTick)
+      : planned.arrivalTick - planned.detectorWarningTick;
+    const ring = lead > 0 ? Math.min(1, ticksLeft / lead) : 0;
+    const main = scan ? getRaidMainAttackTiles(world, config)[0] : undefined;
     return {
       phase,
       raidId: planned.raidId,
-      secondsLeft: Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x),
-      warningLeft: lead > 0 ? Math.min(1, ticksLeft / lead) : 0,
-      enemies: planned.enemyKinds.length,
+      secondsLeft: scan || imminent ? Math.ceil(ticksLeft / config.world.ticksPerRealSecond1x) : null,
+      warningLeft: scan || imminent ? ring : null,
+      enemies: scan ? planned.enemyKinds.length : null,
       commanderAlive: null,
-      at: mouth,
+      at: main === undefined ? mouth : tileCentre(world.map.width, main),
+      intel: scan ? 'scan' : 'sign',
+      directions: planned.directions,
     };
   }
   const enemies = world.combat.enemies;
@@ -129,6 +159,8 @@ export function raidBannerModel(world: WorldState, config: Pick<SimConfig, 'worl
     enemies: enemies.length,
     commanderAlive: commanderOnMap ? true : commanderKilled ? false : null,
     at: enemyCentroid(world) ?? mouth,
+    intel: null,
+    directions: [],
   };
 }
 
@@ -232,11 +264,12 @@ export function musterSheetModel(world: WorldState, config: SimConfig): MusterSh
   let wave: MusterSheetModel['wave'] = null;
   if (banner !== null) {
     const planned = world.storyteller.plannedRaid;
+    // 개편 R7 STY-74: a sign-only warning hides the wave make-up (size / commander) and the countdown.
     const commander =
       banner.phase === 'warning'
-        ? (planned?.enemyKinds ?? []).some((kind) => config.combat.enemies[kind].commander)
+        ? banner.intel === 'scan' && (planned?.enemyKinds ?? []).some((kind) => config.combat.enemies[kind].commander)
         : banner.commanderAlive === true;
-    wave = { enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
+    wave = { phase: banner.phase, enemies: banner.enemies, commander, secondsLeft: banner.secondsLeft };
   }
   const canMuster = hasCompletedCombatLocker(world, config);
   const powerSwitch = getCombatPowerSwitchUi(world, config);
@@ -329,6 +362,113 @@ export function nextAmmoKind(current: AmmoKindId): AmmoKindId {
 /** WLD-135 one-tap pulse at a map tile. */
 export function supportCommand(kind: BaseSupportKind, tile: TilePos): SimCommand {
   return { type: 'activateBaseSupport', kind, center: { x: tile.x, y: tile.y } };
+}
+
+/** Legacy weak/strong pulse kinds (arena / domestic support popup). */
+export function isLegacyPulseKind(kind: SupportKind): kind is BaseSupportKind {
+  return kind === 'weakPulse' || kind === 'strongPulse';
+}
+
+/** Aim preview radius / availability of a legacy pulse or an act-1 spell (R6 spell cards). */
+export function aimPreviewModel(
+  world: WorldState,
+  kind: SupportKind,
+  config: CombatHudConfig,
+): { readonly radius: number; readonly available: boolean } | null {
+  if (isLegacyPulseKind(kind)) {
+    const option = supportPopupModel(world, config).pulses.find((p) => p.kind === kind);
+    return option === undefined ? null : { radius: option.radius, available: option.available };
+  }
+  const spec = config.combat.spells[kind];
+  const readyAt = world.combat.spellReadyAtTick[kind];
+  // Q8-1 (review B-7-1): no powered rampart / gate → the spell is unavailable.
+  const available =
+    world.tick >= readyAt &&
+    getFortDerived(world, config).poweredTiles.length > 0 &&
+    spec.cost <= getSupportAvailableEnergy(world.map, config.power, config.build);
+  const radius =
+    kind === 'empPulse'
+      ? config.combat.spells.empPulse.radius
+      : kind === 'rampartPulse'
+        ? config.combat.spells.rampartPulse.effectRadius
+        : 1;
+  return { radius, available };
+}
+
+/**
+ * 개편 R6 AST-03: resolve the spell aim on the UI side and record it in the Command. The simulation never recomputes
+ * the aim. `snapRadiusTiles` = assistConfig.magnet.snapRadiusPx / current zoom.
+ */
+export function spellCommand(
+  world: WorldState,
+  config: Pick<SimConfig, 'world' | 'combat' | 'power' | 'build' | 'assist'>,
+  kind: SpellKind,
+  tile: TilePos,
+  snapRadiusTiles: number,
+): SimCommand {
+  const point = { x: tile.x + 0.5, y: tile.y + 0.5 };
+  const width = world.map.width;
+  const height = world.map.height;
+  // 개편 R6 B-6 (ARCH-09): the derived caches (world.powerGrid + WLD-230 fortCache), recomputed only while stale.
+  const grid = world.map.dirtyFlags.power ? computePowerGrid(world.map, config.build, config.power) : world.powerGrid;
+  const fort = getFortDerived(world, config);
+  if (kind === 'empPulse') {
+    const spec = config.combat.spells.empPulse;
+    const candidates = world.combat.enemies
+      .filter((e) => e.health.hp > 0)
+      .map((e) => ({
+        id: e.id,
+        faction: 'enemy' as const,
+        tile: e.tile,
+        threatRank: config.combat.enemies[e.kind].threatRank,
+        alive: true,
+        incapacitated: false,
+      }));
+    const aim = resolveAim(
+      {
+        shape: 'circleAttack',
+        point,
+        width,
+        height,
+        radiusTiles: spec.radius,
+        rangeTiles: spec.rangeTiles,
+        candidates,
+        origins: fort.poweredTiles,
+      },
+      config.assist,
+    );
+    return { type: 'activateSpell', kind, aim };
+  }
+  const spec = kind === 'rampartPulse' ? config.combat.spells.rampartPulse : config.combat.spells.emergencyReinforce;
+  // Review B-3: rampartPulse snaps to powered RAMPART tiles only (a gate has no rampartPulse segment);
+  // emergencyReinforce covers ramparts + gates.
+  const origins = kind === 'rampartPulse' ? fort.poweredRampartTiles : fort.poweredTiles;
+  const segmentsByTile: Record<number, readonly number[]> = {};
+  for (const tileIndex of origins) {
+    segmentsByTile[tileIndex] = getConnectedFortSegment(
+      world.map,
+      grid,
+      config.build,
+      tileIndex,
+      spec.segmentLength,
+      kind === 'emergencyReinforce',
+    );
+  }
+  const aim = resolveAim(
+    {
+      shape: 'rampartSegment',
+      point,
+      width,
+      height,
+      radiusTiles: 1,
+      candidates: [],
+      snapRadiusTiles,
+      origins,
+      segmentsByTile,
+    },
+    config.assist,
+  );
+  return { type: 'activateSpell', kind, aim };
 }
 
 /** Formation slots to mark on the map: the preset while mustered or in warning / combat; occupied = a colonist on it. */

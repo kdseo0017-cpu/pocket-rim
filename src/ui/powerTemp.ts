@@ -3,6 +3,8 @@
  * they never mutate their inputs. Player-facing text lives in src/ui/i18n/ko.ts, icons in src/ui/icons.ts.
  */
 
+import { relayProgressTarget } from '../sim/world/relay';
+import { raidWarningView } from './combatHud';
 import { FACILITY_CATEGORY_IDS } from '../data/viewConfig';
 import type { ViewConfig } from '../data/viewConfig';
 import {
@@ -94,6 +96,23 @@ export function buildingSheetModel(
   const batterySpec = config.power.batteries[building.kind];
   const spec = config.build.buildings[building.kind];
   const hub = spec.relocatableOnly === true ? hubSheetModel(world, building, config) : null;
+  // 개편 R7 WLD-241~244: the relay block (latch kind only).
+  const relay =
+    spec.latchActivation === true
+      ? (() => {
+          const plan = world.storyteller.plannedRaid;
+          // 개편 R7 STY-74 (R7 독립 검수): the countdown follows the same radar rule as the raid banner — a sign hides
+          // the exact time until the detector alert.
+          const view = plan !== null && plan.relayWave !== null ? raidWarningView(world, plan, config) : null;
+          const next = plan !== null && view !== null && (view.scan || view.imminent) ? plan.arrivalTick - world.tick : null;
+          return {
+            activated: world.relay.activatedTick !== null,
+            progress: Math.min(1, world.relay.progressTicks / relayProgressTarget(config)),
+            completed: world.relay.completedTick !== null,
+            nextWaveSeconds: next === null ? null : Math.max(0, Math.ceil(next / config.world.ticksPerRealSecond1x)),
+          };
+        })()
+      : null;
 
   return {
     id: building.id,
@@ -101,7 +120,8 @@ export function buildingSheetModel(
     anchor: building.anchorTile,
     role,
     enabled: building.enabled,
-    canToggle: role !== 'none',
+    // 개편 R7 WLD-242: the relay switches only through [가동] (no plain on/off).
+    canToggle: role !== 'none' && spec.latchActivation !== true,
     powered: slots.powered,
     shed: slots.shed,
     broken: slots.broken,
@@ -123,6 +143,7 @@ export function buildingSheetModel(
           },
     battery: batterySpec === undefined ? null : { stored: slots.stored, capacity: batterySpec.capacity },
     hub,
+    relay,
   };
 }
 
@@ -220,6 +241,8 @@ export function buildingSheetCommands(
         : [{ type: 'setGeneratorAutoRefuel', buildingId: model.id, autoRefuel: !model.generator.autoRefuel }];
     case 'repair':
       return model.broken && !model.repairRequested ? [{ type: 'designateRepair', buildingId: model.id }] : [];
+    case 'activateRelay':
+      return model.relay !== null && !model.relay.activated ? [{ type: 'activateRelay', buildingId: model.id }] : [];
   }
 }
 

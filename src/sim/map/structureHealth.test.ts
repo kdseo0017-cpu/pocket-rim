@@ -106,7 +106,8 @@ describe('PR-R config spec — structure HP registry (MAP-20 / 50 / 56 / 70 / 72
     expect(STRUCTURE_KINDS).not.toContain('sandbag'); // overhaul R0 MAP-92: sandbag removed
     expect(bcfg.structures.barricade.maxHp).toBe(600);
     expect(STRUCTURE_KINDS).not.toContain('firingPlatform'); // PR-S S2 MAP-56: firing platform removed
-    for (const kind of BUILDING_KIND_IDS) expect(bcfg.buildings[kind].maxHp, kind).toBe(150);
+    // 개편 R7 MAP-127 [T 400]: the relay is the one sturdier building (a siege target worth defending).
+    for (const kind of BUILDING_KIND_IDS) expect(bcfg.buildings[kind].maxHp, kind).toBe(kind === 'oldWorldRelay' ? 400 : 150);
     expect(bcfg.roofSupport.rangeTiles).toBe(6);
     expect(bcfg.structureRepair.speedRatio).toBe(2);
   });

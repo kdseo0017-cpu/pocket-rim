@@ -314,25 +314,38 @@ const EXIT_BITS: readonly number[] = [EXIT_BLOCK.up, EXIT_BLOCK.right, EXIT_BLOC
 /** MAP-80 colonist exit-blocked bits. */
 export function computeColonistExitBlocked(map: MapState, buildConfig: BuildConfig): Uint8Array {
   const { width, height } = map;
-  const bits = new Uint8Array(width * height);
+  const size = width * height;
+  const bits = new Uint8Array(size);
+  // 개편 R8 WRP-42: one rampart bitmap + the classifyFortEdge 'blocked' test inlined (only where heights differ) —
+  // same bits as calling classifyFortEdge for every side of every tile.
+  const raised = new Uint8Array(size);
+  const layer = map.structures.building;
   let anyRampart = false;
-  for (let i = 0; i < bits.length; i++) {
-    if (completedRole(map, i, buildConfig) === 'rampart') {
+  for (let i = 0; i < size; i++) {
+    const kind = layer[i] ?? null;
+    if (kind !== null && buildConfig.structures[kind].fortification === 'rampart') {
+      raised[i] = 1;
       anyRampart = true;
-      break;
     }
   }
   if (!anyRampart) return bits;
-  for (let i = 0; i < bits.length; i++) {
+  for (let i = 0; i < size; i++) {
     const x = i % width;
     const y = (i - x) / width;
     let mask = 0;
-    SIDES.forEach(([dx, dy], k) => {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height) return;
-      if (classifyFortEdge(map, i, ny * width + nx, buildConfig) === 'blocked') mask |= EXIT_BITS[k] ?? 0;
-    });
+    for (let k = 0; k < SIDES.length; k++) {
+      const side = SIDES[k] as readonly [number, number, number];
+      const nx = x + side[0];
+      const ny = y + side[1];
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const j = ny * width + nx;
+      if (raised[i] === raised[j]) continue;
+      const blocked =
+        raised[j] === 1
+          ? ((map.facingByTile[String(j)] ?? 0) & sideBit(x - nx, y - ny)) !== 0
+          : ((map.facingByTile[String(i)] ?? 0) & sideBit(nx - x, ny - y)) !== 0;
+      if (blocked) mask |= EXIT_BITS[k] ?? 0;
+    }
     bits[i] = mask;
   }
   return bits;

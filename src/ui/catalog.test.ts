@@ -121,6 +121,21 @@ const COMMAND_REJECT_REASONS = [
   'notUpgradable',
   'tierMax',
   'requiresPowerPanel',
+  // 개편 R6 CMB-80~95
+  'noPoweredFortification',
+  'invalidAim',
+  'notOnRampart',
+  'notBleeding',
+  // 개편 R7 WLD-241 / 242 / 264 / 265
+  'relayAlreadyActive',
+  'relayLatched',
+  'relayNotActivated',
+  'noCaravan',
+  'podUnavailable',
+  'invalidTrade',
+  'outOfStock',
+  'notEnoughItems',
+  'notEnoughCredits',
 ] as const;
 const PLACEMENT_REJECT_REASONS = [
   'outOfBounds',
@@ -198,6 +213,14 @@ const EVENT_KINDS = [
   'combatPowerSwitched',
   'hubRelocated',
   'hubUpgraded',
+  // 개편 R7 WLD-241 / 244 / 254 / 262~265
+  'relayActivated',
+  'act1Completed',
+  'colonistJoined',
+  'caravanArrived',
+  'caravanDeparted',
+  'caravanDroneDispatched',
+  'emergencyPodDropped',
 ] as const;
 const ICON_IDS: readonly IconId[] = [
   ...TOOL_IDS,

@@ -12,6 +12,8 @@ import {
   applyPlaceBuilding,
 } from './commandMap';
 import { applyCombatCommand } from './commandCombat';
+import { applyActivateRelay, rejectedByRelayLatch } from './relay';
+import { applyAct1Command } from './act1World';
 import { applyLockerCommand } from './commandLocker';
 import { applyFieldCropCommand, applyMealTargetCommand, applyTileModuleCommand } from './commandFood';
 import {
@@ -80,12 +82,30 @@ export function applyCommands(
         break;
       case 'designateHarvest':
       case 'cancelDesignations':
+        // 개편 R7 WLD-242: a latched relay is never demolished / deconstructed.
+        if (rejectedByRelayLatch(result, command, config, events)) break;
         result = applyDesignationCommand(result, command, config, events);
+        break;
+      // 개편 R7 WLD-241 the relay [가동] (switches it on → one dispatch-only power evaluation, like setBuildingEnabled).
+      case 'activateRelay': {
+        const next = applyActivateRelay(result, command, config, events);
+        if (next !== result) {
+          result = next;
+          dispatch = true;
+        }
+        break;
+      }
+      // 개편 R7 WLD-264 / 265.
+      case 'tradeCaravan':
+      case 'orderEmergencyPod':
+        result = applyAct1Command(result, command, config, events);
         break;
       case 'setBuildingEnabled':
       case 'setGeneratorOverdrive':
       case 'setGeneratorAutoRefuel':
       case 'designateRepair': {
+        // 개편 R7 WLD-242: the relay switches on only by [가동] and never off after it.
+        if (rejectedByRelayLatch(result, command, config, events)) break;
         const next = applyBuildingCommand(result, command, config, events);
         if (next !== result) {
           const off =
@@ -122,6 +142,9 @@ export function applyCommands(
       case 'setShelterActive':
       case 'setCombatOutfit':
       case 'activateBaseSupport':
+      case 'activateSpell':
+      case 'setColonistCover':
+      case 'startSelfTend':
       case 'setAmmoKind':
         result = applyCombatCommand(result, command, config, events);
         break;

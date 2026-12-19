@@ -206,6 +206,8 @@ describe('PR-2.5B-1 confirmed v4.0 values (ART_PIPELINE v4.0 / art master DB v4.
       // PR-W3-3A combat art (MAP-58): the locker's olive top and the radar's steel mast colour — pinned by key.
       combatLocker: PALETTE.lockerTop,
       alarmRadar: PALETTE.radarSimple,
+      // 개편 R7 MAP-127 compile stub: the relay reuses the radar tone until the graphics overhaul.
+      oldWorldRelay: '#9AA59A',
     });
     expect(OBJECT_SIMPLE_COLOURS).toEqual({
       rockHill: '#7C8280',
@@ -370,7 +372,8 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 10 kinds, rota
   });
 
   it('the 10 kinds are told apart by shape, not only colour: kinds sharing a footprint size draw different geometry', () => {
-    const artKinds = BUILDING_KIND_IDS.filter(kind => kind !== 'medicalBed');
+    // 개편 R7 MAP-127: the relay borrows the alarm radar art until the graphics overhaul (like medicalBed ↔ bed).
+    const artKinds = BUILDING_KIND_IDS.filter(kind => kind !== 'medicalBed' && kind !== 'oldWorldRelay');
     expect(artKinds).toHaveLength(10);
     expect(fullSignature(drawFacility('medicalBed'))).toBe(fullSignature(drawFacility('bed')));
     const byKind = new Map(artKinds.map((kind) => [kind, drawFacility(kind)] as const));
@@ -419,7 +422,7 @@ describe('PR-2.5B-1 facilities v1.6 (B-01~B-03): no-outline 2.5D, 10 kinds, rota
       const pictures = ROTATIONS.map((rotation) => fullSignature(drawFacility(kind, { rotation })));
       expect(new Set(pictures).size, kind).toBe(4);
     }
-    expect(FIXED_KINDS).toHaveLength(5); // overhaul R0: lamp and table removed
+    expect(FIXED_KINDS).toHaveLength(6); // overhaul R0: lamp and table removed; 개편 R7: + the 2x2 relay
     expect(COMBAT_FIXED_KINDS.every((k) => FIXED_KINDS.includes(k))).toBe(true);
     for (const kind of FIXED_KINDS) {
       const size = BUILD_CONFIG.buildings[kind].size;

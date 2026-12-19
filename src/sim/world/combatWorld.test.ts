@@ -4,6 +4,7 @@
  * implementation under test.
  */
 import { describe, expect, it } from 'vitest';
+import { RAID_PRESET_CONFIG } from '../../data/raidPresetConfig';
 import { activateDischargePulse, buildCombatGrid, buildEnemyPathGrid } from '../combat';
 import type { EnemyKindId } from '../combat/types';
 import { createHealthState, scaleHealthConfig } from '../health';
@@ -16,7 +17,17 @@ import { readPowerSlots } from '../power';
 import { createStorytellerState } from '../storyteller';
 import type { PlannedRaid } from '../storyteller/types';
 import type { ResearchNodeId } from '../research/types';
-import { buildCombatNav, buildOrdersGrid, createWorld, isAlarmRadarOperating, listRaidSpawnTiles, stepWorld } from './index';
+import {
+  buildCombatNav,
+  ensureExitFlow,
+  buildOrdersGrid,
+  createRaidPresetWorld,
+  createWorld,
+  isAlarmRadarOperating,
+  listRaidSpawnTiles,
+  listRaidSpawnTilesForDirection,
+  stepWorld,
+} from './index';
 import type { ColonistCombatState, ColonistId, SimCommand, SimEvent, WorldEnemy, WorldState } from './types';
 import {
   at,
@@ -135,6 +146,8 @@ function plannedRaid(w: WorldState, patch: Partial<PlannedRaid>): WorldState {
     radarWarningTick: w.tick + 3000,
     enemyKinds: ['raiderShooter'],
     budget: null,
+    directions: ['north'],
+    relayWave: null,
     ...patch,
   };
   return { ...w, storyteller: { ...w.storyteller, nextRaidTick: null, plannedRaid: raid } };
@@ -264,6 +277,8 @@ describe('WLD-131 loot config spec (director 2026-12-09 — the only place these
       raiderShooter: { steel: 3, textile: 1 },
       raiderSupport: { steel: 3, textile: 1 },
       raiderCommander: { steel: 4, textile: 2, parts: 1 },
+      // 개편 R7 CMB-103 [T] the siege ram's scrap.
+      siegeRam: { steel: 6, parts: 2 },
     });
   });
 });
@@ -305,9 +320,12 @@ describe('WLD-132 buildCombatNav (PR-R: enemy path grid, two flow fields — bre
     expect(plain(nav.grid.cover)).toEqual(plain(grid.cover));
     expect(plain(nav.grid.enemyBreakMaxHp)).toEqual(plain(grid.enemyBreakMaxHp));
     expect(flowPlain(nav.approachFlow)).toEqual(flowPlain(computeFlowField(enemyGrid, goals)));
-    expect(flowPlain(nav.exitFlow)).toEqual(flowPlain(computeFlowField(enemyGrid, spawns)));
+    // 개편 R8 WRP-42: the retreat field is built on demand — same field as an eager build.
+    expect(nav.exitFlow).toBeNull();
+    expect(flowPlain(ensureExitFlow(nav, B, cfg).exitFlow!)).toEqual(flowPlain(computeFlowField(enemyGrid, spawns)));
     // PR-R regression: no breach flow / breachRequired key, no gate in the combat state.
-    expect(Object.keys(nav).sort()).toEqual(['approachFlow', 'exitFlow', 'goalTiles', 'grid', 'spawnTiles']);
+    expect(Object.keys(nav).sort()).toEqual(['approachFlow', 'exitFlow', 'goalTiles', 'grid', 'huntFlow', 'spawnTiles']);
+    expect(nav.huntFlow).toBeNull();
     expect('gate' in B.combat).toBe(false);
   });
 
@@ -638,11 +656,13 @@ describe('WLD-135 activateBaseSupport / setAmmoKind', () => {
 // ---------------------------------------------------------------------------
 
 describe('WLD-131 raid launch', () => {
-  it('arrival tick: enemies spawn on the entrance tiles (k mod n), raid state + raidStarted (causeKey combat, logged)', () => {
+  it('arrival tick: enemies spawn on the planned side, middle first (개편 R7 WLD-247), raid state + raidStarted (causeKey combat, logged)', () => {
     const kinds: EnemyKindId[] = ['raiderShooter', 'raiderAssault', 'raiderCommander', 'raiderShooter', 'raiderSupport', 'raiderAssault'];
     const w = plannedRaid(B, { arrivalTick: B.tick, enemyKinds: kinds });
     const r = step(w);
-    const spawns = entranceTiles(B.map);
+    // the fixture plan comes from the north (directions ['north']): the k-th enemy on the k-th tile of the north list
+    const spawns = listRaidSpawnTilesForDirection(B.map, cfg, 'north');
+    expect(spawns.every((t) => entranceTiles(B.map).includes(t))).toBe(true);
     const enemies = r.world.combat.enemies;
     expect(enemies.map((e) => e.id)).toEqual(kinds.map((_, k) => `e${k + 1}`));
     expect(enemies.map((e) => e.kind)).toEqual(kinds);
@@ -831,12 +851,15 @@ describe('MAP-57 / WLD-131 debris manual clearing (director 2026-12-09, OQ-317)'
 });
 
 describe('STY-21 / WLD-136 raid warnings', () => {
-  it('detector warning at its tick (payload from the planned raid); no radar → no radar warning', () => {
+  it('detector warning at its tick (payload from the planned raid); no radar → the 24h sign warning (개편 R7 WLD-249)', () => {
     const kinds: EnemyKindId[] = ['raiderShooter', 'raiderAssault'];
     const w = plannedRaid(B, { detectorWarningTick: B.tick, radarWarningTick: B.tick, arrivalTick: B.tick + 400, enemyKinds: kinds });
     const r = step(w);
     const warnings = eventsOf(r.events, 'raidWarning');
-    expect(warnings.map((e) => e.payload)).toEqual([{ raidId: 1, source: 'detector', arrivalTick: B.tick + 400, enemyCount: 2 }]);
+    expect(warnings.map((e) => e.payload)).toEqual([
+      { raidId: 1, source: 'sign', arrivalTick: B.tick + 400, enemyCount: 2 },
+      { raidId: 1, source: 'detector', arrivalTick: B.tick + 400, enemyCount: 2 },
+    ]);
     expect(must(warnings[0]).causeKey).toBe('combat');
     expect(r.world.eventLog.some((e) => e.kind === 'raidWarning')).toBe(true);
   });
@@ -847,8 +870,9 @@ describe('STY-21 / WLD-136 raid warnings', () => {
     const w = plannedRaid(on, { detectorWarningTick: B.tick, radarWarningTick: B.tick, arrivalTick: B.tick + 400 });
     const r = step(w);
     expect(eventsOf(r.events, 'raidWarning').map((e) => e.payload.source)).toEqual(['radar', 'detector']);
+    // a switched-off radar → the sign warning instead (개편 R7 WLD-249)
     const off = step(plannedRaid(withBuildingPatch(on, radar.id, { enabled: false }), { radarWarningTick: B.tick }));
-    expect(eventsOf(off.events, 'raidWarning')).toEqual([]);
+    expect(eventsOf(off.events, 'raidWarning').map((e) => e.payload.source)).toEqual(['sign']);
   });
 });
 
@@ -898,3 +922,61 @@ describe('WLD-139 structure blueprint research guard', () => {
   });
 });
 
+
+describe('개편 R8 CMB-37 hunt — an enemy at the hatch with no target no longer idles forever (batch-sim finding)', () => {
+  /** Mustered colonists on their ring slots, the preset raid started (combat nav built). */
+  const engaged = (): WorldState => {
+    const P = createRaidPresetWorld(cfg, RAID_PRESET_CONFIG);
+    let w = stepWorld(P, [{ type: 'musterBattleFormation', combatPowerSwitch: false, evacuateNonCombatants: true }], cfg).world;
+    for (let i = 0; i < 4000 && (w.combat.raid === null || w.combatNav === null || w.combatNav === undefined); i++) {
+      w = stepWorld(w, [], cfg).world;
+    }
+    return w;
+  };
+
+  for (const entry of ['approach', 'assault', 'skirmish'] as const) {
+    it(`entering the hatch goal as '${entry}' (R8 review B1): it leaves for the colonists and never steps back onto the hatch`, () => {
+      let w = engaged();
+      const goal = must(w.combatNav).goalTiles[0]!;
+      // the whole wave stands on a hatch neighbour — kept whole so the wave morale does not trigger a retreat
+      w = {
+        ...w,
+        combat: {
+          ...w.combat,
+          enemies: w.combat.enemies.map((e) => ({ ...e, tile: goal, aiState: entry, advancePath: [], moveProgress: 0, pressure: { noTargetTicks: 0 } })),
+        },
+      };
+      const id = w.combat.enemies[0]!.id;
+      let left = false;
+      let returns = 0;
+      let attacks = 0;
+      for (let i = 0; i < 4 * cfg.combat.pressure.noTargetTicks; i++) {
+        const r = stepWorld(w, [], cfg);
+        w = r.world;
+        const e = w.combat.enemies.find((x) => x.id === id);
+        if (e === undefined || e.aiState === 'retreat') break;
+        attacks += r.events.filter((ev) => ev.kind === 'structureAttacked' && ev.payload.enemyId === id).length;
+        if (e.tile !== goal) left = true;
+        else if (left) returns += 1;
+        if (e.pressure.hunting === true) expect(e.aiState).not.toBe('approach');
+      }
+      // before: idle on the goal forever ('approach'), or off and back onto it every pressure cycle ('assault' / 'skirmish')
+      expect(left || attacks > 0).toBe(true);
+      expect(returns).toBe(0);
+    });
+  }
+
+  it('the hunt field is cached on the combat nav while the colonist goal set is unchanged', () => {
+    let w = engaged();
+    const goal = must(w.combatNav).goalTiles[0]!;
+    w = { ...w, combat: { ...w.combat, enemies: w.combat.enemies.map((e) => ({ ...e, tile: goal, aiState: 'approach' as const, advancePath: [], pressure: { noTargetTicks: cfg.combat.pressure.noTargetTicks - 1 } })) } };
+    w = stepWorld(w, [], cfg).world;
+    const first = must(w.combatNav).huntFlow;
+    expect(first).not.toBeNull();
+    w = { ...w, combat: { ...w.combat, enemies: w.combat.enemies.map((e) => ({ ...e, advancePath: [], pressure: { noTargetTicks: cfg.combat.pressure.noTargetTicks - 1, hunting: true as const } })) } };
+    const next = stepWorld(w, [], cfg).world;
+    if (must(next.combatNav).huntFlow !== null && must(next.combatNav).huntFlow!.goals.join() === first!.goals.join()) {
+      expect(must(next.combatNav).huntFlow!.field).toBe(first!.field);
+    }
+  });
+});

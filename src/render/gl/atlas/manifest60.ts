@@ -33,7 +33,7 @@ export const ATLAS_60: AtlasManifest = {
       { file: 'art/atlas60/unit_fx_1.93e343a3.webp', group: 'unit' },
     ],
   },
-  roster: {"colonists": ["otterRed", "otterBlue", "otterYellow", "otterWhite", "otterPurple", "otterTeal", "otterPink", "otterLime"], "casual": {}, "enemies": {"raiderShooter": "weaselShooter", "raiderAssault": "hyenaAssault", "raiderSupport": "raccoonSupport", "raiderCommander": "raccoonCommander", "vagrantRaider": "weaselShooter"}, "commander": "raccoonCommander"},
+  roster: {"colonists": ["otterRed", "otterBlue", "otterYellow", "otterWhite", "otterPurple", "otterTeal", "otterPink", "otterLime"], "casual": {}, "enemies": {"raiderShooter": "weaselShooter", "raiderAssault": "hyenaAssault", "raiderSupport": "raccoonSupport", "raiderCommander": "raccoonCommander", "vagrantRaider": "weaselShooter", "siegeRam": "hyenaAssault"}, "commander": "raccoonCommander"},
   individuals: {
     hyenaAssault: { anim: 'frames' },
     otterBlue: { anim: 'frames' },

@@ -582,8 +582,8 @@ export function summarizeCombatArenaRun(run: CombatArenaRun, config: CombatConfi
   let structuresDestroyed = 0;
   const firstHitTick = new Map<string, number>();
   const killTtks: number[] = [];
-  const spentByKind = new Map<BaseSupportKind, number>();
-  const affectedByKind = new Map<BaseSupportKind, number>();
+  const spentByKind = new Map<string, number>();
+  const affectedByKind = new Map<string, number>();
 
   for (const { tick, event } of run.timeline) {
     switch (event.kind) {

@@ -39,6 +39,11 @@ export interface PowerNet {
   /** PWR-03: the shelter hatch tile is in this net. */
   readonly hasHatch: boolean;
   /**
+   * 개편 R6 PWR-80 (revised 2026-12-18, independent review B-1): the net holds at least one battery-role building
+   * (`PowerConfig.batteries`, any enabled / broken state). Only fortifications on such a net are spell platforms.
+   */
+  readonly hasBattery: boolean;
+  /**
    * PWR-22 load-shedding reference tile: the anchor tile of the net's lowest-id building whose kind is in
    * `PowerConfig.loadShed.referenceKinds` (the power panel; `maxPerBase` 1 keeps it to one), else the hatch tile
    * when `hasHatch`, else `firstTile`.
@@ -52,6 +57,49 @@ export interface PowerGrid {
   readonly netByTile: Readonly<Int32Array>;
   /** Ordered by id. */
   readonly nets: readonly PowerNet[];
+}
+
+/**
+ * 개편 R6 PWR-80~82 powered fortification cache (derived, never saved): completed rampart / gate tiles whose tile
+ * conducts power (netByTile >= 0), plus the nearest powered fortification tile within the BFS range for every tile.
+ */
+export interface PoweredFortCache {
+  /** Powered completed rampart / gate tiles, ascending. */
+  readonly poweredTiles: readonly TileIndex[];
+  /** Nearest powered fortification tile within maxRangeTiles (4-dir BFS distance), -1 when none. Length width * height. */
+  readonly nearestTileByTile: Readonly<Int32Array>;
+  /** 4-dir BFS distance to that tile, -1 when none. Length width * height. */
+  readonly distanceByTile: Readonly<Int32Array>;
+}
+
+/** 개편 R6 PWR-80~82 fortification power helpers (implemented in ./grid.ts, re-exported from ./index.ts). */
+export interface FortPowerApi {
+  /** Powered fortification cache (multi-source BFS from every powered rampart / gate, maxRangeTiles inclusive). */
+  computePoweredFortCache(
+    map: MapState,
+    grid: PowerGrid,
+    buildConfig: BuildConfig,
+    maxRangeTiles: number,
+  ): PoweredFortCache;
+  /** nearestTileByTile of computePoweredFortCache (PWR-81). */
+  nearestPoweredRampartByTile(
+    map: MapState,
+    grid: PowerGrid,
+    buildConfig: BuildConfig,
+    maxRangeTiles: number,
+  ): Int32Array;
+  /**
+   * Connected fortification segment from `startTile` (PWR-82): completed rampart tiles, plus gates when includeGates,
+   * in the same power net, 4-connected, up to maxLength tiles, sorted ascending. [] when startTile is not eligible.
+   */
+  getConnectedFortSegment(
+    map: MapState,
+    grid: PowerGrid,
+    buildConfig: BuildConfig,
+    startTile: TileIndex,
+    maxLength: number,
+    includeGates: boolean,
+  ): readonly TileIndex[];
 }
 
 /**

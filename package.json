@@ -13,7 +13,9 @@
     "typecheck": "tsc -p tsconfig.sim.json && tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "sim:15d": "node scripts/sim-15d.mjs",
     "sim:power": "node scripts/sim-power-sweep.mjs",
-    "sim:combat": "node scripts/sim-combat.mjs"
+    "sim:combat": "node scripts/sim-combat.mjs",
+    "sim:act1": "node scripts/sim-act1.mjs",
+    "bench:tick": "node scripts/bench-tick.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -16,6 +16,8 @@ export const COMBAT_WORLD_CONFIG: CombatWorldConfig = {
     raiderShooter: { steel: 3, textile: 1 },
     raiderSupport: { steel: 3, textile: 1 },
     raiderCommander: { steel: 4, textile: 2, parts: 1 },
+    // 개편 R7 CMB-103 [T] the siege ram's scrap (lands in a supply crate — WLD-271).
+    siegeRam: { steel: 6, parts: 2 },
   },
   // [F 20] ticks (2 real seconds at 1x) at a locker — 개편 R5 WLD-203 (SSOT Q7-2 "일제히 환복(2초)").
   gearSwapTicks: 20,

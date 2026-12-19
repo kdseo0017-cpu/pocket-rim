@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HOST_CONFIG } from '../data/hostConfig';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { VIEW_CONFIG } from '../data/viewConfig';
 import { createTopDownProjection, screenToTilePos } from '../render';
 import { confirmStartDraft } from '../sim/world';
 import { KO } from '../ui/i18n/ko';
-import { causeChipTap, firstRaidWarningChip } from '../ui/alerts';
+import { causeChipTap, citadelGateWarningChip, crisisChips, firstRaidWarningChip } from '../ui/alerts';
 import { Icon } from '../ui/Icon';
 import { CauseChips } from '../ui/hud/CauseChips';
 import { CombatControls, DismissConfirm, RaidBanner, RaidResultCard, SupportAimHint } from '../ui/hud/CombatHud';
@@ -17,6 +17,7 @@ import {
   CombatTopBar,
   WorkOrderHint,
 } from '../ui/hud/CombatScreen';
+import { SPELL_CARD_ICONS } from '../ui/combatScreen';
 import { spellCardForPulse, withCardRangeCircle } from '../ui/combatScreen';
 import { supportAimLabel } from '../ui/aimLabel';
 import { SupportAimLabel } from '../ui/hud/SupportAimLabel';
@@ -37,6 +38,9 @@ import { VersionDialog } from '../ui/hub/VersionDialog';
 import { SettingsPanel } from '../ui/hub/SettingsPanel';
 import { BuildCardRow } from '../ui/sheets/BuildCardRow';
 import { MusterSheet } from '../ui/sheets/MusterSheet';
+import { TradeSheet } from '../ui/sheets/TradeSheet';
+import { act1ChipModels, tradeSheetModel } from '../ui/act1';
+import type { Act1ChipModel } from '../ui/act1';
 import { SupportPopup } from '../ui/sheets/SupportPopup';
 import { TargetSheet } from '../ui/sheets/TargetSheet';
 import { StartSetup } from '../ui/setup/StartSetup';
@@ -48,6 +52,9 @@ import { useBuildingCardArt } from './hooks/useBuildingCardArt';
 import { useGameSession } from './hooks/useGameSession';
 import { useSaveSlots } from './hooks/useSaveSlots';
 import { useSelection } from './hooks/useSelection';
+
+/** Tile index → its centre (camera jump target). */
+const tileCentreOfIndex = (width: number, tile: number) => ({ x: (tile % width) + 0.5, y: Math.floor(tile / width) + 0.5 });
 
 export function App(): React.JSX.Element {
   const session = useGameSession();
@@ -84,6 +91,7 @@ export function App(): React.JSX.Element {
     onJump: (at) => {
       if (session.jumpCameraTo(at)) sel.setFollowId(null);
     },
+    getZoom: () => session.cameraRef.current?.zoom ?? 20,
   });
   const aimLabelRef = useRef<HTMLElement | null>(null);
   const cardArt = useBuildingCardArt();
@@ -150,6 +158,17 @@ export function App(): React.JSX.Element {
 
   const handleBaseReturn = (): void => {
     if (session.centerCameraOnHatch()) sel.setFollowId(null);
+  };
+
+  /** 개편 R7: relay chip = camera to the relay; caravan chip = the trade sheet. */
+  const [tradeOpen, setTradeOpen] = useState(false);
+  const handleAct1ChipTap = (chip: Act1ChipModel): void => {
+    if (chip.kind === 'caravan') {
+      setTradeOpen(true);
+      return;
+    }
+    const building = chip.buildingId === null ? undefined : session.world.map.buildingsById[chip.buildingId];
+    if (building !== undefined) jumpTo(tileCentreOfIndex(session.world.map.width, building.anchorTile));
   };
 
   const handleChipTap = (chip: CauseChipModel): void => {
@@ -225,6 +244,7 @@ export function App(): React.JSX.Element {
                   view={VIEW_CONFIG}
                   onSelect={combat.handleCardSelect}
                   onCover={combat.handleCoverToggle}
+                  onTend={combat.handleTend}
                   onSmoke={combat.handleSmoke}
                   onWork={combat.handleWork}
                   onAmmo={combat.handleAmmo}
@@ -247,6 +267,7 @@ export function App(): React.JSX.Element {
                 <SupportAimHint
                   kind={combat.aim?.kind ?? null}
                   label={aimingSpell === null ? undefined : KO.combatScreen.spells[aimingSpell].label}
+                  icon={aimingSpell === null ? undefined : SPELL_CARD_ICONS[aimingSpell]}
                   placement="combat"
                 />
                 <WorkOrderHint index={workIndex} />
@@ -301,6 +322,14 @@ export function App(): React.JSX.Element {
               <CauseChips
                 chips={session.causeChips}
                 lockerWarning={firstRaidWarningChip(session.world, SIM_CONFIG)}
+                gateWarning={citadelGateWarningChip(session.world, SIM_CONFIG)}
+                crisisChips={crisisChips(session.world, SIM_CONFIG, VIEW_CONFIG)}
+                onCrisisTap={(chip) => {
+                  jumpTo(chip.at);
+                  if (chip.lens !== null) session.setActiveLens(chip.lens);
+                }}
+                act1Chips={act1ChipModels(session.world, SIM_CONFIG)}
+                onAct1Tap={handleAct1ChipTap}
                 lensBarOpen={session.lensOpen}
                 belowRaidBanner={combat.banner !== null}
                 onTap={handleChipTap}
@@ -383,6 +412,7 @@ export function App(): React.JSX.Element {
               combat.aim,
               combat.support,
               combatScreen && aimingSpell !== null ? KO.combatScreen.spells[aimingSpell].label : undefined,
+              combatScreen ? combat.spells : undefined,
             )}
             labelRef={aimLabelRef}
           />
@@ -394,6 +424,13 @@ export function App(): React.JSX.Element {
               onClose={combat.handleCloseSupport}
               tips={combat.tips}
               longPressMs={VIEW_CONFIG.longPressMs}
+            />
+          ) : null}
+          {tradeOpen ? (
+            <TradeSheet
+              model={tradeSheetModel(session.world, SIM_CONFIG)}
+              onCommand={(command) => session.runtime.dispatch(command)}
+              onClose={() => setTradeOpen(false)}
             />
           ) : null}
           {combat.muster !== null && combat.tips !== null ? (
@@ -433,6 +470,7 @@ export function App(): React.JSX.Element {
               onObjectAction={sel.handleObjectAction}
               onBuildingAction={sel.handleBuildingAction}
               onRelocate={sel.handleRelocateStart}
+              onOpenTrade={() => setTradeOpen(true)}
               onClose={sel.handleCloseTarget}
             />
           ) : null}

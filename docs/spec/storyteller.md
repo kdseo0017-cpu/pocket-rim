@@ -158,6 +158,44 @@
 
 **해석(R5 1B) — 스토리텔러 계약:** ⑤ `STY-61` `deadlineTick`은 `naturalTick` 아래로 내려가지 않게 `max(naturalTick, …)`로 둔다(4일차 직전 늦은 버킷에서 창을 처음 뽑을 때 강제 시각이 자연 시각보다 이른 모순을 막는다). ⑥ `STY-60` 래치는 습격이 꺼진 동안(`STY-02`)에도 돈다 — 다시 켰을 때 완공 시각을 잃지 않게. ⑦ 계약은 `StorytellerLockerGateApi.isFirstRaidLockerWarning`, 구현은 `src/sim/storyteller/schedule.ts`.
 
+### 4-5. 개편 R7 — 습격 주기 4.5일 · 24h 예고 2단 · 4방위 · 최대 24명 · 중계기 3파 (2026-12-18)
+
+> 근거 원문: [`pocket_rim_overhaul_lock.md`](../pocket_rim_overhaul_lock.md) Q10-1 · Q10-2, [`pocket_rim_v2_architecture_blueprint.md`](../pocket_rim_v2_architecture_blueprint.md) §4-3 `PR-R7` ②③④, 드라이브 마스터 기획서 v2.0 §4-3-1 · §4-3-2 · §4-2 적 로스터(공성 병기). **이 절은 §4-1 `STY-11`(수치) · `STY-12`(리드) · `STY-20`(레이더 예고) · `STY-41`(최대 인원·계열)보다 우선한다.**
+
+- **`STY-70` 습격 주기 (트랙 B, R7)** — `trackB.mtbDays` **`[F 4.5]`** · `minRestDays` **`[F 3]`**. 식은 `STY-11` 그대로(`days = minRest + f × (2 × mtb − 2 × minRest)`) → 3~6일 균등, 평균 4.5일.
+  - 원문: SSOT Q10-2 "`mtb 4.5일 / minRest 3일` (`3~6일` 간격, 평균 `4.5일`)".
+- **`STY-71` 조성 리드 24h** — `compose.leadHours` **`[F 24]`**. config 전제: `compose.leadHours ≥ warnings.signLeadHours`.
+  - 원문: SSOT Q10-2 "`compose.leadHours: 8 → 24`".
+- **`STY-72` 24h 예고 시작 틱 (레이더 무관)** — `warnings.radarLeadHours`(6~8 난수)를 **삭제**하고 `warnings.signLeadHours` **`[F 24]`**(고정)로 바꾼다. `PlannedRaid.radarWarningTick = max(조성 틱, arrivalTick − signLeadHours × ticksPerGameHour)` — **필드 이름은 유지**하되 뜻은 "24h 예고(징후/스캔) 시작 틱"이다(레이더가 없어도 이 틱에 징후 예고가 나간다 — `WLD-249`). 근거리 감지기 예고(`detectorWarningTick`, 1× 실시간 30~60초)는 그대로다.
+  - 원문: SSOT Q10-2 "레이더 전(기본): 도착 `24h` 전부터 적 접근 징후 · 하루 내 예상 · 대략적 방향(4방위)만 … + 도착 `30~60초` 전 쉘터 직전 경보 / 레이더 후: 도착 `24h` 전부터 정확한 카운트다운 + 정확한 적 병종 조합 + 정확한 주공 지점 마커".
+- **`STY-73` 습격 방향 (4방위)** — `RaidDirection = 'north' | 'east' | 'south' | 'west'`(`RAID_DIRECTIONS` 이 순서). `PlannedRaid.directions: readonly RaidDirection[]`(1개 또는 2개, 서로 다름). 조성할 때 뽑는다: 주 방향 = `RAID_DIRECTIONS[nextInt(0, 3)]`, 웨이브 사양의 `directionCount = 2`일 때만 둘째 방향 = `RAID_DIRECTIONS[(주 방향 순번 + 1 + nextInt(0, 2)) mod 4]`. 첫 습격(`STY-40`)도 주 방향 1개를 뽑는다.
+  - **난수 순서(§7 개정):** 레이더 `h` 추첨 자리에서 방향을 뽑는다 — 첫 습격 = 인원 → 주 방향 → 감지기 `s`, 2회차부터 = 변동 `v` → (인원 ≥ 3이면) 지휘병 확률 → 주 방향 → (`directionCount = 2`면) 둘째 방향 → 감지기 `s`. 1방향 웨이브의 추첨 횟수는 R7 전과 같다.
+  - 원문: SSOT Q10-2 "대략적 방향(4방위)", DAG `PR-R7` ② "4방위 스폰 방향".
+- **`STY-74` 정보 노출 필터 `getRaidIntel(plan, tick, radarOperating)`** (순수 조회) —
+  - `plan = null` 또는 `tick < plan.radarWarningTick` → `null`(아무것도 모름).
+  - `radarOperating = false` → `{ level: 'sign', directions }`(규모·병종·정확한 시각 비공개).
+  - `radarOperating = true` → `{ level: 'scan', directions, arrivalTick, enemyKinds }`.
+  - 정보는 조성 때 `PlannedRaid`에 이미 저장돼 있고 노출만 레이더 동작 여부로 파생한다 — **레이더를 도착 10h 전에 늦게 완공·가동해도 그 틱부터 `scan`**.
+  - 원문: DAG `PR-R7` ④ "예고 정보를 `PlannedRaid`에 저장하고 노출 필터만 레이더 가동 여부로 파생".
+- **`STY-75` 적 상한 24명** — `composition.maxUnits` **`[F 24]`**.
+  - 원문: SSOT Q10-2 "`12 → 24`명".
+- **`STY-76` 중계기 입력과 상태** — `StorytellerHourInput.relay: { activatedTick: number | null; completedTick: number | null }`(평면 정수 — 월드 `WLD-240`이 넘긴다, 스토리텔러는 건물·전력을 읽지 않는다). 상태 `relayWavesComposed: number`(새 월드 `0`) · `relayCompletionHandled: boolean`(새 월드 `false`). `PlannedRaid.relayWave: number | null`(중계기 웨이브 번호, 일반 습격 `null`).
+  - **웨이브 도착 시각** `relayWaveArrival(n) = activatedTick + H(n) × ticksPerGameHour`, `H(n) = relay.waveHours[n − 1]`(`[F 12, 36, 60]`, `n ≤ 3`), `n > 3`이면 `H = waveHours[2] + (n − 3) × relay.extraIntervalHours [F 24]`(= 84 · 108 · …).
+  - 원문: SSOT Q10-1 "가동 후 `12h`(1파) → `36h`(2파, 공성 병기) → `60h`(3파, 다방면 총공세) … `100%` 완료 전까지 `24h` 간격 추가 공세(4파, 5파…)".
+- **`STY-77` 중계기 가동 중 운용 (매시 버킷, `raids.enabled`)** — `relay.activatedTick ≠ null ∧ relay.completedTick = null`이면 `STY-03`의 ②③ 대신:
+  1. 일반 습격 예약 `nextRaidTick`을 `null`로 비운다(가동 중에는 중계기 웨이브가 정규 습격을 대신한다). 습격이 끝난 틱의 `STY-11` 추첨은 그대로 하되(난수 순서 보존), 다음 버킷에서 이 규칙이 다시 비운다.
+  2. `plannedRaid = null`이면 `n = relayWavesComposed + 1`, `a = relayWaveArrival(n)`. `tick ≥ a − compose.leadHours × ticksPerGameHour`이면 그 버킷에서 웨이브 `n`을 조성한다(`STY-79`) — 도착 = `max(a, tick + 1)`, `relayWavesComposed = n`. 1파는 가동 직후 첫 버킷에서 조성된다(12h < 24h 리드).
+  3. 이미 조성된 일반 습격(`plannedRaid ≠ null ∧ relayWave = null`)은 그대로 둔다 — 도착·개시 뒤 다음 버킷부터 중계기 웨이브를 조성한다.
+  - 원문: SSOT Q10-1(타임라인), 해석(R7 — 아래).
+- **`STY-78` 1막 완료 처리** — `relay.completedTick ≠ null ∧ relayCompletionHandled = false`인 첫 버킷: ① `plannedRaid`가 중계기 웨이브(`relayWave ≠ null`)이면 취소(`null`, 예고·개시 없음) ② `nextRaidTick = max(nextRaidTick ?? 0, completedTick + relay.restDays [F 4] × ticksPerGameDay)` ③ `relayCompletionHandled = true`. 그 뒤는 `STY-03` 일반 운용(트랙 B)으로 돌아간다(2막 규칙은 2막 1A).
+  - 원문: SSOT Q10-1 "완료 즉시 `4일` 휴식기를 보장", DAG `PR-R7` ③-2.
+- **`STY-79` 중계기 웨이브 구성** — 웨이브 사양 `relay.waves[n − 1]`(`n ≤ 3`) / `relay.extraWave`(`n > 3`) = `{ budgetMultiplier, siegeShare, directionCount }`. 예산 = `STY-32` × `budgetMultiplier`. 계열 비율 = 기존 `lineShares`(사격·돌격·지원) × `(1 − siegeShare)` + 공성 `siegeShare`, 계열 순서 `ENEMY_LINE_ORDER = shooter → assault → support → siege`, 공성 계열 적 = `lineKinds.siege`(`siegeRam` — `CMB-100`). `STY-41`의 탐욕 배정·최대 24명·최소 1명, `STY-42` 지휘병, `STY-73` 방향을 그대로 쓴다.
+  - `[T]` 초기값: 1파 `{ 1.0, 0, 1 }` · 2파(공성 병기) `{ 1.2, 0.2, 1 }` · 3파(다방면 총공세) `{ 1.5, 0.1, 2 }` · 4파+ `{ 1.3, 0.1, 2 }`. 일반 습격의 공성 몫은 `0`(일반 웨이브에는 공성 병기 없음).
+  - 원문: SSOT Q10-1 "`36h`(2파, 공성 병기) → `60h`(3파, 다방면 총공세)".
+- **`STY-7A` 경계** — `src/sim/storyteller`는 여전히 `sim/power`·`sim/world`를 import하지 않는다(`arch.test.ts` `STY` — DAG `PR-R7` ③-5). 중계기 정보는 `STY-76` 평면 입력뿐이다.
+
+**해석(R7) — 스토리텔러:** ① 24h 예고 이벤트는 레이더가 없어도 나간다(`source: 'sign'` — 징후). 레이더가 동작하면 같은 틱에 `source: 'radar'` 1건만 나간다(`WLD-249`). ② 조성 리드(24h)와 예고 시작(24h)이 같아 조성 버킷 = 예고 시작 틱이다. ③ 방향은 조성 때 정해 저장하고, 레이더 유무는 노출만 바꾼다. ④ 중계기 가동 중에는 정규 습격을 멈추고 웨이브만 온다 — SSOT가 가동 뒤 타임라인만 정했으므로 정규 습격과의 겹침은 없앴다(가동 직전에 이미 조성된 정규 습격 1건은 그대로 온다). ⑤ 웨이브 도착이 이전 습격 진행으로 밀리면(`STY-50`) 다음 웨이브 시각은 원래 표를 따르되 이미 지난 시각이면 조성 즉시 다음 틱으로 잡는다. ⑥ 1막 완료 시 아직 오지 않은 중계기 웨이브는 취소한다(잔존 적 0은 월드가 확인한 뒤에만 완료되므로 진행 중 웨이브는 없다). 월드는 1~3파가 모두 개시된 뒤에만 완료하므로(`WLD-244`, R7 독립 검수 B1) 취소되는 것은 추가 공세(4파+)뿐이다. ⑦ 웨이브 사양 수치(`budgetMultiplier`·`siegeShare`)는 `[T]` — BNC 실측(R8) 뒤 조정. **R8 실측 결과(2026-12-18, [`act1Wrap.md`](act1Wrap.md) §6-1): 조정 보류.** 정착민 8명 후반 기지 실전투에서 웨이브 배율을 ×0.5까지 낮춰도(1파 = 정규 습격의 절반) 완료 전에 패배했다. ×1.0 1파(적 8명)는 정착민 8명을 약 55분 만에 전원 행동불능으로 만들었고, 그동안 쓰러진 적은 2명뿐이었다. 원인은 웨이브 배율이 아니라 정규 습격 자체(`STY-32` 예산 · 장기전 임시 적 체력 ×3.5) 대 정착민 화력이다. 웨이브를 정규 습격보다 약하게 낮추면 SSOT Q10-1(1파 정규 · 2파 공성 · 3파 전면)과 어긋나므로, [`OQ-336`](OPEN_QUESTIONS.md#oq-336) 결정 5(밸런스는 마지막에 한꺼번에)에 따라 전투 밸런스를 맞출 때 함께 조정한다.
+
 ## 5. 수식
 
 ```
@@ -197,8 +235,8 @@
 |---|---|---|---|---|
 | 첫 습격 시각 `f` | `[0, 1)` | 균등 | 첫 예약 버킷 1회 | `STY-10` |
 | 다음 간격 `f` | `[0, 1)` | 균등 | 습격 종료 틱 1회 | `STY-11` |
-| 조성 — 첫 습격 | 인원 1~2 → 레이더 `h` → 감지기 `s` | 정수 균등 · 균등 · 균등 | 조성 버킷 1회 | `STY-40`·`20` |
-| 조성 — 2회차부터 | 변동 `v` → (인원 ≥ 3이면) 지휘병 확률 → 레이더 `h` → 감지기 `s` | 균등 · 확률 · 균등 · 균등 | 조성 버킷 1회 | `STY-32`·`42`·`20` |
+| 조성 — 첫 습격 | 인원 1~2 → ~~레이더 `h`~~ **주 방향 0~3**(R7) → 감지기 `s` | 정수 균등 · 정수 균등 · 균등 | 조성 버킷 1회 | `STY-40`·`73`·`20` |
+| 조성 — 2회차부터 | 변동 `v` → (인원 ≥ 3이면) 지휘병 확률 → ~~레이더 `h`~~ **주 방향 0~3 → (2방향 웨이브면) 둘째 0~2**(R7) → 감지기 `s` | 균등 · 확률 · 정수 균등 · 정수 균등 · 균등 | 조성 버킷 1회 | `STY-32`·`42`·`73`·`20` |
 
 - 날씨(`TMP-06`)도 같은 스트림을 쓴다. 1일차에는 습격 추첨이 없으므로 1일차 날씨 순서는 `PR-W3-2A` 전과 같다(`STY-10`). `STY-02` 비활성이면 습격 추첨이 전혀 없다.
 

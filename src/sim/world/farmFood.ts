@@ -377,7 +377,8 @@ export function runFoodBucket(
   if (ground.length > 0) {
     let items: Record<string, GroundItem> | null = null;
     for (const item of ground) {
-      const loss = spoilagePerHour(item.itemKind, isTileCooled(result, item.tile, config), rt);
+      // 개편 R7 WLD-273: a crate stack spoils at room rate (1×) even on a freezer tile (R7 독립 검수 B3).
+      const loss = spoilagePerHour(item.itemKind, item.inCrate !== true && isTileCooled(result, item.tile, config), rt);
       if (!(loss > 0)) continue;
       const freshness = snapFreshness(item.freshness! - loss, config.food.boundarySnapEpsilon);
       items ??= { ...result.items };

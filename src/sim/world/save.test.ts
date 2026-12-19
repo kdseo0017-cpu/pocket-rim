@@ -81,12 +81,15 @@ describe('WLD-80~98 / WLD-160 save schema v1', () => {
     // Overhaul R3 WLD-195: the cold hold is saved sparse like thermalBuffer; the shelf index is derived.
     expected.coolingBuffer = {};
     delete expected.shelfIndex;
+    // 개편 R6 WLD-230: the derived fortification cache is never saved.
+    delete expected.fortCache;
     expected.lightRestartByTile = {};
     // The TypedArray caches become plain objects through JSON; the oracle needs the plain-array layers only.
     expect(json(save.world)).toEqual({ ...expected, map: compactMapOracle({ ...expected.map, structures: json(built.map.structures) }) });
     expect(save.world.seed).toBe(SEED);
     expect('nav' in save.world).toBe(false);
     expect('powerGrid' in save.world).toBe(false);
+    expect('fortCache' in save.world).toBe(false);
     expect(save.world.climate).toEqual(built.climate);
     expect('roomIdByTile' in save.world.map).toBe(false);
     expect('buildingIdByTile' in save.world.map).toBe(false);

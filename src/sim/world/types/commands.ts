@@ -1,5 +1,6 @@
 import type { ActivityPolicy } from '../../ai/types';
-import type { AmmoKindId, BaseSupportKind, PulseRejectReason } from '../../combat/types';
+import type { AmmoKindId, BaseSupportKind, PulseRejectReason, SpellKind } from '../../combat/types';
+import type { AimResolution } from '../../assist/types';
 import type { RecipeId } from '../../food/types';
 import type { HealthDamageKind } from '../../health/types';
 import type { FoodPolicy } from '../../orders/types';
@@ -18,6 +19,7 @@ import type {
 import type { ResearchNodeId, ResearchSelectRejectReason } from '../../research/types';
 import type { WeatherKind } from '../../temp/types';
 import type { LockerRecipeId } from './config';
+import type { TradeLines, TradeRejectReason } from './act1';
 import type { ColonistId, CombatOutfit, WorkTypeId } from './entities';
 
 // ---------------------------------------------------------------------------
@@ -115,8 +117,20 @@ export type SimCommand =
   | { readonly type: 'setShelterActive'; readonly active: boolean }
   /** WLD-134 outfit to change into at a locker (null = none). */
   | { readonly type: 'setCombatOutfit'; readonly colonistId: ColonistId; readonly outfit: CombatOutfit | null }
-  /** WLD-135 / CMB-51 base-support discharge pulse. */
+  /** WLD-135 / CMB-51 base-support discharge pulse (legacy arena / domestic popup). */
   | { readonly type: 'activateBaseSupport'; readonly kind: BaseSupportKind; readonly center: TilePos }
+  /** 개편 R6 CMB-80~86 act-1 spell with the AST-03 recorded aim resolution. */
+  | { readonly type: 'activateSpell'; readonly kind: SpellKind; readonly aim: AimResolution }
+  /** 개편 R6 CMB-90~92 [엄폐] toggle on a rampart tile. */
+  | { readonly type: 'setColonistCover'; readonly colonistId: ColonistId; readonly covered: boolean }
+  /** 개편 R6 CMB-93~95 self-tend (지혈) action. */
+  | { readonly type: 'startSelfTend'; readonly colonistId: ColonistId }
+  /** 개편 R7 WLD-241 the relay [가동] (latch). */
+  | { readonly type: 'activateRelay'; readonly buildingId: BuildingId }
+  /** 개편 R7 WLD-264 trade with the docked caravan (atomic). */
+  | { readonly type: 'tradeCaravan'; readonly buy: TradeLines; readonly sell: TradeLines }
+  /** 개편 R7 WLD-265 order the emergency pod (relay activated, buy only). */
+  | { readonly type: 'orderEmergencyPod'; readonly buy: TradeLines }
   /** WLD-135 / CMB-25 shared colonist ammo kind. */
   | { readonly type: 'setAmmoKind'; readonly ammo: AmmoKindId }
   // --- 개편 R5 (world.md §4-22 WLD-200) ---
@@ -245,4 +259,14 @@ export type CommandRejectReason =
   | 'invalidRecipe'
   | 'invalidCount'
   | RelocationRejectReason
-  | HubUpgradeRejectReason;
+  | HubUpgradeRejectReason
+  /** 개편 R6 (CMB-80~95). */
+  | 'noPoweredFortification'
+  | 'invalidAim'
+  | 'notOnRampart'
+  | 'notBleeding'
+  /** 개편 R7 WLD-241 / 242 / 264 / 265. */
+  | 'relayAlreadyActive'
+  | 'relayLatched'
+  | 'relayNotActivated'
+  | TradeRejectReason;

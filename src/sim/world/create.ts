@@ -1,9 +1,10 @@
 import { generateColonistProfile } from '../ai';
 import { computeShelfIndex } from './shelfIndex';
+import { computeFortDerived } from './combatWorld';
 import type { AiConfig, GeneratedColonist, SkillId, SkillTalent, SkillTalents, SkillXp } from '../ai/types';
 import type { RngState } from '../rng/types';
 import { createHealthState } from '../health';
-import { computeColonistExitBlocked, computeRooms, generateMap, getTileSpeed, isTilePassable } from '../map';
+import { computeColonistExitBlocked, computeRooms, generateMap } from '../map';
 import { createMoodState } from '../mood';
 import { createNeedsState } from '../needs';
 import { createOrdersState } from '../orders';
@@ -127,6 +128,8 @@ export function assembleStartWorld(
     mealTargets: { ...config.food.cooking.defaultTargets },
     logisticsCooldown: { lastTick: null, lastTickByKind: {} },
     shelfIndex: computeShelfIndex(map, config),
+    // 개편 R6 WLD-230: derived fortification cache (never saved).
+    fortCache: computeFortDerived(map, powerGrid, config),
     // W2-2 phase-1 compile stub replaced in phase 2: needsById gets one full need state per colonist (WLD-20).
     needsById: {},
     foodPolicyById: {},
@@ -147,6 +150,11 @@ export function assembleStartWorld(
     battleFormation: createOrdersState().battleFormation,
     shelter: createOrdersState().shelter,
     shelterLinkedToMuster: false,
+    // 개편 R7 WLD-240 / 250 / 260 act-1 blocks (relay idle, no join yet, no caravan yet, start credits).
+    relay: { activatedTick: null, progressTicks: 0, completedTick: null },
+    recruitment: { fixedJoined: false, nextJoinTick: null, closed: false },
+    caravan: { nextVisitTick: null, visit: null, visitsCompleted: 0 },
+    credits: config.caravan.startCredits,
     combat: {
       raid: null,
       enemies: [],
@@ -160,6 +168,11 @@ export function assembleStartWorld(
       combatPowerMode: false,
       powerLever: null,
       gearedById: {},
+      // 개편 R6 CMB-80~95: spells ready, no force fields / cover / self-tend; spawnColonist adds coveredById[id] = false.
+      spellReadyAtTick: { empPulse: 0, rampartPulse: 0, emergencyReinforce: 0 },
+      reinforceFields: [],
+      coveredById: {},
+      selfTendById: {},
     },
   };
 
@@ -238,6 +251,8 @@ export function spawnColonist(
         colonistById: { ...world.combat.colonistById, [colonistId]: createColonistCombatState(config) },
         // 개편 R5 WLD-201: one gearedById key per colonist (not wearing locker gear yet).
         gearedById: { ...world.combat.gearedById, [colonistId]: false },
+        // 개편 R6 CMB-90: one coveredById key per colonist (not in cover yet).
+        coveredById: { ...world.combat.coveredById, [colonistId]: false },
       },
     },
   };
@@ -282,6 +297,8 @@ export function removeColonist(world: WorldState, colonistId: ColonistId): World
       ...released.combat,
       colonistById: withoutKey(released.combat.colonistById, colonistId),
       gearedById: withoutKey(released.combat.gearedById, colonistId),
+      coveredById: withoutKey(released.combat.coveredById, colonistId),
+      selfTendById: withoutKey(released.combat.selfTendById, colonistId),
     },
   };
 }
@@ -302,10 +319,35 @@ export function buildNav(map: MapState, config: SimConfig): NavCache {
   const passable = new Uint8Array(size);
   const moveCost = new Float32Array(size);
   let minMoveCost = Number.POSITIVE_INFINITY;
+  // 개편 R8 WRP-42: the isTilePassable (MAP-22) / getTileSpeed (MAP-31) rules inlined over hoisted tables — the same
+  // values (fortWorld.test locks the equivalence); a structure-destroyed tick rebuilds this for all 10,800 tiles.
+  const objects = map.objects;
+  const buildingLayer = map.structures.building;
+  const floorLayer = map.structures.floor;
+  const terrainLayer = map.terrain;
+  const buildingIdByTile = map.buildingIdByTile;
+  const buildingsById = map.buildingsById;
+  const objectSpecs = config.map.objects;
+  const structureSpecs = config.build.structures;
+  const buildingSpecs = config.build.buildings;
+  const structureSpeed = config.movement.structureSpeed;
+  const terrainSpeed = config.movement.terrainSpeed;
   for (let index = 0; index < size; index++) {
-    const isPassable = isTilePassable(map, index, config.map, config.build);
+    const object = objects[index] ?? null;
+    const structure = buildingLayer[index] ?? null;
+    let isPassable = !(object !== null && !objectSpecs[object].passable) && !(structure !== null && !structureSpecs[structure].passable);
+    if (isPassable) {
+      const buildingId = buildingIdByTile[index] ?? -1;
+      if (buildingId >= 0) {
+        const instance = buildingsById[buildingId];
+        if (instance !== undefined && !buildingSpecs[instance.kind].passable) isPassable = false;
+      }
+    }
+    const floorKind = floorLayer[index] ?? null;
+    const base = floorKind !== null ? (structureSpeed[floorKind] ?? 1) : terrainSpeed[terrainLayer[index] ?? 'soil'];
+    const speed = base * (structure !== null ? (structureSpeed[structure] ?? 1) : 1);
     passable[index] = isPassable ? 1 : 0;
-    moveCost[index] = 1 / getTileSpeed(map, index, config.movement);
+    moveCost[index] = 1 / speed;
     if (isPassable) {
       // Read back from the Float32Array so the cached scale equals the stored (rounded) value exactly.
       const cost = moveCost[index];

@@ -25,7 +25,10 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
   hour: 9,
   arrivalRealSeconds: 40,
   detectorLeadRealSeconds: 30,
-  enemyKinds: ['raiderShooter', 'raiderAssault', 'raiderCommander', 'raiderShooter', 'raiderAssault', 'raiderSupport'],
+  // [T] 개편 R8 (WLD-168 메모 해소): 5명 — 사격 1 · 돌격 3 · 지휘 1. R7 4방위 스폰(변 가운데) 뒤 6명 웨이브(사격 2 · 지원 1)는
+  // 성문 정면 원거리 교전에서 도착 전 소집을 전멸시켰다. 디렉터 장면 명세(5~6명 · 지휘병 1) 안에서 소집 시점 +0~+600틱 모두
+  // 퇴각, 소집 없으면 패배(헤드리스 실측) — "소집하면 이기는" 플레이테스트 장면.
+  enemyKinds: ['raiderShooter', 'raiderAssault', 'raiderCommander', 'raiderAssault', 'raiderAssault'],
   research: [
     'electricCooking',
     'woodFiredPower',
@@ -88,12 +91,22 @@ export const RAID_PRESET_CONFIG: RaidPresetConfig = {
       { dx: -1, dy: -8 },
       { dx: 2, dy: -8 },
     ],
-    // East of the gate only: the muster walk from the east door climbs the ring once and never crosses the gate.
+    // [T] 개편 R6 PWR-80: wall (dx 7, dy 1) → wires dx 8..11 → ring (dx 12, dy 1): the ring joins the battery net.
+    wires: [
+      { dx: 8, dy: 1 },
+      { dx: 9, dy: 1 },
+      { dx: 10, dy: 1 },
+      { dx: 11, dy: 1 },
+    ],
+    // 개편 R7 WLD-247 [T]: raids now spawn at the middle of their side, i.e. straight in front of this north gate, so the
+    // firing spots flank the gate (2 east, then 2 west) to cover the approach lane. The first two (east) are reached by
+    // one climb from the east door; the west pair may walk the ring top over the gate (descend + climb, S2 edge waits).
+    // (Was dx 3..6 east only — the lane in front of the gate was out of sight and the raid stalled at the hatch.)
     formationSlots: [
+      { dx: 2, dy: -11 },
       { dx: 3, dy: -11 },
-      { dx: 4, dy: -11 },
-      { dx: 5, dy: -11 },
-      { dx: 6, dy: -11 },
+      { dx: -2, dy: -11 },
+      { dx: -3, dy: -11 },
     ],
   },
 };

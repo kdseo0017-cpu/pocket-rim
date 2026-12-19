@@ -275,6 +275,8 @@ export interface ViewConfig {
    *   (recoveries, repairs, weather changes, research, every labor / system kind) never becomes a chip.
    * - lensByCause [F]: the lens a chip tap lights; null = none (mood / injury: the tap selects the colonist).
    */
+  /** 개편 R8 WRP-02 [T 2]: the food crisis chip shows below colonists × this many meals in the hatch. */
+  readonly alerts: { readonly foodCrisisMealsPerColonist: number };
   readonly causeChips: {
     readonly maxVisible: number;
     readonly levelByKind: Readonly<Partial<Record<SimEventKind, ChipLevel>>>;
@@ -366,7 +368,7 @@ export const VIEW_CONFIG: ViewConfig = {
     },
     // CoC build UI (2026-12-13): the 방어 tab exists now, so the alarm radar (MAP-58) moves out of 생산. Its auto lens
     // (UX-07 방어 -> 정문 검증) waits for the gate-check lens (P1b), so null for now.
-    defense: { kinds: ['alarmRadar'], lens: null, structureTools: [] },
+    defense: { kinds: ['alarmRadar', 'oldWorldRelay'], lens: null, structureTools: [] },
     // 특수/엔딩: no building yet (tab hidden until one is listed).
     special: { kinds: [], lens: null, structureTools: [] },
   },
@@ -382,6 +384,7 @@ export const VIEW_CONFIG: ViewConfig = {
   },
   rosterBadges: { restBelow: 10 },
   mealTargets: { step: 1 },
+  alerts: { foodCrisisMealsPerColonist: 2 },
   causeChips: {
     maxVisible: 3,
     levelByKind: {

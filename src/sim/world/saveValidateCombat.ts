@@ -6,7 +6,7 @@
  * (type / enum / integer / in-grid tile checks — not cross-table consistency).
  */
 
-import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS, ENEMY_AI_STATES, ENEMY_KIND_IDS } from '../combat/types';
+import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS, ENEMY_AI_STATES, ENEMY_KIND_IDS, SPELL_KINDS } from '../combat/types';
 import { LOCKER_RECIPE_IDS, POWER_LEVER_SOURCES } from './types';
 import type { SimConfig } from './types';
 import { isPlainObject } from './saveCodec';
@@ -76,6 +76,8 @@ function validateEnemy(value: unknown, tileCount: number): void {
   check(isPlainObject(e.health) && ENEMY_AI_STATES.includes(e.aiState as never) && isPlainObject(e.pressure));
   for (const t of list(e.advancePath)) check(isTile(t, tileCount));
   check(isFiniteNumber(e.moveProgress) && isInt(e.nextShotTick) && isInt(e.disruptedUntilTick));
+  if ('stunnedUntilTick' in e) check(isInt(e.stunnedUntilTick));
+  if ('slowedUntilTick' in e) check(isInt(e.slowedUntilTick));
 }
 
 function validateCombat(value: unknown, tileCount: number, colonistIds: readonly unknown[]): void {
@@ -107,6 +109,26 @@ function validateCombat(value: unknown, tileCount: number, colonistIds: readonly
   check(Object.keys(geared).length === colonistIds.length);
   for (const id of colonistIds) {
     check(typeof id === 'string' && Object.hasOwn(geared, id) && typeof geared[id] === 'boolean');
+  }
+  // 개편 R6 WLD-228.
+  const spellReady = record(c.spellReadyAtTick);
+  for (const kind of SPELL_KINDS) check(isInt(spellReady[kind]));
+  for (const field of list(c.reinforceFields)) {
+    const f = record(field);
+    for (const tile of list(f.tiles)) check(isTile(tile, tileCount));
+    check(isInt(f.expiresAtTick));
+    check(isFiniteNumber(f.structureDamageMultiplier) && f.structureDamageMultiplier >= 0 && f.structureDamageMultiplier <= 1);
+  }
+  const covered = record(c.coveredById);
+  check(Object.keys(covered).length === colonistIds.length);
+  for (const id of colonistIds) {
+    check(typeof id === 'string' && Object.hasOwn(covered, id) && typeof covered[id] === 'boolean');
+  }
+  const selfTend = record(c.selfTendById);
+  for (const [id, value] of Object.entries(selfTend)) {
+    check(colonistIds.includes(id));
+    const st = record(value);
+    check(isInt(st.startedAtTick) && isInt(st.completeAtTick) && typeof st.postureCovered === 'boolean');
   }
 }
 

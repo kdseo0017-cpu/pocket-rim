@@ -27,8 +27,12 @@ import {
   runStorytellerHour,
   scheduleNextRaid,
   appendSupplySample,
+  composeRelayWave,
+  getRaidIntel,
+  relayWaveArrival,
+  relayWaveSpec,
 } from './index';
-import { ENEMY_LINE_ORDER } from './types';
+import { ENEMY_LINE_ORDER, RAID_DIRECTIONS } from './types';
 import * as storyteller from './index';
 import type {
   PlannedRaid,
@@ -63,7 +67,15 @@ const rngs = (n: number): RngState[] => Array.from({ length: n }, (_, i) => crea
  * The STY-60~63 describe overrides both.
  */
 const input = (tick: number, patch: Partial<StorytellerHourInput> = {}): StorytellerHourInput =>
-  deepFreeze({ tick, supply: 0, colonists: 3, map: EMPTY_MAP, hasCompletedCombatLocker: true, ...patch });
+  deepFreeze({
+    tick,
+    supply: 0,
+    colonists: 3,
+    map: EMPTY_MAP,
+    hasCompletedCombatLocker: true,
+    relay: { activatedTick: null, completedTick: null },
+    ...patch,
+  });
 const state = (patch: Partial<StorytellerState> = {}): StorytellerState =>
   deepFreeze({ ...createStorytellerState(), lockerReadyTick: 0, ...patch });
 const floats = (rng: RngState, n: number): { values: number[]; rng: RngState } => {
@@ -77,14 +89,20 @@ const floats = (rng: RngState, n: number): { values: number[]; rng: RngState } =
   return { values, rng: r };
 };
 const uniform = (range: { min: number; max: number }, f: number): number => range.min + f * (range.max - range.min);
-/** STY-20 oracle: radar h then detector s, both clamped to the compose tick. */
-const warningsOracle = (arrival: number, composeTick: number, rng: RngState) => {
-  const { values, rng: after } = floats(rng, 2);
-  const h = uniform(cfg.warnings.radarLeadHours, values[0]!);
-  const s = uniform(cfg.warnings.detectorLeadRealSeconds, values[1]!);
+/**
+ * 개편 R7 STY-72 / 73 oracle: primary direction nextInt(0, 3) → (count 2) second nextInt(0, 2) → detector s; the sign
+ * tick is arrival − 24h without a draw; both clamped to the compose tick.
+ */
+const warningsOracle = (arrival: number, composeTick: number, rng: RngState, directionCount: 1 | 2 = 1) => {
+  const { values, rng: after } = floats(rng, directionCount + 1);
+  const primary = Math.floor(values[0]! * 4);
+  const directions = [RAID_DIRECTIONS[primary]!];
+  if (directionCount === 2) directions.push(RAID_DIRECTIONS[(primary + 1 + Math.floor(values[1]! * 3)) % 4]!);
+  const s = uniform(cfg.warnings.detectorLeadRealSeconds, values[directionCount]!);
   return {
-    radarWarningTick: Math.max(composeTick, arrival - Math.floor(h * HOUR)),
+    radarWarningTick: Math.max(composeTick, arrival - cfg.warnings.signLeadHours * HOUR),
     detectorWarningTick: Math.max(composeTick, arrival - Math.floor(s * cal.ticksPerRealSecond1x)),
+    directions,
     rng: after,
   };
 };
@@ -100,10 +118,22 @@ describe('STY §6 config spec (the only place these values are pinned)', () => {
     expect(cfg).toEqual({
       raids: { enabled: true },
       firstRaid: { fromDay: 2, toDay: 3, count: { min: 1, max: 2 }, kind: 'vagrantRaider' },
-      trackB: { mtbDays: 6, minRestDays: 3 },
-      compose: { leadHours: 8 },
+      trackB: { mtbDays: 4.5, minRestDays: 3 },
+      compose: { leadHours: 24 },
       lockerGate: { graceHours: 12, forcedFromDay: 4, forcedToDay: 5, warnFromDay: 2 },
-      warnings: { detectorLeadRealSeconds: { min: 30, max: 60 }, radarLeadHours: { min: 6, max: 8 } },
+      warnings: { detectorLeadRealSeconds: { min: 30, max: 60 }, signLeadHours: 24 },
+      relay: {
+        progressHours: 60,
+        waveHours: [12, 36, 60],
+        extraIntervalHours: 24,
+        restDays: 4,
+        waves: [
+          { budgetMultiplier: 1.0, siegeShare: 0, directionCount: 1 },
+          { budgetMultiplier: 1.2, siegeShare: 0.2, directionCount: 1 },
+          { budgetMultiplier: 1.5, siegeShare: 0.1, directionCount: 2 },
+        ],
+        extraWave: { budgetMultiplier: 1.3, siegeShare: 0.1, directionCount: 2 },
+      },
       budget: {
         base: 150,
         perColonist: 40,
@@ -116,22 +146,29 @@ describe('STY §6 config spec (the only place these values are pinned)', () => {
       },
       composition: {
         unitCostPerEhp: 1,
-        lineShares: { shooter: 0.6, assault: 0.25, support: 0.15 },
-        lineKinds: { shooter: 'raiderShooter', assault: 'raiderAssault', support: 'raiderSupport' },
+        lineShares: { shooter: 0.6, assault: 0.25, support: 0.15, siege: 0 },
+        lineKinds: { shooter: 'raiderShooter', assault: 'raiderAssault', support: 'raiderSupport', siege: 'siegeRam' },
         minUnits: 1,
-        maxUnits: 12,
+        maxUnits: 24,
         commander: { minWaveSize: 3, waveChance: 0.5, kind: 'raiderCommander' },
       },
     });
   });
 
-  it('config premises: compose lead >= radar max lead, shares sum to 1, line kinds belong to their line, commander kind is a commander', () => {
-    expect(cfg.compose.leadHours).toBeGreaterThanOrEqual(cfg.warnings.radarLeadHours.max);
+  it('config premises: compose lead >= sign lead, shares sum to 1, line kinds belong to their line, commander kind is a commander', () => {
+    expect(cfg.compose.leadHours).toBeGreaterThanOrEqual(cfg.warnings.signLeadHours);
     expect(Object.values(cfg.composition.lineShares).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
     for (const line of ENEMY_LINE_ORDER) expect(COMBAT_CONFIG.enemies[cfg.composition.lineKinds[line]].line).toBe(line);
     expect(COMBAT_CONFIG.enemies[cfg.composition.commander.kind].commander).toBe(true);
     expect(COMBAT_CONFIG.enemies[cfg.firstRaid.kind].commander).toBe(false);
-    expect(ENEMY_LINE_ORDER).toEqual(['shooter', 'assault', 'support']);
+    expect(ENEMY_LINE_ORDER).toEqual(['shooter', 'assault', 'support', 'siege']);
+    // 개편 R7: the siege line only enters relay waves; its kind carries the siegeEngine tag (R6 spells).
+    expect(COMBAT_CONFIG.enemies[cfg.composition.lineKinds.siege].tags).toContain('siegeEngine');
+    for (const wave of [...cfg.relay.waves, cfg.relay.extraWave]) {
+      expect(wave.siegeShare).toBeGreaterThanOrEqual(0);
+      expect(wave.siegeShare).toBeLessThan(1);
+    }
+    expect(cfg.relay.waves).toHaveLength(cfg.relay.waveHours.length);
     expect(SIM_CONFIG.storyteller).toBe(cfg);
   });
 });
@@ -146,6 +183,8 @@ describe('STY-01 / 10~12 / 31 schedule', () => {
       supplySamples: [],
       lockerReadyTick: null,
       firstRaidWindow: null,
+      relayWavesComposed: 0,
+      relayCompletionHandled: false,
     });
   });
 
@@ -283,16 +322,19 @@ describe('STY-01 / 10~12 / 31 schedule', () => {
   });
 });
 
-describe('STY-20 warnings', () => {
-  it('radar h ∈ [6, 8) game hours then detector s ∈ [30, 60) real seconds, two draws in that order', () => {
+describe('STY-20 / 개편 R7 STY-72·73 warnings and directions', () => {
+  it('fixed 24h sign tick (no draw), direction(s) then detector s ∈ [30, 60) real seconds, in that order', () => {
     const arrival = 200_000;
     const composeTick = arrival - LEAD;
     for (const rng of rngs(50)) {
-      const got = rollRaidWarnings(arrival, composeTick, rng, deps);
+      const got = rollRaidWarnings(arrival, composeTick, 1, rng, deps);
       const want = warningsOracle(arrival, composeTick, rng);
       expect(got).toEqual(want);
-      expect(arrival - got.radarWarningTick).toBeGreaterThan(cfg.warnings.radarLeadHours.min * HOUR - 1);
-      expect(arrival - got.radarWarningTick).toBeLessThanOrEqual(cfg.warnings.radarLeadHours.max * HOUR);
+      expect(arrival - got.radarWarningTick).toBe(cfg.warnings.signLeadHours * HOUR);
+      const two = rollRaidWarnings(arrival, composeTick, 2, rng, deps);
+      expect(two).toEqual(warningsOracle(arrival, composeTick, rng, 2));
+      expect(two.directions).toHaveLength(2);
+      expect(two.directions[0]).not.toBe(two.directions[1]);
       expect(arrival - got.detectorWarningTick).toBeGreaterThan(cfg.warnings.detectorLeadRealSeconds.min * cal.ticksPerRealSecond1x - 1);
       expect(arrival - got.detectorWarningTick).toBeLessThanOrEqual(cfg.warnings.detectorLeadRealSeconds.max * cal.ticksPerRealSecond1x);
     }
@@ -301,7 +343,7 @@ describe('STY-20 warnings', () => {
   it('warnings never precede the compose tick', () => {
     const arrival = 50_000;
     const composeTick = arrival - 100;
-    const got = rollRaidWarnings(arrival, composeTick, createRng(8), deps);
+    const got = rollRaidWarnings(arrival, composeTick, 1, createRng(8), deps);
     expect(got.radarWarningTick).toBe(composeTick);
     expect(got.detectorWarningTick).toBe(composeTick);
   });
@@ -352,15 +394,18 @@ describe('STY-30~32 assets and budget', () => {
 
 describe('STY-40~42 composition', () => {
   /** STY-41 oracle: largest deficit share × k − count, ties in ENEMY_LINE_ORDER; stop on budget / maxUnits; >= minUnits. */
-  const greedyOracle = (budget: number, c: StorytellerConfig): string[] => {
-    const counts = { shooter: 0, assault: 0, support: 0 };
+  const greedyOracle = (budget: number, c: StorytellerConfig, siegeShare = 0): string[] => {
+    const counts = { shooter: 0, assault: 0, support: 0, siege: 0 };
     const out: string[] = [];
     let left = budget;
+    // 개편 R7 STY-79: siege takes siegeShare, the other lines keep their ratios × (1 − siegeShare).
+    const share = (line: (typeof ENEMY_LINE_ORDER)[number]): number =>
+      line === 'siege' ? siegeShare : c.composition.lineShares[line] * (1 - siegeShare);
     const pick = (): (typeof ENEMY_LINE_ORDER)[number] => {
       const k = out.length + 1;
       let best = ENEMY_LINE_ORDER[0]!;
       for (const line of ENEMY_LINE_ORDER) {
-        if (c.composition.lineShares[line] * k - counts[line] > c.composition.lineShares[best] * k - counts[best]) best = line;
+        if (share(line) * k - counts[line] > share(best) * k - counts[best]) best = line;
       }
       return best;
     };
@@ -402,7 +447,7 @@ describe('STY-40~42 composition', () => {
     const third = 1 / 3;
     const even: StorytellerConfig = {
       ...cfg,
-      composition: { ...cfg.composition, lineShares: { shooter: third, assault: third, support: third } },
+      composition: { ...cfg.composition, lineShares: { shooter: third, assault: third, support: third, siege: 0 } },
     };
     const kinds = composeWaveKinds(unitCost('raiderShooter') * 3, COMBAT_CONFIG, even);
     expect(kinds).toEqual([even.composition.lineKinds.shooter, even.composition.lineKinds.assault, even.composition.lineKinds.support]);
@@ -438,7 +483,7 @@ describe('STY-40~42 composition', () => {
     expect(hits).toBeLessThan(200);
   });
 
-  it('STY-40 first raid: vagrants × nextInt(count), then radar h, then detector s; budget null', () => {
+  it('STY-40 first raid: vagrants × nextInt(count), then the direction (개편 R7), then detector s; budget null', () => {
     const t = 30_000;
     const arrival = t + 2000;
     const s = state({ nextRaidTick: arrival, supplySamples: [4, 4] });
@@ -453,13 +498,15 @@ describe('STY-40~42 composition', () => {
         radarWarningTick: w.radarWarningTick,
         enemyKinds: Array.from({ length: n.value }, () => cfg.firstRaid.kind),
         budget: null,
+        directions: w.directions,
+        relayWave: null,
       };
       expect(step.state).toEqual({ ...s, nextRaidTick: null, plannedRaid: want });
       expect(step.rng).toEqual(w.rng);
     }
   });
 
-  it('STY-41/42/20 later raids: variance v → greedy → commander roll (>= minWaveSize) → radar → detector', () => {
+  it('STY-41/42/20 later raids: variance v → greedy → commander roll (>= minWaveSize) → direction → detector', () => {
     const t = bucketAtOrAfter(dayStart(15));
     const arrival = t + LEAD;
     const map = withStructures(EMPTY_MAP, [['wall', 1, 1], ['wall', 2, 1], ['door', 3, 1]]);
@@ -485,6 +532,8 @@ describe('STY-40~42 composition', () => {
         radarWarningTick: w.radarWarningTick,
         enemyKinds: commander.kinds,
         budget,
+        directions: w.directions,
+        relayWave: null,
       });
       expect(step.state.nextRaidTick).toBeNull();
       expect(step.rng).toEqual(w.rng);
@@ -500,6 +549,8 @@ describe('STY-50 launch', () => {
     radarWarningTick: 2400,
     enemyKinds: ['raiderShooter', 'raiderAssault'],
     budget: 210,
+    directions: ['north'],
+    relayWave: null,
   };
   const planned = state({ plannedRaid: plan, raidsLaunched: 1 });
 
@@ -637,6 +688,11 @@ describe('개편 R5 STY-60~64 first raid locker gate', () => {
     }
   });
 
+  // 개편 R7: the compose lead became 24h (STY-71); these STY-62 target checks keep a 1h lead so the bucket never
+  // composes and nextRaidTick stays readable (the target rule itself does not depend on the lead).
+  const GATE_DEPS = depsWith({ compose: { leadHours: 1 } });
+  const GATE_LEAD = 1 * HOUR;
+
   it('STY-62 locker built early (ready + grace <= naturalTick) → naturalTick', () => {
     const t = bucketAtOrAfter(dayStart(2));
     const w = { naturalTick: dayStart(2) + 18 * HOUR, deadlineTick: dayStart(4) + 18 * HOUR };
@@ -645,7 +701,7 @@ describe('개편 R5 STY-60~64 first raid locker gate', () => {
       fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick, lockerReadyTick: 0 }),
       input(t),
       createRng(2),
-      deps,
+      GATE_DEPS,
     ).state;
     expect(s.nextRaidTick).toBe(w.naturalTick);
   });
@@ -658,7 +714,7 @@ describe('개편 R5 STY-60~64 first raid locker gate', () => {
       fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick }),
       input(t, { hasCompletedCombatLocker: true }),
       createRng(2),
-      deps,
+      GATE_DEPS,
     ).state;
     expect(s.lockerReadyTick).toBe(t);
     expect(s.nextRaidTick).toBe(t + GRACE);
@@ -669,12 +725,12 @@ describe('개편 R5 STY-60~64 first raid locker gate', () => {
     const t = bucketAtOrAfter(dayStart(4));
     const w = { naturalTick: dayStart(2) + 15 * HOUR, deadlineTick: dayStart(4) + 10 * HOUR };
     expect(t + GRACE).toBeGreaterThan(w.deadlineTick);
-    expect(w.deadlineTick - LEAD).toBeGreaterThan(t);
+    expect(w.deadlineTick - GATE_LEAD).toBeGreaterThan(t);
     const s = runStorytellerHour(
       fresh({ firstRaidWindow: w, nextRaidTick: w.deadlineTick }),
       input(t, { hasCompletedCombatLocker: true }),
       createRng(2),
-      deps,
+      GATE_DEPS,
     ).state;
     expect(s.nextRaidTick).toBe(w.deadlineTick);
   });
@@ -702,5 +758,217 @@ describe('개편 R5 STY-60~64 first raid locker gate', () => {
     expect(isFirstRaidLockerWarning(s, gate.warnFromDay - 1, false, cfg)).toBe(false);
     expect(isFirstRaidLockerWarning(s, gate.warnFromDay, true, cfg)).toBe(false);
     expect(isFirstRaidLockerWarning(fresh({ raidsLaunched: 1 }), gate.warnFromDay, false, cfg)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 개편 R7 STY-70~7A (docs/spec/storyteller.md §4-5) — 1B RED tests
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('개편 R7 STY-70 track B interval (mtb 4.5 / minRest 3 → 3~6 days)', () => {
+  it('scheduleNextRaid lands in [3, 6) game days after the end tick with one draw', () => {
+    for (const rng of rngs(40)) {
+      const step = scheduleNextRaid(state({ raidsLaunched: 1 }), 10_000, rng, deps);
+      const f = nextFloat(rng);
+      const days = cfg.trackB.minRestDays + f.value * (2 * cfg.trackB.mtbDays - 2 * cfg.trackB.minRestDays);
+      expect(step.state.nextRaidTick).toBe(10_000 + Math.floor(days * DAY));
+      expect(step.state.nextRaidTick! - 10_000).toBeGreaterThanOrEqual(3 * DAY);
+      expect(step.state.nextRaidTick! - 10_000).toBeLessThan(6 * DAY);
+      expect(step.rng).toEqual(f.rng);
+    }
+  });
+});
+
+describe('개편 R7 STY-74 getRaidIntel (exposure derived from the radar, intel stored in the plan)', () => {
+  const plan: PlannedRaid = {
+    raidId: 4,
+    arrivalTick: 100_000,
+    detectorWarningTick: 99_600,
+    radarWarningTick: 100_000 - 24 * HOUR,
+    enemyKinds: ['raiderShooter', 'raiderAssault', 'raiderShooter'],
+    budget: 300,
+    directions: ['east', 'south'],
+    relayWave: null,
+  };
+  it('null before the sign tick or without a plan; sign without a radar; scan with one', () => {
+    expect(getRaidIntel(null, 100, true)).toBeNull();
+    expect(getRaidIntel(plan, plan.radarWarningTick - 1, true)).toBeNull();
+    expect(getRaidIntel(plan, plan.radarWarningTick, false)).toEqual({ level: 'sign', directions: ['east', 'south'] });
+    expect(getRaidIntel(plan, plan.radarWarningTick, true)).toEqual({
+      level: 'scan',
+      directions: ['east', 'south'],
+      arrivalTick: plan.arrivalTick,
+      enemyKinds: plan.enemyKinds,
+    });
+  });
+  it('a radar built late (10h before arrival) scans immediately — the intel was stored at compose time', () => {
+    const late = plan.arrivalTick - 10 * HOUR;
+    expect(getRaidIntel(plan, late, false)?.level).toBe('sign');
+    expect(getRaidIntel(plan, late, true)?.level).toBe('scan');
+  });
+});
+
+describe('개편 R7 STY-76 relay wave timeline and specs', () => {
+  it('waves 1~3 at 12 / 36 / 60 h after activation, then every 24 h (84, 108, …)', () => {
+    const a = 50_000;
+    expect([1, 2, 3, 4, 5].map((n) => relayWaveArrival(a, n, deps))).toEqual([12, 36, 60, 84, 108].map((h) => a + h * HOUR));
+  });
+  it('wave specs: waves[n − 1] for n <= 3, extraWave after', () => {
+    expect(relayWaveSpec(1, cfg)).toBe(cfg.relay.waves[0]);
+    expect(relayWaveSpec(2, cfg)).toBe(cfg.relay.waves[1]);
+    expect(relayWaveSpec(3, cfg)).toBe(cfg.relay.waves[2]);
+    expect(relayWaveSpec(4, cfg)).toBe(cfg.relay.extraWave);
+    expect(relayWaveSpec(9, cfg)).toBe(cfg.relay.extraWave);
+  });
+});
+
+describe('개편 R7 STY-79 siege share in the greedy composition', () => {
+  it('siegeShare 0 (and the default) never picks the siege line; siegeShare > 0 adds siege rams at that share', () => {
+    const big = 4000;
+    const plain = composeWaveKinds(big, COMBAT_CONFIG, cfg);
+    expect(plain).not.toContain('siegeRam');
+    expect(composeWaveKinds(big, COMBAT_CONFIG, cfg, 0)).toEqual(plain);
+    const withSiege = composeWaveKinds(big, COMBAT_CONFIG, cfg, 0.2);
+    expect(withSiege).toContain('siegeRam');
+    expect(withSiege.length).toBeLessThanOrEqual(cfg.composition.maxUnits);
+    const rams = withSiege.filter((k) => k === 'siegeRam').length;
+    // largest-deficit greedy keeps every prefix within one member of its share
+    expect(Math.abs(rams - 0.2 * withSiege.length)).toBeLessThanOrEqual(1);
+  });
+  it('the 24-unit cap holds for a huge budget', () => {
+    expect(composeWaveKinds(1e9, COMBAT_CONFIG, cfg)).toHaveLength(24);
+    expect(composeWaveKinds(1e9, COMBAT_CONFIG, cfg, 0.1)).toHaveLength(24);
+  });
+});
+
+describe('개편 R7 STY-79 composeRelayWave', () => {
+  it('v → budget × multiplier → greedy with siegeShare → commander roll → direction(s) → detector; relayWave = n', () => {
+    const t = bucketAtOrAfter(dayStart(30));
+    const arrival = t + 12 * HOUR;
+    const samples = [50, 60];
+    const s = state({ raidsLaunched: 8, supplySamples: samples, relayWavesComposed: 1 });
+    const inp = input(t, { colonists: 7, relay: { activatedTick: t - 24 * HOUR, completedTick: null } });
+    for (const rng of rngs(20)) {
+      const spec = relayWaveSpec(2, cfg);
+      const v = nextFloat(rng);
+      const variance = -cfg.budget.variance + v.value * 2 * cfg.budget.variance;
+      const budget =
+        computeRaidBudget(
+          { colonists: 7, day: getStorytellerDay(t, cal), assets: computeBaseAssets(EMPTY_MAP, BUILD_CONFIG, cfg), avgSupply: averageSupply(samples) },
+          variance,
+          cfg,
+        ) * spec.budgetMultiplier;
+      const greedy = composeWaveKinds(budget, COMBAT_CONFIG, cfg, spec.siegeShare);
+      const commander = applyCommanderVariant(greedy, v.rng, COMBAT_CONFIG, cfg);
+      const w = warningsOracle(arrival, t, commander.rng, spec.directionCount);
+      const step = composeRelayWave(s, inp, 2, arrival, rng, deps);
+      expect(step.state.plannedRaid).toEqual({
+        raidId: 9,
+        arrivalTick: arrival,
+        detectorWarningTick: w.detectorWarningTick,
+        radarWarningTick: w.radarWarningTick,
+        enemyKinds: commander.kinds,
+        budget,
+        directions: w.directions,
+        relayWave: 2,
+      });
+      expect(step.state.relayWavesComposed).toBe(2);
+      expect(step.rng).toEqual(w.rng);
+    }
+  });
+  it('wave 3 (many-sided) gets two distinct directions', () => {
+    const t = bucketAtOrAfter(dayStart(30));
+    const step = composeRelayWave(state({ raidsLaunched: 9, relayWavesComposed: 2 }), input(t), 3, t + HOUR, createRng(77), deps);
+    expect(step.state.plannedRaid?.directions).toHaveLength(2);
+    expect(step.state.plannedRaid?.relayWave).toBe(3);
+  });
+});
+
+describe('개편 R7 STY-77 relay active in runStorytellerHour', () => {
+  const t0 = bucketAtOrAfter(dayStart(28));
+  const active = (tick: number) => input(tick, { relay: { activatedTick: t0, completedTick: null } });
+
+  it('clears the natural nextRaidTick and composes wave 1 on the activation bucket (12h < 24h lead)', () => {
+    const s = state({ raidsLaunched: 7, nextRaidTick: t0 + 3 * DAY, lockerReadyTick: 0 });
+    const step = runStorytellerHour(s, active(t0), createRng(3), deps);
+    expect(step.state.nextRaidTick).toBeNull();
+    expect(step.state.plannedRaid?.relayWave).toBe(1);
+    expect(step.state.plannedRaid?.arrivalTick).toBe(relayWaveArrival(t0, 1, deps));
+    expect(step.state.relayWavesComposed).toBe(1);
+  });
+
+  it('a regular raid already composed keeps coming; the relay wave waits until it launched', () => {
+    const regular: PlannedRaid = {
+      raidId: 8,
+      arrivalTick: t0 + 5 * HOUR,
+      detectorWarningTick: t0 + 5 * HOUR - 400,
+      radarWarningTick: t0,
+      enemyKinds: ['raiderShooter'],
+      budget: 100,
+      directions: ['west'],
+      relayWave: null,
+    };
+    const s = state({ raidsLaunched: 7, plannedRaid: regular });
+    const step = runStorytellerHour(s, active(t0), createRng(3), deps);
+    expect(step.state.plannedRaid).toEqual(regular);
+    expect(step.state.relayWavesComposed).toBe(0);
+  });
+
+  it('wave 2 is composed once its arrival is within the 24h lead; never before', () => {
+    const s = state({ raidsLaunched: 8, relayWavesComposed: 1 });
+    const arrival2 = relayWaveArrival(t0, 2, deps);
+    const early = bucketAtOrAfter(arrival2 - LEAD - HOUR);
+    expect(runStorytellerHour(s, active(early), createRng(4), deps).state.plannedRaid).toBeNull();
+    const due = bucketAtOrAfter(arrival2 - LEAD);
+    const step = runStorytellerHour(s, active(due), createRng(4), deps);
+    expect(step.state.plannedRaid?.relayWave).toBe(2);
+    expect(step.state.plannedRaid?.arrivalTick).toBe(arrival2);
+  });
+
+  it('an overdue wave (its time already passed) arrives on the next tick', () => {
+    const s = state({ raidsLaunched: 8, relayWavesComposed: 1 });
+    const late = bucketAtOrAfter(relayWaveArrival(t0, 2, deps) + 2 * HOUR);
+    const step = runStorytellerHour(s, active(late), createRng(5), deps);
+    expect(step.state.plannedRaid?.arrivalTick).toBe(late + 1);
+  });
+
+  it('raids disabled (STY-02) → no relay wave either', () => {
+    const step = runStorytellerHour(state({ raidsLaunched: 7 }), active(t0), createRng(3), DISABLED);
+    expect(step.state.plannedRaid).toBeNull();
+  });
+});
+
+describe('개편 R7 STY-78 act-1 completion rest', () => {
+  const t0 = bucketAtOrAfter(dayStart(28));
+  const done = (tick: number, completedTick: number) => input(tick, { relay: { activatedTick: t0, completedTick } });
+
+  it('cancels a not-yet-launched relay wave, guarantees restDays, marks handled once', () => {
+    const wave: PlannedRaid = {
+      raidId: 12,
+      arrivalTick: t0 + 90 * HOUR,
+      detectorWarningTick: t0 + 90 * HOUR - 400,
+      radarWarningTick: t0 + 66 * HOUR,
+      enemyKinds: ['raiderShooter'],
+      budget: 100,
+      directions: ['north', 'east'],
+      relayWave: 4,
+    };
+    const completed = t0 + 70 * HOUR;
+    const tick = bucketAtOrAfter(completed);
+    const step = runStorytellerHour(state({ raidsLaunched: 11, plannedRaid: wave, relayWavesComposed: 4 }), done(tick, completed), createRng(6), deps);
+    expect(step.state.plannedRaid).toBeNull();
+    expect(step.state.nextRaidTick).toBe(completed + cfg.relay.restDays * DAY);
+    expect(step.state.relayCompletionHandled).toBe(true);
+  });
+
+  it('keeps a later natural nextRaidTick (max) and does nothing on later buckets', () => {
+    const completed = t0 + 70 * HOUR;
+    const tick = bucketAtOrAfter(completed);
+    const later = completed + 6 * DAY;
+    const step = runStorytellerHour(state({ raidsLaunched: 11, nextRaidTick: later }), done(tick, completed), createRng(6), deps);
+    expect(step.state.nextRaidTick).toBe(later);
+    const again = runStorytellerHour(step.state, done(tick + HOUR, completed), step.rng, deps);
+    expect(again.state.relayCompletionHandled).toBe(true);
+    expect(again.state.nextRaidTick).toBe(later);
   });
 });

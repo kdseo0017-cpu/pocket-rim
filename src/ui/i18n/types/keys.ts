@@ -136,8 +136,8 @@ export const HEALTH_LINE_TEXT_KEYS: readonly HealthLineTextKey[] = ['hp', 'bleed
  * W2-5 alert texts (WLD-118 / 119): chipTip {cause} {n} {event} (chip long press: cause label, count, the target
  * event's KO.events text); defeatTitle (개편 R1 WLD-176 defeat banner head).
  */
-export type AlertTextKey = 'chipTip' | 'defeatTitle';
-export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle'];
+export type AlertTextKey = 'chipTip' | 'defeatTitle' | 'gateWarning' | 'relayChip' | 'caravanChip' | 'foodCrisis' | 'powerCrisis';
+export const ALERT_TEXT_KEYS: readonly AlertTextKey[] = ['chipTip', 'defeatTitle', 'gateWarning', 'relayChip', 'caravanChip', 'foodCrisis', 'powerCrisis'];
 
 /**
  * W2-6 AI-37 start-screen buttons. reroll / confirm show their label (letters without spaces <= 4: 다시 뽑기 · 해치 개방,
@@ -154,11 +154,12 @@ export const START_SETUP_TEXT_KEYS: readonly StartSetupTextKey[] = ['title', 'hi
  * PR-W3-3A combat HUD buttons. Field buttons are icon only (ARCH-15: label = aria / tooltip head, <= 4 characters);
  * draft / undraft and the ammo kinds are sheet / popup buttons that show their label.
  */
-export type CombatButtonId = 'support' | 'aimCancel' | 'raidWarning' | 'raidCombat' | 'draft' | 'undraft' | 'resultClose';
+export type CombatButtonId = 'support' | 'aimCancel' | 'raidWarning' | 'raidSign' | 'raidCombat' | 'draft' | 'undraft' | 'resultClose';
 export const COMBAT_BUTTON_IDS: readonly CombatButtonId[] = [
   'support',
   'aimCancel',
   'raidWarning',
+  'raidSign',
   'raidCombat',
   'draft',
   'undraft',
@@ -205,6 +206,8 @@ export type CombatTextKey =
   | 'musterEtaNone'
   | 'musterWaveWarning'
   | 'musterWaveCombat'
+  | 'musterWaveSign'
+  | 'musterWaveImminent'
   | 'musterCommander'
   | 'ammoStock'
   | 'ammoUnlimited'
@@ -260,6 +263,8 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
   'musterEtaNone',
   'musterWaveWarning',
   'musterWaveCombat',
+  'musterWaveSign',
+  'musterWaveImminent',
   'musterCommander',
   'ammoStock',
   'ammoUnlimited',
@@ -292,9 +297,10 @@ export const COMBAT_TEXT_KEYS: readonly CombatTextKey[] = [
  * Combat screen HUD v4 (UX-12 v4, director 2026-12-13): small aux / slot buttons (icon only on the field — label =
  * aria / tooltip head).
  */
-export type CombatScreenButtonId = 'smoke' | 'work' | 'build' | 'buildClose' | 'mopUp' | 'pauseSpeed';
+export type CombatScreenButtonId = 'smoke' | 'tend' | 'work' | 'build' | 'buildClose' | 'mopUp' | 'pauseSpeed';
 export const COMBAT_SCREEN_BUTTON_IDS: readonly CombatScreenButtonId[] = [
   'smoke',
+  'tend',
   'work',
   'build',
   'buildClose',
@@ -333,6 +339,7 @@ export type CombatScreenTextKey =
   | 'spellCooling'
   | 'spellEnergy'
   | 'spellLocked'
+  | 'spellNoFortPower'
   | 'noticeSpellLocked'
   | 'ammoStockTip'
   | 'stripMore';
@@ -362,6 +369,7 @@ export const COMBAT_SCREEN_TEXT_KEYS: readonly CombatScreenTextKey[] = [
   'spellCooling',
   'spellEnergy',
   'spellLocked',
+  'spellNoFortPower',
   'noticeSpellLocked',
   'ammoStockTip',
   'stripMore',

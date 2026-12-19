@@ -40,9 +40,9 @@ textarea {
   --build-cards-height: 106px;
   --mood-excited: #ffd54a;
   --mood-calm: #9aa5b1;
-  --mood-good: #4caf50;
-  --mood-warn: #f2c94c;
-  --mood-critical: #eb5757;
+  --mood-good: #2ecc8f;
+  --mood-warn: #e67e22;
+  --mood-critical: #d7263d; /* 개편 R8 WRP-10 무기력 진홍 (was coral red #eb5757) */
 }
 
 .hud-panel {
@@ -593,6 +593,10 @@ textarea {
   cursor: pointer;
 }
 
+/* R7 독립 검수 (ARCH-15): primary sheet actions ([거래] · [특송 주문] · 중계기 [가동]/[특송]) reach the 44 px target. */
+.sheet-button-major {
+  min-height: 44px;
+}
 .sheet-button:disabled {
   opacity: 0.4;
   cursor: default;
@@ -676,14 +680,32 @@ textarea {
   border: 2px solid transparent;
   pointer-events: none;
 }
+/* 개편 R8 WRP-10 (SSOT Q4-1): all five morale bands are painted — 신남 gold + glow · 활기 emerald · 평온 light grey ·
+   침울 deep orange · 무기력 crimson + warning pulse. */
+.roster-mood-ring.mood-excited {
+  border-color: var(--mood-excited);
+  box-shadow: 0 0 6px 1px var(--mood-excited);
+}
 .roster-mood-ring.mood-good {
   border-color: var(--mood-good);
+}
+.roster-mood-ring.mood-calm {
+  border-color: var(--mood-calm);
 }
 .roster-mood-ring.mood-warn {
   border-color: var(--mood-warn);
 }
 .roster-mood-ring.mood-critical {
   border-color: var(--mood-critical);
+  animation: mood-critical-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes mood-critical-pulse {
+  from {
+    box-shadow: 0 0 0 0 var(--mood-critical);
+  }
+  to {
+    box-shadow: 0 0 6px 2px var(--mood-critical);
+  }
 }
 .facility-tile.locked {
   position: relative;
@@ -1765,12 +1787,14 @@ textarea {
 }
 
 .combat-spell.state-insufficientEnergy,
+.combat-spell.state-noFortPower,
 .combat-spell.state-coolingDown {
   border-color: rgba(138, 144, 153, 0.5);
   background: linear-gradient(180deg, #2a2f36 0%, #1a1e23 100%);
 }
 
 .combat-spell.state-insufficientEnergy .combat-spell-art,
+.combat-spell.state-noFortPower .combat-spell-art,
 .combat-spell.state-coolingDown .combat-spell-art {
   filter: grayscale(1);
   opacity: 0.45;
@@ -1900,4 +1924,77 @@ textarea {
   right: auto;
   left: calc(var(--safe-left) + 6px);
   bottom: calc(var(--safe-bottom) + var(--combat-dock-h) + var(--combat-slot-lift) + 4px + 44px + 8px);
+}
+
+/*
+ * 개편 R6 CMB-93~95: icon-only self-tend action on a bleeding colonist card (44px hit box). Review B-7-2: it sits in
+ * the card's bottom-right 44×44 corner (clear of the top-left cover shield) and the crisis cover overlay shrinks to
+ * the left half next to it (.with-tend), so the two hit boxes never overlap. It replaces the top-right bleed badge.
+ */
+.combat-tend {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.combat-cover-overlay.with-tend {
+  right: 44px;
+}
+
+.combat-tend-face {
+  display: flex;
+  margin: 2px;
+  padding: 2px;
+  border-radius: 50%;
+  background: rgba(235, 87, 87, 0.92);
+  color: #ffffff;
+}
+
+.combat-tend.active {
+  opacity: 0.55;
+}
+
+/* 개편 R7 WLD-264 / 265 caravan trade sheet (minimal frame: existing popup + plain rows). */
+.trade-sheet {
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
+  overflow-y: auto;
+}
+
+.trade-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(232, 237, 242, 0.12);
+}
+
+.trade-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.trade-steps .sheet-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.trade-total {
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.raid-banner-direction {
+  display: inline-flex;
 }

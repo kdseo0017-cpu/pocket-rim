@@ -13,7 +13,7 @@ import type { HealthState } from '../health/types';
 import { toTilePos } from '../map';
 import type { BuildingId, TileIndex, TilePos } from '../map';
 import { computeRegionGraph, computeRegions, EXIT_BLOCK } from '../pathfinding';
-import { buildCombatNav, getWorkSpeed, listRaidSpawnTiles } from './index';
+import { buildCombatNav, ensureExitFlow, getWorkSpeed, listRaidSpawnTiles } from './index';
 import type { ColonistId, SimEvent, WorkPriorities, WorldEnemy, WorldState } from './types';
 import { WORK_TYPE_IDS } from './types';
 import {
@@ -186,7 +186,7 @@ describe('CMB-47 / WLD-150 enemy structure attack in stage ③', () => {
     const retreating = (patch: Partial<WorldEnemy> = {}): WorldEnemy => enemy('e1', 'vagrantRaider', inside, { aiState: 'retreat', ...patch });
     const hit = withRaid(withHp(w, { [String(door)]: 1 }), [retreating()]);
     const idle = withRaid(w, [retreating({ nextShotTick: Number.MAX_SAFE_INTEGER })]);
-    expect(buildCombatNav(hit, cfg).exitFlow.nextTile[inside]).toBe(door);
+    expect(ensureExitFlow(buildCombatNav(hit, cfg), hit, cfg).exitFlow!.nextTile[inside]).toBe(door);
     const a = step(hit);
     const b = step(idle);
     expect(eventsOf(a.events, 'structureDestroyed').map((x) => x.payload.tiles)).toEqual([[door]]);

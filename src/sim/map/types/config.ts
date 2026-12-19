@@ -237,6 +237,12 @@ export interface BuildingSpec {
    * and shed priority come from getCombatLockerLoad (tier · combatPowerMode · crafting).
    */
   readonly dynamicLoad?: 'hvac' | 'combatLocker';
+  /**
+   * 개편 R7 MAP-128 activation latch (ARCH-18): the building completes switched off (`enabled: false`) unless the world
+   * already latched it (WLD-242); only the world's activate command switches it on, and once latched it can never be
+   * switched off, demolished, deconstructed or relocated.
+   */
+  readonly latchActivation?: true;
   readonly cost: ResourceAmounts;
   /** Work required (work speed 1.0 for 1 tick = 1), MAP-25. */
   readonly workTicks: number;

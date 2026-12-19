@@ -202,12 +202,17 @@ describe('config spec values', () => {
       combatLocker: [2, 4],
       // PR-W3-2A MAP-58 alarm radar.
       alarmRadar: [1, 1],
+      // 개편 R7 MAP-127 [T] old-world relay.
+      oldWorldRelay: [2, 2],
     });
     expect(b.powerPanel.maxPerBase).toBe(1);
     expect(b.hvac).toMatchObject({ requiresIndoorFloor: true, roomBoundary: false, rotatable: false, conductsPower: true });
     // PR-W3-2A MAP-58: one alarm radar per base [T 1].
     // 개편 R5 MAP-120: one combat locker per base (the hub; [이설] ignores maxPerBase — MAP-123).
-    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel', 'combatLocker', 'alarmRadar']);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].maxPerBase !== null)).toEqual(['powerPanel', 'combatLocker', 'alarmRadar', 'oldWorldRelay']);
+    // 개편 R7 MAP-127 / 128: one relay per base, the only activation-latch kind.
+    expect(b.oldWorldRelay.maxPerBase).toBe(1);
+    expect(BUILDING_KIND_IDS.filter((id) => b[id].latchActivation === true)).toEqual(['oldWorldRelay']);
     expect(b.combatLocker.maxPerBase).toBe(1);
     expect(b.alarmRadar.maxPerBase).toBe(1);
   });
@@ -228,6 +233,8 @@ describe('config spec values', () => {
       combatLocker: 0,
       // PR-W3-2A MAP-58 [T -2 (-2~-3)] (OQ-307).
       alarmRadar: -20,
+      // 개편 R7 MAP-127 / PWR-90 [F] SSOT Q10-1 "가동 중 ⚡100".
+      oldWorldRelay: -100,
     });
     // OQ-120: walls, floors, doors, wires and powered buildings conduct; roofs and furniture do not.
     // PR-W3-2A MAP-56: the defence structures do not conduct. PR-S S2 MAP-75 (OQ-336 decision 9): every rampart / gate
@@ -239,6 +246,8 @@ describe('config spec values', () => {
     expect(b.combatLocker.requiredResearch).toBeNull();
     // PR-W3-2A MAP-58: the alarm radar unlocks with warningRadar (research.md RES-05 경보 레이더).
     expect(b.alarmRadar.requiredResearch).toBe('warningRadar');
+    // 개편 R7 MAP-127: the relay unlocks with the oldWorldRelay node (SSOT Q10-1).
+    expect(b.oldWorldRelay.requiredResearch).toBe('oldWorldRelay');
     expect(BUILDING_KIND_IDS.filter((id) => b[id].requiredResearch === null)).toEqual(['researchBench', 'bed', 'medicalBed', 'combatLocker']);
     expect(BUILDING_KIND_IDS).not.toContain('lamp' as never);
     expect(BUILDING_KIND_IDS).not.toContain('table' as never);

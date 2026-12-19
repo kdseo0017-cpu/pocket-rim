@@ -104,6 +104,7 @@ export const RESEARCH_CONFIG: ResearchSimConfig = {
       cost: 225,
       prerequisites: ['warningRadar', 'componentCrafting'],
       milestoneLocked: false,
+      // (개편 R7 MAP-127: the relay building unlocks through BuildingSpec.requiredResearch — not a display-only key.)
       upcomingUnlockKeys: [],
       upcomingUnlockWeek: null,
     },

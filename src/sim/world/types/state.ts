@@ -1,3 +1,4 @@
+import type { CaravanState, RecruitmentState, RelayState } from './act1';
 import type { ActivityPolicy, ColonistProfile, SkillTalents, SkillXp } from '../../ai/types';
 import type {
   AmmoKindId,
@@ -6,7 +7,9 @@ import type {
   EnemyAiState,
   EnemyKindId,
   EnemyPressureState,
+  ReinforceField,
   SmokeArea,
+  SpellCooldowns,
   SupportCooldowns,
   WaveMoraleState,
   WeaponId,
@@ -99,6 +102,10 @@ export interface WorldEnemy {
   readonly moveProgress: number;
   readonly nextShotTick: number;
   readonly disruptedUntilTick: number;
+  /** 개편 R6 CMB-80~84: stun until this tick (0 / missing = not stunned). */
+  readonly stunnedUntilTick?: number;
+  /** 개편 R6 CMB-80~84: movement slow until this tick (0 / missing = not slowed). */
+  readonly slowedUntilTick?: number;
 }
 
 /** WLD-130 per-colonist combat state (every colonist in colonistIds has one). */
@@ -161,6 +168,22 @@ export interface WorldCombatState {
    * by a return / auto release). Exactly one key per colonist in colonistIds. createWorld all false. Saved.
    */
   readonly gearedById: Readonly<Record<ColonistId, boolean>>;
+  /** 개편 R6 CMB-80~86 spell cooldowns (one key per SpellKind). createWorld all 0. Saved. */
+  readonly spellReadyAtTick: SpellCooldowns;
+  /** 개편 R6 CMB-86 active emergency-reinforce force fields. createWorld []. Saved. */
+  readonly reinforceFields: readonly ReinforceField[];
+  /** 개편 R6 CMB-90~92 [엄폐] toggle per colonist (one key per colonist). createWorld all false. Saved. */
+  readonly coveredById: Readonly<Record<ColonistId, boolean>>;
+  /** 개편 R6 CMB-93~95 active self-tend (지혈) per colonist (sparse; missing = not tending). Saved. */
+  readonly selfTendById: Readonly<Partial<Record<ColonistId, SelfTendState>>>;
+}
+
+/** 개편 R6 CMB-93~95 one colonist's active self-tend (지혈) action. */
+export interface SelfTendState {
+  readonly startedAtTick: number;
+  readonly completeAtTick: number;
+  /** true = the colonist was in [엄폐] when self-tend started (cover kept on completion). */
+  readonly postureCovered: boolean;
 }
 
 /**
@@ -179,8 +202,19 @@ export interface CombatNavCache {
   readonly goalTiles: readonly TileIndex[];
   /** Enemy path grid flow field toward goalTiles (approach / assault). */
   readonly approachFlow: FlowField;
-  /** Enemy path grid flow field toward spawnTiles (retreat). */
-  readonly exitFlow: FlowField;
+  /**
+   * Enemy path grid flow field toward spawnTiles (retreat). 개편 R8 WRP-42: null until the first retreat of this nav
+   * (built on demand by `ensureExitFlow` in the enemy phase and kept until the nav is dropped) — a structure-destroyed
+   * tick no longer pays for a retreat field nobody uses.
+   */
+  readonly exitFlow: FlowField | null;
+  /**
+   * 개편 R8 CMB-37 hunt: the last flow field toward the able, visible colonist tiles (`goals`, ascending unique, built at
+   * `tick`) — reused while the goal set is unchanged or for one realtime step (`world.realtime.ticksPerStep`) after it
+   * was built (moving colonists change the set every tick), then rebuilt; null until the first hunt of this nav.
+   * Derived (never saved), dropped with the nav.
+   */
+  readonly huntFlow: { readonly goals: readonly TileIndex[]; readonly field: FlowField; readonly tick: number } | null;
 }
 
 export interface WorldState {
@@ -320,8 +354,33 @@ export interface WorldState {
   readonly shelterLinkedToMuster: boolean;
   /** WLD-130 (PR-W3-2A) combat block. Saved (v11). */
   readonly combat: WorldCombatState;
+  /** 개편 R7 WLD-240 act-1 relay (saved). */
+  readonly relay: RelayState;
+  /** 개편 R7 WLD-250 recruitment (saved). */
+  readonly recruitment: RecruitmentState;
+  /** 개편 R7 WLD-260 caravan (saved). */
+  readonly caravan: CaravanState;
+  /** 개편 R7 WLD-260 caravan credits, integer >= 0 (saved). */
+  readonly credits: number;
   /** WLD-130 (PR-W3-2A) derived combat navigation; absent / null outside raids and after a load. Never saved. */
   readonly combatNav?: CombatNavCache | null;
+  /**
+   * 개편 R6 WLD-230 (review B-6, ARCH-09) derived fortification cache: built on create / load and rebuilt in stage 2a
+   * on dirtyFlags.power / safeZone. Absent in hand-built test worlds (readers fall back to computing). Never saved.
+   */
+  readonly fortCache?: FortDerivedCache | null;
+}
+
+/** 개편 R6 WLD-230 derived fortification cache (PWR-80 platforms + ORD-80 citadel flags). Never saved. */
+export interface FortDerivedCache {
+  /** PWR-80 powered fortification tiles (completed rampart / gate on a battery net), ascending. */
+  readonly poweredTiles: readonly TileIndex[];
+  /** PWR-80 powered rampart tiles only (no gates), ascending — the rampartPulse origins (review B-3). */
+  readonly poweredRampartTiles: readonly TileIndex[];
+  /** ORD-80 `sealed`. */
+  readonly citadelSealed: boolean;
+  /** ORD-80 `sealedWithoutGate` (the ORD-82 chip). */
+  readonly citadelSealedWithoutGate: boolean;
 }
 
 /** Overhaul R3 WLD-191 logistics cooldown (saved). */

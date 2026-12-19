@@ -1,4 +1,6 @@
+import type { CaravanConfig, RecruitmentConfig } from './act1';
 import type { AiConfig } from '../../ai/types';
+import type { AimConfig } from '../../assist/types';
 import type { AmmoKindId, ArmorId, CombatConfig, EnemyKindId, WeaponId } from '../../combat/types';
 import type { FoodConfig } from '../../food/types';
 import type { HealthConfig } from '../../health/types';
@@ -281,4 +283,10 @@ export interface SimConfig {
   readonly storyteller: StorytellerConfig;
   /** WLD-130~137 (src/data/combatWorldConfig.ts, PR-W3-2A). */
   readonly combatWorld: CombatWorldConfig;
+  /** AST (src/data/assistConfig.ts, 개편 R6): magnetic aim tuning (all three cores always on). */
+  readonly assist: AimConfig;
+  /** 개편 R7 WLD-250~256 (src/data/recruitmentConfig.ts). */
+  readonly recruitment: RecruitmentConfig;
+  /** 개편 R7 WLD-260~266 (src/data/caravanConfig.ts). */
+  readonly caravan: CaravanConfig;
 }

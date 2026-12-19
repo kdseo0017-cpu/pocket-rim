@@ -13,10 +13,19 @@ import type { FlowField, PathGrid, TileIndex } from './types';
 const NEIGHBOUR_DX = [0, -1, 1, 0] as const;
 const NEIGHBOUR_DY = [-1, 0, 0, 1] as const;
 
-/** Deterministic binary min-heap: `distance` ascending, then tile index ascending. Stale entries are skipped lazily. */
+/**
+ * Deterministic binary min-heap: `distance` ascending, then tile index ascending. Stale entries are skipped lazily.
+ * 개편 R8 WRP-42: preallocated typed arrays grown by doubling (no per-push JS array growth) — same ordering (heapLess).
+ */
 interface MinHeap {
-  readonly tiles: number[];
-  readonly distances: number[];
+  tiles: Int32Array;
+  distances: Float64Array;
+  size: number;
+}
+
+function createHeap(capacity: number): MinHeap {
+  const cap = Math.max(16, capacity);
+  return { tiles: new Int32Array(cap), distances: new Float64Array(cap), size: 0 };
 }
 
 function heapLess(distanceA: number, tileA: number, distanceB: number, tileB: number): boolean {
@@ -27,15 +36,22 @@ function heapLess(distanceA: number, tileA: number, distanceB: number, tileB: nu
 }
 
 function heapPush(heap: MinHeap, tile: number, distance: number): void {
+  if (heap.size === heap.tiles.length) {
+    const grownTiles = new Int32Array(heap.tiles.length * 2);
+    grownTiles.set(heap.tiles);
+    const grownDistances = new Float64Array(heap.distances.length * 2);
+    grownDistances.set(heap.distances);
+    heap.tiles = grownTiles;
+    heap.distances = grownDistances;
+  }
   const tiles = heap.tiles;
   const distances = heap.distances;
-  let index = tiles.length;
-  tiles.push(tile);
-  distances.push(distance);
+  let index = heap.size;
+  heap.size++;
   while (index > 0) {
     const parentIndex = (index - 1) >> 1;
-    const parentTile = tiles[parentIndex] ?? 0;
-    const parentDistance = distances[parentIndex] ?? 0;
+    const parentTile = tiles[parentIndex] as number;
+    const parentDistance = distances[parentIndex] as number;
     if (!heapLess(distance, tile, parentDistance, parentTile)) {
       break;
     }
@@ -49,22 +65,19 @@ function heapPush(heap: MinHeap, tile: number, distance: number): void {
 
 /** Removes and returns the smallest tile, or -1 when the heap is empty. */
 function heapPop(heap: MinHeap): number {
-  const tiles = heap.tiles;
-  const distances = heap.distances;
-  const topTile = tiles[0];
-  const lastIndex = tiles.length - 1;
-  const lastTile = tiles[lastIndex];
-  const lastDistance = distances[lastIndex];
-  tiles.pop();
-  distances.pop();
-  if (topTile === undefined) {
+  if (heap.size === 0) {
     return -1;
   }
-  if (lastIndex === 0 || lastTile === undefined || lastDistance === undefined) {
+  const tiles = heap.tiles;
+  const distances = heap.distances;
+  const topTile = tiles[0] as number;
+  heap.size--;
+  const size = heap.size;
+  if (size === 0) {
     return topTile;
   }
-
-  const size = tiles.length;
+  const lastTile = tiles[size] as number;
+  const lastDistance = distances[size] as number;
   let index = 0;
   for (;;) {
     const leftIndex = index * 2 + 1;
@@ -73,17 +86,19 @@ function heapPop(heap: MinHeap): number {
     }
     let childIndex = leftIndex;
     const rightIndex = leftIndex + 1;
-    if (rightIndex < size) {
-      const leftTile = tiles[leftIndex] ?? 0;
-      const leftDistance = distances[leftIndex] ?? 0;
-      const rightTile = tiles[rightIndex] ?? 0;
-      const rightDistance = distances[rightIndex] ?? 0;
-      if (heapLess(rightDistance, rightTile, leftDistance, leftTile)) {
-        childIndex = rightIndex;
-      }
+    if (
+      rightIndex < size &&
+      heapLess(
+        distances[rightIndex] as number,
+        tiles[rightIndex] as number,
+        distances[leftIndex] as number,
+        tiles[leftIndex] as number,
+      )
+    ) {
+      childIndex = rightIndex;
     }
-    const childTile = tiles[childIndex] ?? 0;
-    const childDistance = distances[childIndex] ?? 0;
+    const childTile = tiles[childIndex] as number;
+    const childDistance = distances[childIndex] as number;
     if (!heapLess(childDistance, childTile, lastDistance, lastTile)) {
       break;
     }
@@ -103,7 +118,7 @@ export function computeFlowField(grid: PathGrid, goals: readonly TileIndex[]): F
 
   // PTH-08 1: valid goals are inside the grid and passable; duplicates collapse to one entry.
   const isGoal = new Uint8Array(size);
-  const heap: MinHeap = { tiles: [], distances: [] };
+  const heap = createHeap(size);
   // PTH-08 4: the working distance field stays in double precision.
   const distance = new Float64Array(size).fill(Number.POSITIVE_INFINITY);
 

@@ -30,7 +30,7 @@ import type {
   StructureKind,
 } from '../map/types';
 import type { FlowField, PathGrid, TileIndex } from '../pathfinding/types';
-import type { PowerConfig, SupportDischargeRejectReason } from '../power/types';
+import type { PowerConfig, PowerGrid, SupportDischargeRejectReason } from '../power/types';
 import type { RngState } from '../rng/types';
 
 export type { TileIndex };
@@ -87,13 +87,14 @@ export type DefenseTrack = 'physical' | 'heat';
  */
 export type { HealthDamageKind } from '../health/types';
 /** CMB-22 EMP target tags. Week 3 targets are all 'bio'; the others are 2nd-act hooks. */
-export type EmpTargetTag = 'bio' | 'machine' | 'shield' | 'empShield';
+export type EmpTargetTag = 'bio' | 'machine' | 'shield' | 'empShield' | 'siegeEngine';
 /** CMB-22 EMP outcome, by tag precedence empShield > shield > machine > bio. */
 export type EmpEffect = 'immune' | 'shieldDamage' | 'machineDamage' | 'disrupt';
 
 /** CMB-24 week-3 weapons (all physical). `smg` is enemy-only; `emergencyStrike` replaces melee weapons (OQ-310). */
-export type WeaponId = 'pistol' | 'carbine' | 'huntingRifle' | 'smg' | 'emergencyStrike';
-export const WEAPON_IDS: readonly WeaponId[] = ['pistol', 'carbine', 'huntingRifle', 'smg', 'emergencyStrike'];
+/** 개편 R7 CMB-101 `ramStrike` = the siege ram's contact strike (enemy-only). */
+export type WeaponId = 'pistol' | 'carbine' | 'huntingRifle' | 'smg' | 'emergencyStrike' | 'ramStrike';
+export const WEAPON_IDS: readonly WeaponId[] = ['pistol', 'carbine', 'huntingRifle', 'smg', 'emergencyStrike', 'ramStrike'];
 
 /** CMB-13 three-band accuracy anchors (0..1). */
 export interface AccuracyAnchors {
@@ -183,16 +184,19 @@ export interface ArmorProfile {
 }
 
 /** CMB-30 act-1 enemy roster. */
-export type EnemyKindId = 'vagrantRaider' | 'raiderAssault' | 'raiderShooter' | 'raiderSupport' | 'raiderCommander';
+/** 개편 R7 CMB-100 `siegeRam` (파성추, siege line, siegeEngine tag). */
+export type EnemyKindId = 'vagrantRaider' | 'raiderAssault' | 'raiderShooter' | 'raiderSupport' | 'raiderCommander' | 'siegeRam';
 export const ENEMY_KIND_IDS: readonly EnemyKindId[] = [
   'vagrantRaider',
   'raiderAssault',
   'raiderShooter',
   'raiderSupport',
   'raiderCommander',
+  'siegeRam',
 ];
 /** CMB-30 humanoid lines (assault · shooter · support). */
-export type EnemyLine = 'assault' | 'shooter' | 'support';
+/** 개편 R7 STY-79 / CMB-100 adds the siege line. */
+export type EnemyLine = 'assault' | 'shooter' | 'support' | 'siege';
 /** CMB-32: 'wave' = retreats with the wave morale; 'vagrantIndividual' = HLT-49 vagrant 60% rule (as well). */
 export type EnemyRetreatRule = 'wave' | 'vagrantIndividual';
 
@@ -227,6 +231,85 @@ export interface PulseSpec {
   readonly radius: number;
   /** Own cooldown after use (ticks). */
   readonly cooldownTicks: number;
+}
+
+/** 개편 R6 CMB-80~83 the three act-1 [기지 지원] spells (SSOT Q8-2). */
+export type SpellKind = 'empPulse' | 'rampartPulse' | 'emergencyReinforce';
+export const SPELL_KINDS: readonly SpellKind[] = ['empPulse', 'rampartPulse', 'emergencyReinforce'];
+export type SupportKind = BaseSupportKind | SpellKind;
+
+export interface EmpPulseSpec {
+  readonly kind: 'empPulse';
+  /** [F 250] 🔋 drawn through PWR-35. */
+  readonly cost: number;
+  /** [F 150] ticks (15 s at 1x). */
+  readonly cooldownTicks: number;
+  /** [F 12] max distance from the nearest powered rampart / gate (tiles, Euclidean). */
+  readonly rangeTiles: number;
+  /** [F 3] effect radius (tiles, Euclidean). */
+  readonly radius: number;
+  /** [T 12 (10~15)] HP damage. */
+  readonly damage: number;
+  /** [T 9 (8~10)] stun ticks (0.8~1.0 s). */
+  readonly stunTicks: number;
+  /** [T 35 (30~40)] after-stun disruption / slow ticks (3~4 s). */
+  readonly slowTicks: number;
+  /** [T 0.30] accuracy penalty and movement slow while active. */
+  readonly slowPenalty: number;
+}
+
+export interface RampartPulseSpec {
+  readonly kind: 'rampartPulse';
+  /** [F 700] 🔋. */
+  readonly cost: number;
+  /** [F 450] ticks (45 s at 1x). */
+  readonly cooldownTicks: number;
+  /** [T 8 (5~10)] connected rampart segment length. */
+  readonly segmentLength: number;
+  /** [T 3] effect radius from any segment tile (tiles, Euclidean). */
+  readonly effectRadius: number;
+  /** [T 52 (45~60)] HP damage. */
+  readonly damage: number;
+  /** [T 2] tiles knocked back away from the segment. */
+  readonly knockbackTiles: number;
+  /** [T 20] ticks (2 s) stun for infantry. */
+  readonly infantryStunTicks: number;
+  /** [T 45 (40~50)] ticks (4~5 s) stun for siege engines. */
+  readonly siegeStunTicks: number;
+  /** [T 35 (30~40)] slow ticks. */
+  readonly slowTicks: number;
+  /** [T 0.30] slow / after-stun accuracy penalty. */
+  readonly slowPenalty: number;
+}
+
+export interface EmergencyReinforceSpec {
+  readonly kind: 'emergencyReinforce';
+  /** [T 350 (300~400)] 🔋. */
+  readonly cost: number;
+  /** [T 270 (250~300)] ticks (27 s). */
+  readonly cooldownTicks: number;
+  /** [T 8 (5~10)] connected rampart + gate segment length. */
+  readonly segmentLength: number;
+  /** [T 70 (60~80)] ticks (7 s) force-field duration. */
+  readonly durationTicks: number;
+  /** [T 0.35] structure damage multiplier (60~70% reduction; colonists unaffected). */
+  readonly structureDamageMultiplier: number;
+}
+
+export type SpellSpec = EmpPulseSpec | RampartPulseSpec | EmergencyReinforceSpec;
+
+export interface SpellConfig {
+  readonly empPulse: EmpPulseSpec;
+  readonly rampartPulse: RampartPulseSpec;
+  readonly emergencyReinforce: EmergencyReinforceSpec;
+}
+
+/** 개편 R6 CMB-93~95 self-tend (지혈) action duration by medicine skill. */
+export interface SelfTendSpec {
+  /** [F 45] ticks (4.5 s at 1x) at medicine level 0. */
+  readonly maxTicks: number;
+  /** [F 20] ticks (2.0 s at 1x) at the max medicine level. */
+  readonly minTicks: number;
 }
 
 /** CMB-12 cover table (the world fills CombatGrid from it, PR-W3-2). Ratios 0..1. */
@@ -344,6 +427,10 @@ export interface CombatConfig {
     /** [F 60] ticks (6 s). */
     readonly durationTicks: number;
   };
+  /** 개편 R6 CMB-80~86 the three act-1 base-support spells. */
+  readonly spells: SpellConfig;
+  /** 개편 R6 CMB-93~95 self-tend (지혈) duration by medicine skill. */
+  readonly selfTend: SelfTendSpec;
   /** CMB-05 (PR-W3-2A) feature kind -> combat traits. (PR-R: `gate` 🗑 — CMB-60·61 abolished.) */
   readonly grid: CombatGridTable;
 }
@@ -502,6 +589,12 @@ export type RaidOutcome = 'repelled' | 'retreated' | 'moppedUp';
 export interface EnemyPressureState {
   /** Consecutive ticks without a shootable target. */
   readonly noTargetTicks: number;
+  /**
+   * 개편 R8 CMB-37 hunt: set (by the world) once the enemy stood at the end of its approach field — the hatch reached
+   * or unreachable — with no target; from then on its pressure advances follow the field toward the colonists. Absent =
+   * false (flat JSON; old saves load unchanged — the pressure object is only checked to be a plain object).
+   */
+  readonly hunting?: true;
 }
 
 export interface PressureStep {
@@ -598,13 +691,89 @@ export interface AutoSmokeInput {
   readonly hitThisTick: boolean;
   readonly incapacitated: boolean;
   readonly smokeCharges: number;
-  /** AST-07 auto-reflex setting. */
+  /** Always-on personal-support core (개편 R6: AST-07 toggle deleted; kept as a pure function guard for tests). */
   readonly autoReflexEnabled: boolean;
+  /** 개편 R6 CMB-91: [엄폐] ON (100% hidden) — the personal smoke never auto-deploys. */
+  readonly covered?: boolean;
   readonly tile: TileIndex;
   readonly width: number;
   readonly smokeAreas: readonly SmokeArea[];
   readonly tick: number;
 }
+
+/** 개편 R6 CMB-80~86 spell cooldowns (first tick each spell is ready again). */
+export type SpellCooldowns = Readonly<Record<SpellKind, number>>;
+
+/** 개편 R6 CMB-86 emergency-reinforce force field: structure-only damage reduction on `tiles` until expiresAtTick. */
+export interface ReinforceField {
+  readonly tiles: readonly TileIndex[];
+  readonly expiresAtTick: number;
+  readonly structureDamageMultiplier: number;
+}
+
+/** 개편 R6 CMB-80~86 one enemy snapshot for a spell (minimal contract; health is updated through health domain). */
+export interface SpellTarget {
+  readonly id: CombatantId;
+  readonly faction: CombatFaction;
+  readonly alive: boolean;
+  readonly tile: TileIndex;
+  readonly tags: readonly EmpTargetTag[];
+  readonly health: HealthState;
+  readonly healthConfig: HealthConfig;
+  readonly stunnedUntilTick: number;
+  readonly slowedUntilTick: number;
+  readonly disruptedUntilTick: number;
+}
+
+export interface SpellActivationInput {
+  readonly map: MapState;
+  readonly width: number;
+  readonly kind: SpellKind;
+  /** AST-03 recorded aim resolution from the Command. */
+  readonly aim: import('../assist/types').AimResolution;
+  readonly cooldowns: SpellCooldowns;
+  readonly targets: readonly SpellTarget[];
+  readonly tick: number;
+  readonly reinforceFields?: readonly ReinforceField[];
+  /** Optional map config for knockback traversal (world passes config.map; pure tests without objects may omit). */
+  readonly mapConfig?: MapConfig;
+  /**
+   * 개편 R6 B-6 (ARCH-09): the world's derived power grid (`world.powerGrid`, rebuilt on dirtyFlags.power). When
+   * absent the function computes it from the map (pure tests).
+   */
+  readonly grid?: PowerGrid;
+}
+
+export type SpellRejectReason = 'coolingDown' | SupportDischargeRejectReason | 'noPoweredFortification' | 'invalidAim';
+
+export interface SpellTargetUpdate {
+  readonly id: CombatantId;
+  readonly tile: TileIndex;
+  readonly health: HealthState;
+  readonly stunnedUntilTick: number;
+  readonly slowedUntilTick: number;
+  readonly disruptedUntilTick: number;
+}
+
+export type SpellActivationResult =
+  | {
+      readonly ok: true;
+      readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+      readonly cooldowns: SpellCooldowns;
+      /** Updated targets in input order. */
+      readonly targets: readonly SpellTargetUpdate[];
+      /** New force fields (emergencyReinforce appends one; other spells return the input list). */
+      readonly reinforceFields: readonly ReinforceField[];
+      readonly spent: number;
+      readonly remainingAvailable: number;
+      readonly event: CombatEventDraft;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: SpellRejectReason;
+      readonly buildingsById: Readonly<Record<BuildingId, BuildingInstance>>;
+      readonly cooldowns: SpellCooldowns;
+    };
 
 // ---------------------------------------------------------------------------
 // Measurement-hook events (CMB-70)
@@ -623,7 +792,7 @@ export type CombatEventDraft =
   | {
       readonly kind: 'baseSupportUsed';
       readonly payload: {
-        readonly supportKind: BaseSupportKind;
+        readonly supportKind: SupportKind;
         readonly spent: number;
         readonly remainingAvailable: number;
         readonly centerTile: TileIndex;
@@ -1129,6 +1298,9 @@ export interface CombatApi {
 
   /** CMB-51 cooldown → PWR-35 discharge → disruption of enemies in range. */
   activateDischargePulse(input: PulseActivationInput, deps: CombatPowerDeps): PulseActivationResult;
+
+  /** 개편 R6 CMB-80~86 cooldown → PWR-35 discharge → spell effect (emp / rampart / emergency reinforce). */
+  activateSpell(input: SpellActivationInput, deps: CombatPowerDeps): SpellActivationResult;
 
   /** CMB-52 max(disruptedUntilTick, tick + disruption.durationTicks). */
   applyDisruption(disruptedUntilTick: number, tick: number, config: CombatConfig): number;

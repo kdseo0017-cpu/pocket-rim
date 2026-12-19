@@ -43,7 +43,7 @@ import {
 import type { ContextActionId, LineAxis } from '../../ui/buildEdit';
 import { buildingSheetCommands, facilityLens, facilityPreview, nextRotation } from '../../ui/powerTemp';
 import { clipToMap, mergeTiles, previewTiles, rectTiles, toggleTile, toolCommands } from '../../ui/selection';
-import { objectSheetCommands, objectSheetModel, tileSheetModel, viewTap } from '../../ui/targets';
+import { beamNodeSheetModel, objectSheetCommands, objectSheetModel, tileSheetModel, viewTap } from '../../ui/targets';
 import { TOOL_SPECS, toolsForMode } from '../../ui/tools';
 import type {
   BuildingSheetAction,
@@ -580,7 +580,10 @@ export function useSelection({
     const width = frame.currWorld.map.width;
     const index = tile !== null ? tile.y * width + tile.x : null;
     const objectTile =
-      index !== null && objectSheetModel(frame.currWorld, index, SIM_CONFIG) !== null ? index : null;
+      index !== null &&
+      (objectSheetModel(frame.currWorld, index, SIM_CONFIG) !== null || beamNodeSheetModel(frame.currWorld, index) !== null)
+        ? index
+        : null;
     const buildingId = index !== null ? (getBuildingAt(frame.currWorld.map, index)?.id ?? null) : null;
     let roomId: number | null = null;
     if (index !== null) {

@@ -84,6 +84,11 @@ export interface RaidPresetConfig {
     readonly gates: readonly PresetRect[];
     /** Second cover line inside the gate (from the hatch; overhaul R0 WLD-168 deletes the sandbag list). */
     readonly barricades: readonly PresetOffset[];
+    /**
+     * 개편 R6 PWR-80: wire tiles (from the hatch) joining the base wall to the ring, so the ring is on the battery net
+     * and the act-1 spells have a platform (review B-1).
+     */
+    readonly wires: readonly PresetOffset[];
     /** ORD-30 formation slot per colonist (colonistIds order) — outer-row rampart tiles (firing spots). */
     readonly formationSlots: readonly PresetOffset[];
   };

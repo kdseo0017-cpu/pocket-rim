@@ -244,6 +244,28 @@ describe('static architecture checks', () => {
     expect(violations(filesUnder('sim'), hubKind, allow)).toEqual([]);
   });
 
+  it('ARCH-01 (AST, R6): src/sim/assist imports only its own modules and map / combat / power types (never world)', () => {
+    const bad: string[] = [];
+    const files = filesUnder('sim/assist');
+    for (const [path, text] of files) {
+      for (const spec of importsOf(text)) {
+        if (!/^\.\/[\w-]+$/.test(spec) && !/^\.\.\/(map|combat|power)\/types$/.test(spec)) bad.push(`${path} -> ${spec}`);
+      }
+    }
+    expect(files.map(([path]) => path)).toContain('sim/assist/types.ts');
+    expect(files.map(([path]) => path)).toContain('sim/assist/aim.ts');
+    expect(bad).toEqual([]);
+  });
+
+  it('개편 R6 AST-07 deleted: no assist OFF settings / settings command / save key exists', () => {
+    expect(violations(FILES, /\b(assistSettings|AssistSettings|setAssistSetting|setAssistSettings)\b/)).toEqual([]);
+  });
+
+  it('개편 R6 ORD-83: outsideCitadelMask is used only inside sim/orders (never for movement / exitBlocked)', () => {
+    const allow = (p: string): boolean => p.startsWith('sim/orders/');
+    expect(violations(FILES, /\boutsideCitadelMask\b/, allow)).toEqual([]);
+  });
+
   it('ARCH-04: requestAnimationFrame only in the host runtime and the app entry wiring', () => {
     const allow = (p: string): boolean => p.startsWith('host/') || p.startsWith('app/') || p === 'main.tsx';
     expect(violations(FILES, /\b(requestAnimationFrame|cancelAnimationFrame)\b/, allow)).toEqual([]);

@@ -54,6 +54,8 @@ describe('[F]/[T] combat.md §6 values', () => {
       huntingRifle: 32,
       smg: 6,
       emergencyStrike: 5,
+      // 개편 R7 CMB-101 [T] the siege ram's contact strike (≈ 4× a carbine cycle).
+      ramStrike: 60,
     });
   });
 
@@ -84,11 +86,21 @@ describe('[F]/[T] combat.md §6 values', () => {
       raiderShooter: ['shooter', 'carbine', 4, 3, 'wave', false],
       raiderSupport: ['support', 'pistol', 3, 1, 'wave', false],
       raiderCommander: ['support', 'pistol', 4, 2, 'wave', true],
+      // 개편 R7 CMB-100 [T] the siege ram.
+      siegeRam: ['siege', 'ramStrike', 0, 3, 'wave', false],
     });
+    expect([
+      cfg.enemies.siegeRam.ammo,
+      cfg.enemies.siegeRam.armor,
+      cfg.enemies.siegeRam.baseEhp,
+      cfg.enemies.siegeRam.healthScale,
+      cfg.enemies.siegeRam.tags,
+      cfg.enemies.siegeRam.giant,
+    ]).toEqual(['standard', ['lightArmor', 'lightHelmet'], 180, 2.5 * W2_LONG_FIGHT_ENEMY_HEALTH, ['siegeEngine'], true]);
     // 가속 W2 시험 (director 2026-12-13): the temporary long-fight multiplier [T 3.5] on every raider kind's healthScale.
     expect(W2_LONG_FIGHT_ENEMY_HEALTH).toBe(3.5);
     for (const k of ENEMY_KIND_IDS) {
-      if (k === 'raiderCommander') continue;
+      if (k === 'raiderCommander' || k === 'siegeRam') continue;
       const e = cfg.enemies[k];
       expect([e.ammo, e.armor, e.baseEhp, e.healthScale, e.tags, e.giant], k).toEqual([
         'standard',
@@ -174,7 +186,10 @@ describe('config invariants (CMB-02 data-driven registries)', () => {
     expect(e.usesShootingSkill).toBe(false);
     expect(e.rangeTiles).toBeGreaterThanOrEqual(Math.SQRT2);
     expect(e.rangeTiles).toBeLessThan(2);
-    for (const w of WEAPON_IDS) if (w !== 'emergencyStrike') expect(cfg.weapons[w].ammoPerShot, w).toBeGreaterThan(0);
+    // 개편 R7 CMB-101: the siege ram's contact strike is enemy-only and uses no ammo either.
+    for (const w of WEAPON_IDS) if (w !== 'emergencyStrike' && w !== 'ramStrike') expect(cfg.weapons[w].ammoPerShot, w).toBeGreaterThan(0);
+    expect(cfg.weapons.ramStrike.ammoPerShot).toBe(0);
+    expect(cfg.weapons.ramStrike.usesShootingSkill).toBe(false);
   });
 
   it('CMB-26 overhaul R1: every armour piece sits in a body or helmet slot (no per-part coverage)', () => {

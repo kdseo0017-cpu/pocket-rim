@@ -11,7 +11,7 @@
  */
 
 import { moraleEffect } from '../mood';
-import { trainSkill } from './skillsWorld';
+import { trainMedicine, trainSkill } from './skillsWorld';
 import {
   computeArmorProfile,
   createRepairBlockedEvent,
@@ -25,9 +25,12 @@ import {
   getEffectiveCover,
   getRemainingEhp,
   createStructureAttackEvents,
+  buildEnemyPathGrid,
   hasShootableTarget,
+  planPressureAdvance,
   planStructureAttack,
   recordCommanderKill,
+  reinforceMultiplierAt,
   resolveShotCycle,
   selectTarget,
   shouldAutoDeploySmoke,
@@ -43,7 +46,8 @@ import type {
   TargetCandidate,
   WeaponId,
 } from '../combat/types';
-import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat } from '../health';
+import { advanceHealth, createHealthState, evaluateHealth, scaleHealthConfig, shouldVagrantRetreat, tendWounds } from '../health';
+import { computeFlowField } from '../pathfinding';
 import type { HealthConfig, HealthContext, HealthState } from '../health/types';
 import {
   damageStructureAt,
@@ -58,10 +62,13 @@ import { getPowerSummary } from '../power';
 import type { RngState } from '../rng/types';
 import { launchPlannedRaid, runStorytellerHour, scheduleNextRaid } from '../storyteller';
 import type { PlannedRaid, StorytellerDeps } from '../storyteller/types';
-import { isDrafted } from './combatGating';
-import { buildCombatNav, isAlarmRadarOperating, listRaidSpawnTiles, readAmmoStock, withoutCombatNav } from './combatWorld';
+import { isColonistHidden, isDrafted } from './combatGating';
+import { runCaravanHour, runRecruitmentHour } from './act1World';
+import { advanceRelay } from './relay';
+import { addToSupplyCrate } from './supply';
+import { buildCombatNav, ensureExitFlow, isAlarmRadarOperating, listRaidSpawnTiles, listRaidSpawnTilesForDirection, readAmmoStock, withoutCombatNav } from './combatWorld';
 import { isHourlyDue } from './hourly';
-import { colonistHealthContext, colonistStatus, dropItem, tileOf } from './jobPrimitives';
+import { colonistHealthContext, colonistStatus, tileOf } from './jobPrimitives';
 import { clearEdgeWaitsOnBrokenRampart, refundCancelledBlueprints } from './fortWorld';
 import { cleanupRemovedFeature } from './structureWorld';
 import { getGaitTilesPerTick } from './speeds';
@@ -161,7 +168,9 @@ function attackStructure(
 
   const before = getStructureHealthAt(world.map, tile, config.build);
   const buildingId = world.map.buildingIdByTile[tile] ?? -1;
-  const hit = damageStructureAt(world.map, tile, plan.damage, config.map, config.build);
+  const reinforce = reinforceMultiplierAt(world.combat.reinforceFields, tile, tick);
+  const damage = reinforce === null ? plan.damage : plan.damage * reinforce;
+  const hit = damageStructureAt(world.map, tile, damage, config.map, config.build);
   let result: WorldState = {
     ...world,
     map: hit.map,
@@ -214,11 +223,49 @@ export function runEnemyPhase(
   const grid = nav.grid;
   const field = nav.approachFlow;
   const exitTiles = new Set(nav.spawnTiles);
-  const hostileTiles = ableColonists(world, config).map((c) => c.tile);
+  // 개편 R8 WRP-42: the retreat field is built on the first retreat of this nav and stored back below.
+  let navWithExit = nav;
+  // 개편 R6 CMB-90 (review B-4-1): a hidden colonist ([엄폐] / rampart self-tend) is no shootable target, so an
+  // all-hidden defence lets the FSM count no-target ticks and advance instead of skirmishing forever.
+  const hostileTiles = ableColonists(world, config)
+    .filter((c) => !isColonistHidden(world, c.id, config))
+    .map((c) => c.tile);
+  // 개편 R8 CMB-37 hunt (batch-sim finding): a hunting enemy's pressure advance follows a field toward the able, visible
+  // colonist tiles — cached on the combat nav while that goal set is unchanged (`huntFlow`), rebuilt when it changes.
+  const huntGoals = [...new Set(hostileTiles)].sort((a, b) => a - b);
+  const huntAdvance = (from: TileIndex): readonly TileIndex[] => {
+    if (huntGoals.length === 0) return [];
+    const cached = navWithExit.huntFlow;
+    // reused while the goal set is unchanged, or within one realtime step of its build (moving colonists change the set
+    // every tick — R8 review N1: rebuilding a 120×90 field every few ticks broke the WRP-42 p99 gate).
+    const fresh =
+      cached !== null &&
+      (tick - cached.tick < config.world.realtime.ticksPerStep ||
+        (cached.goals.length === huntGoals.length && cached.goals.every((t, i) => t === huntGoals[i])));
+    if (!fresh) {
+      const huntField = computeFlowField(buildEnemyPathGrid(grid, world.nav.moveCost, config.combat), huntGoals);
+      navWithExit = { ...navWithExit, huntFlow: { goals: huntGoals, field: huntField, tick } };
+    }
+    return planPressureAdvance((navWithExit.huntFlow as NonNullable<typeof navWithExit.huntFlow>).field, from, config.combat);
+  };
   let result = world;
   const enemies: WorldEnemy[] = [];
 
+  const slowPenalty = Math.max(
+    config.combat.spells.empPulse.slowPenalty,
+    config.combat.spells.rampartPulse.slowPenalty,
+  );
   for (const enemy of world.combat.enemies) {
+    // 개편 R6 WLD-226 (review B-4-3): an enemy killed earlier this tick (a stage-1 spell) neither moves nor attacks;
+    // it is removed in stage 5. A stunned enemy skips its move.
+    if (!evaluateHealth(enemy.health, [], ENEMY_CONTEXT, healthConfigOf(enemy.kind)).alive) {
+      enemies.push(enemy);
+      continue;
+    }
+    if (tick < (enemy.stunnedUntilTick ?? 0)) {
+      enemies.push(enemy);
+      continue;
+    }
     const roster = config.combat.enemies[enemy.kind];
     const shouldRetreat =
       raid.morale.retreatTriggered ||
@@ -237,11 +284,26 @@ export function runEnemyPhase(
     );
 
     let tile = enemy.tile;
+    // 개편 R8 CMB-37 hunt: an enemy (any state but retreat — R8 review B1) standing at the end of its approach field
+    // (hatch reached / unreachable) gets `pressure.hunting` and keeps it; every fresh pressure advance of a hunting
+    // enemy follows the colonist field — [] (stay) when no colonist is visible, never back onto the hatch (a memoryless
+    // rule stepped off and back onto the hatch forever).
+    const hunting =
+      decision.state !== 'retreat' &&
+      (enemy.pressure.hunting === true || (field.nextTile[enemy.tile] ?? -1) < 0);
     let path = decision.advancePath;
+    if (decision.state === 'assault' && enemy.advancePath.length === 0 && hunting) path = huntAdvance(enemy.tile);
+    const pressure =
+      decision.state === 'retreat'
+        ? { noTargetTicks: decision.pressure.noTargetTicks }
+        : hunting
+          ? { ...decision.pressure, hunting: true as const }
+          : decision.pressure;
     let progress = enemy.moveProgress;
     let nextShotTick = enemy.nextShotTick;
     if (decision.state === 'retreat' || decision.state === 'approach' || decision.state === 'assault') {
-      const flow = decision.state === 'retreat' ? nav.exitFlow : field;
+      if (decision.state === 'retreat') navWithExit = ensureExitFlow(navWithExit, world, config);
+      const flow = decision.state === 'retreat' ? (navWithExit.exitFlow as NonNullable<typeof navWithExit.exitFlow>) : field;
       while (!(decision.state === 'retreat' && exitTiles.has(tile))) {
         const next = decision.state === 'assault' ? path[0] : flow.nextTile[tile];
         if (next === undefined || next < 0) {
@@ -264,7 +326,9 @@ export function runEnemyPhase(
           break;
         }
         // WLD-30 / CMB-37 (PR-GAIT): base × run multiplier × the tile speed of the tile being entered.
-        progress += getGaitTilesPerTick('run', config.movement) * getTileSpeed(result.map, next, config.movement);
+        // 개편 R6 CMB-95: a slowed enemy moves at × (1 − slowPenalty).
+        const slowFactor = tick < (enemy.slowedUntilTick ?? 0) ? 1 - slowPenalty : 1;
+        progress += getGaitTilesPerTick('run', config.movement) * getTileSpeed(result.map, next, config.movement) * slowFactor;
         if (progress < 1) break;
         progress -= 1;
         tile = next;
@@ -279,13 +343,15 @@ export function runEnemyPhase(
       ...enemy,
       tile,
       aiState: decision.state,
-      pressure: decision.pressure,
+      pressure,
       advancePath: path,
       moveProgress: progress,
       nextShotTick,
     });
   }
 
+  // 개편 R8 WRP-42 / CMB-37: keep a retreat / hunt field built this tick on the (still current) combat nav.
+  if (navWithExit !== nav && result.combatNav === nav) result = { ...result, combatNav: navWithExit };
   return { world: { ...result, combat: { ...result.combat, enemies } }, escaped };
 }
 
@@ -363,7 +429,14 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       const health = result.healthById[id];
       if (health === undefined) continue;
       const status = colonistStatus(result, id, health, config);
-      list.push({ id, faction: 'colonist', tile: tileOf(result, id), alive: status.alive, incapacitated: status.incapacitated, commander: false });
+      list.push({
+        id,
+        faction: 'colonist',
+        tile: tileOf(result, id),
+        alive: status.alive,
+        incapacitated: status.incapacitated || isColonistHidden(result, id, config),
+        commander: false,
+      });
     }
     for (const e of result.combat.enemies) {
       list.push({ id: e.id, faction: 'enemy', tile: e.tile, alive: enemyAlive(e), incapacitated: false, commander: config.combat.enemies[e.kind].commander });
@@ -487,6 +560,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
     // not advanced). A descending colonist still stands on the rampart, so its cover / accuracy bonus stays (CMB-12).
     const wait = result.movementById[id]?.edgeWait;
     if (wait !== undefined && tick < wait.readyAtTick) continue;
+    if (isColonistHidden(result, id, config) || result.combat.selfTendById[id] !== undefined) continue;
     const kind = result.combat.ammoKind;
     const effect = moraleEffect(result.moodById[id]?.mood ?? config.mood.baseMood, config.mood);
     const perShot = config.combat.weapons[combat.weapon].ammoPerShot;
@@ -535,6 +609,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
   for (const enemy of [...result.combat.enemies]) {
     const current = result.combat.enemies.find((e) => e.id === enemy.id);
     if (current === undefined || current.aiState !== 'skirmish') continue;
+    if (tick < (current.stunnedUntilTick ?? 0)) continue;
     const status = evaluateHealth(current.health, [], ENEMY_CONTEXT, healthConfigOf(current.kind));
     if (!status.alive) continue;
     const roster = config.combat.enemies[current.kind];
@@ -570,6 +645,7 @@ export function runShotPhase(world: WorldState, config: SimConfig, tick: number,
       incapacitated: colonistStatus(result, id, health, config).incapacitated,
       smokeCharges: combat.smokeCharges,
       autoReflexEnabled: true,
+      covered: isColonistHidden(result, id, config),
       tile,
       width: result.map.width,
       smokeAreas: result.combat.smokeAreas,
@@ -608,17 +684,16 @@ export function advanceEnemyBleeding(world: WorldState, config: SimConfig): Worl
 // ⑤ deaths · escapes · morale · raid end · storyteller · launch · smoke expiry
 // ---------------------------------------------------------------------------
 
-/** WLD-131 loot of a dead enemy as ground stacks on its tile (QoL #2 — haulable at once). */
+/**
+ * WLD-131 loot of a dead enemy (QoL #2 — haulable at once). 개편 R7 WLD-271: it lands as the out-only supply crate on the
+ * enemy's tile (inCrate stacks) instead of loose ground stacks.
+ */
 function dropLoot(world: WorldState, enemy: WorldEnemy, config: SimConfig): WorldState {
   let result = world;
   const loot = config.combatWorld.loot[enemy.kind];
   for (const [resource, amount] of Object.entries(loot)) {
     if (amount === undefined || !(amount > 0)) continue;
-    const kind = resource as keyof typeof config.item.items;
-    const maxStack = config.item.items[kind].maxStack;
-    for (let left = amount; left > 0; left -= maxStack) {
-      result = dropItem(result, kind, Math.min(left, maxStack), enemy.tile, null);
-    }
+    result = addToSupplyCrate(result, resource as keyof typeof config.item.items, amount, enemy.tile, config);
   }
   return result;
 }
@@ -626,6 +701,8 @@ function dropLoot(world: WorldState, enemy: WorldEnemy, config: SimConfig): Worl
 /** WLD-131 launch: enemies on the spawn tiles (k mod n), raid + morale, raidStarted; no spawn tile → skip + next draw. */
 function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tick: number, events: SimEventDraft[]): WorldState {
   const spawns = listRaidSpawnTiles(world.map, config);
+  // 개편 R7 WLD-246 / 247: one ordered side list per planned direction (side middle first).
+  const sides = plan.directions.map((d) => listRaidSpawnTilesForDirection(world.map, config, d));
   if (spawns.length === 0) {
     const next = scheduleNextRaid(world.storyteller, tick, world.rng.storyteller, storytellerDeps(config));
     return { ...world, storyteller: next.state, rng: withStorytellerRng(world, next.rng) };
@@ -638,7 +715,8 @@ function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tic
       id: 'e' + seq,
       kind,
       raidId: plan.raidId,
-      tile: spawns[k % spawns.length] as TileIndex,
+      // 개편 R7 WLD-247: direction k mod d, then the ⌊k / d⌋-th tile of that side (cycling).
+      tile: ((side) => side[Math.floor(k / sides.length) % side.length] as TileIndex)(sides[k % sides.length]!),
       health: createHealthState(healthConfigOf(kind)),
       aiState: 'approach',
       pressure: { noTargetTicks: 0 },
@@ -646,6 +724,8 @@ function launchRaid(world: WorldState, plan: PlannedRaid, config: SimConfig, tic
       moveProgress: 0,
       nextShotTick: tick,
       disruptedUntilTick: 0,
+      stunnedUntilTick: 0,
+      slowedUntilTick: 0,
     });
     seq += 1;
   });
@@ -677,19 +757,32 @@ function runStorytellerStage(world: WorldState, config: SimConfig, tick: number,
     const step = runStorytellerHour(
       result.storyteller,
       // 개편 R5 WLD-208: the flat locker flag (STY-60 / 64).
-      { tick, supply, colonists: living, map: result.map, hasCompletedCombatLocker: hasCompletedCombatLocker(result, config) },
+      {
+        tick,
+        supply,
+        colonists: living,
+        map: result.map,
+        hasCompletedCombatLocker: hasCompletedCombatLocker(result, config),
+        // 개편 R7 STY-76 / WLD-245 the flat relay input.
+        relay: { activatedTick: result.relay.activatedTick, completedTick: result.relay.completedTick },
+      },
       result.rng.storyteller,
       deps,
     );
     result = { ...result, storyteller: step.state, rng: withStorytellerRng(result, step.rng) };
+    // 개편 R7 WLD-251~256 / 261~263: track C (recruitment) and the caravan share the storyteller bucket and stream.
+    result = runRecruitmentHour(result, config, tick, events);
+    result = runCaravanHour(result, config, tick, events);
   }
   if (!config.storyteller.raids.enabled) return result;
 
   const plan = result.storyteller.plannedRaid;
   if (plan !== null) {
     const payload = { raidId: plan.raidId, arrivalTick: plan.arrivalTick, enemyCount: plan.enemyKinds.length };
-    if (plan.radarWarningTick === tick && isAlarmRadarOperating(result, config)) {
-      events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source: 'radar' } });
+    // 개편 R7 WLD-249: the 24h warning always goes out — 'radar' with an operating radar, else 'sign'.
+    if (plan.radarWarningTick === tick) {
+      const source = isAlarmRadarOperating(result, config) ? 'radar' : 'sign';
+      events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source } });
     }
     if (plan.detectorWarningTick === tick) {
       events.push({ tick, kind: 'raidWarning', causeKey: 'combat', payload: { ...payload, source: 'detector' } });
@@ -768,11 +861,52 @@ export function resolveCombatOutcomes(
     }
   }
 
+  // 개편 R7 WLD-243 / 244: relay progress and the act-1 completion (after the raid end, before the storyteller).
+  result = advanceRelay(result, config, tick, events);
   result = runStorytellerStage(result, config, tick, events);
 
   const smoke = result.combat.smokeAreas;
   if (smoke.some((area) => tick >= area.expiresAtTick)) {
     result = { ...result, combat: { ...result.combat, smokeAreas: smoke.filter((area) => tick < area.expiresAtTick) } };
   }
+  const fields = result.combat.reinforceFields;
+  if (fields.some((field) => tick >= field.expiresAtTick)) {
+    result = {
+      ...result,
+      combat: { ...result.combat, reinforceFields: fields.filter((field) => tick < field.expiresAtTick) },
+    };
+  }
   return result;
+}
+
+/**
+ * 개편 R6 CMB-93~95 stage-4 self-tend progress (runs before the shot phase, every tick, raid or not).
+ */
+export function advanceSelfTend(world: WorldState, config: SimConfig, tick: number): WorldState {
+  const active = Object.entries(world.combat.selfTendById);
+  if (active.length === 0) return world;
+  let result = world;
+  const selfTendById: Partial<Record<ColonistId, import('./types').SelfTendState>> = { ...world.combat.selfTendById };
+  let changed = false;
+  for (const [id, state] of active) {
+    if (state === undefined) continue;
+    const health = result.healthById[id];
+    const able = result.colonistIds.includes(id) && (result.lifeById[id] ?? 'active') === 'active';
+    if (health === undefined || !able || !(health.bleedRatePerHour > 0)) {
+      delete selfTendById[id];
+      changed = true;
+      continue;
+    }
+    if (tick < state.completeAtTick) continue;
+    const medicine = result.skillsById[id]?.medicine ?? 0;
+    result = {
+      ...result,
+      healthById: { ...result.healthById, [id]: tendWounds(health, medicine, config.health) },
+    };
+    result = trainMedicine(result, id, 'selfTend', config);
+    delete selfTendById[id];
+    changed = true;
+  }
+  if (!changed) return result;
+  return { ...result, combat: { ...result.combat, selfTendById } };
 }

@@ -28,7 +28,7 @@ import type {
   TilePos,
 } from '../sim/map/types';
 import { MAP_OBJECT_IDS } from '../sim/map/types';
-import type { BaseSupportKind, EnemyKindId } from '../sim/combat/types';
+import type { EnemyKindId, SupportKind } from '../sim/combat/types';
 import type { ColonistId, EnemyId, LifeState, SimConfig, Vec2, WorldState } from '../sim/world/types';
 
 // ---------------------------------------------------------------------------
@@ -598,7 +598,7 @@ export interface EnemyLook {
   readonly id: EnemyId;
   readonly kind: EnemyKindId;
   /** CMB-30 roster line (the body silhouette: assault plate, shooter long gun, support pack). */
-  readonly line: 'assault' | 'shooter' | 'support';
+  readonly line: 'assault' | 'shooter' | 'support' | 'siege';
   /** CMB-33 support-variant commander (antenna + blinking red beacon, the HP bar's gold rim). */
   readonly commander: boolean;
   /** CMB-31 remaining eHP / baseEhp, clamped to [0, 1] (the HP bar fill). */
@@ -864,7 +864,7 @@ export interface VisualRegistry {
    * faint outer glow, slow ~1.2 s breathing from env.timeMs, no dashes) with a small centre dot; red when not valid.
    * The `이름 · 🔋비용` label above it is a DOM overlay (app layer, `placeAimLabel`), not canvas text (ARCH-15).
    */
-  readonly supportAim: (env: DrawEnv, center: Vec2, radius: number, kind: BaseSupportKind, valid: boolean) => void;
+  readonly supportAim: (env: DrawEnv, center: Vec2, radius: number, kind: SupportKind, valid: boolean) => void;
   /**
    * CoC build UI (director 2026-12-13) shared range circle (radius in tiles): faint white interior (alpha ~0.12) and a
    * crisp white line, no glow (told apart from the cyan glowing support-aim ring). First user: the weapon range of the
@@ -1051,7 +1051,7 @@ export interface FormationSlotMark {
 export interface SupportAimMark {
   readonly center: Vec2;
   readonly radius: number;
-  readonly kind: BaseSupportKind;
+  readonly kind: SupportKind;
   readonly valid: boolean;
 }
 
@@ -1078,7 +1078,9 @@ export type JuiceEffect =
       readonly at: Vec2;
       readonly burst: 'breach' | 'kill' | 'commander';
       readonly seed: number;
-    };
+    }
+  /** 개편 R8 WRP-21 the base-wide blackout dim (combat power lever pulled). */
+  | { readonly kind: 'blackout'; readonly startMs: number };
 
 /**
  * Juice state (immutable): live effects (oldest first, capped) + camera trauma in [0, 1] at `traumaAtMs` (it decays

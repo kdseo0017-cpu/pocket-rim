@@ -9,7 +9,8 @@
 
 import { ITEM_KIND_IDS } from '../items/types';
 import type { ItemKindId } from '../items/types';
-import { RESOURCE_IDS, toTilePos } from '../map';
+import { initialFreshness } from '../items';
+import { RESOURCE_IDS, isTilePassable, toTilePos } from '../map';
 import type { TileIndex } from '../map/types';
 import { getStorageRank } from './shelfIndex';
 import type {
@@ -285,7 +286,8 @@ export function storageRackStacks(world: WorldState, kind: ItemKindId): GroundIt
   const rackOrder = new Map<number, number>();
   world.shelfIndex.storageTiles.forEach((tile, order) => rackOrder.set(tile, order));
   for (const item of Object.values(world.items)) {
-    if (item === undefined || item.itemKind !== kind || !rackOrder.has(item.tile)) continue;
+    // 개편 R7 WLD-273 (R7 독립 검수 B3): a crate stack is never rack stock, wherever it lies.
+    if (item === undefined || item.itemKind !== kind || !rackOrder.has(item.tile) || item.inCrate === true) continue;
     out.push(item);
   }
   return out.sort((a, b) => rackOrder.get(a.tile)! - rackOrder.get(b.tile)! || a.seq - b.seq);
@@ -413,4 +415,61 @@ export function findHaulDestination(
   const amount = Math.min(maxAmount, hatchRoomFor(world, item.itemKind, config));
   if (amount < 1) return null;
   return { amount, tile: world.map.hatchIndex };
+}
+
+/**
+ * 개편 R7 WLD-271 the hatch-front tile: the hatch's 4 neighbours in the order down → right → left → up, the first one a
+ * colonist can stand on with no structure (rack, door, wall …) and no building on it; the hatch tile when none (R7
+ * 독립 검수 B3 — a crate on a rack tile would become rack stock).
+ */
+export function getHatchFrontTile(world: WorldState, config: SimConfig): TileIndex {
+  const { width, height, hatchIndex } = world.map;
+  const x = hatchIndex % width;
+  const y = (hatchIndex - x) / width;
+  const order: readonly [number, number][] = [[0, 1], [1, 0], [-1, 0], [0, -1]];
+  for (const [dx, dy] of order) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+    const tile = ny * width + nx;
+    const structure = world.map.structures.building[tile] ?? null;
+    const building = world.map.buildingIdByTile[tile] ?? -1;
+    if (structure === null && building < 0 && isTilePassable(world.map, tile, config.map, config.build)) return tile;
+  }
+  return hatchIndex;
+}
+
+/** 개편 R7 WLD-270 the derived supply crates: inCrate stacks grouped by tile (ascending), counts summed per kind. */
+export function listSupplyCrates(world: WorldState): readonly import('./types').SupplyCrateView[] {
+  const byTile = new Map<TileIndex, Partial<Record<ItemKindId, number>>>();
+  for (const item of Object.values(world.items)) {
+    if (item.inCrate !== true) continue;
+    const items = byTile.get(item.tile) ?? {};
+    items[item.itemKind] = (items[item.itemKind] ?? 0) + item.amount;
+    byTile.set(item.tile, items);
+  }
+  return [...byTile.entries()].sort((a, b) => a[0] - b[0]).map(([tile, items]) => ({ tile, items }));
+}
+
+/**
+ * 개편 R7 WLD-271 add `amount` of `kind` to the supply crate on `tile` as inCrate stacks of at most maxStack (the only
+ * code path that creates crate stacks — WLD-272).
+ */
+export function addToSupplyCrate(
+  world: WorldState,
+  kind: ItemKindId,
+  amount: number,
+  tile: TileIndex,
+  config: SimConfig,
+): WorldState {
+  if (!(amount > 0)) return world;
+  const maxStack = config.item.items[kind].maxStack;
+  const freshness = initialFreshness(kind, config.item);
+  let result = world;
+  for (let left = amount; left > 0; left -= maxStack) {
+    const seq = result.nextItemSeq;
+    const item = { id: 'i' + seq, seq, itemKind: kind, amount: Math.min(left, maxStack), tile, freshness, inCrate: true as const };
+    result = { ...result, items: { ...result.items, [item.id]: item }, nextItemSeq: seq + 1 };
+  }
+  return result;
 }

@@ -1,4 +1,6 @@
+import { getRaidMainAttackTiles } from '../sim/world';
 import { describe, expect, it } from 'vitest';
+import { combatTopModel } from './combatScreen';
 import { SIM_CONFIG } from '../data/worldConfig';
 import { RAID_PRESET_CONFIG } from '../data/raidPresetConfig';
 import { AMMO_KIND_IDS, BASE_SUPPORT_KINDS } from '../sim/combat/types';
@@ -85,6 +87,8 @@ function withBatteries(world: WorldState, stored: number): WorldState {
   return { ...world, map: { ...world.map, buildingsById } };
 }
 
+const tileCentreOf = (tile: number) => ({ x: (tile % WARNING.map.width) + 0.5, y: Math.floor(tile / WARNING.map.width) + 0.5 });
+
 describe('PR-W3-3A UX-14 combat phase', () => {
   it('a plain start world is at peace: no banner, no hero, no support, no slot marks', () => {
     expect(PEACE.storyteller.plannedRaid).toBeNull();
@@ -148,10 +152,54 @@ describe('PR-W3-3A UX-04 raid banner', () => {
       warningLeft: (planned.arrivalTick - WARNING.tick) / (planned.arrivalTick - planned.radarWarningTick),
       enemies: planned.enemyKinds.length,
       commanderAlive: null,
-      // Overhaul R0 (MAP-91): no canyon mouth — the warning banner points at the hatch centre.
-      at: hatchCentre(WARNING),
+      // 개편 R7 WLD-248: the preset radar scans, so the banner jumps to the main attack tile (north side middle).
+      at: tileCentreOf(getRaidMainAttackTiles(WARNING, cfg)[0]!),
+      intel: 'scan',
+      directions: ['north'],
     });
     expect(banner?.enemies).toBe(RAID_PRESET_CONFIG.enemyKinds.length);
+  });
+
+  it('개편 R7 STY-74 sign: without an operating radar no wave size and no countdown until the detector; jump = hatch', () => {
+    const planned = WARNING.storyteller.plannedRaid!;
+    const radarIds = Object.values(WARNING.map.buildingsById).filter((b) => b.kind === 'alarmRadar').map((b) => b.id);
+    let noRadar = WARNING;
+    for (const id of radarIds) {
+      const b = noRadar.map.buildingsById[id]!;
+      noRadar = { ...noRadar, map: { ...noRadar.map, buildingsById: { ...noRadar.map.buildingsById, [id]: { ...b, enabled: false } } } };
+    }
+    const early = { ...noRadar, tick: planned.detectorWarningTick - 1 };
+    expect(raidBannerModel(early, cfg)).toMatchObject({ intel: 'sign', secondsLeft: null, enemies: null, at: hatchCentre(early), directions: ['north'] });
+    const late = { ...noRadar, tick: planned.detectorWarningTick };
+    expect(raidBannerModel(late, cfg)).toMatchObject({ intel: 'sign', enemies: null });
+    expect(raidBannerModel(late, cfg)?.secondsLeft).toBe(Math.ceil((planned.arrivalTick - late.tick) / tps));
+    expect(musterSheetModel(early, cfg).wave).toEqual({ phase: 'warning', enemies: null, commander: false, secondsLeft: null });
+  });
+
+  it('R7 검수 B2 sign: the ring is fixed until the detector (no 24h countdown), and the combat top band hides wave, commander and timer', () => {
+    const planned = WARNING.storyteller.plannedRaid!;
+    const radarIds = Object.values(WARNING.map.buildingsById).filter((b) => b.kind === 'alarmRadar').map((b) => b.id);
+    let noRadar = WARNING;
+    for (const id of radarIds) {
+      const b = noRadar.map.buildingsById[id]!;
+      noRadar = { ...noRadar, map: { ...noRadar.map, buildingsById: { ...noRadar.map.buildingsById, [id]: { ...b, enabled: false } } } };
+    }
+    const window = planned.arrivalTick - planned.detectorWarningTick;
+    for (const tick of [planned.radarWarningTick, planned.detectorWarningTick - window, planned.detectorWarningTick - 1]) {
+      expect(raidBannerModel({ ...noRadar, tick }, cfg)?.warningLeft).toBeNull();
+    }
+    expect(raidBannerModel({ ...noRadar, tick: planned.detectorWarningTick }, cfg)?.warningLeft).toBe(1);
+    expect(raidBannerModel({ ...noRadar, tick: planned.arrivalTick - 1 }, cfg)?.warningLeft).toBeCloseTo(1 / window);
+    const mustered = { ...noRadar, battleFormation: { ...noRadar.battleFormation, active: true } };
+    const early = combatTopModel({ ...mustered, tick: planned.detectorWarningTick - 1 }, cfg, null);
+    expect(early.enemies).toBeNull();
+    expect(early.timer).toBeNull();
+    const late = combatTopModel({ ...mustered, tick: planned.detectorWarningTick }, cfg, null);
+    expect(late.enemies).toBeNull();
+    expect(late.timer).toEqual({ mode: 'arrival', seconds: Math.ceil(window / tps) });
+    // with the radar (scan) the top band shows the wave as before
+    const scanned = combatTopModel({ ...WARNING, battleFormation: { ...WARNING.battleFormation, active: true } }, cfg, null);
+    expect(scanned.enemies?.total).toBe(planned.enemyKinds.length);
   });
 
   it('warning ring: the lead runs from the first issued warning (radar here) to the arrival; without a logged warning the detector tick starts it', () => {
@@ -472,6 +520,7 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
     const planned = WARNING.storyteller.plannedRaid;
     expect(banner).not.toBeNull();
     expect(sheet.wave).toEqual({
+      phase: 'warning',
       enemies: banner?.enemies,
       commander: (planned?.enemyKinds ?? []).some((k) => cfg.combat.enemies[k].commander),
       secondsLeft: banner?.secondsLeft,
@@ -494,6 +543,7 @@ describe('PR-W3-3B UX-08 [전투 준비 시트] / ammo stock / two-layer tooltip
     expect(musterSheetModel(PEACE, cfg).wave).toBeNull();
     const banner = raidBannerModel(COMBAT, cfg);
     expect(musterSheetModel(COMBAT, cfg).wave).toEqual({
+      phase: 'combat',
       enemies: banner?.enemies,
       commander: banner?.commanderAlive === true,
       secondsLeft: null,

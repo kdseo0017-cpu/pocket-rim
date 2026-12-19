@@ -104,7 +104,8 @@ function placeOnShelf(world: WorldState, tile: TileIndex, stack: CarriedStack, c
   let otherKind = false;
   for (const item of Object.values(world.items)) {
     if (item === undefined || item.tile !== tile) continue;
-    if (item.itemKind === stack.itemKind) {
+    // 개편 R7 WLD-272: never merge into a crate stack (out only — R7 독립 검수 B3); a crate occupies the tile.
+    if (item.itemKind === stack.itemKind && item.inCrate !== true) {
       if (same === undefined || item.seq < same.seq) same = item;
     } else {
       otherKind = true;

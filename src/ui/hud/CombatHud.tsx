@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
+import type { RaidDirection } from '../../sim/storyteller/types';
 import type { Vec2 } from '../../sim/world/types';
 import { KO } from '../i18n/ko';
 import { formatTemplate } from '../hudModel';
 import { Icon } from '../Icon';
 import type { CombatControlsModel, RaidBannerModel, RaidResultModel } from '../types/combat';
-import type { BaseSupportKind } from '../../sim/combat/types';
+import type { SupportKind } from '../../sim/combat/types';
+import type { IconId } from '../types';
 import { HudButton } from './HudButton';
 import { Tooltip } from './Tooltip';
 import { TwoLayerTip, useStickyTip } from './TwoLayerTip';
@@ -16,6 +18,14 @@ import { useLongPress } from './useLongPress';
  * a lettered button glyph, UX-16 audit) + raider count. Combat: raiders left + commander alive / down.
  * Tap = camera jump (raiders, else the hatch); long press = tooltip (UX-15).
  */
+/** 개편 R7 STY-73 raid direction → the existing N/E/S/W arrow icons. */
+const DIRECTION_ICONS: Readonly<Record<RaidDirection, IconId>> = {
+  north: 'outwardNorth',
+  east: 'outwardEast',
+  south: 'outwardSouth',
+  west: 'outwardWest',
+};
+
 export function RaidBanner(props: {
   readonly model: RaidBannerModel | null;
   readonly lensBarOpen: boolean;
@@ -31,7 +41,11 @@ export function RaidBanner(props: {
   const model = props.model;
   if (model === null) return null;
   const warning = model.phase === 'warning';
-  const tip = warning ? KO.combat.buttons.raidWarning.tip : KO.combat.buttons.raidCombat.tip;
+  const tip = warning
+    ? model.intel === 'sign'
+      ? KO.combat.buttons.raidSign.tip
+      : KO.combat.buttons.raidWarning.tip
+    : KO.combat.buttons.raidCombat.tip;
   return (
     <div
       data-hud="field"
@@ -52,21 +66,32 @@ export function RaidBanner(props: {
         {warning ? (
           <>
             <span
-              data-raid-ring={Math.round((model.warningLeft ?? 0) * 100)}
+              data-raid-ring={model.warningLeft === null ? 'sign' : Math.round(model.warningLeft * 100)}
               className="raid-banner-ring"
-              style={{ '--raid-ring': `${(model.warningLeft ?? 0) * 360}deg` } as React.CSSProperties}
+              style={{ '--raid-ring': `${(model.warningLeft ?? 1) * 360}deg` } as React.CSSProperties}
             >
               <Icon id="raid" size={18} />
             </span>
-            <span data-raid-seconds className="raid-banner-number">
-              {model.secondsLeft ?? 0}
+            {model.secondsLeft !== null ? (
+              <span data-raid-seconds className="raid-banner-number">
+                {model.secondsLeft}
+              </span>
+            ) : null}
+            {model.directions.map((d) => (
+              <span key={d} data-raid-direction={d} className="raid-banner-direction">
+                <Icon id={DIRECTION_ICONS[d]} size={16} />
+              </span>
+            ))}
+          </>
+        ) : null}
+        {model.enemies !== null ? (
+          <>
+            <Icon id="enemy" size={20} />
+            <span data-raid-enemies className="raid-banner-number">
+              {model.enemies}
             </span>
           </>
         ) : null}
-        <Icon id="enemy" size={20} />
-        <span data-raid-enemies className="raid-banner-number">
-          {model.enemies}
-        </span>
         {model.commanderAlive !== null ? (
           <span data-raid-commander={model.commanderAlive ? 'alive' : 'down'} className="raid-banner-commander">
             <Icon id={model.commanderAlive ? 'commander' : 'commanderDown'} size={18} />
@@ -188,12 +213,23 @@ export function CombatControls(props: {
  * names the spell card (`label`) and sits above the combat dock's aux row.
  */
 export function SupportAimHint(props: {
-  readonly kind: BaseSupportKind | null;
+  readonly kind: SupportKind | null;
   readonly label?: string;
+  readonly icon?: IconId;
   readonly placement?: 'domestic' | 'combat';
 }): React.JSX.Element | null {
   if (props.kind === null) return null;
-  const pulse = props.label ?? KO.combat.pulses[props.kind].label;
+  const legacy = props.kind === 'weakPulse' || props.kind === 'strongPulse';
+  const pulse = props.label ?? (legacy ? KO.combat.pulses[props.kind].label : props.kind);
+  const iconId: IconId =
+    props.icon ??
+    (legacy
+      ? props.kind
+      : props.kind === 'empPulse'
+        ? 'weakPulse'
+        : props.kind === 'rampartPulse'
+          ? 'strongPulse'
+          : 'reinforce');
   return (
     <div
       data-hud="alert"
@@ -201,7 +237,7 @@ export function SupportAimHint(props: {
       role="status"
       className={`support-aim-hint${props.placement === 'combat' ? ' combat-hint' : ''}`}
     >
-      <Icon id={props.kind} size={20} />
+      <Icon id={iconId} size={20} />
       <span>{formatTemplate(KO.combat.texts.aimHint, { pulse })}</span>
     </div>
   );

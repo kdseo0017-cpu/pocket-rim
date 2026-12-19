@@ -67,6 +67,8 @@ function withPlannedRaid(w: WorldState, patch: Partial<PlannedRaid>): WorldState
     radarWarningTick: w.tick + 3000,
     enemyKinds: ['raiderShooter'],
     budget: null,
+    directions: ['north'],
+    relayWave: null,
     ...patch,
   };
   return { ...w, storyteller: { ...w.storyteller, nextRaidTick: null, plannedRaid: raid } };

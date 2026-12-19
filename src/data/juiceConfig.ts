@@ -28,7 +28,11 @@ export interface JuiceConfig {
     readonly breachBurst: number;
     /** [T 360] kill pop; the commander pop is twice as long. */
     readonly killBurst: number;
+    /** 개편 R8 WRP-21 [T 600] base-wide blackout dim when the combat power lever is pulled. */
+    readonly blackout: number;
   };
+  /** 개편 R8 WRP-21 [T 0.55] peak darkness (0..1) of the blackout dim. */
+  readonly blackoutAlpha: number;
   readonly shake: {
     /** [F 7] offset at trauma 1 (px). */
     readonly maxOffsetPx: number;
@@ -73,7 +77,9 @@ export const JUICE_CONFIG: JuiceConfig = {
     empRing: 520,
     breachBurst: 600,
     killBurst: 360,
+    blackout: 600,
   },
+  blackoutAlpha: 0.55,
   shake: {
     maxOffsetPx: 7,
     decayPerSecond: 1.8,

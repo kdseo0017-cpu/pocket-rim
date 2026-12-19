@@ -9,7 +9,8 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
     buttons: {
       support: { label: '기지 지원', tip: '축전기 방전 펄스·공용 탄약 · 여는 동안 일시정지' },
       aimCancel: { label: '취소', tip: '펄스 조준을 취소해요' },
-      raidWarning: { label: '습격', tip: '습격 예고 · 남은 시간과 적 수 · 탭하면 협곡 입구로' },
+      raidWarning: { label: '습격', tip: '습격 예고(레이더 스캔) · 남은 시간 · 적 수 · 방향 · 탭하면 주공 지점으로' },
+      raidSign: { label: '징후', tip: '적 접근 징후 · 하루 안에 이 방향에서 와요 · 레이더가 있으면 규모와 시각까지 보여요' },
       raidCombat: { label: '교전', tip: '교전 중 · 남은 적 수 · 탭하면 적 쪽으로' },
       draft: { label: '징집', tip: '이 정착민을 징집해요' },
       undraft: { label: '해제', tip: '징집을 풀어요' },
@@ -57,6 +58,8 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       musterEtaNone: '배치할 정착민 없음',
       musterWaveWarning: '적 {n}명 · {s}초 후 도착',
       musterWaveCombat: '교전 중 · 남은 적 {n}명',
+      musterWaveSign: '적 접근 징후 · 하루 안 도착 · 규모 모름(레이더 없음)',
+      musterWaveImminent: '{s}초 후 도착 · 규모 모름(레이더 없음)',
       musterCommander: '지휘병',
       ammoStock: '{n}발',
       ammoUnlimited: '∞',
@@ -89,6 +92,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
   combatScreen: {
     buttons: {
       smoke: { label: '연막', tip: '개인 연막 · 맞으면 자동으로 터져요' },
+      tend: { label: '지혈', tip: '출혈을 멈춰요 · 의학 스킬이 높을수록 빨라요' },
       work: { label: '작업', tip: '작업 지시 · 누르고 지도에서 대상을 탭 · 다시 누르면 취소' },
       build: { label: '건설', tip: '건설 화면을 잠깐 열어요' },
       buildClose: { label: '전투로', tip: '건설을 닫고 전투 화면으로 돌아가요' },
@@ -96,9 +100,9 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       pauseSpeed: { label: '시간', tip: '왼쪽 = 일시정지 · 오른쪽 = 배속' },
     },
     spells: {
-      emPulse: { label: '전자기 펄스', tip: '탭한 자리 둘레의 적을 잠시 교란해요' },
-      barrierPulse: { label: '방벽 펄스', tip: '임시: 지금은 넓은 강 펄스로 작동해요 · 공성 업데이트에서 방벽을 탭하는 기술로 바뀌어요' },
-      emergencyReinforce: { label: '긴급 보강', tip: '공성 업데이트에서 열려요 · 방벽 구간을 잠시 튼튼하게(받는 피해 감소)' },
+      emPulse: { label: '전자기 펄스', tip: '방벽에서 12칸 안의 적을 잠시 기절·교란해요' },
+      barrierPulse: { label: '방벽 펄스', tip: '연결된 방벽 구간의 적을 밀치고 길게 기절시켜요' },
+      emergencyReinforce: { label: '긴급 보강', tip: '연결된 방벽 구간을 잠시 튼튼하게(방벽 받는 피해 감소)' },
     },
     texts: {
       timerArrival: '도착까지 {clock}',
@@ -115,7 +119,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       cardTip: '{name} · 탭 = 고르기 · 두 번 탭 = 엄폐',
       crisisTip: '{name} 위기 · 덮개를 탭하면 엄폐',
       downTip: '{name} 행동불능',
-      noticeCover: '엄폐는 공성 업데이트에서 열려요',
+      noticeCover: '방벽 위에서만 엄폐할 수 있어요',
       noticeSmoke: '개인 연막은 맞으면 자동으로 터져요',
       noticeSmokeEmpty: '가진 소모품이 없어요',
       noticeRescue: '구조 지시는 공성 업데이트에서 열려요 · 지금은 의료 담당이 알아서 구해요',
@@ -126,6 +130,7 @@ export const KO_COMBAT: Pick<Catalog, 'combat' | 'combatScreen'> = {
       spellCooling: '재충전 {s}초',
       spellEnergy: '🔋 부족 (20% 예비 제외)',
       spellLocked: '잠김',
+      spellNoFortPower: '전력 방벽 없음 · 축전기와 전선으로 이으세요',
       noticeSpellLocked: '긴급 보강은 공성 업데이트에서 열려요',
       ammoStockTip: '남은 {n}발',
       stripMore: '화면 밖 위기 정착민',

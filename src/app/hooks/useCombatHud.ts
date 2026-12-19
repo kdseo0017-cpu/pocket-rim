@@ -34,10 +34,13 @@ import {
   heroCommand,
   musterCommand,
   musterSheetModel,
+  aimPreviewModel,
+  isLegacyPulseKind,
   musterTipDetail,
   raidBannerModel,
   raidSpeedCommands,
   reduceRaidTally,
+  spellCommand,
   supportCommand,
   supportPopupModel,
 } from '../../ui/combatHud';
@@ -130,8 +133,10 @@ export interface CombatHud {
   readonly notice: string | null;
   /** Card single tap: select the colonist and jump the camera there once. */
   readonly handleCardSelect: (id: ColonistId) => void;
-  /** Card double tap / crisis overlay tap: cover toggle (connection point — the rule comes with the siege PR S). */
+  /** Card double tap / crisis overlay tap: [엄폐] toggle on a rampart (CMB-90, R6). */
   readonly handleCoverToggle: (id: ColonistId) => void;
+  /** Bleeding card action: start self-tend (CMB-93, R6). */
+  readonly handleTend: (id: ColonistId) => void;
   /** Left slot: the colonist's consumable (personal smoke — CMB-53 auto reflex, no manual command yet). */
   readonly handleSmoke: (id: ColonistId) => void;
   /** Right slot (wrench): start / cancel picking a work target for this colonist. */
@@ -157,8 +162,10 @@ export function useCombatHud(args: {
   readonly audio: AudioPort;
   /** Combat screen card tap: move the camera once to a map point (continuous tiles). */
   readonly onJump: (at: Vec2) => void;
+  /** Current camera zoom (px per tile) for the AST-10 snap radius conversion; absent = 20. */
+  readonly getZoom?: () => number;
 }): CombatHud {
-  const { runtime, world, haptic, audio, onJump } = args;
+  const { runtime, world, haptic, audio, onJump, getZoom } = args;
   const [supportOpen, setSupportOpen] = useState(false);
   const [musterOpen, setMusterOpen] = useState(false);
   const [dismissAsked, setDismissAsked] = useState(false);
@@ -244,7 +251,7 @@ export function useCombatHud(args: {
     setNotice({ text, seq: noticeSeqRef.current });
   };
 
-  const aimOption = aim === null ? null : (support?.pulses.find((p) => p.kind === aim.kind) ?? null);
+  const aimOption = aim === null ? null : aimPreviewModel(world, aim.kind, SIM_CONFIG);
   overlayRef.current = {
     formationSlots: formationSlotMarks(world),
     supportAim:
@@ -331,7 +338,13 @@ export function useCombatHud(args: {
   const handleAimTap = (tile: TilePos | null): boolean => {
     if (aim === null) return false;
     if (tile === null) return true;
-    runtime.dispatch(supportCommand(aim.kind, tile));
+    if (isLegacyPulseKind(aim.kind)) {
+      runtime.dispatch(supportCommand(aim.kind, tile));
+    } else {
+      const zoom = Math.max(0.1, getZoom?.() ?? 20);
+      const snapRadiusTiles = SIM_CONFIG.assist.magnet.snapRadiusPx / zoom;
+      runtime.dispatch(spellCommand(runtime.getFrame().currWorld, SIM_CONFIG, aim.kind, tile, snapRadiusTiles));
+    }
     setAim(null);
     restoreTime();
     return true;
@@ -415,9 +428,21 @@ export function useCombatHud(args: {
     if (pos !== undefined) onJump(pos);
   };
 
-  const handleCoverToggle = (_id: ColonistId): void => {
-    // Connection point (UX-12 v4): the cover rule (stop shooting, hide fully behind the barrier) comes with PR S.
-    showNotice(KO.combatScreen.texts.noticeCover);
+  const handleCoverToggle = (id: ColonistId): void => {
+    const w = runtime.getFrame().currWorld;
+    const pos = w.positionById[id];
+    const tile = pos === undefined ? -1 : Math.floor(pos.y) * w.map.width + Math.floor(pos.x);
+    const kind = tile >= 0 && tile < w.map.width * w.map.height ? (w.map.structures.building[tile] ?? null) : null;
+    const role = kind === null ? undefined : SIM_CONFIG.build.structures[kind].fortification;
+    if (role !== 'rampart') {
+      showNotice(KO.combatScreen.texts.noticeCover);
+      return;
+    }
+    runtime.dispatch({ type: 'setColonistCover', colonistId: id, covered: w.combat.coveredById[id] !== true });
+  };
+
+  const handleTend = (id: ColonistId): void => {
+    runtime.dispatch({ type: 'startSelfTend', colonistId: id });
   };
 
   const handleSmoke = (id: ColonistId): void => {
@@ -466,6 +491,10 @@ export function useCombatHud(args: {
     }
     if (card.state === 'insufficientEnergy') {
       showNotice(texts.spellEnergy);
+      return;
+    }
+    if (card.state === 'noFortPower') {
+      showNotice(texts.spellNoFortPower);
       return;
     }
     setWorkActorId(null);
@@ -553,6 +582,7 @@ export function useCombatHud(args: {
     notice: notice?.text ?? null,
     handleCardSelect,
     handleCoverToggle,
+    handleTend,
     handleSmoke,
     handleWork,
     handleWorkTap,

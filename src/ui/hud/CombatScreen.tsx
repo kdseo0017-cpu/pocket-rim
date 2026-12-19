@@ -231,6 +231,7 @@ function ColonistColumn(props: {
   readonly working: boolean;
   readonly onCardTap: (id: ColonistId, at: number) => void;
   readonly onCover: (id: ColonistId) => void;
+  readonly onTend: (id: ColonistId) => void;
   readonly onSmoke: (id: ColonistId) => void;
   readonly onWork: (id: ColonistId) => void;
   readonly longPressMs: number;
@@ -250,6 +251,7 @@ function ColonistColumn(props: {
   const smokeTip = useStripTip(props.longPressMs, smokeLine, props.onTip);
   const workTip = useStripTip(props.longPressMs, buttons.work.tip, props.onTip);
   const coverTip = useStripTip(props.longPressMs, crisisLine, props.onTip);
+  const tendTip = useStripTip(props.longPressMs, buttons.tend.tip, props.onTip);
   return (
     <div
       ref={props.columnRef}
@@ -324,7 +326,8 @@ function ColonistColumn(props: {
               <Icon id="cover" size={14} />
             </span>
           ) : null}
-          {card.bleeding ? (
+          {/* Review B-7-2: an able bleeding colonist shows the tend button instead (no duplicate bleed icon). */}
+          {card.bleeding && !able ? (
             <span className="combat-card-bleed" data-combat-bleed="true">
               <Icon id="bleed" size={14} />
             </span>
@@ -342,7 +345,7 @@ function ColonistColumn(props: {
             data-hud-button="true"
             data-combat-cover-overlay="true"
             aria-label={crisisLine}
-            className="combat-cover-overlay"
+            className={`combat-cover-overlay${card.bleeding && able ? ' with-tend' : ''}`}
             onClick={() => {
               if (coverTip.consume()) return;
               props.onCover(card.id);
@@ -352,6 +355,27 @@ function ColonistColumn(props: {
             <span className="combat-cover-face">
               <Icon id="cover" size={16} />
               <span>{texts.cover}</span>
+            </span>
+          </button>
+        ) : null}
+        {card.bleeding && able ? (
+          <button
+            type="button"
+            data-hud-button="true"
+            data-combat-tend="true"
+            data-combat-bleed="true"
+            aria-label={buttons.tend.tip}
+            aria-pressed={card.tending}
+            disabled={card.tending}
+            className={`combat-tend${card.tending ? ' active' : ''}`}
+            onClick={() => {
+              if (tendTip.consume()) return;
+              props.onTend(card.id);
+            }}
+            {...tendTip.press}
+          >
+            <span className="combat-tend-face">
+              <Icon id="bleed" size={18} />
             </span>
           </button>
         ) : null}
@@ -371,6 +395,7 @@ function ColonistStrip(props: {
   readonly workActorId: ColonistId | null;
   readonly onSelect: (id: ColonistId) => void;
   readonly onCover: (id: ColonistId) => void;
+  readonly onTend: (id: ColonistId) => void;
   readonly onSmoke: (id: ColonistId) => void;
   readonly onWork: (id: ColonistId) => void;
   readonly longPressMs: number;
@@ -457,6 +482,7 @@ function ColonistStrip(props: {
             working={props.workActorId === card.id}
             onCardTap={handleCardTap}
             onCover={props.onCover}
+            onTend={props.onTend}
             onSmoke={props.onSmoke}
             onWork={props.onWork}
             longPressMs={props.longPressMs}
@@ -565,6 +591,8 @@ function SpellCard(props: {
         ? formatTemplate(texts.spellCooling, { s: model.cooldownSeconds })
         : model.state === 'insufficientEnergy'
           ? texts.spellEnergy
+          : model.state === 'noFortPower'
+            ? texts.spellNoFortPower
           : model.cost === null
             ? ''
             : formatTemplate(texts.spellCost, { cost: model.cost });
@@ -627,6 +655,7 @@ export function CombatDock(props: {
   readonly view: Pick<ViewConfig, 'combatHud'>;
   readonly onSelect: (id: ColonistId) => void;
   readonly onCover: (id: ColonistId) => void;
+  readonly onTend: (id: ColonistId) => void;
   readonly onSmoke: (id: ColonistId) => void;
   readonly onWork: (id: ColonistId) => void;
   readonly onAmmo: (kind: AmmoKindId) => void;
@@ -644,6 +673,7 @@ export function CombatDock(props: {
           workActorId={props.workActorId}
           onSelect={props.onSelect}
           onCover={props.onCover}
+          onTend={props.onTend}
           onSmoke={props.onSmoke}
           onWork={props.onWork}
           longPressMs={props.longPressMs}

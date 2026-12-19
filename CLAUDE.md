@@ -29,6 +29,10 @@
   - 보호 파일(`docs/**`, `**/types.ts`, `**/types/**`, `**/*.test.ts`, `src/data/**`, `package.json`, `tsconfig*.json`, `scripts/**`, `.claude/**`) 수정 금지.
   - **`git commit`·`checkout`·`reset`·`add`·`stash` 등 git 상태 변경 명령 전면 금지** (`guard-check.sh`의 HEAD 기준선 우회 차단). 커밋은 메인 Opus만 한다.
   - 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 투입하지 않는다.
+- **하위에이전트 강도 상한 (디렉터 2026-12-19):** `.claude/settings.json`의 `CLAUDE_CODE_SUBAGENT_EFFORT=medium`으로, 머리말에 effort가 없는 하위에이전트(내장 general-purpose·Explore·Plan 등)와 워크플로 에이전트는 메인 강도(xhigh~max)를 물려받지 않고 `medium`으로 돈다.
+  - **예외: 최종 검수 에이전트는 `Agent` 호출 때 effort `high`를 지정한다.**
+  - 머리말에 effort를 둔 `explorer`·`implementer-core`·`implementer`는 각자 값을 따른다.
+  - 저장소 1개짜리 세션에서만 적용된다(여러 저장소 클라우드 세션은 저장소 settings의 `env`를 읽지 않는다).
 - **실행 및 병렬 위임 절차:**
   1. 위임 전에 1단계 산출물(계약·설정·RED 테스트)과 메인의 문서 변경을 **커밋해 HEAD 기준선을 고정**한다.
   2. `Agent` 도구로 `implementer-core`(코어 로직) 또는 `implementer`(스코프가 닫힌 일반 구현)에 위임한다. 프롬프트에는 아래 "서브에이전트 지시서 필수 항목"을 모두 담는다. **서로 다른 폴더를 다루는 독립 덩어리는 병렬 위임**하고, 각자에게 해당 도메인 검증 명령(`npx vitest run <도메인 test>`)만 쓰게 한다.

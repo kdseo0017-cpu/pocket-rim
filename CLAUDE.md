@@ -9,25 +9,29 @@
 
 ## 역할 분담 & 네이티브 서브에이전트 파이프라인
 
-- **기본 워크플로 = 메인 Opus 5.5 + `explorer` + `implementer` + `scripts/guard-check.sh`.** (Claude Code 네이티브 서브에이전트, 정의: `.claude/agents/`)
+- **기본 워크플로 = 메인 Opus 5.5 + `explorer` + `implementer-core`·`implementer` + `scripts/guard-check.sh`.** (Claude Code 네이티브 서브에이전트, 정의: `.claude/agents/`)
 - **메인 Claude (Opus 5.5) = 오케스트레이터.** Effort(추론 강도)는 **`high` 기본**으로 운용하고, `xhigh`는 설계·난제 턴에만 올린다(디렉터 2026-12-15). 사용자 프롬프트의 **`[권장 Effort: ...]` 태그를 따른다.**
   - **`high` (기본):** 명세 옮기기(1A), 타입 계약(`types.ts`)·설정(`src/data/`)·테스트(`*.test.ts`) 작성(1B), 구현, 1차 검수, 검수 지적 반영, 그래픽·UI 최소 틀, 멀티파일 상태머신 구현.
   - **`xhigh` (설계·난제 턴 한정):** 새 아키텍처·도메인 설계, 명세에 없는 규칙을 여러 개 정해야 하는 해석, 큰 계약 재설계, **같은 원인으로 2회 연속 실패한 디버깅**, 원인이 불분명한 독립 검수 REQUEST CHANGES 분석.
   - **`medium` (정형 작업):** 문서 정리, 1~2파일 잔수정, 설정·스크립트 정비.
   - **승격 절차:** effort는 세션 단위라 세션이 스스로 올리지 못한다. `high` 세션이 위 `xhigh` 상황을 만나면 그 자리에서 멈추고 "`/effort xhigh` 승격 권장 — 이유 1줄"을 보고한다. 디렉터가 `/effort xhigh`로 올려 이어서 하게 하고, 그 난제가 풀리면 세션이 "`/effort high`로 내려도 됨"을 알린다.
   - ~~옛 문장: Effort는 `xhigh`/`medium` 2단으로 운용 — `xhigh`: 아키텍처, 명세 대조, 타입 계약, 설정 데이터, 핵심 테스트, 최종 검수, 복잡한 디버깅, 그래픽·비주얼 작업, 복잡한 UI·멀티파일 상태머신 구현 / `medium`: 정형 작업.~~ (2026-12-15 개정 — 사용량 한도 대비 `high`와 품질 차이가 작다는 디렉터 조사 결과)
-- **그래픽·비주얼 및 복잡한 UI/상태머신은 메인 Opus 전담이다(기본 `high`). DeepSeek·Muse·Sonnet(`implementer`) 어디에도 위임하지 않는다.** 1~2파일 잔수정도 위임 오버헤드가 더 크므로 메인이 직접 처리한다.
+- **그래픽·비주얼 및 복잡한 UI/상태머신은 메인 Opus 전담이다(기본 `high`). DeepSeek·Muse·`implementer-core`·`implementer` 어디에도 위임하지 않는다.** 1~2파일 잔수정도 위임 오버헤드가 더 크므로 메인이 직접 처리한다.
 - **`explorer` 서브에이전트 (`haiku`, effort `medium`, 도구 `Read, Grep, Glob`) — 코드 위치 색인(사서) 전용.**
   - 파일·심볼·참조 위치와 시그니처 원문(`경로:라인` + 원문 인용)만 반환한다.
   - `docs/spec/`·`OPEN_QUESTIONS.md` 규칙 대조, 아키텍처 해석, 설계 추측은 **금지**한다. 문서 대조는 메인 Opus 전담이다.
-- **`implementer` 서브에이전트 (`sonnet`, effort `medium`, 도구 `Read, Edit, Write, Bash`) — 계약 고정 순수 로직 구현 전용.**
-  - 1단계에서 계약(`types.ts`)·설정(`src/data/`)·RED 테스트가 **100% 고정·커밋된** 독립 순수 도메인 덩어리의 2단계 본문 구현에만 투입한다.
+- **구현 서브에이전트 2종 — 계약 고정 순수 로직 구현 전용** (디렉터 2026-12-19 결정)
+  - `implementer-core` (`opus`, effort `medium`, 도구 `Read, Edit, Write, Bash`) — 코어 로직(코어 엔진·세이브·여러 도메인이 맞물리는 순수 로직처럼 판단이 많이 필요한 구현).
+  - `implementer` (`sonnet`, effort `high`, 도구 `Read, Edit, Write, Bash`) — 스코프가 닫힌 일반 구현(한 도메인 안에서 계약·테스트로 범위가 닫힌 구현).
+  - 아래 규칙은 두 에이전트 공통이다.
+  - ~~옛 문장: `implementer` 서브에이전트 1종 (`sonnet`, effort `medium`)~~ (2026-12-19 개정 — 디렉터 결정, Max 쿼터 효율)
+  - 1단계에서 계약(`types.ts`)·설정(`src/data/`)·RED 테스트가 **100% 고정·커밋된** 순수 로직 덩어리(`implementer`는 한 도메인, `implementer-core`는 여러 도메인이 맞물리는 코어 로직까지)의 2단계 본문 구현에만 투입한다.
   - 보호 파일(`docs/**`, `**/types.ts`, `**/types/**`, `**/*.test.ts`, `src/data/**`, `package.json`, `tsconfig*.json`, `scripts/**`, `.claude/**`) 수정 금지.
   - **`git commit`·`checkout`·`reset`·`add`·`stash` 등 git 상태 변경 명령 전면 금지** (`guard-check.sh`의 HEAD 기준선 우회 차단). 커밋은 메인 Opus만 한다.
   - 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 투입하지 않는다.
 - **실행 및 병렬 위임 절차:**
   1. 위임 전에 1단계 산출물(계약·설정·RED 테스트)과 메인의 문서 변경을 **커밋해 HEAD 기준선을 고정**한다.
-  2. `Agent` 도구로 `implementer`에 위임한다. 프롬프트에는 아래 "서브에이전트 지시서 필수 항목"을 모두 담는다. **서로 다른 폴더를 다루는 독립 덩어리는 병렬 위임**하고, 각자에게 해당 도메인 검증 명령(`npx vitest run <도메인 test>`)만 쓰게 한다.
+  2. `Agent` 도구로 `implementer-core`(코어 로직) 또는 `implementer`(스코프가 닫힌 일반 구현)에 위임한다. 프롬프트에는 아래 "서브에이전트 지시서 필수 항목"을 모두 담는다. **서로 다른 폴더를 다루는 독립 덩어리는 병렬 위임**하고, 각자에게 해당 도메인 검증 명령(`npx vitest run <도메인 test>`)만 쓰게 한다.
   3. 모든 서브에이전트가 끝나면 메인이 `scripts/guard-check.sh`(전체 `npm test` + `npm run typecheck`)를 실행한다. HEAD 대비 변경·신규 파일 중 보호 경로가 1건이라도 있으면 exit 3으로 차단된다.
   4. **guard-check exit 0 + 검수 규칙 통과**해야 완료다. 실패 시 실패 핵심만 담아 재위임한다.
 - **비상 폴백 (Standby) — `scripts/worker.sh` (OpenCode: DeepSeek `opencode-go/deepseek-v4.1-flash` / Muse `opencode-go/muse-spark-1.3-contributor`):** 기본 경로에서 제외한다. 네이티브 서브에이전트를 쓸 수 없을 때(할당량 소진·장애 등)에만 사용자 승인 후 사용하며, 스크립트는 삭제하지 않고 보존한다. 사용법은 아래 "비상 폴백" 절을 따른다.
@@ -35,7 +39,7 @@
   - ~~옛 문장: 압축은 세부 결정·해석을 잃게 하므로 PR 규모에 맞춰 **압축 전에** 단계 경계 커밋을 남기고 `/clear`한다.~~ (2026-12-14 개정)
   - **일반 PR — 2단계:**
     - **1단계:** 명세(`docs/spec/`), 타입 계약(`types.ts`·`types/`), 설정(`src/data/`), 테스트(`*.test.ts`·`testHelpers.ts`)를 작성·커밋한 뒤 사용자에게 `/clear`를 안내한다.
-    - **2단계:** 새 세션에서 같은 브랜치를 이어받아 `implementer` 병렬 위임·`guard-check.sh`·검수·화면 감사(`viewport-audit` — 아래 [「화면 감사(viewport-audit) 실행 기준」](#화면-감사viewport-audit-실행-기준) 절에 따른 모드)·PR 생성을 완료한다.
+    - **2단계:** 새 세션에서 같은 브랜치를 이어받아 구현 서브에이전트(`implementer-core`·`implementer`) 병렬 위임·`guard-check.sh`·검수·화면 감사(`viewport-audit` — 아래 [「화면 감사(viewport-audit) 실행 기준」](#화면-감사viewport-audit-실행-기준) 절에 따른 모드)·PR 생성을 완료한다.
   - **대형 PR — 3단계** (변경 예상 **12파일 이상** 또는 **신규 도메인 2개 이상**): `1A 명세 선행 커밋 → /clear → 1B 계약·설정·테스트 커밋 → /clear → 2단계`.
     - **1A:** `docs/spec/` 명세·`OPEN_QUESTIONS` 정리만 커밋한다.
     - **1B:** 1A 명세를 근거로 타입 계약·설정·테스트를 커밋한다. typecheck 0건 유지를 위한 **최소 컴파일 스텁**(동작을 바꾸지 않는 기본값·`return null` 분기 등)은 허용하되, **커밋 메시지에 스텁 파일과 이유를 명시**한다.
@@ -46,11 +50,11 @@
 
 ## 실패의 정의와 직접 개입 규칙
 
-다음은 모두 **워커(`implementer` 또는 폴백 워커) 실패 1회**로 센다.
+다음은 모두 **워커(`implementer-core`·`implementer` 또는 폴백 워커) 실패 1회**로 센다.
 
 | 실패 유형 | 판정 근거 |
 |---|---|
-| 서브에이전트 오류·중단 | `implementer`가 완료 보고 없이 종료 (폴백 시 `worker.sh` exit 1, 124, 127 등) |
+| 서브에이전트 오류·중단 | `implementer-core`·`implementer`가 완료 보고 없이 종료 (폴백 시 `worker.sh` exit 1, 124, 127 등) |
 | 보호 파일 가드 위반 | `guard-check.sh` exit 3 (폴백 시 `worker.sh` exit 3) |
 | 검증 실패 (테스트/타입) | `guard-check.sh` exit 4 (폴백 시 `worker.sh` exit 4) |
 | **검수에서 잡힌 스펙 위반** | exit 0이지만 Claude 검수에서 스펙 외 로직·하드코딩 수치·계약 위반 발견 |
@@ -110,9 +114,9 @@ docs/UX_V1.md        UX v1 확정 IA(§A)·주차별 반영 계획 상태표(§B
 docs/spec/           도메인별 구현 명세 SSOT (보호)
 docs/spec/archive/   완료 OQ 상세 기록 아카이브(OPEN_QUESTIONS_RESOLVED.md, 보호)
 src/data/            밸런스/설정 데이터 (Claude 작성, 보호)
-src/sim/<domain>/    types.ts·types/ (Claude, 보호), *.test.ts·testHelpers.ts (Claude, 보호), 구현 (`implementer`/메인 Opus)
+src/sim/<domain>/    types.ts·types/ (Claude, 보호), *.test.ts·testHelpers.ts (Claude, 보호), 구현 (`implementer-core`·`implementer`/메인 Opus)
 src/app/hooks/       App.tsx 상태·핸들러 커스텀 훅(세션·선택·세이브 슬롯)
-.claude/agents/      네이티브 서브에이전트 정의 explorer·implementer (보호)
+.claude/agents/      네이티브 서브에이전트 정의 explorer·implementer-core·implementer (보호)
 scripts/guard-check.sh  보호 파일 가드(HEAD 기준)+테스트·타입 검증 (보호)
 scripts/worker.sh    OpenCode 워커 실행기 — 비상 폴백 Standby (보호)
 .github/workflows/   CI (보호)
@@ -168,7 +172,7 @@ TASK="$(./scripts/worker.sh --new-task)"   # 고유 지시서 경로 발급
 - `WORKER_TIMEOUT` (기본 240초): 소요 시간이 타임아웃의 **75% 이상**이면 경고가 출력된다. 경고가 나오면 다음 태스크는 **파일 단위/함수 그룹 단위로 분할**한다.
 - `WORKER_VERIFY_CMD` (기본 `npm test && npm run typecheck`), `WORKER_PROTECTED` (보호 pathspec 목록 교체), `WORKER_MODEL`, `WORKER_START_STAGGER` (병렬 워커 기동 시차, 기본 2초).
 
-## 서브에이전트 지시서 필수 항목 (`implementer` 프롬프트 · 폴백 워커 지시서 공통)
+## 서브에이전트 지시서 필수 항목 (`implementer-core`·`implementer` 프롬프트 · 폴백 워커 지시서 공통)
 
 서브에이전트는 저장소 맥락을 거의 모른다. 필요한 타입 정의와 스펙 요약을 프롬프트 안에 직접 적는다.
 

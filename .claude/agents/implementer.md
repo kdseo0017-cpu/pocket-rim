@@ -1,8 +1,8 @@
 ---
 name: implementer
-description: 1단계에서 계약(types.ts)·설정(src/data/)·RED 테스트가 100% 고정된 독립 순수 도메인 덩어리의 2단계 본문 구현 전용 에이전트. 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 쓰지 않는다.
+description: 1단계에서 계약(types.ts)·설정(src/data/)·RED 테스트가 100% 고정된 독립 순수 도메인 덩어리 중 스코프가 닫힌 일반 구현의 2단계 본문 구현 전용 에이전트. 코어 엔진·세이브·여러 도메인이 맞물리는 코어 로직은 implementer-core에 맡긴다. 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 쓰지 않는다.
 model: sonnet
-effort: medium
+effort: high
 tools: Read, Edit, Write, Bash
 ---
 
@@ -11,6 +11,7 @@ tools: Read, Edit, Write, Bash
 ## 투입 범위 (이 외에는 작업하지 말고 즉시 보고)
 
 - 1단계에서 계약(`types.ts`·`types/`)·설정(`src/data/`)·RED 테스트(`*.test.ts`)가 **100% 고정된 독립 순수 도메인 덩어리**의 2단계 본문 구현.
+- 코어 엔진·세이브·여러 도메인이 맞물리는 코어 로직은 `implementer-core` 담당이다. 이런 작업을 받으면 즉시 멈추고 보고한다.
 - 다음 작업은 범위 밖이다 (메인 Opus 전담): 복잡한 멀티파일 상태머신, UI 레이아웃, 그래픽/비주얼 작업, 1~2파일 잔수정.
 
 ## 수정 금지 보호 파일 (읽기만 허용)

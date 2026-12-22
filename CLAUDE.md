@@ -9,26 +9,30 @@
 
 ## 역할 분담 & 네이티브 서브에이전트 파이프라인
 
-- **기본 워크플로 = 메인 Opus 5.5 + `explorer` + `implementer-core`·`implementer` + `scripts/guard-check.sh`.** (Claude Code 네이티브 서브에이전트, 정의: `.claude/agents/`)
-- **메인 Claude (Opus 5.5) = 오케스트레이터.** Effort(추론 강도)는 **`high` 기본**으로 운용하고, `xhigh`는 설계·난제 턴에만 올린다(디렉터 2026-12-15). 사용자 프롬프트의 **`[권장 Effort: ...]` 태그를 따른다.**
+- **기본 워크플로 = 메인 Opus + `explorer` + `implementer-core`·`implementer` + `scripts/guard-check.sh`.** (Claude Code 네이티브 서브에이전트, 정의: `.claude/agents/`)
+  - 에이전트 파일과 이 문서는 모델을 버전 숫자 없이 계열 이름(`sonnet`·`opus`)으로 적는다. 그 계열의 최신 버전을 따라간다.
+- **메인 Claude (Opus) = 오케스트레이터.** Effort(추론 강도)는 **`high` 기본**으로 운용하고, 디렉터가 원할 때는 언제든 `xhigh`·`max`로 올린다(기준: 장기 감사 `xhigh`, 극한 설계 `max` — 디렉터 2026-12-22). 사용자 프롬프트의 **`[권장 Effort: ...]` 태그를 따른다.**
   - **`high` (기본):** 명세 옮기기(1A), 타입 계약(`types.ts`)·설정(`src/data/`)·테스트(`*.test.ts`) 작성(1B), 구현, 1차 검수, 검수 지적 반영, 그래픽·UI 최소 틀, 멀티파일 상태머신 구현.
-  - **`xhigh` (설계·난제 턴 한정):** 새 아키텍처·도메인 설계, 명세에 없는 규칙을 여러 개 정해야 하는 해석, 큰 계약 재설계, **같은 원인으로 2회 연속 실패한 디버깅**, 원인이 불분명한 독립 검수 REQUEST CHANGES 분석.
+  - **`xhigh` (장기 감사·설계·난제 턴):** 장기 감사, 새 아키텍처·도메인 설계, 명세에 없는 규칙을 여러 개 정해야 하는 해석, 큰 계약 재설계, **같은 원인으로 2회 연속 실패한 디버깅**, 원인이 불분명한 독립 검수 REQUEST CHANGES 분석.
+  - **`max` (극한 설계):** 디렉터가 지정한 턴에만 쓴다.
   - **`medium` (정형 작업):** 문서 정리, 1~2파일 잔수정, 설정·스크립트 정비.
   - **승격 절차:** effort는 세션 단위라 세션이 스스로 올리지 못한다. `high` 세션이 위 `xhigh` 상황을 만나면 그 자리에서 멈추고 "`/effort xhigh` 승격 권장 — 이유 1줄"을 보고한다. 디렉터가 `/effort xhigh`로 올려 이어서 하게 하고, 그 난제가 풀리면 세션이 "`/effort high`로 내려도 됨"을 알린다.
   - ~~옛 문장: Effort는 `xhigh`/`medium` 2단으로 운용 — `xhigh`: 아키텍처, 명세 대조, 타입 계약, 설정 데이터, 핵심 테스트, 최종 검수, 복잡한 디버깅, 그래픽·비주얼 작업, 복잡한 UI·멀티파일 상태머신 구현 / `medium`: 정형 작업.~~ (2026-12-15 개정 — 사용량 한도 대비 `high`와 품질 차이가 작다는 디렉터 조사 결과)
-- **그래픽·비주얼 및 복잡한 UI/상태머신은 메인 Opus 전담이다(기본 `high`). DeepSeek·Muse·`implementer-core`·`implementer` 어디에도 위임하지 않는다.** 1~2파일 잔수정도 위임 오버헤드가 더 크므로 메인이 직접 처리한다.
-- **`explorer` 서브에이전트 (`haiku`, effort `medium`, 도구 `Read, Grep, Glob`) — 코드 위치 색인(사서) 전용.**
+- **그림 판단(색·빛 세기·연출)과 복잡한 UI/상태머신은 메인 Opus 전담이다(기본 `high`). DeepSeek·Muse·`implementer-core`·`implementer` 어디에도 위임하지 않는다.** 단, 계약이 고정된 렌더링 파이프라인 코드는 `implementer-core`에 맡길 수 있다 (디렉터 2026-12-22). 1~2파일 잔수정도 위임 오버헤드가 더 크므로 메인이 직접 처리한다.
+- **`explorer` 서브에이전트 (`sonnet`, effort `low`, 도구 `Read, Grep, Glob`) — 코드 위치 색인(사서) 전용.**
   - 파일·심볼·참조 위치와 시그니처 원문(`경로:라인` + 원문 인용)만 반환한다.
+  - ~~옛 설정: `haiku`, effort `medium`~~ (2026-12-22 개정 — 디렉터 결정)
   - `docs/spec/`·`OPEN_QUESTIONS.md` 규칙 대조, 아키텍처 해석, 설계 추측은 **금지**한다. 문서 대조는 메인 Opus 전담이다.
 - **구현 서브에이전트 2종 — 계약 고정 순수 로직 구현 전용** (디렉터 2026-12-19 결정)
-  - `implementer-core` (`opus`, effort `medium`, 도구 `Read, Edit, Write, Bash`) — 코어 로직(코어 엔진·세이브·여러 도메인이 맞물리는 순수 로직처럼 판단이 많이 필요한 구현).
-  - `implementer` (`sonnet`, effort `high`, 도구 `Read, Edit, Write, Bash`) — 스코프가 닫힌 일반 구현(한 도메인 안에서 계약·테스트로 범위가 닫힌 구현).
+  - `implementer-core` (`opus`, effort `medium`, 도구 `Read, Edit, Write, Bash`) — 코어 로직(코어 엔진·세이브·여러 도메인이 맞물리는 순수 로직처럼 판단이 많이 필요한 구현)과 렌더링 파이프라인 코드.
+  - `implementer` (`sonnet`, effort `medium`, 도구 `Read, Edit, Write, Bash`) — 스코프가 닫힌 일반 구현(한 도메인 안에서 계약·테스트로 범위가 닫힌 구현).
   - 아래 규칙은 두 에이전트 공통이다.
+  - ~~옛 설정: `implementer` effort `high`~~ (2026-12-22 개정 — 디렉터 결정)
   - ~~옛 문장: `implementer` 서브에이전트 1종 (`sonnet`, effort `medium`)~~ (2026-12-19 개정 — 디렉터 결정, Max 쿼터 효율)
   - 1단계에서 계약(`types.ts`)·설정(`src/data/`)·RED 테스트가 **100% 고정·커밋된** 순수 로직 덩어리(`implementer`는 한 도메인, `implementer-core`는 여러 도메인이 맞물리는 코어 로직까지)의 2단계 본문 구현에만 투입한다.
   - 보호 파일(`docs/**`, `**/types.ts`, `**/types/**`, `**/*.test.ts`, `src/data/**`, `package.json`, `tsconfig*.json`, `scripts/**`, `.claude/**`) 수정 금지.
   - **`git commit`·`checkout`·`reset`·`add`·`stash` 등 git 상태 변경 명령 전면 금지** (`guard-check.sh`의 HEAD 기준선 우회 차단). 커밋은 메인 Opus만 한다.
-  - 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 투입하지 않는다.
+  - 복잡한 멀티파일 상태머신·UI 레이아웃·그림 판단·1~2파일 잔수정에는 투입하지 않는다.
 - **하위에이전트 강도 상한 (디렉터 2026-12-19):** `.claude/settings.json`의 `CLAUDE_CODE_SUBAGENT_EFFORT=medium`으로, 머리말에 effort가 없는 하위에이전트(내장 general-purpose·Explore·Plan 등)와 워크플로 에이전트는 메인 강도(xhigh~max)를 물려받지 않고 `medium`으로 돈다.
   - **예외: 최종 검수 에이전트는 `Agent` 호출 때 effort `high`를 지정한다.**
   - 머리말에 effort를 둔 `explorer`·`implementer-core`·`implementer`는 각자 값을 따른다.

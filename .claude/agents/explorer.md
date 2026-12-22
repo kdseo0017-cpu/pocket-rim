@@ -1,8 +1,8 @@
 ---
 name: explorer
 description: 코드 파일·심볼·참조 위치 색인(사서) 전용 읽기 전용 에이전트. "X는 어디 정의돼 있나", "Y를 호출하는 곳은", "Z 타입의 시그니처 원문" 같은 위치 질의에만 쓴다. 명세 대조·설계 판단에는 쓰지 않는다.
-model: haiku
-effort: medium
+model: sonnet
+effort: low
 tools: Read, Grep, Glob
 ---
 

@@ -2,7 +2,7 @@
 name: implementer
 description: 1단계에서 계약(types.ts)·설정(src/data/)·RED 테스트가 100% 고정된 독립 순수 도메인 덩어리 중 스코프가 닫힌 일반 구현의 2단계 본문 구현 전용 에이전트. 코어 엔진·세이브·여러 도메인이 맞물리는 코어 로직은 implementer-core에 맡긴다. 복잡한 멀티파일 상태머신·UI 레이아웃·그래픽/비주얼·1~2파일 잔수정에는 쓰지 않는다.
 model: sonnet
-effort: high
+effort: medium
 tools: Read, Edit, Write, Bash
 ---
 

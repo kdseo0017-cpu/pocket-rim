@@ -75,7 +75,7 @@
 | **디렉터 (사용자)** | Style DNA v1.0 및 비주얼 방향 승인, 캐릭터 파이프라인 최종 채택(W1′ 비교 실험), 모바일 실기(iPhone 15 Plus) 시인성·손맛 판정, Gate A·B 최종 승인 | — |
 | **Claude Code (메인 Opus) — 그래픽 기술 지휘** | 비주얼 업그레이드 트랙 기술 지휘(설계·파이프라인·구현 로드맵), `tools/art/` 60° Blender `bpy` 조형·베이크·현상·패킹, `src/render/gl/` WebGL2 렌더러·셰이더·계약(`types.ts`)·설정(`glRendererConfig.ts`·`viewConfig.ts`)·`palette.ts`·테스트 구현, `scripts/guard-check.sh` 실행 | 그래픽·비주얼 및 복잡한 UI 작업은 메인 Opus 전담(기본 `high`, **`implementer` 서브에이전트 및 비상 폴백 워커에 위임 금지**) |
 | **Antigravity — 독립 검수 · Gemini 시트 · 본 문서 동기화** | `docs/ART_PIPELINE.md` 동기화, Google Drive 아카이브·마스터 DB 정합성 관리, Wave별 Gemini 참고 시트·아웃게임 에셋·캐릭터 비교 시안(W1′ 병행) 제작, 독립 검수(`REV-01`~`REV-08` · `REV-07` GitHub 공식 기록), 컨택트시트·실기 스크린샷 시각 검수 | `src/` 코어 직접 구현 금지 |
-| **네이티브 서브에이전트 (`explorer` · `implementer`)** | `explorer`(`haiku`): 코드 위치 색인 전용 / `implementer`(`sonnet`): 1단계 계약·설정·RED 테스트가 고정된 순수 도메인 본문 구현 전용 | **그래픽·비주얼 작업 투입 금지.** [`scripts/guard-check.sh`](../scripts/guard-check.sh) 보호 파일(`docs/**`·`types.ts`·`src/data/**`·`*.test.ts` 등) 수정 및 git 상태 변경 금지 |
+| **네이티브 서브에이전트 (`explorer` · `implementer`)** | `explorer`(`sonnet`): 코드 위치 색인 전용 / `implementer`(`sonnet`): 1단계 계약·설정·RED 테스트가 고정된 순수 도메인 본문 구현 전용 | **그래픽·비주얼 작업 투입 금지.** [`scripts/guard-check.sh`](../scripts/guard-check.sh) 보호 파일(`docs/**`·`types.ts`·`src/data/**`·`*.test.ts` 등) 수정 및 git 상태 변경 금지 |
 | **OpenCode 워커 (`scripts/worker.sh`)** | **비상 폴백 (Standby)** — 네이티브 서브에이전트를 쓸 수 없을 때만 사용자 승인 후 사용 | 기본 경로 제외. 그래픽·비주얼 위임 금지, `docs/**` 보호 잠금 |
 
 ### Wave 일괄 제작·검수 원칙

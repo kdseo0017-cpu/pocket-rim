@@ -224,7 +224,7 @@
 | 주체 | 역할 | 핵심 책임 |
 |---|---|---|
 | **사용자 (디렉터)** | 기획 결정 · 최종 승인 · 실기 플레이 | 단계 전 `/grill-me` 결정, PR 리포트 기반 승인, 모바일 실기 손맛 피드백, 스코프 수문장 |
-| **Claude Code (메인 Opus)** | 주 구현 오케스트레이터 (Effort `high` 기본 · 장기 감사·설계·난제 `xhigh` · 극한 설계 `max` · 정형 작업 `medium` — `CLAUDE.md`, 디렉터 2026-12-22, `[권장 Effort]` 태그 준수) | `docs/spec/` 작성·명세 대조, `types.ts`·`Config`·`*.test.ts` 작성, 서브에이전트 지휘, `scripts/guard-check.sh` 실행, 1차 검수, Draft PR. **그래픽·비주얼 및 복잡한 UI/상태머신은 메인이 직접 전담**(기본 `high`) (DeepSeek/Muse/Sonnet 위임 금지) |
+| **Claude Code (메인 Opus)** | 주 구현 오케스트레이터 (Effort `high` 기본 · 장기 감사·설계·난제 `xhigh` · 극한 설계 `max` · 정형 작업 `medium` — `CLAUDE.md`, 디렉터 2026-12-22, `[권장 Effort]` 태그 준수) | `docs/spec/` 작성·명세 대조, `types.ts`·`Config`·`*.test.ts` 작성, 서브에이전트 지휘, `scripts/guard-check.sh` 실행, 1차 검수, Draft PR. **그림 판단(색·빛 세기·연출)과 복잡한 UI/상태머신은 메인이 직접 전담**(기본 `high`) (DeepSeek/Muse/Sonnet 위임 금지). 계약이 고정된 렌더링 파이프라인 코드는 `implementer-core`에 맡길 수 있다 |
 | **`explorer` 서브에이전트 (`sonnet`, `low`)** | 코드 위치 색인(사서) | 파일·심볼·참조 위치와 시그니처 원문만 반환. 명세 대조·아키텍처 해석·설계 추측 금지 |
 | **`implementer-core` 서브에이전트 (`opus`, `medium`)** | 계약 고정 코어 로직·렌더링 파이프라인 구현기 | 여러 도메인이 맞물리는 코어 로직과 렌더링 파이프라인 코드의 2단계 본문 구현. 금지·통과 조건은 `implementer`와 같다 |
 | **`implementer` 서브에이전트 (`sonnet`, `medium`)** | 계약 고정 순수 로직 구현기 | 1단계 계약·설정·RED 테스트가 고정된 독립 순수 도메인의 2단계 본문 구현. 보호 파일·git 상태 변경 금지, `scripts/guard-check.sh`(HEAD 기준 보호 가드 + 테스트·typecheck) 통과 필수 |
